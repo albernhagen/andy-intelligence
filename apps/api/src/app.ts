@@ -27,7 +27,6 @@ import {
   type TaskEvalStore,
   type DigestSummaryStore,
   type RoutingConfigStore,
-  type NightLaunchStore,
   type ProjectVersions,
   type SpendLedger,
   type ReleaseNoteStore,
@@ -121,7 +120,7 @@ export interface AppDeps {
    */
   releaseNotes?: ReleaseNoteStore;
   /**
-   * Milestones (ADR-0131). Dispatch, night launches (AI-306) and the roadmap (AI-305) read them;
+   * Milestones (ADR-0131). Dispatch (AI-306) and the roadmap (AI-305) read them;
    * unset, a ticket with a milestone is held and one without runs as before, and the roadmap lists
    * every epic under No milestone. Absent: no milestone routes or tools (AI-304).
    */
@@ -152,8 +151,6 @@ export interface AppDeps {
   digestSummaries?: DigestSummaryStore;
   /** Subscription quota readings (M1.9). Without it every window reads unknown. */
   quota?: QuotaStore;
-  /** Night launches (ADR-0049): a launched story's build gets its `epic/<KEY>` base (AI-122). */
-  nightLaunches?: NightLaunchStore;
   /**
    * Deployment records (AI-161): written by deploy workflows' reports (AI-180, routes absent when
    * unset) and read by the DORA panel (AI-200, empty when unset).

@@ -14,18 +14,15 @@ import {
   type Ticket,
   type WatchdogQueue,
   type WorkTracker,
-  type NightLaunchStore,
   type NeedsYouReason,
   type ModelCatalog,
 } from "@andy/contracts";
 import type { PlatformFixer } from "../platform-fixes";
-import type { EpicMode } from "../epic-mode";
 import { globalCap, isInFlight } from "../dispatch-caps";
 import { cascadesFrom, withEpicOverrides } from "../overrides";
 import { DEFAULT_MODEL_CATALOG } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
-import type { NightUnattended } from "../night-unattended";
 import { RefineGate } from "../refine-gate";
 import { DomainError } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
@@ -73,10 +70,6 @@ export abstract class RunServiceBase {
      * so a `local` default runs on the cloud executor and a `local` override waits.
      */
     protected readonly runnerPresence: ((projectId: string) => Promise<boolean>) | null = null,
-    /** Night launches (AI-122): a launched story's build gets its epic branch; null: none. */
-    protected readonly launches: Pick<NightLaunchStore, "findActive"> | null = null,
-    /** Night launches (AI-123): stories stop for the night; null: no launches. */
-    protected readonly night: NightUnattended | null = null,
     /** Model routing (AI-238: M9.6), read once per start; null: `DEFAULT_ROUTING`. */
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
     /** AI-248: reserves pay_per_use tasks' spend; without it every pay_per_use start is refused. */
@@ -85,8 +78,6 @@ export abstract class RunServiceBase {
     protected readonly projectTasks: ProjectTaskResults | null = null,
     /** Stores and fails digest summaries (AI-323); null: summarize tasks can't start. */
     protected readonly digestSummaries: DigestSummaryResults | null = null,
-    /** The `epic` merge mode (AI-216): a child ticket builds on its epic's branch; null: off. */
-    protected readonly epicMode: Pick<EpicMode, "baseBranch"> | null = null,
     /** Epic breakdowns (AI-383): checks and prompts plan-epic tasks, stores results; null: off. */
     protected readonly epicTasks: Pick<
       EpicBreakdownService,
@@ -150,9 +141,9 @@ export abstract class RunServiceBase {
     return globalCap(dispatchQuotaLevel(levels, routing.providers));
   }
 
-  /** The refine gate with this service's tracker, clock and night launches. */
+  /** The refine gate with this service's tracker and clock. */
   refineGate(): RefineGate {
-    return new RefineGate(this.tracker, this.now, this.night);
+    return new RefineGate(this.tracker, this.now);
   }
 
   /** Whether a local runner serving the project is present now (ADR-0089). */
@@ -272,12 +263,6 @@ export abstract class RunServiceBase {
       // blocking new runs at the deadline, see inFlight).
       log("ERROR", "watchdog check not queued", { runId: run.id, error: String(err) });
     }
-  }
-
-  /** A run that failed for good stops its story for the night, if a launch covers it (AI-123). */
-  protected async stopForTheNight(run: Run, reason: string): Promise<void> {
-    if (!this.night || !run.ticketId) return;
-    await this.night.stopStory(run.projectId, run.ticketId, reason);
   }
 
   /**

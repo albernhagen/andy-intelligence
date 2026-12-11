@@ -1,7 +1,6 @@
 import type * as React from "react";
 import { TicketKey } from "@/components/TicketKey";
 import { useQuery } from "@tanstack/react-query";
-import { NightLaunch } from "@/components/NightLaunch";
 import { Loading, QueryError } from "@/components/Status";
 import {
   formatMoney,
@@ -58,21 +57,17 @@ export function formatEpicRollup(r: Pick<EpicRollup, "progress" | "cost" | "part
 }
 
 /**
- * The epic's lead (AI-336): its tickets with progress, then its milestone (a slot the panel fills),
- * then Plan the night once it has tickets.
+ * The epic's lead (AI-336): its tickets with progress, then its milestone (a slot the panel fills).
  */
 export function EpicChildren({
   milestone,
   epicKey,
   ...path
 }: TicketPath & { milestone?: React.ReactNode; epicKey: string }) {
-  const rollup = useEpicRollup(path);
-  const r = rollup.data;
   return (
     <>
       <EpicTickets path={path} epicKey={epicKey} />
       {milestone}
-      {r && r.children.length > 0 && <NightLaunch {...path} />}
     </>
   );
 }

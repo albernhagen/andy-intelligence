@@ -243,11 +243,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   },
   night_skipped: {
     headline: "Left over from a night launch",
-    nextStep: "Build it by hand once what it waits on is done, or launch again.",
+    nextStep: "Build it by hand once what it waits on is done.",
   },
   night_report: {
     headline: "A night launch ended",
-    nextStep: "Read the morning report on the timeline, then merge or rework its PR.",
+    nextStep: "Read the report on the timeline, then merge or rework its PR.",
   },
   todo: {
     headline: "A step for you",

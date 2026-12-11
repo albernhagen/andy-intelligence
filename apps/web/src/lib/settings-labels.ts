@@ -60,11 +60,6 @@ export interface SettingOption {
 /** Merge modes by plain name, strictest first, with what still waits for Andy (ADR-0124). */
 export const MERGE_MODE_OPTIONS: Record<MergeMode, SettingOption & { youMerge: string }> = {
   manual: { label: "Manual", description: MERGE_MODE_TEXT.manual, youMerge: "every PR" },
-  epic: {
-    label: "Per epic",
-    description: MERGE_MODE_TEXT.epic,
-    youMerge: "one PR per epic, and tickets with no epic",
-  },
   "low-risk": {
     label: "Low risk",
     description: MERGE_MODE_TEXT["low-risk"],

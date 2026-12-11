@@ -30,7 +30,6 @@ import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { BLOCKER_LIMITS, ResultBlockers, RunBlocker } from "./blockers";
 import { runLocalFields } from "./runner";
-import { runBaseFields } from "./build";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
@@ -341,9 +340,9 @@ export const NeedsYouCause = z.enum([
   "plan_rejected",
   /** The epic's stage couldn't follow its tickets. */
   "epic_sync",
-  /** A night launch skipped it or ended before it finished. */
+  /** History only: night launches were removed (AI-769); old flags still read. */
   "night_skipped",
-  /** A night launch ended: its morning report waits. */
+  /** History only: night launches were removed (AI-769); old flags still read. */
   "night_report",
   /** A ticket the system made for Andy: its description holds the steps. */
   "todo",
@@ -409,15 +408,6 @@ export const Assumption = z.object({
   confidence: GapConfidence,
   /** Set when a cap turned what should have been a question into this assumption. */
   demotedBy: z.enum(["ticket_cap", "daily_cap"]).nullable().default(null),
-  /**
-   * Set when a running night launch turned what would have been a question into this assumption
-   * (ADR-0049 "While unattended", AI-123): the launch's id. It isn't held, so the story goes on.
-   */
-  nightLaunchId: z
-    .string()
-    .regex(/^[A-Za-z0-9-]{1,64}$/)
-    .nullable()
-    .default(null),
   runId: Id,
   status: AssumptionStatus.default("assumed"),
   questionId: Id.nullable().default(null),
@@ -868,7 +858,8 @@ export const GateReason = z.enum([
  * Every unknown fact is its own reason: missing information never counts as clean.
  */
 export const MergeWaitReason = z.enum([
-  // The project's mode: not set (nothing merges until Andy picks one), manual, or epic (AI-216).
+  // The project's mode: not set (nothing merges until Andy picks one) or manual. `mode_epic` is
+  // history only: the epic mode was removed (AI-769); verdicts stored before still read.
   "mode_not_set",
   "mode_manual",
   "mode_epic",
@@ -1028,7 +1019,6 @@ export const Run = z.object({
   ...runSyncFields,
   ...runFixFields,
   ...runLocalFields,
-  ...runBaseFields,
   ...runIdeaFields,
   ...runRouteFields,
   ...runVerifyFields,

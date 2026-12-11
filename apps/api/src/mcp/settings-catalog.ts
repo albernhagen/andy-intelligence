@@ -11,7 +11,7 @@ import {
   EnvironmentPolicy,
   ExecutorKind,
   LIVE_WEEKLY_REVIEW_TYPES,
-  MergeMode,
+  MergeModeChoice,
   PlanApproval,
   Project,
   ProjectAutonomy,
@@ -243,8 +243,8 @@ export const SETTINGS = {
   ),
   mergeMode: def({
     scope: "project",
-    value: MergeMode.describe(
-      `Strictest first. ${MergeMode.options.map((m) => `${m}: ${MERGE_MODE_TEXT[m]}`).join(" ")}`,
+    value: MergeModeChoice.describe(
+      `Strictest first. ${MergeModeChoice.options.map((m) => `${m}: ${MERGE_MODE_TEXT[m]}`).join(" ")}`,
     ),
     text: "Who merges the project's PRs (ADR-0124). Here only the same or a stricter mode: loosening is refused, change it on the settings page; with none saved only manual.",
     apply: async (call, mode) => {

@@ -7,10 +7,8 @@ import {
   type Runner,
   type RoutedStep,
   type Ticket,
-  type BaseBranch,
 } from "@andy/contracts";
 import { flagForAndy } from "../needs-you-reason";
-import { buildBaseBranch } from "../night-branch";
 import { highestAdrOnDefaultBranch } from "../adr-numbers";
 import { resolveExecutor, wantedExecutor } from "../executor";
 import { PROVIDER_BILLING } from "../provider-billing";
@@ -18,50 +16,14 @@ import { buildCandidates, buildRoute } from "../builds";
 import { DomainError } from "../errors";
 import { skippedText, type EffectiveRouting, type ResolvedRoute } from "../route-resolver";
 import { chooseRoute, routeAvailability } from "../route-fallback";
-import { type StartableStep, log, type RouteFallback } from "./shared";
+import { log, type RouteFallback } from "./shared";
 import { RunServiceBase } from "./base";
 
 /**
- * Choosing a run's route and base branch, and handing it to the cloud executor or a local
+ * Choosing a run's route, and handing it to the cloud executor or a local
  * runner.
  */
 export abstract class RunDispatch extends RunServiceBase {
-  /**
-   * A build's base branch (AI-122): its night launch's `epic/<KEY>` while that launch is active
-   * and covers the story; else, in the `epic` merge mode, its epic's `epic/<KEY>` (AI-216); else
-   * null (the default branch). A retry keeps its run's base, so one story's attempts never
-   * straddle two branches, and is refused once what set it no longer does (its branch may be
-   * merged or gone). The local runner can't build on one yet (ADR-0089
-   * slice 6), so a local start is refused rather than built on the default branch.
-   */
-  protected async baseBranchFor(
-    step: StartableStep,
-    projectId: string,
-    ticket: Ticket,
-    retryOf: Run | undefined,
-    opts: { runner?: Runner },
-  ): Promise<BaseBranch | null> {
-    if (step !== "build") return null;
-    const ticketKey = ticket.key;
-    const night = this.launches ? await buildBaseBranch(this.launches, projectId, ticketKey) : null;
-    const current = night ?? (await this.epicMode?.baseBranch(projectId, ticket)) ?? null;
-    if (retryOf?.baseBranch && retryOf.baseBranch !== current) {
-      throw new DomainError(
-        "not_buildable",
-        `${ticketKey}'s night launch or epic mode no longer covers it, so its build isn't retried on ${retryOf.baseBranch}`,
-        ["Start the build again by hand: it builds on the default branch."],
-      );
-    }
-    const base = retryOf ? retryOf.baseBranch : current;
-    if (base && opts.runner) {
-      throw new DomainError(
-        "not_buildable",
-        `the local runner can't build on ${base} yet (ADR-0089 part 6)`,
-      );
-    }
-    return base;
-  }
-
   /**
    * The route `step` runs on for this ticket (pass it with its epic's overrides). With
    * `fallback` (a dispatched start, AI-261: M10.14) a route at its quota reserve or refused by

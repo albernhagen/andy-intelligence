@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { BRIEF_DRAFT_LIMITS, FetchHost } from "./brief-draft";
 import { Effort, Id, RunStep, Timestamp } from "./common";
-import { BaseBranch } from "./build";
 import { CheckCommands } from "./check-commands";
 import { PACKAGE_LIMITS, PlanPackage } from "./packages";
 import { JUDGE_MODEL_ID } from "./task-evals";
@@ -186,8 +185,6 @@ export const RunContextResponse = z.object({
   branch: z.string().nullable(),
   /** The open PR a sync or fix run works on, and the head it started from; null for other steps. */
   sync: z.object({ pullRequest: z.number().int().positive(), headSha: z.string() }).nullable(),
-  /** A build's base branch (`epic/<KEY>`, AI-122); null or absent: the default branch. */
-  baseBranch: BaseBranch.nullable().optional(),
   /**
    * The route's billing (AI-260): the executor checks its credential matches (`pay_per_use`: the
    * API key, never the subscription token). Same values as `BillingType`; absent: subscription.

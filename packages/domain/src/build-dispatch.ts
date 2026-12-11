@@ -1,12 +1,7 @@
 import {
   ProviderKey,
-  WorkTrackerError,
   type DispatchDecision,
   type DispatchIdleReason,
-  type NightEndReason,
-  type NightLaunch,
-  type NightLaunchStore,
-  type NightLaunchTransition,
   type PlanApproval,
   type Project,
   type QuotaLevel,
@@ -20,7 +15,7 @@ import {
 } from "@andy/contracts";
 import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
-import { isInFlight, mayDispatch, waitsForSlot, wasDispatched } from "./dispatch-caps";
+import { mayDispatch, waitsForSlot, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
 import { MAX_PLAN_RUNS_PER_TICKET, planRequired } from "./plans";
@@ -31,26 +26,7 @@ import type { RouteFallback, RunService } from "./runs";
 import { ACTIONS_ROUTE, type DispatchRoute } from "./executor";
 import { readySkip } from "./next-up";
 import { DomainError } from "./tickets";
-import {
-  NIGHT_END_TEXT,
-  nightEndReason,
-  nightLimitReached,
-  nightUsage,
-  type NightLimit,
-  type NightUsage,
-} from "./night-budget";
-import type { MorningPrOpener } from "./night-merge";
 import { flagForAndy } from "./needs-you-reason";
-
-/** The project's active night launch as this dispatch call found it. */
-interface NightState {
-  launch: NightLaunch;
-  /** Its story tickets' ids, archived ones included (their agent tasks count too). */
-  storyIds: string[];
-  usage: NightUsage;
-  /** Why its stories are held back already, or null while it may start more. */
-  hold: NightLimit | "stopped" | null;
-}
 
 /** What the dispatcher starts for a ticket; `replanFor` names the blocker that made its plan stale. */
 type Start = { step: "build"; replanFor: null } | { step: "plan"; replanFor: string };
@@ -78,8 +54,6 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  * Andy (only he re-plans a rejected plan); one that needs a plan gets a plan run first.
  * A plan written before a `blockedBy` ticket reached Done is re-run before the build, whatever
  * the policy (M4.6: just-in-time re-planning); the new plan then waits for Andy like any other.
- * A story of a night launch that reached its budget or stop time, or that Andy stopped, waits
- * (M4.18: Night budget, ADR-0049); the launch ends once none of its agent tasks is in flight.
  */
 export class BuildDispatcher {
   constructor(
@@ -89,10 +63,6 @@ export class BuildDispatcher {
     private readonly now: () => Date = () => new Date(),
     /** Null when no readings are kept: quota then reads unknown, which doesn't stop dispatch. */
     private readonly quota: QuotaStore | null = null,
-    /** Null when night launches aren't kept: no ticket is then held back by a night budget. */
-    private readonly nights: NightLaunchStore | null = null,
-    /** Opens the morning PR once a launch ends here (AI-124); null: none opens. */
-    private readonly morning: MorningPrOpener | null = null,
     /** Milestones (ADR-0131); null: a ticket with a milestone is held, one without runs. */
     private readonly milestones: MilestoneReader | null = null,
   ) {}
@@ -161,11 +131,6 @@ export class BuildDispatcher {
       });
     };
 
-    // Before the caps' verdict, so a launch still ends while dispatch is paused or at a cap.
-    const night = await this.nightState(projectId);
-    // The launch's stories this call started: each counts against its max agent tasks at once.
-    let nightStarted = 0;
-
     let first: Run | null = null;
     let overlapSkipped = false;
     // AI-306: tickets whose milestone isn't approved stay in Ready; one read per milestone.
@@ -204,19 +169,6 @@ export class BuildDispatcher {
         log("INFO", "build waits: milestone not approved", { ticket: ticket.key, reason: hold });
         continue;
       }
-      const story = night !== null && night.launch.storyKeys.includes(ticket.key);
-      if (story) {
-        const usage = { ...night.usage, runs: night.usage.runs + nightStarted };
-        const limit = night.hold ?? nightLimitReached(night.launch, usage, this.now());
-        if (limit) {
-          log("INFO", "build waits: night launch stopped dispatching", {
-            ticket: ticket.key,
-            launchId: night.launch.id,
-            limit,
-          });
-          continue;
-        }
-      }
       const blocker = blockingRun(ticket, inFlight);
       if (blocker) {
         overlapSkipped = true;
@@ -235,10 +187,7 @@ export class BuildDispatcher {
           avoidOverlap: true,
           fallback,
           ...(local ? { runner: route.runner } : {}),
-          // Re-checked after the run exists, so concurrent calls can't overshoot (ADR-0079).
-          ...(story ? { night: { launch: night.launch, ticketIds: night.storyIds } } : {}),
         });
-        if (story) nightStarted += 1;
         log("INFO", "build started on its own", {
           ticket: ticket.key,
           runId: run.id,
@@ -304,88 +253,6 @@ export class BuildDispatcher {
     await this.tracker.updateProject(project.id, {
       lastDispatch: { decision, at: this.now().toISOString() },
     });
-  }
-
-  /**
-   * The project's active night launch and what it used (ADR-0049 "Night budget"), or null when
-   * none covers any story now. A running launch that reached a limit moves to `stopping`; a
-   * stopping one, or one whose stories are all finished, ends with the reason once none of its
-   * agent tasks is in flight, and its unfinished stories are flagged for the morning so they
-   * don't start later as plain Ready tickets. With a launch active: one read and one run list
-   * per story (at most `NIGHT_LIMITS.maxStories`).
-   */
-  private async nightState(projectId: string): Promise<NightState | null> {
-    if (!this.nights) return null;
-    let launch = await this.nights.findActive(projectId);
-    if (!launch) return null;
-    const keys = launch.storyKeys;
-    // One read per story (at most NIGHT_LIMITS.maxStories), not the whole project (AI-315).
-    const stories = (
-      await Promise.all(keys.map((key) => this.tracker.getTicketByKey(projectId, key)))
-    ).filter((t): t is Ticket => t !== null);
-    const runs = (
-      await Promise.all(stories.map((t) => this.runStore.listForTicket(projectId, t.id)))
-    ).flat();
-    const now = this.now();
-    const usage = nightUsage(launch, runs);
-    const limit = nightLimitReached(launch, usage, now);
-    if (limit && launch.status === "running") {
-      launch = await this.moveLaunch(launch, ["running"], { status: "stopping" });
-      log("WARNING", "night launch stopping: limit reached", { launchId: launch.id, limit });
-    }
-    // A story stopped for the night, or skipped because it waits on one, can't finish tonight
-    // (AI-123): with the rest done, the launch ends instead of idling until its stop time.
-    const settled = new Set(launch.stoppedStories.flatMap((s) => [s.key, ...s.skipped]));
-    const finished = stories.every(
-      (t) => t.stage === "done" || t.stage === "cancelled" || settled.has(t.key),
-    );
-    const reason = runs.some((r) => isInFlight(r, now))
-      ? null
-      : nightEndReason(launch, limit, finished);
-    if (reason) {
-      launch = await this.moveLaunch(launch, ["running", "stopping"], {
-        status: "ended",
-        endedAt: now.toISOString(),
-        endReason: reason,
-      });
-      log("INFO", "night launch ended", { launchId: launch.id, reason });
-      if (reason !== "done") await this.flagUnfinished(launch, stories, reason);
-      // Safe if a racing call opens it too: the code host refuses a second PR (AI-124).
-      if (launch.status === "ended") await this.morning?.open(launch);
-    }
-    if (reason === "done") return null;
-    const hold = limit ?? (launch.status !== "running" ? "stopped" : null);
-    return { launch, storyIds: stories.map((t) => t.id), usage, hold };
-  }
-
-  /** A launch transition; when another dispatch call moved it first, the launch as it is now. */
-  private async moveLaunch(
-    launch: NightLaunch,
-    from: NightLaunch["status"][],
-    change: NightLaunchTransition,
-  ): Promise<NightLaunch> {
-    try {
-      return await this.nights!.transition(launch.id, from, change);
-    } catch (err) {
-      if (!(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
-      return (await this.nights!.get(launch.id)) ?? launch;
-    }
-  }
-
-  /** Flags the launch's stories that didn't get through, with why the launch ended. */
-  private async flagUnfinished(
-    launch: NightLaunch,
-    stories: Ticket[],
-    reason: NightEndReason,
-  ): Promise<void> {
-    for (const t of stories) {
-      if (t.needsAttention || (t.stage !== "ready" && t.stage !== "in_progress")) continue;
-      await this.flag(
-        t,
-        `Night launch of ${launch.epicKey} ended before this ticket finished: ${NIGHT_END_TEXT[reason]}. Build it by hand or launch again.`,
-        "night_skipped",
-      );
-    }
   }
 
   /** Tickets in Ready for review (an open PR, by the stage rules) whose PR a build run opened. */

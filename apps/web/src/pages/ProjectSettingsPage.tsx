@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-ro
 import {
   AUTO_PLAN_LIMITS,
   LIVE_WEEKLY_REVIEW_TYPES,
-  MergeMode,
+  MergeModeChoice,
   type Project,
   type WeeklyReviewType,
 } from "@andy/contracts";
@@ -590,7 +590,7 @@ function MergeModePicker({ project }: { project: Project }) {
         disabled={update.isPending}
         onValueChange={(mode) => update.mutate({ mergeMode: mode })}
         className="sm:grid-cols-2 lg:grid-cols-4"
-        options={MergeMode.options.map((mode) => {
+        options={MergeModeChoice.options.map((mode) => {
           const o = MERGE_MODE_OPTIONS[mode];
           return {
             value: mode,

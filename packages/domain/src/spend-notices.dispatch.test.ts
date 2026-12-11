@@ -74,8 +74,6 @@ describe("spend notices at dispatch (route fallback)", () => {
       null,
       null,
       null,
-      null,
-      null,
       routing,
       gate,
     );

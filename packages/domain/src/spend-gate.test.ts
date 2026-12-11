@@ -53,20 +53,7 @@ describe("spend gate at dispatch", () => {
   let projectId: string;
 
   const service = (gate: SpendGate | null) =>
-    new RunService(
-      tracker,
-      runStore,
-      executor,
-      () => NOW,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      routing,
-      gate,
-    );
+    new RunService(tracker, runStore, executor, () => NOW, null, null, null, null, routing, gate);
   const gate = (
     prices: SpendPrices = PRICED,
     caps?: SpendCapsSource,

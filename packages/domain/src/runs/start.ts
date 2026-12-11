@@ -22,7 +22,6 @@ import { requireCan } from "../permissions";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
 import { fixPrompt, type FailedCheck, type FixTarget } from "../ci-fix-runs";
 import { isSyncBranch, syncPrompt, type SyncTarget } from "../sync-runs";
-import { winsNightSlot, type NightSlot } from "../night-budget";
 import {
   STARTABLE_STEPS,
   type StartableStep,
@@ -65,10 +64,6 @@ export abstract class RunStarts extends RunTicketChecks {
    * `runner` (a local runner's claim, ADR-0089): the run is claimed by that runner instead of
    * dispatched to the cloud executor; without it, a ticket that resolves to `local` (or waits for
    * the runner) is refused, so a runner and the cloud executor never both take it.
-   * `night` (the dispatcher's start of a night launch's story, M4.18): the run must also be among
-   * the launch's first `maxRuns` agent tasks, so concurrent dispatches can't overshoot it.
-   * Retries (`retryOf`, the watchdog's) carry no slot on purpose: each story's retries are bounded
-   * by MAX_RUN_ATTEMPTS, and they count toward the launch's usage, so no new story starts after.
    * `byOwner` (`request`, Andy's start): the per-ticket refine, plan and build caps don't apply
    * (ADR-0191: caps bound automatic spend); the dials and spend caps still do.
    */
@@ -80,7 +75,6 @@ export abstract class RunStarts extends RunTicketChecks {
     opts: {
       avoidOverlap?: boolean;
       runner?: Runner;
-      night?: NightSlot;
       fallback?: RouteFallback;
       byOwner?: boolean;
     } = {},
@@ -174,7 +168,6 @@ export abstract class RunStarts extends RunTicketChecks {
       // start or the dispatcher's after a flag), so no start repeats a failure blind.
       retryOf ?? (await this.lastFailed(projectId, ticketId, startable)),
     );
-    const baseBranch = await this.baseBranchFor(startable, projectId, ticket, retryOf, opts);
     const run = await this.runs.create({
       projectId,
       ticketId,
@@ -191,7 +184,6 @@ export abstract class RunStarts extends RunTicketChecks {
       planPolicy: startable === "plan" ? project.planApproval : null,
       touches,
       reservedAdr,
-      baseBranch,
       localRun: opts.runner
         ? {
             runnerId: opts.runner.id,
@@ -236,24 +228,6 @@ export abstract class RunStarts extends RunTicketChecks {
         `global cap: ${cap}`,
       ]);
     }
-    if (opts.night) {
-      const ids = opts.night.ticketIds;
-      const storyRuns = (
-        await Promise.all(ids.map((id) => this.runs.listForTicket(projectId, id)))
-      ).flat();
-      if (!winsNightSlot(opts.night, storyRuns, run.id)) {
-        await this.fail(run.id, "the night launch's max agent tasks was reached at the same time");
-        throw new DomainError(
-          "run_limit",
-          `${ticket.key}: its night launch is at max agent tasks`,
-          [
-            `launch: ${opts.night.launch.id}`,
-            `max agent tasks: ${opts.night.launch.budget.maxRuns}`,
-          ],
-        );
-      }
-    }
-
     const started = retryOf
       ? `Retrying the ${startable} task (attempt ${run.attempt} of ${MAX_RUN_ATTEMPTS})`
       : `Started a ${startable} task (${run.route.model})${skippedNote(resolved)}`;

@@ -291,10 +291,7 @@ export abstract class RunReports extends RunWatchdog {
     else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
     // AI-383: a rejected draft flags the epic, so Andy sees it was lost (the comment says why).
     else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done, error);
-    else if (done.step === "build" && status === "failed") {
-      await this.flagTicket(done, error);
-      await this.stopForTheNight(done, `its build was rejected: ${error ?? "no reason recorded"}`);
-    }
+    else if (done.step === "build" && status === "failed") await this.flagTicket(done, error);
     // A plan waits for Andy (ADR-0050): the ticket is flagged and nothing starts. A rejected
     // plan result is flagged at once, like a rejected build.
     // ADR-0177: a rejected plan result keeps its reason; a plan waiting for approval has none.

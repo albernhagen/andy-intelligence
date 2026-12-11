@@ -63,8 +63,6 @@ describe("quota-aware route fallback at dispatch", () => {
       null,
       null,
       null,
-      null,
-      null,
       routing,
       new SpendGate(ledger, prices, caps, () => NOW),
     );

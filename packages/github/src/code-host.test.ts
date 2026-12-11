@@ -869,46 +869,6 @@ describe("GitHubCodeHost", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
-    it("GivenAnEpicBranch_WhenCreated_ThenTheRefIsMadeAtTheSha", async () => {
-      const post = vi.fn((_init?: RequestInit) => json(201, { ref: "refs/heads/epic/AI-84" }));
-      const fetch = fakeGitHub({ ...installed, [`POST ${R}/git/refs`]: post });
-      expect(
-        await host(fetch).createBranch("albernhagen/andy-intelligence", "epic/AI-84", SHA),
-      ).toBe("created");
-      expect(JSON.parse(String(post.mock.calls[0]![0]!.body))).toEqual({
-        ref: "refs/heads/epic/AI-84",
-        sha: SHA,
-      });
-    });
-
-    it("GivenTheBranchExists_WhenCreated_ThenExistsAndOtherRefusalsThrow", async () => {
-      const exists = fakeGitHub({
-        ...installed,
-        [`POST ${R}/git/refs`]: () => json(422, { message: "Reference already exists" }),
-      });
-      expect(
-        await host(exists).createBranch("albernhagen/andy-intelligence", "epic/AI-84", SHA),
-      ).toBe("exists");
-      const bad = fakeGitHub({
-        ...installed,
-        [`POST ${R}/git/refs`]: () => json(422, { message: "Object does not exist" }),
-      });
-      await expect(
-        host(bad).createBranch("albernhagen/andy-intelligence", "epic/AI-84", SHA),
-      ).rejects.toThrow(/Object does not exist/);
-    });
-
-    it.each(["main", "agent/AI-1/run", "epic/AI-84/x", "epic/ai-84"])(
-      "GivenTheBranch%s_WhenCreated_ThenRefusedWithoutCallingGitHub",
-      async (branch) => {
-        const fetch = fakeGitHub(installed);
-        await expect(
-          host(fetch).createBranch("albernhagen/andy-intelligence", branch, SHA),
-        ).rejects.toThrow(/only epic/);
-        expect(fetch).not.toHaveBeenCalled();
-      },
-    );
-
     it("GivenAReleaseTag_WhenCreated_ThenATagRefAtTheShaAndExistsWhenThere", async () => {
       const post = vi.fn((_init?: RequestInit) => json(201, { ref: "refs/tags/v1.3.0" }));
       const fetch = fakeGitHub({ ...installed, [`POST ${R}/git/refs`]: post });
@@ -975,60 +935,6 @@ describe("GitHubCodeHost", () => {
         expect(fetch).not.toHaveBeenCalled();
       },
     );
-
-    it("GivenAnEpicBranch_WhenTheMorningPrOpens_ThenItTargetsTheBaseAndReturnsThePr", async () => {
-      const post = vi.fn((_init?: RequestInit) =>
-        json(201, { number: 900, html_url: "https://github.com/a/b/pull/900" }),
-      );
-      const fetch = fakeGitHub({ ...installed, [`POST ${R}/pulls`]: post });
-      const pr = { head: "epic/AI-84", base: "main", title: "AI-84: X (overnight)", body: "b" };
-      expect(await host(fetch).openEpicPullRequest("albernhagen/andy-intelligence", pr)).toEqual({
-        number: 900,
-        url: "https://github.com/a/b/pull/900",
-      });
-      expect(JSON.parse(String(post.mock.calls[0]![0]!.body))).toEqual(pr);
-    });
-
-    it("GivenAnOpenPrForTheHeadAlready_WhenTheMorningPrOpens_ThenExists", async () => {
-      const fetch = fakeGitHub({
-        ...installed,
-        [`POST ${R}/pulls`]: () =>
-          json(422, { message: "A pull request already exists for albernhagen:epic/AI-84." }),
-      });
-      const pr = { head: "epic/AI-84", base: "main", title: "t", body: "b" };
-      expect(await host(fetch).openEpicPullRequest("albernhagen/andy-intelligence", pr)).toBe(
-        "exists",
-      );
-    });
-
-    it.each(["main", "agent/AI-1/run", "epic/AI-84/x"])(
-      "GivenTheHead%s_WhenAMorningPrOrDeleteIsAsked_ThenRefusedWithoutCallingGitHub",
-      async (branch) => {
-        const fetch = fakeGitHub(installed);
-        const pr = { head: branch, base: "main", title: "t", body: "b" };
-        await expect(
-          host(fetch).openEpicPullRequest("albernhagen/andy-intelligence", pr),
-        ).rejects.toThrow(/only epic/);
-        await expect(
-          host(fetch).deleteEpicBranch("albernhagen/andy-intelligence", branch),
-        ).rejects.toThrow(/only epic/);
-        expect(fetch).not.toHaveBeenCalled();
-      },
-    );
-
-    it("GivenAnEpicBranch_WhenDeleted_ThenItsRefGoesAndAMissingOneIsFine", async () => {
-      const del = vi.fn(() => new Response(null, { status: 204 }));
-      const fetch = fakeGitHub({ ...installed, [`DELETE ${R}/git/refs/heads/epic/AI-84`]: del });
-      await host(fetch).deleteEpicBranch("albernhagen/andy-intelligence", "epic/AI-84");
-      expect(del).toHaveBeenCalledTimes(1);
-      const gone = fakeGitHub({
-        ...installed,
-        [`DELETE ${R}/git/refs/heads/epic/AI-84`]: () => json(404, { message: "Not Found" }),
-      });
-      await expect(
-        host(gone).deleteEpicBranch("albernhagen/andy-intelligence", "epic/AI-84"),
-      ).resolves.toBeUndefined();
-    });
 
     it("GivenAnUnknownRef_WhenAskedIfTheHeadContainsMain_ThenNull", async () => {
       const fetch = fakeGitHub({

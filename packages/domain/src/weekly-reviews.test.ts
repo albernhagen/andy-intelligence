@@ -111,13 +111,10 @@ describe("weekly system reviews (AI-588)", () => {
       null,
       null,
       null,
-      null,
-      null,
       null, // routing
       null, // spend gate
       null, // project tasks
       null, // digest summaries
-      null, // epic mode
       null, // epic tasks
       null, // verify results
       undefined, // model catalog

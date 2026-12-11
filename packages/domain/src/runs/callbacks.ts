@@ -77,7 +77,6 @@ export abstract class RunCallbacks extends RunAgentTasks {
           : run.step === "fix" && run.fixRun
             ? { pullRequest: run.fixRun.number, headSha: run.fixRun.headSha }
             : null,
-      baseBranch: run.step === "build" ? run.baseBranch : null,
       billingType,
       maxBudgetUsd,
       packages: await this.packagesFor(run),
@@ -118,7 +117,6 @@ export abstract class RunCallbacks extends RunAgentTasks {
         run.step === "fix" && c.pullRequest !== null
           ? { pullRequest: c.pullRequest, headSha: c.baseSha }
           : null,
-      baseBranch: null,
       billingType,
       maxBudgetUsd,
       packages: [],

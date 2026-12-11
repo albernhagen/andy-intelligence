@@ -16,7 +16,7 @@
 //   `head_sha` and `tooling_files` (JSON array).
 //   sync, fix and publish also take DELETED: the NUL-separated paths the agent deleted (AI-652).
 //   publish env: PATCH, PROFILE, CODEOWNERS (path or empty), RUN_ID, BRANCH, REPO, BASE (the PR's
-//   target: DEFAULT_BRANCH or the launch's `epic/<KEY>`, AI-122), DEFAULT_BRANCH, PROJECT_ID,
+//   target: DEFAULT_BRANCH), DEFAULT_BRANCH, PROJECT_ID,
 //   TICKET_KEY, TICKET_TITLE, MODEL, REPORT (the agent's report JSON), CONTROL_PLANE_URL,
 //   ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN, GITHUB_OUTPUT.
 //   Writes outputs `branch`, `tooling_files` (JSON array) and, when a PR opened, `pull_request`.
@@ -533,21 +533,14 @@ const SYNC_BRANCH =
   /^(agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}|claude\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 const RUN_ID = /^[A-Za-z0-9-]{1,64}$/;
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
-const EPIC_BRANCH = /^epic\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$/;
-const TICKET_KEY = /^[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$/;
 
 /**
- * Whether the PR may target `base` (AI-122): the default branch, or a night launch's
- * `epic/<KEY>` in the ticket's own project (the control plane sets it, the context job checks
- * it). Anything else is refused, whatever the workflow passed.
+ * Whether the PR may target `base`: only the default branch (AI-769 removed `epic/<KEY>` bases).
+ * Anything else is refused, whatever the workflow passed.
  */
-export function baseAllowed({ base, defaultBranch, ticketKey }) {
+export function baseAllowed({ base, defaultBranch }) {
   if (typeof base !== "string" || base === "") return false;
-  if (typeof defaultBranch === "string" && defaultBranch !== "" && base === defaultBranch) {
-    return true;
-  }
-  if (!EPIC_BRANCH.test(base) || !TICKET_KEY.test(ticketKey ?? "")) return false;
-  return base.slice("epic/".length).split("-")[0] === ticketKey.split("-")[0];
+  return typeof defaultBranch === "string" && defaultBranch !== "" && base === defaultBranch;
 }
 
 /**
@@ -906,9 +899,7 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
   if (!BRANCH.test(env.BRANCH ?? "")) reasons.push("unexpected branch name");
   if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
   if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
-  if (
-    !baseAllowed({ base: env.BASE, defaultBranch: env.DEFAULT_BRANCH, ticketKey: env.TICKET_KEY })
-  ) {
+  if (!baseAllowed({ base: env.BASE, defaultBranch: env.DEFAULT_BRANCH })) {
     reasons.push("unexpected base branch");
   }
   if (reasons.length > 0) throw new PublishRefused(reasons);

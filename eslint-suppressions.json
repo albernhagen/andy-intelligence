@@ -228,11 +228,6 @@
       "count": 1
     }
   },
-  "apps/api/src/night.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/onboarding.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -420,11 +415,6 @@
   },
   "apps/web/src/components/MilestoneInterview.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/NightLaunch.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     }
   },
@@ -901,11 +891,6 @@
       "count": 1
     }
   },
-  "packages/contracts/src/ports/night.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
   "packages/contracts/src/ports/run-support.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
@@ -968,17 +953,12 @@
       "count": 1
     }
   },
-  "packages/domain/src/build-dispatch.test.ts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "packages/domain/src/build-dispatch.ts": {
     "@typescript-eslint/consistent-type-imports": {
       "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 10
+      "count": 8
     }
   },
   "packages/domain/src/chat-route.ts": {
@@ -1050,11 +1030,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/epic-mode.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/domain/src/epic-rollup.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -1075,7 +1050,7 @@
   },
   "packages/domain/src/gate-service.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/domain/src/gate.ts": {
@@ -1139,34 +1114,9 @@
       "count": 1
     }
   },
-  "packages/domain/src/morning-report.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
   "packages/domain/src/next-actions.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    }
-  },
-  "packages/domain/src/night-branch.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/night-launch.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/night-merge.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/night-merge.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
     }
   },
   "packages/domain/src/notify-email.ts": {
@@ -1394,7 +1344,7 @@
   },
   "packages/github/src/code-host.test.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 25
+      "count": 23
     },
     "max-lines": {
       "count": 1
@@ -1478,22 +1428,12 @@
       "count": 1
     }
   },
-  "packages/store/src/milestone-review-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
   "packages/store/src/milestone-store.ts": {
     "import-x/no-cycle": {
       "count": 1
     }
   },
   "packages/store/src/model-catalog-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/night-launch-store.ts": {
     "import-x/no-cycle": {
       "count": 1
     }

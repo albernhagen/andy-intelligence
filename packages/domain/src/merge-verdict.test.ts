@@ -42,7 +42,7 @@ describe("mergeVerdict", () => {
     });
   });
 
-  it.each<MergeMode | null>([null, "epic", "low-risk"])(
+  it.each<MergeMode | null>([null, "manual", "low-risk"])(
     "GivenOwnerApproval_WhenTheModeIs %s_ThenTheModeAndHighRiskPathsAreWaived",
     (mode) => {
       const v = mergeVerdict(
@@ -157,7 +157,6 @@ describe("mergeVerdict", () => {
   it.each<[MergeMode, "merge" | "wait"]>([
     ["all-clean", "merge"],
     ["low-risk", "merge"],
-    ["epic", "wait"],
     ["manual", "wait"],
   ])("GivenACleanPlainPr_WhenTheModeIs %s_ThenIt %ss", (mode, verdict) => {
     expect(mergeVerdict(clean(), mode).verdict).toBe(verdict);

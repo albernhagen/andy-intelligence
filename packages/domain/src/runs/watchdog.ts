@@ -310,7 +310,6 @@ export abstract class RunWatchdog extends RunCallbacks {
         ? `The platform is at fault (${FAILURE_CAUSE_LABEL[run.failure.cause].toLowerCase()}): starting it again won't help until that is fixed`
         : "Check the task log, then start it again";
     await this.flagNeedsYou(run, `${why} (${run.id}). ${next}`, stored);
-    await this.stopForTheNight(run, why);
     return "flagged";
   }
 

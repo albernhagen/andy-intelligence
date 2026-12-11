@@ -29,7 +29,6 @@ import {
   FirestoreDashboardDayStore,
   FirestoreStageMoveStore,
   FirestorePrOutcomeStore,
-  FirestoreNightLaunchStore,
   FirestoreProjectVersions,
   FirestoreRunStore,
   FirestoreRunnerStore,
@@ -131,7 +130,6 @@ async function main() {
     runs: new FirestoreRunStore(db),
     runners: new FirestoreRunnerStore(db),
     quota: new FirestoreQuotaStore(db),
-    nightLaunches: new FirestoreNightLaunchStore(db),
     projectVersions: new FirestoreProjectVersions(db),
     deployments: new FirestoreDeploymentStore(db),
     // ADR-0270: one health check of each deploy to a project's first environment.

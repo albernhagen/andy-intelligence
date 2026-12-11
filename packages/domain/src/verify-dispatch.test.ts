@@ -296,13 +296,10 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       null,
       null,
       null,
-      null,
-      null,
       null, // routing
       null, // spend gate
       null, // project tasks
       null, // digest summaries
-      null, // epic mode
       null, // epic tasks
       new VerifyResults(tracker, tickets, deployments, () => NOW),
     );

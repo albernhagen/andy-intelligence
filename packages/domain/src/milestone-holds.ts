@@ -9,7 +9,7 @@ import {
 import { milestoneDone, milestoneEpics, milestoneOf, topLevelOf } from "./milestones";
 
 /**
- * The dispatch rule for milestones (ADR-0131, AI-306: M4.36): refine, build and night launch
+ * The dispatch rule for milestones (ADR-0131, AI-306: M4.36): refine and build
  * start a ticket only when its milestone is approved or it has none. A ticket held back stays
  * where it is, with the reason. Fail closed: a milestone that can't be read, or a ticket whose
  * epic chain isn't fully loaded, holds the ticket.

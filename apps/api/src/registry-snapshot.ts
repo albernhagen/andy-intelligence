@@ -35,7 +35,6 @@ export function fullAppDeps(
     configChanges: new contracts.InMemoryConfigChangeStore(),
     reviewFindings: new contracts.InMemoryReviewFindingSource(),
     quota: new contracts.InMemoryQuotaStore(),
-    nightLaunches: new contracts.InMemoryNightLaunchStore(),
     routing: new contracts.InMemoryRoutingConfigStore(),
     milestones: new contracts.InMemoryMilestoneStore(),
     epicBreakdowns: new contracts.InMemoryEpicBreakdownStore(),

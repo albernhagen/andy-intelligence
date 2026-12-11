@@ -5,7 +5,6 @@ import {
   type CodeEventLog,
   type CodeHost,
   type CodeHostEvent,
-  type NightLaunchStore,
   type Project,
   type PullRequest,
   type ReleaseNoteStore,
@@ -15,9 +14,7 @@ import {
 } from "@andy/contracts";
 import {
   type ChecksRunning,
-  EpicMerges,
   effectiveMergeMode,
-  type EpicMode,
   type MergeQueue,
   PrSummaryCards,
   PullRequestGate,
@@ -100,10 +97,6 @@ export interface WebhookDeps {
     check: { headSha: string; pullRequestNumbers: readonly number[]; headBranch?: string | null },
     checksRunning: ChecksRunning | null,
   ) => Promise<void>;
-  /** Night launches: a story PR into its launch's epic branch merges there (AI-124). */
-  nightLaunches?: NightLaunchStore;
-  /** The `epic` merge mode (AI-216); absent: only night launches merge into epic branches. */
-  epicMode?: EpicMode;
   /** Release notes (AI-159): a PR merged into the default branch stores one. Off when unset. */
   releaseNotes?: ReleaseNoteStore;
   /**
@@ -217,15 +210,12 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, { files: deps.codeHost });
   // AI-537: tickets whose merge or close delivery was missed catch up, hourly per project.
   const sweep = new PullRequestSweep(deps.tracker, deps.codeHost, prTickets, now);
-  const epicMerges = new EpicMerges(deps.nightLaunches ?? null, deps.runs, deps.epicMode ?? null);
   const gate = new PullRequestGate(
     deps.codeHost,
     deps.tracker,
     deps.runs,
     deps.tickets,
     now,
-    null,
-    epicMerges,
     deps.reviewFindings ?? null,
     deps.mergeQueue ?? null,
     // A behind PR at the head of the merge queue asks for a sync tick (ADR-0083).
@@ -712,8 +702,6 @@ export const publicRoutes: RouteModule = (app, s) => {
     onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
     onCheckCompleted: (project, check, checksRunning) =>
       s.fixer.checkCompleted(project, check, checksRunning),
-    nightLaunches: s.deps.nightLaunches,
-    epicMode: s.epicMode,
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>
       new SettingsRollout(

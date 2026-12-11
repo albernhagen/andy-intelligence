@@ -7,12 +7,11 @@ import { DomainError } from "./errors";
  */
 
 /** Strictest first: an earlier mode lets fewer PRs merge without Andy. */
-export const MERGE_MODE_ORDER: readonly MergeMode[] = ["manual", "epic", "low-risk", "all-clean"];
+export const MERGE_MODE_ORDER: readonly MergeMode[] = ["manual", "low-risk", "all-clean"];
 
 /** What merges without Andy in each mode, one line each, for the settings page and MCP. */
 export const MERGE_MODE_TEXT: Record<MergeMode, string> = {
   manual: "Nothing merges into the default branch without you.",
-  epic: "A clean ticket in an epic merges into the epic's branch; you merge one PR per epic. Tickets with no epic wait for you.",
   "low-risk":
     "A clean PR merges unless its diff touches the high-risk list; the rest wait for you.",
   "all-clean":

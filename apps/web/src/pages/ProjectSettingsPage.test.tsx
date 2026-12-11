@@ -5,7 +5,7 @@ import {
   DeployKind,
   EnvironmentPolicy,
   ExecutorKind,
-  MergeMode,
+  MergeModeChoice,
   PlanApproval,
   Worker,
 } from "@andy/contracts";
@@ -48,7 +48,7 @@ async function open(h: Harness, name: string) {
 
 const isOn = (el: HTMLElement) => el.getAttribute("aria-checked") === "true";
 
-/** The picked option's name in a radio group, e.g. "Per epic". */
+/** The picked option's name in a radio group, e.g. "Low risk". */
 const picked = (group: HTMLElement) =>
   within(group)
     .getAllByRole("radio")
@@ -245,7 +245,7 @@ describe("project settings page", () => {
       planApproval: "m-and-l",
       autoRefine: false,
       dailyQuestionCap: 7,
-      mergeMode: "epic",
+      mergeMode: "low-risk",
       runsAtOnce: 3,
       paused: true,
       defaultWorker: "ask",
@@ -264,7 +264,7 @@ describe("project settings page", () => {
     expect(picked(automation.getByRole("radiogroup", { name: "Plan approval" }))).toBe(
       "Medium and large",
     );
-    expect(picked(automation.getByRole("radiogroup", { name: "Merge mode" }))).toBe("Per epic");
+    expect(picked(automation.getByRole("radiogroup", { name: "Merge mode" }))).toBe("Low risk");
     expect(automation.getByText(/over MCP it can only be tightened/)).toBeTruthy();
 
     const limits = await open(h, "Limits");
@@ -300,19 +300,18 @@ describe("project settings page", () => {
     expect((await h.tracker.getProject("ops"))?.deployKind).toBe("none");
   });
 
-  it("GivenMergeMode_WhenAndyOpensAutomation_ThenAllFourModesShowWithNameDescriptionAndWhatWaits", async () => {
+  it("GivenMergeMode_WhenAndyOpensAutomation_ThenAllThreeModesShowWithNameDescriptionAndWhatWaits", async () => {
     const h = await withProjects("/p/ai/settings");
     const group = (await open(h, "Automation")).getByRole("radiogroup", { name: "Merge mode" });
 
-    expect(optionNames(group)).toEqual(["Manual", "Per epic", "Low risk", "Merge when green"]);
+    expect(optionNames(group)).toEqual(["Manual", "Low risk", "Merge when green"]);
     const radios = within(group).getAllByRole("radio");
     const YOU_MERGE = [
       "You merge: every PR",
-      "You merge: one PR per epic, and tickets with no epic",
       "You merge: high-risk PRs",
       "You merge: owner-merge files only",
     ];
-    MergeMode.options.forEach((mode, i) => {
+    MergeModeChoice.options.forEach((mode, i) => {
       expect(radios[i]!.textContent).toContain(MERGE_MODE_TEXT[mode]);
       expect(radios[i]!.textContent).toContain(YOU_MERGE[i]);
     });
@@ -323,7 +322,7 @@ describe("project settings page", () => {
   it("GivenEveryPicker_WhenItsSectionOpens_ThenEachOptionHasAPlainNameAndADescription", async () => {
     const h = await withProjects("/p/ai/settings");
     const RAW = new Set<string>([
-      ...MergeMode.options,
+      ...MergeModeChoice.options,
       ...PlanApproval.options,
       ...Worker.options,
       ...ExecutorKind.options,

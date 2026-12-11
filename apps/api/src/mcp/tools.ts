@@ -65,7 +65,6 @@ import type { RefineChatService } from "../refine-chat-service";
 import type { SpendSettingsService } from "../spend";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { NightDeps } from "../night";
 import type { PullRequestMerger } from "../merge";
 import {
   CROSS_PROJECT_TOOLS,
@@ -148,8 +147,6 @@ export interface ToolDeps {
   routing?: RoutingSettings | null;
   /** Milestones (AI-304); absent or null: no milestone tools. Never in an agent's tool list. */
   milestoneService?: MilestoneService | null;
-  /** The night launch step (M4.17); absent or null: no night tools. */
-  night?: NightDeps | null;
   /** Work across projects (AI-198); the app always passes it, unit tests may not. */
   work?: WorkReader;
   /** Local runners (ADR-0089); null without a runner store. MCP lists and revokes them (AI-294, AI-351). */

@@ -21,7 +21,6 @@ import {
   InMemoryProjectLogoStore,
   InMemoryCatchUpLedger,
   InMemoryBaselineConfigStore,
-  InMemoryNightLaunchStore,
   InMemoryReleaseNoteStore,
   InMemoryDigestSummaryStore,
   InMemoryReviewFindingSource,
@@ -72,7 +71,6 @@ export function renderApp(
   const configChanges = new InMemoryConfigChangeStore();
   const autopilotLog = new InMemoryAutopilotLog();
   const baselineConfigs = new InMemoryBaselineConfigStore();
-  const nightLaunches = new InMemoryNightLaunchStore();
   const deployments = new InMemoryDeploymentStore();
   const releaseRequests = new InMemoryReleaseRequestStore();
   const routing = new InMemoryRoutingConfigStore();
@@ -110,7 +108,6 @@ export function renderApp(
     quota,
     runners,
     configChanges,
-    nightLaunches,
     deployments,
     releaseRequests,
     milestones,
@@ -206,7 +203,6 @@ export function renderApp(
     quota,
     codeHost,
     connections,
-    nightLaunches,
     deployments,
     releaseRequests,
     routing,

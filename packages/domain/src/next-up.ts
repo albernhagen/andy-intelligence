@@ -36,7 +36,7 @@ import { isDispatchable } from "./worker";
  * writes nothing. `readySkip` is the dispatcher's own first filter; the rest reuses the pure
  * rules it calls (`mayDispatch`, `blockingRun`, `checkDor`, `unfinishedBlockers`).
  *
- * Not checked here, since each needs reads per ticket or a live call: a night launch's limits,
+ * Not checked here, since each needs reads per ticket or a live call:
  * a plan that awaits Andy or was rejected, and a spend cap (found only when a task starts).
  */
 

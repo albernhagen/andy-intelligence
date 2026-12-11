@@ -18,7 +18,6 @@ import {
   ProjectService,
   RefineDispatcher,
   RunService,
-  EpicMode,
   RunnerService,
   LocalClaims,
   ConfigProposals,
@@ -68,11 +67,6 @@ import {
   wakeAfterRunEnd,
   notifyOnNeedsYou,
   syncEpicStages,
-  NightLaunches,
-  EpicBranches,
-  MorningPullRequests,
-  MorningReports,
-  MorningSteps,
   ProjectReadCache,
   TicketSnapshots,
   VerifyingChecks,
@@ -101,10 +95,8 @@ import {
   DashboardStageMoves,
   PrOutcomes,
   TicketCosts,
-  type EpicBranchOpener,
   AdrNumbers,
   BaselineConfigService,
-  type FlagWhy,
   autopilotDigest,
 } from "@andy/domain";
 import {
@@ -116,10 +108,7 @@ import {
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
   InMemoryStageMoveStore,
-  type EventActor,
-  type NightLaunchStore,
   type Ticket,
-  type WorkTracker,
 } from "@andy/contracts";
 import type { AppDeps } from "./app";
 import type { AuthEnv } from "./auth";
@@ -144,7 +133,6 @@ import { EpicDraftService } from "./epic-draft-service";
 import { RefineChatService } from "./refine-chat-service";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
-import type { NightDeps } from "./night";
 import { measureReads, meterReads } from "./read-meter";
 import { runnerCredentials } from "./runners";
 import { PullRequestMerger } from "./merge";
@@ -184,8 +172,6 @@ export interface Services extends Required<ToolServices> {
   mergeQueue: MergeQueue | null;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
   baselineConfigs: BaselineConfigStore;
-  /** The `epic` merge mode (AI-216): epic branches for builds and the epic PR. */
-  epicMode: EpicMode;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
@@ -268,7 +254,6 @@ export const METERED_READS = {
   taskEvals: ["get", "listRecent"],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
-  nightLaunches: ["get", "listForProject", "findActive"],
   deployments: ["get", "list", "latestGood"],
   releaseRequests: ["get", "list"],
   routing: ["getGlobal", "getProject"],
@@ -512,14 +497,6 @@ export function createServices(raw: AppDeps): Services {
           catalogNow,
         )
       : null;
-  // AI-216: in the `epic` merge mode a child ticket builds on and merges into its epic's branch.
-  const epicMode = new EpicMode(
-    deps.tracker,
-    deps.runs,
-    connection ? new ConnectedCodeHost(connection) : null,
-    github?.publicUrl ?? "",
-    deps.nightLaunches ?? null,
-  );
   // AI-588: weekly system reviews; their tasks start through `runs`, their results land in the
   // system review record. Null without the record's store.
   const weeklyReviews: WeeklyReviewService | null = deps.systemReviews
@@ -554,61 +531,22 @@ export function createServices(raw: AppDeps): Services {
     async (projectId) => runEnded(projectId),
     connection ? new ConnectedCodeHost(connection) : null,
     runnerPresence,
-    deps.nightLaunches ?? null,
-    null,
     deps.routing ?? null,
     spendGate,
     projectTasks,
     summaryResults,
-    epicMode,
     epicTasks,
     verifyResults,
     catalogNow,
     weeklyReviews,
   );
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
-  // AI-124/AI-125: when a launch ends, its morning PR opens (or an empty epic branch goes),
-  // then the morning report goes on the epic, with or without GitHub. One instance for both
-  // places a launch ends: `NightLaunches.end` (stop, stop time) and the build dispatcher (done,
-  // a budget limit). `flag` is looked up when a launch ends: `service` is built further down.
-  const flagger: Pick<TicketService, "flag"> = {
-    flag: (
-      projectId: string,
-      ticketId: string,
-      actor: EventActor,
-      why?: FlagWhy,
-    ): Promise<Ticket> => service.flag(projectId, ticketId, actor, why),
-  };
-  const morning = deps.nightLaunches
-    ? new MorningSteps(
-        connection && deps.github
-          ? new MorningPullRequests(
-              deps.tracker,
-              deps.runs,
-              new ConnectedCodeHost(connection),
-              deps.github.publicUrl,
-              flagger,
-            )
-          : null,
-        new MorningReports(
-          deps.tracker,
-          deps.runs,
-          flagger,
-          deps.github?.publicUrl ?? "",
-          deps.reviewFindings ?? null,
-        ),
-      )
-    : null;
-  // AI-279: with the launch store and the morning steps, dispatch holds a launch's stories at
-  // its budget or once stopped, and ends the launch when its stories finish or a limit is hit.
   const builder = new BuildDispatcher(
     deps.tracker,
     deps.runs,
     runs,
     now,
     deps.quota ?? null,
-    deps.nightLaunches ?? null,
-    morning,
     deps.milestones ?? null,
   );
   // AI-72 (ADR-0083): queued sync runs go first, so open PRs catch up with main before new work.
@@ -838,28 +776,6 @@ export function createServices(raw: AppDeps): Services {
         deps.watchdog?.queue ?? null,
         now,
       )
-    : null;
-
-  // M4.17: the night launch step; absent without a launch store (routes and tools both).
-  const night: NightDeps | null = deps.nightLaunches
-    ? {
-        // AI-122: with GitHub connected, a launch opens its `epic/<KEY>` branch for the stories.
-        nights: new NightLaunches(
-          deps.nightLaunches,
-          deps.tracker,
-          runs,
-          now,
-          undefined,
-          connection ? connectedEpicBranches(connection, deps.tracker, deps.nightLaunches) : null,
-          morning,
-          deps.milestones ?? null,
-        ),
-        store: deps.nightLaunches,
-        tracker: deps.tracker,
-        runs: deps.runs,
-        plans: runs,
-        now,
-      }
     : null;
 
   const projectHost = connection ? new ConnectedCodeHost(connection) : null;
@@ -1317,7 +1233,6 @@ export function createServices(raw: AppDeps): Services {
     deployFixes,
     unownedPrs,
     mergeQueue,
-    epicMode,
     dispatchNext,
     verifyActionsToken:
       github && connection
@@ -1369,7 +1284,6 @@ export function createServices(raw: AppDeps): Services {
     configRevert,
     routing,
     milestoneService,
-    night,
     readCache,
     chat,
     snapshots,
@@ -1547,21 +1461,5 @@ function digestSources(s: Services): DigestSources {
       const state = await s.autopilotLog.get(projectId);
       return autopilotDigest(projectId, state?.actions ?? [], { from, to });
     },
-  };
-}
-
-/**
- * AI-122 epic branches, once GitHub is connected: before setup (or in local dev) a launch opens
- * none and its stories build on the default branch, as `NightLaunch.epicBranch` allows.
- */
-function connectedEpicBranches(
-  connection: GitHubConnection,
-  tracker: WorkTracker,
-  launches: NightLaunchStore,
-): EpicBranchOpener {
-  const branches = new EpicBranches(tracker, new ConnectedCodeHost(connection), launches);
-  return {
-    open: async (projectId, epic) =>
-      (await connection.codeHost()) ? branches.open(projectId, epic) : null,
   };
 }

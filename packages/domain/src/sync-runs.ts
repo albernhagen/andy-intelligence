@@ -110,7 +110,7 @@ export function syncsOfPrInLastDay(runs: readonly Run[], pullRequest: string, no
 /**
  * Head branches a sync run may push to (AI-715): a build's `agent/<KEY>/<run>`, a Claude
  * session's `claude/<name>`, or the agent rules' fallback `<KEY>/<name>`. The executor and its
- * publish script check the same list; anything else (main, `epic/<KEY>`, a release branch) is
+ * publish script check the same list; anything else (main, a release branch) is
  * never pushed.
  */
 export const SYNC_BRANCH =
