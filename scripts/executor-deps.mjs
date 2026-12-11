@@ -9,11 +9,15 @@
 //     OUT (an empty directory). Re-checks every package, then per workspace and kind runs
 //     `pnpm add --lockfile-only` with install scripts and pnpmfile hooks off and a 7-day
 //     release-age cooldown, so pnpm picks the newest version at least 7 days old and no package
-//     code runs. Refuses any change but the named workspaces' package.json and pnpm-lock.yaml,
-//     then copies those files to OUT with the commit they were made on (`base.sha`).
+//     code runs. A workspace dir missing at the base commit is created first with a minimal
+//     package.json (AI-773), if a pnpm-workspace.yaml glob matches it and no part of its path is
+//     a symlink. Refuses any change but the named workspaces' package.json and pnpm-lock.yaml,
+//     then copies those files to OUT with the commit they were made on (`base.sha`) and the dirs
+//     it created (`created.json`).
 //   apply: env PACKAGES, WORKSPACE, IN (the downloaded `add` output), HEAD_SHA (the agent's
 //     checkout). Refuses unless IN was made on HEAD_SHA and holds exactly the expected regular
-//     files, each named package is in its package.json, then copies them into the checkout.
+//     files, each named package is in its package.json, and only the dirs `created.json` names
+//     are missing from the checkout; then creates those and copies the files in.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -116,10 +120,140 @@ export function addCommands(packages, isWorkspace) {
     });
 }
 
+/**
+ * The `packages` globs of a pnpm-workspace.yaml (block or flow list). A small reader, not a YAML
+ * parser: this script runs from a sparse platform checkout with no node_modules.
+ */
+export function workspaceGlobs(text) {
+  const lines = String(text).split("\n");
+  const at = lines.findIndex((l) => /^packages\s*:/.test(l));
+  if (at < 0) return [];
+  const unquote = (s) => s.trim().replace(/^(['"])(.*)\1$/, "$2");
+  const flow = lines[at]
+    .replace(/^packages\s*:/, "")
+    .replace(/\s+#.*$/, "")
+    .trim();
+  if (flow.startsWith("[")) {
+    return flow
+      .replace(/^\[|\]$/g, "")
+      .split(",")
+      .map(unquote)
+      .filter(Boolean);
+  }
+  const globs = [];
+  for (const line of lines.slice(at + 1)) {
+    if (/^[^\s#-]/.test(line)) break; // the next top-level key
+    const item = /^\s*-\s+(.*)$/.exec(line.replace(/\s+#.*$/, ""));
+    if (item) globs.push(unquote(item[1]));
+  }
+  return globs.filter(Boolean);
+}
+
+/** A pnpm workspace glob as a regex: `*` and `?` stay in one path segment, `**` spans any. */
+function globRegex(glob) {
+  const source = glob
+    .replace(/^\.\//, "")
+    .replace(/\/+$/, "")
+    .split("/")
+    .map((seg) =>
+      seg === "**"
+        ? "\0"
+        : seg
+            .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+            .replace(/\*/g, "[^/]*")
+            .replace(/\?/g, "[^/]"),
+    )
+    .join("/")
+    .split("\0/")
+    .join("(?:[^/]+/)*")
+    .split("/\0")
+    .join("(?:/[^/]+)*")
+    .split("\0")
+    .join(".*");
+  return new RegExp(`^${source}$`);
+}
+
+/** True when `dir` matches a positive glob and no `!` glob, as pnpm decides its workspaces. */
+export function matchesWorkspaceGlobs(dir, globs) {
+  const test = (g) => globRegex(g).test(dir);
+  return (
+    globs.some((g) => !g.startsWith("!") && test(g)) &&
+    !globs.some((g) => g.startsWith("!") && test(g.slice(1)))
+  );
+}
+
+/** The record of the workspace dirs `add` created, in its output (AI-773). */
+export const CREATED = "created.json";
+/** The fields a created workspace's package.json may hold once its packages are added. */
+const NEW_MANIFEST_FIELDS = ["name", "private", "dependencies", "devDependencies"];
+
+/** True when anything (a broken symlink too) is at `path`. */
+function present(path) {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Throws unless `rel`, a workspace dir that doesn't exist, may be created: the repo's
+ * pnpm-workspace.yaml has a glob matching it, its folder name is a package name, and every
+ * part of its path that does exist is a real directory (no symlink, so it stays in the repo).
+ */
+function checkNewWorkspace(root, rel) {
+  const glob = rel.includes("/") ? `${rel.slice(0, rel.lastIndexOf("/"))}/*` : rel;
+  const config = join(root, "pnpm-workspace.yaml");
+  if (!present(config) || !lstatSync(config).isFile()) {
+    throw new Error(
+      `${rel} doesn't exist and there's no pnpm-workspace.yaml to make it a workspace; add one with a packages glob such as ${glob} before the build`,
+    );
+  }
+  if (!matchesWorkspaceGlobs(rel, workspaceGlobs(readFileSync(config, "utf8")))) {
+    throw new Error(
+      `${rel} doesn't exist and no pnpm-workspace.yaml packages glob matches it (such as ${glob}); add one before the build`,
+    );
+  }
+  const name = rel.slice(rel.lastIndexOf("/") + 1);
+  if (!NAME.test(name)) {
+    throw new Error(
+      `${rel}: "${name}" isn't an npm package name, so its package.json can't be made`,
+    );
+  }
+  let path = root;
+  for (const part of rel.split("/")) {
+    path = join(path, part);
+    if (!present(path)) break;
+    const shown = relative(root, path);
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) throw new Error(`${rel}: ${shown} is a symlink`);
+    if (!stat.isDirectory()) throw new Error(`${rel}: ${shown} isn't a directory`);
+  }
+}
+
+/** Throws unless a created workspace's manifest holds only its name, `private` and packages. */
+function checkNewManifest(dir, rel) {
+  const file = manifestOf(rel);
+  const manifest = JSON.parse(readFileSync(join(dir, file), "utf8"));
+  const extra = Object.keys(manifest ?? {}).filter((k) => !NEW_MANIFEST_FIELDS.includes(k));
+  if (extra.length > 0) {
+    throw new Error(`${file} has fields a new workspace may not: ${extra.join(", ")}`);
+  }
+  if (manifest.name !== rel.slice(rel.lastIndexOf("/") + 1) || manifest.private !== true) {
+    throw new Error(`${file} isn't the minimal manifest of a new workspace`);
+  }
+}
+
 /** Throws unless `rel` is a real directory inside `root` holding a package.json (no symlinks). */
 function checkWorkspaceDir(root, rel) {
   const dir = join(root, rel);
-  const real = realpathSync(dir);
+  let real;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    throw new Error(`${rel} doesn't exist`);
+  }
   const inside = relative(realpathSync(root), real);
   if (inside.startsWith("..") || inside.split(sep).includes("..")) {
     throw new Error(`${rel} is outside the repo`);
@@ -242,7 +376,13 @@ export function checkLockfileSources(dir) {
 
 export function add({ packagesJson, workspace, out, run = runPnpm, pnpmVersion }) {
   const packages = parsePackages(packagesJson);
-  for (const p of packages) checkWorkspaceDir(workspace, p.workspace);
+  const dirs = [...new Set(packages.map((p) => p.workspace))].sort();
+  // AI-773: a workspace dir missing at the base commit is created here, before pnpm runs.
+  const created = dirs.filter((dir) => !present(join(workspace, dir)));
+  for (const dir of dirs) {
+    if (created.includes(dir)) checkNewWorkspace(workspace, dir);
+    else checkWorkspaceDir(workspace, dir);
+  }
   const isWorkspace = existsSync(join(workspace, "pnpm-workspace.yaml"));
   // No model credential or token exists in this job; the env is still kept to what pnpm needs.
   const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", CI: "true" };
@@ -250,6 +390,15 @@ export function add({ packagesJson, workspace, out, run = runPnpm, pnpmVersion }
     pnpmVersion ?? execFileSync("pnpm", ["--version"], { cwd: workspace, env, encoding: "utf8" }),
   );
   checkNoCooldownExemptions(workspace);
+  for (const dir of created) {
+    mkdirSync(join(workspace, dir), { recursive: true });
+    const name = dir.slice(dir.lastIndexOf("/") + 1);
+    writeFileSync(
+      join(workspace, manifestOf(dir)),
+      `${JSON.stringify({ name, private: true }, null, 2)}\n`,
+      { flag: "wx" },
+    );
+  }
   for (const args of addCommands(packages, isWorkspace)) {
     process.stdout.write(`pnpm ${args.join(" ")}\n`);
     run(args, { cwd: workspace, env });
@@ -257,6 +406,7 @@ export function add({ packagesJson, workspace, out, run = runPnpm, pnpmVersion }
   const expected = expectedFiles(packages);
   checkFileSet(changedFiles(workspace), expected, "The install", true);
   checkManifests(workspace, packages);
+  for (const dir of created) checkNewManifest(workspace, dir);
   checkLockfileSources(workspace);
   for (const file of expected) {
     mkdirSync(dirname(join(out, file)), { recursive: true });
@@ -264,7 +414,27 @@ export function add({ packagesJson, workspace, out, run = runPnpm, pnpmVersion }
   }
   const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: workspace, encoding: "utf8" });
   writeFileSync(join(out, "base.sha"), sha.trim());
+  writeFileSync(join(out, CREATED), JSON.stringify(created));
   return expected;
+}
+
+/** The dirs `add` recorded as created; throws unless each is a distinct plan workspace. */
+function readCreated(input, packages) {
+  let list;
+  try {
+    list = JSON.parse(readFileSync(join(input, CREATED), "utf8"));
+  } catch {
+    throw new Error(`the resolved packages have no readable ${CREATED}`);
+  }
+  if (!Array.isArray(list)) throw new Error(`${CREATED} isn't a list`);
+  const dirs = new Set(packages.map((p) => p.workspace).filter((w) => w !== "."));
+  for (const dir of list) {
+    if (typeof dir !== "string" || !dirs.has(dir)) {
+      throw new Error(`${String(dir).slice(0, 80)} isn't a workspace the plan names`);
+    }
+  }
+  if (new Set(list).size !== list.length) throw new Error(`${CREATED} names a dir twice`);
+  return list;
 }
 
 export function apply({ packagesJson, workspace, input, headSha }) {
@@ -275,17 +445,32 @@ export function apply({ packagesJson, workspace, input, headSha }) {
       `the packages were resolved on ${made.slice(0, 12)}, the build starts from ${String(headSha).slice(0, 12)}; start the build again`,
     );
   }
+  const created = readCreated(input, packages);
   const expected = expectedFiles(packages);
   const files = filesUnder(input)
-    .filter((f) => f !== "base.sha")
+    .filter((f) => f !== "base.sha" && f !== CREATED)
     .sort();
   checkFileSet(files, expected, "The resolved packages");
   for (const file of files) {
     if (lstatSync(join(input, file)).size > MAX_FILE_BYTES) throw new Error(`${file} is too big`);
   }
   checkManifests(input, packages);
+  for (const dir of created) checkNewManifest(input, dir);
   checkLockfileSources(input);
-  for (const p of packages) checkWorkspaceDir(workspace, p.workspace);
+  // AI-773: only the dirs `add` recorded may be created; every other workspace must exist.
+  for (const dir of [...new Set(packages.map((p) => p.workspace))]) {
+    if (!created.includes(dir)) {
+      checkWorkspaceDir(workspace, dir);
+      continue;
+    }
+    if (present(join(workspace, dir))) {
+      throw new Error(
+        `${dir} already exists in the checkout, but the packages were resolved without it`,
+      );
+    }
+    checkNewWorkspace(workspace, dir);
+  }
+  for (const dir of created) mkdirSync(join(workspace, dir), { recursive: true });
   for (const file of files) copyFileSync(join(input, file), join(workspace, file));
   return files;
 }
