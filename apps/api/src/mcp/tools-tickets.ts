@@ -314,14 +314,6 @@ async function lineFor(
   return ticketStatusLine(ticket, facts, new Date());
 }
 
-/** The plan a flagged ticket waits on, if any: `stale` can only be rejected or re-planned. */
-async function planWaiting(deps: ToolDeps, ticket: Ticket) {
-  const state = await deps.runs.planStateOf(ticket);
-  return state.kind === "awaiting" || state.kind === "stale"
-    ? { state: state.kind, runId: state.run.id, plan: state.run.plan }
-    : null;
-}
-
 /** The inbox in the domain's order (`inboxCards`), one card per ticket. */
 export async function listNeedsMe(deps: ToolDeps) {
   // As the inbox does: reading alerts may start due security bumps (AI-518).
@@ -354,7 +346,6 @@ export async function listNeedsMe(deps: ToolDeps) {
         needsYou: ticket ? await adviceWithLinks(deps, ticket, repos, !!detailed) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),
-        plan: detailed && card.questions.length === 0 ? await planWaiting(deps, ticket) : null,
         ...(ticket
           ? why(card.projectId, { type: "ticket", ticket, openQuestions: card.questions.length })
           : {}),

@@ -28,7 +28,6 @@ import {
   type QuotaClear,
   type QuotaDiscard,
   type QuotaWindow,
-  PlanApproval,
   Run,
   RunExecutor,
   RunStatus,
@@ -280,7 +279,6 @@ export const ProjectPatch = z.strictObject({
   buildEnabled: z.boolean().optional(),
   buildEnabledBy: z.string().max(320).nullable().optional(),
   buildEnabledAt: Timestamp.nullable().optional(),
-  planApproval: PlanApproval.optional(),
   dailyQuestionCap: Project.shape.dailyQuestionCap.unwrap().optional(),
   autoMerge: AutoMerge.optional(),
   /** Null clears it back to the `autoMerge` mapping (a revert of the first change). */
@@ -317,7 +315,6 @@ export const ProjectSettings = ProjectPatch.pick({
   systemReviews: true,
   autoBuild: true,
   buildEnabled: true,
-  planApproval: true,
   dailyQuestionCap: true,
   autoMerge: true,
   mergeMode: true,
@@ -528,8 +525,6 @@ export const NewRun = Run.pick({
   maxTurns: true,
   attempt: true,
   retryOf: true,
-  planRunId: true,
-  planPolicy: true,
   touches: true,
   reservedAdr: true,
   syncRun: true,
@@ -568,7 +563,6 @@ export const RunPatch = Run.pick({
   toolingFiles: true,
   neededPackages: true,
   pushGrantedAt: true,
-  planDecision: true,
   outcome: true,
   wouldAutoMerge: true,
   verification: true,
@@ -614,8 +608,7 @@ export interface RunStore {
   ): Promise<{ runs: Run[]; complete: boolean }>;
   /**
    * Applies the patch atomically, only if the run's status is one of `from` and, for a patch
-   * that sets `planDecision`, the run has none yet, and for one that sets `mergeAttemptedSha`, it
-   * isn't already that value; `conflict` otherwise, `not_found` when there
+   * that sets `mergeAttemptedSha`, it isn't already that value; `conflict` otherwise, `not_found` when there
    * is no such run.
    */
   update(runId: string, patch: RunPatch, from: readonly RunStatus[]): Promise<Run>;

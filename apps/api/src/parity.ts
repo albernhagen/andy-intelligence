@@ -69,11 +69,6 @@ export const PARITY: readonly ParityEntry[] = [
     note: "Only the web route carries Andy's approval, which waives what the merge mode keeps for him (ADR-0157); merge_pr follows the mode, since coordinator sessions call it with Andy's MCP grant.",
   },
   {
-    action: "Approve or reject an agent's plan",
-    routes: [`POST ${T}/runs/:runId/plan-decision`],
-    tools: ["approve_plan", "reject_plan"],
-  },
-  {
     action: "Architecture foundation: read what the repo has, open the PR (AI-494)",
     routes: [`GET ${P}/architecture`, `POST ${P}/architecture`],
     tools: ["architecture_status", "seed_architecture"],
@@ -327,7 +322,6 @@ export const PARITY: readonly ParityEntry[] = [
       "mergeMode",
       "milestonesInOrder",
       "paused",
-      "planApproval",
       "runsAtOnce",
       "spendCaps",
     ],

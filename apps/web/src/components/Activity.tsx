@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Run, Ticket, TicketEvent } from "@andy/contracts";
 import { actorLabel } from "@andy/domain";
 import { Markdown } from "@/components/Markdown";
-import { RunItem, StartRuns, latestPlanId } from "@/components/Runs";
+import { RunItem, StartRuns } from "@/components/Runs";
 import { useUnsavedDraft } from "@/components/InlineEdit";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/Status";
@@ -27,7 +27,6 @@ export function Activity(props: {
   runs: Run[];
 }) {
   const path = { projectId: props.projectId, ticketId: props.ticketId };
-  const planId = latestPlanId(props.runs);
   const comment = useAddComment(path);
   const [body, setBody] = useState("");
   useUnsavedDraft(body.trim() !== "");
@@ -41,13 +40,7 @@ export function Activity(props: {
       <ol className="ml-1 space-y-3 border-l border-border py-1">
         {timeline(props.events, props.runs).map((item) =>
           item.kind === "run" ? (
-            <RunItem
-              key={item.run.id}
-              run={item.run}
-              path={path}
-              decidable={item.run.id === planId}
-              ticket={props.ticket}
-            />
+            <RunItem key={item.run.id} run={item.run} ticket={props.ticket} />
           ) : (
             <EventItem key={item.event.id} event={item.event} />
           ),

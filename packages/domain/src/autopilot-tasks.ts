@@ -164,7 +164,7 @@ export function failedTask(ticket: Ticket): RunNeedsYouReason | null {
   if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
   const r = ticket.needsYouReason;
   if (r?.kind !== "task_failed" || r.failure?.platform) return null;
-  if (r.step !== "refine" && r.step !== "plan" && r.step !== "build") return null;
+  if (r.step !== "refine" && r.step !== "build") return null;
   return r;
 }
 

@@ -84,7 +84,6 @@ describe("get_project_settings", () => {
     expect((await ctx.rest("/api/projects/ai", { buildEnabled: true })).status).toBe(200);
     await ctx.tracker.updateProject("ai", {
       autoBuild: true,
-      planApproval: "m-and-l",
       autoRefine: false,
       autopilot: true,
       dailyQuestionCap: 7,
@@ -124,7 +123,6 @@ describe("get_project_settings", () => {
       autoPlan: true,
       autoPlanHold: null,
       systemReviews: { architecture: true, design: true, product: true },
-      planApproval: "m-and-l",
       autoRefine: false,
       dailyQuestionCap: 7,
       mergeMode: "low-risk",
@@ -667,13 +665,14 @@ describe("set_setting: one tool for every setting (AI-780)", () => {
     const ctx = await setup();
     const res = await ctx.call("set_setting", {
       project: "AI",
-      setting: "planApproval",
-      value: "some",
+      setting: "mergeMode",
+      value: "epic",
     });
     expect(res.isError).toBe(true);
-    expect(res.text).toContain("invalid value for planApproval");
-    expect(res.text).toContain("valid values: none, m-and-l or all.");
-    expect((await ctx.tracker.getProject("ai"))?.planApproval).toBe("none");
+    expect(res.text).toContain("invalid value for mergeMode");
+    expect(res.text).toContain("valid values: Strictest first. manual:");
+    expect(res.text).not.toContain("epic:");
+    expect((await ctx.tracker.getProject("ai"))?.mergeMode).toBe("all-clean");
   });
 
   it("GivenAProjectSettingWithoutAProjectOrAGlobalOneWithOne_WhenSet_ThenRefused", async () => {

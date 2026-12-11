@@ -34,4 +34,3 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - AI-766: after merge, apply `infra/control-plane` (adds the model refresh job and its service account; removes the model check job, its account and the unused subscription token secret), then deploy: runbook `model-refresh.md`.
 - AI-575: after merge, apply `infra/control-plane` (3 to add), then [run Deploy control plane](https://github.com/albernhagen/andy-intelligence/actions/workflows/deploy.yml).
 - What's new: `release-note` as a required check.
-- AI-129: M4.23: First overnight run trial: which epic and budget (question in its ticket body); after the first managed project.

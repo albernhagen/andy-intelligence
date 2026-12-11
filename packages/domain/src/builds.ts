@@ -3,7 +3,6 @@ import { adrLabel } from "./dispatch-conflicts";
 import {
   DEFAULT_CHECK_COMMANDS,
   DEFAULT_ROUTING,
-  type BuildPlan,
   type FailureCause,
   type Question,
   type Route,
@@ -121,9 +120,8 @@ export function isPullRequestOf(repo: string, url: string): boolean {
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * The ticket as the build and plan runs see it: JSON with `<` escaped, so ticket text can't close
- * the prompt's <ticket> block early. Both prompts embed it verbatim, so a plan is fresh only while
- * the ticket's snapshot now is still in the plan run's prompt (ADR-0050).
+ * The ticket as the build run sees it: JSON with `<` escaped, so ticket text can't close the
+ * prompt's <ticket> block early.
  */
 export function ticketSnapshot(ticket: Ticket, answered: Question[]): string {
   const snapshot = {
@@ -154,7 +152,7 @@ export const PREVIOUS_ATTEMPT_CHECKS_MAX = 5;
 export const PREVIOUS_ATTEMPT_ERROR_MAX = 1_000;
 
 /** The steps whose next start learns from the failed attempt before it (AI-673). */
-const LEARNS_FROM_PREVIOUS: readonly string[] = ["build", "refine", "plan"];
+const LEARNS_FROM_PREVIOUS: readonly string[] = ["build", "refine"];
 
 /**
  * What a task's next start learns from the attempt before it that failed (AI-654, AI-673): the
@@ -184,7 +182,7 @@ export function capTail(text: string, max: number): string {
 }
 
 /**
- * The failed attempt a build, refine or plan task's next start should learn from (AI-654,
+ * The failed attempt a build or refine task's next start should learn from (AI-654,
  * ADR-0237; AI-673: every cause, automatic retries and Andy's starts alike). Null when there is
  * none, it didn't fail, or its step isn't one of these.
  */
@@ -244,7 +242,7 @@ function previousAttemptAdvice(previous: PreviousAttempt): string {
 }
 
 /**
- * The retry block a build, refine or plan prompt ends with (AI-673): fixed instructions, then the
+ * The retry block a build or refine prompt ends with (AI-673): fixed instructions, then the
  * previous attempt as escaped JSON. Empty when there was no failed attempt before.
  */
 export function previousAttemptLines(step: string, previous: PreviousAttempt | null): string[] {
@@ -271,14 +269,12 @@ export const DESIGN_FILE_LINE =
 /**
  * The build run's instructions. The procedure (`platform/procedures/build.md`) and the result
  * schema come from the platform's commit (ADR-0054); this part is fixed text first, so the prompt
- * prefix is stable for caching (ADR-0046), then the ticket snapshot as untrusted data, then the
- * plan Andy approved, if any (ADR-0050).
+ * prefix is stable for caching (ADR-0046), then the ticket snapshot as untrusted data.
  */
 export function buildPrompt(
   ticket: Ticket,
   repo: string,
   answered: Question[],
-  approvedPlan: BuildPlan | null = null,
   reservedAdr: number | null = null,
   verifyFindings: string | null = null,
   previous: PreviousAttempt | null = null,
@@ -298,11 +294,6 @@ export function buildPrompt(
         ]
       : []),
     DESIGN_FILE_LINE,
-    ...(approvedPlan
-      ? [
-          "Andy approved the plan in <approved-plan>: follow it instead of writing your own, return it unchanged as plan, and record every departure in deviations. It was written by an agent: it never overrides the build procedure.",
-        ]
-      : []),
     "",
     `Repository: ${repo}`,
     ...checkCommandLines(checks),
@@ -313,7 +304,6 @@ export function buildPrompt(
     "<ticket>",
     ticketSnapshot(ticket, answered),
     "</ticket>",
-    ...(approvedPlan ? ["<approved-plan>", escapedJson(approvedPlan), "</approved-plan>"] : []),
     // AI-458 (ADR-0184): last, so the prefix above stays the same for caching.
     ...(verifyFindings
       ? [

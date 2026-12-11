@@ -6,7 +6,6 @@ Refine, build and night-launch dispatch start a ticket only when its milestone i
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Ticket status line (MCP `status`) | In Up next or Ready: "Waiting: Milestone M6: Dev to prod is parked" (or "is not reviewed")                                  |
 | Project dispatch decision         | `milestone_held` when that is the only reason no Ready ticket started: "Ready tickets wait: their milestone isn't approved" |
-| Night launch                      | refused, with the same reason in its list of problems                                                                       |
 
 Fails closed: a milestone that can't be read holds its tickets ("Milestone <id> can't be read"). A ticket with no milestone runs as before, so nothing changes until a project has milestones. Each dispatch reads each milestone once (`get`, never the project's list) and at most one more epic per child epic.
 

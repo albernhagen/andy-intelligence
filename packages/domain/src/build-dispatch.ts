@@ -2,7 +2,6 @@ import {
   ProviderKey,
   type DispatchDecision,
   type DispatchIdleReason,
-  type PlanApproval,
   type Project,
   type QuotaLevel,
   type QuotaStore,
@@ -18,19 +17,13 @@ import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
 import { mayDispatch, waitsForSlot, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
-import { MAX_PLAN_RUNS_PER_TICKET, planRequired } from "./plans";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
-import { blockersDoneAt, replanNote, staleBlocker, writtenPlan } from "./replan";
 import type { RouteFallback, RunService } from "./runs";
 import { ACTIONS_ROUTE, type DispatchRoute } from "./executor";
 import { readySkip } from "./next-up";
 import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
-
-/** What the dispatcher starts for a ticket; `replanFor` names the blocker that made its plan stale. */
-type Start = { step: "build"; replanFor: null } | { step: "plan"; replanFor: string };
-const BUILD: Start = { step: "build", replanFor: null };
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "build-dispatch", ...fields }));
@@ -49,11 +42,7 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  * A Ready ticket waits when it isn't an epic, assigned to Andy (`overrides.assignee: "me"`), archived or flagged Needs-you, meets the Definition of Ready,
  * has every `blockedBy` ticket Done and is under its build-run cap. A ticket whose `touches`
  * overlap a build run in flight in the project is skipped for the next one in rank order
- * (ADR-0080); with nothing else started, the decision is `touches_overlap`. With plan approval
- * (ADR-0050), a ticket whose plan awaits Andy, is still being planned or was rejected waits for
- * Andy (only he re-plans a rejected plan); one that needs a plan gets a plan run first.
- * A plan written before a `blockedBy` ticket reached Done is re-run before the build, whatever
- * the policy (M4.6: just-in-time re-planning); the new plan then waits for Andy like any other.
+ * (ADR-0080); with nothing else started, the decision is `touches_overlap`.
  */
 export class BuildDispatcher {
   constructor(
@@ -180,10 +169,9 @@ export class BuildDispatcher {
         });
         continue;
       }
-      const start = await this.waiting(ticket, project.planApproval);
-      if (!start) continue;
+      if (!(await this.waiting(ticket))) continue;
       try {
-        const run = await this.runs.start(projectId, ticket.id, start.step, undefined, {
+        const run = await this.runs.start(projectId, ticket.id, "build", undefined, {
           avoidOverlap: true,
           fallback,
           ...(local ? { runner: route.runner } : {}),
@@ -193,9 +181,7 @@ export class BuildDispatcher {
           runId: run.id,
           step: run.step,
           local,
-          ...(start.replanFor ? { reason: "plan_stale", blocker: start.replanFor } : {}),
         });
-        if (start.replanFor) await this.noteReplan(ticket, start.replanFor);
         // A claim hands the runner one run; it claims again when it has a free slot.
         if (local) return run;
         first ??= run;
@@ -310,11 +296,11 @@ export class BuildDispatcher {
     return subscriptionQuotaLevels(this.quota, routing, this.now());
   }
 
-  /** What to start for a waiting ticket, or null when it doesn't wait. */
-  private async waiting(ticket: Ticket, policy: PlanApproval): Promise<Start | null> {
+  /** Whether a Ready ticket waits for a build now. */
+  private async waiting(ticket: Ticket): Promise<boolean> {
     const open = await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" });
-    if (!checkDor(ticket, open.length).met) return null;
-    if (unfinishedBlockers(ticket, await this.runs.blockerStages(ticket)).length > 0) return null;
+    if (!checkDor(ticket, open.length).met) return false;
+    if (unfinishedBlockers(ticket, await this.runs.blockerStages(ticket)).length > 0) return false;
     const builds = (await this.runStore.listForTicket(ticket.projectId, ticket.id)).filter(
       (r) => r.step === "build" && wasDispatched(r),
     );
@@ -322,58 +308,6 @@ export class BuildDispatcher {
       await this.flag(
         ticket,
         `Build ran ${builds.length} times without a merged change. Read the last task's reason, then start it again from the ticket (your own start isn't capped) or send it back to refine.`,
-        "build_cap",
-      );
-      return null;
-    }
-    return this.planAllows(ticket, policy);
-  }
-
-  /**
-   * What the ticket's plan lets start now: a build (`RunService.start` turns it into a plan run
-   * when the policy needs one), a plan re-run for a plan older than a blocker's Done, or nothing.
-   */
-  private async planAllows(ticket: Ticket, policy: PlanApproval): Promise<Start | null> {
-    const plan = await this.runs.planStateOf(ticket, undefined, policy);
-    let stale: string | null = null;
-    if (ticket.blockedBy.length > 0 && writtenPlan(plan)) {
-      try {
-        stale = staleBlocker(plan, await blockersDoneAt(this.tracker, ticket));
-      } catch (err) {
-        // Freshness unknown: skip the ticket this time rather than build on a stale plan.
-        log("WARNING", "build waits: blocker Done times unreadable", {
-          ticket: ticket.key,
-          error: String(err),
-        });
-        return null;
-      }
-    }
-    if (stale) return (await this.underPlanCap(ticket)) ? { step: "plan", replanFor: stale } : null;
-    if (plan.kind === "approved") return BUILD;
-    if (plan.kind === "awaiting" || plan.kind === "planning") return null;
-    if (!planRequired(policy, ticket)) return BUILD;
-    if (plan.kind === "rejected") return null;
-    return (await this.underPlanCap(ticket)) ? BUILD : null;
-  }
-
-  /** The timeline line for a re-plan; best-effort, as the plan run has already started. */
-  private async noteReplan(ticket: Ticket, blocker: string): Promise<void> {
-    try {
-      await this.tracker.addComment(ticket.projectId, ticket.id, replanNote(blocker), "system");
-    } catch (err) {
-      log("WARNING", "re-plan note not written", { ticket: ticket.key, error: String(err) });
-    }
-  }
-
-  /** Under MAX_PLAN_RUNS_PER_TICKET; a ticket at the cap is flagged. */
-  private async underPlanCap(ticket: Ticket): Promise<boolean> {
-    const plans = (await this.runStore.listForTicket(ticket.projectId, ticket.id)).filter(
-      (r) => r.step === "plan" && wasDispatched(r),
-    );
-    if (plans.length >= MAX_PLAN_RUNS_PER_TICKET) {
-      await this.flag(
-        ticket,
-        `Plan ran ${plans.length} times without an approved plan. Start it again from the ticket (your own start isn't capped), or set the project's plan approval to none.`,
         "build_cap",
       );
       return false;

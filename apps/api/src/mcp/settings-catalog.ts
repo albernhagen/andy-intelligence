@@ -12,7 +12,6 @@ import {
   ExecutorKind,
   LIVE_WEEKLY_REVIEW_TYPES,
   MergeModeChoice,
-  PlanApproval,
   Project,
   ProjectAutonomy,
   ProjectSpendCaps,
@@ -230,11 +229,6 @@ export const SETTINGS = {
     "milestonesInOrder",
     onOff("only the first approved milestone not done (and tickets with none) start."),
     "Milestones in order (default off).",
-  ),
-  planApproval: field(
-    "planApproval",
-    PlanApproval.describe("none, m-and-l or all."),
-    "Which tickets need Andy's approval of a read-only plan before their build.",
   ),
   dailyQuestionCap: field(
     "dailyQuestionCap",

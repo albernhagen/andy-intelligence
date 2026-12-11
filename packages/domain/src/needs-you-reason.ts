@@ -160,9 +160,10 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     headline: "Questions wait for your answer",
     nextStep: "Answer them on the ticket or in the inbox.",
   },
+  // History only (AI-769: ticket plans were removed): a flag stored before still reads.
   plan_review: {
-    headline: "A plan waits for your approval",
-    nextStep: "Approve or reject the plan on the ticket.",
+    headline: "A plan waited for your approval",
+    nextStep: "Plans were removed: start the build, which plans itself first.",
   },
   not_ready: {
     headline: "The ticket isn't ready to build",
@@ -233,9 +234,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     headline: "Its PR couldn't merge",
     nextStep: "Read the note, then merge again once the PR is clean, or merge it yourself.",
   },
+  // History only (AI-769).
   plan_rejected: {
     headline: "You rejected its plan",
-    nextStep: "Start the plan task again, or take the ticket over.",
+    nextStep:
+      "Plans were removed: start the build, which plans itself first, or take the ticket over.",
   },
   epic_sync: {
     headline: "The epic's stage couldn't follow its tickets",
@@ -424,7 +427,7 @@ export const EPIC_FIXUP_RUNBOOK =
  * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`).
  */
 export type NeedsYouAction =
-  | { kind: "start"; step: "refine" | "plan" | "build"; label: string }
+  | { kind: "start"; step: "refine" | "build"; label: string }
   | { kind: "move"; to: "done"; label: string }
   | { kind: "link"; label: string; url: string }
   | { kind: "task"; label: string; runId: string }
@@ -449,7 +452,7 @@ export interface CauseRule {
     | { kind: "ask" }
     | { kind: "pr" }
     | { kind: "move" }
-    | { kind: "start"; step: "refine" | "plan" | "build"; label: string }
+    | { kind: "start"; step: "refine" | "build"; label: string }
     | { kind: "settings"; label: string; section: "models" }
     | { kind: "link"; label: string; url: string }
     | { kind: "refine_chat"; label: string };
@@ -469,7 +472,11 @@ export interface CauseRule {
  */
 export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   questions: { action: { kind: "ask" }, restart: "none", group: "decide" },
-  plan_review: { action: { kind: "ask" }, restart: "none", group: "decide" },
+  plan_review: {
+    action: { kind: "start", step: "build", label: "Start build" },
+    restart: "helps",
+    group: "act",
+  },
   // Refine said it has nothing more to ask: another refine run learns nothing new.
   not_ready: {
     action: { kind: "refine_chat", label: "Refine with Claude" },
@@ -517,7 +524,7 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   merge_hold: { action: { kind: "pr" }, restart: "none", group: "merge" },
   merge_failed: { action: { kind: "pr" }, restart: "none", group: "act" },
   plan_rejected: {
-    action: { kind: "start", step: "plan", label: "Start plan task again" },
+    action: { kind: "start", step: "build", label: "Start build" },
     restart: "helps",
     group: "act",
   },
@@ -573,11 +580,11 @@ export const RUN_RESTART: Record<RunNeedsYouReason["kind"], RestartHelps> = {
   task_lost: "helps",
 };
 
-const isStartable = (step: RunStep | null): step is "refine" | "plan" | "build" =>
-  step === "refine" || step === "plan" || step === "build";
+const isStartable = (step: RunStep | null): step is "refine" | "build" =>
+  step === "refine" || step === "build";
 
 /**
- * The one primary action for the advice (AI-533), or null: open questions and a waiting plan are
+ * The one primary action for the advice (AI-533), or null: open questions are
  * their own ask, and a cause on the PR has none until its PR is known. `pr`: the ticket's newest
  * linked PR (`linkedPullRequest`). The web box, the inbox and MCP `status` read the same action.
  */

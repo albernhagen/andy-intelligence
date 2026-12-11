@@ -162,7 +162,7 @@ describe("local-runner start", () => {
   });
 
   it("GivenProjectAndLocalSettingsWithHooks_WhenTheAgentRuns_ThenNoneLoad", async () => {
-    const t = task("plan");
+    const t = task("refine");
     const { done } = loop({ tasks: [t] });
     expect(await done).toBe("idle");
 

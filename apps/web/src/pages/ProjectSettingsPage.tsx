@@ -47,7 +47,6 @@ import {
   DEPLOY_KIND_OPTIONS,
   ENVIRONMENT_OPTIONS,
   MERGE_MODE_OPTIONS,
-  PLAN_APPROVAL_OPTIONS,
   SETTING_LABELS,
 } from "@/lib/settings-labels";
 import {
@@ -211,7 +210,6 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
             <AutoCatchUpSwitch project={project} />
             <AutopilotSwitch project={project} />
             <MilestonesInOrderSwitch project={project} />
-            <PlanApprovalPicker project={project} />
             {LIVE_WEEKLY_REVIEW_TYPES.map((type) => (
               <WeeklyReviewSwitch key={type} project={project} type={type} />
             ))}
@@ -503,22 +501,6 @@ function MilestonesInOrderSwitch({ project }: { project: Project }) {
       checked={project.milestonesInOrder}
       disabled={update.isPending}
       onCheckedChange={(milestonesInOrder) => update.mutate({ milestonesInOrder })}
-      state={update}
-    />
-  );
-}
-
-/** Which tickets wait for Andy to approve a read-only plan before their build (ADR-0050). */
-function PlanApprovalPicker({ project }: { project: Project }) {
-  const update = useUpdateProject(project.id);
-  return (
-    <PickerRow
-      label={SETTING_LABELS.planApproval}
-      description="Which tickets wait for you to approve a read-only plan before their build."
-      value={project.planApproval}
-      options={PLAN_APPROVAL_OPTIONS}
-      disabled={update.isPending}
-      onValueChange={(planApproval) => update.mutate({ planApproval })}
       state={update}
     />
   );

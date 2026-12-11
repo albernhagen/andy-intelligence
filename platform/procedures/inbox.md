@@ -30,12 +30,9 @@ Procedure for a harness connected to the `andy-intelligence` MCP server (ADR-003
    | "skip"                                 | Go to the next item, leaving this one open                                                                  |
    | "stop"                                 | Go to step 6                                                                                                |
 
-5. For a card with a `plan`: show it, then:
-   - `state: "awaiting"`: Andy approves → `approve_plan`; rejects with a reason → `reject_plan`.
-   - `state: "stale"`: approving is refused. Andy can reject it with a reason, or start `build` again to re-plan.
-   - No questions and no plan: say it's flagged and give the link `https://ai.andybernhagen.com/p/<project>/t/<KEY>` to open.
+5. For a card with no questions: say it's flagged and give the link `https://ai.andybernhagen.com/p/<project>/t/<KEY>` to open.
 6. After each card, call `status` for the ticket and report where it ended, using its `statusLine.text` and stage (for example "Ready", "still waiting", "Building"). At the end, give one line per ticket touched.
 
 ## Tools
 
-`list_needs_me`, `answer_question`, `approve_plan`, `reject_plan`, `status`. Edits Andy asks for along the way: `edit_ticket`, `comment_ticket`, `set_ticket_parent`, `reorder_ticket`.
+`list_needs_me`, `answer_question`, `status`. Edits Andy asks for along the way: `edit_ticket`, `comment_ticket`, `set_ticket_parent`, `reorder_ticket`.

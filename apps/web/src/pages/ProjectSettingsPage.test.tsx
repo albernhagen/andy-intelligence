@@ -6,7 +6,6 @@ import {
   EnvironmentPolicy,
   ExecutorKind,
   MergeModeChoice,
-  PlanApproval,
   Worker,
 } from "@andy/contracts";
 import {
@@ -135,7 +134,6 @@ describe("project settings page", () => {
 
     const automation = await open(h, "Automation");
     expect(automation.getByRole("radiogroup", { name: "Merge mode" })).toBeTruthy();
-    expect(automation.getByRole("radiogroup", { name: "Plan approval" })).toBeTruthy();
     for (const name of ["Auto-refine", "Builds", "Auto-build"])
       expect(automation.getByRole("switch", { name })).toBeTruthy();
 
@@ -242,7 +240,6 @@ describe("project settings page", () => {
       buildEnabledBy: "andy@example.com",
       buildEnabledAt: "2026-11-08T12:00:00.000Z",
       autoBuild: true,
-      planApproval: "m-and-l",
       autoRefine: false,
       dailyQuestionCap: 7,
       mergeMode: "low-risk",
@@ -261,9 +258,6 @@ describe("project settings page", () => {
     expect(automation.getByText(/\(on since /)).toBeTruthy();
     expect(isOn(automation.getByRole("switch", { name: "Auto-build" }))).toBe(true);
     expect(isOn(automation.getByRole("switch", { name: "Auto-refine" }))).toBe(false);
-    expect(picked(automation.getByRole("radiogroup", { name: "Plan approval" }))).toBe(
-      "Medium and large",
-    );
     expect(picked(automation.getByRole("radiogroup", { name: "Merge mode" }))).toBe("Low risk");
     expect(automation.getByText(/over MCP it can only be tightened/)).toBeTruthy();
 
@@ -323,7 +317,6 @@ describe("project settings page", () => {
     const h = await withProjects("/p/ai/settings");
     const RAW = new Set<string>([
       ...MergeModeChoice.options,
-      ...PlanApproval.options,
       ...Worker.options,
       ...ExecutorKind.options,
       ...EnvironmentPolicy.options,
@@ -344,11 +337,7 @@ describe("project settings page", () => {
       }
     };
     check(groups);
-    expect(groups.find((x) => x.name === "Plan approval")?.names).toEqual([
-      "Never",
-      "Medium and large",
-      "Every ticket",
-    ]);
+    expect(groups.find((x) => x.name === "Plan approval")).toBeUndefined();
 
     const defaults = (await open(h, "Defaults"))
       .getAllByRole("radiogroup")
@@ -483,15 +472,6 @@ describe("project settings page", () => {
   it("GivenAProject_WhenAndyChangesSettings_ThenEachSavesThroughThePatchAndShowsTheSavedValue", async () => {
     const h = await withProjects("/p/ai/settings");
 
-    const automation = await open(h, "Automation");
-    await h.user.click(automation.getByRole("radio", { name: /^Every ticket/ }));
-    await waitFor(async () => expect((await h.tracker.getProject("ai"))?.planApproval).toBe("all"));
-    await waitFor(() =>
-      expect(picked(automation.getByRole("radiogroup", { name: "Plan approval" }))).toBe(
-        "Every ticket",
-      ),
-    );
-
     const defaults = await open(h, "Defaults");
     await h.user.click(defaults.getByRole("radio", { name: /^Dev and prod/ }));
     await waitFor(async () =>
@@ -513,7 +493,6 @@ describe("project settings page", () => {
 
     // The other project is untouched.
     expect(await h.tracker.getProject("ops")).toMatchObject({
-      planApproval: "none",
       paused: false,
       runsAtOnce: 2,
       environments: "prod-only",

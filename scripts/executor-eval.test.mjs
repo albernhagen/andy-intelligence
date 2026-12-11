@@ -56,7 +56,7 @@ describe("executor context step: eval tasks (AI-700)", () => {
       build({ eval: { baseSha: `${sha("a")}\nmain` } }),
       build({ eval: { baseSha: sha("A") } }),
       build({ eval: {} }),
-      build({ step: "plan", branch: null, eval: { baseSha: sha("a") } }),
+      build({ step: "ideate", branch: null, eval: { baseSha: sha("a") } }),
       build({ eval: { baseSha: sha("a") }, baseBranch: "epic/AI-1" }),
       // A fix replays the PR head it names, nothing else.
       build({

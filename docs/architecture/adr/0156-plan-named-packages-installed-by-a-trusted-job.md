@@ -1,6 +1,6 @@
 ---
 title: Plan-named packages installed by a trusted job before the build
-status: accepted (Andy, 2026-11-25; AI-386)
+status: accepted (Andy, 2026-11-25; AI-386); amended by 0285 (no plan step: a build that needs packages stops and Andy adds them; the deps job is dormant)
 date: 2026-11-25
 amends: 0072 (a build can now get new dependencies), 0050 (a plan names packages), 0063 (agent PRs carry dependency changes)
 ---

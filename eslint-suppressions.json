@@ -19,11 +19,6 @@
       "count": 1
     }
   },
-  "apps/api/src/build-flow.test.ts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "apps/api/src/chat-service.ts": {
     "@typescript-eslint/require-await": {
       "count": 1
@@ -1134,11 +1129,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/plans.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
-    }
-  },
   "packages/domain/src/project-versions.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -1239,11 +1229,6 @@
   "packages/domain/src/runs/result-checks.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
-    }
-  },
-  "packages/domain/src/runs/start.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
     }
   },
   "packages/domain/src/runs/watchdog.ts": {

@@ -27,11 +27,10 @@ describe("plain writing (AI-686)", () => {
   });
 
   it("GivenEveryAgentStepPrompt_WhenRead_ThenItPutsTheRuleInItsPrompt", () => {
-    // Agent steps whose output a person reads: build (PR description), plan, refine, fix, sync,
+    // Agent steps whose output a person reads: build (PR description), refine, fix, sync,
     // plan-epic and the daily digest summary.
     for (const file of [
       "builds.ts",
-      "plans.ts",
       "runs/refine-prompt.ts",
       "ci-fix-runs.ts",
       "sync-runs.ts",

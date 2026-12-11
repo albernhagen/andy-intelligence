@@ -256,10 +256,10 @@ describe("needsYouAction (AI-533)", () => {
       needsYouReason: { kind: "system", cause, note, at: AT },
     })!;
 
-  it("GivenEveryCauseButQuestionsAndPlans_WhenAPrIsKnown_ThenEachHasOnePrimaryAction", () => {
+  it("GivenEveryCauseButQuestions_WhenAPrIsKnown_ThenEachHasOnePrimaryAction", () => {
     for (const cause of NeedsYouCause.options) {
       const action = needsYouAction(flagged(cause), PR);
-      if (cause === "questions" || cause === "plan_review") expect(action).toBeNull();
+      if (cause === "questions") expect(action).toBeNull();
       else expect(action?.label.length, cause).toBeGreaterThan(0);
     }
   });
@@ -381,7 +381,8 @@ describe("needsYouAction (AI-533)", () => {
       section: "models",
     });
     expect(needsYouAction(flagged("epic_sync"), null)).toMatchObject({ kind: "link" });
-    expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "plan" });
+    // Old plan flags (history only, AI-769) now offer a build.
+    expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "build" });
   });
 
   it("GivenQuestionsAPrCauseOrAFailedTask_WhenAskedWhetherTheBoxLeads_ThenOnlyWithAnAction", () => {

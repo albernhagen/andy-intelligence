@@ -115,7 +115,6 @@ describe("quota-aware route fallback at dispatch", () => {
       buildEnabled: true,
       autoBuild: true,
       autoRefine: false,
-      planApproval: "all",
     });
   });
 

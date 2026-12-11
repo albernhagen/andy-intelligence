@@ -2,7 +2,6 @@ import { z } from "zod";
 import { BRIEF_DRAFT_LIMITS, FetchHost } from "./brief-draft";
 import { Effort, Id, RunStep, Timestamp } from "./common";
 import { CheckCommands } from "./check-commands";
-import { PACKAGE_LIMITS, PlanPackage } from "./packages";
 import { JUDGE_MODEL_ID } from "./task-evals";
 import { VerifyTarget } from "./verify";
 
@@ -192,11 +191,6 @@ export const RunContextResponse = z.object({
   billingType: z.enum(["subscription", "pay_per_use"]).optional(),
   /** A pay_per_use task's budget in USD (its spend reservation); null or absent otherwise. */
   maxBudgetUsd: z.number().positive().nullable().optional(),
-  /**
-   * AI-386: a build's packages from its approved plan, which the executor's trusted `deps` job
-   * installs before the agent (ADR-0156). Absent or empty: nothing to add.
-   */
-  packages: z.array(PlanPackage).max(PACKAGE_LIMITS.maxPackages).optional(),
   /** A verify task's deployed URL and commit (AI-188: M6.7); null or absent for other steps. */
   verify: VerifyTarget.nullable().optional(),
   /** A draft-brief task's fetchable hosts (AI-412, ADR-0167); absent or empty otherwise. */

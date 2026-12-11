@@ -55,7 +55,6 @@ const project = {
   runsAtOnce: 2,
   defaultWorker: "agent" as const,
   executor: "actions" as const,
-  planApproval: "none" as const,
   autoBuildMaxSize: null as Size | null,
 };
 
@@ -195,12 +194,6 @@ describe("nextUp", () => {
     );
     const r = nextUp(input({ tickets: [ticket(1)], ticketRuns: new Map([["t1", builds]]) }));
     expect(r.items[0]!.reason).toMatch(/^Build ran \d+ times without a merged change/);
-  });
-
-  it("GivenPlanApprovalForAll_WhenDryRun_ThenTheItemSaysAPlanRunComesFirst", () => {
-    const r = nextUp(input({ project: { ...project, planApproval: "all" }, tickets: [ticket(1)] }));
-    expect(r.items[0]).toMatchObject({ status: "starts_now" });
-    expect(r.items[0]!.reason).toMatch(/^Starts with a plan run/);
   });
 
   it.each([

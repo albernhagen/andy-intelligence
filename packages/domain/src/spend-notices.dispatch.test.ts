@@ -140,7 +140,6 @@ describe("spend notices at dispatch (route fallback)", () => {
       buildEnabled: true,
       autoBuild: true,
       autoRefine: false,
-      planApproval: "all",
     });
   });
 

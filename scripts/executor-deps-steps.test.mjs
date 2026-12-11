@@ -67,7 +67,7 @@ describe("executor context step: plan packages (AI-386)", () => {
   });
 
   it("GivenPackagesOnAStepOtherThanBuild_WhenTheContextIsRead_ThenTheRunStops", () => {
-    const r = runContext(build({ step: "plan", branch: null, packages: [zod] }));
+    const r = runContext(build({ step: "refine", branch: null, packages: [zod] }));
     expect(r.status).not.toBe(0);
   });
 });

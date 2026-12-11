@@ -75,7 +75,7 @@ describe("a claude-api agent task", () => {
 
   const service = (gate: SpendGate | null) =>
     new RunService(tracker, runStore, executor, () => NOW, null, null, null, null, routing, gate);
-  const startPlan = async (runs: RunService) => {
+  const startTicketBuild = async (runs: RunService) => {
     const t = await tracker.createTicket(
       projectId,
       {
@@ -105,7 +105,7 @@ describe("a claude-api agent task", () => {
     executor = new WorkflowExecutor(new InMemoryCodeHost([REPO]));
     ledger = new InMemorySpendLedger();
     projectId = (await tracker.createProject({ name: "AI", key: "AI", repos: [REPO.fullName] })).id;
-    await tracker.updateProject(projectId, { buildEnabled: true, planApproval: "all" });
+    await tracker.updateProject(projectId, { buildEnabled: true });
     const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
     providers["claude-api"].enabled = true;
     const onApi = Object.fromEntries(Object.keys(tiers).map((k) => [k, [API]])) as typeof tiers;
@@ -125,7 +125,9 @@ describe("a claude-api agent task", () => {
 
   it("GivenAClaudeApiRoute_WhenATaskStarts_ThenItIsDispatchedPayPerUseWithItsBudget", async () => {
     const start = vi.spyOn(executor, "start");
-    const run = await startPlan(service(new SpendGate(ledger, PRICED, undefined, () => NOW)));
+    const run = await startTicketBuild(
+      service(new SpendGate(ledger, PRICED, undefined, () => NOW)),
+    );
     expect(run.route).toEqual(API);
     expect(start.mock.calls[0]![0]).toMatchObject({
       billingType: "pay_per_use",
@@ -135,14 +137,15 @@ describe("a claude-api agent task", () => {
 
   it("GivenAReservedClaudeApiTask_WhenItReadsItsContext_ThenItGetsPayPerUseAndItsBudgetInUsd", async () => {
     const runs = service(new SpendGate(ledger, PRICED, undefined, () => NOW));
-    const run = await startPlan(runs);
+    const run = await startTicketBuild(runs);
     const context = await runs.context(run.id, run.executor!);
-    expect(context).toMatchObject({ billingType: "pay_per_use", maxBudgetUsd: 2 });
+    // $2 reserved, less one $0.25 helper call for the build's sandbox check.
+    expect(context).toMatchObject({ billingType: "pay_per_use", maxBudgetUsd: 1.75 });
   });
 
   it("GivenAClaudeApiTaskWhoseReservationIsGone_WhenItReadsItsContext_ThenItIsRefusedAndNotStarted", async () => {
     const runs = service(new SpendGate(ledger, PRICED, undefined, () => NOW));
-    const run = await startPlan(runs);
+    const run = await startTicketBuild(runs);
     await ledger.release(run.id, NOW.toISOString());
     await expect(runs.context(run.id, run.executor!)).rejects.toMatchObject({ code: "spend_cap" });
     expect((await runStore.get(run.id))!.startedAt).toBeNull();
@@ -182,8 +185,7 @@ describe("a claude-api agent task", () => {
 
   describe("the executor's helper calls", () => {
     const startBuild = async (runs: RunService) => {
-      await tracker.updateProject(projectId, { planApproval: "none" });
-      const run = await startPlan(runs);
+      const run = await startTicketBuild(runs);
       expect(run.step).toBe("build");
       return run;
     };
@@ -251,7 +253,7 @@ describe("a claude-api agent task", () => {
 
   it("GivenNoPriceForClaudeApi_WhenATaskStarts_ThenItIsRefused", async () => {
     await expect(
-      startPlan(
+      startTicketBuild(
         service(
           new SpendGate(
             ledger,
@@ -267,7 +269,7 @@ describe("a claude-api agent task", () => {
   it("GivenASubscriptionTask_WhenItReadsItsContext_ThenItHasNoBudget", async () => {
     routing = new InMemoryRoutingConfigStore(() => NOW);
     const runs = service(new SpendGate(ledger, PRICED, undefined, () => NOW));
-    const run = await startPlan(runs);
+    const run = await startTicketBuild(runs);
     const context = await runs.context(run.id, run.executor!);
     expect(context).toMatchObject({ billingType: "subscription", maxBudgetUsd: null });
   });

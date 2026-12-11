@@ -25,7 +25,6 @@ import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
 import { routeTakes, resolveExecutor, type DispatchRoute } from "./executor";
 import { epicOf, withEpicOverrides } from "./overrides";
-import { planRequired } from "./plans";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import { isDispatchable } from "./worker";
@@ -36,8 +35,7 @@ import { isDispatchable } from "./worker";
  * writes nothing. `readySkip` is the dispatcher's own first filter; the rest reuses the pure
  * rules it calls (`mayDispatch`, `blockingRun`, `checkDor`, `unfinishedBlockers`).
  *
- * Not checked here, since each needs reads per ticket or a live call:
- * a plan that awaits Andy or was rejected, and a spend cap (found only when a task starts).
+ * Not checked here, since it needs a live call: a spend cap (found only when a task starts).
  */
 
 /** Why the dispatcher passes over a Ready ticket before any read (`BuildDispatcher.dispatch`). */
@@ -55,7 +53,6 @@ export type DispatchProject = Pick<
   | "runsAtOnce"
   | "defaultWorker"
   | "executor"
-  | "planApproval"
   | "autoBuildMaxSize"
 >;
 
@@ -187,7 +184,7 @@ export function nextUp(input: NextUpInput): NextUp {
       items.push({ ...label(ticket), status: "skipped", reason: why });
       continue;
     }
-    const note = noteFor(ticket, project, input.ticketRuns);
+    const note = noteFor(ticket, input.ticketRuns);
     if (verdict !== "start") {
       items.push({ ...label(ticket), status: "next", reason: note });
       continue;
@@ -212,18 +209,10 @@ export function nextUp(input: NextUpInput): NextUp {
  * when it changed in the window (no reads per ticket here), so for the rest the build-run cap is
  * unchecked. The dispatcher flags a ticket at that cap Needs-you on its first refusal.
  */
-function noteFor(
-  ticket: Ticket,
-  project: DispatchProject,
-  ticketRuns: ReadonlyMap<string, readonly Run[]>,
-): string | null {
-  const notes = [
-    planRequired(project.planApproval, ticket)
-      ? "Starts with a plan run (plan approval is on), unless an approved plan exists"
-      : null,
-    ticketRuns.has(ticket.id) ? null : "Build-run cap not checked: its agent tasks weren't read",
-  ].filter((n): n is string => n !== null);
-  return notes.length ? notes.join("; ") : null;
+function noteFor(ticket: Ticket, ticketRuns: ReadonlyMap<string, readonly Run[]>): string | null {
+  return ticketRuns.has(ticket.id)
+    ? null
+    : "Build-run cap not checked: its agent tasks weren't read";
 }
 
 /** Why nothing starts on its own before any cap is asked, or null when dispatch runs. */

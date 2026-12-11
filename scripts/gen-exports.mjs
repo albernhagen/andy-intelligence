@@ -23,7 +23,7 @@ export const BARRELS = {
   "packages/contracts/src/fakes": [],
   "packages/contracts/src/ports": [],
   "packages/contracts/src/testing": [],
-  "packages/domain/src": ["config-changes", "errors", "replan", "test-executor"],
+  "packages/domain/src": ["config-changes", "errors", "test-executor"],
   "packages/store/src": [],
 };
 export const GEN_FILE = "exports.gen.ts";
