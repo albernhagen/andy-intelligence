@@ -33,7 +33,7 @@ const aiProviders = () => {
 const save = (overrides: Record<string, unknown> = {}) => ({
   providers: aiProviders(),
   tiers: structuredClone(DEFAULT_ROUTING.tiers),
-  steps: structuredClone(DEFAULT_ROUTING.steps),
+  groups: structuredClone(DEFAULT_ROUTING.groups),
   ifUpdatedAt: null,
   ...overrides,
 });
@@ -94,7 +94,7 @@ describe("routing settings (AI-239)", () => {
     expect(await routing.getProject("web")).toMatchObject({
       scope: "project",
       projectId: "web",
-      steps: DEFAULT_ROUTING.steps,
+      groups: DEFAULT_ROUTING.groups,
     });
     expect(await changes.listForProject("web")).toMatchObject([
       { entity: "routing", reason: "Saved the global defaults when the project was created" },
@@ -170,11 +170,11 @@ describe("routing settings (AI-239)", () => {
 
   it("GivenAnAcceptedSave_WhenSaved_ThenOneConfigChangeNamesWhoAndWhat", async () => {
     const { request, changes } = await setup();
-    const steps = { ...DEFAULT_ROUTING.steps, refine: "cheap" };
+    const groups = { ...DEFAULT_ROUTING.groups, planning: "cheap" };
     const res = await request(
       "PUT",
       "/api/projects/ai/routing",
-      save({ steps, reason: "cheaper" }),
+      save({ groups, reason: "cheaper" }),
     );
     expect(res.status).toBe(200);
     const log = await changes.listForProject("ai");
@@ -185,19 +185,13 @@ describe("routing settings (AI-239)", () => {
       actor: "andy",
       reason: "cheaper",
     });
-    expect(Object.keys(log[0]!.diff)).toEqual([
-      "providers",
-      "tiers",
-      "steps",
-      "modes",
-      "sizeTiers",
-    ]);
+    expect(Object.keys(log[0]!.diff)).toEqual(["providers", "tiers", "groups", "sizeTiers"]);
   });
 
   it("GivenAStaleRead_WhenSaved_ThenConflict", async () => {
     const { request } = await setup();
-    const steps = { ...DEFAULT_ROUTING.steps, refine: "cheap" };
-    expect((await request("PUT", "/api/routing", save({ steps }))).status).toBe(200);
+    const groups = { ...DEFAULT_ROUTING.groups, planning: "cheap" };
+    expect((await request("PUT", "/api/routing", save({ groups }))).status).toBe(200);
     expect((await request("PUT", "/api/routing", save())).status).toBe(409);
   });
 
@@ -241,18 +235,32 @@ describe("routing settings (AI-239)", () => {
     expect((await request("POST", "/api/projects/nope/routing/confirm")).status).toBe(404);
   });
 
-  it("GivenConfirmRoutingOverMcp_WhenCalled_ThenSavedAndTheStepsComeInTwoGroups", async () => {
+  it("GivenConfirmRoutingOverMcp_WhenCalled_ThenSavedAndTheStepsComeInFourGroups", async () => {
     const { call, changes } = await setup();
     const before = await call("get_routing", { project: "ai" });
     expect(before.data.project.config).toBeNull();
-    expect(Object.keys(before.data.project.stepGroups.chat)).toContain("brief-chat");
-    expect(before.data.project.stepGroups.background.build).toBe(DEFAULT_ROUTING.steps.build);
+    expect(Object.keys(before.data.project.stepGroups)).toEqual([
+      "chat",
+      "planning",
+      "building",
+      "reviewing",
+    ]);
+    expect(before.data.project.stepGroups.chat.steps).toContain("refine-chat");
+    expect(before.data.project.stepGroups.building).toEqual({
+      tier: DEFAULT_ROUTING.groups.building,
+      steps: ["build", "sync", "fix"],
+    });
 
     const result = await call("confirm_routing", { project: "ai" });
 
     expect(result.isError).toBe(false);
     expect(result.data).toMatchObject({ confirmed: true, config: { scope: "project" } });
-    expect(Object.keys(result.data.stepGroups)).toEqual(["chat", "background"]);
+    expect(Object.keys(result.data.stepGroups)).toEqual([
+      "chat",
+      "planning",
+      "building",
+      "reviewing",
+    ]);
     expect((await call("get_routing", { project: "ai" })).data.project.config).not.toBeNull();
     expect(await changes.listForProject("ai")).toHaveLength(1);
     const setupRead = await call("project_setup", { project: "ai" });
@@ -298,61 +306,51 @@ describe("routing settings (AI-239)", () => {
     });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("provider claude-api stays on for this project");
-    const step = await call("set_setting", {
-      setting: "stepTier",
-      value: { step: "review", tier: "cheap" },
+    const group = await call("set_setting", {
+      setting: "groupTier",
+      value: { group: "reviewing", tier: "cheap" },
     });
-    expect(step.isError).toBe(false);
-    expect(step.data.steps.review).toBe("cheap");
+    expect(group.isError).toBe(false);
+    expect(group.data.groups.reviewing).toBe("cheap");
   });
 
-  it("GivenAStepSetToAgentOverMcp_WhenTheWebSavesWithoutModes_ThenTheModeStays", async () => {
-    const { call, request } = await setup();
-    const set = await call("set_setting", {
-      project: "ai",
-      setting: "stepMode",
-      value: { step: "brief", mode: "agent" },
-    });
-    expect(set.isError).toBe(false);
-    expect(set.data.modes).toEqual({
-      brief: "agent",
-      plan: "inline",
-      ideate: "inline",
-      refine: "inline",
-      epic: "inline",
-      chat: "inline",
-    });
-    const read = await call("get_routing", { project: "AI" });
-    expect(read.data.project.effective.modes.brief).toBe("agent");
-    const { updatedAt } = set.data as { updatedAt: string };
-    const res = await request("PUT", "/api/projects/ai/routing", save({ ifUpdatedAt: updatedAt }));
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { modes: Record<string, string> }).modes.brief).toBe("agent");
-    const bad = await call("set_setting", {
-      project: "ai",
-      setting: "stepMode",
-      value: { step: "build", mode: "inline" },
-    });
-    expect(bad.isError).toBe(true);
-  });
-
-  it("GivenTheChatSetOverMcp_WhenRead_ThenItsModeAndTierMatchTheWebs", async () => {
+  it("GivenTheRemovedStepSettingsOverMcp_WhenCalled_ThenRefused", async () => {
     const { call } = await setup();
     const mode = await call("set_setting", {
       project: "ai",
       setting: "stepMode",
-      value: { step: "chat", mode: "agent" },
+      value: { step: "brief", mode: "agent" },
     });
-    expect(mode.isError).toBe(false);
-    const tier = await call("set_setting", {
+    expect(mode.isError).toBe(true);
+    const step = await call("set_setting", {
       project: "ai",
       setting: "stepTier",
       value: { step: "chat", tier: "fast" },
     });
+    expect(step.isError).toBe(true);
+    const bad = await call("set_setting", {
+      project: "ai",
+      setting: "groupTier",
+      value: { group: "background", tier: "fast" },
+    });
+    expect(bad.isError).toBe(true);
+  });
+
+  it("GivenTheChatGroupSetOverMcp_WhenRead_ThenTheWebSeesTheSameTier", async () => {
+    const { call, request } = await setup();
+    const tier = await call("set_setting", {
+      project: "ai",
+      setting: "groupTier",
+      value: { group: "chat", tier: "fast" },
+    });
     expect(tier.isError).toBe(false);
     const read = await call("get_routing", { project: "AI" });
-    expect(read.data.project.effective.modes.chat).toBe("agent");
-    expect(read.data.project.effective.steps.chat).toBe("fast");
+    expect(read.data.project.effective.groups.chat).toBe("fast");
+    expect("modes" in read.data.project.effective).toBe(false);
+    const web = (await (await request("GET", "/api/routing?projectId=ai")).json()) as {
+      projects: { effective: { groups: Record<string, string> } }[];
+    };
+    expect(web.projects[0]!.effective.groups.chat).toBe("fast");
   });
 
   it("GivenLSetToFrontierOverMcp_WhenTheWebSavesWithoutSizeTiers_ThenItStays", async () => {
@@ -381,8 +379,8 @@ describe("routing settings (AI-239)", () => {
 
   it("GivenAProjectsFirstRoutingSave_WhenRevertedFromItsSettingsLog_ThenA409SayingWhy", async () => {
     const { request, changes } = await setup();
-    const steps = { ...DEFAULT_ROUTING.steps, refine: "cheap" };
-    await request("PUT", "/api/projects/ai/routing", save({ steps }));
+    const groups = { ...DEFAULT_ROUTING.groups, planning: "cheap" };
+    await request("PUT", "/api/projects/ai/routing", save({ groups }));
     const [change] = await changes.listForProject("ai");
     const res = await request("POST", `/api/projects/ai/config-changes/${change!.id}/revert`);
     expect(res.status).toBe(409);
@@ -394,24 +392,24 @@ describe("routing settings (AI-239)", () => {
     const first = await request(
       "PUT",
       "/api/projects/ai/routing",
-      save({ steps: { ...DEFAULT_ROUTING.steps, refine: "cheap" } }),
+      save({ groups: { ...DEFAULT_ROUTING.groups, planning: "cheap" } }),
     );
     const { updatedAt } = (await first.json()) as { updatedAt: string };
     await request(
       "PUT",
       "/api/projects/ai/routing",
-      save({ steps: { ...DEFAULT_ROUTING.steps, refine: "strong" }, ifUpdatedAt: updatedAt }),
+      save({ groups: { ...DEFAULT_ROUTING.groups, planning: "fast" }, ifUpdatedAt: updatedAt }),
     );
     // By content, not position: two saves in one millisecond tie on time.
     const latest = (await changes.listForProject("ai")).find(
-      (c) => (c.diff.steps as { to: { refine: string } }).to.refine === "strong",
+      (c) => (c.diff.groups as { to: { planning: string } }).to.planning === "fast",
     );
     const res = await request("POST", `/api/projects/ai/config-changes/${latest!.id}/revert`);
     expect(res.status).toBe(200);
     const view = (await (await request("GET", "/api/routing?projectId=ai")).json()) as {
-      projects: { config: { steps: { refine: string } } }[];
+      projects: { config: { groups: { planning: string } } }[];
     };
-    expect(view.projects[0]!.config.steps.refine).toBe("cheap");
+    expect(view.projects[0]!.config.groups.planning).toBe("cheap");
   });
 
   it("GivenGlobalSaves_WhenListedAndRevertedOverRest_ThenTheLogShowsBothAndTheRoutingIsBack", async () => {
@@ -419,7 +417,7 @@ describe("routing settings (AI-239)", () => {
     await request(
       "PUT",
       "/api/routing",
-      save({ steps: { ...DEFAULT_ROUTING.steps, refine: "cheap" } }),
+      save({ groups: { ...DEFAULT_ROUTING.groups, planning: "cheap" } }),
     );
     const listed = await request("GET", "/api/routing/changes");
     expect(listed.status).toBe(200);
@@ -428,8 +426,8 @@ describe("routing settings (AI-239)", () => {
     const res = await request("POST", `/api/routing/changes/${change!.id}/revert`);
     expect(res.status).toBe(200);
     expect(
-      ((await res.json()) as { config: { steps: { refine: string } } }).config.steps.refine,
-    ).toBe("fast");
+      ((await res.json()) as { config: { groups: { planning: string } } }).config.groups.planning,
+    ).toBe("strong");
     const after = (await (await request("GET", "/api/routing/changes")).json()) as unknown[];
     expect(after).toHaveLength(2);
     expect((await request("POST", `/api/routing/changes/${change!.id}/revert`)).status).toBe(409);
@@ -437,13 +435,16 @@ describe("routing settings (AI-239)", () => {
 
   it("GivenGlobalChangesOverMcp_WhenListedAndReverted_ThenBothToolsWork", async () => {
     const { call } = await setup();
-    await call("set_setting", { setting: "stepTier", value: { step: "review", tier: "cheap" } });
+    await call("set_setting", {
+      setting: "groupTier",
+      value: { group: "reviewing", tier: "cheap" },
+    });
     const listed = await call("list_routing_changes");
     expect(listed.isError).toBe(false);
     const id = listed.data.changes[0].id as string;
     const reverted = await call("revert_routing_change", { id });
     expect(reverted.isError).toBe(false);
-    expect(reverted.data.config.steps.review).toBe("fast");
+    expect(reverted.data.config.groups.reviewing).toBe("strong");
     expect(reverted.data.reverted.status).toBe("reverted");
   });
 });

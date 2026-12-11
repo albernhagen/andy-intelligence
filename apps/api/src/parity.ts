@@ -449,7 +449,7 @@ export const PARITY: readonly ParityEntry[] = [
       "list_routing_changes",
       "revert_routing_change",
     ],
-    settings: ["tierRoutes", "providerRouting", "stepTier", "sizeTier", "stepMode"],
+    settings: ["tierRoutes", "providerRouting", "groupTier", "sizeTier"],
   },
   {
     action: "Who am I",

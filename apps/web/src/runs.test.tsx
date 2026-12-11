@@ -44,7 +44,8 @@ describe("runs UI", () => {
     await user.click(await within(section).findByRole("button", { name: "Start refine task" }));
 
     expect(await within(section).findByText("queued")).toBeTruthy();
-    expect(within(section).getByText("sonnet")).toBeTruthy();
+    // AI-777: refine is a planning step, Strong (Opus) by default.
+    expect(within(section).getByText("opus")).toBeTruthy();
     const log = within(section).getByRole("link", { name: "Task log" });
     expect(log.getAttribute("href")).toMatch(
       /^https:\/\/github\.com\/albernhagen\/.+\/actions\/runs\//,

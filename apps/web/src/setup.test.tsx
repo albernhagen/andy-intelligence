@@ -361,12 +361,13 @@ describe("setup path", () => {
 
     const card = within(await screen.findByRole("region", { name: "Model routing" }));
     expect(card.getByText("Step 5 of 9", { exact: false })).toBeTruthy();
-    // Both groups, each step with the tier and first route it runs on.
-    const chat = within(await card.findByRole("group", { name: "Chat in the web app" }));
-    expect(chat.getByText("Brief chat")).toBeTruthy();
+    // AI-777: the four groups, each with its tier and first route, then the steps it covers.
+    const chat = within(await card.findByRole("group", { name: "Chat" }));
+    expect(chat.getByText("Refine chat")).toBeTruthy();
     expect(chat.getByText(/chat is off until it is on/)).toBeTruthy();
-    const background = within(card.getByRole("group", { name: "Background steps" }));
-    expect(background.getByText("Build").parentElement?.textContent).toContain("By ticket size");
+    const building = within(card.getByRole("group", { name: /^Building/ }));
+    expect(building.getByText("Build")).toBeTruthy();
+    expect(building.getByText("By ticket size")).toBeTruthy();
     expect(card.getByRole("link", { name: "Change the routing" }).getAttribute("href")).toBe(
       "/p/trl/settings#models",
     );

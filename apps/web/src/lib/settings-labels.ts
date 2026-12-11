@@ -8,9 +8,7 @@ import type {
   ProviderKey,
   RoutedStep,
   Size,
-  StepMode,
   TierKey,
-  UiStep,
   Worker,
 } from "@andy/contracts";
 import { MERGE_MODE_TEXT, type StepGroup } from "@andy/domain";
@@ -269,61 +267,25 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
   },
 };
 
-/** The two step groups (AI-439): where each runs and what pays for it. */
+/** The four step groups (AI-777): what each covers. Each has one tier on Models. */
 export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   chat: {
-    name: "Chat in the web app",
+    name: "Chat",
     description:
-      "A turn you wait on: one Claude API call, paid per use and held by the spend caps. The model is the tier's first route.",
+      "The chat box and refining a new ticket. One Claude API call per turn, paid per use and held by the spend caps.",
   },
-  background: {
-    name: "Background steps",
+  planning: {
+    name: "Planning",
     description:
-      "Agent tasks on GitHub Actions or the local runner, and jobs nobody waits on. On your subscription by default, held by quota.",
+      "Plan changes, briefs, epic breakdowns and tickets for the next epic; refine in the background.",
   },
-};
-
-/**
- * The UI steps that run inline or as an agent task (AI-531): what each is, and what its agent
- * task does instead of the inline chat.
- */
-export const UI_STEP_LABELS: Record<UiStep, RoutingLabel> = {
-  brief: {
-    name: "Project brief",
-    description:
-      "Inline: chat drafts the brief. Agent: a draft-brief task researches and drafts it.",
+  building: {
+    name: "Building",
+    description: "Build, fix and update from main. By size: the ticket's size picks the tier.",
   },
-  plan: {
-    name: "Project plan",
-    description: "Inline: chat plans the milestones. Agent: a plan-project task drafts them.",
-  },
-  ideate: {
-    name: "Shape an idea",
-    description: "Inline: chat shapes an idea into an epic. Agent: an agent task drafts it.",
-  },
-  refine: {
-    name: "Refine (by hand)",
-    description:
-      "A ticket's Refine. Inline: chat proposes the changes. Agent: a refine task edits it. Auto-refine always runs as an agent.",
-  },
-  epic: {
-    name: "Epic breakdown",
-    description:
-      "Draft tickets, Redraft and Send back. Inline: one Claude turn drafts the epic's tickets. Agent: a plan-epic task drafts them. Auto-plan always runs as an agent.",
-  },
-  chat: {
-    name: "Chat with Andy Intelligence",
-    description:
-      "The chat you open from any item or the project. Inline: one model call answers in seconds. Agent: a read-only task on the repo answers in minutes (Agent isn't built yet, so it turns the chat off).",
-  },
-};
-
-/** Inline or agent, as the Models page's toggle shows them. */
-export const STEP_MODE_LABELS: Record<StepMode, RoutingLabel> = {
-  inline: { name: "Inline", description: "A single Claude call; answers in seconds." },
-  agent: {
-    name: "Agent",
-    description: "An agent task on Actions or the local runner; can read the repo, takes minutes.",
+  reviewing: {
+    name: "Reviewing",
+    description: "PR review, post-deploy checks, the weekly reviews and their summary.",
   },
 };
 

@@ -62,7 +62,7 @@ describe("spend gate at dispatch", () => {
 
   /** Every tier on the paid route, so a build task runs on it. */
   const routePaid = async () => {
-    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
     providers["claude-api"].enabled = true;
     const paidTiers = Object.fromEntries(
       Object.keys(tiers).map((k) => [k, [PAID]]),
@@ -72,8 +72,7 @@ describe("spend gate at dispatch", () => {
       projectId: scope === "global" ? null : projectId,
       providers,
       tiers: paidTiers,
-      steps,
-      modes,
+      groups,
       sizeTiers,
     });
     await routing.put(config("global"), null);
