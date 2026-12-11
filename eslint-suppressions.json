@@ -442,11 +442,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/WhatsNext.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/board/BoardCard.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -638,7 +633,7 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 14
+      "count": 13
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
@@ -768,22 +763,6 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/WhatsNewPage.test.tsx": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 3
-    }
-  },
-  "apps/web/src/pages/WhatsNewPage.tsx": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 10
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "apps/web/src/panel.test.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
@@ -802,7 +781,7 @@
       "count": 1
     },
     "@typescript-eslint/only-throw-error": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/web/src/run-page.test.tsx": {

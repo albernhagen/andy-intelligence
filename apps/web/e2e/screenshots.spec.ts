@@ -106,7 +106,7 @@ test("board: work view chips, Needs you picked", async ({ page }) => {
 });
 
 test("work under All projects, Assigned to agents", async ({ page }) => {
-  await open(page, "/all/work", "Story side panel");
+  await open(page, "/all/board/list", "Story side panel");
   await expect(page).toShowScreen("work-all-projects.png", { fullPage: true });
 });
 
@@ -583,18 +583,6 @@ test("agent task page from the story panel", async ({ page }) => {
 });
 
 /** AI-85: the epic's stories in the panel, on the OPS epic AI-86 seeds (OPS-5). */
-test("what's new: status, then changes by day, one opened", async ({ page }) => {
-  // AI-385: with the handover the page is taller than 800 px; a full-page capture past the
-  // viewport closed the opened row in CI, so the viewport holds the whole page.
-  await page.setViewportSize({ width: 1280, height: 960 });
-  await open(page, "/p/ops/whats-new", "Backups now land in a second region");
-  await expect(page.getByRole("region", { name: "Next up" })).toBeVisible();
-  // The row's start: its centre can be the PR link, which leaves the page.
-  await page.getByText("Backups now land in a second region").click({ position: { x: 8, y: 8 } });
-  await expect(page.getByText("A nightly job copies each snapshot")).toBeVisible();
-  await expect(page).toShowScreen("whats-new.png", { fullPage: true });
-});
-
 test("epic panel: its milestone and status (AI-311)", async ({ page }) => {
   await open(page, "/p/ops/t/OPS-5", "M2: Backups · Parked");
   await page.getByRole("region", { name: "Milestone" }).scrollIntoViewIfNeeded();

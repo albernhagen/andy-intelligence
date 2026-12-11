@@ -88,7 +88,7 @@ async function page(chatModel?: InMemoryChatModel, path = "/p/ai/m/m1") {
     harness.codeHost.files.set(BRIEF_PATH, "# Project brief");
   }
   await harness.router.navigate({ href: path });
-  if (path.endsWith("/roadmap")) await screen.findByText("M1: Summaries", {}, PAGE_LOAD);
+  if (path.endsWith("/board/plan")) await screen.findByText("M1: Summaries", {}, PAGE_LOAD);
   else await screen.findByRole("heading", { name: /^M\d: / }, PAGE_LOAD);
   return harness;
 }
@@ -315,7 +315,7 @@ describe("milestone interview", () => {
 
   it("GivenAnApprovedMilestoneWithNoEpics_ThenTheRoadmapAndItsPageLeadIntoTheInterview", async () => {
     const model = new InMemoryChatModel({ chunks: ["Hi."], usage, toolInput: proposal("E", []) });
-    const harness = await page(model, "/p/ai/roadmap");
+    const harness = await page(model, "/p/ai/board/plan");
     const row = () => document.querySelector('[data-milestone="m1"]') as HTMLElement;
     const lead = await within(row()).findByRole("link", { name: "Interview with Claude" });
     expect(lead.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
@@ -334,7 +334,7 @@ describe("milestone interview", () => {
     await screen.findByRole("region", { name: "Proposal so far" });
     // Under way with a proposal: the step reopens it; the other milestone waits for this one.
     expect(await screen.findByText(/Proposal ready: 1 epic/)).toBeTruthy();
-    await harness.router.navigate({ href: "/p/ai/roadmap" });
+    await harness.router.navigate({ href: "/p/ai/board/plan" });
     const accept = await within(row()).findByRole("link", { name: "Accept the proposal" });
     expect(accept.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
     const other = document.querySelector('[data-milestone="m2"]') as HTMLElement;
@@ -342,7 +342,7 @@ describe("milestone interview", () => {
   });
 
   it("GivenChatOff_ThenTheNextStepSaysWhy_LinksToRouting_AndOffersBreakdown", async () => {
-    await page(undefined, "/p/ai/roadmap");
+    await page(undefined, "/p/ai/board/plan");
     const row = document.querySelector('[data-milestone="m1"]') as HTMLElement;
     expect(await within(row).findByText(/Chat with Claude is off:/)).toBeTruthy();
     expect(
@@ -352,7 +352,7 @@ describe("milestone interview", () => {
 
   it("GivenAMilestoneWithEpics_ThenTheRoadmapAndItsPageStillLinkItsInterview", async () => {
     const model = new InMemoryChatModel({ chunks: ["Hi."], usage, toolInput: proposal("E", []) });
-    const harness = await page(model, "/p/ai/roadmap");
+    const harness = await page(model, "/p/ai/board/plan");
     const epic = await harness.tracker.createTicket(
       "ai",
       { title: "Totals", type: "epic" },
@@ -383,7 +383,7 @@ describe("milestone interview", () => {
 describe("roadmap decision pane (AI-622)", () => {
   it("GivenChatOnAndAnApprovedMilestoneWithNoEpics_WhenItIsPicked_ThenThePaneHoldsItsInterview", async () => {
     const model = new InMemoryChatModel({ chunks: ["Hi."], usage, toolInput: proposal("E", []) });
-    await page(model, "/p/ai/roadmap?sel=m:m1");
+    await page(model, "/p/ai/board/plan?sel=m:m1");
 
     const pane = await screen.findByRole(
       "complementary",
@@ -401,7 +401,7 @@ describe("roadmap decision pane (AI-622)", () => {
   });
 
   it("GivenANotReviewedMilestone_WhenItIsPicked_ThenItsCaseShowsOnce_InThePane_AndNoInterview", async () => {
-    await page(undefined, "/p/ai/roadmap?sel=m:m3");
+    await page(undefined, "/p/ai/board/plan?sel=m:m3");
 
     const pane = await screen.findByRole(
       "complementary",

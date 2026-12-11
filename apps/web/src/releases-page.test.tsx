@@ -18,7 +18,7 @@ async function open(
   seed = true,
 ) {
   vi.spyOn(console, "log").mockImplementation(() => {});
-  const h = renderApp("/p/ai/releases", { githubConnected: true });
+  const h = renderApp("/p/ai/insights/releases", { githubConnected: true });
   await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
   await h.tracker.updateProject("ai", settings);
   if (seed) {
@@ -80,7 +80,7 @@ describe("Releases page", () => {
   it("GivenDevAndProdDeployments_WhenThePageOpens_ThenEachEnvironmentListsItsDeploymentsNewestFirst", async () => {
     await open({ deployKind: "cloud-run", environments: "dev-and-prod" });
 
-    expect(await screen.findByRole("heading", { name: "Releases" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Insights" })).toBeTruthy();
     const prod = await column("prod");
     await within(prod).findByText("web-00002");
     const rows = within(prod)
@@ -204,15 +204,15 @@ describe("Releases page", () => {
     expect(screen.queryByRole("region", { name: "Release actions" })).toBeNull();
   });
 
-  it("GivenTheSideNavigation_WhenReleasesIsClicked_ThenTheReleasesPageOpens", async () => {
+  it("GivenInsights_WhenReleasesIsClicked_ThenTheReleasesPageOpens", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const h = renderApp("/p/ai/whats-new");
+    const h = renderApp("/p/ai/insights");
     await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
     await h.queryClient.invalidateQueries();
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    await h.user.click(await within(nav).findByRole("link", { name: "Releases" }));
+    const views = await screen.findByRole("navigation", { name: "Insights views" });
+    await h.user.click(await within(views).findByRole("link", { name: "Releases" }));
     expect(await screen.findByText("This project doesn't deploy.")).toBeTruthy();
-    expect(h.router.state.location.pathname).toBe("/p/ai/releases");
+    expect(h.router.state.location.pathname).toBe("/p/ai/insights/releases");
   });
 });
 

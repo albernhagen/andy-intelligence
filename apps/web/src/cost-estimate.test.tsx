@@ -114,8 +114,8 @@ describe("cost estimates on the screens (AI-457)", () => {
   it("GivenFinishedTicketsOfASize_WhenTheRoadmapOpens_ThenTheMilestoneAndItsEpicSayWhatIsLeft", async () => {
     const { harness } = await seeded();
 
-    await harness.router.navigate({ href: "/p/ai/roadmap" });
-    await screen.findByRole("heading", { name: "Roadmap" }, PAGE_LOAD);
+    await harness.router.navigate({ href: "/p/ai/board/plan" });
+    await screen.findByRole("heading", { name: "Board" }, PAGE_LOAD);
 
     await waitFor(() =>
       expect(document.querySelector("li[data-milestone='m1'] [data-remaining]")?.textContent).toBe(

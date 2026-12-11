@@ -37,7 +37,7 @@ export function useSelect(projectId: string) {
   const navigate = useNavigate();
   return (s: RoadmapSelection | null) =>
     void navigate({
-      to: "/p/$projectId/roadmap",
+      to: "/p/$projectId/board/plan",
       params: { projectId },
       search: s ? { sel: selectionParam(s) } : {},
       replace: true,

@@ -24,7 +24,7 @@ async function open(seed: (h: ReturnType<typeof renderApp>) => Promise<unknown>)
   const h = renderApp("/projects");
   await h.tracker.createProject({ name: "AI", key: "AI" });
   await seed(h);
-  await h.router.navigate({ href: "/p/ai/dashboards" });
+  await h.router.navigate({ href: "/p/ai/insights/metrics" });
   return { h, panel: await screen.findByRole("region", { name: "DORA metrics" }) };
 }
 

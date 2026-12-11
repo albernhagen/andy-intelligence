@@ -183,7 +183,7 @@ describe("go-to shortcuts and help", () => {
   it("GivenAProjectInScope_WhenGRIsPressed_ThenItsRoadmapOpens", async () => {
     const h = await inProject();
     await h.user.keyboard("gr");
-    await waitFor(() => expect(path(h)).toBe("/p/ai/roadmap"));
+    await waitFor(() => expect(path(h)).toBe("/p/ai/board/plan"));
   });
 
   it("GivenTheInbox_WhenGBIsPressed_ThenTheBoardOpens", async () => {

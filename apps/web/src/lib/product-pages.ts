@@ -37,15 +37,6 @@ export const DOC_PAGES: Readonly<Record<DocPageKey, DocPage>> = {
   },
 };
 
-export const docPagePath = (projectId: string, key: DocPageKey) =>
-  `/p/${encodeURIComponent(projectId)}/${key}`;
-
-/** The page a path shows, or null when it is neither. */
-export function docPageFromPath(pathname: string): DocPageKey | null {
-  const key = /^\/p\/[^/]+\/(product|architecture)\/?$/.exec(pathname)?.[1];
-  return (key as DocPageKey | undefined) ?? null;
-}
-
 /** The pages' other words, here so a rename stays in this file. */
 export const DOC_COPY = {
   restOfPage: "Rest of the page",

@@ -2,7 +2,7 @@
 
 One dialog to add work from any screen: a ticket (AI-632), a milestone or an epic (AI-682). Each goes straight into the planning step it already has, shown in place.
 
-Open it with the **New** button (top of the desktop sidebar; **New** in the phone bottom bar) or the command palette. Outside a field: `c` opens it on a ticket, `m` on a milestone, `e` on an epic. The **Ticket / Milestone / Epic** switch on step 1 changes kind.
+Open it with the **New ticket** button (top of the desktop sidebar; the + in the phone header, AI-775) or the command palette. Outside a field: `c` opens it on a ticket, `m` on a milestone, `e` on an epic. The **Ticket / Milestone / Epic** switch on step 1 changes kind.
 
 ## Ticket
 

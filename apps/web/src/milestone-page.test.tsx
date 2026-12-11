@@ -375,7 +375,7 @@ describe("milestone page (AI-405)", () => {
   });
 
   it("GivenTheRoadmap_WhenShown_ThenEachMilestoneRowLinksToItsPage", async () => {
-    const { harness } = await seeded("/p/ai/roadmap");
+    const { harness } = await seeded("/p/ai/board/plan");
 
     const open = await screen.findByRole("link", { name: "Open M2: Self-hosting" }, PAGE_LOAD);
     expect(open.getAttribute("href")).toBe("/p/ai/m/m2");

@@ -289,7 +289,7 @@ const ROADMAP: ProjectRoadmap = {
 
 async function open(page: Page) {
   await page.route("**/api/projects/ai/roadmap", (route) => route.fulfill({ json: ROADMAP }));
-  await page.goto("/p/ai/roadmap");
+  await page.goto("/p/ai/board/plan");
   await expect(page.getByRole("button", { name: /^M4: Epics \+ story board/ })).toBeVisible();
   await expectShellLoaded(page);
   // AI-621: the current milestone (M4) opens on its own.
@@ -378,7 +378,7 @@ test.describe("phone", () => {
 /** AI-622: a milestone's next decision in a pane beside the tree, opened by link or by a pick. */
 test("roadmap: decision pane beside the tree", async ({ page }) => {
   await page.route("**/api/projects/ai/roadmap", (route) => route.fulfill({ json: ROADMAP }));
-  await page.goto("/p/ai/roadmap?sel=m:m4");
+  await page.goto("/p/ai/board/plan?sel=m:m4");
   await expectShellLoaded(page);
   const pane = page.getByRole("complementary", { name: "Next decision: M4: Epics + story board" });
   await expect(

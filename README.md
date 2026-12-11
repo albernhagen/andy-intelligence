@@ -18,7 +18,7 @@ What is built on `main` now. Target design: [ARCHITECTURE.md](docs/architecture/
 
 **Working:** tickets from idea to merged PR (board, Needs-you inbox, refine and build agent tasks, PR checks and review agents, the merge gate and merge queue), planning (brief, plan, milestones, epics and their breakdowns), releases with promote and rollback, cost and quota caps, email, weekly reviews of each project's state, and a project baseline that every managed repo gets and keeps current. Every feature, one file each: [`docs/features/`](docs/features/); all of them as one table: `pnpm features`. This paragraph names areas, not features: a new feature adds or edits its own file in `docs/features/` and leaves this section alone, so parallel PRs don't conflict here (AI-608).
 
-**Not built yet:** releases: each project stores a deploy kind (`none` or `cloud-run`) and its environments, but nothing deploys from them; Needs you has no push notification (M7); one task at a time per ticket; the What's new digest is only on its page (the daily email lists what waits on Andy, not that summary).
+**Not built yet:** releases: each project stores a deploy kind (`none` or `cloud-run`) and its environments, but nothing deploys from them; Needs you has no push notification (M7); one task at a time per ticket; the What's new digest summary is only on MCP `digest`, as the web page is gone (AI-775) until Insights' What changed (AI-784).
 
 ## Docs
 

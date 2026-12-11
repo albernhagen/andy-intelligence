@@ -88,7 +88,7 @@ describe("SpendUsed", () => {
 
 describe("Paid spend panel", () => {
   it("GivenAProjectWithoutALedger_WhenDashboardsOpen_ThenItsRowAndAllProjectsShowUnknown", async () => {
-    const h = renderApp("/p/ai/dashboards");
+    const h = renderApp("/p/ai/insights/metrics");
     await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
     await h.queryClient.invalidateQueries();
     const panel = await screen.findByRole("region", { name: "Paid spend" }, PAGE_LOAD);
@@ -101,13 +101,13 @@ describe("Paid spend panel", () => {
   });
 
   it("GivenNoProjects_WhenDashboardsOpen_ThenAnEmptyStateNotLoadingForever", async () => {
-    renderApp("/all/dashboards");
+    renderApp("/all/insights/metrics");
     const panel = await screen.findByRole("region", { name: "Paid spend" }, PAGE_LOAD);
     expect(await within(panel).findByText("No projects yet.", {}, PAGE_LOAD)).toBeTruthy();
   });
 
   it("GivenOneProjectsReadFails_WhenDashboardsOpen_ThenTheOtherStillShowsAndTheFailedOneIsUnknown", async () => {
-    const h = renderApp("/all/dashboards", {
+    const h = renderApp("/all/insights/metrics", {
       beforeFetch: async (request) => {
         if (new URL(request.url).pathname === "/api/projects/web/spend") {
           throw new Error("spend read failed");

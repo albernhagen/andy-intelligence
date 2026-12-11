@@ -41,7 +41,7 @@ test.describe("desktop", () => {
       page
         .getByRole("region", { name: "Overview and vision" })
         .getByRole("link", { name: "Edit brief" }),
-    ).toHaveAttribute("href", "/p/ai/brief");
+    ).toHaveAttribute("href", "/p/ai/product/brief");
 
     const features = page.getByRole("region", { name: "Features" });
     const showAll = features.getByRole("button", { name: "Show all (10 rows)" });

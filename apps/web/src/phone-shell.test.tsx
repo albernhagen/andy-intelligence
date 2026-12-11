@@ -25,41 +25,43 @@ describe("phone shell", () => {
     );
   });
 
-  it("GivenAPhoneScreen_WhenTheShellRenders_ThenTheMainScreensAreInABottomBar", async () => {
+  it("GivenAPhoneScreen_WhenTheShellRenders_ThenTheBottomBarHasTheSameFiveDestinations", async () => {
     await project("/p/ai/inbox");
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Board" }).getAttribute("href")).toBe("/p/ai");
+    // AI-775: the sidebar's five links, nothing behind a More.
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((l) => [l.textContent, l.getAttribute("href")]),
+    ).toEqual([
+      ["Inbox", "/p/ai/inbox"],
+      ["Product", "/p/ai/product"],
+      ["Architecture", "/p/ai/architecture"],
+      ["Board", "/p/ai"],
+      ["Insights", "/p/ai/insights"],
+    ]);
     expect(within(nav).getByRole("link", { name: "Inbox" }).getAttribute("aria-current")).toBe(
       "page",
     );
-    expect(within(nav).getByRole("link", { name: "Dashboards" })).toBeTruthy();
-    expect(within(nav).getByRole("link", { name: "Product" }).getAttribute("href")).toBe(
-      "/p/ai/product",
-    );
-    expect(within(nav).queryByRole("link", { name: "Settings" })).toBeNull();
-    expect(within(nav).getByRole("button", { name: "More" })).toBeTruthy();
+    expect(within(nav).queryAllByRole("button")).toEqual([]);
   });
 
-  it("GivenAPhoneScreen_WhenAndyOpensMore_ThenTheOtherScreensAreThereAndOpen", async () => {
+  it("GivenAPhoneScreen_WhenAndyPressesNewTicketInTheHeader_ThenTheDialogOpens", async () => {
     const harness = await project("/p/ai/inbox");
-    await harness.user.click(await screen.findByRole("button", { name: "More" }));
+    const [header] = (await screen.findAllByRole("banner")) as [HTMLElement];
+    await harness.user.click(within(header).getByRole("button", { name: "New ticket" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("GivenAPhoneScreen_WhenAndyOpensTheMenu_ThenTheSettingsPagesAreThereAndOpen", async () => {
+    const harness = await project("/p/ai/inbox");
+    const [header] = (await screen.findAllByRole("banner")) as [HTMLElement];
+    await harness.user.click(within(header).getByRole("button", { name: "Menu" }));
     const menu = await screen.findByRole("menu");
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((i) => i.textContent);
-    expect(items).toEqual([
-      "Architecture",
-      "Roadmap",
-      "Work",
-      "Reviews",
-      "What's new",
-      "Releases",
-      "Project settings",
-      "GitHub",
-      "Your computers",
-      "Models",
-      "Email",
-    ]);
+    expect(items).toEqual(["Project settings", "GitHub", "Your computers", "Models", "Email"]);
     await harness.user.click(within(menu).getByRole("menuitem", { name: "GitHub" }));
     await waitFor(() => expect(harness.router.state.location.pathname).toBe("/settings/github"));
   });
@@ -68,8 +70,8 @@ describe("phone shell", () => {
     emulateWidth(false);
     await project("/p/ai/inbox");
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Roadmap" })).toBeTruthy();
-    expect(within(nav).queryByRole("button", { name: "More" })).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Insights" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
   });
 });
