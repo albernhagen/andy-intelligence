@@ -287,6 +287,7 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Retry the digest summary after it failed (AI-323)",
     routes: [`POST ${P}/digest/summary/retry`],
     tools: ["retry_digest_summary"],
+    note: "AI-775 removed What's new, the summary's only web home, so the web neither starts nor retries it; MCP digest and retry_digest_summary still do. AI-784 replaces it with What changed (no model call) and retires or rehomes this summary.",
   },
   {
     action: "Dashboards; DORA metrics",

@@ -175,11 +175,14 @@ export function BoardPage() {
 
   return (
     <section className="flex flex-col gap-4 max-sm:gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 max-sm:gap-x-2">
         {/* Title and work views share one row, as in the approved board mockup (AI-374). */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-1">
+          {/* On a phone the bottom bar names the page, so the views take the title's place and
+              the first ticket stays near the top. */}
           <h2 className="text-lg font-semibold">
-            Board <BoardDispatchStatus projectId={projectId} />
+            <span className="max-sm:sr-only">Board </span>
+            <BoardDispatchStatus projectId={projectId} />
           </h2>
           <ViewTabs under="board" />
           {chips}
