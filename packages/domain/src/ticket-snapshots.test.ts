@@ -45,6 +45,19 @@ describe("TicketSnapshots (AI-317)", () => {
     vi.restoreAllMocks();
   });
 
+  it("GivenASharedFullRead_WhenACallerArrivesWithANewerVersion_ThenItSeesItsOwnWrite", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await setup(5);
+    const first = s.snapshots.tickets("ai", 1);
+    // A write lands while the first full read is under way; its caller asks at version 2.
+    s.tick(1000);
+    const made = await s.raw.createTicket("ai", { title: "Mine", type: "chore" }, "andy");
+    const second = await s.snapshots.tickets("ai", 2);
+    await first;
+    expect(second.map((t) => t.id)).toContain(made.id);
+    vi.restoreAllMocks();
+  });
+
   it("GivenASnapshotAnHourOld_WhenRead_ThenOnlyChangesAreReadAndFullReadsAreLogged", async () => {
     // AI-709: the hourly full read was about a quarter of all reads; it is six-hourly now.
     const lines: string[] = [];

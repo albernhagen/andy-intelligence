@@ -59,7 +59,10 @@ export class TicketSnapshots {
   async tickets(projectId: string, version: number): Promise<Ticket[]> {
     const snap = this.projects.get(projectId);
     if (!snap || this.now() - snap.loadedAt >= SNAPSHOT_FULL_READ_MS) {
-      return (await this.readAllOnce(projectId, version, snap ? "snapshot too old" : null)).sorted;
+      const loaded = await this.readAllOnce(projectId, version, snap ? "snapshot too old" : null);
+      // A shared read started for an older version may predate this caller's own write: read
+      // what changed since, as for any newer version (the snapshot is fresh now).
+      return loaded.version === version ? loaded.sorted : this.tickets(projectId, version);
     }
     // A new version, or a write that didn't bump it (outside the app): read what changed. The
     // second shows within the cache's max age, as ADR-0126 promises.
