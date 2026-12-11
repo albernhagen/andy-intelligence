@@ -609,6 +609,32 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       expect(await tracker.getLatestPullRequest(project.id, "nope")).toBeNull();
     });
 
+    it("GivenAHistoryWithStageMoves_WhenStageChangesAreListed_ThenOnlyTheMovesComeBackOldestFirst", async () => {
+      const { tracker, project, ticket } = await setup();
+      expect(await tracker.listStageChanges(project.id, ticket.id)).toEqual([]);
+      await tracker.addComment(project.id, ticket.id, "not a move", "andy");
+      await tracker.updateTicket(
+        project.id,
+        ticket.id,
+        { stage: { to: "ready", forced: true, reason: "why" } },
+        "andy",
+      );
+      await tracker.updateTicket(
+        project.id,
+        ticket.id,
+        { stage: { to: "backlog", forced: true, reason: "back" } },
+        "andy",
+      );
+      const all = await tracker.listEvents(project.id, ticket.id);
+      expect(await tracker.listStageChanges(project.id, ticket.id)).toEqual(
+        all.filter((e) => e.kind === "stage_changed"),
+      );
+      expect((await tracker.listStageChanges(project.id, ticket.id)).map((e) => e.data.to)).toEqual(
+        ["ready", "backlog"],
+      );
+      expect(await tracker.listStageChanges(project.id, "nope")).toEqual([]);
+    });
+
     it("GivenTicketsChangedBeforeAndAfterACutoff_WhenListedChangedSince_ThenOnlyTheLaterOnesComeBackByRank", async () => {
       const { tracker, project, ticket } = await setup();
       const old = await tracker.createTicket(project.id, { type: "chore", title: "Old" }, "andy");

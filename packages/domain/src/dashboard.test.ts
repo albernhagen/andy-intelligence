@@ -447,7 +447,7 @@ describe("DashboardReader (AI-102)", () => {
     const [ticket] = await tracker.listTickets("ai");
     const reader = newReader(tracker, runs);
     await reader.project("ai", window());
-    const histories = vi.spyOn(tracker, "listEvents");
+    const histories = vi.spyOn(tracker, "listStageChanges");
 
     await reader.project("ai", window());
     expect(histories).not.toHaveBeenCalled();
@@ -472,7 +472,7 @@ describe("DashboardReader (AI-102)", () => {
     const reader = newReader(tracker, runs, () => now);
     const w = window();
     await reader.project("ai", w);
-    const histories = vi.spyOn(tracker, "listEvents");
+    const histories = vi.spyOn(tracker, "listStageChanges");
 
     now = STAGE_MOVES_MAX_AGE_MS - 1;
     await reader.project("ai", w);
@@ -519,7 +519,7 @@ describe("DashboardReader (AI-102)", () => {
     const store = new InMemoryStageMoveStore();
     const w = window();
     const first = await newReader(tracker, runs, Date.now, store).project("ai", w);
-    const histories = vi.spyOn(tracker, "listEvents");
+    const histories = vi.spyOn(tracker, "listStageChanges");
 
     const second = await newReader(tracker, runs, Date.now, store).project("ai", w);
 

@@ -41,9 +41,23 @@ describe("DashboardStageMoves (AI-625)", () => {
       readAt: "2026-12-07T11:00:00.000Z",
       moves: [{ from: "backlog", to: "ready" }],
     });
-    const histories = vi.spyOn(tracker, "listEvents");
+    const histories = vi.spyOn(tracker, "listStageChanges");
     await moves.forTickets("ai", [ticket]);
     expect(histories).not.toHaveBeenCalled();
+  });
+
+  it("GivenAHistoryFullOfComments_WhenRead_ThenOnlyTheStageMovesAreRead", async () => {
+    const { tracker, store, ticket } = await setup();
+    for (let i = 0; i < 5; i++) await tracker.addComment("ai", ticket.id, `note ${i}`, "andy");
+    const histories = vi.spyOn(tracker, "listEvents");
+    const moves = vi.spyOn(tracker, "listStageChanges");
+
+    const read = await new DashboardStageMoves(tracker, store).forTickets("ai", [ticket]);
+
+    expect(histories).not.toHaveBeenCalled();
+    expect(moves).toHaveBeenCalledTimes(1);
+    expect(await moves.mock.results[0]!.value).toHaveLength(1);
+    expect(read.moves.get(ticket.id)).toHaveLength(1);
   });
 
   it("GivenARecordReadTooSoonAfterTheChange_WhenRead_ThenTheHistoryIsReadAgain", async () => {
@@ -56,7 +70,7 @@ describe("DashboardStageMoves (AI-625)", () => {
       moves: [],
     };
     await store.put([soon]);
-    const histories = vi.spyOn(tracker, "listEvents");
+    const histories = vi.spyOn(tracker, "listStageChanges");
 
     const read = await new DashboardStageMoves(tracker, store).forTickets("ai", [ticket]);
 
@@ -68,7 +82,7 @@ describe("DashboardStageMoves (AI-625)", () => {
     const { tracker, store, moves, ticket } = await setup();
     await moves.forTickets("ai", [ticket]);
     const changed = { ...ticket, updatedAt: "2026-12-07T10:30:00.000Z" };
-    const histories = vi.spyOn(tracker, "listEvents");
+    const histories = vi.spyOn(tracker, "listStageChanges");
 
     await new DashboardStageMoves(tracker, store).forTickets("ai", [changed]);
 
@@ -77,7 +91,7 @@ describe("DashboardStageMoves (AI-625)", () => {
 
   it("GivenMoreHistoriesToReadThanTheCap_WhenRead_ThenTheRestAreLeftOutAndItSaysIncomplete", async () => {
     const { tracker, moves, ticket } = await setup();
-    vi.spyOn(tracker, "listEvents").mockResolvedValue([]);
+    vi.spyOn(tracker, "listStageChanges").mockResolvedValue([]);
     const many = Array.from({ length: MAX_HISTORY_READS + 1 }, (_, i) => ({
       ...ticket,
       id: `t${i}`,

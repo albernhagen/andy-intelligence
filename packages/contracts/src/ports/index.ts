@@ -434,6 +434,11 @@ export interface WorkTracker {
    * the ticket's `pr_linked` events, not its whole history (AI-317).
    */
   getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null>;
+  /**
+   * The ticket's `stage_changed` events, oldest first; empty for an unknown ticket. Reads only
+   * those events, not the whole history (AI-816: the dashboards replay stage moves).
+   */
+  listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]>;
 
   /** Appends `question_asked` to the ticket. */
   askQuestion(

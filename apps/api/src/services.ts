@@ -248,6 +248,7 @@ export const METERED_READS = {
     "countChildrenByStage",
     "listEvents",
     "getLatestPullRequest",
+    "listStageChanges",
     "getQuestion",
     "listQuestions",
   ],

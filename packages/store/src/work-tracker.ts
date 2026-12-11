@@ -362,6 +362,12 @@ export class FirestoreWorkTracker implements WorkTracker {
     return newest ? PullRequestLink.parse(newest.data) : null;
   }
 
+  /** An equality filter on `kind` (single-field index), in write order (AI-816). */
+  async listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]> {
+    const snap = await this.events(projectId, ticketId).where("kind", "==", "stage_changed").get();
+    return snap.docs.map((d) => d.data()).sort((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
   async askQuestion(
     projectId: string,
     ticketId: string,
