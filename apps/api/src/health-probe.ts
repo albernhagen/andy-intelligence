@@ -6,7 +6,9 @@ import { FetchHost, type HealthCheckResult, type HealthProbe } from "@andy/contr
  * (R-AI-768): `https` only, a DNS name (no IP literal, `localhost` or internal names, so it can't
  * reach the metadata server or a private address by name), no credentials or cookies, no redirects
  * followed, and no body read. At most `HEALTH_TRIES` tries of `HEALTH_TIMEOUT_MS` each, so the
- * deploy callback that waits on it answers well inside its client's 15-second limit.
+ * deploy callback that waits on it answers well inside its client's 15-second limit. Only an
+ * HTTP answer can fail the check: no answer (a cold start past the timeout, DNS, TLS, a dropped
+ * connection) is "not checked", so a slow first start never sends a healthy deploy's tickets back.
  */
 export const HEALTH_TRIES = 2;
 export const HEALTH_TIMEOUT_MS = 4_000;
@@ -42,7 +44,8 @@ export class HttpHealthProbe implements HealthProbe {
   async check(url: string): Promise<HealthCheckResult> {
     const refused = refusedHealthUrl(url);
     if (refused) return { ok: null, detail: `not checked: the deployed URL is ${refused}` };
-    let detail = "no answer";
+    let failed: string | null = null;
+    let silent = "no answer";
     for (let attempt = 1; attempt <= HEALTH_TRIES; attempt++) {
       if (attempt > 1) await this.pause(HEALTH_PAUSE_MS);
       try {
@@ -64,14 +67,16 @@ export class HttpHealthProbe implements HealthProbe {
             detail: `not checked: the app answered HTTP ${res.status}, so it has no public health path there`,
           };
         }
-        detail = `HTTP ${res.status}`;
+        failed = `HTTP ${res.status}`;
       } catch (err) {
-        detail =
+        silent =
           err instanceof Error && err.name === "TimeoutError"
             ? `no answer within ${HEALTH_TIMEOUT_MS / 1000} s`
             : "the request failed (connection refused, DNS or TLS)";
       }
     }
-    return { ok: false, detail: `${detail} after ${HEALTH_TRIES} tries` };
+    // An error answer on any try is the app speaking for itself; silence alone proves nothing.
+    if (failed) return { ok: false, detail: `${failed} after ${HEALTH_TRIES} tries` };
+    return { ok: null, detail: `not checked: ${silent} after ${HEALTH_TRIES} tries` };
   }
 }

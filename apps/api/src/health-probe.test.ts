@@ -80,20 +80,43 @@ describe("HttpHealthProbe", () => {
     expect(calls).toBe(HEALTH_TRIES);
   });
 
-  it("GivenNetworkErrorsAndTimeouts_WhenChecked_ThenItFailsSayingWhich", async () => {
+  it("GivenNetworkErrorsAndTimeouts_WhenChecked_ThenNothingIsCheckedAndItSaysWhich", async () => {
     const timeout = new HttpHealthProbe(async () => {
       throw new DOMException("timed out", "TimeoutError");
     }, noPause);
     expect(await timeout.check(URL_)).toMatchObject({
-      ok: false,
+      ok: null,
       detail: expect.stringContaining("no answer within"),
     });
     const refused = new HttpHealthProbe(async () => {
       throw new TypeError("fetch failed");
     }, noPause);
     expect(await refused.check(URL_)).toMatchObject({
-      ok: false,
+      ok: null,
       detail: expect.stringContaining("request failed"),
+    });
+  });
+
+  it("GivenAColdStartThatTimesOutThenAnswers_WhenChecked_ThenItPasses", async () => {
+    let calls = 0;
+    const probe = new HttpHealthProbe(async () => {
+      calls++;
+      if (calls === 1) throw new DOMException("timed out", "TimeoutError");
+      return new Response(null, { status: 200 });
+    }, noPause);
+    expect(await probe.check(URL_)).toEqual({ ok: true, status: 200 });
+  });
+
+  it("GivenA5xxThenATimeout_WhenChecked_ThenItFails", async () => {
+    let calls = 0;
+    const probe = new HttpHealthProbe(async () => {
+      calls++;
+      if (calls === 1) return new Response(null, { status: 503 });
+      throw new DOMException("timed out", "TimeoutError");
+    }, noPause);
+    expect(await probe.check(URL_)).toEqual({
+      ok: false,
+      detail: `HTTP 503 after ${HEALTH_TRIES} tries`,
     });
   });
 
