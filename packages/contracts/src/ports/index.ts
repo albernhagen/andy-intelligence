@@ -775,6 +775,11 @@ export interface OAuthGrantStore {
   take(key: string): Promise<OAuthGrant | null>;
 }
 
+/** Pages of 100 PR comments `reviewComment` reads at most (ADR-0028). */
+export const REVIEW_COMMENT_PAGES = 3;
+/** The login review workflows comment as. */
+export const REVIEW_BOT_LOGIN = "github-actions[bot]";
+
 /** At most this many commits per `listCommitsBetween` (ADR-0028); a release past it is cut. */
 export const RANGE_COMMITS_MAX = 100;
 
@@ -850,6 +855,18 @@ export interface CodeHost {
    * when the host refused it (another app's check, its run still busy, unknown repo or check).
    */
   rerunCheck(fullName: string, checkId: number): Promise<boolean>;
+  /**
+   * The newest comment on a pull request that a review workflow (`github-actions[bot]`) wrote and
+   * that starts with `marker` (AI-831: the review's findings for a fix run), its last `maxChars`
+   * characters; null when there is none, or the repo or PR isn't known. Reads at most
+   * `REVIEW_COMMENT_PAGES` pages of comments. Untrusted text: the review read the PR's code.
+   */
+  reviewComment(
+    fullName: string,
+    number: number,
+    marker: string,
+    maxChars: number,
+  ): Promise<string | null>;
   /**
    * The first notes (at most 50) a check left on its run (AI-548: the merge card reads CI's
    * changed-line coverage from one); null when the repo or check isn't known.

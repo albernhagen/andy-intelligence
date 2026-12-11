@@ -90,6 +90,19 @@ export function checkFix(
   }
   const out = parsed.data;
   const record: FixRunRecord = { ...base, outcome: out.outcome, reason: out.reason.trim() || null };
+  // AI-831: an answer pushes nothing; the publish job posted the replies (it fails the run if not).
+  if (out.outcome === "answered") {
+    const answers = out.replies.filter((r) => r.answer === "not_a_problem");
+    if (answers.length === 0 || answers.length !== out.replies.length) {
+      return {
+        record: { ...record, outcome: null },
+        summary: out.summary,
+        error:
+          "It said it answered the review findings but gave no answers, or also claimed fixes.",
+      };
+    }
+    return { record, summary: out.summary, error: null };
+  }
   if (out.outcome !== "fixed") return { record, summary: out.summary, error: null };
   const pushed =
     result.branch === base.branch && /^[0-9a-f]{40}$/.test(result.headSha ?? "")
@@ -118,6 +131,9 @@ export function fixComment(
   const detail = summary ? `\n\n${summary}` : "";
   if (status === "succeeded" && fixed.outcome === "fixed" && fixed.pushedSha) {
     return `Pushed a fix for ${checks} to ${pr} (${fixed.pushedSha.slice(0, 7)}); its checks and reviews rerun on the new head.${detail}`;
+  }
+  if (status === "succeeded" && fixed.outcome === "answered") {
+    return `Answered the review findings on ${pr} in a comment; nothing was pushed. The failed reviews run again on this head to read the answers.${detail}`;
   }
   if (status === "succeeded" && fixed.outcome === "not_fixed") {
     return `Needs you: the fix task couldn't fix ${checks} on ${pr}.${fixed.reason ? ` ${fixed.reason}` : ""} Nothing was pushed; no fix task runs on this head again.${detail}`;

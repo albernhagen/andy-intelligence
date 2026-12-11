@@ -610,6 +610,36 @@ describe("GitHubCodeHost", () => {
       await expect(host(fetch).rerunCheck("albernhagen/andy-intelligence", 9)).rejects.toThrow();
     });
 
+    it("GivenReviewComments_WhenTheReviewCommentIsRead_ThenTheNewestBotCommentWithTheMarkerReturns", async () => {
+      const comment = (login: string, body: string) => ({ user: { login }, body });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/issues/5/comments`]: (_init, url) =>
+          url?.searchParams.get("page") === "1"
+            ? json(200, [
+                comment("github-actions[bot]", "<!-- adversarial-review -->\nold"),
+                // Anyone can start a comment with the marker; only the review bot's count.
+                comment("someone", "<!-- adversarial-review -->\nfake"),
+                comment("github-actions[bot]", "<!-- security-review -->\nother role"),
+                ...Array.from({ length: 97 }, () => comment("someone", "hi")),
+              ])
+            : json(200, [comment("github-actions[bot]", "<!-- adversarial-review -->\nnewest")]),
+        [`GET ${R}/issues/6/comments`]: () => json(404, { message: "Not Found" }),
+      });
+      const h = host(fetch);
+      expect(
+        await h.reviewComment("albernhagen/andy-intelligence", 5, "<!-- adversarial-review -->", 6),
+      ).toBe("newest");
+      expect(
+        await h.reviewComment(
+          "albernhagen/andy-intelligence",
+          6,
+          "<!-- adversarial-review -->",
+          99,
+        ),
+      ).toBeNull();
+    });
+
     it("GivenBranchRules_WhenRequiredChecksRead_ThenOnlyStatusChecksReturn", async () => {
       const fetch = fakeGitHub({
         ...installed,

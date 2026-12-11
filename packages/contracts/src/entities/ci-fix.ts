@@ -8,11 +8,17 @@ import { ResultBlockers } from "./blockers";
  * build run keeps the PR's fix state. At most `MAX_FIX_RUNS_PER_PR` per PR, one per PR head.
  */
 
-/** Fix runs per PR that reached the executor, ever (ADR-0028). */
+/** Fix runs per PR for failed CI checks that reached the executor, ever (ADR-0028). */
 export const MAX_FIX_RUNS_PER_PR = 2;
+/** Fix runs per PR for review findings only (AI-831, ADR-0293), counted apart from CI ones. */
+export const MAX_REVIEW_FIX_RUNS_PER_PR = 2;
 
-/** How a fix run ended. `not_fixed` flags the ticket Needs-you; nothing was pushed. */
-export const FixOutcome = z.enum(["fixed", "not_fixed"]);
+/**
+ * How a fix run ended. `not_fixed` flags the ticket Needs-you; nothing was pushed. `answered`
+ * (AI-831): no code change; every open review finding got a reply, posted on the PR, and the
+ * failed review checks are re-run on that head once.
+ */
+export const FixOutcome = z.enum(["fixed", "not_fixed", "answered"]);
 export type FixOutcome = z.infer<typeof FixOutcome>;
 
 /** Why a wanted fix run didn't start. */
@@ -37,7 +43,25 @@ export const FIX_LIMITS = {
   logChars: 20_000,
   reason: 2000,
   summary: 4000,
+  /** Failed review checks one run is told about (AI-831): both review roles. */
+  reviews: 2,
+  /** Characters of one review comment put in the prompt (AI-831). */
+  reviewChars: 20_000,
+  /** Replies to review findings one run returns, and each one's size. */
+  replies: 10,
+  replyTitle: 300,
+  replyEvidence: 1500,
 } as const;
+
+/** What a fix run did about one review finding (AI-831, ADR-0293). */
+export const FixReply = z.strictObject({
+  /** The finding's title as the review wrote it. */
+  finding: z.string().min(1).max(FIX_LIMITS.replyTitle),
+  /** `fixed`: changed with a test; `not_a_problem`: answered with evidence, no change. */
+  answer: z.enum(["fixed", "not_a_problem"]),
+  evidence: z.string().min(1).max(FIX_LIMITS.replyEvidence),
+});
+export type FixReply = z.infer<typeof FixReply>;
 
 const Sha = z.string().regex(/^[0-9a-f]{40}$/);
 const CheckName = z.string().min(1).max(256);
@@ -59,6 +83,8 @@ export const FixOutput = z.strictObject({
   /** Why it could not fix the checks, for Andy; empty when fixed. */
   reason: z.string().max(FIX_LIMITS.reason),
   verification: z.array(FixCheck).max(10),
+  /** AI-831: one entry per review finding it fixed or answered; empty without review findings. */
+  replies: z.array(FixReply).max(FIX_LIMITS.replies).default([]),
   /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
   blockers: ResultBlockers,
 });
@@ -74,8 +100,8 @@ export const FixRunRecord = z.object({
   branch: z.string().min(1).max(200),
   /** The PR head whose checks failed. */
   headSha: Sha,
-  /** The required checks that failed on that head (names only). */
-  checks: z.array(CheckName).max(FIX_LIMITS.checks),
+  /** The required checks that failed on that head (names only), then any failed review checks. */
+  checks: z.array(CheckName).max(FIX_LIMITS.checks + FIX_LIMITS.reviews),
   outcome: FixOutcome.nullable(),
   /** The commit pushed (fixed only). */
   pushedSha: Sha.nullable(),
@@ -90,6 +116,8 @@ export const PrFixState = z.object({
   waiting: FixWaitReason.nullable(),
   /** The head for which Andy was told the cap is used up, so he is told once per head. */
   capFlaggedHeadSha: Sha.nullable(),
+  /** AI-831: the answered head whose failed review checks were re-run, so it happens once. */
+  reviewRerunHeadSha: Sha.nullable().default(null),
 });
 export type PrFixState = z.infer<typeof PrFixState>;
 
@@ -97,6 +125,7 @@ export const PR_FIX_EMPTY: PrFixState = {
   wantedHeadSha: null,
   waiting: null,
   capFlaggedHeadSha: null,
+  reviewRerunHeadSha: null,
 };
 
 /** Spread into `Run`. Defaults keep older documents readable (no schema version bump). */

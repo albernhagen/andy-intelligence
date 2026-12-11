@@ -393,6 +393,8 @@ jobs:
       main_sha: ${{ steps.merge.outputs.main_sha }}
       merge_tree: ${{ steps.merge.outputs.merge_tree }}
       sync_publish: ${{ steps.settle.outputs.sync_publish }}
+      # AI-831: a fix run that only answered review findings: the publish job posts the answers.
+      fix_answer: ${{ steps.settle.outputs.fix_answer }}
     steps:
       # First, before any checkout: the credential the run asked for must be set, in the `agent`
       # environment or as the repo secret (AI-106). Its value never leaves the env of the steps
@@ -1188,7 +1190,20 @@ jobs:
           CHECKS_PROBLEM: ${{ steps.checks_verify.outputs.problem || 'the checks did not run' }}
         run: |
           report="$REPORT"
-          if [ "$STEP" = fix ]; then
+          # AI-831 (ADR-0293): answers alone change nothing; the publish job posts them, no push.
+          answered=false
+          if [ "$STEP" = fix ] && jq -e '.status == "succeeded" and .output.outcome == "answered"' <<<"$REPORT" > /dev/null 2>&1; then
+            answered=true
+          fi
+          if [ "$answered" = true ]; then
+            if [ "$HAS_CHANGE" = true ]; then
+              report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = "The agent said it only answered the review findings but changed files; nothing was pushed or posted."' <<<"$REPORT")
+            elif jq -e '(.output.replies | type) == "array" and (.output.replies | length) > 0' <<<"$REPORT" > /dev/null 2>&1; then
+              echo "fix_answer=true" >> "$GITHUB_OUTPUT"
+            else
+              report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = "The agent said it answered the review findings but gave no answers; nothing was posted."' <<<"$REPORT")
+            fi
+          elif [ "$STEP" = fix ]; then
             if [ "$AGENT_SYNCED" = true ] && [ "$HAS_CHANGE" != true ]; then
               report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = "The agent reported the checks fixed but changed no file; nothing was pushed."' <<<"$REPORT")
             elif [ "$AGENT_SYNCED" = true ] && [ "$CHECKS_PASSED" = true ]; then
@@ -1311,7 +1326,8 @@ jobs:
       always() && needs.context.outputs.eval_sha == '' && (
         (needs.context.outputs.step == 'build' && needs.agent.outputs.has_change == 'true') ||
         (needs.context.outputs.step == 'sync' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '') ||
-        (needs.context.outputs.step == 'fix' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '' && needs.agent.outputs.has_change == 'true')
+        (needs.context.outputs.step == 'fix' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '' && needs.agent.outputs.has_change == 'true') ||
+        (needs.context.outputs.step == 'fix' && needs.agent.outputs.fix_answer == 'true' && needs.agent.outputs.change_error == '')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1409,13 +1425,15 @@ jobs:
             node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" sync
 
       # Same safety as above: git and the token only, nothing from the change runs; one commit on
-      # the PR head the run started from, never forced.
+      # the PR head the run started from, never forced. AI-831: the agent's replies to review
+      # findings are posted on the PR first (capped, one line each), or alone when it only answered.
       - name: Publish the fix (fix)
         id: fix
         if: needs.context.outputs.step == 'fix'
         env:
-          PATCH: ${{ runner.temp }}/change/change.patch
-          DELETED: ${{ runner.temp }}/change/change.deleted
+          PATCH: ${{ needs.agent.outputs.has_change == 'true' && format('{0}/change/change.patch', runner.temp) || '' }}
+          DELETED: ${{ needs.agent.outputs.has_change == 'true' && format('{0}/change/change.deleted', runner.temp) || '' }}
+          REPORT: ${{ needs.agent.outputs.report }}
           RUN_ID: ${{ inputs.run_id }}
           BRANCH: ${{ needs.context.outputs.branch }}
           REPO: ${{ github.repository }}

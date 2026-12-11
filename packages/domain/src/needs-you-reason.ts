@@ -210,8 +210,9 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
       "Fix what the note names (often the project's model settings or the ticket's model pin), then start the task again from the ticket.",
   },
   fix_cap: {
-    headline: "CI fix tasks are used up for this PR",
-    nextStep: "Fix the PR's branch by hand, or close the PR.",
+    headline: "Fix tasks are used up for this PR",
+    nextStep:
+      "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
   },
   sync_cap: {
     headline: "Update-from-main tasks are used up for today",

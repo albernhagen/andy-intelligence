@@ -232,6 +232,7 @@ runs:
         PR_BODY: ${{ github.event.pull_request.body }}
         PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         PR_ASSOC: ${{ github.event.pull_request.author_association }}
+        AGENT_BOT: ${{ inputs.agent-bot }}
         PROCEDURE: ${{ inputs.procedure }}
         SCHEMA: ${{ inputs.schema }}
         CONTEXT_FILES: ${{ inputs.context-files }}
@@ -307,17 +308,22 @@ runs:
           esac
         done <<<"$CONTEXT_FILES"
 
-        # Discussion: only the owner and collaborators (anyone can comment on a public repo).
-        # Still untrusted data for the agent. Capped at 50 KB.
+        # Discussion: only the owner and collaborators (anyone can comment on a public repo), and
+        # the agent App (agent-bot): it opens agent PRs and posts a fix task's answers to findings,
+        # as CONTRIBUTOR (ADR-0293). Still untrusted data for the agent. Capped at 50 KB.
         trusted='["OWNER","MEMBER","COLLABORATOR"]'
+        keep='(.author_association as $a | $t | index($a)) or ($bot != "" and .user.login == $bot)'
         {
-          if jq -e --arg a "$PR_ASSOC" --argjson t "$trusted" '$t | index($a)' <<<'null' > /dev/null; then
+          if jq -e --arg a "$PR_ASSOC" --argjson t "$trusted" '$t | index($a)' <<<'null' > /dev/null \
+            || { [ -n "$AGENT_BOT" ] && [ "$PR_AUTHOR" = "$AGENT_BOT" ]; }; then
             printf '## PR description (by %s)\n\n%s\n\n' "$PR_AUTHOR" "$PR_BODY"
           fi
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
-            --jq ".[] | select(.author_association as \$a | $trusted | index(\$a)) | \"## \(.user.login), \(.created_at)\n\n\(.body)\n\""
+            | jq -r --argjson t "$trusted" --arg bot "$AGENT_BOT" \
+              ".[] | select($keep) | \"## \(.user.login), \(.created_at)\n\n\(.body)\n\""
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/comments" --paginate \
-            --jq ".[] | select(.author_association as \$a | $trusted | index(\$a)) | \"## \(.user.login) on \(.path):\(.line // .original_line), \(.created_at)\n\n\(.body)\n\""
+            | jq -r --argjson t "$trusted" --arg bot "$AGENT_BOT" \
+              ".[] | select($keep) | \"## \(.user.login) on \(.path):\(.line // .original_line), \(.created_at)\n\n\(.body)\n\""
         } > .review/discussion.md.full
         cap 50000 .review/discussion.md
 

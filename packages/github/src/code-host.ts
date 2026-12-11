@@ -33,6 +33,8 @@ import {
   type CodeHost,
   type Listing,
   RELEASE_TAG_PATTERN,
+  REVIEW_BOT_LOGIN,
+  REVIEW_COMMENT_PAGES,
   type ReleaseTagResult,
   descriptionFirstLine,
   DependencyAlertSeverity,
@@ -668,6 +670,35 @@ export class GitHubCodeHost implements CodeHost {
       if (status === 403 || status === 404 || status === 409 || status === 422) return false;
       throw err;
     }
+  }
+
+  async reviewComment(
+    fullName: string,
+    number: number,
+    marker: string,
+    maxChars: number,
+  ): Promise<string | null> {
+    const client = await this.repoClient(fullName);
+    if (!client || marker === "") return null;
+    // Oldest first; a review's sticky comment is usually early, but a later one wins.
+    let found: string | null = null;
+    for (let page = 1; page <= REVIEW_COMMENT_PAGES; page++) {
+      const res = await this.notFoundAsNull(() =>
+        client.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+          ...client.repo,
+          issue_number: number,
+          per_page: PER_PAGE,
+          page,
+        }),
+      );
+      if (!res) return null;
+      for (const c of res.data) {
+        const body = c.body ?? "";
+        if (c.user?.login === REVIEW_BOT_LOGIN && body.startsWith(marker)) found = body;
+      }
+      if (res.data.length < PER_PAGE) break;
+    }
+    return found === null ? null : found.slice(-maxChars);
   }
 
   async listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]> {

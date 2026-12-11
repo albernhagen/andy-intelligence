@@ -4,8 +4,8 @@
   "properties": {
     "outcome": {
       "type": "string",
-      "enum": ["fixed", "not_fixed"],
-      "description": "fixed: you changed code and the checks pass. not_fixed: you could not; say why in reason."
+      "enum": ["fixed", "not_fixed", "answered"],
+      "description": "fixed: you changed code and the checks pass. not_fixed: you could not; say why in reason. answered: no code change; every open review finding is an adversarial should-fix or question you answered in replies."
     },
     "summary": {
       "type": "string",
@@ -44,6 +44,35 @@
       "maxItems": 10,
       "description": "The checks you ran last, after your final edit."
     },
+    "replies": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "One entry per review finding you fixed or answered; empty when the prompt has no review findings. Posted on the pull request.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "finding": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The finding title as the review wrote it."
+          },
+          "answer": {
+            "type": "string",
+            "enum": ["fixed", "not_a_problem"],
+            "description": "fixed: changed, with a test. not_a_problem: an adversarial should-fix or question you show is not real; no change."
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500,
+            "description": "fixed: the change and the test that covers it. not_a_problem: the file and line, or the existing test, that shows it."
+          }
+        },
+        "required": ["finding", "answer", "evidence"]
+      }
+    },
     "blockers": {
       "type": "array",
       "maxItems": 5,
@@ -74,5 +103,5 @@
       }
     }
   },
-  "required": ["outcome", "summary", "reason", "verification", "blockers"]
+  "required": ["outcome", "summary", "reason", "verification", "replies", "blockers"]
 }
