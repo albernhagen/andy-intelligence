@@ -242,7 +242,7 @@ export const PARITY: readonly ParityEntry[] = [
   {
     action: "Ticket: move, rank, Up next, cancel, archive",
     routes: [`POST ${T}/stage`, `POST ${T}/up-next`, `POST ${T}/cancel`, `POST ${T}/archive`],
-    tools: ["move_ticket", "reorder_ticket", "cancel_ticket", "archive_ticket"],
+    tools: ["move_ticket", "set_up_next", "reorder_ticket", "cancel_ticket", "archive_ticket"],
   },
   {
     action: "Assumptions: accept, promote",
