@@ -28,6 +28,7 @@ export function evalTicket(c: TaskEvalCase, project: Project, now: Date): Ticket
     title: c.ticket.title,
     body: c.ticket.body,
     acceptanceCriteria: c.ticket.acceptanceCriteria,
+    postDeployCriteria: null,
     assumptions: c.ticket.assumptions,
     stage: c.step === "refine" ? "backlog" : "ready",
     rank: "0",

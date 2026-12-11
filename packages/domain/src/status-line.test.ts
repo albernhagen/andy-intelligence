@@ -292,6 +292,7 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
   milestoneId: null,
   needsCheck: false,
   verification: null,
+  postDeployCriteria: null,
   outOfScope: [],
   touches: [],
   createdAt: NOW.toISOString(),

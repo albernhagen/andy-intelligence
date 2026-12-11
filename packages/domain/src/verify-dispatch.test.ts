@@ -1,4 +1,5 @@
 import {
+  FakeHealthProbe,
   InMemoryCodeHost,
   InMemoryDeploymentStore,
   InMemoryRunStore,
@@ -23,7 +24,6 @@ import {
   VerificationService,
   VerifyResults,
   firstEnvironment,
-  verdictComment,
   verifiesDeployment,
   verifyPrompt,
 } from "./verify-dispatch";
@@ -34,7 +34,7 @@ import {
   verifyFindings,
   verifyStartsSinceEntry,
 } from "./verify-history";
-import { NOT_VERIFIED_WORDS, SKIP_AFTER_EMPTY } from "./verify-skip";
+import { NOT_VERIFIED_WORDS, healthUrl, noCheckWhy, verdictComment } from "./verify-skip";
 
 const REPO = {
   fullName: "albernhagen/trail-log",
@@ -176,11 +176,17 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
   let project: Project;
   let contains: Set<string>;
   let quota: Record<string, "ok" | "pause">;
+  let health: FakeHealthProbe;
 
   const callerOf = async (runId: string): Promise<RunExecutor> =>
     (await runs.get(runId))!.executor!;
 
-  const verifyingTicket = async (title: string, mergeSha: string | null): Promise<Ticket> => {
+  /** `marked`: its criterion is checkable without sign-in (ADR-0270); null: not judged. */
+  const verifyingTicket = async (
+    title: string,
+    mergeSha: string | null,
+    marked: "all" | "none" | null = "all",
+  ): Promise<Ticket> => {
     const t = await tracker.createTicket(
       project.id,
       {
@@ -193,6 +199,9 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       },
       "andy",
     );
+    const criterion = `WHEN Andy opens ${title} THE SYSTEM SHALL show it`;
+    const postDeployCriteria = marked === null ? null : marked === "all" ? [criterion] : [];
+    await tracker.updateTicket(project.id, t.id, { fields: { postDeployCriteria } }, "andy");
     for (const to of ["ready", "in_progress", "ready_for_review", "verifying"] as const) {
       await tracker.updateTicket(
         project.id,
@@ -270,6 +279,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
     deployments = new InMemoryDeploymentStore();
     contains = new Set();
     quota = {};
+    health = new FakeHealthProbe();
     project = await tracker.createProject({ name: "Trail log", key: "TL", repos: [REPO.fullName] });
     project = await tracker.updateProject(project.id, {
       deployKind: "cloud-run",
@@ -303,6 +313,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       starter: runService,
       tickets,
       quotaLevels: async () => quota,
+      health,
       now: () => NOW,
     });
   });
@@ -776,23 +787,6 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
         },
       ],
     });
-    /** A past deployment whose verdict checked `checked` criteria, `hoursAgo` ago. */
-    const pastVerdict = async (checked: number, hoursAgo = 1) => {
-      const d = await deploy();
-      await deployments.setVerification(
-        d.id,
-        {
-          status: "started",
-          runId: "r",
-          ticketKeys: [],
-          reason: null,
-          checked,
-          updatedAt: new Date(NOW.getTime() - hoursAgo * 3_600_000).toISOString(),
-        },
-        [null],
-      );
-    };
-
     it.each(["unverified", "pass"] as const)(
       "GivenAVerdictThatCheckedNothingWritten%s_WhenReported_ThenDoneAsDeployedNotVerified",
       async (word) => {
@@ -832,48 +826,92 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       expect((await deployments.get(d.id))?.verification?.checked).toBe(1);
     });
 
-    it("GivenTheLastThreeVerdictsCheckedNothing_WhenADeploySucceeds_ThenNoTaskAndTicketsDoneNotVerified", async () => {
-      for (let i = 0; i < SKIP_AFTER_EMPTY; i++) await pastVerdict(0);
-      const a = await verifyingTicket("Runs", sha("1"));
-      contains = new Set([sha("1")]);
-
-      const d = await deploy();
-      expect(await verification.deploymentFinished(d, project)).toBe("skipped");
-
-      expect(await runs.listActive(project.id)).toHaveLength(0);
-      expect((await deployments.get(d.id))?.verification).toMatchObject({
-        status: "skipped",
-        ticketKeys: [a.key],
-      });
-      const t = (await tracker.getTicket(project.id, a.id))!;
-      expect(t).toMatchObject({
-        stage: "done",
-        verification: "not_verified",
-        needsAttention: false,
-      });
-      const last = (await tracker.listEvents(project.id, a.id)).at(-1);
-      expect(last?.body).toContain("Post-deploy check skipped");
-      expect(last?.body).toContain(NOT_VERIFIED_WORDS);
-    });
-
     it.each([
-      ["one of them checked a criterion", [0, 1, 0], 1],
-      ["only two verdicts are known", [0, 0], 1],
-      ["the newest is a day old", [0, 0, 0], 25],
+      ["none of its criteria are marked", "none" as const],
+      ["its criteria were never judged", null],
     ])(
-      "GivenRecentVerdictsWhere%s_WhenADeploySucceeds_ThenTheVerifyTaskRuns",
-      async (_, checks, hoursAgo) => {
-        for (const c of checks) await pastVerdict(c, hoursAgo);
-        await verifyingTicket("Runs", sha("1"));
+      "GivenOnlyATicketWhere%s_WhenADeploySucceeds_ThenNoTaskAndDoneNotVerified",
+      async (_, marked) => {
+        const a = await verifyingTicket("Runs", sha("1"), marked);
         contains = new Set([sha("1")]);
 
-        expect(await verification.deploymentFinished(await deploy(), project)).toBe("started");
+        const d = await deploy();
+        expect(await verification.deploymentFinished(d, project)).toBe("skipped");
+
+        expect(await runs.listActive(project.id)).toHaveLength(0);
+        expect((await deployments.get(d.id))?.verification).toMatchObject({
+          status: "skipped",
+          ticketKeys: [a.key],
+        });
+        const t = (await tracker.getTicket(project.id, a.id))!;
+        expect(t).toMatchObject({
+          stage: "done",
+          verification: "not_verified",
+          needsAttention: false,
+        });
+        const last = (await tracker.listEvents(project.id, a.id)).at(-1);
+        expect(last?.body).toContain(
+          noCheckWhy({ postDeployCriteria: marked === null ? null : [] }),
+        );
+        expect(last?.body).toContain(NOT_VERIFIED_WORDS);
       },
     );
 
-    it("GivenAHandMoveAfterANotVerifiedDone_WhenMoved_ThenTheMarkIsCleared", async () => {
-      for (let i = 0; i < SKIP_AFTER_EMPTY; i++) await pastVerdict(0);
+    it("GivenAMarkedAndAnUnmarkedTicket_WhenADeploySucceeds_ThenTheTaskTakesOnlyTheMarkedOne", async () => {
       const a = await verifyingTicket("Runs", sha("1"));
+      const b = await verifyingTicket("Docs", sha("2"), "none");
+      contains = new Set([sha("1"), sha("2")]);
+
+      expect(await verification.deploymentFinished(await deploy(), project)).toBe("started");
+
+      const [run] = await runs.listActive(project.id);
+      expect(run!.verifyTicketIds).toEqual([a.id]);
+      expect(run!.prompt).not.toContain(b.key);
+      expect(await tracker.getTicket(project.id, b.id)).toMatchObject({
+        stage: "done",
+        verification: "not_verified",
+      });
+    });
+
+    it("GivenATicketWithOneOfTwoCriteriaMarked_WhenTheTaskStarts_ThenItsPromptHasOnlyThatOne", async () => {
+      const a = await verifyingTicket("Runs", sha("1"));
+      await tracker.updateTicket(
+        project.id,
+        a.id,
+        {
+          fields: {
+            acceptanceCriteria: [
+              ...a.acceptanceCriteria,
+              "WHEN the nightly job runs THE SYSTEM SHALL log it",
+            ],
+          },
+        },
+        "andy",
+      );
+      contains = new Set([sha("1")]);
+
+      await verification.deploymentFinished(await deploy(), project);
+
+      const [run] = await runs.listActive(project.id);
+      expect(run!.prompt).toContain(a.acceptanceCriteria[0]);
+      expect(run!.prompt).not.toContain("nightly job");
+    });
+
+    it("GivenAMarkThatNoLongerMatchesAnEditedCriterion_WhenADeploySucceeds_ThenItCountsAsNone", async () => {
+      const a = await verifyingTicket("Runs", sha("1"));
+      await tracker.updateTicket(
+        project.id,
+        a.id,
+        { fields: { acceptanceCriteria: ["WHEN Andy opens it THE SYSTEM SHALL show it fast"] } },
+        "andy",
+      );
+      contains = new Set([sha("1")]);
+
+      expect(await verification.deploymentFinished(await deploy(), project)).toBe("skipped");
+    });
+
+    it("GivenAHandMoveAfterANotVerifiedDone_WhenMoved_ThenTheMarkIsCleared", async () => {
+      const a = await verifyingTicket("Runs", sha("1"), "none");
       contains = new Set([sha("1")]);
       await verification.deploymentFinished(await deploy(), project);
 
@@ -885,6 +923,69 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       );
 
       expect((await tracker.getTicket(project.id, a.id))?.verification).toBeNull();
+    });
+  });
+  describe("health check (ADR-0270)", () => {
+    it("GivenAGoodDeploy_WhenItFinishes_ThenTheControlPlaneChecksItsHealthPathOnce", async () => {
+      await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+
+      expect(await verification.deploymentFinished(await deploy(), project)).toBe("started");
+      expect(health.asked).toEqual([`${URL_}/health`]);
+    });
+
+    it("GivenAFailedHealthCheck_WhenTheDeployFinishes_ThenItIsHandledAsAFailedDeploy", async () => {
+      const a = await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+      health.result = { ok: false, detail: "HTTP 503" };
+
+      const d = await deploy();
+      expect(await verification.deploymentFinished(d, project)).toBe("sent_back");
+
+      expect(await runs.listActive(project.id)).toHaveLength(0);
+      expect((await deployments.get(d.id))?.verification).toMatchObject({
+        status: "failed",
+        ticketKeys: [a.key],
+      });
+      expect((await deployments.get(d.id))?.verification?.reason).toContain("HTTP 503");
+      const t = (await tracker.getTicket(project.id, a.id))!;
+      expect(t).toMatchObject({ stage: "in_progress", needsAttention: true });
+      expect(t.needsYouReason).toMatchObject({ kind: "system", cause: "deploy_failed" });
+      const last = (await tracker.listEvents(project.id, a.id)).at(-1);
+      expect(last?.body).toContain("health check failed (HTTP 503)");
+    });
+
+    it("GivenAUrlTheProbeWontAsk_WhenTheDeployFinishes_ThenTheTicketsAreNotSentBack", async () => {
+      await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+      health.result = { ok: null, detail: "not checked: the deployed URL is on a port" };
+
+      expect(await verification.deploymentFinished(await deploy(), project)).toBe("started");
+    });
+
+    it("GivenAProbeThatThrows_WhenTheDeployFinishes_ThenTheTicketsAreNotSentBack", async () => {
+      await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+      health.result = "throws";
+
+      expect(await verification.deploymentFinished(await deploy(), project)).toBe("started");
+    });
+
+    it("GivenAFailedDeploy_WhenItFinishes_ThenNoHealthCheckIsMade", async () => {
+      await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+
+      expect(await verification.deploymentFinished(await deploy({}, "failed"), project)).toBe(
+        "sent_back",
+      );
+      expect(health.asked).toEqual([]);
+    });
+
+    it("GivenADeployedUrlWithAPath_WhenTheHealthUrlIsBuilt_ThenItIsTheHostsHealthPath", () => {
+      expect(healthUrl("https://app.example.com/dashboard?x=1")).toBe(
+        "https://app.example.com/health",
+      );
+      expect(healthUrl("not a url")).toBeNull();
     });
   });
 });

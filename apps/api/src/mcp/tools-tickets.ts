@@ -80,6 +80,9 @@ const EditInput = {
   needsCheck: TicketFields.shape.needsCheck.describe(
     "Epics only (ADR-0164): true makes the epic wait for Andy's check when its last ticket is Done, instead of closing itself; he closes it with move_ticket to done.",
   ),
+  postDeployCriteria: TicketFields.shape.postDeployCriteria.describe(
+    "ADR-0270: the acceptance criteria, copied word for word, a post-deploy check can see on the live app without signing in; the ticket page's Checked after deploy. Replaces the list; [] means none can (the ticket gets only the deploy's health check, then Done as deployed, not verified). Marks that match no criterion are ignored.",
+  ),
   blockedBy: z
     .array(TicketKey)
     .optional()

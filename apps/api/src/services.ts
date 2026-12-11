@@ -820,6 +820,8 @@ export function createServices(raw: AppDeps): Services {
           codeHost: new ConnectedCodeHost(connection),
           starter: runs,
           tickets: service,
+          // ADR-0270: one health check of the deployed app before anything else.
+          ...(deps.healthProbe ? { health: deps.healthProbe } : {}),
           quotaLevels: async (projectId) =>
             subscriptionQuotaLevels(deps.quota ?? null, await runs.routingOf(projectId), now()),
           now,

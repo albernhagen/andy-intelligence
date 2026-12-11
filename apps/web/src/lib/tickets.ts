@@ -87,6 +87,18 @@ export function linesToList(text: string): string[] {
     .filter(Boolean);
 }
 
+/** History words for fields whose code name isn't plain English; the rest show as named. */
+const FIELD_WORDS: Record<string, string> = {
+  acceptanceCriteria: "acceptance criteria",
+  postDeployCriteria: "checked after deploy",
+  outOfScope: "out of scope",
+  sizeReason: "size reason",
+  riskReason: "risk reason",
+  confidenceReason: "confidence reason",
+  blockedBy: "blocked by",
+  parentId: "epic",
+};
+
 /** One line describing an event for the history list; `event.body` (comment, reason, answer) is shown below it. */
 export function describeEvent(event: TicketEvent): string {
   const d = event.data;
@@ -105,7 +117,9 @@ export function describeEvent(event: TicketEvent): string {
         const to = (d.diff as { archived?: { to?: unknown } }).archived?.to;
         return to ? "archived the ticket" : "unarchived the ticket";
       }
-      return fields.length ? `changed ${fields.join(", ")}` : "changed fields";
+      return fields.length
+        ? `changed ${fields.map((f) => FIELD_WORDS[f] ?? f).join(", ")}`
+        : "changed fields";
     }
     case "question_asked":
       return "asked a question";

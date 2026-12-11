@@ -34,6 +34,7 @@ export function refinePrompt(
     title: ticket.title,
     body: ticket.body,
     acceptanceCriteria: ticket.acceptanceCriteria,
+    postDeployCriteria: ticket.postDeployCriteria,
     assumptions: ticket.assumptions,
     size: ticket.size,
     sizeReason: ticket.sizeReason,
