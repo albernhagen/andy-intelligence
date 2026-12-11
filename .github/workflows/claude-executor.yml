@@ -1198,10 +1198,10 @@ jobs:
           if [ "$answered" = true ]; then
             if [ "$HAS_CHANGE" = true ]; then
               report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = "The agent said it only answered the review findings but changed files; nothing was pushed or posted."' <<<"$REPORT")
-            elif jq -e '(.output.replies | type) == "array" and (.output.replies | length) > 0' <<<"$REPORT" > /dev/null 2>&1; then
+            elif jq -e '(.output.replies | type) == "array" and (.output.replies | length) > 0 and all(.output.replies[]; .answer == "not_a_problem")' <<<"$REPORT" > /dev/null 2>&1; then
               echo "fix_answer=true" >> "$GITHUB_OUTPUT"
             else
-              report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = "The agent said it answered the review findings but gave no answers; nothing was posted."' <<<"$REPORT")
+              report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = "The agent said it answered the review findings but gave no answers, or claimed fixes it did not make; nothing was posted."' <<<"$REPORT")
             fi
           elif [ "$STEP" = fix ]; then
             if [ "$AGENT_SYNCED" = true ] && [ "$HAS_CHANGE" != true ]; then

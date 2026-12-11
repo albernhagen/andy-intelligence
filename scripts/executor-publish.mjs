@@ -838,11 +838,15 @@ export const REPLY_LIMITS = { replies: 10, finding: 300, evidence: 1500 };
 /** First line of the comment that carries a fix run's answers. */
 export const ANSWERS_MARKER = "<!-- andy-intelligence:review-answers -->";
 
-/** One plain line: no newlines (a line starting `##` would pass for a comment heading). */
+/**
+ * One plain line: no newlines (a line starting `##` would pass for a comment heading) and no raw
+ * HTML (a hidden `<!-- -->` would reach the reviewer but not Andy's eyes).
+ */
 const flat = (text, max) =>
   neutralize(
     String(text)
       .replace(/[\r\n\t]+/g, " ")
+      .replace(/</g, "&lt;")
       .trim(),
   ).slice(0, max);
 

@@ -217,6 +217,9 @@ export function fixPrompt(
     reviews.length > 0
       ? "The review agents left open findings on this pull request's head: fix each one with a test, or, for an adversarial should-fix or question only, answer it in `replies` with evidence that it is not a real problem. Blockers and security findings are only fixed."
       : null,
+    failures.length > 0 && reviews.length > 0
+      ? "The outcome `answered` is not allowed here: the failed CI checks need a fix."
+      : null,
   ]
     .filter(Boolean)
     .join(" ");
@@ -352,7 +355,8 @@ export class CiFixRuns {
           });
           continue;
         }
-        first ??= await this.consider(project, repo, pr, run, ticket);
+        const answered = headSha === run.prFix?.wantedHeadSha ? null : headSha;
+        first ??= await this.consider(project, repo, pr, run, ticket, answered);
       }
       return first;
     } catch (err) {
@@ -368,12 +372,19 @@ export class CiFixRuns {
     pr: PullRequest,
     run: Run,
     ticket: Ticket,
+    /** AI-831: the answered head a tick looks at; settled without a re-run, it isn't listed again. */
+    answeredHead: string | null = null,
   ): Promise<Run | null> {
     const host = this.host!;
     const state = run.prFix ?? PR_FIX_EMPTY;
     const clear = async () => {
-      if (state.wantedHeadSha || state.waiting) {
-        await this.setState(run, { wantedHeadSha: null, waiting: null });
+      const settle = answeredHead === pr.headSha && state.reviewRerunHeadSha !== pr.headSha;
+      if (state.wantedHeadSha || state.waiting || settle) {
+        await this.setState(run, {
+          wantedHeadSha: null,
+          waiting: null,
+          ...(settle ? { reviewRerunHeadSha: pr.headSha } : {}),
+        });
       }
       return null;
     };
@@ -552,9 +563,9 @@ export class CiFixRuns {
         log("INFO", "review re-run after answers", { ticket: ticket.key, check: check.name, ok });
       }
       await this.setState(run, { reviewRerunHeadSha: pr.headSha });
-      if (started > 0) return;
-      // Nothing re-ran (the host refused): Andy's now, or it would wait forever.
-      refused = stale.length > 0;
+      // A review the host refused to re-run would never read the answers: Andy's now.
+      refused = started < stale.length;
+      if (!refused && started > 0) return;
     }
     // Every failed review must have run after the answers; an older verdict waits for its re-run.
     if (!refused && fresh.length < reviewFailed.length) return;

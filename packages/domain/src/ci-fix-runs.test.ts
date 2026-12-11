@@ -469,6 +469,45 @@ describe("CiFixRuns", () => {
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
   });
 
+  it("GivenTwoFailedReviewsAndOneReRunRefused_WhenNextTicks_ThenAndyIsToldAtOnce", async () => {
+    const pr = await agentPr(40, sha("a"));
+    const reviews = [
+      check("adversarial-review", "failure", 9),
+      check("security-review", "failure", 8),
+    ];
+    head(40, sha("a"), [...green, ...reviews]);
+    review(40, verdict(sha("a")));
+    host.prComments.get(40)!.push({
+      author: "github-actions[bot]",
+      body: verdict(sha("a")).replace("adversarial-review", "security-review"),
+    });
+    await completed(40, sha("a"));
+    const [run] = await fixRunsOf(pr.ticket.id);
+    await reportFix(run!, { output: answered });
+    host.refuseRerun.add(8);
+
+    await fixer.next(projectId);
+    expect(host.reruns).toEqual([9]);
+    expect((await comments(pr.ticket.id)).at(-1)).toMatch(/couldn't be re-run/);
+  });
+
+  it("GivenAnAnsweredHeadWhoseReviewsWentGreen_WhenNextTicks_ThenItIsNotLookedAtAgain", async () => {
+    const pr = await agentPr(40, sha("a"));
+    head(40, sha("a"), [...green, check("adversarial-review", "failure", 9)]);
+    review(40, verdict(sha("a")));
+    await completed(40, sha("a"));
+    const [run] = await fixRunsOf(pr.ticket.id);
+    await reportFix(run!, { output: answered });
+    // Andy accepted the finding before the tick: the review passes.
+    head(40, sha("a"), [...green, check("adversarial-review", "success", 9)]);
+
+    await fixer.next(projectId);
+    const reads = vi.spyOn(host, "getPullRequest");
+    await fixer.next(projectId);
+    expect(reads).not.toHaveBeenCalled();
+    expect(host.reruns).toEqual([]);
+  });
+
   it("GivenReviewFindingsAfterTwoReviewFixes_WhenChecksFinish_ThenNeedsYouListsTheFindings", async () => {
     const pr = await agentPr(40, sha("a"));
     for (const [at, next] of [
@@ -694,14 +733,30 @@ describe("checkFix", () => {
   it("GivenAnAnsweredResult_WhenChecked_ThenItNeedsAnswersAndNoFixClaims", () => {
     const reply = (answer: string) => ({ finding: "f", answer, evidence: "e" });
     const out = (replies: unknown[]) => ({ ...fixOutput("answered"), replies });
-    expect(checkFix(run, result({ output: out([reply("not_a_problem")]) }))).toMatchObject({
+    const reviewRun = {
+      ...run,
+      fixRun: { ...run.fixRun!, checks: ["adversarial-review"] },
+    } as unknown as Run;
+    expect(checkFix(reviewRun, result({ output: out([reply("not_a_problem")]) }))).toMatchObject({
       error: null,
       record: { outcome: "answered", pushedSha: null },
     });
-    expect(checkFix(run, result({ output: out([]) })).error).toMatch(/gave no answers/);
+    expect(checkFix(reviewRun, result({ output: out([]) })).error).toMatch(/gave no answers/);
     expect(
-      checkFix(run, result({ output: out([reply("not_a_problem"), reply("fixed")]) })).error,
+      checkFix(reviewRun, result({ output: out([reply("not_a_problem"), reply("fixed")]) })).error,
     ).toMatch(/claimed fixes/);
+  });
+
+  it("GivenAnAnsweredResultOnARunWithFailedCiChecks_WhenChecked_ThenItIsAnError", () => {
+    const output = {
+      ...fixOutput("answered"),
+      replies: [{ finding: "f", answer: "not_a_problem", evidence: "e" }],
+    };
+    const mixed = {
+      ...run,
+      fixRun: { ...run.fixRun!, checks: ["ci", "adversarial-review"] },
+    } as unknown as Run;
+    expect(checkFix(mixed, result({ output })).error).toMatch(/failed CI checks unfixed/);
   });
 
   it("GivenAFixedResult_WhenChecked_ThenItNeedsThePushOfItsOwnBranch", () => {

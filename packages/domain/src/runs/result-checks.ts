@@ -9,6 +9,7 @@ import {
   type SyncRunRecord,
 } from "@andy/contracts";
 import type { RunResult } from "./shared";
+import { REVIEW_CHECKS } from "../gate";
 
 /** Up to five schema issues, one line. */
 export function issuesOf(error: {
@@ -92,6 +93,14 @@ export function checkFix(
   const record: FixRunRecord = { ...base, outcome: out.outcome, reason: out.reason.trim() || null };
   // AI-831: an answer pushes nothing; the publish job posted the replies (it fails the run if not).
   if (out.outcome === "answered") {
+    // Answers can't turn a failed CI check green: only a run for review findings alone may answer.
+    if (!base.checks.every((name) => REVIEW_CHECKS.includes(name))) {
+      return {
+        record: { ...record, outcome: null },
+        summary: out.summary,
+        error: "It answered review findings but left failed CI checks unfixed; nothing was pushed.",
+      };
+    }
     const answers = out.replies.filter((r) => r.answer === "not_a_problem");
     if (answers.length === 0 || answers.length !== out.replies.length) {
       return {
