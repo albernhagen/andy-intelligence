@@ -7,6 +7,7 @@ import { parseWorkView, WORK_VIEWS, WORK_VIEW_LABELS, type WorkView } from "@and
 import { Markers, TYPE_ICONS } from "@/components/board/BoardCard";
 import { WorkViewChips } from "@/components/board/WorkViewChips";
 import { PageHeader } from "@/components/PageHeader";
+import { ViewTabs } from "@/components/ViewTabs";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
@@ -69,7 +70,8 @@ export function WorkPage() {
 
   return (
     <section>
-      <PageHeader title="Work">
+      <PageHeader title="Board">
+        <ViewTabs under="board" />
         {work.data && (
           <>
             <WorkViewChips

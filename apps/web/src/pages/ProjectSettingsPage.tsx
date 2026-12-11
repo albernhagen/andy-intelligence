@@ -173,11 +173,11 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
             <p className="text-sm text-muted-foreground">
               Repos: {project.repos.join(", ")} · {/* AI-484: the brief after onboarding. */}
               <Link
-                to="/p/$projectId/brief"
+                to="/p/$projectId/product"
                 params={{ projectId: project.id }}
                 className="underline underline-offset-2 hover:text-foreground"
               >
-                View or edit the brief
+                Read the brief on Product
               </Link>
             </p>
           )}

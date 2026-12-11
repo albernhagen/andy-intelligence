@@ -66,36 +66,6 @@ export function useWhatsNew(projectId: string, days: number, epic: string | null
   });
 }
 
-export function useDigest(projectId: string, hours: number) {
-  const api = useApi();
-  return useQuery({
-    queryKey: ["digest", projectId, hours],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/digest", {
-          params: { path: { projectId }, query: { hours } },
-        }),
-      ),
-    // AI-323: while the day's summary is being written, look again every 30 s.
-    refetchInterval: (query) =>
-      query.state.data?.summary?.state === "writing" ? DIGEST_SUMMARY_POLL_MS : false,
-  });
-}
-
-export const DIGEST_SUMMARY_POLL_MS = 30_000;
-
-/** Andy's one retry of a failed digest summary (AI-323). */
-export function useRetryDigestSummary(projectId: string) {
-  const api = useApi();
-  return useWrite(async () =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/digest/summary/retry", {
-        params: { path: { projectId } },
-      }),
-    ),
-  );
-}
-
 /**
  * A project's setup checklist (AI-95: M5.15): five steps read from the repo. Each read is 14
  * code-host calls, so it isn't polled and stays fresh for 5 minutes (ADR-0028 cap): views and

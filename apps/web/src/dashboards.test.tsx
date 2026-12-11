@@ -76,7 +76,7 @@ const region = (name: string) => screen.findByRole("region", { name });
 describe("dashboards page", () => {
   it("GivenNoFinishedAgentTasks_WhenTheProjectDashboardOpens_ThenCostIsOneLineNotEmptyCards", async () => {
     // A ticket but no agent task: the page shows, its cost section has nothing to chart.
-    await open("/p/ai/dashboards", async (h) => {
+    await open("/p/ai/insights/metrics", async (h) => {
       await h.tracker.createProject({ name: "AI", key: "AI" });
       await h.tracker.createTicket("ai", { title: "Something to do" }, "andy");
     });
@@ -90,17 +90,19 @@ describe("dashboards page", () => {
     expect(within(cost).queryByRole("region", { name: "Tokens" })).toBeNull();
   });
 
-  it("GivenAProjectScreen_WhenAndyClicksDashboards_ThenTheDashboardOpens", async () => {
+  it("GivenAProjectScreen_WhenAndyOpensInsightsMetrics_ThenTheDashboardOpens", async () => {
     const { h } = await open("/p/ai", (h) => seedProject(h, "AI", 1.5));
-    await h.user.click(await screen.findByRole("link", { name: "Dashboards" }));
-    await waitFor(() => expect(h.router.state.location.pathname).toBe("/p/ai/dashboards"));
-    expect(screen.getByRole("link", { name: "Dashboards" }).getAttribute("aria-current")).toBe(
+    await h.user.click(await screen.findByRole("link", { name: "Insights" }));
+    const views = await screen.findByRole("navigation", { name: "Insights views" });
+    await h.user.click(within(views).getByRole("link", { name: "Metrics" }));
+    await waitFor(() => expect(h.router.state.location.pathname).toBe("/p/ai/insights/metrics"));
+    expect(within(views).getByRole("link", { name: "Metrics" }).getAttribute("aria-current")).toBe(
       "page",
     );
   });
 
   it("GivenATicketDoneWithRework_WhenTheProjectDashboardOpens_ThenTheDeliveryChartsShowIt", async () => {
-    await open("/p/ai/dashboards", (h) => seedProject(h, "AI", 1.5));
+    await open("/p/ai/insights/metrics", (h) => seedProject(h, "AI", 1.5));
 
     const stages = await region("Tickets by stage");
     expect(stages.querySelectorAll(".recharts-bar-rectangle").length).toBeGreaterThan(0);
@@ -114,7 +116,7 @@ describe("dashboards page", () => {
   });
 
   it("GivenFinishedAgentTasks_WhenTheProjectDashboardOpens_ThenCostChartsAndTheExpensiveTableShow", async () => {
-    const { h, seeded } = await open("/p/ai/dashboards", (h) => seedProject(h, "AI", 1.5));
+    const { h, seeded } = await open("/p/ai/insights/metrics", (h) => seedProject(h, "AI", 1.5));
     const { build } = seeded as Awaited<ReturnType<typeof seedProject>>;
 
     const cost = await region("Cost");
@@ -137,7 +139,7 @@ describe("dashboards page", () => {
   });
 
   it("GivenTwoProjects_WhenAllProjectsDashboardOpens_ThenTotalsAndAPerProjectBreakdown", async () => {
-    await open("/all/dashboards", async (h) => {
+    await open("/all/insights/metrics", async (h) => {
       await seedProject(h, "AI", 1.5);
       await seedProject(h, "BB", 3);
     });
@@ -148,12 +150,12 @@ describe("dashboards page", () => {
       .slice(1);
     expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["AI", "BB"]);
     expect(within(rows[1]!).getByText("$3.50")).toBeTruthy();
-    expect(within(rows[1]!).getByRole("link").getAttribute("href")).toBe("/p/bb/dashboards");
+    expect(within(rows[1]!).getByRole("link").getAttribute("href")).toBe("/p/bb/insights/metrics");
   });
 
   it("GivenMoreTicketsThanTheOldReadCap_WhenTheDashboardOpens_ThenTheChartIsComplete", async () => {
     // AI-625: past the old 200-history cap; the 2,000 cap is covered by the domain tests.
-    await open("/p/ai/dashboards", async (h) => {
+    await open("/p/ai/insights/metrics", async (h) => {
       await h.tracker.createProject({ name: "AI", key: "AI" });
       for (let i = 0; i < 201; i++) await h.tracker.createTicket("ai", { title: `T${i}` }, "andy");
     });
@@ -163,13 +165,13 @@ describe("dashboards page", () => {
   });
 
   it("GivenAnEmptyProject_WhenTheDashboardOpens_ThenAnEmptyStateNotCharts", async () => {
-    await open("/p/ai/dashboards", (h) => h.tracker.createProject({ name: "AI", key: "AI" }));
+    await open("/p/ai/insights/metrics", (h) => h.tracker.createProject({ name: "AI", key: "AI" }));
     expect(await screen.findByText(/No tickets or agent tasks in these weeks/)).toBeTruthy();
     expect(document.querySelector(".recharts-surface")).toBeNull();
   });
 
   it("GivenTheWeekPicker_WhenAndyPicksFourWeeks_ThenTheDashboardReloadsForFourWeeks", async () => {
-    const { h, requests } = await open("/p/ai/dashboards", (h) => seedProject(h, "AI", 1.5));
+    const { h, requests } = await open("/p/ai/insights/metrics", (h) => seedProject(h, "AI", 1.5));
     await region("Tickets by stage");
     expect(requests.at(-1)).toBe("?weeks=8");
     expect(screen.getByRole("button", { name: "8 weeks" }).getAttribute("aria-pressed")).toBe(

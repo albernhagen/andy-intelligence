@@ -183,7 +183,7 @@ function StepBody({
   const onRoadmap = plan === null ? (facts.milestones ?? null) : null;
   const toRoadmap = (
     <Button asChild variant="outline" className="h-11 sm:h-9">
-      <Link to="/p/$projectId/roadmap" params={{ projectId }}>
+      <Link to="/p/$projectId/board/plan" params={{ projectId }}>
         Open the roadmap
       </Link>
     </Button>
@@ -350,7 +350,7 @@ function DoneCard({
   onBoard: () => void;
 }) {
   const navigate = useNavigate();
-  const toRoadmap = () => void navigate({ to: "/p/$projectId/roadmap", params: { projectId } });
+  const toRoadmap = () => void navigate({ to: "/p/$projectId/board/plan", params: { projectId } });
   const held = waitingOn(facts);
   if (held)
     return (
@@ -479,7 +479,7 @@ function RefineStep({
           {refine.url && <ExternalButton label="Open the refine's run" url={refine.url} />}
           {!done && !candidate && refine.status !== "running" && (
             <Button asChild variant="outline" className="h-11 sm:h-9">
-              <Link to="/p/$projectId/roadmap" params={{ projectId }}>
+              <Link to="/p/$projectId/board/plan" params={{ projectId }}>
                 Open the roadmap
               </Link>
             </Button>

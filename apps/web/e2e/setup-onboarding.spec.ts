@@ -147,5 +147,5 @@ test("setup: every step done links to the roadmap", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /is set up$/ })).toBeVisible();
   await expectShellLoaded(page);
   await page.getByRole("button", { name: /Open the roadmap/ }).click();
-  await expect(page).toHaveURL(/\/p\/ai\/roadmap$/);
+  await expect(page).toHaveURL(/\/p\/ai\/board\/plan$/);
 });

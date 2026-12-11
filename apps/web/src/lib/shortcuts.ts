@@ -44,7 +44,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "e", does: "New epic", command: { kind: "new", what: "epic" } },
   { keys: "g i", does: "Go to the inbox", command: { kind: "go", target: "inbox" } },
   { keys: "g b", does: "Go to the board", command: { kind: "go", target: "board" } },
-  { keys: "g r", does: "Go to the roadmap", command: { kind: "go", target: "roadmap" } },
+  { keys: "g r", does: "Go to the Plan view", command: { kind: "go", target: "plan" } },
   { keys: "⌘K", does: "Search tickets and run a command (Ctrl+K off a Mac)" },
   { keys: "?", does: "Show these shortcuts", command: { kind: "help" } },
   { keys: "Esc", does: "Close this list or the ticket panel" },
@@ -58,8 +58,8 @@ export function isPaletteKey(e: KeyboardEvent): boolean {
 /** How long `g` waits for its second key. */
 export const SEQUENCE_MS = 1500;
 
-export type GoTarget = "inbox" | "board" | "roadmap";
-const GO_KEYS: Record<string, GoTarget> = { i: "inbox", b: "board", r: "roadmap" };
+export type GoTarget = "inbox" | "board" | "plan";
+const GO_KEYS: Record<string, GoTarget> = { i: "inbox", b: "board", r: "plan" };
 const NEW_KEYS: Record<string, NewKind> = { c: "ticket", m: "milestone", e: "epic" };
 
 /** Typing in a field (or an editable element) never triggers a shortcut. */

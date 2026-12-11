@@ -27,11 +27,11 @@ test("phone shell: inbox, dark", async ({ page }) => {
   await expect(page).toShowScreen("phone-shell-inbox-dark.png");
 });
 
-test("phone shell: More menu open on the board", async ({ page }) => {
+test("phone shell: the header menu open on the board", async ({ page }) => {
   await page.goto("/p/ai");
   await expect(page.getByText("Story side panel").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Project settings" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
   await expectPageFits(page);
