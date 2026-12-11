@@ -24,8 +24,6 @@ export class DomainError extends Error {
       | "invalid_reference"
       | "not_clearable"
       | "not_acceptable"
-      | "runner_limit"
-      | "runs_elsewhere"
       | "brief_too_long"
       | "brief_pr_open"
       | "code_host_unavailable"

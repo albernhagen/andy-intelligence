@@ -268,7 +268,7 @@ Remaining:
 5. ~~Claude plan (Pro vs Max) — affects automated-run budget~~ — **decided (ADR-0050)**: automated runs use Andy's subscription for now, behind a `Provider` so a capped API key is configuration later. Verified in M1.6a (ADR-0051): Anthropic's docs bill OAuth-token runs to the subscription and document `claude setup-token` for CI; plan limits assume ordinary individual use.
 8. ~~First real side project to onboard in M1: First end-to-end flow~~ — **answered in M1.5: GitHub App + project registration**: andy-intelligence itself is project #1 (ADR-0041); side projects in M5: Multi-project in parallel.
 9. ~~Claude custom-connector OAuth mechanism currently supported (dynamic client registration vs static client)~~ — **answered by M1.1: MCP OAuth spike**: CIMD against our own authorization server (ADR-0039).
-11. Local mode design (ADR-0032): markdown ticket format, local executor (Claude Code CLI) and its trust boundary, local storage/queue/auth adapters, devkit packaging and versioning. Local executor **answered by ADR-0089** (AI-44: the runner polls); the rest due later.
+11. Local mode design (ADR-0032): markdown ticket format, local executor (Claude Code CLI) and its trust boundary, local storage/queue/auth adapters, devkit packaging and versioning. Local executor **answered by ADR-0089** (AI-44: the runner polls), then removed by ADR-0294 (AI-767); the rest due later.
 12. Context sources design (ADR-0033): markdown kind **answered by ADR-0053** (brief, interview, step mapping). Port shape and MCP registration: after M5: Multi-project in parallel.
 
 ---

@@ -4,4 +4,4 @@ order: 2
 banned: (?<!local )runners? => your computer (local runner)
 ---
 
-A Mac registered to run agent tasks (the local runner program); Settings → Your computers.
+Removed (AI-767): agent tasks no longer run on Andy's Mac, and Settings → Your computers is gone. The term stays only so its banned word keeps `runner` out of copy.

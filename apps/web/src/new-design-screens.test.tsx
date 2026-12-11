@@ -4,9 +4,8 @@ import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
 
 /**
- * AI-378: the board's Plan and List views, Insights' State and Metrics (AI-775), GitHub and
- * Local runners on direction A. Each
- * shows a skeleton while its first read loads, an empty state with one next step, and no native
+ * AI-378: the board's Plan and List views, Insights' State and Metrics (AI-775) and GitHub on
+ * direction A. Each shows a skeleton while its first read loads, an empty state with one next step, and no native
  * select or checkbox.
  */
 
@@ -21,12 +20,6 @@ const SCREENS = [
   { name: "State", heading: "Insights", path: "/p/ai/insights", read: "/system-reviews" },
   { name: "Metrics", heading: "Insights", path: "/p/ai/insights/metrics", read: "/dashboard" },
   { name: "GitHub", heading: "GitHub", path: "/settings/github", read: "/api/github" },
-  {
-    name: "Your computers (local runners)",
-    heading: "Your computers (local runners)",
-    path: "/settings/runners",
-    read: "/api/runners",
-  },
 ] as const;
 
 /** The app on `/projects` with project AI; `hold` keeps matching reads pending until released. */
@@ -79,15 +72,6 @@ describe("AI-378 screens", () => {
     ).toBeTruthy();
     const open = screen.getByRole("link", { name: "Open the board" });
     expect(open.getAttribute("href")).toBe("/p/ai");
-  });
-
-  it("GivenNoRunners_WhenLocalRunnersOpens_ThenAddRunnerTakesFocusToTheRunnerName", async () => {
-    const h = await withProject();
-    await h.router.navigate({ href: "/settings/runners" });
-
-    await screen.findByText("No computers registered yet.", undefined, PAGE_LOAD);
-    await h.user.click(screen.getByRole("button", { name: "Add a computer" }));
-    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Computer name" }));
   });
 
   it("GivenNoTicketsOrAgentTasks_WhenDashboardsOpens_ThenOneEmptyStateWithTheBoardAndNoAxes", async () => {

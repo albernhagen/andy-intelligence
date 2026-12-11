@@ -65,11 +65,6 @@ export abstract class RunServiceBase {
      * project brief for the prompt (AI-112); null: neither.
      */
     protected readonly codeHost: Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> | null = null,
-    /**
-     * Whether a local runner that serves the project is present (ADR-0089); null: no runners,
-     * so a `local` default runs on the cloud executor and a `local` override waits.
-     */
-    protected readonly runnerPresence: ((projectId: string) => Promise<boolean>) | null = null,
     /** Model routing (AI-238: M9.6), read once per start; null: `DEFAULT_ROUTING`. */
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
     /** AI-248: reserves pay_per_use tasks' spend; without it every pay_per_use start is refused. */
@@ -144,11 +139,6 @@ export abstract class RunServiceBase {
   /** The refine gate with this service's tracker and clock. */
   refineGate(): RefineGate {
     return new RefineGate(this.tracker, this.now);
-  }
-
-  /** Whether a local runner serving the project is present now (ADR-0089). */
-  async runnerPresent(projectId: string): Promise<boolean> {
-    return this.runnerPresence ? this.runnerPresence(projectId) : false;
   }
 
   /** Whether runs can be dispatched at all (an executor is configured). */

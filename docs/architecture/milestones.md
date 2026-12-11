@@ -42,7 +42,7 @@ Scope and "Done when": ADR-0060. Safe deploy and rollback, then `autoMerge` on f
 ### M3: New UI and MCP
 The UX foundation (ADR-0059), ticket-organizing MCP tools and AI-19: One permission function (ADR-0060).
 
-**AI-44: Local executor** (ADR-0089): a runner on Andy's Mac polls the control plane and claims runs. Part 1 is the design; parts 2 to 7 (setting and override, runner registration, claim and lease, runner CLI, local publish, runbook) are the ADR's table.
+**AI-44: Local executor** (ADR-0089): a runner on Andy's Mac polls the control plane and claims runs. Part 1 is the design; parts 2 to 7 (setting and override, runner registration, claim and lease, runner CLI, local publish, runbook) are the ADR's table. Removed by AI-767 (ADR-0294): every agent task runs on GitHub Actions.
 
 ### M4: Epics + ticket board
 Epics with child tickets and dependencies; just-in-time re-planning; config editing and audit/revert in UI and MCP; epic grouping on the board; dedicated run-detail screen; a design file per project (ADR-0132; design skills Later), a Hallmark trial and a Dashboards screen (ADR-0045; `design.md` earlier, ADR-0059) including tokens per run and per step (ADR-0046); **overnight runs** (ADR-0049: launch step with batched answers and plan approvals, one-night epic branch, night budget and stop time, morning report as a Needs-you item); **roadmap and work views** (ADR-0108: a roadmap screen over epics, an epic `outcome`, five fixed work filters on the board and across projects).

@@ -400,7 +400,6 @@ describe("RunService", () => {
       null,
       null,
       null,
-      null,
       async () => moved,
     );
     const run = await priced.start(projectId, ticketId, "refine");

@@ -146,7 +146,7 @@ const StepTiers = z.preprocess(
 /**
  * Steps Andy drives from the web UI that can run either way (AI-531, ADR-0207): `inline` is one
  * direct Claude call through the chat gateway, answered in seconds; `agent` is the step's agent
- * task on Actions or the local runner. True async dev work (build, fix, review, verify, sync,
+ * task on Actions. True async dev work (build, fix, review, verify, sync,
  * auto-refine) has no choice: it is always an agent task. A milestone's interview has no agent
  * form, so it isn't here. `chat` (AI-644, ADR-0234) is Chat with Andy Intelligence; its agent form
  * (a read-only task on the repo) lands with AI-649, until then agent reads as chat off.
