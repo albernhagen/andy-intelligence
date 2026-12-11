@@ -13,7 +13,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Assumptions                                              | `POST …/assumptions/:id/accept`, `…/promote`                                    | `accept_assumption`, `promote_assumption`                                                                                  |
 | Epic tickets and progress                                 | `GET …/tickets/:id/epic`                                                        | `status` (epic key)                                                                                                        |
 | Start refine or build                                    | `POST …/tickets/:id/runs`                                                       | `refine`, `build`                                                                                                          |
-| Worker and executor                                      | `GET`/`PUT …/worker`, `…/executor`                                              | `status`, `set_worker`, `set_executor`                                                                                     |
+| Worker                                                   | `GET`/`PUT …/worker`                                                            | `status`, `set_worker`                                                                                                     |
 | Ticket history and agent tasks (paged on MCP)            | `…/tickets/:id/events`, `…/tickets/:id/runs`, `…/runs/:runId`                   | `ticket_history`, `list_runs`, `get_run` (AI-293)                                                                          |
 | Which layer set worker, tier, route                      | `GET …/tickets/:id/routing`                                                     | `status` (`routing`) (AI-282, PR #301)                                                                                     |
 | In flight; work across projects; Now strip (AI-545); digest | `GET …/in-flight`, `GET /work`, `GET /now`, `GET …/digest`                   | `list_in_flight`, `list_work`, `now`, `digest`                                                                             |
@@ -43,8 +43,6 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Create a project | `POST /projects` | `create_project` (AI-297) |
 | Add project's repo picker | `GET /github/repos` | `list_installed_repos` (AI-562) |
 | Milestones: list, create, edit, set status, attach an epic | `GET`/`POST …/milestones`, `PATCH …/milestones/:id`, `PUT …/tickets/:id/milestone` (AI-311: epic panel, roadmap, board) | `list_milestones`, `create_milestone`, `edit_milestone`, `set_milestone_status`, `set_epic_milestone` (AI-304) |
-| List local runners | `GET /runners` | `list_runners` (AI-294) |
-| Revoke a local runner | `POST /runners/:id/revoke` | `revoke_runner`, owner only (AI-351, ADR-0143) |
 | Settings changes: list, revert                           | `GET …/config-changes`, `POST …/config-changes/:id/revert`                      | `list_settings_changes`, `revert_settings_change`                                                                          |
 | Config proposals: list, accept, reject, sweep, scope     | `GET /config-changes`, `POST …/accept`, `…/reject`, `…/decide`, `…/scope`, `…/config-proposals/sweep` | `list_config_changes`, `accept_config_change`, `reject_config_change`, `set_config_change_scope`, `sweep_config_proposals` |
 | Pause, runs at once                                      | `PATCH /projects/:id`                                                           | `set_setting` (`paused`, `runsAtOnce`)                                                                                           |
@@ -66,8 +64,8 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | AI-291: Parity: edit_ticket sets needs-attention, risk and confidence  | done      | S    | `PATCH` fields → `edit_ticket`                               |
 | AI-292: Parity: set the daily question cap over MCP                    | done      | S    | `PATCH dailyQuestionCap` → `set_setting` `dailyQuestionCap`          |
 | AI-293: Parity: a ticket's full history and runs over MCP              | done      | S    | Built: `ticket_history`, `list_runs`, `get_run` (now matched) |
-| AI-294: Parity: list runners over MCP | done | S | Built: `list_runners` (ADR-0135; now matched) |
-| AI-351: Parity: revoke a runner over MCP | done | S | Built: `revoke_runner`, owner only (ADR-0143; now matched) |
+| AI-294: Parity: list runners over MCP | done | S | Built: `list_runners` (ADR-0135); removed by AI-767 |
+| AI-351: Parity: revoke a runner over MCP | done | S | Built: `revoke_runner` (ADR-0143); removed by AI-767 |
 | AI-295: Parity: dashboards and DORA metrics over MCP                   | UI-only   | S    | Built: `dashboard` (now matched)                             |
 | AI-296: Parity: the board, every stage, over MCP | UI-only | S | Built: `board` (now matched) |
 | AI-321: Milestone create and edit over MCP | done | S | Built: `create_milestone`, `edit_milestone` (ADR-0136; now matched) |

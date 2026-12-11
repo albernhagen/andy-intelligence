@@ -142,7 +142,6 @@ describe("epic breakdowns (AI-383)", () => {
       null,
       null,
       null,
-      null,
       null, // routing
       null, // spend gate
       null, // project tasks
@@ -816,7 +815,6 @@ describe("epic breakdowns (AI-383)", () => {
         null,
         () => NOW,
         null,
-        null,
         undefined,
         null,
         async (q, actor) => {
@@ -843,7 +841,6 @@ describe("epic breakdowns (AI-383)", () => {
         null,
         null,
         () => NOW,
-        null,
         null,
         undefined,
         null,

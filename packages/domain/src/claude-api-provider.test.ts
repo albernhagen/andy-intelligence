@@ -8,7 +8,6 @@ import {
   RoutingConfig,
   type Route,
   type RoutingConfigInput,
-  type Runner,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { effectiveRouting, resolveRoute } from "./route-resolver";
@@ -74,7 +73,7 @@ describe("a claude-api agent task", () => {
   let projectId: string;
 
   const service = (gate: SpendGate | null) =>
-    new RunService(tracker, runStore, executor, () => NOW, null, null, null, null, routing, gate);
+    new RunService(tracker, runStore, executor, () => NOW, null, null, null, routing, gate);
   const startTicketBuild = async (runs: RunService) => {
     const t = await tracker.createTicket(
       projectId,
@@ -149,38 +148,6 @@ describe("a claude-api agent task", () => {
     await ledger.release(run.id, NOW.toISOString());
     await expect(runs.context(run.id, run.executor!)).rejects.toMatchObject({ code: "spend_cap" });
     expect((await runStore.get(run.id))!.startedAt).toBeNull();
-  });
-
-  it("GivenAClaudeApiRoute_WhenTheLocalRunnerClaimsATask_ThenItIsRefusedAndNothingIsReserved", async () => {
-    await tracker.updateProject(projectId, { executor: "local" });
-    const runner = { id: "r1", name: "mac", projectIds: [projectId] } as Runner;
-    const runs = service(new SpendGate(ledger, PRICED, undefined, () => NOW));
-    const ticket = await tracker.createTicket(
-      projectId,
-      {
-        type: "feature",
-        title: "Board",
-        body: "Andy can't see his tickets.",
-        acceptanceCriteria: ["WHEN Andy opens the board THE SYSTEM SHALL list his tickets"],
-        size: "M",
-        sizeReason: "one screen",
-      },
-      "andy",
-    );
-    await tracker.updateTicket(
-      projectId,
-      ticket.id,
-      { stage: { to: "ready", forced: false, reason: null } },
-      "andy",
-    );
-    const reserve = vi.spyOn(ledger, "reserve");
-    await expect(
-      runs.start(projectId, ticket.id, "build", undefined, { runner }),
-    ).rejects.toMatchObject({
-      code: "spend_cap",
-      message: expect.stringContaining("local runner"),
-    });
-    expect(reserve).not.toHaveBeenCalled();
   });
 
   describe("the executor's helper calls", () => {

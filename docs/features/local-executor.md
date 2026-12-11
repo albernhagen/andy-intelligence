@@ -1,5 +1,5 @@
-# Local executor
+# Local executor (retired)
 
-Executor (Actions or local) per project and ticket: ticket panel, settings, MCP. Runners claim `local` tickets; lost lease: Needs you; no runner: `local` defaults go to Actions, overrides wait. `apps/local-runner`: refine, plan, build (ADR-0122)
+Retired by AI-767 (ADR-0294): every agent task runs on GitHub Actions. The Runs on setting, Settings → Your computers, the runner routes and MCP `list_runners`, `revoke_runner` and `set_executor` are gone. Projects and tickets stored with executor `local` load as before and run on Actions.
 
-**How to use:** Settings → Your computers: mint, presence, revoke; MCP `list_runners` lists them (AI-294) and `revoke_runner` revokes one, owner only (AI-351)
+**How to use:** nothing to do. `apps/local-runner` and the runner store stay, unreferenced, until AI-830 deletes them.

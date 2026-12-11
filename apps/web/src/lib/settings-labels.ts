@@ -1,7 +1,6 @@
 import type {
   DeployKind,
   EnvironmentPolicy,
-  ExecutorKind,
   HarnessKey,
   MergeMode,
   ProjectSettings,
@@ -37,7 +36,6 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   milestonesInOrder: "Milestones in order",
   autoBuildMaxSize: "Largest auto-build size",
   defaultWorker: "Default worker",
-  executor: "Runs on",
   emailNotifications: "Email notifications",
   environments: "Environments",
   deployKind: "Deploy kind",
@@ -74,15 +72,6 @@ export const WORKER_OPTIONS: Record<Worker, SettingOption> = {
   agent: { label: "Agent", description: "An agent builds the ticket." },
   me: { label: "Me", description: "You build it; it shows as yours." },
   ask: { label: "Ask each ticket", description: "Each ticket waits for you to pick who works it." },
-};
-
-export const EXECUTOR_OPTIONS: Record<ExecutorKind, SettingOption> = {
-  actions: { label: "GitHub Actions", description: "Agent tasks run in GitHub Actions." },
-  local: {
-    label: "Your computer (local runner)",
-    description:
-      "Agent tasks run on your computer (local runner) while it is present, else on Actions.",
-  },
 };
 
 export const ENVIRONMENT_OPTIONS: Record<EnvironmentPolicy, SettingOption> = {
@@ -126,7 +115,6 @@ export const AUTO_BUILD_SIZE_OPTIONS: Record<"any" | Size, SettingOption> = {
 const OPTION_LABELS: Partial<Record<keyof ProjectSettings, Record<string, SettingOption>>> = {
   mergeMode: MERGE_MODE_OPTIONS,
   defaultWorker: WORKER_OPTIONS,
-  executor: EXECUTOR_OPTIONS,
   environments: ENVIRONMENT_OPTIONS,
   deployKind: DEPLOY_KIND_OPTIONS,
   autoBuildMaxSize: AUTO_BUILD_SIZE_OPTIONS,
@@ -279,7 +267,7 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   background: {
     name: "Background steps",
     description:
-      "Agent tasks on GitHub Actions or the local runner, and jobs nobody waits on. On your subscription by default, held by quota.",
+      "Agent tasks on GitHub Actions, and jobs nobody waits on. On your subscription by default, held by quota.",
   },
 };
 
@@ -323,7 +311,7 @@ export const STEP_MODE_LABELS: Record<StepMode, RoutingLabel> = {
   inline: { name: "Inline", description: "A single Claude call; answers in seconds." },
   agent: {
     name: "Agent",
-    description: "An agent task on Actions or the local runner; can read the repo, takes minutes.",
+    description: "An agent task on Actions; can read the repo, takes minutes.",
   },
 };
 

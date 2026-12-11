@@ -263,9 +263,9 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["refine", "build"],
   },
   {
-    action: "Worker and Runs on",
-    routes: [`GET ${T}/worker`, `PUT ${T}/worker`, `GET ${T}/executor`, `PUT ${T}/executor`],
-    tools: ["status", "set_worker", "set_executor"],
+    action: "Worker",
+    routes: [`GET ${T}/worker`, `PUT ${T}/worker`],
+    tools: ["status", "set_worker"],
   },
   {
     action: "Ticket history and agent tasks",
@@ -315,7 +315,6 @@ export const PARITY: readonly ParityEntry[] = [
       "dailyQuestionCap",
       "checkCommands",
       "systemReviews",
-      "executor",
       "defaultWorker",
       "deployKind",
       "emailNotifications",
@@ -522,25 +521,7 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["start_plan_project", "start_ideate"],
     note: "One service (`RunService.requestProjectTask`, AI-134), same caps and refusals (AI-320). The web starts plan-project from the project settings' Project plan card and Shape an idea from the board (AI-299).",
   },
-  {
-    action: "List your computers (local runners)",
-    routes: ["GET /api/runners"],
-    tools: ["list_runners"],
-    note: "One service (`RunnerService.list`), never a secret; listing over MCP is ADR-0135. Registering stays web only (see Register a local runner).",
-  },
-  {
-    action: "Revoke a local runner",
-    routes: ["POST /api/runners/:runnerId/revoke"],
-    tools: ["revoke_runner"],
-    note: "One service (`RunnerService.revoke`), owner only (`revoke_runner`), same log; revoking over MCP is ADR-0143.",
-  },
   // ── One side on purpose ─────────────────────────────────────────────────────
-  {
-    action: "Register a local runner",
-    routes: ["POST /api/runners"],
-    tools: [],
-    oneSide: "Returns the local runner's secret once; a secret must not land in a chat transcript.",
-  },
   {
     action: "OAuth consent",
     routes: ["POST /api/oauth/approve"],
@@ -579,11 +560,7 @@ export const PARITY: readonly ParityEntry[] = [
  * plus flows that need a browser or return a secret. Existing MCP tools stay. Adding a web-only
  * action means adding its name here; a ticket, question, plan, milestone or run action can't be.
  */
-export const WEB_ONLY_ALLOWED: ReadonlySet<string> = new Set([
-  "Register a local runner",
-  "OAuth consent",
-  "GitHub App setup",
-]);
+export const WEB_ONLY_ALLOWED: ReadonlySet<string> = new Set(["OAuth consent", "GitHub App setup"]);
 
 /**
  * Routes in the areas Andy works in from Claude; an action touching one always needs a tool.

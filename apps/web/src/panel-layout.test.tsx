@@ -107,10 +107,9 @@ describe("ticket panel layout", () => {
     const group = await within(panel).findByRole("group", { name: "How it runs" });
     expect((group as HTMLDetailsElement).open).toBe(false);
     const summary = group.querySelector("summary")!;
-    await within(summary).findByText(/Agent · GitHub Actions · \w+ tier/);
+    await within(summary).findByText(/Agent · \w+ tier/);
     // Every control the rail had stays inside it.
     expect(within(group).getByRole("radiogroup", { name: "Worker" })).toBeTruthy();
-    expect(within(group).getByRole("radiogroup", { name: "Runs on" })).toBeTruthy();
     expect(within(group).getByRole("region", { name: "Overrides" })).toBeTruthy();
     expect(await within(group).findByRole("region", { name: "Routing" })).toBeTruthy();
   });

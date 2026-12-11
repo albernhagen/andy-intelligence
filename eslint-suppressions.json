@@ -89,11 +89,6 @@
       "count": 2
     }
   },
-  "apps/api/src/github/token.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/github/webhooks.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -266,11 +261,6 @@
       "count": 1
     },
     "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
-  "apps/api/src/runners.ts": {
-    "@typescript-eslint/consistent-type-imports": {
       "count": 1
     }
   },
@@ -789,11 +779,6 @@
       "count": 2
     }
   },
-  "apps/web/src/runners.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/web/src/select.test.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
@@ -1042,11 +1027,6 @@
       "count": 7
     }
   },
-  "packages/domain/src/local-claims.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
   "packages/domain/src/merge-queue.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
@@ -1179,7 +1159,7 @@
   },
   "packages/domain/src/route-fallback.dispatch.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/domain/src/route-resolver.ts": {

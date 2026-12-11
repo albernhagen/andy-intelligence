@@ -5,7 +5,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) §6 (main went o
 | Port | Domain concepts | v1.x adapters | Later |
 |---|---|---|---|
 | `OAuthGrantStore` | OAuthGrant (code, access token, refresh token; keyed by token hash) | **Firestore** (ADR-0039) | Local store (ADR-0032) |
-| `RunnerStore` | Runner, per-run token (hashes only; ADR-0089) | **Firestore** | — |
+| `RunnerStore` | Runner, per-run token (hashes only; ADR-0089). Unreferenced since AI-767 (ADR-0294); AI-830 deletes it | **Firestore** | — |
 | `ConfigChangeStore`, `ReviewFindingLog`, `ReleaseNoteStore` | ConfigChange, ReviewVerdict (ADR-0097), ReleaseNote | **Firestore** | — |
 | `DigestSummaryStore` | DigestSummary (AI-323, ADR-0137): one per project per day; claim, retry and each status change are atomic; writes started are capped per UTC day across projects | **Firestore** (server-only) | — |
 | `NightLaunchStore` | NightLaunch; one active per project, checked atomically | **Firestore** | — |

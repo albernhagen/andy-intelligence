@@ -235,7 +235,6 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "roadmap",
       "seed_architecture",
       "send_digest_now",
-      "set_executor",
       "set_setting",
       "set_ticket_parent",
       "set_worker",

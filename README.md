@@ -54,7 +54,6 @@ pnpm features        # features table
 pnpm glossary        # glossary page, from one file per term
 pnpm reference       # every MCP tool and API route, from the code
 pnpm test:firestore  # Firestore adapters on the emulator (Java 21+; CI runs them on adapter changes, ADR-0048)
-node apps/local-runner/dist/main.js login|start|check-settings  # local runner (macOS, after pnpm build)
 scripts/sandbox-lab/run.sh  # build sandbox in Docker; CI runs it on executor changes (runbook agent-runs.md §9a)
 node scripts/coordinator/<tool>.mjs --help  # coordinator tools (runbook coordinating-sessions.md §7)
 ```
@@ -111,7 +110,7 @@ pnpm --filter @andy/web icons                # rebuild favicon and app icons fro
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/api`                               | Hono API, MCP endpoint + its OAuth server; serves the SPA                                                                              |
 | `apps/web`                               | React + Vite + shadcn UI; design rules in `design.md`                                                                                  |
-| `apps/local-runner`                      | Local runner CLI: claims agent tasks, runs them on Andy's Mac                                                                          |
+| `apps/local-runner`                      | Retired local runner CLI (AI-767): the control plane no longer serves it; AI-830 deletes it                                            |
 | `packages/contracts`                     | Zod entities, ports, fakes, contract suites                                                                                            |
 | `packages/domain`                        | Ticket and project rules: stages, DoR, Needs-you, repo registration                                                                    |
 | `packages/store`                         | Firestore client, converters, `FirestoreWorkTracker`                                                                                   |

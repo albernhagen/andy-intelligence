@@ -26,7 +26,6 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - AI-555: Merge required PR checks to about 12: right after it merges, apply the ruleset (runbook `onboard-a-repo.md` §1a, renamed checks). Managed repos: automatic once AI-577 merges.
 - Firestore export before the next schema-changing deploy (runbook `ticket-core.md`); the bucket exists.
 - M2: Self-hosting: the "Done when" trial (auto-build on), Andy's to start. Trial steps: [AI-725](build-log/2026-12-10-auto-build-size.md).
-- M3: New UI and MCP: local executor part 7 (runbook, live proof) needs Andy's Mac (ADR-0089).
 - AI-111: M5.4: First managed project live needs a second repo (runbook `managed-project.md`).
 - The Claude API key (AI-267, AI-269). It turns on chat (runbook `claude-chat.md`, ADR-0171); the brief and plan steps, the board's Ideate form and a milestone's interview chat once it's on, after applying `infra/control-plane` for the 240 s request timeout (AI-421, AI-432, AI-433, AI-434).
 - AI-498: Show high/critical Dependabot alerts in Needs-you: grant the App "Dependabot alerts: read" and accept it on the installation (runbook `github-app.md` §9); until then Needs-you shows "Can't read … security alerts" per repo.

@@ -6,7 +6,6 @@ import {
   type QuotaLevel,
   type QuotaStore,
   type Run,
-  type Runner,
   type RunStore,
   type Ticket,
   type WorkTracker,
@@ -20,7 +19,6 @@ import { checkDor } from "./dor";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
-import { ACTIONS_ROUTE, type DispatchRoute } from "./executor";
 import { readySkip } from "./next-up";
 import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
@@ -59,22 +57,9 @@ export class BuildDispatcher {
   /** Starts waiting builds in the project up to the caps; the first run, or null. Never throws. */
   async next(projectId: string): Promise<Run | null> {
     try {
-      return await this.dispatch(projectId, ACTIONS_ROUTE);
+      return await this.dispatch(projectId);
     } catch (err) {
       log("ERROR", "build dispatch failed", { projectId, error: String(err) });
-      return null;
-    }
-  }
-
-  /**
-   * A local runner's claim (ADR-0089): the same selection and caps, limited to tickets that ask
-   * for `local`, starting at most one run, claimed by `runner`. Never throws.
-   */
-  async claimFor(projectId: string, runner: Runner): Promise<Run | null> {
-    try {
-      return await this.dispatch(projectId, { kind: "local", runner });
-    } catch (err) {
-      log("ERROR", "build claim failed", { projectId, runnerId: runner.id, error: String(err) });
       return null;
     }
   }
@@ -94,13 +79,10 @@ export class BuildDispatcher {
     }
   }
 
-  private async dispatch(projectId: string, route: DispatchRoute): Promise<Run | null> {
-    const local = route.kind === "local";
-    if (!local && !this.runs.canDispatch) return null;
+  private async dispatch(projectId: string): Promise<Run | null> {
+    if (!this.runs.canDispatch) return null;
     const project = await this.tracker.getProject(projectId);
     if (!project?.autoBuild || !project.buildEnabled) return null;
-    // The claiming runner is present by definition; the cloud dispatcher asks (ADR-0089).
-    const runnerPresent = local || (await this.runs.runnerPresent(projectId));
     // AI-315: only the lanes dispatch uses, by stage, never the whole project (Done, Cancelled
     // and archived tickets would be read on every dispatch event).
     const tickets = await this.dispatchTickets(projectId);
@@ -138,9 +120,9 @@ export class BuildDispatcher {
     // listTickets is sorted by rank: the first waiting ticket is the top of the order.
     for (const ticket of tickets.filter((t) => t.stage === "ready")) {
       if (verdict !== "start") break;
-      // Epics, Andy's own work, other workers and executors, archived and Needs-you tickets: the
+      // Epics, Andy's own work, other workers, archived and Needs-you tickets: the
       // filter the digest's next-up dry run shares (AI-385).
-      const skip = readySkip(ticket, tickets, project, route, runnerPresent);
+      const skip = readySkip(ticket, tickets, project);
       if (skip) {
         if (skip === "size") {
           sizeHeld = true;
@@ -174,16 +156,12 @@ export class BuildDispatcher {
         const run = await this.runs.start(projectId, ticket.id, "build", undefined, {
           avoidOverlap: true,
           fallback,
-          ...(local ? { runner: route.runner } : {}),
         });
         log("INFO", "build started on its own", {
           ticket: ticket.key,
           runId: run.id,
           step: run.step,
-          local,
         });
-        // A claim hands the runner one run; it claims again when it has a free slot.
-        if (local) return run;
         first ??= run;
         inFlight.push(...editingRuns([run], this.now()));
       } catch (err) {
@@ -199,14 +177,12 @@ export class BuildDispatcher {
         }
         // AI-248, AI-261: a task with no route left (every one at its reserve or refused at a
         // spend cap) idles dispatch with that reason.
-        if ((err.code === "spend_cap" || err.code === "quota_reserve") && !local)
+        if (err.code === "spend_cap" || err.code === "quota_reserve")
           await this.record(project, err.code, first !== null);
         return first;
       }
       verdict = await check();
     }
-    // A claim every 30 s must not rewrite the project's last decision (the cloud's) each time.
-    if (local) return null;
     const decision =
       verdict !== "start"
         ? verdict

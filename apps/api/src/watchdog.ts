@@ -24,8 +24,6 @@ import type { RouteModule } from "./services";
 export const RUN_WATCHDOG_PATH = "/runs/:runId/watchdog";
 /** A local run's lease check, queued at the lease's end (ADR-0089). */
 export const RUN_LEASE_PATH = "/runs/:runId/lease";
-/** A runner's away check, queued 2 minutes after each claim (ADR-0089). */
-export const RUNNER_AWAY_PATH = "/runners/:runnerId/away";
 /** A ticket's 2-hour check, queued when it enters Verifying (AI-181, ADR-0114). */
 export const VERIFYING_CHECK_PATH = "/projects/:projectId/tickets/:ticketId/verifying-check";
 /** A release request's run check, queued after its dispatch (AI-199, ADR-0160). */
@@ -72,8 +70,6 @@ function log(severity: "INFO" | "WARNING", message: string, fields: Record<strin
 export interface RunWatchdogDeps {
   runs: RunService;
   verify: InvokerTokenVerifier;
-  /** Local runners (ADR-0089): the runner-away check; its route is absent when unset. */
-  runnerAway?: (runnerId: string) => Promise<string>;
   /** The Verifying check (AI-181); its route is absent when unset. */
   verifying?: Pick<VerifyingChecks, "check">;
   /** The release run check (AI-199); its route is absent when unset. */
@@ -235,21 +231,6 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       return c.json({ outcome }, outcome === "early" ? 503 : 200);
     });
   }
-
-  const runnerAway = deps.runnerAway;
-  if (runnerAway) {
-    app.post(RUNNER_AWAY_PATH, async (c) => {
-      const runnerId = RunId.safeParse(c.req.param("runnerId"));
-      if (!runnerId.success) return c.json({ error: "not found" }, 404);
-      if (!(await verified(c.req.header("authorization"), runnerId.data))) {
-        return c.json({ error: "unauthenticated" }, 401);
-      }
-      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
-      const outcome = await runnerAway(runnerId.data);
-      log("INFO", "runner-away check done", { runnerId: runnerId.data, outcome });
-      return c.json({ outcome }, 200);
-    });
-  }
 }
 
 /**
@@ -259,7 +240,6 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
 export const publicRoutes: RouteModule = (app, s) => {
   const watchdog = s.deps.watchdog;
   if (!watchdog) return;
-  const runners = s.runners;
   registerRunWatchdog(app, {
     runs: s.runs,
     verifying: s.verifying,
@@ -268,7 +248,6 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
     ...(s.autopilotInterviews ? { autopilotInterviews: s.autopilotInterviews } : {}),
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
-    ...(runners ? { runnerAway: (id: string) => runners.checkAway(id, s.dispatchNext) } : {}),
     verify:
       watchdog.verifyInvokerToken ??
       invokerTokenVerifier(watchdog.publicUrl, watchdog.invokerEmail),

@@ -113,7 +113,6 @@ export function settingsTabs(scope: Scope): { label: string; to: string }[] {
   return [
     ...project,
     { label: "GitHub", to: "/settings/github" },
-    { label: "Your computers", to: "/settings/runners" },
     { label: "Models", to: "/settings/models" },
     { label: "Email", to: "/settings/email" },
   ];

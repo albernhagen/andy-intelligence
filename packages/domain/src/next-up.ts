@@ -23,7 +23,6 @@ import {
 } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
-import { routeTakes, resolveExecutor, type DispatchRoute } from "./executor";
 import { epicOf, withEpicOverrides } from "./overrides";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
@@ -39,8 +38,7 @@ import { isDispatchable } from "./worker";
  */
 
 /** Why the dispatcher passes over a Ready ticket before any read (`BuildDispatcher.dispatch`). */
-export type ReadySkip =
-  "epic" | "andys_work" | "not_agent" | "other_executor" | "archived" | "needs_you" | "size";
+export type ReadySkip = "epic" | "andys_work" | "not_agent" | "archived" | "needs_you" | "size";
 
 /** The fields of a project the dispatcher's selection reads. */
 export type DispatchProject = Pick<
@@ -52,30 +50,25 @@ export type DispatchProject = Pick<
   | "paused"
   | "runsAtOnce"
   | "defaultWorker"
-  | "executor"
   | "autoBuildMaxSize"
 >;
 
 /**
  * The dispatcher's first filter, in its order: an epic never runs (ADR-0058), Andy's own work
- * never builds, the worker must be an agent (ADR-0082), the route must take it (ADR-0089), and
+ * never builds, the worker must be an agent (ADR-0082), and
  * an archived or Needs-you ticket waits, and so does one above the project's largest auto-build
  * size or with no size (AI-725). Null: the ticket goes on to the holds and reads.
  */
 export function readySkip(
   ticket: Ticket,
   tickets: readonly Ticket[],
-  project: Pick<Project, "id" | "defaultWorker" | "executor"> &
-    Partial<Pick<Project, "autoBuildMaxSize">>,
-  route: DispatchRoute,
-  runnerPresent: boolean,
+  project: Pick<Project, "id" | "defaultWorker"> & Partial<Pick<Project, "autoBuildMaxSize">>,
 ): ReadySkip | null {
   // AI-116: an epic's overrides hold its children too, unless a child has its own pick.
   const effective = withEpicOverrides(ticket, epicOf(ticket, tickets));
   if (ticket.type === "epic") return "epic";
   if (isAndysWork(effective)) return "andys_work";
   if (!isDispatchable(effective, project)) return "not_agent";
-  if (!routeTakes(route, ticket, project, runnerPresent)) return "other_executor";
   if (ticket.archived) return "archived";
   if (ticket.needsAttention) return "needs_you";
   if (autoBuildSizeHold(ticket, project.autoBuildMaxSize)) return "size";
@@ -86,7 +79,6 @@ export function readySkip(
 export interface DispatchFacts {
   /** An executor is configured on this instance (`RunService.canDispatch`). */
   canDispatch: boolean;
-  runnerPresent: boolean;
   /** Agent tasks in flight across all projects (`RunService.activeCounts`). */
   globalActive: number;
   /** The worst level of the subscriptions the project's routing dispatches on. */
@@ -251,10 +243,9 @@ function skipReason(
   inFlight: readonly Run[],
   wouldStart: ReadonlySet<string>,
 ): string | null {
-  const { project, tickets, facts } = input;
-  const route: DispatchRoute = { kind: "actions" };
-  const first = readySkip(ticket, tickets, project, route, facts.runnerPresent);
-  if (first) return readySkipText(first, ticket, project, facts.runnerPresent);
+  const { project, tickets } = input;
+  const first = readySkip(ticket, tickets, project);
+  if (first) return readySkipText(first, ticket, project);
 
   const hold = input.milestoneHolds.get(ticket.id);
   if (hold) return hold;
@@ -295,8 +286,7 @@ function skipReason(
 function readySkipText(
   skip: ReadySkip,
   ticket: Ticket,
-  project: Pick<Project, "executor"> & Partial<Pick<Project, "autoBuildMaxSize">>,
-  runnerPresent: boolean,
+  project: Partial<Pick<Project, "autoBuildMaxSize">>,
 ): string {
   switch (skip) {
     case "epic":
@@ -305,10 +295,6 @@ function readySkipText(
       return "Assigned to Andy: he does it himself";
     case "not_agent":
       return "Its worker isn't an agent";
-    case "other_executor":
-      return resolveExecutor(ticket, project, runnerPresent) === "wait"
-        ? "Waits for the local runner, which is away"
-        : "Runs on the local runner, which takes it when it claims work";
     case "archived":
       return "Archived";
     case "needs_you":
@@ -348,7 +334,7 @@ function dryRun(ticket: Ticket, now: Date): Run {
 const label = (t: Pick<Ticket, "key" | "title">) => ({ ticketKey: t.key, title: t.title });
 
 /**
- * Reads `DispatchFacts` from the sources the dispatcher asks: the executor, runner presence,
+ * Reads `DispatchFacts` from the sources the dispatcher asks: the executor,
  * agent tasks in flight everywhere (`isInFlight`, as `RunService.activeCounts` counts them), and
  * quota under the project's routing. Reads only. The caller passes what it already read (every
  * project, this project's active tasks), so only the other projects' active tasks are read.
@@ -357,7 +343,6 @@ export class DispatchFactsReader {
   constructor(
     private readonly runs: {
       readonly canDispatch: boolean;
-      runnerPresent(projectId: string): Promise<boolean>;
       routingOf(projectId: string): Promise<EffectiveRouting>;
     },
     private readonly runStore: Pick<RunStore, "listActive">,
@@ -370,8 +355,7 @@ export class DispatchFactsReader {
     known: { projects: readonly Pick<Project, "id">[]; active: readonly Run[] },
   ): Promise<DispatchFacts> {
     const others = known.projects.filter((p) => p.id !== projectId);
-    const [runnerPresent, routing, elsewhere] = await Promise.all([
-      this.runs.runnerPresent(projectId),
+    const [routing, elsewhere] = await Promise.all([
       this.runs.routingOf(projectId),
       Promise.all(others.map((p) => this.runStore.listActive(p.id))),
     ]);
@@ -379,7 +363,6 @@ export class DispatchFactsReader {
     const levels = await subscriptionQuotaLevels(this.quota, routing, now);
     return {
       canDispatch: this.runs.canDispatch,
-      runnerPresent,
       globalActive: [...known.active, ...elsewhere.flat()].filter((r) => isInFlight(r, now)).length,
       quotaLevel: dispatchQuotaLevel(levels, routing.providers),
     };

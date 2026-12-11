@@ -5,7 +5,6 @@ import {
   type InFlightRun,
   type PrWait,
   type PullRequestLink,
-  type ResolvedExecutor,
   type Run,
   type RunStep,
   type Size,
@@ -56,8 +55,6 @@ export interface StatusInput {
   questionLine?: string | null;
   /** Held gaps (AI-75): how many, and the cap that holds them; null or absent: none. */
   held?: { count: number; cap: string } | null;
-  /** Where its next run goes (ADR-0089); absent until it loads, read as `actions`. */
-  executor?: ResolvedExecutor;
   /** Why its milestone holds it in Backlog or Ready (AI-306); null or absent: it doesn't. */
   milestoneHold?: string | null;
   /** Why a failed agent task flagged it, on one line (ADR-0177); null or absent: no such flag. */
@@ -148,28 +145,19 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
       };
     case "ready":
       if (s.overlaps) return { text: `Waiting: overlaps ${s.overlaps} in flight`, tone: "default" };
-      if (s.executor === "wait") return { text: LOCAL_RUNNER_AWAY, tone: "default" };
       if (s.sizeHold) return { text: join("Ready", s.sizeHold), tone: "default" };
       return {
-        text: join(
+        text:
           s.queuePosition === null
             ? "Ready"
             : s.queuePosition === 1
               ? "Ready · next in the queue"
               : `Ready · ${ordinal(s.queuePosition)} in the queue`,
-          runsLocally(s.executor),
-        ),
         tone: "default",
       };
     case "in_progress":
-      if (s.executor === "wait" && !pr) return { text: LOCAL_RUNNER_AWAY, tone: "default" };
       return {
-        text: join(
-          "In progress",
-          pr ?? "no agent task in flight",
-          waits(s.syncWaiting),
-          runsLocally(s.executor),
-        ),
+        text: join("In progress", pr ?? "no agent task in flight", waits(s.syncWaiting)),
         tone: "default",
       };
     case "ready_for_review":
@@ -194,12 +182,6 @@ const PR_WAIT_TONE: Partial<Record<PrWait["kind"], StatusTone>> = {
   merging: "success",
   session_merge: "success",
 };
-
-/** A ticket overriding to `local` while no runner is present (ADR-0089 open question 3). */
-export const LOCAL_RUNNER_AWAY = "Waiting: local runner away";
-
-const runsLocally = (executor: ResolvedExecutor | undefined) =>
-  executor === "local" ? "runs locally" : null;
 
 const waits = (why: string | null | undefined) => (why ? `update from main waits: ${why}` : null);
 
@@ -334,8 +316,6 @@ export interface TicketFacts {
   inFlight?: readonly InFlightRun[];
   /** The oldest open question's line (AI-73); only the digest passes it. */
   questionLine?: string | null;
-  /** Where its next run goes (ADR-0089); undefined until it loads. */
-  executor?: ResolvedExecutor;
   /** Why its milestone holds it (`ticketMilestoneHold`, AI-306); only MCP `status` passes it. */
   milestoneHold?: string | null;
   /** What its open PR waits on (AI-549); the ticket page and MCP `status` pass it. */
@@ -411,7 +391,6 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       syncWaiting: syncWaiting(facts.runs),
       questionLine: facts.questionLine ?? null,
       held: heldLine(ticket),
-      executor: facts.executor,
       milestoneHold: facts.milestoneHold ?? null,
       epic: ticket.type === "epic",
       prWait: facts.prWait ?? null,

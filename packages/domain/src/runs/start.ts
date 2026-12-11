@@ -6,7 +6,6 @@ import {
   notFound,
   type EventActor,
   type Run,
-  type Runner,
   type Project,
   type TaskEvalCase,
 } from "@andy/contracts";
@@ -54,9 +53,6 @@ export abstract class RunStarts extends RunTicketChecks {
    * `retryOf`: the failed run this one retries (the watchdog's automatic retry).
    * `avoidOverlap` (the dispatcher's starts, ADR-0080): a build whose touches overlap an older
    * build in flight fails like a lost race, so concurrent dispatches can't start both.
-   * `runner` (a local runner's claim, ADR-0089): the run is claimed by that runner instead of
-   * dispatched to the cloud executor; without it, a ticket that resolves to `local` (or waits for
-   * the runner) is refused, so a runner and the cloud executor never both take it.
    * `byOwner` (`request`, Andy's start): the per-ticket refine and build caps don't apply
    * (ADR-0191: caps bound automatic spend); the dials and spend caps still do.
    */
@@ -67,7 +63,6 @@ export abstract class RunStarts extends RunTicketChecks {
     retryOf?: Run,
     opts: {
       avoidOverlap?: boolean;
-      runner?: Runner;
       fallback?: RouteFallback;
       byOwner?: boolean;
     } = {},
@@ -78,7 +73,7 @@ export abstract class RunStarts extends RunTicketChecks {
       ]);
     }
     const startable = step as StartableStep;
-    if (!this.executor && !opts.runner) {
+    if (!this.executor) {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
@@ -87,8 +82,6 @@ export abstract class RunStarts extends RunTicketChecks {
     if (ticket.stage === "cancelled") {
       throw new DomainError("invalid_transition", `${ticket.key} is cancelled; reopen it first`);
     }
-    // An automatic retry stays on the executor its run used (local runs are never retried).
-    if (!retryOf) await this.checkRoute(ticket, project, opts.runner);
     const questions = await this.tracker.listQuestions({ ticketId, status: "answered" });
     const capped = !opts.byOwner;
     if (startable === "refine") await this.checkRefinable(ticket, capped);
@@ -127,7 +120,7 @@ export abstract class RunStarts extends RunTicketChecks {
       startable === "refine" ? ticket : await this.withEpic(ticket),
       startable,
       // A retry that can't route is reported by retryOrFlag, with the failed run's reason.
-      { quiet: !!retryOf, fallback: opts.fallback, local: !!opts.runner },
+      { quiet: !!retryOf, fallback: opts.fallback },
     );
     // ADR-0080: what the run may edit, and a build's ADR number (a retry keeps its run's).
     const touches = runTouches(ticket.touches);
@@ -160,13 +153,7 @@ export abstract class RunStarts extends RunTicketChecks {
       retryOf: retryOf?.id ?? null,
       touches,
       reservedAdr,
-      localRun: opts.runner
-        ? {
-            runnerId: opts.runner.id,
-            leaseExpiresAt: this.leaseEnd(),
-            heartbeatAt: null,
-          }
-        : null,
+      localRun: null,
     });
 
     // Check again now that this run exists: two concurrent starts both pass the first check,
@@ -210,9 +197,7 @@ export abstract class RunStarts extends RunTicketChecks {
     const budget = await this.reserveSpend(run);
     let dispatched: Run;
     try {
-      dispatched = opts.runner
-        ? await this.claimLocal(run, ticket, opts.runner, started)
-        : await this.dispatchRun(run, ticket, repo, started, budget);
+      dispatched = await this.dispatchRun(run, ticket, repo, started, budget);
     } catch (err) {
       await this.closeSpend(run);
       throw err;

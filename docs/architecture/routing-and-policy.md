@@ -15,7 +15,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) (AI-221): the ro
 - **Inline or agent per step** (ADR-0207, AI-531): routing's `modes` sets each step Andy starts in the web app (brief, plan, ideate, refine, epic breakdown: AI-527; Chat with Andy Intelligence: AI-644, ADR-0234) to `inline` (one chat turn) or `agent` (its agent task); inline by default. `chatRouteFor` reads `agent` as chat off, so the step's task fallback runs. Build, fix, review, verify, sync and auto-refine are always agents.
 - **Always-on providers:** project AI keeps `claude-api` on (`ALWAYS_ON_PROVIDERS`, `packages/domain/src/route-resolver.ts`); a save turning it off is refused.
 - **Compatibility enforced on save:** a tier route is `claude-code` on `claude-sub` or `claude-api` (AI-260) with a Claude model. An effort level (low to max) only on `claude-code`, and only at a level the model takes ([`route-effort.md`](../features/route-effort.md)). Rule: `routeProblem` in `packages/domain/src/routing-rules.ts` (AI-231, AI-675).
-- **Override precedence:** ticket → epic (not `executor`) → project → global; the names are under Layers below.
+- **Override precedence:** ticket → epic → project → global; the names are under Layers below.
 - Every change is a ConfigChange (audited, revertable). Agent proposals are `pending` until Andy approves.
 - **Removed entries load, never save** (ADR-0273): a stored config naming google-sub, openrouter, a jules, opencode or direct tier route, step `scout`, `dailyTaskLimit` or a `chat` switch still loads with those entries dropped; a tier left empty falls back to its default Claude route. A save naming them is refused.
 

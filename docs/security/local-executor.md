@@ -1,6 +1,6 @@
-# Threat model: Local executor
+# Threat model: Local executor (retired)
 
-The runner on Andy's Mac (`apps/local-runner`, ADR-0089, ADR-0098, ADR-0122). Risk: [R-AI-44](risks/R-AI-44.md). Control-plane entry points (claim, callbacks, `POST /github/token`): [entry-points-and-credentials.md](entry-points-and-credentials.md).
+Retired by AI-767 (ADR-0294): the control plane no longer serves the runner, so nothing below is reachable from it. Entry points: [entry-points-local-runner.md](entry-points-local-runner.md). The text below describes `apps/local-runner` as built, until AI-830 deletes it. Risk: [R-AI-44](risks/R-AI-44.md) (closed).
 
 ## Processes and what each can reach
 

@@ -54,13 +54,11 @@ const project = {
   paused: false,
   runsAtOnce: 2,
   defaultWorker: "agent" as const,
-  executor: "actions" as const,
   autoBuildMaxSize: null as Size | null,
 };
 
 const facts: DispatchFacts = {
   canDispatch: true,
-  runnerPresent: false,
   globalActive: 0,
   quotaLevel: "ok",
 };
@@ -179,9 +177,11 @@ describe("nextUp", () => {
     ]);
   });
 
-  it("GivenATicketForAnAwayLocalRunner_WhenDryRun_ThenSkippedAsWaitingForTheRunner", () => {
-    const r = nextUp(input({ tickets: [ticket(1, { overrides: { executor: "local" } })] }));
-    expect(r.items[0]!.reason).toBe("Waits for the local runner, which is away");
+  it("GivenATicketStoredWithExecutorLocal_WhenDryRun_ThenItStartsOnActions", () => {
+    // AI-767: the local runner is gone; a stored `local` pick no longer holds a ticket back.
+    const overrides = { executor: "local" } as Ticket["overrides"];
+    const r = nextUp(input({ tickets: [ticket(1, { overrides })] }));
+    expect(r.items[0]!.status).toBe("starts_now");
   });
 
   it("GivenTheBuildRunCapReached_WhenDryRun_ThenSkippedForAndy", () => {
@@ -282,11 +282,11 @@ describe("readySkip", () => {
   it("GivenAChildOfAnEpicAssignedToAndy_WhenAsked_ThenAndysWork", () => {
     const epic = ticket(1, { type: "epic", overrides: { assignee: "me" } });
     const child = ticket(2, { parentId: "t1" });
-    expect(readySkip(child, [epic, child], project, { kind: "actions" }, false)).toBe("andys_work");
+    expect(readySkip(child, [epic, child], project)).toBe("andys_work");
   });
 
   it("GivenAPlainReadyTicket_WhenAsked_ThenNoSkip", () => {
     const t = ticket(1);
-    expect(readySkip(t, [t], project, { kind: "actions" }, false)).toBeNull();
+    expect(readySkip(t, [t], project)).toBeNull();
   });
 });

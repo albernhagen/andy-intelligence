@@ -1,6 +1,6 @@
 ---
 title: "The owner can revoke a runner over MCP; minting stays in the app"
-status: accepted (Andy, 2026-11-23; AI-351)
+status: superseded by 0294 (AI-767); was accepted (Andy, 2026-11-23; AI-351)
 date: 2026-11-23
 amends: 0135 (runners over MCP: revoke row), 0089 (local executor: runner secret credential row)
 ---

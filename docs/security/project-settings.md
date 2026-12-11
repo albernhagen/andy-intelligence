@@ -49,7 +49,7 @@ Every settings write (this file's and those in `ui-and-mcp.md`) is logged; the l
 Residual risks:
 
 - **Two reverts at once** of the same change can both write the same before-values (both logged); `markReverted` is transactional, so only one marks it and the other gets `409`. Accepted: the values are identical.
-- **What a revert can change:** any project setting the change touched, including `autoBuild`, `mergeMode` and `executor`, as the owner could by hand. `buildEnabled` only from the app.
+- **What a revert can change:** any project setting the change touched, including `autoBuild` and `mergeMode`, as the owner could by hand. `buildEnabled` only from the app.
 
 ## Spend caps (AI-249: M10.8)
 
