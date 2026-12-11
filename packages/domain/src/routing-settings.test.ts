@@ -410,6 +410,22 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
     });
   });
 
+  it("GivenAChangeLoggedBeforeStepGroups_WhenReverted_ThenRefusedAsMadeBeforeStepGroups", async () => {
+    const { settings, changes } = await setup();
+    await settings.putGlobal(cheaperRefine(), null, OWNER);
+    const [change] = await settings.globalChanges(OWNER);
+    // An entry written before AI-777: its diff names the old per-step `steps` field.
+    const legacy = await changes.append({
+      ...change!,
+      id: "legacy-steps",
+      diff: { steps: { from: { review: "strong" }, to: { review: "fast" } } },
+    });
+    await expect(settings.revert(legacy.id, OWNER)).rejects.toMatchObject({
+      code: "not_revertible",
+      message: "config change legacy-steps changed steps, made before step groups",
+    });
+  });
+
   it("GivenAProjectsFirstSave_WhenReverted_ThenRefusedAsThereWasNothingBefore", async () => {
     const { settings, changes } = await setup();
     const narrower = fields();

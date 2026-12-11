@@ -533,6 +533,15 @@ export function routingRevertRefusal(
   logged: ConfigChange[],
 ): DomainError | null {
   const parts = Object.keys(change.diff);
+  // Logged before step groups (AI-777): `steps` / `modes` no longer exist on the config.
+  const legacy = parts.filter((f) => !(FIELDS as readonly string[]).includes(f));
+  if (legacy.length > 0) {
+    return new DomainError(
+      "not_revertible",
+      `config change ${change.id} changed ${legacy.join(", ")}, made before step groups`,
+      ["edit the routing instead"],
+    );
+  }
   const newer = logged
     // Strictly later: two saves in one millisecond can't be ordered by time, and a later one that
     // changed a part fails the `to` check below anyway.
