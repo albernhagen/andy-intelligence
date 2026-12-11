@@ -267,6 +267,13 @@ export class InMemoryWorkTracker implements WorkTracker {
     return structuredClone(this.events.get(ticketId) ?? []);
   }
 
+  async listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]> {
+    if (this.tickets.get(ticketId)?.projectId !== projectId) return [];
+    return structuredClone(
+      (this.events.get(ticketId) ?? []).filter((e) => e.kind === "stage_changed"),
+    );
+  }
+
   async getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null> {
     if (this.tickets.get(ticketId)?.projectId !== projectId) return null;
     const linked = (this.events.get(ticketId) ?? []).filter((e) => e.kind === "pr_linked").at(-1);
