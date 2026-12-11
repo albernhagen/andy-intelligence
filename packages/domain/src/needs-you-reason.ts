@@ -119,11 +119,11 @@ const FAILURE_ADVICE: Record<
     headline: (step) => `The ${step} task couldn't set up`,
     // The platform's line often names no step (AI-713): the log's first red step is the cause.
     nextStep: () =>
-      "Not your ticket's fault: the platform failed before the agent ran. Open the task log: the first red step in the agent job is the cause, and the platform needs a fix. If the plan names a package that doesn't exist, start the plan task again.",
+      "Not your ticket's fault: the platform failed before the agent ran. Open the task log: the first red step in the agent job is the cause, and the platform needs a fix. If the task names a package that doesn't exist, fix the ticket and start the build again.",
     hint: {
       headline: (step) => `The ${step} task couldn't set up`,
       nextStep: (step) =>
-        `Read the evidence: if the plan names a package that doesn't exist, start the plan task again; otherwise start the ${step} task again.`,
+        `Read the evidence: if the task names a package that doesn't exist, fix the ticket and start the build again; otherwise start the ${step} task again.`,
     },
   },
   checks_failed: {
@@ -600,6 +600,10 @@ export function needsYouAction(
     // A platform failure (its kind, or AI-653's cause) leads with its log: a restart repeats.
     if (advice.platform) {
       return log ? { kind: "link", label: "Open the task log", url: log } : task;
+    }
+    // AI-769: a removed plan task's ticket is settled by its build.
+    if (RUN_RESTART[advice.kind] !== "repeats" && advice.step === "plan") {
+      return { kind: "start", step: "build", label: "Start build task" };
     }
     if (RUN_RESTART[advice.kind] !== "repeats" && isStartable(advice.step)) {
       return { kind: "start", step: advice.step, label: `Start ${advice.step} task again` };

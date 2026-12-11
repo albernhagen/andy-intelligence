@@ -35,6 +35,7 @@ import {
   ScopeList,
   Stage,
   Ticket,
+  TicketOverridesInput,
   TicketScoreFields,
   TicketVerification,
   Timestamp,
@@ -123,7 +124,7 @@ export const NewTicket = Ticket.pick({ title: true }).extend({
   needsCheck: Ticket.shape.needsCheck,
   outOfScope: Ticket.shape.outOfScope,
   touches: Ticket.shape.touches,
-  overrides: Ticket.shape.overrides.default({}),
+  overrides: TicketOverridesInput.default({}),
   blockedBy: z.array(Id).default([]),
   needsAttention: z.boolean().default(false),
   /** Why the system made a flagged ticket (ADR-0189); required with `needsAttention` from it. */
@@ -170,6 +171,8 @@ export const TicketFields = Ticket.pick({
   .extend({
     outOfScope: ScopeList.optional(),
     touches: ScopeList.optional(),
+    /** Inputs refuse the removed `epic` merge mode (AI-769). */
+    overrides: TicketOverridesInput.optional(),
     archived: z.boolean().optional(),
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),

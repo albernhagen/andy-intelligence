@@ -263,7 +263,10 @@ export abstract class RunWatchdog extends RunCallbacks {
         return "waiting";
       }
     }
-    if (run.step === "plan-epic") {
+    if (run.step === "plan") {
+      // AI-769 (ADR-0285): a plan task from before the plan step was removed is never re-run.
+      why += "; plan tasks were removed, so start the build instead";
+    } else if (run.step === "plan-epic") {
       // AI-383: each drafting task counts against the epic's cap; Andy decides whether to retry.
       why += "; drafting tasks aren't retried";
     } else if (run.step === "sync") {

@@ -373,6 +373,19 @@ describe("needsYouAction (AI-533)", () => {
     expect(needsYouAction(verify, null)).toMatchObject({ kind: "task", runId: "run-1" });
   });
 
+  it("GivenAFailedLegacyPlanTask_WhenActed_ThenItOffersTheBuild", () => {
+    // AI-769: the plan step is gone; its ticket is settled by starting the build.
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({ step: "plan" }),
+    })!;
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "start",
+      step: "build",
+      label: "Start build task",
+    });
+  });
+
   it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRunbook", () => {
     expect(needsYouAction(flagged("verify_cap"), null)).toMatchObject({ kind: "move", to: "done" });
     expect(needsYouAction(flagged("todo"), null)).toMatchObject({ kind: "move", to: "done" });

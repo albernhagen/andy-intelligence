@@ -47,7 +47,7 @@ import { MilestoneId } from "./milestone";
 import { runMilestoneFields } from "./review-finding";
 import { runEvalFields } from "./task-evals";
 import { projectSystemReviewFields } from "./system-review";
-import { MergeMode } from "./merge-mode";
+import { MergeMode, MergeModeChoice } from "./merge-mode";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 import { RefineScores, TicketScores } from "./scores";
 import {
@@ -198,6 +198,11 @@ export const TicketOverrides = z.object({
   mergeMode: MergeMode.optional(),
 });
 export type TicketOverrides = z.infer<typeof TicketOverrides>;
+
+/** Overrides as a caller sends them: `epic` is refused, not read as Manual (AI-769). */
+export const TicketOverridesInput = TicketOverrides.extend({
+  mergeMode: MergeModeChoice.optional(),
+});
 
 export const DorStatus = z.enum(["not_met", "met"]);
 export type DorStatus = z.infer<typeof DorStatus>;
