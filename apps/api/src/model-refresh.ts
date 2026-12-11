@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Hono } from "hono";
 import { MODEL_CATALOG_MAX_LISTED } from "@andy/contracts";
-import type { AliasMove, ModelCatalogService } from "@andy/domain";
+import type { AliasMove, ModelCatalogService, TaskEvalService } from "@andy/domain";
 import type { AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 import { invokerTokenVerifier, type InvokerTokenVerifier } from "./watchdog";
@@ -80,10 +80,43 @@ export type ProviderRefresh =
   | { provider: string; outcome: "refreshed"; listed: number; moves: AliasMove[] }
   | { provider: string; outcome: "skipped"; reason: string };
 
+/**
+ * AI-703: after a refresh moved aliases, one task eval run of the case set (ADR-0245), and its id
+ * or why none started noted on each moved-to model for the price-confirm item. Never throws: the
+ * moves are already saved, and a failed note is logged.
+ */
+export async function evalOnAliasMoves(
+  taskEvals: Pick<TaskEvalService, "startOnAliasMoves">,
+  catalog: Pick<ModelCatalogService, "noteEval">,
+  moves: readonly AliasMove[],
+): Promise<void> {
+  if (moves.length === 0) return;
+  let note: Awaited<ReturnType<typeof taskEvals.startOnAliasMoves>>;
+  try {
+    note = await taskEvals.startOnAliasMoves(moves);
+  } catch (err) {
+    log("ERROR", "model refresh couldn't start its task eval run", { error: String(err) });
+    return;
+  }
+  if (!note) return;
+  log("INFO", "model refresh started a task eval run", { runId: note.runId, note: note.note });
+  try {
+    await catalog.noteEval([...new Set(moves.map((m) => m.to))], note);
+  } catch (err) {
+    // The run still shows under Task evals with its trigger; only the item's line is lost.
+    log("ERROR", "model refresh couldn't note its task eval run on the moved models", {
+      runId: note.runId,
+      error: String(err),
+    });
+  }
+}
+
 /** Runs every provider's list through the catalog. Never throws: each provider reports. */
 export async function refreshModelCatalog(
   catalog: Pick<ModelCatalogService, "refresh">,
   providers: readonly ProviderModelLister[],
+  /** AI-703: called once with every provider's moves, when there are any. */
+  onMoves?: (moves: AliasMove[]) => Promise<void>,
 ): Promise<ProviderRefresh[]> {
   const results: ProviderRefresh[] = [];
   for (const p of providers) {
@@ -118,6 +151,8 @@ export async function refreshModelCatalog(
       });
     }
   }
+  const moves = results.flatMap((r) => (r.outcome === "refreshed" ? r.moves : []));
+  if (onMoves && moves.length > 0) await onMoves(moves);
   return results;
 }
 
@@ -179,7 +214,10 @@ export const publicRoutes: RouteModule = (app, s) => {
   const providers = s.deps.modelProviders ?? [];
   if (!job || providers.length === 0) return;
   registerModelRefresh(app, {
-    refresh: () => refreshModelCatalog(s.modelCatalog, providers),
+    refresh: () =>
+      refreshModelCatalog(s.modelCatalog, providers, async (moves) => {
+        if (s.taskEvals) await evalOnAliasMoves(s.taskEvals, s.modelCatalog, moves);
+      }),
     verify: job.verifyInvokerToken ?? invokerTokenVerifier(job.publicUrl, job.invokerEmail),
     now: s.now,
   });

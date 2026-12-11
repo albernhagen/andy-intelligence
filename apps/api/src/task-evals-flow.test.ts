@@ -1,4 +1,9 @@
-import { InMemoryOAuthGrantStore, InMemoryTaskEvalStore } from "@andy/contracts";
+import {
+  InMemoryModelCatalogStore,
+  InMemoryOAuthGrantStore,
+  InMemoryTaskEvalStore,
+} from "@andy/contracts";
+import { DEFAULT_MODEL_CATALOG, aliasEvalView, refreshCatalog } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
@@ -24,11 +29,13 @@ const evalCase = {
 async function setup() {
   const grants = new InMemoryOAuthGrantStore();
   const store = new InMemoryTaskEvalStore();
+  const modelCatalogStore = new InMemoryModelCatalogStore();
   const t = githubApp(
     {},
     {
       mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
       taskEvals: store,
+      modelCatalogStore,
     },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
@@ -36,7 +43,7 @@ async function setup() {
   await t.tracker.updateProject(project.id, { buildEnabled: true, runsAtOnce: 2 });
   t.host.files.set("platform/evals/tasks/build-ai-cost.json", JSON.stringify(evalCase));
   const mcp = await mcpCaller(t.app, grants, `${PUBLIC_URL}/mcp`);
-  return { t, mcp, store, project };
+  return { t, mcp, store, project, modelCatalogStore };
 }
 
 describe("Task evals over MCP and REST (AI-700)", () => {
@@ -82,5 +89,30 @@ describe("Task evals over MCP and REST (AI-700)", () => {
     expect(out.text).toMatch(/no eval case named nope/);
     expect(await store.listRecent(5)).toEqual([]);
     expect(t.host.workflowRuns.size).toBe(0);
+  });
+
+  it("GivenAMovedVersionWithItsEvalRun_WhenTheCatalogIsReadOverMcp_ThenItsItemCarriesTheWebsComparison", async () => {
+    const { t, mcp, modelCatalogStore } = await setup();
+    const res = await t.call("/api/task-evals", {
+      method: "POST",
+      body: JSON.stringify({ cases: [] }),
+    });
+    const run = (await res.json()) as { id: string };
+    // AI-703: the weekly refresh moved fable and noted the run it started on the new version.
+    const moved = refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-fable-5-3"], new Date());
+    const note = { runId: run.id, note: null };
+    moved.catalog.models["claude-fable-5-3"] = {
+      ...moved.catalog.models["claude-fable-5-3"]!,
+      eval: note,
+    };
+    await modelCatalogStore.put(moved.catalog, null);
+
+    const web = (await (await t.call("/api/task-evals")).json()) as { runs: never[] };
+    const { data } = await mcp("get_model_catalog", {});
+    expect(data.toConfirm[0].eval).toEqual(aliasEvalView(note, web.runs[0]!));
+    expect(data.toConfirm[0].eval).toMatchObject({
+      state: "running",
+      line: "Eval run in progress: 0 of 1 cases done.",
+    });
   });
 });
