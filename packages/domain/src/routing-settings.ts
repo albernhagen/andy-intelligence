@@ -13,11 +13,9 @@ import {
   type EventActor,
   type ProviderRouting,
   type Route,
-  type RunStep,
   type Size,
-  type StepMode,
+  type StepGroup,
   type StepTier,
-  type UiStep,
   type RoutingConfig,
   type RoutingConfigStore,
   type TierKey,
@@ -47,17 +45,13 @@ function log(severity: "INFO" | "ERROR", message: string, fields: object = {}) {
 }
 
 /** The editable part of a config: what a save sends. */
-export type RoutingFields = Pick<
-  RoutingConfig,
-  "providers" | "tiers" | "steps" | "modes" | "sizeTiers"
->;
+export type RoutingFields = Pick<RoutingConfig, "providers" | "tiers" | "groups" | "sizeTiers">;
 
 /**
- * What a REST save sends: `modes` (AI-531) and `sizeTiers` (AI-634) may be left out (an older
- * client), and then the stored ones stay as they are rather than resetting to defaults.
+ * What a REST save sends: `sizeTiers` (AI-634) may be left out (an older client), and then the
+ * stored ones stay as they are rather than resetting to defaults.
  */
-export type RoutingSaveFields = Omit<RoutingFields, "modes" | "sizeTiers"> & {
-  modes?: RoutingFields["modes"];
+export type RoutingSaveFields = Omit<RoutingFields, "sizeTiers"> & {
   sizeTiers?: RoutingFields["sizeTiers"];
 };
 
@@ -69,7 +63,7 @@ export interface ProjectRouting {
   effective: RoutingConfig;
 }
 
-const FIELDS = ["providers", "tiers", "steps", "modes", "sizeTiers"] as const;
+const FIELDS = ["providers", "tiers", "groups", "sizeTiers"] as const;
 
 /** The change log's reason for a confirm (AI-439). */
 export const CONFIRM_REASON = "Confirmed the routing at setup";
@@ -141,7 +135,6 @@ export class RoutingSettings {
     const before = await this.store.getGlobal();
     const input = this.input(null, {
       ...fields,
-      modes: fields.modes ?? before.modes,
       sizeTiers: fields.sizeTiers ?? before.sizeTiers,
     });
     const saved = await this.store.put(input, ifUpdatedAt);
@@ -168,8 +161,7 @@ export class RoutingSettings {
 
   /**
    * A project save after the caller's permission check: validated, stored, logged. Left-out
-   * `modes` (AI-531) and `sizeTiers` (AI-634) keep the stored ones, or global's when the project
-   * has none.
+   * `sizeTiers` (AI-634) keep the stored ones, or global's when the project has none.
    */
   private async saveProject(
     projectId: string,
@@ -179,11 +171,9 @@ export class RoutingSettings {
     reason: string | undefined,
   ): Promise<RoutingConfig> {
     const before = await this.store.getProject(projectId);
-    const base =
-      fields.modes && fields.sizeTiers ? null : (before ?? (await this.store.getGlobal()));
+    const base = fields.sizeTiers ? null : (before ?? (await this.store.getGlobal()));
     const input = this.input(projectId, {
       ...fields,
-      modes: fields.modes ?? base?.modes ?? DEFAULT_ROUTING.modes,
       sizeTiers: fields.sizeTiers ?? base?.sizeTiers ?? DEFAULT_ROUTING.sizeTiers,
     });
     const off = alwaysOnProblems(projectId, input);
@@ -255,17 +245,17 @@ export class RoutingSettings {
     }));
   }
 
-  /** Sets which tier one step uses, global or a project's. */
-  async setStepTier(
+  /** Sets which tier one step group uses, for every step in it (AI-777), global or a project's. */
+  async setGroupTier(
     projectId: string | null,
-    step: RunStep,
+    group: StepGroup,
     tier: StepTier,
     actor: EventActor,
     reason?: string,
   ): Promise<RoutingConfig> {
     return this.edit(projectId, actor, reason, (f) => ({
       ...f,
-      steps: { ...f.steps, [step]: tier },
+      groups: { ...f.groups, [group]: tier },
     }));
   }
 
@@ -280,20 +270,6 @@ export class RoutingSettings {
     return this.edit(projectId, actor, reason, (f) => ({
       ...f,
       sizeTiers: { ...f.sizeTiers, [size]: tier },
-    }));
-  }
-
-  /** Sets whether a UI step runs inline or as its agent task (AI-531, ADR-0207). */
-  async setStepMode(
-    projectId: string | null,
-    step: UiStep,
-    mode: StepMode,
-    actor: EventActor,
-    reason?: string,
-  ): Promise<RoutingConfig> {
-    return this.edit(projectId, actor, reason, (f) => ({
-      ...f,
-      modes: { ...f.modes, [step]: mode },
     }));
   }
 
@@ -511,12 +487,11 @@ export class RoutingSettings {
 const pick = (c: RoutingConfig): RoutingFields => ({
   providers: c.providers,
   tiers: c.tiers,
-  steps: c.steps,
-  modes: c.modes,
+  groups: c.groups,
   sizeTiers: c.sizeTiers,
 });
 
-/** Before and after of each changed part (providers, tiers, steps, modes, sizeTiers); `from` null on a first save. */
+/** Before and after of each changed part (providers, tiers, groups, sizeTiers); `from` null on a first save. */
 export function routingDiff(before: RoutingConfig | null, after: RoutingConfig): SettingsDiff {
   const diff: SettingsDiff = {};
   for (const field of FIELDS) {

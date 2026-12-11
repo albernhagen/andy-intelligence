@@ -144,7 +144,7 @@ describe("cost per run", () => {
     const stored = (await (await call(runsPath)).json()) as RunBody[];
     expect(stored).toHaveLength(2);
     expect(stored.find((r) => r.id === retry!.id)).toMatchObject({
-      costUsd: 3,
+      costUsd: 6,
       costIsEstimate: true,
       usage,
       quotaDelta: { "5h": 5, weekly: 1 },
@@ -157,8 +157,8 @@ describe("cost per run", () => {
 
     const cost: TicketCost = {
       paidCostUsd: 0,
-      subscriptionCostUsd: 3,
-      estimatedCostUsd: 3,
+      subscriptionCostUsd: 6,
+      estimatedCostUsd: 6,
       tokensIn: usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
       tokensOut: usage.outputTokens,
       quotaDelta: { "5h": 5, weekly: 1 },
@@ -187,8 +187,8 @@ describe("cost per run", () => {
 
     expect(await read()).toEqual({
       paidCostUsd: 0,
-      subscriptionCostUsd: 3,
-      estimatedCostUsd: 3,
+      subscriptionCostUsd: 6,
+      estimatedCostUsd: 6,
       tokensIn: usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
       tokensOut: usage.outputTokens,
       completedRuns: 2,

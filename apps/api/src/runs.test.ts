@@ -178,7 +178,7 @@ describe("run callbacks", () => {
     expect(await res.json()).toMatchObject({
       runId: run.id,
       step: "refine",
-      model: "sonnet",
+      model: "opus",
       maxTurns: 30,
     });
   });

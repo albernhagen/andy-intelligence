@@ -27,14 +27,13 @@ describe("RunService routing", () => {
   let projectId: string;
 
   const projectConfig = (change: (c: RoutingConfigInput) => void): RoutingConfigInput => {
-    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
     const c: RoutingConfigInput = {
       scope: "project",
       projectId,
       providers,
       tiers,
-      steps,
-      modes,
+      groups,
       sizeTiers,
     };
     change(c);
@@ -182,7 +181,7 @@ describe("RunService routing", () => {
     await tracker.updateTicket(projectId, t.id, { fields: { upNextRank: "0000000001" } }, "andy");
     await expect(service.start(projectId, t.id, "refine")).rejects.toMatchObject({
       code: "not_refinable",
-      message: expect.stringContaining("no usable route for the fast tier"),
+      message: expect.stringContaining("no usable route for the strong tier"),
     });
     expect((await comments(t.id)).some((c) => c?.startsWith("Couldn't start a refine task"))).toBe(
       true,
