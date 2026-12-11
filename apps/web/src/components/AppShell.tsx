@@ -122,10 +122,10 @@ function ShellLayout() {
     return (
       <div className="min-h-screen">
         {/* Safe-area insets keep the header clear of the iPhone status bar when installed. */}
-        <header className="flex h-[calc(3rem+env(safe-area-inset-top))] items-center gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
+        <header className="flex h-[calc(3rem+env(safe-area-inset-top))] items-center gap-2 border-b border-border px-3 pt-[env(safe-area-inset-top)]">
           <LogoMark label="andy-intelligence" />
           <ProjectPicker scope={scope} section={section ?? "inbox"} />
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             <QuotaGauge />
             <PhonePauseButton scope={scope} />
             <NeedsYouCount />
@@ -641,7 +641,8 @@ function NeedsYouCount() {
         total ? "bg-attention/15 text-attention" : "text-muted-foreground hover:bg-muted",
       )}
     >
-      Needs you <span>{total ?? "–"}</span>
+      {/* On a phone only the count shows; the header has no room for the label (AI-775). */}
+      <span className="max-sm:sr-only">Needs you</span> <span>{total ?? "–"}</span>
     </Link>
   );
 }
