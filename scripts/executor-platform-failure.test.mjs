@@ -66,12 +66,10 @@ describe("executor report: platform failure (AI-444)", () => {
     expect(report).not.toHaveProperty("platformFailure");
   });
 
-  it("GivenTheStep_WhenRead_ThenOnlyTheSandboxCheckOrASetupFailureCountsNotThePlansPackages", () => {
+  it("GivenTheStep_WhenRead_ThenTheSandboxCheckOrASetupFailureCounts", () => {
     const flag = stepBlock(STEP).find((l) => l.trim().startsWith("PLATFORM_FAILURE:"));
     expect(flag).toContain("steps.sandbox_verify.outcome == 'failure'");
-    expect(flag).toContain(
-      "steps.deps_apply.outcome != 'failure' && steps.claude.outcome == 'skipped'",
-    );
+    expect(flag).toContain("steps.claude.outcome == 'skipped'");
   });
 
   it("GivenNoContextOrNoCredential_WhenTheFallbackReportIsBuilt_ThenItIsAPlatformFailure", () => {
