@@ -6,7 +6,7 @@ import type { Ticket, TicketOverrides } from "@andy/contracts";
  * override applies to every child without its own value.
  */
 
-/** The fields an epic passes down. `executor` doesn't cascade: it follows the project (ADR-0089). */
+/** The fields an epic passes down. */
 export const CASCADED_OVERRIDES = [
   "assignee",
   "tier",

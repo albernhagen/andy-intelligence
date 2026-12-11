@@ -18,8 +18,6 @@ import {
   ProjectService,
   RefineDispatcher,
   RunService,
-  RunnerService,
-  LocalClaims,
   ConfigProposals,
   Autopilot,
   AutopilotDrafts,
@@ -135,7 +133,6 @@ import { RefineChatService } from "./refine-chat-service";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
 import { measureReads, meterReads } from "./read-meter";
-import { runnerCredentials } from "./runners";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
@@ -160,8 +157,6 @@ export interface Services extends Required<ToolServices> {
   deps: AppDeps;
   now: () => Date;
   connection: GitHubConnection | null;
-  runners: RunnerService | null;
-  claims: LocalClaims | null;
   syncer: SyncRuns;
   /** Fix runs for agent PRs whose required checks failed (AI-443, ADR-0178). */
   fixer: CiFixRuns;
@@ -239,7 +234,6 @@ export const METERED_READS = {
     "listQuestions",
   ],
   runs: ["get", "listForTicket", "listActive", "listEndedBetween"],
-  runners: ["get", "list", "findBySecretHash", "getRunToken"],
   configChanges: [
     "get",
     "listForProject",
@@ -413,11 +407,6 @@ export function createServices(raw: AppDeps): Services {
   // then builds start up to the caps (ADR-0079). `next` and `wakeGlobalCapWaiters` never throw.
   // When a run ends at the global cap, `wakeAfterRunEnd` offers the slot to other projects in
   // `dispatchOrder` (AI-91), syncs and refines too, until it's taken; the freeing project goes last.
-  // Local runners (ADR-0089): claims start runs through the same dispatchers and RunService.
-  const runners = deps.runners
-    ? new RunnerService(deps.runners, deps.tracker, runnerCredentials, now)
-    : null;
-  const runnerPresence = runners ? (projectId: string) => runners.presentFor(projectId) : null;
   // AI-134: plan-project and ideate results are stored by the plan and ideate services, built
   // below (they need the ticket service, which needs `runs`); a report only calls these later.
   const plansLater: Pick<ProjectPlanService, "proposeFromRun"> = {
@@ -536,7 +525,6 @@ export function createServices(raw: AppDeps): Services {
     deps.watchdog?.queue ?? null,
     async (projectId) => runEnded(projectId),
     connection ? new ConnectedCodeHost(connection) : null,
-    runnerPresence,
     deps.routing ?? null,
     spendGate,
     projectTasks,
@@ -697,7 +685,6 @@ export function createServices(raw: AppDeps): Services {
     runs,
     dispatchNext,
     now,
-    runnerPresence,
     deps.routing ?? null,
     tickets,
     (ticket) => verifying.entered(ticket),
@@ -771,19 +758,6 @@ export function createServices(raw: AppDeps): Services {
           now,
         })
       : null;
-  const claims = runners
-    ? new LocalClaims(
-        deps.tracker,
-        deps.runs,
-        runs,
-        runners,
-        builder,
-        refiner,
-        deps.watchdog?.queue ?? null,
-        now,
-      )
-    : null;
-
   const projectHost = connection ? new ConnectedCodeHost(connection) : null;
   // AI-113: a registered repo gets its baseline PR through the App (none without a code host).
   const baseline = projectHost ? new BaselineProposer(projectHost, deps.tracker, now) : null;
@@ -1232,8 +1206,6 @@ export function createServices(raw: AppDeps): Services {
     deps,
     now,
     connection,
-    runners,
-    claims,
     syncer,
     fixer,
     deployFixes,

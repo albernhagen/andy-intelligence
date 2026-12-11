@@ -31,7 +31,6 @@ export function fullAppDeps(
     webConfig: { firebaseApiKey: "", firebaseAuthDomain: "", projectId: "" },
     tracker: new contracts.InMemoryWorkTracker(),
     runs: new contracts.InMemoryRunStore(),
-    runners: new contracts.InMemoryRunnerStore(),
     configChanges: new contracts.InMemoryConfigChangeStore(),
     reviewFindings: new contracts.InMemoryReviewFindingSource(),
     quota: new contracts.InMemoryQuotaStore(),

@@ -100,17 +100,16 @@ describe("ticket panel layout", () => {
     expect(primaries(panel)).toHaveLength(1);
   });
 
-  it("GivenATicket_WhenThePanelOpens_ThenHowItRunsIsCollapsedAndNamesWorkerExecutorAndTier", async () => {
+  it("GivenATicket_WhenThePanelOpens_ThenHowItRunsIsCollapsedAndNamesWorkerAndTier", async () => {
     const { open } = await seeded();
     const panel = await open();
 
     const group = await within(panel).findByRole("group", { name: "How it runs" });
     expect((group as HTMLDetailsElement).open).toBe(false);
     const summary = group.querySelector("summary")!;
-    await within(summary).findByText(/Agent · GitHub Actions · \w+ tier/);
+    await within(summary).findByText(/Agent · \w+ tier/);
     // Every control the rail had stays inside it.
     expect(within(group).getByRole("radiogroup", { name: "Worker" })).toBeTruthy();
-    expect(within(group).getByRole("radiogroup", { name: "Runs on" })).toBeTruthy();
     expect(within(group).getByRole("region", { name: "Overrides" })).toBeTruthy();
     expect(await within(group).findByRole("region", { name: "Routing" })).toBeTruthy();
   });

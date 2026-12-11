@@ -26,7 +26,6 @@ import { SpendCaps } from "@/components/spend/SpendCaps";
 import { ProjectRouting } from "@/components/routing/ProjectRouting";
 import { Loading, QueryError } from "@/components/Status";
 import { DefaultWorkerSelect } from "@/components/WorkerControls";
-import { DefaultExecutorSelect } from "@/components/ExecutorControls";
 import { CheckCommandsControl } from "@/components/CheckCommandsControl";
 import {
   PickerRow,
@@ -236,7 +235,6 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
             <LayerOrderHint />
           </div>
           <DefaultWorkerSelect project={project} />
-          <DefaultExecutorSelect project={project} />
           <DeployKindPicker project={project} />
           <EnvironmentsPicker project={project} />
           <CheckCommandsControl key={project.checkCommands.join("\n")} project={project} />

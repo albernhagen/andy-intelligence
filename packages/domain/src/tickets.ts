@@ -9,8 +9,6 @@ import {
   type AnsweredVia,
   type EventActor,
   type MergeMode,
-  type ExecutorKind,
-  type ExecutorView,
   type NewQuestion,
   type Project,
   type Question,
@@ -48,7 +46,6 @@ import { ProjectTickets } from "./ticket-snapshots";
 import { isDispatchable, resolveWorker, workerView } from "./worker";
 import { cascadesFrom, epicOf, withEpicOverrides } from "./overrides";
 import { requireOverrideNotLooser } from "./merge-mode";
-import { executorView } from "./executor";
 import { routeLayers } from "./route-layers";
 import {
   canTransition,
@@ -76,8 +73,6 @@ export interface TicketStatus {
   questions: Question[];
   recentEvents: TicketEvent[];
   worker: Worker;
-  /** Where its runs execute (ADR-0089), before runner presence is considered. */
-  executor: ExecutorView;
   /**
    * Its build worker, tier and route, and the layer that set each (AI-282: M9). null when the
    * routing configs can't be read: the rest of the status still answers, and the error is logged.
@@ -145,8 +140,6 @@ export class TicketService {
      */
     private readonly dispatchNext: ((projectId: string) => Promise<unknown>) | null = null,
     private readonly now: () => Date = () => new Date(),
-    /** Whether a local runner serving the project is present (ADR-0089); null: none can be. */
-    private readonly runnerPresence: ((projectId: string) => Promise<boolean>) | null = null,
     /** The routing configs (AI-230: M9.3); null reads `DEFAULT_ROUTING`, as runs do. */
     private readonly routingStore: RoutingConfigStore | null = null,
     /** AI-319: each project's tickets through the snapshot, so Needs-you reads only what changed. */
@@ -181,10 +174,6 @@ export class TicketService {
     await this.ticketClosed(ticket).catch((err: unknown) =>
       log("ERROR", "ticket-closed hook failed", { ticket: ticket.key, error: String(err) }),
     );
-  }
-
-  private async runnerPresent(projectId: string): Promise<boolean> {
-    return this.runnerPresence ? this.runnerPresence(projectId) : false;
   }
 
   /** A new ticket lands in Ideas and costs nothing, unless `upNext` pulls it forward (ADR-0075). */
@@ -599,45 +588,6 @@ export class TicketService {
     const epic = await this.epicFor(updated);
     if (isDispatchable(updated, project, epic)) await this.dispatchNext?.(projectId);
     return workerView(updated, project, epic);
-  }
-
-  /** Where the ticket's runs execute (ADR-0089). */
-  async executor(projectId: string, ticketId: string): Promise<ExecutorView> {
-    const [ticket, project] = await Promise.all([
-      this.require(projectId, ticketId),
-      this.requireProject(projectId),
-    ]);
-    return executorView(ticket, project, await this.runnerPresent(projectId));
-  }
-
-  /**
-   * Stores the ticket's executor pick (`overrides.executor`), or clears it (null). Owner-only
-   * (`set_executor`). A run in flight keeps its executor; the pick applies to the next run. The
-   * dispatchers are woken, since a ticket may have just become startable on either executor.
-   */
-  async setExecutor(
-    projectId: string,
-    ticketId: string,
-    executor: ExecutorKind | null,
-    actor: EventActor,
-  ): Promise<ExecutorView> {
-    requireCan(actor, "set_executor", projectId);
-    const [ticket, project] = await Promise.all([
-      this.require(projectId, ticketId),
-      this.requireProject(projectId),
-    ]);
-    const overrides = { ...ticket.overrides };
-    delete overrides.executor;
-    if (executor) overrides.executor = executor;
-    const updated = await this.tracker.updateTicket(
-      projectId,
-      ticketId,
-      { fields: { overrides }, ifUpdatedAt: ticket.updatedAt },
-      actor,
-    );
-    log("INFO", "ticket executor set", { ticket: ticket.key, executor, by: actor });
-    await this.dispatchNext?.(projectId);
-    return executorView(updated, project, await this.runnerPresent(projectId));
   }
 
   /** Re-parents by key: `parent` is an epic's key in the same project, or null for none. */
@@ -1209,7 +1159,6 @@ export class TicketService {
       questions,
       recentEvents: events.slice(-RECENT_EVENTS),
       worker: resolveWorker(ticket, project, await this.epicFor(ticket)),
-      executor: executorView(ticket, project, await this.runnerPresent(project.id)),
       routing: await this.routingFor(ticket, project).catch((err: unknown) => {
         log("ERROR", "ticket routing unreadable", { ticket: ticket.key, error: String(err) });
         return null;

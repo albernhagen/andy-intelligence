@@ -42,13 +42,7 @@ import {
   type ReleaseReader,
   type ReleaseService,
 } from "@andy/domain";
-import type {
-  AdrNumbers,
-  CostEstimates,
-  MergeHoldReader,
-  RunnerService,
-  TicketCosts,
-} from "@andy/domain";
+import type { AdrNumbers, CostEstimates, MergeHoldReader, TicketCosts } from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
 import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
@@ -149,8 +143,6 @@ export interface ToolDeps {
   milestoneService?: MilestoneService | null;
   /** Work across projects (AI-198); the app always passes it, unit tests may not. */
   work?: WorkReader;
-  /** Local runners (ADR-0089); null without a runner store. MCP lists and revokes them (AI-294, AI-351). */
-  runners?: RunnerService | null;
   /** Roadmaps over epics (AI-193); the app always passes it, unit tests may not. */
   roadmap?: RoadmapReader;
   /** The board's read (AI-296), shared with GET …/board; the app always passes it. */

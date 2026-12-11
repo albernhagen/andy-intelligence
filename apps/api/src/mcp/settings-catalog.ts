@@ -9,7 +9,6 @@ import {
   DEFAULT_CHECK_COMMANDS,
   DeployKind,
   EnvironmentPolicy,
-  ExecutorKind,
   LIVE_WEEKLY_REVIEW_TYPES,
   MergeModeChoice,
   Project,
@@ -255,11 +254,6 @@ export const SETTINGS = {
     "defaultWorker",
     Worker.describe("agent, me or ask."),
     "Who works tickets without their own pick (default agent).",
-  ),
-  executor: field(
-    "executor",
-    ExecutorKind.describe("actions or local."),
-    "Runs on: where agent tasks run by default; local runs on Andy's computer while it is present, else on Actions.",
   ),
   emailNotifications: field(
     "emailNotifications",

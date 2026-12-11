@@ -4,7 +4,7 @@ import { CHAT_STEPS } from "./chat-route";
 /**
  * Steps in two groups (AI-439), by where they run and what pays for them: `chat` is a turn Andy
  * waits on in the web app, a direct Claude API call paid per use; `background` is an agent task
- * on GitHub Actions or the local runner, or a job nobody waits on, on the subscription by default.
+ * on GitHub Actions, or a job nobody waits on, on the subscription by default.
  * The routing editor, the setup path and MCP `get_routing` show steps this way.
  */
 export const STEP_GROUPS = ["chat", "background"] as const;

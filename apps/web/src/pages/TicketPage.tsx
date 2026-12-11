@@ -35,7 +35,6 @@ import {
   useTicketSave,
 } from "@/components/InlineEdit";
 import { WorkerControl } from "@/components/WorkerControls";
-import { EXECUTOR_LABELS, ExecutorControl } from "@/components/ExecutorControls";
 import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
 import { NeedsYouWhy, TICKET_FIELDS_ID } from "@/components/NeedsYouWhy";
@@ -61,7 +60,6 @@ import {
   useTicketByRef,
   useTicketQuestions,
   useWorker,
-  useExecutor,
   useTickets,
   useProjects,
   useMilestones,
@@ -269,7 +267,6 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
   const questions = useTicketQuestions(path).data ?? [];
   const events = useEvents(path).data ?? [];
   const worker = useWorker(path).data?.worker;
-  const executor = useExecutor(path).data?.next;
   const inFlight = useInFlight(ticket.projectId).data;
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   // AI-549: what its open PR waits on, the board card's words.
@@ -286,7 +283,6 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
       openQuestions: questions.filter((q) => q.status === "open").length,
       worker,
       inFlight,
-      executor,
       // Dispatch's own rule (AI-306), once both lists are in; the API holds the same tickets.
       milestoneHold:
         // AI-482: the project too, so milestones in order never shows a hold too few.
@@ -634,18 +630,16 @@ function NeedsCheckField({ ticket: t }: { ticket: Ticket }) {
 const WORKER_LABELS: Record<Worker, string> = { agent: "Agent", me: "Mine", ask: "No worker" };
 
 /**
- * Operating detail, collapsed (AI-336): worker, runs on, overrides and routing. The summary
+ * Operating detail, collapsed (AI-336): worker, overrides and routing. The summary
  * names the current values, so it rarely needs opening.
  */
 function HowItRuns({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }) {
   const path = pathOf(t);
   const worker = useWorker(path).data?.worker;
-  const executor = useExecutor(path).data?.executor;
   const routing = useTicketRouting(path).data;
   const overrides = Object.values(t.overrides).filter((v) => v !== undefined).length;
   const values = [
     worker && WORKER_LABELS[worker],
-    executor && EXECUTOR_LABELS[executor],
     routing && `${routing.tier.value} tier`,
     routing && (routing.route.value?.model ?? "no route"),
     overrides > 0 && `${overrides} ${overrides === 1 ? "override" : "overrides"}`,
@@ -665,7 +659,6 @@ function HowItRuns({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }
         <span className="block text-xs text-muted-foreground">{values.join(" · ")}</span>
       </summary>
       <WorkerControl ticket={t} />
-      <ExecutorControl ticket={t} />
       {/* Tier comes from size; an override pins it, on the ticket or its epic (AI-116). */}
       <OverridesEditor ticket={t} tickets={tickets} />
       <RouteLayers ticket={t} />

@@ -108,7 +108,6 @@ describe("project-level agent tasks (AI-134)", () => {
       null,
       null,
       null,
-      null,
       null, // routing
       null, // spend gate
       new ProjectTaskResults(plans, ideate),
@@ -322,7 +321,6 @@ describe("project-level agent tasks (AI-134)", () => {
         new InMemoryRunStore(clock),
         new WorkflowExecutor(host),
         clock,
-        null,
         null,
         null,
         null,
