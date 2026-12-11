@@ -180,10 +180,8 @@ export function BoardPage() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-1">
           {/* On a phone the bottom bar names the page, so the views take the title's place and
               the first ticket stays near the top. */}
-          <h2 className="text-lg font-semibold">
-            <span className="max-sm:sr-only">Board </span>
-            <BoardDispatchStatus projectId={projectId} />
-          </h2>
+          <h2 className="text-lg font-semibold max-sm:sr-only">Board</h2>
+          <BoardDispatchStatus projectId={projectId} />
           <ViewTabs under="board" />
           {chips}
         </div>
