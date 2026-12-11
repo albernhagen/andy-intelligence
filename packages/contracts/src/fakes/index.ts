@@ -1,4 +1,5 @@
 import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
+import { DocsCommit } from "../entities/sections";
 import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
 import {
   AgentTokenTarget,
@@ -667,6 +668,8 @@ export class InMemoryCodeHost implements CodeHost {
   }[] = [];
   /** Test seam: make `proposeFile` fail. */
   failPropose: Error | null = null;
+  /** Commits on docs PR branches (`commitDocs`, AI-740), in order. */
+  readonly docsCommits: { fullName: string; commit: DocsCommit }[] = [];
   /** Branch tips by `<repo, lower-cased>#<branch>`; a default branch not set here is at `DEFAULT_TIP`. */
   readonly branches = new Map<string, string>();
   static readonly DEFAULT_TIP = "d".repeat(40);
@@ -947,6 +950,18 @@ export class InMemoryCodeHost implements CodeHost {
       )
       .map((p) => structuredClone(p.opened))
       .reverse();
+  }
+
+  async commitDocs(fullName: string, commit: DocsCommit): Promise<boolean> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return false;
+    if (this.failPropose) throw this.failPropose;
+    const parsed = DocsCommit.parse(commit);
+    if (!this.proposals.some((p) => p.proposal.branch === parsed.branch)) {
+      throw new Error(`branch ${parsed.branch} doesn't exist`);
+    }
+    this.docsCommits.push({ fullName: repo.fullName, commit: parsed });
+    return true;
   }
 
   async proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null> {

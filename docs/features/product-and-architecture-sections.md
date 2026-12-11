@@ -9,6 +9,14 @@ Each project's Product and Architecture pages are made of fixed sections read fr
 
 **Where each lives:** by default one file per section in `docs/product/` and `docs/architecture/` (decisions: the `docs/architecture/adr/` folder, listed). A repo can move any section with `docs/sections.json`: `{ "sections": { "product.users": "docs/product/brief.md#users-and-business" } }`. A path is a markdown file under `docs/`, one heading in one (`#` and the heading's GitHub anchor, ASCII; a repeated heading takes `-1`, `-2`) or a folder under `docs/` (trailing `/`). Nothing outside `docs/` can be mapped. An invalid map is ignored and its problem shown. This repo's map points at the brief, `ARCHITECTURE.md` headings, `docs/features/`, the glossary and the ADRs.
 
-**What a read returns:** per section its path, `present` or `missing` (missing: empty, with the path it would be written to), its markdown or a folder's file names, whether it was cut (20,000 characters, 500 entries), and when it was last confirmed (by a merged PR, a review or Andy; null until the edit and fill tickets write it).
+**What a read returns:** per section its path, `present` or `missing` (missing: empty, with the path it would be written to), its markdown or a folder's file names, whether it was cut (20,000 characters, 500 entries), and when it was last confirmed (by a merged PR, a review or Andy; null until written: a merged docs PR confirms its sections by Andy), its pending change (`pending`), and the page's open docs PR (`pullRequest`).
 
 **How to use:** `GET /api/projects/<project>/sections/product` or `/architecture`; MCP `read_sections` (`project`, `page`). Anyone with access to the project; cached a minute. Section text is untrusted repo content.
+
+## Editing in place (AI-740, ADR-0286)
+
+- **Save:** Edit on a file or heading section opens its markdown; Save stores it as a pending change (one per section, a later save replaces it), shown in place marked Pending, with Discard. Nothing is written to the repo yet. Folder sections (decisions) are edited in the repo.
+- **Send:** the page bar's **Send as one PR** opens one docs PR from the App holding every pending change (branch `docs/<project>-…`). While it is open, a later save or discard is committed on it; discarding the last change closes it. The bar links the PR and says who merges it: the project's merge mode, or Andy when a changed file is on a kept path.
+- **Merge:** when the PR merges, its pending changes clear and their sections read "confirmed … by you" (Andy). Closed unmerged, the changes stay pending for the next send.
+- **Limits:** owner only; 20,000 characters per section, 100,000 for all pending changes, 5 docs PRs an hour.
+- **How to use:** `PUT /api/projects/<project>/section-changes/<section>` (`{ "markdown": … }`), `DELETE` the same to discard, `GET /api/projects/<project>/section-changes`, `POST .../section-changes/send`; MCP `edit_section`, `discard_section_change`, `list_section_changes`, `send_section_changes`.

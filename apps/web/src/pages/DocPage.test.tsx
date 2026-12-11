@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { SECTION_MAP_PATH } from "@andy/domain";
 import { renderApp } from "@/test/harness";
 import { PAGE_LOAD } from "@/test/timeouts";
@@ -54,10 +54,31 @@ describe("product page", () => {
     expect(within(outline).getByRole("link", { name: "Users" }).getAttribute("href")).toBe(
       "#users",
     );
-    // Until AI-740, the brief is edited on the Brief page, linked once.
-    const edit = screen.getAllByRole("link", { name: "Edit brief" });
-    expect(edit).toHaveLength(1);
-    expect(edit[0]?.getAttribute("href")).toBe("/p/ai/product/brief");
+    // AI-740: each file or heading section is edited in place.
+    expect(within(users).getByRole("button", { name: "Edit" })).toBeTruthy();
+  });
+
+  it("GivenASectionEdit_WhenSavedAndSent_ThenItShowsPendingAndOnePrHoldsIt", async () => {
+    const h = await open("/p/ai/product", {
+      [SECTION_MAP_PATH]: map,
+      "docs/product/brief.md": brief,
+    });
+    const users = await screen.findByRole("region", { name: "Users" }, PAGE_LOAD);
+    fireEvent.click(within(users).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(users).getByRole("textbox", { name: "Users markdown" }), {
+      target: { value: "Andy and his agents." },
+    });
+    fireEvent.click(within(users).getByRole("button", { name: "Save" }));
+    expect(await within(users).findByText("Pending", {}, PAGE_LOAD)).toBeTruthy();
+    expect(within(users).getByText("Andy and his agents.")).toBeTruthy();
+    const bar = screen.getByRole("status", { name: "Pending changes" });
+    expect(within(bar).getByText("1 pending change, not sent yet.")).toBeTruthy();
+    fireEvent.click(within(bar).getByRole("button", { name: "Send as one PR" }));
+    const link = await within(bar).findByRole("link", { name: /^PR #\d+$/ }, PAGE_LOAD);
+    expect(link.getAttribute("href")).toContain(`${REPO}/pull/`);
+    expect(within(bar).getByText(/merges by the project's merge mode/)).toBeTruthy();
+    expect(h.codeHost.proposals).toHaveLength(1);
+    expect(h.codeHost.proposals[0]?.proposal.content).toContain("## Users\n\nAndy and his agents.");
   });
 
   it("GivenAnEmptySection_WhenThePageOpens_ThenItSaysWhatFillsItAndWhereItGoes", async () => {

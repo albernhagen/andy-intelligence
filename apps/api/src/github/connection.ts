@@ -4,11 +4,12 @@ import type {
   CodeHostConnection,
   CodeHostConnectionStore,
   BaselineProposal,
+  DocsCommit,
   FileProposal,
   RepoSettingMethod,
 } from "@andy/contracts";
 import { GitHubCodeHost } from "@andy/github";
-import { prepareBaselineProposal, proposeFileChecked } from "./pre-pr";
+import { commitDocsChecked, prepareBaselineProposal, proposeFileChecked } from "./pre-pr";
 
 /** How long a read connection is reused; Secret Manager is read at most this often. */
 export const CONNECTION_CACHE_MS = 5 * 60_000;
@@ -178,6 +179,12 @@ export class ConnectedCodeHost implements CodeHost {
   async proposeFile(fullName: string, proposal: FileProposal) {
     const host = await this.connection.codeHost();
     return host ? proposeFileChecked(host, fullName, proposal) : null;
+  }
+
+  /** Formats the Markdown files as a proposal's are (pre-pr.ts). */
+  async commitDocs(fullName: string, commit: DocsCommit) {
+    const host = await this.connection.codeHost();
+    return host ? commitDocsChecked(host, fullName, commit) : false;
   }
 
   async listOpenPullRequests(fullName: string, headPrefix: string) {

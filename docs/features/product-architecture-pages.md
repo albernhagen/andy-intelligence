@@ -12,6 +12,6 @@ Two pages per project, where Andy reads what the product is and how it is built 
 | Long content                   | Text taller than about 12 lines or lists past 8 rows fold behind "Show all"; the choice is remembered in this browser                        |
 | Outline                        | Every section, empty ones marked; the one on screen highlighted; each section has its own URL (`#users`). On a phone: the Sections button    |
 
-Both need one project: under All projects their links ask Andy to pick one (AI-775). Names live in `apps/web/src/lib/product-pages.ts`, so a rename is one file. Read only: editing in place comes with AI-740; until then **Edit brief** opens the brief's editor at `/p/<project>/product/brief`; the old Brief URL opens Product (AI-775).
+Both need one project: under All projects their links ask Andy to pick one (AI-775). Names live in `apps/web/src/lib/product-pages.ts`, so a rename is one file. Each file or heading section has **Edit**: the saved text shows marked Pending until its docs PR merges, and the page bar sends pending changes as one PR (AI-740; see [`product-and-architecture-sections.md`](product-and-architecture-sections.md)). This replaces the **Edit brief** link; the old Brief URL opens Product (AI-775).
 
 **How to use:** pick a project, then **Product** or **Architecture** in the sidebar (on a phone, both are in the bottom bar). MCP `read_sections` (`project`, `page`) returns the same sections.

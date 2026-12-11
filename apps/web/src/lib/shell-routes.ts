@@ -137,7 +137,8 @@ export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
   "/p/$projectId/whats-new": "redirects to Insights, State",
   "/p/$projectId/releases": "redirects to Insights, Releases",
   "/p/$projectId/brief": "redirects to the Product page",
-  "/p/$projectId/product/brief": "the brief's edit form: the Product page's Edit brief link",
+  "/p/$projectId/product/brief":
+    "the brief's whole-file edit form, for old links; Product edits its sections in place",
   "/p/$projectId/settings/$section": "redirects to the settings section's hash",
   "/p/$projectId/t/$ticketRef":
     "a ticket: the palette finds it by key or title, or a card opens it",
