@@ -391,9 +391,9 @@ export function createServices(raw: AppDeps): Services {
   // AI-318: the readers that need every ticket read them through the same snapshots.
   const tickets = new ProjectTickets(synced.tracker, versions ?? null, snapshots);
   ticketsFor.list = (projectId) => tickets.list(projectId);
-  // AI-813: every other reader's ticket lists come from the same snapshots too.
+  // AI-813: every other reader's full ticket lists come from the same snapshots too.
   const deps = snapshots
-    ? { ...synced, tracker: listFromSnapshots(synced.tracker, tickets, snapshots) }
+    ? { ...synced, tracker: listFromSnapshots(synced.tracker, tickets) }
     : synced;
   // Board reads served through the read cache: board polls, work lists and roadmaps (ADR-0126).
   const board = new BoardReader(synced.tracker, deps.runs, readCache, snapshots, ticketCosts);

@@ -6,6 +6,7 @@ import {
   SNAPSHOT_MAX_PROJECTS,
   ProjectTickets,
   TicketSnapshots,
+  isFullList,
   listFromSnapshots,
   matchesTicketFilter,
 } from "./ticket-snapshots";
@@ -243,37 +244,63 @@ describe("listFromSnapshots (AI-813)", () => {
       { stage: { to: "ready", forced: true, reason: null } },
       "andy",
     );
+    await s.raw.updateTicket("ai", s.made[1]!.id, { fields: { archived: true } }, "andy");
     const versions = { get: vi.fn().mockResolvedValue(1) };
     const tickets = new ProjectTickets(s.counted.store, versions, s.snapshots);
-    const tracker = listFromSnapshots(s.counted.store, tickets, s.snapshots);
+    const tracker = listFromSnapshots(s.counted.store, tickets);
     return { ...s, tracker };
   }
 
-  it("GivenAColdSnapshot_WhenAFilteredListIsAsked_ThenItStaysANarrowQuery", async () => {
+  it("GivenAWarmSnapshot_WhenFullListsAreAsked_ThenTheyReadNothingAndMatchTheStore", async () => {
     const s = await served();
-    const ready = await s.tracker.listTickets("ai", { stage: "ready" });
-    expect(ready.map((t) => t.key)).toEqual([s.made[0]!.key]);
-    expect(s.counted.reads()).toBe(1);
-    vi.restoreAllMocks();
-  });
-
-  it("GivenAWarmSnapshot_WhenListsAreAskedAgain_ThenTheyReadNothingAndMatchTheStore", async () => {
-    const s = await served();
-    expect(await s.tracker.listTickets("ai")).toEqual(await s.raw.listTickets("ai"));
+    await s.tracker.listTickets("ai");
     s.counted.reset();
-    for (const filter of [
-      {},
-      { stage: "ready" as const },
-      { archived: false },
-      { upNext: true as const },
-    ]) {
-      expect(await s.tracker.listTickets("ai", filter)).toEqual(
+    for (const filter of [{}, { archived: false }, { stage: undefined }, { archived: undefined }]) {
+      expect(await s.tracker.listTickets("ai", filter), JSON.stringify(filter)).toEqual(
         await s.raw.listTickets("ai", filter),
       );
     }
     expect(s.counted.reads()).toBe(0);
-    // Other calls pass through to the store.
-    expect((await s.tracker.getProject("ai"))?.key).toBe("AI");
     vi.restoreAllMocks();
+  });
+
+  it("GivenAnyNarrowFilter_WhenListed_ThenItIsAStoreQueryEvenWhenTheSnapshotIsWarm", async () => {
+    // Dispatch and sweeps decide from these lists: they keep reading the store (no lag).
+    const s = await served();
+    await s.tracker.listTickets("ai");
+    const narrow = [
+      { stage: "ready" as const },
+      { upNext: true as const },
+      { needsAttention: true },
+      { parentId: s.made[2]!.id },
+      { archived: true },
+      { stage: "ready" as const, archived: false },
+    ];
+    for (const filter of narrow) {
+      s.counted.reset();
+      expect(await s.tracker.listTickets("ai", filter)).toEqual(
+        await s.raw.listTickets("ai", filter),
+      );
+      expect(s.counted.reads(), JSON.stringify(filter)).toBeGreaterThan(0);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("GivenTwoCallers_WhenOneChangesItsList_ThenTheOtherAndTheSnapshotAreUntouched", async () => {
+    const s = await served();
+    const mine = await s.tracker.listTickets("ai");
+    mine.reverse();
+    mine.length = 1;
+    expect(await s.tracker.listTickets("ai")).toEqual(await s.raw.listTickets("ai"));
+    vi.restoreAllMocks();
+  });
+
+  it("GivenFilters_WhenCheckedForAFullList_ThenOnlyNoneOrNotArchivedCount", () => {
+    expect(isFullList({})).toBe(true);
+    expect(isFullList({ archived: false })).toBe(true);
+    expect(isFullList({ stage: undefined, milestoneId: undefined })).toBe(true);
+    expect(isFullList({ archived: true })).toBe(false);
+    expect(isFullList({ stage: "done" })).toBe(false);
+    expect(isFullList({ milestoneId: "m1" })).toBe(false);
   });
 });
