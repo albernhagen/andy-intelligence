@@ -67,6 +67,7 @@ export function githubApp(
     | "agentTokenSync"
     | "platformSha"
     | "taskEvals"
+    | "modelCatalogStore"
   > &
     Partial<Pick<AppDeps, "projectAccess">> = {},
 ) {

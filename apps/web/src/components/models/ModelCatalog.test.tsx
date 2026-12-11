@@ -10,10 +10,15 @@ stubResizeObserver();
 
 /** AI-477: model versions on Settings → Models and prices to confirm, against the in-process API. */
 
-async function modelsPage(moved: boolean) {
+async function modelsPage(moved: boolean, evalRunId?: string) {
   const h = renderApp("/settings/models");
   if (moved) {
     const { catalog } = refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-fable-5-3"], new Date());
+    if (evalRunId) {
+      const m = catalog.models["claude-fable-5-3"]!;
+      catalog.models[m.id] = { ...m, eval: { runId: evalRunId, note: null } };
+      await h.taskEvals.put(finishedEvalRun(evalRunId), null);
+    }
     await h.modelCatalogStore.put(catalog, null);
   }
   await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
@@ -23,6 +28,52 @@ async function modelsPage(moved: boolean) {
 }
 
 afterEach(() => window.localStorage.clear());
+
+const AT = "2026-12-14T06:00:00.000Z";
+function finishedEvalRun(id: string) {
+  return {
+    id,
+    status: "finished" as const,
+    startedBy: "system",
+    trigger: "Model alias moved: fable claude-fable-5-2 → claude-fable-5-3",
+    cases: [
+      {
+        caseId: "build-ai-cost",
+        step: "build" as const,
+        project: "AI",
+        ticketKey: "AI-424",
+        state: "passed" as const,
+        runId: null,
+        projectId: null,
+        model: "fable",
+        effort: null,
+        costUsd: 1.5,
+        turns: 12,
+        capped: false,
+        blocked: false,
+        failureCause: null,
+        reason: null,
+        failedCheck: null,
+        criteriaMet: null,
+        criteriaTotal: null,
+      },
+    ],
+    stopReason: null,
+    routeKey: "build-ai-cost=fable/",
+    verdict: {
+      state: "passed" as const,
+      passRate: 100,
+      costPerCompletedUsd: 1.5,
+      baselineRunId: "e0",
+      baselinePassRate: 80,
+      baselineCostPerCompletedUsd: 1.25,
+      reasons: [],
+    },
+    createdAt: AT,
+    updatedAt: AT,
+    endedAt: AT,
+  };
+}
 
 describe("Model versions", () => {
   it("GivenNoRefreshYet_ThenEachAliasShowsItsModelAndPrice", async () => {
@@ -86,5 +137,17 @@ describe("ModelPricesToConfirm (Inbox)", () => {
     await h.queryClient.invalidateQueries();
     await waitFor(() => expect(h.queryClient.getQueryData(["model-catalog"])).toBeDefined());
     expect(screen.queryByRole("region", { name: "Model prices to confirm" })).toBeNull();
+  });
+
+  it("GivenTheMovesEvalRunFinished_ThenTheItemShowsItBesideTheRunFromBeforeTheMove", async () => {
+    const { panel } = await modelsPage(true, "e1");
+    const form = within(panel).getByRole("group", {
+      name: "Confirm the price of claude-fable-5-3",
+    });
+    expect(
+      await within(form).findByText(
+        /New version: 100% passed, ~\$1\.50 per passed case\. Before the move: 80% passed, ~\$1\.25 per passed case\./,
+      ),
+    ).toBeTruthy();
   });
 });

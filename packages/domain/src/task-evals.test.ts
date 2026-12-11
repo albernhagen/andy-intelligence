@@ -16,6 +16,7 @@ import { RunService, STEP_LIMITS } from "./runs";
 import {
   TASK_EVAL_CASES_DIR,
   TaskEvalService,
+  aliasEvalView,
   parseCase,
   resultOf,
   routeKeyOf,
@@ -672,5 +673,141 @@ describe("TaskEvalService", () => {
     expect(after.status).toBe("finished");
     expect(after.cases[0]!.state).toBe("failed");
     expect(await runStore.listActive(ai)).toEqual([]);
+  });
+
+  describe("startOnAliasMoves (AI-703)", () => {
+    const MOVE = { alias: "sonnet", from: "claude-sonnet-5-0", to: "claude-sonnet-5-5" };
+
+    it("GivenNoMove_WhenCalled_ThenNothingStarts", async () => {
+      putCase(buildCase("a-build"));
+      expect(await evals.startOnAliasMoves([])).toBeNull();
+      expect(await store.listRecent(5)).toEqual([]);
+    });
+
+    it("GivenAMove_WhenCalled_ThenOneRunOfEveryCaseStartsByTheSystemNamingTheAliasAndBothVersions", async () => {
+      putCase(buildCase("a-build"));
+      putCase(buildCase("b-build"));
+
+      const note = await evals.startOnAliasMoves([MOVE, { ...MOVE, alias: "haiku" }]);
+
+      const listed = await store.listRecent(5);
+      expect(listed).toHaveLength(1);
+      expect(note).toEqual({ runId: listed[0]!.id, note: null });
+      expect(listed[0]).toMatchObject({
+        startedBy: "system",
+        trigger:
+          "Model alias moved: sonnet claude-sonnet-5-0 → claude-sonnet-5-5; haiku claude-sonnet-5-0 → claude-sonnet-5-5",
+      });
+      expect(listed[0]!.cases).toHaveLength(2);
+    });
+
+    it("GivenARunInFlightOrNoUsableCase_WhenCalled_ThenNoRunAndTheNoteSaysWhy", async () => {
+      expect(await evals.startOnAliasMoves([MOVE])).toEqual({
+        runId: null,
+        note: expect.stringMatching(/^No eval run started: no usable eval case/),
+      });
+      putCase(buildCase("a-build"));
+      await evals.start(ANDY, { cases: [] });
+      expect(await evals.startOnAliasMoves([MOVE])).toEqual({
+        runId: null,
+        note: "No eval run started: an eval run is already in flight: wait for it to end",
+      });
+    });
+
+    it("GivenTheQuotaAtItsReserve_WhenCalled_ThenTheRunStopsAndTheNoteSaysWhy", async () => {
+      putCase(buildCase("a-build"));
+      await quota.save([
+        {
+          provider: "claude-sub",
+          window: "weekly",
+          usedPct: 85,
+          resetsAt: "2026-12-12T00:00:00.000Z",
+          source: "claude-code-rate-limit-event",
+          takenAt: now.toISOString(),
+          confidence: "high",
+        },
+      ]);
+      const note = await evals.startOnAliasMoves([MOVE]);
+      expect(note?.runId).toEqual(expect.any(String));
+      expect(note?.note).toMatch(/80% quota reserve/);
+    });
+  });
+});
+
+describe("aliasEvalView (AI-703)", () => {
+  const run = (over: Record<string, unknown>) =>
+    ({
+      id: "r1",
+      status: "finished",
+      cases: [{ state: "passed" }, { state: "failed" }],
+      stopReason: null,
+      verdict: null,
+      ...over,
+    }) as never;
+  const verdict = (over: Record<string, unknown> = {}) => ({
+    state: "passed",
+    passRate: 80,
+    costPerCompletedUsd: 1.5,
+    baselineRunId: "r0",
+    baselinePassRate: 100,
+    baselineCostPerCompletedUsd: 1.25,
+    reasons: [],
+    ...over,
+  });
+
+  it("GivenNoNote_ThenNull", () => {
+    expect(aliasEvalView(null, null)).toBeNull();
+  });
+
+  it("GivenNoRunStarted_ThenTheNoteSaysWhy", () => {
+    expect(aliasEvalView({ runId: null, note: "No eval run started: x" }, null)).toMatchObject({
+      state: "not_started",
+      line: "No eval run started: x",
+    });
+  });
+
+  it("GivenTheRunGoneOrRunningOrStopped_ThenItsLine", () => {
+    const note = { runId: "r1", note: null };
+    expect(aliasEvalView(note, null)?.state).toBe("gone");
+    expect(
+      aliasEvalView(
+        note,
+        run({ status: "running", cases: [{ state: "passed" }, { state: "running" }] }),
+      )?.line,
+    ).toBe("Eval run in progress: 1 of 2 cases done.");
+    expect(
+      aliasEvalView(note, run({ status: "stopped", stopReason: "the 80% quota reserve" }))?.line,
+    ).toBe("The eval run stopped: the 80% quota reserve");
+  });
+
+  it("GivenAFinishedRunWithAnEarlierRun_ThenBothSideBySide", () => {
+    expect(aliasEvalView({ runId: "r1", note: null }, run({ verdict: verdict() }))).toEqual({
+      state: "finished",
+      runId: "r1",
+      line: "New version: 80% passed, ~$1.50 per passed case. Before the move: 100% passed, ~$1.25 per passed case.",
+      passRate: 80,
+      costPerPassedUsd: 1.5,
+      before: { runId: "r0", passRate: 100, costPerPassedUsd: 1.25 },
+    });
+  });
+
+  it("GivenAFinishedRunWithNoEarlierRun_ThenItSaysThereWasNone", () => {
+    const view = aliasEvalView(
+      { runId: "r1", note: null },
+      run({
+        verdict: verdict({
+          state: "no_baseline",
+          passRate: 0,
+          costPerCompletedUsd: null,
+          baselineRunId: null,
+          baselinePassRate: null,
+          baselineCostPerCompletedUsd: null,
+        }),
+      }),
+    );
+    expect(view?.line).toBe(
+      "New version: 0% passed, no case passed. No earlier eval run on these models to compare with.",
+    );
+    expect(view?.before).toBeNull();
   });
 });

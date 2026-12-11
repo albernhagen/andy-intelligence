@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CatalogAlias, type CatalogModel, type ModelPrice } from "@andy/contracts";
-import { aliasesOf, formatModelPrice, provisionalModels } from "@andy/domain";
+import { aliasEvalView, aliasesOf, formatModelPrice, provisionalModels } from "@andy/domain";
+import { useTaskEvals } from "@/components/evals/TaskEvals";
 import { QueryError } from "@/components/Status";
 import { errorText, unwrap, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
@@ -154,6 +156,7 @@ function ConfirmPrice(props: {
         provider's model list has no prices. Check Anthropic's pricing page, then confirm or correct
         it (USD per million tokens).
       </p>
+      {model.eval && <AliasEval note={model.eval} />}
       <div className="flex flex-wrap gap-3">
         {FIELDS.map(({ field, label }) => (
           <label key={field} className="flex items-center gap-1 text-sm">
@@ -184,5 +187,25 @@ function ConfirmPrice(props: {
         Confirm price
       </button>
     </div>
+  );
+}
+
+/**
+ * AI-703: the eval run the weekly refresh started when this version took an alias: its pass rate
+ * and cost per passed case beside the last run from before the move, or why there is none.
+ */
+function AliasEval(props: { note: NonNullable<CatalogModel["eval"]> }) {
+  const evals = useTaskEvals();
+  const run = evals.data?.runs.find((r) => r.id === props.note.runId) ?? null;
+  if (props.note.runId && evals.isPending) return null;
+  const view = aliasEvalView(props.note, run);
+  if (!view) return null;
+  return (
+    <p className="text-sm text-muted-foreground">
+      {view.line}{" "}
+      <Link className="underline" to="/settings/models">
+        Task evals
+      </Link>
+    </p>
   );
 }

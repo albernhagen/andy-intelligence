@@ -1,4 +1,5 @@
 import {
+  CatalogModelEval,
   configChangeId,
   CONFIG_CHANGE_LIST_MAX,
   ConfigChange,
@@ -120,6 +121,32 @@ export class ModelCatalogService {
         );
       }
       return moves;
+    }
+  }
+
+  /**
+   * AI-703: records on each moved-to model the eval run the move started, or why none did. The
+   * system's own write after a refresh; a conflicting save is retried once on a fresh read.
+   */
+  async noteEval(modelIds: readonly string[], note: CatalogModelEval): Promise<void> {
+    if (modelIds.length === 0) return;
+    const store = this.requireStore();
+    const parsed = CatalogModelEval.parse(note);
+    for (let attempt = 0; ; attempt += 1) {
+      const before = await this.readStrict();
+      const models = { ...before.catalog.models };
+      for (const id of modelIds) {
+        const m = models[id];
+        if (m) models[id] = { ...m, eval: parsed };
+      }
+      try {
+        await store.put({ ...before.catalog, models }, before.updatedAt);
+      } catch (err) {
+        if (attempt === 0 && err instanceof WorkTrackerError && err.code === "conflict") continue;
+        throw err;
+      }
+      this.cached = null;
+      return;
     }
   }
 
