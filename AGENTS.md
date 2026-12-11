@@ -58,3 +58,7 @@ Code and architecture docs disagree? Ask which is wrong; fix neither silently. A
 - Authz: check the caller's access on every project read or written, lists and counts too.
 - Built a guardrail (check, hook, scan, cap, alert, repo setting)? Make it carryable (ADR-0038, BUILD-PROMPT §5); say how managed projects get it in ARCHITECTURE §8.1 and the PR's `Managed projects` (ADR-0031).
 - Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
+
+## Review lesson: contract-drift
+
+PR reviews flagged `contract-drift` findings on 3 recent PRs (albernhagen/andy-intelligence#754, albernhagen/andy-intelligence#747, albernhagen/andy-intelligence#710). Change the schema or port first, then every adapter and fake, and run the shared contract suite.
