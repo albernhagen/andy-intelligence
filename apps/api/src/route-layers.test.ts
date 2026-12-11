@@ -81,12 +81,12 @@ describe("ticket routing layers (AI-282)", () => {
     expect(status.data.routing).toEqual(rest);
   });
 
-  it("GivenAProjectConfigWithTheProviderOff_WhenRead_ThenTheSkipsCarryTheResolversReason", async () => {
+  it("GivenAProjectConfigWithARouteThatCantRun_WhenRead_ThenTheSkipsCarryTheResolversReason", async () => {
     const { get, routing, project, child } = await setup();
     const sonnetOverRouter = {
       harness: "claude-code",
-      provider: "openrouter",
-      model: "anthropic/claude-sonnet",
+      provider: "claude-sub",
+      model: "gpt-5",
     } as const;
     await routing.put(
       {
@@ -117,7 +117,10 @@ describe("ticket routing layers (AI-282)", () => {
     };
     expect(body.route.layer).toBe("project");
     expect(body.skipped).toEqual([
-      { route: sonnetOverRouter, reason: "provider openrouter is off" },
+      {
+        route: sonnetOverRouter,
+        reason: "agent tool claude-code takes only Claude models, not gpt-5",
+      },
     ]);
   });
 });

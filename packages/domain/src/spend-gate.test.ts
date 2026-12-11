@@ -29,7 +29,7 @@ const REPO = {
   url: "https://github.com/albernhagen/andy-intelligence",
 };
 const NOW = new Date("2026-11-21T12:00:00.000Z");
-const PAID: Route = { harness: "opencode", provider: "openrouter", model: "vendor/model-x" };
+const PAID: Route = { harness: "claude-code", provider: "claude-api", model: "claude-sonnet-5-5" };
 // $1 per million input tokens, $2 per million output tokens.
 const PRICED: SpendPrices = async () => ({ priceInPerMTokUsd: 1, priceOutPerMTokUsd: 2 });
 const PER_TASK = DEFAULT_SPEND_CAPS.perTaskMicroUsd;
@@ -76,7 +76,7 @@ describe("spend gate at dispatch", () => {
   /** Every tier on the paid route, so a plan task runs on it. */
   const routePaid = async () => {
     const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
-    providers.openrouter.enabled = true;
+    providers["claude-api"].enabled = true;
     const paidTiers = Object.fromEntries(
       Object.keys(tiers).map((k) => [k, [PAID]]),
     ) as typeof tiers;
@@ -190,7 +190,7 @@ describe("spend gate at dispatch", () => {
         state: "reserved",
         reservedMicroUsd: PER_TASK,
         projectId,
-        provider: "openrouter",
+        provider: "claude-api",
         model: PAID.model,
       });
       expect(start.mock.calls[0]![0]).toMatchObject({
@@ -257,7 +257,7 @@ describe("spend gate at dispatch", () => {
             id,
             runId: id,
             projectId: "other",
-            provider: "openrouter",
+            provider: "claude-api",
             model: PAID.model,
             state: "reserved",
             reservedMicroUsd: PER_TASK,

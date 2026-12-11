@@ -5,24 +5,24 @@ import { routeKey, routingErrors } from "./routing-errors";
 describe("routingErrors", () => {
   it("GivenARouteRefusal_WhenMapped_ThenItSitsOnThatRouteAlone", () => {
     const err = new ApiError(422, "a route can't run", [
-      "tier fast, route 2: harness jules doesn't run on provider claude-sub (it needs google-sub)",
+      "tier fast, route 2: agent tool claude-code takes only Claude models, not gpt-5",
     ]);
     const mapped = routingErrors(err);
     expect(mapped.routes.get(routeKey("fast", 1))).toBe(
-      "harness jules doesn't run on provider claude-sub (it needs google-sub)",
+      "agent tool claude-code takes only Claude models, not gpt-5",
     );
     expect(mapped.general).toEqual([]);
   });
 
   it("GivenARefusalNotAboutARoute_WhenMapped_ThenItIsGeneralWithTheMessage", () => {
     const err = new ApiError(422, "a project's routing may only narrow global", [
-      "provider google-sub is off globally",
+      "provider claude-api is off globally",
     ]);
     expect(routingErrors(err)).toEqual({
       routes: new Map(),
       general: [
         "a project's routing may only narrow global",
-        "provider google-sub is off globally",
+        "provider claude-api is off globally",
       ],
     });
   });

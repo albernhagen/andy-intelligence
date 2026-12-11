@@ -79,8 +79,8 @@ describe("routing config", () => {
     expect(DEFAULT_ROUTING.tiers.fast).toEqual([{ ...claude, model: "sonnet" }]);
     expect(DEFAULT_ROUTING.tiers.strong).toEqual([{ ...claude, model: "opus" }]);
     expect(DEFAULT_ROUTING.providers["claude-sub"].enabled).toBe(true);
-    expect(DEFAULT_ROUTING.providers["google-sub"].enabled).toBe(false);
-    expect(DEFAULT_ROUTING.providers.openrouter.enabled).toBe(false);
+    expect(DEFAULT_ROUTING.providers["claude-api"].enabled).toBe(false);
+    expect(Object.keys(DEFAULT_ROUTING.providers).sort()).toEqual(["claude-api", "claude-sub"]);
     expect(DEFAULT_ROUTING).toMatchObject({ scope: "global", projectId: null, updatedAt: null });
   });
 
@@ -105,19 +105,46 @@ describe("routing config", () => {
     expect(edit((c) => (c.providers["claude-sub"].warnPct = 90))).toBe(false);
   });
 
-  it("GivenADailyTaskLimitOutsideGoogleSub_WhenParsed_ThenRefused", () => {
-    expect(edit((c) => (c.providers["google-sub"].dailyTaskLimit = 15))).toBe(true);
-    expect(edit((c) => (c.providers["claude-sub"].dailyTaskLimit = 15))).toBe(false);
+  it("GivenAConfigStoredWithRemovedOptions_WhenRead_ThenTheyAreDroppedAndTiersFallBack", () => {
+    // ADR-0273: the Google subscription, OpenRouter, Jules, OpenCode, the model check step and
+    // the subscription chat switch are gone; a document stored before still loads.
+    const stored = structuredClone(DEFAULT_ROUTING) as unknown as {
+      providers: Record<string, Record<string, unknown>>;
+      tiers: Record<string, Record<string, unknown>[]>;
+      steps: Record<string, string>;
+    };
+    stored.providers["claude-sub"]!.chat = true;
+    stored.providers["claude-sub"]!.dailyTaskLimit = null;
+    stored.providers["google-sub"] = { enabled: true, reservePct: 20, warnPct: 70, pausePct: 80 };
+    stored.providers.openrouter = { enabled: false, reservePct: 0, warnPct: 70, pausePct: 80 };
+    stored.steps.scout = "fast";
+    stored.tiers.cheap = [{ harness: "opencode", provider: "openrouter", model: "x/y" }];
+    stored.tiers.fast = [
+      { harness: "jules", provider: "google-sub", model: "jules" },
+      { harness: "claude-code", provider: "claude-api", model: "sonnet" },
+    ];
+    const read = RoutingConfig.parse(stored);
+    expect(Object.keys(read.providers).sort()).toEqual(["claude-api", "claude-sub"]);
+    expect(read.providers["claude-sub"]).toEqual({
+      enabled: true,
+      reservePct: 20,
+      warnPct: 70,
+      pausePct: 80,
+    });
+    expect("scout" in read.steps).toBe(false);
+    expect(read.tiers.cheap).toEqual(DEFAULT_ROUTING.tiers.cheap);
+    expect(read.tiers.fast).toEqual([
+      { harness: "claude-code", provider: "claude-api", model: "sonnet" },
+    ]);
   });
 
-  it("GivenTheChatSwitch_WhenParsed_ThenOnlyClaudeSubMaySetItAndUnsetStillReads", () => {
-    expect(edit((c) => (c.providers["claude-sub"].chat = true))).toBe(true);
-    expect(edit((c) => (c.providers["claude-sub"].chat = false))).toBe(true);
-    expect(edit((c) => (c.providers["claude-api"].chat = false))).toBe(true);
-    expect(edit((c) => (c.providers["claude-api"].chat = true))).toBe(false);
-    expect(edit((c) => (c.providers.openrouter.chat = true))).toBe(false);
-    // Stored before AI-461: no key at all.
-    expect(RoutingConfig.parse(DEFAULT_ROUTING).providers["claude-sub"].chat).toBeUndefined();
+  it("GivenADirectRouteInATier_WhenRead_ThenItIsDroppedAsAChatOnlyHarness", () => {
+    const stored = structuredClone(DEFAULT_ROUTING);
+    stored.tiers.strong = [
+      { harness: "direct", provider: "claude-api", model: "opus" },
+      ...stored.tiers.strong,
+    ];
+    expect(RoutingConfig.parse(stored).tiers.strong).toEqual(DEFAULT_ROUTING.tiers.strong);
   });
 
   it("GivenAScopeAndProjectIdThatDisagree_WhenParsed_ThenRefused", () => {
@@ -128,9 +155,7 @@ describe("routing config", () => {
   });
 
   it("GivenAMissingProviderTierOrStep_WhenParsed_ThenRefused", () => {
-    expect(edit((c) => delete (c.providers as Partial<typeof c.providers>).openrouter)).toBe(false);
     expect(edit((c) => delete (c.tiers as Partial<typeof c.tiers>).cheap)).toBe(false);
-    expect(edit((c) => delete (c.steps as Partial<typeof c.steps>).scout)).toBe(false);
   });
 
   it("GivenAConfigStoredBeforeTheSummarizeStep_WhenRead_ThenItReadsAsFast", () => {

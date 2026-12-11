@@ -714,12 +714,12 @@ describe("project settings: Models (AI-435, AI-507)", () => {
     expect(section.getByText(/uses the global defaults/)).toBeTruthy();
     const form = within(section.getByRole("form", { name: "Routing for ops" }));
     // Off globally, yet a project may turn it on: global is only the default.
-    await h.user.click(form.getByRole("switch", { name: "Google subscription on" }));
+    await h.user.click(form.getByRole("switch", { name: "Claude API on" }));
     await h.user.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(async () =>
-      expect((await h.routing.getProject("ops"))?.providers["google-sub"].enabled).toBe(true),
+      expect((await h.routing.getProject("ops"))?.providers["claude-api"].enabled).toBe(true),
     );
-    expect((await h.routing.getGlobal()).providers["google-sub"].enabled).toBe(false);
+    expect((await h.routing.getGlobal()).providers["claude-api"].enabled).toBe(false);
   });
 
   it("GivenAProjectOnTheGlobalDefaults_WhenAndyKeepsThem_ThenTheyAreItsOwnRoutingAndTheButtonGoes", async () => {
@@ -763,7 +763,7 @@ describe("project settings: Models (AI-435, AI-507)", () => {
   it("GivenUnsavedRouting_WhenAnotherSectionIsPickedAndKept_ThenTheDraftStays", async () => {
     const h = await withProjects("/p/ops/settings#models");
     const section = within(await screen.findByRole("region", { name: "Models" }));
-    await h.user.click(section.getByRole("switch", { name: "OpenRouter on" }));
+    await h.user.click(section.getByRole("switch", { name: "Claude subscription on" }));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const nav = screen.getByRole("navigation", { name: "Settings sections" });
     await h.user.click(within(nav).getByRole("link", { name: "Limits" }));

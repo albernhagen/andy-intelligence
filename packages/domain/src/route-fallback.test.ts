@@ -21,13 +21,13 @@ import type { RouteCandidate } from "./route-resolver";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const OPUS: Route = { harness: "claude-code", provider: "claude-sub", model: "opus" };
-const JULES: Route = { harness: "jules", provider: "google-sub", model: "gemini-pro" };
-const PAID: Route = { harness: "opencode", provider: "openrouter", model: "vendor/model-x" };
+const SONNET: Route = { harness: "claude-code", provider: "claude-sub", model: "sonnet" };
+const PAID: Route = { harness: "claude-code", provider: "claude-api", model: "haiku" };
 
 const ok = (route: Route): RouteCandidate => ({ route, problem: null });
-const answers =
-  (byProvider: Partial<Record<ProviderKey, RouteAvailability>>) => async (route: Route) =>
-    byProvider[route.provider] ?? ({ kind: "ok" } as const);
+/** Each route's answer, by its model (opus, sonnet, haiku); ok when not named. */
+const answers = (byModel: Partial<Record<string, RouteAvailability>>) => async (route: Route) =>
+  byModel[route.model] ?? ({ kind: "ok" } as const);
 const PAUSE: RouteAvailability = {
   kind: "skip",
   reason: "claude-sub quota is at its pause level (80% used), keeping the reserve",
@@ -50,29 +50,26 @@ const providers = (
 
 describe("chooseRoute", () => {
   it("GivenTheFirstRoutesSubscriptionAtItsPauseLevel_WhenChoosing_ThenTheNextRouteAndWhy", async () => {
-    const chosen = await chooseRoute([ok(OPUS), ok(JULES)], answers({ "claude-sub": PAUSE }));
-    expect(chosen).toEqual({ route: JULES, skipped: [{ route: OPUS, reason: PAUSE.reason }] });
+    const chosen = await chooseRoute([ok(OPUS), ok(SONNET)], answers({ opus: PAUSE }));
+    expect(chosen).toEqual({ route: SONNET, skipped: [{ route: OPUS, reason: PAUSE.reason }] });
   });
 
   it("GivenEveryRouteAtItsReserve_WhenChoosing_ThenNoRouteAndQuotaReserve", async () => {
     const chosen = await chooseRoute(
-      [ok(OPUS), ok(JULES)],
-      answers({ "claude-sub": PAUSE, "google-sub": PAUSE }),
+      [ok(OPUS), ok(SONNET)],
+      answers({ opus: PAUSE, sonnet: PAUSE }),
     );
     expect(chosen).toMatchObject({ route: null, idle: "quota_reserve" });
-    expect(chosen.skipped.map((s) => s.route)).toEqual([OPUS, JULES]);
+    expect(chosen.skipped.map((s) => s.route)).toEqual([OPUS, SONNET]);
   });
 
   it("GivenAReserveThenAPaidRouteAtItsCap_WhenChoosing_ThenTheFirstSkipsIdleReason", async () => {
-    const chosen = await chooseRoute(
-      [ok(OPUS), ok(PAID)],
-      answers({ "claude-sub": PAUSE, openrouter: CAP }),
-    );
+    const chosen = await chooseRoute([ok(OPUS), ok(PAID)], answers({ opus: PAUSE, haiku: CAP }));
     expect(chosen).toMatchObject({ route: null, idle: "quota_reserve" });
   });
 
   it("GivenOnlyAPaidRouteAtItsCap_WhenChoosing_ThenNoRouteAndSpendCap", async () => {
-    const chosen = await chooseRoute([ok(PAID)], answers({ openrouter: CAP }));
+    const chosen = await chooseRoute([ok(PAID)], answers({ haiku: CAP }));
     expect(chosen).toEqual({
       route: null,
       skipped: [{ route: PAID, reason: CAP.reason }],
@@ -81,8 +78,8 @@ describe("chooseRoute", () => {
   });
 
   it("GivenAStaleReadingAndAnotherUsableRoute_WhenChoosing_ThenTheOtherRouteIsPreferred", async () => {
-    const chosen = await chooseRoute([ok(OPUS), ok(JULES)], answers({ "claude-sub": UNKNOWN }));
-    expect(chosen.route).toEqual(JULES);
+    const chosen = await chooseRoute([ok(OPUS), ok(SONNET)], answers({ opus: UNKNOWN }));
+    expect(chosen.route).toEqual(SONNET);
     expect(chosen.skipped).toEqual([
       { route: OPUS, reason: `${UNKNOWN.reason}; preferred a route with room` },
     ]);
@@ -90,41 +87,38 @@ describe("chooseRoute", () => {
 
   it("GivenOnlyUnknownReadings_WhenChoosing_ThenTheFirstRunsAsToday", async () => {
     const chosen = await chooseRoute(
-      [ok(OPUS), ok(JULES)],
-      answers({ "claude-sub": UNKNOWN, "google-sub": UNKNOWN }),
+      [ok(OPUS), ok(SONNET)],
+      answers({ opus: UNKNOWN, sonnet: UNKNOWN }),
     );
     expect(chosen.route).toEqual(OPUS);
-    expect(chosen.skipped.map((s) => s.route)).toEqual([JULES]);
+    expect(chosen.skipped.map((s) => s.route)).toEqual([SONNET]);
   });
 
   it("GivenAPaidRouteRefusedThenAnUnknownReading_WhenChoosing_ThenTheUnknownRouteRuns", async () => {
-    const chosen = await chooseRoute(
-      [ok(PAID), ok(OPUS)],
-      answers({ openrouter: CAP, "claude-sub": UNKNOWN }),
-    );
+    const chosen = await chooseRoute([ok(PAID), ok(OPUS)], answers({ haiku: CAP, opus: UNKNOWN }));
     expect(chosen.route).toEqual(OPUS);
   });
 
   it("GivenAReserveThenAnUnknownReading_WhenChoosing_ThenItFailsClosedOnTheReserve", async () => {
     const chosen = await chooseRoute(
-      [ok(OPUS), ok(JULES)],
-      answers({ "claude-sub": PAUSE, "google-sub": UNKNOWN }),
+      [ok(OPUS), ok(SONNET)],
+      answers({ opus: PAUSE, sonnet: UNKNOWN }),
     );
     expect(chosen).toMatchObject({ route: null, idle: "quota_reserve" });
     expect(chosen.skipped[1]).toEqual({
-      route: JULES,
+      route: SONNET,
       reason: `${UNKNOWN.reason}; not used past a reserve already reached`,
     });
   });
 
   it("GivenOnlyRoutingProblems_WhenChoosing_ThenNoRouteAndNoIdleReason", async () => {
     const chosen = await chooseRoute(
-      [{ route: JULES, problem: "provider google-sub is off" }],
+      [{ route: PAID, problem: "provider claude-api is off" }],
       answers({}),
     );
     expect(chosen).toEqual({
       route: null,
-      skipped: [{ route: JULES, reason: "provider google-sub is off" }],
+      skipped: [{ route: PAID, reason: "provider claude-api is off" }],
       idle: null,
     });
   });
@@ -137,7 +131,7 @@ describe("chooseRoute", () => {
 });
 
 describe("routeAvailability", () => {
-  const all = providers({ "google-sub": true, openrouter: true });
+  const all = providers({ "claude-api": true });
 
   it("GivenAPausedSubscription_WhenAsked_ThenSkippedAtTheReserveWithItsPauseLevel", async () => {
     const a = await routeAvailability({ "claude-sub": "pause" }, all, async () => null)(OPUS);
@@ -149,7 +143,7 @@ describe("routeAvailability", () => {
   });
 
   it("GivenNoLevelForASubscription_WhenAsked_ThenUnknown", async () => {
-    const a = await routeAvailability({}, all, async () => null)(JULES);
+    const a = await routeAvailability({}, all, async () => null)(SONNET);
     expect(a.kind).toBe("unknown");
   });
 
@@ -164,7 +158,7 @@ describe("routeAvailability", () => {
   });
 
   it("GivenAPaidRouteTheGateWouldAllow_WhenAsked_ThenOkAndNoQuotaIsRead", async () => {
-    const a = await routeAvailability({ openrouter: "pause" }, all, async () => null)(PAID);
+    const a = await routeAvailability({ "claude-api": "pause" }, all, async () => null)(PAID);
     expect(a).toEqual({ kind: "ok" });
   });
 });
@@ -177,24 +171,9 @@ describe("dispatchQuotaLevel", () => {
     },
   );
 
-  it("GivenClaudeSubPausedAndGoogleSubWithRoom_WhenAsked_ThenNotPaused", () => {
-    const p = providers({ "google-sub": true });
-    expect(dispatchQuotaLevel({ "claude-sub": "pause", "google-sub": "ok" }, p)).toBe("ok");
-  });
-
-  it("GivenClaudeSubPausedAndGoogleSubUnknown_WhenAsked_ThenPaused", () => {
-    const p = providers({ "google-sub": true });
-    expect(dispatchQuotaLevel({ "claude-sub": "pause" }, p)).toBe("pause");
-  });
-
   it("GivenClaudeSubPausedAndAPaidProviderOn_WhenAsked_ThenTheSpendGateDecidesPerTask", () => {
-    const p = providers({ openrouter: true });
+    const p = providers({ "claude-api": true });
     expect(dispatchQuotaLevel({ "claude-sub": "pause" }, p)).toBe("ok");
-  });
-
-  it("GivenClaudeSubPausedAndGoogleSubAtWarn_WhenAsked_ThenWarnKeepsItsCap", () => {
-    const p = providers({ "google-sub": true });
-    expect(dispatchQuotaLevel({ "claude-sub": "pause", "google-sub": "warn" }, p)).toBe("warn");
   });
 
   it("GivenEveryProviderOff_WhenAsked_ThenUnknown", () => {

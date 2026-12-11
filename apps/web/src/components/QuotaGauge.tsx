@@ -13,7 +13,6 @@ function Hint() {
 export const WINDOW_LABEL: Record<QuotaWindow, string> = {
   "5h": "5-hour",
   weekly: "Weekly",
-  daily_tasks: "Daily tasks",
 };
 
 const BAR: Record<QuotaLevel, string> = {

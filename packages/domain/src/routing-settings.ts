@@ -7,6 +7,7 @@ import {
   ProviderKey,
   WorkTrackerError,
   RoutingConfigInput,
+  TIER_HARNESS,
   notFound,
   type ConfigChangeLog,
   type EventActor,
@@ -323,6 +324,17 @@ export class RoutingSettings {
 
   /** The config to store, checked: its shape, then every route's compatibility. */
   private input(projectId: string | null, fields: RoutingFields): RoutingConfigInput {
+    // Reading drops a tier route on another agent tool (ADR-0273); a save names it instead.
+    const offTool = Object.entries(fields.tiers).flatMap(([tier, routes]) =>
+      routes.flatMap((route, i) =>
+        route.harness === TIER_HARNESS
+          ? []
+          : [
+              `tier ${tier}, route ${i + 1}: a tier's routes run on agent tool ${TIER_HARNESS} only`,
+            ],
+      ),
+    );
+    if (offTool.length > 0) throw new DomainError("invalid_field", "a route can't run", offTool);
     const parsed = RoutingConfigInput.safeParse({
       scope: projectId === null ? "global" : "project",
       projectId,

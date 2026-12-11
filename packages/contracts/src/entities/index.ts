@@ -1047,7 +1047,7 @@ export const Policy = z.object({
 });
 export type Policy = z.infer<typeof Policy>;
 
-export const QuotaWindow = z.enum(["5h", "weekly", "daily_tasks"]);
+export const QuotaWindow = z.enum(["5h", "weekly"]);
 export type QuotaWindow = z.infer<typeof QuotaWindow>;
 
 /** Who cleared a quota reading, and when (AI-74). `by` is the signed-in email. */

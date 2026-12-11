@@ -38,7 +38,7 @@ export const DEFAULT_CAPS_SOURCE: SpendCapsSource = async () => ({
   project: null,
 });
 
-/** No price source yet (M10.5 scouts prices): every paid start is refused. */
+/** No price source yet (the model catalog prices Claude models): every paid start is refused. */
 export const NO_PRICES: SpendPrices = async () => null;
 
 /** Hears what the gate decided, for the spend notices (AI-257: M10.9); must not throw. */

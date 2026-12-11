@@ -7,6 +7,7 @@ import {
   Size,
   StepMode,
   TierKey,
+  TierRoutes,
   UiStep,
   Timestamp,
 } from "@andy/contracts";
@@ -45,7 +46,8 @@ export const RoutingView = z.object({
 
 const RoutingSave = z.object({
   providers: RoutingConfig.shape.providers,
-  tiers: RoutingConfig.shape.tiers,
+  // Strict (ADR-0273): a save naming a removed agent tool or provider is refused, not dropped.
+  tiers: z.record(TierKey, TierRoutes),
   steps: RoutingConfig.shape.steps,
   /** Each UI step's mode (AI-531); left out, the stored modes stay. */
   modes: z.record(UiStep, StepMode).optional(),

@@ -391,7 +391,7 @@ export const SETTINGS = {
       .describe(
         `{tier, routes}: the tier's routes, first choice first, at most ${ROUTING_LIMITS.routesPerTier}. A route is {\`harness\` (agent tool), provider, model, effort?}.`,
       ),
-    text: `Replaces one tier's routes. Refused with the reason when a route can't run (claude-code needs claude-sub or claude-api and a Claude model; jules needs google-sub; opencode and direct need openrouter) or the model doesn't take the effort. ${ROUTING_SCOPE}`,
+    text: `Replaces one tier's routes. Refused with the reason when a route can't run (every route runs on claude-code, on claude-sub or claude-api, with a Claude model: opus, sonnet, haiku, fable or a claude-… id) or the model doesn't take the effort. ${ROUTING_SCOPE}`,
     available: hasRouting,
     apply: async ({ deps, projectId, reason }, { tier, routes }) =>
       routingView(await routing(deps).setTierRoutes(projectId, tier, routes, deps.actor, reason)),
@@ -401,7 +401,7 @@ export const SETTINGS = {
     value: z
       .strictObject({ provider: ProviderKey, settings: ProviderRouting })
       .describe(
-        "{provider, settings}: settings {enabled, reservePct, warnPct, pausePct, dailyTaskLimit (google-sub only, else null), chat (claude-sub only)}.",
+        "{provider, settings}: settings {enabled, reservePct, warnPct, pausePct}; the levels apply to claude-sub's quota windows, while claude-api is held by spend caps.",
       ),
     text: `One provider's switch and quota levels. ${ROUTING_SCOPE}`,
     available: hasRouting,

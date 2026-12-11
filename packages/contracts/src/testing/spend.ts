@@ -11,7 +11,7 @@ export const spendEntry = (n: number, over: Partial<SpendEntry> = {}): SpendEntr
   id: `spend-${n}`,
   runId: `run-${n}`,
   projectId: "ai",
-  provider: "openrouter",
+  provider: "claude-api",
   model: "example/model-1",
   state: "reserved",
   reservedMicroUsd: 1_000_000,
@@ -236,12 +236,11 @@ export function spendLedgerContract(
           ]),
         );
       expect(await byProvider("ai")).toMatchObject({
-        openrouter: [1_000_000, 1_200_000],
+        "claude-api": [1_000_000, 1_200_000],
         "claude-sub": [300_000, 300_000],
-        "google-sub": [0, 0],
       });
       expect(await byProvider()).toMatchObject({
-        openrouter: [1_500_000, 1_700_000],
+        "claude-api": [1_500_000, 1_700_000],
         "claude-sub": [300_000, 300_000],
       });
     });
@@ -253,7 +252,7 @@ export function spendLedgerContract(
       await ledger.settle("spend-1", 250_000, LATER);
       await ledger.release("spend-2", LATER);
       const rows = await ledger.totalsByProvider({ projectId: "ai" }, AT);
-      expect(rows.find((r) => r.provider === "openrouter")?.dayMicroUsd).toBe(250_000);
+      expect(rows.find((r) => r.provider === "claude-api")?.dayMicroUsd).toBe(250_000);
       expect(rows.find((r) => r.provider === "claude-sub")?.dayMicroUsd).toBe(0);
       const sum = rows.reduce((n, r) => n + r.dayMicroUsd, 0);
       expect(sum).toBe((await ledger.totals({ projectId: "ai" }, AT)).dayMicroUsd);
@@ -269,7 +268,7 @@ export function spendLedgerContract(
           ledger.reserve(spendEntry(3), NO_SPEND_CAP_LIMITS),
         ]);
         const rows = await ledger.totalsByProvider({}, AT);
-        expect(rows.find((r) => r.provider === "openrouter")?.dayMicroUsd).toBe(2_000_000);
+        expect(rows.find((r) => r.provider === "claude-api")?.dayMicroUsd).toBe(2_000_000);
         expect(rows.find((r) => r.provider === "claude-sub")?.dayMicroUsd).toBe(1_000_000);
         expect((await ledger.totals({}, AT)).dayMicroUsd).toBe(3_000_000);
       },

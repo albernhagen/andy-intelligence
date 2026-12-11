@@ -52,11 +52,7 @@ export function routingConfigStoreContract(
     it("GivenNothingStored_WhenGlobalIsPutWithNull_ThenItIsStoredAndStamped", async () => {
       const store = await fresh();
       const edited = global();
-      edited.providers["google-sub"] = {
-        ...edited.providers["google-sub"],
-        enabled: true,
-        dailyTaskLimit: 15,
-      };
+      edited.providers["claude-api"] = { ...edited.providers["claude-api"], enabled: true };
       const saved = await store.put(edited, null);
       expect(saved).toEqual({ ...edited, updatedAt: clock.toISOString() });
       expect(await store.getGlobal()).toEqual(saved);

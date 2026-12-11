@@ -5,7 +5,7 @@ import {
   type Route,
   type Run,
   type Runner,
-  type RunStep,
+  type RoutedStep,
   type Ticket,
   type BaseBranch,
 } from "@andy/contracts";
@@ -74,7 +74,7 @@ export abstract class RunDispatch extends RunServiceBase {
    */
   protected async routeFor(
     ticket: Ticket,
-    step: RunStep,
+    step: RoutedStep,
     opts: { quiet?: boolean; fallback?: RouteFallback; local?: boolean } = {},
   ): Promise<ResolvedRoute & { route: Route }> {
     const routing = await this.routingOf(ticket.projectId);
@@ -115,7 +115,7 @@ export abstract class RunDispatch extends RunServiceBase {
   /** `chooseRoute` over the step's routes with dispatch's quota levels and the spend gate. */
   protected async fallbackRoute(
     ticket: Ticket,
-    step: RunStep,
+    step: RoutedStep,
     routing: EffectiveRouting,
     fallback: RouteFallback,
     local: boolean,

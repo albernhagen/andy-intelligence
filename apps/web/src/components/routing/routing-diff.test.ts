@@ -30,7 +30,7 @@ describe("routingChanges", () => {
     const draft = base();
     draft.tiers.fast = [
       ...draft.tiers.fast,
-      { harness: "opencode", provider: "openrouter", model: "x" },
+      { harness: "claude-code", provider: "claude-api", model: "haiku" },
     ];
     expect(routingChanges(base(), draft)).toEqual([
       { part: "tier:fast", summary: "Fast: added route 2" },
@@ -58,36 +58,20 @@ describe("routingChanges", () => {
   it("GivenAStepAndAProvider_WhenChanged_ThenTheyReadInPlainNames", () => {
     const draft = base();
     draft.steps.build = "frontier";
-    draft.providers.openrouter = { ...draft.providers.openrouter, enabled: true };
+    draft.providers["claude-api"] = { ...draft.providers["claude-api"], enabled: true };
     draft.providers["claude-sub"] = { ...draft.providers["claude-sub"], warnPct: 60 };
     expect(routingChanges(base(), draft)).toEqual([
       { part: "step:build", summary: "Build: By size → Frontier" },
       { part: "provider:claude-sub", summary: "Claude subscription: warn 60%" },
-      { part: "provider:openrouter", summary: "OpenRouter: on" },
+      { part: "provider:claude-api", summary: "Claude API: on" },
     ]);
   });
 
-  it("GivenTheSubscriptionChatSwitch_WhenChanged_ThenItReadsOnOrOffAndUnsetIsOff", () => {
-    const on = base();
-    on.providers["claude-sub"] = { ...on.providers["claude-sub"], chat: true };
-    expect(routingChanges(base(), on)).toEqual([
-      { part: "provider:claude-sub", summary: "Claude subscription: interactive chat on" },
-    ]);
-    const off = base();
-    off.providers["claude-sub"] = { ...off.providers["claude-sub"], chat: false };
-    expect(routingChanges(on, off)).toEqual([
-      { part: "provider:claude-sub", summary: "Claude subscription: interactive chat off" },
-    ]);
-    expect(routingChanges(base(), off)).toEqual([]);
-  });
-
-  it("GivenOnlyAHarnessOrProvider_WhenChanged_ThenTheSummaryNamesThatFieldNotTheModel", () => {
+  it("GivenOnlyAProvider_WhenChanged_ThenTheSummaryNamesThatFieldNotTheModel", () => {
     const draft = base();
-    draft.tiers.fast = [{ ...draft.tiers.fast[0]!, harness: "opencode" }];
-    draft.tiers.cheap = [{ ...draft.tiers.cheap[0]!, provider: "openrouter" }];
+    draft.tiers.cheap = [{ ...draft.tiers.cheap[0]!, provider: "claude-api" }];
     expect(routingChanges(base(), draft).map((c) => c.summary)).toEqual([
-      "Fast: route 1 agent tool → OpenCode",
-      "Cheap: route 1 provider → OpenRouter",
+      "Cheap: route 1 provider → Claude API",
     ]);
   });
 

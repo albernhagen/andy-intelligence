@@ -142,13 +142,11 @@ import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
 import { RefineChatService } from "./refine-chat-service";
-import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
 import type { NightDeps } from "./night";
 import { measureReads, meterReads } from "./read-meter";
 import { runnerCredentials } from "./runners";
-import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
@@ -193,8 +191,6 @@ export interface Services extends Required<ToolServices> {
   verifyActionsToken: ActionsTokenVerifier | null;
   /** Unchanged board and ticket-list polls served per project version (AI-222); null without versions. */
   readCache: ProjectReadCache | null;
-  /** Single-call steps on a `direct` route (AI-258); null without a spend ledger. */
-  direct: DirectExecutor | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
   chat: ChatService | null;
   snapshots: TicketSnapshots | null;
@@ -254,7 +250,7 @@ export const METERED_READS = {
     "getQuestion",
     "listQuestions",
   ],
-  runs: ["get", "listForTicket", "listActive", "listEndedBetween", "countCreatedSince"],
+  runs: ["get", "listForTicket", "listActive", "listEndedBetween"],
   runners: ["get", "list", "findBySecretHash", "getRunToken"],
   configChanges: [
     "get",
@@ -503,18 +499,6 @@ export function createServices(raw: AppDeps): Services {
         spendAlerts ? (event) => spendAlerts.handle(event) : null,
       )
     : null;
-  // AI-258/AI-268: single-call steps routed to `direct`. The gateway has no key until AI-266:
-  // M10.15, and no price source exists, so every direct call fails closed for now.
-  const direct = spendGate
-    ? new DirectExecutor(
-        deps.runs,
-        new OpenRouterGateway({ readKey: async () => null }),
-        spendGate,
-        NO_PRICES,
-        deps.routing ?? null,
-        now,
-      )
-    : null;
   // AI-423: chat turns on the Claude API, off until the provider is on and the key exists.
   const chat =
     spendGate && deps.chatModel
@@ -525,8 +509,6 @@ export function createServices(raw: AppDeps): Services {
           spendPrices,
           deps.routing ?? null,
           now,
-          // AI-461: the subscription route, tried first where routing sets it.
-          deps.chatSubscription ?? null,
           catalogNow,
         )
       : null;
@@ -1387,7 +1369,6 @@ export function createServices(raw: AppDeps): Services {
     milestoneService,
     night,
     readCache,
-    direct,
     chat,
     snapshots,
     verifying,

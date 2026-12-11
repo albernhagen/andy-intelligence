@@ -48,7 +48,6 @@ import {
 import { createApp } from "./app";
 import { CLAUDE_API_KEY_SECRET, ClaudeChatModel } from "./claude-chat";
 import { anthropicModelLister } from "./model-refresh";
-import { CLAUDE_SUBSCRIPTION_TOKEN_SECRET, ClaudeCliChatModel } from "./claude-cli-chat";
 import { parseAllowList } from "./auth";
 import { firebaseVerifier } from "./firebase";
 import { ClientMetadataResolver } from "./mcp";
@@ -157,11 +156,6 @@ async function main() {
     chatModel: new ClaudeChatModel({
       readKey: () => chatSecrets.latest(CLAUDE_API_KEY_SECRET),
     }),
-    // AI-461: chat on the Claude subscription, through the CLI the image installs (CLAUDE_BIN).
-    chatSubscription: new ClaudeCliChatModel({
-      readToken: () => chatSecrets.latest(CLAUDE_SUBSCRIPTION_TOKEN_SECRET),
-      bin: process.env.CLAUDE_BIN?.trim() || null,
-    }),
     spendNotices: new FirestoreSpendNoticeLedger(db),
     dependencyBumps: new FirestoreDependencyBumpLedger(db),
     catchUps: new FirestoreCatchUpLedger(db),
@@ -175,10 +169,10 @@ async function main() {
     // Serve only the public URL's host; the run.app URLs answer /health alone (ADR-0044).
     publicHost: publicUrl ? new URL(publicUrl).host : undefined,
     watchdog,
-    // Weekly model scout (AI-268: M10.17): on when the scheduler's service account is set.
-    modelScout:
-      publicUrl && process.env.MODEL_SCOUT_INVOKER_EMAIL
-        ? { publicUrl, invokerEmail: process.env.MODEL_SCOUT_INVOKER_EMAIL }
+    // Weekly model refresh (AI-477, ADR-0273): on when the scheduler's service account is set.
+    modelRefresh:
+      publicUrl && process.env.MODEL_REFRESH_INVOKER_EMAIL
+        ? { publicUrl, invokerEmail: process.env.MODEL_REFRESH_INVOKER_EMAIL }
         : undefined,
     // Agent token sync (AI-565, ADR-0212): on when its scheduler's service account is set.
     agentTokenSync:

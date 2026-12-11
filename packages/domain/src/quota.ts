@@ -74,7 +74,6 @@ export function parseRateLimits(raw: unknown, now: Date): ParsedRateLimits {
 const WINDOW_MS: Record<QuotaWindow, number> = {
   "5h": 5 * 60 * 60 * 1000,
   weekly: 7 * 24 * 60 * 60 * 1000,
-  daily_tasks: 24 * 60 * 60 * 1000,
 };
 /** Clock and rounding slack when comparing reset times. */
 const RESET_TOLERANCE_MS = 5 * 60 * 1000;

@@ -183,7 +183,11 @@ describe("spendNotices: daily cap and state", () => {
 });
 
 describe("SpendGate → spend notices (AI-257 wiring)", () => {
-  const PAID = { harness: "opencode", provider: "openrouter", model: "vendor/model-x" } as const;
+  const PAID = {
+    harness: "claude-code",
+    provider: "claude-api",
+    model: "claude-sonnet-5-5",
+  } as const;
   const PRICED = async () => ({ priceInPerMTokUsd: 1, priceOutPerMTokUsd: 2 });
   const run = (n: number) => ({ id: `run-${n}`, projectId: "ai", ticketId: "t1", route: PAID });
 

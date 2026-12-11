@@ -1,6 +1,6 @@
 ---
 title: Jules run completion via the PR webhook, deadline watchdog
-status: accepted
+status: superseded by 0273 (Jules removed)
 date: 2026-10-22
 ---
 
