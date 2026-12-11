@@ -91,12 +91,23 @@ export async function evalOnAliasMoves(
   moves: readonly AliasMove[],
 ): Promise<void> {
   if (moves.length === 0) return;
+  let note: Awaited<ReturnType<typeof taskEvals.startOnAliasMoves>>;
   try {
-    const note = await taskEvals.startOnAliasMoves(moves);
-    if (note) await catalog.noteEval([...new Set(moves.map((m) => m.to))], note);
-    log("INFO", "model refresh started a task eval run", { runId: note?.runId, note: note?.note });
+    note = await taskEvals.startOnAliasMoves(moves);
   } catch (err) {
-    log("ERROR", "model refresh couldn't start or note its task eval run", { error: String(err) });
+    log("ERROR", "model refresh couldn't start its task eval run", { error: String(err) });
+    return;
+  }
+  if (!note) return;
+  log("INFO", "model refresh started a task eval run", { runId: note.runId, note: note.note });
+  try {
+    await catalog.noteEval([...new Set(moves.map((m) => m.to))], note);
+  } catch (err) {
+    // The run still shows under Task evals with its trigger; only the item's line is lost.
+    log("ERROR", "model refresh couldn't note its task eval run on the moved models", {
+      runId: note.runId,
+      error: String(err),
+    });
   }
 }
 

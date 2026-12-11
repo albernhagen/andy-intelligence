@@ -218,5 +218,12 @@ describe("weekly model refresh (AI-477)", () => {
     await expect(evalOnAliasMoves(broken, svc, moves)).resolves.toBeUndefined();
     await evalOnAliasMoves({ startOnAliasMoves: start }, svc, []);
     expect(start).toHaveBeenCalledTimes(1);
+
+    const lostNote = vi.spyOn(console, "log");
+    const unsavable = { noteEval: async () => Promise.reject(new Error("conflict")) };
+    await expect(
+      evalOnAliasMoves({ startOnAliasMoves: start }, unsavable, moves),
+    ).resolves.toBeUndefined();
+    expect(lostNote.mock.calls.flat().join(" ")).toMatch(/couldn't note.*r1/);
   });
 });

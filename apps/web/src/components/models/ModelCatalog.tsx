@@ -197,7 +197,9 @@ function ConfirmPrice(props: {
 function AliasEval(props: { note: NonNullable<CatalogModel["eval"]> }) {
   const evals = useTaskEvals();
   const run = evals.data?.runs.find((r) => r.id === props.note.runId) ?? null;
-  if (props.note.runId && evals.isPending) return null;
+  // A run the list can't be read for (loading, an error) shows nothing: "gone" is only for a list
+  // that loaded without it.
+  if (props.note.runId && !evals.data) return null;
   const view = aliasEvalView(props.note, run);
   if (!view) return null;
   return (

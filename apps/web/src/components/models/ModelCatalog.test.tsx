@@ -10,8 +10,12 @@ stubResizeObserver();
 
 /** AI-477: model versions on Settings → Models and prices to confirm, against the in-process API. */
 
-async function modelsPage(moved: boolean, evalRunId?: string) {
-  const h = renderApp("/settings/models");
+async function modelsPage(moved: boolean, evalRunId?: string, evalsDown = false) {
+  const h = renderApp("/settings/models", {
+    beforeFetch: async (req) => {
+      if (evalsDown && new URL(req.url).pathname === "/api/task-evals") throw new Error("down");
+    },
+  });
   if (moved) {
     const { catalog } = refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-fable-5-3"], new Date());
     if (evalRunId) {
@@ -149,5 +153,14 @@ describe("ModelPricesToConfirm (Inbox)", () => {
         /New version: 100% passed, ~\$1\.50 per passed case\. Before the move: 80% passed, ~\$1\.25 per passed case\./,
       ),
     ).toBeTruthy();
+  });
+
+  it("GivenTheEvalRunsUnreadable_ThenTheItemSaysNothingAboutTheRun", async () => {
+    const { h, panel } = await modelsPage(true, "e1", true);
+    const form = within(panel).getByRole("group", {
+      name: "Confirm the price of claude-fable-5-3",
+    });
+    await waitFor(() => expect(h.queryClient.getQueryState(["task-evals"])?.status).toBe("error"));
+    expect(within(form).queryByText(/eval run/i)).toBeNull();
   });
 });
