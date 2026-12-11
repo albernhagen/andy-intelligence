@@ -1,6 +1,6 @@
 # Threat model: Review pipeline
 
-How PR review findings reach the control plane (ADR-0097: review findings become config proposals). Risks: [R5](risks/R5.md), [R-AI-394](risks/R-AI-394.md), [R-AI-406](risks/R-AI-406.md), [R-AI-548](risks/R-AI-548.md). PRs that change this area update this file.
+How PR review findings reach the control plane (ADR-0097: review findings become config proposals). Risks: [R5](risks/R5.md), [R-AI-394](risks/R-AI-394.md), [R-AI-406](risks/R-AI-406.md), [R-AI-548](risks/R-AI-548.md), [R-AI-831](risks/R-AI-831.md). PRs that change this area update this file.
 
 ## Trust boundaries and entry points
 
@@ -14,6 +14,7 @@ How PR review findings reach the control plane (ADR-0097: review findings become
 - **The job.** It checks out the base SHA, so the poster script comes from the base branch, holds only `contents: read` and `id-token: write`, and is `continue-on-error`: a failed post never fails the review.
 - **Forged findings (R5).** A PR can edit its own review workflow and post made-up findings for itself. They are untrusted data: they only feed the config proposals sweep, which also runs on its own after each recorded verdict and each ended agent task (AI-515: at most once per project per 10 minutes per instance; still at most 5 new per source and 10 pending per project), whose titles are sanitized and shown as plain text ([`ui-and-mcp.md`](ui-and-mcp.md)), and nothing changes until Andy accepts a proposal.
 - **No new credential.** It reuses the Actions OIDC verifier; no secret, IAM grant or GitHub permission is added.
+- **Review discussion (AI-831, ADR-0293).** The review agents' `discussion.md` keeps the PR text and comments of the owner, members and collaborators; the adversarial review also keeps the App's (`discussion-bot`: agent PRs' text, a fix task's answers), labelled agent text; the security review doesn't. Anyone else's are left out. Agent text there is untrusted context: replies settle only an adversarial `should-fix` or `question`, never a blocker or security finding. [R-AI-831](risks/R-AI-831.md).
 
 ## System security review coverage (AI-493)
 

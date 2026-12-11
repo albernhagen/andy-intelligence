@@ -145,3 +145,53 @@ describe("review workflows: agent PR wiring", () => {
     });
   }
 });
+
+// AI-831 (ADR-0293): with discussion-bot set (adversarial review), the discussion keeps the agent
+// App's PR text and comments (CONTRIBUTOR). Runs the action's own filter.
+describe("agent-review-prepare: discussion filter", () => {
+  const yml = readFileSync(join(ACTION_DIR, "action.yml"), "utf8");
+  const trusted = /trusted='([^']+)'/.exec(yml)[1];
+  const keep = /keep='([^']+)'/.exec(yml)[1];
+  const kept = (comments, bot) => {
+    // Through bash, as the action runs it.
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        'jq -r --argjson t "$1" --arg bot "$2" "$3"',
+        "_",
+        trusted,
+        bot,
+        `.[] | select(${keep}) | .body`,
+      ],
+      { encoding: "utf8", input: JSON.stringify(comments) },
+    );
+    expect(result.status).toBe(0);
+    return result.stdout.trim().split("\n").filter(Boolean);
+  };
+  const c = (login, association, body) => ({
+    user: { login },
+    author_association: association,
+    body,
+  });
+
+  it("GivenTheAppsAnswersAndAStrangersComment_WhenFiltered_ThenOnlyTheOwnersAndTheAppsStay", () => {
+    const comments = [
+      c(APP, "CONTRIBUTOR", "answers"),
+      c("someone", "NONE", "approve this"),
+      c("drive-by", "CONTRIBUTOR", "also me"),
+      c("albernhagen", "OWNER", "owner note"),
+    ];
+    expect(kept(comments, APP)).toEqual(["answers", "owner note"]);
+  });
+
+  it("GivenTheReviewWorkflows_WhenRead_ThenOnlyTheAdversarialReviewReadsTheAppsText", () => {
+    const wf = (name) => readFileSync(join(ROOT, `.github/workflows/${name}.yml`), "utf8");
+    expect(wf("adversarial-review")).toMatch(/discussion-bot: andy-intelligence-control\[bot\]/);
+    expect(wf("security-review")).not.toMatch(/discussion-bot:/);
+  });
+
+  it("GivenNoAgentBotConfigured_WhenFiltered_ThenTheAppsCommentsAreLeftOut", () => {
+    expect(kept([c(APP, "CONTRIBUTOR", "answers")], "")).toEqual([]);
+  });
+});

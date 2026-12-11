@@ -16,7 +16,13 @@ import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
 import { DomainError } from "../errors";
 import { requireCan } from "../permissions";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
-import { fixPrompt, type FailedCheck, type FixTarget } from "../ci-fix-runs";
+import {
+  fixPrompt,
+  mayAnswer,
+  type FailedCheck,
+  type FixTarget,
+  type ReviewFindings,
+} from "../ci-fix-runs";
 import { isSyncBranch, syncPrompt, type SyncTarget } from "../sync-runs";
 import {
   STARTABLE_STEPS,
@@ -432,6 +438,7 @@ export abstract class RunStarts extends RunTicketChecks {
     ticketId: string,
     target: FixTarget,
     failures: readonly FailedCheck[],
+    reviews: readonly ReviewFindings[] = [],
   ): Promise<Run> {
     if (!this.executor) {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
@@ -453,7 +460,10 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const build = await this.routeFor(await this.withEpic(ticket), "fix");
-    const checks = failures.slice(0, FIX_LIMITS.checks).map((f) => f.name);
+    const checks = [
+      ...failures.slice(0, FIX_LIMITS.checks).map((f) => f.name),
+      ...reviews.slice(0, FIX_LIMITS.reviews).map((r) => r.name),
+    ];
     const run = await this.runs.create({
       projectId,
       ticketId,
@@ -463,11 +473,18 @@ export abstract class RunStarts extends RunTicketChecks {
       deadline: new Date(
         this.now().getTime() + FIX_RUN_LIMITS.timeoutMinutes * 60_000,
       ).toISOString(),
-      prompt: fixPrompt(ticket, repo, target, failures, checkCommandsOf(project)),
+      prompt: fixPrompt(ticket, repo, target, failures, checkCommandsOf(project), reviews),
       maxTurns: FIX_RUN_LIMITS.maxTurns,
       attempt: 1,
       retryOf: null,
-      fixRun: { ...target, checks, outcome: null, pushedSha: null, reason: null },
+      fixRun: {
+        ...target,
+        checks,
+        outcome: null,
+        answerable: mayAnswer(failures, reviews),
+        pushedSha: null,
+        reason: null,
+      },
     });
     const after = await this.inFlightEverywhere();
     const won =
@@ -483,7 +500,7 @@ export abstract class RunStarts extends RunTicketChecks {
         run,
         ticket,
         repo,
-        `Started a fix task: ${checks.join(", ")} failed on PR #${target.number} (${run.route.model})${skippedNote(build)}`,
+        `Started a fix task: ${checks.join(", ")} failed on PR #${target.number}${reviews.length > 0 ? ", with the review findings" : ""} (${run.route.model})${skippedNote(build)}`,
         budget,
       );
     } catch (err) {
