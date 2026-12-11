@@ -234,30 +234,9 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.branchSha(fullName, branch) ?? null;
   }
 
-  async createBranch(fullName: string, branch: string, sha: string) {
-    const host = await this.connection.codeHost();
-    if (!host) throw new Error("GitHub is not connected");
-    return host.createBranch(fullName, branch, sha);
-  }
-
   async createReleaseTag(fullName: string, tag: string, sha: string) {
     const host = await this.connection.codeHost();
     if (!host) throw new Error("GitHub is not connected");
     return host.createReleaseTag(fullName, tag, sha);
-  }
-
-  async openEpicPullRequest(
-    fullName: string,
-    pr: { head: string; base: string; title: string; body: string },
-  ) {
-    const host = await this.connection.codeHost();
-    if (!host) throw new Error("GitHub is not connected");
-    return host.openEpicPullRequest(fullName, pr);
-  }
-
-  async deleteEpicBranch(fullName: string, branch: string) {
-    const host = await this.connection.codeHost();
-    if (!host) throw new Error("GitHub is not connected");
-    await host.deleteEpicBranch(fullName, branch);
   }
 }

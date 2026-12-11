@@ -16,11 +16,10 @@ import { TIER_ROUTES } from "../tiers";
 import { skippedText, type ResolvedRoute } from "../route-resolver";
 
 /**
- * Steps that can be started. Refine and plan are read-only; build edits, runs checks and opens a
- * PR (ADR-0063). A plan run goes before a build when the project's `planApproval` covers the
- * ticket (ADR-0050).
+ * Steps that can be started. Refine is read-only; build edits, runs checks and opens a PR
+ * (ADR-0063). The ticket plan step was removed (AI-769): a build plans read-only first itself.
  */
-export const STARTABLE_STEPS = ["refine", "plan", "build"] as const satisfies readonly RunStep[];
+export const STARTABLE_STEPS = ["refine", "build"] as const satisfies readonly RunStep[];
 export type StartableStep = (typeof STARTABLE_STEPS)[number];
 
 /**
@@ -49,8 +48,6 @@ export const helperAllowance = (step: RunStep) =>
 export const STEP_LIMITS: Record<StartableStep, { maxTurns: number; timeoutMinutes: number }> = {
   // Above the workflow's own worst case: context 5 + agent 30 + report 5 minutes.
   refine: { maxTurns: 30, timeoutMinutes: 45 },
-  // Read-only like refine, with more to read: the agent job's 30 minutes bound it first.
-  plan: { maxTurns: 50, timeoutMinutes: 45 },
   // context 5 + agent 60 + publish 10 + report 5 minutes, plus queueing.
   build: { maxTurns: 150, timeoutMinutes: 90 },
 };
@@ -175,7 +172,10 @@ export interface RouteFallback {
 export const routeSkips = (resolved: ResolvedRoute): RouteSkip[] =>
   resolved.skipped.map((s) => ({ route: s.route, reason: s.reason.slice(0, 300) }));
 
-/** System causes a new refine or plan task replaces, so its start clears them (AI-719). */
+/**
+ * System causes a new refine or build task replaces, so its start clears them (AI-719); the plan
+ * causes are history only (AI-769), cleared the same way.
+ */
 export const TASK_REPLACED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYouCause>([
   "refine_cap",
   "build_cap",

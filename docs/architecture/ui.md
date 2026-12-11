@@ -57,4 +57,3 @@ v1.x screens:
 
 **Built in AI-9: Live updates (ADR-0091):** `lib/live.ts` sets every polled query's interval: 5 s in use or with a run in flight, else 60 s; none hidden. Failed polls back off ("Updates delayed").
 
-Night launch: AI-120 (`NightLaunch.tsx`).

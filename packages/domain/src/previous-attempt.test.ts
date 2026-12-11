@@ -1,4 +1,3 @@
-import type { Run } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   capHead,
@@ -7,10 +6,9 @@ import {
   previousAttempt,
   previousAttemptLines,
 } from "./builds";
-import { planPrompt } from "./plans";
 import { refinePrompt } from "./runs";
 
-/** AI-673: every failed build, refine or plan attempt informs the next start, capped. */
+/** AI-673: every failed build or refine attempt informs the next start, capped. */
 
 type Attempt = Parameters<typeof previousAttempt>[0] & object;
 
@@ -73,14 +71,12 @@ describe("previousAttempt", () => {
     expect(read.failedChecks[0]!.output).toMatch(/^\[cut: 53 earlier characters\] x+END$/);
   });
 
-  it("GivenARefineOrPlanAttempt_WhenItsStepRunsAgain_ThenItsPromptEndsWithTheBlock", () => {
+  it("GivenARefineAttempt_WhenItsStepRunsAgain_ThenItsPromptEndsWithTheBlock", () => {
     const previous = previousAttempt(failed());
     const refine = refinePrompt(ticket, "o/r", [], [], previous);
     expect(refine).toContain("<previous-attempt>");
     expect(refine).toContain("ran out of turns or time");
     expect(refine.trimEnd().endsWith("</previous-attempt>")).toBe(true);
-    const plan = planPrompt(ticket, "o/r", [], [] as Run[], previous);
-    expect(plan).toContain("the previous plan task on this ticket failed");
     expect(refinePrompt(ticket, "o/r", [], [])).not.toContain("<previous-attempt>");
   });
 

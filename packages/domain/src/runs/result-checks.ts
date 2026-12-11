@@ -1,7 +1,5 @@
 // Part of the run service (AI-727: split from runs.ts). Checks on a build, sync or fix run's reported result, and the comments they post.
 import {
-  PACKAGE_LIMITS,
-  PlanPackages,
   FixOutput,
   type FixRunRecord,
   SYNC_STOP_OUTCOMES,
@@ -9,69 +7,8 @@ import {
   type Run,
   type RunHandle,
   type SyncRunRecord,
-  type Ticket,
 } from "@andy/contracts";
-import type { PlanState } from "../plans";
-import { DomainError } from "../errors";
 import type { RunResult } from "./shared";
-
-/**
- * What a build start runs, from the plan policy and the ticket's plan (ADR-0050). An approved,
- * fresh plan goes into the build's prompt whatever the policy. A plan awaiting Andy (or still
- * running) blocks the build. Otherwise, when the policy needs a plan, a plan run goes first;
- * an automatic retry of a build never turns into a plan run, it stops instead.
- */
-export function buildGate(
-  required: boolean,
-  plan: PlanState,
-  ticket: Pick<Ticket, "key">,
-  retryOf?: Run,
-): { step: "build" | "plan"; approved: Run | null } {
-  if (plan.kind === "approved") return { step: "build", approved: plan.run };
-  if (plan.kind === "awaiting" || plan.kind === "planning") {
-    throw new DomainError("not_buildable", `${ticket.key}'s plan awaits Andy's decision`, [
-      "approve or reject it in the ticket's Activity (or MCP approve_plan / reject_plan)",
-    ]);
-  }
-  if (!required) return { step: "build", approved: null };
-  if (retryOf) {
-    throw new DomainError("not_buildable", `${ticket.key}'s approved plan is no longer valid`, [
-      "start the build again: a new plan task goes first",
-    ]);
-  }
-  return { step: "plan", approved: null };
-}
-
-/**
- * AI-386: refuses a build whose approved plan's packages can't be installed: over the cap (a
- * plan stored before a cap change), or on the local runner, which has no trusted install step.
- */
-export function checkPlanPackages(
-  ticket: Pick<Ticket, "key">,
-  approved: Run | null,
-  local: boolean,
-): void {
-  const packages = approved?.plan?.packages ?? [];
-  if (packages.length === 0) return;
-  const parsed = PlanPackages.safeParse(packages);
-  if (!parsed.success) {
-    throw new DomainError(
-      "not_buildable",
-      `${ticket.key}'s plan names packages the build can't install`,
-      [
-        issuesOf(parsed.error),
-        `limit: ${PACKAGE_LIMITS.maxPackages} per ticket; reject the plan with a reason`,
-      ],
-    );
-  }
-  if (local) {
-    throw new DomainError(
-      "not_buildable",
-      `${ticket.key}'s plan names packages, and the local runner can't install them`,
-      ["run this build on GitHub Actions (set its Runs on to GitHub Actions)"],
-    );
-  }
-}
 
 /** Up to five schema issues, one line. */
 export function issuesOf(error: {

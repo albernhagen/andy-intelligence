@@ -1,7 +1,6 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   checkCommandsOf,
-  type PlanPackage,
   MICRO_USD_PER_USD,
   type BillingType,
   type VerifyTarget,
@@ -77,10 +76,8 @@ export abstract class RunCallbacks extends RunAgentTasks {
           : run.step === "fix" && run.fixRun
             ? { pullRequest: run.fixRun.number, headSha: run.fixRun.headSha }
             : null,
-      baseBranch: run.step === "build" ? run.baseBranch : null,
       billingType,
       maxBudgetUsd,
-      packages: await this.packagesFor(run),
       verify: await this.verifyTargetOf(run),
       // AI-412, ADR-0167: the only hosts a draft-brief task may fetch.
       ...(run.step === "draft-brief" ? { fetchHosts: run.fetchHosts } : {}),
@@ -118,10 +115,8 @@ export abstract class RunCallbacks extends RunAgentTasks {
         run.step === "fix" && c.pullRequest !== null
           ? { pullRequest: c.pullRequest, headSha: c.baseSha }
           : null,
-      baseBranch: null,
       billingType,
       maxBudgetUsd,
-      packages: [],
       verify: null,
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
       effort: run.route.effort ?? null,
@@ -150,17 +145,6 @@ export abstract class RunCallbacks extends RunAgentTasks {
       throw new DomainError("run_finished", `run ${run.id}'s deployment has no URL to verify`);
     }
     return target;
-  }
-
-  /**
-   * AI-386: a build's packages, from the approved plan its prompt carries (ADR-0156); the
-   * executor's trusted `deps` job installs them before the agent. Empty for other runs.
-   */
-  protected async packagesFor(run: Run): Promise<PlanPackage[]> {
-    if (run.step !== "build" || !run.planRunId) return [];
-    const plan = await this.runs.get(run.planRunId);
-    if (plan?.projectId !== run.projectId || plan.planDecision?.decision !== "approved") return [];
-    return plan.plan?.packages ?? [];
   }
 
   /** How the run's route is billed; null for an unknown run. */

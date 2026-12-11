@@ -74,8 +74,6 @@ describe("spend notices at dispatch (route fallback)", () => {
       null,
       null,
       null,
-      null,
-      null,
       routing,
       gate,
     );
@@ -142,7 +140,6 @@ describe("spend notices at dispatch (route fallback)", () => {
       buildEnabled: true,
       autoBuild: true,
       autoRefine: false,
-      planApproval: "all",
     });
   });
 

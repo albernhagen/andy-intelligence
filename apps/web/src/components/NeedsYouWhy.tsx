@@ -41,8 +41,8 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   const events = useEvents(path).data ?? [];
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const advice = needsYouAdvice(ticket);
-  // Open questions and a waiting plan have their own cards on the ticket.
-  if (!advice || advice.cause === "questions" || advice.cause === "plan_review") return null;
+  // Open questions have their own cards on the ticket.
+  if (!advice || advice.cause === "questions") return null;
   const pr = linkedPullRequest(events, project?.repos ?? []);
   const action = needsYouAction(advice, pr);
   // The primary's own target isn't repeated as a secondary link.
@@ -144,7 +144,7 @@ function Primary({
   ticket: Ticket;
   action: NeedsYouAction;
   disabled: boolean;
-  onStart: (step: "refine" | "plan" | "build") => void;
+  onStart: (step: "refine" | "build") => void;
   onMove: () => void;
 }) {
   const cls = "max-sm:w-full";

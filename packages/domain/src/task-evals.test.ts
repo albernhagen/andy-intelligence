@@ -534,8 +534,6 @@ describe("TaskEvalService", () => {
       null,
       null,
       null,
-      null,
-      null,
       { getGlobal: async () => odd, getProject: async () => null },
     );
     const project = (await tracker.getProject(ai))!;
@@ -570,8 +568,6 @@ describe("TaskEvalService", () => {
       runStore,
       new WorkflowExecutor(host),
       clock,
-      null,
-      null,
       null,
       null,
       null,

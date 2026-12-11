@@ -4,7 +4,6 @@ import type {
   ExecutorKind,
   HarnessKey,
   MergeMode,
-  PlanApproval,
   ProjectSettings,
   ProviderKey,
   RoutedStep,
@@ -24,7 +23,6 @@ import { count } from "@/lib/format";
 export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   buildEnabled: "Builds",
   autoBuild: "Auto-build",
-  planApproval: "Plan approval",
   autoRefine: "Auto-refine",
   autoBump: "Auto-bump security fixes",
   autoCatchUp: "Auto manual updates from the platform",
@@ -60,11 +58,6 @@ export interface SettingOption {
 /** Merge modes by plain name, strictest first, with what still waits for Andy (ADR-0124). */
 export const MERGE_MODE_OPTIONS: Record<MergeMode, SettingOption & { youMerge: string }> = {
   manual: { label: "Manual", description: MERGE_MODE_TEXT.manual, youMerge: "every PR" },
-  epic: {
-    label: "Per epic",
-    description: MERGE_MODE_TEXT.epic,
-    youMerge: "one PR per epic, and tickets with no epic",
-  },
   "low-risk": {
     label: "Low risk",
     description: MERGE_MODE_TEXT["low-risk"],
@@ -75,15 +68,6 @@ export const MERGE_MODE_OPTIONS: Record<MergeMode, SettingOption & { youMerge: s
     description: MERGE_MODE_TEXT["all-clean"],
     youMerge: "owner-merge files only",
   },
-};
-
-export const PLAN_APPROVAL_OPTIONS: Record<PlanApproval, SettingOption> = {
-  none: { label: "Never", description: "No ticket waits for a plan; builds start straight away." },
-  "m-and-l": {
-    label: "Medium and large",
-    description: "M and L tickets wait for you to approve a plan; S tickets build at once.",
-  },
-  all: { label: "Every ticket", description: "Every ticket waits for you to approve its plan." },
 };
 
 export const WORKER_OPTIONS: Record<Worker, SettingOption> = {
@@ -141,7 +125,6 @@ export const AUTO_BUILD_SIZE_OPTIONS: Record<"any" | Size, SettingOption> = {
 /** Each picker setting's options, so the change log shows the same names as the page. */
 const OPTION_LABELS: Partial<Record<keyof ProjectSettings, Record<string, SettingOption>>> = {
   mergeMode: MERGE_MODE_OPTIONS,
-  planApproval: PLAN_APPROVAL_OPTIONS,
   defaultWorker: WORKER_OPTIONS,
   executor: EXECUTOR_OPTIONS,
   environments: ENVIRONMENT_OPTIONS,

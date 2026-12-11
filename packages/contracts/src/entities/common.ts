@@ -84,6 +84,7 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  */
 export const RunStep = z.enum([
   "refine",
+  /** History only: the ticket plan step was removed (AI-769). Old runs carry it; nothing starts one. */
   "plan",
   "build",
   "review",

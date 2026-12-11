@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-ro
 import {
   AUTO_PLAN_LIMITS,
   LIVE_WEEKLY_REVIEW_TYPES,
-  MergeMode,
+  MergeModeChoice,
   type Project,
   type WeeklyReviewType,
 } from "@andy/contracts";
@@ -47,7 +47,6 @@ import {
   DEPLOY_KIND_OPTIONS,
   ENVIRONMENT_OPTIONS,
   MERGE_MODE_OPTIONS,
-  PLAN_APPROVAL_OPTIONS,
   SETTING_LABELS,
 } from "@/lib/settings-labels";
 import {
@@ -211,7 +210,6 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
             <AutoCatchUpSwitch project={project} />
             <AutopilotSwitch project={project} />
             <MilestonesInOrderSwitch project={project} />
-            <PlanApprovalPicker project={project} />
             {LIVE_WEEKLY_REVIEW_TYPES.map((type) => (
               <WeeklyReviewSwitch key={type} project={project} type={type} />
             ))}
@@ -508,22 +506,6 @@ function MilestonesInOrderSwitch({ project }: { project: Project }) {
   );
 }
 
-/** Which tickets wait for Andy to approve a read-only plan before their build (ADR-0050). */
-function PlanApprovalPicker({ project }: { project: Project }) {
-  const update = useUpdateProject(project.id);
-  return (
-    <PickerRow
-      label={SETTING_LABELS.planApproval}
-      description="Which tickets wait for you to approve a read-only plan before their build."
-      value={project.planApproval}
-      options={PLAN_APPROVAL_OPTIONS}
-      disabled={update.isPending}
-      onValueChange={(planApproval) => update.mutate({ planApproval })}
-      state={update}
-    />
-  );
-}
-
 /** How the project ships (ADR-0114, AI-387: M6.21): Verifying, verify runs and releases read it. */
 function DeployKindPicker({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
@@ -590,7 +572,7 @@ function MergeModePicker({ project }: { project: Project }) {
         disabled={update.isPending}
         onValueChange={(mode) => update.mutate({ mergeMode: mode })}
         className="sm:grid-cols-2 lg:grid-cols-4"
-        options={MergeMode.options.map((mode) => {
+        options={MergeModeChoice.options.map((mode) => {
           const o = MERGE_MODE_OPTIONS[mode];
           return {
             value: mode,

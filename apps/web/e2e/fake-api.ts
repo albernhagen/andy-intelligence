@@ -7,7 +7,6 @@ import {
   InMemoryMilestoneStore,
   InMemoryEpicBreakdownStore,
   InMemoryTaskEvalStore,
-  InMemoryNightLaunchStore,
   InMemoryProjectLogoStore,
   InMemoryReleaseNoteStore,
   InMemoryRoutingConfigStore,
@@ -251,7 +250,6 @@ export async function createFakeApp() {
     runs,
     // ADR-0097: no findings, so a project inbox shows the empty "Config proposals" row.
     configChanges,
-    nightLaunches: new InMemoryNightLaunchStore(),
     projectLogos,
     // AI-243: Settings → Models reads the default routing.
     routing: new InMemoryRoutingConfigStore(),

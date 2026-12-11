@@ -5,7 +5,6 @@ import {
   TaskEvalGrade,
   weeklyReviewTypeOf,
   BuildOutput,
-  PlanOutput,
   PR_SYNC_EMPTY,
   RUN_SUMMARY_MAX,
   SYNC_LIMITS,
@@ -20,11 +19,9 @@ import { classifyFailure } from "../failure-cause";
 import { costRatesOf, runCost } from "../cost";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor, isPullRequestOf } from "../builds";
-import { renderPlan } from "../plans";
 import { isProjectTaskStep } from "../project-tasks";
 import { type RunCaller, type RunResult, NO_PULL_REQUEST_ERROR, log } from "./shared";
 import {
-  issuesOf,
   checkSync,
   checkFix,
   fixComment,
@@ -66,7 +63,6 @@ export abstract class RunReports extends RunWatchdog {
     let built: BuildRecord | null = null;
     let synced: SyncRunRecord | null = null;
     let fixed: FixRunRecord | null = null;
-    let planned: PlanOutput | null = null;
     // The outcome is applied before the run is closed: the write is idempotent per run, so a
     // report replayed after a crash here finishes the job instead of duplicating it.
     if (run.step === "refine" && status === "succeeded") {
@@ -78,17 +74,6 @@ export abstract class RunReports extends RunWatchdog {
         summary = refined.summary;
         asked = refined.asked;
         lateRefine = refined.notice ? `\n\n${refined.notice}` : "";
-      }
-    }
-    if (run.step === "plan" && status === "succeeded") {
-      const parsed = PlanOutput.safeParse(result.output);
-      if (parsed.success) {
-        planned = parsed.data;
-        summary = renderPlan(parsed.data).slice(0, RUN_SUMMARY_MAX);
-      } else {
-        status = "failed";
-        error = `Its result was rejected (${issuesOf(parsed.error)}); no plan was recorded.`;
-        log("WARNING", "plan result rejected", { runId: run.id, error });
       }
     }
     // AI-134: stored as the owner-only routes store a submitted result; a rejected one fails.
@@ -219,7 +204,6 @@ export abstract class RunReports extends RunWatchdog {
           ...cost,
           usage,
           quotaDelta: result.quotaDelta ?? null,
-          ...(planned ? { plan: planned.plan } : {}),
           ...(built
             ? {
                 plan: built.plan,
@@ -258,11 +242,8 @@ export abstract class RunReports extends RunWatchdog {
       const kept = status === "failed" && built?.branch ? `\n\nBranch kept: ${built.branch}` : "";
       const needs =
         built && built.neededPackages.length > 0
-          ? `\n\nNeeds you: the build needs packages its plan didn't name: ${built.neededPackages.join(", ")}. Start the build again: a new plan names them, and the build installs them once you approve it.`
+          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${built.neededPackages.join(", ")}. Add them to the repo in a pull request of your own, then start the build again.`
           : "";
-      const decide = planned
-        ? "\n\nNeeds you: approve or reject this plan in the ticket's Activity (or MCP approve_plan / reject_plan). The build starts when you approve."
-        : "";
       const syncTooling =
         synced && done.toolingFiles.length > 0
           ? `\n\nThe merge changes tooling or dependency files (the merge check won't merge it on its own): ${done.toolingFiles.join(", ")}`
@@ -276,7 +257,7 @@ export abstract class RunReports extends RunWatchdog {
         : fixed
           ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
           : status === "succeeded"
-            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${decide}`
+            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}`
             : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
       await this.tracker.addComment(done.projectId, done.ticketId, body, `agent:${run.id}`);
     }
@@ -291,16 +272,7 @@ export abstract class RunReports extends RunWatchdog {
     else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
     // AI-383: a rejected draft flags the epic, so Andy sees it was lost (the comment says why).
     else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done, error);
-    else if (done.step === "build" && status === "failed") {
-      await this.flagTicket(done, error);
-      await this.stopForTheNight(done, `its build was rejected: ${error ?? "no reason recorded"}`);
-    }
-    // A plan waits for Andy (ADR-0050): the ticket is flagged and nothing starts. A rejected
-    // plan result is flagged at once, like a rejected build.
-    // ADR-0177: a rejected plan result keeps its reason; a plan waiting for approval has none.
-    else if (done.step === "plan") {
-      await this.flagTicket(done, status === "failed" ? error : undefined);
-    }
+    else if (done.step === "build" && status === "failed") await this.flagTicket(done, error);
     // After the retry, so a retry keeps the project's run slot.
     await this.runEnded(done);
     return "recorded";
@@ -461,9 +433,10 @@ export abstract class RunReports extends RunWatchdog {
       error = NO_PULL_REQUEST_ERROR;
     }
     const neededPackages = parsed.success ? parsed.data.neededPackages : [];
-    // AI-386: the build stopped for packages its plan didn't name; that, not a missing PR, is why.
+    // AI-386: the build stopped for packages the repo lacks; that, not a missing PR, is why.
+    // AI-769: no plan step installs them any more, so Andy adds them (the flag says which).
     if (neededPackages.length > 0) {
-      error = `It stopped: it needs packages its plan didn't name (${neededPackages.join(", ")}).`;
+      error = `It stopped: it needs packages the repo doesn't have (${neededPackages.join(", ")}).`;
     }
     const toolingFiles = toolingOf(result);
     const verification = parsed.success ? parsed.data.verification : [];
@@ -542,16 +515,18 @@ export abstract class RunReports extends RunWatchdog {
   }
 
   /**
-   * Flags the run's ticket Needs-you: a build or plan result the control plane rejected (retrying
-   * the same agent rarely fixes it), or a plan waiting for Andy's decision. `rejected`: why the
-   * result was rejected, kept on the ticket as its Needs-you reason (ADR-0177).
+   * Flags the run's ticket Needs-you: a result the control plane rejected (retrying the same
+   * agent rarely fixes it). `rejected`: why the result was rejected, kept on the ticket as its
+   * Needs-you reason (ADR-0177).
    */
-  protected async flagTicket(run: Run, rejected?: string | null): Promise<void> {
+  protected async flagTicket(run: Run, rejected: string | null): Promise<void> {
     if (!run.ticketId) return;
-    const needsYouReason =
-      rejected === undefined
-        ? systemReasonOf("plan_review", "A plan waits for your approval.", this.now())
-        : needsYouReasonOf(run, "task_failed", rejected ?? run.error ?? run.summary, this.now());
+    const needsYouReason = needsYouReasonOf(
+      run,
+      "task_failed",
+      rejected ?? run.error ?? run.summary,
+      this.now(),
+    );
     await this.tracker.updateTicket(
       run.projectId,
       run.ticketId,

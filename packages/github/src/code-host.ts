@@ -32,7 +32,6 @@ import {
   type UpdateBranchResult,
   type CodeHost,
   type Listing,
-  EPIC_BRANCH_PATTERN,
   RELEASE_TAG_PATTERN,
   type ReleaseTagResult,
   descriptionFirstLine,
@@ -906,30 +905,6 @@ export class GitHubCodeHost implements CodeHost {
   }
 
   /**
-   * Creates an `epic/<KEY>` branch at `sha` (AI-122): the App's only branch write outside a
-   * build's own repo token, and only for that pattern. "exists" when GitHub says it already is.
-   */
-  async createBranch(fullName: string, branch: string, sha: string): Promise<"created" | "exists"> {
-    if (!EPIC_BRANCH_PATTERN.test(branch)) throw new Error("only epic/<KEY> branches are created");
-    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("unexpected commit sha");
-    const client = await this.repoClient(fullName);
-    if (!client) throw new Error(`the App isn't installed on ${fullName}`);
-    try {
-      await client.octokit.request("POST /repos/{owner}/{repo}/git/refs", {
-        ...client.repo,
-        ref: `refs/heads/${branch}`,
-        sha,
-      });
-      return "created";
-    } catch (err) {
-      // GitHub answers 422 "Reference already exists" for a branch that is there.
-      const { status, message } = err as { status?: number; message?: string };
-      if (status === 422 && /already exists/i.test(message ?? "")) return "exists";
-      throw err;
-    }
-  }
-
-  /**
    * Creates the release tag `tag` at `sha` (AI-416, ADR-0168): a lightweight `refs/tags/vX.Y.Z`
    * ref. The source repo's `create-release-tags` ruleset lets the App create one; moving or
    * deleting a tag stays admin-only. "exists" when GitHub says the ref is already there.
@@ -978,49 +953,6 @@ export class GitHubCodeHost implements CodeHost {
     return object?.type === "commit" && /^[0-9a-f]{40}$/.test(object.sha ?? "")
       ? object.sha!
       : null;
-  }
-
-  /**
-   * Opens the morning PR from an `epic/<KEY>` branch into the default branch (AI-124): the
-   * App's only PR it opens from a branch it didn't just create, and only for that pattern.
-   * "exists" when GitHub says an open PR for that head and base is already there.
-   */
-  async openEpicPullRequest(
-    fullName: string,
-    pr: { head: string; base: string; title: string; body: string },
-  ): Promise<{ number: number; url: string } | "exists"> {
-    if (!EPIC_BRANCH_PATTERN.test(pr.head)) throw new Error("only epic/<KEY> heads are opened");
-    if (!SAFE_BRANCH.test(pr.base)) throw new Error("unexpected branch name");
-    const client = await this.repoClient(fullName);
-    if (!client) throw new Error(`the App isn't installed on ${fullName}`);
-    try {
-      const { data } = await client.octokit.request("POST /repos/{owner}/{repo}/pulls", {
-        ...client.repo,
-        head: pr.head,
-        base: pr.base,
-        title: pr.title.slice(0, 256),
-        body: pr.body.slice(0, 60_000),
-      });
-      return { number: data.number, url: data.html_url };
-    } catch (err) {
-      // GitHub answers 422 "A pull request already exists for …" for a duplicate head and base.
-      const { status, message } = err as { status?: number; message?: string };
-      if (status === 422 && /already exists/i.test(message ?? "")) return "exists";
-      throw err;
-    }
-  }
-
-  /** Deletes an `epic/<KEY>` branch (AI-124); a branch that is already gone is fine. */
-  async deleteEpicBranch(fullName: string, branch: string): Promise<void> {
-    if (!EPIC_BRANCH_PATTERN.test(branch)) throw new Error("only epic/<KEY> branches are deleted");
-    const client = await this.repoClient(fullName);
-    if (!client) throw new Error(`the App isn't installed on ${fullName}`);
-    await this.notFoundAsNull(() =>
-      client.octokit.request("DELETE /repos/{owner}/{repo}/git/refs/heads/{branch}", {
-        ...client.repo,
-        branch,
-      }),
-    );
   }
 
   async listOpenPullRequests(

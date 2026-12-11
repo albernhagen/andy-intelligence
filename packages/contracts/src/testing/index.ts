@@ -1207,23 +1207,8 @@ export function codeHostContract(
 
     it("GivenAMissingBranchOrRepo_WhenItsTipIsRead_ThenNull", async () => {
       const { host, knownRepo, unknownRepo } = await make();
-      expect(await host.branchSha(knownRepo, "epic/ZZ-999999999")).toBeNull();
+      expect(await host.branchSha(knownRepo, "no-such-branch-zz")).toBeNull();
       expect(await host.branchSha(unknownRepo, "main")).toBeNull();
-    });
-
-    it("GivenABranchThatIsNotAnEpicBranch_WhenCreated_ThenItThrowsBeforeWriting", async () => {
-      const { host, knownRepo } = await make();
-      await expect(host.createBranch(knownRepo, "main", "a".repeat(40))).rejects.toThrow();
-      await expect(host.createBranch(knownRepo, "epic/AI-1", "not-a-sha")).rejects.toThrow();
-    });
-
-    itProposes("GivenAnEpicBranch_WhenCreatedTwice_ThenCreatedThenExists", async () => {
-      const { host, knownRepo } = await make();
-      const repo = await host.getRepo(knownRepo);
-      const tip = (await host.branchSha(knownRepo, repo!.defaultBranch))!;
-      expect(await host.createBranch(knownRepo, "epic/AI-1", tip)).toBe("created");
-      expect(await host.branchSha(knownRepo, "epic/AI-1")).toBe(tip);
-      expect(await host.createBranch(knownRepo, "epic/AI-1", tip)).toBe("exists");
     });
 
     it("GivenAMalformedName_WhenRead_ThenNull", async () => {
@@ -1542,30 +1527,6 @@ export function runStoreContract(
         expect(next.mergeAttemptedSha).toBe("b");
       },
     );
-
-    itRaces("GivenTwoConcurrentPlanDecisions_WhenApplied_ThenExactlyOneWinsAndIsKept", async () => {
-      const store = await make();
-      const run = await store.create({ ...newRun(project()), step: "plan" });
-      await store.update(run.id, { status: "succeeded" }, ["queued"]);
-      const decision = (d: "approved" | "rejected") => ({
-        decision: d,
-        reason: d === "rejected" ? "no" : null,
-        by: "andy@example.com",
-        at: "2026-11-06T12:00:00.000Z",
-      });
-      const results = await Promise.allSettled([
-        store.update(run.id, { planDecision: decision("approved") }, ["succeeded"]),
-        store.update(run.id, { planDecision: decision("rejected") }, ["succeeded"]),
-      ]);
-      const won = results.filter((r) => r.status === "fulfilled");
-      expect(won).toHaveLength(1);
-      const kept = (won[0] as PromiseFulfilledResult<Run>).value.planDecision;
-      expect((await store.get(run.id))!.planDecision).toEqual(kept);
-      await rejectsWith(
-        store.update(run.id, { planDecision: decision("rejected") }, ["succeeded"]),
-        "conflict",
-      );
-    });
 
     itRaces("GivenTwoConcurrentUpdatesFromQueued_WhenApplied_ThenExactlyOneWins", async () => {
       const store = await make();

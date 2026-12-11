@@ -11,8 +11,7 @@ import {
   EnvironmentPolicy,
   ExecutorKind,
   LIVE_WEEKLY_REVIEW_TYPES,
-  MergeMode,
-  PlanApproval,
+  MergeModeChoice,
   Project,
   ProjectAutonomy,
   ProjectSpendCaps,
@@ -231,11 +230,6 @@ export const SETTINGS = {
     onOff("only the first approved milestone not done (and tickets with none) start."),
     "Milestones in order (default off).",
   ),
-  planApproval: field(
-    "planApproval",
-    PlanApproval.describe("none, m-and-l or all."),
-    "Which tickets need Andy's approval of a read-only plan before their build.",
-  ),
   dailyQuestionCap: field(
     "dailyQuestionCap",
     Project.shape.dailyQuestionCap.unwrap().describe("0 to 50."),
@@ -243,8 +237,8 @@ export const SETTINGS = {
   ),
   mergeMode: def({
     scope: "project",
-    value: MergeMode.describe(
-      `Strictest first. ${MergeMode.options.map((m) => `${m}: ${MERGE_MODE_TEXT[m]}`).join(" ")}`,
+    value: MergeModeChoice.describe(
+      `Strictest first. ${MergeModeChoice.options.map((m) => `${m}: ${MERGE_MODE_TEXT[m]}`).join(" ")}`,
     ),
     text: "Who merges the project's PRs (ADR-0124). Here only the same or a stricter mode: loosening is refused, change it on the settings page; with none saved only manual.",
     apply: async (call, mode) => {

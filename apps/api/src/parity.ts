@@ -69,11 +69,6 @@ export const PARITY: readonly ParityEntry[] = [
     note: "Only the web route carries Andy's approval, which waives what the merge mode keeps for him (ADR-0157); merge_pr follows the mode, since coordinator sessions call it with Andy's MCP grant.",
   },
   {
-    action: "Approve or reject an agent's plan",
-    routes: [`POST ${T}/runs/:runId/plan-decision`],
-    tools: ["approve_plan", "reject_plan"],
-  },
-  {
     action: "Architecture foundation: read what the repo has, open the PR (AI-494)",
     routes: [`GET ${P}/architecture`, `POST ${P}/architecture`],
     tools: ["architecture_status", "seed_architecture"],
@@ -283,11 +278,6 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["status"],
   },
   {
-    action: "Night launch, its status, stop",
-    routes: [`GET ${T}/night`, `POST ${T}/night`, `POST ${T}/night/stop`],
-    tools: ["night_status", "launch_night", "stop_night"],
-  },
-  {
     action: "In flight; work across projects; digest",
     routes: [`GET ${P}/in-flight`, "GET /api/work", "GET /api/now", `GET ${P}/digest`],
     tools: ["list_in_flight", "list_work", "now", "digest"],
@@ -332,7 +322,6 @@ export const PARITY: readonly ParityEntry[] = [
       "mergeMode",
       "milestonesInOrder",
       "paused",
-      "planApproval",
       "runsAtOnce",
       "spendCaps",
     ],
@@ -601,7 +590,7 @@ export const WEB_ONLY_ALLOWED: ReadonlySet<string> = new Set([
  * effort: the allow-list stays the main control, and review checks a name added to it.
  */
 export const CLAUDE_AREA_ROUTE =
-  /\/(tickets?|questions?|needs-you|plans?|plan-[a-z-]+|project-plans|milestones?|runs?|agent-tasks?|epics?|ideate|night|roadmap)(\/|$)/;
+  /\/(tickets?|questions?|needs-you|plans?|plan-[a-z-]+|project-plans|milestones?|runs?|agent-tasks?|epics?|ideate|roadmap)(\/|$)/;
 
 /** What breaks the ADR-0148 rule: web-only actions off the allow-list or in a Claude area. */
 export function webOnlyViolations(

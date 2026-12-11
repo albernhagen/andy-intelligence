@@ -325,7 +325,7 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
 
 /**
  * Led by the decision (AI-336): the next move, open questions and the PR first; then the title.
- * An epic then shows its outcome, breakdown (AI-383), tickets, milestone and night plan before
+ * An epic then shows its outcome, breakdown (AI-383), tickets and milestone before
  * its fields; a breakdown waiting for Andy goes above the outcome (AI-534).
  */
 function Story({ ticket: t }: { ticket: Ticket }) {

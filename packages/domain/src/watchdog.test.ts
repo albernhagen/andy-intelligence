@@ -203,6 +203,19 @@ describe("RunService watchdog", () => {
     expect(await lastComment()).toMatch(/^Retrying the refine task \(attempt 2 of 2\)/);
   });
 
+  it("GivenALegacyPlanTask_WhenItFails_ThenItIsNotRetriedAndTheTicketOffersABuild", async () => {
+    // AI-769 (ADR-0285): a plan task dispatched before the plan step was removed.
+    const started = await service.start(projectId, ticketId, "refine");
+    const run = await runs.update(started.id, { step: "plan" } as never, ["queued"]);
+    expect(run.step).toBe("plan");
+    finishWorkflow("1", "cancelled");
+    now = AFTER_DEADLINE;
+    expect(await service.checkDeadline(run.id)).toBe("flagged");
+    expect(await runs.listActive(projectId)).toHaveLength(0);
+    expect((await ticket()).needsAttention).toBe(true);
+    expect(await lastComment()).toContain("plan tasks were removed, so start the build instead");
+  });
+
   it("GivenAWorkflowStillRunningAtItsDeadline_WhenTheCheckArrives_ThenItIsStoppedAndRetried", async () => {
     const run = await service.start(projectId, ticketId, "refine");
     workflow("1").run = { ...workflow("1").run, status: "in_progress" };

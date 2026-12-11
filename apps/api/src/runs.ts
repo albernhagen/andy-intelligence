@@ -1,6 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
-  PLAN_REASON_MAX,
   Run,
   RunUsage,
   RUN_REPORT_MAX_BYTES,
@@ -22,7 +21,7 @@ import {
   type RunService,
 } from "@andy/domain";
 import { bodyLimit } from "hono/body-limit";
-import { actorOf, signedIn, type AuthEnv } from "./auth";
+import { actorOf, type AuthEnv } from "./auth";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { ActionsTokenVerifier } from "./github/token";
 import { KnownCredentials } from "./known-credentials";
@@ -45,21 +44,9 @@ const TicketParams = z.object({
   ticketId: z.uuid(),
 });
 const StartRun = z.object({ step: z.enum(STARTABLE_STEPS) });
-const PlanRunParams = TicketParams.extend({ runId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) });
-const PlanDecisionBody = z.object({
-  decision: z.enum(["approved", "rejected"]),
-  /** Required to reject: the next plan run sees it. */
-  reason: z.string().max(PLAN_REASON_MAX).nullable().optional(),
-});
-const PlanDecisionResult = z.object({
-  run: Run,
-  /** The build the approval started; null when it couldn't start now (see buildError). */
-  build: Run.nullable(),
-  buildError: z.string().nullable(),
-});
 const RunParams = z.object({
   projectId: TicketParams.shape.projectId,
-  runId: PlanRunParams.shape.runId,
+  runId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
 });
 const secured = { security: [{ bearer: [] }] };
 
@@ -96,22 +83,6 @@ const routes = {
       503: ok(ErrorBody, "Nowhere to run it: GitHub isn't connected"),
     },
   }),
-  decidePlan: createRoute({
-    ...secured,
-    method: "post",
-    path: "/api/projects/{projectId}/tickets/{ticketId}/runs/{runId}/plan-decision",
-    request: {
-      params: PlanRunParams,
-      body: { content: { "application/json": { schema: PlanDecisionBody } }, required: true },
-    },
-    responses: {
-      200: ok(PlanDecisionResult, "Decided; on approval, the build started if it could"),
-      400: ok(ErrorBody, "Invalid request"),
-      403: ok(ErrorBody, "Only the owner decides plans"),
-      404: ok(ErrorBody, "Not found"),
-      409: ok(ErrorBody, "Not the latest plan, already decided, stale, or no reason"),
-    },
-  }),
 };
 
 export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): void {
@@ -130,20 +101,6 @@ export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): 
     const { projectId, ticketId } = c.req.valid("param");
     const { step } = c.req.valid("json");
     return c.json(await runs.request(projectId, ticketId, step, actorOf(c.get("identity"))), 201);
-  });
-
-  // Owner-only (ADR-0050, AI-19): the actor is the signed-in user and the decision records the
-  // email; RunService refuses any actor the policy doesn't allow.
-  app.openapi(routes.decidePlan, async (c) => {
-    const { projectId, ticketId, runId } = c.req.valid("param");
-    const result = await runs.decidePlan(
-      projectId,
-      ticketId,
-      runId,
-      c.req.valid("json"),
-      signedIn(c.get("identity")),
-    );
-    return c.json(result, 200);
   });
 }
 

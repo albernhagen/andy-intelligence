@@ -15,7 +15,6 @@ import type {
   DeployKind,
   EnvironmentPolicy,
   ExecutorKind,
-  PlanApproval,
   ProjectAutonomy,
   Run,
   Size,
@@ -762,7 +761,6 @@ export function useUpdateProject(projectId: string) {
       dailyQuestionCap?: number;
       autoBuild?: boolean;
       buildEnabled?: boolean;
-      planApproval?: PlanApproval;
       autoMerge?: AutoMerge;
       mergeMode?: MergeMode;
       runsAtOnce?: number;
@@ -1061,34 +1059,13 @@ export function useStartIdeate(projectId: string) {
 
 export function useStartRun(path: TicketPath) {
   const api = useApi();
-  return useWrite(async (body: { step: "refine" | "plan" | "build" }) =>
+  return useWrite(async (body: { step: "refine" | "build" }) =>
     unwrap(
       await api.POST("/api/projects/{projectId}/tickets/{ticketId}/runs", {
         params: { path },
         body,
       }),
     ),
-  );
-}
-
-/** Andy's decision on a plan run (ADR-0050); approving starts the build when it can. */
-export function useDecidePlan(path: TicketPath) {
-  const api = useApi();
-  return useWrite(
-    async ({
-      runId,
-      ...body
-    }: {
-      runId: string;
-      decision: "approved" | "rejected";
-      reason?: string;
-    }) =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/runs/{runId}/plan-decision", {
-          params: { path: { ...path, runId } },
-          body,
-        }),
-      ),
   );
 }
 

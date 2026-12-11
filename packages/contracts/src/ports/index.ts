@@ -6,7 +6,7 @@ import {
   Assumption,
   EpicOutcome,
   AutoMerge,
-  MergeMode,
+  MergeModeChoice,
   EnvironmentPolicy,
   DeployKind,
   ProjectSpendCaps,
@@ -28,7 +28,6 @@ import {
   type QuotaClear,
   type QuotaDiscard,
   type QuotaWindow,
-  PlanApproval,
   Run,
   RunExecutor,
   RunStatus,
@@ -36,6 +35,7 @@ import {
   ScopeList,
   Stage,
   Ticket,
+  TicketOverridesInput,
   TicketScoreFields,
   TicketVerification,
   Timestamp,
@@ -124,7 +124,7 @@ export const NewTicket = Ticket.pick({ title: true }).extend({
   needsCheck: Ticket.shape.needsCheck,
   outOfScope: Ticket.shape.outOfScope,
   touches: Ticket.shape.touches,
-  overrides: Ticket.shape.overrides.default({}),
+  overrides: TicketOverridesInput.default({}),
   blockedBy: z.array(Id).default([]),
   needsAttention: z.boolean().default(false),
   /** Why the system made a flagged ticket (ADR-0189); required with `needsAttention` from it. */
@@ -171,6 +171,8 @@ export const TicketFields = Ticket.pick({
   .extend({
     outOfScope: ScopeList.optional(),
     touches: ScopeList.optional(),
+    /** Inputs refuse the removed `epic` merge mode (AI-769). */
+    overrides: TicketOverridesInput.optional(),
     archived: z.boolean().optional(),
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
@@ -280,11 +282,10 @@ export const ProjectPatch = z.strictObject({
   buildEnabled: z.boolean().optional(),
   buildEnabledBy: z.string().max(320).nullable().optional(),
   buildEnabledAt: Timestamp.nullable().optional(),
-  planApproval: PlanApproval.optional(),
   dailyQuestionCap: Project.shape.dailyQuestionCap.unwrap().optional(),
   autoMerge: AutoMerge.optional(),
   /** Null clears it back to the `autoMerge` mapping (a revert of the first change). */
-  mergeMode: MergeMode.nullable().optional(),
+  mergeMode: MergeModeChoice.nullable().optional(),
   ...projectDispatchPatch,
   ...projectNotifyPatch,
   ...projectPlanPatch,
@@ -317,7 +318,6 @@ export const ProjectSettings = ProjectPatch.pick({
   systemReviews: true,
   autoBuild: true,
   buildEnabled: true,
-  planApproval: true,
   dailyQuestionCap: true,
   autoMerge: true,
   mergeMode: true,
@@ -533,14 +533,11 @@ export const NewRun = Run.pick({
   maxTurns: true,
   attempt: true,
   retryOf: true,
-  planRunId: true,
-  planPolicy: true,
   touches: true,
   reservedAdr: true,
   syncRun: true,
   fixRun: true,
   localRun: true,
-  baseBranch: true,
   idea: true,
   routeSkips: true,
   deploymentId: true,
@@ -574,7 +571,6 @@ export const RunPatch = Run.pick({
   toolingFiles: true,
   neededPackages: true,
   pushGrantedAt: true,
-  planDecision: true,
   outcome: true,
   wouldAutoMerge: true,
   verification: true,
@@ -593,7 +589,6 @@ export const RunPatch = Run.pick({
   fixRun: true,
   prFix: true,
   localRun: true,
-  epicMerge: true,
   evalGrade: true,
 }).partial();
 export type RunPatch = z.input<typeof RunPatch>;
@@ -621,8 +616,7 @@ export interface RunStore {
   ): Promise<{ runs: Run[]; complete: boolean }>;
   /**
    * Applies the patch atomically, only if the run's status is one of `from` and, for a patch
-   * that sets `planDecision`, the run has none yet, and for one that sets `mergeAttemptedSha`, it
-   * isn't already that value; `conflict` otherwise, `not_found` when there
+   * that sets `mergeAttemptedSha`, it isn't already that value; `conflict` otherwise, `not_found` when there
    * is no such run.
    */
   update(runId: string, patch: RunPatch, from: readonly RunStatus[]): Promise<Run>;
@@ -1006,29 +1000,12 @@ export interface CodeHost {
   /** The branch's tip commit; null when the branch, the repo or the App's install is missing. */
   branchSha(fullName: string, branch: string): Promise<string | null>;
   /**
-   * Creates an `epic/<KEY>` branch at `sha` with the App's identity (AI-122: a night launch's
-   * branch); "exists" when a branch of that name is already there. Throws for any other name or
-   * sha, or when the App isn't installed.
-   */
-  createBranch(fullName: string, branch: string, sha: string): Promise<"created" | "exists">;
-  /**
    * Creates the release tag `tag` (`vMAJOR.MINOR.PATCH`) at `sha` with the App's identity
    * (AI-416, ADR-0168: the baseline CLI's tag on merge). `exists` when that tag is already there
    * (tags never move), with the commit it points at (null when the host can't say). Throws for
    * any other name or sha, or when the App isn't installed.
    */
   createReleaseTag(fullName: string, tag: string, sha: string): Promise<ReleaseTagResult>;
-  /**
-   * Opens a PR from an `epic/<KEY>` branch into `base` with the App's identity (AI-124: a night
-   * launch's morning PR); "exists" when an open PR for that head and base is already there.
-   * Throws for any other head, or when the App isn't installed.
-   */
-  openEpicPullRequest(
-    fullName: string,
-    pr: { head: string; base: string; title: string; body: string },
-  ): Promise<{ number: number; url: string } | "exists">;
-  /** Deletes an `epic/<KEY>` branch (AI-124); a missing one is fine. Throws for any other name. */
-  deleteEpicBranch(fullName: string, branch: string): Promise<void>;
 }
 
 // ── CodeHostConnectionStore ──────────────────────────────────────────────────

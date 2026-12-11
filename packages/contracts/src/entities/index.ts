@@ -30,7 +30,6 @@ import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { BLOCKER_LIMITS, ResultBlockers, RunBlocker } from "./blockers";
 import { runLocalFields } from "./runner";
-import { runBaseFields } from "./build";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
@@ -48,7 +47,7 @@ import { MilestoneId } from "./milestone";
 import { runMilestoneFields } from "./review-finding";
 import { runEvalFields } from "./task-evals";
 import { projectSystemReviewFields } from "./system-review";
-import { MergeMode } from "./merge-mode";
+import { MergeMode, MergeModeChoice } from "./merge-mode";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 import { RefineScores, TicketScores } from "./scores";
 import {
@@ -64,13 +63,6 @@ export * from "./exports.gen";
 
 export const AutonomyLevel = z.enum(["autonomous", "gated", "manual"]);
 export type AutonomyLevel = z.infer<typeof AutonomyLevel>;
-
-/**
- * Which tickets need Andy's approval of a read-only plan before their build (ADR-0050): none,
- * M and L tickets, or all. Default `none`.
- */
-export const PlanApproval = z.enum(["none", "m-and-l", "all"]);
-export type PlanApproval = z.infer<typeof PlanApproval>;
 
 /**
  * Which tickets' agent PRs the control plane merges on its own when the gate passes (ADR-0050):
@@ -147,8 +139,6 @@ export const Project = z.object({
   buildEnabled: z.boolean().default(false),
   buildEnabledBy: z.string().max(320).nullable().default(null),
   buildEnabledAt: Timestamp.nullable().default(null),
-  /** Builds of these tickets wait for Andy to approve a plan run first (ADR-0050). */
-  planApproval: PlanApproval.default("none"),
   /** Refine questions the project takes per rolling 24 hours; extras become assumptions (ADR-0075). */
   dailyQuestionCap: z.number().int().min(0).max(50).default(5),
   /**
@@ -208,6 +198,11 @@ export const TicketOverrides = z.object({
   mergeMode: MergeMode.optional(),
 });
 export type TicketOverrides = z.infer<typeof TicketOverrides>;
+
+/** Overrides as a caller sends them: `epic` is refused, not read as Manual (AI-769). */
+export const TicketOverridesInput = TicketOverrides.extend({
+  mergeMode: MergeModeChoice.optional(),
+});
 
 export const DorStatus = z.enum(["not_met", "met"]);
 export type DorStatus = z.infer<typeof DorStatus>;
@@ -305,7 +300,7 @@ export const NEEDS_YOU_NOTE_MAX = 600;
 export const NeedsYouCause = z.enum([
   /** Open questions (asked, promoted or held gaps): the questions are the ask. */
   "questions",
-  /** A plan waits for Andy's approval: the plan is the ask. */
+  /** History only: ticket plans were removed (AI-769); old flags still read. */
   "plan_review",
   /** Refine ended with nothing to ask, but the Definition of Ready still misses fields. */
   "not_ready",
@@ -337,13 +332,13 @@ export const NeedsYouCause = z.enum([
   "merge_hold",
   /** A merge (queue, auto-merge, epic bookkeeping) failed or was held. */
   "merge_failed",
-  /** Andy rejected its plan. */
+  /** History only: ticket plans were removed (AI-769); old flags still read. */
   "plan_rejected",
   /** The epic's stage couldn't follow its tickets. */
   "epic_sync",
-  /** A night launch skipped it or ended before it finished. */
+  /** History only: night launches were removed (AI-769); old flags still read. */
   "night_skipped",
-  /** A night launch ended: its morning report waits. */
+  /** History only: night launches were removed (AI-769); old flags still read. */
   "night_report",
   /** A ticket the system made for Andy: its description holds the steps. */
   "todo",
@@ -409,15 +404,6 @@ export const Assumption = z.object({
   confidence: GapConfidence,
   /** Set when a cap turned what should have been a question into this assumption. */
   demotedBy: z.enum(["ticket_cap", "daily_cap"]).nullable().default(null),
-  /**
-   * Set when a running night launch turned what would have been a question into this assumption
-   * (ADR-0049 "While unattended", AI-123): the launch's id. It isn't held, so the story goes on.
-   */
-  nightLaunchId: z
-    .string()
-    .regex(/^[A-Za-z0-9-]{1,64}$/)
-    .nullable()
-    .default(null),
   runId: Id,
   status: AssumptionStatus.default("assumed"),
   questionId: Id.nullable().default(null),
@@ -755,7 +741,7 @@ export const BuildPlan = z.strictObject({
   tests: z.array(capped(BUILD_LIMITS.item)).max(BUILD_LIMITS.maxTests),
   riskiestStep: capped(BUILD_LIMITS.item),
   rejectedAlternatives: z.array(capped(BUILD_LIMITS.item)).max(BUILD_LIMITS.maxAlternatives),
-  /** AI-386: packages to install before the build; absent on plans written before it. */
+  /** AI-386: packages the work needs; AI-769: nothing installs them, so the build also stops. */
   packages: PlanPackages.default([]),
 });
 export type BuildPlan = z.infer<typeof BuildPlan>;
@@ -798,8 +784,8 @@ export const BuildOutput = z.strictObject({
   /** Bug tickets: the test files that fail before the fix; committed first (ADR-0063). */
   failingTestFiles: z.array(capped(BUILD_LIMITS.path)).max(BUILD_LIMITS.maxTests),
   /**
-   * AI-386: packages the build needed that its plan didn't name; the build stops instead of
-   * working around them, and the next start writes a new plan that names them.
+   * AI-386: packages the build needed that the repo doesn't have; the build stops instead of
+   * working around them and the ticket asks Andy to add them (AI-769: no plan step installs them).
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
   /**
@@ -815,30 +801,6 @@ export const BuildOutput = z.strictObject({
   blockers: ResultBlockers,
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;
-
-/**
- * What a plan run returns (ADR-0050): the build plan, written read-only, for Andy to approve
- * before the build. Same caps as BuildOutput; `platform/procedures/plan.schema.json` is the
- * agent's copy.
- */
-export const PlanOutput = z.strictObject({
-  summary: capped(BUILD_LIMITS.summary),
-  plan: BuildPlan,
-});
-export type PlanOutput = z.infer<typeof PlanOutput>;
-
-/** Cap on a plan rejection's reason (ADR-0028); it goes into the next plan run's prompt. */
-export const PLAN_REASON_MAX = 2000;
-
-/** Andy's decision on a plan run: who (signed-in email) and when are recorded. */
-export const PlanDecision = z.strictObject({
-  decision: z.enum(["approved", "rejected"]),
-  /** Required to reject; optional to approve. */
-  reason: z.string().max(PLAN_REASON_MAX).nullable(),
-  by: z.string().max(320),
-  at: Timestamp,
-});
-export type PlanDecision = z.infer<typeof PlanDecision>;
 
 export const RunStatus = z.enum(["queued", "running", "succeeded", "failed", "cancelled"]);
 export type RunStatus = z.infer<typeof RunStatus>;
@@ -868,7 +830,8 @@ export const GateReason = z.enum([
  * Every unknown fact is its own reason: missing information never counts as clean.
  */
 export const MergeWaitReason = z.enum([
-  // The project's mode: not set (nothing merges until Andy picks one), manual, or epic (AI-216).
+  // The project's mode: not set (nothing merges until Andy picks one) or manual. `mode_epic` is
+  // history only: the epic mode was removed (AI-769); verdicts stored before still read.
   "mode_not_set",
   "mode_manual",
   "mode_epic",
@@ -990,19 +953,12 @@ export const Run = z.object({
   /** Tooling or dependency files the build's change touches, flagged on its PR (ADR-0063). */
   toolingFiles: z.array(z.string().max(300)).max(50).default([]),
   /**
-   * AI-386: packages a build needed that its approved plan didn't name; makes that plan stale,
-   * and the next plan run's prompt lists them.
+   * AI-386: packages a build stopped for, needing them installed; the ticket is flagged
+   * Needs-you with them (AI-769: no plan step names them any more).
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
   /** When the run's one repo token was issued to its publish job; null until then. */
   pushGrantedAt: Timestamp.nullable().default(null),
-  // Added in M1.8a: Plan approval (ADR-0050).
-  /** A plan run's decision; null while it awaits Andy (or for other steps). */
-  planDecision: PlanDecision.nullable().default(null),
-  /** A build run's approved plan run, whose plan is in its prompt; null without one. */
-  planRunId: Id.nullable().default(null),
-  /** A plan run's project policy when it started; a change makes the plan stale. */
-  planPolicy: PlanApproval.nullable().default(null),
   // Added in M1.8b: Gate and auto-merge.
   /** A build's own checks, from its result; the gate vetoes when empty or without output. */
   verification: z.array(BuildCheck).max(BUILD_LIMITS.maxChecks).default([]),
@@ -1028,7 +984,6 @@ export const Run = z.object({
   ...runSyncFields,
   ...runFixFields,
   ...runLocalFields,
-  ...runBaseFields,
   ...runIdeaFields,
   ...runRouteFields,
   ...runVerifyFields,

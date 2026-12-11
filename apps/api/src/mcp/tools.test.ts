@@ -566,20 +566,13 @@ describe("set_setting autoBuild", () => {
   });
 });
 
-describe("plan approval tools", () => {
-  it("GivenAProject_WhenPlanApprovalIsSet_ThenItIsStoredAndShownOverRest", async () => {
+describe("dispatch settings tools", () => {
+  it("GivenPlanApproval_WhenSet_ThenRefusedAsGone", async () => {
+    // AI-769: plan approval was removed; a stored value is ignored.
     const ctx = await withProject();
     expect(
-      (await ctx.call("set_setting", { project: "ai", setting: "planApproval", value: "m-and-l" }))
-        .data,
-    ).toEqual({ project: "AI", planApproval: "m-and-l" });
-    const projects = (await (await ctx.rest("/api/projects")).json()) as { planApproval: string }[];
-    expect(projects[0]!.planApproval).toBe("m-and-l");
-    expect(
-      await ctx.call("set_setting", { project: "AI", setting: "planApproval", value: "some" }),
-    ).toMatchObject({
-      isError: true,
-    });
+      await ctx.call("set_setting", { project: "AI", setting: "planApproval", value: "all" }),
+    ).toMatchObject({ isError: true });
   });
 
   it("GivenTheMergeModes_WhenToolsAreListed_ThenSetAutoMergeIsGone", async () => {
@@ -631,25 +624,11 @@ describe("plan approval tools", () => {
     expect(await ctx.tracker.getProject("ai")).toMatchObject({ runsAtOnce: 2 });
   });
 
-  it("GivenATicketWithoutAPlan_WhenApproveOrRejectIsCalled_ThenAToolErrorSaysSo", async () => {
+  it("GivenThePlanTools_WhenCalled_ThenTheyAreGone", async () => {
+    // AI-769: approve_plan and reject_plan went with the plan step.
     const ctx = await withProject();
-    const created = await ctx.call("create_ticket", { project: "AI", title: "Board" });
-    const key = (created.data as { ticket: { key: string } }).ticket.key;
-    expect(await ctx.call("approve_plan", { ticket: key })).toMatchObject({
-      isError: true,
-      text: expect.stringContaining("no plan to decide"),
-    });
-    expect(await ctx.call("reject_plan", { ticket: key, reason: "too big" })).toMatchObject({
-      isError: true,
-      text: expect.stringContaining("no plan to decide"),
-    });
-  });
-
-  it("GivenNoReason_WhenRejectPlanIsCalled_ThenItIsRefusedByTheSchema", async () => {
-    const ctx = await withProject();
-    expect(await ctx.call("reject_plan", { ticket: "AI-1", reason: "  " })).toMatchObject({
-      isError: true,
-    });
+    expect((await ctx.call("approve_plan", { ticket: "AI-1" })).isError).toBe(true);
+    expect((await ctx.call("reject_plan", { ticket: "AI-1", reason: "x" })).isError).toBe(true);
   });
 });
 

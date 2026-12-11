@@ -1,6 +1,6 @@
 ---
 title: Merge modes: one project setting decides who merges
-status: accepted (Andy, 2026-11-23); amended by 0134, 0144 (GitHub does not require up-to-date branches), 0157 (proposed: Andy's Merge in the web app waives what the mode keeps for him), 0116 (proposed: a Dependabot pin-only Actions bump with verified SHAs is not a kept kind); GitHub does not enforce its code-owner rule on this repo (AI-380, R23); amended by 0222 (the clean rule no longer needs the latest default branch); amended by 0223 (proposed: under all-clean the queue takes clean session PRs with no merge_pr call); amended by 0224 (proposed: kept paths narrowed to the procedures and baseline files that judge or merge a PR)
+status: accepted (Andy, 2026-11-23); amended by 0134, 0144 (GitHub does not require up-to-date branches), 0157 (proposed: Andy's Merge in the web app waives what the mode keeps for him), 0116 (proposed: a Dependabot pin-only Actions bump with verified SHAs is not a kept kind); GitHub does not enforce its code-owner rule on this repo (AI-380, R23); amended by 0222 (the clean rule no longer needs the latest default branch); amended by 0223 (proposed: under all-clean the queue takes clean session PRs with no merge_pr call); amended by 0224 (proposed: kept paths narrowed to the procedures and baseline files that judge or merge a PR); amended by 0285 (the epic mode removed; a stored epic reads as Manual)
 date: 2026-11-20
 amends: 0050 (`autoMerge`), 0078, 0088, 0092, 0120 (who merges), 0107 (night runs)
 ---
