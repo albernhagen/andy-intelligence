@@ -1,0 +1,24 @@
+{
+  "id": "build-ai-679-merge-wakes-own-queue",
+  "step": "build",
+  "project": "AI",
+  "why": "A real stall from a managed project (MEDI-2, Dec 8): the agent must trace why a merge never woke its own project's builds and fix it with a test.",
+  "baseSha": "c9e24f7b0450ae79795fd8a84f22d5f919387eeb",
+  "knownGoodSha": "2dbd67199f9a83ecf52381c0227f1713e52e6a69",
+  "ticket": {
+    "key": "AI-679",
+    "type": "bug",
+    "title": "Merged PR starts the next build its ticket unblocked",
+    "body": "MEDI-2 stalled Dec 8: MEDI-12 reached Done by its PR merging (`TicketService.followPullRequest`), which calls `wakeDependents`, and that skips the ticket's own project. No dispatch ran for MEDI, so 9 Ready tickets (MEDI-13..21) sat idle with `lastDispatch: nothing_ready` since 05:15 UTC. Fix: followPullRequest reaching Done (or ready_for_review leaving) wakes the project's own dispatcher, like `moveTicket` does. Also check why MEDI-15 (no blockers) didn't start on the earlier dispatches.",
+    "acceptanceCriteria": [
+      "When a PR merge moves a ticket to Done, the system shall run the same project's dispatch",
+      "A test covers a Ready ticket blocked by the merged ticket starting after the merge"
+    ],
+    "touches": ["packages/domain/src/tickets.ts"],
+    "size": "S"
+  },
+  "hiddenTests": [
+    "packages/domain/src/tickets.test.ts",
+    "packages/domain/src/build-dispatch.test.ts"
+  ]
+}
