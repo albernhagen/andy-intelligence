@@ -6,6 +6,8 @@ import {
   SNAPSHOT_MAX_PROJECTS,
   ProjectTickets,
   TicketSnapshots,
+  isFullList,
+  listFromSnapshots,
   matchesTicketFilter,
 } from "./ticket-snapshots";
 import { PROJECT_CACHE_MAX_AGE_MS } from "./project-versions";
@@ -229,5 +231,76 @@ describe("ProjectTickets (AI-318)", () => {
     await tickets.list("ai");
 
     expect(s.counted.reads()).toBe(20);
+  });
+});
+
+describe("listFromSnapshots (AI-813)", () => {
+  async function served() {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await setup(30);
+    await s.raw.updateTicket(
+      "ai",
+      s.made[0]!.id,
+      { stage: { to: "ready", forced: true, reason: null } },
+      "andy",
+    );
+    await s.raw.updateTicket("ai", s.made[1]!.id, { fields: { archived: true } }, "andy");
+    const versions = { get: vi.fn().mockResolvedValue(1) };
+    const tickets = new ProjectTickets(s.counted.store, versions, s.snapshots);
+    const tracker = listFromSnapshots(s.counted.store, tickets);
+    return { ...s, tracker };
+  }
+
+  it("GivenAWarmSnapshot_WhenFullListsAreAsked_ThenTheyReadNothingAndMatchTheStore", async () => {
+    const s = await served();
+    await s.tracker.listTickets("ai");
+    s.counted.reset();
+    for (const filter of [{}, { archived: false }, { stage: undefined }, { archived: undefined }]) {
+      expect(await s.tracker.listTickets("ai", filter), JSON.stringify(filter)).toEqual(
+        await s.raw.listTickets("ai", filter),
+      );
+    }
+    expect(s.counted.reads()).toBe(0);
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAnyNarrowFilter_WhenListed_ThenItIsAStoreQueryEvenWhenTheSnapshotIsWarm", async () => {
+    // Dispatch and sweeps decide from these lists: they keep reading the store (no lag).
+    const s = await served();
+    await s.tracker.listTickets("ai");
+    const narrow = [
+      { stage: "ready" as const },
+      { upNext: true as const },
+      { needsAttention: true },
+      { parentId: s.made[2]!.id },
+      { archived: true },
+      { stage: "ready" as const, archived: false },
+    ];
+    for (const filter of narrow) {
+      s.counted.reset();
+      expect(await s.tracker.listTickets("ai", filter)).toEqual(
+        await s.raw.listTickets("ai", filter),
+      );
+      expect(s.counted.reads(), JSON.stringify(filter)).toBeGreaterThan(0);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("GivenTwoCallers_WhenOneChangesItsList_ThenTheOtherAndTheSnapshotAreUntouched", async () => {
+    const s = await served();
+    const mine = await s.tracker.listTickets("ai");
+    mine.reverse();
+    mine.length = 1;
+    expect(await s.tracker.listTickets("ai")).toEqual(await s.raw.listTickets("ai"));
+    vi.restoreAllMocks();
+  });
+
+  it("GivenFilters_WhenCheckedForAFullList_ThenOnlyNoneOrNotArchivedCount", () => {
+    expect(isFullList({})).toBe(true);
+    expect(isFullList({ archived: false })).toBe(true);
+    expect(isFullList({ stage: undefined, milestoneId: undefined })).toBe(true);
+    expect(isFullList({ archived: true })).toBe(false);
+    expect(isFullList({ stage: "done" })).toBe(false);
+    expect(isFullList({ milestoneId: "m1" })).toBe(false);
   });
 });

@@ -174,3 +174,38 @@ export class ProjectTickets {
     return this.snapshots.tickets(projectId, version);
   }
 }
+
+/**
+ * `tracker` with full ticket lists served from the shared snapshot (AI-813): about 20 readers
+ * (run reports, deploy checks, next actions, night launches, epic and plan checks...) listed every
+ * ticket of a project straight from Firestore, about 780 documents for AI, many times an hour.
+ * A full list (no filter, or only `archived: false`) now costs one version read plus the changes.
+ * A list filtered by stage, Up next, parent, milestone or attention stays a narrow Firestore
+ * query: those are the dispatch and sweep reads, cheap already, and they keep reading the store.
+ * Every caller gets its own array (the tickets are shared, read-only by contract). Other calls
+ * pass through.
+ */
+export function listFromSnapshots<T extends WorkTracker>(
+  tracker: T,
+  tickets: Pick<ProjectTickets, "list">,
+): T {
+  const listTickets = async (projectId: string, filter: TicketFilter = {}): Promise<Ticket[]> => {
+    if (!isFullList(filter)) return tracker.listTickets(projectId, filter);
+    const all = await tickets.list(projectId);
+    return filter.archived === false ? all.filter((t) => !t.archived) : [...all];
+  };
+  return new Proxy(tracker, {
+    get(t, prop, receiver) {
+      if (prop === "listTickets") return listTickets;
+      const value: unknown = Reflect.get(t, prop, receiver);
+      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(t) : value;
+    },
+  });
+}
+
+/** No filter but `archived: false` (a key set to undefined is no filter: callers spread fields). */
+export function isFullList(filter: TicketFilter): boolean {
+  return Object.entries(filter as Record<string, unknown>).every(
+    ([key, value]) => value === undefined || (key === "archived" && value === false),
+  );
+}

@@ -75,6 +75,7 @@ import {
   MorningSteps,
   ProjectReadCache,
   TicketSnapshots,
+  listFromSnapshots,
   VerifyingChecks,
   VerificationService,
   VerifyResults,
@@ -380,18 +381,22 @@ export function createServices(raw: AppDeps): Services {
       }
     : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
-  const deps = {
+  const synced = {
     ...bumped,
     tracker: syncEpicStages(bumped.tracker),
   };
   const readCache = versions ? new ProjectReadCache(versions) : null;
   // AI-317: the board and ticket list refresh from changed tickets, not the whole project.
-  const snapshots = readCache ? new TicketSnapshots(deps.tracker) : null;
+  const snapshots = readCache ? new TicketSnapshots(synced.tracker) : null;
   // AI-318: the readers that need every ticket read them through the same snapshots.
-  const tickets = new ProjectTickets(deps.tracker, versions ?? null, snapshots);
+  const tickets = new ProjectTickets(synced.tracker, versions ?? null, snapshots);
   ticketsFor.list = (projectId) => tickets.list(projectId);
+  // AI-813: every other reader's full ticket lists come from the same snapshots too.
+  const deps = snapshots
+    ? { ...synced, tracker: listFromSnapshots(synced.tracker, tickets) }
+    : synced;
   // Board reads served through the read cache: board polls, work lists and roadmaps (ADR-0126).
-  const board = new BoardReader(deps.tracker, deps.runs, readCache, snapshots, ticketCosts);
+  const board = new BoardReader(synced.tracker, deps.runs, readCache, snapshots, ticketCosts);
 
   const github = deps.github;
   const now = github?.now ?? (() => new Date());
