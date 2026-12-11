@@ -48,6 +48,7 @@ jobs:
           has-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           resync-bot: andy-intelligence-control[bot] # merge queue update-branch (ADR-0150); ADR-0140
           agent-bot: andy-intelligence-control[bot] # PRs the App opens (agent/, baseline/, …) get a real review; ADR-0141, ADR-0206
+          discussion-bot: andy-intelligence-control[bot] # its PR text and a fix task's answers reach this review only, marked as agent text; ADR-0293
           github-token: ${{ github.token }}
 
       - name: Adversarial-review agent

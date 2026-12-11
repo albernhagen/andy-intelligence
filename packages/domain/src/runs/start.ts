@@ -16,7 +16,13 @@ import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
 import { DomainError } from "../errors";
 import { requireCan } from "../permissions";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
-import { fixPrompt, type FailedCheck, type FixTarget, type ReviewFindings } from "../ci-fix-runs";
+import {
+  fixPrompt,
+  mayAnswer,
+  type FailedCheck,
+  type FixTarget,
+  type ReviewFindings,
+} from "../ci-fix-runs";
 import { isSyncBranch, syncPrompt, type SyncTarget } from "../sync-runs";
 import {
   STARTABLE_STEPS,
@@ -471,7 +477,14 @@ export abstract class RunStarts extends RunTicketChecks {
       maxTurns: FIX_RUN_LIMITS.maxTurns,
       attempt: 1,
       retryOf: null,
-      fixRun: { ...target, checks, outcome: null, pushedSha: null, reason: null },
+      fixRun: {
+        ...target,
+        checks,
+        outcome: null,
+        answerable: mayAnswer(failures, reviews),
+        pushedSha: null,
+        reason: null,
+      },
     });
     const after = await this.inFlightEverywhere();
     const won =

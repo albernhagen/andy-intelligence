@@ -145,6 +145,18 @@ export function openFindingTitles(comment: string, max = 5): string[] {
 }
 
 /**
+ * Whether a fix run may only answer (AI-831, ADR-0293): no failed CI check, and every finding is
+ * an adversarial `should-fix` or `question`. Blockers and security findings clear only by a fix.
+ */
+export function mayAnswer(failures: readonly FailedCheck[], reviews: readonly ReviewFindings[]) {
+  return (
+    failures.length === 0 &&
+    reviews.length > 0 &&
+    reviews.every((r) => r.name === "adversarial-review" && !/^\|\s*blocker\s*\|/m.test(r.comment))
+  );
+}
+
+/**
  * Whether a review comment holds findings a fix run can act on: a verdict for this head that
  * failed, not "not reviewed" (the agent didn't run: nothing to fix) or an older head's verdict.
  */
@@ -217,8 +229,8 @@ export function fixPrompt(
     reviews.length > 0
       ? "The review agents left open findings on this pull request's head: fix each one with a test, or, for an adversarial should-fix or question only, answer it in `replies` with evidence that it is not a real problem. Blockers and security findings are only fixed."
       : null,
-    failures.length > 0 && reviews.length > 0
-      ? "The outcome `answered` is not allowed here: the failed CI checks need a fix."
+    reviews.length > 0 && !mayAnswer(failures, reviews)
+      ? "The outcome `answered` is not allowed here: a failed CI check, a blocker or a security finding needs a fix."
       : null,
   ]
     .filter(Boolean)

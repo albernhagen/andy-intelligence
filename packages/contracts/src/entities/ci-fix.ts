@@ -103,6 +103,11 @@ export const FixRunRecord = z.object({
   /** The required checks that failed on that head (names only), then any failed review checks. */
   checks: z.array(CheckName).max(FIX_LIMITS.checks + FIX_LIMITS.reviews),
   outcome: FixOutcome.nullable(),
+  /**
+   * AI-831: whether the run may end `answered`: review findings alone, all from the adversarial
+   * review, none a blocker. Set by the control plane when it starts the run, not by the agent.
+   */
+  answerable: z.boolean().default(false),
   /** The commit pushed (fixed only). */
   pushedSha: Sha.nullable(),
   reason: z.string().max(FIX_LIMITS.reason).nullable(),

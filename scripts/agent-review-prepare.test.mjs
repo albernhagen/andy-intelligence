@@ -146,8 +146,8 @@ describe("review workflows: agent PR wiring", () => {
   }
 });
 
-// AI-831 (ADR-0293): the discussion keeps the agent App's PR text and comments (CONTRIBUTOR), so
-// the reviewer reads the build's summary and a fix task's answers. Runs the action's own filter.
+// AI-831 (ADR-0293): with discussion-bot set (adversarial review), the discussion keeps the agent
+// App's PR text and comments (CONTRIBUTOR). Runs the action's own filter.
 describe("agent-review-prepare: discussion filter", () => {
   const yml = readFileSync(join(ACTION_DIR, "action.yml"), "utf8");
   const trusted = /trusted='([^']+)'/.exec(yml)[1];
@@ -183,6 +183,12 @@ describe("agent-review-prepare: discussion filter", () => {
       c("albernhagen", "OWNER", "owner note"),
     ];
     expect(kept(comments, APP)).toEqual(["answers", "owner note"]);
+  });
+
+  it("GivenTheReviewWorkflows_WhenRead_ThenOnlyTheAdversarialReviewReadsTheAppsText", () => {
+    const wf = (name) => readFileSync(join(ROOT, `.github/workflows/${name}.yml`), "utf8");
+    expect(wf("adversarial-review")).toMatch(/discussion-bot: andy-intelligence-control\[bot\]/);
+    expect(wf("security-review")).not.toMatch(/discussion-bot:/);
   });
 
   it("GivenNoAgentBotConfigured_WhenFiltered_ThenTheAppsCommentsAreLeftOut", () => {
