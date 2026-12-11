@@ -111,6 +111,12 @@ export class TicketSnapshots {
     return { byId, newest: newestOf(all, ""), version, loadedAt: at, refreshedAt: at, sorted: all };
   }
 
+  /** Whether this instance holds the project's tickets and won't read them all on the next call. */
+  isWarm(projectId: string): boolean {
+    const snap = this.projects.get(projectId);
+    return !!snap && snap.newest !== "" && this.now() - snap.loadedAt < SNAPSHOT_FULL_READ_MS;
+  }
+
   private keep(projectId: string, snap: Snapshot): Snapshot {
     this.projects.delete(projectId);
     this.projects.set(projectId, snap);
@@ -173,4 +179,33 @@ export class ProjectTickets {
     }
     return this.snapshots.tickets(projectId, version);
   }
+}
+
+/**
+ * `tracker` with `listTickets` served from the shared snapshot (AI-813): about 50 readers (the
+ * webhook's sweeps, run reports, deploy checks, next actions, night and refine dispatch...)
+ * listed tickets straight from Firestore, each reading every ticket of the project (about 780 for
+ * AI) or a stage of it. A full list now costs one version read plus the changes; a filtered one
+ * too while the snapshot is warm, else it stays a narrow query rather than start a full read.
+ * Same order (rank) and filters as `WorkTracker.listTickets`. Other calls pass through.
+ */
+export function listFromSnapshots<T extends WorkTracker>(
+  tracker: T,
+  tickets: Pick<ProjectTickets, "list">,
+  snapshots: Pick<TicketSnapshots, "isWarm">,
+): T {
+  const listTickets = async (projectId: string, filter: TicketFilter = {}): Promise<Ticket[]> => {
+    // A key set to undefined is no filter (callers spread optional fields).
+    const filtered = Object.values(filter as Record<string, unknown>).some((v) => v !== undefined);
+    if (filtered && !snapshots.isWarm(projectId)) return tracker.listTickets(projectId, filter);
+    const all = await tickets.list(projectId);
+    return filtered ? all.filter((t) => matchesTicketFilter(t, filter)) : all;
+  };
+  return new Proxy(tracker, {
+    get(t, prop, receiver) {
+      if (prop === "listTickets") return listTickets;
+      const value: unknown = Reflect.get(t, prop, receiver);
+      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(t) : value;
+    },
+  });
 }

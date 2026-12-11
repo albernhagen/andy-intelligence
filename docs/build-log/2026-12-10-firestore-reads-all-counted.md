@@ -11,3 +11,5 @@
 **Next:** re-measure a day after this deploys: the background and transaction reads that were invisible now show in the log, by route. The first-load reads of every ticket (about a third) are the largest known item left.
 
 **Dec 11, first day with every read counted (AI-797):** billed 357,867 reads in 24 hours (172,977 the day before; more builds and 40 deploys). The log now matches billing (0.96). Requests reading 300 or more documents were 70% of reads. 95 full reads of a project's tickets (about 780 each for AI): 66 were callers asking at once while another full read ran, each starting its own. They now share one.
+
+**Dec 11, ticket lists (AI-813):** about 50 readers (webhook sweeps, run reports, deploy checks, next actions, dispatch) listed tickets straight from Firestore, often every AI ticket. The tracker's `listTickets` now serves them from the shared snapshot: one version read plus changes. While the snapshot is cold, a filtered list stays a narrow query.

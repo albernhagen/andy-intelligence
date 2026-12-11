@@ -6,6 +6,7 @@ import {
   SNAPSHOT_MAX_PROJECTS,
   ProjectTickets,
   TicketSnapshots,
+  listFromSnapshots,
   matchesTicketFilter,
 } from "./ticket-snapshots";
 import { PROJECT_CACHE_MAX_AGE_MS } from "./project-versions";
@@ -229,5 +230,50 @@ describe("ProjectTickets (AI-318)", () => {
     await tickets.list("ai");
 
     expect(s.counted.reads()).toBe(20);
+  });
+});
+
+describe("listFromSnapshots (AI-813)", () => {
+  async function served() {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await setup(30);
+    await s.raw.updateTicket(
+      "ai",
+      s.made[0]!.id,
+      { stage: { to: "ready", forced: true, reason: null } },
+      "andy",
+    );
+    const versions = { get: vi.fn().mockResolvedValue(1) };
+    const tickets = new ProjectTickets(s.counted.store, versions, s.snapshots);
+    const tracker = listFromSnapshots(s.counted.store, tickets, s.snapshots);
+    return { ...s, tracker };
+  }
+
+  it("GivenAColdSnapshot_WhenAFilteredListIsAsked_ThenItStaysANarrowQuery", async () => {
+    const s = await served();
+    const ready = await s.tracker.listTickets("ai", { stage: "ready" });
+    expect(ready.map((t) => t.key)).toEqual([s.made[0]!.key]);
+    expect(s.counted.reads()).toBe(1);
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAWarmSnapshot_WhenListsAreAskedAgain_ThenTheyReadNothingAndMatchTheStore", async () => {
+    const s = await served();
+    expect(await s.tracker.listTickets("ai")).toEqual(await s.raw.listTickets("ai"));
+    s.counted.reset();
+    for (const filter of [
+      {},
+      { stage: "ready" as const },
+      { archived: false },
+      { upNext: true as const },
+    ]) {
+      expect(await s.tracker.listTickets("ai", filter)).toEqual(
+        await s.raw.listTickets("ai", filter),
+      );
+    }
+    expect(s.counted.reads()).toBe(0);
+    // Other calls pass through to the store.
+    expect((await s.tracker.getProject("ai"))?.key).toBe("AI");
+    vi.restoreAllMocks();
   });
 });
