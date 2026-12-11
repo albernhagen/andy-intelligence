@@ -1445,6 +1445,7 @@ export function createServices(raw: AppDeps): Services {
         systemReviewAlerts,
         tracker: deps.tracker,
       },
+      readCache,
     ),
     spend: new SpendSettingsService(
       projects,
