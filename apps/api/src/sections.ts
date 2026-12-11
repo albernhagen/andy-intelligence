@@ -103,7 +103,7 @@ export function registerSectionRoutes(
 ): void {
   app.openapi(readRoute, async (c) => {
     const { projectId, page } = c.req.valid("param");
-    return c.json(await sections.read(projectId, page), 200);
+    return c.json(await sections.read(projectId, page, actorOf(c.get("identity"))), 200);
   });
   app.openapi(listRoute, async (c) => {
     const { projectId } = c.req.valid("param");

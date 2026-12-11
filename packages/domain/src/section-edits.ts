@@ -119,10 +119,13 @@ export class SectionEditService {
   }
 
   /**
-   * Called before a page read: notices a merged or closed docs PR at most once a minute. A failed
-   * check is logged and the read goes on.
+   * Called before a page read: notices a merged or closed docs PR at most once a minute, skipped
+   * while a change is being saved. A failed check is logged and the read goes on.
    */
   async refresh(projectId: string): Promise<void> {
+    // An edit, discard or send in flight here reconciles under its lock; a read's check would
+    // write from an older snapshot and could drop that change.
+    if (this.busy.has(projectId)) return;
     try {
       await this.reconcile(projectId, false);
     } catch (err) {
@@ -217,8 +220,9 @@ export class SectionEditService {
       let pullRequest = project.docsPullRequest;
       if (pullRequest) {
         const repo = await this.repoOf(project);
-        if (changes.length === 0) {
-          await this.close(repo, pullRequest);
+        // A PR that someone else pushed to can't be closed: restore the file on it instead and
+        // keep it, so the discarded text can't merge and the next send reuses it.
+        if (changes.length === 0 && (await this.close(repo, pullRequest))) {
           pullRequest = null;
         } else {
           const files = await this.render(repo, changes, new Set([fileOf(gone)]));
@@ -313,11 +317,14 @@ export class SectionEditService {
     return { ...opened, keptFiles: kept, openedAt: at.toISOString() };
   }
 
-  /** Closes the docs PR when its last change is discarded; a PR that moved on is left alone. */
-  private async close(repo: Repo, pullRequest: DocsPullRequest): Promise<void> {
+  /**
+   * Closes the docs PR when its last change is discarded. True when it is closed or no longer
+   * open; false when the close was refused (someone else pushed, or its head moved).
+   */
+  private async close(repo: Repo, pullRequest: DocsPullRequest): Promise<boolean> {
     const host = this.host();
     const pr = await host.getPullRequest(repo.fullName, pullRequest.number);
-    if (!pr || pr.state !== "open") return;
+    if (!pr || pr.state !== "open") return true;
     const closed = await host.closeProposal(
       repo.fullName,
       pullRequest.number,
@@ -327,6 +334,7 @@ export class SectionEditService {
     if (!closed) {
       log("WARNING", "docs PR not closed", { repo: repo.fullName, number: pullRequest.number });
     }
+    return closed;
   }
 
   private async commit(

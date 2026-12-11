@@ -118,13 +118,25 @@ describe("SectionEditService", () => {
       },
     ]);
     expect(saved.pullRequest).toBeNull();
-    const view = await t.sections.read("trl", "product");
+    const view = await t.sections.read("trl", "product", OWNER);
     if (!view.readable) throw new Error(view.problem);
     const users = view.sections.find((s) => s.id === "product.users");
     expect(users?.markdown).toBe("Hikers.");
     expect(users?.pending?.markdown).toBe("Hikers and runners.");
     // Nothing is written to the repo until it is sent.
     expect(t.host.proposals).toHaveLength(0);
+  });
+
+  it("GivenAnUnsentEdit_WhenANonOwnerReadsThePage_ThenTheyOnlySeeTheDefaultBranch", async () => {
+    const t = await setup();
+    await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+    for (const actor of ["agent:run-1", "system", AUTOPILOT_ACTOR] as const) {
+      const view = await t.sections.read("trl", "product", actor);
+      if (!view.readable) throw new Error(view.problem);
+      const users = view.sections.find((s) => s.id === "product.users");
+      expect(users?.markdown).toBe("Hikers.");
+      expect(users?.pending).toBeNull();
+    }
   });
 
   it("GivenACallerWhoIsNotTheOwner_WhenEditingDiscardingOrSending_ThenRefused", async () => {
@@ -230,7 +242,7 @@ describe("SectionEditService", () => {
     if (sent.status !== "opened") throw new Error(sent.status);
     t.setPr(sent.pullRequest.number, "merged", "2026-12-10T09:00:00.000Z");
     t.tick(DOCS_PR_CHECK_MS);
-    const view = await t.sections.read("trl", "product");
+    const view = await t.sections.read("trl", "product", OWNER);
     if (!view.readable) throw new Error(view.problem);
     expect(view.pullRequest).toBeNull();
     const users = view.sections.find((s) => s.id === "product.users");
@@ -262,7 +274,7 @@ describe("SectionEditService", () => {
       pullRequest: { keptFiles: ["docs/runbooks/coordinating-sessions.md"] },
     });
     expect(t.host.proposals[0]!.proposal.body).toContain("so Andy merges it");
-    const view = await t.sections.read("trl", "product");
+    const view = await t.sections.read("trl", "product", OWNER);
     expect(view.readable && view.pullRequest?.keptFiles).toEqual([
       "docs/runbooks/coordinating-sessions.md",
     ]);
@@ -293,5 +305,54 @@ describe("SectionEditService", () => {
     expect(left).toEqual({ changes: [], pullRequest: null });
     expect(t.host.closedWithComment.map((c) => c.number)).toEqual([sent.pullRequest.number]);
     expect((await t.project()).docsPullRequest).toBeNull();
+  });
+
+  it("GivenAnEditInFlight_WhenThePageIsRead_ThenTheReadSkipsItsDocsPrCheck", async () => {
+    const t = await setup();
+    await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+    const sent = await t.edits.send("trl", OWNER);
+    if (sent.status !== "opened") throw new Error(sent.status);
+    t.setPr(sent.pullRequest.number, "open");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const real = t.host.getPullRequest.bind(t.host);
+    const calls: number[] = [];
+    t.host.getPullRequest = async (name, n) => {
+      calls.push(n);
+      if (calls.length === 1) await gate;
+      return real(name, n);
+    };
+    const editing = t.edits.edit("trl", "product.goals", "Log every trail.", OWNER);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    t.tick(DOCS_PR_CHECK_MS);
+    await t.edits.refresh("trl");
+    expect(calls).toHaveLength(1);
+    release();
+    await editing;
+    expect((await t.project()).pendingSectionChanges.map((c) => c.sectionId)).toEqual([
+      "product.users",
+      "product.goals",
+    ]);
+  });
+
+  it("GivenSomeoneElsePushedToTheDocsPr_WhenTheLastChangeIsDiscarded_ThenItsFileIsRestoredAndThePrKept", async () => {
+    const t = await setup();
+    await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+    const sent = await t.edits.send("trl", OWNER);
+    if (sent.status !== "opened") throw new Error(sent.status);
+    t.setPr(sent.pullRequest.number, "open");
+    // A commit by someone else: the App refuses to close the PR.
+    t.host.pullRequests
+      .get(sent.pullRequest.number)!
+      .commits.items.push({ sha: "h2", author: "someone" });
+    const left = await t.edits.discard("trl", "product.users", OWNER);
+    expect(t.host.closedWithComment).toEqual([]);
+    expect(left.changes).toEqual([]);
+    expect(left.pullRequest?.number).toBe(sent.pullRequest.number);
+    expect((await t.project()).docsPullRequest?.number).toBe(sent.pullRequest.number);
+    // The brief is written back as the default branch has it, so the discarded text can't merge.
+    const last = t.host.docsCommits.at(-1)!.commit.files;
+    expect(last.map((f) => f.path)).toEqual(["docs/product/brief.md"]);
+    expect(last[0]!.content).not.toContain("Hikers and runners.");
   });
 });

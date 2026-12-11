@@ -3,6 +3,7 @@ import {
   SectionMapFile,
   WorkTrackerError,
   type CodeHost,
+  type EventActor,
   type Project,
   type SectionPage,
   type SectionView,
@@ -10,6 +11,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { ADR_DIR } from "./adr-numbers";
+import { can } from "./permissions";
 import { OVERVIEW_PATH } from "./architecture-seed";
 
 /**
@@ -238,7 +240,11 @@ export class SectionService {
     private readonly edits: { refresh(projectId: string): Promise<void> } | null = null,
   ) {}
 
-  async read(projectId: string, page: SectionPage): Promise<SectionsView> {
+  /**
+   * Unsent text (`pending`) shows only to a caller who may edit sections: until it passes a docs
+   * PR and merges, agents and other readers see the default branch alone (AI-740, ADR-0286).
+   */
+  async read(projectId: string, page: SectionPage, actor: EventActor): Promise<SectionsView> {
     await this.edits?.refresh(projectId);
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
@@ -257,7 +263,10 @@ export class SectionService {
     if (!view.readable) return view;
     // Last confirmed, pending changes and the docs PR come from the project on every read, so a
     // save, a discard or a merge shows at once (AI-740).
-    const pending = new Map(project.pendingSectionChanges.map((c) => [c.sectionId, c]));
+    const editor = can(actor, "edit_sections", projectId);
+    const pending = new Map(
+      editor ? project.pendingSectionChanges.map((c) => [c.sectionId, c]) : [],
+    );
     const sections = view.sections.map((sec) => ({
       ...sec,
       lastConfirmed: project.sectionConfirmations[sec.id] ?? null,

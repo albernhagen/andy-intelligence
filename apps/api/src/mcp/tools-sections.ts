@@ -34,7 +34,7 @@ export function registerSectionTools(
       inputSchema: { project: ProjectKey, page: SectionPage.describe("product or architecture") },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    ({ project, page }) => run(() => sections.read(project.toLowerCase(), page)),
+    ({ project, page }) => run(() => sections.read(project.toLowerCase(), page, deps.actor)),
   );
   const edits = deps.sectionEdits;
   if (!edits) return;
