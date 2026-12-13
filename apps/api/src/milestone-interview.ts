@@ -105,7 +105,7 @@ const routes = {
     responses: {
       200: json(
         MilestoneInterviewAnswerResult,
-        "The draft with the answer; `redraft`: the turn the last required answer started (AI-485), or null",
+        "The draft with the answer; `redraft`: the turn the last required answer started (AI-485), or null; `due`: this answer made a redraft due (AI-863)",
       ),
       400: json(ErrorBody, "Invalid answer"),
       403: json(ErrorBody, "Only the owner"),
