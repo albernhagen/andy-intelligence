@@ -32,14 +32,13 @@ describe("epic overrides cascade (AI-116)", () => {
     expect(isDispatchable(own({ assignee: "agent" }), project, own({ assignee: "me" }))).toBe(true);
   });
 
-  it("GivenEveryField_WhenMerged_ThenTicketValuesWinAndExecutorNeverCascades", () => {
+  it("GivenEveryField_WhenMerged_ThenTicketValuesWin", () => {
     const child = own({ tier: "cheap", autonomy: "manual" });
     const epic = own({
       tier: "frontier",
       autonomy: "autonomous",
       targetEnv: "prod",
       assignee: "me",
-      executor: "local",
     });
 
     expect(effectiveOverrides(child, epic)).toEqual({

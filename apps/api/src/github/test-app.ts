@@ -51,7 +51,6 @@ export function githubApp(
     | "quota"
     | "mcp"
     | "email"
-    | "runners"
     | "reviewFindings"
     | "configChanges"
     | "releaseNotes"

@@ -4,7 +4,6 @@ import {
   TicketKey,
   Timestamp,
   type Project,
-  type ResolvedExecutor,
   type PrWait,
   type Ticket,
   type TicketEvent,
@@ -157,7 +156,7 @@ export async function statusLineOf<S extends TicketStatus>(
     prWaitOf(deps, ticket),
   ]);
   const [line, epic, workflow] = await Promise.all([
-    lineFor(deps, ticket, tickets, open, status.worker, status.executor.next, runs, prWait, {
+    lineFor(deps, ticket, tickets, open, status.worker, runs, prWait, {
       events,
       project,
     }),
@@ -274,7 +273,6 @@ async function lineFor(
   tickets: readonly Ticket[],
   openQuestions: number,
   worker?: Worker,
-  executor?: ResolvedExecutor,
   ticketRuns?: AgentTask[],
   prWait: PrWait | null = null,
   /** The ticket's history and project, when the caller already read them (AI-536). */
@@ -307,7 +305,6 @@ async function lineFor(
     openQuestions,
     worker,
     inFlight,
-    executor,
     milestoneHold,
     prWait,
   };

@@ -295,7 +295,6 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       null,
       null,
       null,
-      null,
       null, // routing
       null, // spend gate
       null, // project tasks

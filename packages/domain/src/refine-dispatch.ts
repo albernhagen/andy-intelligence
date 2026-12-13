@@ -1,7 +1,6 @@
 import {
   compareRanks,
   type Run,
-  type Runner,
   type RunStore,
   type Ticket,
   type WorkTracker,
@@ -17,7 +16,6 @@ import {
 } from "./milestone-holds";
 import { MAX_REFINE_RUNS_PER_TICKET, type RunService } from "./runs";
 import { DomainError } from "./tickets";
-import { ACTIONS_ROUTE, routeTakes, type DispatchRoute } from "./executor";
 import { flagForAndy } from "./needs-you-reason";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -53,33 +51,18 @@ export class RefineDispatcher {
   /** Starts the next waiting refine in the project; null when nothing started. Never throws. */
   async next(projectId: string): Promise<Run | null> {
     try {
-      return await this.dispatch(projectId, ACTIONS_ROUTE);
+      return await this.dispatch(projectId);
     } catch (err) {
       log("ERROR", "refine dispatch failed", { projectId, error: String(err) });
       return null;
     }
   }
 
-  /**
-   * A local runner's claim (ADR-0089): the same selection, limited to tickets that ask for
-   * `local`, claimed by `runner`. Never throws.
-   */
-  async claimFor(projectId: string, runner: Runner): Promise<Run | null> {
-    try {
-      return await this.dispatch(projectId, { kind: "local", runner });
-    } catch (err) {
-      log("ERROR", "refine claim failed", { projectId, runnerId: runner.id, error: String(err) });
-      return null;
-    }
-  }
-
-  private async dispatch(projectId: string, route: DispatchRoute): Promise<Run | null> {
-    const local = route.kind === "local";
-    if (!local && !this.runs.canDispatch) return null;
+  private async dispatch(projectId: string): Promise<Run | null> {
+    if (!this.runs.canDispatch) return null;
     const project = await this.tracker.getProject(projectId);
     if (!project?.autoRefine || project.paused) return null;
     if (await this.busy(projectId)) return null;
-    const runnerPresent = local || (await this.runs.runnerPresent(projectId));
     // AI-306: a ticket whose milestone isn't approved stays in Up next. Epics read once each.
     // AI-482: with milestones in order, also behind an earlier milestone that isn't done.
     const holds = new MilestoneHolds(
@@ -93,7 +76,6 @@ export class RefineDispatcher {
       // Backlog only, so Done and cancelled tickets never qualify; nor do hidden ones. Epics do
       // (AI-115): their refine splits them into stories.
       if (ticket.archived || ticket.needsAttention) continue;
-      if (!routeTakes(route, ticket, project, runnerPresent)) continue; // ADR-0089.
       epics.push(...(await epicChainOf(this.tracker, ticket, epics)));
       const hold = await holds.reasonFor(ticket, epics);
       if (hold) {
@@ -102,13 +84,7 @@ export class RefineDispatcher {
       }
       if (!(await this.waiting(ticket))) continue;
       try {
-        const run = await this.runs.start(
-          projectId,
-          ticket.id,
-          "refine",
-          undefined,
-          local ? { runner: route.runner } : {},
-        );
+        const run = await this.runs.start(projectId, ticket.id, "refine");
         log("INFO", "refine started on its own", { ticket: ticket.key, runId: run.id });
         return run;
       } catch (err) {

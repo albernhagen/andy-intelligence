@@ -1,6 +1,6 @@
 ---
 title: Local executor build choices
-status: accepted (Andy, 2026-11-25)
+status: superseded by 0294 (local runner removed, AI-767); was accepted (Andy, 2026-11-25)
 date: 2026-11-11
 amends: 0089 (what the control-plane side does where the design left it open)
 ---
