@@ -95,6 +95,11 @@ export const PARITY: readonly ParityEntry[] = [
     ],
   },
   {
+    action: "Product and architecture sections: start the first fill (AI-741)",
+    routes: [`POST ${P}/first-fill`],
+    tools: ["start_first_fill"],
+  },
+  {
     action: "Project plan: submit, read, decide",
     routes: [
       `POST ${P}/plan`,

@@ -78,6 +78,7 @@ export function buildProject(input: NewProject): Project {
     sectionConfirmations: {},
     pendingSectionChanges: [],
     docsPullRequest: null,
+    firstFill: null,
     logoUpdatedAt: null,
   };
 }

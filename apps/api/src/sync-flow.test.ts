@@ -72,6 +72,10 @@ describe("sync run flow", () => {
     const projectPath = `/api/projects/${project.id}`;
     await send(projectPath, "PATCH", { autoRefine: false, buildEnabled: true, runsAtOnce: 4 });
     await send(projectPath, "PATCH", { autoMerge });
+    // AI-741: the first fill also starts on a push to main; recorded here, so only syncs run.
+    await t.tracker.updateProject(project.id, {
+      firstFill: { runId: null, at: "2026-11-03T00:00:00Z" },
+    });
     t.host.requiredChecks = REQUIRED.map((name) => ({ name, sourceId: "15368" }));
     let delivery = 0;
 

@@ -135,6 +135,7 @@ const view = (page: "product" | "architecture", sections: SectionView[]): Sectio
   mapProblem: null,
   sections,
   pullRequest: null,
+  firstFill: null,
 });
 
 export async function mockDocPages(page: Page) {

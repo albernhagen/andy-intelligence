@@ -20,3 +20,11 @@ Each project's Product and Architecture pages are made of fixed sections read fr
 - **Merge:** when the PR merges, its pending changes clear and their sections read "confirmed … by you" (Andy). Closed unmerged, the changes stay pending for the next send.
 - **Limits:** owner only; 20,000 characters per section, 100,000 for all pending changes, 5 docs PRs an hour.
 - **How to use:** `PUT /api/projects/<project>/section-changes/<section>` (`{ "markdown": … }`), `DELETE` the same to discard, `GET /api/projects/<project>/section-changes`, `POST .../section-changes/send`; MCP `edit_section`, `discard_section_change`, `list_section_changes`, `send_section_changes`.
+
+## First fill (AI-741, ADR-0297)
+
+- **What:** a read-only agent task (`platform/procedures/first-fill.md`) reads the repo, the brief, the architecture docs and the ADRs, and drafts every empty section: a file or heading under `docs/` with no text and no pending change. Folders (decisions) are never drafted, and a section with text is never changed.
+- **When:** on its own once per project, after a commit to the default branch, when sections are empty (not while the project is paused). The project's agent-tasks-at-once dial, the global cap and the spend caps apply; a refused start is tried again on the next commit. Managed projects get it too.
+- **Result:** each draft lands as a pending change (source `first_fill`), and all pending changes go out as one docs PR, as Send does. The task's run summary names what it drafted and skipped.
+- **On the pages:** "Draft empty sections" while sections are empty and no task runs; while it runs, the bar says so; failed, it says why with **Start again**.
+- **How to use:** `POST /api/projects/<project>/first-fill` (owner only); MCP `start_first_fill` (`project`). The page read (`read_sections`) carries the last task as `firstFill` (`running`, `succeeded` or `failed`, with its message).
