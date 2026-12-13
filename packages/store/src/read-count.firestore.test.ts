@@ -2,7 +2,12 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createFirestore } from "./index";
-import { billedReads, countFirestoreReads, stopCountingFirestoreReads } from "./read-count";
+import {
+  billedReads,
+  collectionOf,
+  countFirestoreReads,
+  stopCountingFirestoreReads,
+} from "./read-count";
 
 // AI-710: every read path the stores use counts its billed documents once. Runs only against
 // the Firestore emulator: `pnpm test:firestore` (ADR-0048).
@@ -40,6 +45,21 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
       // Writes read nothing.
       expect(await reads(() => coll.doc("e").set({ n: 3 }))).toBe(0);
     });
+
+    it("GivenEachReadPath_WhenCounted_ThenItNamesTheCollectionRead", async () => {
+      const names: string[] = [];
+      countFirestoreReads(db, (_, c) => names.push(c));
+      await coll.doc("a").get();
+      await coll.where("n", "==", 1).get();
+      await coll.count().get();
+      await db.getAll(coll.doc("a"));
+      await db.collection("p").doc("x").collection("events").get();
+      await db.runTransaction(async (tx) => {
+        await tx.get(coll.doc("a"));
+        await tx.get(coll.where("n", "==", 1));
+      });
+      expect(names).toEqual(Array(7).fill("readCountTest").fill("events", 4, 5));
+    });
   });
 } else {
   describe("Firestore read count (AI-710): firestore", () => {
@@ -56,6 +76,15 @@ describe("billed reads (AI-710)", () => {
     expect(billedReads({ exists: false, data: () => undefined })).toBe(1);
     expect(billedReads({ data: () => ({ count: 2500 }) })).toBe(3);
     expect(billedReads({ data: () => ({ count: 0 }) })).toBe(1);
+  });
+});
+
+describe("collection of a read (AI-875)", () => {
+  it("GivenSdkShapes_WhenNamed_ThenTheCollectionIdOrAQuestionMark", () => {
+    expect(collectionOf({ _queryOptions: { collectionId: "tickets" } }, [])).toBe("tickets");
+    expect(collectionOf({ _query: { _queryOptions: { collectionId: "runs" } } }, [])).toBe("runs");
+    expect(collectionOf({}, [{ parent: { id: "projects" } }])).toBe("projects");
+    expect(collectionOf(undefined, [])).toBe("?");
   });
 });
 

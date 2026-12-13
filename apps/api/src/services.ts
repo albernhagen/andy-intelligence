@@ -628,7 +628,9 @@ export function createServices(raw: AppDeps): Services {
   };
   // AI-315: one line per dispatch event with the documents it read (also counted in its request).
   const dispatchNext = async (projectId: string, wakeWaiters = true) => {
-    const { value, reads } = await measureReads(() => dispatchOnce(projectId, wakeWaiters));
+    const { value, reads, collections } = await measureReads(() =>
+      dispatchOnce(projectId, wakeWaiters),
+    );
     console.log(
       JSON.stringify({
         severity: "INFO",
@@ -636,6 +638,7 @@ export function createServices(raw: AppDeps): Services {
         component: "read-meter",
         projectId,
         reads,
+        ...(collections ? { collections } : {}),
       }),
     );
     return value;
