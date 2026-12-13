@@ -35,13 +35,17 @@ const draft = {
 const view = { status: { on: true }, chat: null, draft, busyWith: null, accepting: null };
 const viewKey = ["milestone-interview", "web", "m1"];
 
-function setup(due: (body: { question: number }) => boolean) {
+function setup(
+  due: (body: { question: number }) => boolean,
+  fail: (body: { question: number }) => boolean = () => false,
+) {
   const bodies: { question: number; answer: string; redraft?: boolean }[] = [];
   const release: (() => void)[] = [];
   const fetch = async (request: Request) => {
     const body = (await request.json()) as (typeof bodies)[number];
     bodies.push(body);
     await new Promise<void>((resolve) => release.push(resolve));
+    if (fail(body)) return Response.json({ error: "the interview changed" }, { status: 409 });
     const answered = withAnswer(draft, body.question, body.answer);
     return Response.json({ draft: answered, redraft: null, due: due(body) });
   };
@@ -90,6 +94,25 @@ describe("useAnswerMilestoneInterview", () => {
     expect(s.onDue).not.toHaveBeenCalled();
     act(() => s.release.shift()!());
     await waitFor(() => expect(s.onDue).toHaveBeenCalledTimes(1));
+  });
+
+  it("GivenTheFirstSaveFails_ThenTheQueuedPickStaysShown_UntilTheLastSaveEnds", async () => {
+    const s = setup(
+      () => false,
+      (body) => body.question === 0,
+    );
+    act(() => {
+      s.hook.result.current.mutate({ runId: "r1", question: 0, answer: "A" });
+      s.hook.result.current.mutate({ runId: "r1", question: 1, answer: "B" });
+    });
+    await waitFor(() => expect(s.bodies).toHaveLength(1));
+    act(() => s.release.shift()!());
+    await waitFor(() => expect(s.bodies).toHaveLength(2));
+    // No read mid-queue: the view still shows both picks while B saves.
+    expect(s.shown()).toEqual(["A", "B"]);
+    expect(s.hook.result.current.saveError).toBeTruthy();
+    act(() => s.release.shift()!());
+    await waitFor(() => expect(s.hook.result.current.saving).toBe(0));
   });
 
   it("GivenAnAnswer_ThenWithAnswerReplacesThatQuestionsAnswerOnly", () => {

@@ -137,7 +137,8 @@ const answersKey = (projectId: string, milestoneId: string) => [
  * updated before the save) and saves in the background, one save at a time in the order given, so
  * Andy can keep picking. The server never redrafts here (`redraft: false`): once an answer comes
  * back `due`, `onDue` runs after the last queued save, so the page starts the redraft as a streamed
- * interview turn with every answer stored. A failed save reads the view again, so its pick goes.
+ * interview turn with every answer stored. After the last queued save, the view is read again, so
+ * a failed save's pick goes then (not sooner: a read mid-queue would drop the picks still queued).
  */
 export function useAnswerMilestoneInterview(
   projectId: string,
@@ -151,6 +152,9 @@ export function useAnswerMilestoneInterview(
   const due = useRef(false);
   const latestOnDue = useRef(onDue);
   latestOnDue.current = onDue;
+  // The mutation's own `error` is the latest call's only: a failed save with another queued
+  // behind it would go unshown. Kept until the next pick.
+  const [saveError, setSaveError] = useState<unknown>(null);
   const mutation = useMutation({
     mutationKey,
     scope: { id: mutationKey.join("/") },
@@ -162,6 +166,7 @@ export function useAnswerMilestoneInterview(
         }),
       ),
     onMutate: async (body) => {
+      setSaveError(null);
       // A read already under way would bring back the draft without this answer.
       await queryClient.cancelQueries({ queryKey: key(projectId, milestoneId) });
       queryClient.setQueryData<MilestoneInterviewView>(key(projectId, milestoneId), (view) =>
@@ -173,7 +178,7 @@ export function useAnswerMilestoneInterview(
     onSuccess: (result) => {
       if (result.due) due.current = true;
     },
-    onError: () => queryClient.invalidateQueries({ queryKey: key(projectId, milestoneId) }),
+    onError: (err) => setSaveError(err),
     onSettled: () => {
       // This save is still counted: act only once the last queued one is done.
       if (queryClient.isMutating({ mutationKey }) > 1) return;
@@ -190,7 +195,7 @@ export function useAnswerMilestoneInterview(
   });
   /** Answers saving now, this one included. */
   const saving = useIsMutating({ mutationKey });
-  return { ...mutation, saving };
+  return { ...mutation, saving, saveError };
 }
 
 /** The draft as it reads once `answer` is stored for the question at `index` (AI-863). */

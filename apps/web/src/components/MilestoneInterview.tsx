@@ -189,7 +189,7 @@ function Interview({
           }
         />
       )}
-      {answer.error ? <QueryError error={answer.error} /> : null}
+      {answer.saveError ? <QueryError error={answer.saveError} /> : null}
       <Field
         label={
           !started

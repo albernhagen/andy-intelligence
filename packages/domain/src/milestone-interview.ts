@@ -178,10 +178,10 @@ export function milestoneInterviewMessage(
     .join("\n\n");
 }
 
-/** The message a redraft started by Andy's last required answer sends after the answers. */
 /** Reads an answer may take when other answers keep landing between its read and write (AI-863). */
 const ANSWER_ATTEMPTS = 3;
 
+/** The message a redraft started by Andy's last required answer sends after the answers. */
 export const REDRAFT_NOTE = "Redraft with these answers.";
 
 /**
