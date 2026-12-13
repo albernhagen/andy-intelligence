@@ -108,11 +108,13 @@ Cloud Monitoring emails `alert_email` within minutes when usage spikes. Budgets 
 2. GitHub → Settings → Secrets and variables → Actions → **New repository secret** `TF_VAR_ALERT_EMAIL`, value the same address without quotes. CI plans fail without it.
 3. `terraform plan -out=cp.tfplan`, review, `terraform apply cp.tfplan`.
 
+The Firestore reads alert is 50,000 for now (AI-890): each deploy's new servers re-read whole projects, so a burst of merges crossed 20,000 with quiet hours under 3,500. It goes back to 20,000 once new servers load a stored ticket snapshot.
+
 | Alert (Monitoring → Alerting)     | Fires when                         | Variable key                |
 | --------------------------------- | ---------------------------------- | --------------------------- |
 | Usage: Cloud Run requests spike   | > 3,000 requests in 5 minutes      | `run_requests_per_5m`       |
 | Usage: Cloud Run bytes sent spike | > 1 GiB sent in 1 hour             | `run_sent_bytes_per_hour`   |
-| Usage: Firestore reads spike      | > 20,000 document reads in 1 hour  | `firestore_reads_per_hour`  |
+| Usage: Firestore reads spike      | > 50,000 document reads in 1 hour  | `firestore_reads_per_hour`  |
 | Usage: Firestore writes spike     | > 10,000 document writes in 1 hour | `firestore_writes_per_hour` |
 | Usage: Firestore deletes spike    | > 10,000 deletes in 1 hour         | `firestore_writes_per_hour` |
 | Usage: Log ingestion spike        | > 500 MiB ingested in 1 hour       | `log_bytes_per_hour`        |
