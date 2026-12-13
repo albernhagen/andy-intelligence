@@ -101,6 +101,31 @@ describe("prettierOptions reads YAML configs", () => {
       printWidth: 40,
     });
   });
+
+  it("GivenAYamlConfigWithAnOverridesBlock_WhenRead_ThenTheNextFileIsTried", async () => {
+    const yaml = [
+      "printWidth: 100",
+      "overrides:",
+      '  - files: "*.md"',
+      "    options:",
+      "      proseWrap: always",
+      "",
+    ].join("\n");
+    expect(prettierOptions(".prettierrc.yaml", yaml)).toBeNull();
+    const files: Record<string, string> = {
+      ".prettierrc.yaml": yaml,
+      "package.json": JSON.stringify({
+        prettier: {
+          printWidth: 100,
+          overrides: [{ files: "*.md", options: { proseWrap: "always" } }],
+        },
+      }),
+    };
+    expect(await repoPrettierOptions((p) => Promise.resolve(files[p] ?? null))).toEqual({
+      printWidth: 100,
+      overrides: [{ files: ["*.md"], excludeFiles: [], options: { proseWrap: "always" } }],
+    });
+  });
 });
 
 describe("prettierOptions reads Markdown overrides", () => {

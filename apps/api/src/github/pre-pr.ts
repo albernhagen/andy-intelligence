@@ -148,14 +148,24 @@ function globMatches(pattern: string, path: string): boolean {
 /**
  * A flat YAML mapping (`key: value` lines, `#` comments) as an object; indented lines (nested
  * values) are skipped. Null for anything else: no YAML library is loaded for the repo's text.
+ * Also null when a key the config is read for (`overrides` or an allowed option) has a nested
+ * value: reading the rest would give a partial config, so the next file is tried instead.
  */
 function flatYaml(text: string): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
+  let nestedKey: string | null = null;
   for (const raw of text.split(/\r?\n/)) {
-    if (raw.trim() === "" || raw.trim() === "---" || /^\s*#/.test(raw) || /^\s/.test(raw)) continue;
+    if (raw.trim() === "" || raw.trim() === "---" || /^\s*#/.test(raw)) continue;
+    if (/^\s/.test(raw)) {
+      if (nestedKey !== null && (nestedKey === "overrides" || Object.hasOwn(ALLOWED, nestedKey)))
+        return null;
+      continue;
+    }
     const m = /^([A-Za-z][\w-]*)\s*:(?:\s+(.*))?$/.exec(raw);
     if (!m?.[1]) return null;
-    out[m[1]] = yamlScalar((m[2] ?? "").trim());
+    const value = (m[2] ?? "").trim();
+    nestedKey = value === "" || value.startsWith("#") ? m[1] : null;
+    out[m[1]] = yamlScalar(value);
   }
   return Object.keys(out).length > 0 ? out : null;
 }
