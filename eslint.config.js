@@ -51,6 +51,8 @@ export default [
       files: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.ts"],
       terms: TERMS,
     },
+    // AI-822: complexity 15, 100 code lines, 5 parameters per non-test function.
+    functionLimits: true,
   }),
   {
     // AI-693: web copy never cites a bare ADR or ticket number; link a ticket key instead.
