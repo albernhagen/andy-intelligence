@@ -176,7 +176,8 @@ kbd {
  */
 @utility heading-section {
   font-size: var(--text-base);
-  line-height: var(--text-base--line-height);
+  /* 20 px, not 24: headings are one line, and panels keep their content in view (AI-336). */
+  line-height: 20px;
   font-weight: var(--font-weight-semibold);
   letter-spacing: -0.01em;
   color: var(--color-foreground);
