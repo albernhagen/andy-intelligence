@@ -52,7 +52,6 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/work":
     "Every project's open tickets (a `project` query is checked): keep readable projects.",
   "GET /api/quota": "Subscription quota: owner only.",
-  "GET /api/runners": "Local runners: owner only.",
   "GET /api/task-evals":
     "Task eval runs (AI-700), platform-wide over every project's cases: owner only (`start_task_evals`, enforced).",
   "POST /api/task-evals":
@@ -78,8 +77,6 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "POST /api/quota/clear": "Subscription quota: owner only.",
   "POST /api/routing/changes/:changeId/revert":
     "Reverts a global or project routing change (AI-275): the change's project is checked with canRead.",
-  "POST /api/runners": "Local runners: owner only.",
-  "POST /api/runners/:runnerId/revoke": "Local runners: owner only.",
   "PUT /api/routing": "Global model routing: owner only.",
   "GET /api/models/catalog": "The model catalog (AI-477): global, nothing per project to filter.",
   "PUT /api/models/catalog/:modelId/price":
@@ -112,15 +109,11 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   list_projects: "Every project: keep readable projects.",
   list_routing_changes:
     "Global routing's change log (AI-275): owner only (`change_routing`, enforced).",
-  list_runners:
-    "Local runners, read-only: allow-listed callers, like GET /api/runners; no owner check until members (AI-18).",
   list_work: "Without `project`, every project's open tickets: keep readable projects.",
   now: "Without `project`, the Now strip over every project's board (AI-545): keep readable projects.",
   reject_config_change: "Check the change's project.",
   set_config_change_scope:
     "Check the change's project (AI-567); a platform route files into project AI as the owner.",
-  revoke_runner:
-    "Local runners, like POST /api/runners/:runnerId/revoke: owner only (`revoke_runner`, enforced).",
   revert_routing_change:
     "Reverts a global or project routing change (AI-275): the change's project is checked with canRead.",
   get_model_catalog: "The model catalog (AI-477): global, nothing per project to filter.",

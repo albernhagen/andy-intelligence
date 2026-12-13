@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { Worker } from "./worker";
 import { AGENT_TOKEN_ENVIRONMENT } from "./agent-token";
-import { ExecutorKind } from "./executor";
 import {
   Actor,
   HarnessKey,
@@ -165,8 +164,7 @@ export const Project = z.object({
   ...projectSectionFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
-  /** Where a ticket's runs execute when it has no pick of its own (ADR-0089). */
-  executor: ExecutorKind.default("actions"),
+  // `executor` (ADR-0089, removed by AI-767): stored projects may still carry it; reads drop it.
   /** Release environments (AI-160); projects stored before it read as `prod-only`, unrewritten. */
   environments: EnvironmentPolicy.default("prod-only"),
   /** How it ships (AI-387); projects stored before it read as `none`, unrewritten. */
@@ -192,8 +190,7 @@ export const TicketOverrides = z.object({
   modelPin: Route.optional(),
   autonomy: AutonomyLevel.optional(),
   targetEnv: z.enum(["dev", "prod"]).optional(),
-  /** Where this ticket's runs execute; absent follows the project's `executor` (ADR-0089). */
-  executor: ExecutorKind.optional(),
+  // `executor` (ADR-0089, removed by AI-767): stored tickets may still carry it; reads drop it.
   /** A stricter merge mode than the project's (ADR-0124); never a looser one. */
   mergeMode: MergeMode.optional(),
 });
