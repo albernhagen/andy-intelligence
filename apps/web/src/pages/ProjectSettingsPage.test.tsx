@@ -82,7 +82,7 @@ describe("project settings page", () => {
       within(sidebar)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["GitHub", "Models", "Email"]);
+    ).toEqual(["GitHub", "Default models", "Email"]);
   });
 
   it("GivenAProject_WhenItsSettingsOpen_ThenNineSectionLinksInOrderAndOneSectionShows", async () => {

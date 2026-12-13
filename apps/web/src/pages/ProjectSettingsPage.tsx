@@ -63,7 +63,7 @@ import {
  * same rules MCP's set_* tools use, and confirms at the control. Builds has no MCP setter
  * (ADR-0063); `get_project_settings` reads all of them. Models (AI-435; named Routing until
  * AI-507, whose old `#routing` hash still opens it) is the exception: its
- * editor collects changes and saves them together, like Settings → Models. Changes lists every
+ * editor collects changes and saves them together, like Settings → Default models. Changes lists every
  * change with Revert (M4.12).
  */
 

@@ -470,8 +470,8 @@ describe("inbox v2", () => {
         .getByText(/^What to do:/)
         .closest("p")?.className,
     ).not.toContain("text-muted-foreground");
-    const next = screen.getByRole("button", { name: "Move to Ready for review" });
-    expect(next.className).not.toContain("bg-primary");
+    // AI-909: moves sit under Move…, so the box's button is the one filled.
+    expect(screen.queryByRole("button", { name: "Move to Ready for review" })).toBeNull();
   });
 
   // AI-533: a step for Andy (todo) moves to Done from any stage: a forced move, with its reason.

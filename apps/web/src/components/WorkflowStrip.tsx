@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import type { Workflow } from "@andy/contracts";
+import type { Workflow, WorkflowAction, WorkflowDo } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { elapsed } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -15,11 +15,17 @@ export function WorkflowStrip({
   workflow: w,
   compact = false,
   className,
+  onDo,
+  doing = false,
 }: {
   workflow: Workflow;
   /** The roadmap row: steps and the next-step line only, no "Then" line. */
   compact?: boolean;
   className?: string;
+  /** Takes the action's step in place (AI-909); without it the button only links. */
+  onDo?: (step: WorkflowDo) => void;
+  /** The in-place step is running: the button waits. */
+  doing?: boolean;
 }) {
   const now = useTicking(w.running?.since != null);
   const who =
@@ -91,9 +97,7 @@ export function WorkflowStrip({
           )}
         </p>
         {w.action && (
-          <Button asChild size={compact ? "sm" : "default"}>
-            <Target href={w.action.href}>{w.action.label}</Target>
-          </Button>
+          <Action action={w.action} size={compact ? "sm" : "default"} onDo={onDo} doing={doing} />
         )}
       </div>
       {!compact && w.next && (
@@ -102,6 +106,33 @@ export function WorkflowStrip({
         </p>
       )}
     </section>
+  );
+}
+
+/** Andy's one filled button: it takes its step in place when it has one and `onDo` is given. */
+function Action({
+  action,
+  size,
+  onDo,
+  doing,
+}: {
+  action: WorkflowAction;
+  size: "sm" | "default";
+  onDo?: (step: WorkflowDo) => void;
+  doing: boolean;
+}) {
+  const step = action.do;
+  if (step && onDo) {
+    return (
+      <Button size={size} disabled={doing} onClick={() => onDo(step)}>
+        {action.label}
+      </Button>
+    );
+  }
+  return (
+    <Button asChild size={size}>
+      <Target href={action.href}>{action.label}</Target>
+    </Button>
   );
 }
 

@@ -191,6 +191,11 @@ export const MilestoneInterviewAccept = z.object({
     .string()
     .regex(/^[A-Za-z0-9-]{1,64}$/)
     .nullish(),
+  /**
+   * AI-893: when Andy's accept was queued for the background; null once a callback takes it.
+   * A queued accept counts as running for a few minutes, so the page shows progress.
+   */
+  queuedAt: Timestamp.nullish(),
 });
 export type MilestoneInterviewAccept = z.infer<typeof MilestoneInterviewAccept>;
 
@@ -315,7 +320,13 @@ const Created = z.object({ id: Id, key: z.string(), title: z.string() });
 
 /** `POST …/milestones/:id/interview/accept`: the epics now on the milestone, each with its stories. */
 export const MilestoneInterviewAcceptResult = z.object({
+  /** Empty when `queued`: the tickets are created in the background. */
   epics: z.array(Created.extend({ stories: z.array(Created) })),
+  /**
+   * AI-893: true when the accept was claimed and queued, so the call returned before any ticket
+   * exists; the interview's `accepting` shows the progress.
+   */
+  queued: z.boolean().default(false),
 });
 export type MilestoneInterviewAcceptResult = z.infer<typeof MilestoneInterviewAcceptResult>;
 

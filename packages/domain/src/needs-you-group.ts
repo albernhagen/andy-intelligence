@@ -1,9 +1,11 @@
 import type { Ticket } from "@andy/contracts";
+import { isHaltingTicket } from "./critical-blockers";
 import { CAUSE_RULES, needsYouAdvice } from "./needs-you-reason";
 
 /**
  * The kind of ask an inbox row is (AI-683), in the order the inbox, MCP `list_needs_me` and the
  * daily digest list them: quick asks Andy settles in a click or two first, harder problems after.
+ * - `critical`: a blocker that stops all work (AI-901, `HALTING_CAUSES`), pinned above the rest.
  * - `merge`: a PR waiting for his merge, or one only he merges.
  * - `decide`: a question to answer, a plan, breakdown, interview, review or proposal to decide.
  * - `act`: a check or move he makes (Verifying, a step for him, a PR to follow up).
@@ -12,7 +14,8 @@ import { CAUSE_RULES, needsYouAdvice } from "./needs-you-reason";
  * - `platform`: the platform's fault, not the ticket's: starting again won't help until the
  *   platform is fixed (AI-653, AI-654).
  */
-export type NeedsYouGroup = "merge" | "decide" | "act" | "security" | "failed" | "platform";
+export type NeedsYouGroup =
+  "critical" | "merge" | "decide" | "act" | "security" | "failed" | "platform";
 
 /** The groups in inbox order, each with its heading and, for the harder ones, a line of why. */
 export const NEEDS_YOU_GROUPS: readonly {
@@ -20,6 +23,11 @@ export const NEEDS_YOU_GROUPS: readonly {
   title: string;
   note: string | null;
 }[] = [
+  {
+    id: "critical",
+    title: "Blocking all work",
+    note: "Each stops all progress in its project until it is settled. Autopilot never settles these.",
+  },
   { id: "merge", title: "Ready to merge", note: null },
   { id: "decide", title: "Answer and approve", note: null },
   { id: "act", title: "Check and move", note: null },
@@ -42,16 +50,18 @@ const ORDER = new Map(NEEDS_YOU_GROUPS.map((g, i) => [g.id, i]));
 export const groupRank = (group: NeedsYouGroup): number => ORDER.get(group) ?? ORDER.size;
 
 /**
- * The group of a ticket's inbox card: open questions are an answer to give; a flag goes by its
+ * The group of a ticket's inbox card: a halting flag (AI-901) first, whatever else it holds; open questions are an answer to give; a flag goes by its
  * cause (`CAUSE_RULES`), a failed task by whether the platform is at fault. A flag with no
  * advice is a check to make.
  */
 export function needsYouGroupOf(
   ticket:
-    | (Pick<Ticket, "needsAttention" | "needsYouReason"> & Partial<Pick<Ticket, "stage" | "type">>)
+    | (Pick<Ticket, "needsAttention" | "needsYouReason"> &
+        Partial<Pick<Ticket, "stage" | "type" | "title" | "archived">>)
     | undefined,
   openQuestions: number,
 ): NeedsYouGroup {
+  if (ticket && isHaltingTicket(ticket)) return "critical";
   if (openQuestions > 0 || !ticket) return "decide";
   const advice = needsYouAdvice(ticket);
   if (!advice) return "act";

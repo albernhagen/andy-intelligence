@@ -8,7 +8,7 @@ import { caseFacts, verdictLine } from "./TaskEvals";
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
 stubResizeObserver();
 
-/** AI-700: task evals on Settings → Models, against the in-process API. */
+/** AI-700: task evals on Settings → Default models, against the in-process API. */
 
 const sha = (c: string) => c.repeat(40);
 

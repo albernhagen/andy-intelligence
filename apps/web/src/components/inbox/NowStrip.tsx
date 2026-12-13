@@ -127,7 +127,7 @@ function Group({
 }) {
   return (
     <section aria-label={title} className="min-w-0">
-      <h3 className="text-xs font-medium text-muted-foreground">
+      <h3 className="heading-group">
         {title} <span className="tabular-nums">{count}</span>
         {more && <span className="ml-2 font-normal">{more}</span>}
       </h3>

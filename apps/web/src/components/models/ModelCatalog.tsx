@@ -10,7 +10,7 @@ import { dateTime } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
 
 /**
- * The model catalog (AI-477) on Settings → Models, and its prices to confirm in the Inbox. Once a
+ * The model catalog (AI-477) on Settings → Default models, and its prices to confirm in the Inbox. Once a
  * week the model refresh moves each alias (opus, sonnet, haiku, fable) to its family's newest
  * version on its own; a new model's price is copied from the one it replaced until Andy confirms
  * it here. Routes naming a full model id stay pinned.
@@ -50,7 +50,7 @@ export function parsePrice(text: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
-/** The catalog on Settings → Models: each alias's model and price, and when it was last checked. */
+/** The catalog on Settings → Default models: each alias's model and price, and when it was last checked. */
 export function ModelCatalogSection() {
   const catalog = useModelCatalog();
   if (catalog.error)
@@ -65,7 +65,7 @@ export function ModelCatalogSection() {
   const { catalog: c, updatedAt } = catalog.data;
   return (
     <section aria-label="Model versions" className="space-y-2">
-      <h3 className="text-sm font-medium">Model versions</h3>
+      <h3 className="heading-section">Model versions</h3>
       <p className="text-xs text-muted-foreground">
         Each week the newest version of each model family is picked up on its own, so routes using
         opus, sonnet, haiku or fable follow it. A route naming a full model id stays on that
@@ -110,7 +110,7 @@ export function ModelPricesToConfirm() {
   if (waiting.length === 0) return null;
   return (
     <section aria-label="Model prices to confirm" className="space-y-2">
-      <h3 className="px-2 text-xs font-medium text-muted-foreground">
+      <h3 className="px-2 heading-group">
         Model prices to confirm <span className="tabular-nums">{waiting.length}</span>
       </h3>
       {waiting.map((m) => (

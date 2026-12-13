@@ -15,7 +15,7 @@ import { stubResizeObserver } from "@/test/resize-observer";
 stubResizeObserver();
 
 /**
- * AI-243: M9.8, rebuilt by AI-376: Models: Settings → Models against the in-process API and
+ * AI-243: M9.8, rebuilt by AI-376: Models: Settings → Default models against the in-process API and
  * routing store. Every change collects in one save bar; Save writes them as one change. Since
  * AI-435 it edits only the global defaults; a project's routing is in its settings.
  */

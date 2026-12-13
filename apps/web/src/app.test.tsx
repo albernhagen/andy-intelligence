@@ -117,22 +117,17 @@ describe("tickets UI", () => {
     );
   });
 
-  it("GivenATicketMissingDoR_WhenMovedToReady_ThenTheMissingItemsAreShown", async () => {
+  it("GivenATicketMissingDoR_WhenThePanelOpens_ThenTheGapsShowAndReadyIsNotOffered", async () => {
     const harness = renderApp();
     await harness.tracker.createProject({ name: "AI", key: "AI" });
     const ticket = await harness.service.create("ai", { type: "feature", title: "Board" }, "andy");
     await harness.router.navigate({ to: `/p/ai/t/${ticket.id}` });
 
-    // AI-375: a marker in the action row, and what is missing listed under it.
-    const dor = await screen.findByRole("region", { name: "Ready checklist" });
-    expect(await within(dor).findByText(/Ready checklist: \d+ missing/)).toBeTruthy();
-    const missing = screen.getByRole("region", { name: "Ready checklist missing" });
-    expect(within(missing).getByText("acceptance criteria")).toBeTruthy();
-
-    await harness.user.click(screen.getByRole("button", { name: "Move to Ready" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(
-      /Ready checklist not met: .*size/,
-    );
+    // AI-909: what is missing is one line; Ready is not offered until the checklist is met.
+    const missing = await screen.findByLabelText("Ready checklist missing");
+    expect(missing.textContent).toMatch(/acceptance criteria/);
+    await harness.user.click(screen.getByRole("button", { name: "Move…" }));
+    expect(screen.queryByRole("button", { name: "Move to Ready" })).toBeNull();
     expect((await harness.tracker.getTicket("ai", ticket.id))?.stage).toBe("backlog");
   });
 
@@ -142,13 +137,11 @@ describe("tickets UI", () => {
     const ticket = await harness.service.create("ai", readyStory, "andy");
     await harness.router.navigate({ to: `/p/ai/t/${ticket.id}` });
 
-    const dor = await screen.findByRole("region", { name: "Ready checklist" });
-    expect(await within(dor).findByText("Ready checklist met")).toBeTruthy();
+    await harness.user.click(await screen.findByRole("button", { name: "Move…" }));
     await harness.user.click(screen.getByRole("button", { name: "Move to Ready" }));
 
-    // From Ready the next move is In progress; back to Backlog is under "Move…".
+    // From Ready, In progress and back to Backlog are both under "Move…".
     expect(await screen.findByRole("button", { name: "Move to In progress" })).toBeTruthy();
-    await harness.user.click(screen.getByRole("button", { name: "Move…" }));
     expect(screen.getByRole("button", { name: "Move to Backlog" })).toBeTruthy();
     const history = screen.getByRole("region", { name: "Activity" });
     expect(await within(history).findByText(/moved Backlog → Ready/)).toBeTruthy();
@@ -210,6 +203,7 @@ describe("cancel and archive", () => {
     const history = screen.getByRole("region", { name: "Activity" });
     expect(await within(history).findByText(/moved Backlog → Cancelled/)).toBeTruthy();
     expect(within(history).getByText("not needed")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Move…" }));
     expect(screen.getByRole("button", { name: "Move to Backlog" })).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Archive" }));
@@ -231,7 +225,8 @@ describe("cancel and archive", () => {
     await harness.service.cancel("ai", ticket.id, "andy");
     await harness.router.navigate({ to: `/p/ai/t/${ticket.id}` });
 
-    await harness.user.click(await screen.findByRole("button", { name: "Move to Backlog" }));
+    await harness.user.click(await screen.findByRole("button", { name: "Move…" }));
+    await harness.user.click(screen.getByRole("button", { name: "Move to Backlog" }));
     expect(await screen.findByRole("button", { name: "Cancel ticket…" })).toBeTruthy();
     expect((await harness.tracker.getTicket("ai", ticket.id))?.stage).toBe("backlog");
   });

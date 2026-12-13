@@ -27,6 +27,7 @@ import {
   breakdownFromInterview,
   milestoneInterviewMessage,
   milestoneInterviewMessages,
+  milestoneAcceptRunning,
   milestoneInterviewProblem,
   milestoneInterviewTurnRefusal,
   can,
@@ -63,7 +64,7 @@ export class MilestoneInterviewService {
     private readonly tracker: Pick<WorkTracker, "getProject" | "listTickets" | "listProjects">,
     private readonly milestones: Pick<MilestoneService, "list">,
     private readonly interviews: Pick<MilestoneInterviews, "recordTurn" | "clear" | "recordAnswer">,
-    private readonly accepts: Pick<MilestoneInterviewAccepts, "accept">,
+    private readonly accepts: Pick<MilestoneInterviewAccepts, "start">,
     private readonly brief: Pick<BriefService, "merged">,
     /** Null: no spend ledger or chat model in this deployment; chat is off. */
     private readonly chat: ChatService | null,
@@ -82,7 +83,6 @@ export class MilestoneInterviewService {
       : { on: false as const, reason: OFF_NO_GATEWAY };
     const stored = project.milestoneInterview;
     if (!stored || stored.milestoneId === milestoneId) {
-      const lease = stored?.accept?.leaseUntil;
       return {
         status,
         chat: stored?.chat ?? null,
@@ -92,7 +92,7 @@ export class MilestoneInterviewService {
           ? {
               created: stored.accept.ticketIds.length,
               total: stored.draft ? milestoneInterviewTicketCount(stored.draft.proposal) : 0,
-              running: !!lease && Date.parse(lease) > this.now().getTime(),
+              running: milestoneAcceptRunning(stored.accept, this.now()),
             }
           : null,
       };
@@ -305,7 +305,8 @@ export class MilestoneInterviewService {
 
   /**
    * Andy accepts the proposal (AI-452): its epics are created on the milestone and each epic's
-   * stories under it, once, then the interview is removed. Refused with the reason, nothing
+   * stories under it, once, then the interview is removed. With a queue that happens in the
+   * background and this returns `queued` at once (AI-893). Refused with the reason, nothing
    * created and the draft kept, when it can't be. No model call: it costs nothing.
    */
   async accept(
@@ -314,7 +315,8 @@ export class MilestoneInterviewService {
     actor: EventActor,
   ): Promise<MilestoneInterviewAcceptResult> {
     await this.own(projectId, milestoneId, actor);
-    return this.accepts.accept(projectId, milestoneId, actor);
+    // AI-893: Andy's part ends at the click; the tickets are created in the background.
+    return this.accepts.start(projectId, milestoneId, actor);
   }
 
   /** Starts over: the conversation and its proposal go; tickets an accept already created stay. */

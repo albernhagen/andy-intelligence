@@ -426,6 +426,31 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       expect(ids).not.toContain(ticket.id);
     });
 
+    it("GivenQueuedAndClearedStarts_WhenListedByQueued_ThenOnlyTicketsStillQueued", async () => {
+      const { tracker, project, ticket } = await setup();
+      const queue = async (title: string) => {
+        const t = await tracker.createTicket(project.id, { title }, "andy");
+        return tracker.updateTicket(
+          project.id,
+          t.id,
+          { fields: { queuedStep: "build", queuedAt: "2026-12-13T12:00:00.000Z" } },
+          "system",
+        );
+      };
+      const queued = await queue("Queued");
+      const cleared = await queue("Cleared");
+      await tracker.updateTicket(
+        project.id,
+        cleared.id,
+        { fields: { queuedStep: null, queuedAt: null } },
+        "system",
+      );
+      const found = await tracker.listTickets(project.id, { queued: true });
+      expect(found.map((t) => t.id)).toEqual([queued.id]);
+      expect(found[0]).toMatchObject({ queuedStep: "build", queuedAt: "2026-12-13T12:00:00.000Z" });
+      expect(found.map((t) => t.id)).not.toContain(ticket.id);
+    });
+
     it("GivenEpicsInMilestones_WhenListedByMilestone_ThenOnlyThatMilestonesTicketsReturn", async () => {
       const { tracker, project } = await setup();
       const epic = async (title: string, milestoneId: string | null) => {

@@ -34,7 +34,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/github/repos":
     "Add project's repo picker (AI-562): owner only (`register_project`, enforced); lists every project's repos.",
   "GET /api/me": "The caller's own identity: nothing to filter.",
-  "GET /api/needs-you": "Every project's inbox: keep readable projects.",
+  "GET /api/needs-you":
+    "Every project's inbox: keep readable projects; its blockers (AI-901) are readable projects only (canRead, enforced).",
   "GET /api/notify/email": "Needs-you email setting: owner only.",
   "GET /api/project-plans/waiting": "Every project's waiting plan: keep readable projects.",
   "GET /api/epic-breakdowns/waiting":

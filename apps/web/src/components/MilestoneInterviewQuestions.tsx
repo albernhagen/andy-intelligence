@@ -178,7 +178,7 @@ export function MilestoneInterviewsWaiting({ projectId }: { projectId?: string }
   if (shown.length === 0) return null;
   return (
     <section aria-label="Milestone drafts" className="space-y-1">
-      <h3 className="px-2 text-xs font-medium text-muted-foreground">
+      <h3 className="px-2 heading-group">
         Milestone drafts <span className="tabular-nums">{shown.length}</span>
       </h3>
       <ul className="space-y-0.5">
