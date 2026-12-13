@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
+import type { Workflow } from "@andy/contracts";
 import { nextMove } from "@/components/MoveControls";
+import { withoutSelfLink } from "@/components/TicketWorkflow";
 import { readyStory, renderApp } from "@/test/harness";
 import { optionsOf, pick } from "@/test/pick";
 
@@ -11,10 +13,11 @@ import { optionsOf, pick } from "@/test/pick";
  */
 
 const AT = "2026-11-21T00:00:00.000Z";
+const REPOS = ["albernhagen/andy-intelligence"];
 
-async function seeded(fields: Record<string, unknown> = readyStory) {
+async function seeded(fields: Record<string, unknown> = readyStory, repos?: string[]) {
   const harness = renderApp();
-  await harness.tracker.createProject({ name: "AI", key: "AI" });
+  await harness.tracker.createProject({ name: "AI", key: "AI", ...(repos ? { repos } : {}) });
   const ticket = await harness.service.create("ai", { title: "Board", ...fields }, "andy");
   const open = async (key = ticket.key) => {
     await harness.router.navigate({ to: `/p/ai/t/${key}` });
@@ -56,6 +59,53 @@ describe("ticket panel layout", () => {
     await user.click(move);
     await within(panel).findByText("Up next · Ready checklist met");
     expect(within(panel).queryByRole("button", { name: "Move it to Up next" })).toBeNull();
+  });
+
+  it("GivenAutoRefineOff_WhenAndyClicksRefineItOnAnUpNextTicket_ThenARefineTaskStarts", async () => {
+    const { open, service, tracker, runs, ticket, user } = await seeded({ type: "feature" }, REPOS);
+    await tracker.updateProject("ai", { autoRefine: false });
+    await service.setUpNext("ai", ticket.id, { upNext: true }, "andy");
+    const panel = await open();
+
+    const strip = await within(panel).findByRole("region", { name: "Workflow" });
+    await user.click(within(strip).getByRole("button", { name: "Refine it" }));
+
+    await expect
+      .poll(async () => (await runs.listForTicket("ai", ticket.id)).map((r) => r.step))
+      .toEqual(["refine"]);
+  });
+
+  it("GivenAutoBuildOff_WhenAndyClicksStartTheBuildOnAReadyTicket_ThenABuildTaskStarts", async () => {
+    const { open, service, tracker, runs, ticket, user } = await seeded(readyStory, REPOS);
+    await tracker.updateProject("ai", { autoBuild: false, buildEnabled: true });
+    await service.move("ai", ticket.id, "ready", "andy");
+    const panel = await open();
+
+    const strip = await within(panel).findByRole("region", { name: "Workflow" });
+    await user.click(within(strip).getByRole("button", { name: "Start the build" }));
+
+    await expect
+      .poll(async () => (await runs.listForTicket("ai", ticket.id)).map((r) => r.step))
+      .toEqual(["build"]);
+  });
+
+  it("GivenAnActionLinkingBackToItsOwnPage_WhenShown_ThenItIsDroppedUnlessItTakesAStep", () => {
+    const here = "/p/ai/t/AI-1";
+    const w = (action: Workflow["action"]): Workflow => ({
+      steps: [],
+      current: "refine",
+      actor: "andy",
+      headline: "h",
+      action,
+      next: null,
+      running: null,
+      questions: null,
+    });
+    expect(withoutSelfLink(w({ label: "Open it", href: here }), here).action).toBeNull();
+    const step = { label: "Move it to Up next", href: here, do: "up_next" as const };
+    expect(withoutSelfLink(w(step), here).action).toEqual(step);
+    const elsewhere = { label: "Answer", href: `${here}#questions` };
+    expect(withoutSelfLink(w(elsewhere), here).action).toEqual(elsewhere);
   });
 
   it("GivenATicketMissingTheReadyChecklist_WhenMoveIsOpened_ThenReadyIsNotOfferedAndTheGapsAreOneLine", async () => {

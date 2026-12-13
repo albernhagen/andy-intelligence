@@ -368,6 +368,8 @@ describe("epicWorkflow", () => {
       NOW,
     );
     expect(w.action?.label).toBe("Check it and move it to Done");
+    // AI-909: the epic panel's button closes it in place.
+    expect(w.action?.do).toBe("done");
   });
 });
 
