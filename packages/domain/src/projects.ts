@@ -160,7 +160,7 @@ export class ProjectService {
       if (patch.epicRunsAtOnce < 1 || (patch.epicRunsAtOnce > dial && !isDefault)) {
         throw new DomainError(
           "invalid_field",
-          `epicRunsAtOnce must be from 1 to ${dial}, the project's agent tasks at once (runsAtOnce)`,
+          `epicRunsAtOnce must be from 1 to ${dial}, the project's agent tasks at once (runsAtOnce); the default ${EPIC_RUNS_AT_ONCE_DEFAULT} is always allowed`,
         );
       }
     }

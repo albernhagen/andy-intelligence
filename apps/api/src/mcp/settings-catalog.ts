@@ -228,7 +228,12 @@ export const SETTINGS = {
   ),
   epicRunsAtOnce: field(
     "epicRunsAtOnce",
-    z.number().int().describe("1 up to runsAtOnce, the project's dial; refused outside it."),
+    z
+      .number()
+      .int()
+      .describe(
+        "1 up to runsAtOnce, the project's dial; refused outside it (the default 3 is always allowed).",
+      ),
     "Runs at once per epic (default 3); refused above the project's agent tasks at once.",
   ),
   milestonesInOrder: field(
