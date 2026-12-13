@@ -314,10 +314,11 @@ function DescribeWork(props: {
           { projectId, text: typed },
           {
             onSuccess: (draft) => props.onSorted({ projectId, draft }),
-            // A refusal (no access, no project, bad text) stays here with its error; a network
-            // or server failure goes on as a ticket, so New never blocks on Claude.
+            // A refusal (bad text, no access, no project) stays here with its error; any other
+            // failure (network, timeout, rate limit, server) goes on as a ticket, so New never
+            // blocks on Claude.
             onError: (err) => {
-              if (err instanceof ApiError && err.status < 500) return;
+              if (refused(err)) return;
               props.onSorted({
                 projectId,
                 draft: fallbackSort(typed, `couldn't sort it (${errorText(err)}).`),
@@ -343,9 +344,7 @@ function DescribeWork(props: {
         only what that needs.
       </p>
       {error}
-      {sort.error instanceof ApiError && sort.error.status < 500 && (
-        <QueryError error={sort.error} />
-      )}
+      {refused(sort.error) && <QueryError error={sort.error} />}
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={props.cancel}>
           Cancel
@@ -357,6 +356,10 @@ function DescribeWork(props: {
     </form>
   );
 }
+
+/** The sort route's own refusals: retrying can't help, so step 1 shows them. */
+const refused = (err: unknown): err is ApiError =>
+  err instanceof ApiError && [400, 403, 404].includes(err.status);
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : "request failed");
 
