@@ -98,7 +98,9 @@ export function checkChange(entries, globs) {
   const reasons = [];
   if (entries.length === 0) reasons.push("the change is empty");
   if (entries.length > MAX_CHANGED_FILES) {
-    reasons.push(`${entries.length} files changed; the cap is ${MAX_CHANGED_FILES}`);
+    reasons.push(
+      `${entries.length} files changed; the cap is ${MAX_CHANGED_FILES}. Split the ticket so each part changes fewer files (or leave out generated and bulk-moved files).`,
+    );
   }
   const patterns = globs.map((g) => [g, globToRegExp(g)]);
   for (const e of entries) {
@@ -687,7 +689,9 @@ export function deletedPaths(file) {
   }
   const paths = text.split("\0").filter((p) => p !== "");
   if (paths.length > MAX_CHANGED_FILES) {
-    throw new PublishRefused([`the change deletes more than ${MAX_CHANGED_FILES} files`]);
+    throw new PublishRefused([
+      `the change deletes more than ${MAX_CHANGED_FILES} files; split the ticket so each part deletes fewer`,
+    ]);
   }
   return paths;
 }

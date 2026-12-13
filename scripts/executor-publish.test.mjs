@@ -163,6 +163,18 @@ describe("executor publish", () => {
     expect(checkChange(many, globs)[0]).toContain("cap is");
   });
 
+  it("GivenATooLargeChange_WhenRefused_ThenTheReasonSaysWhatTheTicketMustChange", () => {
+    const many = Array.from({ length: MAX_CHANGED_FILES + 7 }, (_, i) => entry(`f${i}.ts`));
+    const reason = checkChange(many, globs)[0];
+    expect(reason).toContain(`${MAX_CHANGED_FILES + 7} files changed`);
+    expect(reason).toMatch(/split the ticket/i);
+    const gone = Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, i) => `f${i}`).join("\0");
+    const dir = mkdtempSync(join(tmpdir(), "publish-many-msg-"));
+    const list = join(dir, "change.deleted");
+    writeFileSync(list, gone);
+    expect(() => deletedPaths(list)).toThrow(/split the ticket/i);
+  });
+
   it("GivenRawDiffOutput_WhenParsed_ThenModesAndPathsAreRead", () => {
     const raw =
       ":000000 100644 0000000 abc1234 A\0src/a b.ts\0:100644 000000 abc1234 0000000 D\0old.ts\0";
