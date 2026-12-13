@@ -47,11 +47,14 @@ export interface Fitted {
  * add a brief section; then cut at the word cap, on a word boundary.
  */
 function fit(markdown: string, maxWords: number): Fitted {
-  const lines = markdown
+  const all = markdown
     .replace(/\r\n/g, "\n")
     .split("\n")
-    .filter((l) => !FENCE_LINE.test(l))
-    .map((l) => l.replace(HEADING_LINE, ""));
+    .filter((l) => !FENCE_LINE.test(l));
+  // The section's own title line is not part of its answer.
+  const first = all.findIndex((l) => l.trim() !== "");
+  if (first >= 0 && HEADING_LINE.test(all[first] ?? "")) all.splice(first, 1);
+  const lines = all.map((l) => l.replace(HEADING_LINE, ""));
   const out: string[] = [];
   let words = 0;
   for (const line of lines) {

@@ -27,7 +27,7 @@ const change = (sectionId: "product.overview" | "product.goals", markdown: strin
 describe("buildBrief", () => {
   it("GivenAnOverviewChange_WhenBuilt_ThenOnlyTheIdeaSectionChanges", () => {
     const out = buildBrief(BRIEF, [change("product.overview", "# Overview\n\nA trail log.")]);
-    expect(out).toContain("## Idea\n\nOverview A trail log.");
+    expect(out).toContain("## Idea\n\nA trail log.");
     expect(out).toContain("## Vision\n\nKeep this vision.");
     expect(out).toContain("## Goals and non-goals\n\nOld goals.");
     expect(out).not.toContain("# Overview\n");
@@ -78,6 +78,17 @@ describe("buildBrief", () => {
     return r.markdown;
   };
 
+  it("GivenABulletedSectionWithHeading_WhenBuilt_ThenTheHeadingWordsAreNotInTheAnswer", () => {
+    const out = buildBrief(rendered(), [
+      {
+        sectionId: "architecture.constraints",
+        path: "docs/architecture/constraints.md",
+        markdown: "# Constraints\n\n- Public repo.\n- No secrets.",
+      },
+    ]);
+    expect(parseBrief(out).answers.constraints).toBe("- Public repo. - No secrets.");
+  });
+
   it("GivenAMultiAnswerSection_WhenOneAnswerChanges_ThenTheOtherAnswersStayAndItStillParses", () => {
     const out = buildBrief(rendered(), [
       {
@@ -89,7 +100,7 @@ describe("buildBrief", () => {
     ]);
     const { answers: got, exact } = parseBrief(out);
     expect(exact).toBe(true);
-    expect(got.constraints).toBe("Constraints Public repo. No secrets.");
+    expect(got.constraints).toBe("Public repo. No secrets.");
     expect(got.stack).toBe("TypeScript.");
     expect(got.cloud).toBe("GCP.");
     expect(got.environments).toBe("Dev and prod.");
