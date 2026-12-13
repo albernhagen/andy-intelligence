@@ -14,6 +14,7 @@ import {
   type EventActor,
   type Milestone,
   type MilestoneInterview,
+  type MilestoneInterviewAccept,
   type MilestoneInterviewAnswer,
   type MilestoneInterviewDraft,
   type MilestoneInterviewProposal,
@@ -383,7 +384,8 @@ export class MilestoneInterviews {
     const stored = project.milestoneInterview;
     if (stored?.milestoneId !== milestoneId) return;
     const lease = stored.accept?.leaseUntil;
-    if (lease && Date.parse(lease) > this.now().getTime()) {
+    // AI-893: a queued accept counts too, so start over can't race its callback.
+    if (milestoneAcceptRunning(stored.accept, this.now())) {
       throw new DomainError(
         "not_acceptable",
         "the proposal is being accepted: try again in a few minutes",
@@ -449,4 +451,21 @@ function carried(
   return previous.answers.filter(
     (a) => asked.has(a.question) && !sent.includes(`${a.question}\nAnswer: ${a.answer}`),
   );
+}
+
+/** How long a queued accept counts as running before its callback takes it (AI-893). */
+export const MILESTONE_ACCEPT_QUEUED_MS = 5 * 60_000;
+
+/**
+ * Whether an accept is running now: its lease is live, or it was queued for the background in
+ * the last few minutes and no callback has taken it yet (AI-893).
+ */
+export function milestoneAcceptRunning(
+  accept: MilestoneInterviewAccept | null | undefined,
+  now: Date,
+): boolean {
+  if (!accept) return false;
+  const t = now.getTime();
+  if (accept.leaseUntil && Date.parse(accept.leaseUntil) > t) return true;
+  return !!accept.queuedAt && Date.parse(accept.queuedAt) + MILESTONE_ACCEPT_QUEUED_MS > t;
 }

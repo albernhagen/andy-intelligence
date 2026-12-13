@@ -320,6 +320,15 @@ const count = (n: number, one: "epic" | "ticket") =>
 
 /** What an accept just created, shown where the interview was. */
 function Accepted({ result }: { result: MilestoneInterviewAcceptResult }) {
+  // AI-893: a queued accept returns before its tickets exist; the epics list below has them.
+  if (result.queued) {
+    return (
+      <p role="status" className="rounded-md border border-border bg-background p-2">
+        Accepted. The tickets are created in the background and show in this milestone&apos;s epics
+        below as they land.
+      </p>
+    );
+  }
   const stories = result.epics.reduce((n, e) => n + e.stories.length, 0);
   return (
     <p role="status" className="rounded-md border border-border bg-background p-2">
@@ -350,7 +359,7 @@ function Accepting({
     <div className={PANEL}>
       <p role="status">
         {active
-          ? `Creating the proposal's tickets: ${accepting.created} of ${accepting.total} so far.`
+          ? `Creating the proposal's tickets in the background: ${accepting.created} of ${accepting.total} so far. You can leave this page.`
           : `Accepting stopped part way: ${accepting.created} of ${accepting.total} tickets were created. Accept again to create the rest; none is created twice.`}
       </p>
       {!active && (

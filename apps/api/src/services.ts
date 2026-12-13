@@ -201,6 +201,8 @@ export interface Services extends Required<ToolServices> {
   autopilotDrafts: AutopilotDrafts | null;
   /** AI-758 (ADR-0269): Autopilot on waiting milestone interviews; null without Autopilot. */
   autopilotInterviews: AutopilotInterviews | null;
+  /** AI-893: milestone interview accepts, whose queued callback creates the tickets. */
+  interviewAccepts: MilestoneInterviewAccepts | null;
   /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
   autopilotLog: AutopilotLog;
   /** Task evals (AI-700, ADR-0245); null without their store. */
@@ -884,7 +886,14 @@ export function createServices(raw: AppDeps): Services {
   // AI-758: built below with Autopilot; a new interview draft queues its grace-end check.
   let autopilotInterviews: AutopilotInterviews | null = null;
   const interviewAccepts = milestoneService
-    ? new MilestoneInterviewAccepts(deps.tracker, service, milestoneService, now)
+    ? new MilestoneInterviewAccepts(
+        deps.tracker,
+        service,
+        milestoneService,
+        now,
+        // AI-893: Andy's accept queues its ticket creation and returns; inline without a queue.
+        deps.watchdog?.queue ?? null,
+      )
     : null;
   const milestoneInterview =
     milestoneService && interviewAccepts
@@ -1270,6 +1279,7 @@ export function createServices(raw: AppDeps): Services {
     autopilotTasks,
     autopilotDrafts,
     autopilotInterviews,
+    interviewAccepts,
     autopilotLog,
     configRevert,
     routing,

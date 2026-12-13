@@ -10,10 +10,15 @@ import {
   type MilestoneInterviewProposal,
   type Project,
   type Ticket,
+  type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
-import { interviewSettled, milestoneInterviewProblem } from "./milestone-interview";
+import {
+  interviewSettled,
+  milestoneAcceptRunning,
+  milestoneInterviewProblem,
+} from "./milestone-interview";
 import type { MilestoneService } from "./milestone-service";
 import { sendOn } from "./send-on";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
@@ -36,11 +41,17 @@ import type { TicketService } from "./tickets";
  *
  * Cap (ADR-0028): one accept creates at most `epics × (stories + 1)` tickets (42), the
  * proposal's own limits, checked again here before anything is created.
+ *
+ * In the background (AI-893): with a queue, Andy's `start` only checks the proposal, claims the
+ * accept (`queuedAt`) and queues a callback, then returns; the callback's `finish` creates the
+ * tickets. Andy's part is done at the click, so he never waits for the tickets.
  */
 
 const L = MILESTONE_INTERVIEW_LIMITS;
 /** How long a running accept holds the interview after its last recorded ticket. */
 export const MILESTONE_ACCEPT_LEASE_MS = 2 * 60_000;
+/** How long after an accept starts its callbacks still look again on their own (AI-893). */
+export const MILESTONE_ACCEPT_FOLLOW_MS = 30 * 60_000;
 /** The reason the milestone's change log shows for the epics and the spec. */
 export const MILESTONE_ACCEPT_REASON = "Accepted from the milestone interview";
 
@@ -92,10 +103,15 @@ export function milestoneInterviewAcceptProblem(
   return null;
 }
 
-function log(message: string, fields: Record<string, unknown>) {
-  console.log(
-    JSON.stringify({ severity: "INFO", message, component: "milestone-interview", ...fields }),
-  );
+/** What a queued callback did (AI-893): created the rest, nothing left, or left it alone. */
+export type MilestoneAcceptFinish = "accepted" | "nothing" | "running" | "refused";
+
+function log(
+  message: string,
+  fields: Record<string, unknown>,
+  severity: "INFO" | "WARNING" = "INFO",
+) {
+  console.log(JSON.stringify({ severity, message, component: "milestone-interview", ...fields }));
 }
 
 export class MilestoneInterviewAccepts {
@@ -110,7 +126,115 @@ export class MilestoneInterviewAccepts {
     private readonly tickets: Pick<TicketService, "create" | "move" | "setUpNext">,
     private readonly milestones: Pick<MilestoneService, "list" | "setEpicMilestone" | "update">,
     private readonly now: () => Date = () => new Date(),
+    /** AI-893: where Andy's accept queues its ticket creation; null runs it inline. */
+    private readonly queue: Pick<WatchdogQueue, "scheduleCheck"> | null = null,
   ) {}
+
+  /**
+   * Andy's accept (AI-893): with a queue, checks and claims it, queues the ticket creation and
+   * returns at once (`queued`); without one, or if queueing fails, accepts inline as `accept`.
+   * Refused, with nothing claimed, as `accept` refuses.
+   */
+  async start(
+    projectId: string,
+    milestoneId: string,
+    actor: EventActor,
+  ): Promise<MilestoneInterviewAcceptResult> {
+    if (!this.queue) return this.accept(projectId, milestoneId, actor);
+    requireCan(actor, "start_run", projectId);
+    requireCan(actor, "accept_interview", projectId);
+    if (this.running.has(projectId)) throw running();
+    this.running.add(projectId);
+    try {
+      const { stored, milestone, before } = await this.acceptable(projectId, milestoneId);
+      if (milestoneAcceptRunning(before, this.now())) throw running();
+      const at = this.now().toISOString();
+      const claim: MilestoneInterviewAccept = before
+        ? { ...before, leaseUntil: null, queuedAt: at }
+        : {
+            by: actor,
+            // Equal to `queuedAt` only on a fresh claim: no ticket can exist yet (`resumes`).
+            startedAt: at,
+            leaseUntil: null,
+            queuedAt: at,
+            ticketIds: [],
+            milestoneBefore: { spec: milestone.spec ?? null, settled: milestone.settled ?? null },
+            actionId: null,
+          };
+      await this.claim(projectId, milestoneId, stored, claim, before);
+      try {
+        await this.queue.scheduleCheck({ kind: "interview_accept", projectId, milestoneId, at });
+      } catch (err) {
+        // The click still finishes the job: inline, from the claim just written.
+        log(
+          "milestone accept not queued; accepting inline",
+          { projectId, milestoneId, error: err instanceof Error ? err.message : String(err) },
+          "WARNING",
+        );
+        return await this.acceptOnce(projectId, milestoneId, actor, null);
+      }
+      log("milestone interview accept queued", { projectId, milestoneId });
+      return { epics: [], queued: true };
+    } finally {
+      this.running.delete(projectId);
+    }
+  }
+
+  /**
+   * The queued callback (AI-893): creates the rest of a claimed accept as the actor who
+   * accepted. Nothing to do once the interview is gone; leaves one another worker holds alone; a
+   * refusal (the milestone changed since) is logged and the accept waits for Andy to retry or
+   * start over. Other errors throw, so the queue delivers it again.
+   */
+  async finish(projectId: string, milestoneId: string): Promise<MilestoneAcceptFinish> {
+    const project = await this.tracker.getProject(projectId);
+    const accept =
+      project?.milestoneInterview?.milestoneId === milestoneId
+        ? project.milestoneInterview.accept
+        : null;
+    if (!accept) return "nothing";
+    const lease = accept.leaseUntil ? Date.parse(accept.leaseUntil) : 0;
+    if (this.running.has(projectId) || lease > this.now().getTime()) {
+      // Held: by a live worker, or by a failed attempt that couldn't free its lease. Look again
+      // once it runs out, so a stranded accept still finishes without Andy.
+      await this.requeue(projectId, milestoneId, accept, Math.max(lease, this.now().getTime()));
+      return "running";
+    }
+    this.running.add(projectId);
+    try {
+      await this.acceptOnce(projectId, milestoneId, accept.by, accept.actionId ?? null);
+      return "accepted";
+    } catch (err) {
+      if (err instanceof DomainError) {
+        log("queued milestone accept refused", { projectId, milestoneId, reason: err.message });
+        return "refused";
+      }
+      // The queue retries too; this covers a lease the failed attempt couldn't free.
+      await this.requeue(projectId, milestoneId, accept, this.now().getTime());
+      throw err;
+    } finally {
+      this.running.delete(projectId);
+    }
+  }
+
+  /**
+   * Queues one more callback a lease after `from` (AI-893), while the accept is under
+   * `MILESTONE_ACCEPT_FOLLOW_MS` old: a cap, so a broken accept stops retrying and waits for
+   * Andy's Accept again. Best effort: the queue's own retries still apply.
+   */
+  private async requeue(
+    projectId: string,
+    milestoneId: string,
+    accept: MilestoneInterviewAccept,
+    from: number,
+  ): Promise<void> {
+    if (!this.queue) return;
+    if (Date.parse(accept.startedAt) + MILESTONE_ACCEPT_FOLLOW_MS < this.now().getTime()) return;
+    const at = new Date(from + MILESTONE_ACCEPT_LEASE_MS + 1_000).toISOString();
+    await this.queue
+      .scheduleCheck({ kind: "interview_accept", projectId, milestoneId, at })
+      .catch(() => undefined);
+  }
 
   /**
    * Creates the proposal's epics and stories on `milestoneId` and removes the interview. Owner
@@ -137,12 +261,8 @@ export class MilestoneInterviewAccepts {
     }
   }
 
-  private async acceptOnce(
-    projectId: string,
-    milestoneId: string,
-    actor: EventActor,
-    actionId: string | null,
-  ): Promise<MilestoneInterviewAcceptResult> {
+  /** The stored interview, milestone and any earlier accept, or why it can't be accepted. */
+  private async acceptable(projectId: string, milestoneId: string) {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     const stored = project.milestoneInterview;
@@ -155,25 +275,24 @@ export class MilestoneInterviewAccepts {
       milestoneInterviewProblem(milestone) ??
       milestoneInterviewAcceptProblem(stored.draft?.proposal ?? null);
     if (problem) throw refused(problem);
-    const draft = stored.draft!;
-    const proposal = draft.proposal;
     const before = stored.accept;
     if (before?.leaseUntil && Date.parse(before.leaseUntil) > this.now().getTime()) {
       throw running();
     }
+    return { project, stored, milestone, draft: stored.draft!, before };
+  }
 
-    // The claim: written only if the interview is still the one read above, in one atomic step,
-    // before any ticket is created. The lease keeps a second caller out until this one ends.
-    let accept: MilestoneInterviewAccept = before
-      ? { ...before, leaseUntil: this.leaseUntil() }
-      : {
-          by: actor,
-          startedAt: this.now().toISOString(),
-          leaseUntil: this.leaseUntil(),
-          ticketIds: [],
-          milestoneBefore: { spec: milestone.spec ?? null, settled: milestone.settled ?? null },
-          actionId,
-        };
+  /**
+   * The claim: written only if the interview is still the one read, in one atomic step, before
+   * any ticket is created. Its lease (or `queuedAt`) keeps a second caller out.
+   */
+  private async claim(
+    projectId: string,
+    milestoneId: string,
+    stored: MilestoneInterview,
+    accept: MilestoneInterviewAccept,
+    before: MilestoneInterviewAccept | null,
+  ): Promise<void> {
     const rev = stored.chat.rev;
     await this.write(
       projectId,
@@ -184,6 +303,30 @@ export class MilestoneInterviewAccepts {
         p.milestoneInterview.draft?.runId === stored.draft!.runId &&
         sameAccept(p.milestoneInterview.accept, before),
     );
+  }
+
+  private async acceptOnce(
+    projectId: string,
+    milestoneId: string,
+    actor: EventActor,
+    actionId: string | null,
+  ): Promise<MilestoneInterviewAcceptResult> {
+    const { project, stored, milestone, draft, before } = await this.acceptable(
+      projectId,
+      milestoneId,
+    );
+    const proposal = draft.proposal;
+    let accept: MilestoneInterviewAccept = before
+      ? { ...before, leaseUntil: this.leaseUntil(), queuedAt: null }
+      : {
+          by: actor,
+          startedAt: this.now().toISOString(),
+          leaseUntil: this.leaseUntil(),
+          ticketIds: [],
+          milestoneBefore: { spec: milestone.spec ?? null, settled: milestone.settled ?? null },
+          actionId,
+        };
+    await this.claim(projectId, milestoneId, stored, accept, before);
     const held = (a: MilestoneInterviewAccept) => (p: Project) =>
       p.milestoneInterview?.milestoneId === milestoneId &&
       sameAccept(p.milestoneInterview.accept, a);
@@ -193,13 +336,13 @@ export class MilestoneInterviewAccepts {
         milestoneId,
         proposal,
         accept,
-        before !== null,
+        resumes(before),
         async (next) => {
           await this.write(projectId, { ...stored, accept: next }, held(accept));
           accept = next;
         },
       );
-      const result: MilestoneInterviewAcceptResult = { epics: [] };
+      const result: MilestoneInterviewAcceptResult = { epics: [], queued: false };
       let at = 0;
       for (const e of proposal.epics) {
         const epic = made[at]!;
@@ -386,6 +529,21 @@ function sameAccept(
   return (
     a.startedAt === b.startedAt &&
     a.leaseUntil === b.leaseUntil &&
+    (a.queuedAt ?? null) === (b.queuedAt ?? null) &&
     a.ticketIds.length === b.ticketIds.length
+  );
+}
+
+/**
+ * Whether an earlier attempt may have created a ticket it didn't record, so creating looks for
+ * one first. Not for a fresh queued claim no worker has taken yet (AI-893): that scan reads the
+ * whole project.
+ */
+function resumes(before: MilestoneInterviewAccept | null): boolean {
+  if (!before) return false;
+  return !(
+    before.queuedAt &&
+    before.queuedAt === before.startedAt &&
+    before.ticketIds.length === 0
   );
 }

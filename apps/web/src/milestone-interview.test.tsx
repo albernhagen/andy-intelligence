@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import { DEFAULT_ROUTING, InMemoryChatModel } from "@andy/contracts";
+import { DEFAULT_ROUTING, InMemoryChatModel, InMemoryWatchdogQueue } from "@andy/contracts";
 import { BRIEF_PATH } from "@andy/domain";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 
@@ -51,8 +51,12 @@ const proposal = (title: string, questions: unknown[]) => ({
   ],
 });
 
-async function page(chatModel?: InMemoryChatModel, path = "/p/ai/m/m1") {
-  const harness = renderApp("/", { githubConnected: true, chatModel });
+async function page(
+  chatModel?: InMemoryChatModel,
+  path = "/p/ai/m/m1",
+  watchdogQueue?: InMemoryWatchdogQueue,
+) {
+  const harness = renderApp("/", { githubConnected: true, chatModel, watchdogQueue });
   const created = await harness.tracker.createProject({
     name: "Andy Intelligence",
     key: "AI",
@@ -249,6 +253,35 @@ describe("milestone interview", () => {
     const link = await within(epicTickets).findByRole("link", { name: /Totals query/ });
     expect(link.textContent).toMatch(/^AI-\d+: Totals query$/);
     expect(await within(epicTickets).findByText("Sum the week.")).toBeTruthy();
+  });
+
+  it("GivenATaskQueue_WhenAndyAccepts_ThenItReturnsAtOnce_AndTheTicketsLandInTheBackground", async () => {
+    // AI-893: the accept is queued; the panel shows progress until the callback has run.
+    const model = new InMemoryChatModel({
+      chunks: ["Ready."],
+      usage,
+      toolInput: proposal("Weekly email", []),
+    });
+    const harness = await page(model, "/p/ai/m/m1", new InMemoryWatchdogQueue());
+    const form = await screen.findByRole("form", { name: "Interview with Claude" });
+    await harness.user.click(within(form).getByRole("button", { name: "Start the interview" }));
+    await screen.findByRole("region", { name: "Proposal so far" });
+    await harness.user.click(
+      screen.getByRole("button", { name: "Accept: create 1 epic and 1 ticket" }),
+    );
+
+    expect(
+      await screen.findByText(/Creating the proposal's tickets in the background: 0 of 2/),
+    ).toBeTruthy();
+    expect(await harness.tracker.listTickets("ai")).toHaveLength(0);
+
+    await harness.deliverQueuedAccepts();
+    expect(
+      await screen.findByText(/Accepted\. The tickets are created in the background/),
+    ).toBeTruthy();
+    const tickets = await harness.tracker.listTickets("ai");
+    expect(tickets.map((t) => t.title).sort()).toEqual(["Totals query", "Weekly email"]);
+    expect(await screen.findAllByText(/Weekly email/)).not.toHaveLength(0);
   });
 
   it("GivenAnAcceptStoppedPartWay_ThenThePanelSaysHowFar_AndAcceptAgainFinishes", async () => {
