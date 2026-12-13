@@ -194,8 +194,8 @@ export abstract class RunServiceBase {
   /**
    * AI-847: a build that ended without opening a PR (failed, cancelled, or succeeded with none)
    * releases its ticket's file lease, unless another build of the ticket is in flight (the
-   * watchdog's retry starts before this runs) or the ticket waits in Ready for review: its PR
-   * is still open, and its merge or close releases the lease. Logs, never throws: a lease left
+   * watchdog's retry starts before this runs) or the ticket's PR is still open (it waits in Ready
+   * for review, or a rework runs In progress): its merge or close releases the lease. Logs, never throws: a lease left
    * behind expires (`FILE_LEASE_MAX_AGE_MS`).
    */
   private async releaseLease(run: Run): Promise<void> {
@@ -209,7 +209,12 @@ export abstract class RunServiceBase {
         return;
       }
       const ticket = await this.tracker.getTicket(run.projectId, ticketId);
+      // An open PR keeps the lease whatever the stage: a rework runs In progress with its PR open.
       if (ticket?.stage === "ready_for_review") return;
+      if (ticket) {
+        const events = await this.tracker.listEvents(run.projectId, ticketId);
+        if (events.findLast((e) => e.kind === "pr_linked")?.data.state === "open") return;
+      }
       if (await this.fileLeases.release(run.projectId, ticketId)) {
         log("INFO", "file lease released: build ended without a PR", {
           runId: run.id,

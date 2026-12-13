@@ -163,6 +163,30 @@ describe("RunService file leases (AI-847)", () => {
     expect(await held()).toEqual([[t.key, ["apps/web/board"]]]);
   });
 
+  it("GivenAReworkInProgressWithItsPrOpen_WhenTheReworkBuildFails_ThenItsLeaseIsKept", async () => {
+    const t = await ready("Board", { touches: ["apps/web/board"] });
+    const run = await service.start(projectId, t.id, "build");
+    await service.context(run.id, run.executor!);
+    // The ticket was sent back for rework: In progress, with its earlier PR still open.
+    await tracker.linkPullRequest(
+      projectId,
+      t.id,
+      { number: 7, url: "https://github.com/albernhagen/andy-intelligence/pull/7", state: "open" },
+      "system",
+    );
+    expect((await tracker.getTicket(projectId, t.id))?.stage).toBe("in_progress");
+    vi.spyOn(runs, "listActive").mockResolvedValue([]);
+    await service.report(run.id, run.executor!, {
+      status: "failed",
+      summary: "the checks failed",
+      output: buildOutput,
+      tokensIn: 1000,
+      tokensOut: 200,
+      costUsd: 0.42,
+    });
+    expect(await held()).toEqual([[t.key, ["apps/web/board"]]]);
+  });
+
   it("GivenABuildThatSucceedsWithAPr_WhenItReports_ThenItsLeaseIsKept", async () => {
     const t = await ready("Board", { touches: ["apps/web/board"] });
     const run = await service.start(projectId, t.id, "build");
