@@ -10,7 +10,7 @@ import { dateTime } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
 
 /**
- * The model catalog (AI-477) on Settings → Models, and its prices to confirm in the Inbox. Once a
+ * The model catalog (AI-477) on Settings → Default models, and its prices to confirm in the Inbox. Once a
  * week the model refresh moves each alias (opus, sonnet, haiku, fable) to its family's newest
  * version on its own; a new model's price is copied from the one it replaced until Andy confirms
  * it here. Routes naming a full model id stay pinned.
@@ -50,7 +50,7 @@ export function parsePrice(text: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
-/** The catalog on Settings → Models: each alias's model and price, and when it was last checked. */
+/** The catalog on Settings → Default models: each alias's model and price, and when it was last checked. */
 export function ModelCatalogSection() {
   const catalog = useModelCatalog();
   if (catalog.error)

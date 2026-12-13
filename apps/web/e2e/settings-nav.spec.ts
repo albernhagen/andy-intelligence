@@ -3,7 +3,7 @@ import { test } from "./test";
 
 /**
  * AI-528: Settings stays in the desktop sidebar on every screen: the project's sections (each a
- * deep link by hash), then the pages for all projects. The page itself no longer repeats the
+ * deep link by hash, under "This project" (AI-862), then the pages for all projects. The page itself no longer repeats the
  * section list on a wide screen; a phone keeps its strip.
  */
 test("settings nav: the sidebar's Settings group opens a project section from the board", async ({
@@ -11,7 +11,7 @@ test("settings nav: the sidebar's Settings group opens a project section from th
 }) => {
   await page.goto("/p/ai");
   const settings = page.getByRole("navigation", { name: "Settings" });
-  await expect(settings.getByText("Andy Intelligence project")).toBeVisible();
+  await expect(settings.getByText("This project")).toBeVisible();
   await expect(
     page.locator("aside").getByRole("button", { name: /Andy Intelligence/ }),
   ).toBeVisible();

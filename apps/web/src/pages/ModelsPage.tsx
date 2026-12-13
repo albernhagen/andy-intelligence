@@ -11,7 +11,7 @@ import { useRouting } from "@/lib/queries";
 import { SettingsTabs } from "@/components/SettingsTabs";
 
 /**
- * Settings → Models (AI-243: M9.8; rebuilt on direction A by AI-376): the global routing
+ * Settings → Default models (AI-243: M9.8; rebuilt on direction A by AI-376): the global routing
  * defaults. Since AI-435 (ADR-0175) each project sets its own routing in its settings (Routing);
  * global is only what a project uses until it saves its own, never a ceiling. Four tier cards say
  * what each tier is for and which route runs now; steps pick a tier; providers are switches with
@@ -37,7 +37,7 @@ export function ModelsPage() {
     <section className="flex flex-col gap-4">
       <SettingsTabs />
       <header className="flex flex-col gap-1">
-        <h1 className="text-lg font-semibold">Models</h1>
+        <h1 className="text-lg font-semibold">Default models</h1>
         <p className="text-sm text-muted-foreground">
           Default routing for projects that haven't set their own. Each project sets its routing in
           its settings, under Routing.

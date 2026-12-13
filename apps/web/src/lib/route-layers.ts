@@ -5,7 +5,7 @@ import { ROUTE_LAYER_NAMES, RouteLayer } from "@andy/contracts";
  * ticket panel and the settings pages so every page says the same thing.
  */
 
-/** The four layers in order: one line for Settings → Models and project settings. */
+/** The four layers in order: one line for Settings → Default models and project settings. */
 export const LAYER_ORDER_LINE = `Who sets a ticket's worker, tier and route, first match wins: ${RouteLayer.options
   .map((l) => ROUTE_LAYER_NAMES[l])
   .join(", then ")}.`;

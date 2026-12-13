@@ -8,7 +8,7 @@ import { parseUsd, usd } from "./SpendCaps";
 import { dateTime } from "@/lib/format";
 
 /**
- * The global spend caps (AI-276) on Settings → Models: the ceiling every project's own caps can
+ * The global spend caps (AI-276) on Settings → Default models: the ceiling every project's own caps can
  * only lower. Andy edits them in dollars (whole cents); a save is checked against the caps read,
  * so someone else's save in between is refused. Each save is in the change log below, with
  * Revert. Nothing stored yet means the code defaults.

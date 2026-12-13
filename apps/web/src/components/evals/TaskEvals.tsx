@@ -7,7 +7,7 @@ import { dateTime } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
 
 /**
- * Task evals (AI-700, ADR-0245) on Settings → Models: start a run of the eval cases and read the
+ * Task evals (AI-700, ADR-0245) on Settings → Default models: start a run of the eval cases and read the
  * latest runs. Each case is a past ticket replayed as a real agent task on the subscription; the
  * run stops at the 80% quota reserve. MCP: `task_evals`, `start_task_evals`. AI-701: each case
  * shows its grades (the check that failed, criteria met), and a finished run its verdict against

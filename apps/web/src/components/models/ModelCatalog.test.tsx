@@ -8,7 +8,7 @@ import { ModelPricesToConfirm, parsePrice } from "./ModelCatalog";
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
 stubResizeObserver();
 
-/** AI-477: model versions on Settings → Models and prices to confirm, against the in-process API. */
+/** AI-477: model versions on Settings → Default models and prices to confirm, against the in-process API. */
 
 async function modelsPage(moved: boolean, evalRunId?: string, evalsDown = false) {
   const h = renderApp("/settings/models", {
