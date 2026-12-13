@@ -177,7 +177,8 @@ export function BoardPage() {
     <section className="flex flex-col gap-4 max-sm:gap-2">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 max-sm:gap-x-2">
         {/* Title and work views share one row, as in the approved board mockup (AI-374). */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-1">
+        {/* On a phone this row shrinks beside View and Options, its view tabs scrolling (AI-902). */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:flex-nowrap max-sm:gap-x-1">
           {/* On a phone the bottom bar names the page, so the views take the title's place and
               the first ticket stays near the top. */}
           <h2 className="text-lg font-semibold max-sm:sr-only">Board</h2>
