@@ -17,10 +17,12 @@ export type ShortcutCommand =
   | { kind: "go"; target: GoTarget }
   | { kind: "move"; delta: 1 | -1 }
   | { kind: "help" }
-  | { kind: "new"; what: NewKind };
+  | { kind: "new"; what: NewStart };
 
 /** What the shell's New dialog creates (AI-632 ticket; AI-682 milestone and epic). */
 export type NewKind = "ticket" | "milestone" | "epic";
+/** Where New opens: `any` asks for a description and Claude sorts it (AI-916); a kind skips that. */
+export type NewStart = "any" | NewKind;
 
 export interface Shortcut {
   keys: string;
@@ -39,7 +41,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "Enter", does: "Open the focused ticket; on a focused answer, choose it" },
   { keys: "a", does: "Focus the answer field of the picked ticket" },
   { keys: "1–9", does: "Focus the answer with that key (Enter chooses it)" },
-  { keys: "c", does: "New ticket", command: { kind: "new", what: "ticket" } },
+  { keys: "c", does: "New: describe it, Claude sorts it", command: { kind: "new", what: "any" } },
   { keys: "m", does: "New milestone", command: { kind: "new", what: "milestone" } },
   { keys: "e", does: "New epic", command: { kind: "new", what: "epic" } },
   { keys: "g i", does: "Go to the inbox", command: { kind: "go", target: "inbox" } },
@@ -60,7 +62,7 @@ export const SEQUENCE_MS = 1500;
 
 export type GoTarget = "inbox" | "board" | "plan";
 const GO_KEYS: Record<string, GoTarget> = { i: "inbox", b: "board", r: "plan" };
-const NEW_KEYS: Record<string, NewKind> = { c: "ticket", m: "milestone", e: "epic" };
+const NEW_KEYS: Record<string, NewStart> = { c: "any", m: "milestone", e: "epic" };
 
 /** Typing in a field (or an editable element) never triggers a shortcut. */
 export function isTyping(target: EventTarget | null): boolean {
@@ -139,8 +141,8 @@ function focusInItem(selector: string, index = 0): boolean {
 export interface ShortcutActions {
   go: (target: GoTarget) => void;
   toggleHelp: () => void;
-  /** Opens the New dialog on a ticket (`c`, AI-632), milestone (`m`) or epic (`e`, AI-682). */
-  create?: (what: NewKind) => void;
+  /** Opens New on a description Claude sorts (`c`, AI-916), or a milestone (`m`) or epic (`e`). */
+  create?: (what: NewStart) => void;
   /** True while the `?` list is open: only `?` (and its own Esc) work then. */
   helpOpen?: () => boolean;
 }
