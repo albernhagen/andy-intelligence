@@ -164,6 +164,9 @@ function flatYaml(text: string): Record<string, unknown> | null {
     const m = /^([A-Za-z][\w-]*)\s*:(?:\s+(.*))?$/.exec(raw);
     if (!m?.[1]) return null;
     const value = (m[2] ?? "").trim();
+    const readKey = m[1] === "overrides" || Object.hasOwn(ALLOWED, m[1]);
+    // Inline lists, maps, block scalars, anchors and aliases aren't read: try the next file.
+    if (readKey && /^[[{|>&*!]/.test(value)) return null;
     nestedKey = value === "" || value.startsWith("#") ? m[1] : null;
     out[m[1]] = yamlScalar(value);
   }

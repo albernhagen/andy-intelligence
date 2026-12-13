@@ -126,6 +126,16 @@ describe("prettierOptions reads YAML configs", () => {
       overrides: [{ files: ["*.md"], excludeFiles: [], options: { proseWrap: "always" } }],
     });
   });
+
+  it("GivenAYamlConfigWithInlineOverridesOrOptions_WhenRead_ThenItIsUnreadable", () => {
+    const inline = 'printWidth: 100\noverrides: [{files: "*.md", options: {proseWrap: always}}]\n';
+    expect(prettierOptions(".prettierrc.yaml", inline)).toBeNull();
+    expect(prettierOptions(".prettierrc.yaml", "proseWrap: &wrap always\n")).toBeNull();
+    expect(prettierOptions(".prettierrc.yaml", "proseWrap: |\n  always\n")).toBeNull();
+    expect(prettierOptions(".prettierrc.yaml", "name: [a, b]\nprintWidth: 90\n")).toEqual({
+      printWidth: 90,
+    });
+  });
 });
 
 describe("prettierOptions reads Markdown overrides", () => {
