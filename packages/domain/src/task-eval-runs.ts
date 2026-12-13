@@ -44,6 +44,8 @@ export function evalTicket(c: TaskEvalCase, project: Project, now: Date): Ticket
     touches: c.ticket.touches,
     upNextRank: null,
     upNextAt: null,
+    queuedStep: null,
+    queuedAt: null,
     sentBackReason: null,
     refineAssumptions: [],
     outcome: null,

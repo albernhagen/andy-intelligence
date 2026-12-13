@@ -1,6 +1,6 @@
 ---
 title: Dispatch caps and pause
-status: accepted, amended by 0083, 0085, 0100, 0178, 0248
+status: accepted, amended by 0083, 0085, 0100, 0178, 0248, 0298
 date: 2026-11-09
 amends: 0063 (one run per project), 0028 (run caps)
 ---

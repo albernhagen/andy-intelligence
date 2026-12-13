@@ -13,7 +13,7 @@ import { shouldAsk } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/input";
-import { useStartRun } from "@/lib/queries";
+import { queuedMessage, useStartRun } from "@/lib/queries";
 import {
   useApplyRefineChat,
   useClearRefineChat,
@@ -114,7 +114,11 @@ function RefineTask({ ticket }: { ticket: Ticket }) {
         disabled={start.isPending || start.isSuccess}
         onClick={() => start.mutate({ step: "refine" })}
       >
-        {start.isSuccess ? "Refine task started" : "Start refine task instead"}
+        {start.isSuccess
+          ? queuedMessage(start.data)
+            ? "Refine task queued"
+            : "Refine task started"
+          : "Start refine task instead"}
       </Button>
       {start.error && <QueryError error={start.error} />}
     </>

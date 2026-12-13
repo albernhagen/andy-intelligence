@@ -1,0 +1,127 @@
+// Andy's starts that wait for a free agent task slot (AI-899, ADR-0298).
+import type { EventActor, Run } from "@andy/contracts";
+import { DomainError, SlotFull } from "../errors";
+import { flagForAndy } from "../needs-you-reason";
+import {
+  log,
+  QUEUED_TEXT,
+  type QueuedStart,
+  type StartableStep,
+  type StartOutcome,
+} from "./shared";
+import { RunStarts } from "./start";
+
+/** Queueing Andy's start at a full slot, and starting queued starts when one frees. */
+export abstract class RunQueuedStarts extends RunStarts {
+  /**
+   * Andy's start (web, API, MCP), queued when no slot is free (AI-899, ADR-0298): at the
+   * project's dial or the cap across all projects, the ticket records the step to start, its
+   * Needs-you flag clears (the start is his answer to it), and dispatch starts it first when a
+   * slot frees. Every other refusal is thrown as `request` throws it.
+   */
+  async requestOrQueue(
+    projectId: string,
+    ticketId: string,
+    step: string,
+    actor: EventActor,
+  ): Promise<StartOutcome> {
+    try {
+      return { run: await this.request(projectId, ticketId, step, actor), queued: null };
+    } catch (err) {
+      if (!(err instanceof SlotFull)) throw err;
+      const queued = await this.queueStart(projectId, ticketId, step as StartableStep, actor);
+      return { run: null, queued };
+    }
+  }
+
+  /**
+   * Records a start that waits for a slot (AI-899): the step and when, the flag cleared with its
+   * reason, one comment. A ticket already queued keeps its place in line.
+   */
+  async queueStart(
+    projectId: string,
+    ticketId: string,
+    step: StartableStep,
+    actor: EventActor,
+  ): Promise<QueuedStart> {
+    const ticket = await this.requireTicket(projectId, ticketId);
+    const at =
+      ticket.queuedStep === step && ticket.queuedAt ? ticket.queuedAt : this.now().toISOString();
+    await this.tracker.updateTicket(
+      projectId,
+      ticketId,
+      {
+        fields: {
+          queuedStep: step,
+          queuedAt: at,
+          ...(ticket.needsAttention ? { needsAttention: false, needsYouReason: null } : {}),
+        },
+      },
+      actor,
+    );
+    if (ticket.queuedStep !== step) {
+      await this.tracker
+        .addComment(projectId, ticketId, `${QUEUED_TEXT[step]}.`, "system")
+        .catch((e: unknown) =>
+          log("ERROR", "queued start comment not written", {
+            ticket: ticket.key,
+            error: String(e),
+          }),
+        );
+    }
+    log("INFO", "start queued for a free slot", { ticket: ticket.key, step });
+    return { step, at, message: QUEUED_TEXT[step] };
+  }
+
+  /**
+   * Starts the project's queued starts (AI-899), oldest first, by Andy's start rules, until no
+   * slot is free. A start refused for any other reason leaves the queue and flags the ticket
+   * with that reason, so it never waits silently. Never throws.
+   */
+  async startQueued(projectId: string): Promise<Run | null> {
+    let first: Run | null = null;
+    try {
+      const queued = (await this.tracker.listTickets(projectId, { queued: true }))
+        .flatMap((t) =>
+          t.queuedStep && t.queuedAt ? [{ t, step: t.queuedStep, at: t.queuedAt }] : [],
+        )
+        .sort((a, b) => a.at.localeCompare(b.at));
+      if (queued.length === 0) return null;
+      const busy = new Set((await this.runs.listActive(projectId)).map((r) => r.ticketId));
+      for (const { t: ticket, step } of queued) {
+        if (busy.has(ticket.id)) {
+          // Started some other way meanwhile (auto-build, a second press).
+          await this.clearQueued(ticket);
+          continue;
+        }
+        try {
+          const run = await this.start(projectId, ticket.id, step, undefined, { byOwner: true });
+          first ??= run;
+          log("INFO", "queued start started", { ticket: ticket.key, step, runId: run.id });
+        } catch (err) {
+          if (err instanceof SlotFull) break;
+          const message = err instanceof Error ? err.message : String(err);
+          log("WARNING", "queued start refused", { ticket: ticket.key, step, error: message });
+          await this.clearQueued(ticket);
+          if (err instanceof DomainError && !ticket.needsAttention) {
+            await flagForAndy(
+              this.tracker,
+              ticket,
+              "start_failed",
+              `The queued ${step} task couldn't start: ${message}. Fix what it names, then start it again from the ticket.`,
+              this.now(),
+            ).catch((e: unknown) =>
+              log("ERROR", "queued start flag not written", {
+                ticket: ticket.key,
+                error: String(e),
+              }),
+            );
+          }
+        }
+      }
+    } catch (err) {
+      log("ERROR", "queued starts failed", { projectId, error: String(err) });
+    }
+    return first;
+  }
+}

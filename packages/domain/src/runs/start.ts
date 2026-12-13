@@ -12,7 +12,7 @@ import {
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
 import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
-import { DomainError } from "../errors";
+import { DomainError, SlotFull } from "../errors";
 import { requireCan } from "../permissions";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
 import {
@@ -108,14 +108,13 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", `${ticket.key} already has an agent task in flight`);
     }
     if (active.filter(countsForDial).length >= project.runsAtOnce) {
-      throw new DomainError(
-        "run_limit",
-        `project ${project.key} is at its agent-tasks-at-once dial`,
-        [`limit: ${project.runsAtOnce}`, ...active.map((r) => `agent task ${r.id} (${r.status})`)],
-      );
+      throw new SlotFull(`project ${project.key} is at its agent-tasks-at-once dial`, [
+        `limit: ${project.runsAtOnce}`,
+        ...active.map((r) => `agent task ${r.id} (${r.status})`),
+      ]);
     }
     if (everywhere.length >= cap) {
-      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached", [
+      throw new SlotFull("the cap on agent tasks across all projects is reached", [
         `limit: ${cap}`,
       ]);
     }
@@ -192,7 +191,7 @@ export abstract class RunStarts extends RunTicketChecks {
     }
     if (!won) {
       await this.fail(run.id, "another agent task started at the same time");
-      throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`, [
+      throw new SlotFull(`project ${project.key} has no free agent task slot`, [
         `dial: ${project.runsAtOnce}`,
         `global cap: ${cap}`,
       ]);
@@ -209,7 +208,10 @@ export abstract class RunStarts extends RunTicketChecks {
       throw err;
     }
     if (startable === "build") await this.markInProgress(ticket);
-    else if (ticket.needsAttention) await this.clearStaleFlag(ticket);
+    else {
+      if (ticket.needsAttention) await this.clearStaleFlag(ticket);
+      if (ticket.queuedStep) await this.clearQueued(ticket);
+    }
     return dispatched;
   }
 
