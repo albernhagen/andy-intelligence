@@ -33,6 +33,14 @@ function tally(map: Map<string, number>, key: string, docs: number): void {
   map.set(key, (map.get(key) ?? 0) + docs);
 }
 
+/** A big read's top collections for its line; null under `COLLECTION_DETAIL_MIN_READS`. */
+function collectionsField(
+  reads: number,
+  map: Map<string, number> | undefined,
+): Record<string, number> | null {
+  return reads >= COLLECTION_DETAIL_MIN_READS ? topCollections(map) : null;
+}
+
 /** The biggest `TOP_COLLECTIONS` entries, as a plain object for the JSON line. */
 function topCollections(map: Map<string, number> | undefined): Record<string, number> {
   return Object.fromEntries(
@@ -50,13 +58,14 @@ const open = new AsyncLocalStorage<Meter[]>();
  */
 export function addReads(docs: number, collection = "?"): void {
   const meters = open.getStore() ?? [];
-  for (const m of meters) if (!m.closed) m.reads += docs;
-  const outer = meters[0];
-  if (outer && !outer.closed) {
-    outer.collections ??= new Map();
-    tally(outer.collections, collection, docs);
-    return;
+  for (const m of meters) {
+    if (m.closed) continue;
+    m.reads += docs;
+    m.collections ??= new Map();
+    tally(m.collections, collection, docs);
   }
+  const outer = meters[0];
+  if (outer && !outer.closed) return;
   const origin = outer?.route ? `after ${outer.route}` : "background";
   const entry = background.get(origin) ?? { reads: 0, collections: new Map<string, number>() };
   entry.reads += docs;
@@ -117,11 +126,17 @@ function withMeter<T>(meter: Meter, fn: () => Promise<T>): Promise<T> {
 }
 
 /** Runs `fn` with a meter of its own (nested inside any open one) and returns its reads. */
-export async function measureReads<T>(fn: () => Promise<T>): Promise<{ value: T; reads: number }> {
+export async function measureReads<T>(
+  fn: () => Promise<T>,
+): Promise<{ value: T; reads: number; collections: Record<string, number> | null }> {
   const meter: Meter = { reads: 0 };
   try {
     const value = await withMeter(meter, fn);
-    return { value, reads: meter.reads };
+    return {
+      value,
+      reads: meter.reads,
+      collections: collectionsField(meter.reads, meter.collections),
+    };
   } finally {
     meter.closed = true;
   }
