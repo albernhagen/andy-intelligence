@@ -78,7 +78,7 @@ import {
   projectOnboardingPatch,
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
-import { projectSectionPatch } from "../entities/sections";
+import { projectSectionPatch, type DocsCommit } from "../entities/sections";
 import { projectSystemReviewPatch } from "../entities/system-review";
 import { projectCheckCommandPatch } from "../entities/check-commands";
 
@@ -921,6 +921,12 @@ export interface CodeHost {
    * open PRs. Null when the App isn't installed.
    */
   listOpenPullRequests(fullName: string, headPrefix: string): Promise<ProposedPullRequest[] | null>;
+  /**
+   * Commits files on an existing docs PR branch (AI-740: a later section edit joins the open
+   * docs PR), each its own commit, with the App's identity; a null `content` deletes the file.
+   * False when the App isn't installed. Throws when the branch is missing or the host refuses.
+   */
+  commitDocs(fullName: string, commit: DocsCommit): Promise<boolean>;
   /**
    * Open pull requests into the default branch, any head, newest first (AI-730), from at most the
    * 100 newest open PRs (`complete` false when there are more). Null when the App isn't installed.

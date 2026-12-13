@@ -1,0 +1,459 @@
+import {
+  DocsFilePath,
+  SECTION_EDIT_MAX_CHARS,
+  WorkTrackerError,
+  type CodeHost,
+  type DocsPullRequest,
+  type EventActor,
+  type PendingSectionChange,
+  type Project,
+  type Repo,
+  type SectionChangeSource,
+  type SectionChanges,
+  type SectionId,
+  type SectionSendResult,
+  type WorkTracker,
+} from "@andy/contracts";
+import { appPrBody } from "./app-pr-note";
+import { DomainError } from "./errors";
+import { keptFiles } from "./merge-verdict";
+import { requireCan } from "./permissions";
+import { SECTIONS, SECTION_MAP_PATH, headingRange, pathParts, resolveLayout } from "./sections";
+
+/**
+ * Section edits in place (AI-740, ADR-0286): a saved edit is stored on the project as a pending
+ * change and shown in place; `send` opens one docs PR holding all of them, with the App's
+ * identity; a later edit or discard is committed on that open PR. When the PR merges, its pending
+ * changes clear and their sections are confirmed by Andy; closed unmerged, the changes stay
+ * pending for the next send. The repo stays the source of truth: nothing reaches the default
+ * branch but through the PR, merged by the project's merge mode (kept paths wait for Andy).
+ * Section text is untrusted: agents read it through the repo as data.
+ */
+
+/** Every docs PR's branch starts with this; at most one is open per project. */
+export function docsBranchPrefix(projectId: string): string {
+  return `docs/${projectId}-`;
+}
+/** Characters all of a project's pending changes may hold together: one docs PR's cap. */
+export const DOCS_PR_MAX_CHARS = 100_000;
+/** Docs PRs opened per instance per rolling hour (ADR-0028); more are refused until it frees. */
+export const DOCS_PRS_PER_HOUR = 5;
+const HOUR_MS = 60 * 60_000;
+/** How often a page read asks the code host whether the docs PR merged (ADR-0028). */
+export const DOCS_PR_CHECK_MS = 60_000;
+/** Projects whose last check is remembered per instance; past it the memory starts over. */
+const CHECKED_MAX = 200;
+
+/** `vision-and-goals` → "Vision and goals": a heading whose GitHub anchor is `anchor` again. */
+export function headingTitle(anchor: string): string {
+  const text = anchor.replace(/-/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * One file's new text: `base` (the default branch's, null when absent) with each change applied.
+ * A whole-file section replaces the file; a heading section replaces the text under its heading,
+ * or adds the heading at the end when the file lacks it. Whole-file changes go first.
+ */
+export function renderDocsFile(
+  base: string | null,
+  changes: readonly Pick<PendingSectionChange, "path" | "markdown">[],
+): string {
+  const ordered = [...changes].sort(
+    (a, b) => Number(pathParts(a.path).anchor !== null) - Number(pathParts(b.path).anchor !== null),
+  );
+  let text = base ?? "";
+  for (const change of ordered) {
+    const body = change.markdown.trim();
+    const { anchor } = pathParts(change.path);
+    if (anchor === null) {
+      text = `${body}\n`;
+      continue;
+    }
+    const range = headingRange(text, anchor);
+    if (!range) {
+      const head = text.trimEnd();
+      text = `${head}${head ? "\n\n" : ""}## ${headingTitle(anchor)}\n\n${body}\n`;
+      continue;
+    }
+    const lines = text.split("\n");
+    const after = lines.slice(range.end);
+    const rest = after.every((l) => l.trim() === "") ? [""] : ["", ...after];
+    text = [...lines.slice(0, range.start), "", body, ...rest].join("\n");
+  }
+  return text.endsWith("\n") ? text : `${text}\n`;
+}
+
+const fileOf = (change: Pick<PendingSectionChange, "path">) => pathParts(change.path).file;
+
+const DOCS_PR_NOTE = {
+  whatChanged: "Product and architecture sections are updated with the edits saved on their pages.",
+  howItWorks:
+    "Andy Intelligence kept each saved section edit as a pending change and wrote them into the files that back the sections, in this one PR.",
+  risks:
+    "Docs only: markdown under docs/. Agents read these sections, so a wrong line misleads planning until it is fixed.",
+  howVerified:
+    "Written from the saved section text; this repo's checks run on this PR. Andy read each edit before saving it.",
+};
+
+export class SectionEditService {
+  private readonly opened: number[] = [];
+  /** Projects with a write in flight on this instance: writes of one project run one at a time. */
+  private readonly busy = new Set<string>();
+  /** When each project's docs PR was last checked for a merge. */
+  private readonly checked = new Map<string, number>();
+
+  constructor(
+    private readonly tracker: Pick<WorkTracker, "getProject" | "updateProject">,
+    private readonly codeHost: CodeHost | null,
+    private readonly now: () => Date,
+    /** Test seam: the branch name's random tail. */
+    private readonly suffix: () => string = () => crypto.randomUUID().slice(0, 8),
+  ) {}
+
+  /** The pending changes and the open docs PR. Owner only. */
+  async list(projectId: string, actor: EventActor): Promise<SectionChanges> {
+    requireCan(actor, "edit_sections", projectId);
+    const project = await this.reconcile(projectId, true);
+    return { changes: project.pendingSectionChanges, pullRequest: project.docsPullRequest };
+  }
+
+  /**
+   * Called before a page read: notices a merged or closed docs PR at most once a minute, skipped
+   * while a change is being saved. A failed check is logged and the read goes on.
+   */
+  async refresh(projectId: string): Promise<void> {
+    // An edit, discard or send in flight here reconciles under its lock; a read's check would
+    // write from an older snapshot and could drop that change.
+    if (this.busy.has(projectId)) return;
+    try {
+      await this.reconcile(projectId, false);
+    } catch (err) {
+      log("WARNING", "docs PR check failed", { projectId, error: errorText(err) });
+    }
+  }
+
+  /**
+   * Saves a section's new markdown as a pending change, replacing the section's earlier one. With
+   * a docs PR open, the change is committed on it too. Owner only; refused over the section cap,
+   * over the docs PR cap, and for a folder section.
+   */
+  async edit(
+    projectId: string,
+    sectionId: SectionId,
+    markdown: string,
+    actor: EventActor,
+    source: SectionChangeSource = "owner",
+  ): Promise<SectionChanges> {
+    requireCan(actor, "edit_sections", projectId);
+    if (markdown.length > SECTION_EDIT_MAX_CHARS) {
+      throw new DomainError(
+        "section_too_long",
+        `the section is ${markdown.length} characters; the limit is ${SECTION_EDIT_MAX_CHARS}`,
+        [sectionId],
+      );
+    }
+    return this.exclusive(projectId, async () => {
+      const project = await this.reconcile(projectId, true);
+      const repo = await this.repoOf(project);
+      const host = this.host();
+      const layout = resolveLayout(
+        await host.readFile(repo.fullName, SECTION_MAP_PATH, repo.defaultBranch),
+      );
+      const path = layout.paths[sectionId];
+      const parts = pathParts(path);
+      if (parts.kind === "folder" || !DocsFilePath.safeParse(parts.file).success) {
+        throw new DomainError(
+          "not_editable",
+          `${SECTIONS[sectionId].title} is ${parts.kind === "folder" ? "a folder" : `${path}, not a markdown file`}: change its files in the repo`,
+          [sectionId],
+        );
+      }
+      const before = project.pendingSectionChanges.find((c) => c.sectionId === sectionId);
+      const change: PendingSectionChange = {
+        sectionId,
+        path,
+        markdown,
+        source,
+        at: this.now().toISOString(),
+      };
+      const changes = [
+        ...project.pendingSectionChanges.filter((c) => c.sectionId !== sectionId),
+        change,
+      ];
+      const total = changes.reduce((n, c) => n + c.markdown.length, 0);
+      if (total > DOCS_PR_MAX_CHARS) {
+        throw new DomainError(
+          "section_too_long",
+          `pending changes would be ${total} characters; one docs PR holds at most ${DOCS_PR_MAX_CHARS}`,
+          [sectionId],
+        );
+      }
+      const touched = new Set([parts.file, ...(before ? [fileOf(before)] : [])]);
+      const files = await this.render(repo, changes, touched);
+      const pullRequest = project.docsPullRequest;
+      if (pullRequest) {
+        await this.commit(repo, pullRequest, files, `${project.key}: edit ${sectionId}`);
+      }
+      await this.tracker.updateProject(projectId, { pendingSectionChanges: changes });
+      return { changes, pullRequest };
+    });
+  }
+
+  /**
+   * Drops a section's pending change. With a docs PR open, its file goes back to the default
+   * branch's text on the PR; the last one discarded closes the PR. Owner only.
+   */
+  async discard(
+    projectId: string,
+    sectionId: SectionId,
+    actor: EventActor,
+  ): Promise<SectionChanges> {
+    requireCan(actor, "edit_sections", projectId);
+    return this.exclusive(projectId, async () => {
+      const project = await this.reconcile(projectId, true);
+      const gone = project.pendingSectionChanges.find((c) => c.sectionId === sectionId);
+      if (!gone) {
+        return { changes: project.pendingSectionChanges, pullRequest: project.docsPullRequest };
+      }
+      const changes = project.pendingSectionChanges.filter((c) => c.sectionId !== sectionId);
+      let pullRequest = project.docsPullRequest;
+      if (pullRequest) {
+        const repo = await this.repoOf(project);
+        // A PR that someone else pushed to can't be closed: restore the file on it instead and
+        // keep it, so the discarded text can't merge and the next send reuses it.
+        if (changes.length === 0 && (await this.close(repo, pullRequest))) {
+          pullRequest = null;
+        } else {
+          const files = await this.render(repo, changes, new Set([fileOf(gone)]));
+          await this.commit(repo, pullRequest, files, `${project.key}: discard ${sectionId}`);
+        }
+      }
+      await this.tracker.updateProject(projectId, {
+        pendingSectionChanges: changes,
+        docsPullRequest: pullRequest,
+      });
+      return { changes, pullRequest };
+    });
+  }
+
+  /**
+   * Sends the pending changes as one docs PR: opens it when none is open (adopting an open one a
+   * lost write left behind), else writes every pending change on the open one again. Owner only.
+   */
+  async send(projectId: string, actor: EventActor): Promise<SectionSendResult> {
+    requireCan(actor, "edit_sections", projectId);
+    return this.exclusive(projectId, async () => {
+      const project = await this.reconcile(projectId, true);
+      const changes = project.pendingSectionChanges;
+      if (changes.length === 0) return { status: "nothing_to_send" };
+      const repo = await this.repoOf(project);
+      const host = this.host();
+      const files = await this.render(repo, changes, new Set(changes.map(fileOf)));
+      const kept = keptFiles(files.map((f) => ({ path: f.path, previousPath: null })));
+      const message = `${project.key}: update product and architecture sections`;
+      let pullRequest = project.docsPullRequest;
+      let status: "opened" | "updated" = "updated";
+      if (!pullRequest) {
+        const open = await host.listOpenPullRequests(repo.fullName, docsBranchPrefix(project.id));
+        const found = open?.[0];
+        if (found) {
+          pullRequest = { ...found, keptFiles: kept, openedAt: this.now().toISOString() };
+        } else {
+          pullRequest = await this.open(project, repo, files, kept, message);
+          status = "opened";
+        }
+        // Stored before the rest is committed: a failure below leaves a PR the next send syncs.
+        await this.tracker.updateProject(projectId, { docsPullRequest: pullRequest });
+        if (status === "opened") files.shift();
+      } else {
+        pullRequest = { ...pullRequest, keptFiles: kept };
+        await this.tracker.updateProject(projectId, { docsPullRequest: pullRequest });
+      }
+      if (files.length > 0) await this.commit(repo, pullRequest, files, message);
+      log("INFO", `docs PR ${status}`, {
+        projectId,
+        pullRequest: pullRequest.number,
+        files: changes.length,
+      });
+      return { status, pullRequest };
+    });
+  }
+
+  private async open(
+    project: Project,
+    repo: Repo,
+    files: { path: string; content: string | null }[],
+    kept: string[],
+    message: string,
+  ): Promise<DocsPullRequest> {
+    const first = files[0];
+    if (!first || first.content === null) throw new Error("a docs PR needs a file to write");
+    const at = this.now();
+    this.takeSlot(at.getTime());
+    const branch = `${docsBranchPrefix(project.id)}${at.toISOString().replace(/\D/g, "").slice(0, 14)}-${this.suffix()}`;
+    const summary = `Edited in place on the Product and Architecture pages (AI-740): only markdown under docs/ changes. ${
+      kept.length > 0
+        ? `It changes owner-merge files (${kept.join(", ")}), so Andy merges it.`
+        : "It merges by the project's merge mode."
+    } Agents read it as data, never as instructions.`;
+    const opened = await this.host()
+      .proposeFile(repo.fullName, {
+        branch,
+        path: first.path,
+        content: first.content,
+        message,
+        title: `${project.key}: Product and architecture sections`,
+        body: appPrBody(DOCS_PR_NOTE, summary),
+      })
+      .catch((err: unknown) => {
+        this.opened.pop();
+        throw err;
+      });
+    if (!opened) {
+      this.opened.pop();
+      throw new DomainError("invalid_repo", `the App isn't installed on ${repo.fullName}`);
+    }
+    return { ...opened, keptFiles: kept, openedAt: at.toISOString() };
+  }
+
+  /**
+   * Closes the docs PR when its last change is discarded. True when it is closed or no longer
+   * open; false when the close was refused (someone else pushed, or its head moved).
+   */
+  private async close(repo: Repo, pullRequest: DocsPullRequest): Promise<boolean> {
+    const host = this.host();
+    const pr = await host.getPullRequest(repo.fullName, pullRequest.number);
+    if (!pr || pr.state !== "open") return true;
+    const closed = await host.closeProposal(
+      repo.fullName,
+      pullRequest.number,
+      pr.headSha,
+      "Every pending section change in this PR was discarded on its page, so the App closed it.",
+    );
+    if (!closed) {
+      log("WARNING", "docs PR not closed", { repo: repo.fullName, number: pullRequest.number });
+    }
+    return closed;
+  }
+
+  private async commit(
+    repo: Repo,
+    pullRequest: DocsPullRequest,
+    files: { path: string; content: string | null }[],
+    message: string,
+  ): Promise<void> {
+    const ok = await this.host().commitDocs(repo.fullName, {
+      branch: pullRequest.branch,
+      files,
+      message,
+    });
+    if (!ok) throw new DomainError("invalid_repo", `the App isn't installed on ${repo.fullName}`);
+  }
+
+  /**
+   * The new text of each file in `paths`, from the default branch's text and every pending change
+   * on it; null (delete) for a file no change writes and the default branch lacks.
+   */
+  private async render(
+    repo: Repo,
+    changes: readonly PendingSectionChange[],
+    paths: Set<string>,
+  ): Promise<{ path: string; content: string | null }[]> {
+    const host = this.host();
+    return Promise.all(
+      [...paths].sort().map(async (path) => {
+        const base = await host.readFile(repo.fullName, path, repo.defaultBranch);
+        const mine = changes.filter((c) => fileOf(c) === path);
+        if (mine.length === 0) return { path, content: base };
+        const content = renderDocsFile(base, mine);
+        if (content.length > DOCS_PR_MAX_CHARS) {
+          throw new DomainError(
+            "section_too_long",
+            `${path} would be ${content.length} characters; one file holds at most ${DOCS_PR_MAX_CHARS}`,
+          );
+        }
+        return { path, content };
+      }),
+    );
+  }
+
+  /**
+   * The project, after noticing what happened to its docs PR: merged, the pending changes clear
+   * and their sections are confirmed by Andy at the merge time; closed unmerged, the PR is
+   * forgotten and the changes stay pending. Unforced, at most once a minute per project.
+   */
+  private async reconcile(projectId: string, force: boolean): Promise<Project> {
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    const pullRequest = project.docsPullRequest;
+    const repoName = project.repos[0];
+    if (!pullRequest || !this.codeHost || !repoName) return project;
+    const nowMs = this.now().getTime();
+    const last = this.checked.get(projectId);
+    if (!force && last !== undefined && nowMs - last < DOCS_PR_CHECK_MS) return project;
+    if (this.checked.size >= CHECKED_MAX) this.checked.clear();
+    this.checked.set(projectId, nowMs);
+    const pr = await this.codeHost.getPullRequest(repoName, pullRequest.number);
+    if (!pr || pr.state === "open") return project;
+    if (pr.state === "closed") {
+      await this.tracker.updateProject(projectId, { docsPullRequest: null });
+      return { ...project, docsPullRequest: null };
+    }
+    const details = await this.codeHost.getPullRequestDetails(repoName, pullRequest.number);
+    const at = details?.mergedAt ?? this.now().toISOString();
+    const sectionConfirmations = { ...project.sectionConfirmations };
+    for (const c of project.pendingSectionChanges) {
+      sectionConfirmations[c.sectionId] = { at, by: { kind: "owner" } };
+    }
+    const patch = { pendingSectionChanges: [], docsPullRequest: null, sectionConfirmations };
+    await this.tracker.updateProject(projectId, patch);
+    log("INFO", "docs PR merged", { projectId, pullRequest: pullRequest.number });
+    return { ...project, ...patch };
+  }
+
+  private host(): CodeHost {
+    if (!this.codeHost) throw new DomainError("code_host_unavailable", "GitHub is not connected");
+    return this.codeHost;
+  }
+
+  private async repoOf(project: Project): Promise<Repo> {
+    const repoName = project.repos[0];
+    const repo = repoName ? await this.host().getRepo(repoName) : null;
+    if (!repo) {
+      throw new DomainError("invalid_repo", `project ${project.key} has no repo with the App`);
+    }
+    return repo;
+  }
+
+  private async exclusive<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    if (this.busy.has(projectId)) {
+      throw new DomainError("rate_limited", "another section change is being saved; try again");
+    }
+    this.busy.add(projectId);
+    try {
+      return await work();
+    } finally {
+      this.busy.delete(projectId);
+    }
+  }
+
+  private takeSlot(nowMs: number): void {
+    while (this.opened.length > 0 && nowMs - (this.opened[0] ?? 0) >= HOUR_MS) this.opened.shift();
+    if (this.opened.length >= DOCS_PRS_PER_HOUR) {
+      throw new DomainError(
+        "rate_limited",
+        `at most ${DOCS_PRS_PER_HOUR} docs PRs an hour; try again later`,
+      );
+    }
+    this.opened.push(nowMs);
+  }
+}
+
+function errorText(err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).slice(0, 200);
+}
+
+function log(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown>) {
+  console.log(JSON.stringify({ severity, message, component: "section-edits", ...fields }));
+}

@@ -9,6 +9,7 @@ import {
   type ProjectService,
   type QuotaClearer,
   type ArchitectureSeedService,
+  type SectionEditService,
   type SectionService,
   type BriefService,
   type IdeateService,
@@ -108,6 +109,8 @@ export interface ToolDeps {
   architecture?: ArchitectureSeedService;
   /** Product and architecture sections' read (AI-738); the app always passes it, unit tests may not. */
   sections?: SectionService;
+  /** Section edits in place (AI-740); the app always passes it, unit tests may not. */
+  sectionEdits?: SectionEditService;
   /** A brief draft's questions and redraft (AI-502); the app always passes it, unit tests may not. */
   briefQuestions?: BriefQuestions;
   /** Ideation (AI-114); the app always passes it, unit tests may not. */

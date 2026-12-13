@@ -174,7 +174,7 @@ describe("SectionService.read", () => {
   it("GivenNoMapAndSomeFiles_WhenProductIsRead_ThenEverySectionWithItsPathAndMissingOnesEmpty", async () => {
     const t = await setup();
     t.host.files.set("docs/product/users.md", "Andy only.");
-    const view = await t.service.read(t.project.id, "product");
+    const view = await t.service.read(t.project.id, "product", "user:andy-uid");
     if (!view.readable) throw new Error(view.problem);
     expect(view.layout).toBe("default");
     expect(view.sections.map((s) => s.id)).toEqual(sectionsOf("product"));
@@ -205,7 +205,7 @@ describe("SectionService.read", () => {
     t.host.files.set("docs/architecture/adr/0001-first.md", "x");
     t.host.files.set("docs/architecture/adr/0002-second.md", "y");
     const read = vi.spyOn(t.host, "readFile");
-    const view = await t.service.read(t.project.id, "architecture");
+    const view = await t.service.read(t.project.id, "architecture", "user:andy-uid");
     if (!view.readable) throw new Error(view.problem);
     expect(view.layout).toBe("repo");
     const by = Object.fromEntries(view.sections.map((s) => [s.id, s]));
@@ -225,7 +225,7 @@ describe("SectionService.read", () => {
   it("GivenALongFile_WhenRead_ThenItIsCutAndMarked", async () => {
     const t = await setup();
     t.host.files.set("docs/product/overview.md", "x".repeat(SECTION_MAX_CHARS + 5));
-    const view = await t.service.read(t.project.id, "product");
+    const view = await t.service.read(t.project.id, "product", "user:andy-uid");
     if (!view.readable) throw new Error(view.problem);
     const s = view.sections[0];
     expect(s?.truncated).toBe(true);
@@ -238,19 +238,19 @@ describe("SectionService.read", () => {
     await t.tracker.updateProject(t.project.id, {
       sectionConfirmations: { "product.users": confirmed },
     });
-    const view = await t.service.read(t.project.id, "product");
+    const view = await t.service.read(t.project.id, "product", "user:andy-uid");
     if (!view.readable) throw new Error(view.problem);
     expect(view.sections.find((s) => s.id === "product.users")?.lastConfirmed).toEqual(confirmed);
   });
 
   it("GivenACachedRead_WhenASectionIsConfirmed_ThenTheNextReadShowsItAtOnce", async () => {
     const t = await setup();
-    await t.service.read(t.project.id, "product");
+    await t.service.read(t.project.id, "product", "user:andy-uid");
     const confirmed = { at: T0.toISOString(), by: { kind: "owner" as const } };
     await t.tracker.updateProject(t.project.id, {
       sectionConfirmations: { "product.goals": confirmed },
     });
-    const view = await t.service.read(t.project.id, "product");
+    const view = await t.service.read(t.project.id, "product", "user:andy-uid");
     if (!view.readable) throw new Error(view.problem);
     expect(view.sections.find((s) => s.id === "product.goals")?.lastConfirmed).toEqual(confirmed);
   });
@@ -259,35 +259,41 @@ describe("SectionService.read", () => {
     const t = await setup();
     vi.spyOn(console, "log").mockImplementation(() => {});
     const read = vi.spyOn(t.host, "readFile").mockRejectedValueOnce(new Error("rate limited"));
-    expect(await t.service.read(t.project.id, "product")).toMatchObject({ readable: false });
+    expect(await t.service.read(t.project.id, "product", "user:andy-uid")).toMatchObject({
+      readable: false,
+    });
     read.mockRestore();
-    expect(await t.service.read(t.project.id, "product")).toMatchObject({ readable: true });
+    expect(await t.service.read(t.project.id, "product", "user:andy-uid")).toMatchObject({
+      readable: true,
+    });
   });
 
   it("GivenARecentRead_WhenReadAgain_ThenTheCodeHostIsNotCalledUntilTheCacheExpires", async () => {
     const t = await setup();
     const read = vi.spyOn(t.host, "readFile");
-    await t.service.read(t.project.id, "product");
+    await t.service.read(t.project.id, "product", "user:andy-uid");
     const calls = read.mock.calls.length;
-    await t.service.read(t.project.id, "product");
+    await t.service.read(t.project.id, "product", "user:andy-uid");
     expect(read.mock.calls.length).toBe(calls);
     t.tick(SECTIONS_CACHE_MS);
-    await t.service.read(t.project.id, "product");
+    await t.service.read(t.project.id, "product", "user:andy-uid");
     expect(read.mock.calls.length).toBe(calls * 2);
   });
 
   it("GivenNoRepoOrNoCodeHostOrAFailingHost_WhenRead_ThenUnreadableWithTheReason", async () => {
     const t = await setup([]);
-    expect(await t.service.read(t.project.id, "product")).toEqual({
+    expect(await t.service.read(t.project.id, "product", "user:andy-uid")).toEqual({
       readable: false,
       problem: "project TRL has no repo",
     });
     const none = new SectionService(t.tracker, null, () => T0);
-    expect(await none.read(t.project.id, "product")).toMatchObject({ readable: false });
+    expect(await none.read(t.project.id, "product", "user:andy-uid")).toMatchObject({
+      readable: false,
+    });
     const u = await setup();
     vi.spyOn(u.host, "readFile").mockRejectedValue(new Error("boom"));
     vi.spyOn(console, "log").mockImplementation(() => {});
-    expect(await u.service.read(u.project.id, "product")).toMatchObject({
+    expect(await u.service.read(u.project.id, "product", "user:andy-uid")).toMatchObject({
       readable: false,
       problem: expect.stringContaining("boom"),
     });
@@ -295,6 +301,6 @@ describe("SectionService.read", () => {
 
   it("GivenAnUnknownProject_WhenRead_ThenNotFound", async () => {
     const t = await setup();
-    await expect(t.service.read("nope", "product")).rejects.toThrow("not found");
+    await expect(t.service.read("nope", "product", "user:andy-uid")).rejects.toThrow("not found");
   });
 });

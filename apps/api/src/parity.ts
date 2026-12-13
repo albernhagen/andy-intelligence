@@ -79,6 +79,22 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["read_sections"],
   },
   {
+    action:
+      "Product and architecture sections: edit in place, list, discard, send as a docs PR (AI-740)",
+    routes: [
+      `GET ${P}/section-changes`,
+      `PUT ${P}/section-changes/:sectionId`,
+      `DELETE ${P}/section-changes/:sectionId`,
+      `POST ${P}/section-changes/send`,
+    ],
+    tools: [
+      "list_section_changes",
+      "edit_section",
+      "discard_section_change",
+      "send_section_changes",
+    ],
+  },
+  {
     action: "Project plan: submit, read, decide",
     routes: [
       `POST ${P}/plan`,
