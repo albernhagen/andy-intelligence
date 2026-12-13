@@ -4,4 +4,6 @@ Claude reads a project's board as the web shows it: every stage's lane in workfl
 
 **How to use:** MCP `board` with `project`, optional `stage` for one lane, `archived: true` to include archived tickets and the Cancelled lane.
 
+**Up next:** MCP `set_up_next` with `ticket` and `upNext` moves a Backlog ticket from Ideas to Up next (`true`) or back (`false`), as the web does: entering starts refine when the project's auto-refine is on, leaving withdraws open questions. Andy only.
+
 **Moving a ticket:** MCP `move_ticket` with `ticket` and `to`. Forward is one stage at a time (Backlog → Ready needs the Ready checklist); back is any earlier stage in one call (into Ready only with the Ready checklist; out of Verifying only to In progress), and a ticket moved back to Backlog lands in Ideas. Refused, with the reason: skipping forward, moving out of Done or Cancelled (Andy, in the web app), and moving back while an agent task or an open PR is on the ticket (ADR-0163).

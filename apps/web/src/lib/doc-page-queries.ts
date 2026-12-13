@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import type { SectionPage } from "@andy/contracts";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { SectionId, SectionPage } from "@andy/contracts";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 
@@ -37,4 +37,44 @@ export function fileUrl(repo: string, branch: string, path: string): string {
   const folder = path.endsWith("/");
   const segments = path.replace(/\/$/, "").split("/").map(encodeURIComponent).join("/");
   return `https://github.com/${repo}/${folder ? "tree" : "blob"}/${encodeURIComponent(branch)}/${segments}`;
+}
+
+/**
+ * Section edits in place (AI-740): save as a pending change, discard it, send all as one docs PR.
+ * MCP `edit_section`, `discard_section_change` and `send_section_changes` reach the same. Each
+ * refreshes the page's sections, which carry the pending changes and the docs PR.
+ */
+export function useSectionChanges(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: ["sections", projectId] });
+  const save = useMutation({
+    mutationFn: async ({ sectionId, markdown }: { sectionId: SectionId; markdown: string }) =>
+      unwrap(
+        await api.PUT("/api/projects/{projectId}/section-changes/{sectionId}", {
+          params: { path: { projectId, sectionId } },
+          body: { markdown },
+        }),
+      ),
+    onSuccess,
+  });
+  const discard = useMutation({
+    mutationFn: async (sectionId: SectionId) =>
+      unwrap(
+        await api.DELETE("/api/projects/{projectId}/section-changes/{sectionId}", {
+          params: { path: { projectId, sectionId } },
+        }),
+      ),
+    onSuccess,
+  });
+  const send = useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/section-changes/send", {
+          params: { path: { projectId } },
+        }),
+      ),
+    onSuccess,
+  });
+  return { save, discard, send };
 }

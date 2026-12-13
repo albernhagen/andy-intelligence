@@ -1,5 +1,13 @@
-import { Link, useParams } from "@tanstack/react-router";
-import type { SectionConfirmation, SectionEntry, SectionView } from "@andy/contracts";
+import { useState } from "react";
+import { useParams } from "@tanstack/react-router";
+import {
+  SECTION_EDIT_MAX_CHARS,
+  type DocsPullRequest,
+  type SectionConfirmation,
+  type SectionEntry,
+  type SectionView,
+} from "@andy/contracts";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
@@ -12,9 +20,10 @@ import {
   type OutlineGroup,
 } from "@/components/ReadingLayout";
 import { QueryError } from "@/components/Status";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { fileUrl, sectionUrl, useSections } from "@/lib/doc-page-queries";
+import { fileUrl, sectionUrl, useSectionChanges, useSections } from "@/lib/doc-page-queries";
 import { dateOnly } from "@/lib/format";
 import { showsError } from "@/lib/live";
 import { DOC_COPY, DOC_PAGES, EMPTY_PROMPT, type DocPageKey } from "@/lib/product-pages";
@@ -25,8 +34,10 @@ import { DOC_COPY, DOC_PAGES, EMPTY_PROMPT, type DocPageKey } from "@/lib/produc
  * repo on its default branch (AI-738, ADR-0272: the repo is the truth), on the reading layout.
  * The sections agents read come first and the outline names them. Each section links its file
  * and says when it was last confirmed; an empty one says what will fill it; a folder lists its
- * files. Read only: AI-740 edits in place; until then the brief's sections link the Brief page's
- * editor, linked once from the first. Section text is repo content: rendered through the shared safe markdown renderer.
+ * files. AI-740: a file or heading section is edited in place; the saved text shows marked
+ * pending, with Discard, until its docs PR merges; the page bar sends the pending changes as one
+ * PR or links the open one. Section text is repo content: rendered through the shared safe
+ * markdown renderer.
  */
 export function ProductPage() {
   return <DocPage page="product" />;
@@ -90,11 +101,16 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
           {DOC_COPY.mapIgnored(mapProblem)}
         </p>
       )}
+      <ChangesBar
+        projectId={projectId}
+        pending={read.data.sections.filter((s) => s.pending).length}
+        pullRequest={read.data.pullRequest}
+      />
       {sections.map((s) => (
-        <DocSection
+        <EditableSection
           key={s.id}
-          id={sectionAnchor(s)}
-          title={s.title}
+          projectId={projectId}
+          section={s}
           meta={
             <SectionMeta
               section={s}
@@ -102,16 +118,176 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
               branch={defaultBranch}
             />
           }
-          actions={
-            page === "product" && s.id === "product.overview" ? (
-              <EditBriefLink projectId={projectId} />
-            ) : null
-          }
-        >
-          <SectionBody projectId={projectId} section={s} fileHref={fileHref} />
-        </DocSection>
+          fileHref={fileHref}
+        />
       ))}
     </ReadingLayout>
+  );
+}
+
+/**
+ * The page's pending changes (AI-740): how many, and Send while no docs PR is open; else the open
+ * PR's link and who merges it (Andy, when it changes a kept path).
+ */
+function ChangesBar({
+  projectId,
+  pending,
+  pullRequest,
+}: {
+  projectId: string;
+  pending: number;
+  pullRequest: DocsPullRequest | null;
+}) {
+  const { send } = useSectionChanges(projectId);
+  if (pending === 0 && !pullRequest) return null;
+  const href = pullRequest ? safeUrl(pullRequest.url) : null;
+  return (
+    <div
+      role="status"
+      aria-label={DOC_COPY.changesLabel}
+      className="space-y-2 rounded-md bg-attention/15 px-3 py-2 text-sm text-attention"
+    >
+      {pullRequest ? (
+        <p>
+          {DOC_COPY.inPullRequest(pending)}{" "}
+          {href ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2"
+            >
+              PR #{pullRequest.number}
+            </a>
+          ) : (
+            `PR #${pullRequest.number}`
+          )}
+          .{" "}
+          {pullRequest.keptFiles.length > 0
+            ? DOC_COPY.keptMerge(pullRequest.keptFiles)
+            : DOC_COPY.modeMerge}
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>{DOC_COPY.notSent(pending)}</p>
+          <Button
+            type="button"
+            size="sm"
+            className="ml-auto h-11 sm:h-8"
+            disabled={send.isPending}
+            onClick={() => send.mutate()}
+          >
+            {DOC_COPY.send}
+          </Button>
+        </div>
+      )}
+      {send.error && <QueryError error={send.error} />}
+    </div>
+  );
+}
+
+/** One section with Edit, and its pending change marked with Discard (AI-740). */
+function EditableSection({
+  projectId,
+  section: s,
+  meta,
+  fileHref,
+}: {
+  projectId: string;
+  section: SectionView;
+  meta: React.ReactNode;
+  fileHref: (path: string) => string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const { discard } = useSectionChanges(projectId);
+  // A folder is a list of files, and a cut text can't be saved whole: both are edited in the repo.
+  const editable = s.kind !== "folder" && (!s.truncated || s.pending !== null);
+  return (
+    <DocSection
+      id={sectionAnchor(s)}
+      title={s.title}
+      meta={meta}
+      actions={
+        <>
+          {s.pending && <Badge variant="attention">{DOC_COPY.pendingMark}</Badge>}
+          {s.pending && !editing && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 sm:h-8"
+              disabled={discard.isPending}
+              onClick={() => discard.mutate(s.id)}
+            >
+              {DOC_COPY.discard}
+            </Button>
+          )}
+          {editable && !editing && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 sm:h-8"
+              onClick={() => setEditing(true)}
+            >
+              {DOC_COPY.edit}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {discard.error && <QueryError error={discard.error} />}
+      {editing ? (
+        <SectionEditor projectId={projectId} section={s} onClose={() => setEditing(false)} />
+      ) : (
+        <SectionBody projectId={projectId} section={s} fileHref={fileHref} />
+      )}
+    </DocSection>
+  );
+}
+
+/** The section's markdown in an editor; Save stores it as a pending change. */
+function SectionEditor({
+  projectId,
+  section: s,
+  onClose,
+}: {
+  projectId: string;
+  section: SectionView;
+  onClose: () => void;
+}) {
+  const { save } = useSectionChanges(projectId);
+  const [text, setText] = useState(s.pending?.markdown ?? s.markdown ?? "");
+  const over = text.length > SECTION_EDIT_MAX_CHARS;
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate({ sectionId: s.id, markdown: text }, { onSuccess: onClose });
+      }}
+    >
+      <MarkdownTextarea
+        autoGrow
+        aria-label={`${s.title} markdown`}
+        value={text}
+        rows={6}
+        className="text-base sm:text-sm"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <p className={over ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+        {DOC_COPY.chars(text.length, SECTION_EDIT_MAX_CHARS)}
+      </p>
+      {save.error && <QueryError error={save.error} />}
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" className="h-11 sm:h-9" disabled={save.isPending || over}>
+          {DOC_COPY.save}
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -139,6 +315,12 @@ function SectionBody({
       {s.entries ? DOC_COPY.cutFolder(s.entries.length) : DOC_COPY.cut}
     </p>
   );
+  if (s.pending)
+    return (
+      <FoldableText id={foldId}>
+        <Markdown>{s.pending.markdown}</Markdown>
+      </FoldableText>
+    );
   if (s.state === "missing" || (s.markdown === null && !s.entries?.length))
     return (
       <p className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
@@ -264,16 +446,5 @@ function Confirmed({ confirmation: { at, by } }: { confirmation: SectionConfirma
         `PR #${by.number}`
       )}
     </>
-  );
-}
-
-/** Until AI-740 edits sections in place, the brief's sections are edited on the Brief page. */
-function EditBriefLink({ projectId }: { projectId: string }) {
-  return (
-    <Button asChild variant="outline" size="sm" className="h-11 sm:h-8">
-      <Link to="/p/$projectId/product/brief" params={{ projectId }}>
-        {DOC_COPY.editBrief}
-      </Link>
-    </Button>
   );
 }

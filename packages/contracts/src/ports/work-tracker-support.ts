@@ -75,6 +75,8 @@ export function buildProject(input: NewProject): Project {
     refineChat: null,
     setupMarks: {},
     sectionConfirmations: {},
+    pendingSectionChanges: [],
+    docsPullRequest: null,
     logoUpdatedAt: null,
   };
 }

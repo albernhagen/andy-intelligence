@@ -19,6 +19,7 @@ const section = (
   entries: null,
   truncated: false,
   lastConfirmed: null,
+  pending: null,
   ...s,
 });
 
@@ -133,6 +134,7 @@ const view = (page: "product" | "architecture", sections: SectionView[]): Sectio
   layout: "repo",
   mapProblem: null,
   sections,
+  pullRequest: null,
 });
 
 export async function mockDocPages(page: Page) {

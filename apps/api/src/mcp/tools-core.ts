@@ -89,6 +89,11 @@ const MoveInput = {
   to: Stage.describe("Target stage: the next one forward, or any earlier one."),
 };
 
+const UpNextInput = {
+  ticket: TicketKey.describe('Ticket key, e.g. "AI-42". Must be in Backlog.'),
+  upNext: z.boolean().describe("true: Ideas to Up next. false: Up next back to Ideas."),
+};
+
 export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): void {
   const { tracker, service } = deps;
 
@@ -280,6 +285,26 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     },
     ({ ticket, to }) =>
       run(async () => ({ ticket: summary(await service.moveBySession(ticket, to, deps.actor)) })),
+  );
+
+  server.registerTool(
+    "set_up_next",
+    {
+      description:
+        "Moves a Backlog ticket from Ideas to Up next (`upNext: true`), or back to Ideas (`upNext: false`), as the web's Up next action does. Entering Up next starts refine on its own if the project's auto-refine is on. Leaving withdraws the ticket's open questions. Andy only. Refused when the ticket isn't in Backlog. To reorder within Up next use `reorder_ticket`.",
+      inputSchema: UpNextInput,
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    ({ ticket, upNext }) =>
+      run(async () => {
+        const found = await service.findByKey(ticket);
+        requireCan(deps.actor, "set_up_next", found.projectId);
+        return {
+          ticket: summary(
+            await service.setUpNext(found.projectId, found.id, { upNext }, deps.actor),
+          ),
+        };
+      }),
   );
 
   server.registerTool(

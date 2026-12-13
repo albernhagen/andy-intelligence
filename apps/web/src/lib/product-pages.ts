@@ -40,7 +40,18 @@ export const DOC_PAGES: Readonly<Record<DocPageKey, DocPage>> = {
 /** The pages' other words, here so a rename stays in this file. */
 export const DOC_COPY = {
   restOfPage: "Rest of the page",
-  editBrief: "Edit brief",
+  edit: "Edit",
+  save: "Save",
+  discard: "Discard",
+  send: "Send as one PR",
+  pendingMark: "Pending",
+  changesLabel: "Pending changes",
+  chars: (n: number, max: number) => `${n.toLocaleString()} of ${max.toLocaleString()} characters`,
+  notSent: (n: number) => `${n} pending ${n === 1 ? "change" : "changes"}, not sent yet.`,
+  inPullRequest: (n: number) => `${n} pending ${n === 1 ? "change is" : "changes are"} in`,
+  modeMerge: "It merges by the project's merge mode.",
+  keptMerge: (files: readonly string[]) =>
+    `It changes owner-merge files (${files.join(", ")}), so Andy merges it.`,
   emptyMark: "Empty",
   notConfirmed: "not confirmed yet",
   cut: "Cut at the read limit: the file has the rest.",
