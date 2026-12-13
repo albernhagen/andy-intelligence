@@ -29,7 +29,7 @@ export function StepTiers({
 }) {
   return (
     <section aria-label="Steps" className="flex flex-col gap-2">
-      <h2 className="font-medium">Steps</h2>
+      <h2 className="heading-section">Steps</h2>
       <ul className="divide-y divide-border rounded-lg border border-border bg-raised">
         {STEP_GROUPS.map((group) => {
           const label = STEP_GROUP_LABELS[group];

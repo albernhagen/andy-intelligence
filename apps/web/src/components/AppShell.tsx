@@ -55,7 +55,7 @@ import { useIsPhone } from "@/lib/use-phone";
 import { KeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import { KeyTile, ProjectMark } from "@/components/ProjectMark";
 import { cn } from "@/lib/utils";
-import { Brand, LogoMark } from "@/components/Logo";
+import { LogoMark } from "@/components/Logo";
 import { WriteProgress } from "@/components/WriteProgress";
 import { NewButton, NewDialog } from "@/components/NewDialog";
 
@@ -209,7 +209,7 @@ function Sidebar(props: {
   const inboxCount = waitingInScope(counts, scope);
   return (
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted px-2 py-3">
-      <Brand className="mb-2 h-8 px-2" />
+      {/* AI-862: no brand row; the picker names the project once, with its mark. */}
       <ProjectPicker scope={scope} section={section ?? "inbox"} wide />
       <NewButton className="mx-2 mt-2" onClick={openNewTicket} />
       <nav aria-label="Main" aria-busy={!counts} className="mt-2 flex flex-col gap-0.5">
@@ -264,7 +264,6 @@ function saveSettingsOpen(open: boolean): void {
 function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavItem[] }) {
   const { scope, pathname, settings } = props;
   const hash = useRouterState({ select: (s) => s.location.hash });
-  const projects = useProjects();
   const onSettings = isSettingsPath(pathname);
   const [open, setOpen] = useState(loadSettingsOpen);
   const listId = useId();
@@ -276,7 +275,6 @@ function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavIte
     saveSettingsOpen(!open);
   };
   const projectId = scope.kind === "project" ? scope.projectId : null;
-  const project = projectId ? projects.data?.find((p) => p.id === projectId) : undefined;
   const onProjectSettings =
     projectId !== null && pathname.replace(/\/$/, "") === projectSettingsPath(projectId);
   const currentSection = onProjectSettings ? projectSettingsSection(hash) : null;
@@ -285,25 +283,27 @@ function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavIte
     ?.deviations;
   const global = settings.filter((l) => l.to.startsWith("/settings/"));
   return (
-    <nav aria-label="Settings" className="flex flex-col gap-0.5">
+    // AI-862: a rule sets Settings apart from the main links; its links sit nested under it.
+    <nav aria-label="Settings" className="mt-3 flex flex-col gap-0.5 border-t border-border pt-3">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={listId}
         onClick={toggle}
-        className="flex items-center justify-between rounded-md px-2 pt-4 pb-1 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
-        Settings
+        <Settings aria-hidden className="size-4" />
+        <span className="flex-1 text-left">Settings</span>
         <ChevronDown
           aria-hidden
           className={cn("size-3.5 transition-transform", !open && "-rotate-90")}
         />
       </button>
       {open && (
-        <div id={listId} className="flex flex-col gap-0.5">
+        <div id={listId} className="ml-4 flex flex-col gap-0.5 border-l border-border pl-2">
           {projectId && (
             <>
-              <SubGroupLabel>{project ? `${project.name} project` : "This project"}</SubGroupLabel>
+              <SubGroupLabel first>This project</SubGroupLabel>
               {PROJECT_SETTINGS_SECTIONS.map((s) => (
                 <SideLink
                   key={s.id}
@@ -313,6 +313,7 @@ function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavIte
                     current: s.id === currentSection,
                   }}
                   hash={s.id}
+                  nested
                   {...(s.id === "baseline" && deviations
                     ? { count: deviations, countLabel: deviationLabel(deviations) }
                     : {})}
@@ -322,7 +323,7 @@ function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavIte
             </>
           )}
           {global.map((l) => (
-            <SideLink key={l.to} item={l} />
+            <SideLink key={l.to} item={l} nested />
           ))}
         </div>
       )}
@@ -330,12 +331,13 @@ function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavIte
   );
 }
 
-/** A small heading inside a sidebar group: whose settings the links below are. */
-function SubGroupLabel({ children }: { children: ReactNode }) {
+/**
+ * A heading inside the Settings group: whose settings the links below are. Sentence case in the
+ * body colour so it reads as a heading, not as faint small caps (AI-862).
+ */
+function SubGroupLabel({ children, first }: { children: ReactNode; first?: boolean }) {
   return (
-    <p className="truncate px-2 pt-2 pb-0.5 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-      {children}
-    </p>
+    <p className={cn("heading-group truncate px-2 pb-0.5", first ? "pt-1" : "pt-3")}>{children}</p>
   );
 }
 
@@ -346,8 +348,11 @@ function SideLink({
   countLabel,
   mark,
   hash,
+  nested,
 }: {
   item: NavItem;
+  /** A settings link under a group heading: a shorter, smaller row (AI-862). */
+  nested?: boolean;
   /** A section on the page (AI-528: project settings), so the link opens it. */
   hash?: string;
   count?: number | null;
@@ -366,7 +371,8 @@ function SideLink({
       aria-current={item.current ? "page" : undefined}
       aria-label={count ? `${item.label} ${countLabel ?? waitingLabel(count)}` : undefined}
       className={cn(
-        "flex h-8 items-center justify-between gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+        "flex items-center justify-between gap-2 rounded-md px-2 text-muted-foreground hover:bg-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+        nested ? "h-7 text-sm" : "h-8 text-sm font-medium",
         item.current && "bg-raised text-foreground ring-1 ring-border",
       )}
     >

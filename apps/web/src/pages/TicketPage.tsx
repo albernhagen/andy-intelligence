@@ -542,7 +542,7 @@ function Outcome({ ticket: t }: { ticket: Ticket }) {
   const outcome = useTicketSave(t, "Outcome");
   return (
     <section aria-label="Outcome" className="space-y-1">
-      <h3 className="text-sm font-medium">Outcome</h3>
+      <h3 className="heading-section">Outcome</h3>
       <InlineText
         label="Outcome"
         placeholder="What is true when this epic is done?"
@@ -567,7 +567,7 @@ function Rail({ ticket: t }: { ticket: Ticket }) {
 
   return (
     <aside aria-label="Details" className="min-w-0 space-y-4">
-      <h3 className="text-sm font-medium">Details</h3>
+      <h3 className="heading-section">Details</h3>
       <SelectField
         ticket={t}
         label="Type"
@@ -882,7 +882,7 @@ function Questions({ ticket }: { ticket: Ticket }) {
   const shown = showWithdrawn ? closed : closed.filter((q) => q.status !== "withdrawn");
   return (
     <section aria-label="Questions" className="space-y-2">
-      <h3 className="text-sm font-medium">Questions</h3>
+      <h3 className="heading-section">Questions</h3>
       {questions.isPending && <Loading />}
       {shown.map((q) => (
         <QuestionCard key={q.id} question={q} />
@@ -917,7 +917,7 @@ function Assumptions({ ticket }: { ticket: Ticket }) {
   if (ticket.refineAssumptions.length === 0) return null;
   return (
     <section aria-label="Assumptions" className="space-y-2">
-      <h3 className="text-sm font-medium">Assumptions</h3>
+      <h3 className="heading-section">Assumptions</h3>
       {promote.error && <QueryError error={promote.error} />}
       {accept.error && <QueryError error={accept.error} />}
       <ul className="space-y-2">

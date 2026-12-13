@@ -185,7 +185,7 @@ export function InboxPage() {
   );
 
   const heading = (
-    <h2 className="text-md font-medium">
+    <h2 className="heading-section">
       Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
     </h2>
   );
@@ -229,7 +229,7 @@ export function InboxPage() {
             n === 0 && group !== "decide" ? null : (
               <section key={group} aria-label={n > 0 ? title : undefined} className="space-y-1">
                 {n > 0 && (
-                  <h3 className="px-2 text-xs font-medium text-muted-foreground">
+                  <h3 className="px-2 heading-group">
                     {title} <span className="tabular-nums">{n}</span>
                   </h3>
                 )}

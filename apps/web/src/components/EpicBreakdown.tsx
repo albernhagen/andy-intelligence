@@ -260,7 +260,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
       aria-label="Breakdown"
       className="scroll-mt-16 space-y-2 rounded-md border border-border p-3"
     >
-      <h3 className="text-sm font-medium">Breakdown</h3>
+      <h3 className="heading-section">Breakdown</h3>
       {body}
     </section>
   );

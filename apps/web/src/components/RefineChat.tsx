@@ -55,7 +55,7 @@ export function RefineChat({ ticket }: { ticket: Ticket }) {
   if (data.problem && !data.chat) return null;
   return (
     <section id={REFINE_CHAT_ID} aria-label="Refine with Claude" className="space-y-2 scroll-mt-4">
-      <h3 className="text-sm font-medium">Refine with Claude</h3>
+      <h3 className="heading-section">Refine with Claude</h3>
       {data.busyWith ? (
         <div className={NOTE}>
           <p>

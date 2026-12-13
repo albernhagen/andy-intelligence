@@ -10,7 +10,7 @@ export function ScoreReasons({ ticket: t }: { ticket: Ticket }) {
   if (rows.length === 0) return null;
   return (
     <section aria-label="Start score" className="space-y-2">
-      <h3 className="text-sm font-medium">
+      <h3 className="heading-section">
         Start score <span className="font-normal text-muted-foreground">{startScore(t)}</span>
       </h3>
       <dl className="space-y-1 text-sm">

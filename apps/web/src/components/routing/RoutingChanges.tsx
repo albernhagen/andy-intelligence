@@ -16,7 +16,7 @@ export function RoutingChanges({ onReverted }: { onReverted: () => void }) {
   const revert = useRevertRoutingChange();
   return (
     <section aria-label="Global changes" className="space-y-2">
-      <h3 className="text-sm font-medium">Changes</h3>
+      <h3 className="heading-section">Changes</h3>
       {changes.isError && (
         <QueryError
           error={changes.error}

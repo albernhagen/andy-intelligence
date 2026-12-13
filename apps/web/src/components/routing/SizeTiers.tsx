@@ -33,7 +33,7 @@ export function SizeTiers({
   return (
     <section aria-labelledby="size-tiers" className="flex flex-col gap-2">
       <div>
-        <h2 id="size-tiers" className="font-medium">
+        <h2 id="size-tiers" className="heading-section">
           By size
         </h2>
         <p className="text-xs text-muted-foreground">
