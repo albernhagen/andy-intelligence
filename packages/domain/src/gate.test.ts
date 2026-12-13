@@ -103,6 +103,8 @@ describe("protected paths", () => {
     "apps/api/src/github/webhooks.ts",
     "apps/api/src/mcp/tokens.ts",
     "apps/api/src/mcp/tools-merge.ts",
+    "apps/api/src/mcp/tools-settings.ts",
+    "apps/api/src/mcp/tools-autopilot.ts",
     "packages/contracts/src/entities/executor.ts",
     "packages/domain/src/merge-verdict.ts",
     "packages/domain/src/dispatch-caps.ts",

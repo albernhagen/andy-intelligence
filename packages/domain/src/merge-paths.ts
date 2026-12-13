@@ -9,7 +9,8 @@
  * "Who merges": the agent rules and the merge code. "What judges a PR": CI, the baseline's GitHub
  * settings, file lists and settings engine, CODEOWNERS, the review scripts, the procedures that
  * judge a PR or steer a write step, and the gate. The documents that describe the merge rule,
- * evals, read-only and interactive procedures and the rest of the baseline's code are not kept.
+ * evals, the coordinator procedure, read-only procedures and the rest of the baseline's code are
+ * not kept.
  * PRs that need Andy's hands (Terraform apply, a secret, an external account) and doubt stay
  * procedural; `infra/**` here covers the first.
  */
@@ -38,6 +39,9 @@ export const KEPT_PATHS: readonly string[] = [
   // product-step prompts are not kept.
   "platform/procedures/adversarial-review*",
   "platform/procedures/security-review*",
+  "platform/procedures/threat-model.md",
+  "platform/procedures/ship-pr.md",
+  "platform/procedures/verify*",
   "platform/procedures/build*",
   "platform/procedures/fix*",
   "platform/procedures/sync*",

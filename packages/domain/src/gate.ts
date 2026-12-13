@@ -40,7 +40,8 @@ export const TOOLING_GLOBS = [
  * Paths that always go to Andy, whatever a repo's CODEOWNERS says or its Autopilot (ADR-0296): CI,
  * the executor sandbox, every script (workflows run many with deploy, merge or push credentials),
  * every agent prompt (procedures), infrastructure, agent rules, data rules, the code host, the
- * API's webhook, token and MCP sign-in files, project settings (Autopilot and merge mode), the
+ * API's webhook, token and MCP sign-in files, project settings and the MCP tools that set them
+ * (Autopilot and merge mode), the
  * gate and merge rules, and auth, payment and migration code by its usual names.
  */
 export const PROTECTED_GLOBS = [
@@ -81,6 +82,9 @@ export const PROTECTED_GLOBS = [
   "apps/api/src/mcp/oauth.ts",
   "apps/api/src/mcp/tokens.ts",
   "apps/api/src/mcp/tools-merge.ts",
+  "apps/api/src/mcp/tools-settings*",
+  "apps/api/src/mcp/settings-catalog*",
+  "apps/api/src/mcp/tools-autopilot*",
   "packages/domain/src/gate*",
   "packages/domain/src/merge-*",
   "packages/domain/src/dispatch-caps*",

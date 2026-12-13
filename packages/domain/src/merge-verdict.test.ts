@@ -270,6 +270,9 @@ describe("path lists", () => {
       "platform/procedures/adversarial-review.md",
       "platform/procedures/adversarial-review.schema.json",
       "platform/procedures/security-review.md",
+      "platform/procedures/threat-model.md",
+      "platform/procedures/ship-pr.md",
+      "platform/procedures/verify.md",
       "platform/procedures/build.md",
       "platform/procedures/fix.schema.json",
       "platform/procedures/sync.md",
@@ -296,13 +299,10 @@ describe("path lists", () => {
       "platform/baseline/plan.mjs",
       "platform/baseline/github.test.mjs",
       "platform/baseline/catch-up.json",
-      // ADR-0296: the merge rule's documents, interactive and post-deploy procedures, evals.
+      // ADR-0296: the merge rule's documents, the coordinator procedure, evals.
       "docs/architecture/adr/0124-merge-modes.md",
       "docs/runbooks/coordinating-sessions.md",
       "platform/procedures/coordinate.md",
-      "platform/procedures/threat-model.md",
-      "platform/procedures/ship-pr.md",
-      "platform/procedures/verify.md",
       "platform/evals/cases/refine-ai-773.json",
     ];
     expect(keptFiles(released.map((p) => file(p)))).toEqual([]);
