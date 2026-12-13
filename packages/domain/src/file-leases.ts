@@ -57,6 +57,15 @@ export function blockingLease(
   return leases.find((l) => l.ticketId !== ticket.id && overlaps(ticket.touches, l.paths)) ?? null;
 }
 
+/**
+ * True when the ticket can't take a new lease because the project already holds
+ * `FILE_LEASES_MAX` for other tickets. A ticket renewing its own lease is never at the cap.
+ */
+export function atLeaseCap(ticketId: string, leases: readonly FileLease[]): boolean {
+  if (leases.some((l) => l.ticketId === ticketId)) return false;
+  return leases.length >= FILE_LEASES_MAX;
+}
+
 export class FileLeases {
   constructor(
     private readonly store: FileLeaseStore,

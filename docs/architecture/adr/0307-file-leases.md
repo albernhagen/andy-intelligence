@@ -1,6 +1,6 @@
 ---
 title: A ticket's build holds a file lease on its touches until its PR merges or closes
-status: proposed
+status: proposed (accepted when Andy merges AI-847's PR)
 date: 2026-12-13
 amends: 0080 (overlap also counts tickets whose PR is still open, not only builds in flight)
 ---
@@ -11,13 +11,13 @@ AI-847. Conflict-aware dispatch (ADR-0080) only compared a Ready ticket with bui
 
 ## Decision
 
-| Topic   | Decision                                                                                                                                                                                                                                                                                                                           |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Record  | One `FileLeaseState` per project (collection `fileLeases`): each lease names its ticket, its paths (the build's `touches`) and when it was taken. At most 50 leases per project.                                                                                                                                                   |
-| Overlap | ADR-0080's rule (`overlaps`): two paths overlap when one is a prefix of the other at a `/`, or a glob matches. Empty or unsafe touches lease the whole repo.                                                                                                                                                                       |
-| Take    | `RunService.start` takes the lease when a build starts, after the slot checks. A write is a compare-and-set on the record's `version` (one Firestore transaction), so two schedulers can't both take overlapping leases: the loser re-reads and sees the winner's lease. A ticket's own lease is renewed, never blocked by itself. |
-| Refuse  | A dispatcher start whose lease is refused fails like a lost race (`run_limit`), and the dispatcher skips tickets that overlap a held lease (`touches_overlap`). Andy's start and the watchdog's retry run without a lease, and the start comment names the ticket holding the overlapping one (ADR-0080: overlap is Andy's call).  |
-| Release | When the ticket's PR into the default branch merges or closes (webhook or the hourly PR sweep), when its build ends failed or cancelled with no retry in flight, or when the start itself fails after taking it. A lease older than 7 days expires, so a lost release only delays work.                                            |
+| Topic   | Decision                                                                                                                                                                                                                                                                                                                                                                            |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Record  | One `FileLeaseState` per project (collection `fileLeases`): each lease names its ticket, its paths (the build's `touches`) and when it was taken. At most 50 leases per project; at the cap the dispatcher waits (`touches_overlap`) rather than start a build whose lease would be refused.                                                                                        |
+| Overlap | ADR-0080's rule (`overlaps`): two paths overlap when one is a prefix of the other at a `/`, or a glob matches. Empty or unsafe touches lease the whole repo.                                                                                                                                                                                                                        |
+| Take    | `RunService.start` takes the lease when a build starts, after the slot checks. A write is a compare-and-set on the record's `version` (one Firestore transaction), so two schedulers can't both take overlapping leases: the loser re-reads and sees the winner's lease. A ticket's own lease is renewed, never blocked by itself.                                                  |
+| Refuse  | A dispatcher start whose lease is refused fails like a lost race (`run_limit`), and the dispatcher skips tickets that overlap a held lease (`touches_overlap`). Andy's start and the watchdog's retry run without a lease, and the start comment names the ticket holding the overlapping one (ADR-0080: overlap is Andy's call).                                                   |
+| Release | When the ticket's PR into the default branch merges or closes (webhook or the hourly PR sweep), when its build ends without a PR (failed, cancelled, or no PR) with no retry in flight and the ticket not in Ready for review (an earlier PR is still open), or when the start itself fails after taking it. A lease older than 7 days expires, so a lost release only delays work. |
 
 ## Considered options
 
@@ -32,4 +32,5 @@ AI-847. Conflict-aware dispatch (ADR-0080) only compared a Ready ticket with bui
 - Good: no two automatic builds edit overlapping paths while either's PR is open.
 - Good: a new collection with no queries: no index, nothing to migrate; deleting it drops every lease.
 - Bad: a ticket whose PR stays open blocks overlapping Ready tickets until it merges, closes or 7 days pass.
+- Bad: a ticket cancelled, archived or moved to Done by hand releases nothing; its lease holds until its PR closes or 7 days pass.
 - Bad: one record per project serialises lease writes in that project (a few per build).

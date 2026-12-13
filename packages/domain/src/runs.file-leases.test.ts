@@ -140,6 +140,48 @@ describe("RunService file leases (AI-847)", () => {
     expect(await held()).toEqual([]);
   });
 
+  it("GivenATicketWhosePrIsOpen_WhenAReworkBuildFails_ThenItsLeaseIsKept", async () => {
+    const t = await ready("Board", { touches: ["apps/web/board"] });
+    const run = await service.start(projectId, t.id, "build");
+    await service.context(run.id, run.executor!);
+    // The ticket's earlier PR is open: it waits in Ready for review.
+    await tracker.updateTicket(
+      projectId,
+      t.id,
+      { stage: { to: "ready_for_review", forced: false, reason: null } },
+      "system",
+    );
+    vi.spyOn(runs, "listActive").mockResolvedValue([]);
+    await service.report(run.id, run.executor!, {
+      status: "failed",
+      summary: "the checks failed",
+      output: buildOutput,
+      tokensIn: 1000,
+      tokensOut: 200,
+      costUsd: 0.42,
+    });
+    expect(await held()).toEqual([[t.key, ["apps/web/board"]]]);
+  });
+
+  it("GivenABuildThatSucceedsWithAPr_WhenItReports_ThenItsLeaseIsKept", async () => {
+    const t = await ready("Board", { touches: ["apps/web/board"] });
+    const run = await service.start(projectId, t.id, "build");
+    await service.context(run.id, run.executor!);
+    vi.spyOn(runs, "listActive").mockResolvedValue([]);
+    await service.report(run.id, run.executor!, {
+      status: "succeeded",
+      summary: "done",
+      output: buildOutput,
+      branch: `agent/${t.key}/${run.id}`,
+      pullRequest: `${REPO.url}/pull/7`,
+      tokensIn: 1000,
+      tokensOut: 200,
+      costUsd: 0.42,
+    });
+    expect((await runs.get(run.id))?.status).toBe("succeeded");
+    expect(await held()).toEqual([[t.key, ["apps/web/board"]]]);
+  });
+
   it("GivenEmptyTouchesAndASucceededBuild_WhenAnotherBuildIsDispatched_ThenTheWholeRepoLeaseRefusesIt", async () => {
     const a = await ready("Whole repo", { touches: [] });
     await succeeded(await service.start(projectId, a.id, "build"));

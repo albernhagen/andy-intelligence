@@ -1,4 +1,5 @@
 import {
+  FILE_LEASES_MAX,
   InMemoryCodeHost,
   InMemoryFileLeaseStore,
   InMemoryQuotaStore,
@@ -408,6 +409,24 @@ describe("BuildDispatcher", () => {
       await leases.release(projectId, "other");
       await dispatcher.next(projectId);
       expect(await builds(web.id)).toHaveLength(1);
+    });
+
+    it("GivenTheProjectAtTheFileLeaseCap_WhenNext_ThenNoBuildRunIsCreatedAndTheTicketWaits", async () => {
+      const { dispatcher, runs } = wire();
+      const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
+      runs.setFileLeases(leases);
+      for (let i = 0; i < FILE_LEASES_MAX; i++) {
+        await leases.acquire(projectId, {
+          ticketId: `other-${i}`,
+          ticketKey: `AI-${1000 + i}`,
+          paths: [`libs/lib-${i}`],
+        });
+      }
+      const web = await inReady("Web", { touches: ["apps/web"] });
+      expect(await dispatcher.next(projectId)).toBeNull();
+      // A refused lease would fail a build run that counts toward the ticket's build cap.
+      expect(await builds(web.id)).toEqual([]);
+      expect(await decision()).toBe("touches_overlap");
     });
 
     it("GivenOnlyTicketsOverlappingAFileLeaseWait_WhenNext_ThenTheDecisionIsTouchesOverlap", async () => {

@@ -16,7 +16,7 @@ import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
 import { mayDispatch, waitsForSlot, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
-import { blockingLease } from "./file-leases";
+import { atLeaseCap, blockingLease } from "./file-leases";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
@@ -165,6 +165,16 @@ export class BuildDispatcher {
         });
         continue;
       }
+      // At the lease cap, a start would be refused and fail a counted build run: wait instead.
+      if (atLeaseCap(ticket.id, leases)) {
+        overlapSkipped = true;
+        log("INFO", "build waits: the project holds the most file leases it may", {
+          ticket: ticket.key,
+          reason: "file_lease_cap",
+          leases: leases.length,
+        });
+        continue;
+      }
       if (!(await this.waiting(ticket))) continue;
       try {
         const run = await this.runs.start(projectId, ticket.id, "build", undefined, {
@@ -178,6 +188,15 @@ export class BuildDispatcher {
         });
         first ??= run;
         inFlight.push(...editingRuns([run], this.now()));
+        // Its new lease counts toward the cap for the rest of this call.
+        if (!leases.some((l) => l.ticketId === ticket.id)) {
+          leases.push({
+            ticketId: ticket.id,
+            ticketKey: ticket.key,
+            paths: [...run.touches],
+            takenAt: this.now().toISOString(),
+          });
+        }
       } catch (err) {
         if (!(err instanceof DomainError)) throw err;
         // run_limit: another start won the race. not_buildable: the ticket changed meanwhile.

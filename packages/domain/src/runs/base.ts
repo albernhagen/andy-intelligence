@@ -192,12 +192,15 @@ export abstract class RunServiceBase {
   }
 
   /**
-   * AI-847: a build that ended without success releases its ticket's file lease, unless another
-   * build of the ticket is in flight (the watchdog's retry starts before this runs). Logs, never
-   * throws: a lease left behind expires (`FILE_LEASE_MAX_AGE_MS`).
+   * AI-847: a build that ended without opening a PR (failed, cancelled, or succeeded with none)
+   * releases its ticket's file lease, unless another build of the ticket is in flight (the
+   * watchdog's retry starts before this runs) or the ticket waits in Ready for review: its PR
+   * is still open, and its merge or close releases the lease. Logs, never throws: a lease left
+   * behind expires (`FILE_LEASE_MAX_AGE_MS`).
    */
   private async releaseLease(run: Run): Promise<void> {
-    if (!this.fileLeases || run.step !== "build" || run.status === "succeeded") return;
+    if (!this.fileLeases || run.step !== "build") return;
+    if (run.status === "succeeded" && run.links.pullRequest) return;
     const ticketId = run.ticketId;
     if (!ticketId || run.evalCase) return;
     try {
@@ -205,8 +208,10 @@ export abstract class RunServiceBase {
       if (active.some((r) => r.id !== run.id && r.ticketId === ticketId && r.step === "build")) {
         return;
       }
+      const ticket = await this.tracker.getTicket(run.projectId, ticketId);
+      if (ticket?.stage === "ready_for_review") return;
       if (await this.fileLeases.release(run.projectId, ticketId)) {
-        log("INFO", "file lease released: build ended without success", {
+        log("INFO", "file lease released: build ended without a PR", {
           runId: run.id,
           ticketId,
         });
