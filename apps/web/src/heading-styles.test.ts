@@ -29,14 +29,10 @@ describe("heading styles", () => {
         .split("\n")
         .flatMap((line, i) => (BODY_SIZED.test(line) ? [`${relative(SRC, f)}:${i + 1}`] : [])),
     );
-    // PageHeader's top-bar title, a question count and a split notice are not section headings;
-    // RunnersPage goes with its page (AI-767).
+    // PageHeader's top-bar title, a question count and a split notice are not section headings.
     expect(
       offenders.filter(
-        (o) =>
-          !/^(components\/(PageHeader|DraftQuestions|BreakdownDraft)\.tsx|pages\/RunnersPage\.tsx)/.test(
-            o,
-          ),
+        (o) => !/^(components\/(PageHeader|DraftQuestions|BreakdownDraft)\.tsx)/.test(o),
       ),
     ).toEqual([]);
   });
