@@ -222,7 +222,10 @@ describe("PullRequestTickets", () => {
     });
 
     /** AI-1 in review, flagged `cause` with `note`. */
-    async function flaggedInReview(cause: "merge_failed" | "sync_stopped" | "todo", note: string) {
+    async function flaggedInReview(
+      cause: "merge_failed" | "sync_stopped" | "merge_hold" | "todo",
+      note: string,
+    ) {
       const t = await ticketAt("ready_for_review");
       await service.flag(project.id, t.id, "system", { cause, note });
       return t;
@@ -266,6 +269,20 @@ describe("PullRequestTickets", () => {
       const result = await verifying.apply(prEvent("closed", { state: "merged" }), project);
       expect(result.unflagged).toBe(true);
       expect((await reload(t)).needsAttention).toBe(false);
+    });
+
+    it("GivenAnOnlyYouMergeFlagOnThisPr_WhenItMerges_ThenTheFlagIsCleared", async () => {
+      // AI-891: an older note names no PR: it is about the ticket's own.
+      const t = await flaggedInReview("merge_hold", "The PR won't auto-merge (protected_path).");
+      const result = await verifying.apply(prEvent("closed", { state: "merged" }), project);
+      expect(result.unflagged).toBe(true);
+      expect((await reload(t)).needsAttention).toBe(false);
+    });
+
+    it("GivenAnOnlyYouMergeFlagForAnotherPr_WhenThisPrMerges_ThenTheFlagStays", async () => {
+      const t = await flaggedInReview("merge_hold", "PR #700 is green and only you merge it.");
+      await verifying.apply(prEvent("closed", { state: "merged" }), project);
+      expect((await reload(t)).needsYouReason).toMatchObject({ cause: "merge_hold" });
     });
 
     it("GivenAnotherCause_WhenThePrMerges_ThenTheFlagStays", async () => {

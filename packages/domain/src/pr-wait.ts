@@ -49,6 +49,15 @@ export function prWaitOf(j: PrJudgement): PrWaitWords {
     return { kind: "sync", text: "conflicts with main: needs an update from main" };
   }
   if (has(r, "main_red")) return { kind: "main_red", text: "main is red: it merges once green" };
+  // AI-891: a protected path or a spike's other files hold a clean PR for Andy alone.
+  if (
+    g.length > 0 &&
+    g.every((x) => ANDYS_GATE_REASONS.includes(x)) &&
+    r.every((x) => x === "gate_not_clean" || ANDYS_MERGE_REASONS.includes(x))
+  ) {
+    const why = [...g.map((x) => ANDYS_WORDS[x] ?? x), ...r.flatMap((x) => ANDYS_WORDS[x] ?? [])];
+    return { kind: "your_merge", text: `waits for your merge (${[...new Set(why)].join(", ")})` };
+  }
   const unknown = UNKNOWN_TEXT.find(([reason]) => has(g, reason) || has(r, reason));
   if (unknown) return { kind: "unknown", text: unknown[1] };
   if (j.verdict === "merge") {
@@ -79,7 +88,12 @@ const UNKNOWN_TEXT: readonly (readonly [string, string])[] = [
   ["not_ready_for_review", "its ticket isn't in Ready for review"],
 ];
 
+/** Gate reasons only Andy's merge settles: the clean PR waits for him (AI-891). */
+const ANDYS_GATE_REASONS: readonly string[] = ["protected_path", "spike_outside_docs"];
+
 const ANDYS_WORDS: Record<string, string> = {
+  protected_path: "protected path",
+  spike_outside_docs: "spike changing files outside docs/",
   mode_not_set: "no merge mode saved",
   mode_manual: "manual mode",
   mode_epic: "epic mode",

@@ -7,6 +7,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { mergeHoldFor } from "./merge-hold-flags";
 import { agentPrWait, prWaitOf, type PrJudgement } from "./pr-wait";
 import { ProjectTickets } from "./ticket-snapshots";
 import { pullRequestRef, waitingRun } from "./waiting-merges";
@@ -106,7 +107,9 @@ export class PrWaitReader {
         kind: "not_judged" as const,
         text: "the merge check hasn't judged its latest head yet",
       };
-      return this.wait(t, pr, words, waitingRun([run]) !== null, null);
+      // AI-891: a PR only Andy merges is in Needs-you while its `merge_hold` flag stands.
+      const inInbox = waitingRun([run]) !== null || mergeHoldFor(t, pr.number);
+      return this.wait(t, pr, words, inInbox, null);
     }
     return this.session(t, pr);
   }

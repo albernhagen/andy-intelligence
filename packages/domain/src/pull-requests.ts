@@ -8,6 +8,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { mergeHoldFor } from "./merge-hold-flags";
 import type { PullRequestTarget } from "./stages";
 import { syncFlagFor } from "./sync-flags";
 import type { TicketService } from "./tickets";
@@ -162,9 +163,16 @@ export class PullRequestTickets {
         const moves = await follow(await this.mergeTarget(event.repo, pr.number, project));
         if (!pr.intoDefaultBranch) return { ...base, moves };
         // AI-578: a "couldn't merge" flag about this PR is stale once it merged; so is a
-        // "conflicts with main" one (AI-786).
+        // "conflicts with main" one (AI-786), and so is "only you merge it" (AI-891).
         const now = await this.tracker.getTicket(ticket.projectId, ticket.id);
-        if (!now || !(mergeFailedFor(now, pr.number) || syncFlagFor(now, pr.number))) {
+        if (
+          !now ||
+          !(
+            mergeFailedFor(now, pr.number) ||
+            syncFlagFor(now, pr.number) ||
+            mergeHoldFor(now, pr.number)
+          )
+        ) {
           return { ...base, moves };
         }
         const after = await this.tickets.unflag(ticket.projectId, ticket.id, "system");

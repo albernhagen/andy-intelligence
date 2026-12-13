@@ -228,7 +228,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep: "Start a build again, move the ticket back to Backlog, or cancel it.",
   },
   merge_hold: {
-    headline: "Its PR is one only you merge",
+    headline: "Its PR is green and only you merge it",
     nextStep: "Review the PR, then merge it yourself or send it back.",
   },
   merge_failed: {

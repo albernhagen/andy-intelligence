@@ -48,6 +48,20 @@ describe("prWaitOf", () => {
     });
   });
 
+  it("GivenAGreenPrHeldOnlyForAProtectedPath_WhenJudged_ThenItWaitsForHisMerge", () => {
+    // AI-891: not "touches a protected path" as if it couldn't be judged.
+    expect(judge(["protected_path"], ["gate_not_clean", "kept_path"], "agent")).toEqual({
+      kind: "your_merge",
+      text: "waits for your merge (protected path, owner-merge file)",
+    });
+  });
+
+  it("GivenAProtectedPathPrThatConflicts_WhenJudged_ThenTheSyncLeads", () => {
+    expect(
+      judge(["protected_path"], ["gate_not_clean", "conflicts_with_default_branch"], "agent").kind,
+    ).toBe("sync");
+  });
+
   it("GivenAndysReasonAndBehindMain_WhenJudged_ThenTheSyncLeads", () => {
     expect(judge([], ["behind_default_branch", "kept_path"]).kind).toBe("sync");
   });
