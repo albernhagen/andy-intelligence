@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildBrief } from "./brief-build";
 import { briefTrimmed } from "./brief-trim";
-import { countWords } from "./brief";
+import type { BriefAnswers } from "@andy/contracts";
+import { countWords, renderBrief } from "./brief";
+import { parseBrief } from "./brief-parse";
 
 /** AI-744: the brief rebuilt from the Product page's sections. */
 
@@ -25,7 +27,7 @@ const change = (sectionId: "product.overview" | "product.goals", markdown: strin
 describe("buildBrief", () => {
   it("GivenAnOverviewChange_WhenBuilt_ThenOnlyTheIdeaSectionChanges", () => {
     const out = buildBrief(BRIEF, [change("product.overview", "# Overview\n\nA trail log.")]);
-    expect(out).toContain("## Idea\n\nOverview\n\nA trail log.");
+    expect(out).toContain("## Idea\n\nOverview A trail log.");
     expect(out).toContain("## Vision\n\nKeep this vision.");
     expect(out).toContain("## Goals and non-goals\n\nOld goals.");
     expect(out).not.toContain("# Overview\n");
@@ -51,5 +53,49 @@ describe("buildBrief", () => {
     const out = buildBrief(BRIEF, [change("product.goals", "## Extra\n```\ncode\n```")]);
     expect(out).not.toContain("## Extra");
     expect(out).not.toContain("```");
+  });
+
+  const answers: BriefAnswers = {
+    projectName: "Trail log",
+    idea: "Old idea.",
+    problem: "Old problem.",
+    users: "Old users.",
+    business: "Old business.",
+    vision: "Keep this vision.",
+    goals: ["Zero typing"],
+    nonGoals: [],
+    stack: "TypeScript.",
+    cloud: "GCP.",
+    environments: "Dev and prod.",
+    constraints: "Old constraints.",
+    qualityBar: "CI green.",
+    design: "Calm.",
+    openQuestions: [],
+  };
+  const rendered = () => {
+    const r = renderBrief(answers);
+    if (!r.ok) throw new Error(r.section);
+    return r.markdown;
+  };
+
+  it("GivenAMultiAnswerSection_WhenOneAnswerChanges_ThenTheOtherAnswersStayAndItStillParses", () => {
+    const out = buildBrief(rendered(), [
+      {
+        sectionId: "architecture.constraints",
+        path: "docs/architecture/constraints.md",
+        markdown: "# Constraints\n\nPublic repo.\nNo secrets.",
+      },
+      change("product.overview", "A trail log."),
+    ]);
+    const { answers: got, exact } = parseBrief(out);
+    expect(exact).toBe(true);
+    expect(got.constraints).toBe("Constraints Public repo. No secrets.");
+    expect(got.stack).toBe("TypeScript.");
+    expect(got.cloud).toBe("GCP.");
+    expect(got.environments).toBe("Dev and prod.");
+    expect(got.qualityBar).toBe("CI green.");
+    expect(got.design).toBe("Calm.");
+    expect(got.idea).toBe("A trail log.");
+    expect(got.problem).toBe("Old problem.");
   });
 });

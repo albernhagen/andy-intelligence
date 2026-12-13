@@ -12,12 +12,21 @@ import { BRIEF_PATH, countWords } from "./brief";
  */
 
 /** The brief section each page section feeds. */
-export const BRIEF_SOURCES: Readonly<Partial<Record<SectionId, BriefSectionTitle>>> = {
-  "product.overview": "Idea",
-  "product.users": "Users and business",
-  "product.goals": "Goals and non-goals",
-  "architecture.constraints": "Architectural expectations",
-  "product.questions": "Open questions",
+export interface BriefSource {
+  title: BriefSectionTitle;
+  /**
+   * The template line the page section owns, when the brief section holds several answers: only
+   * that line is rewritten, the others stay. Without it the page section owns the whole section.
+   */
+  slot?: "idea" | "users" | "constraints";
+}
+
+export const BRIEF_SOURCES: Readonly<Partial<Record<SectionId, BriefSource>>> = {
+  "product.overview": { title: "Idea", slot: "idea" },
+  "product.users": { title: "Users and business", slot: "users" },
+  "product.goals": { title: "Goals and non-goals" },
+  "architecture.constraints": { title: "Architectural expectations", slot: "constraints" },
+  "product.questions": { title: "Open questions" },
 };
 
 /** Whether a change to this section changes the brief. */
@@ -28,7 +37,7 @@ export type Feeder = Pick<PendingSectionChange, "sectionId" | "path" | "markdown
 const HEADING_LINE = /^#{1,6}\s+/;
 const FENCE_LINE = /^\s*(```|~~~)/;
 
-interface Fitted {
+export interface Fitted {
   body: string;
   trimmed: boolean;
 }
@@ -59,17 +68,21 @@ function fit(markdown: string, maxWords: number): Fitted {
   return { body: out.join("\n").trim(), trimmed: false };
 }
 
-const capOf = (title: BriefSectionTitle): number =>
-  BRIEF_SECTIONS.find((s) => s.title === title)?.maxWords ?? 0;
+/** A whole section's cap, or an equal share of it for one answer line of several. */
+function capOf({ title, slot }: BriefSource): number {
+  const sec = BRIEF_SECTIONS.find((s) => s.title === title);
+  if (!sec) return 0;
+  return slot ? Math.floor(sec.maxWords / sec.fields.length) : sec.maxWords;
+}
 
 /** The pending changes that feed the brief, each with its brief section and fitted body. */
 export function fitted(changes: readonly Feeder[]) {
-  const out: { title: BriefSectionTitle; fit: Fitted }[] = [];
+  const out: { title: BriefSectionTitle; slot?: BriefSource["slot"]; fit: Fitted }[] = [];
   for (const c of changes) {
-    const title = BRIEF_SOURCES[c.sectionId];
+    const src = BRIEF_SOURCES[c.sectionId];
     // A section mapped into the brief file is the brief's own text: nothing to build from it.
-    if (title && c.path.split("#")[0] !== BRIEF_PATH) {
-      out.push({ title, fit: fit(c.markdown, capOf(title)) });
+    if (src && c.path.split("#")[0] !== BRIEF_PATH) {
+      out.push({ title: src.title, slot: src.slot, fit: fit(c.markdown, capOf(src)) });
     }
   }
   return out;
