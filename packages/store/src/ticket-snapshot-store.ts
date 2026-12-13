@@ -70,20 +70,32 @@ export class FirestoreTicketSnapshotStore implements TicketSnapshotStore {
     return this.db.collection(TICKET_SNAPSHOTS_COLLECTION).doc(docId(projectId));
   }
 
+  /**
+   * The head and its parts in one read-only transaction: one point in time, so a put committing
+   * between them can't leave this reader with a head whose parts are already gone.
+   */
   async get(projectId: string): Promise<StoredTicketSnapshot | null> {
-    const head = await this.head(projectId).get();
-    if (!head.exists) return null;
-    const data = head.data();
-    if (!isHead(data)) {
+    const read = await this.db.runTransaction(
+      async (tx) => {
+        const head = await tx.get(this.head(projectId));
+        if (!head.exists) return { head: null, parts: [] };
+        const data = head.data();
+        if (!isHead(data)) return { head: "invalid" as const, parts: [] };
+        const refs = Array.from({ length: data.parts }, (_, n) =>
+          this.head(projectId).collection(PARTS).doc(partId(data.generation, n)),
+        );
+        return { head: data, parts: await tx.getAll(...refs) };
+      },
+      { readOnly: true },
+    );
+    if (read.head === null) return null;
+    if (read.head === "invalid") {
       warn("stored ticket snapshot head doesn't parse; read in full instead", projectId);
       return null;
     }
-    const refs = Array.from({ length: data.parts }, (_, n) =>
-      this.head(projectId).collection(PARTS).doc(partId(data.generation, n)),
-    );
-    const parts = await this.db.getAll(...refs);
+    const data = read.head;
     try {
-      const bytes = parts.map((p) => {
+      const bytes = read.parts.map((p) => {
         const value: unknown = p.get("data");
         if (!p.exists || !(value instanceof Uint8Array)) throw new Error(`part ${p.id} missing`);
         return Buffer.from(value);
@@ -113,29 +125,30 @@ export class FirestoreTicketSnapshotStore implements TicketSnapshotStore {
       throw new Error(`ticket snapshot too big to store: ${zipped.length} bytes gzipped`);
     }
     const headRef = this.head(parsed.projectId);
-    const old = (await headRef.get()).data();
     const generation = this.newGeneration();
-    const batch = this.db.batch();
-    for (let n = 0; n < parts; n++) {
-      const slice = zipped.subarray(n * SNAPSHOT_PART_BYTES, (n + 1) * SNAPSHOT_PART_BYTES);
-      batch.set(headRef.collection(PARTS).doc(partId(generation, n)), { data: slice });
-    }
-    const head: HeadDoc = {
-      projectId: parsed.projectId,
-      newest: parsed.newest,
-      fullReadAt: parsed.fullReadAt,
-      savedAt: parsed.savedAt,
-      generation,
-      parts,
-    };
-    batch.set(headRef, head);
-    // The parts of the snapshot this one replaces, in the same commit: no reader sees a head
-    // without its parts, and nothing is left behind.
-    if (isHead(old) && old.generation !== generation) {
-      for (let n = 0; n < old.parts; n++) {
-        batch.delete(headRef.collection(PARTS).doc(partId(old.generation, n)));
+    // One transaction: it reads the head it replaces, so two instances storing at once take
+    // turns, and each deletes the parts of the snapshot it actually replaced. A reader never
+    // sees a head without its parts, and no part outlives its head.
+    await this.db.runTransaction(async (tx) => {
+      const old = (await tx.get(headRef)).data();
+      for (let n = 0; n < parts; n++) {
+        const slice = zipped.subarray(n * SNAPSHOT_PART_BYTES, (n + 1) * SNAPSHOT_PART_BYTES);
+        tx.set(headRef.collection(PARTS).doc(partId(generation, n)), { data: slice });
       }
-    }
-    await batch.commit();
+      const head: HeadDoc = {
+        projectId: parsed.projectId,
+        newest: parsed.newest,
+        fullReadAt: parsed.fullReadAt,
+        savedAt: parsed.savedAt,
+        generation,
+        parts,
+      };
+      tx.set(headRef, head);
+      if (isHead(old) && old.generation !== generation) {
+        for (let n = 0; n < old.parts; n++) {
+          tx.delete(headRef.collection(PARTS).doc(partId(old.generation, n)));
+        }
+      }
+    });
   }
 }

@@ -47,6 +47,32 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
       expect(await store.get("ai")).toBeNull();
     });
 
+    it("GivenTwoInstancesStoringAtOnce_WhenBothCommit_ThenOnlyTheHeadsPartsRemain", async () => {
+      await clear();
+      let n = 0;
+      const store = new FirestoreTicketSnapshotStore(db, () => `g${++n}`);
+      await store.put(snapshot);
+      await Promise.all([store.put(snapshot), store.put(snapshot), store.put(snapshot)]);
+      const head = (await db.collection(TICKET_SNAPSHOTS_COLLECTION).doc("ai").get()).data();
+      const parts = await db
+        .collection(TICKET_SNAPSHOTS_COLLECTION)
+        .doc("ai")
+        .collection("parts")
+        .get();
+      expect(parts.docs.map((d) => d.id)).toEqual([`${String(head?.generation)}-0`]);
+    });
+
+    it("GivenAStoreUnderWay_WhenReadAtTheSameTime_ThenTheReadGetsAWholeSnapshot", async () => {
+      await clear();
+      let n = 0;
+      const store = new FirestoreTicketSnapshotStore(db, () => `g${++n}`);
+      await store.put(snapshot);
+      for (let i = 0; i < 5; i++) {
+        const [, read] = await Promise.all([store.put(snapshot), store.get("ai")]);
+        expect(read).toEqual(snapshot);
+      }
+    });
+
     it("GivenAReplacedSnapshot_WhenStored_ThenTheOldPartsAreGone", async () => {
       await clear();
       let n = 0;
