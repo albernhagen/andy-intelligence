@@ -35,4 +35,4 @@ Executor agent and merge gate: [agents-and-executors-runs-and-gate.md](agents-an
 
 ## Local executor (ADR-0089)
 
-Runner built (refine, plan, build): [local-executor.md](local-executor.md). R-AI-44.
+Removed from the control plane (AI-767, ADR-0294): every agent task runs on GitHub Actions. History: [local-executor.md](local-executor.md); R-AI-44 is closed.

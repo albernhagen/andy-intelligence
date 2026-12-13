@@ -26,7 +26,6 @@ import {
   InMemoryReviewFindingSource,
   InMemoryQuotaStore,
   InMemoryRunStore,
-  InMemoryRunnerStore,
   InMemoryTicketCostStore,
   InMemoryWorkTracker,
 } from "@andy/contracts";
@@ -67,7 +66,6 @@ export function renderApp(
   const runs = new InMemoryRunStore();
   const ticketCosts = new InMemoryTicketCostStore();
   const quota = new InMemoryQuotaStore();
-  const runners = new InMemoryRunnerStore();
   const configChanges = new InMemoryConfigChangeStore();
   const autopilotLog = new InMemoryAutopilotLog();
   const baselineConfigs = new InMemoryBaselineConfigStore();
@@ -106,7 +104,6 @@ export function renderApp(
     runs,
     ticketCosts,
     quota,
-    runners,
     configChanges,
     deployments,
     releaseRequests,
@@ -179,7 +176,6 @@ export function renderApp(
   return {
     milestones,
     epicBreakdowns,
-    runners,
     spendCapsStore,
     modelCatalogStore,
     taskEvals,

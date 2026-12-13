@@ -128,6 +128,27 @@ describe("BuildDispatcher", () => {
     expect((await tracker.getTicket(projectId, t.id))!.stage).toBe("in_progress");
   });
 
+  it("GivenAProjectAndTicketStoredWithExecutorLocal_WhenNext_ThenItsBuildStartsOnActions", async () => {
+    // AI-767: the Runs on setting is gone; picks stored before it never route a task elsewhere.
+    const { dispatcher } = wire();
+    const read = tracker.getProject.bind(tracker);
+    vi.spyOn(tracker, "getProject").mockImplementation(async (id) => {
+      const project = await read(id);
+      return project && ({ ...project, executor: "local" } as typeof project);
+    });
+    const t = await inReady("Board");
+    await tracker.updateTicket(
+      projectId,
+      t.id,
+      { fields: { overrides: { executor: "local" } } } as never,
+      "andy",
+    );
+    await dispatcher.next(projectId);
+    const [run] = await builds(t.id);
+    expect(run).toMatchObject({ step: "build", localRun: null });
+    expect(run!.executor).not.toBeNull();
+  });
+
   it("GivenSeveralReadyTickets_WhenNext_ThenTheTopOfTheOrderStartsFirst", async () => {
     await tracker.updateProject(projectId, { runsAtOnce: 1 });
     const { dispatcher } = wire();

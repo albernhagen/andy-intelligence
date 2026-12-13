@@ -10,7 +10,6 @@ import {
   platformSignature,
 } from "./platform-fixes";
 import { BUILDABLE_STAGES } from "./builds";
-import { ACTIONS_ROUTE } from "./executor";
 import { readySkip } from "./next-up";
 import { DomainError, TicketService } from "./tickets";
 
@@ -215,9 +214,7 @@ describe("PlatformFixes", () => {
       // Flagged in Ready: the dispatcher skips it, and Start fix build passes the stage check.
       expect(fix).toMatchObject({ stage: "ready", needsAttention: true });
       expect(BUILDABLE_STAGES).toContain(fix!.stage);
-      expect(readySkip(fix!, [fix!], (await tracker.getProject(ai))!, ACTIONS_ROUTE, true)).toBe(
-        "needs_you",
-      );
+      expect(readySkip(fix!, [fix!], (await tracker.getProject(ai))!)).toBe("needs_you");
       expect(fix!.needsYouReason).toMatchObject({ cause: "platform_fix" });
       for (const t of [failed, first]) {
         const held = await reload(t);

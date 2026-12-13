@@ -113,7 +113,7 @@ describe("TicketService.status routing (AI-282)", () => {
       getProject: () => Promise.reject(new Error("store down")),
       put: () => Promise.reject(new Error("store down")),
     };
-    const service = new TicketService(tracker, null, null, () => new Date(), null, broken);
+    const service = new TicketService(tracker, null, null, () => new Date(), broken);
 
     const status = await service.status(t.key);
 

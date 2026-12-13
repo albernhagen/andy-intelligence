@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 /**
  * The tabs atop every settings page on a phone (AI-335; wider screens use the sidebar, AI-528):
  * this project's settings while one is in scope (from
- * the URL, else the remembered scope), then GitHub, Local runners and Models.
+ * the URL, else the remembered scope), then GitHub, Models and Email.
  */
 export function SettingsTabs() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });

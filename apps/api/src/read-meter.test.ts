@@ -20,7 +20,6 @@ const PUBLIC_URL = "https://control-plane.example.run.app";
 const FAKES: Record<keyof typeof METERED_READS, string> = {
   tracker: "InMemoryWorkTracker",
   runs: "InMemoryRunStore",
-  runners: "InMemoryRunnerStore",
   configChanges: "InMemoryConfigChangeStore",
   reviewFindings: "InMemoryReviewFindingSource",
   releaseNotes: "InMemoryReleaseNoteStore",
