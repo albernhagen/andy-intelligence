@@ -39,6 +39,11 @@ const TicketParams = z.object({
   ticketId: z.uuid(),
 });
 const StartRun = z.object({ step: z.enum(STARTABLE_STEPS) });
+const QueuedStartBody = z
+  .object({
+    queued: z.object({ step: z.enum(STARTABLE_STEPS), at: z.string(), message: z.string() }),
+  })
+  .openapi("QueuedStart");
 const RunParams = z.object({
   projectId: TicketParams.shape.projectId,
   runId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
@@ -70,6 +75,10 @@ const routes = {
     },
     responses: {
       201: ok(Run, "Started"),
+      202: ok(
+        QueuedStartBody,
+        "No agent task slot is free: queued, starts when one frees (AI-899)",
+      ),
       400: ok(ErrorBody, "Invalid request"),
       404: ok(ErrorBody, "Not found"),
       409: ok(ErrorBody, "A run is already in flight"),
@@ -95,7 +104,15 @@ export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): 
   app.openapi(routes.startRun, async (c) => {
     const { projectId, ticketId } = c.req.valid("param");
     const { step } = c.req.valid("json");
-    return c.json(await runs.request(projectId, ticketId, step, actorOf(c.get("identity"))), 201);
+    // AI-899 (ADR-0298): at a full slot the start queues (202) instead of failing.
+    const outcome = await runs.requestOrQueue(
+      projectId,
+      ticketId,
+      step,
+      actorOf(c.get("identity")),
+    );
+    if (outcome.queued) return c.json({ queued: outcome.queued }, 202);
+    return c.json(outcome.run, 201);
   });
 }
 

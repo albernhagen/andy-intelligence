@@ -153,6 +153,8 @@ export const TicketFields = Ticket.pick({
   archived: true,
   upNextRank: true,
   upNextAt: true,
+  queuedStep: true,
+  queuedAt: true,
   sentBackReason: true,
   refineAssumptions: true,
   risk: true,
@@ -175,6 +177,9 @@ export const TicketFields = Ticket.pick({
     archived: z.boolean().optional(),
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
+    /** Set only by the system (AI-899): Andy's start waiting for a slot. */
+    queuedStep: z.enum(["refine", "build"]).nullable().optional(),
+    queuedAt: Timestamp.nullable().optional(),
     sentBackReason: z.string().max(300).nullable().optional(),
     /** Set only by the system (ADR-0177, ADR-0188); the edit paths leave it out. */
     needsYouReason: NeedsYouReason.nullable().optional(),
@@ -341,6 +346,11 @@ export const TicketFilter = z.object({
    * of the Backlog (AI-315: dispatch reads only what it uses).
    */
   upNext: z.literal(true).optional(),
+  /**
+   * true: only tickets with a queued start (`queuedStep`, AI-899), read by a single-field
+   * inequality on `queuedAt` without the rest of the project.
+   */
+  queued: z.literal(true).optional(),
   /** Only the children of this ticket (ADR-0164: an epic's stage is synced from them). */
   parentId: Id.optional(),
   /**

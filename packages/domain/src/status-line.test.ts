@@ -286,6 +286,8 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
   archived: false,
   upNextRank: null,
   upNextAt: null,
+  queuedStep: null,
+  queuedAt: null,
   sentBackReason: null,
   refineAssumptions: [],
   outcome: null,

@@ -622,11 +622,13 @@ export function createServices(raw: AppDeps): Services {
   const dispatchOnce = async (projectId: string, wakeWaiters: boolean) => {
     // AI-75 (ADR-0087): held gaps are asked first, as the question caps allow; no run needed.
     await refiner.askHeld(projectId);
+    // AI-899 (ADR-0298): Andy's starts queued for a slot go first; never throws.
+    const queued = await runs.startQueued(projectId);
     await syncer.next(projectId);
     // A fix that waited for a slot or for another run of its ticket (ADR-0178).
     await fixer.next(projectId);
     if (wakeWaiters) await builder.wakeGlobalCapWaiters(projectId);
-    return (await builder.next(projectId)) ?? (await refiner.next(projectId));
+    return queued ?? (await builder.next(projectId)) ?? (await refiner.next(projectId));
   };
   // AI-315: one line per dispatch event with the documents it read (also counted in its request).
   const dispatchNext = async (projectId: string, wakeWaiters = true) => {

@@ -483,6 +483,14 @@ export const Ticket = z.object({
   upNextRank: z.string().min(1).nullable().default(null),
   /** When it last entered Up next; each entry runs refine once. */
   upNextAt: Timestamp.nullable().default(null),
+  /**
+   * A start Andy asked for that waits for a free agent task slot (AI-899, ADR-0298): the step,
+   * or null. Dispatch starts it first when a slot frees, by Andy's start rules; starting it, Done
+   * and Cancelled clear it. Null on older documents.
+   */
+  queuedStep: z.enum(["refine", "build"]).nullable().default(null),
+  /** When that start was queued: the oldest starts first. */
+  queuedAt: Timestamp.nullable().default(null),
   /** Refine's one line when it sent the ticket back to Ideas; cleared on the next entry. */
   sentBackReason: z.string().max(REFINE_REASON_MAX).nullable().default(null),
   /** What refine assumed instead of asking (ADR-0075). */

@@ -111,6 +111,28 @@ describe("run routes", () => {
     expect((await start()).status).toBe(409);
   });
 
+  it("GivenTheDialIsFull_WhenAndyStartsAnotherTicket_Then202QueuedNotAnError", async () => {
+    const { start, tracker, project, call } = await setup();
+    await tracker.updateProject(project.id, { runsAtOnce: 1 });
+    await start();
+    const other = await tracker.createTicket(project.id, { type: "chore", title: "Other" }, "andy");
+    await tracker.updateTicket(
+      project.id,
+      other.id,
+      { fields: { upNextRank: "0000000002" } },
+      "andy",
+    );
+    const res = await call(`/api/projects/${project.id}/tickets/${other.id}/runs`, {
+      method: "POST",
+      body: JSON.stringify({ step: "refine" }),
+    });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({
+      queued: { step: "refine", message: expect.stringContaining("slot frees") },
+    });
+    expect((await tracker.getTicket(project.id, other.id))?.queuedStep).toBe("refine");
+  });
+
   it("GivenAStepNotBuiltYet_WhenStarted_Then400", async () => {
     const { call, runsPath } = await setup();
     const res = await call(runsPath, { method: "POST", body: JSON.stringify({ step: "review" }) });

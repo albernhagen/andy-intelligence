@@ -158,15 +158,24 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     "refine",
     {
       description:
-        "Starts a refine task on an Up-next ticket now: an agent reads the ticket and the repo, proposes values for the fields still empty, and records assumptions or asks up to 3 questions, which arrive in `list_needs_me` when the task ends (a few minutes). With nothing to ask, the ticket moves to Ready. Only needed when auto-refine is off or a refine failed. With Andy at the desk, `refine_chat` refines in seconds instead. Not held by the per-ticket refine cap (AI-656): call it only when Andy asks.",
+        "Starts a refine task on an Up-next ticket now: an agent reads the ticket and the repo, proposes values for the fields still empty, and records assumptions or asks up to 3 questions, which arrive in `list_needs_me` when the task ends (a few minutes). With nothing to ask, the ticket moves to Ready. When no agent task slot is free it is queued instead (`queued`, `run` null) and starts first when a slot frees. Only needed when auto-refine is off or a refine failed. With Andy at the desk, `refine_chat` refines in seconds instead. Not held by the per-ticket refine cap (AI-656): call it only when Andy asks.",
       inputSchema: RefineInput,
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     ({ ticket }) =>
       run(async () => {
         const found = await service.findByKey(ticket);
-        const started = await deps.runs.request(found.projectId, found.id, "refine", deps.actor);
+        const outcome = await deps.runs.requestOrQueue(
+          found.projectId,
+          found.id,
+          "refine",
+          deps.actor,
+        );
+        // AI-899: no free slot: queued, started first when one frees.
+        if (outcome.queued) return { run: null, queued: outcome.queued };
+        const started = outcome.run;
         return {
+          queued: null,
           run: {
             id: started.id,
             step: started.step,
@@ -183,15 +192,24 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     "build",
     {
       description:
-        "Starts a build task on a ticket now: an agent plans read-only, implements the ticket, runs the project's checks and opens a PR titled `<KEY>: <title>` (about 15-60 minutes). The ticket moves to In progress, then Ready for review when the PR opens. Refused while the project is at its agent-tasks-at-once dial. Only needed when auto-build is off or a build failed. Not held by the per-ticket build cap (AI-656): call it only when Andy asks.",
+        "Starts a build task on a ticket now: an agent plans read-only, implements the ticket, runs the project's checks and opens a PR titled `<KEY>: <title>` (about 15-60 minutes). The ticket moves to In progress, then Ready for review when the PR opens. When no agent task slot is free (the project's dial or the cap across all projects) it is queued instead (`queued` with the message, `run` null) and starts first when a slot frees. Only needed when auto-build is off or a build failed. Not held by the per-ticket build cap (AI-656): call it only when Andy asks.",
       inputSchema: BuildInput,
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     ({ ticket }) =>
       run(async () => {
         const found = await service.findByKey(ticket);
-        const started = await deps.runs.request(found.projectId, found.id, "build", deps.actor);
+        const outcome = await deps.runs.requestOrQueue(
+          found.projectId,
+          found.id,
+          "build",
+          deps.actor,
+        );
+        // AI-899: no free slot: queued, started first when one frees.
+        if (outcome.queued) return { run: null, queued: outcome.queued };
+        const started = outcome.run;
         return {
+          queued: null,
           run: {
             id: started.id,
             step: started.step,
