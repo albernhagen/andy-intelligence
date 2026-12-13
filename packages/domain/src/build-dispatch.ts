@@ -16,6 +16,7 @@ import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
 import { mayDispatch, waitsForSlot, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
+import { blockingLease } from "./file-leases";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
@@ -40,7 +41,8 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  * A Ready ticket waits when it isn't an epic, assigned to Andy (`overrides.assignee: "me"`), archived or flagged Needs-you, meets the Definition of Ready,
  * has every `blockedBy` ticket Done and is under its build-run cap. A ticket whose `touches`
  * overlap a build run in flight in the project is skipped for the next one in rank order
- * (ADR-0080); with nothing else started, the decision is `touches_overlap`.
+ * (ADR-0080), and so is one whose touches overlap a file lease another ticket holds (AI-847,
+ * ADR-0307); with nothing else started, the decision is `touches_overlap`.
  */
 export class BuildDispatcher {
   constructor(
@@ -116,6 +118,8 @@ export class BuildDispatcher {
     let sizeHeld = false;
     // Build runs in flight here, kept current as this call starts more (ADR-0080).
     const inFlight = editingRuns(await this.runStore.listActive(projectId), this.now());
+    // AI-847 (ADR-0307): file leases held until a ticket's PR merges or closes.
+    const leases = await this.runs.heldLeases(projectId);
     let verdict = await check();
     // listTickets is sorted by rank: the first waiting ticket is the top of the order.
     for (const ticket of tickets.filter((t) => t.stage === "ready")) {
@@ -148,6 +152,16 @@ export class BuildDispatcher {
           reason: "touches_overlap",
           blockingTicket: tickets.find((t) => t.id === blocker.ticketId)?.key ?? null,
           blockingRunId: blocker.id,
+        });
+        continue;
+      }
+      const lease = blockingLease(ticket, leases);
+      if (lease) {
+        overlapSkipped = true;
+        log("INFO", "build waits: touches overlap a file lease", {
+          ticket: ticket.key,
+          reason: "touches_overlap",
+          blockingTicket: lease.ticketKey,
         });
         continue;
       }

@@ -16,7 +16,9 @@ import {
   type WorkTracker,
   type NeedsYouReason,
   type ModelCatalog,
+  type FileLease,
 } from "@andy/contracts";
+import type { FileLeases } from "../file-leases";
 import type { PlatformFixer } from "../platform-fixes";
 import { globalCap, isInFlight } from "../dispatch-caps";
 import { cascadesFrom, withEpicOverrides } from "../overrides";
@@ -176,8 +178,47 @@ export abstract class RunServiceBase {
     return new Date(this.now().getTime() + RUNNER_LIMITS.leaseSeconds * 1000).toISOString();
   }
 
+  /** AI-847 (ADR-0307): file leases, taken when a build starts; null: none are kept. */
+  protected fileLeases: FileLeases | null = null;
+
+  /** Wired after construction, like the quota. */
+  setFileLeases(leases: FileLeases | null): void {
+    this.fileLeases = leases;
+  }
+
+  /** The project's live file leases; empty when none are kept. */
+  async heldLeases(projectId: string): Promise<FileLease[]> {
+    return this.fileLeases ? this.fileLeases.held(projectId) : [];
+  }
+
+  /**
+   * AI-847: a build that ended without success releases its ticket's file lease, unless another
+   * build of the ticket is in flight (the watchdog's retry starts before this runs). Logs, never
+   * throws: a lease left behind expires (`FILE_LEASE_MAX_AGE_MS`).
+   */
+  private async releaseLease(run: Run): Promise<void> {
+    if (!this.fileLeases || run.step !== "build" || run.status === "succeeded") return;
+    const ticketId = run.ticketId;
+    if (!ticketId || run.evalCase) return;
+    try {
+      const active = await this.runs.listActive(run.projectId);
+      if (active.some((r) => r.id !== run.id && r.ticketId === ticketId && r.step === "build")) {
+        return;
+      }
+      if (await this.fileLeases.release(run.projectId, ticketId)) {
+        log("INFO", "file lease released: build ended without success", {
+          runId: run.id,
+          ticketId,
+        });
+      }
+    } catch (err) {
+      log("ERROR", "file lease not released", { runId: run.id, error: String(err) });
+    }
+  }
+
   /** Lets the next waiting ticket start (the refine dispatcher); logs, never throws. */
   protected async runEnded(run: Run): Promise<void> {
+    await this.releaseLease(run);
     // AI-700: an ended eval task moves its eval run on (the next case, or the end).
     if (run.evalCase && this.taskEvals) {
       await this.taskEvals.ended(run).catch((err: unknown) =>

@@ -40,6 +40,7 @@ Contracts live in `packages/contracts` (Zod schemas, TypeScript interfaces; Open
 | `CodeHostConnectionStore` | CodeHostConnection (our App: IDs + private key + webhook secret; one per control plane) | **Firestore + Secret Manager** (ADR-0043) | Local store (ADR-0032) |
 | `Executor` | RunRequest, RunStatus, RunResult, CompletionSignal, Artifact links | **Claude Code via Actions** (Jules, OpenCode removed: ADR-0273: Remove unused agent tools and providers) | Cloud Run Jobs, Agent SDK, Replicas |
 | `RunStore` | Run (status changes conditional on the current one: a late callback can't undo an ended run) | **Firestore** (M1.6a) | Local store (ADR-0032) |
+| `FileLeaseStore` | FileLeaseState (one per project: each ticket's leased paths; compare-and-set on `version`, ADR-0307) | **Firestore** (AI-847) | Local store (ADR-0032) |
 | `ModelGateway` | Completion, Usage, Cost | None (OpenRouter removed: ADR-0273) | LiteLLM, direct providers |
 | `ChatModel` | Chat turn, streamed text, page fetch, Usage | **Claude API** (AI-423: streamed, web fetch on given hosts, an output tool nothing runs (AI-421, AI-432, AI-433, AI-434); behind the spend gate, ADR-0171). Shared contract suite `chatModelContract` | Other chat providers |
 | `QuotaSource` (`QuotaStore` adds `save`) | QuotaReading | Claude `rate_limit_event` capture from run reports (§10.5) | Official APIs when available |

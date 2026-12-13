@@ -28,6 +28,7 @@ import {
   type PrOutcomes,
   type DeployFixes,
   type UnownedPullRequests,
+  type FileLeases,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -172,6 +173,8 @@ export interface WebhookDeps {
    * naming no ticket cancels its owner ticket. Never throws. Off when unset.
    */
   unownedPrs?: Pick<UnownedPullRequests, "maybeSweep" | "closed"> | null;
+  /** AI-847 (ADR-0307): file leases a merged or closed PR releases. Off when unset. */
+  fileLeases?: Pick<FileLeases, "release"> | null;
   now?: () => Date;
 }
 
@@ -207,7 +210,10 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   const limiter = new FixedWindowLimiter(WEBHOOK_RATE_LIMIT, 60_000, () => now().getTime());
   const repos = new RepoIndex(deps.tracker, () => now().getTime());
   // AI-181: the Verifying switch is `VERIFYING_SWITCH` (off); files only read once it's on.
-  const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, { files: deps.codeHost });
+  const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, {
+    files: deps.codeHost,
+    leases: deps.fileLeases ?? null,
+  });
   // AI-537: tickets whose merge or close delivery was missed catch up, hourly per project.
   const sweep = new PullRequestSweep(deps.tracker, deps.codeHost, prTickets, now);
   const gate = new PullRequestGate(
@@ -740,6 +746,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     prOutcomes: s.prOutcomes,
     deployFixes: s.deployFixes,
     unownedPrs: s.unownedPrs,
+    fileLeases: s.fileLeases,
     prCards: new PrSummaryCards({
       tracker: s.tracker,
       runs: s.deps.runs,
