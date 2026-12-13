@@ -431,13 +431,13 @@ function Plan({ plan }: { plan: NonNullable<Run["plan"]> }) {
   );
 }
 
-/** AI-386: packages the build stopped for; the next plan names them for Andy's approval. */
+/** AI-386: packages the build stopped for (see the copy below). */
 function NeededPackages({ names }: { names: string[] }) {
   return (
-    <Section title="Packages the plan didn't name">
+    <Section title="Packages the repo doesn't have">
       <p>
-        The build stopped for <code>{names.join(", ")}</code>. Start the build again: a new plan
-        names them, and they're installed once you approve it.
+        The build stopped for <code>{names.join(", ")}</code>. Add them to the repo in a pull
+        request of your own, then start the build again.
       </p>
     </Section>
   );
