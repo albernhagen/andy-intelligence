@@ -413,7 +413,7 @@ export abstract class RunStarts extends RunTicketChecks {
       await this.closeSpend(run);
       throw err;
     }
-    await this.clearHoldWhileSyncing(projectId, ticketId, target.number);
+    await this.clearHoldWhileSyncing(projectId, ticketId, target);
     return started;
   }
 
@@ -422,17 +422,21 @@ export abstract class RunStarts extends RunTicketChecks {
    * `merge_hold` flag leaves Needs-you; the gate flags it again once the new head is clean. Never
    * fails the start: a flag left behind clears on the gate's next read of the pushed head.
    */
-  private async clearHoldWhileSyncing(projectId: string, ticketId: string, number: number) {
+  private async clearHoldWhileSyncing(projectId: string, ticketId: string, target: SyncTarget) {
     try {
       const fresh = await this.tracker.getTicket(projectId, ticketId);
       if (!fresh) return;
-      await clearMergeHold(
+      const cleared = await clearMergeHold(
         this.tracker,
         fresh,
-        number,
+        target.number,
         "it conflicts with main, and an update from main is merging main into it",
         this.now(),
       );
+      // The build task forgets its flag too, so the gate flags the clean synced head again.
+      if (cleared && target.buildRunId) {
+        await this.runs.update(target.buildRunId, { gateFlaggedAt: null }, ["succeeded"]);
+      }
     } catch (err) {
       console.log(
         JSON.stringify({

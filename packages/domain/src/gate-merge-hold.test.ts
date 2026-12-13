@@ -1,4 +1,5 @@
 import {
+  WorkTrackerError,
   InMemoryCodeHost,
   InMemoryMergeQueueStore,
   InMemoryRunStore,
@@ -201,6 +202,21 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
 
     await gate().apply(pushed(pr, "head3", green()), await project());
     expect((await ticketNow(ticket)).needsYouReason).toMatchObject({ cause: "merge_hold" });
+  });
+
+  it("GivenAClearLostToAConflict_WhenTheNextHeadIsStillRed_ThenTheClearIsTriedAgain", async () => {
+    const { ticket, pr } = await heldPr(green());
+    await gate().apply(pushed(pr, "head1", green()), await project());
+    const red = () => [...green().slice(1), check("check", "failure")];
+    vi.spyOn(tracker, "updateTicket").mockRejectedValueOnce(
+      new WorkTrackerError("conflict", "changed"),
+    );
+
+    await gate().apply(pushed(pr, "head2", red()), await project());
+    expect((await ticketNow(ticket)).needsAttention).toBe(true);
+
+    await gate().apply(pushed(pr, "head3", red()), await project());
+    expect((await ticketNow(ticket)).needsAttention).toBe(false);
   });
 
   it("GivenAFixCapFlag_WhenANewHeadFails_ThenTheGaveUpFlagStays", async () => {

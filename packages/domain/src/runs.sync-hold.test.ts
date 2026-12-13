@@ -27,15 +27,17 @@ const TARGET = {
 
 describe("RunService.startSync and merge_hold (AI-891)", () => {
   let tracker: InMemoryWorkTracker;
+  let runs: InMemoryRunStore;
   let service: RunService;
   let projectId: string;
 
   beforeEach(async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     tracker = new InMemoryWorkTracker(() => NOW);
+    runs = new InMemoryRunStore(() => NOW);
     service = new RunService(
       tracker,
-      new InMemoryRunStore(() => NOW),
+      runs,
       new WorkflowExecutor(new InMemoryCodeHost([REPO])),
       () => NOW,
       null,
@@ -66,6 +68,25 @@ describe("RunService.startSync and merge_hold (AI-891)", () => {
     const t = await flaggedTicket("merge_hold", "PR #7 is green and only you merge it.");
     await service.startSync(projectId, t.id, TARGET);
     expect((await tracker.getTicket(projectId, t.id))?.needsAttention).toBe(false);
+  });
+
+  it("GivenTheBuildTaskFlaggedIt_WhenAnUpdateFromMainClearsTheFlag_ThenTheTaskForgetsItToo", async () => {
+    // So the gate flags the clean synced head again.
+    const t = await flaggedTicket("merge_hold", "PR #7 is green and only you merge it.");
+    const build = await runs.create({
+      projectId,
+      ticketId: t.id,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: "fast",
+      deadline: null,
+    });
+    await runs.update(build.id, { status: "running" }, ["queued"]);
+    await runs.update(build.id, { status: "succeeded", gateFlaggedAt: NOW.toISOString() }, [
+      "running",
+    ]);
+    await service.startSync(projectId, t.id, { ...TARGET, buildRunId: build.id });
+    expect((await runs.get(build.id))?.gateFlaggedAt).toBeNull();
   });
 
   it("GivenAGaveUpFlag_WhenAnUpdateFromMainStarts_ThenItStays", async () => {

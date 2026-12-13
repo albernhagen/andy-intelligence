@@ -32,7 +32,7 @@ import {
   type QueueJudgement,
   type QueueMergeResult,
 } from "./merge-queue";
-import { clearMergeHold, notReadyWhy } from "./merge-hold-flags";
+import { clearMergeHold, mergeHoldFor, notReadyWhy } from "./merge-hold-flags";
 import { mergeVerdict, type MergeVerdict } from "./merge-verdict";
 import { syncPendingFor } from "./sync-runs";
 import type { TicketService } from "./tickets";
@@ -545,9 +545,11 @@ export class PullRequestGate {
    * comes back (`flagOnce`) once a head is. Only this PR's `merge_hold` is cleared.
    */
   private async clearHold(run: Run, ticket: Ticket, number: number, why: string): Promise<void> {
-    if (!run.gateFlaggedAt) return;
-    await this.runs.update(run.id, { gateFlaggedAt: null }, ["succeeded"]);
-    await clearMergeHold(this.tracker, ticket, number, why, this.now());
+    // The ticket's own flag decides, not `gateFlaggedAt`: a clear lost to a conflict is tried
+    // again on the next read. The run forgets its flag only once the ticket no longer holds it.
+    const held = mergeHoldFor(ticket, number);
+    if (held && !(await clearMergeHold(this.tracker, ticket, number, why, this.now()))) return;
+    if (run.gateFlaggedAt) await this.runs.update(run.id, { gateFlaggedAt: null }, ["succeeded"]);
   }
 
   private async flagOnce(
