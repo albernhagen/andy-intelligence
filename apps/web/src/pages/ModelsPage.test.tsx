@@ -1,9 +1,14 @@
-import { CHAT_STEPS, LIVE_STEPS } from "@andy/domain";
+import { STEP_GROUPS, stepsOf } from "@andy/domain";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HarnessKey, ProviderKey, TierKey } from "@andy/contracts";
 import { renderApp } from "@/test/harness";
-import { PROVIDER_LABELS, STEP_LABELS, TIER_LABELS } from "@/lib/settings-labels";
+import {
+  PROVIDER_LABELS,
+  STEP_GROUP_LABELS,
+  STEP_LABELS,
+  TIER_LABELS,
+} from "@/lib/settings-labels";
 import { stubResizeObserver } from "@/test/resize-observer";
 
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
@@ -48,25 +53,36 @@ async function addRoute(h: Awaited<ReturnType<typeof modelsPage>>["h"], name: st
 
 describe("Models settings page", () => {
   it("GivenTheDefaults_WhenOpened_ThenEveryTierStepAndProviderShowsAPlainNameAndDescription", async () => {
-    const { h, form } = await modelsPage();
+    const { form } = await modelsPage();
     for (const key of TierKey.options) {
       const card = within(form).getByRole("region", { name: `Tier ${TIER_LABELS[key].name}` });
       expect(within(card).getByText(TIER_LABELS[key].description)).toBeTruthy();
     }
-    // AI-439: steps in two groups, each saying where it runs and what pays for it.
-    const chat = within(within(form).getByRole("group", { name: "Chat in the web app" }));
-    expect(chat.getByText(/one Claude API call, paid per use/)).toBeTruthy();
-    expect(chat.getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(
-      CHAT_STEPS.map((step) => STEP_LABELS[step].name),
-    );
-    const background = within(within(form).getByRole("group", { name: "Background steps" }));
-    expect(background.getByText(/On your subscription by default/)).toBeTruthy();
-    expect(background.queryByRole("listitem", { name: "Brief chat" })).toBeNull();
-    await h.user.click(background.getByRole("button", { name: /more steps/ }));
-    for (const step of LIVE_STEPS) {
-      const row = within(form).getByRole("listitem", { name: STEP_LABELS[step].name });
-      expect(within(row).getByText(STEP_LABELS[step].description)).toBeTruthy();
+    // AI-777: four step groups, each with what it covers, one tier toggle and its steps.
+    const steps = within(form).getByRole("region", { name: "Steps" });
+    expect(
+      within(steps)
+        .getAllByRole("listitem")
+        .filter((li) => li.getAttribute("aria-label"))
+        .map((li) => li.getAttribute("aria-label")),
+    ).toEqual(["Chat", "Planning", "Building", "Reviewing"]);
+    for (const group of STEP_GROUPS) {
+      const row = within(steps).getByRole("listitem", { name: STEP_GROUP_LABELS[group].name });
+      expect(within(row).getByText(STEP_GROUP_LABELS[group].description)).toBeTruthy();
+      expect(
+        within(row).getByRole("group", { name: `${STEP_GROUP_LABELS[group].name} tier` }),
+      ).toBeTruthy();
+      for (const step of stepsOf(group)) {
+        expect(within(row).getByText(STEP_LABELS[step].name)).toBeTruthy();
+      }
     }
+    expect(
+      within(within(steps).getByRole("listitem", { name: "Building" }))
+        .getByRole("button", { name: "By size" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    // AI-777: the inline-or-agent choice is gone.
+    expect(within(form).queryByRole("region", { name: "Inline or agent" })).toBeNull();
     for (const key of ProviderKey.options) {
       const row = within(form).getByRole("listitem", { name: PROVIDER_LABELS[key].name });
       expect(
@@ -131,11 +147,11 @@ describe("Models settings page", () => {
     const { h, form } = await modelsPage();
     await addRoute(h, "Cheap");
     await h.user.keyboard("{Escape}");
-    const refine = within(form).getByRole("listitem", { name: "Refine" });
+    const refine = within(form).getByRole("listitem", { name: "Planning" });
     await h.user.click(within(refine).getByRole("button", { name: "Cheap" }));
     await h.user.click(within(form).getByRole("switch", { name: "Claude API on" }));
     expect(within(bar()!).getByText("3 unsaved changes")).toBeTruthy();
-    expect(within(bar()!).getByText(/Refine: Fast → Cheap/)).toBeTruthy();
+    expect(within(bar()!).getByText(/Planning: Strong → Cheap/)).toBeTruthy();
     // Nothing applies until Save, the switch included.
     expect((await h.routing.getGlobal()).providers["claude-api"].enabled).toBe(false);
 
@@ -148,7 +164,7 @@ describe("Models settings page", () => {
     await waitFor(() => expect(bar()).toBeNull());
     const saved = await h.routing.getGlobal();
     expect(saved.tiers.cheap).toHaveLength(2);
-    expect(saved.steps.refine).toBe("cheap");
+    expect(saved.groups.planning).toBe("cheap");
     expect(saved.providers["claude-api"].enabled).toBe(true);
     // Confirmed where each change was made.
     expect(within(tier("Cheap")).getByText("Saved")).toBeTruthy();
@@ -176,35 +192,12 @@ describe("Models settings page", () => {
     expect(within(form).queryByRole("switch", { name: /interactive chat/ })).toBeNull();
   });
 
-  it("GivenTheBriefSetToAgent_WhenSaved_ThenTheModeIsStoredAndTheRowSaysSaved", async () => {
-    const { h, form } = await modelsPage();
-    const modes = within(form).getByRole("region", { name: "Inline or agent" });
-    const row = within(modes).getByRole("listitem", { name: "Project brief: inline or agent" });
-    const toggle = within(row).getByRole("group", { name: "Project brief runs" });
-    expect(
-      within(toggle).getByRole("button", { name: "Inline" }).getAttribute("aria-pressed"),
-    ).toBe("true");
-    await h.user.click(within(toggle).getByRole("button", { name: "Agent" }));
-    expect(within(bar()!).getByText("Project brief: Inline → Agent")).toBeTruthy();
-    await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
-
-    await waitFor(() => expect(bar()).toBeNull());
-    expect((await h.routing.getGlobal()).modes.brief).toBe("agent");
-    expect(within(row).getByText("Saved")).toBeTruthy();
-    // Build and the other async steps are never offered.
-    expect(within(modes).getAllByRole("listitem")).toHaveLength(6);
-    // AI-644: the chat is offered under its product name, no provider in it.
-    expect(
-      within(modes).getByRole("listitem", { name: "Chat with Andy Intelligence: inline or agent" }),
-    ).toBeTruthy();
-  });
-
   it("GivenAnEdit_WhenCmdSIsPressed_ThenItSaves", async () => {
     const { h, form } = await modelsPage();
-    const review = within(form).getByRole("listitem", { name: "Review" });
-    await h.user.click(within(review).getByRole("button", { name: "Strong" }));
+    const review = within(form).getByRole("listitem", { name: "Reviewing" });
+    await h.user.click(within(review).getByRole("button", { name: "Fast" }));
     fireEvent.keyDown(window, { key: "s", metaKey: true });
-    await waitFor(async () => expect((await h.routing.getGlobal()).steps.review).toBe("strong"));
+    await waitFor(async () => expect((await h.routing.getGlobal()).groups.reviewing).toBe("fast"));
     await waitFor(() => expect(bar()).toBeNull());
   });
 
@@ -338,7 +331,7 @@ describe("Models settings page", () => {
         ...current,
         scope: "global",
         projectId: null,
-        steps: { ...current.steps, review: "cheap" },
+        groups: { ...current.groups, reviewing: "cheap" },
       },
       null,
     );
@@ -377,18 +370,20 @@ describe("Models settings page", () => {
 
   it("GivenAGlobalSave_WhenRevertedFromTheChangesList_ThenTheEditorShowsTheRevertedRouting", async () => {
     const { h, form } = await modelsPage();
-    const review = within(form).getByRole("listitem", { name: "Review" });
+    const review = within(form).getByRole("listitem", { name: "Reviewing" });
     await h.user.click(within(review).getByRole("button", { name: "Cheap" }));
     await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
     const changes = await screen.findByRole("region", { name: "Global changes" });
-    const row = await within(changes).findByText("Routing: steps changed");
+    const row = await within(changes).findByText("Routing: step groups changed");
     await h.user.click(within(row.closest("li")!).getByRole("button", { name: "Revert" }));
 
-    await waitFor(async () => expect((await h.routing.getGlobal()).steps.review).toBe("fast"));
+    await waitFor(async () =>
+      expect((await h.routing.getGlobal()).groups.reviewing).toBe("strong"),
+    );
     await waitFor(() =>
       expect(
-        within(screen.getByRole("listitem", { name: "Review" }))
-          .getByRole("button", { name: "Fast" })
+        within(screen.getByRole("listitem", { name: "Reviewing" }))
+          .getByRole("button", { name: "Strong" })
           .getAttribute("aria-pressed"),
       ).toBe("true"),
     );
@@ -415,14 +410,14 @@ describe("Models settings page", () => {
 
     it("GivenUnsavedChanges_WhenAChangeIsRevertedFromTheLog_ThenTheDraftStaysAndReloadIsOffered", async () => {
       const { h, form } = await modelsPage();
-      const review = within(form).getByRole("listitem", { name: "Review" });
+      const review = within(form).getByRole("listitem", { name: "Reviewing" });
       await h.user.click(within(review).getByRole("button", { name: "Cheap" }));
       await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
       await waitFor(() => expect(bar()).toBeNull());
       await h.user.click(within(form).getByRole("switch", { name: "Claude API on" }));
 
       const changes = await screen.findByRole("region", { name: "Global changes" });
-      const row = await within(changes).findByText("Routing: steps changed");
+      const row = await within(changes).findByText("Routing: step groups changed");
       await h.user.click(within(row.closest("li")!).getByRole("button", { name: "Revert" }));
 
       expect(await within(form).findByText(/Routing changed since you opened it/)).toBeTruthy();

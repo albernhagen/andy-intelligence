@@ -83,13 +83,14 @@ describe("needsYouAdvice", () => {
     expect(advice).toMatchObject({
       kind: "system",
       cause: "fix_cap",
-      headline: "CI fix tasks are used up for this PR",
+      headline: "Fix tasks are used up for this PR",
       reason: "checks still fail on PR #9.",
-      nextStep: "Fix the PR's branch by hand, or close the PR.",
+      nextStep:
+        "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
       move: null,
       runId: null,
     });
-    expect(adviceLine(advice)).toBe("CI fix tasks are used up for this PR");
+    expect(adviceLine(advice)).toBe("Fix tasks are used up for this PR");
   });
 
   it("GivenAStoppedUpdateFromMain_WhenAdvised_ThenItsActionOpensThePr", () => {

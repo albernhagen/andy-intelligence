@@ -68,13 +68,13 @@ describe("quota-aware route fallback at dispatch", () => {
   };
   /** Every tier tries Opus on the subscription first, then the paid route. */
   const routeOpusThenPaid = async () => {
-    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
     providers["claude-api"].enabled = true;
     const both = Object.fromEntries(
       Object.keys(tiers).map((k) => [k, [OPUS, PAID]]),
     ) as typeof tiers;
     await routing.put(
-      { scope: "global", projectId: null, providers, tiers: both, steps, modes, sizeTiers },
+      { scope: "global", projectId: null, providers, tiers: both, groups, sizeTiers },
       null,
     );
   };
@@ -155,8 +155,7 @@ describe("quota-aware route fallback at dispatch", () => {
         projectId: null,
         providers: global.providers,
         tiers: global.tiers,
-        steps: global.steps,
-        modes: global.modes,
+        groups: global.groups,
         sizeTiers: global.sizeTiers,
       },
       global.updatedAt,

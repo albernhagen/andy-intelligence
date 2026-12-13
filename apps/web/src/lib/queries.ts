@@ -604,7 +604,7 @@ export function useRouting(projectId?: string) {
   });
 }
 
-type RoutingSaveBody = Pick<RoutingConfig, "providers" | "tiers" | "steps"> & {
+type RoutingSaveBody = Pick<RoutingConfig, "providers" | "tiers" | "groups"> & {
   ifUpdatedAt: string | null;
   reason?: string;
 };

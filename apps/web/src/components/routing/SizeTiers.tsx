@@ -17,19 +17,19 @@ const TIER_OPTIONS = TierKey.options.map((t) => ({ value: t, label: TIER_LABELS[
 export function SizeTiers({
   projectId,
   sizeTiers,
-  steps,
+  groups,
   edited,
   saved,
   onChange,
 }: {
   projectId: string | null;
   sizeTiers: SizeTiersMap;
-  steps: RoutingConfig["steps"];
+  groups: RoutingConfig["groups"];
   edited: (size: Size) => boolean;
   saved: (size: Size) => boolean;
   onChange: (sizeTiers: SizeTiersMap) => void;
 }) {
-  const frontier = frontierSizes(sizeTiers, steps);
+  const frontier = frontierSizes(sizeTiers, groups);
   return (
     <section aria-labelledby="size-tiers" className="flex flex-col gap-2">
       <div>
@@ -70,9 +70,9 @@ export function SizeTiers({
       </ul>
       {frontier.sizes.length > 0 && (
         <p role="note" className="rounded-md bg-attention/15 p-2 text-xs text-attention">
-          {frontier.sizes.join(", ")} tickets run every automatic{" "}
-          {frontier.steps.join(", ").toLowerCase()} on Frontier, which costs several times Strong.
-          Spend caps still hold each task:{" "}
+          {frontier.sizes.join(", ")} tickets run their{" "}
+          {frontier.groups.join(" and ").toLowerCase()} steps on Frontier, which costs several times
+          Strong. Spend caps still hold each task:{" "}
           {projectId === null ? (
             "see Spend caps below."
           ) : (

@@ -21,8 +21,7 @@ const fields = (): RoutingFields =>
   structuredClone({
     providers: DEFAULT_ROUTING.providers,
     tiers: DEFAULT_ROUTING.tiers,
-    steps: DEFAULT_ROUTING.steps,
-    modes: DEFAULT_ROUTING.modes,
+    groups: DEFAULT_ROUTING.groups,
     sizeTiers: DEFAULT_ROUTING.sizeTiers,
   });
 const apiHaiku: Route = { harness: "claude-code", provider: "claude-api", model: "haiku" };
@@ -64,9 +63,11 @@ describe("RoutingSettings", () => {
     expect((await store.getProject("web"))?.updatedAt).toBe(saved.updatedAt);
     // A later change to global no longer moves the project.
     const global = fields();
-    global.steps.build = "cheap";
+    global.groups.building = "cheap";
     await settings.putGlobal(global, null, OWNER);
-    expect((await settings.project("web")).effective.steps.build).toBe(DEFAULT_ROUTING.steps.build);
+    expect((await settings.project("web")).effective.groups.building).toBe(
+      DEFAULT_ROUTING.groups.building,
+    );
     // Confirming again saves and logs nothing.
     expect(await settings.confirmProject("web", OWNER)).toEqual(saved);
     const logged = await changes.listForProject("web");
@@ -92,7 +93,7 @@ describe("RoutingSettings", () => {
   it("GivenAConcurrentSaveGotThereFirst_WhenDefaultsSaved_ThenThatSaveIsReturned", async () => {
     const { settings, store } = await setup();
     const own = fields();
-    own.steps.build = "cheap";
+    own.groups.building = "cheap";
     // Another instance's save lands between this read and this write.
     const get = store.getProject.bind(store);
     let first = true;
@@ -107,7 +108,7 @@ describe("RoutingSettings", () => {
 
     const saved = await settings.saveDefaults("web", "backfill");
 
-    expect(saved.steps.build).toBe("cheap");
+    expect(saved.groups.building).toBe("cheap");
   });
 
   it("GivenAnUnknownProject_WhenDefaultsSaved_ThenNotFound", async () => {
@@ -228,7 +229,7 @@ describe("RoutingSettings", () => {
 
   it("GivenProjectAIWithNoConfig_WhenATierIsSet_ThenItSavesWithClaudeApiOn", async () => {
     const { settings } = await setup();
-    const saved = await settings.setStepTier("ai", "refine", "cheap", OWNER);
+    const saved = await settings.setGroupTier("ai", "planning", "cheap", OWNER);
     expect(saved.providers["claude-api"].enabled).toBe(true);
   });
 
@@ -256,7 +257,7 @@ describe("RoutingSettings", () => {
   it("GivenAStaleRead_WhenSaved_ThenConflict", async () => {
     const { settings } = await setup();
     const next = fields();
-    next.steps.refine = "cheap";
+    next.groups.planning = "cheap";
     await settings.putGlobal(next, null, OWNER);
     await expect(settings.putGlobal(fields(), null, OWNER)).rejects.toMatchObject({
       code: "conflict",
@@ -272,7 +273,7 @@ describe("RoutingSettings", () => {
       OWNER,
     );
     expect(saved.scope).toBe("project");
-    expect(saved.steps).toEqual(DEFAULT_ROUTING.steps);
+    expect(saved.groups).toEqual(DEFAULT_ROUTING.groups);
   });
 
   it("GivenAProjectRouteGlobalDoesntList_WhenSet_ThenStored", async () => {
@@ -288,9 +289,9 @@ describe("RoutingSettings", () => {
     const logs = vi.spyOn(console, "log").mockImplementation(() => {});
     const { settings, store } = await setup(failing);
     const next = fields();
-    next.steps.refine = "cheap";
+    next.groups.planning = "cheap";
     await settings.putGlobal(next, null, OWNER);
-    expect((await store.getGlobal()).steps.refine).toBe("cheap");
+    expect((await store.getGlobal()).groups.planning).toBe("cheap");
     expect(
       logs.mock.calls.some(([line]) => String(line).includes("config change not recorded")),
     ).toBe(true);
@@ -320,7 +321,7 @@ describe("RoutingSettings edits and overview", () => {
     expect(getGlobal).toHaveBeenCalledTimes(1);
   });
 
-  it("GivenAProviderAndAStepTier_WhenSetGlobally_ThenBothSavedAndEachLogged", async () => {
+  it("GivenAProviderAndAGroupTier_WhenSetGlobally_ThenBothSavedAndEachLogged", async () => {
     const { settings, changes } = await setup();
     await settings.setProvider(
       null,
@@ -328,28 +329,13 @@ describe("RoutingSettings edits and overview", () => {
       { ...DEFAULT_ROUTING.providers["claude-api"], enabled: true },
       OWNER,
     );
-    const saved = await settings.setStepTier(null, "review", "cheap", OWNER);
+    const saved = await settings.setGroupTier(null, "reviewing", "cheap", OWNER);
     expect(saved.providers["claude-api"]).toMatchObject({ enabled: true });
-    expect(saved.steps.review).toBe("cheap");
+    expect(saved.groups.reviewing).toBe("cheap");
     expect(await (changes as InMemoryConfigChangeStore).get("change-2")).toMatchObject({
       entityId: "global",
-      diff: { steps: expect.anything() },
+      diff: { groups: expect.anything() },
     });
-  });
-
-  it("GivenAStepSetToAgent_WhenSavedAgainWithoutModes_ThenTheModeStaysAndBothAreLogged", async () => {
-    const { settings, changes } = await setup();
-    const set = await settings.setStepMode("web", "ideate", "agent", OWNER, "slow is fine");
-    expect(set.modes.ideate).toBe("agent");
-    expect(set.modes.brief).toBe("inline");
-    const { modes: _dropped, ...withoutModes } = fields();
-    const next = await settings.putProject("web", withoutModes, set.updatedAt, OWNER);
-    expect(next.modes.ideate).toBe("agent");
-    const logged = await changes.listForProject("web");
-    expect(logged.some((c) => "modes" in c.diff && c.reason === "slow is fine")).toBe(true);
-    const global = await settings.setStepMode(null, "refine", "agent", OWNER);
-    expect(global.modes.refine).toBe("agent");
-    expect((await settings.project("ai")).effective.modes.refine).toBe("agent");
   });
 
   it("GivenLSetToFrontier_WhenSavedAgainWithoutSizeTiers_ThenItStaysAndIsLoggedAndRevertible", async () => {
@@ -392,7 +378,7 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
 
   const cheaperRefine = () => {
     const next = fields();
-    next.steps.refine = "cheap";
+    next.groups.planning = "cheap";
     return next;
   };
 
@@ -401,8 +387,8 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
     await settings.putGlobal(cheaperRefine(), null, OWNER);
     const [change] = await settings.globalChanges(OWNER);
     const { config, reverted } = await settings.revert(change!.id, OWNER);
-    expect(config.steps.refine).toBe("fast");
-    expect((await store.getGlobal()).steps.refine).toBe("fast");
+    expect(config.groups.planning).toBe("strong");
+    expect((await store.getGlobal()).groups.planning).toBe("strong");
     expect(reverted.status).toBe("reverted");
     const log = await settings.globalChanges(OWNER);
     expect(log.map((c) => c.reason)).toEqual([`Revert of ${change!.id}`, ""]);
@@ -415,12 +401,28 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
     const { settings } = await setup();
     const first = await settings.putGlobal(cheaperRefine(), null, OWNER);
     const again = cheaperRefine();
-    again.steps.review = "cheap";
+    again.groups.reviewing = "cheap";
     await settings.putGlobal(again, first.updatedAt, OWNER);
     const [newer, older] = await settings.globalChanges(OWNER);
     await expect(settings.revert(older!.id, OWNER)).rejects.toMatchObject({
       code: "not_revertible",
-      message: expect.stringContaining(`steps changed since, by config change ${newer!.id}`),
+      message: expect.stringContaining(`groups changed since, by config change ${newer!.id}`),
+    });
+  });
+
+  it("GivenAChangeLoggedBeforeStepGroups_WhenReverted_ThenRefusedAsMadeBeforeStepGroups", async () => {
+    const { settings, changes } = await setup();
+    await settings.putGlobal(cheaperRefine(), null, OWNER);
+    const [change] = await settings.globalChanges(OWNER);
+    // An entry written before AI-777: its diff names the old per-step `steps` field.
+    const legacy = await changes.append({
+      ...change!,
+      id: "legacy-steps",
+      diff: { steps: { from: { review: "strong" }, to: { review: "fast" } } },
+    });
+    await expect(settings.revert(legacy.id, OWNER)).rejects.toMatchObject({
+      code: "not_revertible",
+      message: "config change legacy-steps changed steps, made before step groups",
     });
   });
 
@@ -473,7 +475,7 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
     const log = changes as InMemoryConfigChangeStore;
     vi.spyOn(log, "markReverted").mockRejectedValueOnce(new Error("unavailable"));
     await expect(settings.revert(change!.id, OWNER)).rejects.toThrow("unavailable");
-    expect((await store.getGlobal()).steps.refine).toBe("fast");
+    expect((await store.getGlobal()).groups.planning).toBe("strong");
     const saves = (await settings.globalChanges(OWNER)).length;
 
     const { reverted } = await settings.revert(change!.id, OWNER);
@@ -514,7 +516,7 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
         ...current,
         scope: "global",
         projectId: null,
-        steps: { ...current.steps, refine: "strong" },
+        groups: { ...current.groups, planning: "fast" },
       },
       current.updatedAt,
     );

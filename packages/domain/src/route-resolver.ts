@@ -5,6 +5,7 @@ import {
   type Route,
   type RoutingConfig,
   type RoutedStep,
+  stepTierOf,
 } from "@andy/contracts";
 import { routeProblem } from "./routing-rules";
 
@@ -18,9 +19,8 @@ import { routeProblem } from "./routing-rules";
 export interface EffectiveRouting {
   providers: Record<ProviderKey, ProviderRouting>;
   tiers: Record<TierKey, Route[]>;
-  steps: RoutingConfig["steps"];
-  /** Each UI step's mode (AI-531); unset reads as inline. */
-  modes?: RoutingConfig["modes"];
+  /** Each step group's tier (AI-777): a step runs on its group's (`stepTierOf`). */
+  groups: RoutingConfig["groups"];
   /** Each ticket size's tier for `by_size` steps (AI-634); unset reads as `DEFAULT_SIZE_TIERS`. */
   sizeTiers?: RoutingConfig["sizeTiers"];
 }
@@ -69,8 +69,7 @@ export function effectiveRouting(
   return {
     providers: withAlwaysOn(projectId, base.providers),
     tiers: base.tiers,
-    steps: base.steps,
-    modes: base.modes,
+    groups: base.groups,
     sizeTiers: base.sizeTiers,
   };
 }
@@ -118,7 +117,7 @@ export interface RouteCandidate {
 
 /**
  * The routes a step tries, in order, each with its problem. Its tier is the step's
- * (`steps[step]`), or the ticket's (`ticketTier`, from size or pin) when the step is `by_size`. On
+ * (its group's, `stepTierOf`), or the ticket's (`ticketTier`, from size or pin) when the step is `by_size`. On
  * a `by_size` step a ticket's `modelPin` comes first; it can run only if it is usable and is a
  * route of some tier in `routing` (so a pin can't reach a model the project's routing leaves
  * out). Then the tier's routes in order.
@@ -129,7 +128,7 @@ export function routeCandidates(
   routing: EffectiveRouting,
   pin?: Route,
 ): { tier: TierKey; candidates: RouteCandidate[] } {
-  const stepTier = routing.steps[step];
+  const stepTier = stepTierOf(routing, step);
   const tier = stepTier === "by_size" ? ticketTier : stepTier;
   const pinned: RouteCandidate[] = [];
   if (pin && stepTier === "by_size") {

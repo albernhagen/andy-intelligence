@@ -28,7 +28,7 @@ Procedure for the build step (ADR-0050, ADR-0063: Build run protocol), run headl
 
 End with the structured output (schema: `build.schema.json`, next to this file):
 
-- `summary`: markdown, at most 300 words: what changed and why, and anything Andy must do by hand.
+- `summary`: markdown, at most 300 words: what changed and why, anything Andy must do by hand, and a `One in, one out:` line when the change adds what that `AGENTS.md` rule lists.
 - `plan`: from step 1.
 - `deviations`: where the work differs from the plan, and why; empty if none.
 - `verification`: at least one check, from step 4.

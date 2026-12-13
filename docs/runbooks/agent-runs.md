@@ -157,8 +157,9 @@ What it does (ADR-0178): when every required CI check has finished on an open ag
 
 1. Expect on the ticket: "Started a fix task: `<checks>` failed on PR #…", then "Pushed a fix for … to PR #… (`<sha>`)". CI and both review agents rerun on the new head.
 2. **"Needs you: the fix task couldn't fix …"**: nothing was pushed; the comment says what is needed. No fix task runs on that head again. Fix the branch (a push gives a new head and the second try) or close the PR.
-3. **"Needs you: required checks still fail … after 2 fix tasks"**: the cap (2 per PR, ever) is used up. Fix the branch by hand.
-4. No fix task started: a required check is still running; only a review check failed (answer its findings); the PR is a human's or from a fork; the PR changes dependency or toolchain files (the task says so and stops); or it waits: the PR's build task shows why (`prFix.waiting`: `paused`, `global_cap`, `quota_reserve`, `quota_warn`, `ticket_busy`, `builds_off`) and it starts on the next tick.
+3. **"Needs you: checks still fail … after 2 fix tasks"**: the cap (2 per PR ever for CI failures, 2 for review findings) is used up. Fix the branch by hand; for review findings you judge not real, add the override label with your reason.
+4. **"Answered the review findings …"** (ADR-0293): the task posted answers and pushed nothing; the failed reviews re-run on that head. Still red after reading them: **"Needs you: … the review still fails after reading them"**, with the open findings.
+5. No fix task started: a required check or review is still running; a failed review has no verdict for this head ("not reviewed", or an older head); the PR is a human's or from a fork; the PR changes dependency or toolchain files (the task says so and stops); or it waits: the PR's build task shows why (`prFix.waiting`: `paused`, `global_cap`, `quota_reserve`, `quota_warn`, `ticket_busy`, `builds_off`) and it starts on the next tick.
 
 ## Troubleshooting
 
