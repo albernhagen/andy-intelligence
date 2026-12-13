@@ -4,7 +4,6 @@ import {
   ConfigChange,
   DeployKind,
   EnvironmentPolicy,
-  ExecutorKind,
   MergeModeChoice,
   Worker,
 } from "@andy/contracts";
@@ -83,7 +82,7 @@ describe("project settings page", () => {
       within(sidebar)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["GitHub", "Your computers", "Models", "Email"]);
+    ).toEqual(["GitHub", "Models", "Email"]);
   });
 
   it("GivenAProject_WhenItsSettingsOpen_ThenNineSectionLinksInOrderAndOneSectionShows", async () => {
@@ -144,7 +143,7 @@ describe("project settings page", () => {
     expect(await limits.findByRole("region", { name: "Spend caps" })).toBeTruthy();
 
     const defaults = await open(h, "Defaults");
-    for (const name of ["Default worker", "Runs on", "Deploy kind", "Environments"])
+    for (const name of ["Default worker", "Deploy kind", "Environments"])
       expect(defaults.getByRole("radiogroup", { name })).toBeTruthy();
 
     const notifications = await open(h, "Notifications");
@@ -246,7 +245,6 @@ describe("project settings page", () => {
       runsAtOnce: 3,
       paused: true,
       defaultWorker: "ask",
-      executor: "local",
       environments: "dev-and-prod",
       deployKind: "cloud-run",
       lastDispatch: { decision: "paused", at: "2026-11-09T12:00:00.000Z" },
@@ -270,9 +268,6 @@ describe("project settings page", () => {
     const defaults = await open(h, "Defaults");
     expect(picked(defaults.getByRole("radiogroup", { name: "Default worker" }))).toBe(
       "Ask each ticket",
-    );
-    expect(picked(defaults.getByRole("radiogroup", { name: "Runs on" }))).toBe(
-      "Your computer (local runner)",
     );
     expect(picked(defaults.getByRole("radiogroup", { name: "Deploy kind" }))).toBe("Cloud Run");
     expect(picked(defaults.getByRole("radiogroup", { name: "Environments" }))).toBe("Dev and prod");
@@ -318,7 +313,6 @@ describe("project settings page", () => {
     const RAW = new Set<string>([
       ...MergeModeChoice.options,
       ...Worker.options,
-      ...ExecutorKind.options,
       ...EnvironmentPolicy.options,
       ...DeployKind.options,
     ]);
@@ -345,7 +339,6 @@ describe("project settings page", () => {
     check(defaults);
     expect(defaults.map((x) => x.names)).toEqual([
       ["Agent", "Me", "Ask each ticket"],
-      ["GitHub Actions", "Your computer (local runner)"],
       ["No deploys", "Cloud Run"],
       ["Prod only", "Dev and prod"],
     ]);

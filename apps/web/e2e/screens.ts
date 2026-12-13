@@ -167,7 +167,6 @@ export const SCREENS: Screen[] = [
     dark: true,
   },
   { route: "/settings/github", name: "github", url: "/settings/github", ready: "Connect GitHub" },
-  { route: "/settings/runners", name: "runners", url: "/settings/runners", ready: "Old laptop" },
   {
     route: "/settings/models",
     name: "models",

@@ -51,7 +51,6 @@ export function buildProject(input: NewProject): Project {
     buildEnabledAt: null,
     dailyQuestionCap: 5,
     defaultWorker: "agent",
-    executor: "actions",
     environments: "prod-only",
     deployKind: "none",
     checkCommands: [],

@@ -13,7 +13,6 @@ export { registerCoreTools as core } from "./tools-core";
 export { registerDashboardTools as dashboard } from "./tools-dashboard";
 export { registerDigestTools as digest } from "./tools-digest";
 export { registerEpicBreakdownTools as epicBreakdown } from "./tools-epic-breakdown";
-export { registerExecutorTools as executor } from "./tools-executor";
 export { registerHistoryTools as history } from "./tools-history";
 export { registerIdeateTools as ideate } from "./tools-ideate";
 export { registerInFlightTools as inFlight } from "./tools-inflight";
@@ -34,7 +33,6 @@ export { registerReleaseRequestTools as releaseRequests } from "./tools-release-
 export { registerReleaseTools as releases } from "./tools-releases";
 export { registerRoadmapTools as roadmap } from "./tools-roadmap";
 export { registerRoutingTools as routing } from "./tools-routing";
-export { registerRunnerTools as runners } from "./tools-runners";
 export { registerScoreTools as scores } from "./tools-scores";
 export { registerSectionTools as sections } from "./tools-sections";
 export { registerSettingsTools as settings } from "./tools-settings";

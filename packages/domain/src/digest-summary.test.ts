@@ -345,7 +345,6 @@ describe("DigestSummaryService (AI-323)", () => {
       null,
       null,
       null,
-      null,
       null, // routing
       null, // spend gate
       null, // project tasks

@@ -252,7 +252,6 @@ describe("app shell", () => {
       "Logo",
       "Changes",
       "GitHub",
-      "Your computers",
       "Models",
       "Email",
     ]);
