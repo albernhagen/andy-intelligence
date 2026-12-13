@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MilestoneInterviewStreamEvent,
@@ -24,12 +24,25 @@ const key = (projectId: string, milestoneId: string) => [
 /** The milestone's interview, its proposal, and whether chat is on. Polls while an accept runs. */
 export function useMilestoneInterview(projectId: string, milestoneId: string) {
   const api = useApi();
-  return useQuery({
+  const queryClient = useQueryClient();
+  const query = useQuery({
     queryKey: key(projectId, milestoneId),
     refetchInterval: (q) => (q.state.data?.accepting?.running ? 3_000 : false),
     queryFn: async () =>
       unwrap(await api.GET(PATH, { params: { path: { projectId, milestoneId } } })),
   });
+  // AI-893: an accept finishing in the background ends here, when the poll sees it go: show the
+  // new epics, and let auto-plan draft the next milestone now the interview is gone (AI-546).
+  const accepting = !!query.data?.accepting;
+  const wasAccepting = useRef(accepting);
+  useEffect(() => {
+    if (wasAccepting.current && !accepting) {
+      void queryClient.invalidateQueries();
+      kickAutoPlan(api, queryClient, projectId);
+    }
+    wasAccepting.current = accepting;
+  }, [accepting, api, queryClient, projectId]);
+  return query;
 }
 
 /** Sends one message to the interview and streams Claude's reply. */
@@ -121,8 +134,11 @@ export function useAcceptMilestoneInterview(projectId: string, milestoneId: stri
       unwrap(await api.POST(`${PATH}/accept`, { params: { path: { projectId, milestoneId } } })),
     // Also after a failure: an accept that stopped part way created some tickets.
     onSettled: () => queryClient.invalidateQueries(),
-    // AI-546: the interview's gone, so another milestone's epics may now be drafted.
-    onSuccess: () => kickAutoPlan(api, queryClient, projectId),
+    // AI-546: the interview's gone, so another milestone's epics may now be drafted. A queued
+    // accept (AI-893) still holds it: the view kicks auto-plan when it sees the accept finish.
+    onSuccess: (result) => {
+      if (!result.queued) kickAutoPlan(api, queryClient, projectId);
+    },
   });
 }
 

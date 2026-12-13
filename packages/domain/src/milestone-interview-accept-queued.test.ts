@@ -13,7 +13,10 @@ import {
   MilestoneInterviews,
   milestoneAcceptRunning,
 } from "./milestone-interview";
-import { MilestoneInterviewAccepts } from "./milestone-interview-accept";
+import {
+  MILESTONE_ACCEPT_FOLLOW_MS,
+  MilestoneInterviewAccepts,
+} from "./milestone-interview-accept";
 import { MilestoneService } from "./milestone-service";
 import { TicketService } from "./tickets";
 
@@ -177,5 +180,54 @@ describe("accepting a milestone interview in the background (AI-893)", () => {
     });
     expect(await accepts.finish(project.id, milestoneId)).toBe("running");
     expect(await all()).toHaveLength(0);
+    // It looks again once that lease runs out, so a lease a failed attempt couldn't free never
+    // strands the accept.
+    expect(queued.at(-1)).toMatchObject({ kind: "interview_accept", milestoneId });
+    expect(Date.parse(queued.at(-1)!.at)).toBeGreaterThan(Date.parse(leaseUntil));
+  });
+
+  it("GivenTheCallbackFailsAndCantFreeItsLease_ThenALaterCallbackFinishesIt", async () => {
+    await accepts.start(project.id, milestoneId, OWNER);
+    const update = tracker.updateProject.bind(tracker);
+    let failing = true;
+    // Every write fails after the claim: the ticket record and the lease free alike.
+    const spy = vi.spyOn(tracker, "updateProject").mockImplementation(async (...args) => {
+      const [, patch] = args;
+      if (failing && patch.milestoneInterview?.accept?.ticketIds.length) {
+        throw new Error("firestore unavailable");
+      }
+      if (
+        failing &&
+        patch.milestoneInterview?.accept?.leaseUntil === null &&
+        !patch.milestoneInterview.accept.queuedAt
+      ) {
+        throw new Error("firestore unavailable");
+      }
+      return update(...args);
+    });
+    await expect(accepts.finish(project.id, milestoneId)).rejects.toThrow(/unavailable/);
+    const retry = queued.at(-1)!;
+    expect(retry.kind).toBe("interview_accept");
+
+    failing = false;
+    spy.mockRestore();
+    expect(await accepts.finish(project.id, milestoneId)).toBe("running");
+    now = Date.parse(retry.at);
+    expect(await accepts.finish(project.id, milestoneId)).toBe("accepted");
+    expect(await all()).toHaveLength(3);
+    expect(await stored()).toBeNull();
+  });
+
+  it("GivenAnAcceptOlderThanTheFollowWindow_WhenHeld_ThenNoMoreCallbacksAreQueued", async () => {
+    await accepts.start(project.id, milestoneId, OWNER);
+    const interview = (await stored())!;
+    now = START + MILESTONE_ACCEPT_FOLLOW_MS + 1;
+    const leaseUntil = new Date(now + 60_000).toISOString();
+    await tracker.updateProject(project.id, {
+      milestoneInterview: { ...interview, accept: { ...interview.accept!, leaseUntil } },
+    });
+    const before = queued.length;
+    expect(await accepts.finish(project.id, milestoneId)).toBe("running");
+    expect(queued).toHaveLength(before);
   });
 });

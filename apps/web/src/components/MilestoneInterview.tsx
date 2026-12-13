@@ -324,8 +324,8 @@ function Accepted({ result }: { result: MilestoneInterviewAcceptResult }) {
   if (result.queued) {
     return (
       <p role="status" className="rounded-md border border-border bg-background p-2">
-        The accepted proposal&apos;s tickets are created. They are in this milestone&apos;s epics
-        below.
+        Accepted. The tickets are created in the background and show in this milestone&apos;s epics
+        below as they land.
       </p>
     );
   }

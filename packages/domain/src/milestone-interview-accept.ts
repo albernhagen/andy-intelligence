@@ -50,6 +50,8 @@ import type { TicketService } from "./tickets";
 const L = MILESTONE_INTERVIEW_LIMITS;
 /** How long a running accept holds the interview after its last recorded ticket. */
 export const MILESTONE_ACCEPT_LEASE_MS = 2 * 60_000;
+/** How long after an accept starts its callbacks still look again on their own (AI-893). */
+export const MILESTONE_ACCEPT_FOLLOW_MS = 30 * 60_000;
 /** The reason the milestone's change log shows for the epics and the spec. */
 export const MILESTONE_ACCEPT_REASON = "Accepted from the milestone interview";
 
@@ -191,8 +193,11 @@ export class MilestoneInterviewAccepts {
         ? project.milestoneInterview.accept
         : null;
     if (!accept) return "nothing";
-    if (this.running.has(projectId)) return "running";
-    if (accept.leaseUntil && Date.parse(accept.leaseUntil) > this.now().getTime()) {
+    const lease = accept.leaseUntil ? Date.parse(accept.leaseUntil) : 0;
+    if (this.running.has(projectId) || lease > this.now().getTime()) {
+      // Held: by a live worker, or by a failed attempt that couldn't free its lease. Look again
+      // once it runs out, so a stranded accept still finishes without Andy.
+      await this.requeue(projectId, milestoneId, accept, Math.max(lease, this.now().getTime()));
       return "running";
     }
     this.running.add(projectId);
@@ -200,12 +205,35 @@ export class MilestoneInterviewAccepts {
       await this.acceptOnce(projectId, milestoneId, accept.by, accept.actionId ?? null);
       return "accepted";
     } catch (err) {
-      if (!(err instanceof DomainError)) throw err;
-      log("queued milestone accept refused", { projectId, milestoneId, reason: err.message });
-      return "refused";
+      if (err instanceof DomainError) {
+        log("queued milestone accept refused", { projectId, milestoneId, reason: err.message });
+        return "refused";
+      }
+      // The queue retries too; this covers a lease the failed attempt couldn't free.
+      await this.requeue(projectId, milestoneId, accept, this.now().getTime());
+      throw err;
     } finally {
       this.running.delete(projectId);
     }
+  }
+
+  /**
+   * Queues one more callback a lease after `from` (AI-893), while the accept is under
+   * `MILESTONE_ACCEPT_FOLLOW_MS` old: a cap, so a broken accept stops retrying and waits for
+   * Andy's Accept again. Best effort: the queue's own retries still apply.
+   */
+  private async requeue(
+    projectId: string,
+    milestoneId: string,
+    accept: MilestoneInterviewAccept,
+    from: number,
+  ): Promise<void> {
+    if (!this.queue) return;
+    if (Date.parse(accept.startedAt) + MILESTONE_ACCEPT_FOLLOW_MS < this.now().getTime()) return;
+    const at = new Date(from + MILESTONE_ACCEPT_LEASE_MS + 1_000).toISOString();
+    await this.queue
+      .scheduleCheck({ kind: "interview_accept", projectId, milestoneId, at })
+      .catch(() => undefined);
   }
 
   /**
