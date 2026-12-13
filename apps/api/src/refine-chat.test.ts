@@ -366,7 +366,12 @@ describe("refine chat", () => {
     const turn = await call("refine_chat", { ...args, message: "Refine this ticket." });
     expect(turn.data).toMatchObject({ kind: "done", draft: { proposal: { size: "M" } } });
     const read = await call("refine_chat", args);
-    expect(read.data).toEqual(await s.view());
+    const view = await s.view();
+    // AI-911: the web's pre-filled answers, as one message to send as-is or edit.
+    expect(read.data).toEqual({
+      ...view,
+      recommendedReply: `1. Which day should the email go out?\nAnswer: ${view.draft!.proposal.gaps[0]!.assumption}`,
+    });
     expect(read.data.chat.messages).toHaveLength(2);
     expect((await call("refine_chat_reset", args)).data).toEqual({ cleared: true });
     expect((await s.view()).chat).toBeNull();

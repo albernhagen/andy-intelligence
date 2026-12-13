@@ -19,6 +19,9 @@ import {
   refineChatTurnRefusal,
   refineOutputFromChat,
   refinementFromChat,
+  refineChatReply,
+  recommendedRefineReply,
+  REPLY_QUESTION_CHARS,
 } from "./refine-chat";
 import { RefineGate, refineChatFills } from "./refine-gate";
 
@@ -386,5 +389,40 @@ describe("RefineChats", () => {
     expect(log.mock.calls[0]![0]).toContain("refine chat applied but not removed");
     expect(await s.stored()).not.toBeNull();
     log.mockRestore();
+  });
+});
+
+/** AI-911: answers as one message, and every gap answered with its recommendation. */
+describe("refineChatReply", () => {
+  it("numbers each answered gap by its place and appends the note", () => {
+    expect(refineChatReply(["A?", "B?"], ["", " yes "], " more ")).toBe(
+      "2. B?\nAnswer: yes\n\nmore",
+    );
+  });
+  it("is empty with nothing answered and no note", () => {
+    expect(refineChatReply(["A?"], [], "")).toBe("");
+  });
+});
+
+describe("recommendedRefineReply", () => {
+  it("answers every gap with its default", () => {
+    expect(
+      recommendedRefineReply([
+        { question: "A?", assumption: "Use X." },
+        { question: "B?", assumption: "Skip Y." },
+      ]),
+    ).toBe("1. A?\nAnswer: Use X.\n\n2. B?\nAnswer: Skip Y.");
+  });
+  it("fits six gaps with the longest questions and defaults in one message", () => {
+    const longest = Array.from({ length: REFINE_CHAT_LIMITS.gaps }, (_, i) => ({
+      question: `${i}${"q".repeat(REFINE_CHAT_LIMITS.question - 1)}`,
+      assumption: "a".repeat(REFINE_CHAT_LIMITS.assumption),
+    }));
+    const reply = recommendedRefineReply(longest)!;
+    expect(reply.length).toBeLessThanOrEqual(REFINE_CHAT_LIMITS.message);
+    expect(reply).toContain(`1. 0${"q".repeat(REPLY_QUESTION_CHARS - 2)}…\nAnswer: a`);
+  });
+  it("is null with no gaps", () => {
+    expect(recommendedRefineReply([])).toBeNull();
   });
 });
