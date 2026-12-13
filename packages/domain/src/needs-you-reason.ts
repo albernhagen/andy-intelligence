@@ -363,21 +363,6 @@ function systemAdvice(
   };
 }
 
-/**
- * Whether the ticket's Needs-you box leads with its own filled primary action (AI-533): it is
- * flagged and `needsYouAction` gives one (not for open questions or a waiting plan, whose cards
- * are the ask, nor for a cause on the PR before its PR is known). The panel's next move then
- * steps back to an outline button, so two filled buttons never disagree and one always shows.
- */
-export function needsYouLeads(
-  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> &
-    Partial<Pick<Ticket, "stage" | "type">>,
-  pr: { number: number; url: string } | null,
-): boolean {
-  const advice = needsYouAdvice(ticket);
-  return !!advice && needsYouAction(advice, pr) !== null;
-}
-
 /** The label of the link to the advice's task: the post-deploy check's report, or the failed task. */
 export function taskLinkLabel(advice: NeedsYouAdvice): string {
   if (advice.cause === "verify_failed") return "Open the post-deploy check's report";

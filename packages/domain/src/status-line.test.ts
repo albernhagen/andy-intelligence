@@ -175,9 +175,11 @@ describe("statusLine", () => {
     );
   });
 
-  it("GivenBacklog_WhenComputed_ThenItSaysWhetherItIsReadyToMove", () => {
-    expect(line({}).text).toBe("Backlog · needs refining");
-    expect(line({ dorMet: true }).text).toBe("Backlog · ready to move to Ready");
+  it("GivenBacklog_WhenComputed_ThenItNamesIdeasOrUpNextAsTheWorkflowStripDoes", () => {
+    expect(line({}).text).toBe("Ideas · nothing runs until Up next");
+    expect(line({ dorMet: true }).text).toBe("Ideas · nothing runs until Up next");
+    expect(line({ upNext: true }).text).toBe("Up next · needs refining");
+    expect(line({ upNext: true, dorMet: true }).text).toBe("Up next · Ready checklist met");
   });
 
   it("GivenInProgressWithoutARun_WhenComputed_ThenItSaysSo", () => {

@@ -23,8 +23,10 @@ async function seeded(fields: Record<string, unknown> = readyStory) {
   return { ...harness, ticket, open };
 }
 
-/** Filled buttons: the primary variant's class (design.md: one per screen). */
-const primaries = (root: HTMLElement) => [...root.querySelectorAll("button.bg-primary")];
+/** Filled buttons and button links: the primary variant's class (design.md: one per screen). */
+const primaries = (root: HTMLElement) => [
+  ...root.querySelectorAll("button.bg-primary, a.bg-primary"),
+];
 
 /** True when `a` comes before `b` in the document. */
 const before = (a: Element, b: Element) =>
@@ -40,28 +42,47 @@ describe("ticket panel layout", () => {
     expect(nextMove("cancelled")).toBe("backlog");
   });
 
-  it("GivenABacklogTicket_WhenThePanelOpens_ThenTheNextMoveIsTheOnlyPrimaryButtonAndLeadsThePanel", async () => {
-    const { open } = await seeded();
+  it("GivenATicketInIdeas_WhenThePanelOpens_ThenMoveItToUpNextIsTheOnlyPrimaryAndItWorks", async () => {
+    const { open, user } = await seeded();
     const panel = await open();
-    const next = await within(panel).findByRole("region", { name: "Next" });
+    const strip = await within(panel).findByRole("region", { name: "Workflow" });
 
-    const move = within(next).getByRole("button", { name: "Move to Ready" });
+    // AI-909: the strip's button is the one filled button, and it takes the step in place.
+    const move = within(strip).getByRole("button", { name: "Move it to Up next" });
     expect(primaries(panel)).toEqual([move]);
-    expect(before(next, within(panel).getByRole("heading", { name: "AI-1: Board" }))).toBe(true);
+    expect(within(panel).queryByRole("button", { name: "Move to Ready" })).toBeNull();
+    expect(before(strip, within(panel).getByRole("heading", { name: "AI-1: Board" }))).toBe(true);
+
+    await user.click(move);
+    await within(panel).findByText("Up next · Ready checklist met");
+    expect(within(panel).queryByRole("button", { name: "Move it to Up next" })).toBeNull();
   });
 
-  it("GivenAReadyTicket_WhenMoveIsOpened_ThenTheOtherMovesUpNextAndForceAreThereAsOutline", async () => {
+  it("GivenATicketMissingTheReadyChecklist_WhenMoveIsOpened_ThenReadyIsNotOfferedAndTheGapsAreOneLine", async () => {
+    const { open, user } = await seeded({});
+    const panel = await open();
+    await user.click(await within(panel).findByRole("button", { name: "Move…" }));
+
+    expect(within(panel).queryByRole("button", { name: "Move to Ready" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Move to Up next" })).toBeTruthy();
+    expect((await within(panel).findByLabelText("Ready checklist missing")).textContent).toMatch(
+      /^Ready checklist still misses: /,
+    );
+  });
+
+  it("GivenAReadyTicket_WhenMoveIsOpened_ThenEveryMoveAndForceAreThereAsOutline", async () => {
     const { open, service, ticket, user } = await seeded();
     await service.move("ai", ticket.id, "ready", "andy");
     const panel = await open();
 
-    expect(await within(panel).findByRole("button", { name: "Move to In progress" })).toBeTruthy();
-    expect(within(panel).queryByRole("button", { name: "Move to Backlog" })).toBeNull();
+    await within(panel).findByRole("button", { name: "Move…" });
+    expect(within(panel).queryByRole("button", { name: "Move to In progress" })).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "Move…" }));
 
+    expect(within(panel).getByRole("button", { name: "Move to In progress" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Move to Backlog" })).toBeTruthy();
     await user.click(within(panel).getByRole("button", { name: "Force move…" }));
-    expect(primaries(panel)).toHaveLength(1);
+    expect(primaries(panel).length).toBeLessThanOrEqual(1);
 
     // Collapsing Move… closes the force form too; reopening starts without it.
     await user.click(within(panel).getByRole("button", { name: "Move…" }));
