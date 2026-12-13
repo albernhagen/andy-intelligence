@@ -25,7 +25,9 @@ import {
 } from "./autopilot";
 import type { CatchUps } from "./catch-ups";
 import { DomainError } from "./errors";
+import { isHaltingTicket } from "./critical-blockers";
 import { CAUSE_RULES, questionsReason } from "./needs-you-reason";
+import { settleLegacyPlans } from "./legacy-plan-flags";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { rankBetween } from "./ranks";
 import { NO_PULL_REQUEST_ERROR, type RunService } from "./runs";
@@ -79,6 +81,8 @@ export const MOVE_REASON: Partial<Record<SystemNeedsYouReason["cause"], string>>
  */
 export function moveFlag(ticket: Ticket): SystemNeedsYouReason | null {
   if (!ticket.needsAttention || ticket.archived) return null;
+  // AI-901: a halting blocker is never Autopilot's to settle.
+  if (isHaltingTicket(ticket)) return null;
   if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
   const r = ticket.needsYouReason;
   if (r?.kind !== "system" || CAUSE_RULES[r.cause].action.kind !== "move") return null;
@@ -106,6 +110,8 @@ export function moveChoice(ticket: Ticket, ctx: AutopilotContext): MoveChoice | 
 export function isReasonless(ticket: Ticket): boolean {
   return (
     ticket.needsAttention &&
+    // AI-901: a halting fix ticket stays flagged and pinned until Andy settles it.
+    !isHaltingTicket(ticket) &&
     !ticket.needsYouReason &&
     !ticket.archived &&
     ticket.stage !== "done" &&
@@ -161,6 +167,8 @@ export interface NoChange {
  */
 export function failedTask(ticket: Ticket): RunNeedsYouReason | null {
   if (!ticket.needsAttention || ticket.archived) return null;
+  // AI-901: a failed fix for a red default branch or a failed deploy stays Andy's.
+  if (isHaltingTicket(ticket)) return null;
   if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
   const r = ticket.needsYouReason;
   if (r?.kind !== "task_failed" || r.failure?.platform) return null;
@@ -280,6 +288,7 @@ export class AutopilotTasks {
       if (!project?.autopilot || project.paused) return [];
       const all = await this.tracker.listTickets(projectId, { needsAttention: true });
       await this.settleReasonless(projectId, all);
+      await settleLegacyPlans(this.tracker, projectId, all);
       const at = this.now();
       if (!change) await this.noteFailedAgain(projectId, at);
       const flagged = all.filter((t) => failedTask(t) !== null).slice(0, AUTOPILOT_TASK_SCAN_MAX);

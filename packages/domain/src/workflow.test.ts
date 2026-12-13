@@ -368,6 +368,8 @@ describe("epicWorkflow", () => {
       NOW,
     );
     expect(w.action?.label).toBe("Check it and move it to Done");
+    // AI-909: the epic panel's button closes it in place.
+    expect(w.action?.do).toBe("done");
   });
 });
 
@@ -420,6 +422,14 @@ describe("ticketWorkflow", () => {
     const w = ticketWorkflow(ticket(), NOW);
     expect(w).toMatchObject({ current: "refine", actor: "andy" });
     expect(w.steps.map((s) => s.key)).not.toContain("verify");
+  });
+
+  // AI-909: the button takes the step in place, so it never links back to the page it sits on.
+  it("GivenABacklogOrReadyTicketWaitingOnAndy_WhenDerived_ThenTheActionTakesItsStepInPlace", () => {
+    expect(ticketWorkflow(ticket(), NOW).action?.do).toBe("up_next");
+    const off = { ...SETTINGS, autoRefine: false, autoBuild: false };
+    expect(ticketWorkflow(ticket({ upNext: true, settings: off }), NOW).action?.do).toBe("refine");
+    expect(ticketWorkflow(ticket({ stage: "ready", settings: off }), NOW).action?.do).toBe("build");
   });
 
   it("GivenOpenQuestions_WhenDerived_ThenAndyAnswersThem", () => {

@@ -6,7 +6,7 @@ import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatQuotaDelta } from "@/components/TicketCostLine";
-import { isActiveRun, useStartRun } from "@/lib/queries";
+import { isActiveRun, queuedMessage, useStartRun } from "@/lib/queries";
 import { count, dateTime, elapsed } from "@/lib/format";
 import { Markdown } from "@/components/Markdown";
 
@@ -49,6 +49,11 @@ export function StartRuns({ path, runs }: { path: TicketPath; runs: Run[] | unde
           </Button>
         ))}
       </div>
+      {queuedMessage(start.data) && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {queuedMessage(start.data)}.
+        </p>
+      )}
       {start.error && <QueryError error={start.error} />}
     </div>
   );

@@ -34,4 +34,4 @@ Destroying `claude-subscription-token` deletes the secret and every version in i
 
 ## 3. Check
 
-Cloud Scheduler → `model-refresh-weekly` → **Force run**. Its last result should be `Success`; the response lists `models` with `outcome: "refreshed"` (or `skipped` with the reason, such as no Claude API key). Settings → Models lists any alias it moved.
+Cloud Scheduler → `model-refresh-weekly` → **Force run**. Its last result should be `Success`; the response lists `models` with `outcome: "refreshed"` (or `skipped` with the reason, such as no Claude API key). Settings → Default models lists any alias it moved.

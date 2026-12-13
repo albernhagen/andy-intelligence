@@ -1,6 +1,6 @@
 ---
 title: "Epic breakdowns ask their open decisions; spend caps only where spend is automatic or risky"
-status: accepted (Andy, 2026-12-03: "Spends need a limit only when automatic or risky in terms of cost"); extended to the project plan by 0195 and the brief draft by 0198
+status: accepted (Andy, 2026-12-03: "Spends need a limit only when automatic or risky in terms of cost"); extended to the project plan by 0195 and the brief draft by 0198; amended by 0298 (a start at a full slot queues)
 date: 2026-12-03
 amends: 0028 (which spend needs a cap), 0155 (breakdown questions; no drafts-per-epic cap)
 ---

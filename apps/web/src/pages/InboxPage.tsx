@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
 import type {
+  CriticalBlocker,
   DependencyAlert,
   DependencyAlertGroup,
   DependencyAlertProblem,
@@ -9,7 +10,13 @@ import type {
   WaitingEpicBreakdown,
   WaitingMerge,
 } from "@andy/contracts";
-import { adviceLine, needsYouAdvice, requiredOpenOf, type WhyYouItem } from "@andy/domain";
+import {
+  adviceLine,
+  isHaltingMerge,
+  needsYouAdvice,
+  requiredOpenOf,
+  type WhyYouItem,
+} from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import {
@@ -19,6 +26,7 @@ import {
   groupLabel,
 } from "@/components/inbox/DependencyAlerts";
 import { InboxAllClear } from "@/components/inbox/AllClear";
+import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { WhyYou } from "@/components/inbox/WhyYou";
@@ -50,9 +58,11 @@ import { cn } from "@/lib/utils";
  * One row of the inbox list: a PR waiting for Andy's merge, an epic's breakdown waiting with the
  * epic's own questions (AI-535: one row per epic), a repo's dependency alerts on one package
  * (AI-498, AI-514) or a repo whose alerts couldn't be checked, a review type gone stale, failed
- * or with long-open findings (AI-591), or a ticket waiting on him.
+ * or with long-open findings (AI-591), a blocker that stops all work with no row of its own
+ * (AI-901), or a ticket waiting on him.
  */
 type Entry =
+  | { kind: "blocker"; id: string; group: Group; blocker: CriticalBlocker }
   | { kind: "merge"; id: string; group: Group; merge: WaitingMerge }
   | {
       kind: "breakdown";
@@ -130,7 +140,12 @@ export function InboxPage() {
   const reviews = needsYou.data.systemReviewAlerts.filter(
     (r) => !projectId || r.projectId === projectId,
   );
+  // AI-901: a global blocker (quota) shows in every project's inbox too.
+  const blockers = needsYou.data.criticalBlockers.filter(
+    (b) => !projectId || b.projectId === null || b.projectId === projectId,
+  );
   const entries = inboxEntries(
+    blockers,
     merges,
     breakdowns.shown,
     { alerts, groups: alertGroups, problems },
@@ -185,7 +200,7 @@ export function InboxPage() {
   );
 
   const heading = (
-    <h2 className="text-md font-medium">
+    <h2 className="heading-section">
       Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
     </h2>
   );
@@ -229,7 +244,7 @@ export function InboxPage() {
             n === 0 && group !== "decide" ? null : (
               <section key={group} aria-label={n > 0 ? title : undefined} className="space-y-1">
                 {n > 0 && (
-                  <h3 className="px-2 text-xs font-medium text-muted-foreground">
+                  <h3 className="px-2 heading-group">
                     {title} <span className="tabular-nums">{n}</span>
                   </h3>
                 )}
@@ -289,6 +304,7 @@ export function InboxPage() {
  * waits is its breakdown's row only, with its own card folded in (AI-535).
  */
 function inboxEntries(
+  blockers: CriticalBlocker[],
   merges: WaitingMerge[],
   breakdowns: WaitingEpicBreakdown[],
   security: {
@@ -314,7 +330,14 @@ function inboxEntries(
     projectName: projectName(card.projectId),
   });
   const rows: Entry[] = [
-    ...merges.map((m): Entry => ({ kind: "merge", id: m.prUrl, group: "merge", merge: m })),
+    ...blockers.map((b): Entry => ({ kind: "blocker", id: b.id, group: "critical", blocker: b })),
+    // AI-901: a fix for a red default branch or a failed deploy stops all work until it lands.
+    ...merges.map((m): Entry => ({
+      kind: "merge",
+      id: m.prUrl,
+      group: isHaltingMerge(m) ? "critical" : "merge",
+      merge: m,
+    })),
     ...breakdowns.map((w): Entry => ({
       kind: "breakdown",
       // The epic's id, as its ticket row had: a link or selection to the epic lands here.
@@ -358,6 +381,7 @@ function inboxEntries(
 
 /** What a row says under its title: the one question, or how many and what kind. */
 function summary(entry: Entry): string {
+  if (entry.kind === "blocker") return entry.blocker.detail ?? entry.blocker.why;
   if (entry.kind === "merge") return `PR #${entry.merge.prNumber} · ${mergeWhy(entry.merge)}`;
   if (entry.kind === "alert") {
     const g = entry.alerts;
@@ -401,6 +425,7 @@ function summary(entry: Entry): string {
 }
 
 function entryKey(entry: Entry): string {
+  if (entry.kind === "blocker") return blockerLabel(entry.blocker);
   if (entry.kind === "merge") return entry.merge.ticketKey;
   if (entry.kind === "alert") return groupLabel(entry.alerts);
   if (entry.kind === "alert-problem") return "Not checked";
@@ -410,6 +435,7 @@ function entryKey(entry: Entry): string {
 }
 
 function entryTitle(entry: Entry): string {
+  if (entry.kind === "blocker") return entry.blocker.title;
   if (entry.kind === "merge") return entry.merge.ticketTitle;
   if (entry.kind === "alert") {
     const g = entry.alerts;
@@ -479,7 +505,13 @@ function Row({ entry, picked, onPick }: { entry: Entry; picked: boolean; onPick:
         picked && "border-selected-edge bg-selected hover:bg-selected",
       )}
     >
-      <span aria-hidden className="size-1.5 -translate-y-0.5 rounded-full bg-attention" />
+      <span
+        aria-hidden
+        className={cn(
+          "size-1.5 -translate-y-0.5 rounded-full",
+          entry.group === "critical" ? "bg-destructive" : "bg-attention",
+        )}
+      />
       <span className="truncate">{entryTitle(entry)}</span>
       <span className="font-mono text-xs text-muted-foreground tabular-nums">{key}</span>
       <span className="col-start-2 col-end-4 truncate text-xs text-muted-foreground">
@@ -492,10 +524,13 @@ function Row({ entry, picked, onPick }: { entry: Entry; picked: boolean; onPick:
 /** The row's project and what its "Why you" reads (AI-721). */
 function whyItem(entry: Entry): { projectId: string; item: WhyYouItem | null } {
   switch (entry.kind) {
+    case "blocker":
+      // Autopilot never settles a halting blocker: the section says so, no line per row.
+      return { projectId: entry.blocker.projectId ?? "", item: null };
     case "merge":
       return {
         projectId: entry.merge.projectId,
-        item: { type: "merge", reasons: entry.merge.reasons },
+        item: { type: "merge", reasons: entry.merge.reasons, ticketTitle: entry.merge.ticketTitle },
       };
     case "breakdown": {
       const open = new Set((entry.card?.questions ?? []).map((q) => q.id));
@@ -535,6 +570,7 @@ function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
 }
 
 function DetailBody({ entry, only }: { entry: Entry; only?: boolean }) {
+  if (entry.kind === "blocker") return <BlockerDetail blocker={entry.blocker} />;
   if (entry.kind === "merge") return <MergeDetail merge={entry.merge} />;
   if (entry.kind === "alert") return <AlertGroupDetail group={entry.alerts} alerts={entry.list} />;
   if (entry.kind === "alert-problem") return <AlertProblemDetail problem={entry.problem} />;

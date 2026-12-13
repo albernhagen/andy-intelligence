@@ -257,4 +257,18 @@ describe("epic state follows its tickets", () => {
       .poll(async () => (await harness.tracker.getTicket("ai", epic.id))?.stage)
       .toBe("done");
   });
+
+  it("GivenACheckedEpicWhoseTicketsAreDone_WhenAndyClicksTheStripsButton_ThenItIsDone", async () => {
+    const { harness, epic, panel } = await openEpic({ needsCheck: true, childDone: true });
+
+    // AI-909: the workflow strip's one filled button closes the epic in place.
+    const strip = await within(panel).findByRole("region", { name: "Workflow" });
+    await harness.user.click(
+      within(strip).getByRole("button", { name: "Check it and move it to Done" }),
+    );
+
+    await expect
+      .poll(async () => (await harness.tracker.getTicket("ai", epic.id))?.stage)
+      .toBe("done");
+  });
 });

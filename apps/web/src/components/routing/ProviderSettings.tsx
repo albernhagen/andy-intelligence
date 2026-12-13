@@ -54,7 +54,7 @@ export function ProviderSettings({
     onChange({ ...providers, [key]: { ...providers[key], ...patch } });
   return (
     <section aria-label="Providers" className="flex flex-col gap-2">
-      <h2 className="font-medium">Providers</h2>
+      <h2 className="heading-section">Providers</h2>
       <ul className="divide-y divide-border rounded-lg border border-border bg-raised">
         {ProviderKey.options.map((key) => {
           const locked = alwaysOn.includes(key);

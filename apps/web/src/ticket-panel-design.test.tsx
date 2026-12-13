@@ -102,14 +102,13 @@ describe("the header's PR line", () => {
     const why = within(panel).getByRole("region", { name: "Why it needs you" });
     const link = await within(why).findByRole("link", { name: "Open PR #88" });
     expect(link.getAttribute("href")).toBe(PR);
-    // AI-533: the PR is the box's one filled primary; the panel's next move steps back.
+    // AI-533: the PR is the box's one filled primary; AI-909: moves sit under Move….
     expect(link.className).toContain("bg-primary");
-    const next = within(panel).getByRole("button", { name: /^Move to / });
-    await waitFor(() => expect(next.className).not.toContain("bg-primary"));
+    expect(within(panel).queryByRole("button", { name: /^Move to / })).toBeNull();
   });
 
-  // AI-533: a cause on the PR with no PR known yet has no box primary, so the next move stays filled.
-  it("GivenACauseOnThePrWithNoPrKnown_WhenThePanelOpens_ThenTheNextMoveStaysTheFilledPrimary", async () => {
+  // AI-909: a cause on the PR with no PR known yet has no box primary, and no move is filled.
+  it("GivenACauseOnThePrWithNoPrKnown_WhenThePanelOpens_ThenNoButtonIsFilled", async () => {
     const h = renderApp();
     await h.tracker.createProject({
       name: "AI",
@@ -138,9 +137,8 @@ describe("the header's PR line", () => {
     const why = await within(panel).findByRole("region", { name: "Why it needs you" });
     expect(within(why).queryByRole("button")).toBeNull();
     expect(within(why).queryByRole("link")).toBeNull();
-    expect(within(panel).getByRole("button", { name: "Move to Ready" }).className).toContain(
-      "bg-primary",
-    );
+    await within(panel).findByRole("region", { name: "Workflow" });
+    expect(panel.querySelectorAll("button.bg-primary, a.bg-primary")).toHaveLength(0);
   });
 
   // AI-653: a failed task names its cause and evidence; a platform cause offers no restart.
@@ -235,8 +233,9 @@ describe("ticket and epic panel on the new design", () => {
     expect(heading.textContent).toMatch(/^AI-1: Board/);
     const next = within(panel).getByRole("region", { name: "Next" });
     expect(next.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(next).getByRole("button", { name: "Move to Ready" })).toBeTruthy();
-    expect(await within(next).findByText("Ready checklist met")).toBeTruthy();
+    expect(within(next).getByRole("button", { name: "Move…" })).toBeTruthy();
+    // AI-909: a met Ready checklist shows nothing; only its gaps show, as one line.
+    expect(within(next).queryByLabelText("Ready checklist missing")).toBeNull();
   });
 
   it("GivenARailField_WhenAndyChangesIt_ThenItSavesAndAToastOffersUndo", async () => {

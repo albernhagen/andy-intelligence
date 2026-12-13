@@ -157,7 +157,7 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
         return w({
           actor: "andy",
           headline: "In Ideas: nothing runs until it moves to Up next.",
-          action: { label: "Move it to Up next", href: here },
+          action: { label: "Move it to Up next", href: here, do: "up_next" },
           next: s.autoRefine ? "Then auto-refine readies it." : "Then refine it to make it Ready.",
         });
       }
@@ -170,7 +170,7 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
         : w({
             actor: "andy",
             headline: "In Up next; auto-refine is off.",
-            action: { label: "Refine it", href: here },
+            action: { label: "Refine it", href: here, do: "refine" },
           });
     case "ready":
       if (t.blockedBy.length > 0) {
@@ -189,7 +189,7 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
         : w({
             actor: "andy",
             headline: "Ready; auto-build is off.",
-            action: { label: "Start the build", href: here },
+            action: { label: "Start the build", href: here, do: "build" },
           });
     case "in_progress":
       return w({

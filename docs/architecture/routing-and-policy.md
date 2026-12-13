@@ -11,7 +11,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) (AI-221): the ro
 | **Policy** | scope (global defaults / project / epic / ticket), gates, autonomy, auto-merge rules, write policy, step group→tier mapping (ADR-0289) |
 
 ### Configuration rules
-- **A project's own routing replaces global for it; global only supplies the defaults** for projects without their own (ADR-0175: Model routing is set per project, AI-435). Edited in project settings → Models; Settings → Models edits the defaults. Spend caps stay global ceilings ([`spend-and-caps.md`](spend-and-caps.md)).
+- **A project's own routing replaces global for it; global only supplies the defaults** for projects without their own (ADR-0175: Model routing is set per project, AI-435). Edited in project settings → Models; Settings → Default models edits the defaults. Spend caps stay global ceilings ([`spend-and-caps.md`](spend-and-caps.md)).
 - **One tier per step group** (ADR-0289, AI-777): routing's `groups` sets the tier of chat (default strong), planning (strong), building (by size) and reviewing (strong); every step runs on its group's tier (`stepTierOf`, `STEP_GROUP_OF` in `packages/contracts/src/entities/routing.ts`). A stored per-step `steps` map upgrades on read: each group takes its steps' most common tier. A step Andy starts in the web app always runs as one direct turn when chat is on (the inline-or-agent choice, ADR-0207, is gone; stored `modes` are dropped).
 - **Always-on providers:** project AI keeps `claude-api` on (`ALWAYS_ON_PROVIDERS`, `packages/domain/src/route-resolver.ts`); a save turning it off is refused.
 - **Compatibility enforced on save:** a tier route is `claude-code` on `claude-sub` or `claude-api` (AI-260) with a Claude model. An effort level (low to max) only on `claude-code`, and only at a level the model takes ([`route-effort.md`](../features/route-effort.md)). Rule: `routeProblem` in `packages/domain/src/routing-rules.ts` (AI-231, AI-675).
@@ -20,7 +20,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) (AI-221): the ro
 - **Removed entries load, never save** (ADR-0273): a stored config naming google-sub, openrouter, a jules, opencode or direct tier route, step `scout`, `dailyTaskLimit` or a `chat` switch still loads with those entries dropped; a tier left empty falls back to its default Claude route. A save naming them is refused.
 
 ### Layers (terminology)
-Who sets a ticket's worker, tier and route; first match wins (`packages/domain/src/overrides.ts`). The ticket panel, Settings → Models, project settings and MCP `status` use these names (AI-282: M9).
+Who sets a ticket's worker, tier and route; first match wins (`packages/domain/src/overrides.ts`). The ticket panel, Settings → Default models, project settings and MCP `status` use these names (AI-282: M9).
 
 | Layer | What it is |
 |---|---|

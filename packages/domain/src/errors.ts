@@ -41,3 +41,13 @@ export class DomainError extends Error {
     this.name = "DomainError";
   }
 }
+
+/**
+ * A start refused only because no agent task slot is free: the project's dial or the cap across
+ * all projects (ADR-0079). Andy's own start queues instead of failing on it (AI-899, ADR-0298).
+ */
+export class SlotFull extends DomainError {
+  constructor(message: string, details: string[] = []) {
+    super("run_limit", message, details);
+  }
+}

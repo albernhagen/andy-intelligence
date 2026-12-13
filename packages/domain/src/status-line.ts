@@ -22,6 +22,7 @@ import { durationText } from "./duration";
 import { sizeHoldText } from "./auto-build-size";
 import { needsYouAdvice, adviceLine } from "./needs-you-reason";
 import { NOT_VERIFIED_WORDS } from "./verify-skip";
+import { QUEUED_TEXT } from "./runs/shared";
 
 /** The story panel's first line (ADR-0059): where the ticket is and what it waits for. */
 export type StatusTone = "default" | "attention" | "running" | "success" | "danger";
@@ -31,6 +32,8 @@ export interface StatusInput {
   archived: boolean;
   needsAttention: boolean;
   dorMet: boolean;
+  /** A Backlog ticket in Up next rather than Ideas (ADR-0075); absent: Ideas. */
+  upNext?: boolean;
   openQuestions: number;
   /** The run in flight, if any. */
   run: TicketSummary["run"];
@@ -57,6 +60,8 @@ export interface StatusInput {
   held?: { count: number; cap: string } | null;
   /** Why its milestone holds it in Backlog or Ready (AI-306); null or absent: it doesn't. */
   milestoneHold?: string | null;
+  /** Andy's start waiting for a free agent task slot (AI-899); null or absent: none. */
+  queued?: Ticket["queuedStep"];
   /** Why a failed agent task flagged it, on one line (ADR-0177); null or absent: no such flag. */
   failedTask?: string | null;
   /** An epic: its stage follows its tickets (ADR-0164), so the line says so, not a next move. */
@@ -123,6 +128,7 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
   }
   // The same words as the run marker on the board card (`runLabel`).
   if (s.run) return { text: join(runLabel(s.run, now.getTime()), pr), tone: "running" };
+  if (s.queued) return { text: join(QUEUED_TEXT[s.queued], pr), tone: "running" };
   if (s.epic) return epicStatus(s.stage);
   if (s.blockedBy.length > 0) return { text: `Blocked by ${list(s.blockedBy)}`, tone: "danger" };
 
@@ -140,7 +146,12 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
   switch (s.stage) {
     case "backlog":
       return {
-        text: s.dorMet ? "Backlog · ready to move to Ready" : "Backlog · needs refining",
+        // AI-909: Ideas or Up next, the same words as the workflow strip.
+        text: !s.upNext
+          ? "Ideas · nothing runs until Up next"
+          : s.dorMet
+            ? "Up next · Ready checklist met"
+            : "Up next · needs refining",
         tone: "default",
       };
     case "ready":
@@ -380,6 +391,7 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       archived: ticket.archived,
       needsAttention: ticket.needsAttention,
       dorMet: ticket.dorStatus === "met",
+      upNext: ticket.upNextRank !== null,
       openQuestions: facts.openQuestions,
       run: facts.runs.find((r) => ACTIVE_RUN_STATUSES.includes(r.status)) ?? null,
       pr: latestPullRequest(facts.events),
@@ -389,6 +401,7 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       overlaps: ticket.stage === "ready" ? overlappingKey(ticket, facts.inFlight ?? []) : null,
       syncStopped: syncStopped(facts.runs),
       failedTask: failedTaskLine(ticket),
+      queued: ticket.queuedStep,
       syncWaiting: syncWaiting(facts.runs),
       questionLine: facts.questionLine ?? null,
       held: heldLine(ticket),

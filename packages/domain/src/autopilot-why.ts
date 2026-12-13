@@ -14,6 +14,7 @@ import {
   type AutopilotContext,
 } from "./autopilot";
 import { breakdownChoice } from "./autopilot-drafts";
+import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
 import { interviewChoice } from "./autopilot-interviews";
 import { failedTask, moveChoice } from "./autopilot-tasks";
 
@@ -32,7 +33,8 @@ export type WhyYouItem =
       ticket: Pick<
         Ticket,
         "id" | "stage" | "archived" | "needsAttention" | "needsYouReason" | "sentBackReason"
-      >;
+      > &
+        Partial<Pick<Ticket, "title">>;
       openQuestions: number;
     }
   | { type: "config_change"; change: ConfigChange }
@@ -41,7 +43,7 @@ export type WhyYouItem =
       breakdown: Pick<EpicBreakdown, "epicId" | "status" | "proposedAt" | "proposal">;
       requiredOpen: number;
     }
-  | { type: "merge"; reasons: readonly MergeWaitReason[] }
+  | { type: "merge"; reasons: readonly MergeWaitReason[]; ticketTitle?: string }
   /** A project plan or brief: what the project is for. */
   | { type: "plan" }
   /** A milestone interview's waiting draft (AI-758), as the inbox row gives it. */
@@ -123,6 +125,9 @@ export function whyYouReason(item: WhyYouItem, ctx: WhyContext): AutopilotAskRea
       return choice.act ? "next_pass" : choice.why;
     }
     case "merge":
+      if (item.ticketTitle !== undefined && isHaltingMerge({ ticketTitle: item.ticketTitle })) {
+        return "halts_all_work";
+      }
       return item.reasons.includes("kept_path") ? "kept_path" : "merge_mode";
     case "plan":
       return "goal_change";
@@ -138,6 +143,8 @@ function ticketReason(
   openQuestions: number,
   ctx: WhyContext,
 ): AutopilotAskReason {
+  // AI-901: a halting blocker is always Andy's, whatever else the rules would say.
+  if (isHaltingTicket(ticket)) return "halts_all_work";
   if (openQuestions > 0) return "answer_needed";
   if (ctx.undone.has(ticket.id)) return "undone";
   const move = moveChoice(ticket as Ticket, ctx);

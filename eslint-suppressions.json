@@ -309,9 +309,6 @@
     }
   },
   "apps/api/src/milestone-interview-service.ts": {
-    "complexity": {
-      "count": 1
-    },
     "max-params": {
       "count": 2
     }
@@ -407,9 +404,6 @@
   "apps/api/src/services.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
-    },
-    "@typescript-eslint/require-await": {
-      "count": 1
     },
     "complexity": {
       "count": 1
@@ -628,9 +622,6 @@
     }
   },
   "apps/web/src/components/MoveControls.tsx": {
-    "complexity": {
-      "count": 1
-    },
     "max-lines-per-function": {
       "count": 1
     }
@@ -688,6 +679,11 @@
       "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/TicketWorkflow.tsx": {
+    "complexity": {
       "count": 1
     }
   },
@@ -1387,7 +1383,7 @@
   },
   "packages/domain/src/autopilot-why.ts": {
     "complexity": {
-      "count": 1
+      "count": 2
     }
   },
   "packages/domain/src/autopilot.ts": {
@@ -1716,7 +1712,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 2
+      "count": 1
     },
     "max-lines-per-function": {
       "count": 1
@@ -1832,6 +1828,11 @@
       "count": 2
     },
     "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/pr-wait.ts": {
+    "complexity": {
       "count": 1
     }
   },

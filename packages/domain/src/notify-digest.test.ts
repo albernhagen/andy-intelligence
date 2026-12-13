@@ -212,6 +212,31 @@ describe("composeDigest", () => {
     );
   });
 
+  // AI-901: blockers that stop all work lead the digest, a fix PR waiting for the merge among them.
+  it("GivenABlockerAFixMergeAndAQuestion_WhenComposed_ThenBlockingAllWorkComesFirst", () => {
+    const blocker = {
+      kind: "blocker" as const,
+      project: "All",
+      label: "Agent work paused for quota",
+      line: "No agent task starts.",
+      link: `${APP}/all/inbox?item=quota_paused`,
+    };
+    const fix = {
+      kind: "merge" as const,
+      project: "AI",
+      label: "AI-9: Fix main: ci is red",
+      line: "PR #9 is clean and waits for your merge",
+      link: `${APP}/p/ai/t/AI-9`,
+      group: "critical" as const,
+    };
+    const notice = composeDigest([ticket(1), fix, blocker], APP)!;
+    expect(notice.body).toContain("Blocking all work (2)");
+    expect(notice.body.indexOf("Blocking all work")).toBeLessThan(
+      notice.body.indexOf("Answer and approve"),
+    );
+    expect(notice.body).not.toContain("Ready to merge");
+  });
+
   it("GivenASummaryAndATicket_WhenComposed_ThenOnlyTheTicketCountsAsWaiting", () => {
     const notice = composeDigest([ticket(1), summaryItem], APP)!;
     expect(notice.title).toBe("andy-intelligence: 1 thing needs you today");

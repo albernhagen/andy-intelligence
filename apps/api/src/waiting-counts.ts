@@ -25,6 +25,7 @@ export type WaitingSources = Pick<
   | "waitingMerges"
   | "configProposals"
   | "systemReviewAlerts"
+  | "criticalBlockers"
 > & {
   roadmap?: Pick<NonNullable<ToolDeps["roadmap"]>, "all">;
   /** Projects' auto-plan state (AI-546): epics it drafts on its own aren't counted. */
@@ -83,6 +84,10 @@ export async function readWaiting(
     allProposals.map((c) => (c.projectId === null ? Promise.resolve(true) : canRead(c.projectId))),
   );
   const configProposals = allProposals.filter((_, i) => proposalReadable[i]);
+  // AI-901: a held repo whose fix PR waits for Andy is that PR's row, so merges are read first.
+  const criticalBlockers = src.criticalBlockers
+    ? await src.criticalBlockers.read(canRead, waitingMerges.merges, projectId)
+    : [];
   // An epic with a drafted breakdown waiting is counted there, not under "to break down"; one
   // auto-plan drafts on its own (AI-546) is no task at all.
   const epicsToBreakDown = waitingEpicsToBreakDown(
@@ -97,6 +102,7 @@ export async function readWaiting(
     merges: waitingMerges.merges,
     configProposals,
     epicsToBreakDown,
+    blockers: criticalBlockers,
   });
   return {
     inbox,
@@ -108,6 +114,7 @@ export async function readWaiting(
     waitingMerges,
     configProposals,
     epicsToBreakDown,
+    criticalBlockers,
     counts,
   };
 }

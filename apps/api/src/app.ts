@@ -35,6 +35,7 @@ import {
   type TicketCostStore,
   type DashboardDayStore,
   type StageMoveStore,
+  type TicketSnapshotStore,
   type PrOutcomeStore,
   type SpendNoticeLedger,
   type DependencyBumpLedger,
@@ -187,6 +188,11 @@ export interface AppDeps {
    * in memory per instance.
    */
   stageMoves?: StageMoveStore;
+  /**
+   * Each project's ticket snapshot, stored (AI-903, ADR-0302): a new instance loads it instead of
+   * reading every ticket. Absent: each instance reads every ticket on its first call.
+   */
+  ticketSnapshots?: TicketSnapshotStore;
   /** Each PR's failed checks and merge (AI-626, ADR-0229). Absent: not recorded. */
   prOutcomes?: PrOutcomeStore;
   /** Project logos (AI-393); absent: no logo routes or tools, every project shows its default mark. */

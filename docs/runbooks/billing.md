@@ -108,11 +108,13 @@ Cloud Monitoring emails `alert_email` within minutes when usage spikes. Budgets 
 2. GitHub → Settings → Secrets and variables → Actions → **New repository secret** `TF_VAR_ALERT_EMAIL`, value the same address without quotes. CI plans fail without it.
 3. `terraform plan -out=cp.tfplan`, review, `terraform apply cp.tfplan`.
 
+The Firestore reads alert is 50,000 for now (AI-890): each deploy's new servers re-read whole projects, so a burst of merges crossed 20,000 with quiet hours under 3,500. It goes back to 20,000 once new servers load a stored ticket snapshot.
+
 | Alert (Monitoring → Alerting)     | Fires when                         | Variable key                |
 | --------------------------------- | ---------------------------------- | --------------------------- |
 | Usage: Cloud Run requests spike   | > 3,000 requests in 5 minutes      | `run_requests_per_5m`       |
 | Usage: Cloud Run bytes sent spike | > 1 GiB sent in 1 hour             | `run_sent_bytes_per_hour`   |
-| Usage: Firestore reads spike      | > 20,000 document reads in 1 hour  | `firestore_reads_per_hour`  |
+| Usage: Firestore reads spike      | > 50,000 document reads in 1 hour  | `firestore_reads_per_hour`  |
 | Usage: Firestore writes spike     | > 10,000 document writes in 1 hour | `firestore_writes_per_hour` |
 | Usage: Firestore deletes spike    | > 10,000 deletes in 1 hour         | `firestore_writes_per_hour` |
 | Usage: Log ingestion spike        | > 500 MiB ingested in 1 hour       | `log_bytes_per_hour`        |
@@ -121,7 +123,9 @@ Windows are rolling; an alert auto-closes a day after usage drops. To tune, set 
 
 **When one fires:** find the cause in Cloud Run metrics, Firestore usage, or Logs Explorer. If it's abuse or a runaway loop, use the emergency stop in section 4.
 
-**Firestore reads (AI-315):** every request and every dispatch event logs the documents it read. In Logs Explorer, query `jsonPayload.component="read-meter"` over the alert's hour, then add up `jsonPayload.reads` by `jsonPayload.route` (and `jsonPayload.tool` for MCP calls on `/mcp`); `message="dispatch reads"` lines are dispatch events (their reads also count in the request that caused them). The biggest total is the cause. Every Firestore read counts, whichever store makes it, including reads inside transactions (AI-710: counted at the Firestore client's `getAll`, query, count and transaction reads, the only read calls the stores use; a test fails if a store streams, listens, lists documents or deletes recursively). Reads no request waited for are logged once a minute as `message="background reads"`, with `route` set to `background` or `after <METHOD> <route>` (work a request started and didn't wait for). A `project tickets read in full` line (`component="ticket-snapshots"`, AI-709) marks a read of every ticket of a project: once per instance start and every 6 hours.
+**Firestore reads (AI-315):** every request and every dispatch event logs the documents it read. In Logs Explorer, query `jsonPayload.component="read-meter"` over the alert's hour, then add up `jsonPayload.reads` by `jsonPayload.route` (and `jsonPayload.tool` for MCP calls on `/mcp`); `message="dispatch reads"` lines are dispatch events (their reads also count in the request that caused them). The biggest total is the cause. Every Firestore read counts, whichever store makes it, including reads inside transactions (AI-710: counted at the Firestore client's `getAll`, query, count and transaction reads, the only read calls the stores use; a test fails if a store streams, listens, lists documents or deletes recursively). Reads no request waited for are logged once a minute as `message="background reads"`, with `route` set to `background` or `after <METHOD> <route>` (work a request started and didn't wait for). A `project tickets read in full` line (`component="ticket-snapshots"`, AI-709) marks a read of every ticket of a project: once per instance start and every 6 hours. A request, dispatch or background line of 100 or more reads also has `jsonPayload.collections`, its top 5 collections by reads (AI-875), so a big read names where it went.
+
+**New instances (AI-903):** a new instance (each deploy, each start from idle) loads its projects' stored snapshots (`message="project tickets loaded from the stored snapshot"`) instead of reading every ticket; a `project tickets read in full` line after a deploy means nothing usable was stored (first run, older than 6 hours, or a `ticket-snapshot-store` warning).
 
 **Test (a few minutes):** `terraform apply -var 'usage_alert_thresholds={run_requests_per_5m=0}'`, open the app (any request), wait for the email, then `terraform apply` to restore.
 

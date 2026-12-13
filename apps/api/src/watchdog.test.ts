@@ -349,6 +349,57 @@ describe("autopilot interview check route (AI-758)", () => {
   });
 });
 
+describe("queued milestone interview accept (AI-893)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  function setup(finish = vi.fn(async () => "accepted" as const)) {
+    const app = new Hono<AuthEnv>();
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      interviewAccepts: { finish },
+    });
+    const call = (token: string | null = "invoker", milestone = "m_1") =>
+      app.request(`/projects/ai/milestones/${milestone}/accept-finish`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+    return { call, finish };
+  }
+
+  it("GivenNoOrAWrongToken_WhenCalled_Then401_AndNothingRuns", async () => {
+    const { call, finish } = setup();
+    expect((await call(null)).status).toBe(401);
+    expect((await call("andy")).status).toBe(401);
+    expect(finish).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheInvokerToken_WhenCalled_ThenTheAcceptFinishes", async () => {
+    const { call, finish } = setup();
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ outcome: "accepted" });
+    expect(finish).toHaveBeenCalledWith("ai", "m_1");
+  });
+
+  it("GivenAMalformedMilestoneId_WhenCalled_Then404", async () => {
+    expect((await setup().call("invoker", "a.b")).status).toBe(404);
+  });
+
+  it("GivenTheAcceptFailsPartWay_WhenCalled_ThenNot2xx_SoTheQueueDeliversItAgain", async () => {
+    const { call } = setup(
+      vi.fn(async () => {
+        throw new Error("firestore unavailable");
+      }),
+    );
+    expect((await call()).status).toBeGreaterThanOrEqual(500);
+  });
+});
+
 describe("weekly system reviews pass (AI-588)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
