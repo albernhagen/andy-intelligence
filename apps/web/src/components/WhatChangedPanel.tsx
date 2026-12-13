@@ -30,6 +30,9 @@ type Range = "visit" | 7 | 30;
 
 export const WHAT_CHANGED_ANCHOR = "what-changed";
 
+/** Shown when the read hit its note cap, so the oldest merges in the window are missing. */
+export const TRUNCATED = "Older changes in this range are not shown.";
+
 export function WhatChangedPanel({ projectId }: { projectId: string }) {
   // Read once per mount: the window stays put while Andy reads it.
   const [opened] = useState(() => Date.now());
@@ -37,7 +40,12 @@ export function WhatChangedPanel({ projectId }: { projectId: string }) {
   const [range, setRange] = useState<Range>("visit");
   const since = range === "visit" ? visit : defaultSince(opened, range);
   const read = useWhatChanged(projectId, since);
-  useEffect(() => markLooked(projectId, new Date(opened).toISOString()), [projectId, opened]);
+  // Only a read that rendered moves "last looked": a pending or failed one leaves it, so the next
+  // visit still lists what Andy never saw.
+  const shown = read.isSuccess && !!read.data;
+  useEffect(() => {
+    if (shown) markLooked(projectId, new Date(opened).toISOString());
+  }, [projectId, opened, shown]);
   return (
     <section
       id={WHAT_CHANGED_ANCHOR}
@@ -75,6 +83,7 @@ export function WhatChangedPanel({ projectId }: { projectId: string }) {
               weekly summary lists them.
             </p>
           )}
+          {read.data.truncated && <p className="text-xs text-muted-foreground">{TRUNCATED}</p>}
         </>
       )}
     </section>

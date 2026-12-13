@@ -1,6 +1,6 @@
 ---
 title: Release notes from a block in each PR description
-status: accepted (Andy, 2026-11-25); amended by 0153
+status: accepted (Andy, 2026-11-25); amended by 0153, 0287
 date: 2026-11-20
 ---
 
