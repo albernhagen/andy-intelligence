@@ -264,17 +264,24 @@ export const MilestoneInterviewAnswerRequest = z.strictObject({
     .min(0)
     .max(L.questions - 1),
   answer: text(L.answer),
+  /**
+   * AI-863: false stores the answer only and reports `due`; the caller starts the redraft itself
+   * (the web streams it as an interview turn). Left out or true: a due redraft runs inline (MCP).
+   */
+  redraft: z.boolean().optional(),
 });
 export type MilestoneInterviewAnswerRequest = z.infer<typeof MilestoneInterviewAnswerRequest>;
 
 /**
  * An answer recorded: the draft with it, and, when it settled the last required question (or the
  * last one, with none required), the redraft turn it started: done, off or failed. Null: no
- * redraft due yet.
+ * redraft due yet, or the request asked for none (`redraft: false`). `due` (AI-863): this answer
+ * made a redraft due, whether or not it ran here.
  */
 export const MilestoneInterviewAnswerResult = z.object({
   draft: MilestoneInterviewDraft,
   redraft: MilestoneInterviewTurnResult.nullable(),
+  due: z.boolean(),
 });
 export type MilestoneInterviewAnswerResult = z.infer<typeof MilestoneInterviewAnswerResult>;
 

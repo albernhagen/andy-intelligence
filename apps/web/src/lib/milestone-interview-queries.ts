@@ -1,7 +1,9 @@
-import { useCallback, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useRef, useState } from "react";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MilestoneInterviewStreamEvent,
+  milestoneInterviewQuestions,
+  type MilestoneInterviewDraft,
   type MilestoneInterviewTurnResult,
   type MilestoneInterviewView,
 } from "@andy/contracts";
@@ -123,33 +125,104 @@ export function useAcceptMilestoneInterview(projectId: string, milestoneId: stri
   });
 }
 
+/** The key every answer save of one interview shares: they run one at a time, in order. */
+const answersKey = (projectId: string, milestoneId: string) => [
+  "milestone-interview-answer",
+  projectId,
+  milestoneId,
+];
+
 /**
- * Answers one of the draft's questions (AI-485). The last required answer runs Claude's redraft
- * before it returns (10-90 seconds); the view takes the draft it hands back.
+ * Answers one of the draft's questions (AI-485). AI-863: the answer shows at once (the view is
+ * updated before the save) and saves in the background, one save at a time in the order given, so
+ * Andy can keep picking. The server never redrafts here (`redraft: false`): once an answer comes
+ * back `due`, `onDue` runs after the last queued save, so the page starts the redraft as a streamed
+ * interview turn with every answer stored. After the last queued save, the view is read again, so
+ * a failed save's pick goes then (not sooner: a read mid-queue would drop the picks still queued).
  */
-export function useAnswerMilestoneInterview(projectId: string, milestoneId: string) {
+export function useAnswerMilestoneInterview(
+  projectId: string,
+  milestoneId: string,
+  onDue?: () => void,
+) {
   const api = useApi();
   const queryClient = useQueryClient();
-  return useMutation({
+  const mutationKey = answersKey(projectId, milestoneId);
+  // Per-call callbacks fire only for the latest call, so the hook tracks `due` itself.
+  const due = useRef(false);
+  const latestOnDue = useRef(onDue);
+  latestOnDue.current = onDue;
+  // The mutation's own `error` is the latest call's only: a failed save with another queued
+  // behind it would go unshown. Kept for the whole batch of queued saves, until a pick starts a
+  // new one. A batch with a failed save starts no redraft: the view is read again instead.
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const failed = useRef(false);
+  const mutation = useMutation({
+    mutationKey,
+    scope: { id: mutationKey.join("/") },
     mutationFn: async (body: { runId: string; question: number; answer: string }) =>
       unwrap(
-        await api.POST(`${PATH}/answers`, { params: { path: { projectId, milestoneId } }, body }),
+        await api.POST(`${PATH}/answers`, {
+          params: { path: { projectId, milestoneId } },
+          body: { ...body, redraft: false },
+        }),
       ),
-    onSuccess: (result) => {
+    onMutate: async (body) => {
+      // Only this save is counted: a new batch.
+      if (queryClient.isMutating({ mutationKey }) <= 1) {
+        setSaveError(null);
+        failed.current = false;
+      }
+      // A read already under way would bring back the draft without this answer.
+      await queryClient.cancelQueries({ queryKey: key(projectId, milestoneId) });
       queryClient.setQueryData<MilestoneInterviewView>(key(projectId, milestoneId), (view) =>
-        view
-          ? {
-              ...view,
-              draft: result.draft,
-              chat: result.redraft?.kind === "done" ? result.redraft.chat : view.chat,
-            }
+        view?.draft && view.draft.runId === body.runId
+          ? { ...view, draft: withAnswer(view.draft, body.question, body.answer) }
           : view,
       );
-      void queryClient.invalidateQueries({ queryKey: key(projectId, milestoneId) });
+    },
+    onSuccess: (result) => {
+      if (result.due) due.current = true;
+    },
+    onError: (err) => {
+      failed.current = true;
+      setSaveError(err);
+    },
+    onSettled: () => {
+      // This save is still counted: act only once the last queued one is done.
+      if (queryClient.isMutating({ mutationKey }) > 1) return;
       void queryClient.invalidateQueries({ queryKey: ["milestone-interviews-waiting"] });
+      if (due.current && !failed.current) {
+        // The redraft turn reads the view and the roadmap again when it ends.
+        due.current = false;
+        latestOnDue.current?.();
+        return;
+      }
+      due.current = false;
+      void queryClient.invalidateQueries({ queryKey: key(projectId, milestoneId) });
       void queryClient.invalidateQueries({ queryKey: ["roadmap"] });
     },
   });
+  /** Answers saving now, this one included. */
+  const saving = useIsMutating({ mutationKey });
+  return { ...mutation, saving, saveError };
+}
+
+/** The draft as it reads once `answer` is stored for the question at `index` (AI-863). */
+export function withAnswer(
+  draft: MilestoneInterviewDraft,
+  index: number,
+  answer: string,
+): MilestoneInterviewDraft {
+  const question = milestoneInterviewQuestions(draft)[index]?.question;
+  if (question === undefined) return draft;
+  return {
+    ...draft,
+    answers: [
+      ...draft.answers.filter((a) => a.question !== question),
+      { question, answer, answeredAt: new Date().toISOString(), answeredVia: "ui" },
+    ],
+  };
 }
 
 /** Milestone interviews whose drafts ask questions (AI-485), every project's or one project's. */
