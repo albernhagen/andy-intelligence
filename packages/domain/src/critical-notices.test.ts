@@ -185,4 +185,15 @@ describe("critical notices", () => {
   it("GivenATime_WhenTheNextSweepIsQueued_ThenOnTheNextQuarterHour", () => {
     expect(nextSweepAt(new Date("2026-12-13T16:15:00.000Z"))).toBe("2026-12-13T16:30:00.000Z");
   });
+
+  it("GivenATickDeliveredEarly_WhenTheNextSweepIsQueued_ThenTheBoundaryAfterItsOwn", () => {
+    expect(nextSweepAt(new Date("2026-12-13T16:14:55.000Z"))).toBe("2026-12-13T16:30:00.000Z");
+  });
+
+  it("GivenMoreOpenBlockersThanRemembered_WhenSweptTwice_ThenNoneEmailedAgain", () => {
+    const many = Array.from({ length: 51 }, (_, i) => notice(`n${i}`));
+    const first = takeNewCritical(null, many, NOW);
+    expect(first.result.kind).toBe("send");
+    expect(takeNewCritical(first.state, many, NOW).result.kind).toBe("none");
+  });
 });

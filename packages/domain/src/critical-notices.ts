@@ -108,10 +108,13 @@ export type CriticalTake =
  */
 export function takeNewCritical(
   state: EmailNotifyState | null,
-  notices: readonly CriticalNotice[],
+  all: readonly CriticalNotice[],
   now: Date,
   partial = false,
 ): { state: EmailNotifyState; result: CriticalTake } {
+  // Past CRITICAL_OPEN_MAX the rest wait in the inbox and banner: remembering only some of
+  // them would email the forgotten ones again every sweep.
+  const notices = all.slice(0, CRITICAL_OPEN_MAX);
   const base: EmailNotifyState = state ?? {
     day: utcDay(now),
     sent: 0,
@@ -238,11 +241,17 @@ export class CriticalNotices {
   }
 }
 
-/** The next sweep boundary after `now`: aligned, so every instance queues the same instant. */
+/**
+ * The next sweep boundary at least `SWEEP_SLACK_MS` after `now`: aligned, so every instance
+ * queues the same instant. The slack keeps a tick delivered a little early from naming its own
+ * boundary, whose task name is already taken, which would end the chain.
+ */
 export function nextSweepAt(now: Date): string {
-  const t = now.getTime();
+  const t = now.getTime() + SWEEP_SLACK_MS;
   return new Date((Math.floor(t / CRITICAL_SWEEP_MS) + 1) * CRITICAL_SWEEP_MS).toISOString();
 }
+
+const SWEEP_SLACK_MS = 60_000;
 
 /** Takes failed ids out of `open` and gives the day's slot back, so the next sweep retries. */
 function forget(state: EmailNotifyState | null, ids: ReadonlySet<string>, now: Date) {
