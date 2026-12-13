@@ -144,7 +144,7 @@ export class PullRequestGate {
     const agent = await this.agentPr(pr, project);
     if (!agent || agent.run.outcome) return { result: "ignored", pr: number };
 
-    const { decision, ...assessed } = await this.assess(repo, pr, agent.run, agent.ticket);
+    const { decision, ...assessed } = await this.assess(repo, pr, agent.run, agent.ticket, project);
     // Into the default branch: the merge verdict for this head (vetoed heads too, as
     // gate_not_clean), recorded in the same write as the gate's facts so the Run never shows an
     // older head's verdict.
@@ -221,7 +221,7 @@ export class PullRequestGate {
       return { state: "ineligible", headSha: pr.headSha, reasons: ["not_default_branch"] };
     }
     const baseSha = await this.baseTip(repo, pr);
-    const { decision, ...assessed } = await this.assess(repo, pr, agent.run, agent.ticket);
+    const { decision, ...assessed } = await this.assess(repo, pr, agent.run, agent.ticket, project);
     const judged = await this.verdictFor(
       repo,
       pr,
@@ -417,7 +417,7 @@ export class PullRequestGate {
     const { run, ticket } = agent;
     let decision: GateDecision | null = null;
     try {
-      decision = (await this.assess(repo, pr, run, ticket)).decision;
+      decision = (await this.assess(repo, pr, run, ticket, project)).decision;
     } catch (err) {
       log("WARNING", "gate read failed at close", { runId: run.id, error: errorText(err) });
     }
@@ -515,6 +515,7 @@ export class PullRequestGate {
     pr: PullRequest,
     run: Run,
     ticket: Ticket,
+    project: Project,
   ): Promise<HeadFacts & { decision: GateDecision }> {
     const rules = pr.baseRef;
     const [files, codeowners, required, checks, active] = await Promise.all([
@@ -536,6 +537,8 @@ export class PullRequestGate {
       // AI-72 (ADR-0083): never merge a head a queued or running sync run is about to replace.
       syncPending: syncPendingFor(run, active, this.now()),
       ticketType: ticket.type,
+      // ADR-0296: on Autopilot only the core protected paths hold the PR for Andy.
+      autopilot: project.autopilot,
     });
     return { decision, files, required, checks };
   }

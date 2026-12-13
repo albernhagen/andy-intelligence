@@ -85,6 +85,57 @@ describe("protected paths", () => {
     expect(protectedFiles([file("infra/x.tf", "docs/x.tf")], [])).toEqual(["infra/x.tf"]);
   });
 
+  it.each([
+    ".github/workflows/ci.yml",
+    "platform/executor/profile.json",
+    "platform/procedures/build.md",
+    "platform/baseline/manifest.json",
+    "scripts/executor-publish.mjs",
+    "scripts/executor-sandbox.mjs",
+    "scripts/executor-procedure.mjs",
+    "scripts/executor-report.mjs",
+    "scripts/review-carry.mjs",
+    "scripts/cloud-run-deploy.mjs",
+    "scripts/dependabot-merge.mjs",
+    "scripts/executor-judge.mjs",
+    "platform/procedures/refine.md",
+    "packages/domain/src/projects.ts",
+    "apps/api/src/github/webhooks.ts",
+    "apps/api/src/mcp/tokens.ts",
+    "apps/api/src/mcp/tools-merge.ts",
+    "apps/api/src/mcp/tools-settings.ts",
+    "apps/api/src/mcp/tools-autopilot.ts",
+    "packages/contracts/src/entities/executor.ts",
+    "packages/domain/src/merge-verdict.ts",
+    "packages/domain/src/dispatch-caps.ts",
+    "packages/github/src/code-host.ts",
+    "apps/api/src/authz.ts",
+    "AGENTS.md",
+    "package.json",
+  ])("GivenACorePath_%s_WhenOnAutopilot_ThenItIsStillProtected", (path) => {
+    expect(protectedFiles([file(path)], [], true)).toEqual([path]);
+  });
+
+  it.each([
+    "platform/evals/cases/x.json",
+    "docs/architecture/adr/0001-x.md",
+    "docs/security/risks/R-AI-1.md",
+    "packages/contracts/src/ports/index.ts",
+    "apps/api/src/app.ts",
+    "apps/api/src/mcp/tools-board.ts",
+    "apps/api/src/github/setup.ts",
+    "packages/domain/src/build-dispatch.ts",
+    "packages/domain/src/permissions.ts",
+  ])("GivenAPath_%s_WhenOnAutopilot_ThenItIsNotProtectedButIsOffAutopilot", (path) => {
+    expect(protectedFiles([file(path)], [], true)).toEqual([]);
+    expect(protectedFiles([file(path)], [])).toEqual([path]);
+  });
+
+  it("GivenAKeptPathFromCodeowners_WhenOnAutopilot_ThenItIsStillProtected", () => {
+    const globs = codeownersGlobs("/platform/procedures/fix* @a\n");
+    expect(protectedFiles([file("platform/procedures/fix.md")], globs, true)).toHaveLength(1);
+  });
+
   it("GivenThePublishScript_WhenItsToolingGlobsAreCompared_ThenTheGateHasTheSameList", async () => {
     const path = new URL("../../../scripts/executor-publish.mjs", import.meta.url).href;
     const script = (await import(/* @vite-ignore */ path)) as { TOOLING_GLOBS: string[] };
@@ -107,6 +158,22 @@ describe("Project.autoMerge", () => {
     };
     expect(Project.parse(stored).autoMerge).toBe("none");
   });
+
+  it("GivenAProjectStoredBeforeAutopilot_WhenRead_ThenTheGateGetsTheShortList", () => {
+    // ADR-0296 with ADR-0247: Autopilot defaults on, so such a project's agent PRs get the core list only.
+    const stored = {
+      id: "ai",
+      name: "AI",
+      repos: [],
+      key: "AI",
+      gcpDevProjectId: null,
+      gcpProdProjectId: null,
+      autonomy: "gated",
+      monthlyBudgetUsd: null,
+      enabled: true,
+    };
+    expect(Project.parse(stored).autopilot).toBe(true);
+  });
 });
 
 describe("codeownersGlobs", () => {
@@ -126,6 +193,12 @@ describe("codeownersGlobs", () => {
 });
 
 describe("decideGate", () => {
+  it("GivenAutopilot_WhenAnMcpToolChanges_ThenTheGateDoesNotHoldIt", () => {
+    const files = { items: [file("apps/api/src/mcp/tools-board.ts")], complete: true };
+    expect(decideGate(facts({ files, autopilot: true })).reasons).not.toContain("protected_path");
+    expect(decideGate(facts({ files })).reasons).toContain("protected_path");
+  });
+
   it("GivenASyncQueuedOrRunningForThePr_WhenDecided_ThenNoAutoMergeAndNoFlag", () => {
     expect(decideGate(facts({ syncPending: true }))).toMatchObject({
       wouldAutoMerge: false,
