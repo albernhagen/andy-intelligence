@@ -5,6 +5,7 @@ import {
   type NewTicket,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DomainError } from "./errors";
 import { RunService } from "./runs";
 import { needsYouAdvice } from "./needs-you-reason";
 import { ticketStatusLine } from "./status-line";
@@ -163,6 +164,22 @@ describe("RunService queued starts", () => {
       cause: "start_failed",
       note: expect.stringContaining("builds are off"),
     });
+  });
+
+  it("GivenAConcurrentDispatchStartedIt_WhenThisStartIsRefused_ThenTheQueueClearsWithNoFlag", async () => {
+    const t = await ready("Raced");
+    await service.queueStart(projectId, t.id, "build", ANDY);
+    const original = service.start.bind(service);
+    vi.spyOn(service, "start").mockImplementationOnce(async (...args) => {
+      // The other dispatch wins between this one's queue read and its start.
+      await original(...args);
+      throw new DomainError("run_limit", "AI-1 already has an agent task in flight");
+    });
+
+    expect(await service.startQueued(projectId)).toBeNull();
+
+    const after = await ticket(t.id);
+    expect(after).toMatchObject({ queuedStep: null, needsAttention: false, needsYouReason: null });
   });
 
   it("GivenAQueuedTicket_WhenItIsCancelled_ThenTheQueueClears", async () => {

@@ -38,12 +38,6 @@ export async function settleLegacyPlans(
     try {
       const toReady =
         ticket.stage === "ready" || (ticket.stage === "in_progress" && ticket.dorStatus === "met");
-      await tracker.addComment(
-        projectId,
-        ticket.id,
-        toReady ? LEGACY_PLAN_TEXT.ready : LEGACY_PLAN_TEXT.cleared,
-        "system",
-      );
       await tracker.updateTicket(
         projectId,
         ticket.id,
@@ -56,6 +50,13 @@ export async function settleLegacyPlans(
             : {}),
           ifUpdatedAt: ticket.updatedAt,
         },
+        "system",
+      );
+      // After the flag change: a failed write leaves no comment to repeat on the next pass.
+      await tracker.addComment(
+        projectId,
+        ticket.id,
+        toReady ? LEGACY_PLAN_TEXT.ready : LEGACY_PLAN_TEXT.cleared,
         "system",
       );
       log("INFO", "legacy plan flag settled", { projectId, ticket: ticket.key, toReady });

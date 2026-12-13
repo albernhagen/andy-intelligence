@@ -100,6 +100,11 @@ export abstract class RunQueuedStarts extends RunStarts {
           log("INFO", "queued start started", { ticket: ticket.key, step, runId: run.id });
         } catch (err) {
           if (err instanceof SlotFull) break;
+          // A concurrent dispatch started it meanwhile: its run is the queued start.
+          if ((await this.runs.listActive(projectId)).some((r) => r.ticketId === ticket.id)) {
+            await this.clearQueued(ticket);
+            continue;
+          }
           const message = err instanceof Error ? err.message : String(err);
           log("WARNING", "queued start refused", { ticket: ticket.key, step, error: message });
           await this.clearQueued(ticket);
