@@ -12,6 +12,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
 import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import { nextUp, type DispatchFactsReader } from "./next-up";
 import { ProjectTickets } from "./ticket-snapshots";
@@ -57,6 +58,12 @@ export function inFlightPrs(
   });
 }
 
+/**
+ * In-review tickets whose agent tasks one read loads for the PRs-waiting cap: twice the cap, so
+ * the count reaches it unless most of them have no build PR (session PRs).
+ */
+export const IN_REVIEW_READS_MAX = 2 * MAX_PRS_WAITING_PER_PROJECT;
+
 export class InFlightViewReader {
   constructor(
     private readonly tracker: Pick<
@@ -95,8 +102,8 @@ export class InFlightViewReader {
 
   /**
    * Auto-build's dry run over Ready (the digest handover's): the agent tasks of the first
-   * `DIGEST_NEXT_UP_MAX` Ready tickets (the build-run cap) and of the in-review ones (the
-   * PRs-waiting cap) are read, and each milestone once.
+   * `DIGEST_NEXT_UP_MAX` Ready tickets (the build-run cap) and of up to `IN_REVIEW_READS_MAX`
+   * in-review ones (the PRs-waiting cap) are read, and each milestone once.
    */
   private async queue(
     project: Project,
@@ -111,8 +118,11 @@ export class InFlightViewReader {
       return { queue: [], queueTruncated: ready.length > 0, idle: null };
     }
     const first = ready.slice(0, DIGEST_NEXT_UP_MAX);
-    // The PRs-waiting cap counts in-review tickets whose build opened a PR, so read theirs too.
-    const inReview = tickets.filter((t) => t.stage === "ready_for_review" && !t.archived);
+    // The PRs-waiting cap counts in-review tickets whose build opened a PR, so read theirs too,
+    // capped (ADR-0191): past `IN_REVIEW_READS_MAX` the rest aren't counted.
+    const inReview = tickets
+      .filter((t) => t.stage === "ready_for_review" && !t.archived)
+      .slice(0, IN_REVIEW_READS_MAX);
     const holds = new MilestoneHolds(
       this.milestones,
       project.id,

@@ -7,7 +7,7 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { InFlightViewReader, inFlightPrs } from "./in-flight-view";
+import { IN_REVIEW_READS_MAX, InFlightViewReader, inFlightPrs } from "./in-flight-view";
 import { MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
 import type { DispatchFacts } from "./next-up";
 
@@ -225,6 +225,17 @@ describe("InFlightViewReader", () => {
 
     expect(v.queue.map((q) => `${q.ticketKey} ${q.status}`)).toEqual(["AI-2 next"]);
     expect(v.idle).toMatch(/PRs wait for Andy/);
+  });
+
+  it("GivenMoreInReviewTicketsThanTheCap_WhenRead_ThenOnlyTheCapsAgentTasksAreRead", async () => {
+    const reviews = Array.from({ length: IN_REVIEW_READS_MAX + 5 }, (_, i) =>
+      ticket(100 + i, { stage: "ready_for_review" }),
+    );
+    const { view, runStore } = reader([...reviews, ticket(2)]);
+    await view.read("ai");
+
+    // One Ready ticket plus the capped in-review ones (ADR-0191).
+    expect(runStore.listForTicket).toHaveBeenCalledTimes(1 + IN_REVIEW_READS_MAX);
   });
 
   it("GivenAnUnknownProject_WhenRead_ThenNotFound", async () => {
