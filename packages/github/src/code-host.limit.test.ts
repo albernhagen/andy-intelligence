@@ -215,6 +215,17 @@ describe("limitedUntil (AI-917)", () => {
   });
 });
 
+describe("GitHubApiLimit.remaining (AI-917)", () => {
+  it("GivenALowReadingFromBeforeTheReset_WhenTheResetPasses_ThenItNoLongerCounts", () => {
+    let clock = Date.parse("2026-12-13T16:50:00Z");
+    const limit = new GitHubApiLimit(() => clock);
+    limit.observe(1, 200, quota(300, Date.parse("2026-12-13T17:00:26Z") / 1000));
+    expect(limit.remaining()).toMatchObject({ remaining: 300 });
+    clock = Date.parse("2026-12-13T17:00:30Z");
+    expect(limit.remaining()).toBeNull();
+  });
+});
+
 describe("EtagCache (AI-917)", () => {
   it("GivenMoreThanTheCap_ThenTheOldestGoes", () => {
     const cache = new EtagCache();

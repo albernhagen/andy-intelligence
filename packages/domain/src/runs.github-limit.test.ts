@@ -136,6 +136,24 @@ describe("RunService and GitHub's API limit (AI-917)", () => {
 
     expect((await tracker.getTicket(projectId, t.id))?.needsAttention).toBe(false);
   });
+
+  it("GivenATaskFailedAndItsRetryMeetsTheLimit_WhenTheWatchdogEndsIt_ThenTheRetryQueuesUnflagged", async () => {
+    executor.limited = false;
+    const t = await ready("AI-915");
+    const run = await service.start(projectId, t.id, "build");
+    clock = new Date(Date.parse(run.deadline!) + 1_000);
+    const until = new Date(clock.getTime() + 10 * 60_000);
+    service.setGitHubLimit(() => until);
+
+    expect(await service.checkDeadline(run.id)).toBe("waiting");
+
+    const after = await tracker.getTicket(projectId, t.id);
+    expect(after).toMatchObject({ queuedStep: "build", needsAttention: false });
+    expect([...queue.queued.values()]).toContainEqual({
+      kind: "github_limit",
+      at: new Date(until.getTime() + 30_000).toISOString(),
+    });
+  });
 });
 
 describe("gitHubLimitedUntil (AI-917)", () => {

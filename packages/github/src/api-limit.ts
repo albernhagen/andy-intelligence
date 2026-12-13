@@ -132,7 +132,8 @@ export class GitHubApiLimit {
     const at = this.now();
     let low: { remaining: number; limit: number; reset: number | null } | null = null;
     for (const r of this.latest.values()) {
-      if (at - r.at > 10 * 60_000) continue;
+      // Old, or from before GitHub's reset: the hour's calls are back.
+      if (at - r.at > 10 * 60_000 || (r.reset !== null && at >= r.reset * 1000)) continue;
       if (!low || r.remaining / r.limit < low.remaining / low.limit) low = r;
     }
     return low
@@ -242,7 +243,9 @@ export function watchCalls(client: Octokit, installationId: number | null, watch
     let key: string | null = null;
     let kept: KeptAnswer | undefined;
     if (isGet) {
-      key = `${installationId}:${client.request.endpoint.parse(options).url}`;
+      // The media type picks the body (JSON, diff, raw), so it is part of the key.
+      const accept = options.headers.accept;
+      key = `${installationId}:${accept}:${client.request.endpoint.parse(options).url}`;
       kept = watch.etags.get(key);
       // In place: the hooks inside this one (auth) were bound to this same options object.
       if (kept) options.headers = { ...options.headers, "if-none-match": kept.etag };
