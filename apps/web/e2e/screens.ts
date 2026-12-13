@@ -132,13 +132,6 @@ export const SCREENS: Screen[] = [
     ready: "Promote and rollback from the Releases page",
     dark: true,
   },
-  // AI-484: served (brief-fixtures.ts) as the fake has no GitHub.
-  {
-    route: "/p/$projectId/product/brief",
-    name: "brief",
-    url: "/p/ai/product/brief",
-    ready: "Agents build to green PRs",
-  },
   // AI-739: served (doc-page-fixtures.ts) as the fake has no GitHub.
   {
     route: "/p/$projectId/product",

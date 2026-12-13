@@ -10,7 +10,6 @@ import { AppShell } from "@/components/AppShell";
 import { NotFound } from "@/components/NotFound";
 import { loadScope, scopePath, type Section } from "@/lib/scope";
 import { BoardPage } from "@/pages/BoardPage";
-import { BriefPage } from "@/pages/BriefPage";
 import { DashboardsPage } from "@/pages/DashboardsPage";
 import { PickProjectPage } from "@/pages/PickProjectPage";
 import { GitHubCallbackPage, GitHubPage } from "@/pages/GitHubPage";
@@ -239,12 +238,8 @@ const routeTree = rootRoute.addChildren([
     path: "/p/$projectId/architecture",
     component: ArchitecturePage,
   }),
-  // AI-484: the brief's edit form, under Product (AI-775), until AI-740 edits sections in place.
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/p/$projectId/product/brief",
-    component: BriefPage,
-  }),
+  // The brief's old edit form (AI-484) is gone: the brief follows the Product page (AI-744).
+  moved("/p/$projectId/product/brief", "/p/$projectId/product"),
   // A milestone's own page (AI-405): by id, as milestones have no readable key.
   createRoute({
     getParentRoute: () => rootRoute,
