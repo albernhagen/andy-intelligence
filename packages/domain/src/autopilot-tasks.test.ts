@@ -195,7 +195,6 @@ describe("AutopilotTasks", () => {
     get: ReturnType<typeof vi.fn>;
     activeForTicket: ReturnType<typeof vi.fn>;
     cancelForTicket: ReturnType<typeof vi.fn>;
-    queueStart: ReturnType<typeof vi.fn>;
   };
   let catchUpDone: boolean | null;
   let tasks: AutopilotTasks;
@@ -248,21 +247,6 @@ describe("AutopilotTasks", () => {
       cancelForTicket: vi.fn(async () => {
         active = [];
         return [];
-      }),
-      queueStart: vi.fn(async (projectId: string, ticketId: string) => {
-        await tracker.updateTicket(
-          projectId,
-          ticketId,
-          {
-            fields: {
-              needsAttention: false,
-              needsYouReason: null,
-              queuedStep: "build",
-              queuedAt: NOW.toISOString(),
-            },
-          },
-          "system",
-        );
       }),
     };
     const tickets = new TicketService(tracker, null, null, now);
@@ -475,14 +459,18 @@ describe("AutopilotTasks", () => {
       (await tracker.listEvents("ai", ticket.id)).filter((e) => e.kind === "comment").at(-1)?.body;
 
     it.each(["plan_review", "plan_rejected"] as const)(
-      "GivenA%sFlagInProgress_WhenPassed_ThenItClearsAndTheBuildQueues",
+      "GivenA%sFlagInProgressAndReady_WhenPassed_ThenItClearsAndGoesBackToReadyForAutoBuild",
       async (cause) => {
+        await tracker.updateTicket("ai", ticket.id, { fields: { dorStatus: "met" } }, "system");
         await planFlag(cause);
         await tasks.pass("ai", null);
-        expect(runs.queueStart).toHaveBeenCalledWith("ai", ticket.id, "build", "system");
-        expect(await current()).toMatchObject({ needsAttention: false, queuedStep: "build" });
-        expect(await lastComment()).toBe(LEGACY_PLAN_TEXT.queued);
-        // Nothing for Andy, and nothing in the Autopilot log to undo.
+        expect(await current()).toMatchObject({
+          needsAttention: false,
+          stage: "ready",
+          // Not Andy's start: auto-build takes it under its caps.
+          queuedStep: null,
+        });
+        expect(await lastComment()).toBe(LEGACY_PLAN_TEXT.ready);
         expect((await autopilot.view("ai")).actions).toEqual([]);
       },
     );
@@ -496,8 +484,7 @@ describe("AutopilotTasks", () => {
       );
       await planFlag("plan_review");
       await tasks.pass("ai", null);
-      expect(runs.queueStart).not.toHaveBeenCalled();
-      expect(await current()).toMatchObject({ needsAttention: false, queuedStep: null });
+      expect(await current()).toMatchObject({ needsAttention: false, stage: "backlog" });
       expect(await lastComment()).toBe(LEGACY_PLAN_TEXT.cleared);
     });
   });

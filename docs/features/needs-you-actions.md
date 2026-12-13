@@ -4,7 +4,7 @@ Every Needs-you box leads with one action that can settle what flagged the ticke
 
 - **Refine has nothing left to ask, or hit its cap** (`not_ready`, `refine_cap`): **Refine with Claude** opens the ticket's chat instead of another blind refine run; an epic, which has no chat, gets **Fill the missing fields**.
 - **Your own start isn't capped** (ADR-0191): Start build, plan or refine from the box or MCP runs even past the per-ticket run caps (4 builds, 3 plans, 3 refines); automatic starts stay capped.
-- **Your start queues when no slot is free** (AI-899, ADR-0298): at the project's dial or the cap across all projects, Start build or refine (web, MCP) queues the task, clears the flag and says "Queued: … starts when an agent task slot frees"; it starts first when a slot frees. Old plan-approval flags (`plan_review`, `plan_rejected`) clear on their own and queue the build.
+- **Your start queues when no slot is free** (AI-899, ADR-0298): at the project's dial or the cap across all projects, Start build or refine (web, MCP) queues the task, clears the flag and says "Queued: … starts when an agent task slot frees"; it starts first when a slot frees. Old plan-approval flags (`plan_review`, `plan_rejected`) clear on their own; their tickets go back to Ready for auto-build.
 - **A platform failure** offers its log, never a restart.
 
 Audit of every cause and the follow-ups: [2026-12-08 audit](../build-log/2026-12-08-needs-you-actions-audit.md).
