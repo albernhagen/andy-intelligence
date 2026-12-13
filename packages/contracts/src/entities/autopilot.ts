@@ -134,6 +134,8 @@ export const AutopilotAskReason = z.enum([
   "answers_pending",
   /** A milestone interview's draft can't be accepted as it stands: no epics, or a check fails (AI-758). */
   "cant_accept",
+  /** It stops all work (AI-901, ADR-0299): Autopilot never settles a halting blocker. */
+  "halts_all_work",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

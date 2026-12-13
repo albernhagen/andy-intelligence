@@ -541,13 +541,13 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   main_red_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
-    group: "failed",
+    group: "critical",
   },
   // AI-654: the fix's own build carries what settles it.
   platform_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
-    group: "platform",
+    group: "critical",
   },
   // The platform fix landed; the build failed to restart for the reason in the note.
   platform_restart: {
@@ -559,7 +559,7 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   deploy_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
-    group: "failed",
+    group: "critical",
   },
   // AI-730: the ticket links the PR it owns; merging or closing that PR settles it.
   pr_unowned: { action: { kind: "pr" }, restart: "none", group: "act" },

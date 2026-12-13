@@ -70,6 +70,21 @@ export const DigestSettingsPatch = z
   });
 export type DigestSettingsPatch = z.infer<typeof DigestSettingsPatch>;
 
+/** AI-901: halting blockers a sweep has already emailed, most a record keeps. */
+export const CRITICAL_OPEN_MAX = 50;
+
+/**
+ * AI-901 (ADR-0299): the at-once email for blockers that stop all work. `open` holds the ids
+ * already emailed and still open: a blocker is emailed once, and again only after it was settled
+ * and came back. `day` / `sent` are the UTC day's count under its own cap.
+ */
+export const CriticalEmailState = z.object({
+  open: z.array(z.string().min(1).max(500)).max(CRITICAL_OPEN_MAX),
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  sent: z.number().int().min(0),
+});
+export type CriticalEmailState = z.infer<typeof CriticalEmailState>;
+
 /**
  * The email ledger: the day's count and the open batching window. Stored, so the cap survives
  * restarts and scale-to-zero. `day` is the UTC date the count belongs to.
@@ -87,5 +102,7 @@ export const EmailNotifyState = z.object({
   windowEndsAt: Timestamp.nullable(),
   /** AI-558: the daily digest; absent (older records): the defaults, on at 7 AM. */
   digest: DigestSettings.optional(),
+  /** AI-901: the at-once email for halting blockers; absent (older records): none sent yet. */
+  critical: CriticalEmailState.optional(),
 });
 export type EmailNotifyState = z.infer<typeof EmailNotifyState>;

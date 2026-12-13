@@ -52,7 +52,9 @@ export type DigestItemKind =
   | "summary"
   | "autopilot"
   | "merge"
-  | "alert";
+  | "alert"
+  /** A halting blocker with no row of its own (AI-901): listed first. */
+  | "blocker";
 
 /** One thing waiting on Andy. `label` and `line` may hold agent text: made plain when sent. */
 export interface DigestItem {
@@ -67,7 +69,10 @@ export interface DigestItem {
   link: string;
   /** A weekly summary's line (AI-593): marked named once the digest is sent. */
   summary?: { projectId: string; week: string };
-  /** A ticket's kind of ask (AI-683, `needsYouGroupOf`); missing: a question to answer. */
+  /**
+   * A ticket's kind of ask (AI-683, `needsYouGroupOf`); missing: a question to answer. Any other
+   * item's group overrides its kind's: a merge that fixes a red main is `critical` (AI-901).
+   */
   group?: NeedsYouGroup;
   /** An Autopilot choice's Undo (AI-721): Settings → Automation. */
   undo?: string;
@@ -85,6 +90,7 @@ const KIND_GROUP: Record<
   "system-review": "security",
   merge: "merge",
   alert: "security",
+  blocker: "critical",
 };
 
 /** Items that are news, not asks: never counted as waiting (AI-593, AI-721). */
@@ -99,7 +105,7 @@ const sectionOf = (i: DigestItem): NeedsYouGroup | "summary" | "autopilot" =>
     ? i.kind
     : i.kind === "ticket"
       ? (i.group ?? "decide")
-      : KIND_GROUP[i.kind];
+      : (i.group ?? KIND_GROUP[i.kind]);
 
 /**
  * The sections in order (AI-683): the inbox's groups, quick asks first and the platform's own

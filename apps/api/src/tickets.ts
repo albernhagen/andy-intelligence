@@ -1,3 +1,4 @@
+import type { CriticalBlockersReader } from "./critical-blockers";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   AutonomyChoice,
@@ -18,6 +19,7 @@ import {
   WaitingMerges,
   DependencyAlerts,
   SystemReviewAlert,
+  CriticalBlocker,
 } from "@andy/contracts";
 import {
   matchesTicketFilter,
@@ -119,6 +121,8 @@ const NeedsYou = z.object({
   dependencyAlerts: DependencyAlerts.default(NO_DEPENDENCY_ALERTS),
   /** AI-591: review types that went stale, failed, or left high/critical findings open 7+ days. */
   systemReviewAlerts: z.array(SystemReviewAlert).default([]),
+  /** AI-901: halting blockers with no row of their own, pinned first ("Blocking all work"). */
+  criticalBlockers: z.array(CriticalBlocker).default([]),
 });
 const BoolQuery = z
   .enum(["true", "false"])
@@ -316,6 +320,11 @@ export function registerTicketRoutes(
     reader: Pick<SystemReviewAlertsReader, "read">;
     canRead: (actor: ReturnType<typeof actorOf>, projectId: string) => Promise<boolean>;
   } | null = null,
+  blockers: Pick<CriticalBlockersReader, "read"> | null = null,
+  blockersCanRead: (
+    actor: ReturnType<typeof actorOf>,
+    projectId: string,
+  ) => Promise<boolean> = () => Promise.resolve(true),
 ): void {
   const withCost = async (t: Ticket) => ({ ...t, cost: await costOfTicket(runs, t) });
 
@@ -521,7 +530,11 @@ export function registerTicketRoutes(
         alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
         reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
       ]);
-      return { ...inbox, waitingMerges, dependencyAlerts, systemReviewAlerts };
+      // AI-901: after the merges, so a held repo whose fix PR waits is that PR's row.
+      const criticalBlockers = blockers
+        ? await blockers.read((p) => blockersCanRead(actor, p), waitingMerges.merges)
+        : [];
+      return { ...inbox, waitingMerges, dependencyAlerts, systemReviewAlerts, criticalBlockers };
     };
     // AI-707: the inbox polls this every 5 s. Kept per caller for one value of the all-projects
     // counter, so an unchanged poll reads that counter only. A minute at most: merge queues,
@@ -551,4 +564,6 @@ export const apiRoutes: RouteModule = (app, s) =>
           canRead: (actor, projectId) => s.deps.projectAccess.canRead(actor, projectId),
         }
       : null,
+    s.criticalBlockers,
+    (actor, projectId) => s.deps.projectAccess.canRead(actor, projectId),
   );

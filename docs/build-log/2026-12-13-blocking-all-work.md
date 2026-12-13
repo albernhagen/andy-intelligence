@@ -1,0 +1,3 @@
+# 2026-12-13 — Items blocking all work pinned first (AI-901)
+
+Andy asked for a critical Needs-you section for anything that halts all progress, such as a red main whose fix needs his merge. ADR-0299: one list of causes (`HALTING_CAUSES`), a first Needs-you group "Blocking all work" (fix PRs and halting tickets move into it; a held repo and quota pause become rows of their own), a red banner on every page (replacing the quota banner's pause line), first in the daily digest, and an at-once email swept every 15 minutes (6 a day). Autopilot never settles one. A global cap held for hours was left out: the run watchdog clears lost tasks. Push joins when AI-792 lands.

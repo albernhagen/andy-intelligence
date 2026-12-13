@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PhonePauseButton } from "@/components/DispatchControls";
+import { BlockingBanner } from "@/components/BlockingBanner";
 import { LiveUpdatesBanner } from "@/components/LiveUpdatesBanner";
 import { NewVersionBanner } from "@/components/NewVersionBanner";
 import { QuotaBanner } from "@/components/QuotaBanner";
@@ -136,6 +137,7 @@ function ShellLayout() {
         <WriteProgress />
         <NewVersionBanner />
         <LiveUpdatesBanner />
+        <BlockingBanner />
         <QuotaBanner />
         <main className="px-4 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
           <Outlet />
@@ -161,6 +163,7 @@ function ShellLayout() {
         <WriteProgress />
         <NewVersionBanner />
         <LiveUpdatesBanner />
+        <BlockingBanner />
         <QuotaBanner />
         <main className="px-4 py-4 sm:px-6">
           <Outlet />

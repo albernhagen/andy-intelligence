@@ -386,6 +386,16 @@ export class EmailNotifications {
     });
   }
 
+  /**
+   * How long until the open window ends, in ms; null when none is open. AI-901: a call that came
+   * long before it (a blocker sweep's tick) is not the window's own, which is queued already.
+   */
+  async msUntilWindowEnd(): Promise<number | null> {
+    const state = await this.deps.ledger.get();
+    if (!state?.windowEndsAt) return null;
+    return Date.parse(state.windowEndsAt) - this.now().getTime();
+  }
+
   /** Today's count, for the settings page. */
   async sentToday(): Promise<number> {
     const state = await this.deps.ledger.get();
