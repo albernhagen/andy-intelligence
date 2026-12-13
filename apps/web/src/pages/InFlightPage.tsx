@@ -194,7 +194,7 @@ function List({
 }) {
   return (
     <section aria-label={title} className="space-y-1">
-      <h3 className="text-sm font-medium">
+      <h3 className="heading-section">
         {title} <span className="tabular-nums text-muted-foreground">{count}</span>
       </h3>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
