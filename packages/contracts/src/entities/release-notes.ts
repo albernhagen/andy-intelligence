@@ -21,8 +21,19 @@ export const RELEASE_NOTE_LIMITS = { text: 400, title: 256, links: 10, path: 200
 export const ReleaseNoteSource = z.enum(["note", "no_note", "backfill"]);
 export type ReleaseNoteSource = z.infer<typeof ReleaseNoteSource>;
 
-/** A doc the PR touched that explains more: a feature file, an ADR or a runbook. */
-export const ReleaseNoteLinkKind = z.enum(["feature", "adr", "runbook"]);
+/**
+ * A file the PR touched that explains more: a feature file, an ADR or a runbook; AI-784 adds the
+ * Product and Architecture section files (`product`, `architecture`) and infra code (`infra`), so
+ * What changed can group a merge as a product or a tech change.
+ */
+export const ReleaseNoteLinkKind = z.enum([
+  "feature",
+  "adr",
+  "runbook",
+  "product",
+  "architecture",
+  "infra",
+]);
 export type ReleaseNoteLinkKind = z.infer<typeof ReleaseNoteLinkKind>;
 
 export const ReleaseNoteLink = z.object({
@@ -62,6 +73,12 @@ export const ReleaseNote = z.object({
   howItWorks: text.nullable(),
   needsYou: text.nullable(),
   links: z.array(ReleaseNoteLink).max(RELEASE_NOTE_LIMITS.links),
+  /**
+   * AI-784: the PR changed code (not docs, tests or config) but no Product or Architecture section
+   * file, so its pages may now be out of date. The weekly summary lists it as drift. False for
+   * notes recorded before AI-784.
+   */
+  drift: z.boolean().default(false),
   recordedAt: Timestamp,
 });
 export type ReleaseNote = z.infer<typeof ReleaseNote>;

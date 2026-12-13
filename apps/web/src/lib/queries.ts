@@ -47,22 +47,21 @@ export function useQuota() {
   });
 }
 
-/** A project's digest for the last `hours` (AI-70); computed on read, refetched on focus. */
-/** What's new (AI-159): the last `days` days, optionally one milestone epic's changes. */
-export function useWhatsNew(projectId: string, days: number, epic: string | null) {
+/**
+ * What changed since `since` (AI-784): the What's new read (AI-159), whose `changes` hold the
+ * product and tech groups. `since` must be stable across renders (it is the query key).
+ */
+export function useWhatChanged(projectId: string, since: string) {
   const api = useApi();
   return useQuery({
-    queryKey: ["whats-new", projectId, days, epic],
-    queryFn: async () => {
-      // Both ends from the browser clock, so the window is exactly `days` long.
-      const until = new Date(Date.now()).toISOString();
-      const since = new Date(Date.now() - days * 86_400_000).toISOString();
-      return unwrap(
+    ...useLivePoll("slow"),
+    queryKey: ["whats-new", projectId, since],
+    queryFn: async () =>
+      unwrap(
         await api.GET("/api/projects/{projectId}/whats-new", {
-          params: { path: { projectId }, query: { since, until, ...(epic ? { epic } : {}) } },
+          params: { path: { projectId }, query: { since } },
         }),
-      );
-    },
+      ),
   });
 }
 

@@ -1,6 +1,6 @@
 # What's new
 
-**Removed from the web app (AI-775).** `/p/<project>/whats-new` and `/digest` open Insights' State view; What changed comes back there with AI-784. MCP `whats_new` and the stored release notes below are unchanged. What the page showed:
+**Removed from the web app (AI-775).** `/p/<project>/whats-new` and `/digest` open Insights' State view; What changed now opens that view ([what-changed.md](what-changed.md), AI-784). MCP `whats_new` returns the same What changed groups; the stored release notes below are unchanged. What the page showed:
 
 Release notes and project status on one page: per top-level epic, tickets done, in review, in progress and not started, and what needs Andy; then every PR merged into the default branch, newest first, by day, one line each ("What changed", ticket, PR), opening to "How it works", "Needs you" and the feature file, ADR and runbook it touched. A PR without a note shows its title, marked "No note" (ADR-0121). Status names the project's merge mode, and each change says who merged it: "merged by the mode (all-clean)" when the gate did, else the person (AI-218)
 

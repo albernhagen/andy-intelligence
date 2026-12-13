@@ -61,6 +61,7 @@ import {
   DependencyBumps,
   CatchUps,
   WhatsNewReader,
+  whatChangedOf,
   ReleaseReader,
   ReleaseService,
   DailyDigest,
@@ -102,6 +103,7 @@ import {
   autopilotDigest,
 } from "@andy/domain";
 import {
+  RELEASE_NOTE_LIST_MAX,
   InMemoryBaselineConfigStore,
   InMemoryAutopilotLog,
   InMemoryMergeQueueStore,
@@ -1470,6 +1472,20 @@ function digestSources(s: Services): DigestSources {
     systemReviews: async () => (s.systemReviewAlerts ? s.systemReviewAlerts.read() : []),
     // AI-593: summaries no sent digest has named yet; marked once a digest naming them is sent.
     summaries: async () => (s.systemReviewSummaries ? s.systemReviewSummaries.undigested() : []),
+    // AI-784: the week's product and tech changes, from release notes (one capped read).
+    weekChanges: async (projectId) => {
+      const notes = s.deps.releaseNotes;
+      if (!notes) return whatChangedOf([]);
+      const to = s.now();
+      const from = new Date(to.getTime() - 7 * 86_400_000);
+      return whatChangedOf(
+        await notes.listForProject(projectId, {
+          since: from.toISOString(),
+          until: to.toISOString(),
+          limit: RELEASE_NOTE_LIST_MAX,
+        }),
+      );
+    },
     // AI-721: each project's Autopilot choices in the last 24 hours, with their Undo.
     autopilot: async (projectId) => {
       const to = s.now();

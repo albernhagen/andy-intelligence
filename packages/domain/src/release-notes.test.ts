@@ -14,11 +14,15 @@ import {
   WhatsNewReader,
   buildReleaseNote,
   gateMergeMode,
+  isDrift,
   mergedByText,
   milestoneStatus,
   releaseNoteLinks,
+  renderWhatChangedLines,
   renderWhatsNewText,
   repoUrlOf,
+  sectionForLink,
+  whatChangedOf,
   whatsNewWindow,
 } from "./release-notes";
 
@@ -372,5 +376,100 @@ describe("milestoneStatus and WhatsNewReader", () => {
     await expect(reader.read("nope", whatsNewWindow(NOW))).rejects.toMatchObject({
       code: "not_found",
     });
+  });
+});
+
+// ── AI-784: What changed ─────────────────────────────────────────────────────
+
+describe("section links and drift (AI-784)", () => {
+  it("GivenSectionFilesAndInfra_WhenLinked_ThenProductArchitectureAndInfraKinds", () => {
+    const links = releaseNoteLinks(
+      [
+        { path: "infra/control-plane/main.tf" },
+        { path: "docs/architecture/components.md" },
+        { path: "docs/architecture/history/m1.md" },
+        { path: "docs/product/features.md" },
+      ],
+      REPO_URL,
+    );
+    expect(links.map((l) => l.kind)).toEqual(["product", "architecture", "infra"]);
+  });
+
+  it("GivenAFeatureThatChangedCodeButNoSection_WhenChecked_ThenDrift", () => {
+    const code = [{ path: "apps/api/src/app.ts" }, { path: "apps/api/src/app.test.ts" }];
+    expect(isDrift({ type: "feature" }, code)).toBe(true);
+    expect(isDrift({ type: "feature" }, [...code, { path: "docs/features/x.md" }])).toBe(false);
+  });
+
+  it("GivenABugOnlyTestsOrNoTicket_WhenChecked_ThenNotDrift", () => {
+    expect(isDrift({ type: "bug" }, [{ path: "apps/api/src/app.ts" }])).toBe(false);
+    expect(isDrift({ type: "feature" }, [{ path: "apps/api/src/app.test.ts" }])).toBe(false);
+    expect(isDrift(null, [{ path: "apps/api/src/app.ts" }])).toBe(false);
+  });
+
+  it("GivenAFeaturePrWithCodeOnly_WhenBuilt_ThenTheNoteIsMarkedDrift", () => {
+    const note = buildReleaseNote({
+      projectId: "ai",
+      pr: { number: 71, url: `${REPO_URL}/pull/71`, title: "AI-2: thing" },
+      details: { body: BLOCK, mergedBy: null, mergedAt: NOW.toISOString() },
+      ticket: { key: "AI-2", title: "Thing", risk: null, type: "feature" },
+      files: [{ path: "packages/domain/src/thing.ts" }],
+      recordedAt: NOW.toISOString(),
+    });
+    expect(note.drift).toBe(true);
+  });
+
+  it("GivenLinkKinds_WhenMapped_ThenTheirSections", () => {
+    expect(sectionForLink("feature", "docs/features/x.md")).toBe("product.features");
+    expect(sectionForLink("product", "docs/product/users.md")).toBe("product.users");
+    expect(sectionForLink("product", "docs/product/brief.md")).toBe("product.overview");
+    expect(sectionForLink("adr", "docs/architecture/adr/0001-x.md")).toBe("architecture.decisions");
+    expect(sectionForLink("architecture", "docs/architecture/data.md")).toBe("architecture.data");
+    expect(sectionForLink("infra", "infra/x/main.tf")).toBe("architecture.components");
+  });
+});
+
+describe("whatChangedOf (AI-784)", () => {
+  const note = (prNumber: number, paths: string[]) =>
+    buildReleaseNote({
+      projectId: "ai",
+      pr: { number: prNumber, url: `${REPO_URL}/pull/${prNumber}`, title: `AI-${prNumber}: t` },
+      details: { body: BLOCK, mergedBy: null, mergedAt: NOW.toISOString() },
+      ticket: { key: `AI-${prNumber}`, title: "t", risk: null, type: "feature" },
+      files: paths.map((path) => ({ path })),
+      recordedAt: NOW.toISOString(),
+    });
+
+  it("GivenNotes_WhenGrouped_ThenProductTechBothAndDriftWithoutAModelCall", () => {
+    const changes = whatChangedOf([
+      note(1, ["docs/features/a.md", "apps/web/src/a.tsx"]),
+      note(2, ["docs/architecture/adr/0300-x.md"]),
+      note(3, ["docs/product/users.md", "infra/x/main.tf"]),
+      note(4, ["apps/api/src/b.ts"]),
+      note(5, ["README.md"]),
+    ]);
+    expect(changes.product.map((e) => [e.prNumber, e.kind, e.sectionId])).toEqual([
+      [1, "feature", "product.features"],
+      [3, "product", "product.users"],
+    ]);
+    expect(changes.tech.map((e) => [e.prNumber, e.kind, e.page])).toEqual([
+      [2, "decision", "architecture"],
+      [3, "infra", "architecture"],
+    ]);
+    expect(changes.drift.map((d) => d.prNumber)).toEqual([4]);
+    expect(changes.product[0]).toMatchObject({
+      text: "Andy sees a page.",
+      detail: "A route.",
+      paths: ["docs/features/a.md"],
+    });
+  });
+
+  it("GivenManyEntries_WhenRenderedForTheEmail_ThenThreeEachAndACount", () => {
+    const changes = whatChangedOf([1, 2, 3, 4, 5].map((n) => note(n, [`docs/features/f${n}.md`])));
+    const lines = renderWhatChangedLines(changes, 3);
+    expect(lines[0]).toBe("Product changes (5)");
+    expect(lines).toContain("- and 2 more");
+    expect(lines).toContain("Tech changes (0)");
+    expect(lines.filter((l) => l.startsWith("- Feature:"))).toHaveLength(3);
   });
 });
