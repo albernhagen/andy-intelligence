@@ -1,6 +1,6 @@
 ---
 title: "Fix runs: a failed required check on an agent PR starts a fix task, at most twice"
-status: proposed
+status: proposed; amended by 0293 (review findings start fix runs too)
 date: 2026-12-01
 amends: 0063 (a third step pushes), 0079 (what counts against the dial), 0083 (the report gets a sync's branch)
 ---

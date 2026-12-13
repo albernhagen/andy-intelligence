@@ -95,7 +95,7 @@ Build runs (sandbox, publish limits) and read caps (AI-222): [`baseline-build-an
 | Threat model seed | 0025 | `template/docs/security/threat-model.md` | S | carried (M1.16) |
 | Design file seed; UI tickets follow it (agent rule, build prompt) | 0045, 0132 | `template/design.md` | S | carried (AI-128) |
 | Dispatch, sync, night and local-runner caps (2 runners, claim/10 s, lookup caps), pause, warn cap | 0079, 0083, 0094, 0049, 0100, 0248 | `dispatch-caps.ts`, `night-budget.ts`, `sync-runs.ts`, `runners.ts`, `local-claims.ts` | — | control plane |
-| Fix runs: 2 per PR ever, one per head; 3 checks and 20,000 log characters a run (a log over 20 MB is not read); 3 PRs a check event, 10 a tick | 0178 | `ci-fix-runs.ts`, `entities/ci-fix.ts` | — | control plane |
+| Fix runs: 2 per PR ever for CI and 2 for review findings, one per head; 3 checks and 20,000 log characters a run (a log over 20 MB is not read), 20,000 characters a review comment, 10 replies; 3 PRs a check event, 10 a tick; an answered head's reviews re-run once | 0178, 0293 | `ci-fix-runs.ts`, `entities/ci-fix.ts` | — | control plane |
 | Merge queue caps: 20 PRs/repo, 3 syncs/PR, 60 min queued, 90 s lease | 0150 | `merge-queue.ts` | — | control plane |
 | Red main re-run once (one round per commit, ≤ 20 checks) before holding; a pass files a determinism ticket | 0220 | `merge-queue.ts`, `main-reruns.ts` | — | control plane (every managed repo's queue) |
 | Red main starts its fix: one ticket and build per red commit, one open per repo, 3 per repo per 24 h; past it Needs-you | 0225 | `main-fixes.ts`, `main-reruns.ts` | — | control plane (every managed repo's queue) |
