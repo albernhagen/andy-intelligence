@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from "react";
 import type { Stage, Ticket } from "@andy/contracts";
-import { isForwardMove, linkedPullRequest, needsYouLeads } from "@andy/domain";
+import { isForwardMove } from "@andy/domain";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { PanelSelect } from "@/components/PanelSelect";
 import { QueryError } from "@/components/Status";
-import { useEvents, useMoveTicket, useProjects, useSetUpNext } from "@/lib/queries";
+import { useMoveTicket, useProjects, useSetUpNext } from "@/lib/queries";
 import { STAGE_LABELS, moveOptions } from "@/lib/tickets";
 
 /**
@@ -18,10 +18,10 @@ export function nextMove(stage: Stage, deploys = true): Stage | null {
 }
 
 /**
- * Stage moves (ARCHITECTURE §4.1), led by the decision (AI-336): the next move is the panel's one
- * primary button (outline while the Needs-you box leads with its own, AI-533); the other allowed moves, Up next and Andy's forced move to any other stage
- * (ADR-0057, optional reason; history marks it forced) sit under "Move…". The API enforces the
- * rules (e.g. DoR for Backlog → Ready); its errors show here.
+ * Stage moves (ARCHITECTURE §4.1). The page's one filled button is the workflow strip's (AI-909):
+ * every move here sits under "Move…": the allowed moves (Ready only once the Ready checklist is
+ * met), Up next, and Andy's forced move to any other stage (ADR-0057, optional reason; history
+ * marks it forced). The API enforces the rules (e.g. DoR for Backlog → Ready); its errors show here.
  */
 export function MoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNode }) {
   return ticket.type === "epic" ? (
@@ -42,8 +42,10 @@ function EpicMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNode
     <section aria-label="Move" className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         {waiting ? (
+          // Outline: the workflow strip's "Check it and move it to Done" is the filled one (AI-909).
           <Button
             size="sm"
+            variant="outline"
             className="max-sm:w-full"
             disabled={move.isPending}
             onClick={() => move.mutate({ to: "done", force: false, reason: null })}
@@ -70,11 +72,11 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const deploys = (project?.deployKind ?? "none") !== "none";
   const { allowed, forced } = moveOptions(ticket.stage, deploys);
-  const next = nextMove(ticket.stage, deploys);
-  // AI-533: while the Needs-you box leads with its own action, the next move steps back.
-  const events = useEvents({ projectId: ticket.projectId, ticketId: ticket.id }).data ?? [];
-  const boxLeads = needsYouLeads(ticket, linkedPullRequest(events, project?.repos ?? []));
-  const others = allowed.filter((s) => s !== next);
+  // AI-909: Backlog → Ready is offered only once the Ready checklist is met (the API refuses it
+  // otherwise); refine fills it, or Force move overrides it.
+  const others = allowed.filter(
+    (s) => !(ticket.stage === "backlog" && s === "ready" && ticket.dorStatus !== "met"),
+  );
   const [more, setMore] = useState(false);
   const [forcing, setForcing] = useState(false);
   const [to, setTo] = useState<Stage | "">("");
@@ -84,17 +86,6 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
     <section aria-label="Move" className="space-y-2">
       {/* AI-375: the stage shows in the panel's status line; this row is the decision. */}
       <div className="flex flex-wrap items-center gap-2">
-        {next && (
-          <Button
-            size="sm"
-            variant={boxLeads ? "outline" : "default"}
-            className="max-sm:w-full"
-            disabled={move.isPending}
-            onClick={() => move.mutate({ to: next, force: false, reason: null })}
-          >
-            Move to {STAGE_LABELS[next]}
-          </Button>
-        )}
         <Button
           size="sm"
           variant="outline"

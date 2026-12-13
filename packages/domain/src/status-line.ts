@@ -32,6 +32,8 @@ export interface StatusInput {
   archived: boolean;
   needsAttention: boolean;
   dorMet: boolean;
+  /** A Backlog ticket in Up next rather than Ideas (ADR-0075); absent: Ideas. */
+  upNext?: boolean;
   openQuestions: number;
   /** The run in flight, if any. */
   run: TicketSummary["run"];
@@ -144,7 +146,12 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
   switch (s.stage) {
     case "backlog":
       return {
-        text: s.dorMet ? "Backlog · ready to move to Ready" : "Backlog · needs refining",
+        // AI-909: Ideas or Up next, the same words as the workflow strip.
+        text: !s.upNext
+          ? "Ideas · nothing runs until Up next"
+          : s.dorMet
+            ? "Up next · Ready checklist met"
+            : "Up next · needs refining",
         tone: "default",
       };
     case "ready":
@@ -384,6 +391,7 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       archived: ticket.archived,
       needsAttention: ticket.needsAttention,
       dorMet: ticket.dorStatus === "met",
+      upNext: ticket.upNextRank !== null,
       openQuestions: facts.openQuestions,
       run: facts.runs.find((r) => ACTIVE_RUN_STATUSES.includes(r.status)) ?? null,
       pr: latestPullRequest(facts.events),

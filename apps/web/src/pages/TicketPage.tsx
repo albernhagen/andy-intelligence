@@ -438,13 +438,12 @@ function Next({ ticket: t }: { ticket: Ticket }) {
                 variant="outline"
               />
             )}
-            {/* An epic never moves (ADR-0164), so its Ready checklist decides nothing. */}
-            {t.type !== "epic" && <Readiness {...pathOf(t)} />}
           </>
         }
       />
       <NeedsYouWhy ticket={t} />
-      {t.type !== "epic" && <ReadinessMissing {...pathOf(t)} />}
+      {/* An epic never moves (ADR-0164), so its Ready checklist decides nothing; past Backlog it is met. */}
+      {t.type !== "epic" && t.stage === "backlog" && <ReadinessMissing {...pathOf(t)} />}
       <OpenQuestions ticket={t} />
     </section>
   );
@@ -785,22 +784,10 @@ function BlockedBy({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }
   );
 }
 
-/** The Ready checklist as a marker at the end of the action row (mockup). */
-function Readiness(path: TicketPath) {
-  const dor = useReadiness(path);
-  if (!dor.data) return null;
-  return (
-    <section aria-label="Ready checklist" className="sm:ml-auto">
-      {dor.data.met ? (
-        <Badge variant="success">Ready checklist met</Badge>
-      ) : (
-        <Badge variant="attention">Ready checklist: {dor.data.missing.length} missing</Badge>
-      )}
-    </section>
-  );
-}
-
-/** What the Ready checklist still lacks, under the action row; or why it couldn't be read. */
+/**
+ * What the Ready checklist still lacks, as one line under the workflow strip (AI-909: no badge or
+ * list competing with the strip's button); or why it couldn't be read.
+ */
 function ReadinessMissing(path: TicketPath) {
   const dor = useReadiness(path);
   if (showsError(dor))
@@ -809,13 +796,9 @@ function ReadinessMissing(path: TicketPath) {
     );
   if (!dor.data || dor.data.met) return null;
   return (
-    <section aria-label="Ready checklist missing" className="text-xs">
-      <ul className="list-disc pl-4 text-muted-foreground">
-        {dor.data.missing.map((m) => (
-          <li key={m}>{m}</li>
-        ))}
-      </ul>
-    </section>
+    <p aria-label="Ready checklist missing" className="text-xs text-muted-foreground">
+      Ready checklist still misses: {dor.data.missing.join(", ")}. Refine fills it.
+    </p>
   );
 }
 
