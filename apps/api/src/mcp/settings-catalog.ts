@@ -11,8 +11,7 @@ import {
   EnvironmentPolicy,
   ExecutorKind,
   LIVE_WEEKLY_REVIEW_TYPES,
-  MergeMode,
-  PlanApproval,
+  MergeModeChoice,
   Project,
   ProjectAutonomy,
   ProjectSpendCaps,
@@ -21,13 +20,11 @@ import {
   ROUTING_LIMITS,
   RUNS_AT_ONCE_MAX,
   Route,
-  RunStep,
   Size,
   SpendCaps,
-  StepMode,
+  StepGroup,
   StepTier,
   TierKey,
-  UiStep,
   WEEKLY_REVIEW_TYPES,
   Worker,
   WorkTrackerError,
@@ -135,8 +132,7 @@ const routingView = (c: RoutingConfig) => ({
   scope: c.scope,
   providers: c.providers,
   tiers: c.tiers,
-  steps: c.steps,
-  modes: c.modes,
+  groups: c.groups,
   sizeTiers: c.sizeTiers,
   updatedAt: c.updatedAt,
 });
@@ -231,11 +227,6 @@ export const SETTINGS = {
     onOff("only the first approved milestone not done (and tickets with none) start."),
     "Milestones in order (default off).",
   ),
-  planApproval: field(
-    "planApproval",
-    PlanApproval.describe("none, m-and-l or all."),
-    "Which tickets need Andy's approval of a read-only plan before their build.",
-  ),
   dailyQuestionCap: field(
     "dailyQuestionCap",
     Project.shape.dailyQuestionCap.unwrap().describe("0 to 50."),
@@ -243,8 +234,8 @@ export const SETTINGS = {
   ),
   mergeMode: def({
     scope: "project",
-    value: MergeMode.describe(
-      `Strictest first. ${MergeMode.options.map((m) => `${m}: ${MERGE_MODE_TEXT[m]}`).join(" ")}`,
+    value: MergeModeChoice.describe(
+      `Strictest first. ${MergeModeChoice.options.map((m) => `${m}: ${MERGE_MODE_TEXT[m]}`).join(" ")}`,
     ),
     text: "Who merges the project's PRs (ADR-0124). Here only the same or a stricter mode: loosening is refused, change it on the settings page; with none saved only manual.",
     apply: async (call, mode) => {
@@ -391,7 +382,7 @@ export const SETTINGS = {
       .describe(
         `{tier, routes}: the tier's routes, first choice first, at most ${ROUTING_LIMITS.routesPerTier}. A route is {\`harness\` (agent tool), provider, model, effort?}.`,
       ),
-    text: `Replaces one tier's routes. Refused with the reason when a route can't run (claude-code needs claude-sub or claude-api and a Claude model; jules needs google-sub; opencode and direct need openrouter) or the model doesn't take the effort. ${ROUTING_SCOPE}`,
+    text: `Replaces one tier's routes. Refused with the reason when a route can't run (every route runs on claude-code, on claude-sub or claude-api, with a Claude model: opus, sonnet, haiku, fable or a claude-… id) or the model doesn't take the effort. ${ROUTING_SCOPE}`,
     available: hasRouting,
     apply: async ({ deps, projectId, reason }, { tier, routes }) =>
       routingView(await routing(deps).setTierRoutes(projectId, tier, routes, deps.actor, reason)),
@@ -401,7 +392,7 @@ export const SETTINGS = {
     value: z
       .strictObject({ provider: ProviderKey, settings: ProviderRouting })
       .describe(
-        "{provider, settings}: settings {enabled, reservePct, warnPct, pausePct, dailyTaskLimit (google-sub only, else null), chat (claude-sub only)}.",
+        "{provider, settings}: settings {enabled, reservePct, warnPct, pausePct}; the levels apply to claude-sub's quota windows, while claude-api is held by spend caps.",
       ),
     text: `One provider's switch and quota levels. ${ROUTING_SCOPE}`,
     available: hasRouting,
@@ -410,15 +401,17 @@ export const SETTINGS = {
         await routing(deps).setProvider(projectId, provider, settings, deps.actor, reason),
       ),
   }),
-  stepTier: def({
+  groupTier: def({
     scope: "either",
     value: z
-      .strictObject({ step: RunStep, tier: StepTier })
-      .describe("{step, tier}: tier frontier, strong, fast, cheap or by_size."),
-    text: `Which tier a run step uses; by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
+      .strictObject({ group: StepGroup, tier: StepTier })
+      .describe(
+        "{group, tier}: group chat, planning, building or reviewing; tier frontier, strong, fast, cheap or by_size.",
+      ),
+    text: `Which tier a step group uses, for every step in it (AI-777): chat (the chat box, refining a new ticket), planning (plans, briefs, epics, refine), building (build, fix, update from main), reviewing (PR review, post-deploy checks, the weekly reviews and summaries). by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
     available: hasRouting,
-    apply: async ({ deps, projectId, reason }, { step, tier }) =>
-      routingView(await routing(deps).setStepTier(projectId, step, tier, deps.actor, reason)),
+    apply: async ({ deps, projectId, reason }, { group, tier }) =>
+      routingView(await routing(deps).setGroupTier(projectId, group, tier, deps.actor, reason)),
   }),
   sizeTier: def({
     scope: "either",
@@ -429,18 +422,6 @@ export const SETTINGS = {
     available: hasRouting,
     apply: async ({ deps, projectId, reason }, { size, tier }) =>
       routingView(await routing(deps).setSizeTier(projectId, size, tier, deps.actor, reason)),
-  }),
-  stepMode: def({
-    scope: "either",
-    value: z
-      .strictObject({ step: UiStep, mode: StepMode })
-      .describe(
-        "{step, mode}: step brief, plan, `ideate` (shape an idea), refine or epic; mode inline or agent.",
-      ),
-    text: `Whether a step Andy starts in the web app runs inline (one direct Claude call) or as its agent task. ${ROUTING_SCOPE}`,
-    available: hasRouting,
-    apply: async ({ deps, projectId, reason }, { step, mode }) =>
-      routingView(await routing(deps).setStepMode(projectId, step, mode, deps.actor, reason)),
   }),
   baselineItem: def({
     scope: "project",

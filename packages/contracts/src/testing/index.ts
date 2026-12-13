@@ -609,6 +609,32 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       expect(await tracker.getLatestPullRequest(project.id, "nope")).toBeNull();
     });
 
+    it("GivenAHistoryWithStageMoves_WhenStageChangesAreListed_ThenOnlyTheMovesComeBackOldestFirst", async () => {
+      const { tracker, project, ticket } = await setup();
+      expect(await tracker.listStageChanges(project.id, ticket.id)).toEqual([]);
+      await tracker.addComment(project.id, ticket.id, "not a move", "andy");
+      await tracker.updateTicket(
+        project.id,
+        ticket.id,
+        { stage: { to: "ready", forced: true, reason: "why" } },
+        "andy",
+      );
+      await tracker.updateTicket(
+        project.id,
+        ticket.id,
+        { stage: { to: "backlog", forced: true, reason: "back" } },
+        "andy",
+      );
+      const all = await tracker.listEvents(project.id, ticket.id);
+      expect(await tracker.listStageChanges(project.id, ticket.id)).toEqual(
+        all.filter((e) => e.kind === "stage_changed"),
+      );
+      expect((await tracker.listStageChanges(project.id, ticket.id)).map((e) => e.data.to)).toEqual(
+        ["ready", "backlog"],
+      );
+      expect(await tracker.listStageChanges(project.id, "nope")).toEqual([]);
+    });
+
     it("GivenTicketsChangedBeforeAndAfterACutoff_WhenListedChangedSince_ThenOnlyTheLaterOnesComeBackByRank", async () => {
       const { tracker, project, ticket } = await setup();
       const old = await tracker.createTicket(project.id, { type: "chore", title: "Old" }, "andy");
@@ -875,7 +901,7 @@ export function quotaStoreContract(
     it("GivenReadingsForOneProvider_WhenAnotherIsRead_ThenItIsEmpty", async () => {
       const store = await make();
       await store.save([reading("5h", 10)]);
-      expect(await store.latest("google-sub")).toEqual([]);
+      expect(await store.latest("claude-api")).toEqual([]);
     });
 
     // AI-74: Andy clears a reading that holds auto-build at the reserve.
@@ -942,7 +968,7 @@ export function quotaStoreContract(
       const since = await store.clearsSince("claude-sub", at(11), 10);
       expect(since.map((c) => c.at)).toEqual([at(12), at(11)]);
       expect(await store.clearsSince("claude-sub", at(0), 1)).toHaveLength(1);
-      expect(await store.clearsSince("google-sub", at(0), 10)).toEqual([]);
+      expect(await store.clearsSince("claude-api", at(0), 10)).toEqual([]);
     });
 
     itRaces("GivenTwoConcurrentClears_WhenApplied_ThenExactlyOneClearIsMade", async () => {
@@ -1181,23 +1207,8 @@ export function codeHostContract(
 
     it("GivenAMissingBranchOrRepo_WhenItsTipIsRead_ThenNull", async () => {
       const { host, knownRepo, unknownRepo } = await make();
-      expect(await host.branchSha(knownRepo, "epic/ZZ-999999999")).toBeNull();
+      expect(await host.branchSha(knownRepo, "no-such-branch-zz")).toBeNull();
       expect(await host.branchSha(unknownRepo, "main")).toBeNull();
-    });
-
-    it("GivenABranchThatIsNotAnEpicBranch_WhenCreated_ThenItThrowsBeforeWriting", async () => {
-      const { host, knownRepo } = await make();
-      await expect(host.createBranch(knownRepo, "main", "a".repeat(40))).rejects.toThrow();
-      await expect(host.createBranch(knownRepo, "epic/AI-1", "not-a-sha")).rejects.toThrow();
-    });
-
-    itProposes("GivenAnEpicBranch_WhenCreatedTwice_ThenCreatedThenExists", async () => {
-      const { host, knownRepo } = await make();
-      const repo = await host.getRepo(knownRepo);
-      const tip = (await host.branchSha(knownRepo, repo!.defaultBranch))!;
-      expect(await host.createBranch(knownRepo, "epic/AI-1", tip)).toBe("created");
-      expect(await host.branchSha(knownRepo, "epic/AI-1")).toBe(tip);
-      expect(await host.createBranch(knownRepo, "epic/AI-1", tip)).toBe("exists");
     });
 
     it("GivenAMalformedName_WhenRead_ThenNull", async () => {
@@ -1470,30 +1481,6 @@ export function runStoreContract(
       expect(capped.complete).toBe(false);
     });
 
-    it("GivenRunsOnTwoProviders_WhenCountingOneSinceATime_ThenOnlyItsNewerRunsAndCapped", async () => {
-      const store = await make();
-      const p = project();
-      const google = (): NewRun => ({
-        ...newRun(p),
-        route: { harness: "jules", provider: "google-sub", model: "jules" },
-      });
-      const before = await store.create(google());
-      await new Promise((r) => setTimeout(r, 5));
-      const since = new Date().toISOString();
-      await new Promise((r) => setTimeout(r, 5));
-      await store.create(google());
-      await store.create(google());
-      await store.create(newRun(p));
-      expect(before.createdAt! < since).toBe(true);
-      const all = await store.countCreatedSince("google-sub", since, 100);
-      expect(all).toEqual({ count: 2, complete: true });
-      const capped = await store.countCreatedSince("google-sub", since, 1);
-      expect(capped.count).toBeLessThanOrEqual(1);
-      expect(capped.complete).toBe(false);
-      // Other providers' runs fill the cap too: three runs since, a cap of three.
-      expect((await store.countCreatedSince("google-sub", since, 3)).complete).toBe(false);
-    });
-
     it("GivenAQueuedRun_WhenUpdatedFromQueued_ThenOnlyThePatchedFieldsChange", async () => {
       const store = await make();
       const run = await store.create(newRun(project()));
@@ -1540,30 +1527,6 @@ export function runStoreContract(
         expect(next.mergeAttemptedSha).toBe("b");
       },
     );
-
-    itRaces("GivenTwoConcurrentPlanDecisions_WhenApplied_ThenExactlyOneWinsAndIsKept", async () => {
-      const store = await make();
-      const run = await store.create({ ...newRun(project()), step: "plan" });
-      await store.update(run.id, { status: "succeeded" }, ["queued"]);
-      const decision = (d: "approved" | "rejected") => ({
-        decision: d,
-        reason: d === "rejected" ? "no" : null,
-        by: "andy@example.com",
-        at: "2026-11-06T12:00:00.000Z",
-      });
-      const results = await Promise.allSettled([
-        store.update(run.id, { planDecision: decision("approved") }, ["succeeded"]),
-        store.update(run.id, { planDecision: decision("rejected") }, ["succeeded"]),
-      ]);
-      const won = results.filter((r) => r.status === "fulfilled");
-      expect(won).toHaveLength(1);
-      const kept = (won[0] as PromiseFulfilledResult<Run>).value.planDecision;
-      expect((await store.get(run.id))!.planDecision).toEqual(kept);
-      await rejectsWith(
-        store.update(run.id, { planDecision: decision("rejected") }, ["succeeded"]),
-        "conflict",
-      );
-    });
 
     itRaces("GivenTwoConcurrentUpdatesFromQueued_WhenApplied_ThenExactlyOneWins", async () => {
       const store = await make();

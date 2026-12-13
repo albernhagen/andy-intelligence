@@ -13,6 +13,7 @@ export const OWNER_ACTIONS = {
   reopen_ticket: "reopen a cancelled ticket",
   cancel_ticket: "cancel a ticket",
   archive_ticket: "archive a ticket",
+  set_up_next: "move a ticket between Ideas and Up next",
   start_run: "start an agent task",
   answer_question: "answer a question",
   promote_assumption: "promote an assumption",
@@ -31,6 +32,7 @@ export const OWNER_ACTIONS = {
   change_spend_caps: "change the global spend caps",
   clear_quota_idle: "clear a quota idle",
   submit_brief: "submit a project brief",
+  edit_sections: "edit, discard or send product and architecture sections",
   register_project: "create a project",
   send_test_email: "send a test email",
   change_email_settings: "change the daily digest email",
@@ -42,6 +44,7 @@ export const OWNER_ACTIONS = {
   update_baseline: "open a platform files update PR",
   start_bump: "start a security bump ticket by hand",
   start_catch_up: "open a platform manual update ticket by hand",
+  start_task_evals: "start a task eval run",
   change_baseline_config:
     "turn a platform file or rule off, keep it local, or skip a manual update",
 } as const;

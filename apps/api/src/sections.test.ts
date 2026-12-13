@@ -71,4 +71,39 @@ describe("sections routes and tools", () => {
     expect(viaMcp.text).toContain("not found");
     expect(read).not.toHaveBeenCalled();
   });
+
+  it("GivenAnEdit_WhenSavedOverRestThenListedSentAndDiscardedOverMcp_ThenBothSeeTheSameChanges", async () => {
+    const s = await setup();
+    const put = await s.call("/api/projects/ai/section-changes/product.users", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ markdown: "Andy and his agents." }),
+    });
+    expect(put.status).toBe(200);
+    const listed = await s.mcp("list_section_changes", { project: "AI" });
+    expect(listed.isError).toBe(false);
+    expect(listed.data).toMatchObject({
+      changes: [{ sectionId: "product.users", markdown: "Andy and his agents." }],
+      pullRequest: null,
+    });
+    const sent = await s.mcp("send_section_changes", { project: "AI" });
+    expect(sent.data).toMatchObject({ status: "opened" });
+    expect(s.host.proposals).toHaveLength(1);
+    const edited = await s.mcp("edit_section", {
+      project: "AI",
+      section: "product.goals",
+      markdown: "Ship.",
+    });
+    expect(edited.isError).toBe(false);
+    expect(s.host.docsCommits).toHaveLength(1);
+    const over = await s.call("/api/projects/ai/section-changes/product.users", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ markdown: "x".repeat(20_001) }),
+    });
+    expect(over.status).toBe(422);
+    expect(JSON.stringify(await over.json())).toContain("the limit is 20000");
+    const gone = await s.mcp("discard_section_change", { project: "AI", section: "product.goals" });
+    expect(gone.data).toMatchObject({ changes: [{ sectionId: "product.users" }] });
+  });
 });

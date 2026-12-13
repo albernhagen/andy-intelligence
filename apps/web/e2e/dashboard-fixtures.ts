@@ -7,16 +7,7 @@ import type { DashboardCost, DashboardWeek, ProjectDashboard, RunStep } from "@a
  * Everything else (shell, header count) comes from the seeded fake API.
  */
 
-const STEPS: RunStep[] = [
-  "refine",
-  "plan",
-  "build",
-  "review",
-  "verify",
-  "scout",
-  "sync",
-  "epic-chat",
-];
+const STEPS: RunStep[] = ["refine", "plan", "build", "review", "verify", "sync", "epic-chat"];
 
 const cost = (runs: number, usd: number, quota: number | null): DashboardCost => ({
   runs,

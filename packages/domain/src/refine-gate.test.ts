@@ -11,6 +11,7 @@ import {
   MAX_OPEN_QUESTIONS_PER_TICKET,
   RefineGate,
   planGaps,
+  refineChatFills,
   refineFills,
   shouldAsk,
 } from "./refine-gate";
@@ -119,6 +120,67 @@ describe("refineFills scores", () => {
     const fills = refineFills({ ...empty, confidence: "high", confidenceReason: "mine" }, output);
     expect(fills).not.toHaveProperty("confidence");
     expect(fills).not.toHaveProperty("confidenceReason");
+  });
+});
+
+describe("refineFills postDeployCriteria (ADR-0270)", () => {
+  const ticket = (over: Partial<Ticket>) =>
+    ({
+      type: "feature",
+      size: "S",
+      body: "b",
+      outOfScope: [],
+      touches: [],
+      acceptanceCriteria: ["WHEN Andy opens / the app shall show the sign-in page", "logs it"],
+      risk: "low",
+      confidence: "high",
+      outcome: null,
+      postDeployCriteria: null,
+      ...over,
+    }) as unknown as Ticket;
+  const output = (marks: string[] | null) =>
+    ({
+      acceptanceCriteria: ["proposed"],
+      postDeployCriteria: marks,
+    }) as RefineOutput;
+
+  it("GivenAnUnjudgedTicket_WhenFilled_ThenOnlyMarksNamingItsCriteriaWordForWordAreKept", () => {
+    const fills = refineFills(
+      ticket({}),
+      output([" WHEN Andy opens / the app shall show the sign-in page", "a paraphrase"]),
+    );
+    expect(fills.postDeployCriteria).toEqual([
+      "WHEN Andy opens / the app shall show the sign-in page",
+    ]);
+  });
+
+  it("GivenNoCriteriaOnTheTicket_WhenFilled_ThenMarksAreMatchedToRefinesOwnCriteria", () => {
+    const fills = refineFills(ticket({ acceptanceCriteria: [] }), output(["proposed"]));
+    expect(fills.postDeployCriteria).toEqual(["proposed"]);
+  });
+
+  it("GivenAMarkedCriterionTooLongToTick_WhenFilled_ThenItIsLeftOut", () => {
+    const long = "x".repeat(2001);
+    const fills = refineFills(
+      ticket({ acceptanceCriteria: [long, "logs it"] }),
+      output([long, "logs it"]),
+    );
+    expect(fills.postDeployCriteria).toEqual(["logs it"]);
+  });
+
+  it("GivenAJudgedTicketOrAnOlderResult_WhenFilled_ThenTheMarksStay", () => {
+    expect(refineFills(ticket({ postDeployCriteria: [] }), output(["logs it"]))).not.toHaveProperty(
+      "postDeployCriteria",
+    );
+    expect(refineFills(ticket({}), output(null))).not.toHaveProperty("postDeployCriteria");
+  });
+
+  it("GivenAChatProposal_WhenApplied_ThenItsMarksAreWrittenAgainstItsCriteria", () => {
+    const fills = refineChatFills({
+      ...output(["proposed", "gone"]),
+      acceptanceCriteria: ["proposed"],
+    });
+    expect(fills.postDeployCriteria).toEqual(["proposed"]);
   });
 });
 
@@ -271,6 +333,7 @@ describe("RefineGate split of an epic (AI-115)", () => {
     touches: [],
     body: null,
     acceptanceCriteria: [],
+    postDeployCriteria: null,
     epicOutcome: null,
     outcome: "split",
     reason: "Three slices",

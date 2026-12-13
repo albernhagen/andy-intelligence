@@ -7,8 +7,6 @@ import type { BillingType, ProviderKey } from "@andy/contracts";
  */
 export const PROVIDER_BILLING: Record<ProviderKey, BillingType> = {
   "claude-sub": "subscription",
-  "google-sub": "subscription",
-  openrouter: "pay_per_use",
   // AI-260: Claude Code on an API key, held by the spend gate's caps (M10.7).
   "claude-api": "pay_per_use",
 };

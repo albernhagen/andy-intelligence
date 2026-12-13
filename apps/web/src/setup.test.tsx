@@ -361,12 +361,13 @@ describe("setup path", () => {
 
     const card = within(await screen.findByRole("region", { name: "Model routing" }));
     expect(card.getByText("Step 5 of 9", { exact: false })).toBeTruthy();
-    // Both groups, each step with the tier and first route it runs on.
-    const chat = within(await card.findByRole("group", { name: "Chat in the web app" }));
-    expect(chat.getByText("Brief chat")).toBeTruthy();
-    expect(chat.getByText(/chat is off until one is/)).toBeTruthy();
-    const background = within(card.getByRole("group", { name: "Background steps" }));
-    expect(background.getByText("Build").parentElement?.textContent).toContain("By ticket size");
+    // AI-777: the four groups, each with its tier and first route, then the steps it covers.
+    const chat = within(await card.findByRole("group", { name: "Chat" }));
+    expect(chat.getByText("Refine chat")).toBeTruthy();
+    expect(chat.getByText(/chat is off until it is on/)).toBeTruthy();
+    const building = within(card.getByRole("group", { name: /^Building/ }));
+    expect(building.getByText("Build")).toBeTruthy();
+    expect(building.getByText("By ticket size")).toBeTruthy();
     expect(card.getByRole("link", { name: "Change the routing" }).getAttribute("href")).toBe(
       "/p/trl/settings#models",
     );
@@ -400,26 +401,13 @@ describe("setup path", () => {
     expect(await screen.findByDisplayValue("Trail runs from the watch.")).toBeTruthy();
   });
 
-  it("GivenANewProjectWithNoTickets_WhenItsBoardOpens_ThenTheNextStepShowsWithOneButtonThatOpensIt", async () => {
-    const h = await project("/p/trl");
-    const bar = await screen.findByRole("region", { name: "What's next" });
-    expect(within(bar).getByText(/Setup step 5 of 8: Write the brief/)).toBeTruthy();
-    expect(within(bar).getByText(/5 steps left/)).toBeTruthy();
-    const buttons = within(bar).getAllByRole("link");
-    expect(buttons.map((b) => b.textContent)).toEqual(["Open setup"]);
-    await h.user.click(buttons[0]!);
-    expect(await screen.findByText("Start from your notes")).toBeTruthy();
-  });
-
-  it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenWhatsNextSaysNothingOutsideTheInbox", async () => {
+  it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenNoWhatsNextCardShows", async () => {
+    // AI-775: Inbox and the workflow strip already say what is next.
     const h = await project("/p/trl");
     await h.service.create("trl", readyStory, "user:andy");
     await h.queryClient.invalidateQueries();
     expect(await screen.findByText("Board", { selector: "h2", exact: false })).toBeTruthy();
-    await screen.findAllByText("Board");
-    const card = await screen.findByRole("region", { name: "What's next" });
-    await within(card).findByText(/nothing outside the inbox/);
-    expect(within(card).queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("region", { name: "What's next" })).toBeNull();
   });
 
   it("GivenTheBriefNotMerged_WhenSetupOpens_ThenThePlanStepCannotBeOpenedYet", async () => {
@@ -465,7 +453,7 @@ describe("setup path", () => {
       await screen.findByRole("heading", { name: "Milestones are on the roadmap" }),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open the roadmap" }).getAttribute("href")).toBe(
-      "/p/trl/roadmap",
+      "/p/trl/board/plan",
     );
     await h.user.click(nav.getByRole("button", { name: /Approve the plan/ }));
     expect(await screen.findByText("1 of 2 milestones on the roadmap are approved.")).toBeTruthy();

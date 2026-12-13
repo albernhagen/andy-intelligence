@@ -28,6 +28,8 @@ export class DomainError extends Error {
       | "runs_elsewhere"
       | "brief_too_long"
       | "brief_pr_open"
+      | "section_too_long"
+      | "not_editable"
       | "code_host_unavailable"
       | "rate_limited"
       | "not_revertible"

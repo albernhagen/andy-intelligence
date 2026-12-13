@@ -6,7 +6,7 @@ Totals per ticket, epic and milestone (AI-455, AI-456), over finished agent task
 
 | Figure       | Meaning                                                                                                                                 |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Paid         | Money spent: tasks on a pay-per-use provider (`claude-api`, `openrouter`)                                                               |
+| Paid         | Money spent: tasks on a pay-per-use provider (`claude-api`)                                                                             |
 | Subscription | What subscription tasks would have cost at API prices: an estimate, not money spent                                                     |
 | Tokens       | In (input plus cache read and write) and out                                                                                            |
 | Unknown      | Finished tasks with no cost; counted, never added as $0                                                                                 |

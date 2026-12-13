@@ -197,7 +197,7 @@ export function prFacts(pr: Pick<PullRequest, "labels" | "conflicts">): {
 
 /**
  * The verdict's main facts for a PR (AI-382, AI-596): main's checks on `tipSha` (only into the
- * default branch: epic and night merges aren't judged on them) and whether the head passes the
+ * default branch) and whether the head passes the
  * ones that are red.
  */
 export async function mainFactsFor(

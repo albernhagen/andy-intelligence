@@ -41,6 +41,25 @@ export const ticketEventV2toV3: Upgrader = (data) => {
   return { ...data, data: { ...data.data, from: stageV3(from), to: stageV3(to) } };
 };
 
+const REMOVED_TOOLS: readonly unknown[] = ["jules", "opencode"];
+const REMOVED_PROVIDERS: readonly unknown[] = ["google-sub", "openrouter"];
+
+/**
+ * Ticket v3 → v4 (ADR-0273): an `assignee` or `modelPin` naming a removed agent tool or provider
+ * is dropped, so the ticket follows the project's routing.
+ */
+export const ticketV3toV4: Upgrader = (data) => {
+  const overrides: unknown = data.overrides;
+  if (typeof overrides !== "object" || overrides === null) return data;
+  const out: DocumentData = { ...overrides };
+  if (REMOVED_TOOLS.includes(out.assignee)) delete out.assignee;
+  const pin = out.modelPin as { harness?: unknown; provider?: unknown } | undefined;
+  if (pin && (REMOVED_TOOLS.includes(pin.harness) || REMOVED_PROVIDERS.includes(pin.provider))) {
+    delete out.modelPin;
+  }
+  return { ...data, overrides: out };
+};
+
 /** Upgraders by the version they upgrade from. A document without `_v` is version 1. */
 export function upgrade(
   data: DocumentData,

@@ -263,7 +263,10 @@ export abstract class RunWatchdog extends RunCallbacks {
         return "waiting";
       }
     }
-    if (run.step === "plan-epic") {
+    if (run.step === "plan") {
+      // AI-769 (ADR-0285): a plan task from before the plan step was removed is never re-run.
+      why += "; plan tasks were removed, so start the build instead";
+    } else if (run.step === "plan-epic") {
       // AI-383: each drafting task counts against the epic's cap; Andy decides whether to retry.
       why += "; drafting tasks aren't retried";
     } else if (run.step === "sync") {
@@ -310,7 +313,6 @@ export abstract class RunWatchdog extends RunCallbacks {
         ? `The platform is at fault (${FAILURE_CAUSE_LABEL[run.failure.cause].toLowerCase()}): starting it again won't help until that is fixed`
         : "Check the task log, then start it again";
     await this.flagNeedsYou(run, `${why} (${run.id}). ${next}`, stored);
-    await this.stopForTheNight(run, why);
     return "flagged";
   }
 

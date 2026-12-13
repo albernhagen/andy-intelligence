@@ -65,7 +65,7 @@ export class DashboardStageMoves {
   >();
 
   constructor(
-    private readonly tracker: Pick<WorkTracker, "listEvents">,
+    private readonly tracker: Pick<WorkTracker, "listStageChanges">,
     private readonly store: StageMoveStore,
     private readonly now: () => number = Date.now,
   ) {}
@@ -111,9 +111,8 @@ export class DashboardStageMoves {
       await Promise.all(
         reading.slice(i, i + READS_AT_ONCE).map(async (t) => {
           const readAt = new Date(this.now()).toISOString();
-          const events = (await this.tracker.listEvents(projectId, t.id)).filter(
-            (e) => e.kind === "stage_changed",
-          );
+          // AI-816: only the stage moves, not every comment and task event.
+          const events = await this.tracker.listStageChanges(projectId, t.id);
           moves.set(t.id, events);
           this.remember(t, events);
           fresh.push({

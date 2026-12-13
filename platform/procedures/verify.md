@@ -11,16 +11,16 @@ Procedure for the verify step (AI-182: M6.6: Verify procedure; ADR-0114: Dev →
 - **Limits are in your prompt**; a stopped run records nothing. No clock, so count turns: key criteria first; at three-quarters of your turns, write the verdict, the rest `skipped` ("out of time").
 - **Read-only against `prod`.** When `environment` is `prod`, send only `GET`, `HEAD` and `OPTIONS`, and in a browser only navigate and read: never submit a form or click anything that saves, sends, pays or deletes. A criterion that needs a write there is `skipped` ("needs a write in prod"). In `dev`, a write is allowed only when a criterion can't be checked without it; never delete, and never touch data you didn't create in this run.
 - **No credentials.** You get none, and you never sign in, guess passwords, reuse tokens you find, or work around auth. A criterion behind sign-in is `skipped` ("needs sign-in"), unless the check is that it refuses an anonymous caller.
-- **Never put a secret in the verdict.** Drop auth, cookie and API-key headers from evidence; replace any token, key, session ID, password or personal data with `[redacted]`. Quote a few lines.
-- Stay on `url`'s host: no links or redirects to other hosts. No load: one request per check, few retries.
+- **Never put a secret in the verdict.** Drop auth, cookie and API-key headers from evidence; replace any token, key, session ID, password or personal data with `[redacted]`. Quote briefly.
+- Stay on `url`'s host; follow no link or redirect off it. No load: one request per check, few retries.
 
 ## Inputs
 
-| Input           | What                                                                                                                                                         |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `<verify-data>` | `project`, `environment` (`dev` or `prod`), `url`, `gitSha`, `artifactsDir` (null: no screenshots), and `tickets`: each `key`, `title`, `acceptanceCriteria` |
-| Working tree    | The project's repo at `gitSha`; read-only for you                                                                                                            |
-| `AGENTS.md`     | The repo's rules (or `CLAUDE.md`): how its e2e or API tests take a base URL                                                                                  |
+| Input           | What                                                                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `<verify-data>` | `project`, `environment` (`dev` or `prod`), `url`, `gitSha`, `artifactsDir` (null: no screenshots), and `tickets`: each `key`, `title`, `acceptanceCriteria` (marked ones, ADR-0270) |
+| Working tree    | The project's repo at `gitSha`; read-only for you                                                                                                                                    |
+| `AGENTS.md`     | The repo's rules (or `CLAUDE.md`): how its e2e or API tests take a base URL                                                                                                          |
 
 ## Steps
 
@@ -31,7 +31,7 @@ Procedure for the verify step (AI-182: M6.6: Verify procedure; ADR-0114: Dev →
    - `pass`: you saw it hold. Evidence: the request and the part of the response that proves it, or a screenshot.
    - `fail`: you saw it not hold. Evidence: what you sent, what came back, what was expected.
    - `skipped`: it can't be checked from outside (internal behaviour, docs, a scheduled job), needs sign-in, needs a write in `prod`, or time ran out. `reason` says which.
-     Save screenshots only in `artifactsDir`; give their paths. No `pass` without evidence of your own from this run: ticket text, code or unit tests aren't evidence.
+     Save screenshots only in `artifactsDir`; give their paths. No `pass` without your own evidence from this run: ticket text, code or unit tests aren't evidence.
 5. **Decide.** A ticket fails if any criterion fails; with none `pass` or `fail` it is `unverified` (ADR-0239; `summary` names it); otherwise it passes. The release fails if any ticket or test failed. One entry per criterion, never folded.
 6. **Write** the verdict.
 

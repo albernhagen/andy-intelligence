@@ -7,8 +7,44 @@ export type Scope = { kind: "all" } | { kind: "project"; projectId: string };
 
 export const ALL: Scope = { kind: "all" };
 
-/** The screens the header links to. Settings is global, so it is not a scoped section. */
-export type Section = "inbox" | "board" | "dashboards" | "work" | "roadmap" | "reviews";
+/**
+ * The screens the sidebar links to and their views (AI-775): Inbox, Product, Architecture, Board
+ * (Stages, Plan, List) and Insights (State, Metrics, Releases). Settings is global, so it is not a
+ * scoped section. Switching scope keeps the screen.
+ */
+export type Section =
+  | "inbox"
+  | "product"
+  | "architecture"
+  | "board"
+  | "plan"
+  | "list"
+  | "insights"
+  | "metrics"
+  | "releases";
+
+/** The five sidebar links (AI-775); every section is one of them or a view under one. */
+export type Destination = "inbox" | "product" | "architecture" | "board" | "insights";
+
+/** The link a section sits under: Plan and List under Board, Metrics and Releases under Insights. */
+export function destinationOf(section: Section): Destination {
+  if (section === "plan" || section === "list") return "board";
+  if (section === "metrics" || section === "releases") return "insights";
+  return section;
+}
+
+/** Each section's path after the scope prefix; Stages, the board, is the project's root. */
+const SECTION_PATHS: Readonly<Record<Section, string>> = {
+  inbox: "inbox",
+  product: "product",
+  architecture: "architecture",
+  board: "board",
+  plan: "board/plan",
+  list: "board/list",
+  insights: "insights",
+  metrics: "insights/metrics",
+  releases: "insights/releases",
+};
 
 const PROJECT_ID = /^[a-z][a-z0-9]{0,9}$/;
 const STORAGE_KEY = "andy.scope";
@@ -29,29 +65,36 @@ function decode(segment: string): string {
   }
 }
 
-/** The section a path shows: the ticket page belongs to the board, everything else unscoped. */
+/** The section a path shows: the ticket page belongs to the board, settings and setup to none. */
 export function sectionFromPath(pathname: string): Section | null {
   if (/^\/p\/[^/]+\/settings\/?$/.test(pathname)) return null;
-  if (/^\/p\/[^/]+\/whats-new\/?$/.test(pathname)) return null; // So is What's new (AI-159).
-  if (/^\/p\/[^/]+\/releases\/?$/.test(pathname)) return null; // Under What's new (AI-189).
   if (/^\/p\/[^/]+\/setup\/?$/.test(pathname)) return null; // A new project's setup (AI-373).
-  // Product and Architecture (AI-739): their own sidebar links, not the board's.
-  if (/^\/p\/[^/]+\/(product|architecture)\/?$/.test(pathname)) return null;
-  if (/^\/(all|p\/[^/]+)\/inbox\/?$/.test(pathname)) return "inbox";
-  if (/^\/(all|p\/[^/]+)\/dashboards\/?$/.test(pathname)) return "dashboards";
-  if (/^\/(all|p\/[^/]+)\/work\/?$/.test(pathname)) return "work"; // AI-198
-  if (/^\/(all|p\/[^/]+)\/roadmap\/?$/.test(pathname)) return "roadmap"; // AI-202
-  if (/^\/(all|p\/[^/]+)\/reviews\/?$/.test(pathname)) return "reviews"; // AI-584
-  if (/^\/p\/[^/]+\/m\/[^/]+\/?$/.test(pathname)) return "roadmap"; // A milestone (AI-405)
-  if (/^\/(all\/board|p\/[^/]+)(\/|$)/.test(pathname)) return "board";
-  return null;
+  const scoped = /^\/(?:all|p\/[^/]+)(\/.*)?$/.exec(pathname);
+  if (!scoped) return null;
+  const rest = (scoped[1] ?? "").replace(/\/$/, "");
+  // Product and Architecture (AI-739); the brief's edit form sits under Product (AI-775).
+  const doc = /^\/(product|architecture)(\/|$)/.exec(rest)?.[1];
+  if (doc) return doc as Section;
+  if (rest === "/inbox") return "inbox";
+  if (rest === "/board/plan") return "plan";
+  if (rest === "/board/list") return "list";
+  if (rest === "/insights") return "insights";
+  if (rest === "/insights/metrics") return "metrics";
+  if (pathname.startsWith("/p/") && rest === "/insights/releases") return "releases";
+  if (/^\/m\/[^/]+$/.test(rest)) return "plan"; // A milestone (AI-405), opened from Plan.
+  if (pathname.startsWith("/all")) return rest === "/board" ? "board" : null;
+  return "board";
 }
 
-/** Where a header link or picker choice goes. The board under All projects asks for a project. */
+/**
+ * Where a sidebar link, view tab or picker choice goes. Under All projects, Product, Architecture
+ * and the board's Stages ask for a project; Releases is per project, so it opens State.
+ */
 export function scopePath(scope: Scope, section: Section): string {
-  if (scope.kind === "all") return `/all/${section}`;
+  if (scope.kind === "all")
+    return `/all/${SECTION_PATHS[section === "releases" ? "insights" : section]}`;
   const base = `/p/${encodeURIComponent(scope.projectId)}`;
-  return section === "board" ? base : `${base}/${section}`;
+  return section === "board" ? base : `${base}/${SECTION_PATHS[section]}`;
 }
 
 /** A project's settings page (AI-46), linked from the header while a project is in scope. */

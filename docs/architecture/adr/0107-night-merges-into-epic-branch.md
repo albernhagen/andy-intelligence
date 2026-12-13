@@ -1,6 +1,6 @@
 ---
 title: Night story merges into the epic branch, Done there; one morning PR
-status: accepted (Andy, 2026-11-25)
+status: superseded by 0285 (night merges and epic branches removed, AI-769); was accepted (Andy, 2026-11-25)
 date: 2026-11-20
 amends: 0049 (how "Epic branch" and "Morning review" are built), 0056 (which merge completes a ticket)
 ---

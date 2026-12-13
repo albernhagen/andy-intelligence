@@ -4,11 +4,12 @@ import type {
   CodeHostConnection,
   CodeHostConnectionStore,
   BaselineProposal,
+  DocsCommit,
   FileProposal,
   RepoSettingMethod,
 } from "@andy/contracts";
 import { GitHubCodeHost } from "@andy/github";
-import { prepareBaselineProposal, proposeFileChecked } from "./pre-pr";
+import { commitDocsChecked, prepareBaselineProposal, proposeFileChecked } from "./pre-pr";
 
 /** How long a read connection is reused; Secret Manager is read at most this often. */
 export const CONNECTION_CACHE_MS = 5 * 60_000;
@@ -124,6 +125,12 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.checkLog(fullName, checkId, maxChars) ?? null;
   }
 
+  async reviewComment(fullName: string, number: number, marker: string, maxChars: number) {
+    return (
+      (await this.connection.codeHost())?.reviewComment(fullName, number, marker, maxChars) ?? null
+    );
+  }
+
   async rerunCheck(fullName: string, checkId: number) {
     return (await this.connection.codeHost())?.rerunCheck(fullName, checkId) ?? false;
   }
@@ -180,6 +187,12 @@ export class ConnectedCodeHost implements CodeHost {
     return host ? proposeFileChecked(host, fullName, proposal) : null;
   }
 
+  /** Formats the Markdown files as a proposal's are (pre-pr.ts). */
+  async commitDocs(fullName: string, commit: DocsCommit) {
+    const host = await this.connection.codeHost();
+    return host ? commitDocsChecked(host, fullName, commit) : false;
+  }
+
   async listOpenPullRequests(fullName: string, headPrefix: string) {
     return (await this.connection.codeHost())?.listOpenPullRequests(fullName, headPrefix) ?? null;
   }
@@ -234,30 +247,9 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.branchSha(fullName, branch) ?? null;
   }
 
-  async createBranch(fullName: string, branch: string, sha: string) {
-    const host = await this.connection.codeHost();
-    if (!host) throw new Error("GitHub is not connected");
-    return host.createBranch(fullName, branch, sha);
-  }
-
   async createReleaseTag(fullName: string, tag: string, sha: string) {
     const host = await this.connection.codeHost();
     if (!host) throw new Error("GitHub is not connected");
     return host.createReleaseTag(fullName, tag, sha);
-  }
-
-  async openEpicPullRequest(
-    fullName: string,
-    pr: { head: string; base: string; title: string; body: string },
-  ) {
-    const host = await this.connection.codeHost();
-    if (!host) throw new Error("GitHub is not connected");
-    return host.openEpicPullRequest(fullName, pr);
-  }
-
-  async deleteEpicBranch(fullName: string, branch: string) {
-    const host = await this.connection.codeHost();
-    if (!host) throw new Error("GitHub is not connected");
-    await host.deleteEpicBranch(fullName, branch);
   }
 }

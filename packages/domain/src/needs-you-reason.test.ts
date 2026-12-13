@@ -83,13 +83,14 @@ describe("needsYouAdvice", () => {
     expect(advice).toMatchObject({
       kind: "system",
       cause: "fix_cap",
-      headline: "CI fix tasks are used up for this PR",
+      headline: "Fix tasks are used up for this PR",
       reason: "checks still fail on PR #9.",
-      nextStep: "Fix the PR's branch by hand, or close the PR.",
+      nextStep:
+        "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
       move: null,
       runId: null,
     });
-    expect(adviceLine(advice)).toBe("CI fix tasks are used up for this PR");
+    expect(adviceLine(advice)).toBe("Fix tasks are used up for this PR");
   });
 
   it("GivenAStoppedUpdateFromMain_WhenAdvised_ThenItsActionOpensThePr", () => {
@@ -256,10 +257,10 @@ describe("needsYouAction (AI-533)", () => {
       needsYouReason: { kind: "system", cause, note, at: AT },
     })!;
 
-  it("GivenEveryCauseButQuestionsAndPlans_WhenAPrIsKnown_ThenEachHasOnePrimaryAction", () => {
+  it("GivenEveryCauseButQuestions_WhenAPrIsKnown_ThenEachHasOnePrimaryAction", () => {
     for (const cause of NeedsYouCause.options) {
       const action = needsYouAction(flagged(cause), PR);
-      if (cause === "questions" || cause === "plan_review") expect(action).toBeNull();
+      if (cause === "questions") expect(action).toBeNull();
       else expect(action?.label.length, cause).toBeGreaterThan(0);
     }
   });
@@ -373,6 +374,19 @@ describe("needsYouAction (AI-533)", () => {
     expect(needsYouAction(verify, null)).toMatchObject({ kind: "task", runId: "run-1" });
   });
 
+  it("GivenAFailedLegacyPlanTask_WhenActed_ThenItOffersTheBuild", () => {
+    // AI-769: the plan step is gone; its ticket is settled by starting the build.
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({ step: "plan" }),
+    })!;
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "start",
+      step: "build",
+      label: "Start build task",
+    });
+  });
+
   it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRunbook", () => {
     expect(needsYouAction(flagged("verify_cap"), null)).toMatchObject({ kind: "move", to: "done" });
     expect(needsYouAction(flagged("todo"), null)).toMatchObject({ kind: "move", to: "done" });
@@ -381,7 +395,8 @@ describe("needsYouAction (AI-533)", () => {
       section: "models",
     });
     expect(needsYouAction(flagged("epic_sync"), null)).toMatchObject({ kind: "link" });
-    expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "plan" });
+    // Old plan flags (history only, AI-769) now offer a build.
+    expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "build" });
   });
 
   it("GivenQuestionsAPrCauseOrAFailedTask_WhenAskedWhetherTheBoxLeads_ThenOnlyWithAnAction", () => {

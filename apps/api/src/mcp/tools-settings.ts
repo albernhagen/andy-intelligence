@@ -39,7 +39,6 @@ export const settingsOf = (p: Project) => ({
   buildEnabledBy: p.buildEnabledBy,
   buildEnabledAt: p.buildEnabledAt,
   autoBuild: p.autoBuild,
-  planApproval: p.planApproval,
   autoRefine: p.autoRefine,
   autoBump: p.autoBump,
   autoCatchUp: p.autoCatchUp,

@@ -166,8 +166,6 @@ describe("draft-brief agent task", () => {
       null,
       null,
       null,
-      null,
-      null,
       new ProjectTaskResults(
         new ProjectPlanService(tracker, tickets, () => NOW),
         new IdeateService(tracker, tickets, host, () => NOW),

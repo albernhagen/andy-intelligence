@@ -143,13 +143,10 @@ describe("epic breakdowns (AI-383)", () => {
       null,
       null,
       null,
-      null,
-      null,
       null, // routing
       null, // spend gate
       null, // project tasks
       null, // digest summaries
-      null, // epic mode
       breakdowns,
     );
   });

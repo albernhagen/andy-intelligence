@@ -10,7 +10,7 @@ export {
   type RouteFallback,
   type RunResult,
 } from "./runs/shared";
-export { checkFix, checkPlanPackages, checkSync } from "./runs/result-checks";
+export { checkFix, checkSync } from "./runs/result-checks";
 export { refinePrompt } from "./runs/refine-prompt";
 export { RunService } from "./runs/service";
 
@@ -34,5 +34,3 @@ export {
   type StartableStep,
   type WatchdogOutcome,
 } from "./runs/shared";
-/** @public */
-export { buildGate } from "./runs/result-checks";

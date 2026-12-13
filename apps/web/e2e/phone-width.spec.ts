@@ -13,8 +13,8 @@ const screens: { name: string; path: string; ready: string }[] = [
   { name: "board", path: "/p/ai", ready: "Story side panel" },
   { name: "busy board", path: "/p/ops", ready: "Nightly backups" },
   { name: "epic panel", path: "/p/ops/t/OPS-5", ready: "1 of 3 done" },
-  { name: "dashboards", path: "/p/ai/dashboards", ready: "Dashboards" },
-  { name: "dashboards, all projects", path: "/all/dashboards", ready: "Dashboards" },
+  { name: "dashboards", path: "/p/ai/insights/metrics", ready: "Metrics" },
+  { name: "dashboards, all projects", path: "/all/insights/metrics", ready: "Metrics" },
 ];
 
 for (const s of screens) {

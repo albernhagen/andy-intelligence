@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { fileDrift } from "./files.mjs";
 import {
   heldToAdd,
@@ -371,5 +372,85 @@ describe("report escaping", () => {
       },
     });
     expect(md).toContain('have `"[click](https://evil) @someone\\n# h"`');
+  });
+});
+
+// AI-772: project-owned CI jobs and hooks live in files the platform files never write.
+describe("planBaselinePr with project extension files (AI-772)", () => {
+  const ciJobs = "jobs:\n  check:\n    runs-on: ubuntu-latest\n";
+  const hooks = "pre-commit:\n  commands:\n    prettier:\n      run: prettier\n";
+  const withHooks = {
+    ...rendered,
+    managed: [
+      { path: ".github/workflows/ci.yml", content: ciJobs },
+      { path: "lefthook.yml", content: hooks },
+    ],
+  };
+  const projectCi = "jobs:\n  check-go:\n    runs-on: ubuntu-latest\n";
+  const projectHooks = "pre-commit:\n  commands:\n    gofmt:\n      run: gofmt -l .\n";
+  const repo = (files) =>
+    new Map(
+      Object.entries({
+        "package.json": "{}",
+        ".github/workflows/ci.yml": "jobs:\n  check:\n    runs-on: old\n",
+        "lefthook.yml": "pre-commit: {}\n",
+        ...files,
+      }),
+    );
+  const update = (files) =>
+    planBaselinePr(withHooks, repo(files), { ...opts, holdWorkflows: false });
+
+  it("GivenARepoWithProjectJobsAndHooks_WhenUpdated_ThenOnlyPlatformFilesChangeAndExtensionsStay", () => {
+    const p = update({
+      ".github/workflows/ci-project.yml": projectCi,
+      "lefthook-project.yml": projectHooks,
+    });
+    const touched = [...p.files, ...p.differs].map((f) => f.path);
+    expect(touched).toEqual(expect.arrayContaining([".github/workflows/ci.yml", "lefthook.yml"]));
+    expect(touched).not.toContain(".github/workflows/ci-project.yml");
+    expect(touched).not.toContain("lefthook-project.yml");
+  });
+
+  it("GivenARepoWithoutExtensions_WhenUpdated_ThenThePlanIsTheSame", () => {
+    const p = update({});
+    expect(p.differs.map((f) => f.path)).toEqual([".github/workflows/ci.yml", "lefthook.yml"]);
+  });
+
+  it("GivenExtensionFiles_WhenListed_ThenPathsToReadReadsThem", () => {
+    expect(pathsToRead(withHooks)).toEqual(
+      expect.arrayContaining([".github/workflows/ci-project.yml", "lefthook-project.yml"]),
+    );
+  });
+
+  it("GivenAProjectJobWithAPlatformJobName_WhenUpdated_ThenItFailsNamingTheClash", () => {
+    const clash = "jobs:\n  check:\n    runs-on: ubuntu-latest\n";
+    expect(() => update({ ".github/workflows/ci-project.yml": clash })).toThrow(
+      /\.github\/workflows\/ci-project\.yml.*job `check`/,
+    );
+  });
+
+  it("GivenAProjectHookWithAPlatformHookName_WhenUpdated_ThenItFailsNamingTheClash", () => {
+    const clash = "pre-commit:\n  commands:\n    prettier:\n      run: echo mine\n";
+    expect(() => update({ "lefthook-project.yml": clash })).toThrow(
+      /lefthook-project\.yml.*pre-commit.*`prettier`/,
+    );
+  });
+
+  it("GivenAPlatformFileTheProjectKeepsLocal_WhenUpdated_ThenItsNamesDoNotClash", () => {
+    const clash = "pre-commit:\n  commands:\n    prettier:\n      run: echo mine\n";
+    expect(() =>
+      planBaselinePr(withHooks, repo({ "lefthook-project.yml": clash }), {
+        ...opts,
+        holdWorkflows: false,
+        skip: ["lefthook.yml"],
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe("the platform's own lefthook.yml (AI-772)", () => {
+  it("GivenTheSourceLefthookConfig_WhenRead_ThenItExtendsTheProjectHooksFile", () => {
+    const text = readFileSync(new globalThis.URL("../../lefthook.yml", import.meta.url), "utf8");
+    expect(text).toMatch(/^extends:\n\s+- lefthook-project\.yml$/m);
   });
 });

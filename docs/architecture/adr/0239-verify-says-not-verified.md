@@ -1,6 +1,6 @@
 ---
 title: A verify verdict that checked no criterion records "deployed, not verified", and projects whose verdicts check nothing skip the task
-status: proposed
+status: proposed; skip rule superseded by 0270 (a health check after every deploy, and a post-deploy check only for tickets with a criterion it can see without signing in)
 date: 2026-12-08
 ---
 

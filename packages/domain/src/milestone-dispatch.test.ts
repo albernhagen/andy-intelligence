@@ -63,7 +63,7 @@ describe("milestone holds at dispatch (AI-306)", () => {
   });
 
   const builder = (store: Pick<InMemoryMilestoneStore, "get"> | null = milestones) =>
-    new BuildDispatcher(tracker, runStore, runs, now, null, null, null, store);
+    new BuildDispatcher(tracker, runStore, runs, now, null, store);
 
   const milestone = (id: string, status: MilestoneStatus) =>
     milestones.create({

@@ -1,6 +1,13 @@
-import { BookOpen, ChartColumn, Inbox, SquareKanban, type LucideIcon } from "lucide-react";
-import { DOC_PAGES, docPageFromPath, docPagePath } from "@/lib/product-pages";
-import { scopePath, settingsTabs, type Scope, type Section } from "@/lib/scope";
+import { BookOpen, ChartColumn, Inbox, Layers, SquareKanban, type LucideIcon } from "lucide-react";
+import { DOC_PAGES } from "@/lib/product-pages";
+import {
+  destinationOf,
+  scopePath,
+  settingsTabs,
+  type Destination,
+  type Scope,
+  type Section,
+} from "@/lib/scope";
 
 /**
  * Every place the shell links to (AI-370), one list for the sidebar, the phone's bottom bar and the
@@ -11,60 +18,65 @@ export interface NavItem {
   label: string;
   to: string;
   current: boolean;
-  /** Shown in the phone's bottom bar; the rest go under More. */
+  /** The phone's bottom bar shows it with its label. */
   icon?: LucideIcon;
 }
 
+const DESTINATIONS: readonly { key: Destination; label: string; icon: LucideIcon }[] = [
+  { key: "inbox", label: "Inbox", icon: Inbox },
+  { key: "product", label: DOC_PAGES.product.label, icon: BookOpen },
+  { key: "architecture", label: DOC_PAGES.architecture.label, icon: Layers },
+  { key: "board", label: "Board", icon: SquareKanban },
+  { key: "insights", label: "Insights", icon: ChartColumn },
+];
+
 /**
- * The destinations (AI-335). Inbox leads: it is where Andy decides. What's new and Releases are per
- * project; Releases has its own entry (AI-550), so what shipped is one click away.
+ * The five destinations (AI-775), in the order Andy uses them: decide, steer, watch, measure. The
+ * sidebar and the phone's bottom bar show the same five in both scopes; under All projects,
+ * Product, Architecture and the board ask for a project first.
  */
-export function destinations(scope: Scope, pathname: string, section: Section | null): NavItem[] {
-  const items: NavItem[] = [
-    { label: "Inbox", to: scopePath(scope, "inbox"), current: section === "inbox", icon: Inbox },
-    {
-      label: "Board",
-      to: scopePath(scope, "board"),
-      current: section === "board",
-      icon: SquareKanban,
-    },
-    { label: "Roadmap", to: scopePath(scope, "roadmap"), current: section === "roadmap" },
-    { label: "Work", to: scopePath(scope, "work"), current: section === "work" },
-    {
-      label: "Dashboards",
-      to: scopePath(scope, "dashboards"),
-      current: section === "dashboards",
-      icon: ChartColumn,
-    },
-    // AI-584: every review type's latest run, per project or as a grid across projects.
-    { label: "Reviews", to: scopePath(scope, "reviews"), current: section === "reviews" },
-  ];
-  if (scope.kind === "project") {
-    const base = `/p/${encodeURIComponent(scope.projectId)}`;
-    // AI-739: Product and Architecture, where Andy steers; each needs one project. Product is in
-    // the phone's bottom bar, Architecture under More, until AI-775 reshapes the bar.
-    const page = docPageFromPath(pathname);
-    items.splice(
-      1,
-      0,
-      {
-        label: DOC_PAGES.product.label,
-        to: docPagePath(scope.projectId, "product"),
-        current: page === "product",
-        icon: BookOpen,
-      },
-      {
-        label: DOC_PAGES.architecture.label,
-        to: docPagePath(scope.projectId, "architecture"),
-        current: page === "architecture",
-      },
-    );
-    items.push(
-      { label: "What's new", to: `${base}/whats-new`, current: /\/whats-new\/?$/.test(pathname) },
-      { label: "Releases", to: `${base}/releases`, current: /\/releases\/?$/.test(pathname) },
-    );
-  }
-  return items;
+export function destinations(scope: Scope, section: Section | null): NavItem[] {
+  const current = section && destinationOf(section);
+  return DESTINATIONS.map(({ key, label, icon }) => ({
+    label,
+    to: scopePath(scope, key),
+    current: current === key,
+    icon,
+  }));
+}
+
+/** A view under a destination: its own URL, shown as a tab atop the page. */
+export interface ViewItem extends NavItem {
+  section: Section;
+}
+
+/**
+ * The views under Board (Stages, Plan, List) and Insights (State first, Metrics, Releases),
+ * AI-775. Releases are per project, so All projects has no Releases view.
+ */
+export function viewLinks(
+  scope: Scope,
+  under: "board" | "insights",
+  section: Section | null,
+): ViewItem[] {
+  const views: readonly [Section, string][] =
+    under === "board"
+      ? [
+          ["board", "Stages"],
+          ["plan", "Plan"],
+          ["list", "List"],
+        ]
+      : [
+          ["insights", "State"],
+          ["metrics", "Metrics"],
+          ...(scope.kind === "project" ? [["releases", "Releases"] as [Section, string]] : []),
+        ];
+  return views.map(([view, label]) => ({
+    section: view,
+    label,
+    to: scopePath(scope, view),
+    current: section === view,
+  }));
 }
 
 /** The settings pages: this project's while one is in scope, then the global ones. */
@@ -87,8 +99,15 @@ export function projectPageLinks(scope: Scope): { label: string; to: string }[] 
 
 /** Every page the shell can open in this scope: what the palette's "Go to" lists. */
 export function shellLinks(scope: Scope, pathname = ""): { label: string; to: string }[] {
+  // Views named with their destination, as the palette lists them alone: "Board: Plan".
+  const views = (["board", "insights"] as const).flatMap((under) =>
+    viewLinks(scope, under, null)
+      .slice(1)
+      .map((v) => ({ ...v, label: `${under === "board" ? "Board" : "Insights"}: ${v.label}` })),
+  );
   return [
-    ...destinations(scope, pathname, null),
+    ...destinations(scope, null),
+    ...views,
     ...projectPageLinks(scope),
     ...settingsLinks(scope, pathname),
     ...PROJECTS_LINKS,
@@ -104,15 +123,28 @@ export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
   "/all": "redirects to /all/inbox",
   "/projects": "opens the current project's settings, or offers a first project",
   "/p/$projectId/ready": "redirects to the board's Ready lane",
-  "/p/$projectId/digest": "redirects to What's new",
+  "/p/$projectId/digest": "redirects to Insights (was What's new)",
+  // AI-775: the old pages' URLs, each redirected to its new place with its query string.
+  "/p/$projectId/board": "redirects to the board's Stages view, the project's root",
+  "/p/$projectId/roadmap": "redirects to the board's Plan view",
+  "/all/roadmap": "redirects to the board's Plan view",
+  "/p/$projectId/work": "redirects to the board's List view",
+  "/all/work": "redirects to the board's List view",
+  "/p/$projectId/dashboards": "redirects to Insights, Metrics",
+  "/all/dashboards": "redirects to Insights, Metrics",
+  "/p/$projectId/reviews": "redirects to Insights, State",
+  "/all/reviews": "redirects to Insights, State",
+  "/p/$projectId/whats-new": "redirects to Insights, State",
+  "/p/$projectId/releases": "redirects to Insights, Releases",
+  "/p/$projectId/brief": "redirects to the Product page",
+  "/p/$projectId/product/brief":
+    "the brief's whole-file edit form, for old links; Product edits its sections in place",
   "/p/$projectId/settings/$section": "redirects to the settings section's hash",
   "/p/$projectId/t/$ticketRef":
     "a ticket: the palette finds it by key or title, or a card opens it",
   "/p/$projectId/runs/$runId": "an agent task: opened from its ticket's Activity",
   "/p/$projectId/m/$milestoneId":
-    "a milestone: its roadmap row, an epic panel's milestone chip, or the board's milestone groups",
-  "/p/$projectId/setup": "a new project's setup: Add project opens it, and the board's setup bar",
-  "/p/$projectId/brief":
-    "the project brief: the Roadmap header's Brief link and Project settings → Setup",
+    "a milestone: its Plan view row, an epic panel's milestone chip, or the board's milestone groups",
+  "/p/$projectId/setup": "a new project's setup: Add project opens it, and the palette's Setup",
   "/settings/github/callback": "GitHub's return address after connecting",
 };

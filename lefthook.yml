@@ -1,6 +1,12 @@
 # Local quality gates (ADR-0027). Installed by `pnpm install` (root `prepare` script).
 # Same tools and config as CI; CI stays the backstop.
 
+# AI-772: a managed project adds its own hooks in lefthook-project.yml, which the platform files
+# never write; lefthook merges it in, and a missing file is fine. A step there must not reuse a
+# name from this file: the platform files update stops if it does.
+extends:
+  - lefthook-project.yml
+
 pre-commit:
   parallel: true
   commands:

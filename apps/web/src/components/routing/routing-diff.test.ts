@@ -8,8 +8,7 @@ const base = (): RoutingFields =>
   structuredClone({
     providers: DEFAULT_ROUTING.providers,
     tiers: DEFAULT_ROUTING.tiers,
-    steps: DEFAULT_ROUTING.steps,
-    modes: DEFAULT_ROUTING.modes,
+    groups: DEFAULT_ROUTING.groups,
     sizeTiers: DEFAULT_ROUTING.sizeTiers,
   });
 
@@ -18,19 +17,11 @@ describe("routingChanges", () => {
     expect(routingChanges(base(), base())).toEqual([]);
   });
 
-  it("GivenAStepSetToAgent_WhenCompared_ThenItNamesTheStepAndBothModes", () => {
-    const draft = base();
-    draft.modes.brief = "agent";
-    expect(routingChanges(base(), draft)).toEqual([
-      { part: "mode:brief", summary: "Project brief: Inline → Agent" },
-    ]);
-  });
-
   it("GivenARouteAddedAtTheEnd_WhenCompared_ThenItNamesTheTierAndRoute", () => {
     const draft = base();
     draft.tiers.fast = [
       ...draft.tiers.fast,
-      { harness: "opencode", provider: "openrouter", model: "x" },
+      { harness: "claude-code", provider: "claude-api", model: "haiku" },
     ];
     expect(routingChanges(base(), draft)).toEqual([
       { part: "tier:fast", summary: "Fast: added route 2" },
@@ -55,39 +46,23 @@ describe("routingChanges", () => {
     ]);
   });
 
-  it("GivenAStepAndAProvider_WhenChanged_ThenTheyReadInPlainNames", () => {
+  it("GivenAGroupAndAProvider_WhenChanged_ThenTheyReadInPlainNames", () => {
     const draft = base();
-    draft.steps.build = "frontier";
-    draft.providers.openrouter = { ...draft.providers.openrouter, enabled: true };
+    draft.groups.building = "frontier";
+    draft.providers["claude-api"] = { ...draft.providers["claude-api"], enabled: true };
     draft.providers["claude-sub"] = { ...draft.providers["claude-sub"], warnPct: 60 };
     expect(routingChanges(base(), draft)).toEqual([
-      { part: "step:build", summary: "Build: By size → Frontier" },
+      { part: "group:building", summary: "Building: By size → Frontier" },
       { part: "provider:claude-sub", summary: "Claude subscription: warn 60%" },
-      { part: "provider:openrouter", summary: "OpenRouter: on" },
+      { part: "provider:claude-api", summary: "Claude API: on" },
     ]);
   });
 
-  it("GivenTheSubscriptionChatSwitch_WhenChanged_ThenItReadsOnOrOffAndUnsetIsOff", () => {
-    const on = base();
-    on.providers["claude-sub"] = { ...on.providers["claude-sub"], chat: true };
-    expect(routingChanges(base(), on)).toEqual([
-      { part: "provider:claude-sub", summary: "Claude subscription: interactive chat on" },
-    ]);
-    const off = base();
-    off.providers["claude-sub"] = { ...off.providers["claude-sub"], chat: false };
-    expect(routingChanges(on, off)).toEqual([
-      { part: "provider:claude-sub", summary: "Claude subscription: interactive chat off" },
-    ]);
-    expect(routingChanges(base(), off)).toEqual([]);
-  });
-
-  it("GivenOnlyAHarnessOrProvider_WhenChanged_ThenTheSummaryNamesThatFieldNotTheModel", () => {
+  it("GivenOnlyAProvider_WhenChanged_ThenTheSummaryNamesThatFieldNotTheModel", () => {
     const draft = base();
-    draft.tiers.fast = [{ ...draft.tiers.fast[0]!, harness: "opencode" }];
-    draft.tiers.cheap = [{ ...draft.tiers.cheap[0]!, provider: "openrouter" }];
+    draft.tiers.cheap = [{ ...draft.tiers.cheap[0]!, provider: "claude-api" }];
     expect(routingChanges(base(), draft).map((c) => c.summary)).toEqual([
-      "Fast: route 1 agent tool → OpenCode",
-      "Cheap: route 1 provider → OpenRouter",
+      "Cheap: route 1 provider → Claude API",
     ]);
   });
 
@@ -103,28 +78,28 @@ describe("routingChanges", () => {
 /** AI-634: the Frontier cost note under By size. */
 describe("frontierSizes", () => {
   it("GivenNoSizeOnFrontier_WhenChecked_ThenNoNote", () => {
-    expect(frontierSizes(base().sizeTiers, base().steps).sizes).toEqual([]);
+    expect(frontierSizes(base().sizeTiers, base().groups).sizes).toEqual([]);
   });
 
-  it("GivenLOnFrontierAndBuildBySize_WhenChecked_ThenItNamesLAndTheBySizeSteps", () => {
+  it("GivenLOnFrontierAndBuildingBySize_WhenChecked_ThenItNamesLAndTheBySizeGroups", () => {
     const f = base();
     f.sizeTiers.L = "frontier";
-    const note = frontierSizes(f.sizeTiers, f.steps);
-    expect(note.sizes).toEqual(["L"]);
-    expect(note.steps.length).toBeGreaterThan(0);
+    const note = frontierSizes(f.sizeTiers, f.groups);
+    expect(note).toEqual({ sizes: ["L"], groups: ["Building"] });
   });
 
-  it("GivenLOnFrontierButNoBackgroundStepBySize_WhenChecked_ThenNoNote", () => {
+  it("GivenLOnFrontierButOnlyChatBySize_WhenChecked_ThenNoNote", () => {
     const f = base();
     f.sizeTiers.L = "frontier";
-    for (const k of Object.keys(f.steps) as (keyof typeof f.steps)[]) f.steps[k] = "fast";
-    expect(frontierSizes(f.sizeTiers, f.steps).sizes).toEqual([]);
+    f.groups = { chat: "by_size", planning: "fast", building: "fast", reviewing: "fast" };
+    expect(frontierSizes(f.sizeTiers, f.groups).sizes).toEqual([]);
   });
 });
 
 describe("routingPartName", () => {
   it("GivenSizeTiers_WhenNamed_ThenItReadsTiersBySize", () => {
     expect(routingPartName("sizeTiers")).toBe("tiers by size");
-    expect(routingPartName("steps")).toBe("steps");
+    expect(routingPartName("groups")).toBe("step groups");
+    expect(routingPartName("tiers")).toBe("tiers");
   });
 });

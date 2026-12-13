@@ -50,9 +50,6 @@ Vendor details change fast. **Before implementing each integration, check curren
 - Claude Code statusline / `rate_limits` payload (5h and 7-day `used_percentage`, `resets_at`) and whether it's capturable from Action runs at all.
 - Claude custom-connector requirements for remote MCP OAuth (dynamic client registration vs static client).
 - MCP TypeScript SDK auth helpers (proxying to an upstream OAuth provider).
-- Jules REST API (`v1alpha` sessions, activities, approvePlan, sendMessage), **automatic PR creation on completion**, any push/webhook support, and quota visibility.
-- OpenCode headless/CI usage with OpenRouter, and its GitHub Action.
-- OpenRouter models API, per-key spend limits, usage reporting.
 - Cloud Deploy with Cloud Run targets, approvals, rollback.
 - Firebase Auth / Identity Platform token verification on Cloud Run.
 
@@ -69,7 +66,7 @@ If a verified fact contradicts the architecture, stop and ask how to proceed.
 
 ### 5. Engineering standards
 
-- Contract-first: define Zod schemas/interfaces in `packages/contracts` before adapters. Every port gets a tested in-memory fake in the ticket that first uses it, and each adapter its own tests; a shared contract suite from the second real adapter (ADR-0023, AI-360). CI runs suites on the fakes; the Firestore emulator suites run in CI (`firestore-suite`) when the adapters, shared suites or dependencies change, and locally with `pnpm test:firestore` (ADR-0034, ADR-0048). Do not freeze the `Executor` contract until the Claude Code and Jules adapters both pass.
+- Contract-first: define Zod schemas/interfaces in `packages/contracts` before adapters. Every port gets a tested in-memory fake in the ticket that first uses it, and each adapter its own tests; a shared contract suite from the second real adapter (ADR-0023, AI-360). CI runs suites on the fakes; the Firestore emulator suites run in CI (`firestore-suite`) when the adapters, shared suites or dependencies change, and locally with `pnpm test:firestore` (ADR-0034, ADR-0048). Do not freeze the `Executor` contract until two real adapters pass; today only Claude Code exists (ADR-0273: Remove unused agent tools and providers).
 - No vendor concepts in the domain layer.
 - Tests for domain logic (stage transitions, DoR, routing, quota policy, config narrowing/compatibility, override precedence) are required.
 - Small commits on ticket branches; open PRs to `main` with a summary (what, why, risks, how verified, assumptions made). The merge queue merges by the project's merge mode: under all-clean, any clean non-draft PR, so keep unfinished PRs draft (ADR-0223); I merge kept paths, the files that judge or merge a PR (ADR-0124, ADR-0224).
@@ -102,12 +99,12 @@ andy-intelligence/
   packages/
     contracts/      # Zod schemas, port interfaces, OpenAPI generation
     domain/         # pipeline engine, router, policies, DoR, gates (pure, tested)
-    adapters/       # work-tracker (native/Firestore), github code host, claude-code, jules, opencode, openrouter, quota, cloud-deploy, notifier-ui
+    adapters/       # work-tracker (native/Firestore), github code host, claude-code, quota, cloud-deploy, notifier-ui
     store/          # Firestore client + Zod-validated converters (no migrations)
   platform/
     actions/        # composite actions for CI, scans and review agents (project baseline, ADR-0038)
     baseline/       # baseline manifest, GitHub config JSON, apply/check script
-    workflows/      # (later) reusable executor workflows (claude-code, opencode); must live in .github/workflows/
+    workflows/      # (later) reusable executor workflows (claude-code); must live in .github/workflows/
     plugin/         # Claude Code plugin: skills, subagents, hooks
     procedures/     # shared agent procedure docs (copied into projects as docs/agent/)
   template/         # project template files (managed, seed, starter; see platform/baseline/manifest.json)

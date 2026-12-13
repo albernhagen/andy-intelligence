@@ -2,7 +2,7 @@
 
 A project's deployments, one column per environment (dev, then prod, or prod alone), newest first (AI-189: M6.10, ADR-0114). Each deployment leads with what shipped (AI-550): its tickets as `KEY: title` links (four, then "+N more"), or its release-note lines when no ticket is linked; below, in grey, its status, revision (or short commit), time and actor. That line opens the commit, the environment's URL, the agent task that started it, every ticket past four and its [release notes](release-notes.md), grouped by milestone epic. The deployment serving each environment (its newest succeeded one with a revision) is marked **Live**; every other succeeded one offers **Roll back to this**, a quiet button with a confirm step. **Promote to prod** sits above the columns when the project has dev ([promote and rollback](promote-and-rollback.md), AI-199: M6.12).
 
-**How to use:** sidebar → **Releases** in a project (`/p/ai/releases`), or Cmd+K → Releases. On a phone the environments show one at a time (`dev` / `prod` tabs). MCP `list_releases` reads the same listing.
+**How to use:** sidebar → **Insights** → **Releases** in a project (`/p/ai/insights/releases`, AI-775), or Cmd+K → Insights: Releases. On a phone the environments show one at a time (`dev` / `prod` tabs). MCP `list_releases` reads the same listing.
 
 | Shows                         | When                                                                                      |
 | ----------------------------- | ----------------------------------------------------------------------------------------- |

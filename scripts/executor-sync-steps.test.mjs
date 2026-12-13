@@ -211,6 +211,39 @@ describe("sync steps of the executor workflow", () => {
     expect(guard.stdout).toContain("isn't the PR head");
   });
 
+  // AI-831 (ADR-0293): a fix run that only answered review findings publishes its answers only.
+  it("GivenTheAgentSaysAnswered_WhenSettled_ThenOnlyAnswersWithNoChangeAndNoFixClaimPublish", () => {
+    const report = (replies) =>
+      JSON.stringify({
+        status: "succeeded",
+        output: { outcome: "answered", summary: "s", reason: "", verification: [], replies },
+      });
+    const answer = { finding: "f", answer: "not_a_problem", evidence: "e" };
+    const settle = (replies, hasChange) =>
+      runStep("Settle the sync result (sync)", tmpdir(), {
+        STEP: "fix",
+        REPORT: report(replies),
+        HAS_CHANGE: hasChange,
+      });
+    const settled = (run) =>
+      JSON.parse(/report<<\S+\n(.*)\n/.exec(readFileSync(run.outputFile, "utf8"))[1]).output;
+
+    const ok = settle([answer], "false");
+    expect(ok.outputs.fix_answer).toBe("true");
+    expect(ok.outputs.sync_publish).toBeUndefined();
+    expect(settled(ok).outcome).toBe("answered");
+
+    for (const [replies, hasChange] of [
+      [[answer], "true"],
+      [[answer, { ...answer, answer: "fixed" }], "false"],
+      [[], "false"],
+    ]) {
+      const run = settle(replies, hasChange);
+      expect(run.outputs.fix_answer).toBeUndefined();
+      expect(settled(run).outcome).toBe("not_fixed");
+    }
+  });
+
   it("GivenTheAgentSaysFixed_WhenSettled_ThenOnlyAChangeWhoseChecksPassedPublishes", () => {
     const report = JSON.stringify({
       status: "succeeded",

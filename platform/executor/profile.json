@@ -63,10 +63,6 @@
       "allow": ["Read", "Glob", "Grep"],
       "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
     },
-    "plan": {
-      "allow": ["Read", "Glob", "Grep"],
-      "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
-    },
     "review": {
       "allow": ["Read", "Glob", "Grep"],
       "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]

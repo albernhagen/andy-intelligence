@@ -27,7 +27,7 @@ const REPO = {
 };
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const OPUS: Route = { harness: "claude-code", provider: "claude-sub", model: "opus" };
-const PAID: Route = { harness: "opencode", provider: "openrouter", model: "vendor/model-x" };
+const PAID: Route = { harness: "claude-code", provider: "claude-api", model: "sonnet" };
 const PRICED: SpendPrices = async () => ({ priceInPerMTokUsd: 1, priceOutPerMTokUsd: 2 });
 const PAUSE_REASON = "claude-sub quota is at its pause level (80% used), keeping the reserve";
 
@@ -63,8 +63,6 @@ describe("quota-aware route fallback at dispatch", () => {
       null,
       null,
       null,
-      null,
-      null,
       routing,
       new SpendGate(ledger, prices, caps, () => NOW),
     );
@@ -72,13 +70,13 @@ describe("quota-aware route fallback at dispatch", () => {
   };
   /** Every tier tries Opus on the subscription first, then the paid route. */
   const routeOpusThenPaid = async () => {
-    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
-    providers.openrouter.enabled = true;
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    providers["claude-api"].enabled = true;
     const both = Object.fromEntries(
       Object.keys(tiers).map((k) => [k, [OPUS, PAID]]),
     ) as typeof tiers;
     await routing.put(
-      { scope: "global", projectId: null, providers, tiers: both, steps, modes, sizeTiers },
+      { scope: "global", projectId: null, providers, tiers: both, groups, sizeTiers },
       null,
     );
   };
@@ -117,7 +115,6 @@ describe("quota-aware route fallback at dispatch", () => {
       buildEnabled: true,
       autoBuild: true,
       autoRefine: false,
-      planApproval: "all",
     });
   });
 
@@ -160,8 +157,7 @@ describe("quota-aware route fallback at dispatch", () => {
         projectId: null,
         providers: global.providers,
         tiers: global.tiers,
-        steps: global.steps,
-        modes: global.modes,
+        groups: global.groups,
         sizeTiers: global.sizeTiers,
       },
       global.updatedAt,
@@ -235,8 +231,7 @@ describe("quota-aware route fallback at dispatch", () => {
           projectId: null,
           providers: global.providers,
           tiers: global.tiers,
-          steps: global.steps,
-          modes: global.modes,
+          groups: global.groups,
           sizeTiers: global.sizeTiers,
         },
         global.updatedAt,

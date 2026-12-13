@@ -80,6 +80,9 @@ const EditInput = {
   needsCheck: TicketFields.shape.needsCheck.describe(
     "Epics only (ADR-0164): true makes the epic wait for Andy's check when its last ticket is Done, instead of closing itself; he closes it with move_ticket to done.",
   ),
+  postDeployCriteria: TicketFields.shape.postDeployCriteria.describe(
+    "ADR-0270: the acceptance criteria, copied word for word, a post-deploy check can see on the live app without signing in; the ticket page's Checked after deploy. Replaces the list; [] means none can (the ticket gets only the deploy's health check, then Done as deployed, not verified). Marks that match no criterion are ignored.",
+  ),
   blockedBy: z
     .array(TicketKey)
     .optional()
@@ -311,14 +314,6 @@ async function lineFor(
   return ticketStatusLine(ticket, facts, new Date());
 }
 
-/** The plan a flagged ticket waits on, if any: `stale` can only be rejected or re-planned. */
-async function planWaiting(deps: ToolDeps, ticket: Ticket) {
-  const state = await deps.runs.planStateOf(ticket);
-  return state.kind === "awaiting" || state.kind === "stale"
-    ? { state: state.kind, runId: state.run.id, plan: state.run.plan }
-    : null;
-}
-
 /** The inbox in the domain's order (`inboxCards`), one card per ticket. */
 export async function listNeedsMe(deps: ToolDeps) {
   // As the inbox does: reading alerts may start due security bumps (AI-518).
@@ -351,7 +346,6 @@ export async function listNeedsMe(deps: ToolDeps) {
         needsYou: ticket ? await adviceWithLinks(deps, ticket, repos, !!detailed) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),
-        plan: detailed && card.questions.length === 0 ? await planWaiting(deps, ticket) : null,
         ...(ticket
           ? why(card.projectId, { type: "ticket", ticket, openQuestions: card.questions.length })
           : {}),

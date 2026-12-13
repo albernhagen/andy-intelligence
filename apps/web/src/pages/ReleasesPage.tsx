@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useParams } from "@tanstack/react-router";
 import { PageHeader } from "@/components/PageHeader";
+import { ViewTabs } from "@/components/ViewTabs";
 import { Loading, QueryError } from "@/components/Status";
 import {
   EnvironmentReleases,
@@ -28,7 +29,11 @@ export function ReleasesPage() {
   // One rollback write for the page: the one-a-minute cap is per project, not per column.
   const rollback = useRollback(String(projectId));
 
-  const header = <PageHeader title="Releases" />;
+  const header = (
+    <PageHeader title="Insights">
+      <ViewTabs under="insights" />
+    </PageHeader>
+  );
 
   if (projects.isPending) return <Loading />;
   if (projects.data === undefined || showsError(projects))

@@ -160,9 +160,9 @@ describe("costTotals (AI-455)", () => {
   it("GivenPaidAndSubscriptionRuns_WhenTotalled_ThenEachCostLandsOnItsOwnSideAndTokensSum", () => {
     const totals = costTotals([
       run("claude-api", { costUsd: 0.4, usage }),
-      run("openrouter", { costUsd: 0.1 }),
+      run("claude-api", { costUsd: 0.1 }),
       run("claude-sub", { costUsd: 2.5, usage }),
-      run("google-sub", { costUsd: 0.25 }),
+      run("claude-sub", { costUsd: 0.25 }),
     ]);
 
     expect(totals).toEqual({

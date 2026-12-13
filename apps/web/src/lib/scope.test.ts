@@ -22,15 +22,22 @@ describe("scope", () => {
     ["/all/board", "board"],
     ["/p/ai/inbox", "inbox"],
     ["/all/inbox", "inbox"],
-    ["/p/ai/dashboards", "dashboards"],
-    ["/all/dashboards", "dashboards"],
+    // AI-775: the board's views and Insights' views.
+    ["/p/ai/board/plan", "plan"],
+    ["/all/board/list", "list"],
+    ["/all/insights", "insights"],
+    ["/p/ai/insights/metrics", "metrics"],
+    ["/p/ai/insights/releases", "releases"],
+    ["/all/insights/releases", null],
+    ["/p/ai/product", "product"],
+    ["/p/ai/product/brief", "product"],
+    ["/p/ai/architecture", "architecture"],
     ["/settings/github", null],
     // AI-379: the setup path is no destination, so the bottom bar doesn't mark Board.
     ["/p/ai/setup", null],
-    // AI-189: M6.10: Releases sits under What's new, so Board isn't marked either.
-    ["/p/ai/releases", null],
-    // AI-405: a milestone's page sits under the Roadmap.
-    ["/p/ai/m/9b238996-e316-4f1e-a522-52e155bfe6ed", "roadmap"],
+    ["/p/ai/settings", null],
+    // AI-405: a milestone's page sits under the board's Plan view (AI-775).
+    ["/p/ai/m/9b238996-e316-4f1e-a522-52e155bfe6ed", "plan"],
   ])("GivenPath%s_WhenParsed_ThenSectionIs%s", (path, section) => {
     expect(sectionFromPath(path)).toBe(section);
   });
@@ -41,8 +48,14 @@ describe("scope", () => {
     expect(scopePath(ai, "inbox")).toBe("/p/ai/inbox");
     expect(scopePath({ kind: "all" }, "board")).toBe("/all/board");
     expect(scopePath({ kind: "all" }, "inbox")).toBe("/all/inbox");
-    expect(scopePath(ai, "dashboards")).toBe("/p/ai/dashboards");
-    expect(scopePath({ kind: "all" }, "dashboards")).toBe("/all/dashboards");
+    expect(scopePath(ai, "plan")).toBe("/p/ai/board/plan");
+    expect(scopePath({ kind: "all" }, "list")).toBe("/all/board/list");
+    expect(scopePath(ai, "metrics")).toBe("/p/ai/insights/metrics");
+    expect(scopePath({ kind: "all" }, "insights")).toBe("/all/insights");
+    expect(scopePath(ai, "releases")).toBe("/p/ai/insights/releases");
+    // Releases are per project: under All projects the link opens State.
+    expect(scopePath({ kind: "all" }, "releases")).toBe("/all/insights");
+    expect(scopePath({ kind: "all" }, "product")).toBe("/all/product");
   });
 
   it("GivenNothingStored_WhenLoaded_ThenAllProjects", () => {

@@ -40,8 +40,8 @@ test.describe("desktop", () => {
     await expect(
       page
         .getByRole("region", { name: "Overview and vision" })
-        .getByRole("link", { name: "Edit brief" }),
-    ).toHaveAttribute("href", "/p/ai/brief");
+        .getByRole("button", { name: "Edit" }),
+    ).toBeVisible();
 
     const features = page.getByRole("region", { name: "Features" });
     const showAll = features.getByRole("button", { name: "Show all (10 rows)" });

@@ -146,8 +146,7 @@ export function openFindingsOn(
 
 /**
  * `merge` only when the mode allows it and every fact is known and clean; otherwise `wait` with
- * every reason. A null mode is a project with no mode saved: nothing merges (ADR-0134). `epic`
- * merges stories into their epic's branch (AI-216), never here, so it waits too.
+ * every reason. A null mode is a project with no mode saved: nothing merges (ADR-0134).
  */
 export function mergeVerdict(
   facts: MergeFacts,
@@ -162,7 +161,6 @@ export function mergeVerdict(
   const reasons: MergeWaitReason[] = [];
   if (mode === null) reasons.push("mode_not_set");
   else if (mode === "manual") reasons.push("mode_manual");
-  else if (mode === "epic") reasons.push("mode_epic");
 
   if (!facts.gateClean) reasons.push("gate_not_clean");
   if (!facts.readyForReview) reasons.push("not_ready_for_review");

@@ -15,9 +15,10 @@ import {
   MAX_SYNC_RUNS_PER_PR_PER_DAY,
   SyncRuns,
   maySync,
+  ofSessionPr,
+  syncsStoppedOn,
   pullRequestNumber,
   syncPendingFor,
-  sessionStoppedHead,
   syncsInLastDay,
   syncsOfPrInLastDay,
 } from "./sync-runs";
@@ -31,6 +32,7 @@ const REPO = {
   url: "https://github.com/albernhagen/andy-intelligence",
 };
 const sha = (c: string) => c.repeat(40);
+const HOUR_MS = 60 * 60 * 1000;
 
 const syncOutput = (outcome: "synced" | "conflict_unresolved" | "checks_failed") => ({
   outcome,
@@ -59,6 +61,19 @@ describe("maySync", () => {
       "daily_cap",
     );
     expect(maySync(project, { ...counts, ticketBusy: true })).toBe("ticket_busy");
+  });
+
+  it("GivenAStopWithNoTime_WhenAsked_ThenSyncsStayStopped", () => {
+    const stopped = {
+      step: "sync",
+      endedAt: null,
+      createdAt: null,
+      syncRun: { pullRequest: "u", headSha: sha("a"), outcome: "checks_failed" },
+    } as unknown as Run;
+    const at = new Date("2026-12-10T00:00:00.000Z");
+    expect(syncsStoppedOn([stopped], ofSessionPr("u"), sha("a"), at)).toBe(true);
+    expect(syncsStoppedOn([stopped], ofSessionPr("u"), sha("b"), at)).toBe(false);
+    expect(syncsStoppedOn([stopped], ofSessionPr("other"), sha("a"), at)).toBe(false);
   });
 
   it("GivenPullRequestUrls_WhenParsed_ThenOnlyTheNumberAtTheEndCounts", () => {
@@ -352,6 +367,31 @@ describe("SyncRuns", () => {
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
   });
 
+  it("GivenAStoppedAgentPrStillConflicting_When24HoursPass_ThenOneMoreSyncThenNone", async () => {
+    const pr = await agentPr(40, sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
+    await sync.defaultBranchMoved(projectId);
+    const [first] = await syncRunsOf(pr.ticket.id);
+    await reportSync(first!, { output: syncOutput("checks_failed") });
+
+    now = new Date(now.getTime() + 23 * HOUR_MS);
+    await sync.next(projectId);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
+
+    // ADR-0280: a day after the stop, the same head gets one more update from main.
+    now = new Date(now.getTime() + 2 * HOUR_MS);
+    await sync.next(projectId);
+    const retried = await syncRunsOf(pr.ticket.id);
+    expect(retried).toHaveLength(2);
+    expect(retried[0]!.syncRun).toMatchObject({ headSha: sha("a"), buildRunId: pr.build.id });
+
+    // The retry stops too: that head is done for good.
+    await reportSync(retried[0]!, { output: syncOutput("conflict_unresolved") });
+    now = new Date(now.getTime() + 72 * HOUR_MS);
+    await sync.defaultBranchMoved(projectId);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
+  });
+
   it("GivenChecksFailedAfterTheMerge_WhenReported_ThenItStopsLikeAConflict", async () => {
     const pr = await agentPr(40, sha("a"));
     host.conflictsWithDefault.add(sha("a"));
@@ -363,6 +403,25 @@ describe("SyncRuns", () => {
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason).toMatchObject({
       cause: "sync_stopped",
       note: expect.stringContaining("(checks failed after merging main)"),
+    });
+  });
+
+  it("GivenAStoppedAgentPrThatNoLongerConflicts_WhenATickReadsIt_ThenTheFlagClears", async () => {
+    const pr = await agentPr(40, sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
+    await sync.defaultBranchMoved(projectId);
+    const [run] = await syncRunsOf(pr.ticket.id);
+    await reportSync(run!, { output: syncOutput("checks_failed") });
+
+    // Stopped and still conflicting: the flag stays.
+    await sync.defaultBranchMoved(projectId);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+
+    host.conflictsWithDefault.delete(sha("a"));
+    await sync.defaultBranchMoved(projectId);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!).toMatchObject({
+      needsAttention: false,
+      needsYouReason: null,
     });
   });
 
@@ -470,6 +529,29 @@ describe("SyncRuns", () => {
       for (const t of [draft, clean, odd]) expect(await syncRunsOf(t.ticket.id)).toEqual([]);
     });
 
+    it("GivenAStoppedSessionPrStillConflicting_When24HoursPass_ThenOneMoreSyncThenNone", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [first] = await syncRunsOf(pr.ticket.id);
+      await reportSync(first!, { output: syncOutput("checks_failed") });
+
+      now = new Date(now.getTime() + 23 * HOUR_MS);
+      await sync.defaultBranchMoved(projectId);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
+
+      now = new Date(now.getTime() + 2 * HOUR_MS);
+      await sync.defaultBranchMoved(projectId);
+      const retried = await syncRunsOf(pr.ticket.id);
+      expect(retried).toHaveLength(2);
+      expect(retried[0]!.syncRun).toMatchObject({ headSha: sha("a"), pullRequest: pr.url });
+
+      await reportSync(retried[0]!, { output: syncOutput("checks_failed") });
+      now = new Date(now.getTime() + 72 * HOUR_MS);
+      await sync.defaultBranchMoved(projectId);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
+    });
+
     it("GivenAnUnresolvedConflict_WhenReported_ThenNeedsYouWithThePrAndNoSyncUntilTheHeadChanges", async () => {
       const pr = await sessionPr(50, sha("a"));
       host.conflictsWithDefault.add(sha("a"));
@@ -484,9 +566,14 @@ describe("SyncRuns", () => {
         cause: "sync_stopped",
         note: expect.stringMatching(/PR #50 \(a conflict.*packages\/domain\/src\/a\.ts/),
       });
-      expect(sessionStoppedHead(await store.listForTicket(projectId, pr.ticket.id), pr.url)).toBe(
-        sha("a"),
-      );
+      expect(
+        syncsStoppedOn(
+          await store.listForTicket(projectId, pr.ticket.id),
+          ofSessionPr(pr.url),
+          sha("a"),
+          now,
+        ),
+      ).toBe(true);
       await sync.defaultBranchMoved(projectId);
       expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
 
@@ -494,6 +581,84 @@ describe("SyncRuns", () => {
       host.conflictsWithDefault.add(sha("d"));
       await sync.defaultBranchMoved(projectId);
       expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
+    });
+
+    it("GivenAStoppedSessionPrMadeCleanByHand_WhenATickReadsIt_ThenTheConflictFlagIsCleared", async () => {
+      // AI-786: PR 725 kept showing "conflicts" after its thread merged main by hand.
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [run] = await syncRunsOf(pr.ticket.id);
+      await reportSync(run!, { output: syncOutput("checks_failed") });
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+
+      // Still conflicting: the flag stays.
+      await sync.defaultBranchMoved(projectId);
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason).toMatchObject({
+        cause: "sync_stopped",
+      });
+
+      host.pullRequests.get(50)!.pullRequest.headSha = sha("d");
+      await sync.defaultBranchMoved(projectId);
+      const cleared = (await tracker.getTicket(projectId, pr.ticket.id))!;
+      expect(cleared.needsAttention).toBe(false);
+      expect(cleared.needsYouReason).toBeNull();
+      const comments = (await tracker.listEvents(projectId, pr.ticket.id)).filter(
+        (e) => e.kind === "comment",
+      );
+      expect(comments.at(-1)!.body).toMatch(/PR #50 no longer conflicts with main/);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
+    });
+
+    it("GivenAStoppedSessionPrMadeCleanByAPush_WhenThePushArrives_ThenOneReadClearsTheFlag", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [run] = await syncRunsOf(pr.ticket.id);
+      await reportSync(run!, { output: syncOutput("conflict_unresolved") });
+      const project = (await tracker.getProject(projectId))!;
+      const event = (await host.getPullRequest(REPO.fullName, 50))!;
+      const withKey = { ...event, bodyFirstLine: `https://ai.example/p/ai/t/${pr.ticket.key}` };
+
+      // Still conflicting: kept.
+      expect(await sync.prPushed(project, REPO.fullName, withKey)).toBe(false);
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+
+      host.pullRequests.get(50)!.pullRequest.headSha = sha("d");
+      const read = vi.spyOn(host, "getPullRequest");
+      const flagged = (await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason!;
+      expect(await sync.prPushed(project, REPO.fullName, withKey)).toBe(true);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+      // AI-786 review: a PR that names the ticket's key but isn't its linked PR clears nothing,
+      // even a flag whose note names no PR.
+      const fields = { needsAttention: true, needsYouReason: { ...flagged, note: "The PR." } };
+      await tracker.updateTicket(projectId, pr.ticket.id, { fields }, "system");
+      const other = { ...withKey, number: 77, url: `${REPO.url}/pull/77` };
+      expect(await sync.prPushed(project, REPO.fullName, other)).toBe(false);
+      expect(read).toHaveBeenCalledTimes(1);
+      const off = { fields: { needsAttention: false } };
+      await tracker.updateTicket(projectId, pr.ticket.id, off, "system");
+      // An unflagged ticket costs no read.
+      expect(await sync.prPushed(project, REPO.fullName, withKey)).toBe(false);
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenAFlagWithOpenQuestions_WhenThePrIsClean_ThenTheQuestionsStayTheReason", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [run] = await syncRunsOf(pr.ticket.id);
+      await reportSync(run!, { output: syncOutput("conflict_unresolved") });
+      await tracker.askQuestion(projectId, pr.ticket.id, { text: "Keep both rules?" }, "system");
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason).toMatchObject({
+        cause: "sync_stopped",
+      });
+      host.pullRequests.get(50)!.pullRequest.headSha = sha("d");
+      await sync.defaultBranchMoved(projectId);
+      const ticket = (await tracker.getTicket(projectId, pr.ticket.id))!;
+      expect(ticket.needsAttention).toBe(true);
+      expect(ticket.needsYouReason).toMatchObject({ cause: "questions" });
     });
 
     it("GivenASyncedMerge_WhenReported_ThenTheRunRecordsThePushToTheSessionBranch", async () => {

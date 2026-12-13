@@ -528,6 +528,20 @@ describe("GitHub webhook receiver", () => {
       };
     };
 
+    /** PR #31 as the host reads it; returns it. */
+    function hostPr(extra: { details?: { body: string; mergedBy: null; mergedAt: null } } = {}) {
+      const pr = keyed("opened").pull_request;
+      const pullRequest = {
+        ...{ number: 31, state: "open" as const, draft: false, title: pr.title, bodyFirstLine: "" },
+        ...{ fromFork: false, intoDefaultBranch: true, headRef: pr.head.ref },
+        ...{ headSha: pr.head.sha, baseRef: "main", url: pr.html_url },
+      };
+      const empty = { items: [], complete: true };
+      const listings = { files: empty, checks: empty, commits: empty };
+      host.pullRequests.set(31, { pullRequest, ...listings, ...extra });
+      return pullRequest;
+    }
+
     async function inProgressTicket() {
       const t = await tracker.createTicket("ai", { type: "chore", title: "PR moves" }, "andy");
       return tracker.updateTicket(
@@ -551,26 +565,8 @@ describe("GitHub webhook receiver", () => {
     it("GivenALinkedPullRequest_WhenOpened_ThenItsDescriptionGetsTheSummaryCardOnce", async () => {
       // AI-665 (ADR-0238): the card, after the ticket moved, deep-linked to the web UI.
       const t = await inProgressTicket();
-      const body = keyed("opened").pull_request.body;
-      const pr = keyed("opened").pull_request;
-      host.pullRequests.set(31, {
-        pullRequest: {
-          number: 31,
-          state: "open",
-          draft: false,
-          title: pr.title,
-          bodyFirstLine: "",
-          fromFork: false,
-          intoDefaultBranch: true,
-          headRef: pr.head.ref,
-          headSha: pr.head.sha,
-          baseRef: "main",
-          url: pr.html_url,
-        },
-        files: { items: [], complete: true },
-        checks: { items: [], complete: true },
-        commits: { items: [], complete: true },
-        details: { body, mergedBy: null, mergedAt: null },
+      hostPr({
+        details: { body: keyed("opened").pull_request.body, mergedBy: null, mergedAt: null },
       });
       const edits = vi.spyOn(host, "editPullRequestBody");
       await deliver({ payload: keyed("opened"), id: "d-open" });
@@ -582,6 +578,32 @@ describe("GitHub webhook receiver", () => {
       // The write's own `edited` echo finds the card and writes nothing.
       await deliver({ payload: keyed("edited"), id: "d-edit" });
       expect(edits).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenAConflictFlagOnThePr_WhenAPushMakesItClean_ThenTheFlagIsCleared", async () => {
+      // AI-786: PR 725 showed "conflicts" after its thread merged main by hand.
+      const t = await inProgressTicket();
+      const pr = hostPr();
+      await tracker.linkPullRequest(
+        "ai",
+        t.id,
+        { number: 31, url: pr.url, state: "open" },
+        "system",
+      );
+      const at = clock.toISOString();
+      const reason = { kind: "system", cause: "sync_stopped", note: "Stopped on PR #31.", at };
+      const fields = { needsAttention: true, needsYouReason: reason } as never;
+      await tracker.updateTicket("ai", t.id, { fields }, "system");
+      host.conflictsWithDefault.add(pr.headSha);
+      await deliver({ payload: keyed("synchronize"), id: "d-push-1" });
+      expect((await tracker.getTicket("ai", t.id))?.needsAttention).toBe(true);
+
+      host.conflictsWithDefault.delete(pr.headSha);
+      await deliver({ payload: keyed("synchronize"), id: "d-push-2" });
+      expect(await tracker.getTicket("ai", t.id)).toMatchObject({
+        needsAttention: false,
+        needsYouReason: null,
+      });
     });
 
     it("GivenAnOpenedDelivery_WhenReplayed_ThenTheTicketIsMovedAndLinkedOnce", async () => {

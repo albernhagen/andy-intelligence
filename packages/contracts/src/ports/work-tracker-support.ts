@@ -49,7 +49,6 @@ export function buildProject(input: NewProject): Project {
     buildEnabled: false,
     buildEnabledBy: null,
     buildEnabledAt: null,
-    planApproval: "none",
     dailyQuestionCap: 5,
     defaultWorker: "agent",
     executor: "actions",
@@ -77,6 +76,8 @@ export function buildProject(input: NewProject): Project {
     refineChat: null,
     setupMarks: {},
     sectionConfirmations: {},
+    pendingSectionChanges: [],
+    docsPullRequest: null,
     logoUpdatedAt: null,
   };
 }
@@ -159,6 +160,7 @@ export function buildTicket(
     refineAssumptions: [],
     milestoneId: null,
     verification: null,
+    postDeployCriteria: null,
     risk: null,
     riskReason: null,
     confidence: null,

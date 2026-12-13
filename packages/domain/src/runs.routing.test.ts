@@ -27,14 +27,13 @@ describe("RunService routing", () => {
   let projectId: string;
 
   const projectConfig = (change: (c: RoutingConfigInput) => void): RoutingConfigInput => {
-    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
     const c: RoutingConfigInput = {
       scope: "project",
       projectId,
       providers,
       tiers,
-      steps,
-      modes,
+      groups,
       sizeTiers,
     };
     change(c);
@@ -74,8 +73,6 @@ describe("RunService routing", () => {
       new InMemoryRunStore(() => NOW),
       new WorkflowExecutor(new InMemoryCodeHost([REPO])),
       () => NOW,
-      null,
-      null,
       null,
       null,
       null,
@@ -143,7 +140,7 @@ describe("RunService routing", () => {
       {
         fields: {
           overrides: {
-            modelPin: { harness: "jules", provider: "google-sub", model: "gemini-pro" },
+            modelPin: { harness: "claude-code", provider: "claude-api", model: "haiku" },
           },
         },
       },
@@ -152,7 +149,7 @@ describe("RunService routing", () => {
     const run = await service.start(projectId, t.id, "build");
     expect(run.route.model).toBe("opus");
     expect((await comments(t.id)).join("\n")).toContain(
-      "jules/google-sub/gemini-pro skipped: the ticket's model pin: not a route in this project's routing",
+      "claude-code/claude-api/haiku skipped: the ticket's model pin: not a route in this project's routing",
     );
   });
 
@@ -184,7 +181,7 @@ describe("RunService routing", () => {
     await tracker.updateTicket(projectId, t.id, { fields: { upNextRank: "0000000001" } }, "andy");
     await expect(service.start(projectId, t.id, "refine")).rejects.toMatchObject({
       code: "not_refinable",
-      message: expect.stringContaining("no usable route for the fast tier"),
+      message: expect.stringContaining("no usable route for the strong tier"),
     });
     expect((await comments(t.id)).some((c) => c?.startsWith("Couldn't start a refine task"))).toBe(
       true,

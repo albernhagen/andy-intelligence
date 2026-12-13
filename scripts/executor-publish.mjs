@@ -16,7 +16,7 @@
 //   `head_sha` and `tooling_files` (JSON array).
 //   sync, fix and publish also take DELETED: the NUL-separated paths the agent deleted (AI-652).
 //   publish env: PATCH, PROFILE, CODEOWNERS (path or empty), RUN_ID, BRANCH, REPO, BASE (the PR's
-//   target: DEFAULT_BRANCH or the launch's `epic/<KEY>`, AI-122), DEFAULT_BRANCH, PROJECT_ID,
+//   target: DEFAULT_BRANCH), DEFAULT_BRANCH, PROJECT_ID,
 //   TICKET_KEY, TICKET_TITLE, MODEL, REPORT (the agent's report JSON), CONTROL_PLANE_URL,
 //   ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN, GITHUB_OUTPUT.
 //   Writes outputs `branch`, `tooling_files` (JSON array) and, when a PR opened, `pull_request`.
@@ -98,7 +98,9 @@ export function checkChange(entries, globs) {
   const reasons = [];
   if (entries.length === 0) reasons.push("the change is empty");
   if (entries.length > MAX_CHANGED_FILES) {
-    reasons.push(`${entries.length} files changed; the cap is ${MAX_CHANGED_FILES}`);
+    reasons.push(
+      `${entries.length} files changed; the cap is ${MAX_CHANGED_FILES}. Split the ticket so each part changes fewer files (or leave out generated and bulk-moved files).`,
+    );
   }
   const patterns = globs.map((g) => [g, globToRegExp(g)]);
   for (const e of entries) {
@@ -501,15 +503,6 @@ export function pullRequest({
       "**Rejected alternatives**",
       list(p.rejectedAlternatives),
       "",
-      // AI-386: added before the build by the trusted `deps` job (ADR-0156).
-      "**Packages added before the build** (newest version at least 7 days old, install scripts off)",
-      list(
-        (Array.isArray(p.packages) ? p.packages : []).map(
-          (x) =>
-            `\`${String(x?.name)}\` (${String(x?.kind)}, ${String(x?.workspace)}): ${String(x?.why)}`,
-        ),
-      ),
-      "",
       "## Deviations from the plan",
       "",
       list(output.deviations),
@@ -533,21 +526,14 @@ const SYNC_BRANCH =
   /^(agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}|claude\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 const RUN_ID = /^[A-Za-z0-9-]{1,64}$/;
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
-const EPIC_BRANCH = /^epic\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$/;
-const TICKET_KEY = /^[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$/;
 
 /**
- * Whether the PR may target `base` (AI-122): the default branch, or a night launch's
- * `epic/<KEY>` in the ticket's own project (the control plane sets it, the context job checks
- * it). Anything else is refused, whatever the workflow passed.
+ * Whether the PR may target `base`: only the default branch (AI-769 removed `epic/<KEY>` bases).
+ * Anything else is refused, whatever the workflow passed.
  */
-export function baseAllowed({ base, defaultBranch, ticketKey }) {
+export function baseAllowed({ base, defaultBranch }) {
   if (typeof base !== "string" || base === "") return false;
-  if (typeof defaultBranch === "string" && defaultBranch !== "" && base === defaultBranch) {
-    return true;
-  }
-  if (!EPIC_BRANCH.test(base) || !TICKET_KEY.test(ticketKey ?? "")) return false;
-  return base.slice("epic/".length).split("-")[0] === ticketKey.split("-")[0];
+  return typeof defaultBranch === "string" && defaultBranch !== "" && base === defaultBranch;
 }
 
 /**
@@ -694,7 +680,9 @@ export function deletedPaths(file) {
   }
   const paths = text.split("\0").filter((p) => p !== "");
   if (paths.length > MAX_CHANGED_FILES) {
-    throw new PublishRefused([`the change deletes more than ${MAX_CHANGED_FILES} files`]);
+    throw new PublishRefused([
+      `the change deletes more than ${MAX_CHANGED_FILES} files; split the ticket so each part deletes fewer`,
+    ]);
   }
   return paths;
 }
@@ -840,16 +828,117 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
  * index first; an empty change is refused), applies it, commits it on top of that head and pushes
  * it as a fast forward of the PR branch. Never rebases or forces; runs none of the change.
  */
+/** AI-831 (ADR-0293): caps on a fix run's replies to review findings (`FIX_LIMITS`). */
+export const REPLY_LIMITS = { replies: 10, finding: 300, evidence: 1500 };
+/** First line of the comment that carries a fix run's answers. */
+export const ANSWERS_MARKER = "<!-- andy-intelligence:review-answers -->";
+
+/**
+ * One plain line: no newlines (a line starting `##` would pass for a comment heading) and no raw
+ * HTML (a hidden `<!-- -->` would reach the reviewer but not Andy's eyes).
+ */
+const flat = (text, max) =>
+  neutralize(
+    String(text)
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/</g, "&lt;")
+      .trim(),
+  ).slice(0, max);
+
+/** The fix agent's replies from its report, checked and capped; [] when there are none. */
+export function fixReplies(reportText) {
+  let replies;
+  try {
+    replies = JSON.parse(reportText ?? "")?.output?.replies;
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(replies)) return [];
+  return replies
+    .filter(
+      (r) =>
+        r &&
+        typeof r.finding === "string" &&
+        r.finding.trim() !== "" &&
+        typeof r.evidence === "string" &&
+        r.evidence.trim() !== "" &&
+        (r.answer === "fixed" || r.answer === "not_a_problem"),
+    )
+    .slice(0, REPLY_LIMITS.replies)
+    .map((r) => ({
+      finding: flat(r.finding, REPLY_LIMITS.finding),
+      answer: r.answer,
+      evidence: flat(r.evidence, REPLY_LIMITS.evidence),
+    }));
+}
+
+/** The PR comment with the answers; `commit` is the fix commit (null: nothing pushed). */
+export function answersComment({ replies, runId, commit }) {
+  const lines = replies.map((r) =>
+    r.answer === "fixed"
+      ? `- **${r.finding}**: fixed${commit ? ` in ${commit.slice(0, 7)}` : ""}. ${r.evidence}`
+      : `- **${r.finding}**: not a problem. ${r.evidence}`,
+  );
+  return [
+    ANSWERS_MARKER,
+    `**Answers to the review findings** from fix task \`${runId}\` (agent text, ADR-0293). A reply never clears a blocker.`,
+    "",
+    ...lines,
+  ].join("\n");
+}
+
+/**
+ * Posts the answers on the run's open PR, before any push so the review on the new head reads
+ * them. Refused unless exactly one open PR has the run's branch as its head, still at `headSha`.
+ */
+async function postAnswers({ env, fetchImpl, token, headSha, body }) {
+  const headers = {
+    authorization: `Bearer ${token}`,
+    accept: "application/vnd.github+json",
+    "content-type": "application/json",
+  };
+  const owner = env.REPO.split("/")[0];
+  const prs = await json(
+    await fetchImpl(
+      `https://api.github.com/repos/${env.REPO}/pulls?state=open&head=${encodeURIComponent(`${owner}:${env.BRANCH}`)}`,
+      { headers },
+    ),
+    "finding the pull request",
+  );
+  const open = Array.isArray(prs) ? prs : [];
+  if (open.length !== 1 || open[0]?.head?.sha !== headSha || !Number.isInteger(open[0]?.number)) {
+    throw new PublishRefused(["the PR isn't open at the head the run started from"]);
+  }
+  await json(
+    await fetchImpl(`https://api.github.com/repos/${env.REPO}/issues/${open[0].number}/comments`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ body }),
+    }),
+    "posting the answers",
+  );
+}
+
 export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
   const reasons = [];
   if (!BRANCH.test(env.BRANCH ?? "")) reasons.push("unexpected branch name");
   if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
   if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
   if (!SHA.test(env.HEAD_SHA ?? "")) reasons.push("unexpected HEAD_SHA");
-  if (!env.PATCH) reasons.push("no change to publish");
+  // AI-831: answers alone (no patch) are posted and nothing is pushed.
+  const replies = fixReplies(env.REPORT);
+  if (!env.PATCH && replies.length === 0) reasons.push("no change to publish");
   if (reasons.length > 0) throw new PublishRefused(reasons);
   if (git(["rev-parse", "HEAD"]).trim() !== env.HEAD_SHA) {
     throw new PublishRefused(["the checkout isn't the PR head the run started from"]);
+  }
+  if (!env.PATCH) {
+    const token = await repoToken({ env, fetchImpl, emit });
+    const body = answersComment({ replies, runId: env.RUN_ID, commit: null });
+    await postAnswers({ env, fetchImpl, token, headSha: env.HEAD_SHA, body });
+    output("branch", env.BRANCH);
+    emit(`Posted ${replies.length} answer(s) on the PR; nothing pushed.`);
+    return { branch: env.BRANCH, headSha: null, tooling: [], answered: replies.length };
   }
 
   // Check before anything is applied: the patch goes into a scratch index seeded with the PR
@@ -884,11 +973,17 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
     "-p",
     env.HEAD_SHA,
     "-m",
-    `Fix failed checks on ${env.BRANCH}`,
+    replies.length > 0
+      ? `Fix review findings on ${env.BRANCH}`
+      : `Fix failed checks on ${env.BRANCH}`,
     "-m",
     `Agent-Run: ${env.RUN_ID}`,
   ]).trim();
   const token = await repoToken({ env, fetchImpl, emit });
+  if (replies.length > 0) {
+    const body = answersComment({ replies, runId: env.RUN_ID, commit });
+    await postAnswers({ env, fetchImpl, token, headSha: env.HEAD_SHA, body });
+  }
   pushRef({ env, git, emit, token, source: commit });
   output("branch", env.BRANCH);
   output("head_sha", commit);
@@ -906,9 +1001,7 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
   if (!BRANCH.test(env.BRANCH ?? "")) reasons.push("unexpected branch name");
   if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
   if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
-  if (
-    !baseAllowed({ base: env.BASE, defaultBranch: env.DEFAULT_BRANCH, ticketKey: env.TICKET_KEY })
-  ) {
+  if (!baseAllowed({ base: env.BASE, defaultBranch: env.DEFAULT_BRANCH })) {
     reasons.push("unexpected base branch");
   }
   if (reasons.length > 0) throw new PublishRefused(reasons);

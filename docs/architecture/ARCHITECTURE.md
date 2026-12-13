@@ -19,7 +19,7 @@ Enterprise-shaped (durable state, policy, gates, least privilege, audit, contrac
 | §5 Domain model · §6 Ports                                             | [`domain-and-ports.md`](domain-and-ports.md)                                                                                       | Data model, contracts, adapters                                                 |
 | §7.1 Control plane service (API, MCP, webhooks, runs)                  | [`api-and-mcp.md`](api-and-mcp.md)                                                                                                 | API, MCP tools, webhooks, run lifecycle                                         |
 | §7.2 Executors                                                         | [`executors.md`](executors.md)                                                                                                     | Agent runs, permission profile                                                  |
-| §7.3 Skills · §7.4 Model scout                                         | [`skills-and-scout.md`](skills-and-scout.md)                                                                                       | Procedures, skills, evals, devkit                                               |
+| §7.3 Skills · §7.4 Model refresh                                       | [`skills-and-scout.md`](skills-and-scout.md)                                                                                       | Procedures, skills, evals, devkit                                               |
 | §7.5 UI                                                                | [`ui.md`](ui.md)                                                                                                                   | Screens, web client                                                             |
 | §7.6 Context sources                                                   | [`context-sources.md`](context-sources.md)                                                                                         | Brief, product knowledge for agents                                             |
 | §8 Template · §8.1 Baseline inventory                                  | [`template-and-baseline.md`](template-and-baseline.md)                                                                             | Managed-repo files or any guardrail                                             |
@@ -41,11 +41,11 @@ Enterprise-shaped (durable state, policy, gates, least privilege, audit, contrac
 3. **Mandatory refinement.** Every ticket gets a refinement pass in which agents ask Andy targeted questions before work starts.
 4. **Autonomous end-to-end by default**, with overrides at global → project → epic → ticket level.
 5. **Cost and quota control.** Visibility into subscription usage and pay-per-use spend; reserves on subscriptions (Andy uses them outside this system); hard caps on paid spend; warnings in the UI.
-6. **Model tiers.** Each pipeline step uses a tier, not a hardcoded model; tiers map to ordered routes of (harness, provider, model); a weekly scout proposes tier updates.
+6. **Model tiers.** Each pipeline step uses a tier, not a hardcoded model; tiers map to ordered routes of (harness, provider, model). Today every route is Claude Code on the Claude subscription or the Claude API; other agent tools and providers: port kept, nothing built on it (ADR-0273).
 7. **Multi-project, single tenant.** Andy sees everything; each project's agents see only their project.
 8. **Dev self-test and easy prod release** for every project via a standard release process.
 9. **Digestible rollups** of what agents did (UI first; email/Slack later).
-10. **Contract-first**: every external dependency sits behind a port so vendors can be swapped.
+10. **Contract-first**: every external dependency sits behind a port so vendors can be swapped. For agent tools and model providers: port kept (`Executor`, `ModelGateway` and their contract suites), nothing built on it beyond Claude (ADR-0273).
 11. **Usable without the control plane** (later, ADR-0032): the devkit (§7.3) drives the lifecycle from Claude Code alone; the control plane runs on GCP now and locally later.
 
 ### Non-goals (v1.x)
@@ -82,12 +82,12 @@ Enterprise-shaped (durable state, policy, gates, least privilege, audit, contrac
  Interfaces                         Control plane (one Cloud Run service)              Executors
  ┌───────────────────────┐   ┌───────────────────────────────────────────────┐   ┌────────────────────────────┐
  │ Web UI + ticket board │──▶│ REST API (OpenAPI)                             │   │ GitHub Actions:            │
- │ Claude desktop (MCP)  │──▶│ Remote MCP endpoint (/mcp)                     │──▶│  • Claude Code (claude-sub)│
- │ GitHub (PRs, checks)  │──▶│ GitHub App webhook receiver                    │   │  • OpenCode (openrouter)   │
- └───────────────────────┘   │ Pipeline engine (stages, DoR, gates)           │──▶│ Jules REST API (google-sub)│
-                             │ Router (tiers × quota × budgets × overrides)   │──▶│ Direct OpenRouter calls    │
-                             │ Questions / Needs-you                          │   │  (single-call steps)       │
- Cloud Tasks / Scheduler ───▶│ Run watchdogs (per run), weekly model scout    │   └────────────────────────────┘
+ │ Claude desktop (MCP)  │──▶│ Remote MCP endpoint (/mcp)                     │──▶│  • Claude Code (claude-sub │
+ │ GitHub (PRs, checks)  │──▶│ GitHub App webhook receiver                    │   │    or claude-api)          │
+ └───────────────────────┘   │ Pipeline engine (stages, DoR, gates)           │──▶│ Claude API (chat turns)    │
+                             │ Router (tiers × quota × budgets × overrides)   │   │                            │
+                             │ Questions / Needs-you                          │   │                            │
+ Cloud Tasks / Scheduler ───▶│ Run watchdogs (per run), weekly model refresh  │   └────────────────────────────┘
                              └───────────────┬───────────────────────────────┘
                                              │
                Firestore (tickets, config, runs, questions, audit)   Secret Manager   Cloud Logging/Trace (OTel)
@@ -139,7 +139,7 @@ Every external dependency sits behind a port in `packages/contracts` with an in-
 
 ## 7. Components
 
-One Cloud Run service (API, MCP, webhooks, pipeline, router, UI), executors on GitHub Actions and vendor APIs, a skills devkit, a weekly model scout, and per-project context sources.
+One Cloud Run service (API, MCP, webhooks, pipeline, router, UI), executors on GitHub Actions, a skills devkit, a weekly model refresh, and per-project context sources.
 
 ### 7.1 Control plane service (Cloud Run)
 
@@ -147,15 +147,15 @@ Public URL `ai.andybernhagen.com`; REST API and remote MCP server (tools); GitHu
 
 ### 7.2 Executors
 
-Claude Code on Actions (permission profile, three-job workflow, OIDC callback), ticket context for agents, OpenCode, Jules and direct OpenRouter calls. Detail: [`executors.md`](executors.md)
+Claude Code on Actions (permission profile, three-job workflow, OIDC callback) and ticket context for agents; other agent tools were removed, the `Executor` port stays (ADR-0273). Detail: [`executors.md`](executors.md)
 
 ### 7.3 Skills (platform plugin, versioned) — the devkit
 
 Slash-command skills over vendor-neutral procedure docs, least-privilege subagents, build runs that prove their work, agent evals, the standalone devkit and deployment modes (ADR-0032). Detail: [`skills-and-scout.md` §7.3](skills-and-scout.md#73-skills-platform-plugin-versioned--the-devkit)
 
-### 7.4 Model scout (weekly)
+### 7.4 Model refresh (weekly)
 
-Reads model prices, releases and run outcomes, then proposes tier changes as a pending ConfigChange. Detail: [`skills-and-scout.md` §7.4](skills-and-scout.md#74-model-scout-weekly)
+Moves each Claude model alias to its family's newest version from Anthropic's model list; the model check that proposed tier changes was removed (ADR-0273). Detail: [`skills-and-scout.md` §7.4](skills-and-scout.md#74-model-refresh-weekly)
 
 ### 7.5 UI (React + Vite + shadcn/ui + Tailwind, TanStack Router/Query/Table, dnd-kit, shadcn charts)
 
@@ -218,15 +218,15 @@ Additive schema changes by default; breaking ones bump `SCHEMA_VERSION` with a t
 | MCP             | Official MCP TypeScript SDK, Streamable HTTP, OAuth                                                                                            |
 | DB              | Firestore (Native mode, default database, us-central1; free tier) with Zod-validated converters; no migrations (ADR-0017)                      |
 | UI              | React, Vite, shadcn/ui, Tailwind, TanStack Router/Query/Table, dnd-kit (board drag-and-drop), shadcn charts; OpenAPI-generated client          |
-| Runtime         | Cloud Run (single service), Cloud Tasks, Cloud Scheduler (weekly scout), Secret Manager                                                        |
+| Runtime         | Cloud Run (single service), Cloud Tasks, Cloud Scheduler (weekly model refresh, agent token sync), Secret Manager                                                        |
 | Auth            | Firebase Auth / Identity Platform (Google) + MCP OAuth facade; GitHub Actions OIDC for agent callbacks                                         |
 | Work tracker    | Native in Firestore + in-app UI + MCP (ADR-0016)                                                                                               |
 | Code host       | One GitHub App on Andy's personal account, connected from the UI (ADR-0041, ADR-0043); public repos (ADR-0003, ADR-0015)                       |
-| Executors       | GitHub Actions (Claude Code, OpenCode), Jules REST API, OpenRouter                                                                             |
+| Executors       | GitHub Actions (Claude Code); Claude API for chat                                                                                              |
 | Release         | GitHub Actions per deploy kind, promote by digest (ADR-0114)                                                                                   |
 | IaC             | Terraform, version pinned in `.terraform-version`, installed with tenv (ADR-0024); provider versions pinned in committed `.terraform.lock.hcl` |
 | Telemetry       | OpenTelemetry → Cloud Trace / Logging                                                                                                          |
-| Evals           | Agent evals in CI from M1.17: Agent evals v1: in-repo runner over Claude Code (ADR-0086); Ori Eval for scout smoke tests           |
+| Evals           | Agent evals in CI from M1.17: Agent evals v1: in-repo runner over Claude Code (ADR-0086)           |
 
 ---
 
@@ -245,10 +245,8 @@ Each milestone must work **end to end** before the next starts (a ticket may sta
 | M6  | Dev → prod releases                            | Per-project dev/prod deploys, verification, one-click promote, DORA metrics                                   |
 | M7  | Mobile                                         | The UI installed on Andy's phone with push notifications; answer, approve, promote and pause from anywhere    |
 | M8  | Project members                                | Other users on a project, with basic roles                                                                    |
-| M9  | Add Jules + model routing                      | Second agent; tiers route work by size; cross-model review                                                    |
-| M10 | Paid models + spend caps                       | OpenRouter/OpenCode, hard spend caps, weekly model scout                                                      |
 
-**Order (ADR-0060):** numbers follow completion order; a reorder renumbers milestones in a new ADR; the title is the stable name. Claude-only through M8.
+**Order (ADR-0060):** numbers follow completion order; a reorder renumbers milestones in a new ADR; the title is the stable name. M9: Add Jules + model routing and M10: Paid models + spend caps moved to Later (ADR-0273): what they built stays (tiers, routing, spend caps, the Claude API provider); a second agent tool and paid non-Claude models wait.
 
 **Older documents** use earlier numbers: ADR-0060 has the mapping (ADR-0035 for ADRs before 2026-11-01).
 
@@ -268,11 +266,8 @@ Remaining:
 
 2. Naming convention for per-project dev/prod GCP projects (needed by M6: Dev → prod releases).
 5. ~~Claude plan (Pro vs Max) — affects automated-run budget~~ — **decided (ADR-0050)**: automated runs use Andy's subscription for now, behind a `Provider` so a capped API key is configuration later. Verified in M1.6a (ADR-0051): Anthropic's docs bill OAuth-token runs to the subscription and document `claude setup-token` for CI; plan limits assume ordinary individual use.
-6. Google plan (AI Pro vs Ultra) and current Jules daily task quota.
-7. OpenRouter: account exists? initial monthly/daily caps?
 8. ~~First real side project to onboard in M1: First end-to-end flow~~ — **answered in M1.5: GitHub App + project registration**: andy-intelligence itself is project #1 (ADR-0041); side projects in M5: Multi-project in parallel.
 9. ~~Claude custom-connector OAuth mechanism currently supported (dynamic client registration vs static client)~~ — **answered by M1.1: MCP OAuth spike**: CIMD against our own authorization server (ADR-0039).
-10. Whether the Jules GitHub integration or the Jules REST API should be the dispatch path (REST preferred for run tracking; must support auto-PR creation for the completion signal).
 11. Local mode design (ADR-0032): markdown ticket format, local executor (Claude Code CLI) and its trust boundary, local storage/queue/auth adapters, devkit packaging and versioning. Local executor **answered by ADR-0089** (AI-44: the runner polls); the rest due later.
 12. Context sources design (ADR-0033): markdown kind **answered by ADR-0053** (brief, interview, step mapping). Port shape and MCP registration: after M5: Multi-project in parallel.
 

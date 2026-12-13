@@ -3,4 +3,4 @@ term: Build plan
 order: 4
 ---
 
-The plan step's output: how a ticket will be built, approved before the build when the project's plan approval covers its size.
+How a build task will build a ticket: files, order of work, tests, riskiest step and rejected alternatives. The build writes it before its first edit and the PR shows it.

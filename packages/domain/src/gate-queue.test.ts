@@ -78,8 +78,7 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     return n.toString(16).padStart(40, "e");
   }
 
-  const gate = () =>
-    new PullRequestGate(host, tracker, runs, tickets, now, null, null, null, queue, syncTick);
+  const gate = () => new PullRequestGate(host, tracker, runs, tickets, now, null, queue, syncTick);
 
   async function readyTicket(title: string): Promise<Ticket> {
     const t = await tracker.createTicket(projectId, { type: "feature", title }, "andy");

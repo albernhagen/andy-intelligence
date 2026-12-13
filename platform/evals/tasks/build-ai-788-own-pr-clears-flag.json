@@ -1,0 +1,20 @@
+{
+  "id": "build-ai-788-own-pr-clears-flag",
+  "step": "build",
+  "project": "AI",
+  "why": "Small domain bug fix from two review findings: tests a guard on who may clear a flag and an error path that must not change the result.",
+  "baseSha": "0d2a86d821ebcf33aaa7bdcce74a080dd5c752af",
+  "knownGoodSha": "2a4f221e14d454cb7a786c94c5a0f49e6c3ac8cc",
+  "ticket": {
+    "key": "AI-788",
+    "type": "bug",
+    "title": "Only a ticket's own PR clears its conflict flag",
+    "body": "Follow-up to AI-786 (PR 769 merged before its review fixes were pushed). Security review (low): a push to a same-repo PR naming another ticket's key could clear that ticket's flag when the note names no PR. Adversarial review (question): a failed timeline comment made the clear report as failed.",
+    "acceptanceCriteria": [
+      "WHEN a push arrives on a PR that is not the ticket's linked PR, the system shall keep the ticket's update-from-main flag.",
+      "WHEN the flag is cleared but the timeline comment fails, the system shall still report the flag as cleared."
+    ],
+    "size": "S"
+  },
+  "hiddenTests": ["packages/domain/src/sync-flags.test.ts"]
+}

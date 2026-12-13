@@ -4,4 +4,4 @@ One list of open tickets in a fixed work view (Mine, Assigned to agents, Blocked
 
 **Needs you is the inbox's** (AI-545): Work shows no Needs-you chip, only a "Needs you: open the inbox" link; an old `?view=needs-me` link shows the default view. "Assigned to agents" counts tickets whose worker is an agent; "Tasks running now" beside it counts tickets with an agent task queued or running (`running` in the response).
 
-**How to use:** Header link Work (`/all/work`, or `/p/<project>/work`); pick a chip, Assigned to agents by default. MCP `list_work` with `view` (still accepts `needs-me`) and an optional `project`; its `needsYou` gives the Needs-you tickets, stale and to-pick-a-worker counts (AI-347), and `running` the tasks running now.
+**How to use:** Header link Work (the board's List view since AI-775: `/all/board/list`, or `/p/<project>/board/list`; the old Work URLs redirect); pick a chip, Assigned to agents by default. MCP `list_work` with `view` (still accepts `needs-me`) and an optional `project`; its `needsYou` gives the Needs-you tickets, stale and to-pick-a-worker counts (AI-347), and `running` the tasks running now.

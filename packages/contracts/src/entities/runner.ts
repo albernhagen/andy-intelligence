@@ -1,9 +1,8 @@
 import { z } from "zod";
 import { BRIEF_DRAFT_LIMITS, FetchHost } from "./brief-draft";
 import { Effort, Id, RunStep, Timestamp } from "./common";
-import { BaseBranch } from "./build";
 import { CheckCommands } from "./check-commands";
-import { PACKAGE_LIMITS, PlanPackage } from "./packages";
+import { JUDGE_MODEL_ID } from "./task-evals";
 import { VerifyTarget } from "./verify";
 
 /**
@@ -185,8 +184,6 @@ export const RunContextResponse = z.object({
   branch: z.string().nullable(),
   /** The open PR a sync or fix run works on, and the head it started from; null for other steps. */
   sync: z.object({ pullRequest: z.number().int().positive(), headSha: z.string() }).nullable(),
-  /** A build's base branch (`epic/<KEY>`, AI-122); null or absent: the default branch. */
-  baseBranch: BaseBranch.nullable().optional(),
   /**
    * The route's billing (AI-260): the executor checks its credential matches (`pay_per_use`: the
    * API key, never the subscription token). Same values as `BillingType`; absent: subscription.
@@ -194,11 +191,6 @@ export const RunContextResponse = z.object({
   billingType: z.enum(["subscription", "pay_per_use"]).optional(),
   /** A pay_per_use task's budget in USD (its spend reservation); null or absent otherwise. */
   maxBudgetUsd: z.number().positive().nullable().optional(),
-  /**
-   * AI-386: a build's packages from its approved plan, which the executor's trusted `deps` job
-   * installs before the agent (ADR-0156). Absent or empty: nothing to add.
-   */
-  packages: z.array(PlanPackage).max(PACKAGE_LIMITS.maxPackages).optional(),
   /** A verify task's deployed URL and commit (AI-188: M6.7); null or absent for other steps. */
   verify: VerifyTarget.nullable().optional(),
   /** A draft-brief task's fetchable hosts (AI-412, ADR-0167); absent or empty otherwise. */
@@ -210,6 +202,29 @@ export const RunContextResponse = z.object({
   checks: CheckCommands.min(1).optional(),
   /** AI-675: the route's effort level, passed to Claude Code as `--effort`; null or absent: none. */
   effort: Effort.nullable().optional(),
+  /**
+   * AI-700 (ADR-0245): an eval task. The executor checks out `baseSha` (a fix: the red head,
+   * also in `sync`) and publishes nothing: no push, no PR. Null or absent for every other task.
+   */
+  eval: z
+    .object({
+      baseSha: z.string().regex(/^[0-9a-f]{40}$/),
+      /**
+       * AI-701: the graders' inputs. Build and fix: the hidden test files copied in from
+       * `knownGoodSha` before the executor runs the checks. Build and refine: the criteria the
+       * judge marks, on `judgeModel` (no judge when null).
+       */
+      knownGoodSha: z
+        .string()
+        .regex(/^[0-9a-f]{40}$/)
+        .nullable()
+        .optional(),
+      hiddenTests: z.array(z.string().max(300)).max(20).optional(),
+      criteria: z.array(z.string().max(1000)).max(20).optional(),
+      judgeModel: z.string().regex(JUDGE_MODEL_ID).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
   /**
    * AI-729: the platform commit the control plane was built from. The task reads its step's
    * procedure and result schema there, so the result it returns is the one this control plane
@@ -268,6 +283,8 @@ export const RunReportRequest = z.object({
   rateLimits: z.unknown().optional(),
   /** The agent's token usage; checked separately, a bad one leaves the cost unknown. */
   usage: z.unknown().optional(),
+  /** AI-701: an eval task's grades (`TaskEvalGrade`); checked separately, a bad one fails the case. */
+  evalGrade: z.unknown().optional(),
 });
 export type RunReportRequest = z.infer<typeof RunReportRequest>;
 

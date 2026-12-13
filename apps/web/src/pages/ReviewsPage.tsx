@@ -16,6 +16,7 @@ import { staleSystemFindingClaim } from "@andy/domain";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { RunReviewNow } from "@/components/inbox/ReviewAlerts";
 import { PageHeader } from "@/components/PageHeader";
+import { ViewTabs } from "@/components/ViewTabs";
 import { OpenSparkline, ReviewTrendPanel, openTotal } from "@/components/ReviewTrends";
 import { HealthBadge, SUMMARY_ANCHOR, WeeklySummary } from "@/components/ReviewSummary";
 import { ListSkeleton } from "@/components/PageSkeleton";
@@ -74,7 +75,9 @@ export function ReviewsPage() {
   const { projectId }: { projectId?: string } = useParams({ strict: false });
   return (
     <section>
-      <PageHeader title="Reviews" />
+      <PageHeader title="Insights">
+        <ViewTabs under="insights" />
+      </PageHeader>
       {projectId ? <ProjectReviews projectId={projectId} /> : <AllReviews />}
     </section>
   );
@@ -496,7 +499,7 @@ function GridRow({ project }: { project: ProjectSystemReviews }) {
     <tr className="border-t align-top">
       <th scope="row" className="py-2 pr-3 text-left font-normal">
         <Link
-          to="/p/$projectId/reviews"
+          to="/p/$projectId/insights"
           params={{ projectId: project.projectId }}
           className="underline-offset-2 hover:underline"
         >
@@ -507,7 +510,7 @@ function GridRow({ project }: { project: ProjectSystemReviews }) {
       <td className="py-2 pr-3" data-cell={`${project.projectKey}-summary`}>
         {summary ? (
           <Link
-            to="/p/$projectId/reviews"
+            to="/p/$projectId/insights"
             params={{ projectId: project.projectId }}
             hash={SUMMARY_ANCHOR}
             className="flex min-h-11 flex-wrap items-center gap-1 rounded-md px-1 hover:bg-muted sm:min-h-8"
@@ -523,7 +526,7 @@ function GridRow({ project }: { project: ProjectSystemReviews }) {
       {project.types.map((t) => (
         <td key={t.type} className="py-2 pr-3" data-cell={`${project.projectKey}-${t.type}`}>
           <Link
-            to="/p/$projectId/reviews"
+            to="/p/$projectId/insights"
             params={{ projectId: project.projectId }}
             hash={typeAnchor(t.type)}
             className="flex min-h-11 flex-wrap items-center gap-1 rounded-md px-1 hover:bg-muted sm:min-h-8"

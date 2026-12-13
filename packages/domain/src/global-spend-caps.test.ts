@@ -74,7 +74,7 @@ describe("GlobalSpendCaps (AI-276)", () => {
       gate.reserve({
         id: "run-1",
         projectId: "ai",
-        route: { harness: "opencode", provider: "openrouter", model: "vendor/model-x" },
+        route: { harness: "claude-code", provider: "claude-api", model: "claude-sonnet-5-5" },
       }),
     ).rejects.toMatchObject({
       code: "spend_cap",

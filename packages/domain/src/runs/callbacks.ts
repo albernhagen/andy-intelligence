@@ -1,11 +1,11 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   checkCommandsOf,
-  type PlanPackage,
   MICRO_USD_PER_USD,
   type BillingType,
   type VerifyTarget,
   type Run,
+  type RunEvalCase,
 } from "@andy/contracts";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
@@ -42,6 +42,16 @@ export abstract class RunCallbacks extends RunAgentTasks {
     }
     if (!run.prompt || !run.maxTurns)
       throw new DomainError("run_finished", `run ${runId} has no instructions`);
+    if (run.evalCase) {
+      return this.evalContext(
+        run,
+        run.evalCase,
+        run.prompt,
+        run.maxTurns,
+        billingType,
+        maxBudgetUsd,
+      );
+    }
     const ticket = run.ticketId ? await this.tracker.getTicket(run.projectId, run.ticketId) : null;
     return {
       runId: run.id,
@@ -66,10 +76,8 @@ export abstract class RunCallbacks extends RunAgentTasks {
           : run.step === "fix" && run.fixRun
             ? { pullRequest: run.fixRun.number, headSha: run.fixRun.headSha }
             : null,
-      baseBranch: run.step === "build" ? run.baseBranch : null,
       billingType,
       maxBudgetUsd,
-      packages: await this.packagesFor(run),
       verify: await this.verifyTargetOf(run),
       // AI-412, ADR-0167: the only hosts a draft-brief task may fetch.
       ...(run.step === "draft-brief" ? { fetchHosts: run.fetchHosts } : {}),
@@ -79,6 +87,47 @@ export abstract class RunCallbacks extends RunAgentTasks {
       effort: run.route.effort ?? null,
       // AI-729: the procedure and schema this control plane checks results against.
       procedureSha: this.procedureSha,
+    };
+  }
+
+  /**
+   * AI-700 (ADR-0245): an eval task's context. The case's ticket key and title stand in for a
+   * stored ticket; a build's branch is named as usual but never pushed; a fix gets the case's PR
+   * and red head. `eval` tells the executor to check out the case's commit and publish nothing.
+   */
+  private async evalContext(
+    run: Run,
+    c: RunEvalCase,
+    prompt: string,
+    maxTurns: number,
+    billingType: BillingType,
+    maxBudgetUsd: number | null,
+  ): Promise<RunContext> {
+    return {
+      runId: run.id,
+      step: run.step,
+      model: run.route.model,
+      maxTurns,
+      prompt: withTaskLimits(prompt, maxTurns, run.step),
+      ticket: { projectId: run.projectId, key: c.ticketKey, title: c.ticketTitle },
+      branch: run.step === "refine" ? null : branchFor(c.ticketKey, run.id),
+      sync:
+        run.step === "fix" && c.pullRequest !== null
+          ? { pullRequest: c.pullRequest, headSha: c.baseSha }
+          : null,
+      billingType,
+      maxBudgetUsd,
+      verify: null,
+      ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
+      effort: run.route.effort ?? null,
+      procedureSha: this.procedureSha,
+      eval: {
+        baseSha: c.baseSha,
+        knownGoodSha: c.knownGoodSha,
+        hiddenTests: c.hiddenTests,
+        criteria: c.criteria,
+        judgeModel: c.judgeModel,
+      },
     };
   }
 
@@ -96,17 +145,6 @@ export abstract class RunCallbacks extends RunAgentTasks {
       throw new DomainError("run_finished", `run ${run.id}'s deployment has no URL to verify`);
     }
     return target;
-  }
-
-  /**
-   * AI-386: a build's packages, from the approved plan its prompt carries (ADR-0156); the
-   * executor's trusted `deps` job installs them before the agent. Empty for other runs.
-   */
-  protected async packagesFor(run: Run): Promise<PlanPackage[]> {
-    if (run.step !== "build" || !run.planRunId) return [];
-    const plan = await this.runs.get(run.planRunId);
-    if (plan?.projectId !== run.projectId || plan.planDecision?.decision !== "approved") return [];
-    return plan.plan?.packages ?? [];
   }
 
   /** How the run's route is billed; null for an unknown run. */
@@ -142,6 +180,11 @@ export abstract class RunCallbacks extends RunAgentTasks {
    */
   async claimPushGrant(runId: string, caller: RunCaller): Promise<Run> {
     const run = await this.requireCaller(runId, caller);
+    // AI-700 (ADR-0245): an eval task publishes nothing, so it never gets a push token.
+    if (run.evalCase) {
+      log("WARNING", "push token request for an eval task", { runId });
+      throw new DomainError("forbidden", `run ${runId} is an eval task; eval tasks never push`);
+    }
     if (run.step !== "build" && run.step !== "sync" && run.step !== "fix") {
       throw new DomainError(
         "forbidden",

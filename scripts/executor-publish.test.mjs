@@ -163,6 +163,18 @@ describe("executor publish", () => {
     expect(checkChange(many, globs)[0]).toContain("cap is");
   });
 
+  it("GivenATooLargeChange_WhenRefused_ThenTheReasonSaysWhatTheTicketMustChange", () => {
+    const many = Array.from({ length: MAX_CHANGED_FILES + 7 }, (_, i) => entry(`f${i}.ts`));
+    const reason = checkChange(many, globs)[0];
+    expect(reason).toContain(`${MAX_CHANGED_FILES + 7} files changed`);
+    expect(reason).toMatch(/split the ticket/i);
+    const gone = Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, i) => `f${i}`).join("\0");
+    const dir = mkdtempSync(join(tmpdir(), "publish-many-msg-"));
+    const list = join(dir, "change.deleted");
+    writeFileSync(list, gone);
+    expect(() => deletedPaths(list)).toThrow(/split the ticket/i);
+  });
+
   it("GivenRawDiffOutput_WhenParsed_ThenModesAndPathsAreRead", () => {
     const raw =
       ":000000 100644 0000000 abc1234 A\0src/a b.ts\0:100644 000000 abc1234 0000000 D\0old.ts\0";
@@ -448,16 +460,9 @@ describe("executor publish job", () => {
     expect(h.calls).toEqual([]);
   });
 
-  it("GivenALaunchedStoryOnItsEpicBranch_WhenPublished_ThenThePrTargetsTheEpicBranch", async () => {
+  it("GivenABaseThatIsNotTheDefaultBranch_WhenPublished_ThenItIsRefusedBeforeGitRuns", async () => {
     const h = harness();
-    await h.run({ ...baseEnv, BASE: "epic/AI-1" });
-    const body = JSON.parse(h.requests.at(-1).init.body);
-    expect(body).toMatchObject({ head: "agent/AI-3/run1", base: "epic/AI-1" });
-  });
-
-  it("GivenABaseThatIsNeitherMainNorTheProjectsEpicBranch_WhenPublished_ThenItIsRefusedBeforeGitRuns", async () => {
-    const h = harness();
-    for (const BASE of ["release", "epic/BB-1", "epic/AI-1/x", "epic/ai-1", "", undefined]) {
+    for (const BASE of ["release", "epic/AI-1", "epic/BB-1", "", undefined]) {
       await expect(h.run({ ...baseEnv, BASE })).rejects.toBeInstanceOf(PublishRefused);
     }
     await expect(h.run({ ...baseEnv, DEFAULT_BRANCH: undefined })).rejects.toBeInstanceOf(

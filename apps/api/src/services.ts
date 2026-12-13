@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { ClaudeCodeActionsExecutor } from "@andy/github";
+import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
   MilestoneInterviewAccepts,
   MilestoneInterviews,
@@ -18,7 +18,6 @@ import {
   ProjectService,
   RefineDispatcher,
   RunService,
-  EpicMode,
   RunnerService,
   LocalClaims,
   ConfigProposals,
@@ -36,6 +35,7 @@ import {
   QuotaClearer,
   lowestThresholds,
   ArchitectureSeedService,
+  SectionEditService,
   SectionService,
   BriefService,
   IdeateService,
@@ -49,6 +49,7 @@ import {
   SystemReviewAlertsReader,
   SystemReviewSummaryService,
   SystemReviewsPage,
+  TaskEvalService,
   WEEKLY_REVIEW_KINDS,
   productReviewKind,
   ProjectTaskResults,
@@ -67,13 +68,9 @@ import {
   wakeAfterRunEnd,
   notifyOnNeedsYou,
   syncEpicStages,
-  NightLaunches,
-  EpicBranches,
-  MorningPullRequests,
-  MorningReports,
-  MorningSteps,
   ProjectReadCache,
   TicketSnapshots,
+  listFromSnapshots,
   VerifyingChecks,
   VerificationService,
   VerifyResults,
@@ -100,10 +97,8 @@ import {
   DashboardStageMoves,
   PrOutcomes,
   TicketCosts,
-  type EpicBranchOpener,
   AdrNumbers,
   BaselineConfigService,
-  type FlagWhy,
   autopilotDigest,
 } from "@andy/domain";
 import {
@@ -115,10 +110,7 @@ import {
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
   InMemoryStageMoveStore,
-  type EventActor,
-  type NightLaunchStore,
   type Ticket,
-  type WorkTracker,
 } from "@andy/contracts";
 import type { AppDeps } from "./app";
 import type { AuthEnv } from "./auth";
@@ -141,13 +133,10 @@ import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
 import { RefineChatService } from "./refine-chat-service";
-import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
-import type { NightDeps } from "./night";
 import { measureReads, meterReads } from "./read-meter";
 import { runnerCredentials } from "./runners";
-import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
@@ -185,15 +174,11 @@ export interface Services extends Required<ToolServices> {
   mergeQueue: MergeQueue | null;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
   baselineConfigs: BaselineConfigStore;
-  /** The `epic` merge mode (AI-216): epic branches for builds and the epic PR. */
-  epicMode: EpicMode;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
   /** Unchanged board and ticket-list polls served per project version (AI-222); null without versions. */
   readCache: ProjectReadCache | null;
-  /** Single-call steps on a `direct` route (AI-258); null without a spend ledger. */
-  direct: DirectExecutor | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
   chat: ChatService | null;
   snapshots: TicketSnapshots | null;
@@ -223,6 +208,8 @@ export interface Services extends Required<ToolServices> {
   autopilotInterviews: AutopilotInterviews | null;
   /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
   autopilotLog: AutopilotLog;
+  /** Task evals (AI-700, ADR-0245); null without their store. */
+  taskEvals: TaskEvalService | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -248,10 +235,11 @@ export const METERED_READS = {
     "countChildrenByStage",
     "listEvents",
     "getLatestPullRequest",
+    "listStageChanges",
     "getQuestion",
     "listQuestions",
   ],
-  runs: ["get", "listForTicket", "listActive", "listEndedBetween", "countCreatedSince"],
+  runs: ["get", "listForTicket", "listActive", "listEndedBetween"],
   runners: ["get", "list", "findBySecretHash", "getRunToken"],
   configChanges: [
     "get",
@@ -266,9 +254,9 @@ export const METERED_READS = {
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
+  taskEvals: ["get", "listRecent"],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
-  nightLaunches: ["get", "listForProject", "findActive"],
   deployments: ["get", "list", "latestGood"],
   releaseRequests: ["get", "list"],
   routing: ["getGlobal", "getProject"],
@@ -380,18 +368,22 @@ export function createServices(raw: AppDeps): Services {
       }
     : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
-  const deps = {
+  const synced = {
     ...bumped,
     tracker: syncEpicStages(bumped.tracker),
   };
   const readCache = versions ? new ProjectReadCache(versions) : null;
   // AI-317: the board and ticket list refresh from changed tickets, not the whole project.
-  const snapshots = readCache ? new TicketSnapshots(deps.tracker) : null;
+  const snapshots = readCache ? new TicketSnapshots(synced.tracker) : null;
   // AI-318: the readers that need every ticket read them through the same snapshots.
-  const tickets = new ProjectTickets(deps.tracker, versions ?? null, snapshots);
+  const tickets = new ProjectTickets(synced.tracker, versions ?? null, snapshots);
   ticketsFor.list = (projectId) => tickets.list(projectId);
+  // AI-813: every other reader's full ticket lists come from the same snapshots too.
+  const deps = snapshots
+    ? { ...synced, tracker: listFromSnapshots(synced.tracker, tickets) }
+    : synced;
   // Board reads served through the read cache: board polls, work lists and roadmaps (ADR-0126).
-  const board = new BoardReader(deps.tracker, deps.runs, readCache, snapshots, ticketCosts);
+  const board = new BoardReader(synced.tracker, deps.runs, readCache, snapshots, ticketCosts);
 
   const github = deps.github;
   const now = github?.now ?? (() => new Date());
@@ -499,18 +491,6 @@ export function createServices(raw: AppDeps): Services {
         spendAlerts ? (event) => spendAlerts.handle(event) : null,
       )
     : null;
-  // AI-258/AI-268: single-call steps routed to `direct`. The gateway has no key until AI-266:
-  // M10.15, and no price source exists, so every direct call fails closed for now.
-  const direct = spendGate
-    ? new DirectExecutor(
-        deps.runs,
-        new OpenRouterGateway({ readKey: async () => null }),
-        spendGate,
-        NO_PRICES,
-        deps.routing ?? null,
-        now,
-      )
-    : null;
   // AI-423: chat turns on the Claude API, off until the provider is on and the key exists.
   const chat =
     spendGate && deps.chatModel
@@ -521,19 +501,9 @@ export function createServices(raw: AppDeps): Services {
           spendPrices,
           deps.routing ?? null,
           now,
-          // AI-461: the subscription route, tried first where routing sets it.
-          deps.chatSubscription ?? null,
           catalogNow,
         )
       : null;
-  // AI-216: in the `epic` merge mode a child ticket builds on and merges into its epic's branch.
-  const epicMode = new EpicMode(
-    deps.tracker,
-    deps.runs,
-    connection ? new ConnectedCodeHost(connection) : null,
-    github?.publicUrl ?? "",
-    deps.nightLaunches ?? null,
-  );
   // AI-588: weekly system reviews; their tasks start through `runs`, their results land in the
   // system review record. Null without the record's store.
   const weeklyReviews: WeeklyReviewService | null = deps.systemReviews
@@ -568,61 +538,22 @@ export function createServices(raw: AppDeps): Services {
     async (projectId) => runEnded(projectId),
     connection ? new ConnectedCodeHost(connection) : null,
     runnerPresence,
-    deps.nightLaunches ?? null,
-    null,
     deps.routing ?? null,
     spendGate,
     projectTasks,
     summaryResults,
-    epicMode,
     epicTasks,
     verifyResults,
     catalogNow,
     weeklyReviews,
   );
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
-  // AI-124/AI-125: when a launch ends, its morning PR opens (or an empty epic branch goes),
-  // then the morning report goes on the epic, with or without GitHub. One instance for both
-  // places a launch ends: `NightLaunches.end` (stop, stop time) and the build dispatcher (done,
-  // a budget limit). `flag` is looked up when a launch ends: `service` is built further down.
-  const flagger: Pick<TicketService, "flag"> = {
-    flag: (
-      projectId: string,
-      ticketId: string,
-      actor: EventActor,
-      why?: FlagWhy,
-    ): Promise<Ticket> => service.flag(projectId, ticketId, actor, why),
-  };
-  const morning = deps.nightLaunches
-    ? new MorningSteps(
-        connection && deps.github
-          ? new MorningPullRequests(
-              deps.tracker,
-              deps.runs,
-              new ConnectedCodeHost(connection),
-              deps.github.publicUrl,
-              flagger,
-            )
-          : null,
-        new MorningReports(
-          deps.tracker,
-          deps.runs,
-          flagger,
-          deps.github?.publicUrl ?? "",
-          deps.reviewFindings ?? null,
-        ),
-      )
-    : null;
-  // AI-279: with the launch store and the morning steps, dispatch holds a launch's stories at
-  // its budget or once stopped, and ends the launch when its stories finish or a limit is hit.
   const builder = new BuildDispatcher(
     deps.tracker,
     deps.runs,
     runs,
     now,
     deps.quota ?? null,
-    deps.nightLaunches ?? null,
-    morning,
     deps.milestones ?? null,
   );
   // AI-72 (ADR-0083): queued sync runs go first, so open PRs catch up with main before new work.
@@ -808,6 +739,22 @@ export function createServices(raw: AppDeps): Services {
   runs.setPlatformFixer(platformFixes);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
+  // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
+  // case as an eval task through `runs`, which tells them when it ends.
+  const taskEvals = deps.taskEvals
+    ? new TaskEvalService(
+        deps.taskEvals,
+        runs,
+        deps.tracker,
+        connection ? new ConnectedCodeHost(connection) : null,
+        deps.quota ?? null,
+        PLATFORM_REPO,
+        now,
+        undefined,
+        deps.runs,
+      )
+    : null;
+  runs.setTaskEvals(taskEvals);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
@@ -818,6 +765,8 @@ export function createServices(raw: AppDeps): Services {
           codeHost: new ConnectedCodeHost(connection),
           starter: runs,
           tickets: service,
+          // ADR-0270: one health check of the deployed app before anything else.
+          ...(deps.healthProbe ? { health: deps.healthProbe } : {}),
           quotaLevels: async (projectId) =>
             subscriptionQuotaLevels(deps.quota ?? null, await runs.routingOf(projectId), now()),
           now,
@@ -834,28 +783,6 @@ export function createServices(raw: AppDeps): Services {
         deps.watchdog?.queue ?? null,
         now,
       )
-    : null;
-
-  // M4.17: the night launch step; absent without a launch store (routes and tools both).
-  const night: NightDeps | null = deps.nightLaunches
-    ? {
-        // AI-122: with GitHub connected, a launch opens its `epic/<KEY>` branch for the stories.
-        nights: new NightLaunches(
-          deps.nightLaunches,
-          deps.tracker,
-          runs,
-          now,
-          undefined,
-          connection ? connectedEpicBranches(connection, deps.tracker, deps.nightLaunches) : null,
-          morning,
-          deps.milestones ?? null,
-        ),
-        store: deps.nightLaunches,
-        tracker: deps.tracker,
-        runs: deps.runs,
-        plans: runs,
-        now,
-      }
     : null;
 
   const projectHost = connection ? new ConnectedCodeHost(connection) : null;
@@ -945,11 +872,18 @@ export function createServices(raw: AppDeps): Services {
     connection ? new ConnectedCodeHost(connection) : null,
     now,
   );
+  // AI-740: section edits in place, held as pending changes and sent as one docs PR.
+  const sectionEdits = new SectionEditService(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+  );
   // AI-738: product and architecture sections, read from the repo.
   const sections = new SectionService(
     deps.tracker,
     connection ? new ConnectedCodeHost(connection) : null,
     now,
+    sectionEdits,
   );
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
   // AI-494: and opens the architecture PR, without waiting for it.
@@ -1313,7 +1247,6 @@ export function createServices(raw: AppDeps): Services {
     deployFixes,
     unownedPrs,
     mergeQueue,
-    epicMode,
     dispatchNext,
     verifyActionsToken:
       github && connection
@@ -1333,6 +1266,7 @@ export function createServices(raw: AppDeps): Services {
     briefChat,
     architecture,
     sections,
+    sectionEdits,
     ideate,
     plans,
     planChat,
@@ -1355,6 +1289,7 @@ export function createServices(raw: AppDeps): Services {
     systemReviewsPage,
     systemReviewAlerts,
     systemReviewSummaries,
+    taskEvals,
     configProposals,
     autopilot,
     autopilotTasks,
@@ -1364,9 +1299,7 @@ export function createServices(raw: AppDeps): Services {
     configRevert,
     routing,
     milestoneService,
-    night,
     readCache,
-    direct,
     chat,
     snapshots,
     verifying,
@@ -1436,6 +1369,7 @@ export function createServices(raw: AppDeps): Services {
         systemReviewAlerts,
         tracker: deps.tracker,
       },
+      readCache,
     ),
     spend: new SpendSettingsService(
       projects,
@@ -1543,21 +1477,5 @@ function digestSources(s: Services): DigestSources {
       const state = await s.autopilotLog.get(projectId);
       return autopilotDigest(projectId, state?.actions ?? [], { from, to });
     },
-  };
-}
-
-/**
- * AI-122 epic branches, once GitHub is connected: before setup (or in local dev) a launch opens
- * none and its stories build on the default branch, as `NightLaunch.epicBranch` allows.
- */
-function connectedEpicBranches(
-  connection: GitHubConnection,
-  tracker: WorkTracker,
-  launches: NightLaunchStore,
-): EpicBranchOpener {
-  const branches = new EpicBranches(tracker, new ConnectedCodeHost(connection), launches);
-  return {
-    open: async (projectId, epic) =>
-      (await connection.codeHost()) ? branches.open(projectId, epic) : null,
   };
 }

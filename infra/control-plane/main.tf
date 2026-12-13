@@ -52,7 +52,7 @@ locals {
 resource "google_project_service" "apis" {
   for_each = toset([
     "artifactregistry.googleapis.com",
-    "cloudscheduler.googleapis.com", # weekly model scout (AI-268: M10.17)
+    "cloudscheduler.googleapis.com", # weekly model refresh (AI-477), agent token sync (AI-565)
     "cloudtasks.googleapis.com",     # run watchdog queue (M1.2: Ticket core)
     "cloudtrace.googleapis.com",
     "firebase.googleapis.com",
@@ -295,9 +295,9 @@ locals {
       # OIDC token must be for (§9).
       WATCHDOG_QUEUE         = google_cloud_tasks_queue.run_watchdog.id
       WATCHDOG_INVOKER_EMAIL = google_service_account.tasks_invoker.email
-      # Weekly model scout (AI-268: M10.17) and agent token sync (AI-565, ADR-0212): the identity
-      # each scheduler's OIDC token must be for.
-      MODEL_SCOUT_INVOKER_EMAIL      = google_service_account.scout_scheduler.email
+      # Weekly model refresh (AI-477, ADR-0273) and agent token sync (AI-565, ADR-0212): the
+      # identity each scheduler's OIDC token must be for.
+      MODEL_REFRESH_INVOKER_EMAIL    = google_service_account.model_refresh_scheduler.email
       AGENT_TOKEN_SYNC_INVOKER_EMAIL = google_service_account.token_sync_scheduler.email
     },
     # Email for the Needs-you inbox (AI-77): set only once Andy turns email_enabled on, after
@@ -313,7 +313,7 @@ locals {
     # only if its value is safe to publish.
     publicEnv = [
       "GCP_PROJECT_ID", "FIREBASE_AUTH_DOMAIN", "PUBLIC_URL", "WATCHDOG_QUEUE",
-      "WATCHDOG_INVOKER_EMAIL", "MODEL_SCOUT_INVOKER_EMAIL", "AGENT_TOKEN_SYNC_INVOKER_EMAIL",
+      "WATCHDOG_INVOKER_EMAIL", "MODEL_REFRESH_INVOKER_EMAIL", "AGENT_TOKEN_SYNC_INVOKER_EMAIL",
     ]
     secrets = var.email_enabled ? {
       RESEND_API_KEY = "${google_secret_manager_secret.resend_api_key.secret_id}:latest"
@@ -326,9 +326,9 @@ locals {
     concurrency  = 80
     minInstances = 0
     maxInstances = 2
-    # 1Gi (AI-461, ADR-0185): the API plus at most two Claude Code CLI processes for chat.
+    # 512Mi: the API alone (ADR-0273 removed the Claude Code CLI that chat on the subscription ran).
     cpu     = "1"
-    memory  = "1Gi"
+    memory  = "512Mi"
     cpuIdle = true
   }
 }
@@ -492,35 +492,11 @@ resource "google_secret_manager_secret_iam_member" "runtime_reads_claude_api_key
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
-# ── Chat on the Claude subscription (AI-461, ADR-0185) ──────────────────────────
-# The container for Andy's `claude setup-token` token only: he adds its version by hand
-# (runbook claude-chat.md), so the token never passes through Terraform, state or the repo.
-# The service reads it on each subscription chat turn and hands it to the Claude Code CLI only.
-# No version: those turns use the Claude API key instead.
-
-resource "google_secret_manager_secret" "claude_subscription_token" {
-  secret_id = "claude-subscription-token"
-
-  replication {
-    auto {}
-  }
-
-  depends_on = [google_project_service.apis]
-}
-
-# The runtime reads this secret only; nothing can add versions but Andy.
-resource "google_secret_manager_secret_iam_member" "runtime_reads_claude_subscription_token" {
-  secret_id = google_secret_manager_secret.claude_subscription_token.id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.runtime.email}"
-}
-
 # ── Agent token for managed repos (AI-565, ADR-0212) ────────────────────────────
 # The container for Andy's `claude setup-token` token only: he adds its version by hand (runbook
 # github-app.md §11), so the token never passes through Terraform, state or the repo. The sync
 # job reads a version only when a managed repo needs it and writes it, sealed, as that repo's
-# CLAUDE_CODE_OAUTH_TOKEN secrets. Separate from `claude-subscription-token` (chat, ADR-0185) so
-# each can be rotated or revoked alone.
+# CLAUDE_CODE_OAUTH_TOKEN secrets.
 
 resource "google_secret_manager_secret" "claude_code_oauth_token" {
   secret_id = "claude-code-oauth-token"
@@ -788,34 +764,35 @@ resource "google_service_account_iam_member" "runtime_acts_as_invoker" {
   member             = "serviceAccount:${google_service_account.runtime.email}"
 }
 
-# ── Weekly model scout (AI-268: M10.17: Weekly model scout job) ──────────────
-# Once a week Cloud Scheduler POSTs /jobs/model-scout with an OIDC token for this account; the
-# API checks the token's email and audience. The job fetches OpenRouter's public models list
-# (no key, no spend) and records at most one pending tier change. The account has no roles:
-# it only proves "this call came from our scheduler".
-resource "google_service_account" "scout_scheduler" {
-  account_id   = "scout-scheduler"
-  display_name = "Cloud Scheduler invoker (weekly model scout)"
+# ── Weekly model refresh (AI-477, ADR-0273) ─────────────────────────────────
+# Once a week Cloud Scheduler POSTs /jobs/model-refresh with an OIDC token for this account; the
+# API checks the token's email and audience. The job lists Anthropic's models with the Claude API
+# key (free) and moves each model alias to its family's newest version. The account has no roles:
+# it only proves "this call came from our scheduler". It replaces the model check's job, which
+# used to carry the refresh (ADR-0273).
+resource "google_service_account" "model_refresh_scheduler" {
+  account_id   = "model-refresh-scheduler"
+  display_name = "Cloud Scheduler invoker (weekly model refresh)"
 }
 
-resource "google_cloud_scheduler_job" "model_scout" {
-  name             = "model-scout-weekly"
-  description      = "Weekly model scout: one pending tier change or none (AI-268)"
+resource "google_cloud_scheduler_job" "model_refresh" {
+  name             = "model-refresh-weekly"
+  description      = "Weekly model refresh: move Claude model aliases to the newest versions (AI-477)"
   region           = var.region
   schedule         = "0 6 * * 1" # Mondays 06:00 UTC
   time_zone        = "Etc/UTC"
   attempt_deadline = "120s"
 
-  # One retry: the API is a no-op for the rest of the ISO week once it has proposed.
+  # One retry: a second refresh in the same week finds nothing new to move.
   retry_config {
     retry_count = 1
   }
 
   http_target {
     http_method = "POST"
-    uri         = "${local.public_url}/jobs/model-scout"
+    uri         = "${local.public_url}/jobs/model-refresh"
     oidc_token {
-      service_account_email = google_service_account.scout_scheduler.email
+      service_account_email = google_service_account.model_refresh_scheduler.email
       audience              = local.public_url
     }
   }

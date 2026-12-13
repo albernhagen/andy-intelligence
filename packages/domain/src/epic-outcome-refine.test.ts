@@ -17,6 +17,7 @@ const output = (over: Partial<RefineOutput> = {}): RefineOutput => ({
   touches: [],
   body: null,
   acceptanceCriteria: [],
+  postDeployCriteria: null,
   epicOutcome: "Andy sees every milestone at a glance.",
   outcome: "ready",
   reason: null,

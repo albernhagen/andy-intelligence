@@ -29,6 +29,7 @@ const confirmed = (id: string, p: ModelPrice): CatalogModel => ({
   price: p,
   provisional: false,
   priceFrom: null,
+  eval: null,
   addedAt: SEEDED_AT,
 });
 
@@ -144,6 +145,7 @@ export function refreshCatalog(
         price: { ...from.price },
         provisional: true,
         priceFrom: current,
+        eval: null,
         addedAt: at.toISOString(),
       };
       models[best.id] = target;

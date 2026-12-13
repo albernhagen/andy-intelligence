@@ -28,16 +28,34 @@ export const SCREENS: Screen[] = [
     ready: "Dropping a card opens the ticket",
   },
   { route: "/all/board", name: "all-board", url: "/all/board", ready: "A board shows one project" },
-  { route: "/all/work", name: "all-work", url: "/all/work", ready: "Story side panel" },
-  { route: "/all/roadmap", name: "all-roadmap", url: "/all/roadmap", ready: "M2: Backups" },
+  // AI-775: Product and Architecture under All projects ask for a project, as the board does.
+  {
+    route: "/all/product",
+    name: "all-product",
+    url: "/all/product",
+    ready: "The Product page shows one project",
+  },
+  {
+    route: "/all/architecture",
+    name: "all-architecture",
+    url: "/all/architecture",
+    ready: "The Architecture page shows one project",
+  },
+  { route: "/all/board/list", name: "all-work", url: "/all/board/list", ready: "Story side panel" },
+  { route: "/all/board/plan", name: "all-roadmap", url: "/all/board/plan", ready: "M2: Backups" },
   // AI-584: projects × review types; OPS has two runs, AI none.
   {
-    route: "/all/reviews",
+    route: "/all/insights",
     name: "all-reviews",
-    url: "/all/reviews",
+    url: "/all/insights",
     ready: "No recurring review yet",
   },
-  { route: "/all/dashboards", name: "all-dashboards", url: "/all/dashboards", ready: "Dashboards" },
+  {
+    route: "/all/insights/metrics",
+    name: "all-dashboards",
+    url: "/all/insights/metrics",
+    ready: "Metrics",
+  },
   // Opens the current project's settings (the first project in a fresh browser).
   {
     route: "/projects",
@@ -62,13 +80,23 @@ export const SCREENS: Screen[] = [
     ready: "Rotate the deploy key",
     dark: true,
   },
-  { route: "/p/$projectId/work", name: "work", url: "/p/ai/work", ready: "Story side panel" },
-  { route: "/p/$projectId/roadmap", name: "roadmap", url: "/p/ops/roadmap", ready: "M2: Backups" },
+  {
+    route: "/p/$projectId/board/list",
+    name: "work",
+    url: "/p/ai/board/list",
+    ready: "Story side panel",
+  },
+  {
+    route: "/p/$projectId/board/plan",
+    name: "roadmap",
+    url: "/p/ops/board/plan",
+    ready: "M2: Backups",
+  },
   // AI-584: OPS's reviews: security with an open risk, a stale architecture run, two never run.
   {
-    route: "/p/$projectId/reviews",
+    route: "/p/$projectId/insights",
     name: "reviews",
-    url: "/p/ops/reviews",
+    url: "/p/ops/insights",
     ready: "Restore job can read every bucket",
     dark: true,
   },
@@ -95,26 +123,20 @@ export const SCREENS: Screen[] = [
     ready: "Start from your notes",
     dark: true,
   },
-  {
-    route: "/p/$projectId/whats-new",
-    name: "whats-new",
-    url: "/p/ops/whats-new",
-    ready: "Backups now land in a second region",
-  },
   // AI-189: M6.10: listings served (coverage.spec.ts) as the fake has no GitHub; the newest prod
   // deployment opened to its release notes.
   {
-    route: "/p/$projectId/releases",
+    route: "/p/$projectId/insights/releases",
     name: "releases",
-    url: "/p/ai/releases",
+    url: "/p/ai/insights/releases",
     ready: "Promote and rollback from the Releases page",
     dark: true,
   },
   // AI-484: served (brief-fixtures.ts) as the fake has no GitHub.
   {
-    route: "/p/$projectId/brief",
+    route: "/p/$projectId/product/brief",
     name: "brief",
-    url: "/p/ai/brief",
+    url: "/p/ai/product/brief",
     ready: "Agents build to green PRs",
   },
   // AI-739: served (doc-page-fixtures.ts) as the fake has no GitHub.
@@ -132,9 +154,9 @@ export const SCREENS: Screen[] = [
     ready: "domain rules sit behind ports",
   },
   {
-    route: "/p/$projectId/dashboards",
+    route: "/p/$projectId/insights/metrics",
     name: "dashboards",
-    url: "/p/ai/dashboards",
+    url: "/p/ai/insights/metrics",
     ready: "18 deployments",
   },
   {

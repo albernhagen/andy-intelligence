@@ -39,14 +39,16 @@ describe("suggestedMergeMode and effectiveMergeMode", () => {
   });
 
   it("GivenAStoredMode_WhenInForce_ThenItIsThatMode", () => {
-    expect(effectiveMergeMode(project({ mergeMode: "epic", autoMerge: "all" }))).toBe("epic");
+    expect(effectiveMergeMode(project({ mergeMode: "low-risk", autoMerge: "all" }))).toBe(
+      "low-risk",
+    );
   });
 
   it("GivenEveryMode_WhenListed_ThenEachHasItsLineAndManualIsStrictest", () => {
     expect(MERGE_MODE_ORDER[0]).toBe("manual");
     for (const m of MERGE_MODE_ORDER) expect(MERGE_MODE_TEXT[m].length).toBeGreaterThan(10);
     expect(isLooser("all-clean", "low-risk")).toBe(true);
-    expect(isLooser("epic", "low-risk")).toBe(false);
+    expect(isLooser("manual", "low-risk")).toBe(false);
     expect(isLooser("manual", "manual")).toBe(false);
   });
 });
@@ -64,13 +66,15 @@ describe("effectiveTicketMergeMode", () => {
   });
 
   it("GivenNoOverride_WhenRead_ThenItIsTheProjectsMode", () => {
-    expect(effectiveTicketMergeMode(project({ mergeMode: "epic" }), undefined)).toBe("epic");
+    expect(effectiveTicketMergeMode(project({ mergeMode: "low-risk" }), undefined)).toBe(
+      "low-risk",
+    );
   });
 });
 
 describe("requireOverrideNotLooser and requireTightening", () => {
   it("GivenALowRiskProject_WhenAnOverrideIsStricterOrEqual_ThenItIsAllowed", () => {
-    for (const m of ["manual", "epic", "low-risk"] as const)
+    for (const m of ["manual", "low-risk"] as const)
       expect(() => requireOverrideNotLooser(m, project({ mergeMode: "low-risk" }))).not.toThrow();
   });
 
@@ -121,11 +125,11 @@ describe("merge mode in the services", () => {
     await tracker.updateProject("ops", { mergeMode: "low-risk" });
     const projects = new ProjectService(tracker, null);
     const by = { actor: "user:andy" as const, email: "andy@example.com" };
-    expect((await projects.tightenMergeMode("ops", "epic", by)).mergeMode).toBe("epic");
+    expect((await projects.tightenMergeMode("ops", "manual", by)).mergeMode).toBe("manual");
     await expect(projects.tightenMergeMode("ops", "all-clean", by)).rejects.toMatchObject({
       message: expect.stringContaining("looser"),
       details: [expect.stringContaining("project settings page")],
     });
-    expect((await tracker.getProject("ops"))?.mergeMode).toBe("epic");
+    expect((await tracker.getProject("ops"))?.mergeMode).toBe("manual");
   });
 });

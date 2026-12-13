@@ -7,6 +7,7 @@ import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MilestonePageLink } from "@/components/MilestoneControls";
 import { PageHeader } from "@/components/PageHeader";
+import { ViewTabs } from "@/components/ViewTabs";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { MilestoneNextStep } from "@/components/MilestoneNextStep";
@@ -66,23 +67,13 @@ export function RoadmapPage() {
   return (
     <section>
       <PageHeader
-        title="Roadmap"
+        title="Board"
         actions={
-          <div className="flex items-center gap-3">
-            {/* AI-484: the brief the milestones were planned from, viewed and edited. */}
-            {projectId && (
-              <Link
-                to="/p/$projectId/brief"
-                params={{ projectId }}
-                className="inline-flex items-center text-sm text-muted-foreground underline-offset-2 hover:underline max-sm:min-h-11"
-              >
-                Brief
-              </Link>
-            )}
-            <Segmented label="Show milestones" value={show} options={SHOW} onChange={setShow} />
-          </div>
+          <Segmented label="Show milestones" value={show} options={SHOW} onChange={setShow} />
         }
-      />
+      >
+        <ViewTabs under="board" />
+      </PageHeader>
       <div className="space-y-6">
         {roadmap.isPending && <ListSkeleton />}
         {showsError(roadmap) && (

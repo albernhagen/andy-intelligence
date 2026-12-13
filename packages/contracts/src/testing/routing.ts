@@ -25,14 +25,13 @@ export function routingConfigStoreContract(
       clock = new Date("2026-11-21T10:00:00.000Z");
       return make(() => clock);
     };
-    const { scope, projectId, providers, tiers, steps, modes, sizeTiers } = DEFAULT_ROUTING;
+    const { scope, projectId, providers, tiers, groups, sizeTiers } = DEFAULT_ROUTING;
     const defaults: RoutingConfigInput = {
       scope,
       projectId,
       providers,
       tiers,
-      steps,
-      modes,
+      groups,
       sizeTiers,
     };
     const global = (): RoutingConfigInput => structuredClone(defaults);
@@ -52,11 +51,7 @@ export function routingConfigStoreContract(
     it("GivenNothingStored_WhenGlobalIsPutWithNull_ThenItIsStoredAndStamped", async () => {
       const store = await fresh();
       const edited = global();
-      edited.providers["google-sub"] = {
-        ...edited.providers["google-sub"],
-        enabled: true,
-        dailyTaskLimit: 15,
-      };
+      edited.providers["claude-api"] = { ...edited.providers["claude-api"], enabled: true };
       const saved = await store.put(edited, null);
       expect(saved).toEqual({ ...edited, updatedAt: clock.toISOString() });
       expect(await store.getGlobal()).toEqual(saved);
@@ -67,7 +62,7 @@ export function routingConfigStoreContract(
       const first = await store.put(global(), null);
       clock = new Date(clock.getTime() + 60_000);
       const second = await store.put(
-        { ...global(), steps: { ...global().steps, refine: "strong" } },
+        { ...global(), groups: { ...global().groups, planning: "fast" } },
         first.updatedAt,
       );
 
@@ -123,8 +118,14 @@ export function routingConfigStoreContract(
       const store = await fresh();
       const base = await store.put(global(), null);
       const results = await Promise.allSettled([
-        store.put({ ...global(), steps: { ...global().steps, review: "strong" } }, base.updatedAt),
-        store.put({ ...global(), steps: { ...global().steps, review: "cheap" } }, base.updatedAt),
+        store.put(
+          { ...global(), groups: { ...global().groups, reviewing: "fast" } },
+          base.updatedAt,
+        ),
+        store.put(
+          { ...global(), groups: { ...global().groups, reviewing: "cheap" } },
+          base.updatedAt,
+        ),
       ]);
       expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
       const lost = results.find((r) => r.status === "rejected");

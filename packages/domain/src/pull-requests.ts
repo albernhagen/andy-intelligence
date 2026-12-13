@@ -9,6 +9,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import type { PullRequestTarget } from "./stages";
+import { syncFlagFor } from "./sync-flags";
 import type { TicketService } from "./tickets";
 import { VERIFYING_SWITCH, skipsVerifying, verifiesMerges } from "./verifying";
 
@@ -85,7 +86,7 @@ export interface PullRequestTicketResult {
   flagged?: boolean;
   /**
    * Needs-you cleared: this PR, whose close had set it, is open again, or it merged and the flag
-   * said it couldn't (AI-578).
+   * said it couldn't (AI-578) or that it conflicts with main (AI-786).
    */
   unflagged?: boolean;
   /** ADR numbers the ticket held that this merge or close released (AI-384). */
@@ -160,9 +161,12 @@ export class PullRequestTickets {
         // Done, or Verifying for a deploying project once the switch is on (ADR-0114).
         const moves = await follow(await this.mergeTarget(event.repo, pr.number, project));
         if (!pr.intoDefaultBranch) return { ...base, moves };
-        // AI-578: a "couldn't merge" flag about this PR is stale once it merged.
+        // AI-578: a "couldn't merge" flag about this PR is stale once it merged; so is a
+        // "conflicts with main" one (AI-786).
         const now = await this.tracker.getTicket(ticket.projectId, ticket.id);
-        if (!now || !mergeFailedFor(now, pr.number)) return { ...base, moves };
+        if (!now || !(mergeFailedFor(now, pr.number) || syncFlagFor(now, pr.number))) {
+          return { ...base, moves };
+        }
         const after = await this.tickets.unflag(ticket.projectId, ticket.id, "system");
         return { ...base, moves, unflagged: !after.needsAttention };
       }

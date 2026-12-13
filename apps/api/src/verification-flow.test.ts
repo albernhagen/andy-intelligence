@@ -38,6 +38,13 @@ async function setup() {
     },
     "andy",
   );
+  // ADR-0270: refine judged the criterion visible without sign-in, so the post-deploy check runs.
+  await t.tracker.updateTicket(
+    project.id,
+    ticket.id,
+    { fields: { postDeployCriteria: ticket.acceptanceCriteria } },
+    "andy",
+  );
   for (const to of ["ready", "in_progress", "ready_for_review", "verifying"] as const) {
     await t.tracker.updateTicket(
       project.id,

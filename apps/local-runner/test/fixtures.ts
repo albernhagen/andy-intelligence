@@ -25,8 +25,6 @@ const PLATFORM_FILES = [
   "platform/executor/profile.json",
   "platform/procedures/refine.md",
   "platform/procedures/refine.schema.json",
-  "platform/procedures/plan.md",
-  "platform/procedures/plan.schema.json",
   "scripts/executor-publish.mjs",
   "platform/procedures/build.md",
   "platform/procedures/build.schema.json",

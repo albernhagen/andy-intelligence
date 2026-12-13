@@ -122,7 +122,7 @@ function SummaryBody({ projectId, summary }: { projectId: string; summary: Syste
               <li key={`${r.runId}-${r.findingId}`}>
                 <Badge variant={SEVERITY[r.severity]}>{r.severity}</Badge>{" "}
                 <Link
-                  to="/p/$projectId/reviews"
+                  to="/p/$projectId/insights"
                   params={{ projectId }}
                   hash={r.href.split("#")[1] ?? ""}
                   className="underline underline-offset-2"

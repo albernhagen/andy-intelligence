@@ -11,7 +11,7 @@ import { expectShellLoaded } from "./shell";
 
 test.describe("desktop", () => {
   test("project reviews: each type's state, findings and a never-run type", async ({ page }) => {
-    await page.goto("/p/ops/reviews");
+    await page.goto("/p/ops/insights");
     const security = page.getByRole("region", { name: "Security" });
     await expect(security).toContainText("Concerns");
     await expect(security).toContainText("3 days ago");
@@ -45,16 +45,16 @@ test.describe("desktop", () => {
     const design = page.getByRole("region", { name: "Design" });
     await expect(design).toContainText("No recurring review yet");
     await expectShellLoaded(page);
-    // The sidebar links the page.
+    // The sidebar marks Insights; the page is its State view (AI-775).
     await expect(
-      page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reviews" }),
+      page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Insights" }),
     ).toHaveAttribute("aria-current", "page");
   });
 
   test("project reviews: the weekly summary leads, risks link to their findings", async ({
     page,
   }) => {
-    await page.goto("/p/ops/reviews");
+    await page.goto("/p/ops/insights");
     const summary = page.getByRole("region", { name: "State of the system" });
     await expect(summary).toContainText("Watch");
     await expect(summary).toContainText("Week of 2026-11-02");
@@ -63,13 +63,13 @@ test.describe("desktop", () => {
     const risk = summary
       .getByRole("list", { name: "Top risks" })
       .getByRole("link", { name: "Restore job can read every bucket" });
-    await expect(risk).toHaveAttribute("href", "/p/ops/reviews#finding-security-R-OPS-1");
+    await expect(risk).toHaveAttribute("href", "/p/ops/insights#finding-security-R-OPS-1");
     await expect(page.locator("#finding-security-R-OPS-1")).toBeVisible();
     await expect(summary).toContainText("Scope the restore job to its bucket");
     await summary.getByText("Earlier summaries (1)").click();
     await expect(summary).toContainText("Two security risks open, one high.");
 
-    await page.goto("/p/ai/reviews");
+    await page.goto("/p/ai/insights");
     await expect(page.getByRole("region", { name: "State of the system" })).toContainText(
       "No weekly summary yet",
     );
@@ -86,7 +86,7 @@ test.describe("desktop", () => {
         return route.fulfill({ json: { run: {}, ticket: null } });
       },
     );
-    await page.goto("/p/ops/reviews");
+    await page.goto("/p/ops/insights");
     const earlier = page.getByRole("region", { name: "Earlier milestone-end reviews" });
     await expect(earlier).toContainText("1 open");
     const finding = earlier.getByText("Two schedulers start restores", { exact: true });
@@ -111,7 +111,7 @@ test.describe("desktop", () => {
         return route.fulfill({ json: { run: {}, ticket: null } });
       },
     );
-    await page.goto("/p/ops/reviews");
+    await page.goto("/p/ops/insights");
     const security = page.getByRole("region", { name: "Security" });
     await security.getByRole("button", { name: "Create ticket" }).click();
     await expect.poll(() => sent).toEqual({ decision: "ticket" });
@@ -123,7 +123,7 @@ test.describe("desktop", () => {
       sent = route.request().postDataJSON();
       return route.fulfill({ json: { run: {}, ticket: null } });
     });
-    await page.goto("/p/ops/reviews");
+    await page.goto("/p/ops/insights");
     const security = page.getByRole("region", { name: "Security" });
     await security.getByRole("button", { name: "Dismiss…" }).click();
     const dismiss = security.getByRole("button", { name: "Dismiss", exact: true });
@@ -138,7 +138,7 @@ test.describe("desktop", () => {
   test("all reviews: a grid of projects by type, each cell linking to its card", async ({
     page,
   }) => {
-    await page.goto("/all/reviews");
+    await page.goto("/all/insights");
     const grid = page.getByRole("table", { name: "Reviews by project" });
     await expect(grid.getByRole("columnheader")).toHaveText([
       "Project",
@@ -151,7 +151,7 @@ test.describe("desktop", () => {
     const cell = grid.getByRole("link", {
       name: /^OPS Security: Concerns, 3 days ago, 1 open, open findings 2 to 1 over 12 weeks$/,
     });
-    await expect(cell).toHaveAttribute("href", "/p/ops/reviews#review-security");
+    await expect(cell).toHaveAttribute("href", "/p/ops/insights#review-security");
     // AI-592: a sparkline of open findings where the type has two runs.
     await expect(cell.locator("[data-sparkline]")).toHaveAttribute(
       "aria-label",
@@ -166,7 +166,7 @@ test.describe("desktop", () => {
     // AI-593: each project's latest weekly summary health links to the summary.
     const summary = grid.getByRole("link", { name: /^OPS summary, week of 2026-11-02/ });
     await expect(summary).toContainText("Watch");
-    await expect(summary).toHaveAttribute("href", "/p/ops/reviews#summary");
+    await expect(summary).toHaveAttribute("href", "/p/ops/insights#summary");
     await expect(grid.locator('[data-cell="AI-summary"]')).toHaveText("No summary yet");
     await expectShellLoaded(page);
   });
@@ -176,7 +176,7 @@ test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   test("phone project reviews fit and keep touch targets", async ({ page }) => {
-    await page.goto("/p/ops/reviews");
+    await page.goto("/p/ops/insights");
     await expect(
       page.getByRole("region", { name: "Security" }).getByText("Restore job can read every bucket"),
     ).toBeVisible();

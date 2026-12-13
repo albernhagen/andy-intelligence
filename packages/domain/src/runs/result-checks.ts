@@ -1,7 +1,5 @@
 // Part of the run service (AI-727: split from runs.ts). Checks on a build, sync or fix run's reported result, and the comments they post.
 import {
-  PACKAGE_LIMITS,
-  PlanPackages,
   FixOutput,
   type FixRunRecord,
   SYNC_STOP_OUTCOMES,
@@ -9,69 +7,8 @@ import {
   type Run,
   type RunHandle,
   type SyncRunRecord,
-  type Ticket,
 } from "@andy/contracts";
-import type { PlanState } from "../plans";
-import { DomainError } from "../errors";
 import type { RunResult } from "./shared";
-
-/**
- * What a build start runs, from the plan policy and the ticket's plan (ADR-0050). An approved,
- * fresh plan goes into the build's prompt whatever the policy. A plan awaiting Andy (or still
- * running) blocks the build. Otherwise, when the policy needs a plan, a plan run goes first;
- * an automatic retry of a build never turns into a plan run, it stops instead.
- */
-export function buildGate(
-  required: boolean,
-  plan: PlanState,
-  ticket: Pick<Ticket, "key">,
-  retryOf?: Run,
-): { step: "build" | "plan"; approved: Run | null } {
-  if (plan.kind === "approved") return { step: "build", approved: plan.run };
-  if (plan.kind === "awaiting" || plan.kind === "planning") {
-    throw new DomainError("not_buildable", `${ticket.key}'s plan awaits Andy's decision`, [
-      "approve or reject it in the ticket's Activity (or MCP approve_plan / reject_plan)",
-    ]);
-  }
-  if (!required) return { step: "build", approved: null };
-  if (retryOf) {
-    throw new DomainError("not_buildable", `${ticket.key}'s approved plan is no longer valid`, [
-      "start the build again: a new plan task goes first",
-    ]);
-  }
-  return { step: "plan", approved: null };
-}
-
-/**
- * AI-386: refuses a build whose approved plan's packages can't be installed: over the cap (a
- * plan stored before a cap change), or on the local runner, which has no trusted install step.
- */
-export function checkPlanPackages(
-  ticket: Pick<Ticket, "key">,
-  approved: Run | null,
-  local: boolean,
-): void {
-  const packages = approved?.plan?.packages ?? [];
-  if (packages.length === 0) return;
-  const parsed = PlanPackages.safeParse(packages);
-  if (!parsed.success) {
-    throw new DomainError(
-      "not_buildable",
-      `${ticket.key}'s plan names packages the build can't install`,
-      [
-        issuesOf(parsed.error),
-        `limit: ${PACKAGE_LIMITS.maxPackages} per ticket; reject the plan with a reason`,
-      ],
-    );
-  }
-  if (local) {
-    throw new DomainError(
-      "not_buildable",
-      `${ticket.key}'s plan names packages, and the local runner can't install them`,
-      ["run this build on GitHub Actions (set its Runs on to GitHub Actions)"],
-    );
-  }
-}
 
 /** Up to five schema issues, one line. */
 export function issuesOf(error: {
@@ -153,6 +90,29 @@ export function checkFix(
   }
   const out = parsed.data;
   const record: FixRunRecord = { ...base, outcome: out.outcome, reason: out.reason.trim() || null };
+  // AI-831: an answer pushes nothing; the publish job posted the replies (it fails the run if not).
+  if (out.outcome === "answered") {
+    // Only a run the control plane marked answerable may answer: no failed CI check, no blocker
+    // or security finding (ADR-0293). The agent's own word doesn't decide it.
+    if (!base.answerable) {
+      return {
+        record: { ...record, outcome: null },
+        summary: out.summary,
+        error:
+          "It answered findings that need a fix (a failed CI check, a blocker or a security finding); nothing was pushed.",
+      };
+    }
+    const answers = out.replies.filter((r) => r.answer === "not_a_problem");
+    if (answers.length === 0 || answers.length !== out.replies.length) {
+      return {
+        record: { ...record, outcome: null },
+        summary: out.summary,
+        error:
+          "It said it answered the review findings but gave no answers, or also claimed fixes.",
+      };
+    }
+    return { record, summary: out.summary, error: null };
+  }
   if (out.outcome !== "fixed") return { record, summary: out.summary, error: null };
   const pushed =
     result.branch === base.branch && /^[0-9a-f]{40}$/.test(result.headSha ?? "")
@@ -181,6 +141,9 @@ export function fixComment(
   const detail = summary ? `\n\n${summary}` : "";
   if (status === "succeeded" && fixed.outcome === "fixed" && fixed.pushedSha) {
     return `Pushed a fix for ${checks} to ${pr} (${fixed.pushedSha.slice(0, 7)}); its checks and reviews rerun on the new head.${detail}`;
+  }
+  if (status === "succeeded" && fixed.outcome === "answered") {
+    return `Answered the review findings on ${pr} in a comment; nothing was pushed. The failed reviews run again on this head to read the answers.${detail}`;
   }
   if (status === "succeeded" && fixed.outcome === "not_fixed") {
     return `Needs you: the fix task couldn't fix ${checks} on ${pr}.${fixed.reason ? ` ${fixed.reason}` : ""} Nothing was pushed; no fix task runs on this head again.${detail}`;
@@ -218,7 +181,7 @@ export function syncComment(
       return `${pr} already contained main; the update-from-main task did nothing.`;
     case "conflict_unresolved":
     case "checks_failed":
-      return `Needs you: the update-from-main task couldn't bring ${pr} up to date with main (${synced.outcome === "conflict_unresolved" ? "a conflict it couldn't resolve" : "the project's checks failed after the merge"})${files ? `. Files: ${files}${more}` : ""}.${synced.reason ? ` ${synced.reason}` : ""} Nothing was pushed; no update from main runs on this head again. Merge main into the branch by hand (runbook agent-runs.md).${detail}`;
+      return `Needs you: the update-from-main task couldn't bring ${pr} up to date with main (${synced.outcome === "conflict_unresolved" ? "a conflict it couldn't resolve" : "the project's checks failed after the merge"})${files ? `. Files: ${files}${more}` : ""}.${synced.reason ? ` ${synced.reason}` : ""} Nothing was pushed. A stopped head gets one more update from main after 24 hours if it still conflicts, and never more. Merge main into the branch by hand (runbook agent-runs.md).${detail}`;
     default:
       return `The update-from-main task of ${pr} failed.${error ? ` ${error}` : ""} Nothing was pushed (${run.id}).${detail}`;
   }

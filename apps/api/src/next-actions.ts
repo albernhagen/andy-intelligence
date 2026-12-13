@@ -17,6 +17,7 @@ import {
   type BriefService,
   type MergeHoldReader,
   type ProjectPlanService,
+  type ProjectReadCache,
   type RoadmapLike,
   type RoadmapReader,
   type SetupFacts,
@@ -69,9 +70,23 @@ export class NextActionsReader {
      * the project's flagged tickets (tests).
      */
     private readonly waiting: WaitingSources | null = null,
+    /**
+     * AI-815: the answer kept per caller on the all-projects counter, which every project
+     * write and every web write moves, a minute at most (merge holds come from GitHub), so a
+     * repeat read with nothing changed reads one document; a first read was up to 2,800.
+     * Null: every read loads.
+     */
+    private readonly cache: Pick<ProjectReadCache, "allProjects"> | null = null,
   ) {}
 
-  async read(projectId: string, actor: EventActor): Promise<NextActions> {
+  read(projectId: string, actor: EventActor): Promise<NextActions> {
+    const load = () => this.load(projectId, actor);
+    return this.cache
+      ? this.cache.allProjects(`next-actions\u0000${projectId}\u0000${actor}`, load)
+      : load();
+  }
+
+  private async load(projectId: string, actor: EventActor): Promise<NextActions> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     const [tickets, roadmap, holds] = await Promise.all([

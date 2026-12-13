@@ -69,11 +69,6 @@ export const PARITY: readonly ParityEntry[] = [
     note: "Only the web route carries Andy's approval, which waives what the merge mode keeps for him (ADR-0157); merge_pr follows the mode, since coordinator sessions call it with Andy's MCP grant.",
   },
   {
-    action: "Approve or reject an agent's plan",
-    routes: [`POST ${T}/runs/:runId/plan-decision`],
-    tools: ["approve_plan", "reject_plan"],
-  },
-  {
     action: "Architecture foundation: read what the repo has, open the PR (AI-494)",
     routes: [`GET ${P}/architecture`, `POST ${P}/architecture`],
     tools: ["architecture_status", "seed_architecture"],
@@ -82,6 +77,22 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Product and architecture sections: read a page (AI-738)",
     routes: [`GET ${P}/sections/:page`],
     tools: ["read_sections"],
+  },
+  {
+    action:
+      "Product and architecture sections: edit in place, list, discard, send as a docs PR (AI-740)",
+    routes: [
+      `GET ${P}/section-changes`,
+      `PUT ${P}/section-changes/:sectionId`,
+      `DELETE ${P}/section-changes/:sectionId`,
+      `POST ${P}/section-changes/send`,
+    ],
+    tools: [
+      "list_section_changes",
+      "edit_section",
+      "discard_section_change",
+      "send_section_changes",
+    ],
   },
   {
     action: "Project plan: submit, read, decide",
@@ -204,6 +215,13 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
+      "Task evals (AI-700): the latest eval runs with each case's result; start a run of the eval cases",
+    routes: ["GET /api/task-evals", "POST /api/task-evals"],
+    tools: ["task_evals", "start_task_evals"],
+    note: "One service (`TaskEvalService`), same caps and refusals.",
+  },
+  {
+    action:
       "Ticket: refine it in a chat with Claude, read the chat, start over, apply its proposal to the ticket (AI-436)",
     routes: [
       `POST ${T}/refine-chat`,
@@ -240,7 +258,7 @@ export const PARITY: readonly ParityEntry[] = [
   {
     action: "Ticket: move, rank, Up next, cancel, archive",
     routes: [`POST ${T}/stage`, `POST ${T}/up-next`, `POST ${T}/cancel`, `POST ${T}/archive`],
-    tools: ["move_ticket", "reorder_ticket", "cancel_ticket", "archive_ticket"],
+    tools: ["move_ticket", "set_up_next", "reorder_ticket", "cancel_ticket", "archive_ticket"],
   },
   {
     action: "Assumptions: accept, promote",
@@ -276,20 +294,16 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["status"],
   },
   {
-    action: "Night launch, its status, stop",
-    routes: [`GET ${T}/night`, `POST ${T}/night`, `POST ${T}/night/stop`],
-    tools: ["night_status", "launch_night", "stop_night"],
-  },
-  {
     action: "In flight; work across projects; digest",
     routes: [`GET ${P}/in-flight`, "GET /api/work", "GET /api/now", `GET ${P}/digest`],
     tools: ["list_in_flight", "list_work", "now", "digest"],
-    note: "AI-342 removed the board's In flight box (the cards and the Agents chip carry it); the web reads in-flight for the ticket status line, and a build's panel shows its branch and touches. AI-341 folded the Digest screen into What's new: it reads the digest for its Summary and Exceptions blocks (24 hours); MCP digest is unchanged. AI-545: the inbox's Now strip reads GET /api/now (MCP now): running, stuck, shipped today.",
+    note: "AI-342 removed the board's In flight box (the cards and the Agents chip carry it); the web reads in-flight for the ticket status line, and a build's panel shows its branch and touches. AI-341 folded the Digest screen into What's new; AI-775 removed What's new (its URL opens Insights), so the web no longer reads the digest; MCP digest is unchanged. AI-545: the inbox's Now strip reads GET /api/now (MCP now): running, stuck, shipped today.",
   },
   {
     action: "Retry the digest summary after it failed (AI-323)",
     routes: [`POST ${P}/digest/summary/retry`],
     tools: ["retry_digest_summary"],
+    note: "AI-775 removed What's new, the summary's only web home, so the web neither starts nor retries it; MCP digest and retry_digest_summary still do. AI-784 replaces it with What changed (no model call) and retires or rehomes this summary.",
   },
   {
     action: "Dashboards; DORA metrics",
@@ -325,7 +339,6 @@ export const PARITY: readonly ParityEntry[] = [
       "mergeMode",
       "milestonesInOrder",
       "paused",
-      "planApproval",
       "runsAtOnce",
       "spendCaps",
     ],
@@ -453,7 +466,7 @@ export const PARITY: readonly ParityEntry[] = [
       "list_routing_changes",
       "revert_routing_change",
     ],
-    settings: ["tierRoutes", "providerRouting", "stepTier", "sizeTier", "stepMode"],
+    settings: ["tierRoutes", "providerRouting", "groupTier", "sizeTier"],
   },
   {
     action: "Who am I",
@@ -594,7 +607,7 @@ export const WEB_ONLY_ALLOWED: ReadonlySet<string> = new Set([
  * effort: the allow-list stays the main control, and review checks a name added to it.
  */
 export const CLAUDE_AREA_ROUTE =
-  /\/(tickets?|questions?|needs-you|plans?|plan-[a-z-]+|project-plans|milestones?|runs?|agent-tasks?|epics?|ideate|night|roadmap)(\/|$)/;
+  /\/(tickets?|questions?|needs-you|plans?|plan-[a-z-]+|project-plans|milestones?|runs?|agent-tasks?|epics?|ideate|roadmap)(\/|$)/;
 
 /** What breaks the ADR-0148 rule: web-only actions off the allow-list or in a Claude area. */
 export function webOnlyViolations(

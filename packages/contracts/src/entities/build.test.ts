@@ -7,7 +7,6 @@ import {
   BuildPlan,
   BuildReleaseNote,
   BuildSelfReview,
-  PlanOutput,
 } from "./index";
 import { PACKAGE_LIMITS, PlanPackage } from "./packages";
 
@@ -136,31 +135,5 @@ describe("BuildOutput", () => {
 
   it("GivenAnUnknownField_WhenParsed_ThenItIsRejected", () => {
     expect(BuildOutput.safeParse({ ...validBuildOutput, merge: true }).success).toBe(false);
-  });
-});
-
-describe("PlanOutput", () => {
-  // The plan run's schema (`plan.schema.json`) shares the build plan's shape and caps.
-  const planSchemaText = readFileSync(
-    new URL("../../../../platform/procedures/plan.schema.json", import.meta.url),
-    "utf8",
-  );
-  const planSchema = JSON.parse(planSchemaText);
-
-  it("GivenThePlanSchemaFile_WhenComparedWithTheBuildSchema_ThenThePlanMatches", () => {
-    // Same shape and caps; only the description differs.
-    expect({ ...planSchema.properties.plan, description: null }).toEqual({
-      ...plan,
-      description: null,
-    });
-    expect(planSchema.properties.summary.maxLength).toBe(BUILD_LIMITS.summary);
-    expect([...planSchema.required].sort()).toEqual(Object.keys(PlanOutput.shape).sort());
-    expect(planSchemaText).not.toContain("'");
-  });
-
-  it("GivenAValidPlan_WhenParsed_ThenItIsAcceptedAndExtraFieldsAreNot", () => {
-    const valid = { summary: "Adds the board.", plan: validBuildOutput.plan };
-    expect(PlanOutput.parse(valid)).toEqual(valid);
-    expect(PlanOutput.safeParse({ ...valid, verification: [] }).success).toBe(false);
   });
 });

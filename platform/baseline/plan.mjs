@@ -3,7 +3,9 @@
 // skipped. The registration PR never overwrites a file and never changes GitHub settings; it
 // writes missing workflows and agent settings when the App's installation accepted `workflows`
 // (AI-563, `holdWorkflows: false`), and holds them otherwise. An update PR (ADR-0202) also passes
-// `holdWorkflows: false` and overwrites differing platform-owned files.
+// `holdWorkflows: false` and overwrites differing platform-owned files. Project extension files
+// (AI-772: `EXTENSIONS`) are never written; a project step that reuses a platform name stops it.
+import { checkExtensions, EXTENSIONS } from "./extensions.mjs";
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -32,7 +34,8 @@ const sameManaged = (want, have, source) =>
 /**
  * Plans the platform files PR. `rendered` is `renderFiles(...)`; `target` maps each path the plan
  * asks about to the repo's text or null (missing). Returns { files, applied, differs, skipped,
- * held }: files to commit ({ path, content }), and report entries ({ path, note }).
+ * held }: files to commit ({ path, content }), and report entries ({ path, note }). Throws when
+ * a project extension file reuses a platform job or hook name (AI-772).
  */
 export function planBaselinePr(
   rendered,
@@ -53,6 +56,11 @@ export function planBaselinePr(
   // AI-585: paths the project turned off or keeps its own version of: never written, never
   // reported. `overrides` is what the record should mirror (null: nothing deviates).
   const left = new Set(skip);
+  // AI-772: a project job or hook with a platform name would replace one of the two: stop.
+  checkExtensions(
+    forRepo(rendered.managed, (p) => read(p) !== null).filter((f) => !left.has(f.path)),
+    read,
+  );
   const files = [];
   const applied = [];
   const differs = [];
@@ -167,6 +175,7 @@ export function pathsToRead(rendered) {
     ...rendered.managed.flatMap((f) => (f.ifRepoHas ? [f.path, f.ifRepoHas] : [f.path])),
     ...rendered.lines.map((f) => f.path),
     ...rendered.seed.map((f) => f.path),
+    ...EXTENSIONS.map((f) => f.path),
     "package.json",
     RECORD_PATH,
   ];

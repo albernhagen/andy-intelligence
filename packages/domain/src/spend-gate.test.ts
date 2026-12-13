@@ -29,7 +29,7 @@ const REPO = {
   url: "https://github.com/albernhagen/andy-intelligence",
 };
 const NOW = new Date("2026-11-21T12:00:00.000Z");
-const PAID: Route = { harness: "opencode", provider: "openrouter", model: "vendor/model-x" };
+const PAID: Route = { harness: "claude-code", provider: "claude-api", model: "claude-sonnet-5-5" };
 // $1 per million input tokens, $2 per million output tokens.
 const PRICED: SpendPrices = async () => ({ priceInPerMTokUsd: 1, priceOutPerMTokUsd: 2 });
 const PER_TASK = DEFAULT_SPEND_CAPS.perTaskMicroUsd;
@@ -53,30 +53,17 @@ describe("spend gate at dispatch", () => {
   let projectId: string;
 
   const service = (gate: SpendGate | null) =>
-    new RunService(
-      tracker,
-      runStore,
-      executor,
-      () => NOW,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      routing,
-      gate,
-    );
+    new RunService(tracker, runStore, executor, () => NOW, null, null, null, null, routing, gate);
   const gate = (
     prices: SpendPrices = PRICED,
     caps?: SpendCapsSource,
     l: SpendLedger = ledger,
   ): SpendGate => new SpendGate(l, prices, caps, () => NOW);
 
-  /** Every tier on the paid route, so a plan task runs on it. */
+  /** Every tier on the paid route, so a build task runs on it. */
   const routePaid = async () => {
-    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
-    providers.openrouter.enabled = true;
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    providers["claude-api"].enabled = true;
     const paidTiers = Object.fromEntries(
       Object.keys(tiers).map((k) => [k, [PAID]]),
     ) as typeof tiers;
@@ -85,8 +72,7 @@ describe("spend gate at dispatch", () => {
       projectId: scope === "global" ? null : projectId,
       providers,
       tiers: paidTiers,
-      steps,
-      modes,
+      groups,
       sizeTiers,
     });
     await routing.put(config("global"), null);
@@ -112,8 +98,8 @@ describe("spend gate at dispatch", () => {
       "andy",
     );
   };
-  /** A plan task (plan approval "all"), so a report needs no pull request. */
-  const startPlan = async (runs: RunService) => {
+  /** A build task on a ready ticket. */
+  const startTicketBuild = async (runs: RunService) => {
     const t = await readyTicket();
     return { ticket: t, run: await runs.start(projectId, t.id, "build") };
   };
@@ -138,7 +124,7 @@ describe("spend gate at dispatch", () => {
     runs.report(run.id, run.executor!, {
       status: "succeeded",
       summary: null,
-      // Not a plan: the result is rejected (failed, flagged, never retried).
+      // Not a build result: it is rejected (failed, flagged, never retried).
       output: { nope: true },
       tokensIn: null,
       tokensOut: null,
@@ -154,7 +140,7 @@ describe("spend gate at dispatch", () => {
     executor = new WorkflowExecutor(new InMemoryCodeHost([REPO]));
     ledger = new InMemorySpendLedger();
     projectId = (await tracker.createProject({ name: "AI", key: "AI", repos: [REPO.fullName] })).id;
-    await tracker.updateProject(projectId, { buildEnabled: true, planApproval: "all" });
+    await tracker.updateProject(projectId, { buildEnabled: true });
   });
 
   describe("subscription routes", () => {
@@ -164,7 +150,7 @@ describe("spend gate at dispatch", () => {
       );
       const start = vi.spyOn(executor, "start");
       const runs = service(gate());
-      const { run } = await startPlan(runs);
+      const { run } = await startTicketBuild(runs);
       expect(run.route.provider).toBe("claude-sub");
       await reportFailed(runs, run, usage({ inputTokens: 10 }));
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
@@ -173,7 +159,7 @@ describe("spend gate at dispatch", () => {
     });
 
     it("GivenNoSpendGate_WhenASubscriptionTaskStarts_ThenItStartsAsBefore", async () => {
-      const { run } = await startPlan(service(null));
+      const { run } = await startTicketBuild(service(null));
       expect(run.status).toBe("queued");
       expect(run.executor).not.toBeNull();
     });
@@ -184,13 +170,13 @@ describe("spend gate at dispatch", () => {
 
     it("GivenAPricedPaidRoute_WhenATaskStarts_ThenItsPerTaskCapIsReservedAndPassedAsItsBudget", async () => {
       const start = vi.spyOn(executor, "start");
-      const { run } = await startPlan(service(gate()));
+      const { run } = await startTicketBuild(service(gate()));
       expect(run.route).toEqual(PAID);
       expect(await ledger.get(run.id)).toMatchObject({
         state: "reserved",
         reservedMicroUsd: PER_TASK,
         projectId,
-        provider: "openrouter",
+        provider: "claude-api",
         model: PAID.model,
       });
       expect(start.mock.calls[0]![0]).toMatchObject({
@@ -201,7 +187,7 @@ describe("spend gate at dispatch", () => {
 
     it("GivenNoSpendGate_WhenAPaidTaskStarts_ThenItIsRefusedAndNeverDispatched", async () => {
       const start = vi.spyOn(executor, "start");
-      await refusal(startPlan(service(null)));
+      await refusal(startTicketBuild(service(null)));
       expect(start).not.toHaveBeenCalled();
       const { active, all } = await onlyRun();
       expect(active).toEqual([]);
@@ -211,7 +197,7 @@ describe("spend gate at dispatch", () => {
 
     it("GivenAModelWithNoPrice_WhenAPaidTaskStarts_ThenItIsRefusedAndNothingIsReserved", async () => {
       const start = vi.spyOn(executor, "start");
-      const err = await refusal(startPlan(service(gate(NO_PRICES))));
+      const err = await refusal(startTicketBuild(service(gate(NO_PRICES))));
       expect(err.message).toContain("no price");
       expect(start).not.toHaveBeenCalled();
       const { all } = await onlyRun();
@@ -221,12 +207,12 @@ describe("spend gate at dispatch", () => {
 
     it("GivenPricesThatCantBeRead_WhenAPaidTaskStarts_ThenItIsRefused", async () => {
       const broken: SpendPrices = () => Promise.reject(new Error("offline"));
-      await refusal(startPlan(service(gate(broken))));
+      await refusal(startTicketBuild(service(gate(broken))));
     });
 
     it("GivenCapsThatCantBeRead_WhenAPaidTaskStarts_ThenItIsRefused", async () => {
       const broken: SpendCapsSource = () => Promise.reject(new Error("offline"));
-      const err = await refusal(startPlan(service(gate(PRICED, broken))));
+      const err = await refusal(startTicketBuild(service(gate(PRICED, broken))));
       expect(err.message).toContain("caps");
     });
 
@@ -235,7 +221,7 @@ describe("spend gate at dispatch", () => {
         global: DEFAULT_SPEND_CAPS,
         project: { dailyMicroUsd: PER_TASK - 1 },
       });
-      const err = await refusal(startPlan(service(gate(PRICED, caps))));
+      const err = await refusal(startTicketBuild(service(gate(PRICED, caps))));
       expect(err.message).toContain("project_daily");
       const { all } = await onlyRun();
       expect(await ledger.get(all[0]!.id)).toBeNull();
@@ -257,7 +243,7 @@ describe("spend gate at dispatch", () => {
             id,
             runId: id,
             projectId: "other",
-            provider: "openrouter",
+            provider: "claude-api",
             model: PAID.model,
             state: "reserved",
             reservedMicroUsd: PER_TASK,
@@ -268,14 +254,14 @@ describe("spend gate at dispatch", () => {
           caps,
         );
       }
-      const err = await refusal(startPlan(service(gate())));
+      const err = await refusal(startTicketBuild(service(gate())));
       expect(err.message).toContain("global_daily");
     });
 
     it("GivenALedgerWhoseTotalsCantBeRead_WhenAPaidTaskStarts_ThenItIsRefused", async () => {
       vi.spyOn(ledger, "totals").mockRejectedValue(new Error("unavailable"));
       const reserve = vi.spyOn(ledger, "reserve");
-      const err = await refusal(startPlan(service(gate())));
+      const err = await refusal(startTicketBuild(service(gate())));
       expect(err.message).toContain("can't be read");
       expect(reserve).not.toHaveBeenCalled();
     });
@@ -288,7 +274,7 @@ describe("spend gate at dispatch", () => {
         throw new Error("deadline exceeded");
       });
       const start = vi.spyOn(executor, "start");
-      await refusal(startPlan(service(gate())));
+      await refusal(startTicketBuild(service(gate())));
       expect(start).not.toHaveBeenCalled();
       const { all } = await onlyRun();
       expect(await ledger.get(all[0]!.id)).toMatchObject({ state: "released" });
@@ -309,7 +295,7 @@ describe("spend gate at dispatch", () => {
 
     it("GivenAReservedTask_WhenItsDispatchFails_ThenItsReservationIsReleased", async () => {
       vi.spyOn(executor, "start").mockRejectedValue(new Error("Actions is down"));
-      const err = await startPlan(service(gate())).catch((e: unknown) => e);
+      const err = await startTicketBuild(service(gate())).catch((e: unknown) => e);
       expect((err as DomainError).code).toBe("dispatch_failed");
       const { all } = await onlyRun();
       expect(await ledger.get(all[0]!.id)).toMatchObject({ state: "released" });
@@ -317,14 +303,14 @@ describe("spend gate at dispatch", () => {
 
     it("GivenAQueuedPaidTask_WhenItsTicketIsCancelled_ThenItsReservationIsReleased", async () => {
       const runs = service(gate());
-      const { run, ticket } = await startPlan(runs);
+      const { run, ticket } = await startTicketBuild(runs);
       await runs.cancelForTicket(projectId, ticket.id);
       expect(await ledger.get(run.id)).toMatchObject({ state: "released" });
     });
 
     it("GivenARunningPaidTask_WhenItsTicketIsCancelled_ThenItsFullReservationIsKept", async () => {
       const runs = service(gate());
-      const { run, ticket } = await startPlan(runs);
+      const { run, ticket } = await startTicketBuild(runs);
       await runs.context(run.id, run.executor!);
       await runs.cancelForTicket(projectId, ticket.id);
       expect(await ledger.get(run.id)).toMatchObject({
@@ -335,19 +321,19 @@ describe("spend gate at dispatch", () => {
 
     it("GivenAReportWithUsage_WhenItArrives_ThenTheEntryIsSettledAtTheActualCost", async () => {
       const runs = service(gate());
-      const { run } = await startPlan(runs);
+      const { run } = await startTicketBuild(runs);
       await runs.context(run.id, run.executor!);
-      // 100,000 × $1/M + 10,000 × $2/M = 100,000 + 20,000 micro-USD
+      // 100,000 × $1/M + 10,000 × $2/M = 120,000 micro-USD, plus the build's $0.25 helper call
       await reportFailed(runs, run, usage({ inputTokens: 100_000, outputTokens: 10_000 }));
       expect(await ledger.get(run.id)).toMatchObject({
         state: "settled",
-        settledMicroUsd: 120_000,
+        settledMicroUsd: 370_000,
       });
     });
 
     it("GivenAReportWithoutUsage_WhenItArrives_ThenTheFullReservationIsKept", async () => {
       const runs = service(gate());
-      const { run } = await startPlan(runs);
+      const { run } = await startTicketBuild(runs);
       await runs.context(run.id, run.executor!);
       await reportFailed(runs, run, null);
       expect(await ledger.get(run.id)).toMatchObject({
@@ -360,7 +346,7 @@ describe("spend gate at dispatch", () => {
       let priced = true;
       const flaky: SpendPrices = async (r) => (priced ? PRICED(r) : null);
       const runs = service(gate(flaky));
-      const { run } = await startPlan(runs);
+      const { run } = await startTicketBuild(runs);
       priced = false;
       await reportFailed(runs, run, usage({ inputTokens: 1 }));
       expect(await ledger.get(run.id)).toMatchObject({ settledMicroUsd: PER_TASK });
@@ -385,7 +371,7 @@ describe("spend gate at dispatch", () => {
 
     it("GivenAReportThatCrashedAfterEndingTheRun_WhenTheReportIsReplayed_ThenItSettlesAtTheActualCost", async () => {
       const runs = service(gate());
-      const { run } = await startPlan(runs);
+      const { run } = await startTicketBuild(runs);
       await runs.context(run.id, run.executor!);
       const u = usage({ inputTokens: 100_000, outputTokens: 10_000 });
       crashAfterTheEndWrite();
@@ -394,13 +380,13 @@ describe("spend gate at dispatch", () => {
       expect(await reportFailed(runs, run, u)).toBe("duplicate");
       expect(await ledger.get(run.id)).toMatchObject({
         state: "settled",
-        settledMicroUsd: 120_000,
+        settledMicroUsd: 370_000,
       });
     });
 
     it("GivenAReportThatCrashedAfterEndingTheRun_WhenTheWatchdogChecks_ThenTheFullReservationIsKept", async () => {
       const runs = service(gate());
-      const { run } = await startPlan(runs);
+      const { run } = await startTicketBuild(runs);
       await runs.context(run.id, run.executor!);
       crashAfterTheEndWrite();
       await expect(reportFailed(runs, run, null)).rejects.toThrow("process killed");
@@ -413,7 +399,7 @@ describe("spend gate at dispatch", () => {
 
     it("GivenACancelThatCrashedBeforeTheRunStarted_WhenTheWatchdogChecks_ThenItIsReleased", async () => {
       const runs = service(gate());
-      const { run, ticket } = await startPlan(runs);
+      const { run, ticket } = await startTicketBuild(runs);
       crashAfterTheEndWrite();
       await expect(runs.cancelForTicket(projectId, ticket.id)).rejects.toThrow("process killed");
       expect(await ledger.get(run.id)).toMatchObject({ state: "reserved" });
@@ -423,7 +409,7 @@ describe("spend gate at dispatch", () => {
 
     it("GivenAClosedReservation_WhenTheWatchdogChecksAgain_ThenNothingChanges", async () => {
       const runs = service(gate());
-      const { run } = await startPlan(runs);
+      const { run } = await startTicketBuild(runs);
       await runs.context(run.id, run.executor!);
       await reportFailed(runs, run, usage({ outputTokens: 1 }));
       const settled = await ledger.get(run.id);
@@ -453,7 +439,7 @@ describe("spend gate at dispatch", () => {
     const reserved = async (g: SpendGate) => {
       await routePaid();
       const runs = service(g);
-      const { run } = await startPlan(runs);
+      const { run } = await startTicketBuild(runs);
       return run;
     };
 

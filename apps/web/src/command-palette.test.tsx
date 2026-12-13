@@ -90,11 +90,11 @@ describe("command palette", () => {
     const h = await project();
     await h.user.keyboard("{Meta>}k{/Meta}");
     await palette();
-    await h.user.type(search(), "roadmap");
+    await h.user.type(search(), "plan view");
     const actions = await screen.findByRole("group", { name: "Actions" });
-    expect(within(actions).getByRole("option", { name: /Go to the roadmap/ })).toBeTruthy();
+    expect(within(actions).getByRole("option", { name: /Go to the Plan view/ })).toBeTruthy();
     await h.user.keyboard("{Enter}");
-    await waitFor(() => expect(pathname(h)).toBe("/p/ai/roadmap"));
+    await waitFor(() => expect(pathname(h)).toBe("/p/ai/board/plan"));
   });
 
   it("GivenThePalette_WhenAndyRunsShowShortcuts_ThenTheShortcutListOpens", async () => {
@@ -157,12 +157,12 @@ describe("sidebar by keyboard", () => {
       if (nav.contains(el)) reached.push(el.textContent ?? "");
     }
     expect(reached).toEqual(expected);
-    // Shift+Tab back to Roadmap, then Enter.
-    for (let i = expected.length - 1; i > expected.indexOf("Roadmap"); i--)
+    // Shift+Tab back to Board, then Enter.
+    for (let i = expected.length - 1; i > expected.indexOf("Board"); i--)
       await h.user.tab({ shift: true });
-    expect(document.activeElement?.textContent).toBe("Roadmap");
+    expect(document.activeElement?.textContent).toBe("Board");
     await h.user.keyboard("{Enter}");
-    await waitFor(() => expect(pathname(h)).toBe("/p/ai/roadmap"));
+    await waitFor(() => expect(pathname(h)).toBe("/p/ai"));
   });
 
   it("GivenTheSidebar_WhenAndyTabsPastTheProjects_ThenTheSearchAndThemeButtonsAreReached", async () => {

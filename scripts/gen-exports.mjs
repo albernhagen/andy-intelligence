@@ -17,14 +17,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Folder → modules kept internal (imported inside the package, not re-exported; some would
-// clash with a public name, e.g. domain `night-budget` and `night-end` both export
-// `nightEndReason`).
+// clash with a public name).
 export const BARRELS = {
   "packages/contracts/src/entities": [],
   "packages/contracts/src/fakes": [],
   "packages/contracts/src/ports": [],
   "packages/contracts/src/testing": [],
-  "packages/domain/src": ["config-changes", "errors", "night-budget", "replan", "test-executor"],
+  "packages/domain/src": ["config-changes", "errors", "test-executor"],
   "packages/store/src": [],
 };
 export const GEN_FILE = "exports.gen.ts";

@@ -27,20 +27,29 @@ import { ReleasesPage } from "@/pages/ReleasesPage";
 import { RunnersPage } from "@/pages/RunnersPage";
 import { RunPage } from "@/pages/RunPage";
 import { TicketPage } from "@/pages/TicketPage";
-import { WhatsNewPage } from "@/pages/WhatsNewPage";
 import { RoadmapPage } from "@/pages/RoadmapPage";
 import { ReviewsPage } from "@/pages/ReviewsPage";
 import { ArchitecturePage, ProductPage } from "@/pages/DocPage";
 import { MilestonePage } from "@/pages/MilestonePage";
 import { WorkPage } from "@/pages/WorkPage";
 
-const BARE_SECTION = /^\/(inbox|board|roadmap|work|dashboards|reviews)\/?$/;
+/** A bare section link's screen; the old names (AI-775) open their new place. */
+const BARE_SECTIONS: Readonly<Record<string, Section>> = {
+  inbox: "inbox",
+  board: "board",
+  insights: "insights",
+  roadmap: "plan",
+  work: "list",
+  dashboards: "metrics",
+  reviews: "insights",
+};
 
 const rootRoute = createRootRoute({
   // AI-630: a bare section link (`/inbox?item=…`) opens that screen in the last-used scope, query
-  // kept, so a deep link needs no project. One check here instead of six routes.
+  // kept, so a deep link needs no project. One check here instead of a route each.
   beforeLoad: ({ location }) => {
-    const section = BARE_SECTION.exec(location.pathname)?.[1] as Section | undefined;
+    const name = /^\/([a-z]+)\/?$/.exec(location.pathname)?.[1];
+    const section = name && Object.hasOwn(BARE_SECTIONS, name) ? BARE_SECTIONS[name] : undefined;
     if (section)
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack redirects are thrown
       throw redirect({ href: scopePath(loadScope(), section) + location.searchStr, replace: true });
@@ -86,6 +95,25 @@ function roadmapSearch(search: Record<string, unknown>): { sel?: string } {
   return typeof sel === "string" && sel.length > 0 && sel.length <= 200 ? { sel } : {};
 }
 
+/**
+ * An old URL (AI-775) that redirects to its new place, query string and hash kept, so links the
+ * API still builds (review alerts' `/reviews#…`, spend notices) land on the same row. `target`
+ * names the project as `$projectId`, as the route path does.
+ */
+function moved(path: string, target: string) {
+  return createRoute({
+    getParentRoute: () => rootRoute,
+    path,
+    beforeLoad: ({ location, params }) => {
+      const { projectId } = params as { projectId?: string };
+      const href = target.replace("$projectId", encodeURIComponent(projectId ?? ""));
+      const hash = location.hash ? `#${location.hash}` : "";
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack redirects are thrown
+      throw redirect({ href: href + location.searchStr + hash, replace: true });
+    },
+  });
+}
+
 /** URLs carry the picker's scope (lib/scope.ts): `/p/<project>/…` or `/all/…`. */
 const routeTree = rootRoute.addChildren([
   createRoute({
@@ -109,24 +137,39 @@ const routeTree = rootRoute.addChildren([
     component: InboxPage,
     validateSearch: inboxSearch,
   }),
+  // Stages, Product and Architecture show one project, so under All projects they ask which.
   createRoute({ getParentRoute: () => rootRoute, path: "/all/board", component: PickProjectPage }),
-  // Work across projects (AI-198): both scopes; the view chip is in `?view=` (default Needs you).
   createRoute({
     getParentRoute: () => rootRoute,
-    path: "/all/work",
+    path: "/all/product",
+    component: PickProjectPage,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/all/architecture",
+    component: PickProjectPage,
+  }),
+  // The board's List view (was Work, AI-198): both scopes; the view chip is in `?view=`.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/all/board/list",
     component: WorkPage,
     validateSearch: workSearch,
   }),
-  // Roadmap (AI-202): milestones and their epics, both scopes.
-  createRoute({ getParentRoute: () => rootRoute, path: "/all/roadmap", component: RoadmapPage }),
-  // Reviews (AI-584): a grid of projects × review types; per project, each type and its findings.
-  createRoute({ getParentRoute: () => rootRoute, path: "/all/reviews", component: ReviewsPage }),
-  // Dashboards (AI-117): both scopes.
+  // The board's Plan view (was Roadmap, AI-202): milestones and their epics, both scopes.
+  createRoute({ getParentRoute: () => rootRoute, path: "/all/board/plan", component: RoadmapPage }),
+  // Insights, State (was Reviews, AI-584): a grid of projects × review types.
+  createRoute({ getParentRoute: () => rootRoute, path: "/all/insights", component: ReviewsPage }),
+  // Insights, Metrics (was Dashboards, AI-117): both scopes.
   createRoute({
     getParentRoute: () => rootRoute,
-    path: "/all/dashboards",
+    path: "/all/insights/metrics",
     component: DashboardsPage,
   }),
+  moved("/all/work", "/all/board/list"),
+  moved("/all/roadmap", "/all/board/plan"),
+  moved("/all/reviews", "/all/insights"),
+  moved("/all/dashboards", "/all/insights/metrics"),
   // `/projects` opens the current project's settings, or offers a first project (AI-46).
   createRoute({ getParentRoute: () => rootRoute, path: "/projects", component: ProjectsPage }),
   createRoute({
@@ -144,24 +187,48 @@ const routeTree = rootRoute.addChildren([
     component: InboxPage,
     validateSearch: inboxSearch,
   }),
+  // The board's views (AI-775): Stages is the project's root, where ticket panels open.
+  moved("/p/$projectId/board", "/p/$projectId"),
   createRoute({
     getParentRoute: () => rootRoute,
-    path: "/p/$projectId/work",
+    path: "/p/$projectId/board/list",
     component: WorkPage,
     validateSearch: workSearch,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
-    path: "/p/$projectId/roadmap",
+    path: "/p/$projectId/board/plan",
     component: RoadmapPage,
     // AI-622: the decision pane's selection: `m:<milestone id>` or an epic's key.
     validateSearch: roadmapSearch,
   }),
+  // Insights (AI-775): State (today's Reviews), Metrics (was Dashboards), Releases.
   createRoute({
     getParentRoute: () => rootRoute,
-    path: "/p/$projectId/reviews",
+    path: "/p/$projectId/insights",
     component: ReviewsPage,
   }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/insights/metrics",
+    component: DashboardsPage,
+  }),
+  // Releases (AI-189: M6.10): project-scoped only, as releases are per project.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/insights/releases",
+    component: ReleasesPage,
+  }),
+  moved("/p/$projectId/work", "/p/$projectId/board/list"),
+  moved("/p/$projectId/roadmap", "/p/$projectId/board/plan"),
+  moved("/p/$projectId/reviews", "/p/$projectId/insights"),
+  moved("/p/$projectId/dashboards", "/p/$projectId/insights/metrics"),
+  // What's new (AI-159) and its old Digest URL (AI-341) became Insights' State view.
+  moved("/p/$projectId/whats-new", "/p/$projectId/insights"),
+  moved("/p/$projectId/digest", "/p/$projectId/insights"),
+  moved("/p/$projectId/releases", "/p/$projectId/insights/releases"),
+  // The brief sits atop the Product page; its edit form stays until AI-740 edits in place.
+  moved("/p/$projectId/brief", "/p/$projectId/product"),
   // Product and Architecture (AI-739): project-scoped only, as each reads one project's repo files.
   createRoute({
     getParentRoute: () => rootRoute,
@@ -172,6 +239,12 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/architecture",
     component: ArchitecturePage,
+  }),
+  // AI-484: the brief's edit form, under Product (AI-775), until AI-740 edits sections in place.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/product/brief",
+    component: BriefPage,
   }),
   // A milestone's own page (AI-405): by id, as milestones have no readable key.
   createRoute({
@@ -206,48 +279,11 @@ const routeTree = rootRoute.addChildren([
         throw: true,
       }),
   }),
-  // AI-484: the project brief after onboarding, viewed and edited.
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/p/$projectId/brief",
-    component: BriefPage,
-  }),
   // AI-373: a new project's setup path, from create to first build.
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/setup",
     component: SetupPage,
-  }),
-  // AI-341: the Digest screen folded into What's new (24 hours, exceptions first); MCP digest stays.
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/p/$projectId/digest",
-    beforeLoad: ({ params }) => {
-      throw redirect({ to: "/p/$projectId/whats-new", params, search: { days: 1 }, replace: true });
-    },
-  }),
-  // What's new (AI-159): project-scoped only, as status is per milestone epic of one project.
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/p/$projectId/whats-new",
-    component: WhatsNewPage,
-    // The window lives in the URL (`?days=1` is the old digest URL's 24 hours, AI-341); 14 days,
-    // the default, and anything unknown read as unset.
-    validateSearch: (search: Record<string, unknown>): { days?: 1 | 30 | 90 } => {
-      const days = Number(search.days);
-      return days === 1 || days === 30 || days === 90 ? { days } : {};
-    },
-  }),
-  // Releases (AI-189: M6.10): under What's new, project-scoped only, as releases are per project.
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/p/$projectId/releases",
-    component: ReleasesPage,
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/p/$projectId/dashboards",
-    component: DashboardsPage,
   }),
   // An agent task's own screen (AI-101); project-scoped only, as its URL names its project.
   createRoute({

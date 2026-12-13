@@ -6,7 +6,7 @@ import {
   InMemoryConfigChangeStore,
   InMemoryMilestoneStore,
   InMemoryEpicBreakdownStore,
-  InMemoryNightLaunchStore,
+  InMemoryTaskEvalStore,
   InMemoryProjectLogoStore,
   InMemoryReleaseNoteStore,
   InMemoryRoutingConfigStore,
@@ -250,7 +250,6 @@ export async function createFakeApp() {
     runs,
     // ADR-0097: no findings, so a project inbox shows the empty "Config proposals" row.
     configChanges,
-    nightLaunches: new InMemoryNightLaunchStore(),
     projectLogos,
     // AI-243: Settings → Models reads the default routing.
     routing: new InMemoryRoutingConfigStore(),
@@ -261,6 +260,7 @@ export async function createFakeApp() {
     milestones,
     // AI-383: none stored, so OPS's epic panel offers Draft tickets (its milestone is parked).
     epicBreakdowns: new InMemoryEpicBreakdownStore(),
+    taskEvals: new InMemoryTaskEvalStore(),
     // AI-584: OPS has a security run (open and dismissed risks) and a stale architecture run.
     systemReviews: await seedSystemReviews(),
     systemReviewSummaries: await seedSystemReviewSummaries(),

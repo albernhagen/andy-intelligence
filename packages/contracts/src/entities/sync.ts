@@ -9,7 +9,7 @@ import { Timestamp } from "./common";
  * state, a session PR's state is read from its sync runs.
  */
 
-/** How a sync run ended. The last two stop syncs for the PR until its head changes. */
+/** How a sync run ended. The last two stop syncs on the PR head: one more after 24 hours, then none (ADR-0280). */
 export const SyncOutcome = z.enum([
   "synced",
   "already_current",
@@ -18,7 +18,10 @@ export const SyncOutcome = z.enum([
 ]);
 export type SyncOutcome = z.infer<typeof SyncOutcome>;
 
-/** Outcomes that flag the ticket Needs-you and stop syncs until the PR head changes. */
+/**
+ * Outcomes that flag the ticket Needs-you and stop syncs on the PR head: it gets one more sync
+ * after 24 hours if it still conflicts, then none until the head changes (ADR-0280).
+ */
 export const SYNC_STOP_OUTCOMES: readonly SyncOutcome[] = ["conflict_unresolved", "checks_failed"];
 
 /** Why a wanted sync run didn't start (ADR-0083). */
@@ -94,7 +97,10 @@ export const PrSyncState = z.object({
   pendingSince: Timestamp.nullable(),
   /** Why the wanted sync hasn't started; null when it isn't waiting. */
   waiting: SyncWaitReason.nullable(),
-  /** No sync starts while the PR head is this commit (after conflict_unresolved or checks_failed). */
+  /**
+   * The PR head a sync stopped on (conflict_unresolved or checks_failed): no sync starts on it,
+   * except one more after 24 hours, read from the sync runs (ADR-0280).
+   */
   stoppedHeadSha: Sha.nullable(),
   stoppedReason: z.string().max(SYNC_LIMITS.reason).nullable(),
   /** The UTC day (YYYY-MM-DD) the daily cap last flagged the ticket, so it flags once a day. */

@@ -7,7 +7,7 @@ import { mockDashboards, settleCharts } from "./dashboard-fixtures";
 
 test("dashboards: a project's eight weeks", async ({ page }) => {
   await mockDashboards(page);
-  await page.goto("/p/ai/dashboards");
+  await page.goto("/p/ai/insights/metrics");
   await expect(page.getByRole("region", { name: "Most expensive agent tasks" })).toBeVisible();
   await expectShellLoaded(page);
   // AI-623: unknown cost says why; a post-deploy check links the tickets it verified.

@@ -25,7 +25,7 @@ async function seeded(
       updatedAt: "2026-11-21T00:00:00.000Z",
     });
   }
-  await harness.router.navigate({ href: "/p/ai/roadmap" });
+  await harness.router.navigate({ href: "/p/ai/board/plan" });
   await screen.findByRole("button", { name: /^M3: Mobile/ }, PAGE_LOAD);
   return harness;
 }

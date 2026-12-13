@@ -1,12 +1,12 @@
 # Reviews page
 
-Where Andy sees the state of each project's architecture, security, design and product reviews (AI-584, epic AI-580). Reads the [system review record](system-review-record.md) (ADR-0218).
+Where Andy sees the state of each project's architecture, security, design and product reviews (AI-584, epic AI-580). Since AI-775 it is Insights' **State** view (`/p/<project>/insights`, `/all/insights`); the old Reviews URLs redirect. Reads the [system review record](system-review-record.md) (ADR-0218).
 
 | Where                                | What                                                                                                                                                                                                                                     |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Top of one project's page (AI-593)   | The [weekly summary](weekly-summary.md): health, headline, what changed, top 3 risks linked to their findings, next tickets; earlier weeks folded                                                                                        |
-| Sidebar → **Reviews**, one project   | One card per review type: verdict, date and age, **Stale** past 14 days, open findings by severity, source link, findings                                                                                                                |
-| Sidebar → **Reviews**, All projects  | A grid: projects × review types; each cell (verdict, age, stale, open count) links to that card                                                                                                                                          |
+| Sidebar → **Insights**, one project  | One card per review type: verdict, date and age, **Stale** past 14 days, open findings by severity, source link, findings                                                                                                                |
+| Sidebar → **Insights**, All projects | A grid: projects × review types; each cell (verdict, age, stale, open count) links to that card                                                                                                                                          |
 | A type that never ran                | "No recurring review yet", how it recurs today and the action that starts one                                                                                                                                                            |
 | A card's trends (AI-592)             | Last 12 weeks: open findings by severity, new vs closed per week, each week's verdict, mean age of open findings                                                                                                                         |
 | Grid's **This week** column (AI-593) | Each project's latest summary health, linking to it                                                                                                                                                                                      |
@@ -34,7 +34,7 @@ Where Andy sees the state of each project's architecture, security, design and p
 
 ## In Needs-you
 
-A review type that needs Andy becomes one inbox row (AI-591), counted in the Needs-you number (`counts.reviews`), the daily digest email and MCP `list_needs_me` (`systemReviewAlerts`). Each row says why and what to do, offers Run now (security: its workflow page), links the failed task's log, and links its card here (`/p/<project>/reviews#review-<type>`). It leaves on its own once the cause clears.
+A review type that needs Andy becomes one inbox row (AI-591), counted in the Needs-you number (`counts.reviews`), the daily digest email and MCP `list_needs_me` (`systemReviewAlerts`). Each row says why and what to do, offers Run now (security: its workflow page), links the failed task's log, and links its card here (`/p/<project>/reviews#review-<type>`, which redirects to Insights' State view with the hash, AI-775). It leaves on its own once the cause clears.
 
 | Kind          | When                                                                                                                                                |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |

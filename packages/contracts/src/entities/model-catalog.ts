@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Timestamp } from "./common";
+import { Id, Timestamp } from "./common";
 
 /**
  * The model catalog (AI-477): which model each alias (`opus`, `sonnet`, `haiku`, `fable`) names
@@ -28,6 +28,16 @@ export const CatalogModelId = z
   .max(100)
   .regex(/^[a-z0-9][a-z0-9.-]*$/);
 
+/**
+ * AI-703: the task eval run the refresh started when it moved an alias to this model (ADR-0245):
+ * its id, or why none started. Shown beside the price to confirm.
+ */
+export const CatalogModelEval = z.object({
+  runId: Id.nullable(),
+  note: z.string().max(300).nullable(),
+});
+export type CatalogModelEval = z.infer<typeof CatalogModelEval>;
+
 export const CatalogModel = z.object({
   id: CatalogModelId,
   /** The provider whose list names it. Only `anthropic` today. */
@@ -38,6 +48,8 @@ export const CatalogModel = z.object({
   /** For a provisional price, the model it was copied from. */
   priceFrom: CatalogModelId.nullable(),
   addedAt: Timestamp,
+  /** AI-703: the eval run an alias move to this model started; null before AI-703 or none. */
+  eval: CatalogModelEval.nullable().default(null),
 });
 export type CatalogModel = z.infer<typeof CatalogModel>;
 

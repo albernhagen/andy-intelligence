@@ -89,7 +89,7 @@ export function ReviewAlertDetail({ alert: a }: { alert: SystemReviewAlert }) {
             </a>
           )}
           <Link
-            to="/p/$projectId/reviews"
+            to="/p/$projectId/insights"
             params={{ projectId: a.projectId }}
             hash={`review-${a.type}`}
             className={linkCls}
