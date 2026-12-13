@@ -1,6 +1,6 @@
 ---
 title: Kept paths keep only what judges or merges a PR; unlisted executor steps run read-only
-status: proposed (Andy chose option A of the AI-616 spike on 2026-12-07; accepted when he merges its PR)
+status: proposed (Andy chose option A of the AI-616 spike on 2026-12-07; accepted when he merges its PR); amended by 0296 (proposed: kept paths narrowed further; the gate's protected list depends on Autopilot)
 date: 2026-12-07
 amends: 0124 (the kept kinds' paths), 0054 (the executor's step list)
 ---

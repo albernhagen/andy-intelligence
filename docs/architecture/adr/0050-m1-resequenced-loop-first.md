@@ -1,6 +1,6 @@
 ---
 title: "M1 re-sequenced: loop first; plan in PR, S/M auto-merge, Claude-only through M6"
-status: accepted, amended by 0052, 0060 (milestone order), 0102; amended by 0285 (plan approval removed)
+status: accepted, amended by 0052, 0060 (milestone order), 0102; amended by 0285 (plan approval removed); amended by 0296 (proposed: on Autopilot the gate holds an agent PR only for the core protected paths)
 date: 2026-11-04
 amends: 0021, 0035, 0040
 ---

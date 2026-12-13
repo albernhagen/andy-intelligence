@@ -92,6 +92,8 @@ describe("protected paths", () => {
     "platform/baseline/manifest.json",
     "scripts/executor-publish.mjs",
     "scripts/executor-sandbox.mjs",
+    "scripts/executor-procedure.mjs",
+    "scripts/executor-report.mjs",
     "scripts/review-carry.mjs",
     "apps/api/src/github/webhooks.ts",
     "apps/api/src/mcp/tokens.ts",
@@ -110,7 +112,7 @@ describe("protected paths", () => {
   it.each([
     "platform/procedures/refine.md",
     "platform/evals/cases/x.json",
-    "scripts/executor-go.mjs",
+    "scripts/executor-judge.mjs",
     "docs/architecture/adr/0001-x.md",
     "docs/security/risks/R-AI-1.md",
     "packages/contracts/src/ports/index.ts",
@@ -151,6 +153,22 @@ describe("Project.autoMerge", () => {
       enabled: true,
     };
     expect(Project.parse(stored).autoMerge).toBe("none");
+  });
+
+  it("GivenAProjectStoredBeforeAutopilot_WhenRead_ThenTheGateGetsTheShortList", () => {
+    // ADR-0296 with ADR-0247: Autopilot defaults on, so such a project's agent PRs get the core list only.
+    const stored = {
+      id: "ai",
+      name: "AI",
+      repos: [],
+      key: "AI",
+      gcpDevProjectId: null,
+      gcpProdProjectId: null,
+      autonomy: "gated",
+      monthlyBudgetUsd: null,
+      enabled: true,
+    };
+    expect(Project.parse(stored).autopilot).toBe(true);
   });
 });
 

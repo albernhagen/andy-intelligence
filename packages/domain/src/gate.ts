@@ -38,7 +38,8 @@ export const TOOLING_GLOBS = [
 
 /**
  * Paths that always go to Andy, whatever a repo's CODEOWNERS says or its Autopilot (ADR-0296): CI,
- * the executor sandbox and the scripts that hold credentials or push, the review scripts,
+ * the executor sandbox and the scripts that hold credentials, push, fetch procedures, report
+ * results, fetch Go modules or delete files, the review scripts,
  * infrastructure, agent rules, data rules, the code host, the API's webhook, token and MCP sign-in
  * files, the gate and merge rules, and auth, payment and migration code by its usual names.
  */
@@ -63,6 +64,10 @@ export const PROTECTED_GLOBS = [
   "scripts/executor-sandbox*",
   "scripts/executor-credential*",
   "scripts/executor-publish*",
+  "scripts/executor-procedure*",
+  "scripts/executor-report*",
+  "scripts/executor-go*",
+  "scripts/executor-delete*",
   // Config that runs commands on Andy's machine or steers agents.
   ".mcp.json",
   "**/.claude/**",
