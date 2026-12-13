@@ -85,7 +85,8 @@ export function fallbackSort(text: string, why: string, runId: string | null = n
   return {
     kind: "ticket",
     title,
-    body: trimmed === title ? "" : trimmed.slice(0, L.body),
+    // L.body equals L.text: the whole description survives.
+    body: trimmed === title ? "" : trimmed,
     outcome: "",
     reason: `Started as a ticket: ${why}`.slice(0, L.reason),
     by: "fallback",

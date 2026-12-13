@@ -25,6 +25,7 @@ import {
 import { Field, Input, Select } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Segmented } from "@/components/ui/segmented";
+import { ApiError } from "@/lib/api";
 import { useCreateTicket, useSortNewWork, useTickets } from "@/lib/queries";
 import type { Scope } from "@/lib/scope";
 import type { NewKind, NewStart } from "@/lib/shortcuts";
@@ -313,11 +314,15 @@ function DescribeWork(props: {
           { projectId, text: typed },
           {
             onSuccess: (draft) => props.onSorted({ projectId, draft }),
-            onError: (err) =>
+            // A refusal (no access, no project, bad text) stays here with its error; a network
+            // or server failure goes on as a ticket, so New never blocks on Claude.
+            onError: (err) => {
+              if (err instanceof ApiError && err.status < 500) return;
               props.onSorted({
                 projectId,
                 draft: fallbackSort(typed, `couldn't sort it (${errorText(err)}).`),
-              }),
+              });
+            },
           },
         );
       }}
@@ -338,6 +343,9 @@ function DescribeWork(props: {
         only what that needs.
       </p>
       {error}
+      {sort.error instanceof ApiError && sort.error.status < 500 && (
+        <QueryError error={sort.error} />
+      )}
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={props.cancel}>
           Cancel

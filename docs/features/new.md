@@ -4,10 +4,10 @@ One dialog to add work from any screen (AI-632, AI-682, AI-916). Describe what y
 
 Open it with the **New** button (top of the desktop sidebar; the + in the phone header) or the command palette. Outside a field: `c` opens it on the description; `m` and `e` skip it and open on a milestone or an epic.
 
-| Step        | What happens                                                                                                                                                                                                                                   |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Describe | Project and one box, **What do you want done?** **Continue** sorts it with one capped chat turn on the project's chat route (`sort_new_work`): the kind, a title, a description or outcome, and why. Nothing is created yet.                   |
-| 2. Confirm  | "Claude sorted this as an epic: why", the **Ticket / Epic / Milestone** switch to override in one click, and that kind's form, prefilled. Chat off or failed: it starts as a ticket from your text and says why, so New never waits on Claude. |
+| Step        | What happens                                                                                                                                                                                                                                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Describe | Project and one box, **What do you want done?** **Continue** sorts it with one capped chat turn on the project's chat route (`sort_new_work`): the kind, a title, a description or outcome, and why. Nothing is created yet.                                                                                                                                     |
+| 2. Confirm  | "Claude sorted this as an epic: why", the **Ticket / Epic / Milestone** switch to override in one click, and that kind's form, prefilled. Chat off, failed, or the call fails on the network or server: it starts as a ticket from your whole text and says why, so New never waits on Claude. A refusal (no access, no project) stays on step 1 with the error. |
 
 Then each kind goes on as below.
 

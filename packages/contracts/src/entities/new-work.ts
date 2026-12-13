@@ -18,8 +18,8 @@ export const NEW_WORK_LIMITS = {
   text: 8_000,
   /** A drafted title or milestone name. */
   title: 120,
-  /** A drafted ticket description. */
-  body: 4_000,
+  /** A ticket description: as long as the description it came from, so a fallback drops nothing. */
+  body: 8_000,
   /** A drafted epic or milestone outcome. */
   outcome: MILESTONE_OUTCOME_MAX,
   /** The one-line reason for the kind. */

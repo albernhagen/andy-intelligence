@@ -146,6 +146,30 @@ describe("New ticket wizard", () => {
     );
   });
 
+  it("GivenTheSortCallFailsOnTheNetwork_WhenAndyContinues_ThenItGoesOnAsATicketWithHisText", async () => {
+    const { harness } = await board({
+      beforeFetch: async (request) => {
+        if (request.url.endsWith("/new/sort")) throw new Error("offline");
+      },
+    });
+    await describeTicket(harness, "Keep my words");
+
+    expect(screen.getByLabelText("Why this kind").textContent).toMatch(/couldn't sort it/);
+  });
+
+  it("GivenTheSortIsRefused_WhenAndyContinues_ThenStep1StaysWithTheError", async () => {
+    const { harness } = await board();
+    await harness.user.keyboard("c");
+    const describe = await screen.findByRole("form", { name: "Describe the work" });
+    await harness.user.click(within(describe).getByLabelText("What do you want done?"));
+    await harness.user.paste("x".repeat(8_001));
+
+    await harness.user.click(within(describe).getByRole("button", { name: "Continue" }));
+
+    expect(await within(describe).findByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "New ticket" })).toBeNull();
+  });
+
   it("GivenChatIsOff_WhenAndyContinues_ThenItStartsAsATicketAndSaysWhy", async () => {
     const { harness } = await board();
     await describeTicket(harness, "Fix the export button");

@@ -1,4 +1,4 @@
-import { InMemoryWorkTracker } from "@andy/contracts";
+import { InMemoryWorkTracker, NEW_WORK_LIMITS } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   NewWorkSortService,
@@ -127,6 +127,12 @@ describe("fallback and messages", () => {
     const title = fallbackTitle(`${"word ".repeat(30)}\nmore`);
     expect(title.length).toBeLessThanOrEqual(81);
     expect(title.endsWith("…")).toBe(true);
+  });
+
+  it("GivenTheLongestDescription_WhenFallingBack_ThenTheBodyKeepsAllOfIt", () => {
+    const text = "x".repeat(NEW_WORK_LIMITS.text);
+    expect(fallbackSort(text, "why").body).toBe(text);
+    expect(NEW_WORK_LIMITS.body).toBeGreaterThanOrEqual(NEW_WORK_LIMITS.text);
   });
 
   it("GivenATitleOnly_WhenFallingBack_ThenTheBodyIsEmpty", () => {
