@@ -9,7 +9,7 @@ import {
   type RefineChatView,
   type Ticket,
 } from "@andy/contracts";
-import { shouldAsk } from "@andy/domain";
+import { refineChatReply, shouldAsk } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/input";
@@ -135,30 +135,29 @@ function ChatOff({ ticket, reason }: { ticket: Ticket; reason: string }) {
   );
 }
 
-/** Andy's answers and note as one message: each answered gap, numbered, then the note. */
-export function refineMessage(questions: string[], answers: string[], note: string): string {
-  const answered = questions.flatMap((q, i) => {
-    const a = (answers[i] ?? "").trim();
-    return a ? [`${i + 1}. ${q}\nAnswer: ${a}`] : [];
-  });
-  return [...answered, note.trim()].filter(Boolean).join("\n\n");
-}
-
 function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
   const projectId = ticket.projectId;
   const chat = useSendRefineChat(projectId, ticket.id);
   const clear = useClearRefineChat(projectId);
   const apply = useApplyRefineChat(projectId, ticket.id);
   const [note, setNote] = useState("");
-  const [answers, setAnswers] = useState<string[]>([]);
+  // AI-911: each box starts with the gap's default, Claude's recommendation; Andy edits only what
+  // he disagrees with. Edits belong to one proposal, so a new one starts from its own defaults.
+  const [edits, setEdits] = useState<{ runId: string | null; values: (string | undefined)[] }>({
+    runId: null,
+    values: [],
+  });
   const messages = view.chat?.messages ?? [];
   const started = messages.length > 0 || chat.streaming !== null;
   const busy = chat.sending || clear.isPending || apply.isPending;
   const failed = chat.result && chat.result.kind !== "done" ? chat.result.reason : null;
   const problem = chat.result?.kind === "done" ? chat.result.draftProblem : null;
   const gaps = view.draft?.proposal.gaps ?? [];
+  const runId = view.draft?.runId ?? null;
+  const edited = edits.runId === runId ? edits.values : [];
+  const answers = gaps.map((g, i) => edited[i] ?? g.assumption);
   const composed = started
-    ? refineMessage(
+    ? refineChatReply(
         gaps.map((g) => g.question),
         answers,
         note,
@@ -173,7 +172,7 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
     // A failed turn keeps what Andy typed, so sending again is one click.
     if (done?.kind === "done") {
       setNote("");
-      setAnswers([]);
+      setEdits({ runId: null, values: [] });
     }
   };
 
@@ -214,16 +213,20 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
       {started && gaps.length > 0 && (
         <fieldset className="space-y-3" disabled={chat.sending}>
           <legend className="font-medium">What Claude would have to guess</legend>
+          <p className="text-xs text-muted-foreground">
+            Each answer starts as Claude&apos;s recommendation. Change only what you disagree with,
+            or clear an answer to leave it open, then send.
+          </p>
           {gaps.map((gap, i) => (
             <Gap
-              key={`${view.draft?.runId}-${i}`}
+              key={`${runId}-${i}`}
               index={i}
               gap={gap}
               value={answers[i] ?? ""}
               onChange={(value) => {
-                const next = [...answers];
+                const next = [...edited];
                 next[i] = value;
-                setAnswers(next);
+                setEdits({ runId, values: next });
               }}
             />
           ))}
@@ -358,8 +361,11 @@ function Gap({
       </Field>
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer break-words">
-          Default: {gap.assumption}{" "}
-          <span>({shouldAsk(gap) ? "asked on the ticket if left open" : "an assumption"})</span>
+          Why Claude recommends it{" "}
+          <span>
+            (if cleared or not sent,{" "}
+            {shouldAsk(gap) ? "asked on the ticket" : "recorded as an assumption"})
+          </span>
         </summary>
         <Markdown breaks className="mt-1">
           {gap.context}
