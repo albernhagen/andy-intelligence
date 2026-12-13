@@ -378,7 +378,11 @@ describe("milestone interview", () => {
         },
       ]);
       const first = await json(await s.answer(1, "Noon"));
-      expect(first).toMatchObject({ redraft: null, draft: { answers: [{ answer: "Noon" }] } });
+      expect(first).toMatchObject({
+        redraft: null,
+        due: false,
+        draft: { answers: [{ answer: "Noon" }] },
+      });
       expect(s.model.calls).toHaveLength(1);
       expect(await s.waiting()).toMatchObject([{ open: 1, requiredOpen: 1, answered: 1 }]);
 
@@ -386,6 +390,7 @@ describe("milestone interview", () => {
       const last = await json(await s.answer(0, "Friday"));
       expect(last).toMatchObject({
         redraft: { kind: "done", reply: "Done." },
+        due: true,
         draft: { answers: [], proposal: { questions: [], epics: [{ title: "Weekly digest" }] } },
       });
       const sent = s.model.calls[1]!.messages.at(-1)!.content;
@@ -395,6 +400,25 @@ describe("milestone interview", () => {
       // The conversation shows what was sent; only the accept waits on Andy now (AI-546).
       expect((await s.view()).chat.messages[2].text).toContain("Answer: Friday");
       expect(await s.waiting()).toMatchObject([{ open: 0, requiredOpen: 0 }]);
+    });
+
+    it("GivenTheWebAsksForNoRedraft_WhenTheLastRequiredOneIsAnswered_ThenItSaysDue_AndNothingRuns", async () => {
+      // AI-863: the web streams the redraft as a turn of its own instead of waiting on this call.
+      const s = await asked();
+      const quiet = (q: number, a: string) =>
+        s.call(`${s.path(s.m1)}/answers`, {
+          method: "POST",
+          body: JSON.stringify({ runId: s.runId, question: q, answer: a, redraft: false }),
+        });
+      expect(await json(await quiet(1, "Noon"))).toMatchObject({ redraft: null, due: false });
+      const last = await json(await quiet(0, "Friday"));
+      expect(last).toMatchObject({ redraft: null, due: true, draft: { answers: [{}, {}] } });
+      expect(s.model.calls).toHaveLength(1);
+      // The redraft the web then sends carries both answers.
+      await events(await s.send("Redraft with these answers."));
+      const sent = s.model.calls[1]!.messages.at(-1)!.content;
+      expect(sent).toContain("Answer: Friday");
+      expect(sent).toContain("Answer: Noon");
     });
 
     it("GivenAnswersStored_WhenAndySendsANote_ThenTheAnswersGoWithIt", async () => {

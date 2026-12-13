@@ -1,5 +1,6 @@
 import {
   InMemoryWorkTracker,
+  WorkTrackerError,
   MILESTONE_INTERVIEW_LIMITS,
   type BriefChat,
   type BriefChatMessage,
@@ -8,7 +9,7 @@ import {
   type MilestoneInterviewProposal,
   type MilestoneInterviewQuestion,
 } from "@andy/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MILESTONE_INTERVIEW_SYSTEM,
   MilestoneInterviews,
@@ -291,15 +292,39 @@ describe("MilestoneInterviews", () => {
       expect((await s.stored())?.draft?.answers.at(-1)).toMatchObject({ answer: "Monday" });
     });
 
-    it("GivenTwoAnswersAtOnce_ThenTheSecondIsRefused_NotLost", async () => {
+    it("GivenTwoAnswersAtOnce_ThenBothAreStored_NoneRefused", async () => {
+      // AI-863: the web saves answers without waiting; one landing mid-save is rebuilt on.
       const s = await answering();
-      const both = await Promise.allSettled([s.answer(0, "Friday"), s.answer(1, "Noon")]);
+      const both = await Promise.all([s.answer(0, "Friday"), s.answer(1, "Noon")]);
       const kept = (await s.stored())!.draft!.answers;
-      const ok = both.filter((r) => r.status === "fulfilled").length;
-      expect(ok).toBe(1);
-      expect(kept).toHaveLength(1);
-      for (const r of both)
-        if (r.status === "rejected") expect(String(r.reason)).toMatch(/answer again/);
+      expect(kept.map((a) => [a.question, a.answer]).sort()).toEqual([
+        ["Which day?", "Friday"],
+        ["Which time?", "Noon"],
+      ]);
+      expect(both.map((r) => r.due)).toEqual([false, false]);
+    });
+
+    it("GivenAnswersThatKeepRacing_ThenItGivesUpAfterThreeReads_AndSaysAnswerAgain", async () => {
+      const s = await answering();
+      const update = vi
+        .spyOn(s.tracker, "updateProject")
+        .mockRejectedValue(new WorkTrackerError("conflict", "changed"));
+      await expect(s.answer(0)).rejects.toThrow(/answer again/);
+      expect(update).toHaveBeenCalledTimes(3);
+      expect((await s.stored())!.draft!.answers).toEqual([]);
+    });
+
+    it("GivenARedraftLandsMidSave_ThenTheReReadRefusesTheAnswer", async () => {
+      const s = await answering();
+      vi.spyOn(s.tracker, "updateProject").mockImplementationOnce(async () => {
+        // Claude's redraft stores a new draft between this answer's read and its write.
+        await s.interviews.recordTurn("web", "m1", "a", chat([], 1, "b"), {
+          proposal: two,
+          runId: "r2",
+        });
+        throw new WorkTrackerError("conflict", "changed");
+      });
+      await expect(s.answer(0)).rejects.toThrow(/redrafted since/);
     });
 
     it("GivenOnlyOptionalQuestions_ThenTheRedraftWaitsForTheLastOne", async () => {
