@@ -111,8 +111,37 @@ describe("useAnswerMilestoneInterview", () => {
     // No read mid-queue: the view still shows both picks while B saves.
     expect(s.shown()).toEqual(["A", "B"]);
     expect(s.hook.result.current.saveError).toBeTruthy();
+    // A pick made after the failure, in the same batch, keeps the error shown.
+    act(() => s.hook.result.current.mutate({ runId: "r1", question: 1, answer: "A" }));
+    act(() => s.release.shift()!());
+    await waitFor(() => expect(s.bodies).toHaveLength(3));
+    expect(s.hook.result.current.saveError).toBeTruthy();
     act(() => s.release.shift()!());
     await waitFor(() => expect(s.hook.result.current.saving).toBe(0));
+    expect(s.hook.result.current.saveError).toBeTruthy();
+  });
+
+  it("GivenAFailedSaveInABatchThatMadeARedraftDue_ThenNoRedraftStarts", async () => {
+    const s = setup(
+      (body) => body.question === 1,
+      (body) => body.question === 0,
+    );
+    act(() => {
+      s.hook.result.current.mutate({ runId: "r1", question: 0, answer: "A" });
+      s.hook.result.current.mutate({ runId: "r1", question: 1, answer: "B" });
+    });
+    await waitFor(() => expect(s.bodies).toHaveLength(1));
+    act(() => s.release.shift()!());
+    await waitFor(() => expect(s.bodies).toHaveLength(2));
+    act(() => s.release.shift()!());
+    await waitFor(() => expect(s.hook.result.current.saving).toBe(0));
+    expect(s.onDue).not.toHaveBeenCalled();
+    // The next batch starts clean.
+    act(() => s.hook.result.current.mutate({ runId: "r1", question: 1, answer: "A" }));
+    await waitFor(() => expect(s.hook.result.current.saveError).toBeNull());
+    await waitFor(() => expect(s.bodies).toHaveLength(3));
+    act(() => s.release.shift()!());
+    await waitFor(() => expect(s.onDue).toHaveBeenCalledTimes(1));
   });
 
   it("GivenAnAnswer_ThenWithAnswerReplacesThatQuestionsAnswerOnly", () => {

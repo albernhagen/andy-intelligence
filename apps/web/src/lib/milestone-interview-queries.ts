@@ -153,8 +153,10 @@ export function useAnswerMilestoneInterview(
   const latestOnDue = useRef(onDue);
   latestOnDue.current = onDue;
   // The mutation's own `error` is the latest call's only: a failed save with another queued
-  // behind it would go unshown. Kept until the next pick.
+  // behind it would go unshown. Kept for the whole batch of queued saves, until a pick starts a
+  // new one. A batch with a failed save starts no redraft: the view is read again instead.
   const [saveError, setSaveError] = useState<unknown>(null);
+  const failed = useRef(false);
   const mutation = useMutation({
     mutationKey,
     scope: { id: mutationKey.join("/") },
@@ -166,7 +168,11 @@ export function useAnswerMilestoneInterview(
         }),
       ),
     onMutate: async (body) => {
-      setSaveError(null);
+      // Only this save is counted: a new batch.
+      if (queryClient.isMutating({ mutationKey }) <= 1) {
+        setSaveError(null);
+        failed.current = false;
+      }
       // A read already under way would bring back the draft without this answer.
       await queryClient.cancelQueries({ queryKey: key(projectId, milestoneId) });
       queryClient.setQueryData<MilestoneInterviewView>(key(projectId, milestoneId), (view) =>
@@ -178,17 +184,21 @@ export function useAnswerMilestoneInterview(
     onSuccess: (result) => {
       if (result.due) due.current = true;
     },
-    onError: (err) => setSaveError(err),
+    onError: (err) => {
+      failed.current = true;
+      setSaveError(err);
+    },
     onSettled: () => {
       // This save is still counted: act only once the last queued one is done.
       if (queryClient.isMutating({ mutationKey }) > 1) return;
       void queryClient.invalidateQueries({ queryKey: ["milestone-interviews-waiting"] });
-      if (due.current) {
+      if (due.current && !failed.current) {
         // The redraft turn reads the view and the roadmap again when it ends.
         due.current = false;
         latestOnDue.current?.();
         return;
       }
+      due.current = false;
       void queryClient.invalidateQueries({ queryKey: key(projectId, milestoneId) });
       void queryClient.invalidateQueries({ queryKey: ["roadmap"] });
     },
