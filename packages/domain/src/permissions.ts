@@ -13,6 +13,7 @@ export const OWNER_ACTIONS = {
   reopen_ticket: "reopen a cancelled ticket",
   cancel_ticket: "cancel a ticket",
   archive_ticket: "archive a ticket",
+  set_up_next: "move a ticket between Ideas and Up next",
   start_run: "start an agent task",
   answer_question: "answer a question",
   promote_assumption: "promote an assumption",

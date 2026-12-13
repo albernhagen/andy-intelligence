@@ -991,3 +991,77 @@ describe("list_in_flight", () => {
     expect(res).toMatchObject({ isError: true, text: "project NOPE not found" });
   });
 });
+
+describe("set_up_next", () => {
+  it("GivenAnIdeasTicket_WhenMovedToUpNextAndBack_ThenItEntersAndLeavesUpNextAndVisibleOverRest", async () => {
+    const ctx = await withProject();
+    const t = await ctx.service.create("ai", { title: "Board" }, "andy");
+    const up = await ctx.call("set_up_next", { ticket: t.key, upNext: true });
+    expect(up).toMatchObject({ isError: false, data: { ticket: { stage: "backlog" } } });
+    expect(await ctx.tracker.getTicket("ai", t.id)).toMatchObject({
+      upNextRank: expect.any(String),
+    });
+    const body = (await (await ctx.rest(`/api/projects/ai/tickets/${t.id}`)).json()) as Ticket;
+    expect(body.upNextRank).not.toBeNull();
+
+    expect((await ctx.call("set_up_next", { ticket: t.key, upNext: false })).isError).toBe(false);
+    expect(await ctx.tracker.getTicket("ai", t.id)).toMatchObject({ upNextRank: null });
+  });
+
+  it("GivenAReadyTicket_WhenMovedToUpNext_ThenAToolErrorAndNoChange", async () => {
+    const ctx = await withProject();
+    const t = await ctx.service.create("ai", readyStory, "andy");
+    await ctx.service.move("ai", t.id, "ready", "andy");
+    const res = await ctx.call("set_up_next", { ticket: t.key, upNext: true });
+    expect(res).toMatchObject({ isError: true, text: expect.stringMatching(/not in Backlog/) });
+  });
+
+  it("GivenAnIdeasTicket_WhenEnteringUpNext_ThenTheDispatcherThatStartsRefineRuns", async () => {
+    const tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    const dispatch = vi.fn(async () => undefined);
+    const service = new TicketService(tracker, null, dispatch);
+    const t = await service.create("ai", { title: "Board" }, "andy");
+    const { registerCoreTools } = await import("./tools-core");
+    const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
+    const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+    const callAs = async (actor: string) => {
+      const server = new McpServer({ name: "test", version: "1" });
+      const run = async (fn: () => Promise<unknown>) => {
+        try {
+          const data = (await fn()) as Record<string, unknown>;
+          return { content: [{ type: "text" as const, text: "ok" }], structuredContent: data };
+        } catch (e) {
+          return {
+            isError: true,
+            content: [{ type: "text" as const, text: (e as Error).message }],
+          };
+        }
+      };
+      registerCoreTools(server, { tracker, service, actor, email: "" } as never, run);
+      const [c, s] = InMemoryTransport.createLinkedPair();
+      await server.connect(s);
+      const client = new Client({ name: "test", version: "1" });
+      await client.connect(c);
+      return async () => {
+        const r = await client.callTool({
+          name: "set_up_next",
+          arguments: { ticket: t.key, upNext: true },
+        });
+        return { isError: r.isError === true, text: (r.content as { text: string }[])[0]?.text };
+      };
+    };
+
+    const stranger = await callAs("agent:r1");
+    expect(await stranger()).toMatchObject({
+      isError: true,
+      text: "only the owner can move a ticket between Ideas and Up next",
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await tracker.getTicket("ai", t.id)).toMatchObject({ upNextRank: null });
+
+    const owner = await callAs("user:andy");
+    expect((await owner()).isError).toBe(false);
+    expect(dispatch).toHaveBeenCalledWith("ai");
+  });
+});
