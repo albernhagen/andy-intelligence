@@ -1,5 +1,7 @@
 # Threat model: Local executor
 
+**Removed from the control plane (AI-767, ADR-0294):** no route accepts a runner secret or per-run token, so no task runs on the Mac and nothing below is reachable. AI-830 deletes the runner app and this file. Kept for history.
+
 The runner on Andy's Mac (`apps/local-runner`, ADR-0089, ADR-0098, ADR-0122). Risk: [R-AI-44](risks/R-AI-44.md). Control-plane entry points (claim, callbacks, `POST /github/token`): [entry-points-and-credentials.md](entry-points-and-credentials.md).
 
 ## Processes and what each can reach
@@ -37,4 +39,4 @@ Every process below runs as the runner's macOS user (`ai-runner`) under a Seatbe
 3. The runner's log for that build says "Bash sandbox check passed" (nesting works). If the task fails with "the check command didn't run in Bash", nesting doesn't: ADR-0122's open question.
 4. A build that edits `.github/` fails with "protected" and pushes nothing.
 
-**Runners over MCP (AI-294, AI-351):** `list_runners` reads what `GET /api/runners` returns, never a secret; `revoke_runner` does what the revoke route does, owner only; registering stays in the app (ADR-0089, ADR-0135, ADR-0143; risks [R-AI-294](risks/R-AI-294.md), [R-AI-351](risks/R-AI-351.md)).
+**Runners over MCP:** `list_runners` and `revoke_runner` were removed (AI-767); risks [R-AI-294](risks/R-AI-294.md) and [R-AI-351](risks/R-AI-351.md) are closed.

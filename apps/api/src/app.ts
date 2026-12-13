@@ -13,7 +13,6 @@ import {
   type CodeHostConnectionStore,
   type OAuthGrantStore,
   type RunStore,
-  type RunnerStore,
   type WatchdogQueue,
   type WorkTracker,
   type QuotaStore,
@@ -36,6 +35,7 @@ import {
   type TicketCostStore,
   type DashboardDayStore,
   type StageMoveStore,
+  type TicketSnapshotStore,
   type PrOutcomeStore,
   type SpendNoticeLedger,
   type DependencyBumpLedger,
@@ -97,11 +97,6 @@ export interface AppDeps {
   readsCountedAtSource?: boolean;
   /** Agent run records (M1.6a: Claude Code executor). */
   runs: RunStore;
-  /**
-   * Local runners (ADR-0089): `/settings/runners` and `POST /runner/claim`. Off (routes absent)
-   * when not configured.
-   */
-  runners?: RunnerStore;
   /**
    * Config changes: pending ones from review findings (ADR-0097; routes absent when unset) and
    * the log every project-settings write appends to (M4.11; off when unset).
@@ -193,6 +188,11 @@ export interface AppDeps {
    * in memory per instance.
    */
   stageMoves?: StageMoveStore;
+  /**
+   * Each project's ticket snapshot, stored (AI-903, ADR-0302): a new instance loads it instead of
+   * reading every ticket. Absent: each instance reads every ticket on its first call.
+   */
+  ticketSnapshots?: TicketSnapshotStore;
   /** Each PR's failed checks and merge (AI-626, ADR-0229). Absent: not recorded. */
   prOutcomes?: PrOutcomeStore;
   /** Project logos (AI-393); absent: no logo routes or tools, every project shows its default mark. */
@@ -350,8 +350,6 @@ const DOMAIN_STATUS = {
   invalid_field: 422,
   not_clearable: 409,
   not_acceptable: 409,
-  runner_limit: 409,
-  runs_elsewhere: 409,
   brief_too_long: 422,
   brief_pr_open: 409,
   section_too_long: 422,

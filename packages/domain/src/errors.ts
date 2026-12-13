@@ -24,8 +24,6 @@ export class DomainError extends Error {
       | "invalid_reference"
       | "not_clearable"
       | "not_acceptable"
-      | "runner_limit"
-      | "runs_elsewhere"
       | "brief_too_long"
       | "brief_pr_open"
       | "section_too_long"
@@ -41,5 +39,15 @@ export class DomainError extends Error {
   ) {
     super(message);
     this.name = "DomainError";
+  }
+}
+
+/**
+ * A start refused only because no agent task slot is free: the project's dial or the cap across
+ * all projects (ADR-0079). Andy's own start queues instead of failing on it (AI-899, ADR-0298).
+ */
+export class SlotFull extends DomainError {
+  constructor(message: string, details: string[] = []) {
+    super("run_limit", message, details);
   }
 }

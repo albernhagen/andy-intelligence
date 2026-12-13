@@ -44,7 +44,7 @@ export function RoutingSummary({ config }: { config: RoutingConfig }) {
             className="flex flex-col gap-1"
           >
             <div className="flex flex-wrap items-center justify-between gap-x-3">
-              <h3 id={`summary-group-${group}`} className="text-sm font-medium">
+              <h3 id={`summary-group-${group}`} className="heading-section">
                 {STEP_GROUP_LABELS[group].name}
               </h3>
               <span className="text-xs text-muted-foreground">{groupRoute(config, group)}</span>

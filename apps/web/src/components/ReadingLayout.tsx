@@ -51,9 +51,7 @@ export function ReadingLayout({
       >
         {outline.map((g, i) => (
           <div key={g.label ?? i} className="mb-3">
-            {g.label && (
-              <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{g.label}</p>
-            )}
+            {g.label && <p className="heading-group px-2 pb-1">{g.label}</p>}
             <ul className="space-y-0.5">
               {g.items.map((item) => (
                 <li key={item.id}>
@@ -199,7 +197,7 @@ export function DocSection({
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-16 space-y-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 id={`${id}-title`} className="text-md font-semibold">
+        <h3 id={`${id}-title`} className="heading-section">
           {title}
         </h3>
         {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}

@@ -1,3 +1,4 @@
+import type { CriticalBlockersReader } from "../critical-blockers";
 import { WorkTrackerError, type EventActor, type Ticket, type WorkTracker } from "@andy/contracts";
 import {
   type MilestoneReader,
@@ -44,13 +45,7 @@ import {
   type ReleaseReader,
   type ReleaseService,
 } from "@andy/domain";
-import type {
-  AdrNumbers,
-  CostEstimates,
-  MergeHoldReader,
-  RunnerService,
-  TicketCosts,
-} from "@andy/domain";
+import type { AdrNumbers, CostEstimates, MergeHoldReader, TicketCosts } from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
 import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
@@ -155,8 +150,6 @@ export interface ToolDeps {
   milestoneService?: MilestoneService | null;
   /** Work across projects (AI-198); the app always passes it, unit tests may not. */
   work?: WorkReader;
-  /** Local runners (ADR-0089); null without a runner store. MCP lists and revokes them (AI-294, AI-351). */
-  runners?: RunnerService | null;
   /** Roadmaps over epics (AI-193); the app always passes it, unit tests may not. */
   roadmap?: RoadmapReader;
   /** The board's read (AI-296), shared with GET …/board; the app always passes it. */
@@ -228,6 +221,8 @@ export interface ToolDeps {
   tickets?: ProjectTickets;
   /** Merge holds while a default branch is red (AI-382), in `status`; absent or null: none. */
   mergeHolds?: MergeHoldReader | null;
+  /** Halting blockers (AI-901), in `list_needs_me` and the counts; absent: none. */
+  criticalBlockers?: Pick<CriticalBlockersReader, "read"> | null;
   /** MCP `merge_pr` (AI-220); absent or null: no `merge_pr` tool. */
   merges?: PullRequestMerger | null;
   /** Signed-in email, shown by `status` so it doubles as the connection check. */

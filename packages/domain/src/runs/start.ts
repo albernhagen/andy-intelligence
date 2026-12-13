@@ -6,14 +6,13 @@ import {
   notFound,
   type EventActor,
   type Run,
-  type Runner,
   type Project,
   type TaskEvalCase,
 } from "@andy/contracts";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
 import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
-import { DomainError } from "../errors";
+import { DomainError, SlotFull } from "../errors";
 import { requireCan } from "../permissions";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
 import {
@@ -23,6 +22,7 @@ import {
   type FixTarget,
   type ReviewFindings,
 } from "../ci-fix-runs";
+import { clearMergeHold } from "../merge-hold-flags";
 import { isSyncBranch, syncPrompt, type SyncTarget } from "../sync-runs";
 import {
   STARTABLE_STEPS,
@@ -60,9 +60,6 @@ export abstract class RunStarts extends RunTicketChecks {
    * `retryOf`: the failed run this one retries (the watchdog's automatic retry).
    * `avoidOverlap` (the dispatcher's starts, ADR-0080): a build whose touches overlap an older
    * build in flight fails like a lost race, so concurrent dispatches can't start both.
-   * `runner` (a local runner's claim, ADR-0089): the run is claimed by that runner instead of
-   * dispatched to the cloud executor; without it, a ticket that resolves to `local` (or waits for
-   * the runner) is refused, so a runner and the cloud executor never both take it.
    * `byOwner` (`request`, Andy's start): the per-ticket refine and build caps don't apply
    * (ADR-0191: caps bound automatic spend); the dials and spend caps still do.
    */
@@ -73,7 +70,6 @@ export abstract class RunStarts extends RunTicketChecks {
     retryOf?: Run,
     opts: {
       avoidOverlap?: boolean;
-      runner?: Runner;
       fallback?: RouteFallback;
       byOwner?: boolean;
     } = {},
@@ -84,7 +80,7 @@ export abstract class RunStarts extends RunTicketChecks {
       ]);
     }
     const startable = step as StartableStep;
-    if (!this.executor && !opts.runner) {
+    if (!this.executor) {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
@@ -93,8 +89,6 @@ export abstract class RunStarts extends RunTicketChecks {
     if (ticket.stage === "cancelled") {
       throw new DomainError("invalid_transition", `${ticket.key} is cancelled; reopen it first`);
     }
-    // An automatic retry stays on the executor its run used (local runs are never retried).
-    if (!retryOf) await this.checkRoute(ticket, project, opts.runner);
     const questions = await this.tracker.listQuestions({ ticketId, status: "answered" });
     const capped = !opts.byOwner;
     if (startable === "refine") await this.checkRefinable(ticket, capped);
@@ -115,14 +109,13 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", `${ticket.key} already has an agent task in flight`);
     }
     if (active.filter(countsForDial).length >= project.runsAtOnce) {
-      throw new DomainError(
-        "run_limit",
-        `project ${project.key} is at its agent-tasks-at-once dial`,
-        [`limit: ${project.runsAtOnce}`, ...active.map((r) => `agent task ${r.id} (${r.status})`)],
-      );
+      throw new SlotFull(`project ${project.key} is at its agent-tasks-at-once dial`, [
+        `limit: ${project.runsAtOnce}`,
+        ...active.map((r) => `agent task ${r.id} (${r.status})`),
+      ]);
     }
     if (everywhere.length >= cap) {
-      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached", [
+      throw new SlotFull("the cap on agent tasks across all projects is reached", [
         `limit: ${cap}`,
       ]);
     }
@@ -133,7 +126,7 @@ export abstract class RunStarts extends RunTicketChecks {
       startable === "refine" ? ticket : await this.withEpic(ticket),
       startable,
       // A retry that can't route is reported by retryOrFlag, with the failed run's reason.
-      { quiet: !!retryOf, fallback: opts.fallback, local: !!opts.runner },
+      { quiet: !!retryOf, fallback: opts.fallback },
     );
     // ADR-0080: what the run may edit, and a build's ADR number (a retry keeps its run's).
     const touches = runTouches(ticket.touches);
@@ -166,13 +159,7 @@ export abstract class RunStarts extends RunTicketChecks {
       retryOf: retryOf?.id ?? null,
       touches,
       reservedAdr,
-      localRun: opts.runner
-        ? {
-            runnerId: opts.runner.id,
-            leaseExpiresAt: this.leaseEnd(),
-            heartbeatAt: null,
-          }
-        : null,
+      localRun: null,
     });
 
     // Check again now that this run exists: two concurrent starts both pass the first check,
@@ -205,7 +192,7 @@ export abstract class RunStarts extends RunTicketChecks {
     }
     if (!won) {
       await this.fail(run.id, "another agent task started at the same time");
-      throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`, [
+      throw new SlotFull(`project ${project.key} has no free agent task slot`, [
         `dial: ${project.runsAtOnce}`,
         `global cap: ${cap}`,
       ]);
@@ -216,15 +203,16 @@ export abstract class RunStarts extends RunTicketChecks {
     const budget = await this.reserveSpend(run);
     let dispatched: Run;
     try {
-      dispatched = opts.runner
-        ? await this.claimLocal(run, ticket, opts.runner, started)
-        : await this.dispatchRun(run, ticket, repo, started, budget);
+      dispatched = await this.dispatchRun(run, ticket, repo, started, budget);
     } catch (err) {
       await this.closeSpend(run);
       throw err;
     }
     if (startable === "build") await this.markInProgress(ticket);
-    else if (ticket.needsAttention) await this.clearStaleFlag(ticket);
+    else {
+      if (ticket.needsAttention) await this.clearStaleFlag(ticket);
+      if (ticket.queuedStep) await this.clearQueued(ticket);
+    }
     return dispatched;
   }
 
@@ -414,8 +402,9 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const budget = await this.reserveSpend(run);
+    let started: Run;
     try {
-      return await this.dispatchRun(
+      started = await this.dispatchRun(
         run,
         ticket,
         repo,
@@ -425,6 +414,41 @@ export abstract class RunStarts extends RunTicketChecks {
     } catch (err) {
       await this.closeSpend(run);
       throw err;
+    }
+    await this.clearHoldWhileSyncing(projectId, ticketId, target);
+    return started;
+  }
+
+  /**
+   * AI-891: a PR an update from main is working on isn't ready for Andy's merge, so its
+   * `merge_hold` flag leaves Needs-you; the gate flags it again once the new head is clean. Never
+   * fails the start: a flag left behind clears on the gate's next read of the pushed head.
+   */
+  private async clearHoldWhileSyncing(projectId: string, ticketId: string, target: SyncTarget) {
+    try {
+      const fresh = await this.tracker.getTicket(projectId, ticketId);
+      if (!fresh) return;
+      const cleared = await clearMergeHold(
+        this.tracker,
+        fresh,
+        target.number,
+        "it conflicts with main, and an update from main is merging main into it",
+        this.now(),
+      );
+      // The build task forgets its flag too, so the gate flags the clean synced head again.
+      if (cleared && target.buildRunId) {
+        await this.runs.update(target.buildRunId, { gateFlaggedAt: null }, ["succeeded"]);
+      }
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "merge hold not cleared at sync start",
+          component: "runs",
+          ticketId,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
   }
 

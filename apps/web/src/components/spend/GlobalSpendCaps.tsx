@@ -8,7 +8,7 @@ import { parseUsd, usd } from "./SpendCaps";
 import { dateTime } from "@/lib/format";
 
 /**
- * The global spend caps (AI-276) on Settings → Models: the ceiling every project's own caps can
+ * The global spend caps (AI-276) on Settings → Default models: the ceiling every project's own caps can
  * only lower. Andy edits them in dollars (whole cents); a save is checked against the caps read,
  * so someone else's save in between is refused. Each save is in the change log below, with
  * Revert. Nothing stored yet means the code defaults.
@@ -79,7 +79,7 @@ export function GlobalSpendCaps() {
 
   return (
     <section aria-label="Global spend caps" className="space-y-2">
-      <h3 className="text-sm font-medium">Spend caps</h3>
+      <h3 className="heading-section">Spend caps</h3>
       <p className="text-xs text-muted-foreground">
         Paid models only; the Claude subscription never counts. Global is the ceiling: each project
         can only lower it in its settings.{" "}

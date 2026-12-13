@@ -6,14 +6,18 @@ Reference tables for [`design.md`](design.md), read when a change needs them. Th
 
 Inter (13 px body) and Geist Mono, bundled (ADR-0151). Six steps:
 
-| Use                                             | Class                   | Size / line |
-| ----------------------------------------------- | ----------------------- | ----------- |
-| Tags, section labels, keys (`<kbd>`)            | `text-2xs`              | 11 / 16 px  |
-| Meta: counts, badges, timestamps, help text     | `text-xs`               | 12 / 16 px  |
-| Body, table cells, cards, buttons — the default | `text-sm`               | 13 / 20 px  |
-| Section headings, list headers, a question      | `text-md font-medium`   | 14 / 20 px  |
-| Phone inputs only (iOS zooms below 16 px)       | `text-base`             | 16 / 24 px  |
-| Page title (one per screen)                     | `text-lg font-semibold` | 19 / 26 px  |
+| Use                                             | Class                   | Size / line                      |
+| ----------------------------------------------- | ----------------------- | -------------------------------- |
+| Tags, keys (`<kbd>`)                            | `text-2xs`              | 11 / 16 px                       |
+| Meta: counts, badges, timestamps, help text     | `text-xs`               | 12 / 16 px                       |
+| Body, table cells, cards, buttons — the default | `text-sm`               | 13 / 20 px                       |
+| A question, a card's title                      | `text-md font-medium`   | 14 / 20 px                       |
+| Group label over links or rows (AI-862)         | `heading-group`         | 12 / 16 px semibold, body colour |
+| Section heading on a page or panel (AI-862)     | `heading-section`       | 16 / 20 px semibold              |
+| Phone inputs only (iOS zooms below 16 px)       | `text-base`             | 16 / 24 px                       |
+| Page title (one per screen)                     | `text-lg font-semibold` | 19 / 26 px                       |
+
+Headings use the two utilities in `src/index.css`, never their own size, weight or colour, and never all caps: a section must not read like body text.
 
 Keys and numbers that line up: `font-mono` (Geist Mono) or `tabular-nums`.
 

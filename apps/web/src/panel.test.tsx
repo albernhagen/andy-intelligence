@@ -135,7 +135,7 @@ describe("status line", () => {
     const { open, service, user } = await seeded(readyStory);
     await service.create("ai", { type: "chore", title: "Auth" }, "andy");
     const panel = await open();
-    await waitFor(() => expect(status().textContent).toBe("Backlog · ready to move to Ready"));
+    await waitFor(() => expect(status().textContent).toBe("Ideas · nothing runs until Up next"));
 
     await pick(user, within(panel).getByRole("combobox", { name: "Add a blocker" }), "AI-2: Auth");
 

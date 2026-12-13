@@ -5,7 +5,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) §6 (main went o
 | Port | Domain concepts | v1.x adapters | Later |
 |---|---|---|---|
 | `OAuthGrantStore` | OAuthGrant (code, access token, refresh token; keyed by token hash) | **Firestore** (ADR-0039) | Local store (ADR-0032) |
-| `RunnerStore` | Runner, per-run token (hashes only; ADR-0089) | **Firestore** | — |
+| `RunnerStore` | Runner, per-run token (hashes only; ADR-0089). Unused since AI-767 (ADR-0294); AI-830 deletes it | **Firestore** | — |
 | `ConfigChangeStore`, `ReviewFindingLog`, `ReleaseNoteStore` | ConfigChange, ReviewVerdict (ADR-0097), ReleaseNote | **Firestore** | — |
 | `DigestSummaryStore` | DigestSummary (AI-323, ADR-0137): one per project per day; claim, retry and each status change are atomic; writes started are capped per UTC day across projects | **Firestore** (server-only) | — |
 | `NightLaunchStore` | NightLaunch; one active per project, checked atomically | **Firestore** | — |
@@ -19,6 +19,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) §6 (main went o
 | `TicketCostStore` | StoredTicketCost (AI-455, ADR-0183): one per ticket; a put older than the stored record (fewer finished tasks, or as many with more unknown) is dropped, atomically; list one project (≤ 2,000); a build marker per project | **Firestore** (`ticketCosts`, `ticketCostBuilds`, server-only); in-memory fake | — |
 | `DashboardDayStore` | StoredRunDay (AI-624, ADR-0227): one per project and UTC day; a put read earlier than the stored record is dropped, atomically; list asked days by id (≤ 182) | **Firestore** (`dashboardDays`, server-only); in-memory fake | — |
 | `StageMoveStore` | StoredStageMoves (AI-625, ADR-0228): one per ticket, replaced whole; get and put by ticket id (≤ 2,000 a call) | **Firestore** (`ticketStageMoves`, server-only); in-memory fake | — |
+| `TicketSnapshotStore` | StoredTicketSnapshot (AI-903, ADR-0302): one per project, every ticket gzipped in at most 8 parts of 900 KB, replaced whole in one transaction (head and parts read together in a read-only one); a new instance loads it instead of reading every ticket | **Firestore** (`ticketSnapshots`, server-only); in-memory fake | — |
 | `PrOutcomeStore` | StoredPrOutcome (AI-626, ADR-0229): one per repo and PR; failed required checks and review checks noted, merge and ticket marked, atomically; lists PRs merged in a range (≤ 2,000) | **Firestore** (`prOutcomes`, server-only); in-memory fake | — |
 | `ModelCatalogStore` | ModelCatalog: alias → model id, model prices (provisional until confirmed), last check; one document; puts carry `ifUpdatedAt`; an unreadable store reads as the code's catalog (AI-477, ADR-0190) | **Firestore** | — |
 | `SpendCapsStore` | SpendCaps: the global caps, one document; nothing stored means the defaults; puts carry `ifUpdatedAt`; an unreadable store fails paid calls closed (AI-276) | **Firestore** | — |

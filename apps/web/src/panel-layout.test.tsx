@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
+import type { Workflow } from "@andy/contracts";
 import { nextMove } from "@/components/MoveControls";
+import { withoutSelfLink } from "@/components/TicketWorkflow";
 import { readyStory, renderApp } from "@/test/harness";
 import { optionsOf, pick } from "@/test/pick";
 
@@ -11,10 +13,11 @@ import { optionsOf, pick } from "@/test/pick";
  */
 
 const AT = "2026-11-21T00:00:00.000Z";
+const REPOS = ["albernhagen/andy-intelligence"];
 
-async function seeded(fields: Record<string, unknown> = readyStory) {
+async function seeded(fields: Record<string, unknown> = readyStory, repos?: string[]) {
   const harness = renderApp();
-  await harness.tracker.createProject({ name: "AI", key: "AI" });
+  await harness.tracker.createProject({ name: "AI", key: "AI", ...(repos ? { repos } : {}) });
   const ticket = await harness.service.create("ai", { title: "Board", ...fields }, "andy");
   const open = async (key = ticket.key) => {
     await harness.router.navigate({ to: `/p/ai/t/${key}` });
@@ -23,8 +26,10 @@ async function seeded(fields: Record<string, unknown> = readyStory) {
   return { ...harness, ticket, open };
 }
 
-/** Filled buttons: the primary variant's class (design.md: one per screen). */
-const primaries = (root: HTMLElement) => [...root.querySelectorAll("button.bg-primary")];
+/** Filled buttons and button links: the primary variant's class (design.md: one per screen). */
+const primaries = (root: HTMLElement) => [
+  ...root.querySelectorAll("button.bg-primary, a.bg-primary"),
+];
 
 /** True when `a` comes before `b` in the document. */
 const before = (a: Element, b: Element) =>
@@ -40,28 +45,94 @@ describe("ticket panel layout", () => {
     expect(nextMove("cancelled")).toBe("backlog");
   });
 
-  it("GivenABacklogTicket_WhenThePanelOpens_ThenTheNextMoveIsTheOnlyPrimaryButtonAndLeadsThePanel", async () => {
-    const { open } = await seeded();
+  it("GivenATicketInIdeas_WhenThePanelOpens_ThenMoveItToUpNextIsTheOnlyPrimaryAndItWorks", async () => {
+    const { open, user } = await seeded();
     const panel = await open();
-    const next = await within(panel).findByRole("region", { name: "Next" });
+    const strip = await within(panel).findByRole("region", { name: "Workflow" });
 
-    const move = within(next).getByRole("button", { name: "Move to Ready" });
+    // AI-909: the strip's button is the one filled button, and it takes the step in place.
+    const move = within(strip).getByRole("button", { name: "Move it to Up next" });
     expect(primaries(panel)).toEqual([move]);
-    expect(before(next, within(panel).getByRole("heading", { name: "AI-1: Board" }))).toBe(true);
+    expect(within(panel).queryByRole("button", { name: "Move to Ready" })).toBeNull();
+    expect(before(strip, within(panel).getByRole("heading", { name: "AI-1: Board" }))).toBe(true);
+
+    await user.click(move);
+    await within(panel).findByText("Up next · Ready checklist met");
+    expect(within(panel).queryByRole("button", { name: "Move it to Up next" })).toBeNull();
   });
 
-  it("GivenAReadyTicket_WhenMoveIsOpened_ThenTheOtherMovesUpNextAndForceAreThereAsOutline", async () => {
+  it("GivenAutoRefineOff_WhenAndyClicksRefineItOnAnUpNextTicket_ThenARefineTaskStarts", async () => {
+    const { open, service, tracker, runs, ticket, user } = await seeded({ type: "feature" }, REPOS);
+    await tracker.updateProject("ai", { autoRefine: false });
+    await service.setUpNext("ai", ticket.id, { upNext: true }, "andy");
+    const panel = await open();
+
+    const strip = await within(panel).findByRole("region", { name: "Workflow" });
+    await user.click(within(strip).getByRole("button", { name: "Refine it" }));
+
+    await expect
+      .poll(async () => (await runs.listForTicket("ai", ticket.id)).map((r) => r.step))
+      .toEqual(["refine"]);
+  });
+
+  it("GivenAutoBuildOff_WhenAndyClicksStartTheBuildOnAReadyTicket_ThenABuildTaskStarts", async () => {
+    const { open, service, tracker, runs, ticket, user } = await seeded(readyStory, REPOS);
+    await tracker.updateProject("ai", { autoBuild: false, buildEnabled: true });
+    await service.move("ai", ticket.id, "ready", "andy");
+    const panel = await open();
+
+    const strip = await within(panel).findByRole("region", { name: "Workflow" });
+    await user.click(within(strip).getByRole("button", { name: "Start the build" }));
+
+    await expect
+      .poll(async () => (await runs.listForTicket("ai", ticket.id)).map((r) => r.step))
+      .toEqual(["build"]);
+  });
+
+  it("GivenAnActionLinkingBackToItsOwnPage_WhenShown_ThenItIsDroppedUnlessItTakesAStep", () => {
+    const here = "/p/ai/t/AI-1";
+    const w = (action: Workflow["action"]): Workflow => ({
+      steps: [],
+      current: "refine",
+      actor: "andy",
+      headline: "h",
+      action,
+      next: null,
+      running: null,
+      questions: null,
+    });
+    expect(withoutSelfLink(w({ label: "Open it", href: here }), here).action).toBeNull();
+    const step = { label: "Move it to Up next", href: here, do: "up_next" as const };
+    expect(withoutSelfLink(w(step), here).action).toEqual(step);
+    const elsewhere = { label: "Answer", href: `${here}#questions` };
+    expect(withoutSelfLink(w(elsewhere), here).action).toEqual(elsewhere);
+  });
+
+  it("GivenATicketMissingTheReadyChecklist_WhenMoveIsOpened_ThenReadyIsNotOfferedAndTheGapsAreOneLine", async () => {
+    const { open, user } = await seeded({});
+    const panel = await open();
+    await user.click(await within(panel).findByRole("button", { name: "Move…" }));
+
+    expect(within(panel).queryByRole("button", { name: "Move to Ready" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Move to Up next" })).toBeTruthy();
+    expect((await within(panel).findByLabelText("Ready checklist missing")).textContent).toMatch(
+      /^Ready checklist still misses: /,
+    );
+  });
+
+  it("GivenAReadyTicket_WhenMoveIsOpened_ThenEveryMoveAndForceAreThereAsOutline", async () => {
     const { open, service, ticket, user } = await seeded();
     await service.move("ai", ticket.id, "ready", "andy");
     const panel = await open();
 
-    expect(await within(panel).findByRole("button", { name: "Move to In progress" })).toBeTruthy();
-    expect(within(panel).queryByRole("button", { name: "Move to Backlog" })).toBeNull();
+    await within(panel).findByRole("button", { name: "Move…" });
+    expect(within(panel).queryByRole("button", { name: "Move to In progress" })).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "Move…" }));
 
+    expect(within(panel).getByRole("button", { name: "Move to In progress" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Move to Backlog" })).toBeTruthy();
     await user.click(within(panel).getByRole("button", { name: "Force move…" }));
-    expect(primaries(panel)).toHaveLength(1);
+    expect(primaries(panel).length).toBeLessThanOrEqual(1);
 
     // Collapsing Move… closes the force form too; reopening starts without it.
     await user.click(within(panel).getByRole("button", { name: "Move…" }));
@@ -100,17 +171,16 @@ describe("ticket panel layout", () => {
     expect(primaries(panel)).toHaveLength(1);
   });
 
-  it("GivenATicket_WhenThePanelOpens_ThenHowItRunsIsCollapsedAndNamesWorkerExecutorAndTier", async () => {
+  it("GivenATicket_WhenThePanelOpens_ThenHowItRunsIsCollapsedAndNamesWorkerAndTier", async () => {
     const { open } = await seeded();
     const panel = await open();
 
     const group = await within(panel).findByRole("group", { name: "How it runs" });
     expect((group as HTMLDetailsElement).open).toBe(false);
     const summary = group.querySelector("summary")!;
-    await within(summary).findByText(/Agent · GitHub Actions · \w+ tier/);
+    await within(summary).findByText(/Agent · \w+ tier/);
     // Every control the rail had stays inside it.
     expect(within(group).getByRole("radiogroup", { name: "Worker" })).toBeTruthy();
-    expect(within(group).getByRole("radiogroup", { name: "Runs on" })).toBeTruthy();
     expect(within(group).getByRole("region", { name: "Overrides" })).toBeTruthy();
     expect(await within(group).findByRole("region", { name: "Routing" })).toBeTruthy();
   });

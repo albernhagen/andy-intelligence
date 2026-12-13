@@ -13,7 +13,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Assumptions                                              | `POST …/assumptions/:id/accept`, `…/promote`                                    | `accept_assumption`, `promote_assumption`                                                                                  |
 | Epic tickets and progress                                 | `GET …/tickets/:id/epic`                                                        | `status` (epic key)                                                                                                        |
 | Start refine or build                                    | `POST …/tickets/:id/runs`                                                       | `refine`, `build`                                                                                                          |
-| Worker and executor                                      | `GET`/`PUT …/worker`, `…/executor`                                              | `status`, `set_worker`, `set_executor`                                                                                     |
+| Worker                                                   | `GET`/`PUT …/worker`                                                            | `status`, `set_worker`                                                                                                     |
 | Ticket history and agent tasks (paged on MCP)            | `…/tickets/:id/events`, `…/tickets/:id/runs`, `…/runs/:runId`                   | `ticket_history`, `list_runs`, `get_run` (AI-293)                                                                          |
 | Which layer set worker, tier, route                      | `GET …/tickets/:id/routing`                                                     | `status` (`routing`) (AI-282, PR #301)                                                                                     |
 | In flight; work across projects; Now strip (AI-545); digest | `GET …/in-flight`, `GET /work`, `GET /now`, `GET …/digest`                   | `list_in_flight`, `list_work`, `now`, `digest`                                                                             |
@@ -33,7 +33,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Milestone interview: read, send a message, start over | `GET`/`POST`/`DELETE …/milestones/:milestoneId/interview` (the web streams the reply) | `milestone_interview`, `milestone_interview_reset` (AI-434) |
 | Refine chat on a ticket: read, send a message, start over, apply the proposal | `GET`/`POST`/`DELETE …/tickets/:ticketId/refine-chat` (the web streams the reply), `POST …/refine-chat/apply` | `refine_chat`, `refine_chat_reset`, `refine_chat_apply` (AI-436) |
 | Milestone interview: accept the proposal (creates its epics and stories) | `POST …/milestones/:milestoneId/interview/accept` | `milestone_interview_accept` (AI-452) |
-| Milestone interview: answer a question (the last required one redrafts); list drafts with open questions | `POST …/milestones/:milestoneId/interview/answers`, `GET /api/milestone-interviews/waiting` | `milestone_interview_answer`, `list_needs_me` (AI-485) |
+| Milestone interview: answer a question (the last required one redrafts; the web asks `redraft: false` and streams it as an interview turn, AI-863); list drafts with open questions | `POST …/milestones/:milestoneId/interview/answers`, `GET /api/milestone-interviews/waiting` | `milestone_interview_answer`, `list_needs_me` (AI-485) |
 | Onboarding steps: read, mark a hand step done | `GET …/onboarding`, `POST …/onboarding/marks` | `project_setup` (`onboarding`, `mark`; AI-381) |
 | Baseline version and drift; open the App's update PR; apply its settings | `GET …/baseline`, `POST …/baseline/update`, `POST …/baseline/settings` | `baseline_status`, `open_baseline_update` (AI-496), `apply_baseline_settings` (AI-694) |
 | Baseline config: each item follow, off or keep local (reason); skip a catch-up | `GET …/baseline-config`, `PUT …/baseline-config/items`, `PUT …/baseline-config/catch-up-skips` | `get_baseline_config`, `set_setting` (`baselineItem`, `catchUpSkip`) (AI-586) |
@@ -43,8 +43,6 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Create a project | `POST /projects` | `create_project` (AI-297) |
 | Add project's repo picker | `GET /github/repos` | `list_installed_repos` (AI-562) |
 | Milestones: list, create, edit, set status, attach an epic | `GET`/`POST …/milestones`, `PATCH …/milestones/:id`, `PUT …/tickets/:id/milestone` (AI-311: epic panel, roadmap, board) | `list_milestones`, `create_milestone`, `edit_milestone`, `set_milestone_status`, `set_epic_milestone` (AI-304) |
-| List local runners | `GET /runners` | `list_runners` (AI-294) |
-| Revoke a local runner | `POST /runners/:id/revoke` | `revoke_runner`, owner only (AI-351, ADR-0143) |
 | Settings changes: list, revert                           | `GET …/config-changes`, `POST …/config-changes/:id/revert`                      | `list_settings_changes`, `revert_settings_change`                                                                          |
 | Config proposals: list, accept, reject, sweep, scope     | `GET /config-changes`, `POST …/accept`, `…/reject`, `…/decide`, `…/scope`, `…/config-proposals/sweep` | `list_config_changes`, `accept_config_change`, `reject_config_change`, `set_config_change_scope`, `sweep_config_proposals` |
 | Pause, runs at once                                      | `PATCH /projects/:id`                                                           | `set_setting` (`paused`, `runsAtOnce`)                                                                                           |
@@ -66,8 +64,8 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | AI-291: Parity: edit_ticket sets needs-attention, risk and confidence  | done      | S    | `PATCH` fields → `edit_ticket`                               |
 | AI-292: Parity: set the daily question cap over MCP                    | done      | S    | `PATCH dailyQuestionCap` → `set_setting` `dailyQuestionCap`          |
 | AI-293: Parity: a ticket's full history and runs over MCP              | done      | S    | Built: `ticket_history`, `list_runs`, `get_run` (now matched) |
-| AI-294: Parity: list runners over MCP | done | S | Built: `list_runners` (ADR-0135; now matched) |
-| AI-351: Parity: revoke a runner over MCP | done | S | Built: `revoke_runner`, owner only (ADR-0143; now matched) |
+| AI-294: Parity: list runners over MCP | done | S | Removed with the route (AI-767, ADR-0294) |
+| AI-351: Parity: revoke a runner over MCP | done | S | Removed with the route (AI-767, ADR-0294) |
 | AI-295: Parity: dashboards and DORA metrics over MCP                   | UI-only   | S    | Built: `dashboard` (now matched)                             |
 | AI-296: Parity: the board, every stage, over MCP | UI-only | S | Built: `board` (now matched) |
 | AI-321: Milestone create and edit over MCP | done | S | Built: `create_milestone`, `edit_milestone` (ADR-0136; now matched) |
@@ -96,7 +94,6 @@ The registry `apps/api/src/parity.ts` (AI-300) holds every action with its route
 | Action                                                | Side     | Reason                                                                                                   |
 | ----------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
 | Turn Builds on or off                                 | Web only | ADR-0063: Builds is set only in the app                                                                  |
-| Register a runner                                     | Web only | Returns the runner token once; a token should not land in a chat transcript                              |
 | OAuth consent (`POST /oauth/approve`)                 | Web only | The browser half of MCP sign-in                                                                          |
 | GitHub App setup (`/github`, `/manifest`, `/connect`) | Web only | GitHub's manifest flow needs a browser                                                                   |
 | `submit_brief`, `submit_project_plan`                 | MCP only | Written by a Claude session following `onboard.md` and `plan-project.md`; the web shows and decides them; the setup path (AI-373) also submits the brief through `POST …/brief` |

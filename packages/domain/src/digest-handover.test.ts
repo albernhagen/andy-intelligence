@@ -216,11 +216,10 @@ describe("buildDigest handover text", () => {
         paused: false,
         runsAtOnce: 2,
         defaultWorker: "agent",
-        executor: "actions",
         autoBuildMaxSize: null,
       },
       milestoneHolds: new Map(),
-      facts: { canDispatch: true, runnerPresent: false, globalActive: 0, quotaLevel: "ok" },
+      facts: { canDispatch: true, globalActive: 0, quotaLevel: "ok" },
     },
   };
 

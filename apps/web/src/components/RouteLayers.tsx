@@ -9,7 +9,7 @@ import { LAYER_ORDER_LINE, layerText } from "@/lib/route-layers";
  * overrides editor change them.
  */
 
-/** One line naming the four layers, for Settings → Models and project settings. */
+/** One line naming the four layers, for Settings → Default models and project settings. */
 export function LayerOrderHint() {
   return <p className="text-xs text-muted-foreground">{LAYER_ORDER_LINE}</p>;
 }

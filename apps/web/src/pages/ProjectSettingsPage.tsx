@@ -26,7 +26,6 @@ import { SpendCaps } from "@/components/spend/SpendCaps";
 import { ProjectRouting } from "@/components/routing/ProjectRouting";
 import { Loading, QueryError } from "@/components/Status";
 import { DefaultWorkerSelect } from "@/components/WorkerControls";
-import { DefaultExecutorSelect } from "@/components/ExecutorControls";
 import { CheckCommandsControl } from "@/components/CheckCommandsControl";
 import {
   PickerRow,
@@ -64,7 +63,7 @@ import {
  * same rules MCP's set_* tools use, and confirms at the control. Builds has no MCP setter
  * (ADR-0063); `get_project_settings` reads all of them. Models (AI-435; named Routing until
  * AI-507, whose old `#routing` hash still opens it) is the exception: its
- * editor collects changes and saves them together, like Settings → Models. Changes lists every
+ * editor collects changes and saves them together, like Settings → Default models. Changes lists every
  * change with Revert (M4.12).
  */
 
@@ -236,7 +235,6 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
             <LayerOrderHint />
           </div>
           <DefaultWorkerSelect project={project} />
-          <DefaultExecutorSelect project={project} />
           <DeployKindPicker project={project} />
           <EnvironmentsPicker project={project} />
           <CheckCommandsControl key={project.checkCommands.join("\n")} project={project} />

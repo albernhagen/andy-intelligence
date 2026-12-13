@@ -5,20 +5,17 @@
  */
 
 /**
- * Kept kinds (ADR-0124, narrowed by ADR-0224): Andy merges these in every mode. "Who merges": the
- * rule, its code and the documents that state it. "What judges a PR": CI, the baseline's GitHub
+ * Kept kinds (ADR-0124, narrowed by ADR-0224 and ADR-0296): Andy merges these in every mode.
+ * "Who merges": the agent rules and the merge code. "What judges a PR": CI, the baseline's GitHub
  * settings, file lists and settings engine, CODEOWNERS, the review scripts, the procedures that
- * judge or merge a PR or steer a write step, evals, and the gate. Read-only product-step
- * procedures and the rest of the baseline's engine code are not kept.
+ * judge a PR or steer a write step, and the gate. The documents that describe the merge rule,
+ * evals, the coordinator procedure, read-only procedures and the rest of the baseline's code are
+ * not kept.
  * PRs that need Andy's hands (Terraform apply, a secret, an external account) and doubt stay
  * procedural; `infra/**` here covers the first.
  */
 export const KEPT_PATHS: readonly string[] = [
   // Who merges.
-  "docs/architecture/adr/0124-merge-modes.md",
-  "docs/architecture/adr/0134-*.md",
-  "platform/procedures/coordinate.md",
-  "docs/runbooks/coordinating-sessions.md",
   "AGENTS.md",
   "CLAUDE.md",
   "packages/domain/src/merge-*",
@@ -48,7 +45,6 @@ export const KEPT_PATHS: readonly string[] = [
   "platform/procedures/build*",
   "platform/procedures/fix*",
   "platform/procedures/sync*",
-  "platform/evals/**",
   "scripts/review-*",
   "packages/domain/src/gate*",
   // Needs Andy's hands.

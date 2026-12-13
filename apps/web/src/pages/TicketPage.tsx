@@ -35,7 +35,6 @@ import {
   useTicketSave,
 } from "@/components/InlineEdit";
 import { WorkerControl } from "@/components/WorkerControls";
-import { EXECUTOR_LABELS, ExecutorControl } from "@/components/ExecutorControls";
 import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
 import { NeedsYouWhy, TICKET_FIELDS_ID } from "@/components/NeedsYouWhy";
@@ -61,7 +60,6 @@ import {
   useTicketByRef,
   useTicketQuestions,
   useWorker,
-  useExecutor,
   useTickets,
   useProjects,
   useMilestones,
@@ -269,7 +267,6 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
   const questions = useTicketQuestions(path).data ?? [];
   const events = useEvents(path).data ?? [];
   const worker = useWorker(path).data?.worker;
-  const executor = useExecutor(path).data?.next;
   const inFlight = useInFlight(ticket.projectId).data;
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   // AI-549: what its open PR waits on, the board card's words.
@@ -286,7 +283,6 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
       openQuestions: questions.filter((q) => q.status === "open").length,
       worker,
       inFlight,
-      executor,
       // Dispatch's own rule (AI-306), once both lists are in; the API holds the same tickets.
       milestoneHold:
         // AI-482: the project too, so milestones in order never shows a hold too few.
@@ -442,13 +438,12 @@ function Next({ ticket: t }: { ticket: Ticket }) {
                 variant="outline"
               />
             )}
-            {/* An epic never moves (ADR-0164), so its Ready checklist decides nothing. */}
-            {t.type !== "epic" && <Readiness {...pathOf(t)} />}
           </>
         }
       />
       <NeedsYouWhy ticket={t} />
-      {t.type !== "epic" && <ReadinessMissing {...pathOf(t)} />}
+      {/* An epic never moves (ADR-0164), so its Ready checklist decides nothing; past Backlog it is met. */}
+      {t.type !== "epic" && t.stage === "backlog" && <ReadinessMissing {...pathOf(t)} />}
       <OpenQuestions ticket={t} />
     </section>
   );
@@ -546,7 +541,7 @@ function Outcome({ ticket: t }: { ticket: Ticket }) {
   const outcome = useTicketSave(t, "Outcome");
   return (
     <section aria-label="Outcome" className="space-y-1">
-      <h3 className="text-sm font-medium">Outcome</h3>
+      <h3 className="heading-section">Outcome</h3>
       <InlineText
         label="Outcome"
         placeholder="What is true when this epic is done?"
@@ -571,7 +566,7 @@ function Rail({ ticket: t }: { ticket: Ticket }) {
 
   return (
     <aside aria-label="Details" className="min-w-0 space-y-4">
-      <h3 className="text-sm font-medium">Details</h3>
+      <h3 className="heading-section">Details</h3>
       <SelectField
         ticket={t}
         label="Type"
@@ -634,18 +629,16 @@ function NeedsCheckField({ ticket: t }: { ticket: Ticket }) {
 const WORKER_LABELS: Record<Worker, string> = { agent: "Agent", me: "Mine", ask: "No worker" };
 
 /**
- * Operating detail, collapsed (AI-336): worker, runs on, overrides and routing. The summary
+ * Operating detail, collapsed (AI-336): worker, overrides and routing. The summary
  * names the current values, so it rarely needs opening.
  */
 function HowItRuns({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }) {
   const path = pathOf(t);
   const worker = useWorker(path).data?.worker;
-  const executor = useExecutor(path).data?.executor;
   const routing = useTicketRouting(path).data;
   const overrides = Object.values(t.overrides).filter((v) => v !== undefined).length;
   const values = [
     worker && WORKER_LABELS[worker],
-    executor && EXECUTOR_LABELS[executor],
     routing && `${routing.tier.value} tier`,
     routing && (routing.route.value?.model ?? "no route"),
     overrides > 0 && `${overrides} ${overrides === 1 ? "override" : "overrides"}`,
@@ -665,7 +658,6 @@ function HowItRuns({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }
         <span className="block text-xs text-muted-foreground">{values.join(" · ")}</span>
       </summary>
       <WorkerControl ticket={t} />
-      <ExecutorControl ticket={t} />
       {/* Tier comes from size; an override pins it, on the ticket or its epic (AI-116). */}
       <OverridesEditor ticket={t} tickets={tickets} />
       <RouteLayers ticket={t} />
@@ -792,22 +784,10 @@ function BlockedBy({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }
   );
 }
 
-/** The Ready checklist as a marker at the end of the action row (mockup). */
-function Readiness(path: TicketPath) {
-  const dor = useReadiness(path);
-  if (!dor.data) return null;
-  return (
-    <section aria-label="Ready checklist" className="sm:ml-auto">
-      {dor.data.met ? (
-        <Badge variant="success">Ready checklist met</Badge>
-      ) : (
-        <Badge variant="attention">Ready checklist: {dor.data.missing.length} missing</Badge>
-      )}
-    </section>
-  );
-}
-
-/** What the Ready checklist still lacks, under the action row; or why it couldn't be read. */
+/**
+ * What the Ready checklist still lacks, as one line under the workflow strip (AI-909: no badge or
+ * list competing with the strip's button); or why it couldn't be read.
+ */
 function ReadinessMissing(path: TicketPath) {
   const dor = useReadiness(path);
   if (showsError(dor))
@@ -816,13 +796,9 @@ function ReadinessMissing(path: TicketPath) {
     );
   if (!dor.data || dor.data.met) return null;
   return (
-    <section aria-label="Ready checklist missing" className="text-xs">
-      <ul className="list-disc pl-4 text-muted-foreground">
-        {dor.data.missing.map((m) => (
-          <li key={m}>{m}</li>
-        ))}
-      </ul>
-    </section>
+    <p aria-label="Ready checklist missing" className="text-xs text-muted-foreground">
+      Ready checklist still misses: {dor.data.missing.join(", ")}. Refine fills it.
+    </p>
   );
 }
 
@@ -889,7 +865,7 @@ function Questions({ ticket }: { ticket: Ticket }) {
   const shown = showWithdrawn ? closed : closed.filter((q) => q.status !== "withdrawn");
   return (
     <section aria-label="Questions" className="space-y-2">
-      <h3 className="text-sm font-medium">Questions</h3>
+      <h3 className="heading-section">Questions</h3>
       {questions.isPending && <Loading />}
       {shown.map((q) => (
         <QuestionCard key={q.id} question={q} />
@@ -924,7 +900,7 @@ function Assumptions({ ticket }: { ticket: Ticket }) {
   if (ticket.refineAssumptions.length === 0) return null;
   return (
     <section aria-label="Assumptions" className="space-y-2">
-      <h3 className="text-sm font-medium">Assumptions</h3>
+      <h3 className="heading-section">Assumptions</h3>
       {promote.error && <QueryError error={promote.error} />}
       {accept.error && <QueryError error={accept.error} />}
       <ul className="space-y-2">

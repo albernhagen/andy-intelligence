@@ -115,7 +115,7 @@ describe("Verifying on merge (AI-181)", () => {
     tracker = new InMemoryWorkTracker(() => new Date((clock += 1000)));
     queue = new InMemoryWatchdogQueue();
     const checks = new VerifyingChecks(tracker, queue, now);
-    service = new TicketService(tracker, null, null, now, null, null, undefined, (t) =>
+    service = new TicketService(tracker, null, null, now, null, undefined, (t) =>
       checks.entered(t),
     );
     project = await tracker.createProject({ name: "AI", key: "AI" });

@@ -14,7 +14,6 @@ import type {
   MilestoneStatus,
   DeployKind,
   EnvironmentPolicy,
-  ExecutorKind,
   ProjectAutonomy,
   Run,
   Size,
@@ -454,32 +453,6 @@ export function useSetWorker(path: TicketPath) {
   );
 }
 
-export function useExecutor(path: TicketPath) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: ["executor", path],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/tickets/{ticketId}/executor", {
-          params: { path },
-        }),
-      ),
-  });
-}
-
-export function useSetExecutor(path: TicketPath) {
-  const api = useApi();
-  return useWrite(async (body: { executor: ExecutorKind | null }) =>
-    unwrap(
-      await api.PUT("/api/projects/{projectId}/tickets/{ticketId}/executor", {
-        params: { path },
-        body,
-      }),
-    ),
-  );
-}
-
 export const isActiveRun = (run: Pick<Run, "status">) =>
   run.status === "queued" || run.status === "running";
 
@@ -685,31 +658,6 @@ export function useRevertRoutingChange() {
   );
 }
 
-/** Local runners (ADR-0089): never their secrets. */
-export function useRunners() {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: ["runners"],
-    queryFn: async () => unwrap(await api.GET("/api/runners")),
-  });
-}
-
-/** The response holds the runner's secret: shown once by the caller, never cached. */
-export function useMintRunner() {
-  const api = useApi();
-  return useWrite(async (body: { name: string; projectIds: string[] }) =>
-    unwrap(await api.POST("/api/runners", { body })),
-  );
-}
-
-export function useRevokeRunner() {
-  const api = useApi();
-  return useWrite(async (runnerId: string) =>
-    unwrap(await api.POST("/api/runners/{runnerId}/revoke", { params: { path: { runnerId } } })),
-  );
-}
-
 export function useCreateProject() {
   const api = useApi();
   return useWrite(async (body: { name: string; key: string; repos: string[] }) =>
@@ -738,7 +686,6 @@ export function useUpdateProject(projectId: string) {
       milestonesInOrder?: boolean;
       autoBuildMaxSize?: Size | null;
       defaultWorker?: Worker;
-      executor?: ExecutorKind;
       emailNotifications?: boolean;
       environments?: EnvironmentPolicy;
       deployKind?: DeployKind;
@@ -1025,6 +972,18 @@ export function useStartIdeate(projectId: string) {
       }),
     ),
   );
+}
+
+/**
+ * The queued line when a start found no free agent task slot (AI-899, ADR-0298: the API answers
+ * 202 and dispatch starts it first when a slot frees); null when it started.
+ */
+export function queuedMessage(data: unknown): string | null {
+  if (data && typeof data === "object" && "queued" in data) {
+    const q = (data as { queued: { message?: unknown } | null }).queued;
+    return q && typeof q.message === "string" ? q.message : null;
+  }
+  return null;
 }
 
 export function useStartRun(path: TicketPath) {

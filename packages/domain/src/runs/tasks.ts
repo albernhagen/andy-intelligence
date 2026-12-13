@@ -29,13 +29,13 @@ import {
 import { countsForDial, EPIC_TASK_LIMITS, routeSkips } from "./shared";
 import { briefDraftInput } from "./refine-prompt";
 import type { FirstFillSection } from "../sections";
-import { RunStarts } from "./start";
+import { RunQueuedStarts } from "./queued";
 
 /**
  * Starting agent tasks that aren't a ticket's step: project, epic, weekly, digest
  * and verify tasks.
  */
-export abstract class RunAgentTasks extends RunStarts {
+export abstract class RunAgentTasks extends RunQueuedStarts {
   /**
    * A project-level agent task the owner asks for (AI-134): `plan-project`, or `ideate` with the
    * idea. No ticket; the cloud executor runs it read-only on the project's repo. One of each

@@ -20,7 +20,6 @@ const PUBLIC_URL = "https://control-plane.example.run.app";
 const FAKES: Record<keyof typeof METERED_READS, string> = {
   tracker: "InMemoryWorkTracker",
   runs: "InMemoryRunStore",
-  runners: "InMemoryRunnerStore",
   configChanges: "InMemoryConfigChangeStore",
   reviewFindings: "InMemoryReviewFindingSource",
   releaseNotes: "InMemoryReleaseNoteStore",
@@ -38,6 +37,7 @@ const FAKES: Record<keyof typeof METERED_READS, string> = {
   ticketCosts: "InMemoryTicketCostStore",
   dashboardDays: "InMemoryDashboardDayStore",
   stageMoves: "InMemoryStageMoveStore",
+  ticketSnapshots: "InMemoryTicketSnapshotStore",
   prOutcomes: "InMemoryPrOutcomeStore",
   projectLogos: "InMemoryProjectLogoStore",
   spendNotices: "InMemorySpendNoticeLedger",
@@ -165,6 +165,55 @@ describe("read meter (AI-315)", () => {
     const lines = logs();
     await call("status");
     expect(lines.filter((l) => l.component === "read-meter")).toEqual([]);
+  });
+
+  it("GivenABigRequest_WhenItLogs_ThenItNamesItsTopCollections", async () => {
+    const lines = logs();
+    const app = (await mcpApp()).app;
+    app.get("/big-test", () => {
+      addReads(90, "tickets");
+      addReads(20, "events");
+      return new Response("ok");
+    });
+    app.get("/small-test", () => {
+      addReads(5, "tickets");
+      return new Response("ok");
+    });
+    await app.request("/big-test");
+    await app.request("/small-test");
+    const big = lines.find((l) => l.route === "/big-test");
+    const small = lines.find((l) => l.route === "/small-test");
+    expect(big).toMatchObject({ reads: 110, collections: { tickets: 90, events: 20 } });
+    expect(small).toMatchObject({ reads: 5 });
+    expect(small).not.toHaveProperty("collections");
+  });
+
+  it("GivenBigAndSmallBackgroundReads_WhenLogged_ThenOnlyTheBigOriginNamesItsCollections", async () => {
+    flushBackgroundReads();
+    const lines = logs();
+    addReads(100, "tickets");
+    addReads(20, "events");
+    flushBackgroundReads();
+    expect(lines.find((l) => l.message === "background reads")).toMatchObject({
+      route: "background",
+      reads: 120,
+      collections: { tickets: 100, events: 20 },
+    });
+    addReads(5, "tickets");
+    flushBackgroundReads();
+    const small = lines.filter((l) => l.message === "background reads").at(-1);
+    expect(small).toMatchObject({ reads: 5 });
+    expect(small).not.toHaveProperty("collections");
+  });
+
+  it("GivenADispatchMeterInsideARequest_WhenItReadsALot_ThenItReturnsItsOwnCollections", async () => {
+    const outer = await measureReads(async () => {
+      addReads(3, "projects");
+      const inner = await measureReads(async () => addReads(150, "tickets"));
+      expect(inner.collections).toEqual({ tickets: 150 });
+    });
+    expect(outer.collections).toEqual({ tickets: 150, projects: 3 });
+    expect((await measureReads(async () => addReads(5, "tickets"))).collections).toBeNull();
   });
 
   it("GivenReadsWithNoOpenRequest_WhenTheBackgroundTallyIsLogged_ThenEachOriginGetsOneLine", async () => {

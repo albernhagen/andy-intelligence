@@ -37,7 +37,7 @@ export function ProjectPlanPanel({ projectId }: { projectId: string }) {
   if (plan.data === undefined) return null;
   return (
     <section aria-label="Project plan" className="space-y-2 rounded-md border border-border p-3">
-      <h3 className="text-sm font-medium">Project plan</h3>
+      <h3 className="heading-section">Project plan</h3>
       {current === null || current === undefined ? (
         <>
           <p className="text-sm text-muted-foreground">
@@ -145,7 +145,7 @@ export function ProjectPlansWaiting({ projectId }: { projectId?: string }) {
           data-nav-item
           className="space-y-2 rounded-md border border-border p-3 focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <h3 className="text-sm font-medium">
+          <h3 className="heading-section">
             {w.key}: {w.name}: plan waiting for you
           </h3>
           <WhyYou projectId={w.projectId} item={{ type: "plan" }} />

@@ -60,7 +60,6 @@ export const settingsOf = (p: Project) => ({
   // AI-725: the largest ticket size auto-build starts; null: any.
   autoBuildMaxSize: p.autoBuildMaxSize,
   defaultWorker: p.defaultWorker,
-  executor: p.executor,
   emailNotifications: p.emailNotifications,
   environments: p.environments,
   deployKind: p.deployKind,

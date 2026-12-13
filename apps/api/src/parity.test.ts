@@ -69,13 +69,6 @@ describe("Web UI and MCP parity registry (AI-300)", () => {
     expect(gaps.map((e) => e.pending!.ticket).sort()).toEqual([]);
   });
 
-  it("GivenRunnerRevocation_WhenChecked_ThenCoveredByRevokeRunner", () => {
-    const revoke = PARITY.find((e) => e.routes.includes("POST /api/runners/:runnerId/revoke"));
-    expect(revoke).toMatchObject({ tools: ["revoke_runner"] });
-    expect(revoke?.pending).toBeUndefined();
-    expect(revoke?.oneSide).toBeUndefined();
-  });
-
   it("GivenTheActions_WhenListed_ThenEachIsNamedOnce", () => {
     const actions = PARITY.map((e) => e.action);
     expect(actions.filter((a, i) => actions.indexOf(a) !== i)).toEqual([]);

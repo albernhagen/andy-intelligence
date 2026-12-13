@@ -9,6 +9,5 @@ export { publicRoutes as modelRefresh } from "./model-refresh";
 export { publicRoutes as notify } from "./notify";
 export { publicRoutes as repeatedProblems } from "./repeated-problems";
 export { publicRoutes as reviewFindings } from "./review-findings";
-export { publicRoutes as runners } from "./runners";
 export { publicRoutes as runs } from "./runs";
 export { publicRoutes as watchdog } from "./watchdog";

@@ -76,7 +76,6 @@ describe("RunService routing", () => {
       null,
       null,
       null,
-      null,
       routing,
     );
     projectId = (await tracker.createProject({ name: "AI", key: "AI", repos: [REPO.fullName] })).id;

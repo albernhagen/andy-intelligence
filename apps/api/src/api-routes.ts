@@ -43,7 +43,6 @@ export { apiRoutes as refineChat } from "./refine-chat";
 export { apiRoutes as releases } from "./releases";
 export { apiRoutes as roadmap } from "./roadmap";
 export { apiRoutes as routing } from "./routing";
-export { apiRoutes as runners } from "./runners";
 export { apiRoutes as runs } from "./runs";
 export { apiRoutes as sections } from "./sections";
 export { apiRoutes as setup } from "./setup";

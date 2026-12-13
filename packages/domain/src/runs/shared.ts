@@ -184,3 +184,21 @@ export const TASK_REPLACED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYou
   "plan_rejected",
   "not_ready",
 ]);
+
+/** Andy's start waiting for a free agent task slot (AI-899, ADR-0298). */
+export interface QueuedStart {
+  step: StartableStep;
+  /** When it was queued (ISO): the oldest starts first. */
+  at: string;
+  /** What the web and MCP show: "Queued: …starts when a slot frees". */
+  message: string;
+}
+
+/** Andy's start: the task it started, or the start queued for a free slot. */
+export type StartOutcome = { run: Run; queued: null } | { run: null; queued: QueuedStart };
+
+/** The queued line, per step (glossary: agent task). */
+export const QUEUED_TEXT: Record<StartableStep, string> = {
+  refine: "Queued: the refine task starts when an agent task slot frees",
+  build: "Queued: the build task starts when an agent task slot frees",
+};

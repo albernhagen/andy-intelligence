@@ -1,6 +1,6 @@
 ---
 title: "Local runner: HTTPS-only agent, atomic lock"
-status: accepted (Andy, 2026-11-25)
+status: superseded by 0294 (local runner removed, AI-767); was accepted (Andy, 2026-11-25)
 date: 2026-11-12
 amends: 0098 (the agent's sandbox, and one runner per home)
 ---

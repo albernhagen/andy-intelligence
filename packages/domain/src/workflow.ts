@@ -253,7 +253,7 @@ export function epicWorkflow(e: EpicWorkflowInput, _now: Date): Workflow {
       current: "done",
       actor: "andy",
       headline: "Every ticket is Done: it waits for your check.",
-      action: { label: "Check it and move it to Done", href: here },
+      action: { label: "Check it and move it to Done", href: here, do: "done" },
     });
   }
   const b = e.breakdown;
