@@ -98,7 +98,7 @@ export const CODEOWNERS_PATHS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEO
 export const REVIEW_CHECKS = ["adversarial-review", "security-review"];
 
 /** Reasons that won't clear by waiting: the ticket is flagged for Andy. */
-const FLAGGED_REASONS: readonly GateReason[] = [
+export const FLAGGED_REASONS: readonly GateReason[] = [
   "no_verification_output",
   "protected_path",
   "files_incomplete",

@@ -32,6 +32,7 @@ import {
   type QueueJudgement,
   type QueueMergeResult,
 } from "./merge-queue";
+import { clearMergeHold, mergeHoldFor, notReadyWhy } from "./merge-hold-flags";
 import { mergeVerdict, type MergeVerdict } from "./merge-verdict";
 import { syncPendingFor } from "./sync-runs";
 import type { TicketService } from "./tickets";
@@ -179,9 +180,10 @@ export class PullRequestGate {
     const base = { pr: number, runId: run.id };
     log("INFO", "gate assessed", { ...base, reasons: decision.reasons });
     if (judged) log("INFO", "merge verdict", { ...base, mode: judged.mode, ...judged.verdict });
-    if (decision.flag) {
-      await this.flagOnce(run, agent.ticket, decision);
-    }
+    // AI-891: in Needs-you only while Andy can merge it; a fix or an update from main first.
+    const notReady = notReadyWhy(decision.reasons, judged?.verdict.reasons ?? null);
+    if (notReady === null) await this.flagOnce(run, agent.ticket, decision, pr.number);
+    else await this.clearHold(run, agent.ticket, pr.number, notReady);
     if (!decision.wouldAutoMerge || !judged) return { result: "assessed", ...base };
     const state = queueStateOf(judged.verdict, decision.reasons);
     // Held (main is red, AI-382): it joins the queue and merges once main is green, unasked.
@@ -538,14 +540,31 @@ export class PullRequestGate {
     return { decision, files, required, checks };
   }
 
-  private async flagOnce(run: Run, ticket: Ticket, decision: GateDecision): Promise<void> {
+  /**
+   * AI-891: a head that isn't ready for Andy's merge takes its PR out of Needs-you; the flag
+   * comes back (`flagOnce`) once a head is. Only this PR's `merge_hold` is cleared.
+   */
+  private async clearHold(run: Run, ticket: Ticket, number: number, why: string): Promise<void> {
+    // The ticket's own flag decides, not `gateFlaggedAt`: a clear lost to a conflict is tried
+    // again on the next read. The run forgets its flag only once the ticket no longer holds it.
+    const held = mergeHoldFor(ticket, number);
+    if (held && !(await clearMergeHold(this.tracker, ticket, number, why, this.now()))) return;
+    if (run.gateFlaggedAt) await this.runs.update(run.id, { gateFlaggedAt: null }, ["succeeded"]);
+  }
+
+  private async flagOnce(
+    run: Run,
+    ticket: Ticket,
+    decision: GateDecision,
+    number: number,
+  ): Promise<void> {
     if (run.gateFlaggedAt) return;
     await this.runs.update(run.id, { gateFlaggedAt: this.now().toISOString() }, ["succeeded"]);
     // A spike's protected path is also outside docs/: list it once.
     const files = [...new Set([...decision.protectedFiles, ...decision.outsideDocs])]
       .slice(0, MAX_LISTED_FILES)
       .join(", ");
-    const note = `The PR won't auto-merge (${decision.reasons.join(", ")})${files ? `: ${files}` : ""}. Review it, then merge it yourself or send it back.`;
+    const note = `PR #${number} is green and only you merge it (${decision.reasons.join(", ")})${files ? `: ${files}` : ""}. Review it, then merge it yourself or send it back.`;
     await this.tickets.flag(ticket.projectId, ticket.id, "system", { cause: "merge_hold", note });
     await this.tracker.addComment(ticket.projectId, ticket.id, note, "system");
   }

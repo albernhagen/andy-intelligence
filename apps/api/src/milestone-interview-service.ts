@@ -239,6 +239,8 @@ export class MilestoneInterviewService {
    * turn runs now with every answer, as Andy, and its result comes back with the draft. A redraft
    * that can't run (a cap, chat off) answers failed or off; the answers stay for the next message.
    * No cap of its own: each redraft is started by Andy's answer, within the interview's caps.
+   * AI-863: `redraft: false` (the web) stores the answer and reports `due` only; the web then
+   * streams the redraft as an interview turn, so the page never waits on a silent request.
    */
   async answer(
     projectId: string,
@@ -254,7 +256,9 @@ export class MilestoneInterviewService {
       answer: request.answer,
       via,
     });
-    if (!recorded.due) return { draft: recorded.draft, redraft: null };
+    if (!recorded.due || request.redraft === false) {
+      return { draft: recorded.draft, redraft: null, due: recorded.due };
+    }
     let redraft: MilestoneInterviewTurnResult;
     try {
       redraft = await this.turn(projectId, milestoneId, actor, REDRAFT_NOTE, () => {});
@@ -263,7 +267,7 @@ export class MilestoneInterviewService {
       redraft = { kind: "failed", reason: err.message };
     }
     const draft = redraft.kind === "done" && redraft.draft ? redraft.draft : recorded.draft;
-    return { draft, redraft };
+    return { draft, redraft, due: true };
   }
 
   /**

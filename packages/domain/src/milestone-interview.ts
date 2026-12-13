@@ -178,6 +178,9 @@ export function milestoneInterviewMessage(
     .join("\n\n");
 }
 
+/** Reads an answer may take when other answers keep landing between its read and write (AI-863). */
+const ANSWER_ATTEMPTS = 3;
+
 /** The message a redraft started by Andy's last required answer sends after the answers. */
 export const REDRAFT_NOTE = "Redraft with these answers.";
 
@@ -289,6 +292,29 @@ export class MilestoneInterviews {
     },
   ): Promise<{ draft: MilestoneInterviewDraft; due: boolean }> {
     requireCan(actor, "start_run", projectId);
+    // AI-863: the web saves answers without waiting on each, so another answer can land between
+    // the read and the write. Read again and rebuild on it; anything else that changed (a redraft,
+    // a start-over, an accept) is refused by the checks on the next read.
+    for (let attempt = 1; ; attempt++) {
+      const recorded = await this.tryRecordAnswer(projectId, milestoneId, input);
+      if (recorded !== "raced") return recorded;
+      if (attempt >= ANSWER_ATTEMPTS) {
+        throw new DomainError("not_acceptable", "the interview changed just now: answer again");
+      }
+    }
+  }
+
+  /** One read-check-write of `recordAnswer`; "raced" when the write's check failed. */
+  private async tryRecordAnswer(
+    projectId: string,
+    milestoneId: string,
+    input: {
+      runId?: string;
+      index: number;
+      answer: string;
+      via: MilestoneInterviewAnswer["answeredVia"];
+    },
+  ): Promise<{ draft: MilestoneInterviewDraft; due: boolean } | "raced"> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     const stored = project.milestoneInterview;
@@ -340,9 +366,7 @@ export class MilestoneInterviews {
           !p.milestoneInterview.accept,
       );
     } catch (err) {
-      if (err instanceof WorkTrackerError && err.code === "conflict") {
-        throw new DomainError("not_acceptable", "the interview changed just now: answer again");
-      }
+      if (err instanceof WorkTrackerError && err.code === "conflict") return "raced";
       throw err;
     }
     return { draft: next, due: first && milestoneInterviewRedraftDue(next, input.index) };

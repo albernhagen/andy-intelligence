@@ -125,7 +125,7 @@ describe("milestone interview", () => {
     await harness.user.type(screen.getByLabelText("Your own answer to question 2"), "Only me");
     await harness.user.click(
       within(within(asked).getByRole("listitem", { name: "2. Who gets it?" })).getByRole("button", {
-        name: "Answer",
+        name: "Save my answer",
       }),
     );
     expect(
@@ -134,6 +134,9 @@ describe("milestone interview", () => {
       ),
     ).toBeTruthy();
     expect(model.calls).toHaveLength(1);
+    // AI-863: one next move, and Accept says it leaves the answer out until a redraft.
+    expect(screen.getByText(/^Next: answer the required question above/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Accept without my answers/ })).toBeTruthy();
 
     // The last required answer redrafts with every answer.
     model.answer = { chunks: ["Settled."], usage, toolInput: proposal("Weekly digest", []) };
@@ -143,6 +146,9 @@ describe("milestone interview", () => {
     expect(sent).toContain("1. Which day?\nAnswer: Friday");
     expect(sent).toContain("2. Who gets it?\nAnswer: Only me");
     await waitFor(() => expect(screen.queryByText("Claude's questions")).toBeNull());
+    // AI-863: the redraft ran as a streamed turn, so the conversation shows it.
+    expect(screen.getByText("Settled.")).toBeTruthy();
+    expect(screen.getByText(/^Next: accept to create the epics and tickets/)).toBeTruthy();
     expect(await harness.tracker.listTickets("ai")).toEqual([]);
 
     await harness.user.click(screen.getByRole("button", { name: "Start over" }));
