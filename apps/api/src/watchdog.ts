@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import type {
   AutopilotDrafts,
   AutopilotInterviews,
+  MilestoneInterviewAccepts,
   ReleaseService,
   RunService,
   VerifyingChecks,
@@ -24,8 +25,6 @@ import type { RouteModule } from "./services";
 export const RUN_WATCHDOG_PATH = "/runs/:runId/watchdog";
 /** A local run's lease check, queued at the lease's end (ADR-0089). */
 export const RUN_LEASE_PATH = "/runs/:runId/lease";
-/** A runner's away check, queued 2 minutes after each claim (ADR-0089). */
-export const RUNNER_AWAY_PATH = "/runners/:runnerId/away";
 /** A ticket's 2-hour check, queued when it enters Verifying (AI-181, ADR-0114). */
 export const VERIFYING_CHECK_PATH = "/projects/:projectId/tickets/:ticketId/verifying-check";
 /** A release request's run check, queued after its dispatch (AI-199, ADR-0160). */
@@ -37,6 +36,8 @@ export const AUTOPILOT_DRAFT_CHECK_PATH = "/projects/:projectId/epics/:epicId/au
 /** A milestone interview's Autopilot check at its grace end (AI-758, ADR-0269). */
 export const AUTOPILOT_INTERVIEW_CHECK_PATH =
   "/projects/:projectId/milestones/:milestoneId/autopilot-check";
+/** An accepted milestone interview's ticket creation, queued by Andy's accept (AI-893). */
+export const INTERVIEW_ACCEPT_PATH = "/projects/:projectId/milestones/:milestoneId/accept-finish";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -72,8 +73,6 @@ function log(severity: "INFO" | "WARNING", message: string, fields: Record<strin
 export interface RunWatchdogDeps {
   runs: RunService;
   verify: InvokerTokenVerifier;
-  /** Local runners (ADR-0089): the runner-away check; its route is absent when unset. */
-  runnerAway?: (runnerId: string) => Promise<string>;
   /** The Verifying check (AI-181); its route is absent when unset. */
   verifying?: Pick<VerifyingChecks, "check">;
   /** The release run check (AI-199); its route is absent when unset. */
@@ -84,6 +83,8 @@ export interface RunWatchdogDeps {
   autopilotDrafts?: Pick<AutopilotDrafts, "check">;
   /** Autopilot's check of a waiting milestone interview (AI-758); its route is absent when unset. */
   autopilotInterviews?: Pick<AutopilotInterviews, "check">;
+  /** A queued milestone interview accept (AI-893); its route is absent when unset. */
+  interviewAccepts?: Pick<MilestoneInterviewAccepts, "finish">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -236,17 +237,23 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
-  const runnerAway = deps.runnerAway;
-  if (runnerAway) {
-    app.post(RUNNER_AWAY_PATH, async (c) => {
-      const runnerId = RunId.safeParse(c.req.param("runnerId"));
-      if (!runnerId.success) return c.json({ error: "not found" }, 404);
-      if (!(await verified(c.req.header("authorization"), runnerId.data))) {
+  const accepts = deps.interviewAccepts;
+  if (accepts) {
+    app.post(INTERVIEW_ACCEPT_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      const milestoneId = MilestoneParam.safeParse(c.req.param("milestoneId"));
+      if (!projectId.success || !milestoneId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), milestoneId.data))) {
         return c.json({ error: "unauthenticated" }, 401);
       }
       if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
-      const outcome = await runnerAway(runnerId.data);
-      log("INFO", "runner-away check done", { runnerId: runnerId.data, outcome });
+      // A thrown error answers 500, so the queue delivers it again (the accept resumes).
+      const outcome = await accepts.finish(projectId.data, milestoneId.data);
+      log("INFO", "queued milestone accept done", {
+        projectId: projectId.data,
+        milestoneId: milestoneId.data,
+        outcome,
+      });
       return c.json({ outcome }, 200);
     });
   }
@@ -259,7 +266,6 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
 export const publicRoutes: RouteModule = (app, s) => {
   const watchdog = s.deps.watchdog;
   if (!watchdog) return;
-  const runners = s.runners;
   registerRunWatchdog(app, {
     runs: s.runs,
     verifying: s.verifying,
@@ -267,8 +273,8 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
     ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
     ...(s.autopilotInterviews ? { autopilotInterviews: s.autopilotInterviews } : {}),
+    ...(s.interviewAccepts ? { interviewAccepts: s.interviewAccepts } : {}),
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
-    ...(runners ? { runnerAway: (id: string) => runners.checkAway(id, s.dispatchNext) } : {}),
     verify:
       watchdog.verifyInvokerToken ??
       invokerTokenVerifier(watchdog.publicUrl, watchdog.invokerEmail),

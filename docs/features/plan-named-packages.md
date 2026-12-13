@@ -4,4 +4,4 @@ A build can't install npm packages the repo doesn't have. When it needs one, it 
 
 **How to use:** add the packages in a PR of your own (the PR's dependency review and lockfile checks run as usual), merge it, then **Start build task** on the ticket (or MCP `build`).
 
-**Not used any more:** the executor's trusted `deps` job (and its AI-773 new-workspace step) stays in `claude-executor.yml` but never runs, because the run context no longer sends packages. AI-796: Remove the dormant executor deps job removes it.
+**Removed:** the executor's trusted `deps` job (and its AI-773 new-workspace step), which installed plan-named packages before the build, was removed in AI-796 after AI-769 left it unused.

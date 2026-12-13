@@ -18,7 +18,6 @@ import {
   NeedsYouReason,
   Project,
   Worker,
-  ExecutorKind,
   ProviderKey,
   Question,
   questionFormatFields,
@@ -154,6 +153,8 @@ export const TicketFields = Ticket.pick({
   archived: true,
   upNextRank: true,
   upNextAt: true,
+  queuedStep: true,
+  queuedAt: true,
   sentBackReason: true,
   refineAssumptions: true,
   risk: true,
@@ -176,6 +177,9 @@ export const TicketFields = Ticket.pick({
     archived: z.boolean().optional(),
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
+    /** Set only by the system (AI-899): Andy's start waiting for a slot. */
+    queuedStep: z.enum(["refine", "build"]).nullable().optional(),
+    queuedAt: Timestamp.nullable().optional(),
     sentBackReason: z.string().max(300).nullable().optional(),
     /** Set only by the system (ADR-0177, ADR-0188); the edit paths leave it out. */
     needsYouReason: NeedsYouReason.nullable().optional(),
@@ -298,7 +302,6 @@ export const ProjectPatch = z.strictObject({
   ...projectOnboardingPatch,
   ...projectSectionPatch,
   defaultWorker: Worker.optional(),
-  executor: ExecutorKind.optional(),
   environments: EnvironmentPolicy.optional(),
   deployKind: DeployKind.optional(),
   ...projectCheckCommandPatch,
@@ -326,7 +329,6 @@ export const ProjectSettings = ProjectPatch.pick({
   milestonesInOrder: true,
   autoBuildMaxSize: true,
   defaultWorker: true,
-  executor: true,
   emailNotifications: true,
   environments: true,
   deployKind: true,
@@ -344,6 +346,11 @@ export const TicketFilter = z.object({
    * of the Backlog (AI-315: dispatch reads only what it uses).
    */
   upNext: z.literal(true).optional(),
+  /**
+   * true: only tickets with a queued start (`queuedStep`, AI-899), read by a single-field
+   * inequality on `queuedAt` without the rest of the project.
+   */
+  queued: z.literal(true).optional(),
   /** Only the children of this ticket (ADR-0164: an epic's stage is synced from them). */
   parentId: Id.optional(),
   /**
@@ -640,7 +647,8 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
  * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
  * AI-720: whether Autopilot approves an epic breakdown once its grace period ends. AI-758: the
- * same for a milestone interview's draft.
+ * same for a milestone interview's draft. AI-893: an accepted interview's tickets, created in the
+ * background after Andy's accept returned (ADR on decided work).
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 export const QueuedCheck = z.discriminatedUnion("kind", [
@@ -663,6 +671,13 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     kind: z.literal("autopilot_draft"),
     projectId: CheckSubject,
     epicId: CheckSubject,
+    at: Timestamp,
+  }),
+  // AI-893: an accepted milestone interview's tickets, created after the accept returned.
+  z.object({
+    kind: z.literal("interview_accept"),
+    projectId: CheckSubject,
+    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     at: Timestamp,
   }),
   z.object({
@@ -707,6 +722,8 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `autopilot-draft-${check.epicId}-${Math.ceil(ms / 1000)}`;
     case "autopilot_interview":
       return `autopilot-interview-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
+    case "interview_accept":
+      return `interview-accept-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
   }
 }
 
@@ -774,6 +791,11 @@ export interface OAuthGrantStore {
    */
   take(key: string): Promise<OAuthGrant | null>;
 }
+
+/** Pages of 100 PR comments `reviewComment` reads at most (ADR-0028). */
+export const REVIEW_COMMENT_PAGES = 3;
+/** The login review workflows comment as. */
+export const REVIEW_BOT_LOGIN = "github-actions[bot]";
 
 /** At most this many commits per `listCommitsBetween` (ADR-0028); a release past it is cut. */
 export const RANGE_COMMITS_MAX = 100;
@@ -850,6 +872,18 @@ export interface CodeHost {
    * when the host refused it (another app's check, its run still busy, unknown repo or check).
    */
   rerunCheck(fullName: string, checkId: number): Promise<boolean>;
+  /**
+   * The newest comment on a pull request that a review workflow (`github-actions[bot]`) wrote and
+   * that starts with `marker` (AI-831: the review's findings for a fix run), its last `maxChars`
+   * characters; null when there is none, or the repo or PR isn't known. Reads at most
+   * `REVIEW_COMMENT_PAGES` pages of comments. Untrusted text: the review read the PR's code.
+   */
+  reviewComment(
+    fullName: string,
+    number: number,
+    marker: string,
+    maxChars: number,
+  ): Promise<string | null>;
   /**
    * The first notes (at most 50) a check left on its run (AI-548: the merge card reads CI's
    * changed-line coverage from one); null when the repo or check isn't known.

@@ -46,6 +46,8 @@ import {
   type AdrHoldResult,
 } from "../entities";
 import {
+  REVIEW_BOT_LOGIN,
+  REVIEW_COMMENT_PAGES,
   type DependencyAlertListing,
   type ImageScanListing,
   ProjectPatch,
@@ -189,6 +191,7 @@ export class InMemoryWorkTracker implements WorkTracker {
       )
       .filter((t) => filter.archived === undefined || t.archived === filter.archived)
       .filter((t) => !filter.upNext || (t.stage === "backlog" && t.upNextRank !== null))
+      .filter((t) => !filter.queued || t.queuedAt != null)
       .filter((t) => filter.parentId === undefined || t.parentId === filter.parentId)
       .filter((t) => filter.milestoneId === undefined || t.milestoneId === filter.milestoneId)
       .sort((a, b) => compareRanks(a.rank, b.rank))
@@ -810,6 +813,23 @@ export class InMemoryCodeHost implements CodeHost {
     if (!(await this.getRepo(fullName)) || this.refuseRerun.has(checkId)) return false;
     this.reruns.push(checkId);
     return true;
+  }
+
+  /** Test seam (AI-831): comments per PR number, oldest first. */
+  readonly prComments = new Map<number, { author: string; body: string }[]>();
+
+  async reviewComment(
+    fullName: string,
+    number: number,
+    marker: string,
+    maxChars: number,
+  ): Promise<string | null> {
+    if (!(await this.getRepo(fullName))) return null;
+    const found = (this.prComments.get(number) ?? [])
+      .slice(0, REVIEW_COMMENT_PAGES * 100)
+      .filter((c) => c.author === REVIEW_BOT_LOGIN && c.body.startsWith(marker))
+      .at(-1);
+    return found ? found.body.slice(-maxChars) : null;
   }
 
   /** Test seam: check logs by check id. */

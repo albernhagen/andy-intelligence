@@ -12,7 +12,6 @@ import {
   InMemoryRoutingConfigStore,
   InMemorySpendLedger,
   InMemoryRunStore,
-  InMemoryRunnerStore,
   InMemorySystemReviewStore,
   InMemorySystemReviewSummaryStore,
   InMemoryWorkTracker,
@@ -264,8 +263,6 @@ export async function createFakeApp() {
     // AI-584: OPS has a security run (open and dismissed risks) and a stale architecture run.
     systemReviews: await seedSystemReviews(),
     systemReviewSummaries: await seedSystemReviewSummaries(),
-    // AI-366: Settings → Local runners lists one runner away and one revoked.
-    runners: await seedRunners(),
     // AI-366: Settings → GitHub, not connected yet, so it offers "Connect GitHub".
     github: {
       publicUrl: "http://127.0.0.1",
@@ -452,36 +449,6 @@ async function seedSystemReviewSummaries() {
     }),
   );
   await store.update("ops", "2026-11-02", () => summary("2026-11-02", {}));
-  return store;
-}
-
-/**
- * AI-366: two runners whose state never changes with the real clock: one active but away (last
- * seen at the seed's clock, expiring far ahead) and one revoked.
- */
-async function seedRunners() {
-  const store = new InMemoryRunnerStore(() => NOW);
-  const runner = (id: string, name: string, revokedAt: string | null) =>
-    store.create(
-      {
-        runner: {
-          id,
-          name,
-          projectIds: ["ai", "ops"],
-          runsAtOnce: 1,
-          createdAt: minutesAgo(60 * 24 * 7),
-          createdBy: "user:andy",
-          expiresAt: "2099-01-01T00:00:00.000Z",
-          revokedAt,
-          lastSeenAt: minutesAgo(5),
-        },
-        secretHash: `hash-${id}`,
-      },
-      2,
-      NOW,
-    );
-  await runner("runner-mini", "Mac mini", null);
-  await runner("runner-old", "Old laptop", minutesAgo(60 * 24));
   return store;
 }
 

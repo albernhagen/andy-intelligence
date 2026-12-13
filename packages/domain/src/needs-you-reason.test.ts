@@ -16,11 +16,9 @@ import {
   linkedPullRequest,
   needsYouAction,
   needsYouAdvice,
-  needsYouLeads,
   needsYouLinks,
   needsYouReasonOf,
   questionsFlag,
-  questionsReason,
   RUN_RESTART,
   systemReasonOf,
   taskLinkLabel,
@@ -83,13 +81,14 @@ describe("needsYouAdvice", () => {
     expect(advice).toMatchObject({
       kind: "system",
       cause: "fix_cap",
-      headline: "CI fix tasks are used up for this PR",
+      headline: "Fix tasks are used up for this PR",
       reason: "checks still fail on PR #9.",
-      nextStep: "Fix the PR's branch by hand, or close the PR.",
+      nextStep:
+        "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
       move: null,
       runId: null,
     });
-    expect(adviceLine(advice)).toBe("CI fix tasks are used up for this PR");
+    expect(adviceLine(advice)).toBe("Fix tasks are used up for this PR");
   });
 
   it("GivenAStoppedUpdateFromMain_WhenAdvised_ThenItsActionOpensThePr", () => {
@@ -396,20 +395,6 @@ describe("needsYouAction (AI-533)", () => {
     expect(needsYouAction(flagged("epic_sync"), null)).toMatchObject({ kind: "link" });
     // Old plan flags (history only, AI-769) now offer a build.
     expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "build" });
-  });
-
-  it("GivenQuestionsAPrCauseOrAFailedTask_WhenAskedWhetherTheBoxLeads_ThenOnlyWithAnAction", () => {
-    const q = { needsAttention: true, needsYouReason: questionsReason(new Date(AT)) };
-    expect(needsYouLeads(q, PR)).toBe(false);
-    expect(needsYouLeads({ needsAttention: true, needsYouReason: reason() }, null)).toBe(true);
-    expect(needsYouLeads({ needsAttention: false, needsYouReason: null }, null)).toBe(false);
-    const held = {
-      needsAttention: true,
-      needsYouReason: { kind: "system", cause: "merge_hold", note: "n", at: AT } as const,
-    };
-    // A cause on the PR leads only once its PR is known: else the panel keeps its next move.
-    expect(needsYouLeads(held, null)).toBe(false);
-    expect(needsYouLeads(held, PR)).toBe(true);
   });
 });
 

@@ -268,8 +268,14 @@ export abstract class RunReports extends RunWatchdog {
       await this.retryOrFlag(done, "reported a failure", result.platformFailure === true);
     } else if (done.step === "sync" && status === "failed") await this.flagTicket(done, error);
     // A fix that didn't push leaves red checks on a head no fix runs on again: Andy's (ADR-0178).
-    else if (done.step === "fix" && fixed?.pushedSha == null) await this.flagTicket(done, error);
-    else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
+    // AI-831: an answer pushes nothing on purpose; the fixer re-runs the reviews to read it.
+    else if (
+      done.step === "fix" &&
+      fixed?.pushedSha == null &&
+      !(status === "succeeded" && fixed?.outcome === "answered")
+    ) {
+      await this.flagTicket(done, error);
+    } else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
     // AI-383: a rejected draft flags the epic, so Andy sees it was lost (the comment says why).
     else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done, error);
     else if (done.step === "build" && status === "failed") await this.flagTicket(done, error);

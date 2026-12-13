@@ -44,7 +44,8 @@ describe("runs UI", () => {
     await user.click(await within(section).findByRole("button", { name: "Start refine task" }));
 
     expect(await within(section).findByText("queued")).toBeTruthy();
-    expect(within(section).getByText("sonnet")).toBeTruthy();
+    // AI-777: refine is a planning step, Strong (Opus) by default.
+    expect(within(section).getByText("opus")).toBeTruthy();
     const log = within(section).getByRole("link", { name: "Task log" });
     expect(log.getAttribute("href")).toMatch(
       /^https:\/\/github\.com\/albernhagen\/.+\/actions\/runs\//,
@@ -57,7 +58,7 @@ describe("runs UI", () => {
     expect(await runs.listForTicket("ai", ticket.id)).toHaveLength(1);
   });
 
-  it("GivenARunInFlightOnAnotherTicket_WhenAndyStartsARun_ThenTheConflictIsShown", async () => {
+  it("GivenARunInFlightOnAnotherTicket_WhenAndyStartsARun_ThenItQueuesAndSaysSo", async () => {
     const harness = await setup();
     await harness.tracker.updateProject("ai", { runsAtOnce: 1 });
     await harness.queueRun();
@@ -70,9 +71,12 @@ describe("runs UI", () => {
       await within(section).findByRole("button", { name: "Start refine task" }),
     );
 
-    expect((await within(section).findByRole("alert")).textContent).toMatch(
-      /agent-tasks-at-once dial/,
+    // AI-899 (ADR-0298): no free slot queues the start; it is never an error.
+    expect((await within(section).findByRole("status")).textContent).toMatch(
+      /Queued: the refine task starts when an agent task slot frees/,
     );
+    expect(within(section).queryByRole("alert")).toBeNull();
+    expect((await harness.tracker.getTicket("ai", other.id))?.queuedStep).toBe("refine");
   });
 
   it("GivenASucceededRunWithHtmlInItsSummary_WhenViewed_ThenTheSummaryRendersAsPlainText", async () => {

@@ -261,7 +261,7 @@ export function MarkdownField({
     return (
       <div className="space-y-1">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium">{label}</h3>
+          <h3 className="heading-section">{label}</h3>
           <Button size="sm" variant="ghost" onClick={edit}>
             Edit {label.toLowerCase()}
           </Button>
@@ -292,7 +292,7 @@ export function MarkdownField({
       }}
     >
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium">{label}</h3>
+        <h3 className="heading-section">{label}</h3>
         <Segmented
           label="Editor mode"
           value={preview ? "Preview" : "Write"}
@@ -344,7 +344,7 @@ export function EditableList({
   const List = ordered ? "ol" : "ul";
   return (
     <section aria-label={label} className="space-y-1">
-      <h3 className="text-sm font-medium">{label}</h3>
+      <h3 className="heading-section">{label}</h3>
       {value.length > 0 && (
         <List className={cn("space-y-1 pl-5", ordered ? "list-decimal" : "list-disc")}>
           {value.map((item, i) => (

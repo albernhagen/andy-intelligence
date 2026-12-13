@@ -9,7 +9,6 @@ import {
   type Route,
   type RoutingConfigInput,
   type Run,
-  type Runner,
   type RunUsage,
   type SpendLedger,
 } from "@andy/contracts";
@@ -53,7 +52,7 @@ describe("spend gate at dispatch", () => {
   let projectId: string;
 
   const service = (gate: SpendGate | null) =>
-    new RunService(tracker, runStore, executor, () => NOW, null, null, null, null, routing, gate);
+    new RunService(tracker, runStore, executor, () => NOW, null, null, null, routing, gate);
   const gate = (
     prices: SpendPrices = PRICED,
     caps?: SpendCapsSource,
@@ -62,7 +61,7 @@ describe("spend gate at dispatch", () => {
 
   /** Every tier on the paid route, so a build task runs on it. */
   const routePaid = async () => {
-    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
     providers["claude-api"].enabled = true;
     const paidTiers = Object.fromEntries(
       Object.keys(tiers).map((k) => [k, [PAID]]),
@@ -72,8 +71,7 @@ describe("spend gate at dispatch", () => {
       projectId: scope === "global" ? null : projectId,
       providers,
       tiers: paidTiers,
-      steps,
-      modes,
+      groups,
       sizeTiers,
     });
     await routing.put(config("global"), null);
@@ -416,23 +414,6 @@ describe("spend gate at dispatch", () => {
       const settled = await ledger.get(run.id);
       await runs.checkDeadline(run.id);
       expect(await ledger.get(run.id)).toEqual(settled);
-    });
-  });
-
-  describe("the local runner", () => {
-    beforeEach(routePaid);
-
-    it("GivenAPaidRoute_WhenTheLocalRunnerClaimsATask_ThenItIsRefusedAndNothingIsReserved", async () => {
-      await tracker.updateProject(projectId, { executor: "local" });
-      const runner = { id: "r1", name: "mac", projectIds: [projectId] } as Runner;
-      const t = await readyTicket();
-      const err = await refusal(
-        service(gate()).start(projectId, t.id, "build", undefined, { runner }),
-      );
-      expect(err.message).toContain("local runner");
-      const { all } = await onlyRun();
-      expect(all[0]).toMatchObject({ status: "failed" });
-      expect(await ledger.get(all[0]!.id)).toBeNull();
     });
   });
 

@@ -9,6 +9,8 @@ import {
   SyncRuns,
   CiFixRuns,
   MergeHoldReader,
+  CriticalNotices,
+  criticalNotices,
   MainCheckReruns,
   MainFixes,
   DeployFixes,
@@ -18,8 +20,6 @@ import {
   ProjectService,
   RefineDispatcher,
   RunService,
-  RunnerService,
-  LocalClaims,
   ConfigProposals,
   Autopilot,
   AutopilotDrafts,
@@ -138,7 +138,6 @@ import { RefineChatService } from "./refine-chat-service";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
 import { measureReads, meterReads } from "./read-meter";
-import { runnerCredentials } from "./runners";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
@@ -149,6 +148,7 @@ import { RepoChoicesReader } from "./github/repo-choices";
 import { SpendSettingsService } from "./spend";
 import { ProjectLogoService } from "./project-logos";
 import { chatSummaryWriter } from "./system-review-summary";
+import { CriticalBlockersReader } from "./critical-blockers";
 import { readDigestItems, type DigestSources } from "./notify-digest";
 
 /**
@@ -163,8 +163,6 @@ export interface Services extends Required<ToolServices> {
   deps: AppDeps;
   now: () => Date;
   connection: GitHubConnection | null;
-  runners: RunnerService | null;
-  claims: LocalClaims | null;
   syncer: SyncRuns;
   /** Fix runs for agent PRs whose required checks failed (AI-443, ADR-0178). */
   fixer: CiFixRuns;
@@ -198,6 +196,10 @@ export interface Services extends Required<ToolServices> {
   systemReviewsPage: SystemReviewsPage | null;
   /** Stale, failed and long-open review rows in Needs-you (AI-591); null without the record. */
   systemReviewAlerts: SystemReviewAlertsReader | null;
+  /** Halting blockers with no row of their own (AI-901, ADR-0299): held repos, quota paused. */
+  criticalBlockers: CriticalBlockersReader;
+  /** AI-901: the at-once email for blockers that stop all work; null while email is off. */
+  criticalNotices: CriticalNotices | null;
   /** Weekly summaries (AI-593); null without the record, its summary store or chat. */
   systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
@@ -208,6 +210,8 @@ export interface Services extends Required<ToolServices> {
   autopilotDrafts: AutopilotDrafts | null;
   /** AI-758 (ADR-0269): Autopilot on waiting milestone interviews; null without Autopilot. */
   autopilotInterviews: AutopilotInterviews | null;
+  /** AI-893: milestone interview accepts, whose queued callback creates the tickets. */
+  interviewAccepts: MilestoneInterviewAccepts | null;
   /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
   autopilotLog: AutopilotLog;
   /** Task evals (AI-700, ADR-0245); null without their store. */
@@ -242,7 +246,6 @@ export const METERED_READS = {
     "listQuestions",
   ],
   runs: ["get", "listForTicket", "listActive", "listEndedBetween"],
-  runners: ["get", "list", "findBySecretHash", "getRunToken"],
   configChanges: [
     "get",
     "listForProject",
@@ -268,6 +271,7 @@ export const METERED_READS = {
   ticketCosts: ["list", "getBuild"],
   dashboardDays: ["list"],
   stageMoves: ["get"],
+  ticketSnapshots: ["get"],
   prOutcomes: ["listMergedBetween"],
   projectLogos: ["get"],
   spendNotices: ["get"],
@@ -376,7 +380,10 @@ export function createServices(raw: AppDeps): Services {
   };
   const readCache = versions ? new ProjectReadCache(versions) : null;
   // AI-317: the board and ticket list refresh from changed tickets, not the whole project.
-  const snapshots = readCache ? new TicketSnapshots(synced.tracker) : null;
+  // AI-903: a new instance starts from the stored snapshots instead of reading every ticket.
+  const snapshots = readCache
+    ? new TicketSnapshots(synced.tracker, Date.now, input.ticketSnapshots ?? null)
+    : null;
   // AI-318: the readers that need every ticket read them through the same snapshots.
   const tickets = new ProjectTickets(synced.tracker, versions ?? null, snapshots);
   ticketsFor.list = (projectId) => tickets.list(projectId);
@@ -416,11 +423,6 @@ export function createServices(raw: AppDeps): Services {
   // then builds start up to the caps (ADR-0079). `next` and `wakeGlobalCapWaiters` never throw.
   // When a run ends at the global cap, `wakeAfterRunEnd` offers the slot to other projects in
   // `dispatchOrder` (AI-91), syncs and refines too, until it's taken; the freeing project goes last.
-  // Local runners (ADR-0089): claims start runs through the same dispatchers and RunService.
-  const runners = deps.runners
-    ? new RunnerService(deps.runners, deps.tracker, runnerCredentials, now)
-    : null;
-  const runnerPresence = runners ? (projectId: string) => runners.presentFor(projectId) : null;
   // AI-134: plan-project and ideate results are stored by the plan and ideate services, built
   // below (they need the ticket service, which needs `runs`); a report only calls these later.
   const plansLater: Pick<ProjectPlanService, "proposeFromRun"> = {
@@ -539,7 +541,6 @@ export function createServices(raw: AppDeps): Services {
     deps.watchdog?.queue ?? null,
     async (projectId) => runEnded(projectId),
     connection ? new ConnectedCodeHost(connection) : null,
-    runnerPresence,
     deps.routing ?? null,
     spendGate,
     projectTasks,
@@ -634,15 +635,19 @@ export function createServices(raw: AppDeps): Services {
   const dispatchOnce = async (projectId: string, wakeWaiters: boolean) => {
     // AI-75 (ADR-0087): held gaps are asked first, as the question caps allow; no run needed.
     await refiner.askHeld(projectId);
+    // AI-899 (ADR-0298): Andy's starts queued for a slot go first; never throws.
+    const queued = await runs.startQueued(projectId);
     await syncer.next(projectId);
     // A fix that waited for a slot or for another run of its ticket (ADR-0178).
     await fixer.next(projectId);
     if (wakeWaiters) await builder.wakeGlobalCapWaiters(projectId);
-    return (await builder.next(projectId)) ?? (await refiner.next(projectId));
+    return queued ?? (await builder.next(projectId)) ?? (await refiner.next(projectId));
   };
   // AI-315: one line per dispatch event with the documents it read (also counted in its request).
   const dispatchNext = async (projectId: string, wakeWaiters = true) => {
-    const { value, reads } = await measureReads(() => dispatchOnce(projectId, wakeWaiters));
+    const { value, reads, collections } = await measureReads(() =>
+      dispatchOnce(projectId, wakeWaiters),
+    );
     console.log(
       JSON.stringify({
         severity: "INFO",
@@ -650,6 +655,7 @@ export function createServices(raw: AppDeps): Services {
         component: "read-meter",
         projectId,
         reads,
+        ...(collections ? { collections } : {}),
       }),
     );
     return value;
@@ -700,7 +706,6 @@ export function createServices(raw: AppDeps): Services {
     runs,
     dispatchNext,
     now,
-    runnerPresence,
     deps.routing ?? null,
     tickets,
     (ticket) => verifying.entered(ticket),
@@ -774,19 +779,6 @@ export function createServices(raw: AppDeps): Services {
           now,
         })
       : null;
-  const claims = runners
-    ? new LocalClaims(
-        deps.tracker,
-        deps.runs,
-        runs,
-        runners,
-        builder,
-        refiner,
-        deps.watchdog?.queue ?? null,
-        now,
-      )
-    : null;
-
   const projectHost = connection ? new ConnectedCodeHost(connection) : null;
   // AI-113: a registered repo gets its baseline PR through the App (none without a code host).
   const baseline = projectHost ? new BaselineProposer(projectHost, deps.tracker, now) : null;
@@ -820,6 +812,8 @@ export function createServices(raw: AppDeps): Services {
       return lowestThresholds("claude-sub", routings, CLAUDE_SUB_THRESHOLDS);
     },
   );
+  // AI-901: blockers that stop all work, for the inbox, MCP, the digest and the at-once email.
+  const criticalBlockers = new CriticalBlockersReader(deps.tracker, mergeHolds, quota);
   // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
   // local dev: in memory). AI-721: the digest lists its choices.
   const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();
@@ -909,7 +903,14 @@ export function createServices(raw: AppDeps): Services {
   // AI-758: built below with Autopilot; a new interview draft queues its grace-end check.
   let autopilotInterviews: AutopilotInterviews | null = null;
   const interviewAccepts = milestoneService
-    ? new MilestoneInterviewAccepts(deps.tracker, service, milestoneService, now)
+    ? new MilestoneInterviewAccepts(
+        deps.tracker,
+        service,
+        milestoneService,
+        now,
+        // AI-893: Andy's accept queues its ticket creation and returns; inline without a queue.
+        deps.watchdog?.queue ?? null,
+      )
     : null;
   const milestoneInterview =
     milestoneService && interviewAccepts
@@ -1066,7 +1067,9 @@ export function createServices(raw: AppDeps): Services {
     deps.deployments && deps.releaseNotes
       ? new ReleaseReader(
           deps.deployments,
-          connection ? new ConnectedCodeHost(connection) : { listCommitsBetween: async () => null },
+          connection
+            ? new ConnectedCodeHost(connection)
+            : { listCommitsBetween: () => Promise.resolve(null) },
           deps.releaseNotes,
           deps.tracker,
           tickets,
@@ -1242,8 +1245,6 @@ export function createServices(raw: AppDeps): Services {
     deps,
     now,
     connection,
-    runners,
-    claims,
     syncer,
     fixer,
     deployFixes,
@@ -1263,6 +1264,7 @@ export function createServices(raw: AppDeps): Services {
     emailKeyInvalid: deps.emailKeyInvalid ?? false,
     // AI-558: the daily digest reads the inbox's sources through `services`, set below.
     dailyDigest: digestEmail(input.email, now, () => services),
+    criticalNotices: criticalEmail(input.email, now, () => services),
     quota,
     brief,
     briefChat,
@@ -1297,6 +1299,7 @@ export function createServices(raw: AppDeps): Services {
     autopilotTasks,
     autopilotDrafts,
     autopilotInterviews,
+    interviewAccepts,
     autopilotLog,
     configRevert,
     routing,
@@ -1369,6 +1372,7 @@ export function createServices(raw: AppDeps): Services {
         waitingMerges,
         configProposals,
         systemReviewAlerts,
+        criticalBlockers,
         tracker: deps.tracker,
       },
       readCache,
@@ -1416,6 +1420,7 @@ export function createServices(raw: AppDeps): Services {
       now,
     ),
     mergeHolds,
+    criticalBlockers,
     // AI-295: one reader each for the Dashboards routes and MCP `dashboard`.
     dashboard: new DashboardReader(
       deps.tracker,
@@ -1429,7 +1434,46 @@ export function createServices(raw: AppDeps): Services {
   };
   // AI-558: queue the next digest at start (deduped per time; never throws).
   void services.dailyDigest?.ensureScheduled();
+  // AI-901: the blocker sweep queues itself every 15 minutes from here on.
+  void services.criticalNotices?.ensureScheduled();
   return services;
+}
+
+/** The at-once blocker email on the email adapter (AI-901); null while email is not configured. */
+function criticalEmail(
+  email: AppDeps["email"],
+  now: () => Date,
+  services: () => Services,
+): CriticalNotices | null {
+  if (!email) return null;
+  return new CriticalNotices({
+    ledger: email.ledger,
+    notifier: email.notifier,
+    queue: email.flushQueue,
+    appUrl: email.appUrl,
+    now: email.now ?? now,
+    read: async () => {
+      const s = services();
+      const [inbox, merges, projects] = await Promise.all([
+        s.service.needsYou(),
+        s.waitingMerges ? s.waitingMerges.read() : { merges: [] },
+        s.tracker.listProjects(),
+      ]);
+      // The owner's email: every project's blockers.
+      const { rows, partial } = await s.criticalBlockers.readWithStatus(
+        () => Promise.resolve(true),
+        merges.merges,
+      );
+      const notices = criticalNotices({
+        inbox,
+        merges: merges.merges,
+        blockers: rows,
+        projects,
+        appUrl: email.appUrl,
+      });
+      return { notices, partial };
+    },
+  });
 }
 
 /** The daily digest on the email adapter; null while email is not configured (AI-558). */
@@ -1468,6 +1512,8 @@ function digestSources(s: Services): DigestSources {
     interviews: async () => (s.milestoneInterview ? s.milestoneInterview.waiting("andy") : []),
     merges: async () => (s.waitingMerges ? s.waitingMerges.read() : { merges: [] }),
     alerts: () => s.dependencyAlertsReadOnly.read(),
+    // AI-901: the owner's digest: every project's blockers.
+    blockers: (merges) => s.criticalBlockers.read(() => Promise.resolve(true), merges),
     // AI-591: every project's review rows (the digest goes to the owner).
     systemReviews: async () => (s.systemReviewAlerts ? s.systemReviewAlerts.read() : []),
     // AI-593: summaries no sent digest has named yet; marked once a digest naming them is sent.

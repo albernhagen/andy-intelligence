@@ -14,6 +14,7 @@ import {
   type EventActor,
   type Milestone,
   type MilestoneInterview,
+  type MilestoneInterviewAccept,
   type MilestoneInterviewAnswer,
   type MilestoneInterviewDraft,
   type MilestoneInterviewProposal,
@@ -178,6 +179,9 @@ export function milestoneInterviewMessage(
     .join("\n\n");
 }
 
+/** Reads an answer may take when other answers keep landing between its read and write (AI-863). */
+const ANSWER_ATTEMPTS = 3;
+
 /** The message a redraft started by Andy's last required answer sends after the answers. */
 export const REDRAFT_NOTE = "Redraft with these answers.";
 
@@ -289,6 +293,29 @@ export class MilestoneInterviews {
     },
   ): Promise<{ draft: MilestoneInterviewDraft; due: boolean }> {
     requireCan(actor, "start_run", projectId);
+    // AI-863: the web saves answers without waiting on each, so another answer can land between
+    // the read and the write. Read again and rebuild on it; anything else that changed (a redraft,
+    // a start-over, an accept) is refused by the checks on the next read.
+    for (let attempt = 1; ; attempt++) {
+      const recorded = await this.tryRecordAnswer(projectId, milestoneId, input);
+      if (recorded !== "raced") return recorded;
+      if (attempt >= ANSWER_ATTEMPTS) {
+        throw new DomainError("not_acceptable", "the interview changed just now: answer again");
+      }
+    }
+  }
+
+  /** One read-check-write of `recordAnswer`; "raced" when the write's check failed. */
+  private async tryRecordAnswer(
+    projectId: string,
+    milestoneId: string,
+    input: {
+      runId?: string;
+      index: number;
+      answer: string;
+      via: MilestoneInterviewAnswer["answeredVia"];
+    },
+  ): Promise<{ draft: MilestoneInterviewDraft; due: boolean } | "raced"> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     const stored = project.milestoneInterview;
@@ -340,9 +367,7 @@ export class MilestoneInterviews {
           !p.milestoneInterview.accept,
       );
     } catch (err) {
-      if (err instanceof WorkTrackerError && err.code === "conflict") {
-        throw new DomainError("not_acceptable", "the interview changed just now: answer again");
-      }
+      if (err instanceof WorkTrackerError && err.code === "conflict") return "raced";
       throw err;
     }
     return { draft: next, due: first && milestoneInterviewRedraftDue(next, input.index) };
@@ -359,7 +384,8 @@ export class MilestoneInterviews {
     const stored = project.milestoneInterview;
     if (stored?.milestoneId !== milestoneId) return;
     const lease = stored.accept?.leaseUntil;
-    if (lease && Date.parse(lease) > this.now().getTime()) {
+    // AI-893: a queued accept counts too, so start over can't race its callback.
+    if (milestoneAcceptRunning(stored.accept, this.now())) {
       throw new DomainError(
         "not_acceptable",
         "the proposal is being accepted: try again in a few minutes",
@@ -425,4 +451,21 @@ function carried(
   return previous.answers.filter(
     (a) => asked.has(a.question) && !sent.includes(`${a.question}\nAnswer: ${a.answer}`),
   );
+}
+
+/** How long a queued accept counts as running before its callback takes it (AI-893). */
+export const MILESTONE_ACCEPT_QUEUED_MS = 5 * 60_000;
+
+/**
+ * Whether an accept is running now: its lease is live, or it was queued for the background in
+ * the last few minutes and no callback has taken it yet (AI-893).
+ */
+export function milestoneAcceptRunning(
+  accept: MilestoneInterviewAccept | null | undefined,
+  now: Date,
+): boolean {
+  if (!accept) return false;
+  const t = now.getTime();
+  if (accept.leaseUntil && Date.parse(accept.leaseUntil) > t) return true;
+  return !!accept.queuedAt && Date.parse(accept.queuedAt) + MILESTONE_ACCEPT_QUEUED_MS > t;
 }

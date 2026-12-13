@@ -128,6 +128,8 @@ const full = (id: string, fields: Partial<Ticket>) =>
     archived: false,
     upNextRank: null,
     upNextAt: null,
+    queuedStep: null,
+    queuedAt: null,
     sentBackReason: null,
     refineAssumptions: [],
     outcome: null,

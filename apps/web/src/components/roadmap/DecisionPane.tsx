@@ -130,7 +130,7 @@ function MilestoneDecision({
       <DraftsWaitingStep projectId={projectId} epics={own} />
       {interview && (
         <section aria-label="Interview with Claude" className="space-y-2">
-          <h4 className="text-sm font-medium">Interview with Claude</h4>
+          <h4 className="heading-section">Interview with Claude</h4>
           <MilestoneInterview projectId={projectId} milestoneId={m.id} />
         </section>
       )}
@@ -154,7 +154,7 @@ function EpicDecision({ projectId, epic: e }: { projectId: string; epic: Epic | 
       {/* AI-637: the tickets it already has, as scannable rows. */}
       {ticket && e.progress.total > 0 && (
         <div className="space-y-1">
-          <h4 className="text-sm font-medium">Tickets</h4>
+          <h4 className="heading-section">Tickets</h4>
           <EpicTicketsBrief path={{ projectId, ticketId: ticket.id }} epicKey={e.key} />
         </div>
       )}

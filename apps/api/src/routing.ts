@@ -3,12 +3,13 @@ import {
   CONFIG_CHANGE_LIST_MAX,
   ConfigChange,
   RoutingConfig,
+  RoutingProviders,
+  StepGroup,
+  StepTier,
   RoutingProjectId,
   Size,
-  StepMode,
   TierKey,
   TierRoutes,
-  UiStep,
   Timestamp,
 } from "@andy/contracts";
 import type { RoutingSettings } from "@andy/domain";
@@ -45,12 +46,11 @@ export const RoutingView = z.object({
 });
 
 const RoutingSave = z.object({
-  providers: RoutingConfig.shape.providers,
+  providers: RoutingProviders,
   // Strict (ADR-0273): a save naming a removed agent tool or provider is refused, not dropped.
   tiers: z.record(TierKey, TierRoutes),
-  steps: RoutingConfig.shape.steps,
-  /** Each UI step's mode (AI-531); left out, the stored modes stay. */
-  modes: z.record(UiStep, StepMode).optional(),
+  /** Each step group's tier (AI-777): every step in the group runs on it. */
+  groups: z.record(StepGroup, StepTier),
   /** Each ticket size's tier for `by_size` steps (AI-634); left out, the stored ones stay. */
   sizeTiers: z.record(Size, TierKey).optional(),
   /** The `updatedAt` read; null when none was stored. Anything else stale is a 409. */

@@ -74,7 +74,7 @@ function OtherQuestions({
   const locked = useIsMutating({ mutationKey: answerKey(epicId) }) > 0;
   return (
     <section aria-label="Other questions on this epic" className="space-y-1">
-      <h4 className="text-xs font-medium text-muted-foreground">Other questions on this epic</h4>
+      <h4 className="heading-group">Other questions on this epic</h4>
       <ul className="divide-y divide-border">
         {list.map((q) => (
           <InboxQuestion key={q.id} question={q} locked={locked} ticketLabel={label} />

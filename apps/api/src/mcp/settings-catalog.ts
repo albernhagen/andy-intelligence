@@ -9,7 +9,6 @@ import {
   DEFAULT_CHECK_COMMANDS,
   DeployKind,
   EnvironmentPolicy,
-  ExecutorKind,
   LIVE_WEEKLY_REVIEW_TYPES,
   MergeModeChoice,
   Project,
@@ -20,13 +19,11 @@ import {
   ROUTING_LIMITS,
   RUNS_AT_ONCE_MAX,
   Route,
-  RunStep,
   Size,
   SpendCaps,
-  StepMode,
+  StepGroup,
   StepTier,
   TierKey,
-  UiStep,
   WEEKLY_REVIEW_TYPES,
   Worker,
   WorkTrackerError,
@@ -134,8 +131,7 @@ const routingView = (c: RoutingConfig) => ({
   scope: c.scope,
   providers: c.providers,
   tiers: c.tiers,
-  steps: c.steps,
-  modes: c.modes,
+  groups: c.groups,
   sizeTiers: c.sizeTiers,
   updatedAt: c.updatedAt,
 });
@@ -255,11 +251,6 @@ export const SETTINGS = {
     "defaultWorker",
     Worker.describe("agent, me or ask."),
     "Who works tickets without their own pick (default agent).",
-  ),
-  executor: field(
-    "executor",
-    ExecutorKind.describe("actions or local."),
-    "Runs on: where agent tasks run by default; local runs on Andy's computer while it is present, else on Actions.",
   ),
   emailNotifications: field(
     "emailNotifications",
@@ -404,15 +395,17 @@ export const SETTINGS = {
         await routing(deps).setProvider(projectId, provider, settings, deps.actor, reason),
       ),
   }),
-  stepTier: def({
+  groupTier: def({
     scope: "either",
     value: z
-      .strictObject({ step: RunStep, tier: StepTier })
-      .describe("{step, tier}: tier frontier, strong, fast, cheap or by_size."),
-    text: `Which tier a run step uses; by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
+      .strictObject({ group: StepGroup, tier: StepTier })
+      .describe(
+        "{group, tier}: group chat, planning, building or reviewing; tier frontier, strong, fast, cheap or by_size.",
+      ),
+    text: `Which tier a step group uses, for every step in it (AI-777): chat (the chat box, refining a new ticket), planning (plans, briefs, epics, refine), building (build, fix, update from main), reviewing (PR review, post-deploy checks, the weekly reviews and summaries). by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
     available: hasRouting,
-    apply: async ({ deps, projectId, reason }, { step, tier }) =>
-      routingView(await routing(deps).setStepTier(projectId, step, tier, deps.actor, reason)),
+    apply: async ({ deps, projectId, reason }, { group, tier }) =>
+      routingView(await routing(deps).setGroupTier(projectId, group, tier, deps.actor, reason)),
   }),
   sizeTier: def({
     scope: "either",
@@ -423,18 +416,6 @@ export const SETTINGS = {
     available: hasRouting,
     apply: async ({ deps, projectId, reason }, { size, tier }) =>
       routingView(await routing(deps).setSizeTier(projectId, size, tier, deps.actor, reason)),
-  }),
-  stepMode: def({
-    scope: "either",
-    value: z
-      .strictObject({ step: UiStep, mode: StepMode })
-      .describe(
-        "{step, mode}: step brief, plan, `ideate` (shape an idea), refine or epic; mode inline or agent.",
-      ),
-    text: `Whether a step Andy starts in the web app runs inline (one direct Claude call) or as its agent task. ${ROUTING_SCOPE}`,
-    available: hasRouting,
-    apply: async ({ deps, projectId, reason }, { step, mode }) =>
-      routingView(await routing(deps).setStepMode(projectId, step, mode, deps.actor, reason)),
   }),
   baselineItem: def({
     scope: "project",

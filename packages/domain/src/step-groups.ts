@@ -1,14 +1,13 @@
-import { RoutedStep, type RunStep } from "@andy/contracts";
-import { CHAT_STEPS } from "./chat-route";
+import { RoutedStep, STEP_GROUP_OF, StepGroup, type RunStep } from "@andy/contracts";
 
 /**
- * Steps in two groups (AI-439), by where they run and what pays for them: `chat` is a turn Andy
- * waits on in the web app, a direct Claude API call paid per use; `background` is an agent task
- * on GitHub Actions or the local runner, or a job nobody waits on, on the subscription by default.
- * The routing editor, the setup path and MCP `get_routing` show steps this way.
+ * Steps in four groups (AI-777, ADR-0289), each with one tier on Models: `chat` (the chat box and
+ * refining a new ticket), `planning`, `building` and `reviewing`. The routing editor, the setup
+ * path and MCP `get_routing` show steps this way. Membership lives in @andy/contracts
+ * (`STEP_GROUP_OF`), as a stored config's upgrade needs it.
  */
-export const STEP_GROUPS = ["chat", "background"] as const;
-export type StepGroup = (typeof STEP_GROUPS)[number];
+export const STEP_GROUPS: readonly StepGroup[] = StepGroup.options;
+export type { StepGroup };
 
 /** Steps nothing starts any more, kept in `RunStep` only so stored runs and configs read (AI-770). */
 export const RETIRED_STEPS: readonly RunStep[] = ["milestone-review"];
@@ -18,11 +17,8 @@ export const LIVE_STEPS: readonly RoutedStep[] = RoutedStep.options.filter(
   (s) => !RETIRED_STEPS.includes(s),
 );
 
-/** The chat steps are the ones the chat gateway serves (`CHAT_STEPS`). */
-const CHAT: ReadonlySet<RunStep> = new Set<RunStep>(CHAT_STEPS);
-
-export function stepGroup(step: RunStep): StepGroup {
-  return CHAT.has(step) ? "chat" : "background";
+export function stepGroup(step: RoutedStep): StepGroup {
+  return STEP_GROUP_OF[step];
 }
 
 /**

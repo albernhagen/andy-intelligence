@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { InMemoryChatModel } from "@andy/contracts";
 import { BRIEF_PATH } from "@andy/domain";
-import { refineMessage } from "@/components/RefineChat";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 
 /** AI-436: refining a ticket in a chat with Claude on its panel, over the real API in-process. */
@@ -95,16 +94,15 @@ describe("refine chat", () => {
       ),
     ).toBeTruthy();
 
-    // The gap has its own answer box; the answer goes with its question.
+    // AI-911: the gap's own answer box starts with Claude's recommendation, so accepting it is
+    // one click on Send; the answer goes with its question.
+    const box = screen.getByLabelText<HTMLTextAreaElement>("1. Which day should the email go out?");
+    expect(box.value).toBe("Monday, as the brief says.");
     model.answer = { chunks: ["Settled."], usage, toolInput: proposal([], "S") };
-    await harness.user.type(
-      screen.getByLabelText("1. Which day should the email go out?"),
-      "Monday",
-    );
     await harness.user.click(screen.getByRole("button", { name: "Send answers" }));
     await waitFor(() => expect(screen.queryByText("What Claude would have to guess")).toBeNull());
     expect(model.calls[1]!.messages[2]!.content).toContain(
-      "Andy:\n1. Which day should the email go out?\nAnswer: Monday",
+      "Andy:\n1. Which day should the email go out?\nAnswer: Monday, as the brief says.",
     );
     expect(await harness.tracker.getTicket("ai", harness.first.id)).toMatchObject({
       size: "L",
@@ -161,21 +159,6 @@ describe("refine chat", () => {
     expect((await harness.tracker.getProject("ai"))!.refineChat).toBeNull();
   });
 
-  it("GivenRefineSetToAgent_ThenThePanelSaysSoLinksTheSettingAndOffersTheTask", async () => {
-    const model = new InMemoryChatModel({ chunks: ["x"], usage, toolInput: proposal([]) });
-    const h = await page(model);
-    const { scope, projectId, updatedAt, ...fields } = await h.routing.getGlobal();
-    await h.routing.put(
-      { scope, projectId, ...fields, modes: { ...fields.modes, refine: "agent" } },
-      updatedAt,
-    );
-    await h.queryClient.invalidateQueries();
-    const section = await screen.findByRole("region", { name: "Refine with Claude" });
-    expect(await within(section).findByText(/runs this step as an agent task/)).toBeTruthy();
-    expect(within(section).getByRole("link", { name: "Models → Inline or agent" })).toBeTruthy();
-    expect(within(section).getByRole("button", { name: "Start refine task instead" })).toBeTruthy();
-  });
-
   it("GivenChatOff_ThenThePanelSaysWhyAndOffersTheRefineTask", async () => {
     const off = await page();
     const section = await screen.findByRole("region", { name: "Refine with Claude" });
@@ -208,8 +191,24 @@ describe("refine chat", () => {
     expect(within(form).getByRole("button", { name: "Refine with Claude" })).toBeTruthy();
   });
 
-  it("GivenAnswersAndANote_ThenTheMessageNumbersEachAnsweredGap", () => {
-    expect(refineMessage(["A?", "B?"], ["", " yes "], " more ")).toBe("2. B?\nAnswer: yes\n\nmore");
-    expect(refineMessage(["A?"], [], "")).toBe("");
+  it("GivenARecommendedAnswer_WhenAndyEditsIt_ThenHisAnswerIsSentAndAClearedOneIsLeftOut", async () => {
+    const model = new InMemoryChatModel({
+      chunks: ["Two things."],
+      usage,
+      toolInput: proposal([gap("Which day?", "direction"), gap("Which hour?", "direction")]),
+    });
+    const harness = await page(model);
+    const form = await screen.findByRole("form", { name: "Refine chat" });
+    await harness.user.click(within(form).getByRole("button", { name: "Refine with Claude" }));
+    const day = await screen.findByLabelText("1. Which day?");
+    await harness.user.clear(day);
+    await harness.user.type(day, "Sunday");
+    await harness.user.clear(screen.getByLabelText("2. Which hour?"));
+    model.answer = { chunks: ["Settled."], usage, toolInput: proposal([], "S") };
+    await harness.user.click(screen.getByRole("button", { name: "Send answers" }));
+    await waitFor(() => expect(model.calls).toHaveLength(2));
+    const sent = model.calls[1]!.messages[2]!.content;
+    expect(sent).toContain("Andy:\n1. Which day?\nAnswer: Sunday");
+    expect(sent).not.toContain("Which hour?\nAnswer");
   });
 });

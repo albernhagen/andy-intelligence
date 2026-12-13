@@ -7,6 +7,8 @@ import {
   type Ticket,
   type TicketOverrides,
   type TicketRouting,
+  STEP_GROUP_OF,
+  stepTierOf,
 } from "@andy/contracts";
 import { buildRoute } from "./builds";
 import { withEpicOverrides } from "./overrides";
@@ -68,10 +70,14 @@ export function routeLayers(input: {
     note: null,
   };
 
-  const stepTier = routing.steps[step];
+  const stepTier = stepTierOf(routing, step);
   const tierSource: Source =
     stepTier !== "by_size"
-      ? { layer: configLayer(projectConfig), epicKey: null, note: `the ${step} step's tier` }
+      ? {
+          layer: configLayer(projectConfig),
+          epicKey: null,
+          note: `the ${STEP_GROUP_OF[step]} group's tier`,
+        }
       : (overrideSource("tier", ticket, epic) ?? {
           // The size map is part of the routing config (AI-634), so it is that layer's.
           layer: configLayer(projectConfig),

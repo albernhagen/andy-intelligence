@@ -164,6 +164,13 @@ describe("whyYouReason", () => {
     ],
     ["no_rule", card(ticket({ needsYouReason: failed({ kind: "task_lost" }) })), ctx],
     ["no_rule", card(ticket({ needsYouReason: null })), ctx],
+    // AI-901: a halting blocker is never Autopilot's, even a failed task it would restart.
+    ["halts_all_work", card(ticket({ title: "Fix main: ci is red" })), ctx],
+    [
+      "halts_all_work",
+      card(ticket({ needsYouReason: systemReasonOf("deploy_fix", "Start it.", NOW) })),
+      ctx,
+    ],
   ] as const)("GivenATicket_WhenAsked_ThenItSays%s", (reason, item, c) => {
     expect(whyYouReason(item, c)).toBe(reason);
   });
@@ -197,6 +204,11 @@ describe("whyYouReason", () => {
     ["merge_mode", ["mode_manual"]],
   ] as const)("GivenAMerge_WhenAsked_ThenItSays%s", (reason, reasons) => {
     expect(whyYouReason({ type: "merge", reasons }, ctx)).toBe(reason);
+  });
+
+  it("GivenAFixMerge_WhenAsked_ThenItHaltsAllWork", () => {
+    const item = { type: "merge", reasons: ["kept_path"], ticketTitle: "Fix main: ci" } as const;
+    expect(whyYouReason(item, ctx)).toBe("halts_all_work");
   });
 
   it("GivenOtherItems_WhenAsked_ThenEachKindHasItsReason", () => {

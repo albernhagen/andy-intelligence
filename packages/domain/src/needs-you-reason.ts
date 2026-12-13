@@ -161,9 +161,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep: "Answer them on the ticket or in the inbox.",
   },
   // History only (AI-769: ticket plans were removed): a flag stored before still reads.
+  // AI-899: such flags are cleared and their builds queued on their own (`LEGACY_PLAN_CAUSES`).
   plan_review: {
-    headline: "A plan waited for your approval",
-    nextStep: "Plans were removed: start the build, which plans itself first.",
+    headline: "Left over from plan approval, which was removed",
+    nextStep:
+      "Nothing to approve. Start build: it plans itself first, and queues if no agent task slot is free.",
   },
   not_ready: {
     headline: "The ticket isn't ready to build",
@@ -210,8 +212,9 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
       "Fix what the note names (often the project's model settings or the ticket's model pin), then start the task again from the ticket.",
   },
   fix_cap: {
-    headline: "CI fix tasks are used up for this PR",
-    nextStep: "Fix the PR's branch by hand, or close the PR.",
+    headline: "Fix tasks are used up for this PR",
+    nextStep:
+      "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
   },
   sync_cap: {
     headline: "Update-from-main tasks are used up for today",
@@ -227,7 +230,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep: "Start a build again, move the ticket back to Backlog, or cancel it.",
   },
   merge_hold: {
-    headline: "Its PR is one only you merge",
+    headline: "Its PR is green and only you merge it",
     nextStep: "Review the PR, then merge it yourself or send it back.",
   },
   merge_failed: {
@@ -236,9 +239,9 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   },
   // History only (AI-769).
   plan_rejected: {
-    headline: "You rejected its plan",
+    headline: "You rejected its plan, before plan approval was removed",
     nextStep:
-      "Plans were removed: start the build, which plans itself first, or take the ticket over.",
+      "Start build: it plans itself first, and queues if no agent task slot is free. Or take the ticket over.",
   },
   epic_sync: {
     headline: "The epic's stage couldn't follow its tickets",
@@ -339,6 +342,15 @@ export function needsYouAdvice(
  */
 const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
 
+/**
+ * Flags of the removed plan approval (AI-769, ADR-0285). Nothing makes them any more; one left
+ * stored is cleared and its build queued without Andy (AI-899, ADR-0298).
+ */
+export const LEGACY_PLAN_CAUSES: ReadonlySet<NeedsYouCause> = new Set([
+  "plan_review",
+  "plan_rejected",
+]);
+
 function systemAdvice(
   r: Omit<SystemNeedsYouReason, "note"> & { note: string },
   epic: boolean,
@@ -352,7 +364,8 @@ function systemAdvice(
     platform: false,
     failure: null,
     headline: words.headline,
-    reason: r.note,
+    // AI-899: the stored note of a removed step repeats its old ask ("A plan waits…").
+    reason: LEGACY_PLAN_CAUSES.has(r.cause) ? "" : r.note,
     nextStep: words.nextStep,
     move: CAUSE_RULES[r.cause].action.kind === "move" ? "done" : null,
     step: r.run?.step ?? null,
@@ -360,21 +373,6 @@ function systemAdvice(
     logUrl: null,
     epic,
   };
-}
-
-/**
- * Whether the ticket's Needs-you box leads with its own filled primary action (AI-533): it is
- * flagged and `needsYouAction` gives one (not for open questions or a waiting plan, whose cards
- * are the ask, nor for a cause on the PR before its PR is known). The panel's next move then
- * steps back to an outline button, so two filled buttons never disagree and one always shows.
- */
-export function needsYouLeads(
-  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> &
-    Partial<Pick<Ticket, "stage" | "type">>,
-  pr: { number: number; url: string } | null,
-): boolean {
-  const advice = needsYouAdvice(ticket);
-  return !!advice && needsYouAction(advice, pr) !== null;
 }
 
 /** The label of the link to the advice's task: the post-deploy check's report, or the failed task. */
@@ -543,13 +541,13 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   main_red_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
-    group: "failed",
+    group: "critical",
   },
   // AI-654: the fix's own build carries what settles it.
   platform_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
-    group: "platform",
+    group: "critical",
   },
   // The platform fix landed; the build failed to restart for the reason in the note.
   platform_restart: {
@@ -561,7 +559,7 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   deploy_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
-    group: "failed",
+    group: "critical",
   },
   // AI-730: the ticket links the PR it owns; merging or closing that PR settles it.
   pr_unowned: { action: { kind: "pr" }, restart: "none", group: "act" },

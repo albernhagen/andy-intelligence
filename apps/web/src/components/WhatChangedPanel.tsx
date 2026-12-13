@@ -53,7 +53,7 @@ export function WhatChangedPanel({ projectId }: { projectId: string }) {
       className="scroll-mt-16 space-y-3 rounded-md border p-3"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id={`${WHAT_CHANGED_ANCHOR}-title`} className="text-sm font-medium">
+        <h3 id={`${WHAT_CHANGED_ANCHOR}-title`} className="heading-section">
           What changed
         </h3>
         <Segmented
@@ -101,7 +101,7 @@ function Group({
 }) {
   return (
     <div className="space-y-2">
-      <h4 className="text-xs font-medium text-muted-foreground">
+      <h4 className="heading-group">
         {title} ({entries.length})
       </h4>
       {entries.length === 0 ? (

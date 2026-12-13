@@ -51,7 +51,6 @@ export function buildProject(input: NewProject): Project {
     buildEnabledAt: null,
     dailyQuestionCap: 5,
     defaultWorker: "agent",
-    executor: "actions",
     environments: "prod-only",
     deployKind: "none",
     checkCommands: [],
@@ -155,6 +154,8 @@ export function buildTicket(
     archived: false,
     upNextRank: null,
     upNextAt: null,
+    queuedStep: null,
+    queuedAt: null,
     sentBackReason: null,
     needsYouReason: t.needsAttention ? t.needsYouReason : null,
     refineAssumptions: [],
@@ -196,6 +197,10 @@ export function applyTicketChange(
   if (change.stage && change.stage.to !== current.stage) {
     if (change.stage.to !== "backlog") Object.assign(fields, { upNextRank: null, upNextAt: null });
     if (change.stage.to === "done") fields.needsAttention = false;
+    // AI-899: a finished ticket has nothing left to start.
+    if (change.stage.to === "done" || change.stage.to === "cancelled") {
+      Object.assign(fields, { queuedStep: null, queuedAt: null });
+    }
     // ADR-0239: how a verify verdict moved it belongs to that move only.
     if (fields.verification === undefined) fields.verification = null;
   }

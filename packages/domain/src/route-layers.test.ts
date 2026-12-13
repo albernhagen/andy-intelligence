@@ -62,12 +62,12 @@ describe("routeLayers (AI-282)", () => {
   });
 
   it("GivenAFixedStepTierInTheProjectConfig_WhenRead_ThenTheTierIsTheProjectDefault", () => {
-    const own = projectConfig({ steps: { ...DEFAULT_ROUTING.steps, build: "strong" } });
+    const own = projectConfig({ groups: { ...DEFAULT_ROUTING.groups, building: "strong" } });
     const r = layers(ticket(), null, own);
     expect(r.tier).toMatchObject({
       value: "strong",
       layer: "project",
-      note: "the build step's tier",
+      note: "the building group's tier",
     });
   });
 
@@ -113,7 +113,7 @@ describe("TicketService.status routing (AI-282)", () => {
       getProject: () => Promise.reject(new Error("store down")),
       put: () => Promise.reject(new Error("store down")),
     };
-    const service = new TicketService(tracker, null, null, () => new Date(), null, broken);
+    const service = new TicketService(tracker, null, null, () => new Date(), broken);
 
     const status = await service.status(t.key);
 

@@ -18,6 +18,8 @@ ARG APT_REFRESH=unset
 RUN echo "apt refresh: ${APT_REFRESH}" \
     && apt-get update --error-on=any \
     && apt-get upgrade -y --no-install-recommends \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.36-9+deb12u15 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' bsdutils)" ge 2.38.1-5+deb12u4 \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
         /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn \

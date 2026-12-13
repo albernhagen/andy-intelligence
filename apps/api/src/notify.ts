@@ -4,6 +4,7 @@ import {
   EMAIL_BATCH_WINDOW_MS,
   EMAIL_DAILY_CAP,
   requireCan,
+  type CriticalNotices,
   type DailyDigest,
   type DigestRunOutcome,
   type EmailNotifications,
@@ -153,6 +154,8 @@ export function registerNotifyFlush(
     verify: InvokerTokenVerifier;
     now: () => Date;
     digest?: DailyDigest | null;
+    /** AI-901: the blocker sweep, run on every call (it queues the next one itself). */
+    critical?: CriticalNotices | null;
   },
 ): void {
   const limiter = new FixedWindowLimiter(NOTIFY_FLUSH_RATE_LIMIT, 60_000, () =>
@@ -176,15 +179,37 @@ export function registerNotifyFlush(
     if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
     // A digest fault never holds up the Needs-you batch below.
     const digest = deps.digest ? await runDigest(deps.digest) : null;
+    // AI-901: never throws; a blocker emailed here skips the batching window below.
+    const critical = deps.critical ? await deps.critical.sweep() : null;
     const outcome = await deps.email.flush();
     // The digest's outcome only when it ran (sent, nothing pending or failed), or is mid-send.
     const ran = digest !== null && ["sent", "nothing", "failed", "busy"].includes(digest);
     // A failed digest queues its own retry 15 minutes later, an in-flight one at its claim's
     // stale time, so neither leans on the queue's few quick retries (AI-558).
-    const retry = outcome === "early";
-    return c.json(ran ? { outcome, digest } : { outcome }, retry ? 503 : 200);
+    // AI-901: an early call is retried only when the window ends within a minute (the queue
+    // delivered its own flush a little early). A blocker sweep's tick lands mid-window: the
+    // window's own flush is queued, so retrying would only re-run the sweep's reads.
+    const retry = outcome === "early" && (await windowEndsSoon(deps.email));
+    const body = ran ? { outcome, digest } : { outcome };
+    return c.json(
+      critical && critical !== "none" ? { ...body, critical } : body,
+      retry ? 503 : 200,
+    );
   });
 }
+
+/** Whether the open window ends within the queue's early-delivery slack (a read failure: yes). */
+async function windowEndsSoon(email: EmailNotifications): Promise<boolean> {
+  try {
+    const ms = await email.msUntilWindowEnd();
+    return ms === null || ms <= EARLY_SLACK_MS;
+  } catch {
+    return true;
+  }
+}
+
+/** How early the queue may deliver a window's own flush and still be retried. */
+const EARLY_SLACK_MS = 60_000;
 
 /** The digest's run; a throw (e.g. the ledger down) is logged and counts as failed. */
 async function runDigest(digest: DailyDigest): Promise<DigestRunOutcome> {
@@ -219,5 +244,6 @@ export const publicRoutes: RouteModule = (app, s) => {
       invokerTokenVerifier(watchdog.publicUrl, watchdog.invokerEmail),
     now: s.now,
     digest: s.dailyDigest ?? null,
+    critical: s.criticalNotices,
   });
 };

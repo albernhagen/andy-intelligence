@@ -24,14 +24,29 @@ const pathname = (h: { router: { state: { location: { pathname: string } } } }) 
   h.router.state.location.pathname;
 
 describe("app shell", () => {
-  it("GivenTheDesktopShell_WhenItRenders_ThenTheSidebarOpensWithTheMarkAndProductName", async () => {
+  it("GivenTheDesktopShell_WhenItRenders_ThenTheSidebarOpensWithTheProjectPickerAlone", async () => {
     await twoProjects("/p/ai");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const sidebar = nav.closest("aside")!;
 
-    const brand = sidebar.firstElementChild!;
-    expect(brand.textContent).toBe("andy-intelligence");
-    expect(brand.querySelector("svg[data-logo]")).toBeTruthy();
+    // AI-862: the project is named once, by the picker; no brand row above it.
+    const picker = await within(sidebar).findByRole("button", { name: /AI Andy Intelligence/ });
+    expect(sidebar.firstElementChild).toBe(picker);
+    expect(sidebar.textContent).not.toContain("andy-intelligence");
+  });
+
+  it("GivenTheSettingsGroup_WhenItIsOpen_ThenItsLinksAreNestedUnderSentenceCaseHeadings", async () => {
+    await twoProjects("/p/ops");
+    const settings = await screen.findByRole("navigation", { name: "Settings" });
+    const project = await within(settings).findByText("This project");
+    const all = within(settings).getByText("All projects");
+    // AI-862: headings in sentence case, never shouted caps; one name per link.
+    expect(project.className).not.toContain("uppercase");
+    expect(all.className).not.toContain("uppercase");
+    const names = within(settings)
+      .getAllByRole("link")
+      .map((l) => l.textContent);
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it("GivenItemsInTwoProjects_WhenAProjectScreenIsOpen_ThenTheSidebarCountsEachProject", async () => {
@@ -239,7 +254,7 @@ describe("app shell", () => {
     const settings = await screen.findByRole("navigation", { name: "Settings" });
     // AI-528: on every screen, not only settings ones; the picker stays too.
     expect(await screen.findByRole("button", { name: /OPS Ops/ })).toBeTruthy();
-    expect(await within(settings).findByText("Ops project")).toBeTruthy();
+    expect(await within(settings).findByText("This project")).toBeTruthy();
     const links = within(settings).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual([
       "Setup",
@@ -252,8 +267,7 @@ describe("app shell", () => {
       "Logo",
       "Changes",
       "GitHub",
-      "Your computers",
-      "Models",
+      "Default models",
       "Email",
     ]);
     expect(links[3]!.getAttribute("href")).toBe("/p/ops/settings#limits");
@@ -300,9 +314,9 @@ describe("app shell", () => {
     const tabs = await screen
       .findByRole("main")
       .then((m) => within(m).findByRole("navigation", { name: "Settings pages" }));
-    expect(within(tabs).getByRole("link", { name: "Models" }).getAttribute("aria-current")).toBe(
-      "page",
-    );
+    expect(
+      within(tabs).getByRole("link", { name: "Default models" }).getAttribute("aria-current"),
+    ).toBe("page");
     await harness.user.click(within(tabs).getByRole("link", { name: "Project settings" }));
     await waitFor(() => expect(pathname(harness)).toBe("/p/ops/settings"));
     expect(await screen.findByText("OPS: Ops settings")).toBeTruthy();

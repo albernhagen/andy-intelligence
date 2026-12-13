@@ -2,6 +2,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   DigestSettings,
   DigestSettingsPatch,
+  type CriticalBlocker,
   WorkTrackerError,
   type DependencyAlerts,
   type DigestAutopilot,
@@ -15,6 +16,7 @@ import {
 } from "@andy/contracts";
 import {
   inboxCards,
+  isHaltingMerge,
   needsYouLine,
   renderWhatChangedLines,
   requireCan,
@@ -62,6 +64,8 @@ export interface DigestSources {
   >;
   /** A project's product and tech changes over the last 7 days (AI-784); absent: none. */
   weekChanges?: (projectId: string) => Promise<WhatChanged>;
+  /** Halting blockers with no row of their own (AI-901), given the merges read; absent: none. */
+  blockers?: (merges: readonly WaitingMerge[]) => Promise<readonly CriticalBlocker[]>;
   /** A project's Autopilot choices in the last 24 hours (AI-721); absent: none. */
   autopilot?: (projectId: string) => Promise<readonly DigestAutopilot[]>;
 }
@@ -125,6 +129,22 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     ]);
 
   const items: DigestItem[] = [];
+  // AI-901: blockers that stop all work, listed first (their section leads the digest).
+  const readBlockers = s.blockers;
+  const blockers = readBlockers
+    ? await settle("blockers", () => readBlockers(merges.merges), [] as readonly CriticalBlocker[])
+    : [];
+  for (const b of blockers) {
+    const project = b.projectId ? key(b.projectId) : "All";
+    items.push({
+      kind: "blocker",
+      project,
+      label: b.title,
+      line: `${b.why}${b.detail ? ` ${b.detail}` : ""}`,
+      // A blocker's own row in the inbox, where its link or button is.
+      link: `${appUrl}/all/inbox?item=${encodeURIComponent(b.id)}`,
+    });
+  }
   // Brief drafts' open questions (AI-502): not in the inbox yet, read off each project.
   for (const p of projects) {
     const questions = p.briefDraft?.output.questions ?? [];
@@ -233,6 +253,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       label: `${m.ticketKey}: ${m.ticketTitle}`,
       line: `PR #${m.prNumber} is clean and waits for your merge`,
       link: at(m.projectId, `/t/${encodeURIComponent(m.ticketKey)}`),
+      ...(isHaltingMerge(m) ? { group: "critical" as const } : {}),
     });
   }
   for (const g of alerts.groups) {

@@ -78,7 +78,7 @@ function EpicTickets({ path, epicKey }: { path: TicketPath; epicKey: string }) {
   const r = rollup.data;
   return (
     <section aria-label="Tickets" className="space-y-2">
-      <h3 className="text-sm font-medium">Tickets</h3>
+      <h3 className="heading-section">Tickets</h3>
       {rollup.isPending && <Loading />}
       {showsError(rollup) && (
         <QueryError

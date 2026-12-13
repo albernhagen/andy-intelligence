@@ -50,18 +50,23 @@ describe("quota gauge and banner", () => {
     expect(within(banner).queryByRole("button")).toBeNull();
   });
 
-  it("GivenAWindowPastPause_WhenTheShellOpens_ThenThePauseBannerSaysDispatchHolds", async () => {
+  // AI-901: the pause level stops all agent work, so the blocking banner says so and links to it.
+  it("GivenAWindowPastPause_WhenTheShellOpens_ThenTheBlockingBannerLinksToTheQuotaBlocker", async () => {
     await open([reading("5h", 75), reading("weekly", 85)]);
     const banner = await screen.findByRole("alert");
-    expect(banner.textContent).toMatch(/pause level \(80%\): Weekly 85%/);
-    expect(banner.textContent).toMatch(/Auto-build starts nothing new until it drops/);
+    expect(banner.textContent).toMatch(/1 item is blocking all work: Agent work paused for quota/);
+    const link = within(banner).getByRole("link", { name: "Settle it" });
+    expect(link.getAttribute("href")).toContain("item=quota_paused");
+    const row = await screen.findByRole("region", { name: "Blocking all work" });
+    expect(within(row).getByText("Agent work paused for quota")).toBeTruthy();
   });
 
   // AI-74: the clear shows only while a reading holds auto-build at the reserve.
   it("GivenAWindowPastPause_WhenAndyClearsTheIdle_ThenTheReadingIsDiscardedAndQuotaReadsUnknown", async () => {
     const harness = await open([reading("5h", 92), reading("weekly", 10)]);
-    const banner = await screen.findByRole("alert");
-    fireEvent.click(within(banner).getByRole("button", { name: "Clear quota idle" }));
+    await screen.findByRole("alert");
+    // AI-901: the clear sits on the inbox's quota blocker, picked first.
+    fireEvent.click(await screen.findByRole("button", { name: "Clear quota idle" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(screen.queryByRole("button", { name: "Clear quota idle" })).toBeNull();
     const [cleared] = (await harness.quota.latest("claude-sub")).filter((r) => r.window === "5h");

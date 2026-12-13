@@ -295,7 +295,6 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       null,
       null,
       null,
-      null,
       null, // routing
       null, // spend gate
       null, // project tasks
@@ -328,7 +327,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
     expect(run).toMatchObject({
       step: "verify",
       ticketId: null,
-      tier: "fast",
+      tier: "strong",
       maxTurns: VERIFY_RUN.maxTurns,
       deploymentId: d.id,
     });

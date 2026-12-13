@@ -4,7 +4,6 @@ export {
   DEFAULT_ROUTE,
   HELPER_CALL_BUDGET_MICRO_USD,
   HELPER_CALLS,
-  LEASE_LOST_ERROR,
   MAX_REFINE_RUNS_PER_TICKET,
   NO_PULL_REQUEST_ERROR,
   type RouteFallback,
@@ -23,6 +22,7 @@ export { RunService } from "./runs/service";
 export {
   EPIC_TASK_LIMITS,
   FIX_RUN_LIMITS,
+  LEASE_LOST_ERROR,
   STARTABLE_STEPS,
   STEP_LIMITS,
   SYNC_RUN_LIMITS,

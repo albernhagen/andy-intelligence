@@ -24,7 +24,6 @@ import { SetupPage } from "@/pages/SetupPage";
 import { readySearch } from "@/lib/ready";
 import type { ReadyFilters } from "@andy/contracts";
 import { ReleasesPage } from "@/pages/ReleasesPage";
-import { RunnersPage } from "@/pages/RunnersPage";
 import { RunPage } from "@/pages/RunPage";
 import { TicketPage } from "@/pages/TicketPage";
 import { RoadmapPage } from "@/pages/RoadmapPage";
@@ -292,11 +291,6 @@ const routeTree = rootRoute.addChildren([
     component: RunPage,
   }),
   createRoute({ getParentRoute: () => rootRoute, path: "/settings/github", component: GitHubPage }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/settings/runners",
-    component: RunnersPage,
-  }),
   createRoute({ getParentRoute: () => rootRoute, path: "/settings/models", component: ModelsPage }),
   createRoute({
     getParentRoute: () => rootRoute,

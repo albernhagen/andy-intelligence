@@ -16,9 +16,7 @@ export function ReleaseNotes({ release }: { release: DeploymentRelease }) {
     <div className="space-y-3">
       {release.groups.map((g) => (
         <section key={g.epicKey ?? "none"} aria-label={g.epicKey ? epicName(g) : "No epic"}>
-          <h4 className="text-xs font-medium text-muted-foreground">
-            {g.epicKey ? epicName(g) : "No epic"}
-          </h4>
+          <h4 className="heading-group">{g.epicKey ? epicName(g) : "No epic"}</h4>
           <ul className="mt-1 space-y-1">
             {g.lines.map((l) => (
               <li key={l.sha} className="flex items-baseline gap-2">

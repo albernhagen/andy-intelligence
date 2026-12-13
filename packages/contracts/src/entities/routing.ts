@@ -4,7 +4,7 @@ import { ProviderKey, Route, RoutedStep, Size, TierKey, Timestamp } from "./comm
 /**
  * Model routing config (AI-230: M9.3; since ADR-0273 Claude only). One stored document for
  * global, and at most one per project: which providers are on and their quota levels, each
- * tier's ordered routes, and which tier each run step uses. Storage and shape only: route
+ * tier's ordered routes, and which tier each step group uses (AI-777). Storage and shape only: route
  * compatibility (M9.4), project narrowing and route choice (M9.6) live in @andy/domain.
  */
 
@@ -57,8 +57,11 @@ function knownKeys(v: object, keys: readonly string[]): Record<string, unknown> 
 
 const isMap = (v: unknown): v is object => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** Stored configs may name the removed Google subscription and OpenRouter (ADR-0273). */
-const Providers = z.preprocess(
+/**
+ * Each provider's switch and levels. Stored configs may name the removed Google subscription and
+ * OpenRouter (ADR-0273); they are dropped. A save request reuses it.
+ */
+export const RoutingProviders = z.preprocess(
   (v) => (isMap(v) ? { ...LATER_PROVIDERS, ...knownKeys(v, ProviderKey.options) } : v),
   z.record(ProviderKey, ProviderRouting),
 );
@@ -101,77 +104,137 @@ const Tiers = z.preprocess(
 );
 
 /**
- * Steps added after routing configs were first stored (AI-134: project agent tasks; AI-323: the
- * digest summary; AI-383: plan-epic; AI-412: draft-brief). A stored config without them reads with these tiers, so older documents still
- * parse (additive change).
+ * Step groups (AI-777, ADR-0289): Models sets one tier per group, and every step in a group runs
+ * on it. `chat` is the chat box and refining a new ticket; `planning` drafts plans, briefs, epics
+ * and tickets; `building` changes code; `reviewing` reads PRs, releases and the weekly reviews.
  */
-export const LATER_STEP_TIERS = {
+export const StepGroup = z.enum(["chat", "planning", "building", "reviewing"]);
+export type StepGroup = z.infer<typeof StepGroup>;
+
+/** Each routed step's group. History-only steps keep a group so stored configs still upgrade. */
+export const STEP_GROUP_OF = {
+  chat: "chat",
+  "refine-chat": "chat",
+  refine: "planning",
+  plan: "planning",
+  "plan-project": "planning",
+  ideate: "planning",
+  "plan-epic": "planning",
+  "draft-brief": "planning",
+  "brief-chat": "planning",
+  "plan-chat": "planning",
+  "ideate-chat": "planning",
+  "milestone-chat": "planning",
+  "epic-chat": "planning",
+  build: "building",
+  fix: "building",
+  sync: "building",
+  review: "reviewing",
+  verify: "reviewing",
+  summarize: "reviewing",
+  "milestone-review": "reviewing",
+  "architecture-review": "reviewing",
+  "design-review": "reviewing",
+  "product-review": "reviewing",
+  "summary-chat": "reviewing",
+} as const satisfies Record<RoutedStep, StepGroup>;
+
+/** Each group's tier until Andy changes it (the AI-765 design). */
+export const DEFAULT_GROUP_TIERS = {
+  chat: "strong",
+  planning: "strong",
+  building: "by_size",
+  reviewing: "strong",
+} as const satisfies Record<StepGroup, StepTier>;
+
+export type GroupTiers = Record<StepGroup, StepTier>;
+
+/** The tier a step runs on: its group's. */
+export function stepTierOf(routing: { groups: GroupTiers }, step: RoutedStep): StepTier {
+  return routing.groups[STEP_GROUP_OF[step]];
+}
+
+/**
+ * Before AI-777 a config stored one tier per step (`steps`). Steps added later than a stored
+ * config read with these tiers, so the upgrade counts them as the step-level config did.
+ */
+const LEGACY_STEP_TIERS: Partial<Record<RoutedStep, StepTier>> = {
+  refine: "fast",
+  plan: "by_size",
+  build: "by_size",
+  review: "fast",
+  verify: "fast",
+  sync: "by_size",
   "plan-project": "strong",
   ideate: "strong",
   summarize: "fast",
   "plan-epic": "strong",
   "draft-brief": "strong",
-  // AI-423: Opus 5.5 by default (Andy, 2026-12-01); "fast" moves it to Sonnet 5.5.
   "brief-chat": "strong",
-  // AI-432: the plan step's chat, as the brief's.
   "plan-chat": "strong",
-  // AI-433: the ideate form's chat.
   "ideate-chat": "strong",
-  // AI-434: a milestone's interview.
   "milestone-chat": "strong",
-  // AI-443: a fix run edits code like a build, sized by its ticket.
   fix: "by_size",
-  // AI-436: a ticket's refine chat.
   "refine-chat": "strong",
-  // AI-483, retired by AI-770: kept so stored configs read.
   "milestone-review": "strong",
-  // AI-527: an epic breakdown drafted directly, as plan-epic's tier.
   "epic-chat": "strong",
-  // AI-588: the weekly system reviews read the whole repo against its docs.
   "architecture-review": "strong",
   "design-review": "strong",
   "product-review": "strong",
-  // AI-593: the weekly "state of the system" summary weighs every review type at once.
   "summary-chat": "strong",
-  // AI-644: Chat with Andy Intelligence, as the other chats Andy waits on.
   chat: "strong",
-} as const;
+};
 
-/** Stored configs may still list the removed `scout` step (the model check, ADR-0273). */
-const StepTiers = z.preprocess(
-  (v) => (isMap(v) ? { ...LATER_STEP_TIERS, ...knownKeys(v, RoutedStep.options) } : v),
-  z.record(RoutedStep, StepTier),
+/**
+ * A stored per-step map upgraded to group tiers (AI-777): each group takes its steps' most common
+ * tier. A tie goes to the group's default when it is among the tied, else to the first tied tier
+ * in `StepTier` order (by size, frontier, strong, fast, cheap).
+ */
+export function groupTiersFromSteps(steps: Record<string, unknown>): GroupTiers {
+  const order: StepTier[] = ["by_size", ...TierKey.options];
+  const counts = new Map<StepGroup, Map<StepTier, number>>();
+  for (const step of RoutedStep.options) {
+    const stored = StepTier.safeParse(steps[step]);
+    const tier = stored.success ? stored.data : LEGACY_STEP_TIERS[step];
+    if (!tier) continue;
+    const group = STEP_GROUP_OF[step];
+    const byTier = counts.get(group) ?? new Map<StepTier, number>();
+    byTier.set(tier, (byTier.get(tier) ?? 0) + 1);
+    counts.set(group, byTier);
+  }
+  const pick = (group: StepGroup): StepTier => {
+    const byTier = counts.get(group);
+    if (!byTier) return DEFAULT_GROUP_TIERS[group];
+    const top = Math.max(...byTier.values());
+    const tied = order.filter((t) => byTier.get(t) === top);
+    const fallback = DEFAULT_GROUP_TIERS[group];
+    return tied.includes(fallback) ? fallback : (tied[0] ?? fallback);
+  };
+  return Object.fromEntries(StepGroup.options.map((g) => [g, pick(g)])) as GroupTiers;
+}
+
+/** Each group's tier; a missing group reads as its default. */
+export const GroupTierMap = z.preprocess(
+  (v) => (isMap(v) ? { ...DEFAULT_GROUP_TIERS, ...knownKeys(v, StepGroup.options) } : v),
+  z.record(StepGroup, StepTier),
 );
 
 /**
- * Steps Andy drives from the web UI that can run either way (AI-531, ADR-0207): `inline` is one
- * direct Claude call through the chat gateway, answered in seconds; `agent` is the step's agent
- * task on Actions or the local runner. True async dev work (build, fix, review, verify, sync,
- * auto-refine) has no choice: it is always an agent task. A milestone's interview has no agent
- * form, so it isn't here. `chat` (AI-644, ADR-0234) is Chat with Andy Intelligence; its agent form
- * (a read-only task on the repo) lands with AI-649, until then agent reads as chat off.
+ * A stored config read for its groups (AI-777): `groups` when it has them, else its per-step
+ * `steps` upgraded (`groupTiersFromSteps`), else the defaults. The removed per-step `steps` and
+ * inline-or-agent `modes` (ADR-0207, superseded by ADR-0289) are dropped.
  */
-export const UiStep = z.enum(["brief", "plan", "ideate", "refine", "epic", "chat"]);
-export type UiStep = z.infer<typeof UiStep>;
-
-export const StepMode = z.enum(["inline", "agent"]);
-export type StepMode = z.infer<typeof StepMode>;
-
-/** Every UI step runs inline unless a config says otherwise (Andy, 2026-12-05). */
-export const DEFAULT_STEP_MODES: Readonly<Record<UiStep, StepMode>> = Object.fromEntries(
-  UiStep.options.map((s) => [s, "inline"]),
-) as Record<UiStep, StepMode>;
-
-/** Unset (configs stored before AI-531) or a missing step reads as its default: inline. */
-const StepModes = z.preprocess(
-  (v) =>
-    v === undefined
-      ? { ...DEFAULT_STEP_MODES }
-      : v && typeof v === "object" && !Array.isArray(v)
-        ? { ...DEFAULT_STEP_MODES, ...v }
-        : v,
-  z.record(UiStep, StepMode),
-);
+function upgradeStoredConfig(v: unknown): unknown {
+  if (!isMap(v)) return v;
+  const { steps, modes: _modes, ...rest } = v as Record<string, unknown>;
+  if ("groups" in rest && rest.groups !== undefined) return rest;
+  return {
+    ...rest,
+    groups: isMap(steps)
+      ? groupTiersFromSteps(steps as Record<string, unknown>)
+      : { ...DEFAULT_GROUP_TIERS },
+  };
+}
 
 /**
  * Which tier a ticket of each size runs on when its step is `by_size` (AI-634): ADR-0058's
@@ -197,11 +260,10 @@ export type SizeTiers = Record<Size, TierKey>;
 
 /** Every field but the scope and the store's stamp: what `put` takes. */
 const routingFields = {
-  providers: Providers,
+  providers: RoutingProviders,
   tiers: Tiers,
-  steps: StepTiers,
-  /** Each UI step's mode (AI-531): inline or agent. */
-  modes: StepModes,
+  /** Each step group's tier (AI-777). */
+  groups: GroupTierMap,
   /** Each ticket size's tier for `by_size` steps (AI-634). */
   sizeTiers: SizeTiers,
 };
@@ -217,15 +279,23 @@ type Scoped = { scope: "global" | "project"; projectId: string | null };
 const scopeMatches = (c: Scoped) => (c.scope === "project") === (c.projectId !== null);
 
 /** A config to store; the store stamps `updatedAt`. */
-export const RoutingConfigInput = z
-  .object({ ...scopeFields, ...routingFields })
-  .refine(scopeMatches, { message: "projectId must be set for project scope and null for global" });
+export const RoutingConfigInput = z.preprocess(
+  upgradeStoredConfig,
+  z.object({ ...scopeFields, ...routingFields }).refine(scopeMatches, {
+    message: "projectId must be set for project scope and null for global",
+  }),
+);
 export type RoutingConfigInput = z.infer<typeof RoutingConfigInput>;
 
 /** A stored config. `updatedAt` null: never stored (the global default). */
-export const RoutingConfig = z
-  .object({ ...scopeFields, ...routingFields, updatedAt: Timestamp.nullable() })
-  .refine(scopeMatches, { message: "projectId must be set for project scope and null for global" });
+export const RoutingConfig = z.preprocess(
+  upgradeStoredConfig,
+  z
+    .object({ ...scopeFields, ...routingFields, updatedAt: Timestamp.nullable() })
+    .refine(scopeMatches, {
+      message: "projectId must be set for project scope and null for global",
+    }),
+);
 export type RoutingConfig = z.infer<typeof RoutingConfig>;
 
 /**
@@ -246,8 +316,8 @@ function claudeTier(tier: TierKey) {
 /**
  * The default routing (`TIER_ROUTES` and `buildRoute` in @andy/domain, ADR-0050): Fable for
  * frontier, Opus for strong, Sonnet for fast, Haiku for cheap (`DEFAULT_TIER_MODELS`); no default
- * step uses frontier or cheap, only a ticket or epic pin or a step moved there. Refine on fast,
- * plan, build and sync by size. Only
+ * group uses frontier or cheap, only a ticket or epic pin or a group moved there. Chat, planning
+ * and reviewing on strong, building by size (AI-777). Only
  * claude-sub is on; its levels match the quota policy (reserve 20%, warn 70%, pause 80%).
  * What `RoutingConfigStore.getGlobal` returns until Andy saves one.
  */
@@ -264,16 +334,7 @@ export const DEFAULT_ROUTING: RoutingConfig = RoutingConfig.parse({
     fast: claudeTier("fast"),
     cheap: claudeTier("cheap"),
   },
-  steps: {
-    refine: "fast",
-    plan: "by_size",
-    build: "by_size",
-    review: "fast",
-    verify: "fast",
-    sync: "by_size",
-    // plan-project, ideate (strong, as they ran before routing) and summarize (fast):
-    // LATER_STEP_TIERS.
-  },
+  groups: DEFAULT_GROUP_TIERS,
   updatedAt: null,
 });
 

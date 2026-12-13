@@ -1,16 +1,13 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   ADR_NUMBER_MAX,
-  type Project,
   type Route,
   type Run,
-  type Runner,
   type RoutedStep,
   type Ticket,
 } from "@andy/contracts";
 import { flagForAndy } from "../needs-you-reason";
 import { highestAdrOnDefaultBranch } from "../adr-numbers";
-import { resolveExecutor, wantedExecutor } from "../executor";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { buildCandidates, buildRoute } from "../builds";
 import { DomainError } from "../errors";
@@ -20,8 +17,7 @@ import { log, type RouteFallback } from "./shared";
 import { RunServiceBase } from "./base";
 
 /**
- * Choosing a run's route, and handing it to the cloud executor or a local
- * runner.
+ * Choosing a run's route, and handing it to the cloud executor.
  */
 export abstract class RunDispatch extends RunServiceBase {
   /**
@@ -37,11 +33,11 @@ export abstract class RunDispatch extends RunServiceBase {
   protected async routeFor(
     ticket: Ticket,
     step: RoutedStep,
-    opts: { quiet?: boolean; fallback?: RouteFallback; local?: boolean } = {},
+    opts: { quiet?: boolean; fallback?: RouteFallback } = {},
   ): Promise<ResolvedRoute & { route: Route }> {
     const routing = await this.routingOf(ticket.projectId);
     const resolved: ResolvedRoute & { idle?: "quota_reserve" | "spend_cap" | null } = opts.fallback
-      ? await this.fallbackRoute(ticket, step, routing, opts.fallback, !!opts.local)
+      ? await this.fallbackRoute(ticket, step, routing, opts.fallback)
       : buildRoute(ticket, routing, step);
     if (resolved.skipped.length > 0) {
       log("INFO", "routes skipped", {
@@ -80,16 +76,15 @@ export abstract class RunDispatch extends RunServiceBase {
     step: RoutedStep,
     routing: EffectiveRouting,
     fallback: RouteFallback,
-    local: boolean,
   ): Promise<ResolvedRoute & { idle: "quota_reserve" | "spend_cap" | null }> {
     const tier = buildRoute(ticket, routing, step).tier;
     const chosen = await chooseRoute(
       buildCandidates(ticket, routing, step),
       routeAvailability(fallback.levels, routing.providers, (route) =>
-        this.spendRefusal(ticket.projectId, route, local),
+        this.spendRefusal(ticket.projectId, route),
       ),
     );
-    if (!chosen.route && chosen.idle === "spend_cap" && this.spendGate && !local) {
+    if (!chosen.route && chosen.idle === "spend_cap" && this.spendGate) {
       // AI-257: no run exists to refuse at `reserve`, so the stop notice is sent from here.
       await this.spendGate.alertStopped(
         ticket.projectId,
@@ -105,90 +100,12 @@ export abstract class RunDispatch extends RunServiceBase {
   }
 
   /** Why the spend gate would refuse a paid task on `route` now, or null (AI-261: M10.14). */
-  protected async spendRefusal(
-    projectId: string,
-    route: Route,
-    local: boolean,
-  ): Promise<string | null> {
+  protected async spendRefusal(projectId: string, route: Route): Promise<string | null> {
     if (!this.spendGate) return "no paid agent task: no spend ledger is configured";
-    if (local) return "no paid agent task: the local runner can't enforce a budget";
     return this.spendGate.refusal(projectId, route).catch((err: unknown) => {
       log("ERROR", "spend check failed", { projectId, error: String(err) });
       return "no paid agent task: the spend check failed";
     });
-  }
-
-  /**
-   * Where a start may go (ADR-0089). A runner's claim takes only tickets that ask for `local` in
-   * a project it serves; any other start goes to the cloud executor, so it is refused for a
-   * ticket that resolves to `local` (the runner claims it) or waits for an away runner.
-   */
-  protected async checkRoute(ticket: Ticket, project: Project, runner?: Runner): Promise<void> {
-    if (runner) {
-      if (!runner.projectIds.includes(project.id)) {
-        throw new DomainError(
-          "forbidden",
-          `local runner ${runner.id} doesn't serve ${project.key}`,
-        );
-      }
-      if (wantedExecutor(ticket, project) !== "local") {
-        throw new DomainError("runs_elsewhere", `${ticket.key} runs on GitHub Actions`);
-      }
-      return;
-    }
-    const resolved = resolveExecutor(ticket, project, await this.runnerPresent(project.id));
-    if (resolved === "local") {
-      throw new DomainError("runs_elsewhere", `${ticket.key} runs on the local runner`, [
-        "your computer (local runner) claims it on its next poll; set its Runs on to GitHub Actions to run it there",
-      ]);
-    }
-    if (resolved === "wait") {
-      throw new DomainError("runs_elsewhere", `${ticket.key} waits for the local runner`, [
-        "your computer (local runner) is away; set its Runs on to GitHub Actions to run it there",
-      ]);
-    }
-  }
-
-  /**
-   * A run a local runner just claimed (ADR-0089): nothing is dispatched (the runner fetches its
-   * context with the per-run token), the watchdog checks its deadline, and a lease check is
-   * queued at the lease's end. It stays queued until the runner's first context call.
-   */
-  protected async claimLocal(
-    run: Run,
-    ticket: Ticket,
-    runner: Runner,
-    started: string,
-  ): Promise<Run> {
-    log("INFO", "run claimed by a local runner", {
-      runId: run.id,
-      ticket: ticket.key,
-      runnerId: runner.id,
-    });
-    await this.scheduleWatchdog(run);
-    await this.scheduleLease(run);
-    await this.tracker
-      .addComment(
-        run.projectId,
-        ticket.id,
-        `${started} on the local runner "${runner.name}": ${run.id}`,
-        "system",
-      )
-      .catch((e: unknown) =>
-        log("ERROR", "run start comment not written", { runId: run.id, error: String(e) }),
-      );
-    return run;
-  }
-
-  /**
-   * Ends a claimed run whose per-run token couldn't be issued: the runner never learns of it, so
-   * it fails now instead of waiting for its lease. Logs, never throws.
-   */
-  async abandonClaim(run: Run, reason: string): Promise<void> {
-    log("ERROR", "claimed run abandoned", { runId: run.id, reason });
-    await this.fail(run.id, `the local runner's claim failed: ${reason}`);
-    await this.closeSpend(run);
-    await this.runEnded(run);
   }
 
   /** Hands a created run to the executor and records its handle and watchdog. */

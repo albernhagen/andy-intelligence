@@ -107,7 +107,7 @@ function ByProvider({ via, scope }: { via: string; scope: "project" | "global" }
   const rows = read.isError ? null : providerRows(read.data[scope]);
   return (
     <div role="group" aria-label="By provider" className="space-y-1">
-      <h4 className="text-xs font-medium">By provider</h4>
+      <h4 className="heading-group">By provider</h4>
       {rows === null ? (
         <p className="text-xs text-muted-foreground">Spend by provider: unknown.</p>
       ) : rows.length === 0 ? (
@@ -172,7 +172,7 @@ export function SpendPanel({ projectId }: { projectId?: string }) {
 
   return (
     <section aria-label="Paid spend" className="space-y-2 rounded-md border border-border p-3">
-      <h3 className="text-sm font-medium">Paid spend</h3>
+      <h3 className="heading-section">Paid spend</h3>
       <p className="text-xs text-muted-foreground">
         Pay-per-use models only, in UTC days and months, against the caps in force. Subscription
         usage is in the quota banner.

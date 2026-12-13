@@ -1,56 +1,45 @@
 import {
   ProviderKey,
-  RoutedStep,
   Size,
+  StepGroup,
   TierKey,
   type Route,
   type RoutingConfig,
   type StepTier,
-  UiStep,
 } from "@andy/contracts";
-import { stepGroup } from "@andy/domain";
 import {
   HARNESS_LABELS,
   PROVIDER_LABELS,
-  STEP_LABELS,
-  STEP_MODE_LABELS,
+  STEP_GROUP_LABELS,
   TIER_LABELS,
-  UI_STEP_LABELS,
   modelName,
 } from "@/lib/settings-labels";
 
 /** The parts of a routing config the Models editor changes. */
-export type RoutingFields = Pick<
-  RoutingConfig,
-  "providers" | "tiers" | "steps" | "modes" | "sizeTiers"
->;
+export type RoutingFields = Pick<RoutingConfig, "providers" | "tiers" | "groups" | "sizeTiers">;
 
 /** A part of the editor a change sits in, so its "Saved" cue shows there (AI-376). */
 export type RoutingPart =
-  | `tier:${TierKey}`
-  | `step:${RoutedStep}`
-  | `size:${Size}`
-  | `mode:${UiStep}`
-  | `provider:${ProviderKey}`;
+  `tier:${TierKey}` | `group:${StepGroup}` | `size:${Size}` | `provider:${ProviderKey}`;
 
-/** A routing change log part in words (`sizeTiers` reads "tiers by size"; AI-634). */
-export const routingPartName = (part: string) => (part === "sizeTiers" ? "tiers by size" : part);
+/** A routing change log part in words (`sizeTiers` reads "tiers by size", AI-634; `groups` "step groups", AI-777). */
+export const routingPartName = (part: string) =>
+  part === "sizeTiers" ? "tiers by size" : part === "groups" ? "step groups" : part;
 
 /**
- * The sizes on Frontier and the background steps that run by size (AI-634): together, every
- * automatic run of those sizes uses Frontier. Empty sizes when either is empty.
+ * The sizes on Frontier and the step groups that run by size (AI-634, AI-777): together, every
+ * automatic run of those sizes in those groups uses Frontier. Chat has no ticket, so it never
+ * counts. Empty when either is empty.
  */
 export function frontierSizes(
   sizeTiers: RoutingConfig["sizeTiers"],
-  steps: RoutingConfig["steps"],
-): { sizes: Size[]; steps: string[] } {
-  const bySize = RoutedStep.options.filter(
-    (s) => steps[s] === "by_size" && stepGroup(s) === "background",
-  );
+  groups: RoutingConfig["groups"],
+): { sizes: Size[]; groups: string[] } {
+  const bySize = StepGroup.options.filter((g) => g !== "chat" && groups[g] === "by_size");
   const sizes = Size.options.filter((z) => sizeTiers[z] === "frontier");
   return bySize.length === 0 || sizes.length === 0
-    ? { sizes: [], steps: [] }
-    : { sizes, steps: bySize.map((s) => STEP_LABELS[s].name) };
+    ? { sizes: [], groups: [] }
+    : { sizes, groups: bySize.map((g) => STEP_GROUP_LABELS[g].name) };
 }
 
 export interface RoutingChange {
@@ -110,17 +99,10 @@ function providerSummary(
 
 /**
  * Every unsaved change between the last saved routing and the draft, in the order the page shows
- * them (modes, tiers, steps, sizes, providers). The save bar counts and names them.
+ * them (tiers, step groups, sizes, providers). The save bar counts and names them.
  */
 export function routingChanges(saved: RoutingFields, draft: RoutingFields): RoutingChange[] {
   const changes: RoutingChange[] = [];
-  for (const step of UiStep.options) {
-    if (saved.modes[step] === draft.modes[step]) continue;
-    changes.push({
-      part: `mode:${step}`,
-      summary: `${UI_STEP_LABELS[step].name}: ${STEP_MODE_LABELS[saved.modes[step]].name} → ${STEP_MODE_LABELS[draft.modes[step]].name}`,
-    });
-  }
   for (const tier of TierKey.options) {
     const before = saved.tiers[tier];
     const after = draft.tiers[tier];
@@ -130,11 +112,11 @@ export function routingChanges(saved: RoutingFields, draft: RoutingFields): Rout
       summary: tierSummary(TIER_LABELS[tier].name, before, after),
     });
   }
-  for (const step of RoutedStep.options) {
-    if (saved.steps[step] === draft.steps[step]) continue;
+  for (const group of StepGroup.options) {
+    if (saved.groups[group] === draft.groups[group]) continue;
     changes.push({
-      part: `step:${step}`,
-      summary: `${STEP_LABELS[step].name}: ${stepTierName(saved.steps[step])} → ${stepTierName(draft.steps[step])}`,
+      part: `group:${group}`,
+      summary: `${STEP_GROUP_LABELS[group].name}: ${stepTierName(saved.groups[group])} → ${stepTierName(draft.groups[group])}`,
     });
   }
   for (const size of Size.options) {

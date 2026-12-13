@@ -22,7 +22,7 @@ describe("tab title (AI-553)", () => {
     ["/p/ai/t/AI-553", "AI-553 · ai"],
     ["/p/ai/t/ai-7/", "AI-7 · ai"],
     ["/p/ai/t/12", "AI-12 · ai"],
-    ["/settings/models", "Models"],
+    ["/settings/models", "Default models"],
     ["/settings/github/callback", "GitHub"],
     ["/projects/new", "Add project"],
   ])("GivenPath%s_WhenTitled_ThenTheTabReads%s", (path, title) => {

@@ -1,11 +1,8 @@
-import { DEFAULT_ROUTING, type RoutingConfig, type UiStep } from "@andy/contracts";
+import { DEFAULT_ROUTING, type RoutingConfig } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  AGENT_MODE_REASON,
   CHAT_MODEL_BY_TIER,
   chatRouteFor,
-  stepModeOf,
-  uiStepOf,
   CLAUDE_API_PRICES,
   withClaudeApiPrices,
 } from "./chat-route";
@@ -14,14 +11,15 @@ import { effectiveRouting } from "./route-resolver";
 
 const withClaudeApi = (
   enabled: boolean,
-  tier?: RoutingConfig["steps"]["brief-chat"],
+  tier?: RoutingConfig["groups"]["planning"],
 ): RoutingConfig => ({
   ...DEFAULT_ROUTING,
   providers: {
     ...DEFAULT_ROUTING.providers,
     "claude-api": { ...DEFAULT_ROUTING.providers["claude-api"], enabled },
   },
-  steps: tier ? { ...DEFAULT_ROUTING.steps, "brief-chat": tier } : DEFAULT_ROUTING.steps,
+  // brief-chat is a planning step (AI-777).
+  groups: tier ? { ...DEFAULT_ROUTING.groups, planning: tier } : DEFAULT_ROUTING.groups,
 });
 
 describe("chatRouteFor", () => {
@@ -199,53 +197,12 @@ describe("CHAT_MODEL_BY_TIER (AI-508)", () => {
   });
 });
 
-/** AI-531, ADR-0207: a UI step set to agent reads its chat as off, so its agent task runs. */
-describe("chatRouteFor with step modes (AI-531)", () => {
-  const agent = (step: UiStep): RoutingConfig => ({
-    ...withClaudeApi(true),
-    modes: { ...DEFAULT_ROUTING.modes, [step]: "agent" },
-  });
-
-  it("GivenNoModesStored_ThenEveryStepIsInline", () => {
-    expect(DEFAULT_ROUTING.modes).toEqual({
-      brief: "inline",
-      plan: "inline",
-      ideate: "inline",
-      refine: "inline",
-      epic: "inline",
-      chat: "inline",
-    });
-    expect(stepModeOf("brief", {})).toBe("inline");
-  });
-
-  it("GivenTheBriefSetToAgent_ThenBriefChatIsOffWithTheReasonAndOthersStayOn", () => {
-    const routing = effectiveRouting(DEFAULT_ROUTING, agent("brief"), "web");
-    expect(chatRouteFor("brief-chat", routing)).toEqual({ kind: "off", reason: AGENT_MODE_REASON });
-    expect(chatRouteFor("plan-chat", routing).kind).toBe("route");
-    expect(chatRouteFor("milestone-chat", routing).kind).toBe("route");
-  });
-
-  it("GivenEachUiStepSetToAgent_ThenItsOwnChatStepIsOff", () => {
-    for (const [step, chat] of [
-      ["plan", "plan-chat"],
-      ["ideate", "ideate-chat"],
-      ["refine", "refine-chat"],
-      ["epic", "epic-chat"],
-      ["chat", "chat"],
-    ] as const) {
-      const routing = effectiveRouting(DEFAULT_ROUTING, agent(step), "web");
-      expect(chatRouteFor(chat, routing).kind).toBe("off");
-    }
-  });
-
-  it("GivenTheChatSetToAgent_ThenItReadsAsOffWithTheSettingNamed", () => {
-    // AI-644: the chat's agent form lands with AI-649; until then agent means chat off.
-    const routing = effectiveRouting(DEFAULT_ROUTING, agent("chat"), "web");
-    expect(chatRouteFor("chat", routing)).toEqual({ kind: "off", reason: AGENT_MODE_REASON });
-  });
-
-  it("GivenTheMilestoneInterview_ThenItHasNoUiStep", () => {
-    expect(uiStepOf("milestone-chat")).toBeNull();
-    expect(uiStepOf("refine-chat")).toBe("refine");
+/** AI-777: the inline-or-agent choice is gone; a chat step always runs as one direct turn. */
+describe("chatRouteFor without step modes (AI-777)", () => {
+  it("GivenAConfigStoredWithAStepSetToAgent_ThenItsChatStillRunsDirect", () => {
+    const stored = { ...withClaudeApi(true), modes: { brief: "agent", chat: "agent" } };
+    const routing = effectiveRouting(DEFAULT_ROUTING, stored, "web");
+    expect(chatRouteFor("brief-chat", routing).kind).toBe("route");
+    expect(chatRouteFor("chat", routing)).toMatchObject({ route: { harness: "direct" } });
   });
 });

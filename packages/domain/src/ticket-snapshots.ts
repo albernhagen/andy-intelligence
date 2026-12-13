@@ -3,6 +3,7 @@ import {
   type ProjectVersions,
   type Ticket,
   type TicketFilter,
+  type TicketSnapshotStore,
   type WorkTracker,
 } from "@andy/contracts";
 import { PROJECT_CACHE_MAX_AGE_MS } from "./project-versions";
@@ -28,6 +29,13 @@ export const SNAPSHOT_OVERLAP_MS = 60_000;
 export const SNAPSHOT_FULL_READ_MS = 6 * 60 * 60_000;
 /** Projects kept per instance; the least recently read goes first past it (ADR-0028). */
 export const SNAPSHOT_MAX_PROJECTS = 200;
+/**
+ * A warm instance stores its snapshot again after a change at most this often (AI-903), so a new
+ * instance that loads the stored copy reads at most about this much of changes on top.
+ */
+export const SNAPSHOT_SAVE_MS = 10 * 60_000;
+/** The version a snapshot loaded from the store holds: no real version, so changes are read. */
+const STORED_VERSION = -1;
 
 interface Snapshot {
   byId: Map<string, Ticket>;
@@ -39,6 +47,8 @@ interface Snapshot {
   /** When it last read changes (or loaded): past the cache's max age it reads changes again. */
   refreshedAt: number;
   sorted: Ticket[];
+  /** When this snapshot was last stored (AI-903); 0 when never. */
+  savedAt: number;
 }
 
 export class TicketSnapshots {
@@ -53,6 +63,11 @@ export class TicketSnapshots {
   constructor(
     private readonly tracker: WorkTracker,
     private readonly now: () => number = Date.now,
+    /**
+     * AI-903, ADR-0302: each project's snapshot, stored, so a new instance (every deploy, every
+     * start from idle) loads it in a few reads instead of reading every ticket. Null: not stored.
+     */
+    private readonly stored: TicketSnapshotStore | null = null,
   ) {}
 
   /** The project's tickets (archived too) at `version`, sorted by rank. */
@@ -78,6 +93,9 @@ export class TicketSnapshots {
       snap.version = version;
       snap.refreshedAt = this.now();
       snap.sorted = sortByRank(snap.byId);
+      if (changed.length && this.now() - snap.savedAt >= SNAPSHOT_SAVE_MS) {
+        await this.save(projectId, snap);
+      }
     }
     return this.keep(projectId, snap).sorted;
   }
@@ -86,7 +104,11 @@ export class TicketSnapshots {
   private readAllOnce(projectId: string, version: number, why: string | null): Promise<Snapshot> {
     const running = this.loading.get(projectId);
     if (running) return running;
-    const load = this.readAll(projectId, version, why)
+    // Cold (nothing held here): the stored snapshot first, else every ticket.
+    const read = async () =>
+      (why === null ? await this.readStored(projectId) : null) ??
+      (await this.readAll(projectId, version, why));
+    const load = read()
       .then((snap) => this.keep(projectId, snap))
       .finally(() => this.loading.delete(projectId));
     this.loading.set(projectId, load);
@@ -108,7 +130,76 @@ export class TicketSnapshots {
     );
     const byId = new Map(all.map((t) => [t.id, t]));
     const at = this.now();
-    return { byId, newest: newestOf(all, ""), version, loadedAt: at, refreshedAt: at, sorted: all };
+    const snap: Snapshot = {
+      byId,
+      newest: newestOf(all, ""),
+      version,
+      loadedAt: at,
+      refreshedAt: at,
+      sorted: all,
+      savedAt: 0,
+    };
+    await this.save(projectId, snap);
+    return snap;
+  }
+
+  /**
+   * The stored snapshot, when its full read is under `SNAPSHOT_FULL_READ_MS` old, as a snapshot
+   * at no version: the caller then reads the tickets changed since its newest, as for any new
+   * version. Null (read every ticket instead) when none is stored or the store fails.
+   */
+  private async readStored(projectId: string): Promise<Snapshot | null> {
+    if (!this.stored) return null;
+    try {
+      const record = await this.stored.get(projectId);
+      if (!record) return null;
+      const fullReadAt = Date.parse(record.fullReadAt);
+      if (this.now() - fullReadAt >= SNAPSHOT_FULL_READ_MS) return null;
+      const byId = new Map(record.tickets.map((t) => [t.id, t]));
+      console.log(
+        JSON.stringify({
+          severity: "INFO",
+          message: "project tickets loaded from the stored snapshot",
+          component: "ticket-snapshots",
+          projectId,
+          tickets: byId.size,
+          savedAt: record.savedAt,
+        }),
+      );
+      return {
+        byId,
+        newest: record.newest,
+        version: STORED_VERSION,
+        // The six-hour bound runs from the stored full read, not from this instance's start.
+        loadedAt: fullReadAt,
+        refreshedAt: 0,
+        sorted: sortByRank(byId),
+        savedAt: Date.parse(record.savedAt),
+      };
+    } catch (err) {
+      log("WARNING", "stored ticket snapshot not read; reading every ticket", projectId, err);
+      return null;
+    }
+  }
+
+  /** Stores the snapshot; a failure only costs the next new instance a full read. */
+  private async save(projectId: string, snap: Snapshot): Promise<void> {
+    if (!this.stored) return;
+    const at = this.now();
+    try {
+      await this.stored.put({
+        projectId,
+        tickets: snap.sorted,
+        newest: snap.newest,
+        fullReadAt: new Date(snap.loadedAt).toISOString(),
+        savedAt: new Date(at).toISOString(),
+      });
+      snap.savedAt = at;
+    } catch (err) {
+      // Not retried before the next save time: a snapshot too big to store would fail each time.
+      snap.savedAt = at;
+      log("WARNING", "ticket snapshot not stored; new instances read every ticket", projectId, err);
+    }
   }
 
   private keep(projectId: string, snap: Snapshot): Snapshot {
@@ -119,6 +210,18 @@ export class TicketSnapshots {
     }
     return snap;
   }
+}
+
+function log(severity: string, message: string, projectId: string, err: unknown): void {
+  console.log(
+    JSON.stringify({
+      severity,
+      message,
+      component: "ticket-snapshots",
+      projectId,
+      error: String(err).slice(0, 300),
+    }),
+  );
 }
 
 function newestOf(tickets: Ticket[], from: string): string {

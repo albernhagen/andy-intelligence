@@ -89,8 +89,10 @@ const AT_MODEL_ROUTING = onboardingFixture(
 test("setup: confirm model routing at desktop", async ({ page }) => {
   await openStep(page, AT_MODEL_ROUTING, "Model routing");
   const card = page.locator('section[aria-labelledby="step-model_routing-title"]');
-  await expect(card.getByRole("group", { name: "Chat in the web app" })).toBeVisible();
-  await expect(card.getByRole("group", { name: "Background steps" })).toBeVisible();
+  // AI-777: the four step groups.
+  for (const name of ["Chat", "Planning", "Building", "Reviewing"]) {
+    await expect(card.getByRole("group", { name, exact: true })).toBeVisible();
+  }
   await expect(card.getByRole("button", { name: /Save this routing/ })).toBeEnabled();
   // AI-534: the step's primary button stays in view at 1280x800 without scrolling.
   await expect(card.getByRole("button", { name: /Save this routing/ })).toBeInViewport();
@@ -104,7 +106,7 @@ test("setup: confirm model routing at desktop", async ({ page }) => {
 test("setup: confirm model routing on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openStep(page, AT_MODEL_ROUTING, "Model routing");
-  await expect(page.getByRole("group", { name: "Background steps" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Building", exact: true })).toBeVisible();
   // AI-534: above the bottom bar, not under it.
   const save = page.getByRole("button", { name: /Save this routing/ });
   await expect(save).toBeInViewport();
