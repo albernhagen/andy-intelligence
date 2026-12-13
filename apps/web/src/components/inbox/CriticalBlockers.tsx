@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 
 /** A blocker row's key column (AI-901): what kind of halt it is. */
 export const blockerLabel = (b: CriticalBlocker) =>
-  b.cause === "quota_paused" ? "Quota" : "Red main";
+  b.cause === "quota_paused" ? "Quota" : b.cause === "github_limited" ? "GitHub limit" : "Red main";
 
 const linkCls =
   "inline-flex items-center rounded-md border border-border bg-background px-3 py-1.5 font-medium hover:bg-muted max-sm:min-h-11";

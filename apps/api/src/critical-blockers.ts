@@ -14,6 +14,8 @@ export class CriticalBlockersReader {
     private readonly tracker: Pick<WorkTracker, "listProjects">,
     private readonly holds: Pick<MergeHoldReader, "forRepos"> | null,
     private readonly quota: { status(): Promise<QuotaStatus> } | null,
+    /** AI-917: when GitHub's API limit for the App lets calls resume; null while not limited. */
+    private readonly gitHubLimitedUntil: () => Date | null = () => null,
   ) {}
 
   /**
@@ -67,7 +69,16 @@ export class CriticalBlockersReader {
           })
         : null,
     ]);
-    return { rows: criticalBlockers({ holds: holds.flat(), merges, quota }), partial };
+    const limited = this.gitHubLimitedUntil();
+    return {
+      rows: criticalBlockers({
+        holds: holds.flat(),
+        merges,
+        quota,
+        gitHubLimitedUntil: limited?.toISOString() ?? null,
+      }),
+      partial,
+    };
   }
 }
 

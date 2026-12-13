@@ -119,6 +119,8 @@ export abstract class RunStarts extends RunTicketChecks {
         `limit: ${cap}`,
       ]);
     }
+    // AI-917: before the run exists, so no failed task is left behind; Andy's start queues.
+    this.checkGitHubLimit();
 
     const limits = STEP_LIMITS[startable];
     // AI-238: the step's route under the project's routing.

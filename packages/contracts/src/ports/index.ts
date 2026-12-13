@@ -680,6 +680,8 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     at: Timestamp,
   }),
+  // AI-917: every project dispatched again just after GitHub's API limit for the App resets.
+  z.object({ kind: z.literal("github_limit"), at: Timestamp }),
   z.object({
     kind: z.literal("autopilot_interview"),
     projectId: CheckSubject,
@@ -724,6 +726,8 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `autopilot-interview-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
     case "interview_accept":
       return `interview-accept-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
+    case "github_limit":
+      return `github-limit-${Math.floor(ms / 60_000)}`;
   }
 }
 
