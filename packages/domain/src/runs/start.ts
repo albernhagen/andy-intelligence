@@ -22,6 +22,7 @@ import {
   type FixTarget,
   type ReviewFindings,
 } from "../ci-fix-runs";
+import { clearMergeHold } from "../merge-hold-flags";
 import { isSyncBranch, syncPrompt, type SyncTarget } from "../sync-runs";
 import {
   STARTABLE_STEPS,
@@ -399,8 +400,9 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const budget = await this.reserveSpend(run);
+    let started: Run;
     try {
-      return await this.dispatchRun(
+      started = await this.dispatchRun(
         run,
         ticket,
         repo,
@@ -410,6 +412,41 @@ export abstract class RunStarts extends RunTicketChecks {
     } catch (err) {
       await this.closeSpend(run);
       throw err;
+    }
+    await this.clearHoldWhileSyncing(projectId, ticketId, target);
+    return started;
+  }
+
+  /**
+   * AI-891: a PR an update from main is working on isn't ready for Andy's merge, so its
+   * `merge_hold` flag leaves Needs-you; the gate flags it again once the new head is clean. Never
+   * fails the start: a flag left behind clears on the gate's next read of the pushed head.
+   */
+  private async clearHoldWhileSyncing(projectId: string, ticketId: string, target: SyncTarget) {
+    try {
+      const fresh = await this.tracker.getTicket(projectId, ticketId);
+      if (!fresh) return;
+      const cleared = await clearMergeHold(
+        this.tracker,
+        fresh,
+        target.number,
+        "it conflicts with main, and an update from main is merging main into it",
+        this.now(),
+      );
+      // The build task forgets its flag too, so the gate flags the clean synced head again.
+      if (cleared && target.buildRunId) {
+        await this.runs.update(target.buildRunId, { gateFlaggedAt: null }, ["succeeded"]);
+      }
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "merge hold not cleared at sync start",
+          component: "runs",
+          ticketId,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
   }
 
