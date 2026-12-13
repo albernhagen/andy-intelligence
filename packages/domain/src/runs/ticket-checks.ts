@@ -211,7 +211,11 @@ export abstract class RunTicketChecks extends RunDispatch {
         ticket.projectId,
         ticket.id,
         {
-          fields: { needsAttention: false },
+          fields: {
+            needsAttention: false,
+            // AI-899: the queued start, if any, is this one.
+            ...(ticket.queuedStep ? { queuedStep: null, queuedAt: null } : {}),
+          },
           ...(ticket.stage === "ready"
             ? { stage: { to: "in_progress" as const, forced: false, reason: null } }
             : {}),
@@ -227,6 +231,19 @@ export abstract class RunTicketChecks extends RunDispatch {
     }
   }
 
+  /** Drops a ticket's queued start (AI-899): it started, or can't. */
+  protected async clearQueued(ticket: Ticket): Promise<void> {
+    await this.tracker
+      .updateTicket(
+        ticket.projectId,
+        ticket.id,
+        { fields: { queuedStep: null, queuedAt: null } },
+        "system",
+      )
+      .catch((err: unknown) =>
+        log("ERROR", "queued start not cleared", { ticket: ticket.key, error: String(err) }),
+      );
+  }
   /**
    * A new refine or plan task was dispatched: the older flag no longer says why the ticket waits
    * (ADR-0177), and the task now works on it. AI-719: the flag goes with its reason (dropping only

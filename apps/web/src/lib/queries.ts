@@ -974,6 +974,18 @@ export function useStartIdeate(projectId: string) {
   );
 }
 
+/**
+ * The queued line when a start found no free agent task slot (AI-899, ADR-0298: the API answers
+ * 202 and dispatch starts it first when a slot frees); null when it started.
+ */
+export function queuedMessage(data: unknown): string | null {
+  if (data && typeof data === "object" && "queued" in data) {
+    const q = (data as { queued: { message?: unknown } | null }).queued;
+    return q && typeof q.message === "string" ? q.message : null;
+  }
+  return null;
+}
+
 export function useStartRun(path: TicketPath) {
   const api = useApi();
   return useWrite(async (body: { step: "refine" | "build" }) =>

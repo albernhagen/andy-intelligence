@@ -27,6 +27,7 @@ import {
   InMemoryQuotaStore,
   InMemoryRunStore,
   InMemoryTicketCostStore,
+  InMemoryWatchdogQueue,
   InMemoryWorkTracker,
 } from "@andy/contracts";
 import { TicketCosts, TicketService, recordCostsOnRunEnd } from "@andy/domain";
@@ -58,6 +59,8 @@ export function renderApp(
     ui?: React.ReactElement;
     /** AI-421: a chat model (with a spend ledger) for the brief chat; absent: chat is off. */
     chatModel?: InMemoryChatModel;
+    /** AI-893: a task queue, so decided work is queued; `deliver` runs what it holds. */
+    watchdogQueue?: InMemoryWatchdogQueue;
   } = {},
 ) {
   const tracker = opts.tracker ?? new InMemoryWorkTracker();
@@ -122,6 +125,18 @@ export function renderApp(
     baselineConfigs,
     ...(opts.chatModel
       ? { chatModel: opts.chatModel, spendLedger: new InMemorySpendLedger() }
+      : {}),
+    ...(opts.watchdogQueue
+      ? {
+          watchdog: {
+            queue: opts.watchdogQueue,
+            publicUrl: "http://localhost",
+            invokerEmail: "tasks-invoker@test",
+            verifyInvokerToken: async (jwt: string) => {
+              if (jwt !== "invoker") throw new Error("bad token");
+            },
+          },
+        }
       : {}),
     email: opts.email,
     emailKeyInvalid: opts.emailKeyInvalid,
@@ -203,6 +218,19 @@ export function renderApp(
     releaseRequests,
     routing,
     service: new TicketService(tracker),
+    /** AI-893: delivers each queued milestone accept to its callback, as Cloud Tasks would. */
+    deliverQueuedAccepts: async () => {
+      const queue = opts.watchdogQueue;
+      if (!queue) return;
+      for (const [key, check] of [...queue.queued]) {
+        if (check.kind !== "interview_accept") continue;
+        queue.queued.delete(key);
+        await app.request(
+          `/projects/${check.projectId}/milestones/${check.milestoneId}/accept-finish`,
+          { method: "POST", headers: { authorization: "Bearer invoker" } },
+        );
+      }
+    },
   };
 }
 

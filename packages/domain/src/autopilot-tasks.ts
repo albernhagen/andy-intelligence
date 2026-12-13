@@ -26,6 +26,7 @@ import {
 import type { CatchUps } from "./catch-ups";
 import { DomainError } from "./errors";
 import { CAUSE_RULES, questionsReason } from "./needs-you-reason";
+import { settleLegacyPlans } from "./legacy-plan-flags";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { rankBetween } from "./ranks";
 import { NO_PULL_REQUEST_ERROR, type RunService } from "./runs";
@@ -280,6 +281,7 @@ export class AutopilotTasks {
       if (!project?.autopilot || project.paused) return [];
       const all = await this.tracker.listTickets(projectId, { needsAttention: true });
       await this.settleReasonless(projectId, all);
+      await settleLegacyPlans(this.tracker, projectId, all);
       const at = this.now();
       if (!change) await this.noteFailedAgain(projectId, at);
       const flagged = all.filter((t) => failedTask(t) !== null).slice(0, AUTOPILOT_TASK_SCAN_MAX);

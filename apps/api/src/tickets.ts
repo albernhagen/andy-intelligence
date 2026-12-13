@@ -83,6 +83,9 @@ const PatchTicket = TicketFields.omit({
   needsYouReason: true,
   // ADR-0239: only a verify verdict's move records how it was verified.
   verification: true,
+  // AI-899: only the run service queues a start.
+  queuedStep: true,
+  queuedAt: true,
 }).extend({
   ifUpdatedAt: Timestamp.optional(),
 });

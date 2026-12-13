@@ -17,6 +17,7 @@ import {
   type TaskContext,
 } from "./autopilot-tasks";
 import { systemReasonOf } from "./needs-you-reason";
+import { LEGACY_PLAN_TEXT } from "./legacy-plan-flags";
 import { NO_PULL_REQUEST_ERROR } from "./runs";
 import { TicketService } from "./tickets";
 
@@ -438,6 +439,53 @@ describe("AutopilotTasks", () => {
       await tracker.updateProject("ai", { autopilot: false });
       expect(await tasks.pass("ai", null)).toEqual([]);
       expect(await current()).toMatchObject({ stage: "verifying", needsAttention: true });
+    });
+  });
+
+  describe("a flag of the removed plan approval (AI-899)", () => {
+    const planFlag = (cause: "plan_review" | "plan_rejected") =>
+      tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: { kind: "system", cause, note: "A plan waits.", at: FAILED_AT },
+          },
+        },
+        "system",
+      );
+    const lastComment = async () =>
+      (await tracker.listEvents("ai", ticket.id)).filter((e) => e.kind === "comment").at(-1)?.body;
+
+    it.each(["plan_review", "plan_rejected"] as const)(
+      "GivenA%sFlagInProgressAndReady_WhenPassed_ThenItClearsAndGoesBackToReadyForAutoBuild",
+      async (cause) => {
+        await tracker.updateTicket("ai", ticket.id, { fields: { dorStatus: "met" } }, "system");
+        await planFlag(cause);
+        await tasks.pass("ai", null);
+        expect(await current()).toMatchObject({
+          needsAttention: false,
+          stage: "ready",
+          // Not Andy's start: auto-build takes it under its caps.
+          queuedStep: null,
+        });
+        expect(await lastComment()).toBe(LEGACY_PLAN_TEXT.ready);
+        expect((await autopilot.view("ai")).actions).toEqual([]);
+      },
+    );
+
+    it("GivenAPlanFlagInBacklog_WhenPassed_ThenItIsOnlyCleared", async () => {
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        { stage: { to: "backlog", forced: true, reason: null } },
+        OWNER,
+      );
+      await planFlag("plan_review");
+      await tasks.pass("ai", null);
+      expect(await current()).toMatchObject({ needsAttention: false, stage: "backlog" });
+      expect(await lastComment()).toBe(LEGACY_PLAN_TEXT.cleared);
     });
   });
 

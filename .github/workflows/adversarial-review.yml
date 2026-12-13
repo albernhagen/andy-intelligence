@@ -13,8 +13,13 @@ on:
 
 permissions: {}
 
+# AI-891: a label event this review ignores (Dependabot's own labels at open) gets a group of its
+# own, so it can't cancel the real run and leave the required check cancelled.
 concurrency:
-  group: adversarial-review-${{ github.event.pull_request.number }}
+  group: >-
+    adversarial-review-${{ github.event.pull_request.number }}-${{
+    (github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+    github.event.label.name != 'review-accepted' && github.run_id || 'review' }}
   cancel-in-progress: true
 
 jobs:

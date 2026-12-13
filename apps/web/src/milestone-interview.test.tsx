@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import { DEFAULT_ROUTING, InMemoryChatModel } from "@andy/contracts";
+import { DEFAULT_ROUTING, InMemoryChatModel, InMemoryWatchdogQueue } from "@andy/contracts";
 import { BRIEF_PATH } from "@andy/domain";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 
@@ -51,8 +51,12 @@ const proposal = (title: string, questions: unknown[]) => ({
   ],
 });
 
-async function page(chatModel?: InMemoryChatModel, path = "/p/ai/m/m1") {
-  const harness = renderApp("/", { githubConnected: true, chatModel });
+async function page(
+  chatModel?: InMemoryChatModel,
+  path = "/p/ai/m/m1",
+  watchdogQueue?: InMemoryWatchdogQueue,
+) {
+  const harness = renderApp("/", { githubConnected: true, chatModel, watchdogQueue });
   const created = await harness.tracker.createProject({
     name: "Andy Intelligence",
     key: "AI",
@@ -125,7 +129,7 @@ describe("milestone interview", () => {
     await harness.user.type(screen.getByLabelText("Your own answer to question 2"), "Only me");
     await harness.user.click(
       within(within(asked).getByRole("listitem", { name: "2. Who gets it?" })).getByRole("button", {
-        name: "Answer",
+        name: "Save my answer",
       }),
     );
     expect(
@@ -134,6 +138,9 @@ describe("milestone interview", () => {
       ),
     ).toBeTruthy();
     expect(model.calls).toHaveLength(1);
+    // AI-863: one next move, and Accept says it leaves the answer out until a redraft.
+    expect(screen.getByText(/^Next: answer the required question above/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Accept without my answers/ })).toBeTruthy();
 
     // The last required answer redrafts with every answer.
     model.answer = { chunks: ["Settled."], usage, toolInput: proposal("Weekly digest", []) };
@@ -143,6 +150,9 @@ describe("milestone interview", () => {
     expect(sent).toContain("1. Which day?\nAnswer: Friday");
     expect(sent).toContain("2. Who gets it?\nAnswer: Only me");
     await waitFor(() => expect(screen.queryByText("Claude's questions")).toBeNull());
+    // AI-863: the redraft ran as a streamed turn, so the conversation shows it.
+    expect(screen.getByText("Settled.")).toBeTruthy();
+    expect(screen.getByText(/^Next: accept to create the epics and tickets/)).toBeTruthy();
     expect(await harness.tracker.listTickets("ai")).toEqual([]);
 
     await harness.user.click(screen.getByRole("button", { name: "Start over" }));
@@ -243,6 +253,35 @@ describe("milestone interview", () => {
     const link = await within(epicTickets).findByRole("link", { name: /Totals query/ });
     expect(link.textContent).toMatch(/^AI-\d+: Totals query$/);
     expect(await within(epicTickets).findByText("Sum the week.")).toBeTruthy();
+  });
+
+  it("GivenATaskQueue_WhenAndyAccepts_ThenItReturnsAtOnce_AndTheTicketsLandInTheBackground", async () => {
+    // AI-893: the accept is queued; the panel shows progress until the callback has run.
+    const model = new InMemoryChatModel({
+      chunks: ["Ready."],
+      usage,
+      toolInput: proposal("Weekly email", []),
+    });
+    const harness = await page(model, "/p/ai/m/m1", new InMemoryWatchdogQueue());
+    const form = await screen.findByRole("form", { name: "Interview with Claude" });
+    await harness.user.click(within(form).getByRole("button", { name: "Start the interview" }));
+    await screen.findByRole("region", { name: "Proposal so far" });
+    await harness.user.click(
+      screen.getByRole("button", { name: "Accept: create 1 epic and 1 ticket" }),
+    );
+
+    expect(
+      await screen.findByText(/Creating the proposal's tickets in the background: 0 of 2/),
+    ).toBeTruthy();
+    expect(await harness.tracker.listTickets("ai")).toHaveLength(0);
+
+    await harness.deliverQueuedAccepts();
+    expect(
+      await screen.findByText(/Accepted\. The tickets are created in the background/),
+    ).toBeTruthy();
+    const tickets = await harness.tracker.listTickets("ai");
+    expect(tickets.map((t) => t.title).sort()).toEqual(["Totals query", "Weekly email"]);
+    expect(await screen.findAllByText(/Weekly email/)).not.toHaveLength(0);
   });
 
   it("GivenAnAcceptStoppedPartWay_ThenThePanelSaysHowFar_AndAcceptAgainFinishes", async () => {

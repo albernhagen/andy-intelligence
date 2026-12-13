@@ -81,6 +81,47 @@ export const REFINE_CHAT_SYSTEM = [
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 
+/**
+ * Andy's answers and note as one message (AI-911): each answered gap, numbered by its place in
+ * the proposal, then the note. Blank answers are left out. The web's Send and MCP's
+ * `recommendedReply` both build it here, so the two read the same. A long question is cut to
+ * its start (Claude has the whole proposal, numbered), so six pre-filled answers stay within one
+ * message's cap.
+ */
+export function refineChatReply(
+  questions: readonly string[],
+  answers: readonly string[],
+  note: string,
+): string {
+  const answered = questions.flatMap((q, i) => {
+    const a = (answers[i] ?? "").trim();
+    return a ? [`${i + 1}. ${cut(q, REPLY_QUESTION_CHARS)}\nAnswer: ${a}`] : [];
+  });
+  return [...answered, note.trim()].filter(Boolean).join("\n\n");
+}
+
+/** A question's characters a reply repeats. */
+export const REPLY_QUESTION_CHARS = 160;
+
+const cut = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+
+/**
+ * Every gap answered with its default, Claude's recommendation (AI-911): what the web's answer
+ * boxes start with, so accepting them all is one send. Null when nothing is open.
+ */
+export function recommendedRefineReply(
+  gaps: readonly { question: string; assumption: string }[],
+): string | null {
+  return (
+    refineChatReply(
+      gaps.map((g) => g.question),
+      gaps.map((g) => g.assumption),
+      "",
+    ) || null
+  );
+}
+
 /** Why a new message can't be sent now, or null. */
 export function refineChatTurnRefusal(chat: BriefChat | null, message: string): string | null {
   if (!chat) return null;

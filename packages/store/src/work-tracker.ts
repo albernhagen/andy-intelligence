@@ -206,6 +206,16 @@ export class FirestoreWorkTracker implements WorkTracker {
         .filter((t) => filter.milestoneId === undefined || t.milestoneId === filter.milestoneId)
         .sort((a, b) => compareRanks(a.rank, b.rank));
     }
+    // AI-899: queued starts, the same single-field inequality (on `queuedAt`); few, so the
+    // other filters apply in memory.
+    if (filter.queued) {
+      const found = (await query.where("queuedAt", "!=", null).get()).docs.map((d) => d.data());
+      return found
+        .filter((t) => t.queuedAt !== null)
+        .filter((t) => filter.stage === undefined || t.stage === filter.stage)
+        .filter((t) => filter.archived === undefined || t.archived === filter.archived)
+        .sort((a, b) => compareRanks(a.rank, b.rank));
+    }
     // v2 documents may still store `monitoring` for Done until their next write (ticketV2toV3),
     // so a Done filter matches both stored values; the converter returns them as Done.
     if (filter.stage !== undefined) {

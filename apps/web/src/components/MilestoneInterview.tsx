@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   MILESTONE_INTERVIEW_LIMITS,
+  milestoneInterviewQuestions,
   milestoneInterviewStoryCount,
   type MilestoneInterviewAcceptResult,
   type MilestoneInterviewDraft,
@@ -30,7 +31,8 @@ import { WhatWhyHow } from "@/components/tickets/WhatWhyHow";
  * about the milestone a round at a time, and every round shows the spec so far and the epics and
  * stories Claude proposes. Its questions (AI-485, ADR-0191) are decisions, required or optional,
  * each with options and Claude's pick, which the proposal already uses: Andy answers them one at a
- * time, here or from the inbox, and the last required answer redrafts with every answer. The proposal is a draft until
+ * time, here or from the inbox, and the last required answer redrafts with every answer (AI-863:
+ * each answer shows at once and saves in the background; the redraft streams like a message). The proposal is a draft until
  * Andy accepts it (AI-452, ADR-0182): then its epics and stories are created on the milestone,
  * once, and the interview goes. Replies and the proposal are untrusted model text: plain text,
  * never markdown or links.
@@ -103,11 +105,17 @@ function Interview({
   const chat = useSendMilestoneInterview(projectId, milestoneId);
   const clear = useClearMilestoneInterview(projectId, milestoneId);
   const accept = useAcceptMilestoneInterview(projectId, milestoneId);
-  const answer = useAnswerMilestoneInterview(projectId, milestoneId);
+  // AI-863: once the answers that made a redraft due are stored, it runs as a streamed turn.
+  const answer = useAnswerMilestoneInterview(projectId, milestoneId, () => {
+    void chat.send(REDRAFT_MESSAGE);
+  });
   const [note, setNote] = useState("");
   const messages = view.chat?.messages ?? [];
   const started = messages.length > 0 || chat.streaming !== null;
-  const busy = chat.sending || clear.isPending || accept.isPending || answer.isPending;
+  // AI-863: questions stay open while answers save; only a turn, start-over or accept locks them.
+  const locked = chat.sending || clear.isPending || accept.isPending;
+  // Sending, accepting or starting over waits for every answer to be stored first.
+  const busy = locked || answer.saving > 0;
   const failed = chat.result && chat.result.kind !== "done" ? chat.result.reason : null;
   const problem = chat.result?.kind === "done" ? chat.result.draftProblem : null;
   const draft = view.draft;
@@ -173,20 +181,15 @@ function Interview({
       {started && draft && questions.length > 0 && (
         <InterviewQuestions
           draft={draft}
-          disabled={busy}
-          pending={answer.isPending ? answer.variables : undefined}
+          disabled={locked}
+          saving={answer.saving}
+          redrafting={chat.sending && chat.streaming?.message === REDRAFT_MESSAGE}
           onAnswer={(question, text) =>
             answer.mutate({ runId: draft.runId, question, answer: text })
           }
         />
       )}
-      {answer.data?.redraft && answer.data.redraft.kind !== "done" && (
-        <p role="alert" className="rounded-md border border-border p-2">
-          Claude couldn&apos;t redraft: {answer.data.redraft.reason}. Your answers are kept; send
-          them when you&apos;re ready.
-        </p>
-      )}
-      {answer.error ? <QueryError error={answer.error} /> : null}
+      {answer.saveError ? <QueryError error={answer.saveError} /> : null}
       <Field
         label={
           !started
@@ -228,6 +231,15 @@ function Interview({
             " Unanswered questions keep Claude's recommendation: accepting takes the proposal as it is."}
         </p>
       )}
+      {started && draft && epics > 0 && !chat.sending && (
+        <NextStep
+          requiredOpen={
+            milestoneInterviewQuestions(draft).filter((q) => q.required && !q.answer).length
+          }
+          unanswered={milestoneInterviewQuestions(draft).filter((q) => !q.answer).length}
+          answered={answered}
+        />
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" className={BUTTON} disabled={!composed || tooLong || busy}>
           {chat.sending
@@ -249,7 +261,9 @@ function Interview({
           >
             {accept.isPending
               ? "Creating tickets…"
-              : `Accept: create ${count(epics, "epic")} and ${count(stories, "ticket")}`}
+              : answered > 0
+                ? `Accept without my answers: create ${count(epics, "epic")} and ${count(stories, "ticket")}`
+                : `Accept: create ${count(epics, "epic")} and ${count(stories, "ticket")}`}
           </Button>
         )}
         {view.chat && (
@@ -272,11 +286,49 @@ function Interview({
   );
 }
 
+/**
+ * The one next move on a draft (AI-863): Andy asked whether to press Answer on each question
+ * before accepting. A click on an option saves it; answers reach the proposal only through a
+ * redraft, so this says which of answer, redraft or accept comes next and what Accept takes now.
+ */
+function NextStep({
+  requiredOpen,
+  unanswered,
+  answered,
+}: {
+  requiredOpen: number;
+  unanswered: number;
+  answered: number;
+}) {
+  const text =
+    requiredOpen > 0
+      ? `Next: answer ${requiredOpen === 1 ? "the required question" : `the ${requiredOpen} required questions`} above (a click on an option saves it). The last one redrafts the proposal with your answers. Accepting now takes Claude's picks.`
+      : answered > 0
+        ? `Next: Redraft with my answers, so the proposal uses your ${answered === 1 ? "answer" : `${answered} answers`}. Accepting now leaves ${answered === 1 ? "it" : "them"} out.`
+        : unanswered > 0
+          ? `Next: accept, or answer the optional ${unanswered === 1 ? "question" : "questions"} and redraft first. Unanswered questions keep Claude's pick.`
+          : "Next: accept to create the epics and tickets, or send a note to change them.";
+  return (
+    <p role="status" className="rounded-md border border-border bg-background p-2 font-medium">
+      {text}
+    </p>
+  );
+}
+
 const count = (n: number, one: "epic" | "ticket") =>
   `${n} ${n === 1 ? one : one === "ticket" ? "tickets" : "epics"}`;
 
 /** What an accept just created, shown where the interview was. */
 function Accepted({ result }: { result: MilestoneInterviewAcceptResult }) {
+  // AI-893: a queued accept returns before its tickets exist; the epics list below has them.
+  if (result.queued) {
+    return (
+      <p role="status" className="rounded-md border border-border bg-background p-2">
+        Accepted. The tickets are created in the background and show in this milestone&apos;s epics
+        below as they land.
+      </p>
+    );
+  }
   const stories = result.epics.reduce((n, e) => n + e.stories.length, 0);
   return (
     <p role="status" className="rounded-md border border-border bg-background p-2">
@@ -307,7 +359,7 @@ function Accepting({
     <div className={PANEL}>
       <p role="status">
         {active
-          ? `Creating the proposal's tickets: ${accepting.created} of ${accepting.total} so far.`
+          ? `Creating the proposal's tickets in the background: ${accepting.created} of ${accepting.total} so far. You can leave this page.`
           : `Accepting stopped part way: ${accepting.created} of ${accepting.total} tickets were created. Accept again to create the rest; none is created twice.`}
       </p>
       {!active && (
