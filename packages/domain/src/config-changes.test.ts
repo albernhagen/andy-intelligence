@@ -159,11 +159,24 @@ describe("ProjectService config change log (M4.11)", () => {
   });
 
   it("GivenEpicRunsAtOnceOutOfRange_WhenSet_ThenItIsRefusedNamingTheLimitAndNothingLogged", async () => {
-    await expect(service.update("ai", { epicRunsAtOnce: 3 }, OWNER)).rejects.toThrow(
+    await expect(service.update("ai", { epicRunsAtOnce: 4 }, OWNER)).rejects.toThrow(
       /from 1 to 2.*runsAtOnce/,
     );
     await expect(service.update("ai", { epicRunsAtOnce: 0 }, OWNER)).rejects.toThrow(/1 to 2/);
     expect(await changes.listForProject("ai")).toEqual([]);
+  });
+
+  it("GivenAnEpicLimitChange_WhenReverted_ThenTheDefaultAboveTheDialIsRestored", async () => {
+    await service.update("ai", { epicRunsAtOnce: 2 }, OWNER);
+    const [change] = await changes.listForProject("ai");
+    const reverted = await service.update("ai", revertPatch(change!), OWNER);
+    expect(reverted.epicRunsAtOnce).toBe(3);
+  });
+
+  it("GivenAnEpicLimit_WhenTheDialIsLowered_ThenItIsSaved", async () => {
+    await service.update("ai", { epicRunsAtOnce: 2 }, OWNER);
+    const updated = await service.update("ai", { runsAtOnce: 1 }, OWNER);
+    expect(updated.runsAtOnce).toBe(1);
   });
 
   it("GivenParallelBuildsOffByDefault_WhenTurnedOn_ThenItIsLogged", async () => {

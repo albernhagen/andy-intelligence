@@ -15,7 +15,7 @@ import {
   type ProjectAutonomy,
   type WorkTracker,
 } from "@andy/contracts";
-import { notFound } from "@andy/contracts";
+import { EPIC_RUNS_AT_ONCE_DEFAULT, notFound } from "@andy/contracts";
 import { AUTONOMY_SWITCHES, AUTONOMY_TEXT, autonomyPatch } from "./autonomy";
 import { CONFIG_CHANGE_NOT_RECORDED, projectSettingsChange } from "./config-changes";
 import { DomainError } from "./errors";
@@ -152,9 +152,12 @@ export class ProjectService {
       }
     }
     if (patch.epicRunsAtOnce !== undefined) {
-      // AI-846: an epic never gets more runs than the project's dial.
+      // AI-846: an epic never gets more runs than the project's dial. The default (3) can sit above
+      // a lower dial, so it is always accepted (a revert back to it works); the effective limit is
+      // min(epicRunsAtOnce, runsAtOnce), so lowering the dial later needs no check.
       const dial = patch.runsAtOnce ?? current.runsAtOnce;
-      if (patch.epicRunsAtOnce < 1 || patch.epicRunsAtOnce > dial) {
+      const isDefault = patch.epicRunsAtOnce === EPIC_RUNS_AT_ONCE_DEFAULT;
+      if (patch.epicRunsAtOnce < 1 || (patch.epicRunsAtOnce > dial && !isDefault)) {
         throw new DomainError(
           "invalid_field",
           `epicRunsAtOnce must be from 1 to ${dial}, the project's agent tasks at once (runsAtOnce)`,
