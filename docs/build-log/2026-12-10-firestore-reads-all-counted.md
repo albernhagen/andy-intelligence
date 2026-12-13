@@ -17,3 +17,5 @@
 **Dec 11, What's next (AI-815):** the What's next card and MCP `next_actions` read about 1,280 documents a call, up to 2,822. The answer is now kept per caller on the all-projects counter, a minute at most, like the inbox (AI-707): a repeat read with nothing changed reads one document.
 
 **Dec 11, dashboard stage moves (AI-816):** a first MCP `dashboard` call read 10.7k documents. For each changed ticket it read the ticket and its whole history (comments, task events, PR links) to keep only the stage moves. It now reads only the `stage_changed` events (WorkTracker `listStageChanges`, an equality filter on `kind`), so a history read costs one read per stage move.
+
+**Dec 13, new instances start warm (AI-903, ADR-0302):** every deploy and every start from idle read every ticket of a project on its first call, so reads grew with deploys (four deploys in 20 minutes set off the alert). Each project's snapshot is now stored (`ticketSnapshots`), and a new instance loads it in about two reads, then reads only the tickets changed since.

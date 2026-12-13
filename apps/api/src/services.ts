@@ -260,6 +260,7 @@ export const METERED_READS = {
   ticketCosts: ["list", "getBuild"],
   dashboardDays: ["list"],
   stageMoves: ["get"],
+  ticketSnapshots: ["get"],
   prOutcomes: ["listMergedBetween"],
   projectLogos: ["get"],
   spendNotices: ["get"],
@@ -368,7 +369,10 @@ export function createServices(raw: AppDeps): Services {
   };
   const readCache = versions ? new ProjectReadCache(versions) : null;
   // AI-317: the board and ticket list refresh from changed tickets, not the whole project.
-  const snapshots = readCache ? new TicketSnapshots(synced.tracker) : null;
+  // AI-903: a new instance starts from the stored snapshots instead of reading every ticket.
+  const snapshots = readCache
+    ? new TicketSnapshots(synced.tracker, Date.now, input.ticketSnapshots ?? null)
+    : null;
   // AI-318: the readers that need every ticket read them through the same snapshots.
   const tickets = new ProjectTickets(synced.tracker, versions ?? null, snapshots);
   ticketsFor.list = (projectId) => tickets.list(projectId);

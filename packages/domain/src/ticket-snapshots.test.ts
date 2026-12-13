@@ -1,4 +1,4 @@
-import { InMemoryWorkTracker, type Ticket } from "@andy/contracts";
+import { InMemoryTicketSnapshotStore, InMemoryWorkTracker, type Ticket } from "@andy/contracts";
 import { countReads } from "@andy/contracts/testing";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -302,5 +302,89 @@ describe("listFromSnapshots (AI-813)", () => {
     expect(isFullList({ archived: true })).toBe(false);
     expect(isFullList({ stage: "done" })).toBe(false);
     expect(isFullList({ milestoneId: "m1" })).toBe(false);
+  });
+});
+
+describe("stored ticket snapshots (AI-903)", () => {
+  const T0 = Date.parse("2026-12-13T10:00:00.000Z");
+
+  /** Tickets made at T0 and one 10 minutes later; one shared clock for tracker and snapshots. */
+  async function stored(tickets = 20) {
+    let now = T0;
+    const raw = new InMemoryWorkTracker(() => new Date(now));
+    await raw.createProject({ name: "Andy Intelligence", key: "AI" });
+    for (let i = 0; i < tickets; i++) {
+      await raw.createTicket("ai", { title: `T${i}`, type: "chore" }, "andy");
+    }
+    now += 10 * 60_000;
+    await raw.createTicket("ai", { title: "Late", type: "chore" }, "andy");
+    const counted = countReads(raw);
+    const store = new InMemoryTicketSnapshotStore();
+    const instance = () => new TicketSnapshots(counted.store, () => now, store);
+    return { raw, counted, store, instance, tick: (ms: number) => (now += ms) };
+  }
+
+  it("GivenAStoredSnapshot_WhenANewInstanceReads_ThenItReadsOnlyWhatChangedSince", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await stored();
+    await s.instance().tickets("ai", 1);
+    expect(s.counted.reads()).toBe(21);
+    expect((await s.store.get("ai"))?.tickets).toHaveLength(21);
+    // A deploy: a new instance, a few minutes and one more ticket later.
+    s.tick(5 * 60_000);
+    const made = await s.raw.createTicket("ai", { title: "After", type: "chore" }, "andy");
+    s.counted.reset();
+
+    const tickets = await s.instance().tickets("ai", 2);
+
+    expect(tickets).toEqual(await s.raw.listTickets("ai"));
+    expect(tickets.map((t) => t.id)).toContain(made.id);
+    // Only the tickets changed since the stored newest (less the overlap): "Late" and "After".
+    expect(s.counted.reads()).toBe(2);
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAStoredSnapshotSixHoursOld_WhenANewInstanceReads_ThenEveryTicketIsReadAndStored", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await stored();
+    await s.instance().tickets("ai", 1);
+    s.tick(SNAPSHOT_FULL_READ_MS);
+    s.counted.reset();
+
+    await s.instance().tickets("ai", 1);
+
+    expect(s.counted.reads()).toBe(21);
+    expect((await s.store.get("ai"))?.fullReadAt).toBe(
+      new Date(T0 + 10 * 60_000 + SNAPSHOT_FULL_READ_MS).toISOString(),
+    );
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAStoreThatFails_WhenRead_ThenEveryTicketIsReadAndTheReadSucceeds", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await stored();
+    vi.spyOn(s.store, "get").mockRejectedValue(new Error("down"));
+    vi.spyOn(s.store, "put").mockRejectedValue(new Error("down"));
+
+    expect(await s.instance().tickets("ai", 1)).toHaveLength(21);
+    expect(s.counted.reads()).toBe(21);
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAWarmInstance_WhenTicketsKeepChanging_ThenItStoresAgainAtMostEveryTenMinutes", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await stored();
+    const snapshots = s.instance();
+    await snapshots.tickets("ai", 1);
+    const put = vi.spyOn(s.store, "put");
+    for (let v = 2; v <= 12; v++) {
+      s.tick(60_000);
+      await s.raw.createTicket("ai", { title: `V${v}`, type: "chore" }, "andy");
+      await snapshots.tickets("ai", v);
+    }
+    // Eleven changes over eleven minutes: stored once, ten minutes after the full read.
+    expect(put).toHaveBeenCalledTimes(1);
+    expect((await s.store.get("ai"))?.tickets).toHaveLength(31);
+    vi.restoreAllMocks();
   });
 });
