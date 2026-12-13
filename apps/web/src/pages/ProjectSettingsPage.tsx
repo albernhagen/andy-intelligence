@@ -222,6 +222,8 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <DispatchControls project={project}>
             <ClearQuotaIdle />
           </DispatchControls>
+          <ParallelBuildsSwitch project={project} />
+          <EpicRunsAtOnce project={project} />
           <DailyQuestionCap project={project} />
           <div className="py-2.5">
             <SpendCaps projectId={project.id} />
@@ -272,6 +274,52 @@ function AdvancedSwitches({ children }: { children: ReactNode }) {
       <summary className="cursor-pointer text-sm font-medium">Advanced: single switches</summary>
       <div className="mt-1 border-l border-border pl-3">{children}</div>
     </details>
+  );
+}
+
+/** Off by default: the switch for building several tickets of one epic at once (AI-846). */
+function ParallelBuildsSwitch({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <SwitchRow
+      label={SETTING_LABELS.parallelBuilds}
+      description="Tickets of one epic may build at the same time, up to the limit below."
+      checked={project.parallelBuilds}
+      disabled={update.isPending}
+      onCheckedChange={(parallelBuilds) => update.mutate({ parallelBuilds })}
+      state={update}
+    />
+  );
+}
+
+/** Runs at once per epic: 1 up to the project's agent tasks at once (AI-846). */
+function EpicRunsAtOnce({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  const id = useId();
+  return (
+    <SettingRow
+      label={SETTING_LABELS.epicRunsAtOnce}
+      htmlFor={id}
+      description={`Runs one epic may have at once (1 to ${project.runsAtOnce}, this project's agent tasks at once).`}
+      state={update}
+    >
+      <Input
+        id={id}
+        key={project.epicRunsAtOnce}
+        type="number"
+        min={1}
+        max={project.runsAtOnce}
+        className="w-16 tabular-nums max-sm:h-11 max-sm:text-base"
+        defaultValue={project.epicRunsAtOnce}
+        disabled={update.isPending}
+        onBlur={(e) => {
+          const value = Number(e.target.value);
+          if (Number.isInteger(value) && value !== project.epicRunsAtOnce) {
+            update.mutate({ epicRunsAtOnce: value });
+          }
+        }}
+      />
+    </SettingRow>
   );
 }
 

@@ -151,6 +151,16 @@ export class ProjectService {
         throw new DomainError("invalid_field", refused[0]!, refused);
       }
     }
+    if (patch.epicRunsAtOnce !== undefined) {
+      // AI-846: an epic never gets more runs than the project's dial.
+      const dial = patch.runsAtOnce ?? current.runsAtOnce;
+      if (patch.epicRunsAtOnce < 1 || patch.epicRunsAtOnce > dial) {
+        throw new DomainError(
+          "invalid_field",
+          `epicRunsAtOnce must be from 1 to ${dial}, the project's agent tasks at once (runsAtOnce)`,
+        );
+      }
+    }
     const buildEnabled = patch.buildEnabled ?? current.buildEnabled;
     if (patch.autoBuild === true && !buildEnabled) {
       throw new DomainError("not_buildable", `builds are off for project ${current.key}`, [

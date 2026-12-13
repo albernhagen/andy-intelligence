@@ -152,6 +152,26 @@ describe("ProjectService config change log (M4.11)", () => {
     expect(Object.keys(change!.diff)).toEqual(["runsAtOnce", "paused"]);
   });
 
+  it("GivenEpicRunsAtOnceWithinTheDial_WhenOwnerSetsIt_ThenItIsSavedAndLogged", async () => {
+    await service.update("ai", { epicRunsAtOnce: 2 }, OWNER);
+    const [change] = await changes.listForProject("ai");
+    expect(change!.diff).toEqual({ epicRunsAtOnce: { from: 3, to: 2 } });
+  });
+
+  it("GivenEpicRunsAtOnceOutOfRange_WhenSet_ThenItIsRefusedNamingTheLimitAndNothingLogged", async () => {
+    await expect(service.update("ai", { epicRunsAtOnce: 3 }, OWNER)).rejects.toThrow(
+      /from 1 to 2.*runsAtOnce/,
+    );
+    await expect(service.update("ai", { epicRunsAtOnce: 0 }, OWNER)).rejects.toThrow(/1 to 2/);
+    expect(await changes.listForProject("ai")).toEqual([]);
+  });
+
+  it("GivenParallelBuildsOffByDefault_WhenTurnedOn_ThenItIsLogged", async () => {
+    await service.update("ai", { parallelBuilds: true }, OWNER);
+    const [change] = await changes.listForProject("ai");
+    expect(change!.diff).toEqual({ parallelBuilds: { from: false, to: true } });
+  });
+
   it("GivenTheEnvironmentPolicy_WhenTheOwnerChangesIt_ThenItIsSavedAndLogged", async () => {
     const updated = await service.update("ai", { environments: "dev-and-prod" }, OWNER);
     const [change] = await changes.listForProject("ai");

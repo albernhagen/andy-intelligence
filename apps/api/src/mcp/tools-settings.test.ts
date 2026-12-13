@@ -127,6 +127,8 @@ describe("get_project_settings", () => {
       mergeMode: "low-risk",
       suggestedMergeMode: null,
       runsAtOnce: 3,
+      parallelBuilds: false,
+      epicRunsAtOnce: 3,
       paused: true,
       milestonesInOrder: true,
       autoBuildMaxSize: "S",
