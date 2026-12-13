@@ -33,6 +33,7 @@ import {
 import { epicChildren } from "./epic-rollup";
 import { epicStateOf, type EpicState } from "./epic-state";
 import { childGroup } from "./milestone-map";
+import { milestoneAcceptRunning } from "./milestone-interview";
 import { milestoneDone } from "./milestones";
 import type { BoardSource } from "./work-list";
 import { workViews } from "./work-views";
@@ -589,8 +590,7 @@ function workflowOf(
               kind: "mine",
               draft: interviewDraftFact(iv.draft),
               turn: runningOf(facts.active, ["milestone-chat"], now),
-              accepting:
-                !!iv.accept?.leaseUntil && Date.parse(iv.accept.leaseUntil) > now.getTime(),
+              accepting: milestoneAcceptRunning(iv.accept, now),
             }
           : {
               kind: "other",

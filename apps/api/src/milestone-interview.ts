@@ -83,6 +83,10 @@ const routes = {
         MilestoneInterviewAcceptResult,
         "The epics now on the milestone, each with its child tickets; the interview is gone",
       ),
+      202: json(
+        MilestoneInterviewAcceptResult,
+        "Accepted and queued (AI-893): `queued` true, no tickets yet; the interview's `accepting` shows them being created",
+      ),
       403: json(ErrorBody, "Only the owner"),
       404: json(ErrorBody, "No such project or milestone"),
       409: json(
@@ -151,7 +155,8 @@ export function registerMilestoneInterviewRoutes(
   });
   app.openapi(routes.accept, async (c) => {
     const { projectId, milestoneId } = c.req.valid("param");
-    return c.json(await interview.accept(projectId, milestoneId, actorOf(c.get("identity"))), 200);
+    const result = await interview.accept(projectId, milestoneId, actorOf(c.get("identity")));
+    return result.queued ? c.json(result, 202) : c.json(result, 200);
   });
   app.openapi(routes.answer, async (c) => {
     const { projectId, milestoneId } = c.req.valid("param");

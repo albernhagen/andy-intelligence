@@ -108,7 +108,8 @@ export function useClearMilestoneInterview(projectId: string, milestoneId: strin
 
 /**
  * Accepts the proposal (AI-452): its epics and stories are created on the milestone and the
- * interview goes. Everything is read again after, so the page shows the new epics.
+ * interview goes. AI-893: the server usually answers at once (`queued`) and creates them in the
+ * background; the view then polls its `accepting` progress. Everything is read again after.
  */
 export function useAcceptMilestoneInterview(projectId: string, milestoneId: string) {
   const api = useApi();

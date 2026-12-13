@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import type {
   AutopilotDrafts,
   AutopilotInterviews,
+  MilestoneInterviewAccepts,
   ReleaseService,
   RunService,
   VerifyingChecks,
@@ -35,6 +36,8 @@ export const AUTOPILOT_DRAFT_CHECK_PATH = "/projects/:projectId/epics/:epicId/au
 /** A milestone interview's Autopilot check at its grace end (AI-758, ADR-0269). */
 export const AUTOPILOT_INTERVIEW_CHECK_PATH =
   "/projects/:projectId/milestones/:milestoneId/autopilot-check";
+/** An accepted milestone interview's ticket creation, queued by Andy's accept (AI-893). */
+export const INTERVIEW_ACCEPT_PATH = "/projects/:projectId/milestones/:milestoneId/accept-finish";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -80,6 +83,8 @@ export interface RunWatchdogDeps {
   autopilotDrafts?: Pick<AutopilotDrafts, "check">;
   /** Autopilot's check of a waiting milestone interview (AI-758); its route is absent when unset. */
   autopilotInterviews?: Pick<AutopilotInterviews, "check">;
+  /** A queued milestone interview accept (AI-893); its route is absent when unset. */
+  interviewAccepts?: Pick<MilestoneInterviewAccepts, "finish">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -231,6 +236,27 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       return c.json({ outcome }, outcome === "early" ? 503 : 200);
     });
   }
+
+  const accepts = deps.interviewAccepts;
+  if (accepts) {
+    app.post(INTERVIEW_ACCEPT_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      const milestoneId = MilestoneParam.safeParse(c.req.param("milestoneId"));
+      if (!projectId.success || !milestoneId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), milestoneId.data))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      // A thrown error answers 500, so the queue delivers it again (the accept resumes).
+      const outcome = await accepts.finish(projectId.data, milestoneId.data);
+      log("INFO", "queued milestone accept done", {
+        projectId: projectId.data,
+        milestoneId: milestoneId.data,
+        outcome,
+      });
+      return c.json({ outcome }, 200);
+    });
+  }
 }
 
 /**
@@ -247,6 +273,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
     ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
     ...(s.autopilotInterviews ? { autopilotInterviews: s.autopilotInterviews } : {}),
+    ...(s.interviewAccepts ? { interviewAccepts: s.interviewAccepts } : {}),
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     verify:
       watchdog.verifyInvokerToken ??

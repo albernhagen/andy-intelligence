@@ -35,6 +35,10 @@ export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: 
 export const autopilotInterviewUrl = (publicUrl: string, projectId: string, milestoneId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(milestoneId)}/autopilot-check`;
 
+/** An accepted milestone interview's ticket creation (apps/api `INTERVIEW_ACCEPT_PATH`, AI-893). */
+export const interviewAcceptUrl = (publicUrl: string, projectId: string, milestoneId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(milestoneId)}/accept-finish`;
+
 /** The one Cloud Tasks call this adapter makes; a test seam. */
 export interface TaskCreator {
   createTask(request: {
@@ -106,6 +110,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return autopilotDraftUrl(base, check.projectId, check.epicId);
       case "autopilot_interview":
         return autopilotInterviewUrl(base, check.projectId, check.milestoneId);
+      case "interview_accept":
+        return interviewAcceptUrl(base, check.projectId, check.milestoneId);
     }
   }
 
