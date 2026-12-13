@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { PAGE_LOAD, readyStory, renderApp } from "@/test/harness";
 
 /**
@@ -70,5 +70,49 @@ describe("in-flight view", () => {
     await harness.router.navigate({ to: `/p/ai/t/${waiting.key}` });
     const status = await screen.findByRole("status", { name: "Status" });
     await within(status).findByText(`Waiting: overlaps ${building.key} in flight`);
+  });
+
+  // AI-902: Board → In flight lists tasks, in-review PRs and the Ready tickets waiting to start.
+  it("GivenABuildInFlight_WhenBoardInFlightOpens_ThenItsTaskLinksToTheTaskPage", async () => {
+    const { harness, building, run } = await withBuildInFlight();
+    await harness.router.navigate({ to: "/p/ai/board/in-flight" });
+
+    const tasks = await screen.findByRole("region", { name: "Agent tasks" }, PAGE_LOAD);
+    await within(tasks).findByRole("link", { name: new RegExp(building.key) });
+    const task = within(tasks).getByRole("link", { name: /^Build queued/ });
+    expect(task.getAttribute("href")).toBe(`/p/ai/runs/${run.id}`);
+    expect(screen.getByRole("link", { name: "In flight", current: "page" })).toBeTruthy();
+  });
+
+  it("GivenAReadyTicket_WhenBoardInFlightOpens_ThenItIsListedWaitingToStart", async () => {
+    const { harness } = await withBuildInFlight();
+    const waiting = await harness.service.create(
+      "ai",
+      { ...readyStory, title: "Next one" },
+      "andy",
+    );
+    await harness.tracker.updateTicket(
+      "ai",
+      waiting.id,
+      { stage: { to: "ready", forced: false, reason: null } },
+      "andy",
+    );
+    await harness.router.navigate({ to: "/p/ai/board/in-flight" });
+
+    const queue = await screen.findByRole("region", { name: "Waiting to start" }, PAGE_LOAD);
+    await within(queue).findByRole("link", { name: new RegExp(`${waiting.key}.*Next one`) });
+    expect(screen.getByRole("region", { name: "Pull requests" })).toBeTruthy();
+  });
+
+  it("GivenAllProjects_WhenInFlightOpens_ThenItAsksForAProject", async () => {
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    await harness.router.navigate({ to: "/all/board/in-flight" });
+
+    await screen.findByText(/In flight shows one project/, undefined, PAGE_LOAD);
+    await waitFor(() => {
+      const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+      expect(hrefs).toContain("/p/ai/board/in-flight");
+    }, PAGE_LOAD);
   });
 });

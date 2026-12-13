@@ -51,7 +51,7 @@ export interface ViewItem extends NavItem {
 }
 
 /**
- * The views under Board (Stages, Plan, List) and Insights (State first, Metrics, Releases),
+ * The views under Board (Stages, Plan, List, In flight; AI-902) and Insights (State first, Metrics, Releases),
  * AI-775. Releases are per project, so All projects has no Releases view.
  */
 export function viewLinks(
@@ -65,6 +65,7 @@ export function viewLinks(
           ["board", "Stages"],
           ["plan", "Plan"],
           ["list", "List"],
+          ["in-flight", "In flight"],
         ]
       : [
           ["insights", "State"],

@@ -12,6 +12,7 @@ import { loadScope, scopePath, type Section } from "@/lib/scope";
 import { BoardPage } from "@/pages/BoardPage";
 import { BriefPage } from "@/pages/BriefPage";
 import { DashboardsPage } from "@/pages/DashboardsPage";
+import { InFlightPage } from "@/pages/InFlightPage";
 import { PickProjectPage } from "@/pages/PickProjectPage";
 import { GitHubCallbackPage, GitHubPage } from "@/pages/GitHubPage";
 import { InboxPage } from "@/pages/InboxPage";
@@ -157,6 +158,12 @@ const routeTree = rootRoute.addChildren([
   }),
   // The board's Plan view (was Roadmap, AI-202): milestones and their epics, both scopes.
   createRoute({ getParentRoute: () => rootRoute, path: "/all/board/plan", component: RoadmapPage }),
+  // In flight (AI-902) shows one project, so under All projects it asks which.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/all/board/in-flight",
+    component: PickProjectPage,
+  }),
   // Insights, State (was Reviews, AI-584): a grid of projects × review types.
   createRoute({ getParentRoute: () => rootRoute, path: "/all/insights", component: ReviewsPage }),
   // Insights, Metrics (was Dashboards, AI-117): both scopes.
@@ -200,6 +207,12 @@ const routeTree = rootRoute.addChildren([
     component: RoadmapPage,
     // AI-622: the decision pane's selection: `m:<milestone id>` or an epic's key.
     validateSearch: roadmapSearch,
+  }),
+  // In flight (AI-902): tasks, in-review PRs with their state, and the Ready queue.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/board/in-flight",
+    component: InFlightPage,
   }),
   // Insights (AI-775): State (today's Reviews), Metrics (was Dashboards), Releases.
   createRoute({

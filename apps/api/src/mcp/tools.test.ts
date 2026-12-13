@@ -981,6 +981,12 @@ describe("list_in_flight", () => {
         pullRequest: null,
       }),
     ]);
+    // AI-902: the same answer as Board → In flight: in-review PRs and the Ready queue too.
+    expect(res.data.prs).toEqual([]);
+    const waiting = res.data.queue.find((q: { ticketKey: string }) => q.ticketKey === "AI-2");
+    expect(waiting).toMatchObject({ status: "skipped" });
+    expect(waiting.reason).toMatch(/^Its files overlap AI-1: Building/);
+    expect(typeof res.data.idle).toBe("string");
     const status = await ctx.call("status", { ticket: "AI-2" });
     expect(status.data.statusLine.text).toBe("Waiting: overlaps AI-1 in flight");
   });

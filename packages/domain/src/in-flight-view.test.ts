@@ -1,0 +1,193 @@
+import type { InFlightRun, PrWait, Project, Run, Ticket } from "@andy/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { InFlightViewReader, inFlightPrs } from "./in-flight-view";
+import type { DispatchFacts } from "./next-up";
+
+/** AI-902: Board → In flight and MCP `list_in_flight`. */
+
+const NOW = new Date("2026-12-13T12:00:00.000Z");
+
+const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
+  ({
+    id: `t${n}`,
+    projectId: "ai",
+    key: `AI-${n}`,
+    title: `Ticket ${n}`,
+    type: "feature",
+    body: "Andy can't see it.",
+    acceptanceCriteria: ["The system shall show it."],
+    size: "S",
+    sizeReason: "one screen",
+    stage: "ready",
+    rank: String(n).padStart(10, "0"),
+    archived: false,
+    needsAttention: false,
+    blockedBy: [],
+    touches: [`areas/${n}/**`],
+    overrides: {},
+    parentId: null,
+    milestoneId: null,
+    updatedAt: NOW.toISOString(),
+    ...over,
+  }) as Ticket;
+
+const task = (ticketKey: string, step: InFlightRun["step"], runId = `r-${ticketKey}`) =>
+  ({
+    runId,
+    ticketKey,
+    ticketTitle: null,
+    step,
+    status: "running",
+    branch: null,
+    pullRequest: null,
+    startedAt: NOW.toISOString(),
+    touches: [],
+    reservedAdr: null,
+  }) satisfies InFlightRun;
+
+const wait = (ticketKey: string, kind: PrWait["kind"], text: string): PrWait => ({
+  projectId: "ai",
+  ticketKey,
+  prNumber: 7,
+  prUrl: "https://github.com/albernhagen/andy-intelligence/pull/7",
+  kind,
+  text,
+  inInbox: false,
+  judgedAt: null,
+});
+
+describe("inFlightPrs", () => {
+  const titles = new Map([["AI-1", "Show it"]]);
+
+  it("GivenNoTaskOnThePr_WhenListed_ThenTheLineIsWhatItWaitsOn", () => {
+    const [pr] = inFlightPrs([wait("AI-1", "checks_running", "checks running")], [], titles);
+    expect(pr).toMatchObject({ ticketTitle: "Show it", task: null, line: "checks running" });
+  });
+
+  it("GivenAFixRunningOnFailedChecks_WhenListed_ThenTheLineSaysTheFixAndWhatItFixes", () => {
+    const [pr] = inFlightPrs(
+      [wait("AI-1", "checks_failed", "checks failed")],
+      [task("AI-1", "fix", "r9")],
+      titles,
+    );
+    expect(pr).toMatchObject({
+      kind: "checks_failed",
+      task: { runId: "r9", step: "fix" },
+      line: "fix running (checks failed)",
+    });
+  });
+
+  it("GivenAnUpdateFromMainRunning_WhenListed_ThenTheLineSaysSo", () => {
+    const [pr] = inFlightPrs(
+      [wait("AI-1", "sync", "conflicts with main: needs an update from main")],
+      [task("AI-1", "sync")],
+      titles,
+    );
+    expect(pr?.line).toBe("updating from main");
+  });
+
+  it("GivenAnotherTicketsTaskOrABuild_WhenListed_ThenThePrKeepsItsOwnWait", () => {
+    const [pr] = inFlightPrs(
+      [wait("AI-1", "review_finding", "a review finding is open")],
+      [task("AI-2", "fix"), task("AI-1", "build")],
+      titles,
+    );
+    expect(pr).toMatchObject({ task: null, line: "a review finding is open" });
+  });
+});
+
+describe("InFlightViewReader", () => {
+  const project = {
+    id: "ai",
+    key: "AI",
+    autoBuild: true,
+    buildEnabled: true,
+    paused: false,
+    runsAtOnce: 2,
+    defaultWorker: "agent",
+    autoBuildMaxSize: null,
+    milestonesInOrder: false,
+  } as unknown as Project;
+  const facts: DispatchFacts = { canDispatch: true, globalActive: 0, quotaLevel: "ok" };
+
+  function reader(tickets: Ticket[], over: { dispatch?: boolean; factsFail?: boolean } = {}) {
+    const tracker = {
+      getProject: vi.fn(),
+      listProjects: vi.fn(() => Promise.resolve([project])),
+      listQuestions: vi.fn(() => Promise.resolve([])),
+      listTickets: vi.fn(() => Promise.resolve(tickets)),
+    };
+    const runStore = {
+      listActive: vi.fn(() => Promise.resolve([] as Run[])),
+      listForTicket: vi.fn(() => Promise.resolve([] as Run[])),
+    };
+    const runs = { inFlight: vi.fn(() => Promise.resolve([task("AI-1", "fix")])) };
+    const prWaits = {
+      read: vi.fn(() =>
+        Promise.resolve({
+          waits: [wait("AI-1", "checks_failed", "checks failed")],
+          truncated: false,
+        }),
+      ),
+    };
+    const dispatch =
+      over.dispatch === false
+        ? null
+        : {
+            facts: vi.fn(() =>
+              over.factsFail ? Promise.reject(new Error("quota down")) : Promise.resolve(facts),
+            ),
+          };
+    const view = new InFlightViewReader(
+      tracker,
+      runStore,
+      runs,
+      prWaits,
+      dispatch,
+      null,
+      { list: () => Promise.resolve(tickets) },
+      () => NOW,
+    );
+    return { view, runStore };
+  }
+
+  const inReview = ticket(1, { stage: "ready_for_review", title: "Show it" });
+
+  it("GivenTasksPrsAndReadyTickets_WhenRead_ThenAllThreeListsShow", async () => {
+    const { view, runStore } = reader([inReview, ticket(2), ticket(3, { blockedBy: ["AI-1"] })]);
+    const v = await view.read("ai");
+
+    expect(v.tasks.map((t) => t.step)).toEqual(["fix"]);
+    expect(v.prs).toMatchObject([{ ticketTitle: "Show it", line: "fix running (checks failed)" }]);
+    expect(v.queue.map((q) => `${q.ticketKey} ${q.status}`)).toEqual([
+      "AI-2 starts_now",
+      "AI-3 skipped",
+    ]);
+    expect(v.queue[1]?.reason).toMatch(/^Blocked by AI-1: Show it/);
+    expect(v.idle).toBeTruthy();
+    // The Ready tickets' agent tasks are read, so the build-run cap is checked.
+    expect(runStore.listForTicket).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenAnUnknownProject_WhenRead_ThenNotFound", async () => {
+    const { view } = reader([]);
+    await expect(view.read("nope")).rejects.toThrow(/not found/);
+  });
+
+  it("GivenDispatchFactsUnreadable_WhenRead_ThenTasksAndPrsStillShowAndTheQueueSaysSo", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { view } = reader([inReview, ticket(2)], { factsFail: true });
+    const v = await view.read("ai");
+
+    expect(v.tasks).toHaveLength(1);
+    expect(v.prs).toHaveLength(1);
+    expect(v).toMatchObject({ queue: [], queueTruncated: true, idle: null });
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
+  });
+
+  it("GivenNoDispatch_WhenRead_ThenTheQueueIsEmpty", async () => {
+    const { view } = reader([ticket(2)], { dispatch: false });
+    expect(await view.read("ai")).toMatchObject({ queue: [], queueTruncated: true, idle: null });
+  });
+});
