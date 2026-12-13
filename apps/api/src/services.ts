@@ -47,6 +47,7 @@ import {
   SystemReviewService,
   WeeklyReviewService,
   SystemReviewAlertsReader,
+  NewWorkSortService,
   SystemReviewSummaryService,
   SystemReviewsPage,
   TaskEvalService,
@@ -130,6 +131,7 @@ import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
 import { IdeateChatService } from "./ideate-chat-service";
+import { chatSortTurn } from "./new-work";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
 import { RefineChatService } from "./refine-chat-service";
@@ -179,6 +181,8 @@ export interface Services extends Required<ToolServices> {
   readCache: ProjectReadCache | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
   chat: ChatService | null;
+  /** The New dialog's sort (AI-916): falls back to a ticket without chat. */
+  newWork: NewWorkSortService;
   snapshots: TicketSnapshots | null;
   /** The 2-hour Verifying check (AI-181), delivered by the watchdog queue. */
   verifying: VerifyingChecks;
@@ -897,6 +901,10 @@ export function createServices(raw: AppDeps): Services {
   const briefQuestions = new BriefQuestions(brief, briefChat, runs);
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
+  const newWork = new NewWorkSortService({
+    tracker: deps.tracker,
+    turn: chat ? chatSortTurn(chat) : null,
+  });
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
   // AI-758: built below with Autopilot; a new interview draft queues its grace-end check.
   let autopilotInterviews: AutopilotInterviews | null = null;
@@ -1275,6 +1283,7 @@ export function createServices(raw: AppDeps): Services {
     planQuestions,
     briefQuestions,
     ideateChat,
+    newWork,
     milestoneInterview,
     refineChat,
     breakdowns,

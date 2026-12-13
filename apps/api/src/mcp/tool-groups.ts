@@ -22,6 +22,7 @@ export { registerMilestoneInterviewTools as milestoneInterview } from "./tools-m
 export { registerMilestoneMapTools as milestoneMap } from "./tools-milestone-map";
 export { registerMilestoneTools as milestones } from "./tools-milestones";
 export { registerModelTools as models } from "./tools-models";
+export { registerNewWorkTools as newWork } from "./tools-new-work";
 export { registerNextActionsTools as nextActions } from "./tools-next-actions";
 export { registerNotifyTools as notify } from "./tools-notify";
 export { registerProjectPlanTools as projectPlan } from "./tools-project-plan";

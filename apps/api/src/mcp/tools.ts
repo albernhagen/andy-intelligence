@@ -44,7 +44,13 @@ import {
   type ReleaseReader,
   type ReleaseService,
 } from "@andy/domain";
-import type { AdrNumbers, CostEstimates, MergeHoldReader, TicketCosts } from "@andy/domain";
+import type {
+  AdrNumbers,
+  CostEstimates,
+  MergeHoldReader,
+  NewWorkSortService,
+  TicketCosts,
+} from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
 import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
@@ -117,6 +123,8 @@ export interface ToolDeps {
   /** A plan's questions and redraft (AI-486); the app always passes it, unit tests may not. */
   planQuestions?: PlanQuestions;
   ideateChat?: IdeateChatService;
+  /** The New dialog's sort (AI-916); the app always passes it, unit tests may not. */
+  newWork?: NewWorkSortService;
   /** The milestone interview (AI-434); absent or null: no interview tools (no milestone store). */
   milestoneInterview?: MilestoneInterviewService | null;
   /** The refine chat (AI-436). */
