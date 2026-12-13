@@ -32,7 +32,6 @@ describe("executor-procedure", () => {
     "plan-epic",
     "verify",
     "draft-brief",
-    "milestone-review",
     "architecture-review",
     "product-review",
   ])("GivenThe%sStep_WhenLoaded_ThenItsProcedureAndSchemaMakeValidArgs", (step) => {

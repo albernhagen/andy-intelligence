@@ -42,7 +42,7 @@ export function BriefPage() {
       title="Brief"
       actions={
         <Link
-          to="/p/$projectId/roadmap"
+          to="/p/$projectId/board/plan"
           params={{ projectId }}
           className="inline-flex items-center text-sm text-muted-foreground underline-offset-2 hover:underline max-sm:min-h-11"
         >

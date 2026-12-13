@@ -1,0 +1,210 @@
+import { z } from "zod";
+import { Timestamp } from "./common";
+
+/**
+ * Product and architecture sections (AI-738, ADR-0272). Each project's Product and Architecture
+ * pages are made of fixed sections; each section is backed by one file (or one heading in a file,
+ * or one folder) in the project's repo. The repo is the source of truth: the control plane only
+ * reads the files and keeps when each section was last confirmed. Section text is untrusted data.
+ */
+
+export const SectionPage = z.enum(["product", "architecture"]);
+export type SectionPage = z.infer<typeof SectionPage>;
+
+export const SectionId = z.enum([
+  "product.overview",
+  "product.users",
+  "product.goals",
+  "product.features",
+  "product.glossary",
+  "product.questions",
+  "architecture.overview",
+  "architecture.components",
+  "architecture.data",
+  "architecture.services",
+  "architecture.decisions",
+  "architecture.constraints",
+  "architecture.questions",
+]);
+export type SectionId = z.infer<typeof SectionId>;
+
+/**
+ * Where a section lives in the repo: a markdown file under `docs/` (`docs/product/users.md`), one
+ * heading in one (`docs/product/brief.md#vision`, the heading's GitHub anchor) or a folder under
+ * `docs/`, listed (`docs/architecture/adr/`, trailing slash). Only `docs/`, so a map can never
+ * point a page at code, workflows or config; no `..`.
+ */
+export const SectionPath = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(
+    /^(?!.*(?:^|\/)\.\.(?:\/|#|$))docs\/(?:[A-Za-z0-9._\-/]*\/|[A-Za-z0-9._\-/]+\.md(?:#[a-z0-9_-]{1,100})?)$/,
+    {
+      message:
+        "a markdown file or folder under docs/, optionally with #heading-anchor, or a trailing / for a folder",
+    },
+  );
+export type SectionPath = z.infer<typeof SectionPath>;
+
+/** `docs/sections.json`: `{ "sections": { "<section id>": "<path>" } }`. */
+export const SectionMapFile = z
+  .object({ sections: z.partialRecord(SectionId, SectionPath) })
+  .strict();
+export type SectionMapFile = z.infer<typeof SectionMapFile>;
+
+/**
+ * Where a pending section change came from (AI-740): Andy on the page or over MCP, a chat, a
+ * merged PR or a weekly review. Later writers (AI-774 plans, AI-778 review fixes) reuse the store.
+ */
+export const SectionChangeSource = z.enum(["owner", "chat", "merged_pr", "review"]);
+export type SectionChangeSource = z.infer<typeof SectionChangeSource>;
+
+/** Characters one section edit may hold; more is refused with the limit. */
+export const SECTION_EDIT_MAX_CHARS = 20_000;
+
+/**
+ * One section's new text, not yet on the default branch (AI-740). Held by the control plane until
+ * its docs PR merges (then cleared, and the section confirmed) or it is discarded. Untrusted text:
+ * it reaches agent prompts through the repo once merged.
+ */
+export const PendingSectionChange = z.object({
+  sectionId: SectionId,
+  /** The section's backing path when it was saved (`file.md` or `file.md#heading`). */
+  path: SectionPath,
+  markdown: z.string().max(SECTION_EDIT_MAX_CHARS),
+  source: SectionChangeSource,
+  at: Timestamp,
+});
+export type PendingSectionChange = z.infer<typeof PendingSectionChange>;
+
+/** The project's one open docs PR (AI-740): every pending change is committed on its branch. */
+export const DocsPullRequest = z.object({
+  number: z.number().int().positive(),
+  url: z.string().url().max(500),
+  branch: z.string().min(1).max(100),
+  /** Changed files on a kept path (ADR-0124): Andy merges the PR whatever the merge mode. */
+  keptFiles: z.array(z.string().max(200)).max(50),
+  openedAt: Timestamp,
+});
+export type DocsPullRequest = z.infer<typeof DocsPullRequest>;
+
+/** Pending changes and the open docs PR, as `list_section_changes` and the pages show them. */
+export const SectionChanges = z.object({
+  changes: z.array(PendingSectionChange),
+  pullRequest: DocsPullRequest.nullable(),
+});
+export type SectionChanges = z.infer<typeof SectionChanges>;
+
+export const SectionEditRequest = z.object({
+  /** Over the cap is refused by the service with the limit, not cut. */
+  markdown: z.string().max(SECTION_EDIT_MAX_CHARS * 2),
+});
+export type SectionEditRequest = z.infer<typeof SectionEditRequest>;
+
+/** What a send did: opened the PR, synced the open one, or nothing (no pending changes). */
+export const SectionSendResult = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("opened"), pullRequest: DocsPullRequest }),
+  z.object({ status: z.literal("updated"), pullRequest: DocsPullRequest }),
+  z.object({ status: z.literal("nothing_to_send") }),
+]);
+export type SectionSendResult = z.infer<typeof SectionSendResult>;
+
+/** Who last confirmed a section matches the system: a merged PR, a weekly review or Andy. */
+export const SectionConfirmedBy = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("pull_request"),
+    number: z.number().int().positive(),
+    url: z.string().url().max(500),
+  }),
+  z.object({ kind: z.literal("review"), reviewId: z.string().min(1).max(200) }),
+  z.object({ kind: z.literal("owner") }),
+]);
+export type SectionConfirmedBy = z.infer<typeof SectionConfirmedBy>;
+
+export const SectionConfirmation = z.object({ at: Timestamp, by: SectionConfirmedBy });
+export type SectionConfirmation = z.infer<typeof SectionConfirmation>;
+
+/**
+ * Spread into `Project`: when each section was last confirmed, set by the writes that follow
+ * (AI-740 docs PRs, AI-741 first fill, weekly reviews), and the pending changes and docs PR
+ * (AI-740). Projects stored before them read as empty.
+ */
+export const projectSectionFields = {
+  sectionConfirmations: z.partialRecord(SectionId, SectionConfirmation).default({}),
+  /** Saved section edits not yet merged (AI-740), one per section at most. */
+  pendingSectionChanges: z.array(PendingSectionChange).max(SectionId.options.length).default([]),
+  docsPullRequest: DocsPullRequest.nullable().default(null),
+};
+/** Spread into `ProjectPatch` (storage only; set by the domain). */
+export const projectSectionPatch = {
+  sectionConfirmations: z.partialRecord(SectionId, SectionConfirmation).optional(),
+  pendingSectionChanges: z.array(PendingSectionChange).max(SectionId.options.length).optional(),
+  docsPullRequest: DocsPullRequest.nullable().optional(),
+};
+
+export const SectionEntry = z.object({ name: z.string(), path: z.string() });
+export type SectionEntry = z.infer<typeof SectionEntry>;
+
+export const SectionView = z.object({
+  id: SectionId,
+  title: z.string(),
+  /** The backing path as mapped, with its `#heading` or trailing `/`. */
+  path: z.string(),
+  kind: z.enum(["file", "heading", "folder"]),
+  /** `missing`: no such file, heading or folder yet; the path is where it would be written. */
+  state: z.enum(["present", "missing"]),
+  /** The file's or heading's markdown; null for a folder or a missing section. */
+  markdown: z.string().nullable(),
+  /** A folder's files, sorted; null for a file or heading. */
+  entries: z.array(SectionEntry).nullable(),
+  /** The text or the entries were cut at their cap. */
+  truncated: z.boolean(),
+  lastConfirmed: SectionConfirmation.nullable(),
+  /** The saved edit waiting for its docs PR to merge (AI-740); null when none. */
+  pending: PendingSectionChange.nullable(),
+});
+export type SectionView = z.infer<typeof SectionView>;
+
+export const SectionsView = z.discriminatedUnion("readable", [
+  z.object({
+    readable: z.literal(true),
+    page: SectionPage,
+    repo: z.string(),
+    defaultBranch: z.string(),
+    /** `repo`: `docs/sections.json` mapped at least one section; `default`: the default layout. */
+    layout: z.enum(["default", "repo"]),
+    /** Why `docs/sections.json` was ignored, when it is there but invalid. */
+    mapProblem: z.string().nullable(),
+    sections: z.array(SectionView),
+    /** The project's open docs PR holding the pending changes (AI-740); null when none. */
+    pullRequest: DocsPullRequest.nullable(),
+  }),
+  z.object({ readable: z.literal(false), problem: z.string() }),
+]);
+export type SectionsView = z.infer<typeof SectionsView>;
+
+/** A markdown file under `docs/`; no segment starts with a dot, so no `.`, `..` or hidden file. */
+export const DocsFilePath = z
+  .string()
+  .max(200)
+  .regex(/^docs\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.md$/, {
+    message: "a markdown file under docs/",
+  });
+
+/** The docs PR branch: `docs/<project id>-<when>-<random>` (AI-740). */
+export const DocsBranch = z.string().regex(/^docs\/[a-z0-9-]{1,60}$/);
+
+/**
+ * Files committed on an open docs PR's branch (AI-740: a later edit joins the open PR). Only
+ * markdown under `docs/` on a `docs/` branch; `content` null deletes the file.
+ */
+export const DocsCommit = z.object({
+  branch: DocsBranch,
+  files: z
+    .array(z.object({ path: DocsFilePath, content: z.string().max(100_000).nullable() }))
+    .min(1)
+    .max(SectionId.options.length),
+  message: z.string().min(1).max(200),
+});
+export type DocsCommit = z.infer<typeof DocsCommit>;

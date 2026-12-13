@@ -110,6 +110,22 @@ describe("inbox v2", () => {
     expect(question("Which layout?")).toBeNull();
   });
 
+  // AI-721: with Autopilot on (the default), the picked item says why it is Andy's; off, nothing.
+  it("GivenAutopilotOn_WhenATicketWithQuestionsIsPicked_ThenItsDetailSaysWhyYou", async () => {
+    await twoTickets();
+    await card("AI-1: Board");
+    const why = await screen.findByText(/Autopilot answers no ticket's questions/);
+    expect(why.closest("[data-why-you]")?.getAttribute("data-why-you")).toBe("answer_needed");
+  });
+
+  it("GivenAutopilotOff_WhenATicketIsPicked_ThenNoWhyYouLine", async () => {
+    await twoTickets("/p/ai/inbox", async (h) => {
+      await h.tracker.updateProject("ai", { autopilot: false });
+    });
+    await card("AI-1: Board");
+    expect(screen.queryByText("Why you:")).toBeNull();
+  });
+
   it("GivenATicketWhoseOnlyGapIsQuestions_WhenTheInboxOpens_ThenItsRowComesFirst", async () => {
     await twoTickets();
     await screen.findByRole("article", { name: "AI-1: Board" });

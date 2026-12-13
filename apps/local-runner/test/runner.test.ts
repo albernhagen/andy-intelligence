@@ -10,6 +10,7 @@ import { noConfinement, seatbelt, type Confinement } from "../src/seatbelt";
 import { PUSH_TOKEN, SECRET, startFakeServer, type FakeServer, type FakeTask } from "./fake-server";
 import {
   PLATFORM_REPO,
+  addCommit,
   PROJECT_REPO,
   WORKSPACE,
   makeEnv,
@@ -161,7 +162,7 @@ describe("local-runner start", () => {
   });
 
   it("GivenProjectAndLocalSettingsWithHooks_WhenTheAgentRuns_ThenNoneLoad", async () => {
-    const t = task("plan");
+    const t = task("refine");
     const { done } = loop({ tasks: [t] });
     expect(await done).toBe("idle");
 
@@ -223,7 +224,7 @@ describe("local-runner start", () => {
   }
 
   it("GivenAStepTheRunnerDoesNotList_WhenClaimed_ThenItIsRefusedWithAFailedReportAndNoAgent", async () => {
-    const t = task("scout");
+    const t = task("brief-chat");
     const { done } = loop({ tasks: [t] });
     expect(await done).toBe("idle");
 
@@ -420,18 +421,6 @@ describe("local-runner start", () => {
       expect(server.reports.map((r) => r.body.status)).toEqual(["cancelled"]);
     });
 
-    it("GivenABuildOnAnEpicBranch_WhenClaimed_ThenTheAgentDoesNotRunAndNothingIsPublished", async () => {
-      const t = task("build");
-      t.context.baseBranch = "epic/AI-9";
-      const { done } = loop({ tasks: [t], githubApi: server.origin });
-      expect(await done).toBe("idle");
-
-      expect(env.calls()).toEqual([]);
-      expect(server.pushTokens).toEqual([]);
-      expect(server.reports[0]!.body.status).toBe("failed");
-      expect(server.reports[0]!.body.summary).toContain("epic/AI-9");
-    });
-
     it("GivenABuildContextWithoutTheRunsBranch_WhenClaimed_ThenTheAgentDoesNotRun", async () => {
       const t = task("build");
       t.context.branch = "agent/AI-7/someone-else";
@@ -545,5 +534,32 @@ describe("local-runner start", () => {
     expect(logged).not.toContain(SECRET);
     expect(logged).not.toContain(t.claim.token);
     expect(logged).not.toContain(t.context.prompt);
+  });
+});
+
+describe("local-runner procedures", () => {
+  it("GivenTheControlPlaneNamesItsBuildCommit_WhenATaskRuns_ThenTheProcedureComesFromThatCommitNotTheNewerDefaultBranch", async () => {
+    // AI-729: main moved on (a merge not yet deployed); the deployed control plane names its own commit.
+    const moved = makeRemotes();
+    const deployed = addCommit(moved, PLATFORM_REPO, {
+      "platform/procedures/refine.md":
+        "A newer refine procedure the control plane can't check yet.\n",
+    });
+    const pinned = task("refine");
+    pinned.context.procedureSha = deployed;
+    const latest = task("refine");
+    const { done } = loop({
+      remotes: moved,
+      tasks: [pinned, latest],
+      stub: { output: { outcome: "ready", summary: "Ready." } },
+    });
+
+    expect(await done).toBe("idle");
+    expect(server.reports).toHaveLength(2);
+    const [first, second] = agentCalls();
+    const procedure = readFileSync(join(WORKSPACE, "platform/procedures/refine.md"), "utf8");
+    expect(first!.stdin.startsWith(procedure.trimEnd())).toBe(true);
+    // No commit named: the default branch, as before.
+    expect(second!.stdin).toContain("A newer refine procedure");
   });
 });

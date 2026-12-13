@@ -49,7 +49,6 @@ export function buildProject(input: NewProject): Project {
     buildEnabled: false,
     buildEnabledBy: null,
     buildEnabledAt: null,
-    planApproval: "none",
     dailyQuestionCap: 5,
     defaultWorker: "agent",
     executor: "actions",
@@ -58,7 +57,8 @@ export function buildProject(input: NewProject): Project {
     checkCommands: [],
     spendCaps: {},
     autoMerge: "s-and-m",
-    mergeMode: "low-risk",
+    // AI-776 (ADR-0277): new projects start on Autopilot, so PRs merge when green.
+    mergeMode: "all-clean",
     runsAtOnce: RUNS_AT_ONCE_DEFAULT,
     paused: false,
     milestonesInOrder: false,
@@ -72,8 +72,12 @@ export function buildProject(input: NewProject): Project {
     ideateChat: null,
     ideateDraft: null,
     milestoneInterview: null,
+    autopilotInterview: null,
     refineChat: null,
     setupMarks: {},
+    sectionConfirmations: {},
+    pendingSectionChanges: [],
+    docsPullRequest: null,
     logoUpdatedAt: null,
   };
 }
@@ -136,7 +140,7 @@ export function buildTicket(
   at: Date,
 ): { ticket: Ticket; events: TicketEvent[] } {
   const t = NewTicket.parse(input);
-  const byPerson = actor !== "system" && !actor.startsWith("agent:");
+  const byPerson = isPersonActor(actor);
   if (!byPerson && t.needsAttention && !t.needsYouReason) {
     throw new Error(`${actor} made a Needs-you ticket without a reason (ADR-0189)`);
   }
@@ -156,6 +160,7 @@ export function buildTicket(
     refineAssumptions: [],
     milestoneId: null,
     verification: null,
+    postDeployCriteria: null,
     risk: null,
     riskReason: null,
     confidence: null,
@@ -164,6 +169,11 @@ export function buildTicket(
     updatedAt: now,
   };
   return { ticket, events: [event(ticket, "created", actor, at, null, { key: ticket.key })] };
+}
+
+/** A person's write (the owner, a user): not the system, an agent or Autopilot (AI-719). */
+export function isPersonActor(actor: EventActor): boolean {
+  return actor !== "system" && actor !== "autopilot" && !actor.startsWith("agent:");
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -192,7 +202,7 @@ export function applyTicketChange(
   // ADR-0177: the stored reason belongs to one flag. A write of the flag without a reason drops
   // it, on every write path: the flag was cleared, or the system flagged the ticket for another
   // cause. Only a person writing the same value again (an edit that resends the flag) keeps it.
-  const byPerson = actor !== "system" && !actor.startsWith("agent:");
+  const byPerson = isPersonActor(actor);
   if (
     fields.needsAttention !== undefined &&
     fields.needsYouReason === undefined &&
@@ -206,6 +216,17 @@ export function applyTicketChange(
   if (!byPerson && fields.needsAttention === true && !fields.needsYouReason) {
     throw new Error(
       `ticket ${current.key}: ${actor} flagged it Needs-you without a reason (ADR-0189)`,
+    );
+  }
+  // AI-719: nor may it drop the reason and leave the flag up (MEDI-15 sat flagged with none).
+  if (
+    !byPerson &&
+    fields.needsYouReason === null &&
+    fields.needsAttention === undefined &&
+    current.needsAttention
+  ) {
+    throw new Error(
+      `ticket ${current.key}: ${actor} dropped its Needs-you reason but left the flag (ADR-0189)`,
     );
   }
 

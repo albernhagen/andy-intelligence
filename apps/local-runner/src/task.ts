@@ -199,14 +199,11 @@ export async function runTask(
     if (build && (context.branch !== branch || context.ticket?.key !== claimed.ticketKey)) {
       throw new Error("the build's context doesn't name this run's branch and ticket");
     }
-    if (build && context.baseBranch) {
-      throw new Error(
-        `the local runner doesn't build on ${context.baseBranch} (a night launch's epic branch) yet`,
-      );
-    }
     checkpoint();
 
-    const platformSha = await deps.repos.fetch(deps.platformRepo);
+    // AI-729: the platform at the commit the control plane was built from, so the procedure and
+    // result schema match what it checks; none named: the default branch, as before.
+    const platformSha = await deps.repos.fetch(deps.platformRepo, context.procedureSha ?? "HEAD");
     await deps.repos.addWorktree(deps.platformRepo, platformSha, platformDir);
     worktrees.push({ repo: deps.platformRepo, path: platformDir });
     const projectSha = await deps.repos.fetch(claimed.repo);

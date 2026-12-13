@@ -33,7 +33,7 @@ describe("Plan tree (AI-621)", () => {
   it("GivenTheCurrentMilestone_WhenTheRoadmapOpens_ThenItsEpicsShow_AndAnEpicExpandsToItsTickets", async () => {
     const { harness, epic, empty, ticket } = await seeded();
 
-    await harness.router.navigate({ href: "/p/ai/roadmap" });
+    await harness.router.navigate({ href: "/p/ai/board/plan" });
     const tree = await screen.findByRole("tree", { name: "Epics" }, PAGE_LOAD);
     expect(within(tree).queryByText("Tree ticket")).toBeNull();
     expect(within(tree).queryByRole("button", { name: `Expand ${empty.key}` })).toBeNull();
@@ -97,7 +97,7 @@ describe("Plan tree (AI-621)", () => {
   it("GivenTheTree_WhenAndyPicksAnEpicOrAMilestone_ThenThePaneFollowsAndTheUrlSaysWhich", async () => {
     const { harness, epic } = await seeded();
 
-    await harness.router.navigate({ href: "/p/ai/roadmap" });
+    await harness.router.navigate({ href: "/p/ai/board/plan" });
     const tree = await screen.findByRole("tree", { name: "Epics" }, PAGE_LOAD);
     await harness.user.click(
       within(tree).getByRole("button", { name: new RegExp(`^(Decide|Details) for ${epic.key}$`) }),
@@ -115,7 +115,7 @@ describe("Plan tree (AI-621)", () => {
   it("GivenAnUnknownSelection_WhenTheRoadmapOpens_ThenThePaneSaysNothingMatches", async () => {
     const { harness } = await seeded();
 
-    await harness.router.navigate({ href: "/p/ai/roadmap?sel=m:nope" });
+    await harness.router.navigate({ href: "/p/ai/board/plan?sel=m:nope" });
     const pane = await screen.findByRole(
       "complementary",
       { name: "Next decision: Not found" },
@@ -130,7 +130,7 @@ describe("Plan tree (AI-621)", () => {
       await harness.tracker.createTicket("ai", { title: `Cap ${i}`, parentId: empty.id }, "andy");
     }
 
-    await harness.router.navigate({ href: "/p/ai/roadmap" });
+    await harness.router.navigate({ href: "/p/ai/board/plan" });
     const tree = await screen.findByRole("tree", { name: "Epics" }, PAGE_LOAD);
     await harness.user.click(
       await within(tree).findByRole("button", { name: `Expand ${empty.key}` }, PAGE_LOAD),

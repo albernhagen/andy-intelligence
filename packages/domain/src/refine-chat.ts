@@ -21,6 +21,7 @@ import {
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import type { RefineGate } from "./refine-gate";
+import { ONE_IN_ONE_OUT_RULE } from "./one-in-one-out";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
@@ -57,10 +58,12 @@ export const REFINE_CHAT_SYSTEM = [
   "The proposal (the ticket's Ready checklist):",
   "- type: feature (new or changed behaviour), bug (wrong behaviour), chore (no user-visible change) or spike (findings, no code).",
   '- acceptanceCriteria: testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the system shall …", "IF … THEN the system shall …"). Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.',
+  "- postDeployCriteria: the acceptance criteria, copied word for word, that a check could see on the live app over plain HTTP without signing in (a public page, a response to an anonymous request, a refusal of one). Leave out what needs sign-in, a write, or is internal (jobs, data, docs, CI). Empty when none can: the ticket then gets only the deploy's health check.",
   "- size: S, M or L, with a one-line sizeReason that fits the files you expect to change.",
   "- outOfScope: what must not change. touches: the areas or path globs it edits, from the file list.",
   "- risk: how much a bad change could break. high: protected paths (.github/, infra/, platform/), auth, secrets, IAM, migrating stored data, or a paid or external service. medium: a shared contract, behaviour other code relies on, or several packages. low: one area, and a revert undoes it. confidence: how sure you are of the ticket and the plan: low when you guess what is wanted, medium when an assumption could change the plan, high when nothing open would. Each with a one-line reason naming the concrete file, path or doubt.",
   "- body: null to keep the ticket's own; a rewritten body (markdown: the problem and who has it, then the change) only when Andy asks or the ticket's is empty.",
+  `- ${ONE_IN_ONE_OUT_RULE} A ticket that adds one and names neither is a gap, cost scope: ask what it replaces, with your pick as the assumption. Once settled, hand back the body with that line added.`,
   "- Where the ticket already has a value Andy set, keep it unless he asks for a change; when you think one is wrong, say so in the reply and wait for his answer.",
   "- summary: markdown, at most 150 words: the ask in one sentence, what the Ready checklist still misses, the files, and the risks.",
   "",
@@ -144,6 +147,7 @@ function ticketForChat(context: RefineChatContext): Record<string, unknown> {
     type: t.type,
     body: t.body,
     acceptanceCriteria: t.acceptanceCriteria,
+    postDeployCriteria: t.postDeployCriteria,
     size: t.size,
     risk: t.risk,
     confidence: t.confidence,

@@ -38,9 +38,6 @@ export function applyRunPatch(current: Run, patch: RunPatch, from: readonly RunS
       `run ${current.id} is ${current.status}, expected ${from.join(" or ")}`,
     );
   }
-  if (patch.planDecision !== undefined && current.planDecision !== null) {
-    throw new WorkTrackerError("conflict", `run ${current.id}'s plan is already decided`);
-  }
   if (patch.mergeAttemptedSha != null && current.mergeAttemptedSha === patch.mergeAttemptedSha) {
     throw new WorkTrackerError("conflict", `run ${current.id} already tried to merge this head`);
   }

@@ -1,6 +1,6 @@
 ---
 title: Every Needs-you flag stores why and what to do; the system can't flag without one
-status: proposed
+status: proposed; amended by 0265 (no write may drop a reason and leave the flag)
 date: 2026-12-02
 ---
 

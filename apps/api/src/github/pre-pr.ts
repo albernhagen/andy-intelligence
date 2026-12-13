@@ -12,7 +12,7 @@
  * Baseline files are not reformatted: they are copies of the source repo's files (drift is an
  * exact comparison, ADR-0192), checked there by Prettier and ESLint before they ship.
  */
-import type { BaselineProposal, CodeHost, FileProposal } from "@andy/contracts";
+import type { BaselineProposal, CodeHost, DocsCommit, FileProposal } from "@andy/contracts";
 import { ensurePrFormat } from "@andy/domain";
 import { format, type Options } from "prettier";
 
@@ -123,4 +123,18 @@ export async function proposeFileChecked(host: CodeHost, fullName: string, propo
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Formats a docs commit's Markdown with the repo's options (AI-740), then commits it on `host`. */
+export async function commitDocsChecked(host: CodeHost, fullName: string, commit: DocsCommit) {
+  const repo = await host.getRepo(fullName);
+  const options = repo
+    ? await repoPrettierOptions((p) => host.readFile(fullName, p, repo.defaultBranch))
+    : {};
+  const files = await Promise.all(
+    commit.files.map(async (f) =>
+      f.content === null ? f : { ...f, content: await formatMarkdown(f.content, options) },
+    ),
+  );
+  return host.commitDocs(fullName, { ...commit, files });
 }

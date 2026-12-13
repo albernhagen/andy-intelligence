@@ -188,7 +188,7 @@ describe("agent task page", () => {
 
     const plan = await screen.findByRole("region", { name: "Plan" });
     expect(plan.textContent).toContain("zod (runtime, .): Parses input.");
-    const needed = screen.getByRole("region", { name: "Packages the plan didn't name" });
+    const needed = screen.getByRole("region", { name: "Packages the repo doesn't have" });
     expect(needed.textContent).toContain("date-fns");
   });
 

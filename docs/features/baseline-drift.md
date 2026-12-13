@@ -17,7 +17,7 @@ Changes the update PR can't copy (a config tweak, a code change, a convention) a
 
 - With **Auto manual updates from the platform** on (Settings → Automation, default), each due entry opens one ticket in Up next, "Manual update: <title>" (before AI-692: "Catch up: <title>"), once per project, at most 3 a day. Checked after every merge to the source's main, after the project's own main moves, and on each page read.
 - **Start manual update** opens one by hand while none is open.
-- **Skipped:** skip a catch-up in Project settings → Platform files configuration (or MCP `set_catch_up_skip`) with a reason, and no ticket opens for it, automatic or by hand. A ticket already open stays. Stop skipping it and it is due again.
+- **Skipped:** skip a catch-up in Project settings → Platform files configuration (or MCP `set_setting` `catchUpSkip`) with a reason, and no ticket opens for it, automatic or by hand. A ticket already open stays. Stop skipping it and it is due again.
 - Adding a catch-up: add an entry (permanent `id`, `title`, `source` ticket, `body`, `acceptanceCriteria`, `appliesIf`, `doneIf`), and name its id in the PR's `Catch-up:` line (`none`, or no line, when there isn't one; CI fails only an unknown id).
 
-**How to use:** Project settings → Platform files (`/p/<project>/settings#baseline`; `/p/<project>/settings/<section>` redirects to the hash); MCP `baseline_status` (read; may open due catch-ups), `open_baseline_update`, `apply_baseline_settings` and `start_catch_up` (Andy only), `set_auto_catch_up`.
+**How to use:** Project settings → Platform files (`/p/<project>/settings#baseline`; `/p/<project>/settings/<section>` redirects to the hash); MCP `baseline_status` (read; may open due catch-ups), `open_baseline_update`, `apply_baseline_settings` and `start_catch_up` (Andy only), `set_setting` `autoCatchUp`.

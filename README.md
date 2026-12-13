@@ -1,6 +1,6 @@
 # andy-intelligence
 
-Personal control plane for agentic software development: ideas → refined tickets → agent tasks (Claude Code, Jules, OpenCode) under cost and quota controls → PRs → dev → one-click prod.
+Personal control plane for agentic software development: ideas → refined tickets → agent tasks (Claude Code) under cost and quota controls → PRs → dev → one-click prod.
 
 ## How it works today
 
@@ -18,7 +18,7 @@ What is built on `main` now. Target design: [ARCHITECTURE.md](docs/architecture/
 
 **Working:** tickets from idea to merged PR (board, Needs-you inbox, refine and build agent tasks, PR checks and review agents, the merge gate and merge queue), planning (brief, plan, milestones, epics and their breakdowns), releases with promote and rollback, cost and quota caps, email, weekly reviews of each project's state, and a project baseline that every managed repo gets and keeps current. Every feature, one file each: [`docs/features/`](docs/features/); all of them as one table: `pnpm features`. This paragraph names areas, not features: a new feature adds or edits its own file in `docs/features/` and leaves this section alone, so parallel PRs don't conflict here (AI-608).
 
-**Not built yet:** releases: each project stores a deploy kind (`none` or `cloud-run`) and its environments, but nothing deploys from them; Needs you has no push notification (M7); one task at a time per ticket; the What's new digest is only on its page (the daily email lists what waits on Andy, not that summary).
+**Not built yet:** releases: each project stores a deploy kind (`none` or `cloud-run`) and its environments, but nothing deploys from them; Needs you has no push notification (M7); one task at a time per ticket; the What's new digest summary is only on MCP `digest`, as the web page is gone (AI-775) until Insights' What changed (AI-784).
 
 ## Docs
 
@@ -51,6 +51,7 @@ pnpm format      # prettier --write
 pnpm context:check   # agent-loaded docs within their size budgets (ADR-0046)
 pnpm adr             # ADR index, from each ADR's frontmatter
 pnpm features        # features table
+pnpm glossary        # glossary page, from one file per term
 pnpm reference       # every MCP tool and API route, from the code
 pnpm test:firestore  # Firestore adapters on the emulator (Java 21+; CI runs them on adapter changes, ADR-0048)
 node apps/local-runner/dist/main.js login|start|check-settings  # local runner (macOS, after pnpm build)
@@ -83,7 +84,9 @@ Package barrels (ADR-0130): `exports.gen.ts` beside the `index.ts` of `packages/
 
 GitHub (ADR-0043: GitHub App setup from the UI) is on when `PUBLIC_URL` is set: connect it from `/settings/github`. The App's key and webhook secret live in Secret Manager (written by the API, read at runtime); CI jobs get repo tokens from `POST /github/token` with their Actions OIDC token. Locally without `PUBLIC_URL`, repos on projects are only format-checked. Setup: [`docs/runbooks/github-app.md`](docs/runbooks/github-app.md).
 
-Chat on the Claude subscription (AI-461, ADR-0185) is on when `CLAUDE_BIN` names the Claude Code binary (the image sets `/opt/claude/claude`), the secret `claude-subscription-token` has a version and a project's routing sets the switch; locally it is off. Setup: [`docs/runbooks/claude-chat.md`](docs/runbooks/claude-chat.md).
+Weekly model refresh (AI-477) is on when `PUBLIC_URL` and `MODEL_REFRESH_INVOKER_EMAIL` (the `model-refresh-scheduler` service account) are set (Terraform): Mondays 06:00 UTC, Cloud Scheduler job `model-refresh-weekly` calls `POST /jobs/model-refresh`, which points each Claude model alias at its family's newest model. Off locally. Setup: [`docs/runbooks/model-refresh.md`](docs/runbooks/model-refresh.md).
+
+Agent tasks read their procedure and result schema at `PLATFORM_SHA`, the commit the image was built from (the deploy sets it; AI-729, ADR-0250). Unset locally: the executor's own commit.
 
 Agent token sync (AI-565, ADR-0212) is on when `AGENT_TOKEN_SYNC_INVOKER_EMAIL` is set (Terraform): every 30 minutes `POST /jobs/agent-token-sync` writes the Claude token in Secret Manager `claude-code-oauth-token` to each project repo's `CLAUDE_CODE_OAUTH_TOKEN` secrets. Setup: [`docs/runbooks/github-app.md`](docs/runbooks/github-app.md) §10, §11.
 

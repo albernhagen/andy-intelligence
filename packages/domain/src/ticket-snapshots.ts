@@ -43,6 +43,12 @@ interface Snapshot {
 
 export class TicketSnapshots {
   private readonly projects = new Map<string, Snapshot>();
+  /**
+   * Full reads under way, per project (AI-797): a page load or a burst of webhooks asks for the
+   * same project's tickets several times at once, and each started its own full read (66 of 95
+   * full reads in a day were such repeats, about 780 documents each). They share one now.
+   */
+  private readonly loading = new Map<string, Promise<Snapshot>>();
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -53,7 +59,10 @@ export class TicketSnapshots {
   async tickets(projectId: string, version: number): Promise<Ticket[]> {
     const snap = this.projects.get(projectId);
     if (!snap || this.now() - snap.loadedAt >= SNAPSHOT_FULL_READ_MS) {
-      return this.keep(projectId, await this.readAll(projectId, version)).sorted;
+      const loaded = await this.readAllOnce(projectId, version, snap ? "snapshot too old" : null);
+      // A shared read started for an older version may predate this caller's own write: read
+      // what changed since, as for any newer version (the snapshot is fresh now).
+      return loaded.version === version ? loaded.sorted : this.tickets(projectId, version);
     }
     // A new version, or a write that didn't bump it (outside the app): read what changed. The
     // second shows within the cache's max age, as ADR-0126 promises.
@@ -61,7 +70,7 @@ export class TicketSnapshots {
       // Read while empty (a new project before its first ticket): no newest change to read
       // since, so read in full; an empty date here threw "Invalid time value" on every poll.
       if (snap.newest === "")
-        return this.keep(projectId, await this.readAll(projectId, version)).sorted;
+        return (await this.readAllOnce(projectId, version, "snapshot empty")).sorted;
       const since = new Date(Date.parse(snap.newest) - SNAPSHOT_OVERLAP_MS).toISOString();
       const changed = await this.tracker.listTicketsChangedSince(projectId, since);
       for (const t of changed) snap.byId.set(t.id, t);
@@ -73,7 +82,18 @@ export class TicketSnapshots {
     return this.keep(projectId, snap).sorted;
   }
 
-  private async readAll(projectId: string, version: number): Promise<Snapshot> {
+  /** One full read per project at a time; callers that ask while it runs share its result. */
+  private readAllOnce(projectId: string, version: number, why: string | null): Promise<Snapshot> {
+    const running = this.loading.get(projectId);
+    if (running) return running;
+    const load = this.readAll(projectId, version, why)
+      .then((snap) => this.keep(projectId, snap))
+      .finally(() => this.loading.delete(projectId));
+    this.loading.set(projectId, load);
+    return load;
+  }
+
+  private async readAll(projectId: string, version: number, why: string | null): Promise<Snapshot> {
     const all = await this.tracker.listTickets(projectId);
     // AI-709: the costliest read there is, so the log says when and why it ran.
     console.log(
@@ -83,9 +103,7 @@ export class TicketSnapshots {
         component: "ticket-snapshots",
         projectId,
         tickets: all.length,
-        reason: this.projects.has(projectId)
-          ? "snapshot too old or empty"
-          : "first read on this instance, or dropped past the project cap",
+        reason: why ?? "first read on this instance, or dropped past the project cap",
       }),
     );
     const byId = new Map(all.map((t) => [t.id, t]));
@@ -155,4 +173,39 @@ export class ProjectTickets {
     }
     return this.snapshots.tickets(projectId, version);
   }
+}
+
+/**
+ * `tracker` with full ticket lists served from the shared snapshot (AI-813): about 20 readers
+ * (run reports, deploy checks, next actions, night launches, epic and plan checks...) listed every
+ * ticket of a project straight from Firestore, about 780 documents for AI, many times an hour.
+ * A full list (no filter, or only `archived: false`) now costs one version read plus the changes.
+ * A list filtered by stage, Up next, parent, milestone or attention stays a narrow Firestore
+ * query: those are the dispatch and sweep reads, cheap already, and they keep reading the store.
+ * Every caller gets its own array (the tickets are shared, read-only by contract). Other calls
+ * pass through.
+ */
+export function listFromSnapshots<T extends WorkTracker>(
+  tracker: T,
+  tickets: Pick<ProjectTickets, "list">,
+): T {
+  const listTickets = async (projectId: string, filter: TicketFilter = {}): Promise<Ticket[]> => {
+    if (!isFullList(filter)) return tracker.listTickets(projectId, filter);
+    const all = await tickets.list(projectId);
+    return filter.archived === false ? all.filter((t) => !t.archived) : [...all];
+  };
+  return new Proxy(tracker, {
+    get(t, prop, receiver) {
+      if (prop === "listTickets") return listTickets;
+      const value: unknown = Reflect.get(t, prop, receiver);
+      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(t) : value;
+    },
+  });
+}
+
+/** No filter but `archived: false` (a key set to undefined is no filter: callers spread fields). */
+export function isFullList(filter: TicketFilter): boolean {
+  return Object.entries(filter as Record<string, unknown>).every(
+    ([key, value]) => value === undefined || (key === "archived" && value === false),
+  );
 }

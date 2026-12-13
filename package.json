@@ -27,6 +27,7 @@
     "risks": "node scripts/risks.mjs",
     "adr": "node scripts/adr-index.mjs",
     "features": "node scripts/features.mjs",
+    "glossary": "node scripts/glossary.mjs",
     "reference": "pnpm --filter @andy/api -s reference",
     "lint": "node scripts/managed-parity.mjs && node scripts/gen-exports.mjs && pnpm --filter @andy/web -s gen:api && node scripts/eslint-split.mjs && knip && prettier --check .",
     "format": "prettier --write .",

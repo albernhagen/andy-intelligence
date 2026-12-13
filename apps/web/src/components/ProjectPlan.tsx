@@ -9,7 +9,9 @@ import { useAnswerPlanQuestion, useRedraftPlan } from "@/lib/setup-queries";
 import { unwrap, useApi } from "@/lib/api";
 import { kickAutoPlan } from "@/lib/auto-plan-kick";
 import { useLivePoll } from "@/lib/live";
+import { useMilestones } from "@/lib/queries";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
+import { WhyYou } from "@/components/inbox/WhyYou";
 
 /**
  * Project plans (AI-108, AI-65): a new project's milestones, proposed from the plan-project
@@ -146,10 +148,39 @@ export function ProjectPlansWaiting({ projectId }: { projectId?: string }) {
           <h3 className="text-sm font-medium">
             {w.key}: {w.name}: plan waiting for you
           </h3>
+          <WhyYou projectId={w.projectId} item={{ type: "plan" }} />
           <WaitingPlan projectId={w.projectId} plan={w.plan} />
         </article>
       ))}
     </section>
+  );
+}
+
+/**
+ * "Approve: create 3 epics" or, when the plan adopts existing milestones (AI-748), "Approve:
+ * create 2 epics, adopt 5 milestones", so the button says exactly what approval does.
+ */
+export function planApproveLabel(items: readonly { milestoneId?: string | undefined }[]): string {
+  const adopted = items.filter((m) => m.milestoneId).length;
+  const created = items.length - adopted;
+  const create = `create ${created} ${created === 1 ? "epic" : "epics"}`;
+  if (adopted === 0) return `Approve: ${create}`;
+  const adopt = `adopt ${adopted} existing ${adopted === 1 ? "milestone" : "milestones"}`;
+  return created === 0 ? `Approve: ${adopt}` : `Approve: ${create}, ${adopt}`;
+}
+
+/** AI-748: which existing milestone a planned item adopts; approval creates nothing for it. */
+function AdoptsLine({ projectId, milestoneId }: { projectId: string; milestoneId: string }) {
+  const milestones = useMilestones(projectId);
+  if (!milestones.data) return null;
+  const found = milestones.data.find((m) => m.id === milestoneId);
+  const kind = found?.status === "parked" ? "parked" : "existing";
+  return (
+    <span className="block text-xs text-muted-foreground">
+      {found
+        ? `Adopts ${kind} milestone ${found.name}: approval approves it and creates no new epic.`
+        : "Adopts a milestone that no longer exists: approval refuses it; reject the plan and submit it again."}
+    </span>
   );
 }
 
@@ -158,7 +189,7 @@ function WaitingPlan({ projectId, plan }: { projectId: string; plan: Plan }) {
   const api = useApi();
   const queryClient = useQueryClient();
   const approving = plan.status === "approving";
-  const total = plan.proposal.milestones.length;
+  const created = plan.proposal.milestones.filter((m) => !m.milestoneId).length;
   const decide = useMutation({
     mutationFn: async (body: { decision: "approved" } | { decision: "rejected"; reason: string }) =>
       unwrap(
@@ -181,6 +212,7 @@ function WaitingPlan({ projectId, plan }: { projectId: string; plan: Plan }) {
           <li key={i}>
             <span className="font-medium">{m.title}</span>:{" "}
             <InlineMarkdown>{m.goal}</InlineMarkdown>
+            {m.milestoneId && <AdoptsLine projectId={projectId} milestoneId={m.milestoneId} />}
             <span className="block text-xs text-muted-foreground">
               Done when: {m.doneWhen.join("; ")}
             </span>
@@ -204,8 +236,8 @@ function WaitingPlan({ projectId, plan }: { projectId: string; plan: Plan }) {
           onClick={() => decide.mutate({ decision: "approved" })}
         >
           {approving
-            ? `Finish approval: ${plan.epicIds.length} of ${total} epics created`
-            : `Approve: create ${total} epics`}
+            ? `Finish approval: ${plan.epicIds.length} of ${created} epics created`
+            : planApproveLabel(plan.proposal.milestones)}
         </Button>
         {!approving && (
           <RejectControls

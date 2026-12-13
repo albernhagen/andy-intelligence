@@ -134,7 +134,7 @@ describe("milestone on the board's epic groups (AI-311)", () => {
 describe("milestone status on the roadmap (AI-311)", () => {
   it("GivenAnOpenRoadmapRow_WhenTheOwnerParksTheMilestone_ThenTheRowShowsParked", async () => {
     const { harness } = await seeded();
-    await harness.router.navigate({ to: "/p/ai/roadmap" });
+    await harness.router.navigate({ to: "/p/ai/board/plan" });
 
     // AI-378, AI-621: the status menu sits in the row itself.
     await harness.user.click(

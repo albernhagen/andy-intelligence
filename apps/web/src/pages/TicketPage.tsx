@@ -1,7 +1,8 @@
 import { RefineChat, refineChatApplies } from "@/components/RefineChat";
 import { TicketKey } from "@/components/TicketKey";
 import { TicketWorkflow } from "@/components/TicketWorkflow";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { PostDeployCriteria } from "@/components/tickets/PostDeployCriteria";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -37,7 +38,6 @@ import { WorkerControl } from "@/components/WorkerControls";
 import { EXECUTOR_LABELS, ExecutorControl } from "@/components/ExecutorControls";
 import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
-import { useOpenReviews } from "@/components/MilestoneReview";
 import { NeedsYouWhy, TICKET_FIELDS_ID } from "@/components/NeedsYouWhy";
 import { MoveControls } from "@/components/MoveControls";
 import { QuestionCard } from "@/components/QuestionCard";
@@ -272,8 +272,6 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
   const executor = useExecutor(path).data?.next;
   const inFlight = useInFlight(ticket.projectId).data;
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
-  // AI-483: a finished milestone's review not marked done holds later ones too.
-  const openReviews = useOpenReviews(ticket.projectId, project?.milestonesInOrder ?? false).data;
   // AI-549: what its open PR waits on, the board card's words.
   const inReview = ticket.stage === "ready_for_review";
   const prWait = usePrWaits(ticket.projectId, inReview).data?.waits.find(
@@ -292,14 +290,8 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
       // Dispatch's own rule (AI-306), once both lists are in; the API holds the same tickets.
       milestoneHold:
         // AI-482: the project too, so milestones in order never shows a hold too few.
-        loadedTickets && milestones && project && (!project.milestonesInOrder || openReviews)
-          ? listedMilestoneHold(
-              ticket,
-              loadedTickets,
-              milestones,
-              project.milestonesInOrder,
-              openReviews ?? [],
-            )
+        loadedTickets && milestones && project
+          ? listedMilestoneHold(ticket, loadedTickets, milestones, project.milestonesInOrder)
           : null,
       prWait: inReview ? (prWait ?? null) : null,
       // AI-725: auto-build's size limit, only while auto-build is on.
@@ -333,13 +325,16 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
 
 /**
  * Led by the decision (AI-336): the next move, open questions and the PR first; then the title.
- * An epic then shows its outcome, breakdown (AI-383), tickets, milestone and night plan before
+ * An epic then shows its outcome, breakdown (AI-383), tickets and milestone before
  * its fields; a breakdown waiting for Andy goes above the outcome (AI-534).
  */
 function Story({ ticket: t }: { ticket: Ticket }) {
   const title = useTicketSave(t, "Title");
   const body = useTicketSave(t, "Description");
   const isEpic = t.type === "epic";
+  // ADR-0270: what the post-deploy check looks at, only where the project deploys.
+  const deploys =
+    (useProjects().data?.find((p) => p.id === t.projectId)?.deployKind ?? "none") !== "none";
   const breakdown = useEpicBreakdown(pathOf(t), isEpic && t.parentId === null).data?.breakdown;
   const breakdownWaits = breakdown?.status === "proposed" || breakdown?.status === "approving";
   return (
@@ -405,7 +400,14 @@ function Story({ ticket: t }: { ticket: Ticket }) {
             pending={body.pending}
             error={body.error}
           />
-          <ListFields ticket={t} />
+          <ListFields
+            ticket={t}
+            afterCriteria={
+              !isEpic && deploys && t.acceptanceCriteria.length > 0 ? (
+                <PostDeployCriteria ticket={t} />
+              ) : null
+            }
+          />
         </div>
         <Rail ticket={t} />
       </div>
@@ -479,7 +481,7 @@ function listLabel(t: Ticket, field: ListKey): string {
  * row, so a bare ticket doesn't show four headings of nothing. Picking one opens it, focused;
  * a field shown once stays for this ticket, even if its last item is removed.
  */
-function ListFields({ ticket: t }: { ticket: Ticket }) {
+function ListFields({ ticket: t, afterCriteria }: { ticket: Ticket; afterCriteria?: ReactNode }) {
   const [opened, setOpened] = useState<{ keys: ListKey[]; focus: ListKey | null }>(() => ({
     keys: LIST_KEYS.filter((f) => t[f].length > 0),
     focus: null,
@@ -489,13 +491,11 @@ function ListFields({ ticket: t }: { ticket: Ticket }) {
   return (
     <>
       {shown.map((f) => (
-        <ListField
-          key={f}
-          ticket={t}
-          field={f}
-          label={listLabel(t, f)}
-          autoFocus={opened.focus === f}
-        />
+        <Fragment key={f}>
+          <ListField ticket={t} field={f} label={listLabel(t, f)} autoFocus={opened.focus === f} />
+          {/* ADR-0270: which of the criteria the post-deploy check looks at, right under them. */}
+          {f === "acceptanceCriteria" && afterCriteria}
+        </Fragment>
       ))}
       {folded.length > 0 && (
         <div className="w-44">

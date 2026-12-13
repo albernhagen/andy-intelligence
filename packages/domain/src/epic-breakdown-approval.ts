@@ -1,11 +1,14 @@
 import {
   WorkTrackerError,
   type EpicBreakdown,
+  type EpicBreakdownProposal,
+  type EventActor,
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
 import type { MilestoneService } from "./milestone-service";
+import { AUTOPILOT_ACTOR } from "./permissions";
 import type { TicketService } from "./tickets";
 
 /**
@@ -194,4 +197,111 @@ export async function createSplitEpics(
     await record(made.map((t) => t.id));
   }
   return made;
+}
+
+/** A drafted question as asked on the epic: required ones are urgent (AI-481). */
+export const toQuestion = (q: EpicBreakdownProposal["questions"][number]) => ({
+  text: q.question,
+  options: q.options.map((o) => o.label),
+  suggestedAnswer: q.recommendation.answer,
+  urgency: q.required ? ("high" as const) : ("low" as const),
+  context: q.context,
+  choices: q.options,
+  recommendation: q.recommendation,
+});
+
+/** Stages a created ticket may be in for Undo to take it back: nothing has built it. */
+export const UNSTARTED: readonly Ticket["stage"][] = ["backlog", "ready", "cancelled"];
+
+export interface UndoApprovalDeps {
+  tracker: Pick<WorkTracker, "getTicket" | "getQuestion" | "askQuestions">;
+  tickets: Pick<TicketService, "cancel" | "archive">;
+}
+
+/**
+ * Undo of an approval Autopilot made (AI-720): cancels and archives the tickets it created, then
+ * returns the breakdown as it waited before (`proposed`), its questions the approval withdrew
+ * asked again in their place. Refused, with nothing changed, when Autopilot didn't approve it, an
+ * approval is running, it created split epics, or any created ticket started building (In
+ * progress or later): Andy cancels those himself. The caller writes the result.
+ */
+export async function undoApproval(
+  deps: UndoApprovalDeps,
+  epic: Ticket,
+  stored: EpicBreakdown | null,
+  actor: EventActor,
+  now: Date,
+): Promise<EpicBreakdown> {
+  const ours =
+    stored &&
+    (stored.status === "approved" || stored.status === "approving") &&
+    stored.decidedBy === AUTOPILOT_ACTOR;
+  if (!stored || !ours) {
+    throw new DomainError("not_acceptable", `${epic.key}'s breakdown isn't one Autopilot approved`);
+  }
+  if (stored.approvalLeaseUntil && Date.parse(stored.approvalLeaseUntil) > now.getTime()) {
+    throw new DomainError(
+      "not_acceptable",
+      `an approval of ${epic.key}'s breakdown is running: try again in a few minutes`,
+    );
+  }
+  if (stored.splitEpicIds.length > 0) {
+    throw new DomainError("not_acceptable", `${epic.key}'s approval created split epics`);
+  }
+  const made: Ticket[] = [];
+  for (const id of stored.ticketIds) {
+    const t = await deps.tracker.getTicket(epic.projectId, id);
+    if (t) made.push(t);
+  }
+  const started = made.filter((t) => !UNSTARTED.includes(t.stage));
+  if (started.length > 0) {
+    throw new DomainError(
+      "not_acceptable",
+      `${started.map((t) => t.key).join(", ")} started building since the approval: cancel ${started.length === 1 ? "it" : "them"} yourself, or leave the approval`,
+    );
+  }
+  const reason = `Undo of Autopilot's approval of ${epic.key}'s breakdown`;
+  for (const t of made) {
+    if (t.stage !== "cancelled") await deps.tickets.cancel(epic.projectId, t.id, actor, reason);
+    if (!t.archived) await deps.tickets.archive(epic.projectId, t.id, true, actor);
+  }
+  return {
+    ...stored,
+    status: "proposed",
+    decidedBy: null,
+    decidedAt: null,
+    ticketIds: [],
+    approvalLeaseUntil: null,
+    splitKept: null,
+    splitEpicIds: [],
+    questionIds: await reaskWithdrawn(deps, epic, stored, actor),
+  };
+}
+
+/** The draft's question ids with each one the approval withdrew asked again (same order). */
+async function reaskWithdrawn(
+  deps: UndoApprovalDeps,
+  epic: Ticket,
+  stored: EpicBreakdown,
+  actor: EventActor,
+): Promise<string[]> {
+  const ids = [...stored.questionIds];
+  const again: { at: number; drafted: EpicBreakdownProposal["questions"][number] }[] = [];
+  for (const [at, id] of ids.entries()) {
+    const q = await deps.tracker.getQuestion(id);
+    const drafted = stored.proposal.questions[at];
+    if (q?.status === "withdrawn" && drafted) again.push({ at, drafted });
+  }
+  if (again.length === 0) return ids;
+  const asked = await deps.tracker.askQuestions(
+    epic.projectId,
+    epic.id,
+    again.map((a) => toQuestion(a.drafted)),
+    actor,
+  );
+  for (const [n, a] of again.entries()) {
+    const q = asked[n];
+    if (q) ids[a.at] = q.id;
+  }
+  return ids;
 }

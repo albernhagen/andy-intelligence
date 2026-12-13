@@ -15,7 +15,7 @@ import type {
   DeployKind,
   EnvironmentPolicy,
   ExecutorKind,
-  PlanApproval,
+  ProjectAutonomy,
   Run,
   Size,
   Stage,
@@ -64,36 +64,6 @@ export function useWhatsNew(projectId: string, days: number, epic: string | null
       );
     },
   });
-}
-
-export function useDigest(projectId: string, hours: number) {
-  const api = useApi();
-  return useQuery({
-    queryKey: ["digest", projectId, hours],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/digest", {
-          params: { path: { projectId }, query: { hours } },
-        }),
-      ),
-    // AI-323: while the day's summary is being written, look again every 30 s.
-    refetchInterval: (query) =>
-      query.state.data?.summary?.state === "writing" ? DIGEST_SUMMARY_POLL_MS : false,
-  });
-}
-
-export const DIGEST_SUMMARY_POLL_MS = 30_000;
-
-/** Andy's one retry of a failed digest summary (AI-323). */
-export function useRetryDigestSummary(projectId: string) {
-  const api = useApi();
-  return useWrite(async () =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/digest/summary/retry", {
-        params: { path: { projectId } },
-      }),
-    ),
-  );
 }
 
 /**
@@ -661,7 +631,7 @@ export function useRouting(projectId?: string) {
   });
 }
 
-type RoutingSaveBody = Pick<RoutingConfig, "providers" | "tiers" | "steps"> & {
+type RoutingSaveBody = Pick<RoutingConfig, "providers" | "tiers" | "groups"> & {
   ifUpdatedAt: string | null;
   reason?: string;
 };
@@ -761,7 +731,6 @@ export function useUpdateProject(projectId: string) {
       dailyQuestionCap?: number;
       autoBuild?: boolean;
       buildEnabled?: boolean;
-      planApproval?: PlanApproval;
       autoMerge?: AutoMerge;
       mergeMode?: MergeMode;
       runsAtOnce?: number;
@@ -778,6 +747,22 @@ export function useUpdateProject(projectId: string) {
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),
       ),
+  );
+}
+
+/**
+ * Autonomy (AI-776, ADR-0277): puts the project on a level, every switch it covers in one
+ * settings change. Same service as MCP `set_setting` `autonomy`, which may only tighten merge mode.
+ */
+export function useSetAutonomy(projectId: string) {
+  const api = useApi();
+  return useWrite(async (level: ProjectAutonomy) =>
+    unwrap(
+      await api.PUT("/api/projects/{projectId}/autonomy", {
+        params: { path: { projectId } },
+        body: { level },
+      }),
+    ),
   );
 }
 
@@ -824,6 +809,7 @@ export type TicketPatch = Partial<
     blockedBy: string[];
     outcome: string | null;
     needsCheck: boolean;
+    postDeployCriteria: string[];
   }
 > & {
   ifUpdatedAt: string;
@@ -1043,34 +1029,13 @@ export function useStartIdeate(projectId: string) {
 
 export function useStartRun(path: TicketPath) {
   const api = useApi();
-  return useWrite(async (body: { step: "refine" | "plan" | "build" }) =>
+  return useWrite(async (body: { step: "refine" | "build" }) =>
     unwrap(
       await api.POST("/api/projects/{projectId}/tickets/{ticketId}/runs", {
         params: { path },
         body,
       }),
     ),
-  );
-}
-
-/** Andy's decision on a plan run (ADR-0050); approving starts the build when it can. */
-export function useDecidePlan(path: TicketPath) {
-  const api = useApi();
-  return useWrite(
-    async ({
-      runId,
-      ...body
-    }: {
-      runId: string;
-      decision: "approved" | "rejected";
-      reason?: string;
-    }) =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/runs/{runId}/plan-decision", {
-          params: { path: { ...path, runId } },
-          body,
-        }),
-      ),
   );
 }
 
@@ -1180,10 +1145,11 @@ export function useSettingsChanges(projectId: string) {
 }
 
 /** A project's Autopilot (AI-717): its switch, the last day's count and its log, newest first. */
-export function useAutopilot(projectId: string) {
+export function useAutopilot(projectId: string, enabled = true) {
   const api = useApi();
   return useQuery({
     ...useLivePoll("slow"),
+    enabled,
     queryKey: ["autopilot", projectId],
     queryFn: async () =>
       unwrap(

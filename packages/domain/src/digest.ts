@@ -15,6 +15,8 @@ import {
   type QuotaClear,
   type QuotaReading,
   type QuotaStore,
+  type AutopilotAction,
+  type AutopilotLog,
   type Run,
   type RunStore,
   type Ticket,
@@ -38,6 +40,7 @@ import { openBlockerKeys, runLabel, syncWaiting, ticketStatusLine } from "./stat
 import { resolveWorker } from "./worker";
 import { epicOf, withEpicOverrides } from "./overrides";
 import type { MergeHold, MergeHoldReader } from "./merge-holds";
+import { autopilotDigest, autopilotDigestLine } from "./autopilot-digest";
 
 /**
  * The daily digest (AI-70, ADR-0081): what Andy reads when he comes back. Exceptions first, then
@@ -51,7 +54,7 @@ export interface DigestWindow {
 }
 
 export interface DigestData {
-  project: Pick<Project, "key" | "paused" | "runsAtOnce" | "lastDispatch" | "defaultWorker">;
+  project: Pick<Project, "id" | "key" | "paused" | "runsAtOnce" | "lastDispatch" | "defaultWorker">;
   /** Every ticket in the project. */
   tickets: readonly Ticket[];
   /** Open questions per ticket id. */
@@ -81,6 +84,8 @@ export interface DigestData {
     milestoneHolds: ReadonlyMap<string, string>;
     facts: DispatchFacts;
   };
+  /** AI-721: the project's Autopilot log (oldest first); absent: none read. */
+  autopilot?: readonly AutopilotAction[];
   /** A read cap was reached (`MAX_DIGEST_TICKET_READS` tickets or `MAX_DIGEST_RUNS` runs). */
   truncated: boolean;
   now: Date;
@@ -141,9 +146,11 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
   const readyForReview = live ? inReview(data) : [];
   const totals = totalsOf(data.endedRuns, merged.length);
   const handover = live && data.handover ? handoverOf(data, data.handover) : null;
+  const autopilot = autopilotDigest(data.project.id, data.autopilot ?? [], window);
 
   const quiet =
     exceptions.length === 0 &&
+    autopilot.length === 0 &&
     merged.length === 0 &&
     inFlight.length === 0 &&
     readyForReview.length === 0 &&
@@ -160,6 +167,7 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
     truncated: data.truncated,
     summary: null,
     handover,
+    autopilot,
   };
   return { ...digest, text: renderDigestText(digest, live) };
 }
@@ -542,6 +550,8 @@ export function renderDigestText(d: Omit<Digest, "text">, live: boolean): string
     "Exceptions",
     d.exceptions.map((e) => `${who(e)} · ${e.reason}`),
   );
+  // AI-721: what Autopilot chose for Andy, each undoable in Settings → Automation.
+  section("Autopilot", d.autopilot.map(autopilotDigestLine));
   section(
     "Merged",
     d.merged.map((m) => {
@@ -621,6 +631,8 @@ export class DigestReader {
     private readonly dispatch: Pick<DispatchFactsReader, "facts"> | null = null,
     /** AI-385: milestones, for why a Ready ticket waits (ADR-0131); null holds those with one. */
     private readonly milestones: MilestoneReader | null = null,
+    /** AI-721: the Autopilot log, for its choices in the window; null: none shown. */
+    private readonly autopilot: Pick<AutopilotLog, "get"> | null = null,
   ) {}
 
   async digest(projectId: string, window: DigestWindow): Promise<Digest> {
@@ -634,7 +646,7 @@ export class DigestReader {
     if (!project) throw notFound("project", projectId);
     const from = window.from.toISOString();
     const to = window.to.toISOString();
-    const [tickets, questions, activeRuns, ended, quota, quotaClears, mergeHolds] =
+    const [tickets, questions, activeRuns, ended, quota, quotaClears, mergeHolds, autopilot] =
       await Promise.all([
         this.tickets.list(projectId),
         this.tracker.listQuestions({ projectId, status: "open" }),
@@ -645,6 +657,7 @@ export class DigestReader {
           ? this.quota.clearsSince("claude-sub", from, MAX_DIGEST_QUOTA_CLEARS)
           : Promise.resolve([]),
         this.holds ? this.holds.forRepos(project.repos) : Promise.resolve([]),
+        this.autopilotActions(projectId),
       ]);
 
     const openQuestions = new Map<string, number>();
@@ -690,10 +703,30 @@ export class DigestReader {
       quota,
       quotaClears,
       mergeHolds,
+      autopilot,
       ...(handoverData ? { handover: handoverData } : {}),
       truncated: toRead.length > read.length || !ended.complete,
       now,
     });
+  }
+
+  /** The project's Autopilot log (one read); an unreadable log leaves the section out. */
+  private async autopilotActions(projectId: string): Promise<readonly AutopilotAction[]> {
+    if (!this.autopilot) return [];
+    try {
+      return (await this.autopilot.get(projectId))?.actions ?? [];
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "digest: autopilot log unreadable",
+          component: "digest",
+          projectId,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return [];
+    }
   }
 
   /** The handover is gathered only for a window that reaches now, when dispatch is wired. */

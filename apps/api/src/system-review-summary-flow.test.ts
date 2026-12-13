@@ -1,7 +1,6 @@
 import {
   DEFAULT_ROUTING,
   InMemoryChatModel,
-  InMemoryMilestoneReviewStore,
   InMemoryMilestoneStore,
   InMemoryOAuthGrantStore,
   InMemoryRoutingConfigStore,
@@ -67,7 +66,6 @@ async function setup(opts: { chatOn?: boolean } = {}) {
     {
       mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
       milestones: new InMemoryMilestoneStore(),
-      milestoneReviews: new InMemoryMilestoneReviewStore(),
       systemReviews,
       systemReviewSummaries: summaries,
       spendLedger: new InMemorySpendLedger(),

@@ -25,8 +25,6 @@ const PLATFORM_FILES = [
   "platform/executor/profile.json",
   "platform/procedures/refine.md",
   "platform/procedures/refine.schema.json",
-  "platform/procedures/plan.md",
-  "platform/procedures/plan.schema.json",
   "scripts/executor-publish.mjs",
   "platform/procedures/build.md",
   "platform/procedures/build.schema.json",
@@ -64,6 +62,21 @@ export function makeRemote(remotes: string, repo: string, files: Record<string, 
   gitIn(src, ["commit", "--quiet", "-m", "init"]);
   mkdirSync(dirname(join(remotes, repo)), { recursive: true });
   gitIn(src, ["clone", "--bare", "--quiet", src, join(remotes, `${repo}.git`)]);
+}
+
+/** Adds a commit of `files` on top of `repo`'s default branch; returns the commit it replaced. */
+export function addCommit(remotes: Remotes, repo: string, files: Record<string, string>): string {
+  const bare = join(remotes.gitBase.replace(/^file:\/\//, ""), `${repo}.git`);
+  // --git-dir, not the folder: the build sandbox sets safe.bareRepository=explicit (AI-785).
+  const before = execFileSync("git", ["--git-dir", bare, "rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).trim();
+  const src = mkdtempSync(join(tmpdir(), "lr-src-"));
+  gitIn(src, ["clone", "--quiet", bare, "."]);
+  for (const [path, content] of Object.entries(files)) writeFileSync(join(src, path), content);
+  gitIn(src, ["commit", "--quiet", "-am", "next"]);
+  gitIn(src, ["push", "--quiet", "origin", "HEAD:main"]);
+  return before;
 }
 
 export interface StubConfig {

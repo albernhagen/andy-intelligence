@@ -182,10 +182,14 @@ describe("global spend caps MCP tools (AI-276)", () => {
   it("GivenStoredCaps_WhenSetGlobalSpendCapsGivesOneCap_ThenTheOthersStayAndItIsLogged", async () => {
     const { mcp } = await setup();
     const caller = await mcp();
-    await caller("set_global_spend_caps", { perTaskMicroUsd: 1_000_000 });
-    const { isError, data } = await caller("set_global_spend_caps", {
-      dailyMicroUsd: 3_000_000,
+    await caller("set_setting", {
+      setting: "globalSpendCaps",
+      value: { perTaskMicroUsd: 1_000_000 },
+    });
+    const { isError, data } = await caller("set_setting", {
       reason: "tighter",
+      setting: "globalSpendCaps",
+      value: { dailyMicroUsd: 3_000_000 },
     });
     expect(isError).toBe(false);
     expect(data).toMatchObject({
@@ -201,7 +205,10 @@ describe("global spend caps MCP tools (AI-276)", () => {
   it("GivenAChange_WhenRevertSpendCapChangeIsCalled_ThenTheCapIsBack", async () => {
     const { mcp, call } = await setup();
     const caller = await mcp();
-    await caller("set_global_spend_caps", { dailyMicroUsd: 3_000_000 });
+    await caller("set_setting", {
+      setting: "globalSpendCaps",
+      value: { dailyMicroUsd: 3_000_000 },
+    });
     const { data: log } = await caller("list_spend_cap_changes");
     const { isError } = await caller("revert_spend_cap_change", { change: log.changes[0].id });
     expect(isError).toBe(false);

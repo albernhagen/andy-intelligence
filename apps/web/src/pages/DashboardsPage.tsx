@@ -15,6 +15,7 @@ import { CappedChatTurns, ChartCard } from "@/components/DashboardCards";
 import { DoraPanel } from "@/components/DoraPanel";
 import { SpendPanel } from "@/components/spend/SpendPanel";
 import { PageHeader } from "@/components/PageHeader";
+import { ViewTabs } from "@/components/ViewTabs";
 import { CardsSkeleton } from "@/components/PageSkeleton";
 import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
@@ -102,7 +103,8 @@ export function DashboardsPage() {
 
   return (
     <section className="space-y-4">
-      <PageHeader title="Dashboards">
+      <PageHeader title="Insights">
+        <ViewTabs under="insights" />
         <Segmented
           label="Weeks"
           value={weeks}
@@ -581,7 +583,7 @@ function ProjectBreakdown({ projects }: { projects: ProjectDashboard[] }) {
                 <tr key={p.projectId} className="h-8 border-t border-border tabular-nums">
                   <td>
                     <Link
-                      to="/p/$projectId/dashboards"
+                      to="/p/$projectId/insights/metrics"
                       params={{ projectId: p.projectId }}
                       className="underline-offset-2 hover:underline"
                     >

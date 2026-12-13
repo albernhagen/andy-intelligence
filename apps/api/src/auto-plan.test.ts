@@ -89,7 +89,7 @@ describe("auto-plan over REST and MCP (AI-546)", () => {
     const { t, mcp, sweep } = await setup({ autoPlan: false });
     expect((await sweep()).json.skipped).toBe("off");
 
-    const set = await mcp("set_auto_plan", { project: "TRL", enabled: true });
+    const set = await mcp("set_setting", { project: "TRL", setting: "autoPlan", value: true });
     expect(set.isError).toBe(false);
     expect(set.text).toContain('"autoPlan": true');
     const settings = await mcp("get_project_settings", { project: "TRL" });

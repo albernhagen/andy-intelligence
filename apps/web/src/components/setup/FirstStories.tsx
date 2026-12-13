@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { autoPlanHold, autoPlannedProjectIds, waitingEpicsToBreakDown } from "@andy/domain";
 import { AUTO_PLAN_LIMITS } from "@andy/contracts";
+import { WhyYou } from "@/components/inbox/WhyYou";
 import { useProjects } from "@/lib/queries";
 import { useRoadmap } from "@/lib/roadmap";
 
@@ -47,7 +48,7 @@ export function AutoPlanHolds({ projectId }: { projectId?: string }) {
         {shown.map((h) => (
           <li key={h.projectId}>
             <Link
-              to="/p/$projectId/roadmap"
+              to="/p/$projectId/board/plan"
               params={{ projectId: h.projectId }}
               data-nav-item
               data-nav-open
@@ -104,6 +105,7 @@ export function EpicsToBreakDown({
               <span className="text-xs text-muted-foreground">
                 No tickets yet in {e.milestoneName}: open it and press Draft tickets
               </span>
+              <WhyYou projectId={e.projectId} item={{ type: "epic_to_break_down" }} />
             </Link>
           </li>
         ))}

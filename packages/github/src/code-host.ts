@@ -10,6 +10,7 @@ import {
   type RepoSettingMethod,
   BaselineProposal,
   ChangedFile,
+  DocsCommit,
   FileProposal,
   CheckAnnotation,
   HeadCheck,
@@ -19,6 +20,7 @@ import {
   RANGE_COMMITS_MAX,
   RangeCommit,
   type CommitRange,
+  OpenPullRequest,
   ProposedPullRequest,
   Repo,
   RepoName,
@@ -31,8 +33,9 @@ import {
   type UpdateBranchResult,
   type CodeHost,
   type Listing,
-  EPIC_BRANCH_PATTERN,
   RELEASE_TAG_PATTERN,
+  REVIEW_BOT_LOGIN,
+  REVIEW_COMMENT_PAGES,
   type ReleaseTagResult,
   descriptionFirstLine,
   DependencyAlertSeverity,
@@ -249,6 +252,11 @@ export const OPEN_PR_PAGES = 5;
 
 /** Open dependency alerts read per repo: one page (AI-498, ADR-0028). */
 const ALERTS_PER_PAGE = 100;
+
+/** Whether a PR's head repo is its base repo (a fork's isn't; a deleted fork has none). */
+function sameRepo(head: { full_name: string } | null | undefined, base: string): boolean {
+  return head?.full_name === base;
+}
 
 export class GitHubCodeHost implements CodeHost {
   private readonly octokit: Octokit;
@@ -579,6 +587,7 @@ export class GitHubCodeHost implements CodeHost {
             sourceId: c.app ? String(c.app.id) : null,
             id: c.id,
             url: c.html_url?.startsWith("https://") ? c.html_url : undefined,
+            ...(c.completed_at ? { completedAt: new Date(c.completed_at).toISOString() } : {}),
           }),
         );
       }
@@ -662,6 +671,35 @@ export class GitHubCodeHost implements CodeHost {
       if (status === 403 || status === 404 || status === 409 || status === 422) return false;
       throw err;
     }
+  }
+
+  async reviewComment(
+    fullName: string,
+    number: number,
+    marker: string,
+    maxChars: number,
+  ): Promise<string | null> {
+    const client = await this.repoClient(fullName);
+    if (!client || marker === "") return null;
+    // Oldest first; a review's sticky comment is usually early, but a later one wins.
+    let found: string | null = null;
+    for (let page = 1; page <= REVIEW_COMMENT_PAGES; page++) {
+      const res = await this.notFoundAsNull(() =>
+        client.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+          ...client.repo,
+          issue_number: number,
+          per_page: PER_PAGE,
+          page,
+        }),
+      );
+      if (!res) return null;
+      for (const c of res.data) {
+        const body = c.body ?? "";
+        if (c.user?.login === REVIEW_BOT_LOGIN && body.startsWith(marker)) found = body;
+      }
+      if (res.data.length < PER_PAGE) break;
+    }
+    return found === null ? null : found.slice(-maxChars);
   }
 
   async listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]> {
@@ -899,30 +937,6 @@ export class GitHubCodeHost implements CodeHost {
   }
 
   /**
-   * Creates an `epic/<KEY>` branch at `sha` (AI-122): the App's only branch write outside a
-   * build's own repo token, and only for that pattern. "exists" when GitHub says it already is.
-   */
-  async createBranch(fullName: string, branch: string, sha: string): Promise<"created" | "exists"> {
-    if (!EPIC_BRANCH_PATTERN.test(branch)) throw new Error("only epic/<KEY> branches are created");
-    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("unexpected commit sha");
-    const client = await this.repoClient(fullName);
-    if (!client) throw new Error(`the App isn't installed on ${fullName}`);
-    try {
-      await client.octokit.request("POST /repos/{owner}/{repo}/git/refs", {
-        ...client.repo,
-        ref: `refs/heads/${branch}`,
-        sha,
-      });
-      return "created";
-    } catch (err) {
-      // GitHub answers 422 "Reference already exists" for a branch that is there.
-      const { status, message } = err as { status?: number; message?: string };
-      if (status === 422 && /already exists/i.test(message ?? "")) return "exists";
-      throw err;
-    }
-  }
-
-  /**
    * Creates the release tag `tag` at `sha` (AI-416, ADR-0168): a lightweight `refs/tags/vX.Y.Z`
    * ref. The source repo's `create-release-tags` ruleset lets the App create one; moving or
    * deleting a tag stays admin-only. "exists" when GitHub says the ref is already there.
@@ -973,49 +987,6 @@ export class GitHubCodeHost implements CodeHost {
       : null;
   }
 
-  /**
-   * Opens the morning PR from an `epic/<KEY>` branch into the default branch (AI-124): the
-   * App's only PR it opens from a branch it didn't just create, and only for that pattern.
-   * "exists" when GitHub says an open PR for that head and base is already there.
-   */
-  async openEpicPullRequest(
-    fullName: string,
-    pr: { head: string; base: string; title: string; body: string },
-  ): Promise<{ number: number; url: string } | "exists"> {
-    if (!EPIC_BRANCH_PATTERN.test(pr.head)) throw new Error("only epic/<KEY> heads are opened");
-    if (!SAFE_BRANCH.test(pr.base)) throw new Error("unexpected branch name");
-    const client = await this.repoClient(fullName);
-    if (!client) throw new Error(`the App isn't installed on ${fullName}`);
-    try {
-      const { data } = await client.octokit.request("POST /repos/{owner}/{repo}/pulls", {
-        ...client.repo,
-        head: pr.head,
-        base: pr.base,
-        title: pr.title.slice(0, 256),
-        body: pr.body.slice(0, 60_000),
-      });
-      return { number: data.number, url: data.html_url };
-    } catch (err) {
-      // GitHub answers 422 "A pull request already exists for …" for a duplicate head and base.
-      const { status, message } = err as { status?: number; message?: string };
-      if (status === 422 && /already exists/i.test(message ?? "")) return "exists";
-      throw err;
-    }
-  }
-
-  /** Deletes an `epic/<KEY>` branch (AI-124); a branch that is already gone is fine. */
-  async deleteEpicBranch(fullName: string, branch: string): Promise<void> {
-    if (!EPIC_BRANCH_PATTERN.test(branch)) throw new Error("only epic/<KEY> branches are deleted");
-    const client = await this.repoClient(fullName);
-    if (!client) throw new Error(`the App isn't installed on ${fullName}`);
-    await this.notFoundAsNull(() =>
-      client.octokit.request("DELETE /repos/{owner}/{repo}/git/refs/heads/{branch}", {
-        ...client.repo,
-        branch,
-      }),
-    );
-  }
-
   async listOpenPullRequests(
     fullName: string,
     headPrefix: string,
@@ -1026,14 +997,7 @@ export class GitHubCodeHost implements CodeHost {
     // that hides older ones, which the port's doc states.
     const found: ProposedPullRequest[] = [];
     for (let page = 1; page <= OPEN_PR_PAGES; page++) {
-      const { data } = await client.octokit.request("GET /repos/{owner}/{repo}/pulls", {
-        ...client.repo,
-        state: "open",
-        sort: "created",
-        direction: "desc",
-        per_page: 100,
-        page,
-      });
+      const data = await this.openPullsPage(client, page);
       for (const pr of data) {
         if (
           pr.head.repo?.full_name === pr.base.repo.full_name &&
@@ -1048,6 +1012,49 @@ export class GitHubCodeHost implements CodeHost {
       if (data.length < 100) break;
     }
     return found;
+  }
+
+  /** One page of 100 open PRs, newest first. */
+  private async openPullsPage(client: RepoClient, page: number) {
+    const { data } = await client.octokit.request("GET /repos/{owner}/{repo}/pulls", {
+      ...client.repo,
+      state: "open",
+      sort: "created",
+      direction: "desc",
+      per_page: 100,
+      page,
+    });
+    return data;
+  }
+
+  async listOpenPullRequestSummaries(fullName: string): Promise<Listing<OpenPullRequest> | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    // One page (AI-730, ADR-0028): the 100 newest open PRs; older ones wait for a quieter repo.
+    const data = await this.openPullsPage(client, 1);
+    const app = `${this.credentials.slug}[bot]`.toLowerCase();
+    const items: OpenPullRequest[] = [];
+    for (const pr of data) {
+      const user = pr.user;
+      if (!user || pr.base.ref !== pr.base.repo.default_branch) continue;
+      const login = user.login;
+      const kind = login.toLowerCase() === app ? "app" : user.type === "Bot" ? "bot" : "user";
+      items.push(
+        OpenPullRequest.parse({
+          number: pr.number,
+          url: pr.html_url,
+          draft: pr.draft === true,
+          fromFork: !sameRepo(pr.head.repo, pr.base.repo.full_name),
+          headRef: pr.head.ref,
+          headSha: pr.head.sha,
+          bodyFirstLine: descriptionFirstLine(pr.body),
+          author: login.slice(0, 100),
+          authorKind: kind,
+          createdAt: new Date(pr.created_at).toISOString(),
+        }),
+      );
+    }
+    return { items, complete: data.length < 100 };
   }
 
   async closeProposal(
@@ -1095,6 +1102,46 @@ export class GitHubCodeHost implements CodeHost {
       });
     } catch {
       // The branch stays.
+    }
+    return true;
+  }
+
+  async commitDocs(fullName: string, commit: DocsCommit): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    const c = DocsCommit.parse(commit);
+    for (const file of c.files) {
+      // The file's blob sha on the branch when it exists: GitHub needs it to replace or delete.
+      const found = await this.notFoundAsNull(() =>
+        client.octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+          ...client.repo,
+          path: file.path,
+          ref: c.branch,
+        }),
+      );
+      const sha =
+        found && !Array.isArray(found.data) && found.data.type === "file"
+          ? found.data.sha
+          : undefined;
+      if (file.content === null) {
+        if (!sha) continue;
+        await client.octokit.request("DELETE /repos/{owner}/{repo}/contents/{path}", {
+          ...client.repo,
+          path: file.path,
+          message: c.message,
+          branch: c.branch,
+          sha,
+        });
+        continue;
+      }
+      await client.octokit.request("PUT /repos/{owner}/{repo}/contents/{path}", {
+        ...client.repo,
+        path: file.path,
+        message: c.message,
+        content: Buffer.from(file.content, "utf8").toString("base64"),
+        branch: c.branch,
+        ...(sha ? { sha } : {}),
+      });
     }
     return true;
   }

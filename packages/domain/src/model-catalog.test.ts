@@ -57,6 +57,7 @@ describe("refreshCatalog", () => {
     expect(catalog.models["claude-fable-5-3"]).toMatchObject({
       provisional: true,
       priceFrom: "claude-fable-5-2",
+      eval: null,
       price: DEFAULT_MODEL_CATALOG.models["claude-fable-5-2"]!.price,
     });
     // The old model keeps its price: a route pinned to it still costs out.
@@ -244,6 +245,26 @@ describe("ModelCatalogService", () => {
     expect(after.catalog.models["claude-fable-5-3"]).toMatchObject({ price, provisional: false });
     expect(provisionalModels(after.catalog)).toEqual([]);
     expect(await svc.changeLog()).toHaveLength(2);
+  });
+
+  it("GivenAMovedVersion_WhenItsEvalIsNoted_ThenOnlyThatModelCarriesIt_EvenAfterAConflictingSave", async () => {
+    const { svc, store } = make();
+    await svc.refresh([...listed, "claude-fable-5-3"]);
+    const put = store.put.bind(store);
+    let first = true;
+    store.put = async (...args) => {
+      if (first) {
+        first = false;
+        const { updatedAt, ...stored } = (await store.get())!;
+        await put(stored, updatedAt); // another save lands between read and write
+      }
+      return put(...args);
+    };
+    await svc.noteEval(["claude-fable-5-3", "claude-nope-1"], { runId: "r1", note: null });
+    const { catalog } = await svc.read();
+    expect(catalog.models["claude-fable-5-3"]?.eval).toEqual({ runId: "r1", note: null });
+    expect(catalog.models["claude-fable-5-2"]?.eval).toBeNull();
+    expect(catalog.models["claude-nope-1"]).toBeUndefined();
   });
 
   it("GivenAStaleStampOrUnknownModel_WhenConfirming_ThenRefused", async () => {

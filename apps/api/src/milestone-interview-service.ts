@@ -290,6 +290,10 @@ export class MilestoneInterviewService {
         milestoneName: milestone.name,
         open: open.length,
         requiredOpen: open.filter((q) => q.required).length,
+        // AI-758: what Autopilot's rule reads ("Why you").
+        draftedAt: stored.draft.draftedAt,
+        epics: stored.draft.proposal.epics.length,
+        answered: stored.draft.answers.length,
       });
     }
     return out;

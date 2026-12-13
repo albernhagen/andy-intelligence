@@ -4,13 +4,13 @@ import {
   DigestSettingsPatch,
   WorkTrackerError,
   type DependencyAlerts,
+  type DigestAutopilot,
   type EventActor,
   type SystemReviewAlert,
   type SystemReviewSummary,
   type WaitingEpicBreakdown,
   type WaitingMerge,
   type WaitingMilestoneInterview,
-  type WaitingMilestoneReview,
 } from "@andy/contracts";
 import {
   inboxCards,
@@ -49,7 +49,6 @@ export interface DigestSources {
   plans: () => Promise<readonly WaitingPlan[]>;
   breakdowns: () => Promise<readonly WaitingEpicBreakdown[]>;
   interviews: () => Promise<readonly WaitingMilestoneInterview[]>;
-  reviews: () => Promise<readonly WaitingMilestoneReview[]>;
   merges: () => Promise<{ merges: readonly WaitingMerge[] }>;
   /** Read only: never the bump-starting read (AI-518). */
   alerts: () => Promise<Pick<DependencyAlerts, "groups">>;
@@ -59,6 +58,8 @@ export interface DigestSources {
   summaries?: () => Promise<
     readonly { projectId: string; projectKey: string; summary: SystemReviewSummary }[]
   >;
+  /** A project's Autopilot choices in the last 24 hours (AI-721); absent: none. */
+  autopilot?: (projectId: string) => Promise<readonly DigestAutopilot[]>;
 }
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -90,13 +91,13 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     }
   };
 
-  const [inbox, plans, breakdowns, interviews, reviews, merges, alerts, systemReviews, summaries] =
+  const autopilotOf = s.autopilot;
+  const [inbox, plans, breakdowns, interviews, merges, alerts, systemReviews, summaries, choices] =
     await Promise.all([
       settle("needs-you", s.needsYou, null),
       settle("plans", s.plans, []),
       settle("breakdowns", s.breakdowns, []),
       settle("interviews", s.interviews, []),
-      settle("reviews", s.reviews, []),
       settle("merges", s.merges, { merges: [] }),
       settle("alerts", s.alerts, { groups: [] }),
       settle(
@@ -105,6 +106,15 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         [] as readonly SystemReviewAlert[],
       ),
       settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
+      // AI-721: one log read per project; a project whose log fails is left out.
+      Promise.all(
+        projects.map(async (p) => ({
+          p,
+          entries: autopilotOf
+            ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), [])
+            : [],
+        })),
+      ),
     ]);
 
   const items: DigestItem[] = [];
@@ -166,15 +176,6 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       });
     }
   }
-  for (const r of reviews) {
-    items.push({
-      kind: "review",
-      project: r.projectKey,
-      label: `Milestone ${r.milestoneName}`,
-      line: r.reason,
-      link: at(r.projectId, `/m/${encodeURIComponent(r.milestoneId)}`),
-    });
-  }
   for (const a of systemReviews) {
     items.push({
       kind: "system-review",
@@ -194,6 +195,18 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       link: at(projectId, "/reviews#summary"),
       summary: { projectId, week: summary.week },
     });
+  }
+  for (const { p, entries } of choices) {
+    for (const e of entries) {
+      items.push({
+        kind: "autopilot",
+        project: p.key,
+        label: `${e.what}: ${e.subject}`,
+        line: `${e.reason}${e.undone ? " (you undid it)" : ""}`,
+        link: `${appUrl}${e.href}`,
+        ...(e.undone ? {} : { undo: `${appUrl}${e.undoHref}` }),
+      });
+    }
   }
   for (const m of merges.merges) {
     items.push({
@@ -273,7 +286,7 @@ const sendRoute = createRoute({
   },
 });
 
-/** The one rule for PATCH …/digest and MCP `set_daily_digest`. */
+/** The one rule for PATCH …/digest and MCP `set_setting` `dailyDigest`. */
 export async function updateDigest(
   digest: DailyDigest | null,
   patch: z.infer<typeof DigestSettingsPatch>,

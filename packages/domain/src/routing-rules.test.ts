@@ -6,9 +6,7 @@ import { TIER_ROUTES } from "./tiers";
 /** A model each harness accepts, so a pair test checks only harness ↔ provider. */
 const MODEL_FOR: Record<HarnessKey, string> = {
   "claude-code": "sonnet",
-  jules: "gemini-2.5-pro",
-  opencode: "deepseek/deepseek-chat",
-  direct: "openai/gpt-5",
+  direct: "claude-sonnet-5-5",
 };
 
 const pairs = HarnessKey.options.flatMap((harness) =>
@@ -16,9 +14,9 @@ const pairs = HarnessKey.options.flatMap((harness) =>
 );
 
 describe("routeProblem: harness and provider", () => {
-  // 4 harnesses × 4 providers. A new harness or provider fails here: give it a rule and a model.
-  it("GivenEveryHarnessAndProvider_WhenListed_ThenTheTableCoversAllSixteenPairs", () => {
-    expect(pairs).toHaveLength(16);
+  // 2 harnesses × 2 providers (ADR-0273). A new harness or provider fails here: give it a rule.
+  it("GivenEveryHarnessAndProvider_WhenListed_ThenTheTableCoversAllFourPairs", () => {
+    expect(pairs).toHaveLength(4);
   });
 
   it("GivenClaudeCode_WhenCheckedOnTheApiKeyProvider_ThenItPasses", () => {
@@ -73,19 +71,18 @@ describe("routeProblem: model", () => {
       `the model id is ${ROUTE_MODEL_MAX + 1} characters (at most ${ROUTE_MODEL_MAX})`,
     ],
   ])("GivenA%sModelId_WhenChecked_ThenRefused", (_, model, reason) => {
-    expect(routeProblem({ harness: "direct", provider: "openrouter", model })).toBe(reason);
+    expect(routeProblem({ harness: "direct", provider: "claude-api", model })).toBe(reason);
   });
 
   it("GivenAModelIdAtTheLimit_WhenChecked_ThenNull", () => {
-    const model = "x".repeat(ROUTE_MODEL_MAX);
-    expect(routeProblem({ harness: "opencode", provider: "openrouter", model })).toBeNull();
+    const model = `claude-${"x".repeat(ROUTE_MODEL_MAX - 7)}`;
+    expect(routeProblem({ harness: "direct", provider: "claude-api", model })).toBeNull();
   });
 
-  it("GivenOpenRouterHarnesses_WhenAnyModelIsNamed_ThenNull", () => {
-    expect(routeProblem({ harness: "direct", provider: "openrouter", model: "opus" })).toBeNull();
-    expect(
-      routeProblem({ harness: "opencode", provider: "openrouter", model: "claude-opus-5-5" }),
-    ).toBeNull();
+  it("GivenADirectRouteWithANonClaudeModel_WhenChecked_ThenRefusedNamingTheModel", () => {
+    expect(routeProblem({ harness: "direct", provider: "claude-api", model: "gpt-5" })).toBe(
+      "agent tool direct takes only Claude models, not gpt-5",
+    );
   });
 
   it("GivenTodaysTierRoutes_WhenChecked_ThenEachIsCompatible", () => {
@@ -119,8 +116,8 @@ describe("routeProblem: effort (AI-675)", () => {
 
   it("GivenAHarnessThatIsntClaudeCode_WhenEffortIsSet_ThenRefusedWithTheReason", () => {
     expect(
-      routeProblem({ harness: "opencode", provider: "openrouter", model: "x/y", effort: "low" }),
-    ).toBe("effort applies only to Claude models on agent tool claude-code, not opencode");
+      routeProblem({ harness: "direct", provider: "claude-api", model: "opus", effort: "low" }),
+    ).toBe("effort applies only to Claude models on agent tool claude-code, not direct");
   });
 
   it("GivenAModelThatTakesNoOrFewerLevels_WhenSet_ThenRefusedWithTheReason", () => {

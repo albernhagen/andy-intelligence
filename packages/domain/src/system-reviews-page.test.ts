@@ -1,15 +1,14 @@
 import {
-  FINDING_CLAIM_STALE_MS,
   InMemorySystemReviewStore,
   InMemorySystemReviewSummaryStore,
   InMemoryWorkTracker,
-  type MilestoneReview,
   type Project,
   type SystemReviewRun,
 } from "@andy/contracts";
 import { systemReviewRun, systemReviewSummary } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  FINDING_CLAIM_STALE_MS,
   SystemReviewsPage,
   carryDecisions,
   projectSystemReviews,
@@ -81,14 +80,18 @@ const milestoneRun = (over: Partial<SystemReviewRun> = {}) =>
     ...over,
   });
 
+/** A weekly architecture run, 20 days old. */
+const weeklyArch = (over: Partial<SystemReviewRun> = {}) =>
+  milestoneRun({
+    id: "weekly-2026-11-16-architecture",
+    source: { kind: "weekly_review", week: "2026-11-16", runId: "w1" },
+    ...over,
+  });
+
 describe("projectSystemReviews", () => {
   it("GivenRunsOfSomeTypes_WhenRead_ThenOneRowPerTypeWithLatestAgeStaleAndOpenCounts", () => {
     const older = security({ id: "old", ranAt: daysAgo(10) });
-    const page = projectSystemReviews(
-      project(),
-      [security(), older, milestoneRun()],
-      NOW.getTime(),
-    );
+    const page = projectSystemReviews(project(), [security(), older, weeklyArch()], NOW.getTime());
     expect(page.types.map((t) => t.type)).toEqual([
       "architecture",
       "security",
@@ -109,6 +112,40 @@ describe("projectSystemReviews", () => {
     run.findings[0]!.status = "dismissed";
     const page = projectSystemReviews(project(), [run], NOW.getTime());
     expect(page.types[1]?.openCounts).toEqual({ critical: 0, high: 0, medium: 0, low: 2 });
+  });
+
+  it("GivenAStoredMilestoneReview_WhenRead_ThenItListsApartAndNoTypeTakesItAsLatest", () => {
+    const security2 = milestoneRun({
+      id: "milestone-m1-run1-security",
+      type: "security",
+      ranAt: daysAgo(1),
+    });
+    const older = milestoneRun({
+      id: "milestone-m0-run0-product",
+      type: "product",
+      ranAt: daysAgo(40),
+      source: {
+        kind: "milestone_review",
+        milestoneId: "m0",
+        milestoneName: "M0",
+        reviewRunId: "run0",
+      },
+    });
+    const page = projectSystemReviews(
+      project(),
+      [security(), older, milestoneRun(), security2],
+      NOW.getTime(),
+    );
+    const [arch, sec, , product] = page.types;
+    expect(sec?.latest?.id).toBe("security-o-r-7");
+    expect(arch?.latest).toBeNull();
+    expect(product?.latest).toBeNull();
+    // Newest review first, its sections in order.
+    expect(page.milestoneReviews.map((r) => r.id)).toEqual([
+      "milestone-m1-run1-architecture",
+      "milestone-m1-run1-security",
+      "milestone-m0-run0-product",
+    ]);
   });
 });
 
@@ -144,9 +181,10 @@ describe("reviewStart", () => {
     });
   });
 
-  it("GivenNoRepo_WhenSecurity_ThenNone_AndArchitectureOpensTheRoadmap", () => {
+  it("GivenNoRepo_WhenSecurity_ThenNone_AndTheWeeklyTypesOpenTheirSettings", () => {
     expect(reviewStart(project({ repos: [] }), "security")).toBeNull();
-    expect(reviewStart(project(), "architecture")?.href).toBe("/p/p1/roadmap");
+    expect(reviewStart(project(), "architecture")?.href).toBe("/p/p1/settings#automation");
+    expect(reviewStart(project(), "product")?.href).toBe("/p/p1/settings#automation");
     expect(reviewStart(project(), "design")?.href).toBe("/p/p1/settings#automation");
   });
 });
@@ -192,8 +230,6 @@ describe("projectSystemReviews summaries (AI-593)", () => {
       new InMemorySystemReviewStore(),
       tracker,
       new TicketService(tracker, null, null, () => NOW),
-      { get: () => Promise.resolve(null) },
-      null,
       () => NOW,
       summaries,
     );
@@ -211,18 +247,8 @@ describe("SystemReviewsPage", () => {
   let tracker: InMemoryWorkTracker;
   let tickets: TicketService;
   let projectId: string;
-  let milestoneDecide: { decide: ReturnType<typeof vi.fn> };
-  let milestoneReview: Partial<MilestoneReview> | null;
   let now: Date;
-  const page = () =>
-    new SystemReviewsPage(
-      store,
-      tracker,
-      tickets,
-      { get: () => Promise.resolve(milestoneReview as MilestoneReview | null) },
-      milestoneDecide as never,
-      () => now,
-    );
+  const page = () => new SystemReviewsPage(store, tracker, tickets, () => now);
 
   beforeEach(async () => {
     now = NOW;
@@ -231,8 +257,6 @@ describe("SystemReviewsPage", () => {
     tickets = new TicketService(tracker, null, null, () => NOW);
     projectId = (await tracker.createProject({ name: "Proj", key: "P", repos: ["o/r"] })).id;
     await store.put(security({ projectId }));
-    milestoneDecide = { decide: vi.fn() };
-    milestoneReview = null;
   });
 
   it("GivenAProject_WhenRead_ThenItsPage_AndAllKeepsReadableProjectsOnly", async () => {
@@ -329,40 +353,20 @@ describe("SystemReviewsPage", () => {
     expect(ticket?.key).toBe(made.key);
   });
 
-  it("GivenAMilestoneFinding_WhenDecided_ThenItGoesThroughItsMilestoneReview", async () => {
+  it("GivenAStoredMilestoneFinding_WhenDecided_ThenItIsDecidedOnItsRun", async () => {
     await store.put(milestoneRun({ projectId }));
-    milestoneReview = { outputRunId: "run1" };
-    milestoneDecide.decide.mockResolvedValue({ review: {}, ticket: null });
-    const { run } = await page().decide(
+    const { run, ticket } = await page().decide(
       projectId,
       "milestone-m1-run1-architecture",
       "architecture-1",
-      { decision: "dismiss", reason: "Planned." },
+      { decision: "ticket" },
       OWNER,
     );
-    expect(milestoneDecide.decide).toHaveBeenCalledWith(
-      projectId,
-      "m1",
-      "architecture-1",
-      { decision: "dismiss", reason: "Planned." },
-      OWNER,
+    expect(ticket?.title).toBe("Architecture review: Two schedulers");
+    expect(run.findings[0]).toMatchObject({ status: "ticketed", ticketKey: ticket?.key });
+    expect((await page().project(projectId)).milestoneReviews[0]?.findings[0]?.ticketKey).toBe(
+      ticket?.key,
     );
-    expect(run.id).toBe("milestone-m1-run1-architecture");
-  });
-
-  it("GivenANewerMilestoneReview_WhenAnOlderRunsFindingIsDecided_ThenRefused", async () => {
-    await store.put(milestoneRun({ projectId }));
-    milestoneReview = { outputRunId: "run2" };
-    await expect(
-      page().decide(
-        projectId,
-        "milestone-m1-run1-architecture",
-        "architecture-1",
-        { decision: "ticket" },
-        OWNER,
-      ),
-    ).rejects.toThrow(/newer review/);
-    expect(milestoneDecide.decide).not.toHaveBeenCalled();
   });
 });
 
@@ -370,7 +374,7 @@ describe("projectSystemReviews trends (AI-592)", () => {
   it("GivenTwoSecurityRunsAndOneArchitectureRun_WhenRead_ThenOnlySecurityHasATrend", () => {
     const page = projectSystemReviews(
       project(),
-      [security(), security({ id: "security-o-r-6", ranAt: daysAgo(10) }), milestoneRun()],
+      [security(), security({ id: "security-o-r-6", ranAt: daysAgo(10) }), weeklyArch()],
       NOW.getTime(),
     );
     const byType = Object.fromEntries(page.types.map((t) => [t.type, t]));

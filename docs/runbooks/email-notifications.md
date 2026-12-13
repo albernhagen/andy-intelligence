@@ -70,7 +70,7 @@ If nothing arrives: Cloud Logging, `jsonPayload.component="notify-email"`. `emai
 
 | Scope        | How                                                                                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| One project  | Untick "Email notifications" in its settings, or MCP `set_email_notifications` with `enabled: false`                                                               |
-| Daily digest | Settings → Email → untick "Daily digest", or MCP `set_daily_digest` with `enabled: false` (AI-558)                                                                 |
+| One project  | Untick "Email notifications" in its settings, or MCP `set_setting` `emailNotifications` with `value: false`                                                        |
+| Daily digest | Settings → Email → untick "Daily digest", or MCP `set_setting` `dailyDigest` with `value: {"enabled": false}` (AI-558)                                             |
 | Everything   | Set `email_enabled = false` in tfvars (and its Actions secret) and apply: 1 to change; the next revision sends nothing                                             |
 | Leaked key   | Resend → API keys → revoke; create a new one; step 3 again, then redeploy (`terraform apply` with any change, or a new deploy) so a revision reads the new version |

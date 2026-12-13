@@ -12,6 +12,7 @@ Procedure for the weekly architecture review (AI-588, ADR-0221). The control pla
 - A finding needs evidence you read: the doc or ADR that states the rule, and the file that breaks it. No evidence, no finding. Never invent a file, line or ADR.
 - Fewer, sharper findings beat many: at most 20; zero is a fine answer for a repo that holds up.
 - `previous` in the block is last week's review: say in `summary` which of its findings still hold and which look fixed. Repeat one as a finding only if you saw it again this week.
+- `finishedMilestones` in the block (AI-770) lists milestones whose last epic reached Done since last week's review, each with its outcome and epics. When it isn't empty, open `summary` with `Covers milestone <name>.` and check what those epics shipped against the design first: new code that breaks an ADR or agent rule is this week's most useful finding.
 
 ## What to read
 

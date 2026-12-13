@@ -184,7 +184,9 @@ describe("spend caps routes (AI-249)", () => {
     expect(
       (await call("PUT", "/api/projects/ai/spend-caps", { caps: { dailyMicroUsd: 0 } })).status,
     ).toBe(404);
-    const tool = await (await mcp())("set_spend_caps", { project: "ai", dailyMicroUsd: 0 });
+    const tool = await (
+      await mcp()
+    )("set_setting", { project: "ai", setting: "spendCaps", value: { dailyMicroUsd: 0 } });
     expect(tool.isError).toBe(true);
     expect((await tracker.getProject("ai"))?.spendCaps).toEqual({});
   });
@@ -217,9 +219,10 @@ describe("spend caps MCP tools (AI-249)", () => {
     const { mcp, tracker } = await setup();
     const { isError, text } = await (
       await mcp()
-    )("set_spend_caps", {
+    )("set_setting", {
       project: "ai",
-      monthlyMicroUsd: 60_000_000,
+      setting: "spendCaps",
+      value: { monthlyMicroUsd: 60_000_000 },
     });
     expect(isError).toBe(true);
     expect(text).toContain("above the global monthly cap $50.00");
@@ -229,8 +232,16 @@ describe("spend caps MCP tools (AI-249)", () => {
   it("GivenADailyCap_WhenSetSpendCapsGivesOnlyPerTask_ThenTheDailyCapStays", async () => {
     const { mcp, tracker } = await setup();
     const caller = await mcp();
-    await caller("set_spend_caps", { project: "ai", dailyMicroUsd: 1_000_000 });
-    await caller("set_spend_caps", { project: "ai", perTaskMicroUsd: 500_000 });
+    await caller("set_setting", {
+      project: "ai",
+      setting: "spendCaps",
+      value: { dailyMicroUsd: 1_000_000 },
+    });
+    await caller("set_setting", {
+      project: "ai",
+      setting: "spendCaps",
+      value: { perTaskMicroUsd: 500_000 },
+    });
     expect((await tracker.getProject("ai"))?.spendCaps).toEqual({
       dailyMicroUsd: 1_000_000,
       perTaskMicroUsd: 500_000,
@@ -241,9 +252,10 @@ describe("spend caps MCP tools (AI-249)", () => {
     const { mcp, tracker } = await setup();
     const { isError, data } = await (
       await mcp()
-    )("set_spend_caps", {
+    )("set_setting", {
       project: "ai",
-      dailyMicroUsd: 0,
+      setting: "spendCaps",
+      value: { dailyMicroUsd: 0 },
       reason: "no paid spend yet",
     });
     expect(isError).toBe(false);
@@ -265,7 +277,7 @@ describe("get_spend by provider (AI-288 parity with GET …/spend/providers)", (
     global_daily: null,
     global_monthly: null,
   };
-  const entry = (n: number, projectId: string, provider: "openrouter" | "claude-sub") => ({
+  const entry = (n: number, projectId: string, provider: "claude-api" | "claude-sub") => ({
     id: `s${n}`,
     runId: `r${n}`,
     projectId,
@@ -280,9 +292,9 @@ describe("get_spend by provider (AI-288 parity with GET …/spend/providers)", (
 
   it("GivenSpendOnTwoProviders_WhenGetSpendIsCalled_ThenByProviderEqualsTheRoute", async () => {
     const spendLedger = new InMemorySpendLedger();
-    await spendLedger.reserve(entry(1, "ai", "openrouter"), none);
+    await spendLedger.reserve(entry(1, "ai", "claude-api"), none);
     await spendLedger.reserve(entry(2, "ai", "claude-sub"), none);
-    await spendLedger.reserve(entry(3, "other", "openrouter"), none);
+    await spendLedger.reserve(entry(3, "other", "claude-api"), none);
     const { mcp, call } = await setup(spendLedger);
     const { isError, data } = await (await mcp())("get_spend", { project: "ai" });
     expect(isError).toBe(false);
@@ -292,10 +304,10 @@ describe("get_spend by provider (AI-288 parity with GET …/spend/providers)", (
     const day = (rows: { provider: string; dayMicroUsd: number }[]) =>
       Object.fromEntries(rows.map((r) => [r.provider, r.dayMicroUsd]));
     expect(day(data.byProvider.project)).toMatchObject({
-      openrouter: 1_000_000,
+      "claude-api": 1_000_000,
       "claude-sub": 2_000_000,
     });
-    expect(day(data.byProvider.global)).toMatchObject({ openrouter: 4_000_000 });
+    expect(day(data.byProvider.global)).toMatchObject({ "claude-api": 4_000_000 });
   });
 
   it("GivenNoLedger_WhenGetSpendIsCalled_ThenByProviderIsUnknownLikeTheRoute", async () => {

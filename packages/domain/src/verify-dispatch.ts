@@ -5,18 +5,19 @@ import {
   VERIFY_LIMITS,
   VerifyVerdict,
   WorkTrackerError,
+  postDeployCriteriaOf,
   ticketOutcome,
   type CodeHost,
   type Deployment,
   type DeploymentStore,
   type DeploymentVerificationStatus,
+  type HealthProbe,
   type Project,
   type QuotaLevel,
   type ReportedEnvironment,
   type Run,
   type Stage,
   type Ticket,
-  type TicketVerdict,
   type TicketVerification,
   type VerifyTarget,
   type WorkTracker,
@@ -26,12 +27,11 @@ import { isDispatchable } from "./worker";
 import { type FlagWhy } from "./needs-you-reason";
 import {
   FIX_QUEUED_PREFIX,
-  VERDICT_PREFIX,
   VERIFY_STARTED_PREFIX,
   fixTasksQueued,
   verifyStartsSinceEntry,
 } from "./verify-history";
-import { NOT_VERIFIED_WORDS, moveNotVerified, verifySkipReason, withChecked } from "./verify-skip";
+import { healthProblem, moveUnchecked, verdictComment, withChecked } from "./verify-skip";
 
 /**
  * The verification run (AI-188: M6.7, ADR-0159): makes the Verifying stage (AI-181: M6.5) exit on
@@ -40,6 +40,11 @@ import { NOT_VERIFIED_WORDS, moveNotVerified, verifySkipReason, withChecked } fr
  * them (procedure `platform/procedures/verify.md`, AI-182: M6.6); `VerifyResults` applies its
  * verdict. Pass → Done; fail → In progress, Needs-you and the evidence as a comment. A failed
  * deploy sends its tickets back the same way. The task's caps live here and in `RunService`.
+ *
+ * ADR-0270: first the control plane makes one health check of the deployed app, with no agent; a
+ * failed one is a failed deploy. Then only tickets with a criterion marked as checkable without
+ * sign-in (`postDeployCriteria`) go to the task, with those criteria; the rest go to Done,
+ * deployed, not verified.
  */
 
 /** Stages a `deploy_failed` ticket can be in while a reclaim (AI-628) walks it to Verifying. */
@@ -59,9 +64,6 @@ export const MAX_FIX_TASKS_PER_TICKET = 2;
 
 /** Prompt room kept for the procedure's framing; the tickets get the rest (ADR-0028). */
 const PROMPT_BUDGET = RUN_PROMPT_MAX - 5_000;
-
-/** A ticket's evidence comment is capped well under the tracker's comment size. */
-const COMMENT_MAX = 6_000;
 
 /** Start refusals that leave the verification waiting for the next agent task to end. */
 const WAITS = new Set<DomainError["code"]>([
@@ -111,12 +113,17 @@ export interface VerifyData {
 
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-/** A ticket's prompt entry: at most the first 20 criteria, each capped (procedure step 4). */
-export function verifyTicketData(ticket: Pick<Ticket, "key" | "title" | "acceptanceCriteria">) {
+/**
+ * A ticket's prompt entry: only its criteria marked as checkable without sign-in (ADR-0270), at
+ * most the first 20, each capped (procedure step 4).
+ */
+export function verifyTicketData(
+  ticket: Pick<Ticket, "key" | "title" | "acceptanceCriteria" | "postDeployCriteria">,
+) {
   return {
     key: ticket.key,
     title: clip(ticket.title, 200),
-    acceptanceCriteria: ticket.acceptanceCriteria
+    acceptanceCriteria: postDeployCriteriaOf(ticket)
       .slice(0, VERIFY_LIMITS.criteria)
       .map((c) => clip(c, VERIFY_LIMITS.criterion)),
   };
@@ -155,30 +162,6 @@ function render(data: VerifyData): string {
   ].join("\n");
 }
 
-/** The ticket text a verdict comment carries: failed and skipped criteria, with evidence. */
-export function verdictComment(verdict: TicketVerdict, deploymentUrl: string | null): string {
-  const outcome = ticketOutcome(verdict);
-  const lines = [
-    `${VERDICT_PREFIX}${outcome}** against ${deploymentUrl ?? "the deployment"} (model-written, untrusted).`,
-    "",
-  ];
-  if (outcome === "unverified") {
-    lines.push(
-      `Nothing was checked: ${NOT_VERIFIED_WORDS}. Check it on the deployed app if it matters.`,
-      "",
-    );
-  }
-  for (const c of verdict.criteria) {
-    if (c.result === "pass") continue;
-    lines.push(`- **${c.result}**: ${clip(c.criterion, 300)}`);
-    if (c.reason) lines.push(`  - why: ${clip(c.reason, 300)}`);
-    for (const e of c.evidence.slice(0, 3)) {
-      lines.push(`  - ${e.kind}: \`${clip(e.detail.replace(/[`\r\n]+/g, " "), 400)}\``);
-    }
-  }
-  return clip(lines.join("\n"), COMMENT_MAX);
-}
-
 /** Starts a post-deploy check (`RunService.requestVerify`). */
 export interface VerifyStarter {
   requestVerify(
@@ -215,8 +198,10 @@ export interface VerificationDeps {
     | "getLatestPullRequest"
     | "addComment"
   >;
-  deployments: Pick<DeploymentStore, "latestGood" | "setVerification" | "list">;
+  deployments: Pick<DeploymentStore, "latestGood" | "setVerification">;
   codeHost: Pick<CodeHost, "headContains">;
+  /** The deploy's health check (ADR-0270); absent: none is made (tests, local dev). */
+  health?: HealthProbe;
   starter: VerifyStarter;
   tickets: VerifyTickets;
   quotaLevels: (projectId: string) => Promise<Partial<Record<string, QuotaLevel>>>;
@@ -240,7 +225,20 @@ export class VerificationService {
   async deploymentFinished(deployment: Deployment, project: Project): Promise<VerificationOutcome> {
     try {
       if (!verifiesDeployment(deployment, project)) return "ignored";
-      if (deployment.status === "failed") return await this.sendBack(deployment, project);
+      const short = deployment.gitSha.slice(0, 7);
+      if (deployment.status === "failed") {
+        return await this.sendBack(deployment, project, {
+          record: "the deploy failed",
+          ticket: `The ${deployment.environment} deploy of ${short} failed: check the deploy workflow's run, then fix and merge again or move the ticket by hand.`,
+        });
+      }
+      const unhealthy = await healthProblem(this.deps.health, deployment);
+      if (unhealthy) {
+        return await this.sendBack(deployment, project, {
+          record: `the health check failed: ${unhealthy}`,
+          ticket: `The ${deployment.environment} deploy of ${short} finished, but its health check failed (${unhealthy}): check the app's logs, then fix and merge again or move the ticket by hand.`,
+        });
+      }
       await this.reclaimDeployFailed(deployment, project);
       return await this.tryStart(deployment, project, [null]);
     } catch (err) {
@@ -286,28 +284,32 @@ export class VerificationService {
         ? "no_tickets"
         : "taken";
     }
+    if (!deployment.url) {
+      // Nothing to check against: leave them for Andy (the 2-hour check flags them).
+      log("WARNING", "verification has no deployed URL", { deploymentId: deployment.id });
+      const all = capped.map((t) => t.key);
+      await this.record(deployment, from, "waiting", null, all, "the deploy reported no URL");
+      return "waiting";
+    }
+    // ADR-0270: a task only for tickets with a criterion it can see without signing in.
+    const unchecked = capped.filter((t) => postDeployCriteriaOf(t).length === 0);
+    const checkable = capped.filter((t) => postDeployCriteriaOf(t).length > 0);
+    if (checkable.length === 0) return await this.skip(deployment, project, from, unchecked);
     const { prompt, kept } = verifyPrompt(
       {
         project: project.key,
         environment: deployment.environment as ReportedEnvironment,
-        url: deployment.url ?? "",
+        url: deployment.url,
         gitSha: deployment.gitSha,
         artifactsDir: null,
       },
-      capped.map(verifyTicketData),
+      checkable.map(verifyTicketData),
     );
-    const tickets = capped.filter((t) => kept.some((k) => k.key === t.key));
+    const tickets = checkable.filter((t) => kept.some((k) => k.key === t.key));
     const keys = tickets.map((t) => t.key);
-    if (!deployment.url) {
-      // Nothing to check against: leave them for Andy (the 2-hour check flags them).
-      log("WARNING", "verification has no deployed URL", { deploymentId: deployment.id });
-      await this.record(deployment, from, "waiting", null, keys, "the deploy reported no URL");
-      return "waiting";
-    }
-    const skip = await this.checksNothingLately(deployment, project);
-    if (skip) return await this.skip(deployment, project, from, tickets, skip);
-    // Claim first, so two retries can't both start a task for one deployment.
+    // Claim first, so two retries can't both start a task (or move tickets) for one deployment.
     if (!(await this.record(deployment, from, "waiting", null, keys, "starting"))) return "taken";
+    await moveUnchecked(this.deps, project.id, unchecked, deployment);
     let run: Run;
     try {
       run = await this.deps.starter.requestVerify(project.id, {
@@ -344,45 +346,31 @@ export class VerificationService {
     return "started";
   }
 
-  /** ADR-0239: why this deployment's task would check nothing, or null. A failed read runs it. */
-  private async checksNothingLately(deployment: Deployment, project: Project) {
-    try {
-      const recent = await this.deps.deployments.list(project.id, deployment.environment, 30);
-      return verifySkipReason(recent, deployment, this.now());
-    } catch (err) {
-      log("WARNING", "recent verdicts unreadable; verify runs", { error: String(err) });
-      return null;
-    }
-  }
-
-  /** ADR-0239: no task; each ticket goes to Done as deployed, not verified, saying why. */
+  /** ADR-0270: no ticket has a criterion to check; each goes to Done as deployed, not verified. */
   private async skip(
     deployment: Deployment,
     project: Project,
     from: readonly (DeploymentVerificationStatus | null)[],
     tickets: Ticket[],
-    why: string,
   ): Promise<VerificationOutcome> {
     const keys = tickets.map((t) => t.key);
+    const why = "No ticket has a criterion that can be seen on the live app without signing in.";
     if (!(await this.record(deployment, from, "skipped", null, keys, why))) return "taken";
-    await moveNotVerified(this.deps, project.id, tickets, deployment, why);
+    await moveUnchecked(this.deps, project.id, tickets, deployment);
     log("INFO", "verification skipped", { deploymentId: deployment.id, tickets: keys });
     return "skipped";
   }
 
-  /** A failed deploy: its Verifying tickets go back to In progress with Needs-you. */
-  private async sendBack(deployment: Deployment, project: Project): Promise<VerificationOutcome> {
+  /** A failed deploy or health check: its Verifying tickets go back to In progress with Needs-you. */
+  private async sendBack(
+    deployment: Deployment,
+    project: Project,
+    why: { record: string; ticket: string },
+  ): Promise<VerificationOutcome> {
     const tickets = await this.containedTickets(deployment, project);
     const keys = tickets.map((t) => t.key);
-    if (!(await this.record(deployment, [null], "failed", null, keys, "the deploy failed")))
-      return "taken";
-    for (const t of tickets) {
-      await this.sendTicketBack(
-        project.id,
-        t,
-        `The ${deployment.environment} deploy of ${deployment.gitSha.slice(0, 7)} failed: check the deploy workflow's run, then fix and merge again or move the ticket by hand.`,
-      );
-    }
+    if (!(await this.record(deployment, [null], "failed", null, keys, why.record))) return "taken";
+    for (const t of tickets) await this.sendTicketBack(project.id, t, why.ticket);
     log("INFO", "verification: deploy failed, tickets sent back", {
       deploymentId: deployment.id,
       tickets: keys,

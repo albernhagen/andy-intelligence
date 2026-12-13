@@ -1,5 +1,4 @@
 import {
-  InMemoryMilestoneReviewStore,
   InMemoryMilestoneStore,
   InMemoryOAuthGrantStore,
   InMemorySystemReviewStore,
@@ -28,7 +27,6 @@ async function setup(projectAccess?: ProjectAccess) {
     {
       mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
       milestones: new InMemoryMilestoneStore(),
-      milestoneReviews: new InMemoryMilestoneReviewStore(),
       systemReviews,
       ...(projectAccess ? { projectAccess } : {}),
     },

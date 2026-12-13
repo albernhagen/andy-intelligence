@@ -11,7 +11,7 @@ import { createApp } from "./app";
 import type { TokenVerifier } from "./auth";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
-import { anthropicModelLister, refreshModelCatalog } from "./model-refresh";
+import { anthropicModelLister, evalOnAliasMoves, refreshModelCatalog } from "./model-refresh";
 import { ownerOnlyAccess } from "./project-access";
 
 /** AI-477: the model catalog over REST and MCP, and the weekly refresh's Anthropic adapter. */
@@ -76,6 +76,7 @@ describe("model catalog routes (AI-477)", () => {
     expect(res.json.catalog.models["claude-fable-5-3"]).toMatchObject({
       provisional: true,
       priceFrom: "claude-fable-5-2",
+      eval: null,
     });
   });
 
@@ -183,5 +184,46 @@ describe("weekly model refresh (AI-477)", () => {
     const svc = new ModelCatalogService(null, null);
     const [result] = await refreshModelCatalog(svc, [lister(["claude-fable-5-3"])]);
     expect(result).toMatchObject({ outcome: "skipped", reason: "the catalog could not be saved" });
+  });
+
+  it("GivenAMove_WhenRefreshed_ThenOnMovesRunsOnceWithEveryMove_AndNotWhenNothingMoved", async () => {
+    const svc = new ModelCatalogService(new InMemoryModelCatalogStore(), null);
+    const onMoves = vi.fn(async () => {});
+    await refreshModelCatalog(
+      svc,
+      [lister(["claude-fable-5-3"]), lister(["claude-fable-5-3"])],
+      onMoves,
+    );
+    expect(onMoves).toHaveBeenCalledTimes(1);
+    expect(onMoves).toHaveBeenCalledWith([
+      expect.objectContaining({ alias: "fable", to: "claude-fable-5-3" }),
+    ]);
+    await refreshModelCatalog(svc, [lister(["claude-fable-5-3"])], onMoves);
+    expect(onMoves).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenAMove_WhenItsEvalStarts_ThenTheRunIsNotedOnTheNewVersion_AndAFailureNeverThrows", async () => {
+    const store = new InMemoryModelCatalogStore();
+    const svc = new ModelCatalogService(store, null);
+    const moves = await svc.refresh(["claude-fable-5-3"]);
+    const start = vi.fn(async () => ({ runId: "r1", note: null }));
+    await evalOnAliasMoves({ startOnAliasMoves: start }, svc, moves);
+    expect(start).toHaveBeenCalledWith(moves);
+    expect((await store.get())?.models["claude-fable-5-3"]?.eval).toEqual({
+      runId: "r1",
+      note: null,
+    });
+
+    const broken = { startOnAliasMoves: async () => Promise.reject(new Error("down")) };
+    await expect(evalOnAliasMoves(broken, svc, moves)).resolves.toBeUndefined();
+    await evalOnAliasMoves({ startOnAliasMoves: start }, svc, []);
+    expect(start).toHaveBeenCalledTimes(1);
+
+    const lostNote = vi.spyOn(console, "log");
+    const unsavable = { noteEval: async () => Promise.reject(new Error("conflict")) };
+    await expect(
+      evalOnAliasMoves({ startOnAliasMoves: start }, unsavable, moves),
+    ).resolves.toBeUndefined();
+    expect(lostNote.mock.calls.flat().join(" ")).toMatch(/couldn't note.*r1/);
   });
 });

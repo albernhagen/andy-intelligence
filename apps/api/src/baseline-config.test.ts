@@ -17,7 +17,7 @@ import { ownerOnlyAccess } from "./project-access";
 
 /**
  * AI-586: Project settings → Baseline's config table (`/api/projects/{id}/baseline-config`) and MCP
- * `get_baseline_config`, `set_baseline_item`, `set_catch_up_skip`: one service, the same rules,
+ * `get_baseline_config`, `set_setting` (`baselineItem`, `catchUpSkip`): one service, the same rules,
  * every change in Settings changes with revert. Only the allow-listed owner writes.
  */
 
@@ -120,13 +120,27 @@ describe("baseline config (AI-586)", () => {
     const res = await put(app, "items", { kind: "path", id: "eslint.preset.js", state: "off" });
     expect(res.status).toBe(422);
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-    const r = await call("set_baseline_item", {
+    const r = await call("set_setting", {
       project: "MEDI",
-      kind: "path",
-      id: "eslint.preset.js",
-      state: "keep-local",
+      setting: "baselineItem",
+      value: { kind: "path", id: "eslint.preset.js", state: "keep-local" },
     });
     expect(r.isError).toBe(true);
+  });
+
+  it("GivenTheReasonAsTheCallsReason_WhenSetOverMcp_ThenItExplainsTheDeviation", async () => {
+    const { app, grants } = await setup();
+    const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
+    const r = await call("set_setting", {
+      project: "MEDI",
+      setting: "baselineItem",
+      value: { kind: "path", id: "eslint.preset.js", state: "keep-local" },
+      reason: "Own lint config",
+    });
+    expect(r.isError).toBe(false);
+    expect(
+      (r.data as BaselineConfigView).items.find((i) => i.id === "eslint.preset.js"),
+    ).toMatchObject({ state: "keep-local", reason: "Own lint config" });
   });
 
   it("GivenASecurityFloorItem_WhenSetOffOnTheWebOrMcp_ThenForbidden", async () => {
@@ -139,11 +153,10 @@ describe("baseline config (AI-586)", () => {
     });
     expect(res.status).toBe(403);
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-    const r = await call("set_baseline_item", {
+    const r = await call("set_setting", {
       project: "MEDI",
-      kind: "rule",
-      id: "protect-main/deletion",
-      state: "off",
+      setting: "baselineItem",
+      value: { kind: "rule", id: "protect-main/deletion", state: "off" },
       reason: "noisy",
     });
     expect(r.isError).toBe(true);
@@ -170,9 +183,10 @@ describe("baseline config (AI-586)", () => {
     const res = await put(app, "catch-up-skips", { catchUpId: "no-such-thing", reason: "y" });
     expect(res.status).toBe(422);
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-    const r = await call("set_catch_up_skip", {
+    const r = await call("set_setting", {
       project: "MEDI",
-      catchUp: "no-such-thing",
+      setting: "catchUpSkip",
+      value: { catchUp: "no-such-thing" },
       reason: "y",
     });
     expect(r.isError).toBe(true);

@@ -83,7 +83,10 @@ function repos() {
   git(work, "add", ".");
   git(work, "commit", "-m", "base");
   git(work, "push", "-q", "origin", "main");
-  return { git, origin, work };
+  // A bare repo is named with --git-dir, never found from its folder: the build sandbox sets
+  // safe.bareRepository=explicit, which refuses that (AI-785).
+  const originGit = (...args) => git(root, "--git-dir", origin, ...args);
+  return { git, origin, originGit, work };
 }
 
 function commit(r, branch, file, text) {
@@ -117,7 +120,7 @@ describe("resyncBranch", { timeout: 30_000 }, () => {
     r.git(r.work, "checkout", "-qb", "pr");
     commit(r, "pr", "code.txt", "one\nimport a\n");
     commit(r, "main", "code.txt", "one\nimport a2\n");
-    const before = r.git(r.origin, "rev-parse", "pr");
+    const before = r.originGit("rev-parse", "pr");
 
     const result = resyncBranch({ repo: r.work, branch: "pr", checks: [] });
 
@@ -125,7 +128,7 @@ describe("resyncBranch", { timeout: 30_000 }, () => {
       ok: false,
       summary: expect.stringMatching(/code.txt \(not a Markdown file\)/),
     });
-    expect(r.git(r.origin, "rev-parse", "pr")).toBe(before);
+    expect(r.originGit("rev-parse", "pr")).toBe(before);
   });
 
   it("GivenDefaultChecks_WhenResynced_ThenBudgetScriptComesFromMainNotTheBranch", () => {
@@ -182,13 +185,13 @@ describe("resyncBranch", { timeout: 30_000 }, () => {
     r.git(r.work, "checkout", "-qb", "pr");
     commit(r, "pr", "code.txt", "two\n");
     commit(r, "main", "code.txt", "three\n");
-    const before = r.git(r.origin, "rev-parse", "pr");
+    const before = r.originGit("rev-parse", "pr");
 
     const result = resyncBranch({ repo: r.work, branch: "pr", checks: [] });
 
     expect(result).toMatchObject({ ok: false, files: ["code.txt"] });
     expect(result.summary).toMatch(/needs the worker: code.txt/);
-    expect(r.git(r.origin, "rev-parse", "pr")).toBe(before);
+    expect(r.originGit("rev-parse", "pr")).toBe(before);
   });
 
   it("GivenFailingCheck_WhenResynced_ThenNotPushed", () => {
@@ -196,7 +199,7 @@ describe("resyncBranch", { timeout: 30_000 }, () => {
     r.git(r.work, "checkout", "-qb", "pr");
     commit(r, "pr", "code.txt", "two\n");
     commit(r, "main", "list.md", "| a |\n| main |\n| z |\n");
-    const before = r.git(r.origin, "rev-parse", "pr");
+    const before = r.originGit("rev-parse", "pr");
 
     const result = resyncBranch({
       repo: r.work,
@@ -205,7 +208,7 @@ describe("resyncBranch", { timeout: 30_000 }, () => {
     });
 
     expect(result).toMatchObject({ ok: false, summary: expect.stringMatching(/over budget/) });
-    expect(r.git(r.origin, "rev-parse", "pr")).toBe(before);
+    expect(r.originGit("rev-parse", "pr")).toBe(before);
   });
 
   it("GivenFetchFails_WhenResynced_ThenThrowsAndNeverReportsSynced", () => {

@@ -14,7 +14,7 @@ Docs are part of the change, not a follow-up. Every ticket's PR updates the docs
 | `docs/features/` | Catalog of shipped features, one file each, and how to use them (`pnpm features` prints the table; AI-141) | A feature is added or changed |
 | `README.md` | What the repo is; **How it works today** (a stable summary by area and the diagram, linking to `docs/features/`; no per-feature list, AI-608); how to develop/run/test, layout table, links to the docs below | Commands, env vars, packages/apps, or layout change; a component is added or removed |
 | `docs/architecture/ARCHITECTURE.md` | Overview of the target design: goals, principles, system diagram, one summary per numbered section, technology, milestone table, open questions, reading map (ADR-0061) | Design intent, a component list or the milestone table changes. No revision counter: `git log` is its history (ADR-0046). |
-| `docs/architecture/<topic>.md` | Detail per topic, numbered like the overview (ADR-0061): `workflow`, `domain-and-ports`, `api-and-mcp`, `executors`, `skills-and-scout`, `ui`, `context-sources`, `template-and-baseline`, `security`, `observability-and-cost`, `milestones` (milestone plan), `glossary` (terms), `documentation` (this doc) | The design, scope, or plan in that topic changes. Never let it describe something the code contradicts. |
+| `docs/architecture/<topic>.md` | Detail per topic, numbered like the overview (ADR-0061): `workflow`, `domain-and-ports`, `api-and-mcp`, `executors`, `skills-and-scout`, `ui`, `context-sources`, `template-and-baseline`, `security`, `observability-and-cost`, `milestones` (milestone plan), `glossary/` (terms, one file each), `documentation` (this doc) | The design, scope, or plan in that topic changes. Never let it describe something the code contradicts. |
 | `docs/architecture/history/` | As-built notes and merged-ticket plans moved out of topic files (unbudgeted, ADR-0061) | A finished ticket's notes would crowd the rules |
 | `docs/architecture/adr/NNNN-*.md` | Why a decision was made (MADR) | Only a decision on a trust boundary, the data model or who merges (below, ADR-0148). ADR bodies are immutable; to change a decision write a new ADR and update the old one's `status` (`superseded by` / `amended by`). |
 | `docs/architecture/adr/` | One file per ADR; frontmatter `title` and `status` feed the index `pnpm adr` prints (ADR-0046, ADR-0104) | With every new ADR or status change (a test checks) |
@@ -33,6 +33,7 @@ Docs are part of the change, not a follow-up. Every ticket's PR updates the docs
 |---|---|---|
 | Feature | `docs/features/<name>.md` | `pnpm features` |
 | ADR | `docs/architecture/adr/NNNN-*.md` | `pnpm adr` |
+| Glossary term | `docs/architecture/glossary/<section>/<term>.md` (managed repos: `docs/glossary/`, AI-728) | `pnpm glossary` |
 | Risk | `docs/security/risks/<ID>.md` | `pnpm risks` |
 | Security area | `docs/security/<area>.md` | `ls docs/security/` |
 | Build-log entry | `docs/build-log/YYYY-MM-DD-<slug>.md` | `ls docs/build-log/` |

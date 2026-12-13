@@ -181,7 +181,7 @@ describe("buildProfile", () => {
   });
 
   it("GivenAnyStep_WhenBuilt_ThenBypassPermissionsModeIsDisabled", () => {
-    expect(build("plan").permissions.disableBypassPermissionsMode).toBe("disable");
+    expect(build("refine").permissions.disableBypassPermissionsMode).toBe("disable");
   });
 
   it("GivenAnyStep_WhenBuilt_ThenProjectHooksDoNotRun", () => {
@@ -300,7 +300,7 @@ describe("CLI", () => {
     const out = join(dir, "managed-settings.json");
     const result = spawnSync(
       process.execPath,
-      [script, "--step", "plan", "--codeowners", codeowners, "--root", ROOT, "--out", out],
+      [script, "--step", "refine", "--codeowners", codeowners, "--root", ROOT, "--out", out],
       { encoding: "utf8" },
     );
     expect(result.status).toBe(0);
@@ -447,7 +447,7 @@ describe("denyDirs (AI-661)", () => {
   });
 
   it("GivenAReadOnlyStep_WhenListed_ThenNothingIsListed", () => {
-    expect(denyDirs(build("plan"), ROOT)).toEqual([]);
+    expect(denyDirs(build("refine"), ROOT)).toEqual([]);
   });
 
   it("GivenCodeownersFolderAndFilePatterns_WhenListed_ThenOnlyTheFoldersAreListed", () => {

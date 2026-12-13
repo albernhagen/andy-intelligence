@@ -1,9 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { Hono } from "hono";
 import { MODEL_CATALOG_MAX_LISTED } from "@andy/contracts";
-import type { AliasMove, ModelCatalogService } from "@andy/domain";
+import type { AliasMove, ModelCatalogService, TaskEvalService } from "@andy/domain";
+import type { AuthEnv } from "./auth";
+import type { RouteModule } from "./services";
+import { invokerTokenVerifier, type InvokerTokenVerifier } from "./watchdog";
 
 /**
- * The weekly model refresh (AI-477), run by the model scout's scheduled call (Mondays 06:00 UTC).
+ * The weekly model refresh (AI-477): Cloud Scheduler calls `MODEL_REFRESH_PATH` (Mondays 06:00
+ * UTC) with a Google OIDC token for its own service account (ADR-0273: its own job since the
+ * model check that used to carry it was removed).
  * Each configured provider's adapter lists its model ids; the catalog moves each alias to its
  * family's newest version (Andy 2026-12-02: automatically, the price provisional until he
  * confirms it). A provider that can't be read changes nothing and is reported.
@@ -74,10 +80,43 @@ export type ProviderRefresh =
   | { provider: string; outcome: "refreshed"; listed: number; moves: AliasMove[] }
   | { provider: string; outcome: "skipped"; reason: string };
 
+/**
+ * AI-703: after a refresh moved aliases, one task eval run of the case set (ADR-0245), and its id
+ * or why none started noted on each moved-to model for the price-confirm item. Never throws: the
+ * moves are already saved, and a failed note is logged.
+ */
+export async function evalOnAliasMoves(
+  taskEvals: Pick<TaskEvalService, "startOnAliasMoves">,
+  catalog: Pick<ModelCatalogService, "noteEval">,
+  moves: readonly AliasMove[],
+): Promise<void> {
+  if (moves.length === 0) return;
+  let note: Awaited<ReturnType<typeof taskEvals.startOnAliasMoves>>;
+  try {
+    note = await taskEvals.startOnAliasMoves(moves);
+  } catch (err) {
+    log("ERROR", "model refresh couldn't start its task eval run", { error: String(err) });
+    return;
+  }
+  if (!note) return;
+  log("INFO", "model refresh started a task eval run", { runId: note.runId, note: note.note });
+  try {
+    await catalog.noteEval([...new Set(moves.map((m) => m.to))], note);
+  } catch (err) {
+    // The run still shows under Task evals with its trigger; only the item's line is lost.
+    log("ERROR", "model refresh couldn't note its task eval run on the moved models", {
+      runId: note.runId,
+      error: String(err),
+    });
+  }
+}
+
 /** Runs every provider's list through the catalog. Never throws: each provider reports. */
 export async function refreshModelCatalog(
   catalog: Pick<ModelCatalogService, "refresh">,
   providers: readonly ProviderModelLister[],
+  /** AI-703: called once with every provider's moves, when there are any. */
+  onMoves?: (moves: AliasMove[]) => Promise<void>,
 ): Promise<ProviderRefresh[]> {
   const results: ProviderRefresh[] = [];
   for (const p of providers) {
@@ -112,5 +151,74 @@ export async function refreshModelCatalog(
       });
     }
   }
+  const moves = results.flatMap((r) => (r.outcome === "refreshed" ? r.moves : []));
+  if (onMoves && moves.length > 0) await onMoves(moves);
   return results;
 }
+
+export const MODEL_REFRESH_PATH = "/jobs/model-refresh";
+/** Verified calls per instance per hour: the scheduler calls once a week (ADR-0028). */
+export const MODEL_REFRESH_CALLS_PER_HOUR = 6;
+
+export interface ModelRefreshRouteDeps {
+  refresh: () => Promise<ProviderRefresh[]>;
+  verify: InvokerTokenVerifier;
+  now?: () => Date;
+}
+
+/**
+ * `POST MODEL_REFRESH_PATH`: checks the scheduler's OIDC token, then the hourly call cap, then runs
+ * one refresh at a time per instance (an overlapping retry answers `busy`).
+ */
+export function registerModelRefresh(app: Hono<AuthEnv>, deps: ModelRefreshRouteDeps): void {
+  const now = deps.now ?? (() => new Date());
+  let hour = "";
+  let calls = 0;
+  let running = false;
+  app.post(MODEL_REFRESH_PATH, async (c) => {
+    const match = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "");
+    try {
+      if (!match?.[1]) throw new Error("no bearer token");
+      await deps.verify(match[1]);
+    } catch {
+      log("WARNING", "model refresh token rejected");
+      return c.json({ error: "unauthenticated" }, 401);
+    }
+    // After verification, so unauthenticated floods can't use up the cap.
+    const thisHour = now().toISOString().slice(0, 13);
+    if (thisHour !== hour) {
+      hour = thisHour;
+      calls = 0;
+    }
+    if (calls >= MODEL_REFRESH_CALLS_PER_HOUR) return c.json({ error: "rate limited" }, 429);
+    calls += 1;
+    if (running) return c.json({ outcome: "busy" as const }, 200);
+    running = true;
+    try {
+      return c.json({ models: await deps.refresh() }, 200);
+    } catch (err) {
+      log("ERROR", "model refresh failed", { error: String(err) });
+      return c.json({ error: "model refresh failed" }, 500);
+    } finally {
+      running = false;
+    }
+  });
+}
+
+/**
+ * Listed in `public-routes.ts`: Cloud Scheduler presents a Google OIDC token for the refresh's
+ * service account (audience = PUBLIC_URL). Absent unless `modelRefresh` and a provider are set.
+ */
+export const publicRoutes: RouteModule = (app, s) => {
+  const job = s.deps.modelRefresh;
+  const providers = s.deps.modelProviders ?? [];
+  if (!job || providers.length === 0) return;
+  registerModelRefresh(app, {
+    refresh: () =>
+      refreshModelCatalog(s.modelCatalog, providers, async (moves) => {
+        if (s.taskEvals) await evalOnAliasMoves(s.taskEvals, s.modelCatalog, moves);
+      }),
+    verify: job.verifyInvokerToken ?? invokerTokenVerifier(job.publicUrl, job.invokerEmail),
+    now: s.now,
+  });
+};

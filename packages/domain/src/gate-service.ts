@@ -33,9 +33,7 @@ import {
   type QueueMergeResult,
 } from "./merge-queue";
 import { mergeVerdict, type MergeVerdict } from "./merge-verdict";
-import { intoEpicBranch, passesIntoEpic, type EpicMerges } from "./night-merge";
 import { syncPendingFor } from "./sync-runs";
-import type { NightUnattended } from "./night-unattended";
 import type { TicketService } from "./tickets";
 
 /**
@@ -44,9 +42,6 @@ import type { TicketService } from "./tickets";
  * decides on the Run, and merges when the merge verdict under the project's mode says so
  * (ADR-0124, AI-215; a project with no mode saved merges nothing, ADR-0134). On close it records outcome and
  * metrics. Only PRs on a build run's own branch are touched. Every failure leaves the PR unmerged.
- * A night story's PR into its launch's `epic/<KEY>` branch merges there when the gate's only
- * reason is `not_default_branch`, whatever the policy, and the story moves to Done (AI-124,
- * ADR-0107); its required checks and CODEOWNERS are read from the default branch.
  *
  * Merges into the default branch go through the repo's merge queue (AI-110, ADR-0150), judged by
  * the gate: a clean PR merges under its lease, behind main or not; a conflict is synced first.
@@ -86,10 +81,6 @@ export class PullRequestGate {
     private readonly runs: RunStore,
     private readonly tickets: TicketService,
     private readonly now: () => Date = () => new Date(),
-    /** Night launches (AI-123): a vetoed PR stops its story for the night; null: none. */
-    private readonly night: NightUnattended | null = null,
-    /** Night launches' epic branches (AI-124); null: PRs into them never merge. */
-    private readonly epicMerges: EpicMerges | null = null,
     /**
      * Review findings recorded per PR head (ADR-0097), optional. Null: the review checks are the
      * record, since they fail on any open blocker, should-fix, high or critical finding (ADR-0134).
@@ -190,28 +181,8 @@ export class PullRequestGate {
     if (judged) log("INFO", "merge verdict", { ...base, mode: judged.mode, ...judged.verdict });
     if (decision.flag) {
       await this.flagOnce(run, agent.ticket, decision);
-      await this.night?.stopStory(
-        agent.ticket.projectId,
-        agent.ticket.id,
-        `the merge check vetoed its PR #${pr.number}: ${decision.reasons.join(", ")}`,
-      );
     }
-    // `wouldAutoMerge` needs the default branch, so a PR into an epic branch never takes it.
-    if (!decision.wouldAutoMerge) {
-      // A story PR into its epic's branch (night launch, or epic mode by day: AI-216) merges
-      // there now, outside the default branch's merge queue: it never changes the default branch.
-      const target =
-        this.epicMerges && passesIntoEpic(decision)
-          ? await this.epicMerges.target(pr, run, agent.ticket)
-          : null;
-      if (!target) return { result: "assessed", ...base };
-      const merged = await this.mergeNow(repo, pr, run, agent.ticket, target.epicKey);
-      if (merged.result === "merged" && !target.launch) {
-        await this.epicMerges!.afterDaytimeMerge(project.id, agent.ticket);
-      }
-      return merged;
-    }
-    if (!judged) return { result: "assessed", ...base };
+    if (!decision.wouldAutoMerge || !judged) return { result: "assessed", ...base };
     const state = queueStateOf(judged.verdict, decision.reasons);
     // Held (main is red, AI-382): it joins the queue and merges once main is green, unasked.
     if (state !== "merge" && state !== "behind" && state !== "held") {
@@ -286,7 +257,7 @@ export class PullRequestGate {
     const { project, pr, agent } = found;
     if (pr.headSha !== headSha) return { merged: false, error: "head moved" };
     const mode = await this.ticketMode(project, agent.ticket);
-    const result = await this.mergeNow(repo, pr, agent.run, agent.ticket, null, mode);
+    const result = await this.mergeNow(repo, pr, agent.run, agent.ticket, mode);
     if (result.result === "merged") return { merged: true, sha: result.mergeSha ?? null };
     return {
       merged: false,
@@ -394,8 +365,6 @@ export class PullRequestGate {
     pr: PullRequest,
     run: Run,
     ticket: Ticket,
-    /** The launch's epic key when merging into its epic branch (AI-124); null: the default branch. */
-    epicKey: string | null = null,
     /** The mode that allowed a merge into the default branch, for the ticket's record. */
     mode: Project["mergeMode"] = null,
   ): Promise<GateResult> {
@@ -424,11 +393,6 @@ export class PullRequestGate {
       await this.tracker.addComment(ticket.projectId, ticket.id, note, "system");
       return { result: "merge_failed", ...base };
     }
-    if (epicKey) {
-      log("INFO", "merged into the epic branch", { ...base, branch: pr.baseRef, epicKey });
-      await this.recordEpicMerge(run, ticket, pr, sha);
-      return { result: "merged", ...base };
-    }
     log("INFO", "auto-merged", { ...base, mode, sha });
     // ADR-0124 "Record": each merge without Andy says which mode allowed it.
     await this.tracker.addComment(
@@ -440,49 +404,6 @@ export class PullRequestGate {
     return { result: "merged", ...base, mergeSha: sha };
   }
 
-  /**
-   * After a merge into the epic branch: records it on the run, for the morning PR, and moves the
-   * story to Done (ADR-0107), so its dependants build on the branch and the launch can finish.
-   * Both steps are idempotent; the PR's close webhook runs them again, so a failure here is
-   * flagged on the story and retried there instead of lost. Never throws.
-   */
-  private async recordEpicMerge(
-    run: Run,
-    ticket: Ticket,
-    pr: PullRequest,
-    sha: string | null,
-  ): Promise<boolean> {
-    try {
-      const current = (await this.runs.get(run.id)) ?? run;
-      if (!current.epicMerge) {
-        await this.runs.update(run.id, { epicMerge: { at: this.now().toISOString(), sha } }, [
-          "succeeded",
-        ]);
-      }
-      await this.tickets.followPullRequest(
-        ticket.projectId,
-        ticket.id,
-        "done",
-        `PR #${pr.number} merged into ${pr.baseRef} (epic branch): ${pr.url}`,
-      );
-      return true;
-    } catch (err) {
-      const error = errorText(err);
-      log("ERROR", "epic merge bookkeeping failed", { pr: pr.number, runId: run.id, error });
-      try {
-        const note = `PR #${pr.number} merged into ${pr.baseRef}, but recording it failed (retried when its close arrives): ${error}`;
-        await this.tickets.flag(ticket.projectId, ticket.id, "system", {
-          cause: "merge_failed",
-          note,
-        });
-        await this.tracker.addComment(ticket.projectId, ticket.id, note, "system");
-      } catch (flagErr) {
-        log("ERROR", "flag after epic merge failed", { runId: run.id, error: errorText(flagErr) });
-      }
-      return false;
-    }
-  }
-
   private async closed(repo: string, pr: PullRequest, project: Project): Promise<GateResult[]> {
     const results: GateResult[] = [];
     if (pr.state === "merged") {
@@ -492,19 +413,6 @@ export class PullRequestGate {
     const agent = await this.agentPr(pr, project);
     if (!agent || agent.run.outcome) return results;
     const { run, ticket } = agent;
-    // Recovers a night merge whose bookkeeping failed after the merge call (AI-124).
-    if (
-      pr.state === "merged" &&
-      this.epicMerges &&
-      intoEpicBranch(pr) &&
-      run.baseBranch === pr.baseRef
-    ) {
-      // Epic mode (AI-216): the epic PR, if this close finished the epic's last child ticket.
-      if (await this.recordEpicMerge(run, ticket, pr, null)) {
-        await this.epicMerges.afterDaytimeMerge(project.id, ticket);
-      }
-    }
-
     let decision: GateDecision | null = null;
     try {
       decision = (await this.assess(repo, pr, run, ticket)).decision;
@@ -606,7 +514,7 @@ export class PullRequestGate {
     run: Run,
     ticket: Ticket,
   ): Promise<HeadFacts & { decision: GateDecision }> {
-    const rules = await this.rulesBranch(repo, pr);
+    const rules = pr.baseRef;
     const [files, codeowners, required, checks, active] = await Promise.all([
       this.host.listChangedFiles(repo, pr.number),
       // The base branch's file: a PR can't unprotect a path by editing CODEOWNERS.
@@ -628,18 +536,6 @@ export class PullRequestGate {
       ticketType: ticket.type,
     });
     return { decision, files, required, checks };
-  }
-
-  /**
-   * The branch whose CODEOWNERS and required checks apply: the PR's base, except an epic branch
-   * (no rules of its own), which takes the default branch's, so a night merge needs what a merge
-   * into the default branch needs (AI-124).
-   */
-  private async rulesBranch(repo: string, pr: PullRequest): Promise<string> {
-    if (!intoEpicBranch(pr)) return pr.baseRef;
-    const defaultBranch = (await this.host.getRepo(repo))?.defaultBranch;
-    if (!defaultBranch) throw new Error(`couldn't read the default branch of ${repo}`);
-    return defaultBranch;
   }
 
   private async flagOnce(run: Run, ticket: Ticket, decision: GateDecision): Promise<void> {

@@ -20,9 +20,6 @@ const sources = (): WaitingSources =>
     plans: { waiting: () => Promise.resolve([{ projectId: "ops" }]) },
     breakdowns: { waiting: () => Promise.resolve([{ projectId: "medi", epicKey: "MEDI-2" }]) },
     milestoneInterview: { waiting: () => Promise.resolve([]) },
-    milestoneReviews: {
-      waiting: () => Promise.resolve([{ projectId: "ai" }, { projectId: "secret" }]),
-    },
     alertCounts: {
       read: () =>
         Promise.resolve({
@@ -53,14 +50,14 @@ describe("readWaiting (AI-539)", () => {
     expect(epicsToBreakDown.map((e) => e.key)).toEqual(["MEDI-1"]);
     expect(counts).toMatchObject({
       tickets: 1,
-      decisions: 3,
+      decisions: 2,
       alerts: 2,
       merges: 1,
       configProposals: 6,
       epicsToBreakDown: 1,
-      total: 14,
+      total: 13,
     });
-    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 9, ops: 2, medi: 2 });
+    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 8, ops: 2, medi: 2 });
   });
 
   it("GivenRoadmapsPassedIn_WhenRead_ThenTheyReplaceTheEveryProjectRead", async () => {

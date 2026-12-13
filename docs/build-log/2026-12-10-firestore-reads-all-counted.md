@@ -9,3 +9,11 @@
 - `webhook-reads.test.ts` now wires the stores production has and fails when a delivery that changes nothing reads more than 2 documents.
 
 **Next:** re-measure a day after this deploys: the background and transaction reads that were invisible now show in the log, by route. The first-load reads of every ticket (about a third) are the largest known item left.
+
+**Dec 11, first day with every read counted (AI-797):** billed 357,867 reads in 24 hours (172,977 the day before; more builds and 40 deploys). The log now matches billing (0.96). Requests reading 300 or more documents were 70% of reads. 95 full reads of a project's tickets (about 780 each for AI): 66 were callers asking at once while another full read ran, each starting its own. They now share one.
+
+**Dec 11, ticket lists (AI-813):** about 20 readers (run reports, deploy checks, next actions, night launches, plan checks) listed every ticket of a project straight from Firestore, about 780 for AI each time. Full lists (no filter, or only not archived) now come from the shared snapshot: one version read plus changes. Narrow lists (by stage, Up next, parent, milestone, attention) stay Firestore queries: dispatch and sweeps decide from them, so they never lag.
+
+**Dec 11, What's next (AI-815):** the What's next card and MCP `next_actions` read about 1,280 documents a call, up to 2,822. The answer is now kept per caller on the all-projects counter, a minute at most, like the inbox (AI-707): a repeat read with nothing changed reads one document.
+
+**Dec 11, dashboard stage moves (AI-816):** a first MCP `dashboard` call read 10.7k documents. For each changed ticket it read the ticket and its whole history (comments, task events, PR links) to keep only the stage moves. It now reads only the `stage_changed` events (WorkTracker `listStageChanges`, an equality filter on `kind`), so a history read costs one read per stage move.

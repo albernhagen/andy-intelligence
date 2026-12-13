@@ -23,7 +23,7 @@ const verifier: TokenVerifier = {
   },
 };
 
-/** AI-77: set_email_notifications. The app with MCP on, a connected client, and two projects (AI and OPS). */
+/** AI-77: set_setting emailNotifications. The app with MCP on, a connected client, and two projects (AI and OPS). */
 async function setup(email?: AppDeps["email"], emailKeyInvalid?: boolean) {
   const tracker = new InMemoryWorkTracker();
   const grants = new InMemoryOAuthGrantStore();
@@ -84,10 +84,14 @@ async function setup(email?: AppDeps["email"], emailKeyInvalid?: boolean) {
   return { tracker, call, rest, restTest };
 }
 
-describe("set_email_notifications", () => {
+describe("set_setting emailNotifications", () => {
   it("GivenEmailIsNotConfigured_WhenTurnedOff_ThenSavedAndItSaysNotConfigured", async () => {
     const ctx = await setup();
-    const res = await ctx.call("set_email_notifications", { project: "ai", enabled: false });
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "emailNotifications",
+      value: false,
+    });
     expect(res.data).toEqual({
       project: "AI",
       emailNotifications: false,
@@ -108,7 +112,11 @@ describe("set_email_notifications", () => {
       appUrl: PUBLIC_URL,
     });
     await ctx.tracker.updateProject("ops", { emailNotifications: false });
-    const res = await ctx.call("set_email_notifications", { project: "OPS", enabled: true });
+    const res = await ctx.call("set_setting", {
+      project: "OPS",
+      setting: "emailNotifications",
+      value: true,
+    });
     expect(res.data).toEqual({
       project: "OPS",
       emailNotifications: true,
@@ -119,7 +127,11 @@ describe("set_email_notifications", () => {
 
   it("GivenAnUnknownProject_WhenSet_ThenAnError", async () => {
     const ctx = await setup();
-    const res = await ctx.call("set_email_notifications", { project: "NOPE", enabled: true });
+    const res = await ctx.call("set_setting", {
+      project: "NOPE",
+      setting: "emailNotifications",
+      value: true,
+    });
     expect(res.isError).toBe(true);
   });
 });
@@ -152,7 +164,11 @@ describe("test_email (AI-289 parity with POST /api/notify/email/test)", () => {
     expect(viaRest.status).toBe(409);
     expect(viaMcp.text).toBe(viaRest.body.error);
     expect(viaMcp.text).toMatch(/Resend API key is invalid.*replace the resend-api-key secret/i);
-    const set = await ctx.call("set_email_notifications", { project: "ai", enabled: true });
+    const set = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "emailNotifications",
+      value: true,
+    });
     expect(set.data).toMatchObject({ emailConfigured: false, emailKeyInvalid: true });
   });
 
@@ -206,7 +222,7 @@ describe("test_email (AI-289 parity with POST /api/notify/email/test)", () => {
   });
 });
 
-describe("set_daily_digest and send_digest_now (AI-558 parity with Settings → Email)", () => {
+describe("set_setting dailyDigest and send_digest_now (AI-558 parity with Settings → Email)", () => {
   const configured = (notify: () => Promise<void> = async () => {}) => ({
     notifier: { notify },
     ledger: new InMemoryNotifyLedger(),
@@ -216,20 +232,22 @@ describe("set_daily_digest and send_digest_now (AI-558 parity with Settings → 
 
   it("GivenNoFields_WhenCalled_ThenTheDefaultsAreRead", async () => {
     const ctx = await setup(configured());
-    const res = await ctx.call("set_daily_digest");
+    const res = await ctx.call("set_setting", { setting: "dailyDigest" });
     expect(res.data).toMatchObject({ enabled: true, hour: 7, timeZone: "America/Denver" });
   });
 
   it("GivenAnHour_WhenSetOverMcp_ThenTheRestPatchSeesIt", async () => {
     const ctx = await setup(configured());
-    expect((await ctx.call("set_daily_digest", { hour: 9 })).data).toMatchObject({ hour: 9 });
+    expect(
+      (await ctx.call("set_setting", { setting: "dailyDigest", value: { hour: 9 } })).data,
+    ).toMatchObject({ hour: 9 });
     const viaRest = await ctx.rest("/api/notify/email/digest", { enabled: false });
     expect(await viaRest.json()).toMatchObject({ enabled: false, hour: 9, nextAt: null });
   });
 
   it("GivenEmailIsNotConfigured_WhenSetOrSent_ThenRefusedWithTheRunbook", async () => {
     const ctx = await setup();
-    const set = await ctx.call("set_daily_digest", { hour: 9 });
+    const set = await ctx.call("set_setting", { setting: "dailyDigest", value: { hour: 9 } });
     expect(set.isError).toBe(true);
     expect(set.text).toMatch(/email-notifications\.md/);
     expect((await ctx.call("send_digest_now")).isError).toBe(true);

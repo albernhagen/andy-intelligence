@@ -114,7 +114,6 @@ describe("the inbox from any harness (real path)", () => {
       stale: false,
       statusLine: { text: "Waiting for you: 1 question", tone: "attention" },
       questions: [{ id: q2.id, options: ["Kanban"], suggestedAnswer: "Kanban" }],
-      plan: null,
     });
 
     const needsYou = (await (await ctx.rest("/api/needs-you")).json()) as {

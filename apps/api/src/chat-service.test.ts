@@ -74,7 +74,7 @@ describe("ChatService", () => {
           ...DEFAULT_ROUTING.providers,
           "claude-api": { ...DEFAULT_ROUTING.providers["claude-api"], enabled: true },
         },
-        steps: tier ? { ...DEFAULT_ROUTING.steps, "brief-chat": tier } : DEFAULT_ROUTING.steps,
+        groups: tier ? { ...DEFAULT_ROUTING.groups, planning: tier } : DEFAULT_ROUTING.groups,
       },
       null,
     );

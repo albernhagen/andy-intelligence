@@ -1,4 +1,4 @@
-import { Project, ProjectSpendCaps, SpendCaps } from "@andy/contracts";
+import { Project } from "@andy/contracts";
 import { formatMicroUsd, type SpendView } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -17,21 +17,8 @@ const ProjectKey = z
   .pipe(Project.shape.key)
   .describe('Project key, e.g. "AI".');
 
-const cap = (what: string) =>
-  ProjectSpendCaps.shape.dailyMicroUsd.describe(
-    `The project's ${what} cap in micro-dollars (1 USD = 1,000,000; whole numbers only). Left out: unchanged. null: take the global cap. Must not be above the global cap.`,
-  );
-
-const SetSpendCapsInput = {
-  project: ProjectKey,
-  dailyMicroUsd: cap("daily"),
-  monthlyMicroUsd: cap("monthly"),
-  perTaskMicroUsd: cap("per-task"),
-  reason: z.string().max(500).optional().describe("Why; kept in the config change log."),
-};
-
 /** The view with dollar amounts beside the micro-dollars, so a reader needn't convert. */
-function shown(project: string, v: SpendView, byProvider?: SpendByProviderView) {
+export function shown(project: string, v: SpendView, byProvider?: SpendByProviderView) {
   const usd = (n: number) => formatMicroUsd(n);
   return {
     project,
@@ -73,65 +60,8 @@ export function registerSpendTools(server: McpServer, deps: ToolDeps, run: Run):
       }),
   );
 
-  server.registerTool(
-    "set_spend_caps",
-    {
-      description:
-        "Sets a project's own spend caps (daily, monthly, per-task) in micro-dollars; a cap left out stays as it is, null takes the global cap, and each must be at or below the global cap. Andy only. Refused, with the reason, if a cap is above the global one. Lowering is always allowed. Logged in the config change log and revertable there. Two calls at the same moment can each keep only their own cap (the second write wins): set the caps in one call, or check with get_spend after. Nothing spends money from this.",
-      inputSchema: SetSpendCapsInput,
-      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    ({ project, reason, ...caps }) =>
-      run(async () =>
-        shown(
-          project,
-          await spend.set(
-            project.toLowerCase(),
-            { caps, ...(reason === undefined ? {} : { reason }) },
-            { actor: deps.actor, email: deps.email },
-          ),
-        ),
-      ),
-  );
-
   const global = deps.globalSpendCaps;
   if (!global) return;
-  const globalCap = (what: string) =>
-    SpendCaps.shape.dailyMicroUsd
-      .optional()
-      .describe(
-        `The global ${what} cap in micro-dollars (1 USD = 1,000,000; whole numbers only). Left out: unchanged.`,
-      );
-
-  server.registerTool(
-    "set_global_spend_caps",
-    {
-      description:
-        "Sets the global spend caps (daily, monthly, per-task) in micro-dollars: the ceiling every project's own caps can only lower. A cap left out stays as it is. Andy only. Saved against the caps just read, so a save by someone else in between is refused (read again). Logged in the global spend caps change log and revertable there. Nothing spends money from this.",
-      inputSchema: {
-        dailyMicroUsd: globalCap("daily"),
-        monthlyMicroUsd: globalCap("monthly"),
-        perTaskMicroUsd: globalCap("per-task"),
-        reason: z.string().max(500).optional().describe("Why; kept in the change log."),
-      },
-      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    ({ reason, ...given }) =>
-      run(async () => {
-        const current = await global.read();
-        const caps = {
-          ...current.caps,
-          ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)),
-        };
-        const saved = await global.put(caps, current.updatedAt, deps.actor, reason);
-        return {
-          ...saved,
-          capsUsd: Object.fromEntries(
-            Object.entries(saved.caps).map(([k, n]) => [k, formatMicroUsd(n)]),
-          ),
-        };
-      }),
-  );
 
   server.registerTool(
     "list_spend_cap_changes",

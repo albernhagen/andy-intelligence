@@ -473,6 +473,11 @@ function Proposal({ draft, ticket }: { draft: RefineChatDraft; ticket: Ticket })
         </dd>
       </dl>
       <Items label="Acceptance criteria" items={p.acceptanceCriteria} open />
+      {/* ADR-0270: the criteria the post-deploy check would look at, once applied. */}
+      <Items
+        label="Checked after deploy"
+        items={p.acceptanceCriteria.filter((c) => (p.postDeployCriteria ?? []).includes(c))}
+      />
       <Items label="Out of scope" items={p.outOfScope} />
       <Items label="Touches" items={p.touches} />
       {p.body && (

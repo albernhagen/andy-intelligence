@@ -15,7 +15,7 @@ The `summarize` agent task (AI-323: Digest: an AI-written summary of what was do
 - **No tools at all.** The executor lists `summarize` as read-only with no tools: managed settings allow nothing and deny every tool, and the flags repeat it. It refuses a `summarize` context that has a ticket or a branch, or that asks for more than 3 turns, before the agent job gets the model credential. The agent step times out after 10 minutes.
 - **The input is untrusted.** PR titles, release notes, and ticket, epic and milestone titles are written by people and agents. They go into the prompt after the fixed procedure, as JSON inside `<digest_data>` with `<` escaped, capped at 50 PRs and 24,000 characters. The procedure says they are data.
 - **The output is untrusted.** It must pass the executor's JSON schema and the domain's `DigestSummaryOutput`: at most 120 words and 12 lines, and every claim cites tickets or PRs. A citation that isn't in the input fails the summary. It is shown as plain text, labelled as model-written, with the plain digest list below it.
-- **No paid call.** It runs on the subscription. The direct executor path stays off until Andy turns a paid route on, and then the spend caps apply.
+- **No paid call.** It runs as an agent task on the subscription, like every agent task (ADR-0273).
 
 ## Caps (ADR-0028)
 

@@ -318,6 +318,24 @@ describe("VerifyingChecks", () => {
     expect(reason?.kind === "system" && reason.note).toMatch(/check the deploy/);
   });
 
+  it("GivenAnAfterFlagHook_WhenFlagged_ThenAutopilotGetsThePassAndItsFailureIsSwallowed", async () => {
+    // AI-719: Autopilot settles a move-to-Done flag right after it is set.
+    const afterFlag = vi.fn(async () => {
+      throw new Error("pass failed");
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const hooked = new VerifyingChecks(
+      tracker,
+      new InMemoryWatchdogQueue(),
+      () => new Date(clock),
+      afterFlag,
+    );
+    const t = await verifyingTicket();
+    clock += VERIFYING_NEEDS_YOU_MS + 1000;
+    expect(await hooked.check(project.id, t.id)).toBe("flagged");
+    expect(afterFlag).toHaveBeenCalledWith(project.id);
+  });
+
   it("GivenAFlaggedTicket_WhenCheckedAgain_ThenNothingChanges", async () => {
     const t = await verifyingTicket();
     clock += VERIFYING_NEEDS_YOU_MS + 1000;

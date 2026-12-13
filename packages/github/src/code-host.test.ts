@@ -423,6 +423,7 @@ describe("GitHubCodeHost", () => {
                 app: { id: 15368 },
                 id: 4,
                 html_url: "https://github.com/a/b/runs/4",
+                completed_at: "2026-12-10T01:02:03Z",
               },
             ],
           }),
@@ -437,6 +438,7 @@ describe("GitHubCodeHost", () => {
             sourceId: "15368",
             id: 4,
             url: "https://github.com/a/b/runs/4",
+            completedAt: "2026-12-10T01:02:03.000Z",
           },
         ],
       });
@@ -606,6 +608,36 @@ describe("GitHubCodeHost", () => {
       expect(await host(fetch).rerunCheck("albernhagen/andy-intelligence", 7)).toBe(true);
       expect(await host(fetch).rerunCheck("albernhagen/andy-intelligence", 8)).toBe(false);
       await expect(host(fetch).rerunCheck("albernhagen/andy-intelligence", 9)).rejects.toThrow();
+    });
+
+    it("GivenReviewComments_WhenTheReviewCommentIsRead_ThenTheNewestBotCommentWithTheMarkerReturns", async () => {
+      const comment = (login: string, body: string) => ({ user: { login }, body });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/issues/5/comments`]: (_init, url) =>
+          url?.searchParams.get("page") === "1"
+            ? json(200, [
+                comment("github-actions[bot]", "<!-- adversarial-review -->\nold"),
+                // Anyone can start a comment with the marker; only the review bot's count.
+                comment("someone", "<!-- adversarial-review -->\nfake"),
+                comment("github-actions[bot]", "<!-- security-review -->\nother role"),
+                ...Array.from({ length: 97 }, () => comment("someone", "hi")),
+              ])
+            : json(200, [comment("github-actions[bot]", "<!-- adversarial-review -->\nnewest")]),
+        [`GET ${R}/issues/6/comments`]: () => json(404, { message: "Not Found" }),
+      });
+      const h = host(fetch);
+      expect(
+        await h.reviewComment("albernhagen/andy-intelligence", 5, "<!-- adversarial-review -->", 6),
+      ).toBe("newest");
+      expect(
+        await h.reviewComment(
+          "albernhagen/andy-intelligence",
+          6,
+          "<!-- adversarial-review -->",
+          99,
+        ),
+      ).toBeNull();
     });
 
     it("GivenBranchRules_WhenRequiredChecksRead_ThenOnlyStatusChecksReturn", async () => {
@@ -867,46 +899,6 @@ describe("GitHubCodeHost", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
-    it("GivenAnEpicBranch_WhenCreated_ThenTheRefIsMadeAtTheSha", async () => {
-      const post = vi.fn((_init?: RequestInit) => json(201, { ref: "refs/heads/epic/AI-84" }));
-      const fetch = fakeGitHub({ ...installed, [`POST ${R}/git/refs`]: post });
-      expect(
-        await host(fetch).createBranch("albernhagen/andy-intelligence", "epic/AI-84", SHA),
-      ).toBe("created");
-      expect(JSON.parse(String(post.mock.calls[0]![0]!.body))).toEqual({
-        ref: "refs/heads/epic/AI-84",
-        sha: SHA,
-      });
-    });
-
-    it("GivenTheBranchExists_WhenCreated_ThenExistsAndOtherRefusalsThrow", async () => {
-      const exists = fakeGitHub({
-        ...installed,
-        [`POST ${R}/git/refs`]: () => json(422, { message: "Reference already exists" }),
-      });
-      expect(
-        await host(exists).createBranch("albernhagen/andy-intelligence", "epic/AI-84", SHA),
-      ).toBe("exists");
-      const bad = fakeGitHub({
-        ...installed,
-        [`POST ${R}/git/refs`]: () => json(422, { message: "Object does not exist" }),
-      });
-      await expect(
-        host(bad).createBranch("albernhagen/andy-intelligence", "epic/AI-84", SHA),
-      ).rejects.toThrow(/Object does not exist/);
-    });
-
-    it.each(["main", "agent/AI-1/run", "epic/AI-84/x", "epic/ai-84"])(
-      "GivenTheBranch%s_WhenCreated_ThenRefusedWithoutCallingGitHub",
-      async (branch) => {
-        const fetch = fakeGitHub(installed);
-        await expect(
-          host(fetch).createBranch("albernhagen/andy-intelligence", branch, SHA),
-        ).rejects.toThrow(/only epic/);
-        expect(fetch).not.toHaveBeenCalled();
-      },
-    );
-
     it("GivenAReleaseTag_WhenCreated_ThenATagRefAtTheShaAndExistsWhenThere", async () => {
       const post = vi.fn((_init?: RequestInit) => json(201, { ref: "refs/tags/v1.3.0" }));
       const fetch = fakeGitHub({ ...installed, [`POST ${R}/git/refs`]: post });
@@ -973,60 +965,6 @@ describe("GitHubCodeHost", () => {
         expect(fetch).not.toHaveBeenCalled();
       },
     );
-
-    it("GivenAnEpicBranch_WhenTheMorningPrOpens_ThenItTargetsTheBaseAndReturnsThePr", async () => {
-      const post = vi.fn((_init?: RequestInit) =>
-        json(201, { number: 900, html_url: "https://github.com/a/b/pull/900" }),
-      );
-      const fetch = fakeGitHub({ ...installed, [`POST ${R}/pulls`]: post });
-      const pr = { head: "epic/AI-84", base: "main", title: "AI-84: X (overnight)", body: "b" };
-      expect(await host(fetch).openEpicPullRequest("albernhagen/andy-intelligence", pr)).toEqual({
-        number: 900,
-        url: "https://github.com/a/b/pull/900",
-      });
-      expect(JSON.parse(String(post.mock.calls[0]![0]!.body))).toEqual(pr);
-    });
-
-    it("GivenAnOpenPrForTheHeadAlready_WhenTheMorningPrOpens_ThenExists", async () => {
-      const fetch = fakeGitHub({
-        ...installed,
-        [`POST ${R}/pulls`]: () =>
-          json(422, { message: "A pull request already exists for albernhagen:epic/AI-84." }),
-      });
-      const pr = { head: "epic/AI-84", base: "main", title: "t", body: "b" };
-      expect(await host(fetch).openEpicPullRequest("albernhagen/andy-intelligence", pr)).toBe(
-        "exists",
-      );
-    });
-
-    it.each(["main", "agent/AI-1/run", "epic/AI-84/x"])(
-      "GivenTheHead%s_WhenAMorningPrOrDeleteIsAsked_ThenRefusedWithoutCallingGitHub",
-      async (branch) => {
-        const fetch = fakeGitHub(installed);
-        const pr = { head: branch, base: "main", title: "t", body: "b" };
-        await expect(
-          host(fetch).openEpicPullRequest("albernhagen/andy-intelligence", pr),
-        ).rejects.toThrow(/only epic/);
-        await expect(
-          host(fetch).deleteEpicBranch("albernhagen/andy-intelligence", branch),
-        ).rejects.toThrow(/only epic/);
-        expect(fetch).not.toHaveBeenCalled();
-      },
-    );
-
-    it("GivenAnEpicBranch_WhenDeleted_ThenItsRefGoesAndAMissingOneIsFine", async () => {
-      const del = vi.fn(() => new Response(null, { status: 204 }));
-      const fetch = fakeGitHub({ ...installed, [`DELETE ${R}/git/refs/heads/epic/AI-84`]: del });
-      await host(fetch).deleteEpicBranch("albernhagen/andy-intelligence", "epic/AI-84");
-      expect(del).toHaveBeenCalledTimes(1);
-      const gone = fakeGitHub({
-        ...installed,
-        [`DELETE ${R}/git/refs/heads/epic/AI-84`]: () => json(404, { message: "Not Found" }),
-      });
-      await expect(
-        host(gone).deleteEpicBranch("albernhagen/andy-intelligence", "epic/AI-84"),
-      ).resolves.toBeUndefined();
-    });
 
     it("GivenAnUnknownRef_WhenAskedIfTheHeadContainsMain_ThenNull", async () => {
       const fetch = fakeGitHub({
@@ -1157,6 +1095,67 @@ describe("GitHubCodeHost", () => {
         "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
       });
       expect(await host(fetch).listOpenPullRequests("albernhagen/other", "brief/")).toBeNull();
+    });
+  });
+
+  describe("listOpenPullRequestSummaries", () => {
+    const R = "/repos/albernhagen/andy-intelligence";
+    const pr = (
+      number: number,
+      login: string,
+      type: string,
+      opts: { fork?: boolean; base?: string; draft?: boolean } = {},
+    ) => ({
+      number,
+      html_url: `https://github.com/albernhagen/andy-intelligence/pull/${number}`,
+      draft: opts.draft ?? false,
+      body: `<!-- x -->\nFixes AI-${number}\nmore`,
+      user: { login, type },
+      created_at: "2026-12-08T10:00:00Z",
+      head: {
+        ref: `branch-${number}`,
+        sha: "a".repeat(40),
+        repo: { full_name: opts.fork ? "someone/fork" : "albernhagen/andy-intelligence" },
+      },
+      base: {
+        ref: opts.base ?? "main",
+        repo: { full_name: "albernhagen/andy-intelligence", default_branch: "main" },
+      },
+    });
+
+    it("GivenOpenPrs_WhenSummarised_ThenEachIntoMainCarriesItsAuthorKindAndFirstLine", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls`]: () =>
+          json(200, [
+            pr(4, "dependabot[bot]", "Bot"),
+            pr(3, "andy-intelligence[bot]", "Bot", { draft: true }),
+            pr(2, "albernhagen", "User", { fork: true }),
+            pr(1, "albernhagen", "User", { base: "dev" }),
+          ]),
+      });
+      const listing = await host(fetch).listOpenPullRequestSummaries(
+        "albernhagen/andy-intelligence",
+      );
+      expect(listing?.complete).toBe(true);
+      expect(listing?.items.map((p) => [p.number, p.authorKind, p.draft, p.fromFork])).toEqual([
+        [4, "bot", false, false],
+        [3, "app", true, false],
+        [2, "user", false, true],
+      ]);
+      expect(listing?.items[0]).toMatchObject({
+        author: "dependabot[bot]",
+        bodyFirstLine: "Fixes AI-4",
+        headRef: "branch-4",
+        createdAt: "2026-12-08T10:00:00.000Z",
+      });
+    });
+
+    it("GivenTheAppIsNotInstalled_WhenSummarised_ThenNull", async () => {
+      const fetch = fakeGitHub({
+        "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).listOpenPullRequestSummaries("albernhagen/other")).toBeNull();
     });
   });
 

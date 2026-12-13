@@ -25,7 +25,11 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * button. It acts as `autopilot`, which `can` lets do only `AUTOPILOT_ACTIONS`. Every action is
  * logged per project with an Undo; an undone item is never decided by Autopilot again. Capped
  * per project per day and per pass (ADR-0191). This slice (AI-717) decides config proposals by
- * their recommendation; later slices add failed-task restarts, moves, answers and approvals.
+ * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); AI-719 moves
+ * move-to-Done flags and settles reasonless ones; AI-720 approves complete epic breakdowns
+ * (`AutopilotDrafts`); AI-721 says on every other item why it waits (`autopilot-why.ts`) and
+ * lists the day's actions in the digests (`autopilot-digest.ts`); AI-758 accepts complete
+ * milestone interviews (`AutopilotInterviews`).
  */
 
 /** Caps on automatic actions (ADR-0191: automatic work is capped). */
@@ -36,7 +40,7 @@ export const AUTOPILOT_LIMITS = {
   perPass: 5,
 } as const;
 
-/** Why Autopilot left an item for Andy, as one sentence for the item (AI-721 shows it). */
+/** Why Autopilot left an item for Andy, as one sentence for the item (AI-721: "Why you"). */
 export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   off: "Autopilot is off for this project.",
   no_recommendation: "Nothing recommends one choice over another, so the choice is yours.",
@@ -49,6 +53,34 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   kept_path: "It merges a file only you merge.",
   lands_unreviewed: "Accepting it would change a file that merges without your review.",
   goal_change: "It changes what the project is for.",
+  restarted_once:
+    "Autopilot already started this task again once in the last 24 hours after a change, and it failed again, so it waits for you: read the task log for why.",
+  sent_back_once:
+    "Its build found nothing to change again after refine re-read it, so it waits for you: close it or say what should change.",
+  hand_step:
+    "It is a step only you can do by hand (a grant, an apply, a secret); it closes once done, or move it to Done yourself.",
+  required_question:
+    "It has a required question only you can answer; once you answer it, the redraft comes back to Autopilot.",
+  adds_epics:
+    "It proposes further epics for the milestone, which changes the milestone's plan, so you decide it.",
+  answer_needed:
+    "It asks a question about what to build; Autopilot answers no ticket's questions, so the answer is yours.",
+  waits_for_change:
+    "Starting it again now would fail the same way; Autopilot starts it again once, after the next deploy or commit on main, unless you do first.",
+  platform_fault:
+    "The platform is at fault, so starting it again won't help until the platform is fixed.",
+  in_grace:
+    "Autopilot approves it once it has waited 6 hours with no required question open; until then it is yours to look at first.",
+  next_pass:
+    "Autopilot takes the recommended action on its next pass; act now if you want a different choice.",
+  merge_mode:
+    "Autopilot never merges; the project's merge mode or the PR's checks leave this merge to you.",
+  security: "Security alerts and review findings need your judgement; Autopilot decides none.",
+  no_rule: "Autopilot has no rule for this kind of item yet, so it waits for you.",
+  answers_pending:
+    "You answered some of its questions and the draft hasn't been redrafted with them yet: send them, or answer the rest.",
+  cant_accept:
+    "Its draft can't be accepted as it stands (no epics yet, the milestone isn't approved, or a ticket fails its check), so it waits for you.",
 };
 
 /** What Autopilot does with one item: act, or leave it for Andy and say why. */
@@ -293,7 +325,7 @@ export class Autopilot {
       throw new DomainError("not_acceptable", "this action is already undone");
     }
     try {
-      await this.putBack(projectId, marked);
+      await this.putBack(projectId, marked, actor);
     } catch (err) {
       await this.store.update(projectId, (s) => ({
         state: {
@@ -309,8 +341,66 @@ export class Autopilot {
     return marked;
   }
 
+  /** Undo of a ticket action (AI-718): `AutopilotTasks.putBack`, set where both are built. */
+  private ticketUndo:
+    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
+    null;
+
+  onTicketUndo(
+    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
+  ): void {
+    this.ticketUndo = undo;
+  }
+
+  /** Undo of an epic breakdown approval (AI-720): `AutopilotDrafts.putBack`, set where both are built. */
+  private breakdownUndo:
+    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
+    null;
+
+  onBreakdownUndo(
+    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
+  ): void {
+    this.breakdownUndo = undo;
+  }
+
+  /** Undo of a milestone interview accept (AI-758): `AutopilotInterviews.putBack`, set where both are built. */
+  private interviewUndo:
+    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
+    null;
+
+  onInterviewUndo(
+    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
+  ): void {
+    this.interviewUndo = undo;
+  }
+
+  /** Puts the item back for Andy; see `undo`. */
+  private async putBack(
+    projectId: string,
+    action: AutopilotAction,
+    actor: EventActor,
+  ): Promise<void> {
+    if (action.subject.type === "milestone_interview") {
+      if (!this.interviewUndo) {
+        throw new DomainError("not_acceptable", "Undo of this action is off");
+      }
+      return this.interviewUndo(projectId, action, actor);
+    }
+    if (action.subject.type === "epic_breakdown") {
+      if (!this.breakdownUndo) {
+        throw new DomainError("not_acceptable", "Undo of this action is off");
+      }
+      return this.breakdownUndo(projectId, action, actor);
+    }
+    if (action.subject.type === "ticket") {
+      if (!this.ticketUndo) throw new DomainError("not_acceptable", "Undo of this action is off");
+      return this.ticketUndo(projectId, action, actor);
+    }
+    await this.putBackProposal(projectId, action);
+  }
+
   /** Puts a decided proposal back to pending for Andy; see `undo`. */
-  private async putBack(projectId: string, action: AutopilotAction): Promise<void> {
+  private async putBackProposal(projectId: string, action: AutopilotAction): Promise<void> {
     const change = await this.changes.get(action.subject.id);
     if (!change || change.status === "pending" || change.decidedBy !== AUTOPILOT_ACTOR) return;
     const newer = (await this.changes.listPending(projectId)).some(

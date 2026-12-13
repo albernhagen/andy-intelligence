@@ -16,6 +16,7 @@ import {
   releaseSource,
   reportingWorkflow,
   reportingWorkflowRef,
+  type AutopilotTasks,
   type ReportingWorkflow,
 } from "@andy/domain";
 import { z } from "@hono/zod-openapi";
@@ -25,7 +26,7 @@ import type { AuthEnv } from "./auth";
 import type { ActionsClaims, ActionsTokenVerifier } from "./github/token";
 import { RepoIndex } from "./github/webhooks";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
-import type { RouteModule } from "./services";
+import { PLATFORM_PROJECT_ID, type RouteModule } from "./services";
 
 /**
  * Deployment reports from deploy and release workflows (AI-180: M6.4, AI-190: M6.11; ADR-0114).
@@ -340,6 +341,32 @@ export function registerDeploymentCallbacks(
   });
 }
 
+/** Projects one platform deploy's Autopilot pass covers at most (ADR-0191). */
+export const AUTOPILOT_DEPLOY_PROJECTS_MAX = 20;
+
+/**
+ * AI-718 (ADR-0258): a succeeded deploy may be what a failed task needed. A deploy of the platform
+ * itself (it runs every project's tasks) passes over every enabled project, capped; any other
+ * project's deploy, over that project. Never throws (each pass logs its own failure).
+ */
+export async function autopilotAfterDeploy(
+  tasks: Pick<AutopilotTasks, "pass">,
+  deployment: Pick<Deployment, "status" | "projectId" | "finishedAt">,
+  project: Project,
+  listProjects: () => Promise<Project[]> = () => Promise.resolve([]),
+): Promise<void> {
+  if (deployment.status !== "succeeded") return;
+  const ids =
+    project.id === PLATFORM_PROJECT_ID
+      ? (await listProjects().catch(() => [project]))
+          .filter((p) => p.enabled && p.autopilot)
+          .map((p) => p.id)
+          .slice(0, AUTOPILOT_DEPLOY_PROJECTS_MAX)
+      : [project.id];
+  const at = deployment.finishedAt ? new Date(deployment.finishedAt) : undefined;
+  await Promise.all(ids.map((id) => tasks.pass(id, "deploy", at)));
+}
+
 /** Listed in `public-routes.ts` (AI-145): deploy and release workflows present an Actions OIDC token. */
 export const publicRoutes: RouteModule = (app, s) => {
   const deployments = s.deps.deployments;
@@ -351,10 +378,16 @@ export const publicRoutes: RouteModule = (app, s) => {
     registeredProject: (repo) => repoIndex.projectFor(repo),
     ...(s.deps.releaseRequests ? { releaseRequests: s.deps.releaseRequests } : {}),
     now: s.now,
-    ...(s.verification
+    ...(s.verification || s.autopilotTasks
       ? {
-          onFinished: (deployment: Deployment, project: Project) =>
-            s.verification!.deploymentFinished(deployment, project),
+          onFinished: async (deployment: Deployment, project: Project) => {
+            await s.verification?.deploymentFinished(deployment, project);
+            if (s.autopilotTasks) {
+              await autopilotAfterDeploy(s.autopilotTasks, deployment, project, () =>
+                s.deps.tracker.listProjects(),
+              );
+            }
+          },
         }
       : {}),
   });

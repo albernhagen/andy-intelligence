@@ -8,13 +8,12 @@ import type { Effort, HarnessKey, ProviderKey, Route } from "@andy/contracts";
 
 /**
  * The providers each harness may run on: Claude Code on the subscription or, pay-per-use, an API
- * key (`claude-api`, AI-260).
+ * key (`claude-api`, AI-260); `direct` is a chat turn on the Claude API, never a tier's route
+ * (ADR-0273).
  */
 export const HARNESS_PROVIDERS: Readonly<Record<HarnessKey, readonly ProviderKey[]>> = {
   "claude-code": ["claude-sub", "claude-api"],
-  jules: ["google-sub"],
-  opencode: ["openrouter"],
-  direct: ["openrouter"],
+  direct: ["claude-api"],
 };
 
 export const ROUTE_MODEL_MAX = 100;
@@ -43,9 +42,7 @@ export function routeProblem(route: Route): string | null {
   if (id.length > ROUTE_MODEL_MAX) {
     return `the model id is ${id.length} characters (at most ${ROUTE_MODEL_MAX})`;
   }
-  if (harness === "claude-code" && !isClaudeModel(id)) {
-    return `agent tool claude-code takes only Claude models, not ${id}`;
-  }
+  if (!isClaudeModel(id)) return `agent tool ${harness} takes only Claude models, not ${id}`;
   if (route.effort) return effortProblem(harness, id, route.effort);
   return null;
 }

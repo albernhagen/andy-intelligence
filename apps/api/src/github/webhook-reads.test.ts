@@ -30,6 +30,9 @@ const repository = { full_name: REPO, default_branch: "main" };
 async function setup(tickets: number, production = false) {
   const raw = new InMemoryWorkTracker();
   await raw.createProject({ name: "andy-intelligence", key: "AI", repos: [REPO] });
+  // Low risk, as projects started before ADR-0277: under Merge when green a session PR's
+  // finished check is read for the merge queue (ADR-0223).
+  await raw.updateProject("ai", { mergeMode: "low-risk" });
   for (let i = 0; i < tickets; i++) {
     const t = await raw.createTicket("ai", { title: `Done ${i}`, type: "chore" }, "andy");
     await raw.updateTicket(

@@ -2,9 +2,9 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   Effort,
-  HarnessKey,
   ProviderKey,
   ROUTING_LIMITS,
+  TIER_HARNESS,
   type Route,
   type TierKey,
 } from "@andy/contracts";
@@ -14,16 +14,10 @@ import { Input } from "@/components/ui/input";
 import { OptionCards } from "@/components/ui/option-cards";
 import { Segmented } from "@/components/ui/segmented";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import {
-  CLAUDE_MODEL_PICKS,
-  HARNESS_LABELS,
-  PROVIDER_LABELS,
-  TIER_LABELS,
-  modelName,
-} from "@/lib/settings-labels";
+import { CLAUDE_MODEL_PICKS, PROVIDER_LABELS, TIER_LABELS, modelName } from "@/lib/settings-labels";
 import { cn } from "@/lib/utils";
 
-const NEW_ROUTE: Route = { harness: "claude-code", provider: "claude-sub", model: "sonnet" };
+const NEW_ROUTE: Route = { harness: TIER_HARNESS, provider: "claude-sub", model: "sonnet" };
 
 /** Effort picks (AI-675): "Default" leaves the model's own default; the rest set `effort`. */
 const EFFORT_PICKS = [
@@ -39,8 +33,9 @@ export function shortSkip(reason: string): string {
 /**
  * One tier as a card (AI-376: Models): its plain name and what it is for, then its routes in
  * order. The first usable route says "Runs now"; one that can't run says why ("Skipped: provider
- * off"). A route opens in a sheet to change its harness, provider and model, move it or remove
- * it; "Add a fallback route" adds one at the end and opens it.
+ * off"). Every route runs on Claude Code (ADR-0273). A route opens in a sheet to change its
+ * provider, model and effort, move it or remove it; "Add a fallback route" adds one at the end and
+ * opens it.
  */
 export function TierCard({
   tier,
@@ -111,7 +106,7 @@ export function TierCard({
                     />
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {HARNESS_LABELS[route.harness].name} · {PROVIDER_LABELS[route.provider].name}
+                    {PROVIDER_LABELS[route.provider].name}
                     {route.effort ? ` · ${route.effort} effort` : ""}
                   </span>
                 </button>
@@ -203,27 +198,9 @@ function RouteSheet({
             <SheetTitle>{name}</SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground">
               {index === 0 ? "Tried first." : `Tried when routes 1 to ${index} can't run.`}{" "}
-              {skipped ? null : "Usable now. "}Changes are saved with the bar at the bottom of the
-              page.
+              {skipped ? null : "Usable now. "}Runs on Claude Code. Changes are saved with the bar
+              at the bottom of the page.
             </SheetDescription>
-            <h4 className="text-xs font-medium text-muted-foreground">Agent tool</h4>
-            <OptionCards
-              label={`${name} agent tool`}
-              value={route.harness}
-              onValueChange={(harness) => {
-                const next = HarnessKey.parse(harness);
-                // Effort is a Claude Code setting only; another harness refuses it on save.
-                set(
-                  next === "claude-code" ? { harness: next } : { harness: next, effort: undefined },
-                );
-              }}
-              className="sm:grid-cols-2"
-              options={HarnessKey.options.map((h) => ({
-                value: h,
-                label: HARNESS_LABELS[h].name,
-                description: HARNESS_LABELS[h].description,
-              }))}
-            />
             <h4 className="text-xs font-medium text-muted-foreground">Provider</h4>
             <OptionCards
               label={`${name} provider`}
@@ -245,52 +222,44 @@ function RouteSheet({
                 onChange={(e) => set({ model: e.target.value })}
               />
               <span className="font-normal">
-                The provider&apos;s model id, e.g. opus, sonnet or fable. Chat steps on this tier
-                use its first Claude route&apos;s model.
+                A Claude model: a pick below, or a full id such as claude-opus-5-5. Chat steps on
+                this tier use its first route&apos;s model.
               </span>
             </label>
-            {route.harness === "claude-code" && (
-              <div
-                role="group"
-                aria-label={`${name} Claude models`}
-                className="flex flex-wrap gap-2"
-              >
-                {CLAUDE_MODEL_PICKS.map((pick) => (
-                  <Button
-                    key={pick.model}
-                    type="button"
-                    variant={route.model === pick.model ? "default" : "outline"}
-                    size="sm"
-                    className="h-11 sm:h-8"
-                    title={pick.description}
-                    aria-pressed={route.model === pick.model}
-                    onClick={() => set({ model: pick.model })}
-                  >
-                    {modelName(pick.model)}
-                  </Button>
-                ))}
-                {CLAUDE_MODEL_PICKS.find((p) => p.model === route.model) && (
-                  <p className="basis-full text-xs text-muted-foreground">
-                    {CLAUDE_MODEL_PICKS.find((p) => p.model === route.model)!.description}
-                  </p>
-                )}
-              </div>
-            )}
-            {route.harness === "claude-code" && (
-              <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-                Effort
-                <Segmented
-                  label={`${name} effort`}
-                  value={route.effort ?? null}
-                  options={EFFORT_PICKS}
-                  onChange={(effort) => set({ effort: effort ?? undefined })}
-                />
-                <span className="font-normal">
-                  How hard the model thinks. Default is the model&apos;s own. Lower is faster and
-                  cheaper; higher suits hard work. Older models refuse some levels.
-                </span>
-              </div>
-            )}
+            <div role="group" aria-label={`${name} Claude models`} className="flex flex-wrap gap-2">
+              {CLAUDE_MODEL_PICKS.map((pick) => (
+                <Button
+                  key={pick.model}
+                  type="button"
+                  variant={route.model === pick.model ? "default" : "outline"}
+                  size="sm"
+                  className="h-11 sm:h-8"
+                  title={pick.description}
+                  aria-pressed={route.model === pick.model}
+                  onClick={() => set({ model: pick.model })}
+                >
+                  {modelName(pick.model)}
+                </Button>
+              ))}
+              {CLAUDE_MODEL_PICKS.find((p) => p.model === route.model) && (
+                <p className="basis-full text-xs text-muted-foreground">
+                  {CLAUDE_MODEL_PICKS.find((p) => p.model === route.model)!.description}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+              Effort
+              <Segmented
+                label={`${name} effort`}
+                value={route.effort ?? null}
+                options={EFFORT_PICKS}
+                onChange={(effort) => set({ effort: effort ?? undefined })}
+              />
+              <span className="font-normal">
+                How hard the model thinks. Default is the model&apos;s own. Lower is faster and
+                cheaper; higher suits hard work. Older models refuse some levels.
+              </span>
+            </div>
             {skipped && (
               <p className="text-xs">
                 <Badge>Skipped</Badge> {skipped}

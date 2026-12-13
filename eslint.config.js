@@ -1,33 +1,12 @@
 // The shared strict preset (eslint.preset.js, AI-497) plus this repo's layers and globals.
 import { strictPreset } from "./eslint.preset.js";
+import { glossaryBans } from "./scripts/glossary.mjs";
 
 const OWN = (...names) => names.map((n) => `@andy/${n}`);
 
-// AI-635: one domain language (docs/architecture/glossary.md); see `glossary` below.
-const TERMS = [
-  { banned: "user stor(y|ies)|stor(y|ies)", use: "ticket" },
-  { banned: "slices?", use: "ticket" },
-  { banned: "sub-?tasks?", use: "child ticket" },
-  { banned: "work items?", use: "ticket" },
-  { banned: "sprints?", use: "milestone" },
-  { banned: "baselines?", use: "platform files" },
-  { banned: "drift(s|ed|ing)?", use: "out-of-date platform files" },
-  { banned: "managed files?", use: "platform-owned file" },
-  { banned: "seed(ed)? files?", use: "starter file" },
-  { banned: "kept (paths?|kinds?)", use: "owner-merge files" },
-  { banned: "all[- ]clean", use: "Merge when green" },
-  { banned: "gates?|gated|gating", use: "merge check" },
-  { banned: "sync(s|ed|ing)?", use: "update from main" },
-  { banned: "DoR|definition of ready", use: "Ready checklist" },
-  { banned: "dispatch(es|ed|er|ing)?", use: "auto-build" },
-  { banned: "executors?", use: "Runs on" },
-  { banned: "(?<!local )runners?", use: "your computer (local runner)" },
-  { banned: "harness(es)?", use: "agent tool" },
-  { banned: "verify (tasks?|steps?|reports?|routes?|runs?)", use: "post-deploy check" },
-  { banned: "model scouts?|scout(s|ed|ing)?", use: "model check" },
-  { banned: "ideat(e|es|ed|ing|ion)", use: "shape an idea" },
-  { banned: "catch[- ]ups?", use: "manual update" },
-];
+// AI-635: one domain language. AI-728: each term's banned synonyms live in its own file under
+// docs/architecture/glossary/ (`banned:` lines), so parallel renames never conflict here.
+const TERMS = glossaryBans(import.meta.dirname);
 
 export default [
   ...strictPreset({
@@ -66,7 +45,7 @@ export default [
         message: "web talks to the API over HTTP; only its test harness may build the app.",
       },
     ],
-    // AI-635: one domain language (docs/architecture/glossary.md). UI, API, MCP and agent copy
+    // AI-635: one domain language (docs/architecture/glossary/). UI, API, MCP and agent copy
     // never uses these synonyms; code names (identifiers, comments) may.
     glossary: {
       files: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.ts"],

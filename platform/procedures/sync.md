@@ -29,4 +29,4 @@ End with the structured output (`sync.schema.json` next to this file):
 - `verification`: the checks from step 4.
 - `blockers`: environment blocks only; never secrets or file contents.
 
-`synced` doesn't push on your word: the executor then runs the checks itself and pushes only if they pass; the PR's CI and both review agents then rerun on it. The other two push nothing and put the ticket in Andy's Needs-you inbox with your reason and files; no sync runs on that PR again until its head changes.
+`synced` doesn't push on your word: the executor then runs the checks itself and pushes only if they pass; the PR's CI and both review agents then rerun on it. The other two push nothing and put the ticket in Andy's Needs-you inbox with your reason and files; the platform tries that head once more after 24 hours if it still conflicts (ADR-0280), and after that no sync runs on it until its head changes.

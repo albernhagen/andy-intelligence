@@ -26,6 +26,8 @@ import {
   createDraftedTickets,
   createSplitEpics,
   splitChoice,
+  toQuestion,
+  undoApproval,
   type ApprovalDeps,
   type EpicBreakdownDecided,
 } from "./epic-breakdown-approval";
@@ -85,7 +87,10 @@ export class EpicBreakdownService {
   constructor(
     private readonly tracker: WorkTracker,
     private readonly store: EpicBreakdownStore,
-    private readonly tickets: Pick<TicketService, "create" | "move" | "setUpNext">,
+    private readonly tickets: Pick<
+      TicketService,
+      "create" | "move" | "setUpNext" | "cancel" | "archive"
+    >,
     private readonly milestones: Pick<MilestoneService, "list" | "setEpicMilestone">,
     private readonly now: () => Date,
     /**
@@ -344,7 +349,7 @@ export class EpicBreakdownService {
     input: EpicBreakdownDecision | { decision: "approved"; upNext?: boolean },
     actor: EventActor,
   ): Promise<EpicBreakdownDecided> {
-    requireCan(actor, "decide_plan", projectId);
+    requireCan(actor, "decide_breakdown", projectId);
     const decision = EpicBreakdownDecision.parse(input);
     const epic = await this.epic(projectId, epicRef);
     // One decision per epic at a time in this instance (a double click, two tabs).
@@ -460,6 +465,32 @@ export class EpicBreakdownService {
       await this.write({ ...current, approvalLeaseUntil: null }, current).catch(() => undefined);
       throw err;
     }
+  }
+
+  /**
+   * Undo of Autopilot's approval (AI-720): the tickets it created are cancelled and archived
+   * (refused when any started building) and the draft waits for Andy again, its withdrawn
+   * questions asked again. Owner only.
+   */
+  async reopenApproved(
+    projectId: string,
+    epicId: string,
+    actor: EventActor,
+  ): Promise<EpicBreakdown> {
+    requireCan(actor, "decide_breakdown", projectId);
+    const epic = await this.epic(projectId, epicId);
+    const stored = await this.store.get(projectId, epic.id);
+    const next = await undoApproval(
+      { tracker: this.tracker, tickets: this.tickets },
+      epic,
+      stored,
+      actor,
+      this.now(),
+    );
+    const written = await this.write(next, stored);
+    await this.refreshFlag(epic);
+    log("autopilot's epic breakdown approval undone", { projectId, epic: epic.key });
+    return written;
   }
 
   /**
@@ -706,17 +737,6 @@ export const TICKET_REFERENCES =
 /** An answer as the prompt's escaped data block holds it. */
 const promptAnswer = (question: string, answer: string) =>
   JSON.stringify(answerEntry(question, answer)).replace(/</g, "\\u003c");
-
-/** A drafted question as asked on the epic: required ones are urgent (AI-481). */
-const toQuestion = (q: EpicBreakdownProposal["questions"][number]) => ({
-  text: q.question,
-  options: q.options.map((o) => o.label),
-  suggestedAnswer: q.recommendation.answer,
-  urgency: q.required ? ("high" as const) : ("low" as const),
-  context: q.context,
-  choices: q.options,
-  recommendation: q.recommendation,
-});
 
 function log(message: string, fields: Record<string, unknown>) {
   console.log(

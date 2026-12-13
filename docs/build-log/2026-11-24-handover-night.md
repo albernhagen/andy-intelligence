@@ -1,6 +1,6 @@
 # 2026-11-24 — Handover: the night of 2026-11-23 (coordinator)
 
-For a fresh session with no chat history. One coordinator session ran worker sessions from 21:15 MST on 2026-11-23 on Andy's order: finish the approved work, then build epic AI-357: Design and UX. Facts come from `gh pr list`, `scripts/coordinator/survey.mjs` and MCP `status`, read at 01:15 MST on 2026-11-24, sections 1 to 3 again at 22:20 MST. Terms: [glossary](../architecture/glossary.md).
+For a fresh session with no chat history. One coordinator session ran worker sessions from 21:15 MST on 2026-11-23 on Andy's order: finish the approved work, then build epic AI-357: Design and UX. Facts come from `gh pr list`, `scripts/coordinator/survey.mjs` and MCP `status`, read at 01:15 MST on 2026-11-24, sections 1 to 3 again at 22:20 MST. Terms: [glossary](../architecture/glossary/README.md).
 
 ## 1. Merged (by Andy)
 

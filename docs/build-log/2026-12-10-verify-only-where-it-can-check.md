@@ -1,0 +1,3 @@
+# 2026-12-10 — Verify only where it can check something (AI-768)
+
+The post-deploy check was 164 of 189 agent tasks on AI from Nov 16 to Dec 10 and checked nothing on most verdicts (sign-in). Now (ADR-0270): every good first-environment deploy gets one health check of `/health` from the control plane, no agent; a failed one is a failed deploy. Refine ticks the criteria a check can see without signing in (`postDeployCriteria`, ticket page "Checked after deploy", MCP `edit_ticket`); only tickets with one ticked get the agent task, with those criteria. The rest go to Done as deployed, not verified. ADR-0239's skip after 3 empty verdicts is gone. Managed projects get the same rule from the control plane.

@@ -44,10 +44,19 @@ export type Size = z.infer<typeof Size>;
 export const TierKey = z.enum(["frontier", "strong", "fast", "cheap"]);
 export type TierKey = z.infer<typeof TierKey>;
 
-export const ProviderKey = z.enum(["claude-sub", "google-sub", "openrouter", "claude-api"]);
+/**
+ * Who serves the model and how it is paid for: the Claude subscription, or the Claude API with a
+ * key, paid per use (ADR-0273: the Google subscription and OpenRouter were never used and are gone).
+ */
+export const ProviderKey = z.enum(["claude-sub", "claude-api"]);
 export type ProviderKey = z.infer<typeof ProviderKey>;
 
-export const HarnessKey = z.enum(["claude-code", "jules", "opencode", "direct"]);
+/**
+ * The program that runs the model: Claude Code for agent tasks, or `direct`, one Claude API call
+ * with no tools (chat turns only, never a tier's route). Jules and OpenCode are gone (ADR-0273);
+ * the `Executor` port stays so another can be added back.
+ */
+export const HarnessKey = z.enum(["claude-code", "direct"]);
 export type HarnessKey = z.infer<typeof HarnessKey>;
 
 /**
@@ -61,8 +70,9 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * plan step, `ideate-chat` (AI-433, ADR-0180) on the board's ideate form, `milestone-chat`
  * (AI-434, ADR-0181) in a milestone's interview, and `refine-chat` (AI-436, ADR-0187) on a
  * ticket (its runs carry no ticket either, as every chat step's).
- * `milestone-review` (AI-483, ADR-0200) reviews a finished milestone read-only; its runs carry the
- * milestone, not a ticket.
+ * `milestone-review` (AI-483, ADR-0200) is retired (AI-770, ADR-0271): the weekly reviews cover a
+ * finished milestone. Nothing starts it; it stays so runs and routing configs stored before still
+ * read (domain `RETIRED_STEPS`; `LIVE_STEPS` leaves it out).
  * `epic-chat` (AI-527, ADR-0205) drafts an epic's tickets in one direct Claude turn (the
  * breakdown panel's Draft, Redraft and Send back); unlike other chat steps its run carries the epic.
  * `fix` (AI-443, ADR-0178) fixes failed required checks on an open agent PR; an editing step like sync.
@@ -74,10 +84,12 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  */
 export const RunStep = z.enum([
   "refine",
+  /** History only: the ticket plan step was removed (AI-769). Old runs carry it; nothing starts one. */
   "plan",
   "build",
   "review",
   "verify",
+  /** History only: the removed weekly model check (ADR-0273). Old runs carry it; nothing starts one. */
   "scout",
   "sync",
   "plan-project",
@@ -101,12 +113,20 @@ export const RunStep = z.enum([
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 
+/** The steps routing and settings offer: every step but history-only `scout` (ADR-0273). */
+export const RoutedStep = RunStep.exclude(["scout"]);
+export type RoutedStep = z.infer<typeof RoutedStep>;
+
 export const Urgency = z.enum(["low", "normal", "high"]);
 export type Urgency = z.infer<typeof Urgency>;
 
 export const PolicyScope = z.enum(["global", "project", "epic", "ticket"]);
 export type PolicyScope = z.infer<typeof PolicyScope>;
 
+/**
+ * `scout`: the weekly model refresh (AI-477), which moves model aliases; the removed model check
+ * (ADR-0273) also proposed config changes as it, and those stored decisions still parse.
+ */
 export const Actor = z.enum(["andy", "ui", "agent", "scout"]);
 export type Actor = z.infer<typeof Actor>;
 

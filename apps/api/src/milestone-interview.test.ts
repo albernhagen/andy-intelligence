@@ -372,12 +372,15 @@ describe("milestone interview", () => {
           milestoneName: "Summaries",
           open: 2,
           requiredOpen: 1,
+          draftedAt: expect.any(String),
+          epics: 1,
+          answered: 0,
         },
       ]);
       const first = await json(await s.answer(1, "Noon"));
       expect(first).toMatchObject({ redraft: null, draft: { answers: [{ answer: "Noon" }] } });
       expect(s.model.calls).toHaveLength(1);
-      expect(await s.waiting()).toMatchObject([{ open: 1, requiredOpen: 1 }]);
+      expect(await s.waiting()).toMatchObject([{ open: 1, requiredOpen: 1, answered: 1 }]);
 
       s.model.answer = { chunks: ["Done."], usage, toolInput: proposal("Weekly digest", []) };
       const last = await json(await s.answer(0, "Friday"));

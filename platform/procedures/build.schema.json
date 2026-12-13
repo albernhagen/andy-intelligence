@@ -64,7 +64,7 @@
         "packages": {
           "type": "array",
           "maxItems": 5,
-          "description": "Packages the build must have installed that the repo does not have yet, each once; empty if none. A trusted step installs them before the build (newest version at least 7 days old, install scripts off). Andy sees them when he approves the plan.",
+          "description": "Packages the work needs that the repo does not have yet, each once; empty if none. Nothing installs them for you: also name them in neededPackages and stop.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -156,7 +156,7 @@
         "maxLength": 214,
         "pattern": "^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$"
       },
-      "description": "npm packages the work needs that the plan did not name (or that are not installed). Name them here and stop: do not work around them. Empty otherwise."
+      "description": "npm packages the work needs that are not installed. Name them here and stop: do not work around them. Andy adds them in a pull request of his own. Empty otherwise."
     },
     "deletePaths": {
       "type": "array",

@@ -4,14 +4,11 @@ import type {
   ExecutorKind,
   HarnessKey,
   MergeMode,
-  PlanApproval,
   ProjectSettings,
   ProviderKey,
-  RunStep,
+  RoutedStep,
   Size,
-  StepMode,
   TierKey,
-  UiStep,
   Worker,
 } from "@andy/contracts";
 import { MERGE_MODE_TEXT, type StepGroup } from "@andy/domain";
@@ -24,7 +21,6 @@ import { count } from "@/lib/format";
 export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   buildEnabled: "Builds",
   autoBuild: "Auto-build",
-  planApproval: "Plan approval",
   autoRefine: "Auto-refine",
   autoBump: "Auto-bump security fixes",
   autoCatchUp: "Auto manual updates from the platform",
@@ -60,11 +56,6 @@ export interface SettingOption {
 /** Merge modes by plain name, strictest first, with what still waits for Andy (ADR-0124). */
 export const MERGE_MODE_OPTIONS: Record<MergeMode, SettingOption & { youMerge: string }> = {
   manual: { label: "Manual", description: MERGE_MODE_TEXT.manual, youMerge: "every PR" },
-  epic: {
-    label: "Per epic",
-    description: MERGE_MODE_TEXT.epic,
-    youMerge: "one PR per epic, and tickets with no epic",
-  },
   "low-risk": {
     label: "Low risk",
     description: MERGE_MODE_TEXT["low-risk"],
@@ -75,15 +66,6 @@ export const MERGE_MODE_OPTIONS: Record<MergeMode, SettingOption & { youMerge: s
     description: MERGE_MODE_TEXT["all-clean"],
     youMerge: "owner-merge files only",
   },
-};
-
-export const PLAN_APPROVAL_OPTIONS: Record<PlanApproval, SettingOption> = {
-  none: { label: "Never", description: "No ticket waits for a plan; builds start straight away." },
-  "m-and-l": {
-    label: "Medium and large",
-    description: "M and L tickets wait for you to approve a plan; S tickets build at once.",
-  },
-  all: { label: "Every ticket", description: "Every ticket waits for you to approve its plan." },
 };
 
 export const WORKER_OPTIONS: Record<Worker, SettingOption> = {
@@ -141,7 +123,6 @@ export const AUTO_BUILD_SIZE_OPTIONS: Record<"any" | Size, SettingOption> = {
 /** Each picker setting's options, so the change log shows the same names as the page. */
 const OPTION_LABELS: Partial<Record<keyof ProjectSettings, Record<string, SettingOption>>> = {
   mergeMode: MERGE_MODE_OPTIONS,
-  planApproval: PLAN_APPROVAL_OPTIONS,
   defaultWorker: WORKER_OPTIONS,
   executor: EXECUTOR_OPTIONS,
   environments: ENVIRONMENT_OPTIONS,
@@ -197,7 +178,7 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   },
   fast: {
     name: "Fast",
-    description: "Small tickets, refine, review, post-deploy checks, model checks and summaries.",
+    description: "Small tickets, refine, review, post-deploy checks and summaries.",
   },
   cheap: {
     name: "Cheap",
@@ -207,9 +188,9 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
 
 /**
  * Steps (AI-635): what each reads → what it produces, in glossary terms only
- * (docs/architecture/glossary.md).
+ * (docs/architecture/glossary/).
  */
-export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
+export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
   refine: {
     name: "Refine",
     description:
@@ -224,10 +205,6 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   verify: {
     name: "Post-deploy check",
     description: "Deployed release → pass or fail per ticket; a pass moves the ticket to Done",
-  },
-  scout: {
-    name: "Model check",
-    description: "Provider model lists and agent task outcomes → weekly tier change proposal",
   },
   sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
   fix: { name: "Fix", description: "Agent PR with failed required checks → fix commits" },
@@ -263,9 +240,10 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     name: "Epic draft",
     description: "Epic → epic breakdown in one Claude turn (Draft tickets, Redraft, Send back)",
   },
+  // AI-770: retired (never listed on Models); kept so older tasks still have a name.
   "milestone-review": {
-    name: "Milestone review",
-    description: "Finished milestone → architecture, security and product findings",
+    name: "Milestone review (retired)",
+    description: "Finished milestone → findings; the weekly reviews cover this now",
   },
   "architecture-review": {
     name: "Weekly architecture review",
@@ -289,61 +267,25 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   },
 };
 
-/** The two step groups (AI-439): where each runs and what pays for it. */
+/** The four step groups (AI-777): what each covers. Each has one tier on Models. */
 export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   chat: {
-    name: "Chat in the web app",
+    name: "Chat",
     description:
-      "A turn you wait on: one model call, on your Claude subscription when its chat switch is on, else the Claude API, paid per use and held by the spend caps. The model is the tier's first Claude route.",
+      "The chat box and refining a new ticket. One Claude API call per turn, paid per use and held by the spend caps.",
   },
-  background: {
-    name: "Background steps",
+  planning: {
+    name: "Planning",
     description:
-      "Agent tasks on GitHub Actions or the local runner, and jobs nobody waits on. On your subscription by default, held by quota.",
+      "Plan changes, briefs, epic breakdowns and tickets for the next epic; refine in the background.",
   },
-};
-
-/**
- * The UI steps that run inline or as an agent task (AI-531): what each is, and what its agent
- * task does instead of the inline chat.
- */
-export const UI_STEP_LABELS: Record<UiStep, RoutingLabel> = {
-  brief: {
-    name: "Project brief",
-    description:
-      "Inline: chat drafts the brief. Agent: a draft-brief task researches and drafts it.",
+  building: {
+    name: "Building",
+    description: "Build, fix and update from main. By size: the ticket's size picks the tier.",
   },
-  plan: {
-    name: "Project plan",
-    description: "Inline: chat plans the milestones. Agent: a plan-project task drafts them.",
-  },
-  ideate: {
-    name: "Shape an idea",
-    description: "Inline: chat shapes an idea into an epic. Agent: an agent task drafts it.",
-  },
-  refine: {
-    name: "Refine (by hand)",
-    description:
-      "A ticket's Refine. Inline: chat proposes the changes. Agent: a refine task edits it. Auto-refine always runs as an agent.",
-  },
-  epic: {
-    name: "Epic breakdown",
-    description:
-      "Draft tickets, Redraft and Send back. Inline: one Claude turn drafts the epic's tickets. Agent: a plan-epic task drafts them. Auto-plan always runs as an agent.",
-  },
-  chat: {
-    name: "Chat with Andy Intelligence",
-    description:
-      "The chat you open from any item or the project. Inline: one model call answers in seconds. Agent: a read-only task on the repo answers in minutes (Agent isn't built yet, so it turns the chat off).",
-  },
-};
-
-/** Inline or agent, as the Models page's toggle shows them. */
-export const STEP_MODE_LABELS: Record<StepMode, RoutingLabel> = {
-  inline: { name: "Inline", description: "A single Claude call; answers in seconds." },
-  agent: {
-    name: "Agent",
-    description: "An agent task on Actions or the local runner; can read the repo, takes minutes.",
+  reviewing: {
+    name: "Reviewing",
+    description: "PR review, post-deploy checks, the weekly reviews and their summary.",
   },
 };
 
@@ -353,16 +295,6 @@ export const PROVIDER_LABELS: Record<ProviderKey, RoutingLabel & { paid: boolean
     name: "Claude subscription",
     description: "Claude through your plan; held by quota levels",
     paid: false,
-  },
-  "google-sub": {
-    name: "Google subscription",
-    description: "Gemini through your plan; held by quota and a daily task limit",
-    paid: false,
-  },
-  openrouter: {
-    name: "OpenRouter",
-    description: "Many models, paid per use; counts against spend caps",
-    paid: true,
   },
   "claude-api": {
     name: "Claude API",
@@ -374,9 +306,7 @@ export const PROVIDER_LABELS: Record<ProviderKey, RoutingLabel & { paid: boolean
 /** Harnesses: the program that runs the model. */
 export const HARNESS_LABELS: Record<HarnessKey, RoutingLabel> = {
   "claude-code": { name: "Claude Code", description: "Anthropic's coding agent" },
-  jules: { name: "Jules", description: "Google's coding agent, in its own cloud" },
-  opencode: { name: "OpenCode", description: "An open coding agent for any provider's models" },
-  direct: { name: "Direct call", description: "One model call, no agent; for summaries" },
+  direct: { name: "Direct call", description: "One Claude API call, no agent; for chat turns" },
 };
 
 /** Claude Code's model aliases, offered as quick picks on a Claude route (AI-471). */

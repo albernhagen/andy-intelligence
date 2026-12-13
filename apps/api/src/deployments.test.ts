@@ -1,4 +1,5 @@
 import {
+  buildProject,
   InMemoryDeploymentStore,
   InMemoryReleaseRequestStore,
   type Deployment,
@@ -10,6 +11,7 @@ import type { AuthEnv } from "./auth";
 import {
   DEPLOYMENTS_PATH,
   DEPLOYMENT_REPORT_RATE_LIMIT,
+  autopilotAfterDeploy,
   deployWorkflowRef,
   registerDeploymentCallbacks,
   releaseWorkflowRef,
@@ -469,5 +471,45 @@ describe("release requests matched to reports (AI-199: M6.12)", () => {
       kind: "promote",
     });
     expect(res.status).toBe(201);
+  });
+});
+
+describe("autopilotAfterDeploy (AI-718)", () => {
+  const ai = buildProject({ name: "Andy", key: "AI" });
+  const medi = buildProject({ name: "Medi", key: "MEDI" });
+  const off = { ...buildProject({ name: "Off", key: "OFF" }), autopilot: false };
+
+  it("GivenThePlatformDeployed_WhenFinished_ThenEveryProjectWithAutopilotGetsAPass", async () => {
+    const pass = vi.fn(async () => []);
+    await autopilotAfterDeploy(
+      { pass },
+      { status: "succeeded", projectId: "ai", finishedAt: null },
+      ai,
+      async () => [ai, medi, off],
+    );
+    expect(pass.mock.calls).toEqual([
+      ["ai", "deploy", undefined],
+      ["medi", "deploy", undefined],
+    ]);
+  });
+
+  it("GivenAManagedProjectDeployed_WhenFinished_ThenOnlyThatProjectGetsAPass", async () => {
+    const pass = vi.fn(async () => []);
+    await autopilotAfterDeploy(
+      { pass },
+      { status: "succeeded", projectId: "medi", finishedAt: null },
+      medi,
+    );
+    expect(pass.mock.calls).toEqual([["medi", "deploy", undefined]]);
+  });
+
+  it("GivenAFailedDeploy_WhenFinished_ThenNoPass", async () => {
+    const pass = vi.fn(async () => []);
+    await autopilotAfterDeploy(
+      { pass },
+      { status: "failed", projectId: "ai", finishedAt: null },
+      ai,
+    );
+    expect(pass).not.toHaveBeenCalled();
   });
 });

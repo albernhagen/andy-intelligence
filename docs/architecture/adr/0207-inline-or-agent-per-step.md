@@ -1,6 +1,6 @@
 ---
 title: Each step Andy starts in the web app runs inline or as its agent task, set per project in routing (global holds the defaults), inline by default
-status: accepted
+status: superseded by 0289
 date: 2026-12-05
 ---
 

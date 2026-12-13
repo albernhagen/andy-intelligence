@@ -11,4 +11,4 @@ A project can limit auto-build to small tickets (AI-725, ADR-0249). Auto-build s
 
 It never turns auto-build on; Andy does that.
 
-**How to use:** Project settings → Automation → **Largest auto-build size** (Any size, Small only, Small and medium, Any sized ticket). MCP: `set_auto_build_size` (`project`, `maxSize`: `"S"`, `"M"`, `"L"` or `null`); `get_project_settings` reads `autoBuildMaxSize`. Managed projects have it too: it is a control-plane setting per project.
+**How to use:** Project settings → Automation → **Largest auto-build size** (Any size, Small only, Small and medium, Any sized ticket). MCP: `set_setting` `autoBuildMaxSize` (`project`, `value`: `"S"`, `"M"`, `"L"` or `null`); `get_project_settings` reads `autoBuildMaxSize`. Managed projects have it too: it is a control-plane setting per project.

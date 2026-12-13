@@ -1,5 +1,11 @@
 import { CatalogModelId, ModelPrice } from "@andy/contracts";
-import { aliasesOf, formatModelPrice, provisionalModels } from "@andy/domain";
+import {
+  DomainError,
+  aliasEvalView,
+  aliasesOf,
+  formatModelPrice,
+  provisionalModels,
+} from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Run, ToolDeps } from "./tools";
@@ -16,7 +22,7 @@ export function registerModelTools(server: McpServer, deps: ToolDeps, run: Run):
     "get_model_catalog",
     {
       description:
-        "The model catalog: which model each alias (opus, sonnet, haiku, fable) names now, every priced model with its API list price (USD per million tokens: input, output, cache read, cache write) and the aliases naming it, and `toConfirm`: models whose price was copied from the model they replaced and waits for Andy (confirm with confirm_model_price). Once a week the model refresh moves an alias to its family's newest listed version on its own; a route naming a full model id stays pinned. `checkedAt`: the last successful provider read. `updatedAt`: pass it to confirm_model_price.",
+        "The model catalog: which model each alias (opus, sonnet, haiku, fable) names now, every priced model with its API list price (USD per million tokens: input, output, cache read, cache write) and the aliases naming it, and `toConfirm`: models whose price was copied from the model they replaced and waits for Andy (confirm with confirm_model_price). Once a week the model refresh moves an alias to its family's newest listed version on its own; a route naming a full model id stays pinned. Each `toConfirm` item's `eval` (AI-703): the task eval run the refresh started when that version took an alias, with `state` (not_started, running, stopped, finished, gone), `line` (the web item's sentence), `passRate`, `costPerPassedUsd` and `before` (the last finished run on the same models from before the move, or null); null when the move started no run. `checkedAt`: the last successful provider read. `updatedAt`: pass it to confirm_model_price.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -24,6 +30,8 @@ export function registerModelTools(server: McpServer, deps: ToolDeps, run: Run):
       run(async () => {
         const read = await catalog.read();
         const c = read.catalog;
+        const waiting = provisionalModels(c);
+        const evalRuns = waiting.some((m) => m.eval?.runId) ? await recentEvalRuns(deps) : [];
         return {
           aliases: c.aliases,
           models: Object.values(c.models).map((m) => ({
@@ -31,10 +39,11 @@ export function registerModelTools(server: McpServer, deps: ToolDeps, run: Run):
             aliases: aliasesOf(c, m.id),
             shown: formatModelPrice(m.price),
           })),
-          toConfirm: provisionalModels(c).map((m) => ({
+          toConfirm: waiting.map((m) => ({
             id: m.id,
             price: m.price,
             copiedFrom: m.priceFrom,
+            eval: aliasEvalView(m.eval, evalRuns.find((r) => r.id === m.eval?.runId) ?? null),
             why: `${m.id} is new; its price was copied from ${m.priceFrom ?? "the model it replaced"}. Check Anthropic's pricing page, then confirm or correct it.`,
           })),
           checkedAt: c.checkedAt,
@@ -67,4 +76,15 @@ export function registerModelTools(server: McpServer, deps: ToolDeps, run: Run):
         return { model: saved.catalog.models[model], updatedAt: saved.updatedAt };
       }),
   );
+}
+
+/** The recent eval runs for the price-confirm comparison; none when the caller can't read them. */
+async function recentEvalRuns(deps: ToolDeps) {
+  if (!deps.taskEvals) return [];
+  try {
+    return await deps.taskEvals.list(deps.actor);
+  } catch (err) {
+    if (err instanceof DomainError) return [];
+    throw err;
+  }
 }

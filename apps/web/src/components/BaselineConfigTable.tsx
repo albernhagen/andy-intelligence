@@ -41,7 +41,7 @@ type DriftByPath = Map<string, string[]>;
  * Project settings → Platform files config table (AI-586, ADR-0217): every baseline item with its
  * state (Follow, Off, Keep local), reason and drift; security-floor items are locked. Off and keep
  * local ask for a reason before saving; each save is in Settings changes with Revert. MCP:
- * `get_baseline_config`, `set_baseline_item`, `set_catch_up_skip`.
+ * `get_baseline_config`, `set_setting` (`baselineItem`, `catchUpSkip`).
  */
 export function BaselineConfigTable({ projectId }: { projectId: string }) {
   const config = useBaselineConfig(projectId);

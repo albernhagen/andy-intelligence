@@ -27,6 +27,14 @@ export const releaseCheckUrl = (publicUrl: string, projectId: string, requestId:
 /** The weekly system reviews' pass (apps/api `WEEKLY_REVIEWS_PASS_PATH`, AI-588). */
 export const weeklyReviewsUrl = (publicUrl: string) => `${publicUrl}/system-reviews/weekly-pass`;
 
+/** An epic breakdown's Autopilot check at its grace end (apps/api `AUTOPILOT_DRAFT_CHECK_PATH`, AI-720). */
+export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/autopilot-check`;
+
+/** A milestone interview's Autopilot check at its grace end (apps/api `AUTOPILOT_INTERVIEW_CHECK_PATH`, AI-758). */
+export const autopilotInterviewUrl = (publicUrl: string, projectId: string, milestoneId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(milestoneId)}/autopilot-check`;
+
 /** The one Cloud Tasks call this adapter makes; a test seam. */
 export interface TaskCreator {
   createTask(request: {
@@ -94,6 +102,10 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return releaseCheckUrl(base, check.projectId, check.requestId);
       case "weekly_reviews":
         return weeklyReviewsUrl(base);
+      case "autopilot_draft":
+        return autopilotDraftUrl(base, check.projectId, check.epicId);
+      case "autopilot_interview":
+        return autopilotInterviewUrl(base, check.projectId, check.milestoneId);
     }
   }
 

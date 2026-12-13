@@ -1,19 +1,13 @@
 import {
-  MILESTONE_REVIEW_SECTIONS,
   SYSTEM_REVIEW_LIMITS,
   SYSTEM_REVIEW_LIST_MAX,
   SecurityReviewRecord,
-  reviewFindings,
   severityCounts,
   systemReviewRunId,
   verdictFor,
   worstFirst,
   type CodeHost,
   type CodeHostEvent,
-  type MilestoneReview,
-  type MilestoneReviewStore,
-  type MilestoneStore,
-  type ReviewFindingView,
   type SystemReviewFinding,
   type SystemReviewRun,
   type SystemReviewSource,
@@ -24,9 +18,8 @@ import { carryDecisions } from "./system-reviews-page";
 /**
  * System review record (AI-583, ADR-0218): fills the one store every review type writes to.
  *
- * - Milestone-end reviews (AI-483): one run per section (architecture, security, product) when
- *   the result lands, re-recorded after each of Andy's decisions so each finding carries it.
- *   Decisions stay in the milestone review's own flow (web and MCP); this only mirrors them.
+ * - Milestone-end reviews (AI-483) were recorded here as one run per section until AI-770 folded
+ *   them into the weekly reviews (ADR-0271); their stored runs stay, decided like any other.
  * - The weekly system security review: when its PR merges into a project repo's default branch,
  *   one security run from the merged `docs/security/review-coverage.md` (one file read): its
  *   coverage table and open risks, from the block CI writes (`scripts/security-review-coverage.mjs`).
@@ -124,134 +117,11 @@ export function securityRun(input: {
   };
 }
 
-const findingStatus = (
-  f: ReviewFindingView,
-): Pick<SystemReviewFinding, "status" | "ticketKey" | "reason" | "decidedAt"> =>
-  !f.decision
-    ? { status: "open", ticketKey: null, reason: null }
-    : f.decision.state === "dismissed"
-      ? {
-          status: "dismissed",
-          ticketKey: null,
-          reason: f.decision.reason,
-          decidedAt: f.decision.decidedAt,
-        }
-      : // AI-584: the claim time, so a dead claim (no key yet) reads as stale on the Reviews page.
-        {
-          status: "ticketed",
-          ticketKey: f.decision.ticketKey,
-          reason: null,
-          decidedAt: f.decision.decidedAt,
-        };
-
-/**
- * One run per section of a milestone review's landed result, with Andy's decisions on the
- * findings; none before a result lands. `ranAt` keeps each run's first record time.
- */
-export function milestoneReviewRuns(input: {
-  review: MilestoneReview;
-  milestoneName: string;
-  firstRecorded: (id: string) => string | null;
-  at: string;
-}): SystemReviewRun[] {
-  const { review, at } = input;
-  const { output, outputRunId } = review;
-  if (!output || !outputRunId) return [];
-  const all = reviewFindings(review);
-  return MILESTONE_REVIEW_SECTIONS.map((section) => {
-    const source: SystemReviewSource = {
-      kind: "milestone_review",
-      milestoneId: review.milestoneId,
-      milestoneName: input.milestoneName.slice(0, 200),
-      reviewRunId: outputRunId,
-    };
-    const id = systemReviewRunId(source, section);
-    const own = worstFirst(all.filter((f) => f.section === section));
-    const counts = severityCounts(own);
-    return {
-      id,
-      projectId: review.projectId,
-      type: section,
-      ranAt: input.firstRecorded(id) ?? at,
-      verdict: verdictFor(counts),
-      summary: output[section].summary,
-      source,
-      coverage: [],
-      severityCounts: counts,
-      findings: own.map((f) => ({
-        id: f.id,
-        severity: f.severity,
-        title: f.title,
-        evidence: f.evidence,
-        ...findingStatus(f),
-      })),
-      findingsTotal: own.length,
-      sourceVersion: review.updatedAt,
-      recordedAt: at,
-    };
-  });
-}
-
 export class SystemReviewService {
   constructor(
     private readonly store: SystemReviewStore,
-    private readonly milestoneReviews: Pick<MilestoneReviewStore, "get">,
-    private readonly milestones: Pick<MilestoneStore, "get">,
     private readonly now: () => Date,
   ) {}
-
-  /**
-   * Re-records a milestone review's runs from its stored state (read fresh, so a late call
-   * writes the latest decisions; the store keeps the newest `sourceVersion`). Never throws.
-   */
-  async recordMilestoneReview(projectId: string, milestoneId: string): Promise<void> {
-    try {
-      const review = await this.milestoneReviews.get(projectId, milestoneId);
-      if (!review?.output) return;
-      const milestone = await this.milestones.get(projectId, milestoneId);
-      const at = this.now().toISOString();
-      const ids = MILESTONE_REVIEW_SECTIONS.map((s) =>
-        systemReviewRunId(
-          {
-            kind: "milestone_review",
-            milestoneId,
-            milestoneName: "",
-            reviewRunId: review.outputRunId ?? "-",
-          },
-          s,
-        ),
-      );
-      const stored = new Map<string, string>();
-      for (const id of ids) {
-        const run = await this.store.get(projectId, id);
-        if (run) stored.set(id, run.ranAt);
-      }
-      const runs = milestoneReviewRuns({
-        review,
-        milestoneName: milestone?.name ?? milestoneId,
-        firstRecorded: (id) => stored.get(id) ?? null,
-        at,
-      });
-      // Each section on its own: one failed write never drops the others.
-      const results = await Promise.allSettled(runs.map((run) => this.store.put(run)));
-      results.forEach((r, i) => {
-        if (r.status === "rejected") {
-          log("ERROR", "milestone review section not recorded", {
-            projectId,
-            milestoneId,
-            type: runs[i]?.type,
-            error: errorText(r.reason),
-          });
-        }
-      });
-    } catch (err) {
-      log("ERROR", "milestone review not recorded", {
-        projectId,
-        milestoneId,
-        error: errorText(err),
-      });
-    }
-  }
 
   /**
    * A merged weekly system security review PR (its branch and title, into the default branch):

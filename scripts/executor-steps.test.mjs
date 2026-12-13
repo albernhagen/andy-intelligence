@@ -25,12 +25,10 @@ describe("executor context step: step list (AI-134)", () => {
   it("GivenAReadOnlyStep_WhenTheContextIsRead_ThenItRunsReadOnly", () => {
     for (const step of [
       "refine",
-      "plan",
       "review",
       "plan-project",
       "ideate",
       "plan-epic",
-      "milestone-review",
       "architecture-review",
       "design-review",
       "product-review",
@@ -90,12 +88,10 @@ describe("executor context step: step list (AI-134)", () => {
       ["unlistedStep", profile.unlistedStep],
       ...[
         "refine",
-        "plan",
         "review",
         "plan-project",
         "ideate",
         "plan-epic",
-        "milestone-review",
         "architecture-review",
         "design-review",
         "product-review",

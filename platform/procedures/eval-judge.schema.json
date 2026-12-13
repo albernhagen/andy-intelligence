@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["criteria"],
+  "properties": {
+    "criteria": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["met", "why"],
+        "properties": {
+          "met": { "type": "boolean" },
+          "why": { "type": "string", "maxLength": 500 }
+        }
+      }
+    }
+  }
+}

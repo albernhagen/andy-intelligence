@@ -62,6 +62,12 @@ runs:
         cache: pnpm
     - shell: bash
       run: pnpm install --frozen-lockfile
+    # Git as the build sandbox sets it (AI-785): a bare repository is used only when named with
+    # --git-dir, never found from the working folder. A test that relies on the folder passes here
+    # otherwise but fails in every update from main, which then can't push. Runner-only setting.
+    - name: Git like the build sandbox
+      shell: bash
+      run: git config --global safe.bareRepository explicit
     # Each piece writes to its own log; with part `all` they run at once on the runner's cores and
     # each log is printed, in a group, as its piece ends (so error annotations still show). The step
     # fails when any piece failed, naming which. On a push to the default branch the context budget

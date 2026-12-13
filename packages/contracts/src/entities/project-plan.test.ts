@@ -36,9 +36,12 @@ describe("ProjectPlanProposal", () => {
     expect(milestone.properties.doneWhen.items.maxLength).toBe(PLAN_LIMITS.item);
     expect(milestone.properties.slices.items.maxLength).toBe(PLAN_LIMITS.item);
     expect(Object.keys(ProjectPlanProposal.shape).sort()).toEqual([...schema.required].sort());
-    expect(Object.keys(ProjectPlanProposal.shape.milestones.element.shape).sort()).toEqual(
-      [...milestone.required].sort(),
+    // AI-748: `milestoneId` is the owner's adoption of an existing milestone; agents never set it.
+    const agentFields = Object.keys(ProjectPlanProposal.shape.milestones.element.shape).filter(
+      (k) => k !== "milestoneId",
     );
+    expect(agentFields.sort()).toEqual([...milestone.required].sort());
+    expect("milestoneId" in milestone.properties).toBe(false);
     const kase = milestone.properties.case;
     expect(Object.keys(MilestoneCase.shape).sort()).toEqual([...kase.required].sort());
     for (const field of kase.required) {

@@ -9,12 +9,13 @@ import {
   type ProjectService,
   type QuotaClearer,
   type ArchitectureSeedService,
+  type SectionEditService,
+  type SectionService,
   type BriefService,
   type IdeateService,
   type ProjectPlanService,
   type AutoPlan,
   type EpicBreakdownService,
-  type MilestoneReviewService,
   type SystemReviewAlertsReader,
   type SystemReviewsPage,
   type WeeklyReviewService,
@@ -53,7 +54,7 @@ import type { SetupChecklistReader } from "../setup";
 import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BaselineSettingsService } from "../github/baseline-settings";
-import type { BaselineConfigService } from "@andy/domain";
+import type { BaselineConfigService, TaskEvalService } from "@andy/domain";
 import type { BriefChatService } from "../brief-chat-service";
 import type { BriefQuestions } from "../brief-questions";
 import type { PlanChatService } from "../plan-chat-service";
@@ -65,7 +66,6 @@ import type { RefineChatService } from "../refine-chat-service";
 import type { SpendSettingsService } from "../spend";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { NightDeps } from "../night";
 import type { PullRequestMerger } from "../merge";
 import {
   CROSS_PROJECT_TOOLS,
@@ -107,6 +107,10 @@ export interface ToolDeps {
   briefChat?: BriefChatService;
   /** The architecture foundation PR (AI-494); the app always passes it, unit tests may not. */
   architecture?: ArchitectureSeedService;
+  /** Product and architecture sections' read (AI-738); the app always passes it, unit tests may not. */
+  sections?: SectionService;
+  /** Section edits in place (AI-740); the app always passes it, unit tests may not. */
+  sectionEdits?: SectionEditService;
   /** A brief draft's questions and redraft (AI-502); the app always passes it, unit tests may not. */
   briefQuestions?: BriefQuestions;
   /** Ideation (AI-114); the app always passes it, unit tests may not. */
@@ -128,10 +132,10 @@ export interface ToolDeps {
   epicDrafts?: EpicDraftService | null;
   /** Auto-plan (AI-546): `run_auto_plan`; absent or null: no such tool. */
   autoPlan?: AutoPlan | null;
-  /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */
-  milestoneReviews?: MilestoneReviewService | null;
   /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */
   systemReviewsPage?: SystemReviewsPage | null;
+  /** Task evals (AI-700): `task_evals`, `start_task_evals`; absent or null: no such tools. */
+  taskEvals?: TaskEvalService | null;
   /** Weekly reviews (AI-588): `run_system_review` (AI-591); absent or null: no such tool. */
   weeklyReviews?: WeeklyReviewService | null;
   /** Review rows in Needs-you (AI-591): `list_needs_me` and the counts; absent: none. */
@@ -146,8 +150,6 @@ export interface ToolDeps {
   routing?: RoutingSettings | null;
   /** Milestones (AI-304); absent or null: no milestone tools. Never in an agent's tool list. */
   milestoneService?: MilestoneService | null;
-  /** The night launch step (M4.17); absent or null: no night tools. */
-  night?: NightDeps | null;
   /** Work across projects (AI-198); the app always passes it, unit tests may not. */
   work?: WorkReader;
   /** Local runners (ADR-0089); null without a runner store. MCP lists and revokes them (AI-294, AI-351). */

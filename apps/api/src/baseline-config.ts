@@ -12,7 +12,7 @@ import type { RouteModule } from "./services";
 /**
  * Project settings → Platform files config table (AI-586, ADR-0217): read every configurable item,
  * set one item's state, skip a manual update. The same `BaselineConfigService` as MCP
- * `get_baseline_config`, `set_baseline_item` and `set_catch_up_skip`. Writes are owner-only (the
+ * `get_baseline_config` and `set_setting` (`baselineItem`, `catchUpSkip`). Writes are owner-only (the
  * allow-listed sign-in is the only way to a `user:` actor) and land in Settings changes.
  */
 

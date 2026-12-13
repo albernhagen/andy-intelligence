@@ -48,9 +48,9 @@ export type DigestItemKind =
   | "plan"
   | "interview"
   | "breakdown"
-  | "review"
   | "system-review"
   | "summary"
+  | "autopilot"
   | "merge"
   | "alert";
 
@@ -69,24 +69,34 @@ export interface DigestItem {
   summary?: { projectId: string; week: string };
   /** A ticket's kind of ask (AI-683, `needsYouGroupOf`); missing: a question to answer. */
   group?: NeedsYouGroup;
+  /** An Autopilot choice's Undo (AI-721): Settings → Automation. */
+  undo?: string;
 }
 
 /** The group a non-ticket item is listed under (AI-683): the inbox's own. */
-const KIND_GROUP: Record<Exclude<DigestItemKind, "ticket" | "summary">, NeedsYouGroup> = {
+const KIND_GROUP: Record<
+  Exclude<DigestItemKind, "ticket" | "summary" | "autopilot">,
+  NeedsYouGroup
+> = {
   brief: "decide",
   plan: "decide",
   interview: "decide",
   breakdown: "decide",
-  review: "decide",
   "system-review": "security",
   merge: "merge",
   alert: "security",
 };
 
-/** An item's section: its ask's group, as the inbox groups it; a weekly summary is news. */
-const sectionOf = (i: DigestItem): NeedsYouGroup | "summary" =>
-  i.kind === "summary"
-    ? "summary"
+/** Items that are news, not asks: never counted as waiting (AI-593, AI-721). */
+const isNews = (i: DigestItem) => i.kind === "summary" || i.kind === "autopilot";
+
+/**
+ * An item's section: its ask's group, as the inbox groups it; a weekly summary and Autopilot's
+ * choices are news.
+ */
+const sectionOf = (i: DigestItem): NeedsYouGroup | "summary" | "autopilot" =>
+  i.kind === "summary" || i.kind === "autopilot"
+    ? i.kind
     : i.kind === "ticket"
       ? (i.group ?? "decide")
       : KIND_GROUP[i.kind];
@@ -95,8 +105,10 @@ const sectionOf = (i: DigestItem): NeedsYouGroup | "summary" =>
  * The sections in order (AI-683): the inbox's groups, quick asks first and the platform's own
  * problems last, then the week's news.
  */
-const SECTIONS: readonly { id: NeedsYouGroup | "summary"; title: string }[] = [
+const SECTIONS: readonly { id: NeedsYouGroup | "summary" | "autopilot"; title: string }[] = [
   ...NEEDS_YOU_GROUPS.map((g) => ({ id: g.id, title: g.title })),
+  // AI-721: what Autopilot chose for Andy in the last 24 hours, each with its Undo.
+  { id: "autopilot", title: "Autopilot's choices in the last 24 hours" },
   // AI-593: news, not an ask: named once, the day after it is written.
   { id: "summary", title: "Weekly state of the system" },
 ];
@@ -298,8 +310,10 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
   if (items.length === 0) return null;
   const inbox = `${appUrl}/all/inbox`;
   const safeLink = (link: string) => (link.startsWith(`${appUrl}/`) ? link : inbox);
-  // Weekly summaries (AI-593) are news, not asks: they never count as things waiting.
-  const asks = items.filter((i) => i.kind !== "summary");
+  // Weekly summaries (AI-593) and Autopilot's choices (AI-721) are news, not asks: they never
+  // count as things waiting.
+  const asks = items.filter((i) => !isNews(i));
+  const summaries = items.some((i) => i.kind === "summary");
   const projects = new Set(asks.map((i) => i.project)).size;
   const lines =
     asks.length > 0
@@ -307,7 +321,12 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
           `${count(asks.length, "thing")} ${asks.length === 1 ? "waits" : "wait"} on you across ${count(projects, "project")}.`,
           "",
         ]
-      : ["Nothing waits on you. This week's state of the system is written.", ""];
+      : [
+          summaries
+            ? "Nothing waits on you. This week's state of the system is written."
+            : "Nothing waits on you. Autopilot made choices for you.",
+          "",
+        ];
   for (const section of SECTIONS) {
     const inSection = items.filter((i) => sectionOf(i) === section.id);
     if (inSection.length === 0) continue;
@@ -317,6 +336,7 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
         `${plainLine(item.project, 20)} · ${plainLine(item.label)}`,
         `  ${plainLine(item.line, 300)}`,
         `  ${safeLink(item.link)}`,
+        ...(item.undo ? [`  Undo: ${safeLink(item.undo)}`] : []),
         "",
       );
     }
@@ -328,7 +348,9 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
     title:
       asks.length > 0
         ? `andy-intelligence: ${count(asks.length, "thing")} need${asks.length === 1 ? "s" : ""} you today`
-        : "andy-intelligence: this week's state of the system",
+        : summaries
+          ? "andy-intelligence: this week's state of the system"
+          : "andy-intelligence: Autopilot's choices today",
     body: lines.join("\n"),
     urgency: "low",
     link: inbox,

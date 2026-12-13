@@ -143,7 +143,9 @@ describe("security bumps (AI-518)", () => {
   it("GivenAutoBumpTurnedOffOverMcp_WhenStartBumpIsClicked_ThenOneTicketStartsByHand", async () => {
     const { app, grants, tracker } = await setup();
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-    expect((await call("set_auto_bump", { project: "MEDI", enabled: false })).data).toEqual({
+    expect(
+      (await call("set_setting", { project: "MEDI", setting: "autoBump", value: false })).data,
+    ).toEqual({
       project: "MEDI",
       autoBump: false,
     });

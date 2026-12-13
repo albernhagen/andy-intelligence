@@ -82,6 +82,11 @@ export const RefineChatProposal = z.strictObject({
   /** The ticket's body, rewritten; null: keep the ticket's own. */
   body: text(L.body).nullable(),
   acceptanceCriteria: z.array(text(L.criterion)).min(1).max(L.criteria),
+  /**
+   * ADR-0270: the criteria, word for word, a post-deploy check can see on the live app without
+   * signing in; empty when none can. Null (older drafts): not judged, so applying leaves the mark.
+   */
+  postDeployCriteria: z.array(text(L.criterion)).max(L.criteria).nullable().default(null),
   /** What is still a guess; empty when Andy has settled everything. */
   gaps: z.array(RefineChatGap).max(L.gaps),
 });

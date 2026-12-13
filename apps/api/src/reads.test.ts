@@ -156,6 +156,24 @@ describe("reads per call (AI-222)", () => {
     expect(await created()).not.toBe(before);
   });
 
+  it("GivenNoChange_WhenNextActionsIsReadAgain_ThenItReadsOneCounterAtAnySize", async () => {
+    // AI-815: a first read was up to 2,800 documents in production.
+    const [small, large] = await readsAt(async (s) => {
+      await s.get("/api/projects/ai/next-actions");
+      s.reset();
+      await s.get("/api/projects/ai/next-actions");
+    });
+    expect(large).toBe(small);
+    expect(large).toBe(1);
+  });
+
+  it("GivenCachedNextActions_WhenATicketIsCreated_ThenTheNextReadShowsIt", async () => {
+    const s = await setup(5);
+    const first = JSON.stringify(await s.get("/api/projects/ai/next-actions"));
+    await s.call("ask_question", { ticket: s.story.key, text: "Which way?" });
+    expect(JSON.stringify(await s.get("/api/projects/ai/next-actions"))).not.toBe(first);
+  });
+
   it("GivenAnUnchangedBoard_WhenPolledAgain_ThenAtMostFiveReadsAtAnySize", async () => {
     const [small, large] = await readsAt(async (s) => {
       await s.get("/api/projects/ai/board");

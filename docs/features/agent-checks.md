@@ -2,7 +2,7 @@
 
 Each project names the commands its agent tasks run as its checks (AI-670, ADR-0240). Build, fix and sync tasks are told to run them, in order; before a sync or fix is pushed, the executor runs them itself in the build sandbox and pushes only if they pass. None set: the default pnpm checks (`pnpm run --if-present lint`, `typecheck`, `test`, `build`).
 
-**How to use:** Project settings → Defaults → **Agent checks**: one command per line (e.g. `go vet ./...`, `go test ./...`), **Save checks**; **Use the default checks** clears them. MCP: `set_check_commands` (`commands: []` for the default); `get_project_settings` shows `checkCommands` and `checksRun`. Owner only; each change is in Settings changes.
+**How to use:** Project settings → Defaults → **Agent checks**: one command per line (e.g. `go vet ./...`, `go test ./...`), **Save checks**; **Use the default checks** clears them. MCP: `set_setting` `checkCommands` (`value: []` for the default); `get_project_settings` shows `checkCommands` and `checksRun`. Owner only; each change is in Settings changes.
 
 **Rules:** at most 8 commands, each up to 200 characters of letters, digits, spaces and `. _ / : = @ + , -`, one command each (no `;`, `|`, `&`, `$`, quotes, brackets or redirects). Need a pipe or env expansion? Put it in a script or package script and name that. A refused command says which line and why.
 

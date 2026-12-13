@@ -6,12 +6,21 @@ import {
   InMemoryRunStore,
   InMemoryWorkTracker,
   MAX_FIX_RUNS_PER_PR,
+  MAX_REVIEW_FIX_RUNS_PER_PR,
   RUN_PROMPT_MAX,
   type HeadCheck,
   type Run,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CiFixRuns, failedRequiredChecks, fixPrompt, mayFix } from "./ci-fix-runs";
+import {
+  CiFixRuns,
+  failedRequiredChecks,
+  fixPrompt,
+  mayFix,
+  mayAnswer,
+  openFindingTitles,
+  reviewHasFindings,
+} from "./ci-fix-runs";
 import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
 import { RunService, checkFix, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -30,7 +39,7 @@ const check = (
   status: HeadCheck["status"] = "completed",
 ): HeadCheck => ({ name, status, conclusion, sourceId: "15368", id });
 
-const fixOutput = (outcome: "fixed" | "not_fixed") => ({
+const fixOutput = (outcome: "fixed" | "not_fixed" | "answered") => ({
   outcome,
   summary: outcome === "fixed" ? "Fixed the type error in a.ts." : "The test needs a secret.",
   reason: outcome === "fixed" ? "" : "The failing test needs a credential the sandbox lacks.",
@@ -65,6 +74,7 @@ describe("failedRequiredChecks", () => {
     expect(failedRequiredChecks(required, listing([check("ci", "failure")]))).toEqual({
       settled: false,
       failed: [],
+      reviewFailed: [],
     });
     expect(
       failedRequiredChecks(
@@ -93,9 +103,22 @@ describe("failedRequiredChecks", () => {
     );
     expect(out.settled).toBe(true);
     expect(out.failed.map((c) => c.name)).toEqual(["ci", "e2e"]);
+    expect(out.reviewFailed.map((c) => c.name)).toEqual(["adversarial-review"]);
     expect(
       failedRequiredChecks(required, listing([check("ci", "cancelled"), check("e2e", "success")])),
-    ).toEqual({ settled: true, failed: [] });
+    ).toEqual({ settled: true, failed: [], reviewFailed: [] });
+  });
+
+  it("GivenAReviewCheckStillRunning_WhenAsked_ThenNothingIsSettledSoOneRunSeesItsFindings", () => {
+    const out = failedRequiredChecks(
+      required,
+      listing([
+        check("ci", "failure", 1),
+        check("e2e", "success", 2),
+        check("security-review", null, 3, "in_progress"),
+      ]),
+    );
+    expect(out.settled).toBe(false);
   });
 
   it("GivenACheckFromAnUntrustedReporter_WhenAsked_ThenItDoesNotCount", () => {
@@ -338,7 +361,7 @@ describe("CiFixRuns", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it("GivenOnlyAReviewCheckFailed_WhenChecksFinish_ThenNoFixRunStarts", async () => {
+  it("GivenOnlyAReviewCheckFailedWithNoVerdictForThisHead_WhenChecksFinish_ThenNoFixRunStarts", async () => {
     const pr = await agentPr(40, sha("a"));
     head(40, sha("a"), [
       check("ci", "success"),
@@ -347,6 +370,171 @@ describe("CiFixRuns", () => {
     ]);
     await completed(40, sha("a"));
     expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
+  });
+
+  // AI-831 (ADR-0293): review findings start fix runs too.
+  const verdict = (headSha: string, title = "No One in, one out line") =>
+    [
+      "<!-- adversarial-review -->",
+      `<!-- reviewed-sha: ${headSha} -->`,
+      "### ❌ Adversarial review: 1 blocker or should-fix — fix or ask Andy for `review-accepted`",
+      "",
+      "| Severity | Finding | Where | Failing scenario | Fix |",
+      "|---|---|---|---|---|",
+      `| should-fix | ${title} | \`a.ts:1\` | no line in the PR | add one |`,
+    ].join("\n");
+  const review = (n: number, body: string) =>
+    host.prComments.set(n, [{ author: "github-actions[bot]", body }]);
+  const green = [check("ci", "success"), check("e2e", "success")];
+  const answered = {
+    ...fixOutput("answered"),
+    replies: [
+      { finding: "No One in, one out line", answer: "not_a_problem", evidence: "PR body line 9" },
+    ],
+  };
+
+  it("GivenReviewFindingsOnThisHead_WhenChecksFinish_ThenAFixRunStartsWithTheFindings", async () => {
+    const pr = await agentPr(40, sha("a"));
+    head(40, sha("a"), [...green, check("adversarial-review", "failure", 9)]);
+    review(40, verdict(sha("a")));
+    await completed(40, sha("a"));
+
+    const [run] = await fixRunsOf(pr.ticket.id);
+    expect(run!.fixRun).toMatchObject({ checks: ["adversarial-review"], headSha: sha("a") });
+    const context = await runs.context(run!.id, run!.executor!);
+    expect(context.prompt).toContain("<review-findings>");
+    expect(context.prompt).toContain("No One in, one out line");
+    expect(context.prompt).not.toContain("<failing-checks>");
+    expect((await comments(pr.ticket.id)).at(-1)).toContain("with the review findings");
+  });
+
+  it("GivenAStaleOrNotReviewedVerdict_WhenChecksFinish_ThenNoFixRunStarts", async () => {
+    const pr = await agentPr(40, sha("a"));
+    head(40, sha("a"), [...green, check("adversarial-review", "failure", 9)]);
+    review(40, verdict(sha("b")));
+    await completed(40, sha("a"));
+    review(
+      40,
+      `<!-- adversarial-review -->\n<!-- reviewed-sha: ${sha("a")} -->\n### ❌ Adversarial review: not reviewed\n`,
+    );
+    await completed(40, sha("a"));
+    expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
+  });
+
+  it("GivenAFixRunThatOnlyAnswered_WhenNextTicks_ThenTheReviewReRunsOnceAndAStillRedReviewGoesToAndy", async () => {
+    const pr = await agentPr(40, sha("a"));
+    head(40, sha("a"), [...green, check("adversarial-review", "failure", 9)]);
+    review(40, verdict(sha("a")));
+    await completed(40, sha("a"));
+    const [run] = await fixRunsOf(pr.ticket.id);
+    await reportFix(run!, { output: answered });
+
+    expect((await store.get(run!.id))!).toMatchObject({
+      status: "succeeded",
+      fixRun: { outcome: "answered", pushedSha: null },
+    });
+    expect((await comments(pr.ticket.id)).at(-1)).toMatch(/Answered the review findings on PR #40/);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+
+    await fixer.next(projectId);
+    await fixer.next(projectId);
+    expect(host.reruns).toEqual([9]);
+    expect((await store.get(pr.build.id))!.prFix).toMatchObject({ reviewRerunHeadSha: sha("a") });
+
+    // The re-run reads the answers and still fails: Andy's, once, with the open finding.
+    now = new Date(now.getTime() + 60_000);
+    head(40, sha("a"), [
+      ...green,
+      { ...check("adversarial-review", "failure", 10), completedAt: now.toISOString() },
+    ]);
+    await completed(40, sha("a"));
+    await completed(40, sha("a"));
+    const flags = (await comments(pr.ticket.id)).filter((c) => c.includes("after reading them"));
+    expect(flags).toHaveLength(1);
+    expect(flags[0]).toContain("Open findings: No One in, one out line.");
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+    expect(await fixRunsOf(pr.ticket.id)).toHaveLength(1);
+  });
+
+  it("GivenAnAnsweredHeadWhoseReviewCannotReRun_WhenNextTicks_ThenAndyIsToldAtOnce", async () => {
+    const pr = await agentPr(40, sha("a"));
+    head(40, sha("a"), [...green, check("adversarial-review", "failure", 9)]);
+    review(40, verdict(sha("a")));
+    await completed(40, sha("a"));
+    const [run] = await fixRunsOf(pr.ticket.id);
+    await reportFix(run!, { output: answered });
+    host.refuseRerun.add(9);
+
+    await fixer.next(projectId);
+    expect((await comments(pr.ticket.id)).at(-1)).toMatch(/couldn't be re-run/);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+  });
+
+  it("GivenASecurityFindingToo_WhenTheRunOnlyAnswers_ThenTheAnswerIsRejectedAndAndyIsTold", async () => {
+    const pr = await agentPr(40, sha("a"));
+    const reviews = [
+      check("adversarial-review", "failure", 9),
+      check("security-review", "failure", 8),
+    ];
+    head(40, sha("a"), [...green, ...reviews]);
+    review(40, verdict(sha("a")));
+    host.prComments.get(40)!.push({
+      author: "github-actions[bot]",
+      body: verdict(sha("a")).replace("adversarial-review", "security-review"),
+    });
+    await completed(40, sha("a"));
+    const [run] = await fixRunsOf(pr.ticket.id);
+    expect(run!.fixRun).toMatchObject({ answerable: false });
+    const context = await runs.context(run!.id, run!.executor!);
+    expect(context.prompt).toContain("`answered` is not allowed here");
+    await reportFix(run!, { output: answered });
+
+    expect((await store.get(run!.id))!.status).toBe("failed");
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+    await fixer.next(projectId);
+    expect(host.reruns).toEqual([]);
+  });
+
+  it("GivenAnAnsweredHeadWhoseReviewsWentGreen_WhenNextTicks_ThenItIsNotLookedAtAgain", async () => {
+    const pr = await agentPr(40, sha("a"));
+    head(40, sha("a"), [...green, check("adversarial-review", "failure", 9)]);
+    review(40, verdict(sha("a")));
+    await completed(40, sha("a"));
+    const [run] = await fixRunsOf(pr.ticket.id);
+    await reportFix(run!, { output: answered });
+    // Andy accepted the finding before the tick: the review passes.
+    head(40, sha("a"), [...green, check("adversarial-review", "success", 9)]);
+
+    await fixer.next(projectId);
+    const reads = vi.spyOn(host, "getPullRequest");
+    await fixer.next(projectId);
+    expect(reads).not.toHaveBeenCalled();
+    expect(host.reruns).toEqual([]);
+  });
+
+  it("GivenReviewFindingsAfterTwoReviewFixes_WhenChecksFinish_ThenNeedsYouListsTheFindings", async () => {
+    const pr = await agentPr(40, sha("a"));
+    for (const [at, next] of [
+      ["a", "b"],
+      ["b", "c"],
+    ] as const) {
+      head(40, sha(at), [...green, check("adversarial-review", "failure", 9)]);
+      review(40, verdict(sha(at)));
+      await completed(40, sha(at));
+      const run = (await fixRunsOf(pr.ticket.id)).find((r) => r.fixRun!.headSha === sha(at))!;
+      await reportFix(run, {
+        output: { ...fixOutput("fixed"), replies: [] },
+        branch: pr.build.branch,
+        headSha: sha(next),
+      });
+    }
+    head(40, sha("c"), [...green, check("adversarial-review", "failure", 9)]);
+    review(40, verdict(sha("c"), "Still missing"));
+    await completed(40, sha("c"));
+    expect(await fixRunsOf(pr.ticket.id)).toHaveLength(MAX_REVIEW_FIX_RUNS_PER_PR);
+    expect((await comments(pr.ticket.id)).at(-1)).toMatch(
+      /checks still fail on PR #40 after 2 fix tasks \(adversarial-review\)\. Open findings: Still missing\./,
+    );
   });
 
   it("GivenAPrThatIsNotAnOpenAgentPrAtThatHead_WhenAChecksFinish_ThenNothingStarts", async () => {
@@ -408,7 +596,7 @@ describe("CiFixRuns", () => {
     expect(await fixRunsOf(pr.ticket.id)).toHaveLength(MAX_FIX_RUNS_PER_PR);
     const flags = (await comments(pr.ticket.id)).filter((c) => c.includes("still fail"));
     expect(flags).toHaveLength(1);
-    expect(flags[0]).toMatch(/Needs you: required checks still fail on PR #40 after 2 fix tasks/);
+    expect(flags[0]).toMatch(/Needs you: checks still fail on PR #40 after 2 fix tasks \(ci\)/);
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
     expect((await store.get(pr.build.id))!.prFix).toMatchObject({ capFlaggedHeadSha: sha("c") });
   });
@@ -546,6 +734,35 @@ describe("checkFix", () => {
     expect(bad.record).toEqual(run.fixRun);
   });
 
+  it("GivenAnAnsweredResult_WhenChecked_ThenItNeedsAnswersAndNoFixClaims", () => {
+    const reply = (answer: string) => ({ finding: "f", answer, evidence: "e" });
+    const out = (replies: unknown[]) => ({ ...fixOutput("answered"), replies });
+    const reviewRun = {
+      ...run,
+      fixRun: { ...run.fixRun!, checks: ["adversarial-review"], answerable: true },
+    } as unknown as Run;
+    expect(checkFix(reviewRun, result({ output: out([reply("not_a_problem")]) }))).toMatchObject({
+      error: null,
+      record: { outcome: "answered", pushedSha: null },
+    });
+    expect(checkFix(reviewRun, result({ output: out([]) })).error).toMatch(/gave no answers/);
+    expect(
+      checkFix(reviewRun, result({ output: out([reply("not_a_problem"), reply("fixed")]) })).error,
+    ).toMatch(/claimed fixes/);
+  });
+
+  it("GivenAnAnsweredResultOnARunWithFailedCiChecks_WhenChecked_ThenItIsAnError", () => {
+    const output = {
+      ...fixOutput("answered"),
+      replies: [{ finding: "f", answer: "not_a_problem", evidence: "e" }],
+    };
+    const mixed = {
+      ...run,
+      fixRun: { ...run.fixRun!, checks: ["ci", "adversarial-review"] },
+    } as unknown as Run;
+    expect(checkFix(mixed, result({ output })).error).toMatch(/need a fix/);
+  });
+
   it("GivenAFixedResult_WhenChecked_ThenItNeedsThePushOfItsOwnBranch", () => {
     const ok = checkFix(
       run,
@@ -561,5 +778,40 @@ describe("checkFix", () => {
       error: null,
       record: { outcome: "not_fixed", pushedSha: null },
     });
+  });
+});
+
+describe("review findings text", () => {
+  it("GivenAReviewTable_WhenRead_ThenTheOpenFindingTitlesComeOutPlain", () => {
+    const comment = [
+      "| Severity | Finding | Where |",
+      "|---|---|---|",
+      "| blocker | `Drops` the **row** | a.ts |",
+      "| high | Token in log | b.ts |",
+      "| nonsense | Not a row | c.ts |",
+    ].join("\n");
+    expect(openFindingTitles(comment)).toEqual(["Drops the row", "Token in log"]);
+    expect(openFindingTitles(comment, 1)).toEqual(["Drops the row"]);
+  });
+
+  it("GivenVerdicts_WhenChecked_ThenOnlyAFailedReviewOfThisHeadHasFindings", () => {
+    const head = sha("a");
+    const body = (sha: string, verdict: string) =>
+      `<!-- reviewed-sha: ${sha} -->\n### ${verdict}\n`;
+    expect(reviewHasFindings(body(head, "❌ Adversarial review: 1 blocker"), head)).toBe(true);
+    expect(reviewHasFindings(body(sha("b"), "❌ Adversarial review: 1 blocker"), head)).toBe(false);
+    expect(reviewHasFindings(body(head, "✅ Adversarial review: no findings"), head)).toBe(false);
+    expect(reviewHasFindings(body(head, "❌ Adversarial review: not reviewed"), head)).toBe(false);
+  });
+});
+
+describe("mayAnswer", () => {
+  const adv = (rows: string) => ({ name: "adversarial-review", comment: rows });
+  it("GivenEachKindOfFailure_WhenAsked_ThenOnlyAdversarialNonBlockersMayBeAnswered", () => {
+    expect(mayAnswer([], [adv("| should-fix | a | b |\n| question | c | d |")])).toBe(true);
+    expect(mayAnswer([], [adv("| blocker | a | b |")])).toBe(false);
+    expect(mayAnswer([], [{ name: "security-review", comment: "| medium | a | b |" }])).toBe(false);
+    expect(mayAnswer([{ name: "ci", log: null }], [adv("| should-fix | a | b |")])).toBe(false);
+    expect(mayAnswer([], [])).toBe(false);
   });
 });

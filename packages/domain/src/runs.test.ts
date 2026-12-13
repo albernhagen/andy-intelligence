@@ -9,6 +9,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE, MAX_REFINE_RUNS_PER_TICKET, RunService, refinePrompt } from "./runs";
+import { questionsReason, systemReasonOf } from "./needs-you-reason";
 import { confirmPrice, DEFAULT_MODEL_CATALOG, refreshCatalog } from "./model-catalog";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { WorkflowExecutor } from "./test-executor";
@@ -56,7 +57,7 @@ describe("RunService", () => {
     expect(run).toMatchObject({
       status: "queued",
       step: "refine",
-      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
       deadline: "2026-11-04T12:45:00.000Z",
       maxTurns: 30,
       executor: { repo: REPO.fullName, externalId: "1" },
@@ -329,11 +330,25 @@ describe("RunService", () => {
   it("GivenTheDispatchedRun_WhenItAsksForContext_ThenItGetsItsInstructionsAndIsRunning", async () => {
     const run = await service.start(projectId, ticketId, "refine");
     const context = await service.context(run.id, await callerOf(run.id));
-    expect(context).toMatchObject({ runId: run.id, step: "refine", model: "sonnet", maxTurns: 30 });
+    expect(context).toMatchObject({ runId: run.id, step: "refine", model: "opus", maxTurns: 30 });
     expect(context.prompt).toContain('"key": "AI-1"');
     expect((await runs.get(run.id))?.status).toBe("running");
     // A retried context call is fine while running.
     await expect(service.context(run.id, await callerOf(run.id))).resolves.toBeDefined();
+  });
+
+  it("GivenTheControlPlaneKnowsItsBuildCommit_WhenARunAsksForContext_ThenItNamesThatCommitForItsProcedure", async () => {
+    // AI-729: no commit known (local development): null, the executor uses its own.
+    const run = await service.start(projectId, ticketId, "refine");
+    expect((await service.context(run.id, await callerOf(run.id))).procedureSha).toBeNull();
+
+    service.setProcedureSha("a1".repeat(20));
+    expect((await service.context(run.id, await callerOf(run.id))).procedureSha).toBe(
+      "a1".repeat(20),
+    );
+    // Anything but a full commit SHA is ignored.
+    service.setProcedureSha("main");
+    expect((await service.context(run.id, await callerOf(run.id))).procedureSha).toBeNull();
   });
 
   it("GivenAnotherWorkflowRun_WhenItCallsBack_ThenForbiddenAndTheRunIsUnchanged", async () => {
@@ -359,11 +374,11 @@ describe("RunService", () => {
     expect((await runs.get(run.id))?.status).toBe("queued");
   });
 
-  it("GivenAMovedSonnetAlias_WhenARunOnSonnetReportsUsage_ThenItIsPricedFromTheCatalog", async () => {
-    // AI-477: the weekly refresh moved `sonnet` to a newer model whose price Andy set at $1 / $5.
+  it("GivenAMovedOpusAlias_WhenARunOnOpusReportsUsage_ThenItIsPricedFromTheCatalog", async () => {
+    // AI-477: the weekly refresh moved `opus` to a newer model whose price Andy set at $1 / $5.
     const moved = confirmPrice(
-      refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-sonnet-5-6"], NOW).catalog,
-      "claude-sonnet-5-6",
+      refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-opus-5-6"], NOW).catalog,
+      "claude-opus-5-6",
       {
         inputUsdPerMTok: 1,
         outputUsdPerMTok: 5,
@@ -386,13 +401,10 @@ describe("RunService", () => {
       null,
       null,
       null,
-      null,
-      null,
-      null,
       async () => moved,
     );
     const run = await priced.start(projectId, ticketId, "refine");
-    expect(run.route.model).toBe("sonnet");
+    expect(run.route.model).toBe("opus");
     const caller = await callerOf(run.id);
     await priced.context(run.id, caller);
     await priced.report(run.id, caller, {
@@ -572,6 +584,56 @@ describe("RunService", () => {
         dorStatus: "not_met",
       });
       expect((await runs.get(run.id))?.status).toBe("succeeded");
+    });
+
+    it("GivenAFlaggedTicket_WhenARefineTaskStarts_ThenTheFlagGoesWithItsReason", async () => {
+      // AI-719: dropping only the reason left MEDI-15 in Needs-you with none.
+      await tracker.updateTicket(
+        projectId,
+        ticketId,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "task_failed",
+              step: "refine",
+              runId: "old-run",
+              reason: "It failed.",
+              logUrl: null,
+              at: "2026-12-01T00:00:00.000Z",
+            },
+          },
+        },
+        "system",
+      );
+      await service.start(projectId, ticketId, "refine");
+      expect(await tracker.getTicket(projectId, ticketId)).toMatchObject({
+        needsAttention: false,
+        needsYouReason: null,
+      });
+    });
+
+    it.each([
+      ["open questions", questionsReason(new Date())],
+      ["a hand step", systemReasonOf("todo", "Grant the App permission.", new Date())],
+    ])("GivenAFlagForAndy_%s_WhenARefineTaskStarts_ThenItStays", async (_, reason) => {
+      await tracker.updateTicket(
+        projectId,
+        ticketId,
+        { fields: { needsAttention: true, needsYouReason: reason } },
+        "system",
+      );
+      await service.start(projectId, ticketId, "refine");
+      expect(await tracker.getTicket(projectId, ticketId)).toMatchObject({
+        needsAttention: true,
+        needsYouReason: { cause: reason.cause },
+      });
+    });
+
+    it("GivenAPersonsOwnFlag_WhenARefineTaskStarts_ThenItStays", async () => {
+      await tracker.updateTicket(projectId, ticketId, { fields: { needsAttention: true } }, "andy");
+      await service.start(projectId, ticketId, "refine");
+      expect((await tracker.getTicket(projectId, ticketId))?.needsAttention).toBe(true);
     });
 
     it("GivenAReportReplayedAfterACrashBeforeTheRunWasClosed_WhenReportedAgain_ThenQuestionsAreNotDuplicated", async () => {

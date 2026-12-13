@@ -1,10 +1,10 @@
 import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
-import { editFakeBody, type BodyEditor } from "./pr-body";
+import { DocsCommit } from "../entities/sections";
+import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
 import {
   AgentTokenTarget,
   type AgentTokenWrite,
   CodeHostConnection,
-  EPIC_BRANCH_PATTERN,
   RELEASE_TAG_PATTERN,
   FileProposal,
   BaselineProposal,
@@ -46,6 +46,8 @@ import {
   type AdrHoldResult,
 } from "../entities";
 import {
+  REVIEW_BOT_LOGIN,
+  REVIEW_COMMENT_PAGES,
   type DependencyAlertListing,
   type ImageScanListing,
   ProjectPatch,
@@ -267,6 +269,13 @@ export class InMemoryWorkTracker implements WorkTracker {
     return structuredClone(this.events.get(ticketId) ?? []);
   }
 
+  async listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]> {
+    if (this.tickets.get(ticketId)?.projectId !== projectId) return [];
+    return structuredClone(
+      (this.events.get(ticketId) ?? []).filter((e) => e.kind === "stage_changed"),
+    );
+  }
+
   async getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null> {
     if (this.tickets.get(ticketId)?.projectId !== projectId) return null;
     const linked = (this.events.get(ticketId) ?? []).filter((e) => e.kind === "pr_linked").at(-1);
@@ -475,17 +484,6 @@ export class InMemoryRunStore implements RunStore {
     };
   }
 
-  async countCreatedSince(provider: ProviderKey, since: string, limit: number) {
-    // As in Firestore: the cap applies to every provider's runs, oldest first, before the
-    // provider filter; reading `limit` runs counts as incomplete, so the caller fails closed.
-    const read = [...this.runs.values()]
-      .filter((r) => !!r.createdAt && r.createdAt >= since)
-      .sort((a, b) => a.createdAt!.localeCompare(b.createdAt!))
-      .slice(0, limit);
-    const count = read.filter((r) => r.route.provider === provider).length;
-    return { count, complete: read.length < limit };
-  }
-
   async update(runId: string, patch: RunPatch, from: readonly RunStatus[]): Promise<Run> {
     const current = this.runs.get(runId);
     if (!current) throw notFound("run", runId);
@@ -672,18 +670,10 @@ export class InMemoryCodeHost implements CodeHost {
   }[] = [];
   /** Test seam: make `proposeFile` fail. */
   failPropose: Error | null = null;
+  /** Commits on docs PR branches (`commitDocs`, AI-740), in order. */
+  readonly docsCommits: { fullName: string; commit: DocsCommit }[] = [];
   /** Branch tips by `<repo, lower-cased>#<branch>`; a default branch not set here is at `DEFAULT_TIP`. */
   readonly branches = new Map<string, string>();
-  /** PRs opened with `openEpicPullRequest`, in order (AI-124: morning PRs). */
-  readonly epicPullRequests: {
-    fullName: string;
-    head: string;
-    base: string;
-    title: string;
-    body: string;
-    number: number;
-    url: string;
-  }[] = [];
   static readonly DEFAULT_TIP = "d".repeat(40);
 
   constructor(
@@ -769,12 +759,12 @@ export class InMemoryCodeHost implements CodeHost {
   ): Promise<PullRequestDetails | null> {
     if (!(await this.getRepo(fullName))) return null;
     const pr = this.pullRequests.get(number);
-    if (!pr) return null;
-    return structuredClone(pr.details ?? { body: "", mergedBy: null, mergedAt: null });
+    return pr ? structuredClone(pr.details ?? { body: "", mergedBy: null, mergedAt: null }) : null;
   }
 
-  /** AI-665: writes are listed by `fakeBodyEdits(host)`. */
+  /** Seams: body writes `fakeBodyEdits(host)` (AI-665), open PRs `fakeOpenPrs(host)` (AI-730). */
   editPullRequestBody = (f: string, n: number, e: BodyEditor) => editFakeBody(this, f, n, e);
+  listOpenPullRequestSummaries = (fullName: string) => listFakeOpenPrs(this, fullName);
 
   async getPullRequest(fullName: string, number: number): Promise<PullRequest | null> {
     if (!(await this.getRepo(fullName))) return null;
@@ -822,6 +812,23 @@ export class InMemoryCodeHost implements CodeHost {
     if (!(await this.getRepo(fullName)) || this.refuseRerun.has(checkId)) return false;
     this.reruns.push(checkId);
     return true;
+  }
+
+  /** Test seam (AI-831): comments per PR number, oldest first. */
+  readonly prComments = new Map<number, { author: string; body: string }[]>();
+
+  async reviewComment(
+    fullName: string,
+    number: number,
+    marker: string,
+    maxChars: number,
+  ): Promise<string | null> {
+    if (!(await this.getRepo(fullName))) return null;
+    const found = (this.prComments.get(number) ?? [])
+      .slice(0, REVIEW_COMMENT_PAGES * 100)
+      .filter((c) => c.author === REVIEW_BOT_LOGIN && c.body.startsWith(marker))
+      .at(-1);
+    return found ? found.body.slice(-maxChars) : null;
   }
 
   /** Test seam: check logs by check id. */
@@ -962,6 +969,18 @@ export class InMemoryCodeHost implements CodeHost {
       )
       .map((p) => structuredClone(p.opened))
       .reverse();
+  }
+
+  async commitDocs(fullName: string, commit: DocsCommit): Promise<boolean> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return false;
+    if (this.failPropose) throw this.failPropose;
+    const parsed = DocsCommit.parse(commit);
+    if (!this.proposals.some((p) => p.proposal.branch === parsed.branch)) {
+      throw new Error(`branch ${parsed.branch} doesn't exist`);
+    }
+    this.docsCommits.push({ fullName: repo.fullName, commit: parsed });
+    return true;
   }
 
   async proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null> {
@@ -1113,17 +1132,6 @@ export class InMemoryCodeHost implements CodeHost {
     return branch === repo.defaultBranch ? InMemoryCodeHost.DEFAULT_TIP : null;
   }
 
-  async createBranch(fullName: string, branch: string, sha: string): Promise<"created" | "exists"> {
-    if (!EPIC_BRANCH_PATTERN.test(branch)) throw new Error("only epic/<KEY> branches are created");
-    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("unexpected commit sha");
-    const repo = await this.getRepo(fullName);
-    if (!repo) throw new Error(`the App isn't installed on ${fullName}`);
-    const key = `${repo.fullName.toLowerCase()}#${branch}`;
-    if (this.branches.has(key)) return "exists";
-    this.branches.set(key, sha);
-    return "created";
-  }
-
   /** Release tags made with `createReleaseTag`, by `owner/repo#tag` (lowercased repo). */
   readonly tags = new Map<string, string>();
 
@@ -1137,30 +1145,6 @@ export class InMemoryCodeHost implements CodeHost {
     if (there) return { result: "exists", sha: there };
     this.tags.set(key, sha);
     return { result: "created", sha };
-  }
-
-  async openEpicPullRequest(
-    fullName: string,
-    pr: { head: string; base: string; title: string; body: string },
-  ): Promise<{ number: number; url: string } | "exists"> {
-    if (!EPIC_BRANCH_PATTERN.test(pr.head)) throw new Error("only epic/<KEY> heads are opened");
-    const repo = await this.getRepo(fullName);
-    if (!repo) throw new Error(`the App isn't installed on ${fullName}`);
-    const open = this.epicPullRequests.some(
-      (p) => p.fullName === repo.fullName && p.head === pr.head && p.base === pr.base,
-    );
-    if (open) return "exists";
-    const number = 2000 + this.epicPullRequests.length;
-    const opened = { number, url: `${repo.url}/pull/${number}` };
-    this.epicPullRequests.push({ fullName: repo.fullName, ...pr, ...opened });
-    return opened;
-  }
-
-  async deleteEpicBranch(fullName: string, branch: string): Promise<void> {
-    if (!EPIC_BRANCH_PATTERN.test(branch)) throw new Error("only epic/<KEY> branches are deleted");
-    const repo = await this.getRepo(fullName);
-    if (!repo) throw new Error(`the App isn't installed on ${fullName}`);
-    this.branches.delete(`${repo.fullName.toLowerCase()}#${branch}`);
   }
 }
 

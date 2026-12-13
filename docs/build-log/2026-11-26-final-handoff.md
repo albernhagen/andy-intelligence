@@ -1,6 +1,6 @@
 # 2026-11-26 — Final review and handoff
 
-The build-out Andy approved is finished. This entry records where andy-intelligence stands before the first managed project. Earlier review: [2026-11-23 outcome](2026-11-23-review-outcome.md). Terms: [glossary](../architecture/glossary.md).
+The build-out Andy approved is finished. This entry records where andy-intelligence stands before the first managed project. Earlier review: [2026-11-23 outcome](2026-11-23-review-outcome.md). Terms: [glossary](../architecture/glossary/README.md).
 
 ## What is built
 

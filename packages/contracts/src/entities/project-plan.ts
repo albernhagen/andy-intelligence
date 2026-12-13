@@ -42,6 +42,14 @@ export const PlannedMilestone = z.object({
    * stored before it still parse. Approval stores it on the milestone it creates.
    */
   case: MilestoneCase.optional(),
+  /**
+   * AI-748: an existing milestone of the project this item adopts. Approval attaches to it (and
+   * approves it, storing this case if it has none) instead of creating an epic and a milestone,
+   * so a project that already has milestones can get a plan without duplicates. Set by an owner's
+   * submission; the plan-project agent and the plan chat don't see milestone ids (not in the
+   * agent schema), and a redraft keeps it on an item whose title is unchanged.
+   */
+  milestoneId: Id.optional(),
 });
 export type PlannedMilestone = z.infer<typeof PlannedMilestone>;
 
@@ -69,8 +77,14 @@ export const ProjectPlan = z.object({
   decidedAt: Timestamp.nullable(),
   /** Andy's reason for a rejection. */
   reason: z.string().max(PLAN_LIMITS.reason).nullable(),
-  /** The epics approval created, in milestone order. */
+  /** The epics approval created, in milestone order (adopted milestones create none). */
   epicIds: z.array(Id).max(PLAN_LIMITS.milestones),
+  /**
+   * AI-748: the number the first new milestone takes (`M<N>: <title>`), fixed when approval
+   * starts: one past the project's highest `M<N>` then, so new milestones never reuse an existing
+   * number. Absent (plans approved before it, or not yet approving): 1.
+   */
+  numberFrom: z.number().int().min(0).max(1000).optional(),
   /**
    * AI-486: Andy's answers to `proposal.questions`, by index, one per question at most. Answering
    * the last required one redrafts the plan with them. The default keeps older plans.

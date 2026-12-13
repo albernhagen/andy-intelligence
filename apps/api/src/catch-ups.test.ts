@@ -128,7 +128,9 @@ describe("platform manual updates (AI-522)", () => {
   it("GivenAutoCatchUpTurnedOffOverMcp_WhenStartIsClicked_ThenOneTicketOpensByHand", async () => {
     const { app, grants, tracker } = await setup();
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-    expect((await call("set_auto_catch_up", { project: "MEDI", enabled: false })).data).toEqual({
+    expect(
+      (await call("set_setting", { project: "MEDI", setting: "autoCatchUp", value: false })).data,
+    ).toEqual({
       project: "MEDI",
       autoCatchUp: false,
     });

@@ -117,6 +117,9 @@ describe("describeEvent", () => {
   it("GivenAFieldsChange_WhenDescribed_ThenItListsTheChangedFields", () => {
     const e = event({ kind: "fields_changed", data: { diff: { title: {}, body: {} } } });
     expect(describeEvent(e)).toBe("changed title, body");
+    expect(
+      describeEvent({ ...e, data: { diff: { acceptanceCriteria: {}, postDeployCriteria: {} } } }),
+    ).toBe("changed acceptance criteria, checked after deploy");
   });
 
   it("GivenALinkedPullRequest_WhenDescribed_ThenItNamesTheNumberAndState", () => {

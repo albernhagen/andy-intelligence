@@ -1,6 +1,6 @@
 ---
 title: Chat turns try the Claude subscription first through the Claude Code CLI on the control plane, then the Claude API
-status: accepted
+status: superseded by 0273 (chat on the subscription removed; chat runs on the Claude API only)
 date: 2026-12-01
 amends: 0171 (a second chat route; the subscription token is now used for one kind of server call), 0051 (the token also sits on the control plane)
 ---

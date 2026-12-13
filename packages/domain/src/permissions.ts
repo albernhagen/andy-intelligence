@@ -13,11 +13,14 @@ export const OWNER_ACTIONS = {
   reopen_ticket: "reopen a cancelled ticket",
   cancel_ticket: "cancel a ticket",
   archive_ticket: "archive a ticket",
+  set_up_next: "move a ticket between Ideas and Up next",
   start_run: "start an agent task",
   answer_question: "answer a question",
   promote_assumption: "promote an assumption",
   accept_assumption: "accept a held gap",
   decide_plan: "approve or reject a plan",
+  decide_breakdown: "approve or send back an epic breakdown",
+  accept_interview: "accept a milestone interview's draft",
   set_worker: "choose who works a ticket",
   set_executor: "choose where a ticket's agent tasks run",
   mint_runner: "register a local runner",
@@ -29,6 +32,7 @@ export const OWNER_ACTIONS = {
   change_spend_caps: "change the global spend caps",
   clear_quota_idle: "clear a quota idle",
   submit_brief: "submit a project brief",
+  edit_sections: "edit, discard or send product and architecture sections",
   register_project: "create a project",
   send_test_email: "send a test email",
   change_email_settings: "change the daily digest email",
@@ -40,6 +44,7 @@ export const OWNER_ACTIONS = {
   update_baseline: "open a platform files update PR",
   start_bump: "start a security bump ticket by hand",
   start_catch_up: "open a platform manual update ticket by hand",
+  start_task_evals: "start a task eval run",
   change_baseline_config:
     "turn a platform file or rule off, keep it local, or skip a manual update",
 } as const;
@@ -55,6 +60,18 @@ export const AUTOPILOT_ACTOR = "autopilot" satisfies EventActor;
  */
 export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>([
   "decide_config_change",
+  // AI-718 (ADR-0258): restart a failed task after a change (automatic, so the per-ticket run
+  // caps and spend caps hold), and end a manual update whose build found nothing to change.
+  "start_run",
+  "force_move",
+  // AI-720: approve an epic breakdown with no open required question after its grace period.
+  // Never `decide_plan`, `submit_brief` or `change_milestones`: plans, briefs and milestones
+  // stay Andy's.
+  "decide_breakdown",
+  // AI-758 (ADR-0269): accept a milestone interview's draft with no open required question
+  // after its grace period. Only the accept's own milestone writes (the epics' milestone, the
+  // spec and settled answers) run under it; every other milestone change stays `change_milestones`.
+  "accept_interview",
 ]);
 
 /** The stored actor before AI-19; read as the owner forever (no migration). */

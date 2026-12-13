@@ -6,7 +6,7 @@ import {
   Assumption,
   EpicOutcome,
   AutoMerge,
-  MergeMode,
+  MergeModeChoice,
   EnvironmentPolicy,
   DeployKind,
   ProjectSpendCaps,
@@ -28,7 +28,6 @@ import {
   type QuotaClear,
   type QuotaDiscard,
   type QuotaWindow,
-  PlanApproval,
   Run,
   RunExecutor,
   RunStatus,
@@ -36,6 +35,7 @@ import {
   ScopeList,
   Stage,
   Ticket,
+  TicketOverridesInput,
   TicketScoreFields,
   TicketVerification,
   Timestamp,
@@ -56,6 +56,7 @@ import {
   type PullRequestCommit,
   type CommitRange,
   type PullRequestDetails,
+  type OpenPullRequest,
   type ProposedPullRequest,
   type Repo,
   type RepoToken,
@@ -77,6 +78,7 @@ import {
   projectOnboardingPatch,
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
+import { projectSectionPatch, type DocsCommit } from "../entities/sections";
 import { projectSystemReviewPatch } from "../entities/system-review";
 import { projectCheckCommandPatch } from "../entities/check-commands";
 
@@ -122,7 +124,7 @@ export const NewTicket = Ticket.pick({ title: true }).extend({
   needsCheck: Ticket.shape.needsCheck,
   outOfScope: Ticket.shape.outOfScope,
   touches: Ticket.shape.touches,
-  overrides: Ticket.shape.overrides.default({}),
+  overrides: TicketOverridesInput.default({}),
   blockedBy: z.array(Id).default([]),
   needsAttention: z.boolean().default(false),
   /** Why the system made a flagged ticket (ADR-0189); required with `needsAttention` from it. */
@@ -161,6 +163,7 @@ export const TicketFields = Ticket.pick({
   outcome: true,
   needsCheck: true,
   verification: true,
+  postDeployCriteria: true,
 })
   .partial()
   // Zod 4 applies defaults inside `.partial()`, which would turn "not given" into "reset":
@@ -168,6 +171,8 @@ export const TicketFields = Ticket.pick({
   .extend({
     outOfScope: ScopeList.optional(),
     touches: ScopeList.optional(),
+    /** Inputs refuse the removed `epic` merge mode (AI-769). */
+    overrides: TicketOverridesInput.optional(),
     archived: z.boolean().optional(),
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
@@ -179,6 +184,7 @@ export const TicketFields = Ticket.pick({
     needsCheck: z.boolean().optional(),
     /** Set only by the system on a verify verdict's move (ADR-0239); the edit paths leave it out. */
     verification: TicketVerification.nullable().optional(),
+    postDeployCriteria: Ticket.shape.postDeployCriteria.unwrap().optional(),
     /**
      * A top-level epic's milestone (ADR-0131). Set only through the milestone service (AI-304):
      * the ticket edit paths (REST PATCH, `edit_ticket`, `TicketService.edit`) leave it out.
@@ -276,11 +282,10 @@ export const ProjectPatch = z.strictObject({
   buildEnabled: z.boolean().optional(),
   buildEnabledBy: z.string().max(320).nullable().optional(),
   buildEnabledAt: Timestamp.nullable().optional(),
-  planApproval: PlanApproval.optional(),
   dailyQuestionCap: Project.shape.dailyQuestionCap.unwrap().optional(),
   autoMerge: AutoMerge.optional(),
   /** Null clears it back to the `autoMerge` mapping (a revert of the first change). */
-  mergeMode: MergeMode.nullable().optional(),
+  mergeMode: MergeModeChoice.nullable().optional(),
   ...projectDispatchPatch,
   ...projectNotifyPatch,
   ...projectPlanPatch,
@@ -291,6 +296,7 @@ export const ProjectPatch = z.strictObject({
   ...projectMilestoneInterviewPatch,
   ...projectRefineChatPatch,
   ...projectOnboardingPatch,
+  ...projectSectionPatch,
   defaultWorker: Worker.optional(),
   executor: ExecutorKind.optional(),
   environments: EnvironmentPolicy.optional(),
@@ -312,7 +318,6 @@ export const ProjectSettings = ProjectPatch.pick({
   systemReviews: true,
   autoBuild: true,
   buildEnabled: true,
-  planApproval: true,
   dailyQuestionCap: true,
   autoMerge: true,
   mergeMode: true,
@@ -429,6 +434,11 @@ export interface WorkTracker {
    * the ticket's `pr_linked` events, not its whole history (AI-317).
    */
   getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null>;
+  /**
+   * The ticket's `stage_changed` events, oldest first; empty for an unknown ticket. Reads only
+   * those events, not the whole history (AI-816: the dashboards replay stage moves).
+   */
+  listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]>;
 
   /** Appends `question_asked` to the ticket. */
   askQuestion(
@@ -523,20 +533,18 @@ export const NewRun = Run.pick({
   maxTurns: true,
   attempt: true,
   retryOf: true,
-  planRunId: true,
-  planPolicy: true,
   touches: true,
   reservedAdr: true,
   syncRun: true,
   fixRun: true,
   localRun: true,
-  baseBranch: true,
   idea: true,
   routeSkips: true,
   deploymentId: true,
   verifyTicketIds: true,
   fetchHosts: true,
   milestoneId: true,
+  evalCase: true,
 });
 export type NewRun = z.input<typeof NewRun>;
 
@@ -563,7 +571,6 @@ export const RunPatch = Run.pick({
   toolingFiles: true,
   neededPackages: true,
   pushGrantedAt: true,
-  planDecision: true,
   outcome: true,
   wouldAutoMerge: true,
   verification: true,
@@ -582,7 +589,7 @@ export const RunPatch = Run.pick({
   fixRun: true,
   prFix: true,
   localRun: true,
-  epicMerge: true,
+  evalGrade: true,
 }).partial();
 export type RunPatch = z.input<typeof RunPatch>;
 
@@ -608,20 +615,8 @@ export interface RunStore {
     limit: number,
   ): Promise<{ runs: Run[]; complete: boolean }>;
   /**
-   * How many runs on `provider` were created at or after `since`, in any project (AI-232:
-   * google-sub quota by task counting). Reads at most `limit` runs created since `since`, of
-   * every provider (the provider filter comes after the cap). `complete` is false when `limit`
-   * runs were read, so the count may be low: callers must fail closed.
-   */
-  countCreatedSince(
-    provider: ProviderKey,
-    since: string,
-    limit: number,
-  ): Promise<{ count: number; complete: boolean }>;
-  /**
    * Applies the patch atomically, only if the run's status is one of `from` and, for a patch
-   * that sets `planDecision`, the run has none yet, and for one that sets `mergeAttemptedSha`, it
-   * isn't already that value; `conflict` otherwise, `not_found` when there
+   * that sets `mergeAttemptedSha`, it isn't already that value; `conflict` otherwise, `not_found` when there
    * is no such run.
    */
   update(runId: string, patch: RunPatch, from: readonly RunStatus[]): Promise<Run>;
@@ -644,6 +639,8 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * runner is still away 2 minutes after its last claim. AI-181: whether a ticket is still in
  * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
  * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
+ * AI-720: whether Autopilot approves an epic breakdown once its grace period ends. AI-758: the
+ * same for a milestone interview's draft.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 export const QueuedCheck = z.discriminatedUnion("kind", [
@@ -662,6 +659,19 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     at: Timestamp,
   }),
   z.object({ kind: z.literal("weekly_reviews"), at: Timestamp }),
+  z.object({
+    kind: z.literal("autopilot_draft"),
+    projectId: CheckSubject,
+    epicId: CheckSubject,
+    at: Timestamp,
+  }),
+  z.object({
+    kind: z.literal("autopilot_interview"),
+    projectId: CheckSubject,
+    // A milestone id may hold `_` (MilestoneId); task names allow it too.
+    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    at: Timestamp,
+  }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -693,6 +703,10 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `release-${check.requestId}-${Math.ceil(ms / 1000)}`;
     case "weekly_reviews":
       return `weekly-reviews-${Math.ceil(ms / 1000)}`;
+    case "autopilot_draft":
+      return `autopilot-draft-${check.epicId}-${Math.ceil(ms / 1000)}`;
+    case "autopilot_interview":
+      return `autopilot-interview-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
   }
 }
 
@@ -760,6 +774,11 @@ export interface OAuthGrantStore {
    */
   take(key: string): Promise<OAuthGrant | null>;
 }
+
+/** Pages of 100 PR comments `reviewComment` reads at most (ADR-0028). */
+export const REVIEW_COMMENT_PAGES = 3;
+/** The login review workflows comment as. */
+export const REVIEW_BOT_LOGIN = "github-actions[bot]";
 
 /** At most this many commits per `listCommitsBetween` (ADR-0028); a release past it is cut. */
 export const RANGE_COMMITS_MAX = 100;
@@ -837,6 +856,18 @@ export interface CodeHost {
    */
   rerunCheck(fullName: string, checkId: number): Promise<boolean>;
   /**
+   * The newest comment on a pull request that a review workflow (`github-actions[bot]`) wrote and
+   * that starts with `marker` (AI-831: the review's findings for a fix run), its last `maxChars`
+   * characters; null when there is none, or the repo or PR isn't known. Reads at most
+   * `REVIEW_COMMENT_PAGES` pages of comments. Untrusted text: the review read the PR's code.
+   */
+  reviewComment(
+    fullName: string,
+    number: number,
+    marker: string,
+    maxChars: number,
+  ): Promise<string | null>;
+  /**
    * The first notes (at most 50) a check left on its run (AI-548: the merge card reads CI's
    * changed-line coverage from one); null when the repo or check isn't known.
    */
@@ -907,6 +938,17 @@ export interface CodeHost {
    * open PRs. Null when the App isn't installed.
    */
   listOpenPullRequests(fullName: string, headPrefix: string): Promise<ProposedPullRequest[] | null>;
+  /**
+   * Commits files on an existing docs PR branch (AI-740: a later section edit joins the open
+   * docs PR), each its own commit, with the App's identity; a null `content` deletes the file.
+   * False when the App isn't installed. Throws when the branch is missing or the host refuses.
+   */
+  commitDocs(fullName: string, commit: DocsCommit): Promise<boolean>;
+  /**
+   * Open pull requests into the default branch, any head, newest first (AI-730), from at most the
+   * 100 newest open PRs (`complete` false when there are more). Null when the App isn't installed.
+   */
+  listOpenPullRequestSummaries(fullName: string): Promise<Listing<OpenPullRequest> | null>;
   /**
    * Comments `comment` on an open pull request the App proposed, closes it, then deletes its head
    * branch (AI-633: a newer baseline update replaces a stale one). Refused (false), with nothing
@@ -981,29 +1023,12 @@ export interface CodeHost {
   /** The branch's tip commit; null when the branch, the repo or the App's install is missing. */
   branchSha(fullName: string, branch: string): Promise<string | null>;
   /**
-   * Creates an `epic/<KEY>` branch at `sha` with the App's identity (AI-122: a night launch's
-   * branch); "exists" when a branch of that name is already there. Throws for any other name or
-   * sha, or when the App isn't installed.
-   */
-  createBranch(fullName: string, branch: string, sha: string): Promise<"created" | "exists">;
-  /**
    * Creates the release tag `tag` (`vMAJOR.MINOR.PATCH`) at `sha` with the App's identity
    * (AI-416, ADR-0168: the baseline CLI's tag on merge). `exists` when that tag is already there
    * (tags never move), with the commit it points at (null when the host can't say). Throws for
    * any other name or sha, or when the App isn't installed.
    */
   createReleaseTag(fullName: string, tag: string, sha: string): Promise<ReleaseTagResult>;
-  /**
-   * Opens a PR from an `epic/<KEY>` branch into `base` with the App's identity (AI-124: a night
-   * launch's morning PR); "exists" when an open PR for that head and base is already there.
-   * Throws for any other head, or when the App isn't installed.
-   */
-  openEpicPullRequest(
-    fullName: string,
-    pr: { head: string; base: string; title: string; body: string },
-  ): Promise<{ number: number; url: string } | "exists">;
-  /** Deletes an `epic/<KEY>` branch (AI-124); a missing one is fine. Throws for any other name. */
-  deleteEpicBranch(fullName: string, branch: string): Promise<void>;
 }
 
 // ── CodeHostConnectionStore ──────────────────────────────────────────────────

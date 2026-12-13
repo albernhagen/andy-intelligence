@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { ClaudeCodeActionsExecutor } from "@andy/github";
+import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
   MilestoneInterviewAccepts,
   MilestoneInterviews,
@@ -12,16 +12,19 @@ import {
   MainCheckReruns,
   MainFixes,
   DeployFixes,
+  UnownedPullRequests,
   PlatformFixes,
   MergeQueue,
   ProjectService,
   RefineDispatcher,
   RunService,
-  EpicMode,
   RunnerService,
   LocalClaims,
   ConfigProposals,
   Autopilot,
+  AutopilotDrafts,
+  AutopilotInterviews,
+  AutopilotTasks,
   ConfigRevert,
   DigestReader,
   DispatchFactsReader,
@@ -32,6 +35,8 @@ import {
   QuotaClearer,
   lowestThresholds,
   ArchitectureSeedService,
+  SectionEditService,
+  SectionService,
   BriefService,
   IdeateService,
   ProjectPlanService,
@@ -39,12 +44,12 @@ import {
   AutoPlanRefused,
   DomainError,
   EpicBreakdownService,
-  MilestoneReviewService,
   SystemReviewService,
   WeeklyReviewService,
   SystemReviewAlertsReader,
   SystemReviewSummaryService,
   SystemReviewsPage,
+  TaskEvalService,
   WEEKLY_REVIEW_KINDS,
   productReviewKind,
   ProjectTaskResults,
@@ -63,13 +68,9 @@ import {
   wakeAfterRunEnd,
   notifyOnNeedsYou,
   syncEpicStages,
-  NightLaunches,
-  EpicBranches,
-  MorningPullRequests,
-  MorningReports,
-  MorningSteps,
   ProjectReadCache,
   TicketSnapshots,
+  listFromSnapshots,
   VerifyingChecks,
   VerificationService,
   VerifyResults,
@@ -96,25 +97,20 @@ import {
   DashboardStageMoves,
   PrOutcomes,
   TicketCosts,
-  type EpicBranchOpener,
   AdrNumbers,
   BaselineConfigService,
-  type FlagWhy,
+  autopilotDigest,
 } from "@andy/domain";
 import {
   InMemoryBaselineConfigStore,
   InMemoryAutopilotLog,
   InMemoryMergeQueueStore,
   type BaselineConfigStore,
+  type AutopilotLog,
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
   InMemoryStageMoveStore,
-  type EventActor,
-  type MilestoneReviewStore,
-  type MilestoneStore,
-  type NightLaunchStore,
   type Ticket,
-  type WorkTracker,
 } from "@andy/contracts";
 import type { AppDeps } from "./app";
 import type { AuthEnv } from "./auth";
@@ -137,13 +133,10 @@ import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
 import { RefineChatService } from "./refine-chat-service";
-import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
-import type { NightDeps } from "./night";
 import { measureReads, meterReads } from "./read-meter";
 import { runnerCredentials } from "./runners";
-import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
@@ -175,19 +168,17 @@ export interface Services extends Required<ToolServices> {
   fixer: CiFixRuns;
   /** AI-726 (ADR-0251): a failed deploy on main files its fix ticket; null without GitHub. */
   deployFixes: DeployFixes | null;
+  /** AI-730 (ADR-0253): PRs no ticket owns get a fix or an owner ticket; null without GitHub. */
+  unownedPrs: UnownedPullRequests | null;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
   baselineConfigs: BaselineConfigStore;
-  /** The `epic` merge mode (AI-216): epic branches for builds and the epic PR. */
-  epicMode: EpicMode;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
   /** Unchanged board and ticket-list polls served per project version (AI-222); null without versions. */
   readCache: ProjectReadCache | null;
-  /** Single-call steps on a `direct` route (AI-258); null without a spend ledger. */
-  direct: DirectExecutor | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
   chat: ChatService | null;
   snapshots: TicketSnapshots | null;
@@ -209,6 +200,16 @@ export interface Services extends Required<ToolServices> {
   systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
   prOutcomes: PrOutcomes | null;
+  /** AI-718 (ADR-0258): Autopilot on failed tasks after a deploy or a commit on main; null without Autopilot. */
+  autopilotTasks: AutopilotTasks | null;
+  /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
+  autopilotDrafts: AutopilotDrafts | null;
+  /** AI-758 (ADR-0269): Autopilot on waiting milestone interviews; null without Autopilot. */
+  autopilotInterviews: AutopilotInterviews | null;
+  /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
+  autopilotLog: AutopilotLog;
+  /** Task evals (AI-700, ADR-0245); null without their store. */
+  taskEvals: TaskEvalService | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -234,10 +235,11 @@ export const METERED_READS = {
     "countChildrenByStage",
     "listEvents",
     "getLatestPullRequest",
+    "listStageChanges",
     "getQuestion",
     "listQuestions",
   ],
-  runs: ["get", "listForTicket", "listActive", "listEndedBetween", "countCreatedSince"],
+  runs: ["get", "listForTicket", "listActive", "listEndedBetween"],
   runners: ["get", "list", "findBySecretHash", "getRunToken"],
   configChanges: [
     "get",
@@ -251,11 +253,10 @@ export const METERED_READS = {
   reviewFindings: ["recent"],
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
-  milestoneReviews: ["get", "listOpen"],
   systemReviews: ["get", "list"],
+  taskEvals: ["get", "listRecent"],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
-  nightLaunches: ["get", "listForProject", "findActive"],
   deployments: ["get", "list", "latestGood"],
   releaseRequests: ["get", "list"],
   routing: ["getGlobal", "getProject"],
@@ -283,7 +284,6 @@ export const METERED_READS = {
  */
 export const ALL_PROJECTS_WRITES = {
   milestones: ["create", "replace"],
-  milestoneReviews: ["put"],
   epicBreakdowns: ["put"],
   configChanges: [
     "createPending",
@@ -359,9 +359,6 @@ export function createServices(raw: AppDeps): Services {
         milestones:
           costed.milestones &&
           bumpAllOnWrite(costed.milestones, ALL_PROJECTS_WRITES.milestones, versions),
-        milestoneReviews:
-          costed.milestoneReviews &&
-          bumpAllOnWrite(costed.milestoneReviews, ALL_PROJECTS_WRITES.milestoneReviews, versions),
         epicBreakdowns:
           costed.epicBreakdowns &&
           bumpAllOnWrite(costed.epicBreakdowns, ALL_PROJECTS_WRITES.epicBreakdowns, versions),
@@ -371,34 +368,22 @@ export function createServices(raw: AppDeps): Services {
       }
     : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
-  // AI-483: an epic reaching Done may finish its milestone, which starts the milestone's review.
-  // AI-483: dispatch's milestone reads also list the reviews not marked done (milestones in order).
-  const deps = {
+  const synced = {
     ...bumped,
-    tracker: syncEpicStages(
-      bumped.tracker,
-      bumped.milestoneReviews
-        ? async (epic) => {
-            if (!reviews) return;
-            await reviews.epicDone(epic, (projectId, milestoneId) =>
-              runs.requestMilestoneReview(projectId, milestoneId, "system", { auto: true }),
-            );
-          }
-        : undefined,
-    ),
-    milestones:
-      bumped.milestones && bumped.milestoneReviews
-        ? withOpenReviews(bumped.milestones, bumped.milestoneReviews)
-        : bumped.milestones,
+    tracker: syncEpicStages(bumped.tracker),
   };
   const readCache = versions ? new ProjectReadCache(versions) : null;
   // AI-317: the board and ticket list refresh from changed tickets, not the whole project.
-  const snapshots = readCache ? new TicketSnapshots(deps.tracker) : null;
+  const snapshots = readCache ? new TicketSnapshots(synced.tracker) : null;
   // AI-318: the readers that need every ticket read them through the same snapshots.
-  const tickets = new ProjectTickets(deps.tracker, versions ?? null, snapshots);
+  const tickets = new ProjectTickets(synced.tracker, versions ?? null, snapshots);
   ticketsFor.list = (projectId) => tickets.list(projectId);
+  // AI-813: every other reader's full ticket lists come from the same snapshots too.
+  const deps = snapshots
+    ? { ...synced, tracker: listFromSnapshots(synced.tracker, tickets) }
+    : synced;
   // Board reads served through the read cache: board polls, work lists and roadmaps (ADR-0126).
-  const board = new BoardReader(deps.tracker, deps.runs, readCache, snapshots, ticketCosts);
+  const board = new BoardReader(synced.tracker, deps.runs, readCache, snapshots, ticketCosts);
 
   const github = deps.github;
   const now = github?.now ?? (() => new Date());
@@ -460,28 +445,6 @@ export function createServices(raw: AppDeps): Services {
           applyRun: (run, output) => breakdowns!.applyRun(run, output),
         }
       : null;
-  // AI-483: milestone-review tasks are checked, prompted and stored by the review service, built
-  // below with the ticket service; null without a review or milestone store.
-  const milestoneTasks: Pick<
-    MilestoneReviewService,
-    "prepareTask" | "started" | "startFailed" | "applyRun" | "ended"
-  > | null =
-    deps.milestoneReviews && deps.milestones
-      ? {
-          prepareTask: (project, milestoneId, repo, auto) =>
-            reviewService().prepareTask(project, milestoneId, repo, auto),
-          started: (run, start, actor, auto) => reviewService().started(run, start, actor, auto),
-          startFailed: (projectId, milestoneId, actor, auto, reason, runId) =>
-            reviewService().startFailed(projectId, milestoneId, actor, auto, reason, runId),
-          applyRun: (run, output) => reviewService().applyRun(run, output),
-          ended: (run) => reviewService().ended(run),
-        }
-      : null;
-  /** The review service, built below; only called once both stores are set. */
-  function reviewService(): MilestoneReviewService {
-    if (!reviews) throw new Error("milestone reviews aren't wired on this instance");
-    return reviews;
-  }
   // AI-323: stores and fails digest summaries from summarize runs' reports and ends.
   const summaryResults =
     deps.digestSummaries && deps.releaseNotes
@@ -528,18 +491,6 @@ export function createServices(raw: AppDeps): Services {
         spendAlerts ? (event) => spendAlerts.handle(event) : null,
       )
     : null;
-  // AI-258/AI-268: single-call steps routed to `direct`. The gateway has no key until AI-266:
-  // M10.15, and no price source exists, so every direct call fails closed for now.
-  const direct = spendGate
-    ? new DirectExecutor(
-        deps.runs,
-        new OpenRouterGateway({ readKey: async () => null }),
-        spendGate,
-        NO_PRICES,
-        deps.routing ?? null,
-        now,
-      )
-    : null;
   // AI-423: chat turns on the Claude API, off until the provider is on and the key exists.
   const chat =
     spendGate && deps.chatModel
@@ -550,19 +501,9 @@ export function createServices(raw: AppDeps): Services {
           spendPrices,
           deps.routing ?? null,
           now,
-          // AI-461: the subscription route, tried first where routing sets it.
-          deps.chatSubscription ?? null,
           catalogNow,
         )
       : null;
-  // AI-216: in the `epic` merge mode a child ticket builds on and merges into its epic's branch.
-  const epicMode = new EpicMode(
-    deps.tracker,
-    deps.runs,
-    connection ? new ConnectedCodeHost(connection) : null,
-    github?.publicUrl ?? "",
-    deps.nightLaunches ?? null,
-  );
   // AI-588: weekly system reviews; their tasks start through `runs`, their results land in the
   // system review record. Null without the record's store.
   const weeklyReviews: WeeklyReviewService | null = deps.systemReviews
@@ -571,6 +512,8 @@ export function createServices(raw: AppDeps): Services {
         store: deps.systemReviews,
         runs: deps.runs,
         start: (projectId, type, prompt) => runs.requestWeeklyReview(projectId, type, prompt),
+        // AI-770: milestones that finished since the type's previous run are named in its prompt.
+        milestones: deps.milestones ?? null,
         queue: deps.watchdog?.queue ?? null,
         now,
         // AI-590: product reads the merged brief (the brief service is built below), the
@@ -595,62 +538,22 @@ export function createServices(raw: AppDeps): Services {
     async (projectId) => runEnded(projectId),
     connection ? new ConnectedCodeHost(connection) : null,
     runnerPresence,
-    deps.nightLaunches ?? null,
-    null,
     deps.routing ?? null,
     spendGate,
     projectTasks,
     summaryResults,
-    epicMode,
     epicTasks,
     verifyResults,
     catalogNow,
-    milestoneTasks,
     weeklyReviews,
   );
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
-  // AI-124/AI-125: when a launch ends, its morning PR opens (or an empty epic branch goes),
-  // then the morning report goes on the epic, with or without GitHub. One instance for both
-  // places a launch ends: `NightLaunches.end` (stop, stop time) and the build dispatcher (done,
-  // a budget limit). `flag` is looked up when a launch ends: `service` is built further down.
-  const flagger: Pick<TicketService, "flag"> = {
-    flag: (
-      projectId: string,
-      ticketId: string,
-      actor: EventActor,
-      why?: FlagWhy,
-    ): Promise<Ticket> => service.flag(projectId, ticketId, actor, why),
-  };
-  const morning = deps.nightLaunches
-    ? new MorningSteps(
-        connection && deps.github
-          ? new MorningPullRequests(
-              deps.tracker,
-              deps.runs,
-              new ConnectedCodeHost(connection),
-              deps.github.publicUrl,
-              flagger,
-            )
-          : null,
-        new MorningReports(
-          deps.tracker,
-          deps.runs,
-          flagger,
-          deps.github?.publicUrl ?? "",
-          deps.reviewFindings ?? null,
-        ),
-      )
-    : null;
-  // AI-279: with the launch store and the morning steps, dispatch holds a launch's stories at
-  // its budget or once stopped, and ends the launch when its stories finish or a limit is hit.
   const builder = new BuildDispatcher(
     deps.tracker,
     deps.runs,
     runs,
     now,
     deps.quota ?? null,
-    deps.nightLaunches ?? null,
-    morning,
     deps.milestones ?? null,
   );
   // AI-72 (ADR-0083): queued sync runs go first, so open PRs catch up with main before new work.
@@ -705,6 +608,17 @@ export function createServices(raw: AppDeps): Services {
         now,
       )
     : null;
+  // AI-730 (ADR-0253): bots' and ticket-less sessions' PRs get a fix task or an owner ticket.
+  const unownedPrs = connection
+    ? new UnownedPullRequests(
+        new ConnectedCodeHost(connection),
+        deps.tracker,
+        () => ticketService,
+        runs,
+        syncer,
+        now,
+      )
+    : null;
   // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
   const merges = new PullRequestMerger(
     deps.tracker,
@@ -738,9 +652,13 @@ export function createServices(raw: AppDeps): Services {
     );
     return value;
   };
+  // Built below, once Autopilot and the manual updates exist (AI-718).
+  let autopilotTasks: AutopilotTasks | null = null;
   const runEnded = async (projectId: string) => {
     // AI-188: a freed slot may let a waiting verification start; it never throws.
     if (verification) await verification.retryWaiting();
+    // AI-718: no-change builds end, and a restart that failed again says why; never throws.
+    if (autopilotTasks) await autopilotTasks.pass(projectId, null);
     await wakeAfterRunEnd({
       freedBy: projectId,
       listProjects: () => deps.tracker.listProjects(),
@@ -766,7 +684,15 @@ export function createServices(raw: AppDeps): Services {
     await configProposals?.autoSweep(projectId);
   };
   // AI-181: a ticket entering Verifying queues its 2-hour Needs-you check on the watchdog queue.
-  const verifying = new VerifyingChecks(deps.tracker, deps.watchdog?.queue ?? null, now);
+  // AI-719: a Verifying flag whose only action is a move to Done is Autopilot's to settle now.
+  const verifying = new VerifyingChecks(
+    deps.tracker,
+    deps.watchdog?.queue ?? null,
+    now,
+    async (projectId) => {
+      if (autopilotTasks) await autopilotTasks.pass(projectId, null);
+    },
+  );
   const service = (ticketService = new TicketService(
     deps.tracker,
     runs,
@@ -811,7 +737,24 @@ export function createServices(raw: AppDeps): Services {
     now,
   );
   runs.setPlatformFixer(platformFixes);
+  runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
+  // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
+  // case as an eval task through `runs`, which tells them when it ends.
+  const taskEvals = deps.taskEvals
+    ? new TaskEvalService(
+        deps.taskEvals,
+        runs,
+        deps.tracker,
+        connection ? new ConnectedCodeHost(connection) : null,
+        deps.quota ?? null,
+        PLATFORM_REPO,
+        now,
+        undefined,
+        deps.runs,
+      )
+    : null;
+  runs.setTaskEvals(taskEvals);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
@@ -822,6 +765,8 @@ export function createServices(raw: AppDeps): Services {
           codeHost: new ConnectedCodeHost(connection),
           starter: runs,
           tickets: service,
+          // ADR-0270: one health check of the deployed app before anything else.
+          ...(deps.healthProbe ? { health: deps.healthProbe } : {}),
           quotaLevels: async (projectId) =>
             subscriptionQuotaLevels(deps.quota ?? null, await runs.routingOf(projectId), now()),
           now,
@@ -838,28 +783,6 @@ export function createServices(raw: AppDeps): Services {
         deps.watchdog?.queue ?? null,
         now,
       )
-    : null;
-
-  // M4.17: the night launch step; absent without a launch store (routes and tools both).
-  const night: NightDeps | null = deps.nightLaunches
-    ? {
-        // AI-122: with GitHub connected, a launch opens its `epic/<KEY>` branch for the stories.
-        nights: new NightLaunches(
-          deps.nightLaunches,
-          deps.tracker,
-          runs,
-          now,
-          undefined,
-          connection ? connectedEpicBranches(connection, deps.tracker, deps.nightLaunches) : null,
-          morning,
-          deps.milestones ?? null,
-        ),
-        store: deps.nightLaunches,
-        tracker: deps.tracker,
-        runs: deps.runs,
-        plans: runs,
-        now,
-      }
     : null;
 
   const projectHost = connection ? new ConnectedCodeHost(connection) : null;
@@ -895,6 +818,9 @@ export function createServices(raw: AppDeps): Services {
       return lowestThresholds("claude-sub", routings, CLAUDE_SUB_THRESHOLDS);
     },
   );
+  // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
+  // local dev: in memory). AI-721: the digest lists its choices.
+  const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();
   const digest = new DigestReader(
     deps.tracker,
     deps.runs,
@@ -905,6 +831,7 @@ export function createServices(raw: AppDeps): Services {
     // AI-385: the handover's next-up dry run asks what the dispatcher asks, and starts nothing.
     new DispatchFactsReader(runs, deps.runs, deps.quota ?? null, now),
     deps.milestones ?? null,
+    autopilotLog,
   );
   // AI-323 (ADR-0137): Andy's first digest read after a day ends starts its summary task.
   const digestSummaries =
@@ -945,6 +872,19 @@ export function createServices(raw: AppDeps): Services {
     connection ? new ConnectedCodeHost(connection) : null,
     now,
   );
+  // AI-740: section edits in place, held as pending changes and sent as one docs PR.
+  const sectionEdits = new SectionEditService(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+  );
+  // AI-738: product and architecture sections, read from the repo.
+  const sections = new SectionService(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+    sectionEdits,
+  );
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
   // AI-494: and opens the architecture PR, without waiting for it.
   const plans = new ProjectPlanService(
@@ -964,17 +904,25 @@ export function createServices(raw: AppDeps): Services {
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
-  const milestoneInterview = milestoneService
-    ? new MilestoneInterviewService(
-        deps.tracker,
-        milestoneService,
-        new MilestoneInterviews(deps.tracker, now),
-        new MilestoneInterviewAccepts(deps.tracker, service, milestoneService, now),
-        brief,
-        chat,
-        now,
-      )
+  // AI-758: built below with Autopilot; a new interview draft queues its grace-end check.
+  let autopilotInterviews: AutopilotInterviews | null = null;
+  const interviewAccepts = milestoneService
+    ? new MilestoneInterviewAccepts(deps.tracker, service, milestoneService, now)
     : null;
+  const milestoneInterview =
+    milestoneService && interviewAccepts
+      ? new MilestoneInterviewService(
+          deps.tracker,
+          milestoneService,
+          new MilestoneInterviews(deps.tracker, now, async (projectId, milestoneId) => {
+            await autopilotInterviews?.schedule(projectId, milestoneId);
+          }),
+          interviewAccepts,
+          brief,
+          chat,
+          now,
+        )
+      : null;
   // AI-436: a ticket's refine chat, the same way; applying goes through the refine gate.
   const refineChat = new RefineChatService(
     deps.tracker,
@@ -983,6 +931,8 @@ export function createServices(raw: AppDeps): Services {
     chat,
     now,
   );
+  // AI-720: built below with Autopilot; a new draft queues its grace-end check.
+  let autopilotDrafts: AutopilotDrafts | null = null;
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(
@@ -992,7 +942,12 @@ export function createServices(raw: AppDeps): Services {
           milestoneService,
           now,
           // AI-536: a draft that waits for Andy is emailed (Needs-you), with its reason and action.
-          email ? (epic, waiting) => email.breakdownNeedsYou(epic, waiting) : undefined,
+          // AI-720: and Autopilot looks at it once its grace period ends.
+          // Queued first (it never throws), so an email failure can't skip it.
+          async (epic, waiting) => {
+            await autopilotDrafts?.schedule(epic.projectId, epic.id);
+            if (email) await email.breakdownNeedsYou(epic, waiting);
+          },
         )
       : null;
   // AI-527: drafting an epic's tickets directly on Claude when chat is on, else an agent task.
@@ -1022,41 +977,21 @@ export function createServices(raw: AppDeps): Services {
           now,
         })
       : null;
-  // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
-  // stage hook above, or by Andy).
-  // AI-583: the system review record, which mirrors milestone reviews and merged security reviews.
-  const systemReviews: SystemReviewService | null =
-    deps.systemReviews && deps.milestoneReviews && deps.milestones
-      ? new SystemReviewService(deps.systemReviews, deps.milestoneReviews, deps.milestones, now)
-      : null;
-  const reviews: MilestoneReviewService | null =
-    deps.milestoneReviews && deps.milestones
-      ? new MilestoneReviewService(
-          deps.tracker,
-          deps.milestoneReviews,
-          deps.milestones,
-          service,
-          deps.runs,
-          now,
-          systemReviews
-            ? (projectId, milestoneId) =>
-                systemReviews.recordMilestoneReview(projectId, milestoneId)
-            : undefined,
-        )
-      : null;
-  // AI-584: the Reviews page reads the record; milestone findings are decided through `reviews`.
-  const systemReviewsPage: SystemReviewsPage | null =
-    deps.systemReviews && deps.milestoneReviews
-      ? new SystemReviewsPage(
-          deps.systemReviews,
-          deps.tracker,
-          service,
-          deps.milestoneReviews,
-          reviews,
-          now,
-          deps.systemReviewSummaries ?? null,
-        )
-      : null;
+  // AI-583: the system review record: merged security reviews (milestone-end reviews were
+  // recorded here until AI-770 folded them into the weekly reviews).
+  const systemReviews: SystemReviewService | null = deps.systemReviews
+    ? new SystemReviewService(deps.systemReviews, now)
+    : null;
+  // AI-584: the Reviews page reads the record; every finding is decided on its run.
+  const systemReviewsPage: SystemReviewsPage | null = deps.systemReviews
+    ? new SystemReviewsPage(
+        deps.systemReviews,
+        deps.tracker,
+        service,
+        now,
+        deps.systemReviewSummaries ?? null,
+      )
+    : null;
   // AI-593: the weekly summary, written by one capped chat turn per project and week after the
   // weekly review pass; null without the record, the summary store or the chat gateway.
   const systemReviewSummaries: SystemReviewSummaryService | null =
@@ -1104,11 +1039,12 @@ export function createServices(raw: AppDeps): Services {
       )
     : null;
   // AI-717 (ADR-0247): Autopilot decides what each sweep leaves pending, by its recommendation.
+  // One log for both, so the daily cap and Undo see every action (`autopilotLog`, above).
   const autopilot =
     configProposals && deps.configChanges
       ? new Autopilot(
           deps.tracker,
-          deps.autopilotLog ?? new InMemoryAutopilotLog(),
+          autopilotLog,
           configProposals,
           deps.configChanges,
           connection ? new ConnectedCodeHost(connection) : null,
@@ -1225,6 +1161,65 @@ export function createServices(raw: AppDeps): Services {
           baselineConfigs, // AI-587: skipped catch-ups never open a ticket
         )
       : null;
+  // AI-718 (ADR-0258): Autopilot restarts failed tasks after a deploy or a commit on main, and
+  // ends builds that found nothing to change; its Undo is Autopilot's.
+  autopilotTasks = autopilot
+    ? new AutopilotTasks(deps.tracker, autopilotLog, runs, service, catchUps, now)
+    : null;
+  if (autopilot && autopilotTasks) {
+    const tasks = autopilotTasks;
+    autopilot.onTicketUndo((projectId, action, actor) => tasks.putBack(projectId, action, actor));
+  }
+  // AI-720 (ADR-0268): Autopilot approves epic breakdowns with no open required question once
+  // their grace period ends; every Autopilot pass ends with it, and its Undo is Autopilot's.
+  autopilotDrafts =
+    autopilot && breakdowns && deps.epicBreakdowns
+      ? new AutopilotDrafts(
+          deps.tracker,
+          autopilotLog,
+          deps.epicBreakdowns,
+          breakdowns,
+          deps.watchdog?.queue ?? null,
+          now,
+        )
+      : null;
+  if (autopilot && autopilotDrafts) {
+    const drafts = autopilotDrafts;
+    autopilot.onBreakdownUndo((projectId, action, actor) =>
+      drafts.putBack(projectId, action, actor),
+    );
+  }
+  // AI-758 (ADR-0269): Autopilot accepts milestone interviews the same way; Undo puts the
+  // interview back from the copy the accept kept.
+  autopilotInterviews =
+    autopilot && milestoneService && interviewAccepts
+      ? new AutopilotInterviews(
+          deps.tracker,
+          autopilotLog,
+          milestoneService,
+          interviewAccepts,
+          service,
+          deps.watchdog?.queue ?? null,
+          now,
+        )
+      : null;
+  if (autopilot && autopilotInterviews) {
+    const interviews = autopilotInterviews;
+    autopilot.onInterviewUndo((projectId, action, actor) =>
+      interviews.putBack(projectId, action, actor),
+    );
+  }
+  // Each pass ends with the drafts whose grace period ended, within what is left of its cap.
+  const passDrafts = autopilotDrafts;
+  const passInterviews = autopilotInterviews;
+  if (passDrafts || passInterviews) {
+    autopilotTasks?.onPass(async (projectId, budget) => {
+      const taken = passDrafts ? await passDrafts.pass(projectId, budget) : [];
+      const left = budget - taken.length;
+      if (passInterviews && left > 0) taken.push(...(await passInterviews.pass(projectId, left)));
+      return taken;
+    });
+  }
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
   const waitingMerges = new WaitingMergesReader(
     deps.tracker,
@@ -1250,8 +1245,8 @@ export function createServices(raw: AppDeps): Services {
     syncer,
     fixer,
     deployFixes,
+    unownedPrs,
     mergeQueue,
-    epicMode,
     dispatchNext,
     verifyActionsToken:
       github && connection
@@ -1270,6 +1265,8 @@ export function createServices(raw: AppDeps): Services {
     brief,
     briefChat,
     architecture,
+    sections,
+    sectionEdits,
     ideate,
     plans,
     planChat,
@@ -1281,7 +1278,6 @@ export function createServices(raw: AppDeps): Services {
     breakdowns,
     epicDrafts,
     autoPlan,
-    milestoneReviews: reviews,
     systemReviews,
     prOutcomes:
       connection && deps.prOutcomes
@@ -1293,14 +1289,17 @@ export function createServices(raw: AppDeps): Services {
     systemReviewsPage,
     systemReviewAlerts,
     systemReviewSummaries,
+    taskEvals,
     configProposals,
     autopilot,
+    autopilotTasks,
+    autopilotDrafts,
+    autopilotInterviews,
+    autopilotLog,
     configRevert,
     routing,
     milestoneService,
-    night,
     readCache,
-    direct,
     chat,
     snapshots,
     verifying,
@@ -1364,13 +1363,13 @@ export function createServices(raw: AppDeps): Services {
         plans,
         breakdowns,
         milestoneInterview,
-        milestoneReviews: reviews,
         alertCounts: alertsReader,
         waitingMerges,
         configProposals,
         systemReviewAlerts,
         tracker: deps.tracker,
       },
+      readCache,
     ),
     spend: new SpendSettingsService(
       projects,
@@ -1465,46 +1464,18 @@ function digestSources(s: Services): DigestSources {
     plans: () => s.plans.waiting(),
     breakdowns: async () => (s.breakdowns ? s.breakdowns.waiting() : []),
     interviews: async () => (s.milestoneInterview ? s.milestoneInterview.waiting("andy") : []),
-    reviews: async () => (s.milestoneReviews ? s.milestoneReviews.waiting() : []),
     merges: async () => (s.waitingMerges ? s.waitingMerges.read() : { merges: [] }),
     alerts: () => s.dependencyAlertsReadOnly.read(),
     // AI-591: every project's review rows (the digest goes to the owner).
     systemReviews: async () => (s.systemReviewAlerts ? s.systemReviewAlerts.read() : []),
     // AI-593: summaries no sent digest has named yet; marked once a digest naming them is sent.
     summaries: async () => (s.systemReviewSummaries ? s.systemReviewSummaries.undigested() : []),
-  };
-}
-
-/**
- * AI-122 epic branches, once GitHub is connected: before setup (or in local dev) a launch opens
- * none and its stories build on the default branch, as `NightLaunch.epicBranch` allows.
- */
-function connectedEpicBranches(
-  connection: GitHubConnection,
-  tracker: WorkTracker,
-  launches: NightLaunchStore,
-): EpicBranchOpener {
-  const branches = new EpicBranches(tracker, new ConnectedCodeHost(connection), launches);
-  return {
-    open: async (projectId, epic) =>
-      (await connection.codeHost()) ? branches.open(projectId, epic) : null,
-  };
-}
-
-/**
- * The milestone store with the ids of milestones whose review isn't marked done (AI-483), which
- * the milestones-in-order dispatch rule reads (`MilestoneReader.listOpenReviews`).
- */
-function withOpenReviews(
-  store: MilestoneStore,
-  reviews: MilestoneReviewStore,
-): MilestoneStore & { listOpenReviews: (projectId: string) => Promise<string[]> } {
-  return {
-    list: (projectId) => store.list(projectId),
-    get: (projectId, id) => store.get(projectId, id),
-    create: (milestone) => store.create(milestone),
-    replace: (milestone, ifUpdatedAt) => store.replace(milestone, ifUpdatedAt),
-    listOpenReviews: async (projectId) =>
-      (await reviews.listOpen(projectId)).map((r) => r.milestoneId),
+    // AI-721: each project's Autopilot choices in the last 24 hours, with their Undo.
+    autopilot: async (projectId) => {
+      const to = s.now();
+      const from = new Date(to.getTime() - 86_400_000);
+      const state = await s.autopilotLog.get(projectId);
+      return autopilotDigest(projectId, state?.actions ?? [], { from, to });
+    },
   };
 }

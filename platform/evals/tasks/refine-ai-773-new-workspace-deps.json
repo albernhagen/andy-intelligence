@@ -1,0 +1,25 @@
+{
+  "id": "refine-ai-773-new-workspace-deps",
+  "step": "refine",
+  "project": "AI",
+  "why": "A refine whose first answer was wrong: it proposed skipping packages, which the read-only sandbox can't install later. Andy rewrote the criteria; a good refine reads the workflow and gets there first.",
+  "baseSha": "1446f812a8a673905964c50a179b5c6ca99e157d",
+  "knownGoodSha": "1446f812a8a673905964c50a179b5c6ca99e157d",
+  "ticket": {
+    "key": "AI-773",
+    "type": "bug",
+    "title": "Build setup installs packages before new workspace dirs exist",
+    "body": "MEDI-15 (scaffold Next.js app in a new pnpm workspace at apps/web) failed at build setup: \"Couldn't install the packages the plan names, so the build didn't start: ENOENT: no such file or directory, lstat '/home/runner/work/medi/medi/apps/web'\". Run 87VFAE8lBsCDmAcmrPiJ, log https://github.com/albernhagen/medi/actions/runs/48467828363. The pre-build package install assumes the target package dir exists, so any ticket that scaffolds a new workspace package can never start."
+  },
+  "expect": {
+    "acceptanceCriteria": [
+      "WHEN a plan package's workspace dir does not exist at the base commit and the dir is matched by the repo's pnpm-workspace.yaml globs, the deps step shall create the dir with a minimal package.json, resolve the package into it under the existing cooldown, --ignore-scripts and lockfile-source checks, and include the new package.json and pnpm-lock.yaml in the artifact.",
+      "WHEN a missing workspace dir is not matched by pnpm-workspace.yaml (or there is no pnpm-workspace.yaml), the deps step shall fail with a clear reason naming the dir and the missing glob, not ENOENT.",
+      "WHEN some plan packages are in existing workspaces and some in new ones, the deps step shall handle both in one run and ship exactly their package.json files and pnpm-lock.yaml.",
+      "WHEN a workspace dir exists but has no package.json, is a symlink, or resolves outside the repo, the deps step shall still fail with the existing reason; a new dir path that resolves outside the repo or through a symlink shall also fail.",
+      "The artifact shall record which workspace dirs the deps step created, and apply shall use that record (not re-derive it from the agent's checkout) to accept the new package.json and refuse any other file.",
+      "Unit tests in scripts/executor-deps.test.mjs cover new-dir, mixed, glob-miss and outside-repo cases for both add and apply; the existing cooldown, lockfile-source and file-set checks are unchanged.",
+      "docs/features/plan-named-packages.md describes new-workspace handling, and the docs/security area file for the executor deps job notes that the job now creates a directory and package.json, with a risk file if it widens what the trusted job writes."
+    ]
+  }
+}

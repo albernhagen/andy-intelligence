@@ -8,7 +8,6 @@ import { useSaveRouting } from "@/lib/queries";
 import { PROVIDER_LABELS } from "@/lib/settings-labels";
 import { ProviderSettings } from "./ProviderSettings";
 import { SizeTiers } from "./SizeTiers";
-import { StepModes } from "./StepModes";
 import { StepTiers } from "./StepTiers";
 import { TierCard } from "./TierCard";
 import { routeKey, routingErrors } from "./routing-errors";
@@ -18,8 +17,7 @@ const fieldsOf = (c: RoutingConfig): RoutingFields =>
   structuredClone({
     providers: c.providers,
     tiers: c.tiers,
-    steps: c.steps,
-    modes: c.modes,
+    groups: c.groups,
     sizeTiers: c.sizeTiers,
   });
 
@@ -153,12 +151,6 @@ export function RoutingEditor({
           </Button>
         </div>
       )}
-      <StepModes
-        modes={draft.modes}
-        edited={(s) => edited.has(`mode:${s}`)}
-        saved={(s) => isSaved(`mode:${s}`)}
-        onChange={(modes) => edit({ ...draft, modes })}
-      />
       <section aria-label="Tiers" className="flex flex-col gap-2">
         <h2 className="font-medium">Tiers</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -179,15 +171,15 @@ export function RoutingEditor({
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
         <div className="flex flex-col gap-4">
           <StepTiers
-            steps={draft.steps}
-            edited={(s) => edited.has(`step:${s}`)}
-            saved={(s) => isSaved(`step:${s}`)}
-            onChange={(steps) => edit({ ...draft, steps })}
+            groups={draft.groups}
+            edited={(g) => edited.has(`group:${g}`)}
+            saved={(g) => isSaved(`group:${g}`)}
+            onChange={(groups) => edit({ ...draft, groups })}
           />
           <SizeTiers
             projectId={projectId}
             sizeTiers={draft.sizeTiers}
-            steps={draft.steps}
+            groups={draft.groups}
             edited={(z) => edited.has(`size:${z}`)}
             saved={(z) => isSaved(`size:${z}`)}
             onChange={(sizeTiers) => edit({ ...draft, sizeTiers })}

@@ -1,0 +1,450 @@
+import { useState } from "react";
+import { useParams } from "@tanstack/react-router";
+import {
+  SECTION_EDIT_MAX_CHARS,
+  type DocsPullRequest,
+  type SectionConfirmation,
+  type SectionEntry,
+  type SectionView,
+} from "@andy/contracts";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
+import { Markdown, safeUrl } from "@/components/Markdown";
+import { PageHeader } from "@/components/PageHeader";
+import { ListSkeleton } from "@/components/PageSkeleton";
+import {
+  DocSection,
+  FoldButton,
+  FoldableText,
+  ReadingLayout,
+  useFold,
+  type OutlineGroup,
+} from "@/components/ReadingLayout";
+import { QueryError } from "@/components/Status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { fileUrl, sectionUrl, useSectionChanges, useSections } from "@/lib/doc-page-queries";
+import { dateOnly } from "@/lib/format";
+import { showsError } from "@/lib/live";
+import { DOC_COPY, DOC_PAGES, EMPTY_PROMPT, type DocPageKey } from "@/lib/product-pages";
+
+/**
+ * The Product and Architecture pages (AI-739, epic AI-737; AI-765 design) under
+ * `/p/<project>/product` and `/p/<project>/architecture`: each section read from the project's
+ * repo on its default branch (AI-738, ADR-0272: the repo is the truth), on the reading layout.
+ * The sections agents read come first and the outline names them. Each section links its file
+ * and says when it was last confirmed; an empty one says what will fill it; a folder lists its
+ * files. AI-740: a file or heading section is edited in place; the saved text shows marked
+ * pending, with Discard, until its docs PR merges; the page bar sends the pending changes as one
+ * PR or links the open one. Section text is repo content: rendered through the shared safe
+ * markdown renderer.
+ */
+export function ProductPage() {
+  return <DocPage page="product" />;
+}
+
+export function ArchitecturePage() {
+  return <DocPage page="architecture" />;
+}
+
+/** Fold a list past this many rows (AI-765 "Layout and buttons"); text folds by height. */
+const FOLD_ROWS = 8;
+
+function DocPage({ page }: { page: DocPageKey }) {
+  // Annotated: the router's param types read as `any` inside pages it imports (see ReviewsPage).
+  const { projectId = "" }: { projectId?: string } = useParams({ strict: false });
+  const meta = DOC_PAGES[page];
+  return (
+    <section>
+      <PageHeader title={meta.label} />
+      <p className="mb-4 text-sm text-muted-foreground">{meta.summary}</p>
+      <DocBody projectId={projectId} page={page} />
+    </section>
+  );
+}
+
+function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
+  const read = useSections(projectId, page);
+  const label = DOC_PAGES[page].label;
+  if (read.isPending) return <ListSkeleton rows={6} />;
+  if (showsError(read) || !read.data)
+    return (
+      <QueryError
+        error={read.error}
+        what={`the ${label} page`}
+        onRetry={() => void read.refetch()}
+      />
+    );
+  if (!read.data.readable)
+    return <EmptyState title={DOC_COPY.unreadable(label)} description={read.data.problem} />;
+  const { repo, defaultBranch, mapProblem } = read.data;
+  const first = new Set<string>(DOC_PAGES[page].agentsRead);
+  const sections = [
+    ...read.data.sections.filter((s) => first.has(s.id)),
+    ...read.data.sections.filter((s) => !first.has(s.id)),
+  ];
+  const outline: OutlineGroup[] = [
+    {
+      label: DOC_PAGES[page].agentsReadLabel,
+      items: sections.filter((s) => first.has(s.id)).map(outlineItem),
+    },
+    {
+      label: DOC_COPY.restOfPage,
+      items: sections.filter((s) => !first.has(s.id)).map(outlineItem),
+    },
+  ].filter((g) => g.items.length > 0);
+  const fileHref = (path: string) => fileUrl(repo, defaultBranch, path);
+  return (
+    <ReadingLayout outline={outline}>
+      {mapProblem && (
+        <p className="rounded-md bg-attention/15 px-3 py-2 text-sm text-attention">
+          {DOC_COPY.mapIgnored(mapProblem)}
+        </p>
+      )}
+      <ChangesBar
+        projectId={projectId}
+        pending={read.data.sections.filter((s) => s.pending).length}
+        pullRequest={read.data.pullRequest}
+      />
+      {sections.map((s) => (
+        <EditableSection
+          key={s.id}
+          projectId={projectId}
+          section={s}
+          meta={
+            <SectionMeta
+              section={s}
+              href={sectionUrl(repo, defaultBranch, s.path)}
+              branch={defaultBranch}
+            />
+          }
+          fileHref={fileHref}
+        />
+      ))}
+    </ReadingLayout>
+  );
+}
+
+/**
+ * The page's pending changes (AI-740): how many, and Send while no docs PR is open; else the open
+ * PR's link and who merges it (Andy, when it changes a kept path).
+ */
+function ChangesBar({
+  projectId,
+  pending,
+  pullRequest,
+}: {
+  projectId: string;
+  pending: number;
+  pullRequest: DocsPullRequest | null;
+}) {
+  const { send } = useSectionChanges(projectId);
+  if (pending === 0 && !pullRequest) return null;
+  const href = pullRequest ? safeUrl(pullRequest.url) : null;
+  return (
+    <div
+      role="status"
+      aria-label={DOC_COPY.changesLabel}
+      className="space-y-2 rounded-md bg-attention/15 px-3 py-2 text-sm text-attention"
+    >
+      {pullRequest ? (
+        <p>
+          {DOC_COPY.inPullRequest(pending)}{" "}
+          {href ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2"
+            >
+              PR #{pullRequest.number}
+            </a>
+          ) : (
+            `PR #${pullRequest.number}`
+          )}
+          .{" "}
+          {pullRequest.keptFiles.length > 0
+            ? DOC_COPY.keptMerge(pullRequest.keptFiles)
+            : DOC_COPY.modeMerge}
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>{DOC_COPY.notSent(pending)}</p>
+          <Button
+            type="button"
+            size="sm"
+            className="ml-auto h-11 sm:h-8"
+            disabled={send.isPending}
+            onClick={() => send.mutate()}
+          >
+            {DOC_COPY.send}
+          </Button>
+        </div>
+      )}
+      {send.error && <QueryError error={send.error} />}
+    </div>
+  );
+}
+
+/** One section with Edit, and its pending change marked with Discard (AI-740). */
+function EditableSection({
+  projectId,
+  section: s,
+  meta,
+  fileHref,
+}: {
+  projectId: string;
+  section: SectionView;
+  meta: React.ReactNode;
+  fileHref: (path: string) => string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const { discard } = useSectionChanges(projectId);
+  // A folder is a list of files, and a cut text can't be saved whole: both are edited in the repo.
+  const editable = s.kind !== "folder" && (!s.truncated || s.pending !== null);
+  return (
+    <DocSection
+      id={sectionAnchor(s)}
+      title={s.title}
+      meta={meta}
+      actions={
+        <>
+          {s.pending && <Badge variant="attention">{DOC_COPY.pendingMark}</Badge>}
+          {s.pending && !editing && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 sm:h-8"
+              disabled={discard.isPending}
+              onClick={() => discard.mutate(s.id)}
+            >
+              {DOC_COPY.discard}
+            </Button>
+          )}
+          {editable && !editing && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 sm:h-8"
+              onClick={() => setEditing(true)}
+            >
+              {DOC_COPY.edit}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {discard.error && <QueryError error={discard.error} />}
+      {editing ? (
+        <SectionEditor projectId={projectId} section={s} onClose={() => setEditing(false)} />
+      ) : (
+        <SectionBody projectId={projectId} section={s} fileHref={fileHref} />
+      )}
+    </DocSection>
+  );
+}
+
+/** The section's markdown in an editor; Save stores it as a pending change. */
+function SectionEditor({
+  projectId,
+  section: s,
+  onClose,
+}: {
+  projectId: string;
+  section: SectionView;
+  onClose: () => void;
+}) {
+  const { save } = useSectionChanges(projectId);
+  const [text, setText] = useState(s.pending?.markdown ?? s.markdown ?? "");
+  const over = text.length > SECTION_EDIT_MAX_CHARS;
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate({ sectionId: s.id, markdown: text }, { onSuccess: onClose });
+      }}
+    >
+      <MarkdownTextarea
+        autoGrow
+        aria-label={`${s.title} markdown`}
+        value={text}
+        rows={6}
+        className="text-base sm:text-sm"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <p className={over ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+        {DOC_COPY.chars(text.length, SECTION_EDIT_MAX_CHARS)}
+      </p>
+      {save.error && <QueryError error={save.error} />}
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" className="h-11 sm:h-9" disabled={save.isPending || over}>
+          {DOC_COPY.save}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** `product.users` → `users`: the section's own URL on its page. */
+const sectionAnchor = (s: SectionView) => s.id.split(".")[1] ?? s.id;
+
+const outlineItem = (s: SectionView) => ({
+  id: sectionAnchor(s),
+  label: s.title,
+  ...(s.state === "missing" ? { mark: DOC_COPY.emptyMark } : {}),
+});
+
+function SectionBody({
+  projectId,
+  section: s,
+  fileHref,
+}: {
+  projectId: string;
+  section: SectionView;
+  fileHref: (path: string) => string;
+}) {
+  const foldId = `${projectId}.${s.id}`;
+  const cut = s.truncated && (
+    <p className="text-xs text-muted-foreground">
+      {s.entries ? DOC_COPY.cutFolder(s.entries.length) : DOC_COPY.cut}
+    </p>
+  );
+  if (s.pending)
+    return (
+      <FoldableText id={foldId}>
+        <Markdown>{s.pending.markdown}</Markdown>
+      </FoldableText>
+    );
+  if (s.state === "missing" || (s.markdown === null && !s.entries?.length))
+    return (
+      <p className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
+        {EMPTY_PROMPT[s.id]}
+      </p>
+    );
+  if (s.entries) {
+    // A folder: one row per file. Decisions read newest first (their numbers rise), unless the
+    // read was cut: it keeps the first names, so the newest are the ones missing.
+    const newestFirst = s.id === "architecture.decisions" && !s.truncated;
+    const rows = newestFirst ? [...s.entries].reverse() : s.entries;
+    return (
+      <>
+        <FileRows id={foldId} title={s.title} rows={rows} fileHref={fileHref} />
+        {cut}
+      </>
+    );
+  }
+  return (
+    <>
+      <FoldableText id={foldId}>
+        <Markdown>{s.markdown ?? ""}</Markdown>
+      </FoldableText>
+      {cut}
+    </>
+  );
+}
+
+/** `0272-product-and-architecture-sections.md` → "0272 product and architecture sections". */
+const entryName = (name: string) => name.replace(/\.md$/i, "").replace(/[-_]+/g, " ");
+
+/** A folder's files, one row each; past `FOLD_ROWS` only the first rows render until opened. */
+function FileRows({
+  id,
+  title,
+  rows,
+  fileHref,
+}: {
+  id: string;
+  title: string;
+  rows: readonly SectionEntry[];
+  fileHref: (path: string) => string;
+}) {
+  const [open, toggle] = useFold(id);
+  const shown = open ? rows : rows.slice(0, FOLD_ROWS);
+  return (
+    <div>
+      <ul className="divide-y divide-border rounded-md border border-border" aria-label={title}>
+        {shown.map((e) => (
+          <li key={e.path}>
+            <a
+              href={safeUrl(fileHref(e.path))}
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-h-11 items-center px-3 text-sm hover:bg-foreground/5 sm:min-h-8"
+            >
+              {entryName(e.name)}
+            </a>
+          </li>
+        ))}
+      </ul>
+      {rows.length > FOLD_ROWS && (
+        <FoldButton open={open} onToggle={toggle} label={`Show all (${rows.length} rows)`} />
+      )}
+    </div>
+  );
+}
+
+/** "docs/product/brief.md#users on main · confirmed Dec 8 by PR #731" */
+function SectionMeta({
+  section: s,
+  href,
+  branch,
+}: {
+  section: SectionView;
+  href: string;
+  branch: string;
+}) {
+  const safe = safeUrl(href);
+  const path = <span className="font-mono">{s.path}</span>;
+  return (
+    <>
+      {safe ? (
+        <a
+          href={safe}
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          {path}
+        </a>
+      ) : (
+        path
+      )}
+      {s.state === "missing" ? ` · not on ${branch} yet` : ` on ${branch}`}
+      {s.lastConfirmed ? (
+        <Confirmed confirmation={s.lastConfirmed} />
+      ) : (
+        ` · ${DOC_COPY.notConfirmed}`
+      )}
+    </>
+  );
+}
+
+function Confirmed({ confirmation: { at, by } }: { confirmation: SectionConfirmation }) {
+  const when = ` · confirmed ${dateOnly(at)} by `;
+  if (by.kind === "owner") return <>{when}you</>;
+  if (by.kind === "review") return <>{when}the weekly review</>;
+  const href = safeUrl(by.url);
+  return (
+    <>
+      {when}
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          PR #{by.number}
+        </a>
+      ) : (
+        `PR #${by.number}`
+      )}
+    </>
+  );
+}

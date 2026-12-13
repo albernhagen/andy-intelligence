@@ -32,7 +32,7 @@ const REPO = {
 };
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const USD = 1_000_000;
-const PAID: Route = { harness: "opencode", provider: "openrouter", model: "vendor/model-x" };
+const PAID: Route = { harness: "claude-code", provider: "claude-api", model: "claude-sonnet-5-5" };
 const PRICED: SpendPrices = async () => ({ priceInPerMTokUsd: 1, priceOutPerMTokUsd: 2 });
 const NO_LIMITS = {
   per_task: null,
@@ -74,8 +74,6 @@ describe("spend notices at dispatch (route fallback)", () => {
       null,
       null,
       null,
-      null,
-      null,
       routing,
       gate,
     );
@@ -83,11 +81,11 @@ describe("spend notices at dispatch (route fallback)", () => {
   };
   /** Every tier on the paid route only. */
   const routeOnlyPaid = async () => {
-    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
-    providers.openrouter.enabled = true;
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    providers["claude-api"].enabled = true;
     const paid = Object.fromEntries(Object.keys(tiers).map((k) => [k, [PAID]])) as typeof tiers;
     await routing.put(
-      { scope: "global", projectId: null, providers, tiers: paid, steps, modes, sizeTiers },
+      { scope: "global", projectId: null, providers, tiers: paid, groups, sizeTiers },
       null,
     );
   };
@@ -118,8 +116,8 @@ describe("spend notices at dispatch (route fallback)", () => {
         id: `earlier-${usd}`,
         runId: `earlier-${usd}`,
         projectId,
-        provider: "openrouter",
-        model: "vendor/model-x",
+        provider: "claude-api",
+        model: "claude-sonnet-5-5",
         state: "reserved",
         reservedMicroUsd: usd * USD,
         settledMicroUsd: null,
@@ -142,7 +140,6 @@ describe("spend notices at dispatch (route fallback)", () => {
       buildEnabled: true,
       autoBuild: true,
       autoRefine: false,
-      planApproval: "all",
     });
   });
 

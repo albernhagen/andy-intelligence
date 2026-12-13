@@ -347,7 +347,8 @@ describe("CLI", () => {
       });
     const origin = mkdtempSync(join(tmpdir(), "budget-origin-"));
     sh(origin, "init", "-q", "--bare", "-b", "main");
-    sh(origin, "config", "uploadpack.allowReachableSHA1InWant", "true");
+    // --git-dir, not the folder: the build sandbox sets safe.bareRepository=explicit (AI-785).
+    sh(origin, "--git-dir", origin, "config", "uploadpack.allowReachableSHA1InWant", "true");
     const dir = mkdtempSync(join(tmpdir(), "budget-merge-"));
     sh(dir, "init", "-q", "-b", "main");
     sh(dir, "remote", "add", "origin", origin);

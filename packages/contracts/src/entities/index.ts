@@ -30,12 +30,12 @@ import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { BLOCKER_LIMITS, ResultBlockers, RunBlocker } from "./blockers";
 import { runLocalFields } from "./runner";
-import { runBaseFields } from "./build";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
 import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
 import { projectBriefChatFields } from "./brief-chat";
+import { projectSectionFields } from "./sections";
 import { projectPlanChatFields } from "./plan-chat";
 import { projectIdeateChatFields } from "./ideate-chat";
 import { projectMilestoneInterviewFields } from "./milestone-interview";
@@ -44,9 +44,10 @@ import { GapConfidence, GapCost } from "./gap";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
-import { runMilestoneFields } from "./milestone-review";
+import { runMilestoneFields } from "./review-finding";
+import { runEvalFields } from "./task-evals";
 import { projectSystemReviewFields } from "./system-review";
-import { MergeMode } from "./merge-mode";
+import { MergeMode, MergeModeChoice } from "./merge-mode";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 import { RefineScores, TicketScores } from "./scores";
 import {
@@ -62,13 +63,6 @@ export * from "./exports.gen";
 
 export const AutonomyLevel = z.enum(["autonomous", "gated", "manual"]);
 export type AutonomyLevel = z.infer<typeof AutonomyLevel>;
-
-/**
- * Which tickets need Andy's approval of a read-only plan before their build (ADR-0050): none,
- * M and L tickets, or all. Default `none`.
- */
-export const PlanApproval = z.enum(["none", "m-and-l", "all"]);
-export type PlanApproval = z.infer<typeof PlanApproval>;
 
 /**
  * Which tickets' agent PRs the control plane merges on its own when the gate passes (ADR-0050):
@@ -145,8 +139,6 @@ export const Project = z.object({
   buildEnabled: z.boolean().default(false),
   buildEnabledBy: z.string().max(320).nullable().default(null),
   buildEnabledAt: Timestamp.nullable().default(null),
-  /** Builds of these tickets wait for Andy to approve a plan run first (ADR-0050). */
-  planApproval: PlanApproval.default("none"),
   /** Refine questions the project takes per rolling 24 hours; extras become assumptions (ADR-0075). */
   dailyQuestionCap: z.number().int().min(0).max(50).default(5),
   /**
@@ -156,7 +148,7 @@ export const Project = z.object({
   autoMerge: AutoMerge.default("none"),
   /**
    * ADR-0124: replaces `autoMerge`. Null (projects stored before it) reads through the ADR's
-   * mapping (`effectiveMergeMode`); new projects start at `low-risk`.
+   * mapping (`effectiveMergeMode`); new projects start at `all-clean` (Autopilot, ADR-0277).
    */
   mergeMode: MergeMode.nullable().default(null),
   ...projectDispatchFields,
@@ -169,6 +161,8 @@ export const Project = z.object({
   ...projectMilestoneInterviewFields,
   ...projectRefineChatFields,
   ...projectOnboardingFields,
+  /** When each product and architecture section was last confirmed (AI-738, ADR-0272). */
+  ...projectSectionFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
   /** Where a ticket's runs execute when it has no pick of its own (ADR-0089). */
@@ -204,6 +198,11 @@ export const TicketOverrides = z.object({
   mergeMode: MergeMode.optional(),
 });
 export type TicketOverrides = z.infer<typeof TicketOverrides>;
+
+/** Overrides as a caller sends them: `epic` is refused, not read as Manual (AI-769). */
+export const TicketOverridesInput = TicketOverrides.extend({
+  mergeMode: MergeModeChoice.optional(),
+});
 
 export const DorStatus = z.enum(["not_met", "met"]);
 export type DorStatus = z.infer<typeof DorStatus>;
@@ -301,7 +300,7 @@ export const NEEDS_YOU_NOTE_MAX = 600;
 export const NeedsYouCause = z.enum([
   /** Open questions (asked, promoted or held gaps): the questions are the ask. */
   "questions",
-  /** A plan waits for Andy's approval: the plan is the ask. */
+  /** History only: ticket plans were removed (AI-769); old flags still read. */
   "plan_review",
   /** Refine ended with nothing to ask, but the Definition of Ready still misses fields. */
   "not_ready",
@@ -333,13 +332,13 @@ export const NeedsYouCause = z.enum([
   "merge_hold",
   /** A merge (queue, auto-merge, epic bookkeeping) failed or was held. */
   "merge_failed",
-  /** Andy rejected its plan. */
+  /** History only: ticket plans were removed (AI-769); old flags still read. */
   "plan_rejected",
   /** The epic's stage couldn't follow its tickets. */
   "epic_sync",
-  /** A night launch skipped it or ended before it finished. */
+  /** History only: night launches were removed (AI-769); old flags still read. */
   "night_skipped",
-  /** A night launch ended: its morning report waits. */
+  /** History only: night launches were removed (AI-769); old flags still read. */
   "night_report",
   /** A ticket the system made for Andy: its description holds the steps. */
   "todo",
@@ -351,6 +350,10 @@ export const NeedsYouCause = z.enum([
   "platform_restart",
   /** A failed deploy on main filed this fix and its task couldn't start (cap, builds off) (AI-726). */
   "deploy_fix",
+  /** A PR no ticket owns (a bot's, the App's, a session's) has waited over a day (AI-730). */
+  "pr_unowned",
+  /** A bot's red PR filed this fix and its task couldn't start (cap, builds off) (AI-730). */
+  "bot_pr_fix",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
@@ -401,15 +404,6 @@ export const Assumption = z.object({
   confidence: GapConfidence,
   /** Set when a cap turned what should have been a question into this assumption. */
   demotedBy: z.enum(["ticket_cap", "daily_cap"]).nullable().default(null),
-  /**
-   * Set when a running night launch turned what would have been a question into this assumption
-   * (ADR-0049 "While unattended", AI-123): the launch's id. It isn't held, so the story goes on.
-   */
-  nightLaunchId: z
-    .string()
-    .regex(/^[A-Za-z0-9-]{1,64}$/)
-    .nullable()
-    .default(null),
   runId: Id,
   status: AssumptionStatus.default("assumed"),
   questionId: Id.nullable().default(null),
@@ -420,6 +414,26 @@ export const Assumption = z.object({
   ...questionFormatFields,
 });
 export type Assumption = z.infer<typeof Assumption>;
+
+/**
+ * Caps on `Ticket.postDeployCriteria` (ADR-0028). `acceptanceCriteria` has none, so these are wide
+ * enough for any real ticket; a criterion longer than the item cap can't be ticked
+ * (`canTickPostDeploy`). The post-deploy check itself reads at most 20, cut to 500 characters.
+ */
+export const POST_DEPLOY_CRITERIA_MAX = 100;
+export const POST_DEPLOY_CRITERION_MAX = 2000;
+
+/** Whether a criterion fits `postDeployCriteria`'s item cap, so it can be ticked (ADR-0270). */
+export const canTickPostDeploy = (criterion: string): boolean =>
+  criterion.length >= 1 && criterion.length <= POST_DEPLOY_CRITERION_MAX;
+
+/** The marked criteria that are still on the ticket, in its order (ADR-0270); empty when none or unjudged. */
+export function postDeployCriteriaOf(
+  t: Pick<Ticket, "acceptanceCriteria" | "postDeployCriteria">,
+): string[] {
+  const marked = new Set(t.postDeployCriteria ?? []);
+  return t.acceptanceCriteria.filter((c) => marked.has(c));
+}
 
 export const TicketVerification = z.enum(["verified", "not_verified"]);
 export type TicketVerification = z.infer<typeof TicketVerification>;
@@ -494,6 +508,17 @@ export const Ticket = z.object({
    * otherwise and on older documents; only the system sets it, and any stage move clears it.
    */
   verification: TicketVerification.nullable().default(null),
+  /**
+   * The acceptance criteria a post-deploy check can see on the live app without signing in
+   * (ADR-0270), copied word for word; refine judges them, Andy can change them. Null: not judged
+   * yet. Only those still in `acceptanceCriteria` count (`postDeployCriteriaOf`). A ticket with
+   * none gets the deploy's health check alone and goes to Done, deployed, not verified.
+   */
+  postDeployCriteria: z
+    .array(z.string().min(1).max(POST_DEPLOY_CRITERION_MAX))
+    .max(POST_DEPLOY_CRITERIA_MAX)
+    .nullable()
+    .default(null),
   ...TicketScores,
   createdAt: Timestamp,
   updatedAt: Timestamp,
@@ -647,6 +672,16 @@ export const RefineOutput = z
     body: capped(REFINE_LIMITS.body).nullable(),
     acceptanceCriteria: z.array(capped(REFINE_LIMITS.criterion)).max(REFINE_LIMITS.maxCriteria),
     /**
+     * ADR-0270: the criteria (copied word for word from the ticket's, or from `acceptanceCriteria`
+     * above when the ticket has none) a post-deploy check can see on the live app without signing
+     * in. Empty: none can. Null (an older result): not judged, so nothing is written.
+     */
+    postDeployCriteria: z
+      .array(capped(REFINE_LIMITS.criterion))
+      .max(REFINE_LIMITS.maxCriteria)
+      .nullable()
+      .default(null),
+    /**
      * For an epic: what is true when it is done, one sentence (ADR-0108). Stored only when the epic
      * has none. Defaults to null so a result without it still parses.
      */
@@ -706,7 +741,7 @@ export const BuildPlan = z.strictObject({
   tests: z.array(capped(BUILD_LIMITS.item)).max(BUILD_LIMITS.maxTests),
   riskiestStep: capped(BUILD_LIMITS.item),
   rejectedAlternatives: z.array(capped(BUILD_LIMITS.item)).max(BUILD_LIMITS.maxAlternatives),
-  /** AI-386: packages to install before the build; absent on plans written before it. */
+  /** AI-386: packages the work needs; AI-769: nothing installs them, so the build also stops. */
   packages: PlanPackages.default([]),
 });
 export type BuildPlan = z.infer<typeof BuildPlan>;
@@ -749,8 +784,8 @@ export const BuildOutput = z.strictObject({
   /** Bug tickets: the test files that fail before the fix; committed first (ADR-0063). */
   failingTestFiles: z.array(capped(BUILD_LIMITS.path)).max(BUILD_LIMITS.maxTests),
   /**
-   * AI-386: packages the build needed that its plan didn't name; the build stops instead of
-   * working around them, and the next start writes a new plan that names them.
+   * AI-386: packages the build needed that the repo doesn't have; the build stops instead of
+   * working around them and the ticket asks Andy to add them (AI-769: no plan step installs them).
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
   /**
@@ -766,30 +801,6 @@ export const BuildOutput = z.strictObject({
   blockers: ResultBlockers,
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;
-
-/**
- * What a plan run returns (ADR-0050): the build plan, written read-only, for Andy to approve
- * before the build. Same caps as BuildOutput; `platform/procedures/plan.schema.json` is the
- * agent's copy.
- */
-export const PlanOutput = z.strictObject({
-  summary: capped(BUILD_LIMITS.summary),
-  plan: BuildPlan,
-});
-export type PlanOutput = z.infer<typeof PlanOutput>;
-
-/** Cap on a plan rejection's reason (ADR-0028); it goes into the next plan run's prompt. */
-export const PLAN_REASON_MAX = 2000;
-
-/** Andy's decision on a plan run: who (signed-in email) and when are recorded. */
-export const PlanDecision = z.strictObject({
-  decision: z.enum(["approved", "rejected"]),
-  /** Required to reject; optional to approve. */
-  reason: z.string().max(PLAN_REASON_MAX).nullable(),
-  by: z.string().max(320),
-  at: Timestamp,
-});
-export type PlanDecision = z.infer<typeof PlanDecision>;
 
 export const RunStatus = z.enum(["queued", "running", "succeeded", "failed", "cancelled"]);
 export type RunStatus = z.infer<typeof RunStatus>;
@@ -819,7 +830,8 @@ export const GateReason = z.enum([
  * Every unknown fact is its own reason: missing information never counts as clean.
  */
 export const MergeWaitReason = z.enum([
-  // The project's mode: not set (nothing merges until Andy picks one), manual, or epic (AI-216).
+  // The project's mode: not set (nothing merges until Andy picks one) or manual. `mode_epic` is
+  // history only: the epic mode was removed (AI-769); verdicts stored before still read.
   "mode_not_set",
   "mode_manual",
   "mode_epic",
@@ -941,19 +953,12 @@ export const Run = z.object({
   /** Tooling or dependency files the build's change touches, flagged on its PR (ADR-0063). */
   toolingFiles: z.array(z.string().max(300)).max(50).default([]),
   /**
-   * AI-386: packages a build needed that its approved plan didn't name; makes that plan stale,
-   * and the next plan run's prompt lists them.
+   * AI-386: packages a build stopped for, needing them installed; the ticket is flagged
+   * Needs-you with them (AI-769: no plan step names them any more).
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
   /** When the run's one repo token was issued to its publish job; null until then. */
   pushGrantedAt: Timestamp.nullable().default(null),
-  // Added in M1.8a: Plan approval (ADR-0050).
-  /** A plan run's decision; null while it awaits Andy (or for other steps). */
-  planDecision: PlanDecision.nullable().default(null),
-  /** A build run's approved plan run, whose plan is in its prompt; null without one. */
-  planRunId: Id.nullable().default(null),
-  /** A plan run's project policy when it started; a change makes the plan stale. */
-  planPolicy: PlanApproval.nullable().default(null),
   // Added in M1.8b: Gate and auto-merge.
   /** A build's own checks, from its result; the gate vetoes when empty or without output. */
   verification: z.array(BuildCheck).max(BUILD_LIMITS.maxChecks).default([]),
@@ -979,12 +984,12 @@ export const Run = z.object({
   ...runSyncFields,
   ...runFixFields,
   ...runLocalFields,
-  ...runBaseFields,
   ...runIdeaFields,
   ...runRouteFields,
   ...runVerifyFields,
   ...runFetchHostFields,
   ...runMilestoneFields,
+  ...runEvalFields,
 });
 export type Run = z.infer<typeof Run>;
 
@@ -1038,7 +1043,7 @@ export const Policy = z.object({
 });
 export type Policy = z.infer<typeof Policy>;
 
-export const QuotaWindow = z.enum(["5h", "weekly", "daily_tasks"]);
+export const QuotaWindow = z.enum(["5h", "weekly"]);
 export type QuotaWindow = z.infer<typeof QuotaWindow>;
 
 /** Who cleared a quota reading, and when (AI-74). `by` is the signed-in email. */
@@ -1512,6 +1517,35 @@ export function assertSettingWrite(method: string, subpath: string, body: unknow
   }
 }
 
+/**
+ * Who opened a PR (AI-730): this control plane's App, another bot (Dependabot), or a person (a
+ * Claude session pushes as one).
+ */
+export const PullRequestAuthorKind = z.enum(["app", "bot", "user"]);
+export type PullRequestAuthorKind = z.infer<typeof PullRequestAuthorKind>;
+
+/**
+ * One open PR into the default branch from the list endpoint (AI-730), for finding PRs no ticket
+ * owns. Its title is never read: everything here but `bodyFirstLine` is the host's own data, and
+ * `bodyFirstLine` only ever selects a ticket key.
+ */
+export const OpenPullRequest = z.object({
+  number: z.number().int().positive(),
+  url: z.url(),
+  draft: z.boolean(),
+  /** Opened from another repo (anyone can on a public repo): never acted on. */
+  fromFork: z.boolean(),
+  headRef: z.string().min(1),
+  headSha: z.string().min(1),
+  /** Untrusted: the description's first line (`descriptionFirstLine`), for a ticket key only. */
+  bodyFirstLine: z.string().max(256),
+  /** The author's login as the host gives it, e.g. `dependabot[bot]`. */
+  author: z.string().min(1).max(100),
+  authorKind: PullRequestAuthorKind,
+  createdAt: Timestamp,
+});
+export type OpenPullRequest = z.infer<typeof OpenPullRequest>;
+
 export const ProposedPullRequest = z.object({
   number: z.number().int().positive(),
   url: z.url(),
@@ -1568,6 +1602,8 @@ export const HeadCheck = z.object({
   id: z.number().int().positive().nullable().optional(),
   /** The check's page on the code host (AI-548); null or absent when unknown. */
   url: z.url().nullable().optional(),
+  /** When it finished (AI-730: how long a bot's PR has been red); null or absent when not done or unknown. */
+  completedAt: Timestamp.nullable().optional(),
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
 

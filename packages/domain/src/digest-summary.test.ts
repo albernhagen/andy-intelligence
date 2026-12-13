@@ -26,7 +26,6 @@ import {
   digestSummaryText,
   latestFinishedDay,
   type DigestSummaryStarter,
-  type DirectSummary,
 } from "./digest-summary";
 import { DomainError } from "./errors";
 import { RunService } from "./runs";
@@ -257,7 +256,6 @@ describe("DigestSummaryService (AI-323)", () => {
   let notes: InMemoryReleaseNoteStore;
   let runService: RunService;
   let quota: Partial<Record<string, QuotaLevel>>;
-  let direct: DirectSummary | null;
   let project: Project;
   const service = (starter: DigestSummaryStarter = runService) =>
     new DigestSummaryService({
@@ -269,7 +267,6 @@ describe("DigestSummaryService (AI-323)", () => {
       digest: new DigestReader(tracker, runs, null, () => clock),
       starter,
       quotaLevels: async () => quota,
-      direct,
       now: () => clock,
     });
   const callerOf = async (runId: string): Promise<RunExecutor> =>
@@ -335,7 +332,6 @@ describe("DigestSummaryService (AI-323)", () => {
     store = new InMemoryDigestSummaryStore();
     notes = new InMemoryReleaseNoteStore();
     quota = {};
-    direct = null;
     project = await tracker.createProject({
       name: "Andy Intelligence",
       key: "AI",
@@ -346,8 +342,6 @@ describe("DigestSummaryService (AI-323)", () => {
       runs,
       new WorkflowExecutor(new InMemoryCodeHost([REPO])),
       () => clock,
-      null,
-      null,
       null,
       null,
       null,
@@ -364,14 +358,14 @@ describe("DigestSummaryService (AI-323)", () => {
 
     const view = await service().forDigest(project.id, OWNER);
 
-    expect(view).toMatchObject({ day: "2026-11-21", state: "writing", model: "sonnet" });
+    expect(view).toMatchObject({ day: "2026-11-21", state: "writing", model: "opus" });
     const [run] = await runs.listActive(project.id);
     expect(run).toMatchObject({
       step: "summarize",
       ticketId: null,
-      tier: "fast",
+      tier: "strong",
       maxTurns: 3,
-      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
     });
     const sent = digestSummaryInputOf(run!.prompt)!;
     expect(sent.merged).toEqual([
@@ -529,26 +523,6 @@ describe("DigestSummaryService (AI-323)", () => {
       reason: "the cap on summaries a day across projects is reached",
     });
     expect(await store.get(project.id, day.id)).toBeNull();
-  });
-
-  it("GivenADirectRoute_WhenRead_ThenTheDirectAnswerIsStoredWithoutAnAgentTask", async () => {
-    const { story } = await seedYesterday();
-    const answer = output({ summaryRefs: { tickets: [story.key], prs: [] }, lines: [] });
-    direct = async (projectId, prompt) => {
-      const run = await runs.create({
-        projectId,
-        ticketId: null,
-        step: "summarize",
-        route: { harness: "direct", provider: "openrouter", model: "a/b" },
-        tier: "fast",
-        prompt,
-      });
-      return { kind: "done", run, output: answer };
-    };
-
-    const view = await service().forDigest(project.id, OWNER);
-
-    expect(view).toMatchObject({ state: "ready", output: answer, model: "a/b" });
   });
 
   it("GivenARunThatEndsWithoutAReport_WhenItEnds_ThenTheSummaryFailsWithTheRunsReason", async () => {
