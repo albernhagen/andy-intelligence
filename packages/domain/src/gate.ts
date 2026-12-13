@@ -38,10 +38,10 @@ export const TOOLING_GLOBS = [
 
 /**
  * Paths that always go to Andy, whatever a repo's CODEOWNERS says or its Autopilot (ADR-0296): CI,
- * the executor sandbox and the scripts that hold credentials, push, fetch procedures, report
- * results, fetch Go modules or delete files, the review scripts,
- * infrastructure, agent rules, data rules, the code host, the API's webhook, token and MCP sign-in
- * files, the gate and merge rules, and auth, payment and migration code by its usual names.
+ * the executor sandbox, every script (workflows run many with deploy, merge or push credentials),
+ * every agent prompt (procedures), infrastructure, agent rules, data rules, the code host, the
+ * API's webhook, token and MCP sign-in files, project settings (Autopilot and merge mode), the
+ * gate and merge rules, and auth, payment and migration code by its usual names.
  */
 export const PROTECTED_GLOBS = [
   // CI, deploy, infrastructure and the scripts that hold credentials or push.
@@ -54,20 +54,8 @@ export const PROTECTED_GLOBS = [
   "platform/baseline/github/**",
   "platform/baseline/*.mjs",
   "platform/baseline/*.json",
-  "platform/procedures/adversarial-review*",
-  "platform/procedures/security-review*",
-  "platform/procedures/build*",
-  "platform/procedures/fix*",
-  "platform/procedures/sync*",
-  "scripts/review-*",
-  "scripts/executor-profile*",
-  "scripts/executor-sandbox*",
-  "scripts/executor-credential*",
-  "scripts/executor-publish*",
-  "scripts/executor-procedure*",
-  "scripts/executor-report*",
-  "scripts/executor-go*",
-  "scripts/executor-delete*",
+  "platform/procedures/**",
+  "scripts/**",
   // Config that runs commands on Andy's machine or steers agents.
   ".mcp.json",
   "**/.claude/**",
@@ -96,6 +84,7 @@ export const PROTECTED_GLOBS = [
   "packages/domain/src/gate*",
   "packages/domain/src/merge-*",
   "packages/domain/src/dispatch-caps*",
+  "packages/domain/src/projects*",
   // Auth, payment and migration code by its usual names, as files or directories.
   "**/auth/**",
   "**/auth.*",
@@ -114,13 +103,12 @@ export const PROTECTED_GLOBS = [
 
 /**
  * Paths that go to Andy only when the project's Autopilot is off (ADR-0296): the rest of the
- * platform and its scripts, decision and security docs, contracts, the API's route wiring, GitHub
- * and MCP code, the dispatchers, project settings and the permission table. On Autopilot these
+ * platform (evals, the baseline's plan and format code), decision and security docs, contracts,
+ * the API's route wiring, GitHub and MCP code, the dispatchers and the permission table. On Autopilot these
  * merge on green checks and both review agents.
  */
 export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
   "platform/**",
-  "scripts/**",
   "docs/security/**",
   "docs/architecture/adr/**",
   "packages/contracts/**",
@@ -128,7 +116,6 @@ export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
   "apps/api/src/app.ts",
   "apps/api/src/mcp/**",
   "packages/domain/src/*-dispatch*",
-  "packages/domain/src/projects*",
   "**/permission*",
   "**/permission*/**",
 ];

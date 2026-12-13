@@ -95,6 +95,11 @@ describe("protected paths", () => {
     "scripts/executor-procedure.mjs",
     "scripts/executor-report.mjs",
     "scripts/review-carry.mjs",
+    "scripts/cloud-run-deploy.mjs",
+    "scripts/dependabot-merge.mjs",
+    "scripts/executor-judge.mjs",
+    "platform/procedures/refine.md",
+    "packages/domain/src/projects.ts",
     "apps/api/src/github/webhooks.ts",
     "apps/api/src/mcp/tokens.ts",
     "apps/api/src/mcp/tools-merge.ts",
@@ -110,9 +115,7 @@ describe("protected paths", () => {
   });
 
   it.each([
-    "platform/procedures/refine.md",
     "platform/evals/cases/x.json",
-    "scripts/executor-judge.mjs",
     "docs/architecture/adr/0001-x.md",
     "docs/security/risks/R-AI-1.md",
     "packages/contracts/src/ports/index.ts",
@@ -120,7 +123,6 @@ describe("protected paths", () => {
     "apps/api/src/mcp/tools-board.ts",
     "apps/api/src/github/setup.ts",
     "packages/domain/src/build-dispatch.ts",
-    "packages/domain/src/projects.ts",
     "packages/domain/src/permissions.ts",
   ])("GivenAPath_%s_WhenOnAutopilot_ThenItIsNotProtectedButIsOffAutopilot", (path) => {
     expect(protectedFiles([file(path)], [], true)).toEqual([]);
