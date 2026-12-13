@@ -1,3 +1,4 @@
+import type { CriticalBlockersReader } from "../critical-blockers";
 import { WorkTrackerError, type EventActor, type Ticket, type WorkTracker } from "@andy/contracts";
 import {
   type MilestoneReader,
@@ -217,6 +218,8 @@ export interface ToolDeps {
   tickets?: ProjectTickets;
   /** Merge holds while a default branch is red (AI-382), in `status`; absent or null: none. */
   mergeHolds?: MergeHoldReader | null;
+  /** Halting blockers (AI-901), in `list_needs_me` and the counts; absent: none. */
+  criticalBlockers?: Pick<CriticalBlockersReader, "read"> | null;
   /** MCP `merge_pr` (AI-220); absent or null: no `merge_pr` tool. */
   merges?: PullRequestMerger | null;
   /** Signed-in email, shown by `status` so it doubles as the connection check. */

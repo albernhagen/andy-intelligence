@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type {
+  CriticalBlocker,
   DependencyAlert,
   Question,
   SystemReviewAlert,
@@ -109,6 +110,8 @@ const data = {
   },
   // AI-591: this project's failed review; another project's is left out.
   systemReviewAlerts: [reviewAlert("ai"), reviewAlert("ops")],
+  // AI-901: none here; a test adds them.
+  criticalBlockers: [] as CriticalBlocker[],
 };
 
 /** AI-549: the `?item=` a board card's link sets; a test sets it. */
@@ -271,6 +274,55 @@ describe("InboxPage", () => {
       "Failed: Architecture review failed",
       "AI-3: Finished",
     ]);
+  });
+
+  // AI-901: blockers that stop all work are pinned above every other kind of ask.
+  it("GivenARedMainAndAFixPrWaiting_WhenRendered_ThenBothArePinnedFirstUnderBlockingAllWork", () => {
+    const merges = data.waitingMerges.merges;
+    data.waitingMerges.merges = [
+      ...merges,
+      {
+        ...merge("ai", "AI-12"),
+        ticketTitle: "Fix deploy: deploy failed",
+        prUrl: "https://github.com/a/b/pull/12",
+      },
+    ];
+    const red: CriticalBlocker = {
+      id: "main_red:albernhagen/ai",
+      cause: "main_red",
+      projectId: "ai",
+      title: "Default branch is red: albernhagen/ai",
+      why: "Every merge into this repo is held until its checks pass, so no finished work lands.",
+      detail: "Failing: ci. 2 PRs wait to merge.",
+      href: "https://github.com/albernhagen/ai/commit/abc1234",
+      linkLabel: "Open its checks",
+      since: null,
+    };
+    // Another project's is left out of this one's inbox.
+    data.criticalBlockers = [red, { ...red, id: "main_red:x/ops", projectId: "ops", title: "Ops" }];
+    try {
+      render(<InboxPage />);
+    } finally {
+      data.waitingMerges.merges = merges;
+    }
+    data.criticalBlockers = [];
+    const pinned = screen.getByRole("region", { name: "Blocking all work" });
+    const rows = within(pinned)
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label"));
+    expect(rows).toEqual([
+      "Red main: Default branch is red: albernhagen/ai",
+      "AI-12: Fix deploy: deploy failed",
+    ]);
+    expect(pinned.textContent).toContain("Autopilot never settles these");
+    // First in the inbox, so it is picked: why it stops all work and where to settle it.
+    const detail = screen.getByRole("article", { name: "Default branch is red: albernhagen/ai" });
+    expect(detail.textContent).toContain("no finished work lands");
+    const link = within(detail).getByRole("link", { name: "Open its checks" });
+    expect(link.getAttribute("href")).toBe("https://github.com/albernhagen/ai/commit/abc1234");
+    // The other merge stays under Ready to merge.
+    const merging = screen.getByRole("region", { name: "Ready to merge" });
+    expect(within(merging).getByRole("button", { name: "AI-9: AI-9 title" })).toBeTruthy();
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenRendered_ThenThisProjectsIsListedWithWhyAndItsNote", () => {

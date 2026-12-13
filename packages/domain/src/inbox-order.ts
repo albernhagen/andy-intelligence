@@ -1,4 +1,5 @@
 import { Stage, type Question, type Ticket } from "@andy/contracts";
+import { isHaltingMerge } from "./critical-blockers";
 import { checkDor } from "./dor";
 import { groupRank, needsYouGroupOf, type NeedsYouGroup } from "./needs-you-group";
 
@@ -42,7 +43,9 @@ type Waiting = readonly { projectId: string | null; epicId?: string }[];
  * `alerts`: security alert rows, one per repo and package, and repos that couldn't be checked
  * (AI-514); `merges`: PRs waiting for Andy's merge; `configProposals`: pending config changes;
  * `epicsToBreakDown`: a new project's epics with no stories yet (AI-430); `reviews`: review types
- * gone stale, failed or with high/critical findings open over 7 days (AI-591).
+ * gone stale, failed or with high/critical findings open over 7 days (AI-591); `blockers`: halting
+ * blockers with no row of their own (AI-901, `criticalBlockers`), a global one with no project.
+ * A merge whose PR fixes a red default branch or a failed deploy counts under `critical`.
  */
 export interface WaitingParts {
   decisions?: Waiting;
@@ -51,6 +54,7 @@ export interface WaitingParts {
   merges?: Waiting;
   configProposals?: Waiting;
   epicsToBreakDown?: Waiting;
+  blockers?: Waiting;
 }
 
 /**
@@ -59,7 +63,12 @@ export interface WaitingParts {
  * part of `tickets` whose ticket is Done, listed last. Every other inbox row with an action counts
  * once (`WaitingParts`, AI-539), so the number never reads lower than the rows Andy sees.
  */
-export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
+export function waitingCounts(
+  data: NeedsYou,
+  parts: Omit<WaitingParts, "merges"> & {
+    merges?: readonly { projectId: string | null; ticketTitle?: string }[];
+  } = {},
+) {
   const { questions, flagged } = inboxItems(data);
   const tickets = new Map(data.tickets.map((t) => [t.id, t]));
   // One entry per inbox card: the ticket a question is on, or the flagged ticket itself.
@@ -96,7 +105,9 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
   const configProposals = parts.configProposals ?? [];
   const epicsToBreakDown = parts.epicsToBreakDown ?? [];
   const reviews = parts.reviews ?? [];
+  const blockers = parts.blockers ?? [];
   const rest = [
+    ...blockers,
     ...decisions,
     ...alerts,
     ...reviews,
@@ -105,7 +116,11 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
     ...epicsToBreakDown,
   ];
   for (const r of rest) if (r.projectId !== null) add(r.projectId);
-  for (const r of merges) addTo(r.projectId, "merge");
+  for (const r of merges) {
+    const halts = r.ticketTitle !== undefined && isHaltingMerge({ ticketTitle: r.ticketTitle });
+    addTo(r.projectId, halts ? "critical" : "merge");
+  }
+  for (const r of blockers) addTo(r.projectId, "critical");
   for (const r of [...decisions, ...configProposals, ...epicsToBreakDown])
     addTo(r.projectId, "decide");
   for (const r of [...alerts, ...reviews]) addTo(r.projectId, "security");
@@ -119,6 +134,7 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
     merges: merges.length,
     configProposals: configProposals.length,
     epicsToBreakDown: epicsToBreakDown.length,
+    blockers: blockers.length,
     byGroup,
     byProject,
     byProjectGroup,
@@ -137,6 +153,7 @@ export const groupCountIn = (
 ) => (projectId ? (counts.byProjectGroup.get(projectId)?.[group] ?? 0) : counts.byGroup[group]);
 
 const emptyGroups = (): Record<NeedsYouGroup, number> => ({
+  critical: 0,
   merge: 0,
   decide: 0,
   act: 0,

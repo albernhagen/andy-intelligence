@@ -25,7 +25,7 @@ export function useWaitingCounts() {
     breakdowns.shown.map((w) => w.epicKey),
   );
   if (!needsYou.data) return null;
-  const { dependencyAlerts, waitingMerges, systemReviewAlerts } = needsYou.data;
+  const { dependencyAlerts, waitingMerges, systemReviewAlerts, criticalBlockers } = needsYou.data;
   return waitingCounts(needsYou.data, {
     decisions: [...plans.shown, ...breakdowns.shown, ...interviews.shown],
     alerts: [...dependencyAlerts.groups, ...dependencyAlerts.problems],
@@ -33,6 +33,8 @@ export function useWaitingCounts() {
     merges: waitingMerges.merges,
     configProposals: config.data ?? [],
     epicsToBreakDown: toBreakDown.shown,
+    // AI-901: halting blockers with no row of their own.
+    blockers: criticalBlockers,
   });
 }
 

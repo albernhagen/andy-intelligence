@@ -13,6 +13,7 @@ import {
   NO_CHANGE_SENT_BACK,
   REASONLESS_CLEARED,
   failedTaskChoice,
+  isReasonless,
   moveChoice,
   type TaskContext,
 } from "./autopilot-tasks";
@@ -92,6 +93,8 @@ describe("failedTaskChoice", () => {
     ["a sync task", flagged({ needsYouReason: reason({ step: "sync" }) }), ctx],
     ["a cancelled ticket", flagged({ stage: "cancelled" }), ctx],
     ["an unflagged ticket", flagged({ needsAttention: false }), ctx],
+    // AI-901: a failed fix for a red default branch stays Andy's, pinned first.
+    ["a halting fix ticket", flagged({ title: "Fix main: ci is red" }), ctx],
   ] as const)("GivenNotAutopilotsItem_%s_WhenChosen_ThenNull", (_, ticket, c) => {
     expect(failedTaskChoice(ticket, null, c as TaskContext)).toBeNull();
   });
@@ -154,6 +157,15 @@ describe("moveChoice", () => {
       });
     },
   );
+
+  it("GivenAHaltingFixTicketStuckInVerifying_WhenChosen_ThenNotAutopilots", () => {
+    expect(moveChoice(stuck({ title: "Fix deploy: deploy failed" }), ctx)).toBeNull();
+  });
+
+  it("GivenAReasonlessFlagOnAHaltingFixTicket_WhenChecked_ThenNotReasonless", () => {
+    expect(isReasonless(flagged({ needsYouReason: null }))).toBe(true);
+    expect(isReasonless(flagged({ needsYouReason: null, title: "Fix main: ci" }))).toBe(false);
+  });
 
   it("GivenATodoFlag_WhenChosen_ThenItStaysAndysAsAHandStep", () => {
     const todo = flagged({

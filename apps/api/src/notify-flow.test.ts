@@ -2,6 +2,7 @@ import { CLAUDE_EXECUTOR_REF } from "@andy/github";
 import {
   InMemoryNotifyFlushQueue,
   InMemoryNotifyLedger,
+  InMemoryQuotaStore,
   InMemoryWatchdogQueue,
   type Ticket,
 } from "@andy/contracts";
@@ -52,7 +53,11 @@ const output = (question: string) => ({
   ],
 });
 
-async function setup(server: FakeEmailServer | null, ledger = new InMemoryNotifyLedger()) {
+async function setup(
+  server: FakeEmailServer | null,
+  ledger = new InMemoryNotifyLedger(),
+  quota?: InMemoryQuotaStore,
+) {
   let now = T0;
   const queue = new InMemoryNotifyFlushQueue();
   const t = githubApp(
@@ -80,6 +85,7 @@ async function setup(server: FakeEmailServer | null, ledger = new InMemoryNotify
             now: () => now,
           }
         : undefined,
+      ...(quota ? { quota } : {}),
     },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
@@ -151,7 +157,12 @@ describe("notify flow (AI-77)", () => {
     expect(t.queue.scheduled).toContain(
       new Date(T0.getTime() + EMAIL_BATCH_WINDOW_MS).toISOString(),
     );
-    expect((await t.flush()).status).toBe(503); // early: the queue retries
+    // AI-901: a call mid-window (a blocker sweep's tick) is answered, not retried: the window's
+    // own flush is queued. One a little before the window's end is retried.
+    expect((await t.flush()).status).toBe(200);
+    t.setNow(new Date(T0.getTime() + EMAIL_BATCH_WINDOW_MS - 30_000));
+    expect((await t.flush()).status).toBe(503);
+    t.setNow(T0);
     expect(server.requests).toHaveLength(0);
 
     t.endWindow();
@@ -169,6 +180,40 @@ describe("notify flow (AI-77)", () => {
 
     expect(await (await t.flush()).json()).toEqual({ outcome: "none" });
     expect(server.requests).toHaveLength(1);
+  });
+
+  // AI-901: a blocker that stops all work is emailed at the next sweep, not after a window.
+  it("GivenQuotaAtPause_WhenTheQueueCalls_ThenOneBlockerEmailOnceAndTheNextSweepQueued", async () => {
+    const quota = new InMemoryQuotaStore();
+    const t = await setup(server, new InMemoryNotifyLedger(), quota);
+    await quota.save([
+      {
+        provider: "claude-sub",
+        window: "weekly",
+        usedPct: 95,
+        // The quota's clock is the app's, not the email's test clock.
+        resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: new Date().toISOString(),
+        confidence: "high",
+      },
+    ]);
+    // The app queued the first sweep at the next quarter hour when it started.
+    expect(t.queue.scheduled).toContain("2026-11-10T12:15:00.000Z");
+    const res = await t.flush();
+    expect(await res.json()).toMatchObject({ critical: "sent" });
+    const sent = server.requests.filter((r) =>
+      String(r.body.subject).includes("blocking all work"),
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body.subject).toBe("andy-intelligence: 1 item is blocking all work");
+    expect(sent[0]!.body.text).toContain("All: Agent work paused for quota");
+    expect(sent[0]!.body.text).toContain(`${PUBLIC_URL}/all/inbox?item=quota_paused`);
+    // Still paused: not emailed again.
+    await t.flush();
+    expect(
+      server.requests.filter((r) => String(r.body.subject).includes("blocking all")),
+    ).toHaveLength(1);
   });
 
   it("GivenThreeItemsWithinTheWindow_WhenItEnds_ThenOneEmailHoldsAllThree", async () => {

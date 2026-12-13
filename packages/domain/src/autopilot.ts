@@ -77,6 +77,7 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Autopilot never merges; the project's merge mode or the PR's checks leave this merge to you.",
   security: "Security alerts and review findings need your judgement; Autopilot decides none.",
   no_rule: "Autopilot has no rule for this kind of item yet, so it waits for you.",
+  halts_all_work: "It stops all work, so Autopilot never settles it: you see it first.",
   answers_pending:
     "You answered some of its questions and the draft hasn't been redrafted with them yet: send them, or answer the rest.",
   cant_accept:
