@@ -81,11 +81,11 @@ describe("spend notices at dispatch (route fallback)", () => {
   };
   /** Every tier on the paid route only. */
   const routeOnlyPaid = async () => {
-    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
     providers["claude-api"].enabled = true;
     const paid = Object.fromEntries(Object.keys(tiers).map((k) => [k, [PAID]])) as typeof tiers;
     await routing.put(
-      { scope: "global", projectId: null, providers, tiers: paid, steps, modes, sizeTiers },
+      { scope: "global", projectId: null, providers, tiers: paid, groups, sizeTiers },
       null,
     );
   };

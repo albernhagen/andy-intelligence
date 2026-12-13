@@ -358,14 +358,14 @@ describe("DigestSummaryService (AI-323)", () => {
 
     const view = await service().forDigest(project.id, OWNER);
 
-    expect(view).toMatchObject({ day: "2026-11-21", state: "writing", model: "sonnet" });
+    expect(view).toMatchObject({ day: "2026-11-21", state: "writing", model: "opus" });
     const [run] = await runs.listActive(project.id);
     expect(run).toMatchObject({
       step: "summarize",
       ticketId: null,
-      tier: "fast",
+      tier: "strong",
       maxTurns: 3,
-      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
     });
     const sent = digestSummaryInputOf(run!.prompt)!;
     expect(sent.merged).toEqual([

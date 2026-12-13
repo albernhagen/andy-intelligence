@@ -4,19 +4,21 @@ import {
   ROUTING_LIMITS,
   RoutingConfig,
   RoutingConfigInput,
+  STEP_GROUP_OF,
+  groupTiersFromSteps,
   nextRoutingStamp,
+  stepTierOf,
 } from "./routing";
 
 /** AI-230: M9.3: the routing config schema and today's default. */
 describe("routing config", () => {
-  const { scope, projectId, providers, tiers, steps, modes, sizeTiers } = DEFAULT_ROUTING;
+  const { scope, projectId, providers, tiers, groups, sizeTiers } = DEFAULT_ROUTING;
   const input: RoutingConfigInput = {
     scope,
     projectId,
     providers,
     tiers,
-    steps,
-    modes,
+    groups,
     sizeTiers,
   };
   const edit = (change: (c: RoutingConfigInput) => void) => {
@@ -25,21 +27,77 @@ describe("routing config", () => {
     return RoutingConfigInput.safeParse(copy).success;
   };
 
-  it("GivenAConfigStoredBeforeStepModes_WhenRead_ThenEveryStepIsInline", () => {
+  /** A config as stored before AI-777: one tier per step, and each UI step's mode. */
+  const perStep = (steps: Record<string, string>) => {
     const old = structuredClone(DEFAULT_ROUTING) as Record<string, unknown>;
-    delete old.modes;
-    expect(RoutingConfig.parse(old).modes).toEqual({
-      brief: "inline",
-      plan: "inline",
-      ideate: "inline",
-      refine: "inline",
-      epic: "inline",
-      chat: "inline",
+    delete old.groups;
+    return { ...old, steps, modes: { brief: "agent", chat: "inline" } };
+  };
+
+  it("GivenAConfigStoredPerStep_WhenRead_ThenEachGroupTakesItsStepsMostCommonTier", () => {
+    const read = RoutingConfig.parse(
+      perStep({
+        // planning: one fast, one by size, nine strong from the later-step defaults.
+        refine: "fast",
+        plan: "by_size",
+        build: "frontier",
+        fix: "frontier",
+        sync: "by_size",
+        review: "fast",
+        verify: "fast",
+        summarize: "fast",
+        "architecture-review": "cheap",
+        "design-review": "fast",
+        "product-review": "fast",
+        chat: "fast",
+        "refine-chat": "fast",
+      }),
+    );
+    expect(read.groups).toEqual({
+      chat: "fast",
+      planning: "strong",
+      building: "frontier",
+      reviewing: "fast",
     });
-    const partial = { ...old, modes: { plan: "agent" } };
-    expect(RoutingConfig.parse(partial).modes.plan).toBe("agent");
-    expect(RoutingConfig.parse(partial).modes.brief).toBe("inline");
-    expect(RoutingConfig.safeParse({ ...old, modes: { brief: "maybe" } }).success).toBe(false);
+    expect("steps" in read).toBe(false);
+    expect("modes" in read).toBe(false);
+  });
+
+  it("GivenAStoredTie_WhenRead_ThenTheGroupDefaultWinsElseTheFirstTierInOrder", () => {
+    expect(groupTiersFromSteps({ chat: "strong", "refine-chat": "fast" }).chat).toBe("strong");
+    expect(groupTiersFromSteps({ chat: "cheap", "refine-chat": "fast" }).chat).toBe("fast");
+  });
+
+  it("GivenTheOldDefaultSteps_WhenUpgraded_ThenTheGroupsMatchTheNewDefaults", () => {
+    const read = RoutingConfig.parse(
+      perStep({
+        refine: "fast",
+        plan: "by_size",
+        build: "by_size",
+        review: "fast",
+        verify: "fast",
+        sync: "by_size",
+      }),
+    );
+    expect(read.groups).toEqual(DEFAULT_ROUTING.groups);
+  });
+
+  it("GivenAConfigWithGroups_WhenReadWithAMissingGroup_ThenItReadsAsItsDefault", () => {
+    const stored = { ...structuredClone(DEFAULT_ROUTING), groups: { building: "fast" } };
+    expect(RoutingConfig.parse(stored).groups).toEqual({
+      ...DEFAULT_ROUTING.groups,
+      building: "fast",
+    });
+    const bad = { ...structuredClone(DEFAULT_ROUTING), groups: { chat: "huge" } };
+    expect(RoutingConfig.safeParse(bad).success).toBe(false);
+  });
+
+  it("GivenAGroupTier_WhenAStepIsRouted_ThenItRunsOnItsGroupsTier", () => {
+    const config = { groups: { ...DEFAULT_ROUTING.groups, reviewing: "cheap" as const } };
+    expect(stepTierOf(config, "review")).toBe("cheap");
+    expect(stepTierOf(config, "design-review")).toBe("cheap");
+    expect(stepTierOf(config, "build")).toBe("by_size");
+    expect(STEP_GROUP_OF["refine-chat"]).toBe("chat");
   });
 
   it("GivenAConfigStoredBeforeSizeTiers_WhenRead_ThenSizesMapToTheDefaultTiers", () => {
@@ -56,24 +114,6 @@ describe("routing config", () => {
     expect(RoutingConfig.safeParse({ ...old, sizeTiers: { XL: "fast" } }).success).toBe(false);
   });
 
-  it("GivenAConfigStoredBeforeTheProjectTaskSteps_WhenRead_ThenTheyReadAsStrong", () => {
-    const old = structuredClone(DEFAULT_ROUTING) as Record<string, unknown> & {
-      steps: Record<string, string>;
-    };
-    delete old.steps["plan-project"];
-    delete old.steps.ideate;
-    const read = RoutingConfig.parse(old);
-    expect(read.steps["plan-project"]).toBe("strong");
-    expect(read.steps.ideate).toBe("strong");
-    expect(read.steps.refine).toBe("fast");
-  });
-
-  it("GivenAStoredTierForAProjectTaskStep_WhenRead_ThenItIsKept", () => {
-    const stored = structuredClone(DEFAULT_ROUTING);
-    stored.steps.ideate = "fast";
-    expect(RoutingConfig.parse(stored).steps.ideate).toBe("fast");
-  });
-
   it("GivenTheDefault_WhenRead_ThenFastIsSonnetAndStrongIsOpusOnClaudeOnly", () => {
     const claude = { harness: "claude-code", provider: "claude-sub" };
     expect(DEFAULT_ROUTING.tiers.fast).toEqual([{ ...claude, model: "sonnet" }]);
@@ -84,12 +124,12 @@ describe("routing config", () => {
     expect(DEFAULT_ROUTING).toMatchObject({ scope: "global", projectId: null, updatedAt: null });
   });
 
-  it("GivenTheDefault_WhenStepsRead_ThenRefineIsFastAndBuildFollowsSize", () => {
-    expect(DEFAULT_ROUTING.steps).toMatchObject({
-      refine: "fast",
-      plan: "by_size",
-      build: "by_size",
-      sync: "by_size",
+  it("GivenTheDefault_WhenGroupsRead_ThenBuildingFollowsSizeAndTheRestAreStrong", () => {
+    expect(DEFAULT_ROUTING.groups).toEqual({
+      chat: "strong",
+      planning: "strong",
+      building: "by_size",
+      reviewing: "strong",
     });
   });
 
@@ -111,8 +151,11 @@ describe("routing config", () => {
     const stored = structuredClone(DEFAULT_ROUTING) as unknown as {
       providers: Record<string, Record<string, unknown>>;
       tiers: Record<string, Record<string, unknown>[]>;
+      groups?: unknown;
       steps: Record<string, string>;
     };
+    delete stored.groups;
+    stored.steps = { review: "fast" };
     stored.providers["claude-sub"]!.chat = true;
     stored.providers["claude-sub"]!.dailyTaskLimit = null;
     stored.providers["google-sub"] = { enabled: true, reservePct: 20, warnPct: 70, pausePct: 80 };
@@ -131,7 +174,7 @@ describe("routing config", () => {
       warnPct: 70,
       pausePct: 80,
     });
-    expect("scout" in read.steps).toBe(false);
+    expect(read.groups.reviewing).toBe("strong");
     expect(read.tiers.cheap).toEqual(DEFAULT_ROUTING.tiers.cheap);
     expect(read.tiers.fast).toEqual([
       { harness: "claude-code", provider: "claude-api", model: "sonnet" },
@@ -156,21 +199,6 @@ describe("routing config", () => {
 
   it("GivenAMissingProviderTierOrStep_WhenParsed_ThenRefused", () => {
     expect(edit((c) => delete (c.tiers as Partial<typeof c.tiers>).cheap)).toBe(false);
-  });
-
-  it("GivenAConfigStoredBeforeTheSummarizeStep_WhenRead_ThenItReadsAsFast", () => {
-    const stored = structuredClone(DEFAULT_ROUTING);
-    delete (stored.steps as Partial<typeof stored.steps>).summarize;
-    stored.steps.refine = "strong";
-    const read = RoutingConfig.parse(stored);
-    expect(read.steps.summarize).toBe("fast");
-    expect(read.steps.refine).toBe("strong");
-  });
-
-  it("GivenAConfigStoredBeforeThePlanEpicStep_WhenRead_ThenItReadsAsStrong", () => {
-    const stored = structuredClone(DEFAULT_ROUTING);
-    delete (stored.steps as Partial<typeof stored.steps>)["plan-epic"];
-    expect(RoutingConfig.parse(stored).steps["plan-epic"]).toBe("strong");
   });
 
   it("GivenAStoredConfigWithoutAStamp_WhenParsed_ThenRefused", () => {

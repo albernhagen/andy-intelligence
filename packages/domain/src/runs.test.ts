@@ -57,7 +57,7 @@ describe("RunService", () => {
     expect(run).toMatchObject({
       status: "queued",
       step: "refine",
-      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
       deadline: "2026-11-04T12:45:00.000Z",
       maxTurns: 30,
       executor: { repo: REPO.fullName, externalId: "1" },
@@ -330,7 +330,7 @@ describe("RunService", () => {
   it("GivenTheDispatchedRun_WhenItAsksForContext_ThenItGetsItsInstructionsAndIsRunning", async () => {
     const run = await service.start(projectId, ticketId, "refine");
     const context = await service.context(run.id, await callerOf(run.id));
-    expect(context).toMatchObject({ runId: run.id, step: "refine", model: "sonnet", maxTurns: 30 });
+    expect(context).toMatchObject({ runId: run.id, step: "refine", model: "opus", maxTurns: 30 });
     expect(context.prompt).toContain('"key": "AI-1"');
     expect((await runs.get(run.id))?.status).toBe("running");
     // A retried context call is fine while running.
@@ -374,11 +374,11 @@ describe("RunService", () => {
     expect((await runs.get(run.id))?.status).toBe("queued");
   });
 
-  it("GivenAMovedSonnetAlias_WhenARunOnSonnetReportsUsage_ThenItIsPricedFromTheCatalog", async () => {
-    // AI-477: the weekly refresh moved `sonnet` to a newer model whose price Andy set at $1 / $5.
+  it("GivenAMovedOpusAlias_WhenARunOnOpusReportsUsage_ThenItIsPricedFromTheCatalog", async () => {
+    // AI-477: the weekly refresh moved `opus` to a newer model whose price Andy set at $1 / $5.
     const moved = confirmPrice(
-      refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-sonnet-5-6"], NOW).catalog,
-      "claude-sonnet-5-6",
+      refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-opus-5-6"], NOW).catalog,
+      "claude-opus-5-6",
       {
         inputUsdPerMTok: 1,
         outputUsdPerMTok: 5,
@@ -404,7 +404,7 @@ describe("RunService", () => {
       async () => moved,
     );
     const run = await priced.start(projectId, ticketId, "refine");
-    expect(run.route.model).toBe("sonnet");
+    expect(run.route.model).toBe("opus");
     const caller = await callerOf(run.id);
     await priced.context(run.id, caller);
     await priced.report(run.id, caller, {

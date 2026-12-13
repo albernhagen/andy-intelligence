@@ -32,13 +32,13 @@ test("project routing: AI's routing section with the Claude API locked on", asyn
   const section = page.getByRole("region", { name: "Models" });
   await expect(section.getByText("Runs now").first()).toBeVisible();
   await expect(section.getByRole("switch", { name: "Claude API on" })).toBeDisabled();
-  // AI-531: each step started in the web app runs inline by default; agent is one click.
-  const modes = section.getByRole("region", { name: "Inline or agent" });
-  const brief = modes.getByRole("group", { name: "Project brief runs" });
-  await expect(brief.getByRole("button", { name: "Inline" })).toHaveAttribute(
+  // AI-777: four step groups, each with one tier; Building runs by ticket size.
+  const steps = section.getByRole("region", { name: "Steps" });
+  const building = steps.getByRole("group", { name: "Building tier" });
+  await expect(building.getByRole("button", { name: "By size" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await expect(modes.getByRole("listitem")).toHaveCount(6);
+  await expect(section.getByRole("region", { name: "Inline or agent" })).toHaveCount(0);
   await expect(section).toShowScreen("project-routing.png");
 });

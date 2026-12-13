@@ -11,22 +11,19 @@ const ProjectKey = z
   .pipe(Project.shape.key)
   .describe('Project key, e.g. "AI". Omit for the global routing.');
 
-/** What a client needs of a config: providers, each tier's routes, each step's tier. */
+/** What a client needs of a config: providers, each tier's routes, each step group's tier. */
 const view = (c: RoutingConfig) => ({
   scope: c.scope,
   providers: c.providers,
   tiers: c.tiers,
-  steps: c.steps,
-  modes: c.modes,
+  groups: c.groups,
   sizeTiers: c.sizeTiers,
   updatedAt: c.updatedAt,
 });
 
-/** Steps as the routing editor groups them (AI-439): each group's steps with their tier. */
+/** The step groups as Models shows them (AI-777): each group's tier and the steps it covers. */
 const groups = (c: RoutingConfig) =>
-  Object.fromEntries(
-    STEP_GROUPS.map((g) => [g, Object.fromEntries(stepsOf(g).map((s) => [s, c.steps[s]]))]),
-  );
+  Object.fromEntries(STEP_GROUPS.map((g) => [g, { tier: c.groups[g], steps: stepsOf(g) }]));
 
 /**
  * Model routing over MCP (AI-239: M9.7): the same RoutingSettings rules as the REST routes.
@@ -45,7 +42,7 @@ export function registerRoutingTools(
     "get_routing",
     {
       description:
-        "Model routing (the web: project settings → Models; global defaults: Settings → Models): which providers are on (claude-sub, the Claude subscription, with reserve, warn and pause levels; claude-api, the Claude API, paid per use and held by spend caps), each tier's routes in order (agent tool `harness`, always claude-code; provider; model; the first usable one runs), which tier each step uses (`by_size`: the ticket's tier: its tier pin, else its size's tier in `sizeTiers`), `sizeTiers` (AI-634): which tier S, M and L tickets run on for `by_size` steps (default S fast, M strong, L strong), and `modes` (AI-531): whether each step Andy starts in the web app (brief, plan, `ideate` (shape an idea), refine, epic: an epic breakdown draft) runs inline (one direct Claude call) or as its agent task. Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults: not confirmed yet) and the effective one it runs on, and `stepGroups`, its steps as the web shows them: `chat` (a turn in the web app, a direct Claude API call paid per use) and `background` (agent tasks on Actions or the local runner, and jobs nobody waits on; the subscription by default).",
+        "Model routing (the web: project settings → Models; global defaults: Settings → Models): which providers are on (claude-sub, the Claude subscription, with reserve, warn and pause levels; claude-api, the Claude API, paid per use and held by spend caps), each tier's routes in order (agent tool `harness`, always claude-code; provider; model; the first usable one runs), `groups` (AI-777): the tier of each step group, used by every step in it: chat (the chat box, refining a new ticket; default strong), planning (plans, briefs, epics, refine; strong), building (build, fix, update from main; by_size) and reviewing (PR review, post-deploy checks, the weekly reviews and summaries; strong); `by_size`: the ticket's tier pin, else its size's tier in `sizeTiers` (AI-634; default S fast, M strong, L strong). A step Andy starts in the web app always runs as one direct Claude call. Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults: not confirmed yet) and the effective one it runs on, and `stepGroups`: each group's tier and the steps it covers. Set a group's tier with set_setting `groupTier`.",
       inputSchema: { project: ProjectKey.optional() },
       annotations: { readOnlyHint: true },
     },
@@ -70,7 +67,7 @@ export function registerRoutingTools(
     "confirm_routing",
     {
       description:
-        "Confirms a project's model routing as Andy (owner only), as the setup path's Model routing step does (a project normally saves its routing itself at creation, AI-541): saves what the project runs on now (global's defaults) as its own routing, so a later change to the global defaults doesn't move it, and the setup step reads done. A project that already has its own routing is confirmed: nothing is saved. Answers the config and `stepGroups` (chat and background steps with their tier). Read get_routing first and confirm only after Andy says the routing is right. The first save is logged as a settings change.",
+        "Confirms a project's model routing as Andy (owner only), as the setup path's Model routing step does (a project normally saves its routing itself at creation, AI-541): saves what the project runs on now (global's defaults) as its own routing, so a later change to the global defaults doesn't move it, and the setup step reads done. A project that already has its own routing is confirmed: nothing is saved. Answers the config and `stepGroups` (each step group's tier and its steps). Read get_routing first and confirm only after Andy says the routing is right. The first save is logged as a settings change.",
       inputSchema: {
         project: ProjectKey.describe('Project key, e.g. "AI".'),
       },
