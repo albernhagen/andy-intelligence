@@ -51,7 +51,7 @@ export function GitHubPage() {
             aria-label="GitHub App"
             className="space-y-3 rounded-lg border border-border bg-raised p-4"
           >
-            <h3 className="text-md font-semibold">GitHub App</h3>
+            <h3 className="heading-section">GitHub App</h3>
             <p className="text-muted-foreground">
               Creates a private GitHub App on your account for this control plane. GitHub asks you
               to confirm, then sends you back here.
@@ -71,7 +71,7 @@ export function GitHubPage() {
             className="space-y-3 rounded-lg border border-border bg-raised p-4"
           >
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-md font-semibold">GitHub App</h3>
+              <h3 className="heading-section">GitHub App</h3>
               <Badge variant="success">Connected</Badge>
               {github.data.installUrl && (
                 <Button asChild variant="outline" className="ml-auto h-11 sm:h-9">
@@ -87,7 +87,7 @@ export function GitHubPage() {
               {github.data.owner}). Pick the repos the control plane may manage on GitHub, then
               reload this page.
             </p>
-            <h4 className="text-xs font-medium text-muted-foreground">Installed on</h4>
+            <h4 className="heading-group">Installed on</h4>
             {github.data.repos.length === 0 ? (
               <EmptyState
                 title="Not installed on any repo yet."

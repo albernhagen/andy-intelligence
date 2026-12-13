@@ -132,7 +132,7 @@ function TypeCard({ projectId, state }: { projectId: string; state: SystemReview
       data-review-type={state.type}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id={`${typeAnchor(state.type)}-title`} className="text-sm font-medium">
+        <h3 id={`${typeAnchor(state.type)}-title`} className="heading-section">
           {TYPE_TITLE[state.type]}
         </h3>
         {latest && (

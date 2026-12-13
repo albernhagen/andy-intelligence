@@ -201,7 +201,7 @@ function RouteSheet({
               {skipped ? null : "Usable now. "}Runs on Claude Code. Changes are saved with the bar
               at the bottom of the page.
             </SheetDescription>
-            <h4 className="text-xs font-medium text-muted-foreground">Provider</h4>
+            <h4 className="heading-group">Provider</h4>
             <OptionCards
               label={`${name} provider`}
               value={route.provider}

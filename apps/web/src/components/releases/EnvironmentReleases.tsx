@@ -91,7 +91,7 @@ export function EnvironmentReleases({
   };
   return (
     <section aria-label={environment} className="min-w-0 space-y-2">
-      <h3 className="text-sm font-semibold">{environment}</h3>
+      <h3 className="heading-section">{environment}</h3>
       {releases.isPending ? (
         <ListSkeleton />
       ) : releases.isError ? (

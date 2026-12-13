@@ -496,7 +496,7 @@ function Verification({ checks }: { checks: BuildCheck[] }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="space-y-1 text-sm">
-      <h3 className="text-sm font-medium">{title}</h3>
+      <h3 className="heading-section">{title}</h3>
       {children}
     </section>
   );

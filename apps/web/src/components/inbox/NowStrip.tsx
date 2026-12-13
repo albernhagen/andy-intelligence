@@ -100,7 +100,7 @@ export function NowStrip({ projectId }: { projectId?: string }) {
 function Group({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   return (
     <section aria-label={title} className="min-w-0">
-      <h3 className="text-xs font-medium text-muted-foreground">
+      <h3 className="heading-group">
         {title} <span className="tabular-nums">{count}</span>
       </h3>
       {count === 0 ? (

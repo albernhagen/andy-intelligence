@@ -28,7 +28,7 @@ export function ProposalImpact({
       {impact && (
         <>
           <div>
-            <p className="text-xs font-medium text-muted-foreground">Why it came up</p>
+            <p className="heading-group">Why it came up</p>
             <Markdown className="text-sm">{impact.problem}</Markdown>
           </div>
           <Recommendation recommendation={impact.recommendation} />

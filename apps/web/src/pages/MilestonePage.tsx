@@ -113,14 +113,14 @@ export function MilestonePage() {
         <MilestoneLead projectId={projectId} milestone={m} onPage />
       </section>
       <section aria-labelledby="milestone-case" className="space-y-2">
-        <h3 id="milestone-case" className="text-sm font-medium">
+        <h3 id="milestone-case" className="heading-section">
           Case and effort
         </h3>
         <MilestoneCaseView projectId={projectId} milestone={m} />
       </section>
       {m.spec && (
         <section aria-labelledby="milestone-spec" className="space-y-2">
-          <h3 id="milestone-spec" className="text-sm font-medium">
+          <h3 id="milestone-spec" className="heading-section">
             Spec
           </h3>
           {/* Model text from the accepted interview (AI-452): plain text, never markdown or links. */}
@@ -136,7 +136,7 @@ export function MilestonePage() {
       {m.status === "approved" && m.done && (
         // AI-770 (ADR-0271): no review of its own; the week's reviews name it in their input.
         <section aria-labelledby={REVIEW_ANCHOR} className="scroll-mt-16 space-y-1">
-          <h3 id={REVIEW_ANCHOR} className="text-sm font-medium">
+          <h3 id={REVIEW_ANCHOR} className="heading-section">
             Review
           </h3>
           <p className="text-sm text-muted-foreground">
@@ -155,7 +155,7 @@ export function MilestonePage() {
       )}
       {m.status === "approved" && !m.done && (
         <section aria-labelledby={INTERVIEW_ANCHOR} className="scroll-mt-16 space-y-2">
-          <h3 id={INTERVIEW_ANCHOR} className="text-sm font-medium">
+          <h3 id={INTERVIEW_ANCHOR} className="heading-section">
             Interview with Claude
           </h3>
           <MilestoneInterview projectId={projectId} milestoneId={m.id} />
@@ -228,7 +228,7 @@ function NeedsYouHere({ projectId, milestone: m }: { projectId: string; mileston
   const items = [...byTicket.values()];
   return (
     <section aria-labelledby="milestone-needs-you" className="space-y-2">
-      <h3 id="milestone-needs-you" className="text-sm font-medium">
+      <h3 id="milestone-needs-you" className="heading-section">
         Needs you
       </h3>
       {items.length === 0 ? (
@@ -282,7 +282,7 @@ function MilestoneEpics({
   const byKey = new Map((tickets.data ?? []).map((t) => [t.key, t]));
   return (
     <section aria-labelledby="milestone-epics" className="scroll-mt-16 space-y-2">
-      <h3 id="milestone-epics" className="text-sm font-medium">
+      <h3 id="milestone-epics" className="heading-section">
         Epics
       </h3>
       <NewEpic projectId={projectId} milestone={m} />

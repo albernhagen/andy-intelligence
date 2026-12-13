@@ -35,7 +35,7 @@ export function ArchitectureSeed({ projectId }: { projectId: string }) {
   const result = seed.data;
   return (
     <section aria-labelledby="architecture-heading" className="space-y-2">
-      <h3 id="architecture-heading" className="text-sm font-medium">
+      <h3 id="architecture-heading" className="heading-section">
         Architecture foundation
       </h3>
       <p className="text-xs text-muted-foreground">

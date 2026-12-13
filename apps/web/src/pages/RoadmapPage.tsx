@@ -221,7 +221,7 @@ function ProjectTree({
       )}
       {loose.length > 0 && show === "all" && (
         <section aria-label="No milestone" className="space-y-2">
-          <h4 className="text-xs font-medium text-muted-foreground">No milestone</h4>
+          <h4 className="heading-group">No milestone</h4>
           <EpicTree epics={loose} projectId={r.projectId} />
         </section>
       )}

@@ -152,7 +152,7 @@ export function RoutingEditor({
         </div>
       )}
       <section aria-label="Tiers" className="flex flex-col gap-2">
-        <h2 className="font-medium">Tiers</h2>
+        <h2 className="heading-section">Tiers</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {TierKey.options.map((tier) => (
             <TierCard

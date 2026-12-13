@@ -34,7 +34,7 @@ export function Activity(props: {
   return (
     <section aria-label="Activity" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Activity</h3>
+        <h3 className="heading-section">Activity</h3>
         <StartRuns path={path} runs={props.runs} />
       </div>
       <ol className="ml-1 space-y-3 border-l border-border py-1">

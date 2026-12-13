@@ -65,7 +65,7 @@ export function ModelCatalogSection() {
   const { catalog: c, updatedAt } = catalog.data;
   return (
     <section aria-label="Model versions" className="space-y-2">
-      <h3 className="text-sm font-medium">Model versions</h3>
+      <h3 className="heading-section">Model versions</h3>
       <p className="text-xs text-muted-foreground">
         Each week the newest version of each model family is picked up on its own, so routes using
         opus, sonnet, haiku or fable follow it. A route naming a full model id stays on that
@@ -110,7 +110,7 @@ export function ModelPricesToConfirm() {
   if (waiting.length === 0) return null;
   return (
     <section aria-label="Model prices to confirm" className="space-y-2">
-      <h3 className="px-2 text-xs font-medium text-muted-foreground">
+      <h3 className="px-2 heading-group">
         Model prices to confirm <span className="tabular-nums">{waiting.length}</span>
       </h3>
       {waiting.map((m) => (

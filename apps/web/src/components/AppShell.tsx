@@ -337,14 +337,7 @@ function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavIte
  */
 function SubGroupLabel({ children, first }: { children: ReactNode; first?: boolean }) {
   return (
-    <p
-      className={cn(
-        "truncate px-2 pb-0.5 text-xs font-semibold text-foreground",
-        first ? "pt-1" : "pt-3",
-      )}
-    >
-      {children}
-    </p>
+    <p className={cn("heading-group truncate px-2 pb-0.5", first ? "pt-1" : "pt-3")}>{children}</p>
   );
 }
 

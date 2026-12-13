@@ -42,13 +42,13 @@ export function InboxAllClear({ projectId }: { projectId?: string }) {
   return (
     <section aria-label="All clear" className="space-y-3">
       <div>
-        <h3 className="text-md font-medium">All clear</h3>
+        <h3 className="heading-section">All clear</h3>
         <p className="text-muted-foreground">
           New questions, merges, plans and alerts land here and are picked for you.
         </p>
       </div>
       <div className="space-y-1">
-        <h4 className="text-xs font-medium text-muted-foreground">
+        <h4 className="heading-group">
           Running on its own <span className="tabular-nums">{runs.length}</span>
         </h4>
         {runs.length === 0 ? (

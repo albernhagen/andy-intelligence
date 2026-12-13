@@ -36,7 +36,7 @@ export function DoraPanel({ projectId }: { projectId: string }) {
   return (
     <section aria-label="DORA metrics" className="space-y-3 rounded-md border border-border p-3">
       <header className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-medium">DORA metrics (production)</h3>
+        <h3 className="heading-section">DORA metrics (production)</h3>
         <Segmented
           label="DORA window"
           value={days}

@@ -62,7 +62,7 @@ export function ConfigChanges({ projectId }: { projectId?: string }) {
   return (
     <section aria-label="Config proposals" className="space-y-2">
       {pending.length > 0 ? (
-        <h3 className="text-sm font-medium">
+        <h3 className="heading-section">
           Config proposals{" "}
           <span className="text-muted-foreground tabular-nums">{pending.length}</span>
           {check && (
@@ -151,7 +151,7 @@ function SentToPlatform({
 }) {
   return (
     <section aria-label="Sent to the platform" className="space-y-1 pt-2">
-      <h4 className="text-xs font-medium text-muted-foreground">
+      <h4 className="heading-group">
         Sent to the platform{" "}
         <span className="font-normal">
           (last {SENT_DAYS} days; filed as tickets in project AI, nothing changed in the project)

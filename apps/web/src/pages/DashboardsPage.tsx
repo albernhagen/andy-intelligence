@@ -362,7 +362,7 @@ function CostCharts({ weeks, partial }: { weeks: DashboardWeek[]; partial: Set<D
       className="min-w-0 space-y-2 rounded-lg border border-border bg-raised p-3"
     >
       <header className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold">Cost, tokens and quota</h3>
+        <h3 className="heading-section">Cost, tokens and quota</h3>
         <Segmented
           label="Split by"
           value={by}
@@ -561,7 +561,7 @@ function ProjectBreakdown({ projects }: { projects: ProjectDashboard[] }) {
       aria-label="By project"
       className="min-w-0 space-y-2 rounded-lg border border-border bg-raised p-3"
     >
-      <h3 className="text-sm font-semibold">By project</h3>
+      <h3 className="heading-section">By project</h3>
       {/* A phone scrolls the table in its own box, not the page (design.md "Phone"). */}
       <div className="relative overflow-x-auto">
         <table className="w-full text-sm">

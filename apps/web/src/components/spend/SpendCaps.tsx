@@ -96,7 +96,7 @@ export function SpendCaps({ projectId }: { projectId: string }) {
 
   return (
     <section aria-label="Spend caps" className="space-y-2">
-      <h3 className="text-sm font-medium">Spend caps</h3>
+      <h3 className="heading-section">Spend caps</h3>
       <p className="text-xs text-muted-foreground">
         Paid models only; the Claude subscription never counts. A project cap can only be lower than
         the global one; empty takes the global cap. Global caps: Settings → Default models.

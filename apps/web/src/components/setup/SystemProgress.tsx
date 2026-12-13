@@ -16,7 +16,7 @@ export function SystemProgress({ steps }: { steps: OnboardingStep[] }) {
       className="space-y-2 rounded-lg border border-border p-4"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="system-progress-title" className="text-sm font-semibold">
+        <h2 id="system-progress-title" className="heading-section">
           What the system does
         </h2>
         <p className="text-xs text-muted-foreground">

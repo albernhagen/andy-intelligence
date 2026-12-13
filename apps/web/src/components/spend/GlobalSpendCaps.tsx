@@ -79,7 +79,7 @@ export function GlobalSpendCaps() {
 
   return (
     <section aria-label="Global spend caps" className="space-y-2">
-      <h3 className="text-sm font-medium">Spend caps</h3>
+      <h3 className="heading-section">Spend caps</h3>
       <p className="text-xs text-muted-foreground">
         Paid models only; the Claude subscription never counts. Global is the ceiling: each project
         can only lower it in its settings.{" "}

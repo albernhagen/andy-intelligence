@@ -32,9 +32,7 @@ export function WhatWhyHow({
       <dl className="grid gap-x-3 gap-y-2 sm:grid-cols-[4rem_1fr]">
         {lines.map(([term, text]) => (
           <div key={term} className="contents">
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground sm:pt-0.5">
-              {term}
-            </dt>
+            <dt className="heading-group sm:pt-0.5">{term}</dt>
             <dd className="wrap-anywhere">
               <InlineMarkdown>{text}</InlineMarkdown>
             </dd>

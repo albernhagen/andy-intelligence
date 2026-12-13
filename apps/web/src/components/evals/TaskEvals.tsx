@@ -145,7 +145,7 @@ export function TaskEvalsSection() {
   const inFlight = runs.some((r) => r.status === "running");
   return (
     <section aria-label="Task evals" className="space-y-2">
-      <h3 className="text-sm font-medium">Task evals</h3>
+      <h3 className="heading-section">Task evals</h3>
       <p className="text-xs text-muted-foreground">
         Replays up to 5 past tickets as real build, refine and fix tasks at the commit each started
         from, one at a time, to compare models, effort and procedures. Subscription only: no money,

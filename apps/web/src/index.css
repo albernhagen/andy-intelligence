@@ -168,3 +168,23 @@ body {
 kbd {
   @apply font-mono text-2xs;
 }
+
+/*
+ * Two heading styles for every page (AI-862), so a section never reads like body text:
+ * `heading-section` titles a section of a page or panel (16 px, a step under the page title);
+ * `heading-group` labels a group of links or rows (12 px, body colour, sentence case).
+ */
+@utility heading-section {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.01em;
+  color: var(--color-foreground);
+}
+
+@utility heading-group {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-foreground);
+}

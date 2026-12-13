@@ -53,7 +53,7 @@ export function AutopilotActivity({ projectId }: { projectId: string }) {
 
   return (
     <section aria-label="Autopilot activity" className="space-y-2 py-2.5">
-      <h3 className="text-sm font-medium">Autopilot activity</h3>
+      <h3 className="heading-section">Autopilot activity</h3>
       {autopilot.error && (
         <QueryError
           error={autopilot.error}

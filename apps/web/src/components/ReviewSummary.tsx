@@ -50,7 +50,7 @@ export function WeeklySummary({
       data-summary-week={latest?.week ?? "none"}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id={`${SUMMARY_ANCHOR}-title`} className="text-sm font-medium">
+        <h3 id={`${SUMMARY_ANCHOR}-title`} className="heading-section">
           State of the system
         </h3>
         {latest && <HealthBadge health={latest.health} />}
@@ -106,7 +106,7 @@ function SummaryBody({ projectId, summary }: { projectId: string; summary: Syste
       )}
       {summary.changed.length > 0 && (
         <div>
-          <h4 className="text-xs font-medium">Since last week</h4>
+          <h4 className="heading-group">Since last week</h4>
           <ul className="list-disc pl-5 text-sm">
             {summary.changed.map((line, i) => (
               <li key={i}>{line}</li>
@@ -116,7 +116,7 @@ function SummaryBody({ projectId, summary }: { projectId: string; summary: Syste
       )}
       {summary.risks.length > 0 && (
         <div>
-          <h4 className="text-xs font-medium">Top risks</h4>
+          <h4 className="heading-group">Top risks</h4>
           <ol className="list-decimal space-y-1 pl-5" aria-label="Top risks">
             {summary.risks.map((r) => (
               <li key={`${r.runId}-${r.findingId}`}>
@@ -137,7 +137,7 @@ function SummaryBody({ projectId, summary }: { projectId: string; summary: Syste
       )}
       {summary.nextTickets.length > 0 && (
         <div>
-          <h4 className="text-xs font-medium">Recommended next tickets</h4>
+          <h4 className="heading-group">Recommended next tickets</h4>
           <ul className="list-disc pl-5">
             {summary.nextTickets.map((t, i) => (
               <li key={i}>
