@@ -297,7 +297,13 @@ export class SectionService {
       pending: pending.get(sec.id) ?? null,
     }));
     const firstFill = (await this.firstFill?.view(project)) ?? null;
-    return { ...view, sections, pullRequest: project.docsPullRequest, firstFill };
+    // The same rule the first fill applies (`emptySections`, less pending changes), so the page
+    // never offers a draft the server would refuse.
+    const allPending = new Set(project.pendingSectionChanges.map((c) => c.sectionId));
+    const draftable = editor
+      ? view.sections.filter((s) => isEmptySection(s) && !allPending.has(s.id)).length
+      : 0;
+    return { ...view, sections, pullRequest: project.docsPullRequest, firstFill, draftable };
   }
 
   private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {
@@ -365,6 +371,7 @@ export class SectionService {
         sections,
         pullRequest: null,
         firstFill: null,
+        draftable: 0,
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

@@ -234,6 +234,11 @@ export const SectionsView = z.discriminatedUnion("readable", [
     pullRequest: DocsPullRequest.nullable(),
     /** The project's last first-fill task (AI-741); null when none ran. */
     firstFill: FirstFillView.nullable().default(null),
+    /**
+     * Sections on this page a first fill may draft (AI-741): no text, no pending change, a
+     * markdown file under `docs/`. 0 for a caller who may not edit sections.
+     */
+    draftable: z.number().int().min(0).default(0),
   }),
   z.object({ readable: z.literal(false), problem: z.string() }),
 ]);

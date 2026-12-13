@@ -112,7 +112,7 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
       <FirstFillBar
         projectId={projectId}
         firstFill={read.data.firstFill}
-        empty={read.data.sections.filter(isEmpty).length}
+        empty={read.data.draftable}
       />
       <ChangesBar
         projectId={projectId}
@@ -137,10 +137,6 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
     </ReadingLayout>
   );
 }
-
-/** No text on the default branch and no pending change: what a first fill may draft. */
-const isEmpty = (s: SectionView) =>
-  s.kind !== "folder" && !s.pending && (s.state === "missing" || !s.markdown?.trim());
 
 /**
  * The first fill (AI-741): while its task runs, says so; failed, says why with Start again; with

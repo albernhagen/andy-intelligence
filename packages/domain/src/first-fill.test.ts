@@ -2,13 +2,14 @@ import {
   InMemoryCodeHost,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  SECTION_EDIT_MAX_CHARS,
   type EventActor,
   type Run,
 } from "@andy/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
 import { FirstFillService } from "./first-fill";
-import { SectionEditService } from "./section-edits";
+import { DOCS_PR_MAX_CHARS, SectionEditService } from "./section-edits";
 import { SECTION_MAP_PATH, SectionService, type FirstFillSection } from "./sections";
 import { TIER_ROUTES } from "./tiers";
 
@@ -217,5 +218,138 @@ describe("FirstFillService.applyRun", () => {
     });
     await expect(t.fill.applyRun(run, drafts("product.overview"))).rejects.toThrow();
     expect((await t.project()).pendingSectionChanges).toEqual([]);
+  });
+});
+
+describe("SectionEditService.fill skips (AI-741)", () => {
+  const mapWith = (extra: Record<string, string>) =>
+    JSON.stringify({
+      sections: {
+        "product.users": "docs/product/brief.md#users",
+        "product.goals": "docs/product/brief.md#goals",
+        ...extra,
+      },
+    });
+  const draft = (sectionId: string, markdown: string) => ({
+    sectionId: sectionId as "product.overview",
+    markdown,
+  });
+
+  it("GivenAFolderSection_WhenFilled_ThenSkippedAndNothingStored", async () => {
+    const t = await setup();
+    t.host.files.set(SECTION_MAP_PATH, mapWith({ "product.features": "docs/product/features/" }));
+    const result = await t.edits.fill(
+      "trl",
+      [draft("product.features", "Folder text.")],
+      new Set(["product.features"]),
+    );
+    expect(result).toMatchObject({ stored: [], skipped: ["product.features"], send: null });
+    expect((await t.project()).pendingSectionChanges).toEqual([]);
+    expect(t.host.proposals).toHaveLength(0);
+  });
+
+  it("GivenASectionNotInAPlainDocsMarkdownFile_WhenFilled_ThenSkipped", async () => {
+    const t = await setup();
+    t.host.files.set(SECTION_MAP_PATH, mapWith({ "product.features": "docs/.features.md" }));
+    const result = await t.edits.fill(
+      "trl",
+      [draft("product.features", "Hidden file text.")],
+      new Set(["product.features"]),
+    );
+    expect(result.skipped).toEqual(["product.features"]);
+    expect((await t.project()).pendingSectionChanges).toEqual([]);
+  });
+
+  it("GivenADraftOverTheEditLimit_WhenFilled_ThenSkipped", async () => {
+    const t = await setup();
+    const result = await t.edits.fill(
+      "trl",
+      [draft("product.overview", "x".repeat(SECTION_EDIT_MAX_CHARS + 1))],
+      new Set(["product.overview"]),
+    );
+    expect(result.skipped).toEqual(["product.overview"]);
+    expect((await t.project()).pendingSectionChanges).toEqual([]);
+  });
+
+  it("GivenDraftsPastTheDocsPrLimit_WhenFilled_ThenTheOnesThatFitAreStoredAndTheRestSkipped", async () => {
+    const t = await setup();
+    const ids = [
+      "product.overview",
+      "product.features",
+      "product.glossary",
+      "product.questions",
+      "architecture.overview",
+      "architecture.components",
+    ];
+    const big = "y".repeat(SECTION_EDIT_MAX_CHARS);
+    const fit = Math.floor(DOCS_PR_MAX_CHARS / SECTION_EDIT_MAX_CHARS);
+    const result = await t.edits.fill(
+      "trl",
+      ids.map((id) => draft(id, big)),
+      new Set(ids as "product.overview"[]),
+    );
+    expect(result.stored).toEqual(ids.slice(0, fit));
+    expect(result.skipped).toEqual(ids.slice(fit));
+    const total = (await t.project()).pendingSectionChanges.reduce(
+      (n, c) => n + c.markdown.length,
+      0,
+    );
+    expect(total).toBeLessThanOrEqual(DOCS_PR_MAX_CHARS);
+  });
+
+  it("GivenTheDocsPrCannotBeOpened_WhenTheTaskEnds_ThenTheDraftsStayPendingAndTheSummarySaysNotSent", async () => {
+    const t = await setup();
+    await t.fill.auto("trl");
+    const run = (await t.runs.get((await t.project()).firstFill!.runId!))!;
+    t.host.failPropose = new Error("GitHub is down");
+    const summary = await t.fill.applyRun(run, drafts("product.overview"));
+    expect(summary).toContain("Not sent (GitHub is down): send them from the page.");
+    const project = await t.project();
+    expect(project.pendingSectionChanges.map((c) => c.sectionId)).toEqual(["product.overview"]);
+    expect(project.docsPullRequest).toBeNull();
+  });
+
+  it("GivenAnotherSectionWriteHoldsTheLock_WhenTheTaskEnds_ThenTheReportIsRetriedAndNothingIsLost", async () => {
+    const t = await setup();
+    await t.fill.auto("trl");
+    const run = (await t.runs.get((await t.project()).firstFill!.runId!))!;
+    vi.spyOn(t.edits, "fill").mockRejectedValueOnce(
+      new DomainError("rate_limited", "another section change is being saved; try again"),
+    );
+    await expect(t.fill.applyRun(run, drafts("product.overview"))).rejects.toThrow(
+      /first fill not stored yet/,
+    );
+    expect((await t.project()).pendingSectionChanges).toEqual([]);
+    await t.fill.applyRun(run, drafts("product.overview"));
+    expect((await t.project()).pendingSectionChanges.map((c) => c.sectionId)).toEqual([
+      "product.overview",
+    ]);
+  });
+});
+
+describe("SectionService.read draftable (AI-741)", () => {
+  it("GivenAFolderAndAHiddenFile_WhenTheOwnerReads_ThenOnlySectionsTheFirstFillMayDraftCount", async () => {
+    const t = await setup();
+    t.host.files.set(
+      SECTION_MAP_PATH,
+      JSON.stringify({
+        sections: {
+          "product.users": "docs/product/brief.md#users",
+          "product.goals": "docs/product/brief.md#goals",
+          "product.features": "docs/.features.md",
+          "product.glossary": "docs/product/glossary/",
+        },
+      }),
+    );
+    const sections = new SectionService(t.tracker, t.host, () => T0, t.edits);
+    const owner = await sections.read("trl", "product", OWNER);
+    // Empty and draftable: overview, goals, questions. Users has text; features and glossary
+    // are never drafted.
+    expect(owner.readable && owner.draftable).toBe(3);
+    await t.edits.edit("trl", "product.overview", "Andy's overview.", OWNER);
+    const after = await sections.read("trl", "product", OWNER);
+    expect(after.readable && after.draftable).toBe(2);
+    const reader = await sections.read("trl", "product", "system");
+    expect(reader.readable && reader.draftable).toBe(0);
   });
 });
