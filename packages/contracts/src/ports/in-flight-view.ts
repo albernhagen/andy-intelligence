@@ -9,10 +9,11 @@ import { PrWait } from "./pr-waits";
 // flight) and MCP `list_in_flight`: agent tasks queued or running, each in-review PR with its
 // state, and the Ready tickets in the order auto-build takes them with why each waits.
 
-/** An agent task working on a PR now: a fix or an update from main. */
+/** An agent task queued or working on a PR: a fix or an update from main. */
 export const InFlightPrTask = z.object({
   runId: z.string(),
   step: RunStep,
+  status: z.enum(["queued", "running"]),
 });
 export type InFlightPrTask = z.infer<typeof InFlightPrTask>;
 

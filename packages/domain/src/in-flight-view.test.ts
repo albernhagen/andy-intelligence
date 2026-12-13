@@ -1,6 +1,14 @@
-import type { InFlightRun, PrWait, Project, Run, Ticket } from "@andy/contracts";
+import {
+  buildRun,
+  type InFlightRun,
+  type PrWait,
+  type Project,
+  type Run,
+  type Ticket,
+} from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { InFlightViewReader, inFlightPrs } from "./in-flight-view";
+import { MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
 import type { DispatchFacts } from "./next-up";
 
 /** AI-902: Board → In flight and MCP `list_in_flight`. */
@@ -31,13 +39,18 @@ const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
     ...over,
   }) as Ticket;
 
-const task = (ticketKey: string, step: InFlightRun["step"], runId = `r-${ticketKey}`) =>
+const task = (
+  ticketKey: string,
+  step: InFlightRun["step"],
+  runId = `r-${ticketKey}`,
+  status: InFlightRun["status"] = "running",
+) =>
   ({
     runId,
     ticketKey,
     ticketTitle: null,
     step,
-    status: "running",
+    status,
     branch: null,
     pullRequest: null,
     startedAt: NOW.toISOString(),
@@ -72,8 +85,20 @@ describe("inFlightPrs", () => {
     );
     expect(pr).toMatchObject({
       kind: "checks_failed",
-      task: { runId: "r9", step: "fix" },
+      task: { runId: "r9", step: "fix", status: "running" },
       line: "fix running (checks failed)",
+    });
+  });
+
+  it("GivenAQueuedFix_WhenListed_ThenTheLineSaysQueuedNotRunning", () => {
+    const [pr] = inFlightPrs(
+      [wait("AI-1", "review_finding", "a review finding is open")],
+      [task("AI-1", "fix", "r9", "queued")],
+      titles,
+    );
+    expect(pr).toMatchObject({
+      task: { status: "queued" },
+      line: "fix queued (a review finding is open)",
     });
   });
 
@@ -110,7 +135,10 @@ describe("InFlightViewReader", () => {
   } as unknown as Project;
   const facts: DispatchFacts = { canDispatch: true, globalActive: 0, quotaLevel: "ok" };
 
-  function reader(tickets: Ticket[], over: { dispatch?: boolean; factsFail?: boolean } = {}) {
+  function reader(
+    tickets: Ticket[],
+    over: { dispatch?: boolean; factsFail?: boolean; runsOf?: (ticketId: string) => Run[] } = {},
+  ) {
     const tracker = {
       getProject: vi.fn(),
       listProjects: vi.fn(() => Promise.resolve([project])),
@@ -119,7 +147,7 @@ describe("InFlightViewReader", () => {
     };
     const runStore = {
       listActive: vi.fn(() => Promise.resolve([] as Run[])),
-      listForTicket: vi.fn(() => Promise.resolve([] as Run[])),
+      listForTicket: vi.fn((_p: string, id: string) => Promise.resolve(over.runsOf?.(id) ?? [])),
     };
     const runs = { inFlight: vi.fn(() => Promise.resolve([task("AI-1", "fix")])) };
     const prWaits = {
@@ -165,8 +193,38 @@ describe("InFlightViewReader", () => {
     ]);
     expect(v.queue[1]?.reason).toMatch(/^Blocked by AI-1: Show it/);
     expect(v.idle).toBeTruthy();
-    // The Ready tickets' agent tasks are read, so the build-run cap is checked.
-    expect(runStore.listForTicket).toHaveBeenCalledTimes(2);
+    // The Ready and in-review tickets' agent tasks are read, so the caps are checked.
+    expect(runStore.listForTicket).toHaveBeenCalledTimes(3);
+  });
+
+  it("GivenThePrsWaitingCapReached_WhenRead_ThenNothingStartsAndTheIdleLineSaysWhy", async () => {
+    const reviews = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT }, (_, i) =>
+      ticket(100 + i, { stage: "ready_for_review" }),
+    );
+    const built = (id: string): Run[] => [
+      {
+        ...buildRun(
+          {
+            projectId: "ai",
+            ticketId: id,
+            step: "build",
+            route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+            tier: null,
+          },
+          `b-${id}`,
+          NOW,
+        ),
+        status: "succeeded",
+        links: { pullRequest: `https://github.com/a/b/pull/${id.slice(1)}` },
+      },
+    ];
+    const { view } = reader([...reviews, ticket(2)], {
+      runsOf: (id) => (id === "t2" ? [] : built(id)),
+    });
+    const v = await view.read("ai");
+
+    expect(v.queue.map((q) => `${q.ticketKey} ${q.status}`)).toEqual(["AI-2 next"]);
+    expect(v.idle).toMatch(/PRs wait for Andy/);
   });
 
   it("GivenAnUnknownProject_WhenRead_ThenNotFound", async () => {

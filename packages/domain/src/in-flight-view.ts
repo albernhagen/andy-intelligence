@@ -24,10 +24,10 @@ import { ProjectTickets } from "./ticket-snapshots";
  * over Ready (`nextUp`, AI-385). Reads only; starts nothing.
  */
 
-/** The words for an agent task working on a PR, by step. */
-const PR_TASK_WORDS: Partial<Record<Run["step"], string>> = {
-  fix: "fix running",
-  sync: "updating from main",
+/** The words for an agent task working on a PR, by step and status. */
+const PR_TASK_WORDS: Partial<Record<Run["step"], Record<InFlightRun["status"], string>>> = {
+  fix: { running: "fix running", queued: "fix queued" },
+  sync: { running: "updating from main", queued: "update from main queued" },
 };
 
 /**
@@ -41,8 +41,8 @@ export function inFlightPrs(
 ): InFlightPr[] {
   return waits.map((w) => {
     const run = tasks.find((t) => t.ticketKey === w.ticketKey && PR_TASK_WORDS[t.step]);
-    const words = run ? PR_TASK_WORDS[run.step] : undefined;
-    const task = run ? { runId: run.runId, step: run.step } : null;
+    const words = run ? PR_TASK_WORDS[run.step]?.[run.status] : undefined;
+    const task = run ? { runId: run.runId, step: run.step, status: run.status } : null;
     // A fix says what it fixes when the PR's wait names it (checks failed, a review finding).
     const fixing =
       run?.step === "fix" && (w.kind === "checks_failed" || w.kind === "review_finding")
@@ -94,8 +94,9 @@ export class InFlightViewReader {
   }
 
   /**
-   * Auto-build's dry run over Ready (the digest handover's): the first `DIGEST_NEXT_UP_MAX` Ready
-   * tickets' agent tasks are read so the build-run cap is checked, and each milestone once.
+   * Auto-build's dry run over Ready (the digest handover's): the agent tasks of the first
+   * `DIGEST_NEXT_UP_MAX` Ready tickets (the build-run cap) and of the in-review ones (the
+   * PRs-waiting cap) are read, and each milestone once.
    */
   private async queue(
     project: Project,
@@ -110,6 +111,8 @@ export class InFlightViewReader {
       return { queue: [], queueTruncated: ready.length > 0, idle: null };
     }
     const first = ready.slice(0, DIGEST_NEXT_UP_MAX);
+    // The PRs-waiting cap counts in-review tickets whose build opened a PR, so read theirs too.
+    const inReview = tickets.filter((t) => t.stage === "ready_for_review" && !t.archived);
     const holds = new MilestoneHolds(
       this.milestones,
       project.id,
@@ -122,7 +125,7 @@ export class InFlightViewReader {
           ? this.tracker.listQuestions({ projectId: project.id, status: "open" })
           : Promise.resolve([]),
         Promise.all(
-          first.map(
+          [...first, ...inReview].map(
             async (t) => [t.id, await this.runStore.listForTicket(project.id, t.id)] as const,
           ),
         ),

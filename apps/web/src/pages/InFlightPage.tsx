@@ -137,7 +137,8 @@ const QUEUE_WORDS = { starts_now: "Starts now", next: "Next", skipped: "Skipped"
 
 /** One in-review PR: its number and state, and what to open for it. */
 function PrRow({ projectId, pr }: { projectId: string; pr: InFlightPr }) {
-  const variant = pr.task ? "running" : (PR_WAIT_VARIANT[pr.kind] ?? "default");
+  const variant =
+    pr.task?.status === "running" ? "running" : (PR_WAIT_VARIANT[pr.kind] ?? "default");
   return (
     <Row ticket={{ key: pr.ticketKey, title: pr.ticketTitle }} projectId={projectId}>
       <PrLink url={pr.prUrl} number={pr.prNumber} />

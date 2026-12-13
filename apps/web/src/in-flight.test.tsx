@@ -115,4 +115,64 @@ describe("in-flight view", () => {
       expect(hrefs).toContain("/p/ai/board/in-flight");
     }, PAGE_LOAD);
   });
+
+  it("GivenAnInReviewPrWithAFixRunning_WhenBoardInFlightOpens_ThenItsRowLinksThePrTicketAndFix", async () => {
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    const t = await harness.service.create("ai", { title: "Lanes" }, "andy");
+    await harness.tracker.updateTicket(
+      "ai",
+      t.id,
+      { stage: { to: "ready_for_review", forced: true, reason: null } },
+      "andy",
+    );
+    const url = "https://github.com/a/b/pull/70";
+    await harness.tracker.linkPullRequest("ai", t.id, { number: 70, url, state: "open" }, "system");
+    const route = {
+      harness: "claude-code" as const,
+      provider: "claude-sub" as const,
+      model: "opus",
+    };
+    const build = await harness.runs.create({
+      projectId: "ai",
+      ticketId: t.id,
+      step: "build",
+      route,
+      tier: null,
+      deadline: null,
+      prompt: null,
+      maxTurns: null,
+    });
+    await harness.runs.update(
+      build.id,
+      {
+        status: "succeeded",
+        links: { pullRequest: url },
+        mergeVerdict: "wait",
+        verdictReasons: ["gate_not_clean"],
+        gateReasons: ["checks_failed"],
+      },
+      ["queued"],
+    );
+    const fix = await harness.runs.create({
+      projectId: "ai",
+      ticketId: t.id,
+      step: "fix",
+      route,
+      tier: null,
+      deadline: null,
+      prompt: null,
+      maxTurns: null,
+    });
+    await harness.runs.update(fix.id, { status: "running" }, ["queued"]);
+
+    await harness.router.navigate({ to: "/p/ai/board/in-flight" });
+    const prs = await screen.findByRole("region", { name: "Pull requests" }, PAGE_LOAD);
+    expect(await within(prs).findByText("fix running (checks failed)")).toBeTruthy();
+    expect(within(prs).getByRole("link", { name: "PR #70" }).getAttribute("href")).toBe(url);
+    expect(within(prs).getByRole("link", { name: new RegExp(`${t.key}.*Lanes`) })).toBeTruthy();
+    expect(within(prs).getByRole("link", { name: "Open task" }).getAttribute("href")).toBe(
+      `/p/ai/runs/${fix.id}`,
+    );
+  });
 });
