@@ -6,6 +6,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
+import type * as MergeVerdict from "./merge-verdict";
 import { AUTOPILOT_ACTOR } from "./permissions";
 import {
   DOCS_PR_CHECK_MS,
@@ -16,6 +17,19 @@ import {
 import { SECTION_MAP_PATH, SectionService } from "./sections";
 
 /** AI-740: section edits held as pending changes and sent as one docs PR. */
+
+// ADR-0296 left no docs/ file among the kept paths; this stand-in keeps the PR's kept-file wiring tested.
+const STAND_IN_KEPT = "docs/runbooks/coordinating-sessions.md";
+vi.mock("./merge-verdict", async (importOriginal) => {
+  const real = await importOriginal<typeof MergeVerdict>();
+  return {
+    ...real,
+    keptFiles: (files: Parameters<typeof real.keptFiles>[0]) => [
+      ...real.keptFiles(files),
+      ...files.filter((f) => f.path === STAND_IN_KEPT).map((f) => f.path),
+    ],
+  };
+});
 
 const REPO = "albernhagen/trail-log";
 const OWNER = "user:andy-uid";

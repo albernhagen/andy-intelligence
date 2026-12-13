@@ -1,0 +1,32 @@
+---
+title: On Autopilot, only core protected paths hold an agent's PR for Andy; kept paths drop the merge rule's documents, evals and interactive procedures
+status: proposed (Andy chose this on 2026-12-13 in AI-836; accepted when he merges its PR)
+date: 2026-12-13
+amends: 0050 (the gate's protected paths depend on Autopilot), 0124 and 0224 (the kept paths)
+---
+
+# 0296 — On Autopilot, only core protected paths hold an agent's PR for Andy
+
+AI-836. Of the last 50 PRs merged to `main` (Dec 4 to 13), 40 touched a path in the gate's protected list (`PROTECTED_GLOBS` plus `TOOLING_GLOBS`, `packages/domain/src/gate.ts`), so an agent-built PR with that change waits for Andy's merge. The top hits were files our own rules ask for in most PRs: ADRs (28), security docs (27), contracts (26) and MCP tools (23), then `platform/**` (14), `apps/api/src/github/**` (13) and `scripts/**` (12). The kept paths (`KEPT_PATHS`, Andy merges in every mode) held 17 of 50, 8 of them for `.github/workflows/claude-executor.yml`.
+
+Andy (Dec 13): on Autopilot, run it mostly automatically, except where a change is very impactful or risky; off Autopilot, keep the stricter list.
+
+## Decision
+
+- **Two lists.** `PROTECTED_GLOBS` is the core list, protected at every level: CI and workflows, CODEOWNERS, infra, the executor's sandbox profile and the scripts that hold credentials or push (`executor-profile*`, `executor-sandbox*`, `executor-credential*`, `executor-publish*`), review scripts, the judging and write-step procedures, the baseline's settings engine and lists, agent rules and agent config, data rules, the executor's result schema, the code host (`packages/github/**`), the API's webhook, token and MCP sign-in files and `tools-merge.ts`, the gate, merge and dispatch-cap code, auth, payment and migration code, and the tooling globs. `PROTECTED_UNLESS_AUTOPILOT_GLOBS` adds the rest of today's list: `platform/**`, `scripts/**`, `docs/security/**`, `docs/architecture/adr/**`, `packages/contracts/**`, `apps/api/src/github/**`, `apps/api/src/app.ts`, `apps/api/src/mcp/**`, the dispatchers, `projects*` and `permission*`.
+- **Which applies.** The gate reads the project's `autopilot` switch. On: core only. Off: both lists, as before. The gate's facts treat a missing value as off (fail closed). CODEOWNERS paths from the base branch apply at every level.
+- **Kept paths** drop, at every level: the ADR 0124 and 0134 documents, `coordinate.md` and `coordinating-sessions.md`, `threat-model.md`, `ship-pr.md`, `verify*` and `platform/evals/**`. Code is the merge rule; those files describe it or serve interactive sessions and post-deploy checks. `KEPT_PATHS`, `.github/CODEOWNERS` and the seed `template/.github/CODEOWNERS` change together (`merge-paths.test.ts`).
+- **Unchanged:** the executor profile's edit denies, the publish step's refusals, `HIGH_RISK_PATHS` (low-risk mode), both review agents, every required check.
+
+## Considered options
+
+| Option (last 50 merges)                                | Agent PRs held on Autopilot | Cost                                                               |
+| ------------------------------------------------------ | --------------------------- | ------------------------------------------------------------------ |
+| A: trim docs, contracts, MCP, platform for every level | 28 of 50                    | Route wiring, permission table and most executor scripts stay held |
+| **B on Autopilot, today's list off it (chosen)**       | about 22 of 50              | Those files rely on tests and both review agents on Autopilot      |
+| Keep as is                                             | 40 of 50                    | About 80% of agent PRs wait for Andy                               |
+
+## Consequences
+
+- Good: most feature PRs (MCP tool, contract field, ADR, risk file) merge on green checks and clean reviews when the project is on Autopilot. Turning Autopilot off brings the old list back at once.
+- Bad: on Autopilot an agent PR can change the API's route wiring, the permission table, contracts, ADRs and security docs without Andy. A wrong permission entry or an unauthenticated route would ship if both reviews miss it. `claude-executor.yml` still holds most kept-path PRs; only a structural split of that workflow would change that. Risk: [R-AI-836](../../security/risks/R-AI-836.md).

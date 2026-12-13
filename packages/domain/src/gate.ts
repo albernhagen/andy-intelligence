@@ -37,18 +37,32 @@ export const TOOLING_GLOBS = [
 ];
 
 /**
- * Paths that always go to Andy, whatever a repo's CODEOWNERS says: CI and the credential-holding
- * scripts, infrastructure, agent rules, the gate itself, and auth, permission, payment and
- * migration code by its usual names.
+ * Paths that always go to Andy, whatever a repo's CODEOWNERS says or its Autopilot (ADR-0296): CI,
+ * the executor sandbox and the scripts that hold credentials or push, the review scripts,
+ * infrastructure, agent rules, data rules, the code host, the API's webhook, token and MCP sign-in
+ * files, the gate and merge rules, and auth, payment and migration code by its usual names.
  */
 export const PROTECTED_GLOBS = [
-  // CI, deploy, infrastructure and the scripts that hold credentials.
+  // CI, deploy, infrastructure and the scripts that hold credentials or push.
   "**/.github/**",
   "**/CODEOWNERS",
-  "platform/**",
-  "scripts/**",
   "infra/**",
   ".terraform-version",
+  "platform/executor/**",
+  "platform/actions/**",
+  "platform/baseline/github/**",
+  "platform/baseline/*.mjs",
+  "platform/baseline/*.json",
+  "platform/procedures/adversarial-review*",
+  "platform/procedures/security-review*",
+  "platform/procedures/build*",
+  "platform/procedures/fix*",
+  "platform/procedures/sync*",
+  "scripts/review-*",
+  "scripts/executor-profile*",
+  "scripts/executor-sandbox*",
+  "scripts/executor-credential*",
+  "scripts/executor-publish*",
   // Config that runs commands on Andy's machine or steers agents.
   ".mcp.json",
   "**/.claude/**",
@@ -58,22 +72,26 @@ export const PROTECTED_GLOBS = [
   "**/AGENTS.md",
   "**/CLAUDE.md",
   "docs/BUILD-PROMPT.md",
-  "docs/security/**",
-  "docs/architecture/adr/**",
   "context-budget.json",
-  // Data rules and the schemas the executor reads.
+  // Data rules and the result schema the executor reads.
   "**/firestore.rules",
   "packages/store/src/index.ts",
-  "packages/contracts/**",
-  // The gate, the dispatchers, the code host and the API's entry points and setters.
-  "apps/api/src/github/**",
-  "apps/api/src/app.ts",
-  "apps/api/src/mcp/**",
+  "packages/contracts/src/entities/executor.ts",
+  // The code host, the API's webhook, token and MCP sign-in files, the gate and merge rules.
   "packages/github/**",
+  "apps/api/src/github/webhooks.ts",
+  "apps/api/src/github/token.ts",
+  "apps/api/src/github/agent-token-sync.ts",
+  "apps/api/src/github/connection.ts",
+  "apps/api/src/mcp/endpoint.ts",
+  "apps/api/src/mcp/index.ts",
+  "apps/api/src/mcp/oauth.ts",
+  "apps/api/src/mcp/tokens.ts",
+  "apps/api/src/mcp/tools-merge.ts",
   "packages/domain/src/gate*",
-  "packages/domain/src/*-dispatch*",
-  "packages/domain/src/projects*",
-  // Auth, permission, payment and migration code by its usual names, as files or directories.
+  "packages/domain/src/merge-*",
+  "packages/domain/src/dispatch-caps*",
+  // Auth, payment and migration code by its usual names, as files or directories.
   "**/auth/**",
   "**/auth.*",
   "**/authn*",
@@ -82,13 +100,32 @@ export const PROTECTED_GLOBS = [
   "**/authz*/**",
   "**/oauth*",
   "**/oauth*/**",
-  "**/permission*",
-  "**/permission*/**",
   "**/payment*",
   "**/payment*/**",
   "**/migration*",
   "**/migration*/**",
   "**/*.sql",
+];
+
+/**
+ * Paths that go to Andy only when the project's Autopilot is off (ADR-0296): the rest of the
+ * platform and its scripts, decision and security docs, contracts, the API's route wiring, GitHub
+ * and MCP code, the dispatchers, project settings and the permission table. On Autopilot these
+ * merge on green checks and both review agents.
+ */
+export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
+  "platform/**",
+  "scripts/**",
+  "docs/security/**",
+  "docs/architecture/adr/**",
+  "packages/contracts/**",
+  "apps/api/src/github/**",
+  "apps/api/src/app.ts",
+  "apps/api/src/mcp/**",
+  "packages/domain/src/*-dispatch*",
+  "packages/domain/src/projects*",
+  "**/permission*",
+  "**/permission*/**",
 ];
 
 /** Where the code host looks for CODEOWNERS. */
@@ -165,10 +202,16 @@ export function codeownersGlobs(text: string): string[] {
 
 /**
  * Changed paths that are protected. A rename counts under both its names, so moving a file out
- * of a protected directory, or into one, can't hide it.
+ * of a protected directory, or into one, can't hide it. Off Autopilot, or unknown, the longer list
+ * applies (ADR-0296).
  */
-export function protectedFiles(files: ChangedFile[], extraGlobs: string[]): string[] {
-  const patterns = [...PROTECTED_GLOBS, ...TOOLING_GLOBS, ...extraGlobs]
+export function protectedFiles(
+  files: ChangedFile[],
+  extraGlobs: string[],
+  autopilot = false,
+): string[] {
+  const strict = autopilot ? [] : PROTECTED_UNLESS_AUTOPILOT_GLOBS;
+  const patterns = [...PROTECTED_GLOBS, ...strict, ...TOOLING_GLOBS, ...extraGlobs]
     .flatMap(expandBraces)
     .map(globToRegExp);
   const paths = files.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
@@ -198,6 +241,8 @@ export interface GateFacts {
   syncPending?: boolean;
   /** The ticket's type: a spike may change only `docs/` (AI-99). */
   ticketType?: TicketType | null;
+  /** The project's Autopilot is on: the shorter protected list applies (ADR-0296). */
+  autopilot?: boolean;
 }
 
 export interface GateDecision {
@@ -277,7 +322,7 @@ export function decideGate(facts: GateFacts): GateDecision {
   if (facts.verification.length === 0 || facts.verification.some((c) => !c.output.trim())) {
     reasons.push("no_verification_output");
   }
-  const hits = protectedFiles(facts.files.items, facts.codeowners);
+  const hits = protectedFiles(facts.files.items, facts.codeowners, facts.autopilot === true);
   if (hits.length > 0) reasons.push("protected_path");
   if (!facts.files.complete) reasons.push("files_incomplete");
   if (facts.draft) reasons.push("draft");
