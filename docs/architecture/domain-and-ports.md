@@ -48,6 +48,6 @@ Contracts live in `packages/contracts` (Zod schemas, TypeScript interfaces; Open
 | `Evaluator` | Suite, Case, Score, per-case result | Agent evals (M1.17: Agent evals v1, ADR-0086) | Claude Code runner (`scripts/evals/evaluator.mjs`) |
 | `Telemetry` | Trace, Span, CostEvent | OTel → Cloud Trace / Cloud Logging | BigQuery sink |
 
-Store and ledger ports (`OAuthGrantStore`, `RunnerStore`, `ConfigChangeStore`, `NightLaunchStore`, `DeploymentStore`, `ProjectVersions`, `RoutingConfigStore`, `SpendLedger`, `SpendCapsStore`, with their related stores): [`ports-stores.md`](ports-stores.md).
+Store and ledger ports (`OAuthGrantStore`, `ConfigChangeStore`, `NightLaunchStore`, `DeploymentStore`, `ProjectVersions`, `RoutingConfigStore`, `SpendLedger`, `SpendCapsStore`, with their related stores): [`ports-stores.md`](ports-stores.md).
 
 **Rule:** freeze the `Executor` contract only after **two real adapters** work; today there is one (Claude Code). Vendor terms map to domain terms (a vendor's session is a `Run`; its activities are run events).
