@@ -93,6 +93,13 @@ const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[]
     trusted: true,
   },
   { cause: "timeout", pattern: TIMEOUT, trusted: true },
+  // GitHub's own API limit (AI-915): it clears by itself, so a restart helps. Before the publish
+  // rule below, which would call "publish job failure ... API rate limit exceeded" the platform's.
+  {
+    cause: "quota",
+    pattern: /API rate limit exceeded|secondary rate limit/i,
+    trusted: true,
+  },
   {
     cause: "executor_limit",
     pattern:
