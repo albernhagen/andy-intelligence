@@ -2,6 +2,7 @@ import { useEffect, useId, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import {
   AUTO_PLAN_LIMITS,
+  EPIC_RUNS_AT_ONCE_DEFAULT,
   LIVE_WEEKLY_REVIEW_TYPES,
   MergeModeChoice,
   type Project,
@@ -292,15 +293,24 @@ function ParallelBuildsSwitch({ project }: { project: Project }) {
   );
 }
 
-/** Runs at once per epic: 1 up to the project's agent tasks at once (AI-846). */
+/**
+ * Runs at once per epic: 1 up to the project's agent tasks at once, plus the default
+ * (always allowed, so a revert to it works under a lower dial) (AI-846).
+ */
 function EpicRunsAtOnce({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
   const id = useId();
+  const dial = project.runsAtOnce;
+  const max = Math.max(dial, EPIC_RUNS_AT_ONCE_DEFAULT);
+  const range =
+    dial >= EPIC_RUNS_AT_ONCE_DEFAULT
+      ? `1 to ${dial}, this project's agent tasks at once`
+      : `1 to ${dial}, this project's agent tasks at once, or the default ${EPIC_RUNS_AT_ONCE_DEFAULT}`;
   return (
     <SettingRow
       label={SETTING_LABELS.epicRunsAtOnce}
       htmlFor={id}
-      description={`Runs one epic may have at once (1 to ${project.runsAtOnce}, this project's agent tasks at once).`}
+      description={`Runs one epic may have at once (${range}).`}
       state={update}
     >
       <Input
@@ -308,7 +318,7 @@ function EpicRunsAtOnce({ project }: { project: Project }) {
         key={project.epicRunsAtOnce}
         type="number"
         min={1}
-        max={project.runsAtOnce}
+        max={max}
         className="w-16 tabular-nums max-sm:h-11 max-sm:text-base"
         defaultValue={project.epicRunsAtOnce}
         disabled={update.isPending}
