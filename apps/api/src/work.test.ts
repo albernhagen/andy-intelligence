@@ -128,6 +128,7 @@ describe("work across projects (AI-198)", () => {
       merges: 0,
       configProposals: 0,
       epicsToBreakDown: 0,
+      sectionProposals: 0,
       blockers: 0,
       // AI-683: per kind of ask; the stale card is in none.
       byGroup: { critical: 0, merge: 0, decide: 1, act: 1, security: 0, failed: 0, platform: 0 },

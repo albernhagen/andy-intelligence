@@ -1,6 +1,7 @@
 import type { EventActor, WorkTracker } from "@andy/contracts";
 import {
   autoPlannedProjectIds,
+  sectionProposalRow,
   NO_DEPENDENCY_ALERTS,
   waitingCounts,
   waitingEpicsToBreakDown,
@@ -77,6 +78,11 @@ export async function readWaiting(
     src.tracker ? src.tracker.listProjects() : [],
     src.systemReviewAlerts ? src.systemReviewAlerts.read(canRead) : [],
   ]);
+  // AI-778: one row per readable project with weekly-review section proposals.
+  const readableProjects = await Promise.all(projects.map((p) => canRead(p.id)));
+  const sectionProposals = projects
+    .filter((p, i) => readableProjects[i] && (!projectId || p.id === projectId))
+    .flatMap((p) => sectionProposalRow(p) ?? []);
   // AI-591: review rows, kept to the one project when the count is scoped.
   const systemReviewAlerts = allReviewAlerts.filter((a) => !projectId || a.projectId === projectId);
   // A global proposal (no project) is the owner's, as `list_config_changes` lists it.
@@ -103,6 +109,7 @@ export async function readWaiting(
     configProposals,
     epicsToBreakDown,
     blockers: criticalBlockers,
+    sectionProposals,
   });
   return {
     inbox,
@@ -115,6 +122,7 @@ export async function readWaiting(
     configProposals,
     epicsToBreakDown,
     criticalBlockers,
+    sectionProposals,
     counts,
   };
 }

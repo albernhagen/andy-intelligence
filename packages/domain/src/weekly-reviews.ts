@@ -18,6 +18,7 @@ import {
   type Project,
   type Run,
   type RunStore,
+  type SectionId,
   type SystemReviewRun,
   type SystemReviewSource,
   type SystemReviewStore,
@@ -29,6 +30,7 @@ import {
 import { DomainError } from "./errors";
 import { milestoneDone, milestoneEpics } from "./milestones";
 import { requireCan } from "./permissions";
+import { SECTIONS } from "./sections";
 
 /**
  * Weekly system reviews (AI-588, ADR-0221): every enabled project gets one read-only review agent
@@ -309,6 +311,10 @@ export class WeeklyReviewService {
       queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
       now: () => Date;
       kinds?: Readonly<Record<WeeklyReviewType, WeeklyReviewKind>>;
+      /** AI-778: stores a finding's proposed section edit as a pending change; null: none stored. */
+      sections?: {
+        propose(projectId: string, sectionId: SectionId, markdown: string): Promise<boolean>;
+      } | null;
       /** Test seam: the types that run (default LIVE_WEEKLY_REVIEW_TYPES). */
       live?: readonly WeeklyReviewType[];
     },
@@ -553,6 +559,36 @@ export class WeeklyReviewService {
   }
 
   /**
+   * AI-778: each finding that names a section of the review's own page (architecture review:
+   * architecture sections; product review: product ones) with a proposed edit becomes a pending
+   * change on it. Worst findings first, one per section, so the worst finding's text wins. Review
+   * text is untrusted data: capped by the contract, stored only as a pending change Andy must
+   * send. Never throws. Returns how many were stored.
+   */
+  private async proposeEdits(
+    projectId: string,
+    type: WeeklyReviewType,
+    output: WeeklyReviewOutput,
+  ): Promise<number> {
+    const sections = this.deps.sections;
+    if (!sections || output.notApplicable) return 0;
+    const seen = new Set<SectionId>();
+    let stored = 0;
+    for (const f of worstFirst(output.findings)) {
+      const { section, proposedEdit } = f;
+      if (!section || !proposedEdit || seen.has(section) || SECTIONS[section].page !== type)
+        continue;
+      seen.add(section);
+      try {
+        if (await sections.propose(projectId, section, proposedEdit)) stored++;
+      } catch (err) {
+        log("WARNING", "section proposal failed", { projectId, section, error: errorText(err) });
+      }
+    }
+    return stored;
+  }
+
+  /**
    * A weekly review task's result: checked against the contract and stored as the run of the week
    * it lands in, so a task that crosses Monday 00:00 UTC counts for the new week and the pass
    * doesn't start a second one hours later. A rejected result fails the run; nothing is recorded.
@@ -579,7 +615,9 @@ export class WeeklyReviewService {
         at,
       }),
     );
+    const proposed = await this.proposeEdits(run.projectId, type, checked.data);
     log("INFO", "weekly review recorded", {
+      proposedEdits: proposed,
       projectId: run.projectId,
       type,
       runId: run.id,

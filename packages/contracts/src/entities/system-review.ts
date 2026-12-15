@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Id, Timestamp, type RunStep } from "./common";
 import { MilestoneId } from "./milestone";
 import { ReviewFindingSeverity } from "./review-finding";
+import { SECTION_EDIT_MAX_CHARS, SectionId } from "./sections";
 
 /**
  * System review record (AI-583, ADR-0218): every review of a project's state (architecture,
@@ -281,6 +282,13 @@ export const WeeklyReviewOutput = z.object({
         title: capped(L.title),
         severity: ReviewFindingSeverity,
         evidence: z.string().max(L.evidence),
+        /**
+         * AI-778: a stale-docs or scope-drift finding names the section it is about and the
+         * section's whole corrected markdown; used only when both are given. Stored as a pending change, not
+         * on the run. Capped like any section edit.
+         */
+        section: SectionId.nullable().optional(),
+        proposedEdit: z.string().trim().min(1).max(SECTION_EDIT_MAX_CHARS).nullable().optional(),
       }),
     )
     .max(WEEKLY_REVIEW_FINDINGS_MAX),

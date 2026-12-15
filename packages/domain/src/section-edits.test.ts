@@ -13,6 +13,7 @@ import {
   DOCS_PR_MAX_CHARS,
   SectionEditService,
   renderDocsFile,
+  sectionProposalRow,
 } from "./section-edits";
 import { SECTION_MAP_PATH, SectionService } from "./sections";
 
@@ -368,5 +369,56 @@ describe("SectionEditService", () => {
     const last = t.host.docsCommits.at(-1)!.commit.files;
     expect(last.map((f) => f.path)).toEqual(["docs/product/brief.md"]);
     expect(last[0]!.content).not.toContain("Hikers and runners.");
+  });
+
+  describe("review proposals (AI-778)", () => {
+    it("GivenAProposal_WhenStored_ThenItIsPendingFromReviewAndOneInboxRow", async () => {
+      const t = await setup();
+      expect(await t.edits.propose("trl", "product.users", "Hikers, runners.")).toBe(true);
+      const project = await t.project();
+      expect(project.pendingSectionChanges).toMatchObject([
+        { sectionId: "product.users", source: "review", markdown: "Hikers, runners." },
+      ]);
+      await t.edits.propose("trl", "product.goals", "Log every trail.");
+      expect(sectionProposalRow(await t.project())).toMatchObject({
+        projectId: "trl",
+        sections: ["product.users", "product.goals"],
+      });
+    });
+
+    it("GivenAnOwnersPendingEdit_WhenAProposalComes_ThenTheOwnersTextStays", async () => {
+      const t = await setup();
+      await t.edits.edit("trl", "product.users", "Mine.", OWNER);
+      expect(await t.edits.propose("trl", "product.users", "Theirs.")).toBe(false);
+      expect((await t.project()).pendingSectionChanges[0]).toMatchObject({
+        markdown: "Mine.",
+        source: "owner",
+      });
+    });
+
+    it("GivenAnOpenDocsPr_WhenAProposalComes_ThenItWaits", async () => {
+      const t = await setup();
+      await t.edits.edit("trl", "product.users", "Mine.", OWNER);
+      const sent = await t.edits.send("trl", OWNER);
+      if (sent.status !== "opened") throw new Error(sent.status);
+      t.setPr(sent.pullRequest.number, "open");
+      expect(await t.edits.propose("trl", "product.goals", "Theirs.")).toBe(false);
+    });
+
+    it("GivenTextOverTheCapOrAFolderSection_WhenProposed_ThenRefused", async () => {
+      const t = await setup();
+      expect(
+        await t.edits.propose("trl", "product.users", "x".repeat(SECTION_EDIT_MAX_CHARS + 1)),
+      ).toBe(false);
+      expect(await t.edits.propose("trl", "architecture.decisions", "Text")).toBe(false);
+      expect((await t.project()).pendingSectionChanges).toEqual([]);
+    });
+
+    it("GivenAReviewProposal_WhenOwnerDiscardsIt_ThenItIsGone", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Text");
+      await t.edits.discard("trl", "product.users", OWNER);
+      expect(sectionProposalRow(await t.project())).toBeNull();
+    });
   });
 });

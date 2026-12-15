@@ -3,6 +3,7 @@ import {
   InMemoryWorkTracker,
   SectionMapFile,
   SectionPath,
+  type SectionId,
 } from "@andy/contracts";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
@@ -17,6 +18,7 @@ import {
   resolveLayout,
   sectionsOf,
   sliceHeading,
+  staleSections,
 } from "./sections";
 import { KEPT_PATHS } from "./merge-paths";
 import { globToRegExp } from "./gate";
@@ -302,5 +304,32 @@ describe("SectionService.read", () => {
   it("GivenAnUnknownProject_WhenRead_ThenNotFound", async () => {
     const t = await setup();
     await expect(t.service.read("nope", "product", "user:andy-uid")).rejects.toThrow("not found");
+  });
+});
+
+describe("staleSections (AI-778)", () => {
+  const now = new Date("2026-12-14T00:00:00.000Z");
+  const view = (id: SectionId, at: string | null, over = {}) => ({
+    id,
+    state: "present" as const,
+    kind: "file" as const,
+    lastConfirmed: at ? { at, by: { kind: "owner" as const } } : null,
+    ...over,
+  });
+  it("GivenMixedSections_WhenListed_ThenOnlyUnconfirmedOrOlderThan30DaysOldestFirst", () => {
+    const out = staleSections(
+      [
+        view("product.users", "2026-12-10T00:00:00.000Z"),
+        view("product.goals", "2026-11-01T00:00:00.000Z"),
+        view("product.glossary", null),
+        view("product.features", null, { state: "missing" }),
+        view("architecture.decisions", null, { kind: "folder" }),
+      ],
+      now,
+    );
+    expect(out).toEqual([
+      { id: "product.glossary", confirmedAt: null },
+      { id: "product.goals", confirmedAt: "2026-11-01T00:00:00.000Z" },
+    ]);
   });
 });

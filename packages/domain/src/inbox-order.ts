@@ -55,6 +55,8 @@ export interface WaitingParts {
   configProposals?: Waiting;
   epicsToBreakDown?: Waiting;
   blockers?: Waiting;
+  /** AI-778: one row per project with weekly-review section proposals waiting. */
+  sectionProposals?: Waiting;
 }
 
 /**
@@ -106,6 +108,7 @@ export function waitingCounts(
   const epicsToBreakDown = parts.epicsToBreakDown ?? [];
   const reviews = parts.reviews ?? [];
   const blockers = parts.blockers ?? [];
+  const sectionProposals = parts.sectionProposals ?? [];
   const rest = [
     ...blockers,
     ...decisions,
@@ -114,6 +117,7 @@ export function waitingCounts(
     ...merges,
     ...configProposals,
     ...epicsToBreakDown,
+    ...sectionProposals,
   ];
   for (const r of rest) if (r.projectId !== null) add(r.projectId);
   for (const r of merges) {
@@ -121,7 +125,7 @@ export function waitingCounts(
     addTo(r.projectId, halts ? "critical" : "merge");
   }
   for (const r of blockers) addTo(r.projectId, "critical");
-  for (const r of [...decisions, ...configProposals, ...epicsToBreakDown])
+  for (const r of [...decisions, ...configProposals, ...epicsToBreakDown, ...sectionProposals])
     addTo(r.projectId, "decide");
   for (const r of [...alerts, ...reviews]) addTo(r.projectId, "security");
   return {
@@ -135,6 +139,7 @@ export function waitingCounts(
     configProposals: configProposals.length,
     epicsToBreakDown: epicsToBreakDown.length,
     blockers: blockers.length,
+    sectionProposals: sectionProposals.length,
     byGroup,
     byProject,
     byProjectGroup,

@@ -9,6 +9,7 @@ import {
   type Project,
   type Repo,
   type SectionChangeSource,
+  type SectionProposalRow,
   type SectionChanges,
   type SectionId,
   type SectionSendResult,
@@ -43,6 +44,18 @@ const HOUR_MS = 60 * 60_000;
 export const DOCS_PR_CHECK_MS = 60_000;
 /** Projects whose last check is remembered per instance; past it the memory starts over. */
 const CHECKED_MAX = 200;
+
+/** AI-778: the project's weekly-review proposals as one inbox row; null when it has none. */
+export function sectionProposalRow(
+  project: Pick<Project, "id" | "key" | "name" | "pendingSectionChanges">,
+): SectionProposalRow | null {
+  const sections = project.pendingSectionChanges
+    .filter((c) => c.source === "review")
+    .map((c) => c.sectionId);
+  return sections.length === 0
+    ? null
+    : { projectId: project.id, projectKey: project.key, projectName: project.name, sections };
+}
 
 /** `vision-and-goals` → "Vision and goals": a heading whose GitHub anchor is `anchor` again. */
 export function headingTitle(anchor: string): string {
@@ -198,6 +211,54 @@ export class SectionEditService {
       await this.tracker.updateProject(projectId, { pendingSectionChanges: changes });
       return { changes, pullRequest };
     });
+  }
+
+  /**
+   * A weekly review's proposed fix for a drifted section (AI-778): stored as a pending change with
+   * source `review`, for Andy to read, edit, discard or send. Written by the system, so no actor
+   * check; the same caps as an owner's edit. Never replaces a change Andy or a chat already
+   * saved, and waits while a docs PR is open (the PR holds only text Andy sent). Returns whether
+   * it was stored; a refusal or failure is logged and never thrown, so a review run still lands.
+   */
+  async propose(projectId: string, sectionId: SectionId, markdown: string): Promise<boolean> {
+    const text = markdown.trim();
+    if (!text || text.length > SECTION_EDIT_MAX_CHARS) return false;
+    try {
+      return await this.exclusive(projectId, async () => {
+        const project = await this.reconcile(projectId, true);
+        if (project.docsPullRequest) return false;
+        const mine = project.pendingSectionChanges.find((c) => c.sectionId === sectionId);
+        if (mine && mine.source !== "review") return false;
+        const repo = await this.repoOf(project);
+        const layout = resolveLayout(
+          await this.host().readFile(repo.fullName, SECTION_MAP_PATH, repo.defaultBranch),
+        );
+        const path = layout.paths[sectionId];
+        const parts = pathParts(path);
+        if (parts.kind === "folder" || !DocsFilePath.safeParse(parts.file).success) return false;
+        const change: PendingSectionChange = {
+          sectionId,
+          path,
+          markdown: text,
+          source: "review",
+          at: this.now().toISOString(),
+        };
+        const changes = [
+          ...project.pendingSectionChanges.filter((c) => c.sectionId !== sectionId),
+          change,
+        ];
+        if (changes.reduce((n, c) => n + c.markdown.length, 0) > DOCS_PR_MAX_CHARS) return false;
+        await this.tracker.updateProject(projectId, { pendingSectionChanges: changes });
+        return true;
+      });
+    } catch (err) {
+      log("WARNING", "section proposal not stored", {
+        projectId,
+        sectionId,
+        error: errorText(err),
+      });
+      return false;
+    }
   }
 
   /**

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type {
+  SectionProposalRow,
   CriticalBlocker,
   DependencyAlert,
   Question,
@@ -112,6 +113,8 @@ const data = {
   systemReviewAlerts: [reviewAlert("ai"), reviewAlert("ops")],
   // AI-901: none here; a test adds them.
   criticalBlockers: [] as CriticalBlocker[],
+  // AI-778: none here; a test adds a row.
+  sectionProposals: [] as SectionProposalRow[],
 };
 
 /** AI-549: the `?item=` a board card's link sets; a test sets it. */
@@ -323,6 +326,24 @@ describe("InboxPage", () => {
     // The other merge stays under Ready to merge.
     const merging = screen.getByRole("region", { name: "Ready to merge" });
     expect(within(merging).getByRole("button", { name: "AI-9: AI-9 title" })).toBeTruthy();
+  });
+
+  it("GivenWeeklyReviewProposals_WhenRendered_ThenOneRowForThisProjectOnly", () => {
+    const row = (projectId: string): SectionProposalRow => ({
+      projectId,
+      projectKey: projectId.toUpperCase(),
+      projectName: projectId,
+      sections: ["product.users", "product.goals"],
+    });
+    data.sectionProposals = [row("ai"), row("ops")];
+    try {
+      render(<InboxPage />);
+    } finally {
+      data.sectionProposals = [];
+    }
+    const region = screen.getByRole("region", { name: "Proposed doc fixes" });
+    expect(within(region).getAllByRole("listitem")).toHaveLength(1);
+    expect(region.textContent).toContain("2 proposed doc fixes");
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenRendered_ThenThisProjectsIsListedWithWhyAndItsNote", () => {

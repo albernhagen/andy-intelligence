@@ -69,7 +69,8 @@ describe("readWaiting (AI-539)", () => {
 
   it("GivenAutoPlanOnAndNotHeld_WhenRead_ThenItsEpicsToBreakDownAreNotCounted", async () => {
     const tracker = {
-      listProjects: () => Promise.resolve([{ id: "medi", autoPlan: true }]),
+      listProjects: () =>
+        Promise.resolve([{ id: "medi", autoPlan: true, pendingSectionChanges: [] }]),
     } as unknown as WaitingSources["tracker"];
     const { counts } = await readWaiting({ ...sources(), tracker }, "user:u", () =>
       Promise.resolve(true),

@@ -522,6 +522,8 @@ export function createServices(raw: AppDeps): Services {
         milestones: deps.milestones ?? null,
         queue: deps.watchdog?.queue ?? null,
         now,
+        // AI-778: findings that name a drifted section propose its fix as a pending change.
+        sections: { propose: (p, id, md) => sectionEdits.propose(p, id, md) },
         // AI-590: product reads the merged brief (the brief service is built below), the
         // milestones and the week's release notes.
         kinds: {
