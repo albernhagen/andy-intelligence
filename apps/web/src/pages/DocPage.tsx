@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import {
   SECTION_EDIT_MAX_CHARS,
   type DocsPullRequest,
@@ -170,10 +170,16 @@ function ChangesBar({
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <p>{DOC_COPY.notSent(pending)}</p>
+          {/* AI-774: Send stays the bar's one filled button. */}
+          <Button asChild type="button" size="sm" variant="outline" className="ml-auto h-11 sm:h-8">
+            <Link to="/p/$projectId/plan" params={{ projectId }}>
+              Plan this change
+            </Link>
+          </Button>
           <Button
             type="button"
             size="sm"
-            className="ml-auto h-11 sm:h-8"
+            className="h-11 sm:h-8"
             disabled={send.isPending}
             onClick={() => send.mutate()}
           >

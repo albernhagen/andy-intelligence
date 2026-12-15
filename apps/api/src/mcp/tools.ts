@@ -17,6 +17,7 @@ import {
   type ProjectPlanService,
   type AutoPlan,
   type EpicBreakdownService,
+  type PlanChangeService,
   type SystemReviewAlertsReader,
   type SystemReviewsPage,
   type WeeklyReviewService,
@@ -63,6 +64,7 @@ import type { PlanQuestions } from "../plan-questions";
 import type { IdeateChatService } from "../ideate-chat-service";
 import type { MilestoneInterviewService } from "../milestone-interview-service";
 import type { EpicDraftService } from "../epic-draft-service";
+import type { PlanChangeDraftService } from "../plan-change-draft-service";
 import type { RefineChatService } from "../refine-chat-service";
 import type { SpendSettingsService } from "../spend";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -133,6 +135,10 @@ export interface ToolDeps {
   breakdowns?: EpicBreakdownService | null;
   /** Direct epic drafting (AI-527); absent or null: breakdown drafts start agent tasks. */
   epicDrafts?: EpicDraftService | null;
+  /** Plan this change (AI-774); absent or null: no plan change tools, none in `list_needs_me`. */
+  planChanges?: PlanChangeService | null;
+  /** Its direct drafting turn (AI-774); null with `planChanges`. */
+  planChangeDrafts?: PlanChangeDraftService | null;
   /** Auto-plan (AI-546): `run_auto_plan`; absent or null: no such tool. */
   autoPlan?: AutoPlan | null;
   /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */

@@ -1,0 +1,23 @@
+# Plan this change
+
+The one step between Andy's edits to Product and Architecture (AI-740) and work (AI-774, ADR-0311). Design: `docs/spikes/AI-765.md`, "Plan this change".
+
+**Draft.** With edits waiting, **Plan this change** opens `/p/<project>/plan` and runs one direct model turn (the chat gateway's planning step, about a minute). It reads the pending edits, the milestones, open epics and tickets, and returns one plan change: milestones to **Add**, **Change** or **Drop**, the new epics under them, the first epic's tickets, and questions (required or optional, each with a recommendation). A small edit can come back as tickets under an existing epic and no milestone; an edit with nothing to build comes back as the docs PR alone. Later epics' tickets are drafted by auto-plan when each epic comes up.
+
+**Decide.** Answer the questions; **Approve plan change** stays off until every required one is answered. **Send back** with a note redrafts from the note, the last draft and the answers. **Discard** drops the plan change and keeps the edits. Editing a section after the draft marks it out of date: approval is refused until it is redrafted.
+
+**Approve** does this, once: sends the edits as the one docs PR, adds (approved), changes or parks the milestones, creates the epics on them and the first epic's tickets, then sends each ticket on: **Ready** when it meets the Ready checklist, else **Up next**. Approving again after a failure resumes where it stopped. The page then shows the receipt.
+
+**Failure.** A failed or cut-off turn is kept with its reason; the page says "Drafting stopped" with **Try again**, and the edits stay.
+
+**Autopilot** never approves a plan change, at any Autonomy level (the design's rule; it changes the goal).
+
+**Needs-you.** One inbox row per project while a plan change waits for Andy or its drafting stopped.
+
+**How to use:** on Product or Architecture, with edits waiting, press **Plan this change** (or open `/p/<project>/plan`); over MCP, `plan_this_change` then `read_plan_change`.
+
+**MCP**, owner only: `read_plan_change`, `plan_this_change`, `answer_plan_change` (by 0-based question index), `approve_plan_change`, `send_back_plan_change` (with a note; redrafts), `discard_plan_change`.
+
+**API**, owner only: `GET` and `DELETE /api/projects/{id}/plan-change`, `POST …/plan-change/draft`, `…/answers`, `…/decision`; `GET /api/plan-changes/waiting`.
+
+**Limits:** 5 milestone changes, 8 new epics each, 15 tickets, 5 questions, 16,000 output tokens per turn. No cap on drafts (ADR-0191): each is Andy's action; the gateway's per-turn caps and one chat turn per project at a time apply.
