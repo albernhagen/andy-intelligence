@@ -20,9 +20,10 @@ export function SectionProposalsWaiting({
     <section aria-label="Proposed doc fixes" className="space-y-1">
       <ul className="space-y-0.5">
         {rows.map((r) => {
-          const page = r.sections.some((s) => SECTIONS[s].page === "product")
-            ? "product"
-            : "architecture";
+          // The first proposal's page gets the main link; a row spanning both pages links to both.
+          const pages = [...new Set(r.sections.map((s) => SECTIONS[s].page))];
+          const page = pages[0];
+          const other = pages.find((p) => p !== page);
           const titles = r.sections.map((s) => SECTIONS[s].title).join(", ");
           return (
             <li key={r.projectId} className="rounded-md px-2 py-1 text-sm">
@@ -37,6 +38,20 @@ export function SectionProposalsWaiting({
               <p className="text-xs text-muted-foreground">
                 The weekly review found {titles} out of date. Read each fix on its page, then
                 discard it or send it as one PR.
+                {other ? (
+                  <>
+                    {" "}
+                    <Link
+                      to={
+                        other === "product" ? "/p/$projectId/product" : "/p/$projectId/architecture"
+                      }
+                      params={{ projectId: r.projectId }}
+                      className="underline-offset-2 hover:underline"
+                    >
+                      Open the {other} page
+                    </Link>
+                  </>
+                ) : null}
               </p>
             </li>
           );

@@ -106,6 +106,27 @@ describe("readWaiting (AI-539)", () => {
     expect(proposals).toHaveBeenCalledWith("ai");
   });
 
+  // AI-778: one row per readable project; a scoped count keeps only its own project.
+  it("GivenReviewProposalsInTwoProjects_WhenRead_ThenUnreadableAndOutOfScopeOnesAreLeftOut", async () => {
+    const project = (id: string) => ({
+      id,
+      key: id.toUpperCase(),
+      name: id,
+      pendingSectionChanges: [{ sectionId: "product.users", source: "review" }],
+    });
+    const tracker = {
+      listProjects: () => Promise.resolve([project("ai"), project("secret"), project("ops")]),
+    } as unknown as WaitingSources["tracker"];
+    const src = { ...sources(), tracker };
+    const canRead = (id: string) => Promise.resolve(id !== "secret");
+    const all = await readWaiting(src, "user:u", canRead);
+    expect(all.sectionProposals.map((r) => r.projectId)).toEqual(["ai", "ops"]);
+    expect(all.counts.sectionProposals).toBe(2);
+    const scoped = await readWaiting(src, "user:u", canRead, { projectId: "ops" });
+    expect(scoped.sectionProposals.map((r) => r.projectId)).toEqual(["ops"]);
+    expect(scoped.counts.sectionProposals).toBe(1);
+  });
+
   it("GivenOnlyTheTicketService_WhenRead_ThenOnlyTicketsCount", async () => {
     const { service } = sources();
     const { counts } = await readWaiting({ service }, "user:u", () => Promise.resolve(true));
