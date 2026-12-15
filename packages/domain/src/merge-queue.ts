@@ -12,6 +12,7 @@ import {
 import type { MainFixer } from "./main-fixes";
 import { RerunRounds, type MainRerunner } from "./main-reruns";
 import type { MergeVerdict } from "./merge-verdict";
+import { orderQueue, waitsOnBlocker, type QueueTicketFacts } from "./queue-order";
 
 /**
  * Merge queue per repo (AI-110, ADR-0150). Every control-plane merge into a repo's default branch
@@ -139,6 +140,8 @@ export interface QueueOffer {
    * the owner route; an offer with it replaces an entry's earlier approval.
    */
   approval?: { by: "owner"; diff: string };
+  /** AI-851: the PR's ticket facts for the queue's order (blockers first, then board order). */
+  ticket?: QueueTicketFacts;
 }
 
 /** What happened to one PR in an advance. */
@@ -288,14 +291,22 @@ export class MergeQueue {
           !("enqueuedBy" in takeOver) &&
           (!offer.approval ||
             (was.approval === offer.approval.by && was.approvedDiff === offer.approval.diff));
-        if (same) return { next: null, result: "kept" as const };
-        entries[at] = { ...was, headSha: offer.headSha, ...approval, ...takeOver };
-        return { next: { ...q, entries }, result: "kept" as const };
+        const facts = offer.ticket ?? {};
+        const sameFacts =
+          !offer.ticket ||
+          (was.ticketKey === offer.ticket.ticketKey &&
+            was.rank === offer.ticket.rank &&
+            JSON.stringify(was.blockedBy ?? []) === JSON.stringify(offer.ticket.blockedBy));
+        if (same && sameFacts) return { next: null, result: "kept" as const };
+        entries[at] = { ...was, headSha: offer.headSha, ...approval, ...takeOver, ...facts };
+        return { next: { ...q, entries: orderQueue(entries) }, result: "kept" as const };
       }
       if (q.entries.length >= MERGE_QUEUE_MAX_ENTRIES)
         return { next: null, result: "full" as const };
       const entry = this.entryOf(offer);
-      return { next: { ...q, entries: [...q.entries, entry] }, result: "added" as const };
+      // AI-851: blockers first, then board order, then oldest first.
+      const entries = orderQueue([...q.entries, entry]);
+      return { next: { ...q, entries }, result: "added" as const };
     });
     if (added === "full") {
       const reason = `the merge queue of ${key} is full (${MERGE_QUEUE_MAX_ENTRIES} PRs)`;
@@ -440,7 +451,8 @@ export class MergeQueue {
     type Taken =
       { busy: string } | { entry: MergeQueueEntry; takenOver: MergeQueueState["lease"] } | null;
     const taken = await this.write<Taken>(repo, (q) => {
-      const at = q.entries.findIndex(eligible);
+      // AI-851: a PR whose blocker is queued ahead of it waits, even when the blocker is passed over.
+      const at = q.entries.findIndex((e, i) => eligible(e) && !waitsOnBlocker(q.entries, i));
       if (at < 0) return { next: null, result: null };
       const lease = q.lease;
       const live = lease && lease.holder !== holder && Date.parse(lease.until) > now.getTime();
@@ -722,6 +734,7 @@ export class MergeQueue {
       approval: offer.approval?.by ?? null,
       approvedDiff: offer.approval?.diff ?? null,
       lastNote: null,
+      ...(offer.ticket ?? {}),
     };
   }
 
