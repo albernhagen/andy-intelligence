@@ -1,6 +1,6 @@
 import { InMemoryMergeQueueStore, type MergeQueueEntry } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MergeQueue, type QueueJudge, type QueueJudgement } from "./merge-queue";
+import { MAX_HEAD_HOLD_MS, MergeQueue, type QueueJudge, type QueueJudgement } from "./merge-queue";
 
 /** AI-851 through the real queue: `offer` and `advance` use the order, not just the helpers. */
 
@@ -75,7 +75,7 @@ describe("MergeQueue order (AI-851)", () => {
   let store: InMemoryMergeQueueStore;
   let repo: Repo;
   let q: MergeQueue;
-  const clock = new Date("2026-12-14T10:00:00.000Z");
+  let clock = new Date("2026-12-14T10:00:00.000Z");
   const offer = (n: number, blockedBy: string[] = [], rank: string | null = null) =>
     q.offer(REPO, {
       projectId: "ai",
@@ -88,6 +88,7 @@ describe("MergeQueue order (AI-851)", () => {
   const queued = async () => (await store.get(REPO)).entries.map((e) => e.number);
 
   beforeEach(() => {
+    clock = new Date("2026-12-14T10:00:00.000Z");
     store = new InMemoryMergeQueueStore();
     repo = new Repo();
     let holders = 0;
@@ -139,5 +140,32 @@ describe("MergeQueue order (AI-851)", () => {
     await offer(1, [], "0000000900");
     await offer(2, [], "0000000100");
     expect(await queued()).toEqual([2, 1]);
+  });
+
+  it("GivenAJudgedPrMovedBehindALowerRank_WhenItsHoldCapPasses_ThenItIsNotDroppedAsStuck", async () => {
+    repo.add(1, { checks: "pending" });
+    repo.add(2, { checks: "pending" });
+    await offer(1, [], "0000000900");
+    expect((await store.get(REPO)).entries[0]!.judgedSince).not.toBeNull();
+    await offer(2, [], "0000000100");
+    expect((await store.get(REPO)).entries.map((e) => [e.number, e.judgedSince])).toEqual([
+      [2, clock.toISOString()],
+      [1, null],
+    ]);
+    // Past the cap: 2 is stale and dropped; 1 only waited behind it, so it stays and merges.
+    clock = new Date(clock.getTime() + MAX_HEAD_HOLD_MS + 60_000);
+    repo.prs.get(1)!.checks = "green";
+    await q.advance(REPO, [1]);
+    expect(repo.merges).toEqual([1]);
+  });
+
+  it("GivenAJudgedPrWhoseBlockerIsQueuedAhead_WhenItWaits_ThenItsHoldCapRestarts", async () => {
+    repo.add(1, { contains: sha(0) });
+    repo.add(2, { checks: "pending" });
+    await offer(2, ["AI-1"]);
+    await offer(1);
+    const entries = (await store.get(REPO)).entries;
+    expect(entries.map((e) => e.number)).toEqual([1, 2]);
+    expect(entries[1]!.judgedSince).toBeNull();
   });
 });

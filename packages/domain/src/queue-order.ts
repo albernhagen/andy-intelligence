@@ -72,3 +72,14 @@ export function waitsOnBlocker(entries: readonly MergeQueueEntry[], at: number):
     return key !== null && key !== e.ticketKey && blockers.includes(key);
   });
 }
+
+/**
+ * The entries in merge order, for the queue's write: an entry moved back behind another restarts
+ * its hold cap (`judgedSince`), so waiting behind a PR that went ahead never counts as being stuck.
+ */
+export function reorderQueue(entries: readonly MergeQueueEntry[]): MergeQueueEntry[] {
+  const before = new Map(entries.map((e, i) => [e.number, i]));
+  return orderQueue(entries).map((e, i) =>
+    i > (before.get(e.number) ?? i) && e.judgedSince !== null ? { ...e, judgedSince: null } : e,
+  );
+}

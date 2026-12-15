@@ -12,7 +12,7 @@ import {
 import type { MainFixer } from "./main-fixes";
 import { RerunRounds, type MainRerunner } from "./main-reruns";
 import type { MergeVerdict } from "./merge-verdict";
-import { orderQueue, waitsOnBlocker, type QueueTicketFacts } from "./queue-order";
+import { reorderQueue as reorder, waitsOnBlocker, type QueueTicketFacts } from "./queue-order";
 
 /**
  * Merge queue per repo (AI-110, ADR-0150). Every control-plane merge into a repo's default branch
@@ -299,13 +299,13 @@ export class MergeQueue {
             JSON.stringify(was.blockedBy ?? []) === JSON.stringify(offer.ticket.blockedBy));
         if (same && sameFacts) return { next: null, result: "kept" as const };
         entries[at] = { ...was, headSha: offer.headSha, ...approval, ...takeOver, ...facts };
-        return { next: { ...q, entries: orderQueue(entries) }, result: "kept" as const };
+        return { next: { ...q, entries: reorder(entries) }, result: "kept" as const };
       }
       if (q.entries.length >= MERGE_QUEUE_MAX_ENTRIES)
         return { next: null, result: "full" as const };
       const entry = this.entryOf(offer);
       // AI-851: blockers first, then board order, then oldest first.
-      const entries = orderQueue([...q.entries, entry]);
+      const entries = reorder([...q.entries, entry]);
       return { next: { ...q, entries }, result: "added" as const };
     });
     if (added === "full") {
@@ -451,15 +451,19 @@ export class MergeQueue {
     type Taken =
       { busy: string } | { entry: MergeQueueEntry; takenOver: MergeQueueState["lease"] } | null;
     const taken = await this.write<Taken>(repo, (q) => {
-      // AI-851: a PR whose blocker is queued ahead of it waits, even when the blocker is passed over.
-      const at = q.entries.findIndex((e, i) => eligible(e) && !waitsOnBlocker(q.entries, i));
+      // AI-851: a PR whose blocker is queued ahead of it waits, even when the blocker is passed over;
+      // its hold cap restarts, since waiting behind a blocker isn't being stuck.
+      const waiting = q.entries.map((_, i) => waitsOnBlocker(q.entries, i));
+      const at = q.entries.findIndex((e, i) => eligible(e) && !waiting[i]);
       if (at < 0) return { next: null, result: null };
       const lease = q.lease;
       const live = lease && lease.holder !== holder && Date.parse(lease.until) > now.getTime();
       if (live) return { next: null, result: { busy: lease.holder } };
       const found = q.entries[at]!;
       const entry = { ...found, judgedSince: found.judgedSince ?? now.toISOString() };
-      const entries = [...q.entries];
+      const entries = q.entries.map((e, i) =>
+        waiting[i] && e.judgedSince !== null ? { ...e, judgedSince: null } : e,
+      );
       entries[at] = entry;
       const until = new Date(now.getTime() + MERGE_QUEUE_LEASE_MS).toISOString();
       return {
