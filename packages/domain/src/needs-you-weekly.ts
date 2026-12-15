@@ -244,10 +244,16 @@ export function needsYouWeek(input: {
   };
 }
 
-/** The headline: "12 Needs-you rows this week, 15 last week". */
+/**
+ * The headline: "12 Needs-you rows this week, 15 last week". A partial read keeps the newest
+ * changed tickets, so it drops older rows first and last week's total would read low: no
+ * comparison then.
+ */
 export function needsYouWeekHeadline(w: NeedsYouWeek): string {
   const rows = (n: number) => `${n} Needs-you row${n === 1 ? "" : "s"}`;
-  return `${rows(w.thisWeek.total)} this week, ${w.lastWeek.total} last week`;
+  return w.partial
+    ? `${rows(w.thisWeek.total)} this week or more, not compared with last week (partial read)`
+    : `${rows(w.thisWeek.total)} this week, ${w.lastWeek.total} last week`;
 }
 
 /** The counts line, with the switch beside it when off. */
@@ -256,7 +262,7 @@ export function needsYouWeekCounts(w: NeedsYouWeek): string {
   return [
     `Settled by Autopilot ${t.settled}, would be settled ${t.wouldSettle}, needs Andy ${t.needsAndy}.`,
     w.autopilot ? "Autopilot is on." : "Autopilot is off.",
-    w.partial ? `Partial: only the ${NEEDS_YOU_WEEK_TICKET_MAX} latest changed tickets read.` : "",
+    w.partial ? "Partial: only the latest changed tickets read." : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -285,6 +291,21 @@ export function isNeedsYouWeekDay(now: Date, timeZone: string): boolean {
 }
 
 /**
+ * The digest's weekly report source: the report on Mondays in `timeZone` (its end is the digest's
+ * clock), else null.
+ */
+export function needsYouWeekOnMonday(
+  weekly: Pick<NeedsYouWeekly, "report"> | null | undefined,
+  now: () => Date,
+  timeZone: string,
+): (projectId: string) => Promise<NeedsYouWeek | null> {
+  return async (projectId) => {
+    const at = now();
+    return weekly && isNeedsYouWeekDay(at, timeZone) ? weekly.report(projectId, at) : null;
+  };
+}
+
+/**
  * Reads a project's report: its tickets changed in the last 14 days (at most
  * `NEEDS_YOU_WEEK_TICKET_MAX`, newest first), each one's history, and the Autopilot log.
  */
@@ -296,6 +317,7 @@ export class NeedsYouWeekly {
     >,
     private readonly log: Pick<AutopilotLog, "get">,
     private readonly now: () => Date = () => new Date(),
+    private readonly max: number = NEEDS_YOU_WEEK_TICKET_MAX,
   ) {}
 
   /** Project access is the caller's check (MCP `withProjectAccess`; the digest is the owner's).
@@ -308,7 +330,7 @@ export class NeedsYouWeekly {
     const changed = (await this.tracker.listTicketsChangedSince(projectId, since)).sort((a, b) =>
       b.updatedAt.localeCompare(a.updatedAt),
     );
-    const read = changed.slice(0, NEEDS_YOU_WEEK_TICKET_MAX);
+    const read = changed.slice(0, this.max);
     const [histories, state] = await Promise.all([
       Promise.all(read.map((t) => this.tracker.listEvents(projectId, t.id))),
       this.log.get(projectId),

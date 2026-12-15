@@ -13,6 +13,8 @@ import {
   isNeedsYouWeekDay,
   needsYouRaises,
   needsYouWeek,
+  needsYouWeekHeadline,
+  needsYouWeekOnMonday,
   needsYouWeekText,
 } from "./needs-you-weekly";
 
@@ -169,7 +171,62 @@ describe("weekly Needs-you report", () => {
     expect(report.autopilot).toBe(project.autopilot);
     expect(report.thisWeek).toEqual({ total: 1, settled: 0, wouldSettle: 1, needsAndy: 0 });
     expect(report.partial).toBe(false);
-    expect(NEEDS_YOU_WEEK_TICKET_MAX).toBeGreaterThan(0);
+    expect(NEEDS_YOU_WEEK_TICKET_MAX).toBe(100);
+  });
+
+  it("GivenMoreChangedTicketsThanTheCap_WhenReportRead_ThenNewestAreKeptAndNoTrendIsShown", async () => {
+    let clock = new Date(daysAgo(10));
+    const tracker = new InMemoryWorkTracker(() => clock);
+    const project = await tracker.createProject({ name: "Andy", key: "AI", repos: ["o/r"] });
+    // Three flagged tickets: one 10 days ago (last week), then two 2 and 1 days ago.
+    for (const d of [10, 2, 1]) {
+      clock = new Date(daysAgo(d));
+      const t = await tracker.createTicket(project.id, { type: "feature", title: `T${d}` }, "u");
+      await tracker.updateTicket(
+        project.id,
+        t.id,
+        { fields: { needsAttention: true, needsYouReason: system("verify_cap", daysAgo(d)) } },
+        "system",
+      );
+    }
+    const log = new InMemoryAutopilotLog();
+    const capped = await new NeedsYouWeekly(tracker, log, () => NOW, 2).report(project.id);
+    expect(capped.partial).toBe(true);
+    // The two newest tickets are read; the oldest (last week's row) dropped.
+    expect(capped.thisWeek.total).toBe(2);
+    expect(capped.lastWeek.total).toBe(0);
+    expect(needsYouWeekHeadline(capped)).not.toContain("last week,");
+    expect(needsYouWeekHeadline(capped)).toContain("not compared with last week");
+    expect(needsYouWeekText(capped)).toContain("Partial:");
+
+    const full = await new NeedsYouWeekly(tracker, log, () => NOW, 3).report(project.id);
+    expect(full.partial).toBe(false);
+    expect(needsYouWeekHeadline(full)).toBe("2 Needs-you rows this week, 1 last week");
+  });
+
+  it("GivenTheDigestClock_WhenTheWeeklySourceIsRead_ThenOnlyMondayGetsAReportEndingAtThatClock", async () => {
+    const asked: Date[] = [];
+    const weekly = {
+      report: async (projectId: string, at?: Date) => {
+        asked.push(at!);
+        return needsYouWeek({
+          projectId,
+          projectKey: "AI",
+          autopilot: true,
+          raises: [],
+          actions: [],
+          now: at!,
+        });
+      },
+    };
+    const monday = new Date("2026-12-14T15:00:00Z");
+    const tuesday = new Date("2026-12-15T15:00:00Z");
+    expect(await needsYouWeekOnMonday(weekly, () => tuesday, "America/Denver")("ai")).toBeNull();
+    expect(asked).toEqual([]);
+    const report = await needsYouWeekOnMonday(weekly, () => monday, "America/Denver")("ai");
+    expect(report?.to).toBe(monday.toISOString());
+    expect(asked).toEqual([monday]);
+    expect(await needsYouWeekOnMonday(undefined, () => monday, "America/Denver")("ai")).toBeNull();
   });
 
   it("GivenDays_WhenAskedForTheReportDay_ThenOnlyMondayInTheTimeZone", () => {

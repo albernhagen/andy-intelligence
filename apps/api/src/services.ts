@@ -101,7 +101,7 @@ import {
   AdrNumbers,
   BaselineConfigService,
   autopilotDigest,
-  isNeedsYouWeekDay,
+  needsYouWeekOnMonday,
   NeedsYouWeekly,
 } from "@andy/domain";
 import {
@@ -1538,11 +1538,6 @@ function digestSources(s: Services, now: () => Date = s.now): DigestSources {
       return autopilotDigest(projectId, state?.actions ?? [], { from, to });
     },
     // AI-864: each project's weekly Needs-you report, on Mondays (the digest's time zone) only.
-    needsYouWeek: async (projectId) => {
-      const at = now();
-      return s.needsYouWeekly && isNeedsYouWeekDay(at, DIGEST_TIME_ZONE)
-        ? s.needsYouWeekly.report(projectId, at)
-        : null;
-    },
+    needsYouWeek: needsYouWeekOnMonday(s.needsYouWeekly, now, DIGEST_TIME_ZONE),
   };
 }
