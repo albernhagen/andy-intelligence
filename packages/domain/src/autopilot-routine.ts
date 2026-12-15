@@ -262,6 +262,12 @@ export class AutopilotRoutine {
     try {
       runId = await this.perform(projectId, ticket, flag.step, reserved);
     } catch (err) {
+      // GitHub refused the start again: keep the attempt logged, so it counts against the daily
+      // cap and the once-a-day retry instead of repeating on every pass (R-AI-924).
+      if (err instanceof DomainError && err.code === "dispatch_failed") {
+        await this.keepRefused(projectId, ticket, reserved, err.message);
+        return null;
+      }
       // Not done (a cap refused the start, the ticket changed meanwhile): give the slot back; the
       // ticket still waits in Needs-you as before.
       await this.store.update(projectId, (state) => ({
@@ -304,6 +310,36 @@ export class AutopilotRoutine {
       runId,
     });
     return done;
+  }
+
+  /**
+   * A start GitHub refused again: the logged attempt says so, and the ticket keeps its flag with a
+   * comment, so it waits for Andy until the next day's retry. Never throws.
+   */
+  private async keepRefused(
+    projectId: string,
+    ticket: Ticket,
+    action: AutopilotAction,
+    error: string,
+  ): Promise<void> {
+    const reason = `${action.reason} It couldn't start again: ${error}`.slice(0, 500);
+    await this.store
+      .update(projectId, (state) => ({
+        state: {
+          actions: (state?.actions ?? []).map((a) => (a.id === action.id ? { ...a, reason } : a)),
+        },
+        result: null,
+      }))
+      .catch(() => undefined);
+    await this.tracker
+      .addComment(
+        projectId,
+        ticket.id,
+        `Autopilot: tried to start it again, but it couldn't start: ${error}. It tries once more after 24 hours, unless you start it first.`,
+        AUTOPILOT_ACTOR,
+      )
+      .catch(() => undefined);
+    log("ERROR", "autopilot retry refused again", { projectId, ticket: ticket.key, error });
   }
 
   /** Starts the task (its start clears the flag); throws when it didn't start. */

@@ -8,6 +8,7 @@ import {
   routineChoice,
   type RoutineContext,
 } from "./autopilot-routine";
+import { DomainError } from "./errors";
 import { CAUSE_RULES, systemReasonOf } from "./needs-you-reason";
 import { READY_REPAIR_PREFIX } from "./refine-gate";
 import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS } from "./runs";
@@ -245,6 +246,20 @@ describe("AutopilotRoutine", () => {
       runs.start.mockRejectedValueOnce(new Error("run cap"));
       expect(await routine.pass("ai", 5)).toEqual([]);
       expect((await autopilot.view("ai")).actions).toEqual([]);
+      expect((await current()).needsAttention).toBe(true);
+    });
+
+    it("GivenGitHubRefusesTheRetryToo_WhenPassedAgain_ThenTheAttemptCountsAndItIsNotRepeated", async () => {
+      runs.start.mockRejectedValue(
+        new DomainError("dispatch_failed", "couldn't start the agent task: rate limit"),
+      );
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      clock += 60 * 60_000;
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+      const [logged] = (await autopilot.view("ai")).actions;
+      expect(logged).toMatchObject({ kind: "retry_start" });
+      expect(logged?.reason).toContain("couldn't start again");
       expect((await current()).needsAttention).toBe(true);
     });
 
