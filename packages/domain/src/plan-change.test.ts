@@ -180,6 +180,42 @@ describe("plan changes (AI-774)", () => {
     expect(all.some((t) => t.parentId === epics[1]!.id)).toBe(false);
   });
 
+  it("of two servers approving at once, only one creates the records", async () => {
+    await draft(proposal({ questions: [] }));
+    const other = new PlanChangeService(
+      tracker,
+      milestones,
+      tickets,
+      { send: async (): Promise<SectionSendResult> => ({ status: "nothing_to_send" }) },
+      () => now,
+    );
+    const results = await Promise.allSettled([
+      plans.approve(project.id, OWNER),
+      other.approve(project.id, OWNER),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await milestones.list(project.id)).toHaveLength(1);
+    const all = await tracker.listTickets(project.id);
+    expect(all.filter((t) => t.type === "epic")).toHaveLength(2);
+    expect(all.filter((t) => t.type !== "epic")).toHaveLength(2);
+  });
+
+  it("resuming after a crash between creating an epic and recording it reuses that epic", async () => {
+    await draft(proposal({ questions: [] }));
+    const setEpic = vi
+      .spyOn(milestones, "setEpicMilestone")
+      .mockRejectedValueOnce(new Error("server stopped"));
+    await expect(plans.approve(project.id, OWNER)).rejects.toThrow(/server stopped/);
+    setEpic.mockRestore();
+    now = new Date(T0.getTime() + 60_000);
+    const approved = await plans.approve(project.id, OWNER);
+    expect(approved.status).toBe("approved");
+    expect(await milestones.list(project.id)).toHaveLength(1);
+    const epics = (await tracker.listTickets(project.id)).filter((t) => t.type === "epic");
+    expect(epics.map((e) => e.title)).toEqual(["Weekly chart", "Weekly email"]);
+    expect(approved.created?.epicIds).toEqual(epics.map((e) => e.id));
+  });
+
   it("a small edit puts tickets under an existing epic with no milestone change", async () => {
     const epic = await tickets.create(
       project.id,
@@ -226,6 +262,20 @@ describe("plan changes (AI-774)", () => {
     expect(again.data).toContain("Fewer epics, please");
     expect(again.data).toContain("lastDraft");
     expect(again.data).toContain("Weekly email");
+  });
+
+  it("Try again after a failed send-back redraft keeps Andy's note", async () => {
+    await draft();
+    await plans.startDraft(project.id, OWNER, "Fewer epics, please");
+    await plans.failDraft(project.id, "the draft was cut off at the output cap");
+    const again = await plans.startDraft(project.id, OWNER, null);
+    expect(again.data).toContain("Fewer epics, please");
+    expect(again.data).not.toContain("cut off");
+    expect(again.project.planChange?.reason).toBe("Fewer epics, please");
+    await plans.failDraft(project.id, "cut off again");
+    await plans.startDraft(project.id, OWNER, "Only one epic");
+    await plans.failDraft(project.id, "cut off a third time");
+    expect((await plans.startDraft(project.id, OWNER, null)).data).toContain("Only one epic");
   });
 
   it("a failed turn is kept with its reason and the edits stay", async () => {

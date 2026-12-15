@@ -147,6 +147,11 @@ export const PlanChange = z.object({
   answers: z.record(z.string().regex(/^\d{1,2}$/), z.string().trim().min(1).max(2000)),
   /** Andy's send-back note (the redraft reads it), or the failed turn's reason. */
   reason: z.string().max(PLAN_CHANGE_LIMITS.reason).nullable(),
+  /**
+   * The send-back note the last draft started from, kept when that draft fails so Try again
+   * redrafts with it. Absent on plan changes stored before it.
+   */
+  note: z.string().max(PLAN_CHANGE_LIMITS.reason).nullish(),
   proposedBy: Actor,
   proposedAt: Timestamp,
   decidedBy: Actor.nullable(),

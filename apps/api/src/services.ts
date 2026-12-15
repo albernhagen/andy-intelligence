@@ -1385,6 +1385,7 @@ export function createServices(raw: AppDeps): Services {
         plans,
         breakdowns,
         milestoneInterview,
+        planChanges,
         alertCounts: alertsReader,
         waitingMerges,
         configProposals,

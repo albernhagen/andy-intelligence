@@ -156,13 +156,16 @@ export class PlanChangeService {
     const prior = project.planChange;
     const last =
       prior && prior.status !== "approved" && prior.status !== "discarded" ? prior : null;
+    // Try again after a failed send-back redraft keeps Andy's note; a failure's reason never is one.
+    const kept = note ?? (prior?.status === "failed" ? (prior.note ?? null) : null);
     const at = this.now().toISOString();
     const drafting: PlanChange = {
       status: "drafting",
       proposal: last?.proposal ?? null,
       sections: project.pendingSectionChanges.map((c) => c.sectionId),
       answers: last?.answers ?? {},
-      reason: note ?? last?.reason ?? null,
+      reason: kept,
+      note: kept,
       proposedBy: actor,
       proposedAt: at,
       decidedBy: null,
@@ -172,7 +175,7 @@ export class PlanChangeService {
       updatedAt: at,
     };
     const stored = await this.tracker.updateProject(projectId, { planChange: drafting });
-    return { project: stored, data: await this.promptData(stored, last, note) };
+    return { project: stored, data: await this.promptData(stored, last, kept) };
   }
 
   private async promptData(
@@ -369,17 +372,40 @@ export class PlanChangeService {
       approvalLeaseUntil: this.leaseUntil(),
       updatedAt: now.toISOString(),
     };
+    // Every write is guarded on the plan change as last read or written: of two approvals racing
+    // (two servers), one takes the lease and the other is refused before it creates anything; an
+    // approval whose lease another took over stops at its next step.
+    const write = async (next: PlanChange, was: PlanChange) => {
+      try {
+        await this.tracker.updateProject(projectId, { planChange: next }, (p) =>
+          sameChange(p.planChange, was),
+        );
+      } catch (err) {
+        if (err instanceof WorkTrackerError && err.code === "conflict") {
+          throw new DomainError(
+            "plan_not_decidable",
+            "the plan change changed just now: reload and try again",
+          );
+        }
+        throw err;
+      }
+    };
     const save = async (step: Partial<PlanChangeCreated>) => {
       done = { ...done, ...step };
+      const was = current;
       current = {
         ...current,
         created: done,
         approvalLeaseUntil: this.leaseUntil(),
         updatedAt: this.now().toISOString(),
       };
-      await this.tracker.updateProject(projectId, { planChange: current });
+      await write(current, was);
     };
-    await this.tracker.updateProject(projectId, { planChange: current });
+    await write(current, stored);
+    // On resume, a record made just before a crash (before its step was saved) is reused, not
+    // made again: one made since the approval began, with the same name, not yet recorded.
+    const since = resuming ? (stored.decidedAt ?? stored.updatedAt) : null;
+    const leftovers = since ? await this.leftovers(projectId, since) : null;
     try {
       // 1. The edits as the one docs PR.
       if (!done.pullRequest) {
@@ -389,7 +415,7 @@ export class PlanChangeService {
       // 2. Milestones: add, change or park.
       for (const [i, m] of proposal.milestones.entries()) {
         if (i < done.milestoneIds.length) continue;
-        const id = await this.applyMilestone(projectId, m, by);
+        const id = await this.applyMilestone(projectId, m, by, leftovers, done.milestoneIds);
         await save({ milestoneIds: [...done.milestoneIds, id] });
       }
       // 3. The new epics on their milestones.
@@ -398,16 +424,18 @@ export class PlanChangeService {
         if (k < done.epicIds.length) continue;
         const milestoneId = done.milestoneIds[i];
         if (!milestoneId) throw new Error("plan change approval lost its milestone");
-        const epic = await this.tickets.create(
-          projectId,
-          { type: "epic", title: e.title, body: e.outcome, outcome: e.outcome },
-          by,
-        );
+        const epic =
+          leftovers?.ticket("epic", e.title, null, done.epicIds) ??
+          (await this.tickets.create(
+            projectId,
+            { type: "epic", title: e.title, body: e.outcome, outcome: e.outcome },
+            by,
+          ));
         await this.milestones.setEpicMilestone(projectId, epic.id, milestoneId, by);
         await save({ epicIds: [...done.epicIds, epic.id] });
       }
       // 4. The first epic's tickets, then sent on.
-      const made = await this.createTickets(projectId, proposal, done, by, (ticketIds) =>
+      const made = await this.createTickets(projectId, proposal, done, by, leftovers, (ticketIds) =>
         save({ ticketIds }),
       );
       if (!done.sentOn) {
@@ -415,8 +443,9 @@ export class PlanChangeService {
         await sendOn(this.tracker, this.tickets, made, by);
         await save({ sentOn: true });
       }
+      const was = current;
       current = { ...current, status: "approved", approvalLeaseUntil: null };
-      await this.tracker.updateProject(projectId, { planChange: current });
+      await write(current, was);
       log("plan change approved", {
         projectId,
         milestones: done.milestoneIds.length,
@@ -426,8 +455,11 @@ export class PlanChangeService {
       return current;
     } catch (err) {
       // Free the lease so approving again resumes at once; best effort (it runs out anyway).
+      // Only while the lease is still this approval's.
       await this.tracker
-        .updateProject(projectId, { planChange: { ...current, approvalLeaseUntil: null } })
+        .updateProject(projectId, { planChange: { ...current, approvalLeaseUntil: null } }, (p) =>
+          sameChange(p.planChange, current),
+        )
         .catch(() => undefined);
       throw err;
     }
@@ -438,9 +470,13 @@ export class PlanChangeService {
     projectId: string,
     m: PlanChangeMilestone,
     by: EventActor,
+    leftovers: Leftovers | null,
+    recorded: readonly string[],
   ): Promise<string> {
     const reason = "From an approved plan change";
     if (m.milestoneId === null) {
+      const left = leftovers?.milestone(m.name, recorded);
+      if (left) return left;
       const made = await this.milestones.create(
         projectId,
         { name: m.name, outcome: m.outcome, status: "approved" },
@@ -459,6 +495,7 @@ export class PlanChangeService {
     proposal: PlanChangeProposal,
     done: PlanChangeCreated,
     by: EventActor,
+    leftovers: Leftovers | null,
     record: (ticketIds: string[]) => Promise<void>,
   ): Promise<Ticket[]> {
     const made: Ticket[] = [];
@@ -472,20 +509,28 @@ export class PlanChangeService {
     const parentId = await this.parentOf(projectId, target, done);
     for (const [i, d] of proposal.tickets.entries()) {
       if (i < made.length) continue;
-      const t = await this.tickets.create(
-        projectId,
-        {
-          type: d.type,
-          title: d.title,
-          body: d.body,
-          parentId,
-          acceptanceCriteria: d.acceptanceCriteria,
-          size: d.size,
-          sizeReason: d.sizeReason,
-          touches: d.touches,
-        },
-        by,
+      const left = leftovers?.ticket(
+        d.type,
+        d.title,
+        parentId,
+        made.map((x) => x.id),
       );
+      const t =
+        left ??
+        (await this.tickets.create(
+          projectId,
+          {
+            type: d.type,
+            title: d.title,
+            body: d.body,
+            parentId,
+            acceptanceCriteria: d.acceptanceCriteria,
+            size: d.size,
+            sizeReason: d.sizeReason,
+            touches: d.touches,
+          },
+          by,
+        ));
       made.push(t);
       await record(made.map((x) => x.id));
     }
@@ -507,6 +552,28 @@ export class PlanChangeService {
       throw new DomainError("not_acceptable", `${target.epicKey} is not an open epic`);
     }
     return epic.id;
+  }
+
+  /** Milestones and tickets made since `since`, for a resumed approval to reuse. */
+  private async leftovers(projectId: string, since: string): Promise<Leftovers> {
+    const [milestones, tickets] = await Promise.all([
+      this.milestones.list(projectId),
+      this.tracker.listTickets(projectId),
+    ]);
+    const fresh = tickets.filter((t) => !t.archived && t.createdAt >= since);
+    return {
+      milestone: (name, recorded) =>
+        milestones.find((m) => m.createdAt >= since && m.name === name && !recorded.includes(m.id))
+          ?.id ?? null,
+      ticket: (type, title, parentId, recorded) =>
+        fresh.find(
+          (t) =>
+            t.type === type &&
+            t.title === title &&
+            (parentId === null || t.parentId === parentId) &&
+            !recorded.includes(t.id),
+        ) ?? null,
+    };
   }
 
   /** Plan changes waiting for Andy, one row per project, for the Needs-you inbox. */
@@ -546,6 +613,22 @@ export class PlanChangeService {
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     return project;
   }
+}
+
+/** Records a resumed approval may reuse; each lookup skips ids already recorded. */
+interface Leftovers {
+  milestone(name: string, recorded: readonly string[]): string | null;
+  ticket(
+    type: Ticket["type"],
+    title: string,
+    parentId: string | null,
+    recorded: readonly string[],
+  ): Ticket | null;
+}
+
+/** The stored plan change is still the one this approval last read or wrote. */
+function sameChange(stored: PlanChange | null | undefined, was: PlanChange): boolean {
+  return stored?.status === was.status && stored.updatedAt === was.updatedAt;
 }
 
 function log(message: string, fields: Record<string, unknown>): void {

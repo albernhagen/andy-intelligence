@@ -6,13 +6,13 @@ The one step between Andy's edits to Product and Architecture (AI-740) and work 
 
 **Decide.** Answer the questions; **Approve plan change** stays off until every required one is answered. **Send back** with a note redrafts from the note, the last draft and the answers. **Discard** drops the plan change and keeps the edits. Editing a section after the draft marks it out of date: approval is refused until it is redrafted.
 
-**Approve** does this, once: sends the edits as the one docs PR, adds (approved), changes or parks the milestones, creates the epics on them and the first epic's tickets, then sends each ticket on: **Ready** when it meets the Ready checklist, else **Up next**. Approving again after a failure resumes where it stopped. The page then shows the receipt.
+**Approve** does this, once: sends the edits as the one docs PR, adds (approved), changes or parks the milestones, creates the epics on them and the first epic's tickets, then sends each ticket on: **Ready** when it meets the Ready checklist, else **Up next**. Approving again after a failure resumes where it stopped, reusing a milestone, epic or ticket made just before the failure rather than making it twice. Two approvals at once (two servers): one runs, the other is refused. The page then shows the receipt.
 
-**Failure.** A failed or cut-off turn is kept with its reason; the page says "Drafting stopped" with **Try again**, and the edits stay.
+**Failure.** A failed or cut-off turn is kept with its reason; the page says "Drafting stopped" with **Try again**, and the edits stay. Try again after a failed send-back redraft keeps Andy's note.
 
 **Autopilot** never approves a plan change, at any Autonomy level (the design's rule; it changes the goal).
 
-**Needs-you.** One inbox row per project while a plan change waits for Andy or its drafting stopped.
+**Needs-you.** One inbox row per project while a plan change waits for Andy or its drafting stopped, counted under decisions in the header, sidebar and MCP `status`; listed as `planChanges` in MCP `list_needs_me`.
 
 **How to use:** on Product or Architecture, with edits waiting, press **Plan this change** (or open `/p/<project>/plan`); over MCP, `plan_this_change` then `read_plan_change`.
 
