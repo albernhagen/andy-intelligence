@@ -10,7 +10,7 @@ import {
 } from "./autopilot-routine";
 import { DomainError } from "./errors";
 import { CAUSE_RULES, systemReasonOf } from "./needs-you-reason";
-import { READY_REPAIR_PREFIX } from "./refine-gate";
+import { READY_REPAIR_PREFIX, isReadyRepair } from "./refine-gate";
 import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS } from "./runs";
 import { TicketService } from "./tickets";
 
@@ -312,6 +312,7 @@ describe("AutopilotRoutine", () => {
       expect(sent.startsWith(READY_REPAIR_PREFIX)).toBe(true);
       expect(sent).toContain("size justification");
       expect(sent).toContain("EARS");
+      expect(isReadyRepair(sent, "run2")).toBe(true);
     });
 
     it("GivenTheStartIsRefused_WhenPassed_ThenTheSentBackReasonIsPutBack", async () => {

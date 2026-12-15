@@ -364,8 +364,9 @@ export class AutopilotRoutine {
       },
       AUTOPILOT_ACTOR,
     );
+    let runId: string;
     try {
-      return (await this.runs.start(projectId, ticket.id, "refine")).id;
+      runId = (await this.runs.start(projectId, ticket.id, "refine")).id;
     } catch (err) {
       await this.tracker
         .updateTicket(
@@ -377,6 +378,23 @@ export class AutopilotRoutine {
         .catch(() => undefined);
       throw err;
     }
+    // Only this task's result may repair the ticket (`isReadyRepair`); if the write fails, its
+    // result fills only empty fields, as any refine.
+    await this.tracker
+      .updateTicket(
+        projectId,
+        ticket.id,
+        { fields: { sentBackReason: readyRepairReason(missing, runId) } },
+        AUTOPILOT_ACTOR,
+      )
+      .catch((err: unknown) =>
+        log("ERROR", "autopilot repair marker not written", {
+          projectId,
+          ticket: ticket.key,
+          error: String(err),
+        }),
+      );
+    return runId;
   }
 
   /**

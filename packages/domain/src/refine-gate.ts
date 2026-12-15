@@ -134,14 +134,22 @@ export function answeredGaps(ticket: Ticket, run: Pick<Run, "createdAt">): Assum
  */
 export const READY_REPAIR_PREFIX = "Autopilot refine: the Ready checklist still misses ";
 
-/** The `sentBackReason` for Autopilot's refine of a not-ready ticket (≤ 300 characters). */
-export function readyRepairReason(missing: readonly string[]): string {
+/**
+ * The `sentBackReason` for Autopilot's refine of a not-ready ticket (≤ 300 characters). Once its
+ * task started, the reason names it (`runId`): only that task's result may repair the ticket, so a
+ * marker left by a task that failed never lets a later refine rewrite fields.
+ */
+export function readyRepairReason(missing: readonly string[], runId: string | null = null): string {
+  const tag = runId ? ` [${runId}]` : "";
   const text = `${READY_REPAIR_PREFIX}${missing.join(", ")}. Fill exactly those.`;
-  return text.length <= 300 ? text : `${text.slice(0, 299)}…`;
+  const room = 300 - tag.length;
+  return `${text.length <= room ? text : `${text.slice(0, room - 1)}…`}${tag}`;
 }
 
-export const isReadyRepair = (sentBackReason: string | null): boolean =>
-  sentBackReason?.startsWith(READY_REPAIR_PREFIX) ?? false;
+/** Whether the ticket's `sentBackReason` names `runId` as Autopilot's repair refine. */
+export const isReadyRepair = (sentBackReason: string | null, runId: string): boolean =>
+  (sentBackReason?.startsWith(READY_REPAIR_PREFIX) ?? false) &&
+  (sentBackReason?.endsWith(` [${runId}]`) ?? false);
 
 /**
  * What a ready-repair refine writes beyond `refineFills` (AI-924): a size with its reason when the
@@ -428,7 +436,7 @@ export class RefineGate {
         run.id,
       );
     }
-    const repair = !refocus && !chat && isReadyRepair(ticket.sentBackReason);
+    const repair = !refocus && !chat && isReadyRepair(ticket.sentBackReason, run.id);
     const fills = refocus
       ? {}
       : chat

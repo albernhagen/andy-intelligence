@@ -226,12 +226,16 @@ describe("readyRepairFills (AI-924)", () => {
     expect(readyRepairFills(ready, output())).toEqual({ sentBackReason: null });
   });
 
-  it("GivenAutopilotsReason_WhenChecked_ThenItIsARepairAndFitsTheField", () => {
-    const reason = readyRepairReason(Array.from({ length: 40 }, () => "size justification"));
-    expect(isReadyRepair(reason)).toBe(true);
+  it("GivenAutopilotsReason_WhenChecked_ThenOnlyItsOwnTaskRepairsAndItFitsTheField", () => {
+    const long = Array.from({ length: 40 }, () => "size justification");
+    const reason = readyRepairReason(long, "run-7");
     expect(reason.length).toBeLessThanOrEqual(300);
-    expect(isReadyRepair("Its build failed its checks twice: x")).toBe(false);
-    expect(isReadyRepair(null)).toBe(false);
+    expect(isReadyRepair(reason, "run-7")).toBe(true);
+    // A marker left by a task that failed doesn't let a later refine rewrite fields.
+    expect(isReadyRepair(reason, "run-8")).toBe(false);
+    expect(isReadyRepair(readyRepairReason(["size justification"]), "run-7")).toBe(false);
+    expect(isReadyRepair("Its build failed its checks twice: x", "run-7")).toBe(false);
+    expect(isReadyRepair(null, "run-7")).toBe(false);
   });
 });
 
