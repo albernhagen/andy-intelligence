@@ -26,6 +26,9 @@ test("phone inbox: busy project", async ({ page }) => {
   await page.goto("/p/ops/inbox");
   await expect(page.getByText("1 of 4")).toBeVisible();
   await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
+  // AI-923: the summary splits the count into judgement and routine; both parts are links.
+  const summary = page.getByRole("region", { name: "Summary" });
+  await expect(summary).toContainText(/Needs your judgement \d+|Routine \d+/);
   const overflow = await page.evaluate(() => {
     const main = document.querySelector("main")!;
     return main.scrollWidth - main.clientWidth;

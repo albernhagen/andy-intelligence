@@ -17,10 +17,12 @@ import {
   inboxCards,
   isHaltingMerge,
   needsYouLine,
+  routineClusterOf,
   requireCan,
   type DailyDigest,
   type DigestItem,
   type NeedsYou,
+  type RoutineCluster,
   type WaitingPlan,
 } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
@@ -65,6 +67,8 @@ export interface DigestSources {
   /** A project's Autopilot choices in the last 24 hours (AI-721); absent: none. */
   autopilot?: (projectId: string) => Promise<readonly DigestAutopilot[]>;
 }
+
+const withRoutine = (routine: RoutineCluster | null) => (routine ? { routine } : {});
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -192,6 +196,8 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         label: `${t.key}: ${t.title}`,
         line: needsYouLine(card.questions, t),
         group: card.group,
+        // AI-923: the summary at the top counts it as routine or as needing judgement.
+        ...withRoutine(routineClusterOf(t, card.questions.length)),
         link: at(card.projectId, `/t/${encodeURIComponent(t.key)}`),
       });
     }

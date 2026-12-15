@@ -177,6 +177,28 @@ describe("composeDigest", () => {
     link: `${APP}/p/ai/reviews#summary`,
   };
 
+  // AI-923: the email opens with what needs Andy's judgement and what is routine.
+  it("GivenRoutineAndJudgementAsks_WhenComposed_ThenTheSummaryLeadsBeforeTheSections", () => {
+    const notReady = (n: number): DigestItem => ({
+      ...ticket(n),
+      group: "decide",
+      routine: "not_ready",
+    });
+    const merge: DigestItem = {
+      kind: "merge",
+      project: "AI",
+      label: "AI-9: Ship it",
+      line: "PR #9 is clean and waits for your merge",
+      link: `${APP}/p/ai/t/AI-9`,
+    };
+    const notice = composeDigest([notReady(1), notReady(2), merge, summaryItem], APP)!;
+    const body = notice.body;
+    expect(body).toContain(
+      "1 needs your judgement; 2 are routine.\nNeeds your judgement: 1 PR ready to merge.\nRoutine: 2 tickets not ready to build.",
+    );
+    expect(body.indexOf("Routine:")).toBeLessThan(body.indexOf("Ready to merge (1)"));
+  });
+
   it("GivenOnlyAWeeklySummary_WhenComposed_ThenSentAsNewsNotAsAThingWaiting", () => {
     const notice = composeDigest([summaryItem], APP)!;
     expect(notice.title).toBe("andy-intelligence: this week's state of the system");
