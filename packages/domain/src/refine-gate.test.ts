@@ -10,7 +10,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_OPEN_QUESTIONS_PER_TICKET,
   RefineGate,
+  isReadyRepair,
   planGaps,
+  readyRepairFills,
+  readyRepairReason,
   refineChatFills,
   refineFills,
   shouldAsk,
@@ -181,6 +184,54 @@ describe("refineFills postDeployCriteria (ADR-0270)", () => {
       acceptanceCriteria: ["proposed"],
     });
     expect(fills.postDeployCriteria).toEqual(["proposed"]);
+  });
+});
+
+describe("readyRepairFills (AI-924)", () => {
+  const ticket = (over: Partial<Ticket>) =>
+    ({
+      type: "feature",
+      size: "M",
+      sizeReason: null,
+      acceptanceCriteria: ["It works", "WHEN used, the app shall log it"],
+      postDeployCriteria: null,
+      ...over,
+    }) as unknown as Ticket;
+  const output = (over: Partial<RefineOutput> = {}) =>
+    ({
+      size: "S",
+      sizeReason: "One small module.",
+      acceptanceCriteria: ["WHEN used, the app shall work", "WHEN used, the app shall log it"],
+      postDeployCriteria: ["WHEN used, the app shall work"],
+      ...over,
+    }) as RefineOutput;
+
+  it("GivenAMissingSizeReasonAndNonEarsCriteria_WhenFilled_ThenItRewritesThoseAndClearsTheMarker", () => {
+    expect(readyRepairFills(ticket({}), output())).toEqual({
+      size: "S",
+      sizeReason: "One small module.",
+      acceptanceCriteria: ["WHEN used, the app shall work", "WHEN used, the app shall log it"],
+      postDeployCriteria: ["WHEN used, the app shall work"],
+      sentBackReason: null,
+    });
+  });
+
+  it("GivenProposedCriteriaNotAllInEars_WhenFilled_ThenTheTicketsCriteriaStay", () => {
+    const fills = readyRepairFills(ticket({}), output({ acceptanceCriteria: ["Still vague"] }));
+    expect(fills).not.toHaveProperty("acceptanceCriteria");
+  });
+
+  it("GivenNothingTheChecklistMisses_WhenFilled_ThenOnlyTheMarkerClears", () => {
+    const ready = ticket({ sizeReason: "Mine.", acceptanceCriteria: ["WHEN x, it shall y"] });
+    expect(readyRepairFills(ready, output())).toEqual({ sentBackReason: null });
+  });
+
+  it("GivenAutopilotsReason_WhenChecked_ThenItIsARepairAndFitsTheField", () => {
+    const reason = readyRepairReason(Array.from({ length: 40 }, () => "size justification"));
+    expect(isReadyRepair(reason)).toBe(true);
+    expect(reason.length).toBeLessThanOrEqual(300);
+    expect(isReadyRepair("Its build failed its checks twice: x")).toBe(false);
+    expect(isReadyRepair(null)).toBe(false);
   });
 });
 

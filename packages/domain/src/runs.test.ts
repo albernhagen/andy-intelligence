@@ -3,6 +3,7 @@ import {
   InMemoryExecutor,
   InMemoryQuotaStore,
   InMemoryRunStore,
+  InMemoryWatchdogQueue,
   InMemoryWorkTracker,
   type Executor,
   type RunExecutor,
@@ -312,6 +313,16 @@ describe("RunService", () => {
     const run = await service.start(projectId, other.id, "refine");
     expect(await service.cancelForTicket(projectId, ticketId)).toEqual([]);
     expect((await runs.get(run.id))?.status).toBe("queued");
+  });
+
+  it("GivenDispatchFails_WhenStarted_ThenAnAutopilotPassIsQueuedAfterTheLimitWindow", async () => {
+    const queue = new InMemoryWatchdogQueue();
+    const queued = new RunService(tracker, runs, new WorkflowExecutor(host), () => NOW, queue);
+    host.failDispatch = new Error("API rate limit exceeded for installation ID 1");
+    await rejects(queued.start(projectId, ticketId, "refine"), "dispatch_failed");
+    expect([...queue.queued.values()]).toEqual([
+      { kind: "autopilot_retry", projectId, at: "2026-11-04T13:01:00.000Z" },
+    ]);
   });
 
   it("GivenDispatchFails_WhenStarted_ThenTheRunIsFailedWithTheReason", async () => {
