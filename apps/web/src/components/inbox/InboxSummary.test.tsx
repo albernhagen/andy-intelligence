@@ -36,6 +36,12 @@ describe("InboxSummary", () => {
     target.remove();
   });
 
+  it("GivenThePhoneQueue_WhenShown_ThenThePartsArePlainTextNotDeadLinks", () => {
+    render(<InboxSummary summary={summary} linked={false} />);
+    expect(screen.getByText("12 tickets not ready to build")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("GivenNothingWaiting_WhenShown_ThenNothing", () => {
     const { container } = render(
       <InboxSummary

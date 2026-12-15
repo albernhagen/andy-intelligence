@@ -158,8 +158,11 @@ export function InboxPage() {
   // Every row with an action, as the header, side nav and What's next count them (AI-539); the
   // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
   const count = counts ? countIn(counts, projectId) : 0;
-  // AI-923: judgement versus routine, above the list.
-  const summary = counts ? <InboxSummary summary={summaryIn(counts, projectId)} /> : null;
+  // AI-923: judgement versus routine, above the list; on a phone (a queue, no group sections)
+  // the parts are plain text.
+  const summary = counts ? (
+    <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} />
+  ) : null;
   // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
   const breakdownsFailed = breakdowns.error ? (
     <QueryError
