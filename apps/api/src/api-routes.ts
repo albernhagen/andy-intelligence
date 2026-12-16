@@ -35,6 +35,7 @@ export { apiRoutes as nextActions } from "./next-actions";
 export { apiRoutes as notify } from "./notify";
 export { apiRoutes as notifyDigest } from "./notify-digest";
 export { apiRoutes as onboarding } from "./onboarding";
+export { apiRoutes as planChange } from "./plan-change";
 export { apiRoutes as prWaits } from "./pr-waits";
 export { apiRoutes as projectLogos } from "./project-logos";
 export { apiRoutes as projectPlan } from "./project-plan";

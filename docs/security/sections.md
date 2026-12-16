@@ -1,6 +1,6 @@
 # Threat model: Product and architecture sections
 
-The section read (AI-738, ADR-0272): repo files shown as a project's Product and Architecture pages. Risks: [R-AI-738](risks/R-AI-738.md); edits in place (AI-740, ADR-0286): [R-AI-740](risks/R-AI-740.md).
+The section read (AI-738, ADR-0272): repo files shown as a project's Product and Architecture pages. Risks: [R-AI-738](risks/R-AI-738.md); edits in place (AI-740, ADR-0286): [R-AI-740](risks/R-AI-740.md); Plan this change (AI-774, ADR-0311): [R-AI-774](risks/R-AI-774.md).
 
 ## Entry points
 
@@ -17,3 +17,4 @@ The section read (AI-738, ADR-0272): repo files shown as a project's Product and
 - **Writes (AI-740):** `CodeHost.commitDocs` takes only markdown under `docs/` (no dot segments) on a `docs/` branch, checked by the contract schema in the fake and the GitHub adapter. Folder sections can't be edited. Caps: 20,000 characters per section, 100,000 for all pending changes, 5 docs PRs an hour per instance.
 - **Storage:** `Project.sectionConfirmations` holds dates and PR or review references only, no section text. `Project.pendingSectionChanges` holds the owner's unsent section text (capped as above) until its PR merges or it is discarded; `Project.docsPullRequest` the open PR's number, link, branch and kept files.
 - **Review proposals (AI-778):** a weekly review's `section` and `proposedEdit` become a pending change with source `review` (R-AI-740). Capped by the contract (20,000 characters); only on the review type's own page; never over the owner's change; skipped while a docs PR is open; reaches the repo only when Andy sends it. The inbox row carries section ids only.
+- **Plan this change (AI-774):** owner only (`edit_sections`); a model turn reads the pending edits and open ticket titles as escaped, untrusted data, and its checked, capped proposal creates nothing until Andy approves it. Autopilot never approves one. Approval sends the edits through the same docs PR.

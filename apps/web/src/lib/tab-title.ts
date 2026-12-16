@@ -25,6 +25,7 @@ const SCOPED_PAGES: readonly [RegExp, string][] = [
   [/^\/product\/brief\/?$/, "Brief"],
   [/^\/product\/?$/, DOC_PAGES.product.label], // AI-739
   [/^\/architecture\/?$/, DOC_PAGES.architecture.label],
+  [/^\/plan\/?$/, "Plan change"], // AI-774
   [/^\/setup\/?$/, "Setup"],
   [/^\/runs\/[^/]+\/?$/, "Run"],
 ];

@@ -60,6 +60,21 @@ describe("readWaiting (AI-539)", () => {
     expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 8, ops: 2, medi: 2 });
   });
 
+  it("GivenAPlanChangeWaiting_WhenReadByTheOwner_ThenItIsListedAndCountedUnderDecisions", async () => {
+    const planChanges = {
+      waiting: () => Promise.resolve([{ projectId: "ops", status: "proposed" }]),
+    } as unknown as WaitingSources["planChanges"];
+    const src = { ...sources(), planChanges };
+    const all = () => Promise.resolve(true);
+    const owner = await readWaiting(src, "user:u", all);
+    expect(owner.planChanges).toHaveLength(1);
+    expect(owner.counts.decisions).toBe(3);
+    // Owner-only, as on the web: an agent reading the inbox sees none.
+    const agent = await readWaiting(src, "agent:run-1", all);
+    expect(agent.planChanges).toEqual([]);
+    expect(agent.counts.decisions).toBe(2);
+  });
+
   it("GivenRoadmapsPassedIn_WhenRead_ThenTheyReplaceTheEveryProjectRead", async () => {
     const { counts } = await readWaiting(sources(), "user:u", () => Promise.resolve(true), {
       roadmaps: [],

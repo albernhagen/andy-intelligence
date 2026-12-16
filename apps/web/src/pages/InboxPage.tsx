@@ -30,6 +30,7 @@ import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
+import { PlanChangesWaiting } from "@/pages/PlanChangePage";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
@@ -203,6 +204,7 @@ export function InboxPage() {
   const decideBlocks = (
     <>
       <ProjectPlansWaiting projectId={projectId} />
+      <PlanChangesWaiting projectId={projectId} />
       <MilestoneInterviewsWaiting projectId={projectId} />
       <AutoPlanHolds projectId={projectId} />
       <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />

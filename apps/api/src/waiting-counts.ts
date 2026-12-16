@@ -1,6 +1,7 @@
 import type { EventActor, WorkTracker } from "@andy/contracts";
 import {
   autoPlannedProjectIds,
+  can,
   sectionProposalRow,
   NO_DEPENDENCY_ALERTS,
   waitingCounts,
@@ -21,6 +22,7 @@ export type WaitingSources = Pick<
   | "plans"
   | "breakdowns"
   | "milestoneInterview"
+  | "planChanges"
   | "dependencyAlerts"
   | "alertCounts"
   | "waitingMerges"
@@ -60,6 +62,7 @@ export async function readWaiting(
     projectPlans,
     epicBreakdowns,
     milestoneInterviews,
+    allPlanChanges,
     dependencyAlerts,
     waitingMerges,
     allProposals,
@@ -70,6 +73,7 @@ export async function readWaiting(
     src.plans ? src.plans.waiting() : [],
     src.breakdowns ? src.breakdowns.waiting() : [],
     src.milestoneInterview ? src.milestoneInterview.waiting(actor) : [],
+    src.planChanges ? src.planChanges.waiting() : [],
     alerts ? alerts.read(projectId) : NO_DEPENDENCY_ALERTS,
     src.waitingMerges ? src.waitingMerges.read(projectId) : { merges: [], truncated: false },
     src.configProposals ? src.configProposals.listPending(projectId) : [],
@@ -78,6 +82,8 @@ export async function readWaiting(
     src.tracker ? src.tracker.listProjects() : [],
     src.systemReviewAlerts ? src.systemReviewAlerts.read(canRead) : [],
   ]);
+  // AI-774: plan changes are owner-only, as on the web's inbox.
+  const planChanges = allPlanChanges.filter((w) => can(actor, "edit_sections", w.projectId));
   // AI-778: one row per readable project with weekly-review section proposals.
   const readableProjects = await Promise.all(projects.map((p) => canRead(p.id)));
   const sectionProposals = projects
@@ -102,7 +108,7 @@ export async function readWaiting(
     autoPlannedProjectIds(projects, new Date()),
   );
   const counts = waitingCounts(inbox, {
-    decisions: [...projectPlans, ...epicBreakdowns, ...milestoneInterviews],
+    decisions: [...projectPlans, ...epicBreakdowns, ...milestoneInterviews, ...planChanges],
     alerts: [...dependencyAlerts.groups, ...dependencyAlerts.problems],
     reviews: systemReviewAlerts,
     merges: waitingMerges.merges,
@@ -116,6 +122,7 @@ export async function readWaiting(
     projectPlans,
     epicBreakdowns,
     milestoneInterviews,
+    planChanges,
     dependencyAlerts,
     systemReviewAlerts,
     waitingMerges,
