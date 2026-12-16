@@ -25,6 +25,8 @@ import {
   AutopilotDrafts,
   AutopilotInterviews,
   AutopilotTasks,
+  AutopilotRoutine,
+  isRoutineKind,
   ConfigRevert,
   DigestReader,
   DispatchFactsReader,
@@ -1197,9 +1199,19 @@ export function createServices(raw: AppDeps): Services {
   autopilotTasks = autopilot
     ? new AutopilotTasks(deps.tracker, autopilotLog, runs, service, catchUps, now)
     : null;
+  // AI-924 (ADR-0312): Autopilot starts again a task that couldn't be dispatched once an hour
+  // passed, and refines a not-ready Up next ticket once for what the Ready checklist misses.
+  const autopilotRoutine = autopilot
+    ? new AutopilotRoutine(deps.tracker, autopilotLog, runs, service, now)
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
-    autopilot.onTicketUndo((projectId, action, actor) => tasks.putBack(projectId, action, actor));
+    const routine = autopilotRoutine;
+    autopilot.onTicketUndo((projectId, action, actor) =>
+      routine && isRoutineKind(action.kind)
+        ? routine.putBack(projectId, action, actor)
+        : tasks.putBack(projectId, action, actor),
+    );
   }
   // AI-720 (ADR-0268): Autopilot approves epic breakdowns with no open required question once
   // their grace period ends; every Autopilot pass ends with it, and its Undo is Autopilot's.
@@ -1241,13 +1253,19 @@ export function createServices(raw: AppDeps): Services {
     );
   }
   // Each pass ends with the drafts whose grace period ended, within what is left of its cap.
+  // AI-924: routine flags first, then the drafts and interviews, within what is left.
+  const passRoutine = autopilotRoutine;
   const passDrafts = autopilotDrafts;
   const passInterviews = autopilotInterviews;
-  if (passDrafts || passInterviews) {
+  if (passRoutine || passDrafts || passInterviews) {
     autopilotTasks?.onPass(async (projectId, budget) => {
-      const taken = passDrafts ? await passDrafts.pass(projectId, budget) : [];
-      const left = budget - taken.length;
-      if (passInterviews && left > 0) taken.push(...(await passInterviews.pass(projectId, left)));
+      const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
+      if (passDrafts && budget - taken.length > 0) {
+        taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
+      }
+      if (passInterviews && budget - taken.length > 0) {
+        taken.push(...(await passInterviews.pass(projectId, budget - taken.length)));
+      }
       return taken;
     });
   }

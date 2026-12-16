@@ -1,0 +1,362 @@
+import { InMemoryAutopilotLog, InMemoryWorkTracker, type Run, type Ticket } from "@andy/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTOPILOT_ASK_TEXT, AUTOPILOT_LIMITS, Autopilot } from "./autopilot";
+import {
+  AutopilotRoutine,
+  ROUTINE_ACTIONS,
+  isRoutineKind,
+  routineChoice,
+  type RoutineContext,
+} from "./autopilot-routine";
+import { DomainError } from "./errors";
+import { CAUSE_RULES, systemReasonOf } from "./needs-you-reason";
+import { READY_REPAIR_PREFIX, isReadyRepair } from "./refine-gate";
+import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS } from "./runs";
+import { TicketService } from "./tickets";
+
+const FLAGGED_AT = new Date("2026-12-14T10:00:00.000Z");
+const NOW = new Date("2026-12-14T12:00:00.000Z");
+const OWNER = "user:u1";
+const LIMIT_NOTE = `Build couldn't start: ${DISPATCH_FAILED_TEXT}: API rate limit exceeded for installation ID 1. Start it again from the ticket.`;
+
+function flagged(over: Partial<Ticket> = {}): Ticket {
+  return {
+    id: "t1",
+    key: "AI-1",
+    title: "Thing",
+    stage: "ready",
+    archived: false,
+    needsAttention: true,
+    needsYouReason: systemReasonOf("start_failed", LIMIT_NOTE, FLAGGED_AT),
+    sentBackReason: null,
+    upNextRank: null,
+    refineAssumptions: [],
+    ...over,
+  } as Ticket;
+}
+
+const notReady = (over: Partial<Ticket> = {}) =>
+  flagged({
+    stage: "backlog",
+    upNextRank: "m",
+    needsYouReason: systemReasonOf("not_ready", "Misses size justification.", FLAGGED_AT),
+    ...over,
+  });
+
+const ctx: RoutineContext = {
+  enabled: true,
+  undone: new Set(),
+  lastDay: 0,
+  retried: new Set(),
+  refined: new Set(),
+  now: NOW,
+};
+
+describe("ROUTINE_ACTIONS", () => {
+  it("GivenEachRoutineCause_WhenRead_ThenItNamesAnAutopilotKindTheBatchCanReuse", () => {
+    for (const [cause, action] of Object.entries(ROUTINE_ACTIONS)) {
+      expect(CAUSE_RULES[cause as keyof typeof ROUTINE_ACTIONS]).toBeDefined();
+      expect(isRoutineKind(action.kind)).toBe(true);
+    }
+    expect(isRoutineKind("restart_task")).toBe(false);
+  });
+});
+
+describe("routineChoice", () => {
+  it("GivenABuildThatCouldntBeDispatchedAnHourAgo_WhenChosen_ThenItRetriesTheBuild", () => {
+    expect(routineChoice(flagged(), ctx)).toMatchObject({
+      act: true,
+      kind: "retry_start",
+      step: "build",
+    });
+  });
+
+  it("GivenARefineThatCouldntBeDispatchedInUpNext_WhenChosen_ThenItRetriesRefine", () => {
+    expect(routineChoice(flagged({ stage: "backlog", upNextRank: "m" }), ctx)).toMatchObject({
+      act: true,
+      kind: "retry_start",
+      step: "refine",
+    });
+  });
+
+  it("GivenTheLimitWindowHasntPassed_WhenChosen_ThenItWaitsForTheReset", () => {
+    const soon = new Date(FLAGGED_AT.getTime() + START_RETRY_WAIT_MS - 1);
+    expect(routineChoice(flagged(), { ...ctx, now: soon })).toEqual({
+      act: false,
+      why: "waits_for_reset",
+    });
+  });
+
+  it("GivenARoutingFailure_WhenChosen_ThenItAsksAndyToFixTheRoute", () => {
+    const routing = systemReasonOf(
+      "start_failed",
+      "Couldn't start a build task: no usable route.",
+      FLAGGED_AT,
+    );
+    expect(routineChoice(flagged({ needsYouReason: routing }), ctx)).toEqual({
+      act: false,
+      why: "fix_route",
+    });
+  });
+
+  it("GivenANotReadyUpNextTicket_WhenChosen_ThenItRefinesAgain", () => {
+    expect(routineChoice(notReady(), ctx)).toMatchObject({ act: true, kind: "refine_again" });
+  });
+
+  it("GivenHeldQuestions_WhenChosen_ThenTheyStayAndys", () => {
+    const held = { status: "assumed", demotedBy: "daily", cost: "costly" };
+    expect(
+      routineChoice(notReady({ refineAssumptions: [held] as Ticket["refineAssumptions"] }), ctx),
+    ).toEqual({ act: false, why: "held_questions" });
+  });
+
+  it.each([
+    ["off", flagged(), { ...ctx, enabled: false }],
+    ["undone", flagged(), { ...ctx, undone: new Set(["t1"]) }],
+    ["restarted_once", flagged(), { ...ctx, retried: new Set(["t1"]) }],
+    ["refined_once", notReady(), { ...ctx, refined: new Set(["t1"]) }],
+    ["daily_cap", notReady(), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+  ] as const)("GivenAutopilotMustLeaveIt_WhenChosen_ThenItAsksWith%s", (why, ticket, c) => {
+    expect(routineChoice(ticket, c)).toEqual({ act: false, why });
+    expect(AUTOPILOT_ASK_TEXT[why]).toMatch(/\.$/);
+  });
+
+  it.each([
+    ["a not-ready ticket in Ideas", notReady({ upNextRank: null })],
+    ["a start failure in progress", flagged({ stage: "in_progress" })],
+    ["an unflagged ticket", flagged({ needsAttention: false })],
+    ["another cause", flagged({ needsYouReason: systemReasonOf("fix_cap", "x", FLAGGED_AT) })],
+    ["a halting fix ticket", flagged({ title: "Fix main: ci is red" })],
+  ] as const)("GivenNotARoutineFlag_%s_WhenChosen_ThenNull", (_, ticket) => {
+    expect(routineChoice(ticket, ctx)).toBeNull();
+  });
+});
+
+describe("AutopilotRoutine", () => {
+  let clock: number;
+  let tracker: InMemoryWorkTracker;
+  let store: InMemoryAutopilotLog;
+  let active: Partial<Run>[];
+  let runs: {
+    start: ReturnType<typeof vi.fn>;
+    activeForTicket: ReturnType<typeof vi.fn>;
+    cancelForTicket: ReturnType<typeof vi.fn>;
+  };
+  let routine: AutopilotRoutine;
+  let autopilot: Autopilot;
+  let ticket: Ticket;
+
+  const now = () => new Date(clock);
+  const current = async () => (await tracker.getTicket("ai", ticket.id))!;
+
+  async function setUp(fields: Partial<Ticket>, stage: "ready" | null): Promise<void> {
+    if (stage) {
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        { stage: { to: stage, forced: true, reason: null } },
+        OWNER,
+      );
+    }
+    await tracker.updateTicket("ai", ticket.id, { fields }, "system");
+  }
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    clock = NOW.getTime();
+    tracker = new InMemoryWorkTracker(now);
+    await tracker.createProject({ name: "Andy", key: "AI", repos: ["o/r"] });
+    ticket = await tracker.createTicket(
+      "ai",
+      {
+        type: "feature",
+        title: "Thing",
+        body: "Why.",
+        acceptanceCriteria: ["It works"],
+      },
+      OWNER,
+    );
+    store = new InMemoryAutopilotLog();
+    active = [];
+    runs = {
+      start: vi.fn(async () => {
+        await tracker.updateTicket(
+          "ai",
+          ticket.id,
+          { fields: { needsAttention: false, needsYouReason: null } },
+          "system",
+        );
+        active = [{ id: "run2" }];
+        return { id: "run2" };
+      }),
+      activeForTicket: vi.fn(async () => active),
+      cancelForTicket: vi.fn(async () => {
+        active = [];
+        return [];
+      }),
+    };
+    const tickets = new TicketService(tracker, null, null, now);
+    routine = new AutopilotRoutine(
+      tracker,
+      store,
+      runs as unknown as ConstructorParameters<typeof AutopilotRoutine>[2],
+      tickets,
+      now,
+    );
+    autopilot = new Autopilot(
+      tracker,
+      store,
+      {
+        listPending: async () => [],
+        decideMany: async () => ({ changes: [], pullRequest: null, failed: [] }),
+      },
+      {
+        get: async () => null,
+        reopen: async () => undefined as never,
+        listPending: async () => [],
+      },
+      null,
+      now,
+    );
+    autopilot.onTicketUndo((p, a, actor) => routine.putBack(p, a, actor));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  describe("a task that couldn't start", () => {
+    beforeEach(() =>
+      setUp(
+        {
+          needsAttention: true,
+          needsYouReason: systemReasonOf("start_failed", LIMIT_NOTE, FLAGGED_AT),
+        },
+        "ready",
+      ),
+    );
+
+    it("GivenTheHourPassed_WhenPassed_ThenItStartsTheBuildOnceLoggedWithTheTask", async () => {
+      const [action] = await routine.pass("ai", 5);
+      expect(runs.start).toHaveBeenCalledWith("ai", ticket.id, "build");
+      expect(action).toMatchObject({ kind: "retry_start", runId: "run2" });
+      expect((await autopilot.view("ai")).actions).toHaveLength(1);
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenTheStartIsRefused_WhenPassed_ThenTheSlotIsGivenBackAndItStaysFlagged", async () => {
+      runs.start.mockRejectedValueOnce(new Error("run cap"));
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect((await autopilot.view("ai")).actions).toEqual([]);
+      expect((await current()).needsAttention).toBe(true);
+    });
+
+    it("GivenGitHubRefusesTheRetryToo_WhenPassedAgain_ThenTheAttemptCountsAndItIsNotRepeated", async () => {
+      runs.start.mockRejectedValue(
+        new DomainError("dispatch_failed", "couldn't start the agent task: rate limit"),
+      );
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      clock += 60 * 60_000;
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+      const [logged] = (await autopilot.view("ai")).actions;
+      expect(logged).toMatchObject({ kind: "retry_start" });
+      expect(logged?.reason).toContain("couldn't start again");
+      expect((await current()).needsAttention).toBe(true);
+    });
+
+    it("GivenAutopilotIsOff_WhenPassed_ThenNothingStarts", async () => {
+      await tracker.updateProject("ai", { autopilot: false });
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).not.toHaveBeenCalled();
+    });
+
+    it("GivenTheTaskRuns_WhenUndone_ThenItIsCancelledAndTheFlagIsBack", async () => {
+      const [action] = await routine.pass("ai", 5);
+      await autopilot.undo("ai", action!.id, OWNER);
+      expect(runs.cancelForTicket).toHaveBeenCalled();
+      const after = await current();
+      expect(after.needsAttention).toBe(true);
+      expect(after.needsYouReason).toMatchObject({ cause: "start_failed" });
+      expect(after.stage).toBe("ready");
+    });
+
+    it("GivenTheTaskEnded_WhenUndone_ThenUndoIsRefused", async () => {
+      const [action] = await routine.pass("ai", 5);
+      active = [];
+      await expect(autopilot.undo("ai", action!.id, OWNER)).rejects.toThrow(/already ended/);
+      expect((await autopilot.view("ai")).actions[0]?.undoneAt).toBeNull();
+    });
+  });
+
+  describe("a not-ready ticket in Up next", () => {
+    beforeEach(() =>
+      setUp(
+        {
+          size: "M",
+          upNextRank: "m",
+          upNextAt: FLAGGED_AT.toISOString(),
+          needsAttention: true,
+          needsYouReason: systemReasonOf("not_ready", "Misses things.", FLAGGED_AT),
+        },
+        null,
+      ),
+    );
+
+    it("GivenNoHeldQuestions_WhenPassed_ThenRefineStartsToldWhatTheChecklistMisses", async () => {
+      const [action] = await routine.pass("ai", 5);
+      expect(runs.start).toHaveBeenCalledWith("ai", ticket.id, "refine");
+      expect(action).toMatchObject({
+        kind: "refine_again",
+        restore: { stage: "backlog", fields: { acceptanceCriteria: ["It works"], size: "M" } },
+      });
+      const sent = (await current()).sentBackReason ?? "";
+      expect(sent.startsWith(READY_REPAIR_PREFIX)).toBe(true);
+      expect(sent).toContain("size justification");
+      expect(sent).toContain("EARS");
+      expect(isReadyRepair(sent, "run2")).toBe(true);
+    });
+
+    it("GivenTheStartIsRefused_WhenPassed_ThenTheSentBackReasonIsPutBack", async () => {
+      runs.start.mockRejectedValueOnce(new Error("refine cap"));
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect((await current()).sentBackReason).toBeNull();
+    });
+
+    it("GivenRefineRewroteItAndMovedItToReady_WhenUndone_ThenFieldsFlagAndUpNextComeBack", async () => {
+      const [action] = await routine.pass("ai", 5);
+      active = [];
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: {
+            acceptanceCriteria: ["WHEN used, the app shall work."],
+            sizeReason: "Small.",
+            sentBackReason: null,
+          },
+          stage: { to: "ready", forced: true, reason: null },
+        },
+        "system",
+      );
+      await autopilot.undo("ai", action!.id, OWNER);
+      const after = await current();
+      expect(after.stage).toBe("backlog");
+      expect(after.upNextRank).not.toBeNull();
+      expect(after.acceptanceCriteria).toEqual(["It works"]);
+      expect(after.sizeReason).toBeNull();
+      expect(after.needsYouReason).toMatchObject({ cause: "not_ready" });
+      // Undone: Autopilot leaves it to Andy from now on.
+      expect(await routine.pass("ai", 5)).toEqual([]);
+    });
+
+    it("GivenItWasBuiltSince_WhenUndone_ThenUndoIsRefused", async () => {
+      const [action] = await routine.pass("ai", 5);
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        { stage: { to: "in_progress", forced: true, reason: null } },
+        "system",
+      );
+      await expect(autopilot.undo("ai", action!.id, OWNER)).rejects.toThrow(/moved on/);
+    });
+  });
+});

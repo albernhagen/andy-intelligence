@@ -62,6 +62,7 @@ export function refinePrompt(
     "If focusGaps is not empty, this is a re-refine: look only at those gaps, using Andy's answers, and report at most one follow-up gap.",
     "Questions already answered (answeredQuestions, and epicAnsweredQuestions on the ticket's epic) are settled decisions: build them in and don't ask them again, reworded or narrowed.",
     "If sentBackReason says its build failed its checks, the ticket as written couldn't be built to pass them: propose what makes it buildable (narrower or corrected criteria, touches, size, or a split) and say what changed in your summary.",
+    "If sentBackReason says the Ready checklist still misses fields, propose exactly those: acceptanceCriteria that keep every existing criterion's meaning, each in EARS form (\"… shall …\"), and a size with its reason. They replace the ticket's own.",
     "",
     `Repository: ${repo}`,
     "<ticket>",
