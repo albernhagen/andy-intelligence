@@ -11,6 +11,11 @@ export const CriticalBlockerCause = z.enum([
   "main_red",
   /** Subscription quota at the pause level: auto-build starts no agent task anywhere. */
   "quota_paused",
+  /**
+   * AI-917: GitHub's API limit for the App is used up: no GitHub call (starts, merges, PR reads)
+   * works until it resets; starts queue and run after it.
+   */
+  "github_limited",
 ]);
 export type CriticalBlockerCause = z.infer<typeof CriticalBlockerCause>;
 

@@ -21,7 +21,7 @@ All records carry `project_id` where applicable. Zod schemas in `packages/contra
 | **QuotaReading** | provider, window (5h / weekly / daily-tasks), used_pct, resets_at, source, taken_at, confidence |
 | **ConfigChange** | entity, diff, actor (andy/ui/agent/scout: the model refresh), reason, status (pending/accepted/applied/reverted/rejected), project, dedupe key, decided by/at, timestamps; project-settings writes log, revert (built, M4.11-12) |
 | **Release** | project, artifact (image digest for `cloud-run`), tickets included, notes, status |
-| **ReleaseNote** | merged PR's untrusted note, ticket, doc links (ADR-0121) |
+| **ReleaseNote** | merged PR's untrusted note, ticket, doc links (ADR-0121); AI-784: section and infra file links and a `drift` flag, read as What changed (product, tech) |
 | **CodeHostEvent** | delivery ID (document ID), project, repo, kind (pull_request / check_run / workflow_run), action, normalized PR / check / workflow fields, received_at; TTL 30 days (ADR-0041) |
 | **NightLaunch** | epic, project, budget (agent tasks, tokens, USD), stop time (≤ 16 h away), status (planned to ended), started/ended, end reason, child ticket keys, epic branch, start sha (ADR-0049) |
 

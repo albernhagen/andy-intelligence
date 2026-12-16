@@ -61,6 +61,10 @@ export function criticalNotices(input: {
   const out: CriticalNotice[] = [];
   for (const b of input.blockers) {
     if (!emails(b.projectId)) continue;
+    // AI-917: GitHub's limit clears itself within the hour and needs nothing from Andy: shown
+    // in Needs-you while it lasts, never emailed (each server knows it on its own, so a row
+    // that comes and goes between servers would email again and again).
+    if (b.cause === "github_limited") continue;
     out.push({
       id: b.id,
       project: key(b.projectId),

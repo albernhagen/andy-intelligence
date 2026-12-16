@@ -10,7 +10,6 @@ import { AppShell } from "@/components/AppShell";
 import { NotFound } from "@/components/NotFound";
 import { loadScope, scopePath, type Section } from "@/lib/scope";
 import { BoardPage } from "@/pages/BoardPage";
-import { BriefPage } from "@/pages/BriefPage";
 import { DashboardsPage } from "@/pages/DashboardsPage";
 import { PickProjectPage } from "@/pages/PickProjectPage";
 import { GitHubCallbackPage, GitHubPage } from "@/pages/GitHubPage";
@@ -30,6 +29,7 @@ import { RoadmapPage } from "@/pages/RoadmapPage";
 import { ReviewsPage } from "@/pages/ReviewsPage";
 import { ArchitecturePage, ProductPage } from "@/pages/DocPage";
 import { MilestonePage } from "@/pages/MilestonePage";
+import { PlanChangePage } from "@/pages/PlanChangePage";
 import { WorkPage } from "@/pages/WorkPage";
 
 /** A bare section link's screen; the old names (AI-775) open their new place. */
@@ -239,11 +239,13 @@ const routeTree = rootRoute.addChildren([
     path: "/p/$projectId/architecture",
     component: ArchitecturePage,
   }),
-  // AI-484: the brief's edit form, under Product (AI-775), until AI-740 edits sections in place.
+  // The brief's old edit form (AI-484) is gone: the brief follows the Product page (AI-744).
+  moved("/p/$projectId/product/brief", "/p/$projectId/product"),
+  // AI-774: the project's plan change, built from its Product and Architecture edits.
   createRoute({
     getParentRoute: () => rootRoute,
-    path: "/p/$projectId/product/brief",
-    component: BriefPage,
+    path: "/p/$projectId/plan",
+    component: PlanChangePage,
   }),
   // A milestone's own page (AI-405): by id, as milestones have no readable key.
   createRoute({

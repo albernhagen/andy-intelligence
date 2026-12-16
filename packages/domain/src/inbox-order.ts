@@ -2,6 +2,13 @@ import { Stage, type Question, type Ticket } from "@andy/contracts";
 import { isHaltingMerge } from "./critical-blockers";
 import { checkDor } from "./dor";
 import { groupRank, needsYouGroupOf, type NeedsYouGroup } from "./needs-you-group";
+import {
+  blockerRoutine,
+  emptyRoutine,
+  needsYouSummary,
+  routineClusterOf,
+  type RoutineCluster,
+} from "./needs-you-summary";
 
 const STAGES: readonly Stage[] = Stage.options;
 
@@ -54,7 +61,8 @@ export interface WaitingParts {
   merges?: Waiting;
   configProposals?: Waiting;
   epicsToBreakDown?: Waiting;
-  blockers?: Waiting;
+  /** `cause`: a GitHub limit row is routine (AI-917, `blockerRoutine`). */
+  blockers?: readonly { projectId: string | null; cause?: string }[];
 }
 
 /**
@@ -89,6 +97,17 @@ export function waitingCounts(
     counts[group]++;
     byProjectGroup.set(projectId, counts);
   };
+  // AI-923: the same rows per routine cluster, for the summary (none: the row needs judgement).
+  const byRoutine = emptyRoutine();
+  const byProjectRoutine = new Map<string, Record<RoutineCluster, number>>();
+  const addRoutine = (projectId: string | null, cluster: RoutineCluster | null) => {
+    if (cluster === null) return;
+    byRoutine[cluster]++;
+    if (projectId === null) return;
+    const counts = byProjectRoutine.get(projectId) ?? emptyRoutine();
+    counts[cluster]++;
+    byProjectRoutine.set(projectId, counts);
+  };
   const openOn = new Map<string, number>();
   for (const q of questions) openOn.set(q.ticketId, (openOn.get(q.ticketId) ?? 0) + 1);
   let stale = 0;
@@ -96,8 +115,14 @@ export function waitingCounts(
     add(projectId);
     const ticket = tickets.get(ticketId);
     // Stale cards are listed last under their own heading, not in a group (AI-683).
-    if (isStale(ticket)) stale++;
-    else addTo(projectId, needsYouGroupOf(ticket, openOn.get(ticketId) ?? 0));
+    const open = openOn.get(ticketId) ?? 0;
+    if (isStale(ticket)) {
+      stale++;
+      addRoutine(projectId, "stale");
+    } else {
+      addTo(projectId, needsYouGroupOf(ticket, open));
+      addRoutine(projectId, routineClusterOf(ticket, open));
+    }
   }
   const decisions = parts.decisions ?? [];
   const alerts = parts.alerts ?? [];
@@ -120,10 +145,15 @@ export function waitingCounts(
     const halts = r.ticketTitle !== undefined && isHaltingMerge({ ticketTitle: r.ticketTitle });
     addTo(r.projectId, halts ? "critical" : "merge");
   }
-  for (const r of blockers) addTo(r.projectId, "critical");
+  for (const r of blockers) {
+    addTo(r.projectId, "critical");
+    addRoutine(r.projectId, blockerRoutine(r.cause));
+  }
   for (const r of [...decisions, ...configProposals, ...epicsToBreakDown])
     addTo(r.projectId, "decide");
   for (const r of [...alerts, ...reviews]) addTo(r.projectId, "security");
+  for (const r of configProposals) addRoutine(r.projectId, "config_proposals");
+  for (const r of epicsToBreakDown) addRoutine(r.projectId, "epics_to_break_down");
   return {
     total: cards.size + rest.length,
     tickets: cards.size,
@@ -138,6 +168,8 @@ export function waitingCounts(
     byGroup,
     byProject,
     byProjectGroup,
+    byRoutine,
+    byProjectRoutine,
   };
 }
 
@@ -151,6 +183,21 @@ export const groupCountIn = (
   group: NeedsYouGroup,
   projectId?: string,
 ) => (projectId ? (counts.byProjectGroup.get(projectId)?.[group] ?? 0) : counts.byGroup[group]);
+
+/**
+ * The Needs-you summary in one scope (AI-923): every project's, or one project's. Its two parts add
+ * up to `countIn` for the same scope.
+ */
+export const summaryIn = (counts: ReturnType<typeof waitingCounts>, projectId?: string) =>
+  needsYouSummary(
+    projectId
+      ? {
+          total: counts.byProject.get(projectId) ?? 0,
+          byGroup: counts.byProjectGroup.get(projectId) ?? emptyGroups(),
+          byRoutine: counts.byProjectRoutine.get(projectId) ?? emptyRoutine(),
+        }
+      : counts,
+  );
 
 const emptyGroups = (): Record<NeedsYouGroup, number> => ({
   critical: 0,

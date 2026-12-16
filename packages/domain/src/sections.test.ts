@@ -243,6 +243,28 @@ describe("SectionService.read", () => {
     expect(view.sections.find((s) => s.id === "product.users")?.lastConfirmed).toEqual(confirmed);
   });
 
+  it("GivenAnOverCapSectionPending_WhenRead_ThenAnEditorSeesTheTrimmedBriefSectionAndOthersNone", async () => {
+    const t = await setup();
+    const long = Array.from({ length: 400 }, (_, i) => `w${i}`).join(" ");
+    await t.tracker.updateProject(t.project.id, {
+      pendingSectionChanges: [
+        {
+          sectionId: "product.goals",
+          path: "docs/product/goals.md",
+          markdown: long,
+          source: "owner",
+          at: T0.toISOString(),
+        },
+      ],
+    });
+    const editor = await t.service.read(t.project.id, "product", "user:andy-uid");
+    if (!editor.readable) throw new Error(editor.problem);
+    expect(editor.briefTrimmed).toEqual(["Goals and non-goals"]);
+    const other = await t.service.read(t.project.id, "product", "agent:run-1");
+    if (!other.readable) throw new Error(other.problem);
+    expect(other.briefTrimmed ?? []).toEqual([]);
+  });
+
   it("GivenACachedRead_WhenASectionIsConfirmed_ThenTheNextReadShowsItAtOnce", async () => {
     const t = await setup();
     await t.service.read(t.project.id, "product", "user:andy-uid");

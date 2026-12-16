@@ -46,10 +46,10 @@ describe("phone shell", () => {
     expect(within(nav).queryAllByRole("button")).toEqual([]);
   });
 
-  it("GivenAPhoneScreen_WhenAndyPressesNewTicketInTheHeader_ThenTheDialogOpens", async () => {
+  it("GivenAPhoneScreen_WhenAndyPressesNewInTheHeader_ThenTheDialogOpens", async () => {
     const harness = await project("/p/ai/inbox");
     const [header] = (await screen.findAllByRole("banner")) as [HTMLElement];
-    await harness.user.click(within(header).getByRole("button", { name: "New ticket" }));
+    await harness.user.click(within(header).getByRole("button", { name: "New" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 

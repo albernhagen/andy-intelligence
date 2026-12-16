@@ -44,9 +44,11 @@ import {
   AutoPlanRefused,
   DomainError,
   EpicBreakdownService,
+  PlanChangeService,
   SystemReviewService,
   WeeklyReviewService,
   SystemReviewAlertsReader,
+  NewWorkSortService,
   SystemReviewSummaryService,
   SystemReviewsPage,
   TaskEvalService,
@@ -61,6 +63,7 @@ import {
   DependencyBumps,
   CatchUps,
   WhatsNewReader,
+  whatChangedOf,
   ReleaseReader,
   ReleaseService,
   DailyDigest,
@@ -101,8 +104,11 @@ import {
   FileLeases,
   BaselineConfigService,
   autopilotDigest,
+  needsYouWeekOnMonday,
+  NeedsYouWeekly,
 } from "@andy/domain";
 import {
+  RELEASE_NOTE_LIST_MAX,
   InMemoryBaselineConfigStore,
   InMemoryAutopilotLog,
   InMemoryMergeQueueStore,
@@ -112,12 +118,14 @@ import {
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
   InMemoryStageMoveStore,
+  DIGEST_TIME_ZONE,
   type Ticket,
 } from "@andy/contracts";
 import type { AppDeps } from "./app";
 import type { AuthEnv } from "./auth";
 import { noReviewFindings } from "./config-proposals";
 import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/connection";
+import { gitHubLimit } from "./github/call-meter";
 import { BaselineSettingsService } from "./github/baseline-settings";
 import {
   BEFORE_MERGE_DEADLINE_MS,
@@ -132,8 +140,10 @@ import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
 import { IdeateChatService } from "./ideate-chat-service";
+import { chatSortTurn } from "./new-work";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
+import { PlanChangeDraftService } from "./plan-change-draft-service";
 import { RefineChatService } from "./refine-chat-service";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -183,6 +193,8 @@ export interface Services extends Required<ToolServices> {
   readCache: ProjectReadCache | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
   chat: ChatService | null;
+  /** The New dialog's sort (AI-916): falls back to a ticket without chat. */
+  newWork: NewWorkSortService;
   snapshots: TicketSnapshots | null;
   /** The 2-hour Verifying check (AI-181), delivered by the watchdog queue. */
   verifying: VerifyingChecks;
@@ -648,8 +660,9 @@ export function createServices(raw: AppDeps): Services {
   };
   // AI-315: one line per dispatch event with the documents it read (also counted in its request).
   const dispatchNext = async (projectId: string, wakeWaiters = true) => {
-    const { value, reads, collections } = await measureReads(() =>
-      dispatchOnce(projectId, wakeWaiters),
+    const { value, reads, collections } = await measureReads(
+      () => dispatchOnce(projectId, wakeWaiters),
+      "dispatch",
     );
     console.log(
       JSON.stringify({
@@ -752,6 +765,8 @@ export function createServices(raw: AppDeps): Services {
   // AI-847 (ADR-0307): builds take file leases on their touches; merged or closed PRs release them.
   const fileLeases = new FileLeases(deps.fileLeases ?? new InMemoryFileLeaseStore(), now);
   runs.setFileLeases(fileLeases);
+  // AI-917: starts wait (Andy's queue) while GitHub's API limit for the App is used up.
+  runs.setGitHubLimit(() => gitHubLimit.limitedUntil());
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
   // case as an eval task through `runs`, which tells them when it ends.
   const taskEvals = deps.taskEvals
@@ -819,7 +834,9 @@ export function createServices(raw: AppDeps): Services {
     },
   );
   // AI-901: blockers that stop all work, for the inbox, MCP, the digest and the at-once email.
-  const criticalBlockers = new CriticalBlockersReader(deps.tracker, mergeHolds, quota);
+  const criticalBlockers = new CriticalBlockersReader(deps.tracker, mergeHolds, quota, () =>
+    gitHubLimit.limitedUntil(),
+  );
   // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
   // local dev: in memory). AI-721: the digest lists its choices.
   const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();
@@ -905,6 +922,10 @@ export function createServices(raw: AppDeps): Services {
   const briefQuestions = new BriefQuestions(brief, briefChat, runs);
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
+  const newWork = new NewWorkSortService({
+    tracker: deps.tracker,
+    turn: chat ? chatSortTurn(chat) : null,
+  });
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
   // AI-758: built below with Autopilot; a new interview draft queues its grace-end check.
   let autopilotInterviews: AutopilotInterviews | null = null;
@@ -963,6 +984,12 @@ export function createServices(raw: AppDeps): Services {
   const epicDrafts = breakdowns
     ? new EpicDraftService(deps.tracker, breakdowns, brief, chat, runs, deps.runs, now)
     : null;
+  // AI-774 (ADR-0311): Plan this change, from pending section edits to milestones, epics and
+  // tickets, drafted in one direct model turn. Needs milestones (their store).
+  const planChanges = milestoneService
+    ? new PlanChangeService(deps.tracker, milestoneService, service, sectionEdits, now)
+    : null;
+  const planChangeDrafts = planChanges ? new PlanChangeDraftService(planChanges, chat) : null;
   // AI-546: auto-plan drafts the current milestones' epics and breakdowns on its own, as
   // `system`, capped per project per day; the web and MCP `run_auto_plan` start a sweep.
   const autoPlan =
@@ -1284,10 +1311,13 @@ export function createServices(raw: AppDeps): Services {
     planQuestions,
     briefQuestions,
     ideateChat,
+    newWork,
     milestoneInterview,
     refineChat,
     breakdowns,
     epicDrafts,
+    planChanges,
+    planChangeDrafts,
     autoPlan,
     systemReviews,
     prOutcomes:
@@ -1375,6 +1405,7 @@ export function createServices(raw: AppDeps): Services {
         plans,
         breakdowns,
         milestoneInterview,
+        planChanges,
         alertCounts: alertsReader,
         waitingMerges,
         configProposals,
@@ -1410,6 +1441,8 @@ export function createServices(raw: AppDeps): Services {
     dependencyAlertsReadOnly: alertsReader,
     dependencyBumps,
     digestSummaries,
+    // AI-864: the weekly Needs-you report, for the digest email and MCP `digest`.
+    needsYouWeekly: new NeedsYouWeekly(deps.tracker, autopilotLog, now),
     merges,
     // AI-549: what each in-review PR waits on; session PRs judged by `merge_pr`'s verdict.
     prWaits: new PrWaitReader(
@@ -1496,7 +1529,7 @@ function digestEmail(
     queue: email.flushQueue,
     appUrl: email.appUrl,
     now: email.now ?? now,
-    read: () => readDigestItems(digestSources(services()), email.appUrl),
+    read: () => readDigestItems(digestSources(services(), email.now ?? now), email.appUrl),
     // AI-593: a sent digest's weekly summaries aren't named again.
     sent: async (items) => {
       const summaries = services().systemReviewSummaries;
@@ -1510,7 +1543,7 @@ function digestEmail(
 }
 
 /** The digest's sources: the inbox's readers, alerts read only (no bump starts; AI-518). */
-function digestSources(s: Services): DigestSources {
+function digestSources(s: Services, now: () => Date = s.now): DigestSources {
   return {
     tracker: s.tracker,
     needsYou: () => s.service.needsYou(),
@@ -1525,6 +1558,20 @@ function digestSources(s: Services): DigestSources {
     systemReviews: async () => (s.systemReviewAlerts ? s.systemReviewAlerts.read() : []),
     // AI-593: summaries no sent digest has named yet; marked once a digest naming them is sent.
     summaries: async () => (s.systemReviewSummaries ? s.systemReviewSummaries.undigested() : []),
+    // AI-784: the week's product and tech changes, from release notes (one capped read).
+    weekChanges: async (projectId) => {
+      const notes = s.deps.releaseNotes;
+      if (!notes) return whatChangedOf([]);
+      const to = s.now();
+      const from = new Date(to.getTime() - 7 * 86_400_000);
+      return whatChangedOf(
+        await notes.listForProject(projectId, {
+          since: from.toISOString(),
+          until: to.toISOString(),
+          limit: RELEASE_NOTE_LIST_MAX,
+        }),
+      );
+    },
     // AI-721: each project's Autopilot choices in the last 24 hours, with their Undo.
     autopilot: async (projectId) => {
       const to = s.now();
@@ -1532,5 +1579,7 @@ function digestSources(s: Services): DigestSources {
       const state = await s.autopilotLog.get(projectId);
       return autopilotDigest(projectId, state?.actions ?? [], { from, to });
     },
+    // AI-864: each project's weekly Needs-you report, on Mondays (the digest's time zone) only.
+    needsYouWeek: needsYouWeekOnMonday(s.needsYouWeekly, now, DIGEST_TIME_ZONE),
   };
 }

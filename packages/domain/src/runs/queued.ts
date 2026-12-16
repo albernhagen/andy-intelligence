@@ -1,6 +1,6 @@
 // Andy's starts that wait for a free agent task slot (AI-899, ADR-0298).
 import type { EventActor, Run } from "@andy/contracts";
-import { DomainError, SlotFull } from "../errors";
+import { DomainError, GitHubLimited, SlotFull } from "../errors";
 import { flagForAndy } from "../needs-you-reason";
 import {
   log,
@@ -10,6 +10,14 @@ import {
   type StartOutcome,
 } from "./shared";
 import { RunStarts } from "./start";
+
+/** How long after GitHub's limit resets the queued starts are tried again (clock skew). */
+export const LIMIT_RETRY_DELAY_MS = 30_000;
+
+/** The queued line for a start that waits for GitHub's API limit (AI-917). */
+export function limitQueuedText(step: StartableStep, until: Date): string {
+  return `Queued: GitHub's API limit is used up, so the ${step} task starts after it resets at ${until.toISOString().slice(11, 16)} UTC`;
+}
 
 /** Queueing Andy's start at a full slot, and starting queued starts when one frees. */
 export abstract class RunQueuedStarts extends RunStarts {
@@ -28,9 +36,36 @@ export abstract class RunQueuedStarts extends RunStarts {
     try {
       return { run: await this.request(projectId, ticketId, step, actor), queued: null };
     } catch (err) {
+      if (err instanceof GitHubLimited) {
+        // AI-917: GitHub's API limit is used up: queued, started again after it resets.
+        await this.retryAfterLimit(err.until);
+        const queued = await this.queueStart(
+          projectId,
+          ticketId,
+          step as StartableStep,
+          actor,
+          limitQueuedText(step as StartableStep, err.until),
+        );
+        return { run: null, queued };
+      }
       if (!(err instanceof SlotFull)) throw err;
       const queued = await this.queueStart(projectId, ticketId, step as StartableStep, actor);
       return { run: null, queued };
+    }
+  }
+
+  /**
+   * AI-917: one dispatch of every project just after GitHub's limit resets, so queued starts
+   * and auto-build go on without waiting for the next webhook. Idempotent per minute; logs,
+   * never throws (the next run end or webhook dispatches anyway).
+   */
+  async retryAfterLimit(until: Date): Promise<void> {
+    if (!this.watchdog) return;
+    const at = new Date(until.getTime() + LIMIT_RETRY_DELAY_MS).toISOString();
+    try {
+      await this.watchdog.scheduleCheck({ kind: "github_limit", at });
+    } catch (err) {
+      log("ERROR", "retry after GitHub's limit not queued", { at, error: String(err) });
     }
   }
 
@@ -43,6 +78,7 @@ export abstract class RunQueuedStarts extends RunStarts {
     ticketId: string,
     step: StartableStep,
     actor: EventActor,
+    message: string = QUEUED_TEXT[step],
   ): Promise<QueuedStart> {
     const ticket = await this.requireTicket(projectId, ticketId);
     const at =
@@ -61,7 +97,7 @@ export abstract class RunQueuedStarts extends RunStarts {
     );
     if (ticket.queuedStep !== step) {
       await this.tracker
-        .addComment(projectId, ticketId, `${QUEUED_TEXT[step]}.`, "system")
+        .addComment(projectId, ticketId, `${message}.`, "system")
         .catch((e: unknown) =>
           log("ERROR", "queued start comment not written", {
             ticket: ticket.key,
@@ -70,7 +106,7 @@ export abstract class RunQueuedStarts extends RunStarts {
         );
     }
     log("INFO", "start queued for a free slot", { ticket: ticket.key, step });
-    return { step, at, message: QUEUED_TEXT[step] };
+    return { step, at, message };
   }
 
   /**
@@ -100,6 +136,11 @@ export abstract class RunQueuedStarts extends RunStarts {
           log("INFO", "queued start started", { ticket: ticket.key, step, runId: run.id });
         } catch (err) {
           if (err instanceof SlotFull) break;
+          // AI-917: every start fails until GitHub's limit resets; they stay queued for then.
+          if (err instanceof GitHubLimited) {
+            await this.retryAfterLimit(err.until);
+            break;
+          }
           // A concurrent dispatch started it meanwhile: its run is the queued start.
           if ((await this.runs.listActive(projectId)).some((r) => r.ticketId === ticket.id)) {
             await this.clearQueued(ticket);
