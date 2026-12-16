@@ -58,3 +58,7 @@ Code and architecture docs disagree? Ask which is wrong; fix neither silently. A
 - Authz: check the caller's access on every project read or written, lists and counts too.
 - Built a guardrail (check, hook, scan, cap, alert, repo setting)? Make it carryable (ADR-0038, BUILD-PROMPT §5); say how managed projects get it in ARCHITECTURE §8.1 and the PR's `Managed projects` (ADR-0031).
 - Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
+
+## Agent task lesson: build tasks that had a required check fail on the first try
+
+3 of the project's recent build agent tasks had a required check fail on the first try (AI-777, AI-775, AI-728). Before opening a PR, run the repo's lint, type check, tests and build, and fix every failure first.
