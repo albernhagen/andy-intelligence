@@ -45,7 +45,7 @@ const state = vi.hoisted(() => ({
     reset: vi.fn(),
     isPending: false,
     error: null,
-    data: undefined,
+    data: undefined as { results: unknown[] } | undefined,
   },
   undo: { mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null },
 }));

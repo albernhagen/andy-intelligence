@@ -51,10 +51,21 @@ const done = (id: string): DoAllOutcome => ({
 
 function setUp(
   tickets: Record<string, Ticket[]>,
-  options: { questions?: Question[]; proposals?: ConfigChange[]; rules?: Partial<DoAllRules> } = {},
+  options: {
+    questions?: Question[];
+    proposals?: ConfigChange[];
+    rules?: Partial<DoAllRules>;
+    paused?: string[];
+    log?: InMemoryAutopilotLog;
+  } = {},
 ) {
   const tracker = {
-    listProjects: vi.fn(async () => Object.keys(tickets).map((id) => ({ id }))),
+    listProjects: vi.fn(async () =>
+      Object.keys(tickets).map((id) => ({ id, paused: options.paused?.includes(id) ?? false })),
+    ),
+    getProject: vi.fn(async (id: string) =>
+      id in tickets ? { id, paused: options.paused?.includes(id) ?? false } : null,
+    ),
     listTickets: vi.fn(async (projectId: string) => tickets[projectId] ?? []),
     listQuestions: vi.fn(async () => options.questions ?? []),
   };
@@ -66,7 +77,7 @@ function setUp(
   };
   const batch = new NeedsYouBatch(
     tracker as unknown as ConstructorParameters<typeof NeedsYouBatch>[0],
-    new InMemoryAutopilotLog(),
+    options.log ?? new InMemoryAutopilotLog(),
     {
       listPending: async (p?: string) => (options.proposals ?? []).filter((c) => c.projectId === p),
     },
@@ -147,6 +158,39 @@ describe("NeedsYouBatch.preview", () => {
     const { batch } = setUp({ ai: [a], medi: [b] });
     const preview = await batch.preview(OWNER, "not_ready", null);
     expect(preview.rows.map((r) => r.projectId).sort()).toEqual(["ai", "medi"]);
+  });
+
+  it("GivenAPausedProject_WhenPreviewed_ThenItsRowsStayAndysAsAutopilotsWould", async () => {
+    const { batch } = setUp({ ai: [ticket({})] }, { paused: ["ai"] });
+    const [row] = (await batch.preview(OWNER, "not_ready", "ai")).rows;
+    expect(row).toMatchObject({ act: false, why: "paused", text: AUTOPILOT_ASK_TEXT.paused });
+  });
+
+  it("GivenAndyUndidAutopilotOnARow_WhenPreviewed_ThenItSaysThisDoesItAgain", async () => {
+    const t = ticket({});
+    const log = new InMemoryAutopilotLog();
+    await log.update("ai", () => ({
+      state: {
+        actions: [
+          {
+            id: "old",
+            projectId: "ai",
+            kind: "move_to_done" as const,
+            subject: { type: "ticket" as const, id: t.id, title: "AI-0: Old" },
+            reason: "Moved.",
+            at: "2026-12-01T00:00:00.000Z",
+            pullRequest: null,
+            undoneAt: "2026-12-01T01:00:00.000Z",
+            undoneBy: OWNER,
+          },
+        ],
+      },
+      result: null,
+    }));
+    const { batch } = setUp({ ai: [t] }, { log });
+    const [row] = (await batch.preview(OWNER, "not_ready", "ai")).rows;
+    expect(row?.act).toBe(true);
+    expect(row?.text).toMatch(/^You undid Autopilot here before; this does it again\./);
   });
 
   it("GivenNotTheOwner_WhenPreviewed_ThenForbidden", async () => {

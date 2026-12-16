@@ -164,6 +164,8 @@ export const AutopilotAskReason = z.enum([
   "fix_route",
   /** Autopilot or Do all already acted on this flag (AI-925): its task or move is under way. */
   "acted_already",
+  /** The project is paused: Autopilot starts nothing there, and Do all neither (AI-925). */
+  "paused",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

@@ -11,6 +11,7 @@ import {
   type DoAllRow,
   type DoAllRun,
   type EventActor,
+  type Project,
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
@@ -19,6 +20,7 @@ import {
   askedContext,
   configChangeChoice,
   proposalTitle,
+  undoneSubjects,
   type Autopilot,
   type DoAllOutcome,
 } from "./autopilot";
@@ -100,7 +102,10 @@ export interface DoAllRules {
 
 export class NeedsYouBatch {
   constructor(
-    private readonly tracker: Pick<WorkTracker, "listProjects" | "listTickets" | "listQuestions">,
+    private readonly tracker: Pick<
+      WorkTracker,
+      "listProjects" | "getProject" | "listTickets" | "listQuestions"
+    >,
     private readonly log: Pick<AutopilotLog, "get">,
     private readonly proposals: Pick<ConfigProposals, "listPending"> | null,
     private readonly rules: DoAllRules,
@@ -223,18 +228,33 @@ export class NeedsYouBatch {
           : this.rules.routine,
       cluster,
     );
-    const projects = projectId
-      ? [projectId]
-      : (await this.tracker.listProjects()).slice(0, DO_ALL_PROJECTS_MAX).map((p) => p.id);
+    const projects: Project[] = projectId
+      ? [await this.tracker.getProject(projectId)].filter((p): p is Project => p !== null)
+      : (await this.tracker.listProjects()).slice(0, DO_ALL_PROJECTS_MAX);
     const out: Candidate[] = [];
-    for (const p of projects) {
+    for (const project of projects) {
+      const p = project.id;
       // Authz: the caller's access on every project read (AGENTS.md).
       requireCan(actor, PERMISSION[cluster], p);
       const state = await this.log.get(p);
-      out.push(
-        ...(cluster === "config_proposals"
+      const rows =
+        cluster === "config_proposals"
           ? await this.proposalRows(p)
-          : await this.ticketRows(p, cluster, state)),
+          : await this.ticketRows(p, cluster, state, project.paused);
+      // Say so where Andy undid Autopilot here before, since Do all does it again.
+      const undone = undoneSubjects(state);
+      out.push(
+        ...rows.map((r) =>
+          r.act && undone.has(r.subject.id)
+            ? {
+                ...r,
+                text: `You undid Autopilot here before; this does it again. ${r.text}`.slice(
+                  0,
+                  600,
+                ),
+              }
+            : r,
+        ),
       );
     }
     return out.sort((a, b) => a.since.localeCompare(b.since));
@@ -244,6 +264,7 @@ export class NeedsYouBatch {
     projectId: string,
     cluster: Exclude<DoAllCluster, "config_proposals">,
     state: AutopilotLogState | null,
+    paused: boolean,
   ): Promise<Candidate[]> {
     const flagged = await this.tracker.listTickets(projectId, { needsAttention: true });
     if (flagged.length === 0) return [];
@@ -263,11 +284,14 @@ export class NeedsYouBatch {
       .map((t) => {
         const choice =
           cluster === "to_done" ? moveAskedChoice(t, state) : routineAskedChoice(t, state, now);
-        const plan: Plan = !choice
-          ? { act: false, why: "no_rule" }
-          : choice.act
-            ? { act: true, reason: choice.reason }
-            : { act: false, why: choice.why };
+        // A paused project starts and moves nothing, as Autopilot's passes there.
+        const plan: Plan = paused
+          ? { act: false, why: "paused" }
+          : !choice
+            ? { act: false, why: "no_rule" }
+            : choice.act
+              ? { act: true, reason: choice.reason }
+              : { act: false, why: choice.why };
         const since = t.needsYouReason?.kind === "system" ? t.needsYouReason.at : t.updatedAt;
         return rowOf(projectId, ticketSubject(t), since, plan);
       });

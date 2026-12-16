@@ -1,5 +1,4 @@
 import {
-  AUTOPILOT_LOG_MAX,
   AutopilotAction,
   NeedsYouReason,
   compareRanks,
@@ -25,6 +24,7 @@ import {
   undoneSubjects,
   type AutopilotContext,
   type DoAllOutcome,
+  withAction,
 } from "./autopilot";
 import { isHaltingTicket } from "./critical-blockers";
 import { checkDor, heldGaps } from "./dor";
@@ -305,7 +305,7 @@ export class AutopilotRoutine {
           },
         });
         return {
-          state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
+          state: { actions: withAction(current.actions, action) },
           result: action,
         };
       },

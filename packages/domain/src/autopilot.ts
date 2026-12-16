@@ -90,6 +90,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "You answered some of its questions and the draft hasn't been redrafted with them yet: send them, or answer the rest.",
   acted_already:
     "Autopilot or Do all already acted on it since it was flagged: its task or move is under way.",
+  paused:
+    "The project is paused, so nothing starts or moves there until you resume it (Settings → Automation).",
   cant_accept:
     "Its draft can't be accepted as it stands (no epics yet, the milestone isn't approved, or a ticket fails its check), so it waits for you.",
 };
@@ -173,6 +175,30 @@ export const actionComment = (action: Pick<AutopilotAction, "reason" | "askedBy"
 
 /** The `askedBy` field of an action Andy asked for; nothing for Autopilot's own. */
 export const askedField = (asked: EventActor | null) => (asked ? { askedBy: asked } : {});
+
+/** Kinds whose entries the rules remember for good: once per ticket, never again. */
+const REMEMBERED: ReadonlySet<AutopilotActionKind> = new Set([
+  "refine_again",
+  "send_back_no_change",
+]);
+
+/**
+ * The log with `action` added, at most `AUTOPILOT_LOG_MAX` (ADR-0028). Past the cap the oldest
+ * entry the rules don't need goes first; an undone action or a once-per-ticket kind goes only
+ * when nothing else is left, so a busy day of Do all (AI-925) can't make Autopilot forget Andy's
+ * Undo or refine a ticket twice.
+ */
+export function withAction(
+  actions: readonly AutopilotAction[],
+  action: AutopilotAction,
+): AutopilotAction[] {
+  const next = [...actions, action];
+  while (next.length > AUTOPILOT_LOG_MAX) {
+    const i = next.findIndex((a) => a.undoneAt === null && !REMEMBERED.has(a.kind));
+    next.splice(i === -1 || i === next.length - 1 ? 0 : i, 1);
+  }
+  return next;
+}
 
 /** Whether any action on the subject was taken at or after `since` (its flag or failure). */
 export function actedSince(state: AutopilotLogState, subjectId: string, since: number): boolean {
@@ -286,7 +312,7 @@ export class Autopilot {
           ...askedField(asked),
         });
         return {
-          state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
+          state: { actions: withAction(current.actions, action) },
           result: action,
         };
       },

@@ -1,5 +1,4 @@
 import {
-  AUTOPILOT_LOG_MAX,
   AutopilotAction,
   NeedsYouReason,
   compareRanks,
@@ -26,6 +25,7 @@ import {
   undoneSubjects,
   type AutopilotContext,
   type DoAllOutcome,
+  withAction,
 } from "./autopilot";
 import { moveChoice, moveFlag } from "./autopilot-moves";
 import type { CatchUps } from "./catch-ups";
@@ -345,7 +345,7 @@ export class AutopilotTasks {
           ...askedField(asked),
         });
         return {
-          state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
+          state: { actions: withAction(current.actions, action) },
           result: action,
         };
       },
@@ -485,7 +485,7 @@ export class AutopilotTasks {
         restore: { stage, needsYouReason: reason, sentBackReason: ticket.sentBackReason },
       });
       return {
-        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
+        state: { actions: withAction(current.actions, action) },
         result: action,
       };
     });

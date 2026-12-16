@@ -1,5 +1,4 @@
 import {
-  AUTOPILOT_LOG_MAX,
   AutopilotAction,
   configChangeId,
   milestoneInterviewQuestions,
@@ -19,6 +18,7 @@ import {
   actionsInLastDay,
   undoneSubjects,
   type AutopilotContext,
+  withAction,
 } from "./autopilot";
 import { AUTOPILOT_DRAFT_GRACE_MS } from "./autopilot-drafts";
 import { UNSTARTED } from "./epic-breakdown-approval";
@@ -232,7 +232,7 @@ export class AutopilotInterviews {
         undoneBy: null,
       });
       return {
-        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
+        state: { actions: withAction(current.actions, action) },
         result: action,
       };
     });
