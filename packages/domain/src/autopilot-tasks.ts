@@ -11,7 +11,6 @@ import {
   isPersonActor,
   type Run,
   type RunNeedsYouReason,
-  type SystemNeedsYouReason,
   type Ticket,
   type TicketEvent,
   type WorkTracker,
@@ -19,14 +18,20 @@ import {
 import {
   AUTOPILOT_ASK_TEXT,
   AUTOPILOT_LIMITS,
+  actionComment,
+  actedSince,
   actionsInLastDay,
+  askedContext,
+  askedField,
   undoneSubjects,
   type AutopilotContext,
+  type DoAllOutcome,
 } from "./autopilot";
+import { moveChoice, moveFlag } from "./autopilot-moves";
 import type { CatchUps } from "./catch-ups";
 import { DomainError } from "./errors";
 import { isHaltingTicket } from "./critical-blockers";
-import { CAUSE_RULES, questionsReason } from "./needs-you-reason";
+import { questionsReason } from "./needs-you-reason";
 import { settleLegacyPlans } from "./legacy-plan-flags";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { rankBetween } from "./ranks";
@@ -60,51 +65,6 @@ export const AUTOPILOT_CHANGE_TEXT: Record<AutopilotChange, string> = {
 export const AUTOPILOT_TASK_SCAN_MAX = 50;
 
 const DAY_MS = 86_400_000;
-
-/** What Autopilot does with a ticket whose flag's only action is a move to Done (AI-719). */
-export type MoveChoice =
-  { act: true; kind: "move_to_done"; reason: string } | { act: false; why: AutopilotAskReason };
-
-/** Why Autopilot moved the ticket to Done, by the flag's cause; logged and commented. */
-export const MOVE_REASON: Partial<Record<SystemNeedsYouReason["cause"], string>> = {
-  verifying_stuck:
-    "Moved to Done: its PR merged and it sat in Verifying for over 2 hours, so nothing checked it after the deploy.",
-  verifying_moved_by_hand:
-    "Moved to Done: it was moved to Verifying by hand, so no post-deploy check looks at it.",
-  verify_cap:
-    "Moved to Done: its post-deploy checks ended without a verdict, so nothing checked it.",
-};
-
-/**
- * The ticket's system flag, when its only action is a move to Done (`CAUSE_RULES`): a `todo`
- * anywhere open, the others only while the ticket is in Verifying. Null otherwise.
- */
-export function moveFlag(ticket: Ticket): SystemNeedsYouReason | null {
-  if (!ticket.needsAttention || ticket.archived) return null;
-  // AI-901: a halting blocker is never Autopilot's to settle.
-  if (isHaltingTicket(ticket)) return null;
-  if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
-  const r = ticket.needsYouReason;
-  if (r?.kind !== "system" || CAUSE_RULES[r.cause].action.kind !== "move") return null;
-  if (r.cause !== "todo" && ticket.stage !== "verifying") return null;
-  return r;
-}
-
-/**
- * The act-or-ask rule for a move-to-Done flag (null: not one). Ask when Autopilot is off, Andy
- * undid an earlier action on the ticket, it is a step only he does by hand, or the daily cap is
- * used.
- */
-export function moveChoice(ticket: Ticket, ctx: AutopilotContext): MoveChoice | null {
-  const r = moveFlag(ticket);
-  if (!r) return null;
-  if (!ctx.enabled) return { act: false, why: "off" };
-  if (ctx.undone.has(ticket.id)) return { act: false, why: "undone" };
-  const reason = MOVE_REASON[r.cause];
-  if (!reason) return { act: false, why: "hand_step" };
-  if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return { act: false, why: "daily_cap" };
-  return { act: true, kind: "move_to_done", reason };
-}
 
 /** A flag with no stored reason (ADR-0189 forbids it for the system; a person may set one). */
 export function isReasonless(ticket: Ticket): boolean {
@@ -305,8 +265,8 @@ export class AutopilotTasks {
       const moves = all.filter((t) => moveFlag(t) !== null).slice(0, AUTOPILOT_TASK_SCAN_MAX);
       for (const ticket of moves) {
         if (taken.length >= AUTOPILOT_LIMITS.perPass) break;
-        const action = await this.moveOn(projectId, ticket);
-        if (action) taken.push(action);
+        const result = await this.moveOn(projectId, ticket, null);
+        if (result.outcome === "done") taken.push(result.action);
       }
       // AI-720: drafts whose grace period ended, within what is left of this pass's cap.
       const left = AUTOPILOT_LIMITS.perPass - taken.length;
@@ -318,49 +278,79 @@ export class AutopilotTasks {
     }
   }
 
-  /** Moves a move-to-Done flag's ticket to Done (AI-719); null when it is left for Andy. */
-  private async moveOn(projectId: string, ticket: Ticket): Promise<AutopilotAction | null> {
+  /**
+   * Andy's Do all on one move-to-Done flag (AI-925): moved by the same rule, as Autopilot, logged
+   * as asked by him with its Undo. Never throws.
+   */
+  async moveNow(projectId: string, ticketId: string, asked: EventActor): Promise<DoAllOutcome> {
+    try {
+      const ticket = await this.tracker.getTicket(projectId, ticketId);
+      if (!ticket) return { outcome: "failed", error: `ticket ${ticketId} not found` };
+      return await this.moveOn(projectId, ticket, asked);
+    } catch (err) {
+      return { outcome: "failed", error: String(err) };
+    }
+  }
+
+  /** Moves a move-to-Done flag's ticket to Done (AI-719), or says why it is left for Andy. */
+  private async moveOn(
+    projectId: string,
+    ticket: Ticket,
+    asked: EventActor | null,
+  ): Promise<DoAllOutcome> {
     const flag = moveFlag(ticket);
-    if (!flag) return null;
+    if (!flag) return { outcome: "skipped", why: "acted_already" };
     const flaggedAt = Date.parse(flag.at);
     const at = this.now();
     const id = this.newId();
-    const reserved = await this.store.update(projectId, (state) => {
-      const current = state ?? { actions: [] };
-      // Once per flag: a concurrent pass that already acted on it leaves it alone.
-      if (actedSince(current, ticket.id, flaggedAt)) return { state: current, result: null };
-      const choice = moveChoice(ticket, {
-        enabled: true,
-        undone: undoneSubjects(current),
-        lastDay: actionsInLastDay(current, at),
-      });
-      if (!choice?.act) return { state: current, result: null };
-      const action = AutopilotAction.parse({
-        id,
-        projectId,
-        kind: choice.kind,
-        subject: {
-          type: "ticket",
-          id: ticket.id,
-          title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
-        },
-        reason: choice.reason,
-        at: at.toISOString(),
-        pullRequest: null,
-        undoneAt: null,
-        undoneBy: null,
-        restore: {
-          stage: "verifying",
-          needsYouReason: flag,
-          sentBackReason: ticket.sentBackReason,
-        },
-      });
-      return {
-        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
-        result: action,
-      };
-    });
-    if (!reserved) return null;
+    const reserved = await this.store.update<AutopilotAction | AutopilotAskReason>(
+      projectId,
+      (state) => {
+        const current = state ?? { actions: [] };
+        // Once per flag: a concurrent pass that already acted on it leaves it alone.
+        if (actedSince(current, ticket.id, flaggedAt)) {
+          return { state: current, result: "acted_already" };
+        }
+        const choice = moveChoice(
+          ticket,
+          asked
+            ? askedContext()
+            : {
+                enabled: true,
+                undone: undoneSubjects(current),
+                lastDay: actionsInLastDay(current, at),
+              },
+        );
+        if (!choice) return { state: current, result: "acted_already" };
+        if (!choice.act) return { state: current, result: choice.why };
+        const action = AutopilotAction.parse({
+          id,
+          projectId,
+          kind: choice.kind,
+          subject: {
+            type: "ticket",
+            id: ticket.id,
+            title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
+          },
+          reason: choice.reason,
+          at: at.toISOString(),
+          pullRequest: null,
+          undoneAt: null,
+          undoneBy: null,
+          restore: {
+            stage: "verifying",
+            needsYouReason: flag,
+            sentBackReason: ticket.sentBackReason,
+          },
+          ...askedField(asked),
+        });
+        return {
+          state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
+          result: action,
+        };
+      },
+    );
+    if (typeof reserved === "string") return { outcome: "skipped", why: reserved };
     try {
       // A plain Verifying → Done move (no force): the ticket must still be in Verifying.
       await this.tickets.move(projectId, ticket.id, "done", AUTOPILOT_ACTOR, {
@@ -376,11 +366,15 @@ export class AutopilotTasks {
         ticket: ticket.key,
         error: String(err),
       });
-      return null;
+      return { outcome: "failed", error: String(err) };
     }
     await this.after(projectId, ticket, reserved);
-    log("INFO", "autopilot moved a ticket to Done", { projectId, ticket: ticket.key });
-    return reserved;
+    log("INFO", "autopilot moved a ticket to Done", {
+      projectId,
+      ticket: ticket.key,
+      askedBy: asked,
+    });
+    return { outcome: "done", action: reserved };
   }
 
   /**
@@ -545,12 +539,7 @@ export class AutopilotTasks {
         .catch(failed("flag cleared"));
     }
     await this.tracker
-      .addComment(
-        projectId,
-        ticket.id,
-        `Autopilot: ${action.reason} Undo it in Settings → Automation.`,
-        AUTOPILOT_ACTOR,
-      )
+      .addComment(projectId, ticket.id, actionComment(action), AUTOPILOT_ACTOR)
       .catch(failed("comment"));
   }
 
@@ -707,11 +696,6 @@ function restartedSince(state: AutopilotLogState, since: number): Set<string> {
       .filter((a) => a.kind === "restart_task" && Date.parse(a.at) > since)
       .map((a) => a.subject.id),
   );
-}
-
-/** Whether any action on the ticket was taken at or after its current failure (`failedAt`). */
-function actedSince(state: AutopilotLogState, ticketId: string, failedAt: number): boolean {
-  return state.actions.some((a) => a.subject.id === ticketId && Date.parse(a.at) >= failedAt);
 }
 
 /** Tickets Autopilot ever sent back to refine for a build with nothing to change. */

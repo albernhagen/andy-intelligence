@@ -9,14 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_ASK_TEXT, AUTOPILOT_LIMITS, Autopilot } from "./autopilot";
 import {
   AutopilotTasks,
-  MOVE_REASON,
   NO_CHANGE_SENT_BACK,
   REASONLESS_CLEARED,
   failedTaskChoice,
   isReasonless,
-  moveChoice,
   type TaskContext,
 } from "./autopilot-tasks";
+import { MOVE_REASON, moveChoice } from "./autopilot-moves";
 import { systemReasonOf } from "./needs-you-reason";
 import { LEGACY_PLAN_TEXT } from "./legacy-plan-flags";
 import { NO_PULL_REQUEST_ERROR } from "./runs";
@@ -445,6 +444,25 @@ describe("AutopilotTasks", () => {
       const [a, b] = await Promise.all([tasks.pass("ai", null), tasks.pass("ai", "deploy")]);
       expect([...a, ...b]).toHaveLength(1);
       expect((await autopilot.view("ai")).actions).toHaveLength(1);
+    });
+
+    it("GivenAutopilotOff_WhenAndyAsksWithDoAll_ThenItMovesLoggedAsHisAndUndoesLikeAutopilots", async () => {
+      await tracker.updateProject("ai", { autopilot: false });
+      const result = await tasks.moveNow("ai", ticket.id, OWNER);
+      expect(result).toMatchObject({
+        outcome: "done",
+        action: { kind: "move_to_done", askedBy: OWNER },
+      });
+      expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
+      expect((await autopilot.view("ai")).lastDay).toBe(0);
+      if (result.outcome !== "done") throw new Error("not done");
+      await autopilot.undo("ai", result.action.id, OWNER);
+      expect(await current()).toMatchObject({ stage: "verifying", needsAttention: true });
+      // Already moved once: a second click finds nothing to do.
+      expect(await tasks.moveNow("ai", ticket.id, OWNER)).toEqual({
+        outcome: "skipped",
+        why: "acted_already",
+      });
     });
 
     it("GivenAutopilotOff_WhenPassed_ThenItStaysFlagged", async () => {

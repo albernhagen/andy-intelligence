@@ -83,6 +83,11 @@ export const AutopilotAction = z.strictObject({
     .nullish(),
   /** When the restarted task failed again and the ticket was told why Andy is needed (AI-718). */
   failedAgainAt: Timestamp.nullish(),
+  /**
+   * AI-925: who asked for it with Do all on a Needs-you group; absent or null: Autopilot's own
+   * pass. Taken by Autopilot's rule and logged with its Undo, but not counted in its daily cap.
+   */
+  askedBy: z.string().max(200).nullish(),
 });
 export type AutopilotAction = z.infer<typeof AutopilotAction>;
 
@@ -157,6 +162,8 @@ export const AutopilotAskReason = z.enum([
   "refined_once",
   /** A task couldn't start for a routing or settings reason a retry repeats (AI-924). */
   "fix_route",
+  /** Autopilot or Do all already acted on this flag (AI-925): its task or move is under way. */
+  "acted_already",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

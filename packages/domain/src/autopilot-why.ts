@@ -16,7 +16,8 @@ import {
 import { breakdownChoice } from "./autopilot-drafts";
 import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
 import { interviewChoice } from "./autopilot-interviews";
-import { failedTask, moveChoice } from "./autopilot-tasks";
+import { moveChoice } from "./autopilot-moves";
+import { failedTask } from "./autopilot-tasks";
 import { routineChoice } from "./autopilot-routine";
 
 /**
