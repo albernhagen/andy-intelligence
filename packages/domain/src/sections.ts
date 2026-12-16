@@ -11,6 +11,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { ADR_DIR } from "./adr-numbers";
+import { briefTrimmed as briefTrimmedOf } from "./brief-trim";
 import { can } from "./permissions";
 import { OVERVIEW_PATH } from "./architecture-seed";
 
@@ -272,7 +273,8 @@ export class SectionService {
       lastConfirmed: project.sectionConfirmations[sec.id] ?? null,
       pending: pending.get(sec.id) ?? null,
     }));
-    return { ...view, sections, pullRequest: project.docsPullRequest };
+    const briefTrimmed = editor ? briefTrimmedOf(project.pendingSectionChanges) : [];
+    return { ...view, sections, pullRequest: project.docsPullRequest, briefTrimmed };
   }
 
   private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {
