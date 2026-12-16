@@ -145,6 +145,8 @@ export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
   "/p/$projectId/runs/$runId": "an agent task: opened from its ticket's Activity",
   "/p/$projectId/m/$milestoneId":
     "a milestone: its Plan view row, an epic panel's milestone chip, or the board's milestone groups",
+  "/p/$projectId/plan":
+    "the plan change: Plan this change on the Product or Architecture page, or its inbox row",
   "/p/$projectId/setup": "a new project's setup: Add project opens it, and the palette's Setup",
   "/settings/github/callback": "GitHub's return address after connecting",
 };
