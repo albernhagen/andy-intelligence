@@ -3,6 +3,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import {
   SECTION_EDIT_MAX_CHARS,
   type DocsPullRequest,
+  type FirstFillView,
   type SectionConfirmation,
   type SectionEntry,
   type SectionId,
@@ -24,7 +25,13 @@ import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { fileUrl, sectionUrl, useSectionChanges, useSections } from "@/lib/doc-page-queries";
+import {
+  fileUrl,
+  sectionUrl,
+  useSectionChanges,
+  useSections,
+  useStartFirstFill,
+} from "@/lib/doc-page-queries";
 import { dateOnly } from "@/lib/format";
 import { showsError } from "@/lib/live";
 import { useWhatChanged } from "@/lib/queries";
@@ -49,8 +56,9 @@ import { DOC_COPY, DOC_PAGES, EMPTY_PROMPT, type DocPageKey } from "@/lib/produc
  * and says when it was last confirmed; an empty one says what will fill it; a folder lists its
  * files. AI-740: a file or heading section is edited in place; the saved text shows marked
  * pending, with Discard, until its docs PR merges; the page bar sends the pending changes as one
- * PR or links the open one. Section text is repo content: rendered through the shared safe
- * markdown renderer.
+ * PR or links the open one. AI-741: the first-fill bar offers the agent task that drafts every
+ * empty section, says while it runs, and why it failed with Start again. Section text is repo
+ * content: rendered through the shared safe markdown renderer.
  */
 export function ProductPage() {
   return <DocPage page="product" />;
@@ -140,6 +148,12 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
         </p>
       )}
       <UnreadStrip projectId={projectId} changes={unread} />
+      <FirstFillBar
+        projectId={projectId}
+        firstFill={read.data.firstFill}
+        empty={read.data.draftable}
+      />
+
       <ChangesBar
         projectId={projectId}
         pending={read.data.sections.filter((s) => s.pending).length}
@@ -163,6 +177,56 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
         />
       ))}
     </ReadingLayout>
+  );
+}
+
+/**
+ * The first fill (AI-741): while its task runs, says so; failed, says why with Start again; with
+ * empty sections and none running, offers to draft them. Nothing once every section has text.
+ */
+function FirstFillBar({
+  projectId,
+  firstFill,
+  empty,
+}: {
+  projectId: string;
+  firstFill: FirstFillView | null;
+  empty: number;
+}) {
+  const start = useStartFirstFill(projectId);
+  const running = firstFill?.status === "running";
+  const failed = firstFill?.status === "failed";
+  if (!running && !failed && empty === 0) return null;
+  return (
+    <div
+      role="status"
+      aria-label={DOC_COPY.fillLabel}
+      className="space-y-2 rounded-md bg-muted px-3 py-2 text-sm"
+    >
+      {running ? (
+        <p>{DOC_COPY.fillRunning}</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>
+            {failed
+              ? DOC_COPY.fillFailed(firstFill.message ?? "no reason was recorded.")
+              : DOC_COPY.fillEmpty(empty)}
+          </p>
+          {empty > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              className="ml-auto h-11 sm:h-8"
+              disabled={start.isPending}
+              onClick={() => start.mutate()}
+            >
+              {failed ? DOC_COPY.fillAgain : DOC_COPY.fillStart}
+            </Button>
+          )}
+        </div>
+      )}
+      {start.error && <QueryError error={start.error} />}
+    </div>
   );
 }
 

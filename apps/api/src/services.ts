@@ -37,6 +37,7 @@ import {
   ArchitectureSeedService,
   SectionEditService,
   SectionService,
+  FirstFillService,
   BriefService,
   IdeateService,
   ProjectPlanService,
@@ -442,10 +443,18 @@ export function createServices(raw: AppDeps): Services {
   const draftsLater: Pick<BriefService, "recordDraftFromRun"> = {
     recordDraftFromRun: (run, output) => brief.recordDraftFromRun(run, output),
   };
+  // AI-741: first-fill results are stored by the first-fill service, built below.
+  const fillsLater: Pick<FirstFillService, "applyRun"> = {
+    applyRun: (run, output) => {
+      if (!firstFill) throw new Error("first fills need GitHub");
+      return firstFill.applyRun(run, output);
+    },
+  };
   const projectTasks: ProjectTaskResults = new ProjectTaskResults(
     plansLater,
     ideasLater,
     draftsLater,
+    fillsLater,
   );
   // AI-383: plan-epic tasks are checked, prompted and stored by the breakdown service, built
   // below with the ticket and milestone services; null without a breakdown or milestone store.
@@ -887,7 +896,19 @@ export function createServices(raw: AppDeps): Services {
     connection ? new ConnectedCodeHost(connection) : null,
     now,
     sectionEdits,
+    { view: (project) => firstFill?.view(project) ?? Promise.resolve(null) },
   );
+  // AI-741 (ADR-0297): the first fill drafts every empty section; needs GitHub.
+  const firstFill: FirstFillService | null = connection
+    ? new FirstFillService({
+        tracker: deps.tracker,
+        sections,
+        edits: sectionEdits,
+        runs: deps.runs,
+        start: runs,
+        now,
+      })
+    : null;
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
   // AI-494: and opens the architecture PR, without waiting for it.
   const plans = new ProjectPlanService(
@@ -1282,6 +1303,7 @@ export function createServices(raw: AppDeps): Services {
     architecture,
     sections,
     sectionEdits,
+    firstFill,
     ideate,
     plans,
     planChat,
