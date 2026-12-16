@@ -4,6 +4,7 @@
 // A file in several layers gets all their restrictions.
 // `glossary` bans synonyms of the glossary's terms in user-facing strings: each term file in
 // docs/glossary/ lists its own (`banned: stor(y|ies) => ticket`); scripts/glossary.mjs reads them.
+// `functionLimits`: a non-test function may have complexity 15, 100 code lines, 5 parameters.
 import { strictPreset } from "./eslint.preset.js";
 import { glossaryBans } from "./scripts/glossary.mjs";
 
@@ -14,6 +15,7 @@ export default [
     untyped: ["vitest.config.ts"],
     layers: [],
     glossary: { files: ["src/**/*.ts"], terms: glossaryBans(import.meta.dirname) },
+    functionLimits: true,
   }),
   {
     files: ["scripts/**/*.mjs"],
