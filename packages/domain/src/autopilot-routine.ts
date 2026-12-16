@@ -331,6 +331,25 @@ export class AutopilotRoutine {
         result: null,
       }))
       .catch(() => undefined);
+    // A fresh flag time, after this attempt: the once-per-flag check then lets the next day's
+    // retry through, and the 24-hour `retried` window holds it until then.
+    const flag = ticket.needsYouReason;
+    if (flag?.kind === "system") {
+      const at = Math.max(this.now().getTime(), Date.parse(action.at) + 1);
+      await this.tracker
+        .updateTicket(
+          projectId,
+          ticket.id,
+          {
+            fields: {
+              needsAttention: true,
+              needsYouReason: { ...flag, at: new Date(at).toISOString() },
+            },
+          },
+          AUTOPILOT_ACTOR,
+        )
+        .catch(() => undefined);
+    }
     await this.tracker
       .addComment(
         projectId,

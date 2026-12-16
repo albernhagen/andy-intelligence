@@ -261,6 +261,10 @@ describe("AutopilotRoutine", () => {
       expect(logged).toMatchObject({ kind: "retry_start" });
       expect(logged?.reason).toContain("couldn't start again");
       expect((await current()).needsAttention).toBe(true);
+      // The next day it tries once more, as the comment says.
+      clock += 24 * 60 * 60_000;
+      await routine.pass("ai", 5);
+      expect(runs.start).toHaveBeenCalledTimes(2);
     });
 
     it("GivenAutopilotIsOff_WhenPassed_ThenNothingStarts", async () => {
