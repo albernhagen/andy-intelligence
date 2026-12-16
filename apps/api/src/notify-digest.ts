@@ -12,6 +12,7 @@ import {
   type WaitingEpicBreakdown,
   type WaitingMerge,
   type WaitingMilestoneInterview,
+  type WhatChanged,
 } from "@andy/contracts";
 import {
   inboxCards,
@@ -20,6 +21,7 @@ import {
   needsYouWeekCauseLines,
   needsYouWeekCounts,
   needsYouWeekHeadline,
+  renderWhatChangedLines,
   routineClusterOf,
   requireCan,
   type DailyDigest,
@@ -66,6 +68,8 @@ export interface DigestSources {
   summaries?: () => Promise<
     readonly { projectId: string; projectKey: string; summary: SystemReviewSummary }[]
   >;
+  /** A project's product and tech changes over the last 7 days (AI-784); absent: none. */
+  weekChanges?: (projectId: string) => Promise<WhatChanged>;
   /** Halting blockers with no row of their own (AI-901), given the merges read; absent: none. */
   blockers?: (merges: readonly WaitingMerge[]) => Promise<readonly CriticalBlocker[]>;
   /** A project's Autopilot choices in the last 24 hours (AI-721); absent: none. */
@@ -75,6 +79,9 @@ export interface DigestSources {
 }
 
 const withRoutine = (routine: RoutineCluster | null) => (routine ? { routine } : {});
+
+/** Product and tech entries the weekly summary names; the rest are counted (AI-784). */
+const WEEK_CHANGES_SHOWN = 3;
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -234,7 +241,17 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       link: `${appUrl}${a.href}`,
     });
   }
-  for (const { projectId, projectKey, summary } of summaries) {
+  // AI-784: each summary carries its week's product and tech changes, three of each.
+  const weekChangesOf = s.weekChanges;
+  const changes = await Promise.all(
+    summaries.map(async ({ projectId }) =>
+      weekChangesOf
+        ? settle(`week changes ${projectId}`, () => weekChangesOf(projectId), null)
+        : null,
+    ),
+  );
+  for (const [i, { projectId, projectKey, summary }] of summaries.entries()) {
+    const week = changes[i];
     items.push({
       kind: "summary",
       project: projectKey,
@@ -242,6 +259,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: summary.headline ?? "This week's state of the system is written",
       link: at(projectId, "/reviews#summary"),
       summary: { projectId, week: summary.week },
+      ...(week ? { extra: renderWhatChangedLines(week, WEEK_CHANGES_SHOWN) } : {}),
     });
   }
   for (const { p, entries } of choices) {

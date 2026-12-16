@@ -230,6 +230,70 @@ describe("readDigestItems", () => {
     ]);
   });
 
+  // AI-784: the summary carries the week's product and tech changes.
+  const weekSummary = async () => [
+    {
+      projectId: "ai",
+      projectKey: "AI",
+      summary: { week: "2026-12-07", health: "watch", headline: "One high finding." } as never,
+    },
+  ];
+  const changeEntry = (n: number) => ({
+    kind: "feature" as const,
+    page: "product" as const,
+    sectionId: "product.features" as const,
+    text: `Change ${n}`,
+    detail: null,
+    paths: ["docs/features/a.md"],
+    prNumber: n,
+    prUrl: `https://github.com/o/r/pull/${n}`,
+    ticketKey: null,
+    mergedAt: "2026-12-10T00:00:00.000Z",
+  });
+
+  it("GivenAWeekOfChanges_WhenRead_ThenTheSummaryCarriesThemThreeOfEach", async () => {
+    const weekChanges = vi.fn(async () => ({
+      product: [1, 2, 3, 4].map(changeEntry),
+      tech: [],
+      drift: [],
+    }));
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        summaries: weekSummary,
+        weekChanges,
+      }),
+      APP,
+    );
+    expect(weekChanges).toHaveBeenCalledWith("ai");
+    expect(items.find((i) => i.kind === "summary")?.extra).toEqual([
+      "Product changes (4)",
+      "- Feature: Change 1 · PR #1",
+      "- Feature: Change 2 · PR #2",
+      "- Feature: Change 3 · PR #3",
+      "- and 1 more",
+      "Tech changes (0)",
+    ]);
+  });
+
+  it("GivenTheWeekChangesReadFails_WhenRead_ThenTheSummaryStillListsWithoutThem", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        summaries: weekSummary,
+        weekChanges: async () => {
+          throw new Error("store down");
+        },
+      }),
+      APP,
+    );
+    const summary = items.find((i) => i.kind === "summary");
+    expect(summary?.line).toBe("One high finding.");
+    expect(summary).not.toHaveProperty("extra");
+    vi.restoreAllMocks();
+  });
+
   it("GivenOneSourceFails_WhenRead_ThenTheRestStillList", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const items = await readDigestItems(
