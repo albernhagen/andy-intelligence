@@ -221,6 +221,21 @@ export const SETTINGS = {
     Project.shape.runsAtOnce.unwrap().describe(`1 to ${RUNS_AT_ONCE_MAX}.`),
     "Agent tasks the project may have in flight at once (default 2); the global cap still applies.",
   ),
+  parallelBuilds: field(
+    "parallelBuilds",
+    onOff("tickets of one epic may build at once, up to epicRunsAtOnce."),
+    "Parallel builds (default off).",
+  ),
+  epicRunsAtOnce: field(
+    "epicRunsAtOnce",
+    z
+      .number()
+      .int()
+      .describe(
+        "1 up to runsAtOnce, the project's dial; refused outside it (the default 3 is always allowed).",
+      ),
+    "Runs at once per epic (default 3); refused above the project's agent tasks at once.",
+  ),
   milestonesInOrder: field(
     "milestonesInOrder",
     onOff("only the first approved milestone not done (and tickets with none) start."),

@@ -683,6 +683,8 @@ export function useUpdateProject(projectId: string) {
       autoMerge?: AutoMerge;
       mergeMode?: MergeMode;
       runsAtOnce?: number;
+      parallelBuilds?: boolean;
+      epicRunsAtOnce?: number;
       paused?: boolean;
       milestonesInOrder?: boolean;
       autoBuildMaxSize?: Size | null;
