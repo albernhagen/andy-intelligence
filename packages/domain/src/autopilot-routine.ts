@@ -12,6 +12,7 @@ import {
   type NeedsYouCause,
   type SystemNeedsYouReason,
   type Ticket,
+  type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
 import {
@@ -178,6 +179,8 @@ export class AutopilotRoutine {
     private readonly store: AutopilotLog,
     private readonly runs: Pick<RunService, "start" | "activeForTicket" | "cancelForTicket">,
     private readonly tickets: Pick<TicketService, "move">,
+    /** AI-935: queues the next-day pass after a refused retry; null: none (the next pass). */
+    private readonly queue: Pick<WatchdogQueue, "scheduleCheck"> | null,
     private readonly now: () => Date = () => new Date(),
     private readonly newId: () => string = () => configChangeId(),
   ) {}
@@ -331,6 +334,20 @@ export class AutopilotRoutine {
         result: null,
       }))
       .catch(() => undefined);
+    // A fresh flag time, after this attempt: the once-per-flag check then lets the next day's
+    // retry through, and the 24-hour `retried` window holds it until then. Only while the ticket
+    // still carries the flag Autopilot acted on: a start or a newer flag meanwhile wins.
+    const at = new Date(Math.max(this.now().getTime(), Date.parse(action.at) + 1));
+    const refreshed = await this.refreshFlag(projectId, ticket, at).catch(() => false);
+    // A pass once the 24 hours are up, so the retry comes even when nothing else wakes the project.
+    if (refreshed && this.queue) {
+      const due = new Date(at.getTime() + DAY_MS + 60_000).toISOString();
+      await this.queue
+        .scheduleCheck({ kind: "autopilot_retry", projectId, at: due })
+        .catch((err: unknown) =>
+          log("ERROR", "autopilot next-day retry not queued", { projectId, error: String(err) }),
+        );
+    }
     await this.tracker
       .addComment(
         projectId,
@@ -340,6 +357,32 @@ export class AutopilotRoutine {
       )
       .catch(() => undefined);
     log("ERROR", "autopilot retry refused again", { projectId, ticket: ticket.key, error });
+  }
+
+  /** Moves the ticket's `start_failed` flag to `at`, if it is still the one Autopilot acted on. */
+  private async refreshFlag(projectId: string, ticket: Ticket, at: Date): Promise<boolean> {
+    const before = ticket.needsYouReason;
+    const now = await this.tracker.getTicket(projectId, ticket.id);
+    const flag = now?.needsYouReason;
+    if (
+      !now?.needsAttention ||
+      flag?.kind !== "system" ||
+      flag.cause !== "start_failed" ||
+      before?.kind !== "system" ||
+      flag.at !== before.at
+    ) {
+      return false;
+    }
+    await this.tracker.updateTicket(
+      projectId,
+      ticket.id,
+      {
+        fields: { needsYouReason: { ...flag, at: at.toISOString() } },
+        ifUpdatedAt: now.updatedAt,
+      },
+      AUTOPILOT_ACTOR,
+    );
+    return true;
   }
 
   /** Starts the task (its start clears the flag); throws when it didn't start. */

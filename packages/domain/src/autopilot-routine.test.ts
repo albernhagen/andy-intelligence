@@ -1,4 +1,10 @@
-import { InMemoryAutopilotLog, InMemoryWorkTracker, type Run, type Ticket } from "@andy/contracts";
+import {
+  InMemoryAutopilotLog,
+  InMemoryWatchdogQueue,
+  InMemoryWorkTracker,
+  type Run,
+  type Ticket,
+} from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_ASK_TEXT, AUTOPILOT_LIMITS, Autopilot } from "./autopilot";
 import {
@@ -17,6 +23,7 @@ import { TicketService } from "./tickets";
 const FLAGGED_AT = new Date("2026-12-14T10:00:00.000Z");
 const NOW = new Date("2026-12-14T12:00:00.000Z");
 const OWNER = "user:u1";
+const DAY = 24 * 60 * 60_000;
 const LIMIT_NOTE = `Build couldn't start: ${DISPATCH_FAILED_TEXT}: API rate limit exceeded for installation ID 1. Start it again from the ticket.`;
 
 function flagged(over: Partial<Ticket> = {}): Ticket {
@@ -138,11 +145,12 @@ describe("AutopilotRoutine", () => {
   let store: InMemoryAutopilotLog;
   let active: Partial<Run>[];
   let runs: {
-    start: ReturnType<typeof vi.fn>;
+    start: ReturnType<typeof vi.fn<() => Promise<{ id: string }>>>;
     activeForTicket: ReturnType<typeof vi.fn>;
     cancelForTicket: ReturnType<typeof vi.fn>;
   };
   let routine: AutopilotRoutine;
+  let queue: InMemoryWatchdogQueue;
   let autopilot: Autopilot;
   let ticket: Ticket;
 
@@ -177,6 +185,7 @@ describe("AutopilotRoutine", () => {
       OWNER,
     );
     store = new InMemoryAutopilotLog();
+    queue = new InMemoryWatchdogQueue();
     active = [];
     runs = {
       start: vi.fn(async () => {
@@ -201,6 +210,7 @@ describe("AutopilotRoutine", () => {
       store,
       runs as unknown as ConstructorParameters<typeof AutopilotRoutine>[2],
       tickets,
+      queue,
       now,
     );
     autopilot = new Autopilot(
@@ -261,6 +271,40 @@ describe("AutopilotRoutine", () => {
       expect(logged).toMatchObject({ kind: "retry_start" });
       expect(logged?.reason).toContain("couldn't start again");
       expect((await current()).needsAttention).toBe(true);
+      // The flag time moved past the attempt, and a pass is queued for the next day.
+      const refusedAt = NOW.getTime();
+      expect((await current()).needsYouReason?.at).toBe(new Date(refusedAt + 1).toISOString());
+      expect([...queue.queued.values()]).toEqual([
+        {
+          kind: "autopilot_retry",
+          projectId: "ai",
+          at: new Date(refusedAt + 1 + DAY + 60_000).toISOString(),
+        },
+      ]);
+      // Not before 24 hours have passed; once more after, as the comment says.
+      clock = refusedAt + 23 * 60 * 60_000;
+      await routine.pass("ai", 5);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+      clock = refusedAt + DAY + 60_000;
+      await routine.pass("ai", 5);
+      expect(runs.start).toHaveBeenCalledTimes(2);
+    });
+
+    it("GivenTheFlagChangedDuringARefusedRetry_WhenRefused_ThenItIsLeftAsItIs", async () => {
+      runs.start.mockImplementationOnce(async () => {
+        await tracker.updateTicket(
+          "ai",
+          ticket.id,
+          { fields: { needsAttention: false, needsYouReason: null } },
+          "system",
+        );
+        throw new DomainError("dispatch_failed", "couldn't start the agent task: rate limit");
+      });
+      await routine.pass("ai", 5);
+      const after = await current();
+      expect(after.needsAttention).toBe(false);
+      expect(after.needsYouReason).toBeNull();
+      expect(queue.queued.size).toBe(0);
     });
 
     it("GivenAutopilotIsOff_WhenPassed_ThenNothingStarts", async () => {
