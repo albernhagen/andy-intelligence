@@ -14,7 +14,12 @@ export function ViewTabs({ under }: { under: "board" | "insights" }) {
   const scope = scopeFromPath(pathname) ?? loadScope();
   const views = viewLinks(scope, under, sectionFromPath(pathname));
   return (
-    <nav aria-label={LABELS[under]} className="flex flex-wrap gap-1 text-sm">
+    // On a phone the tabs stay on one row and scroll sideways (AI-902: a fourth Board view), so
+    // the controls beside them don't wrap onto a new line and push the first ticket down.
+    <nav
+      aria-label={LABELS[under]}
+      className="flex flex-wrap gap-1 text-sm max-sm:min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]"
+    >
       {views.map((v) => (
         <Link
           key={v.section}

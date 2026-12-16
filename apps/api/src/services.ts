@@ -58,6 +58,7 @@ import {
   TicketService,
   WaitingMergesReader,
   PrWaitReader,
+  InFlightViewReader,
   MergeEvidenceReader,
   DependencyAlertsReader,
   DependencyBumps,
@@ -1266,6 +1267,14 @@ export function createServices(raw: AppDeps): Services {
   );
   // AI-518: read through the bumps, which start each group's bump ticket on its own.
   const dependencyAlerts = dependencyBumps ?? alertsReader;
+  // AI-549: what each in-review PR waits on; session PRs judged by `merge_pr`'s verdict.
+  const prWaits = new PrWaitReader(
+    deps.tracker,
+    deps.runs,
+    connection ? (p, repo, n) => merges.judge(p, repo, n) : null,
+    tickets,
+    now,
+  );
   const services: Services = {
     deps,
     now,
@@ -1435,11 +1444,15 @@ export function createServices(raw: AppDeps): Services {
     // AI-864: the weekly Needs-you report, for the digest email and MCP `digest`.
     needsYouWeekly: new NeedsYouWeekly(deps.tracker, autopilotLog, now),
     merges,
-    // AI-549: what each in-review PR waits on; session PRs judged by `merge_pr`'s verdict.
-    prWaits: new PrWaitReader(
+    prWaits,
+    // AI-902: Board → In flight and MCP `list_in_flight`: tasks, in-review PRs and the queue.
+    inFlightView: new InFlightViewReader(
       deps.tracker,
       deps.runs,
-      connection ? (p, repo, n) => merges.judge(p, repo, n) : null,
+      runs,
+      prWaits,
+      new DispatchFactsReader(runs, deps.runs, deps.quota ?? null, now),
+      deps.milestones ?? null,
       tickets,
       now,
     ),
