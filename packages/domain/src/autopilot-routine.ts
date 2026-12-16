@@ -184,7 +184,7 @@ export function routineAskedChoice(
   const flag = routineFlag(ticket);
   if (!flag) return null;
   const current = state ?? { actions: [] };
-  if (actedSince(current, ticket.id, Date.parse(flag.reason.at))) {
+  if (actedSince(current, ticket.id, Date.parse(flag.reason.at), true)) {
     return { act: false, why: "acted_already" };
   }
   return routineChoice(ticket, { ...routineContext(current, now), ...askedContext() });
@@ -266,7 +266,7 @@ export class AutopilotRoutine {
       (state) => {
         const current = state ?? { actions: [] };
         // Once per flag: a concurrent pass that already acted on it leaves it alone.
-        if (actedSince(current, ticket.id, flaggedAt)) {
+        if (actedSince(current, ticket.id, flaggedAt, asked !== null)) {
           return { state: current, result: "acted_already" };
         }
         const choice = asked

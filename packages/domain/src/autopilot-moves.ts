@@ -68,7 +68,7 @@ export function moveAskedChoice(
 ): MoveChoice | null {
   const flag = moveFlag(ticket);
   if (!flag) return null;
-  if (state && actedSince(state, ticket.id, Date.parse(flag.at))) {
+  if (state && actedSince(state, ticket.id, Date.parse(flag.at), true)) {
     return { act: false, why: "acted_already" };
   }
   return moveChoice(ticket, askedContext());

@@ -193,6 +193,37 @@ describe("NeedsYouBatch.preview", () => {
     expect(row?.text).toMatch(/^You undid Autopilot here before; this does it again\./);
   });
 
+  it("GivenAndyUndidAMoveOnThisSameFlag_WhenPreviewedAndRun_ThenItMovesAgain", async () => {
+    const stuck = ticket({ cause: "verifying_stuck", stage: "verifying", upNextRank: null });
+    const flaggedAt = stuck.needsYouReason?.kind === "system" ? stuck.needsYouReason.at : "";
+    const log = new InMemoryAutopilotLog();
+    await log.update("ai", () => ({
+      state: {
+        actions: [
+          {
+            id: "moved",
+            projectId: "ai",
+            kind: "move_to_done" as const,
+            subject: { type: "ticket" as const, id: stuck.id, title: "AI-0: Old" },
+            reason: "Moved.",
+            // After the flag: Undo put the same flag (same time) back.
+            at: new Date(Date.parse(flaggedAt) + 1000).toISOString(),
+            pullRequest: null,
+            undoneAt: NOW.toISOString(),
+            undoneBy: OWNER,
+          },
+        ],
+      },
+      result: null,
+    }));
+    const { batch, rules } = setUp({ ai: [stuck] }, { log });
+    const [row] = (await batch.preview(OWNER, "to_done", "ai")).rows;
+    expect(row).toMatchObject({ act: true });
+    expect(row?.text).toMatch(/^You undid Autopilot here before/);
+    await batch.run(OWNER, "to_done", "ai", [stuck.id]);
+    expect(rules.tasks!.moveNow).toHaveBeenCalledWith("ai", stuck.id, OWNER);
+  });
+
   it("GivenNotTheOwner_WhenPreviewed_ThenForbidden", async () => {
     const { batch } = setUp({ ai: [ticket({})] });
     await expect(batch.preview("agent:run1", "not_ready", "ai")).rejects.toMatchObject({

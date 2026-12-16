@@ -200,9 +200,21 @@ export function withAction(
   return next;
 }
 
-/** Whether any action on the subject was taken at or after `since` (its flag or failure). */
-export function actedSince(state: AutopilotLogState, subjectId: string, since: number): boolean {
-  return state.actions.some((a) => a.subject.id === subjectId && Date.parse(a.at) >= since);
+/**
+ * Whether any action on the subject was taken at or after `since` (its flag or failure). With
+ * `live`, an undone one doesn't count (AI-925): its Undo put the flag back as it was, so Andy's
+ * Do all may act on it again.
+ */
+export function actedSince(
+  state: AutopilotLogState,
+  subjectId: string,
+  since: number,
+  live = false,
+): boolean {
+  return state.actions.some(
+    (a) =>
+      a.subject.id === subjectId && Date.parse(a.at) >= since && !(live && a.undoneAt !== null),
+  );
 }
 
 /** Subject ids Andy undid an action on. */

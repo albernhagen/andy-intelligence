@@ -458,7 +458,9 @@ describe("AutopilotTasks", () => {
       if (result.outcome !== "done") throw new Error("not done");
       await autopilot.undo("ai", result.action.id, OWNER);
       expect(await current()).toMatchObject({ stage: "verifying", needsAttention: true });
-      // Already moved once: a second click finds nothing to do.
+      // His Undo put the flag back as it was: a second Do all moves it again; Autopilot doesn't.
+      expect(await tasks.pass("ai", null)).toEqual([]);
+      expect(await tasks.moveNow("ai", ticket.id, OWNER)).toMatchObject({ outcome: "done" });
       expect(await tasks.moveNow("ai", ticket.id, OWNER)).toEqual({
         outcome: "skipped",
         why: "acted_already",

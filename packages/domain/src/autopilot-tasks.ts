@@ -308,7 +308,7 @@ export class AutopilotTasks {
       (state) => {
         const current = state ?? { actions: [] };
         // Once per flag: a concurrent pass that already acted on it leaves it alone.
-        if (actedSince(current, ticket.id, flaggedAt)) {
+        if (actedSince(current, ticket.id, flaggedAt, asked !== null)) {
           return { state: current, result: "acted_already" };
         }
         const choice = moveChoice(
