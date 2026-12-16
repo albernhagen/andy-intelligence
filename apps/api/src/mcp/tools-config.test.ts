@@ -237,6 +237,33 @@ describe("config change tools", () => {
     expect(digest.text).toContain("Autopilot (1)");
   });
 
+  it("GivenAutopilotOff_WhenActOnGroupPreviewsThenRuns_ThenOnlyThePreviewedRowsRunAsAndys", async () => {
+    const ctx = await setup();
+    const generic = (n: number) => ReviewFinding.parse({ ...finding(n), kind: "edge-case" });
+    ctx.findings.add(generic(1), generic(2), generic(3));
+    await ctx.call("sweep_config_proposals", { project: "ai" });
+
+    const preview = await ctx.call("act_on_group", { group: "config_proposals" });
+    expect(preview.data).toMatchObject({ label: "Take recommendations", more: 0 });
+    expect(preview.data.rows).toHaveLength(1);
+    const id = preview.data.rows[0].subject.id;
+    expect((await ctx.call("list_autopilot_actions", { project: "AI" })).data.actions).toEqual([]);
+
+    const ran = await ctx.call("act_on_group", {
+      group: "config_proposals",
+      project: "ai",
+      ids: [id],
+    });
+    expect(ran.data.results).toMatchObject([{ outcome: "done", subject: { id } }]);
+    const listed = await ctx.call("list_autopilot_actions", { project: "AI" });
+    expect(listed.data).toMatchObject({
+      enabled: false,
+      lastDay: 0,
+      actions: [{ kind: "reject_config_change", askedBy: "user:andy" }],
+    });
+    expect((await ctx.call("act_on_group", { group: "merge_failed" })).isError).toBe(true);
+  });
+
   it("GivenAutopilotOff_WhenNeedsYouIsListed_ThenNoItemCarriesAWhyYou", async () => {
     const ctx = await setup();
     ctx.findings.add(finding(1), finding(2), finding(3));

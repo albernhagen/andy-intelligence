@@ -214,4 +214,60 @@ describe("config proposals API", () => {
       { id: sweep.created[0], status: "pending" },
     ]);
   });
+
+  it("GivenAutopilotOff_WhenAndyRunsDoAllOnProposals_ThenThePreviewedOnesFollowTheRuleWithUndo", async () => {
+    const { call, findings } = await setup();
+    const generic = (n: number) => ReviewFinding.parse({ ...finding(n), kind: "edge-case" });
+    findings.add(generic(1), generic(2), generic(3));
+    const sweep = (await call("POST", "/api/projects/ai/config-proposals/sweep"))
+      .json as ConfigProposalSweep;
+    const id = sweep.created[0]!;
+
+    const preview = await call("POST", "/api/needs-you/do-all/preview", {
+      cluster: "config_proposals",
+      projectId: "ai",
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.json).toMatchObject({
+      label: "Take recommendations",
+      rows: [{ subject: { id }, act: true }],
+      more: 0,
+    });
+    // Nothing runs on a preview.
+    expect((await call("GET", "/api/config-changes")).json).toMatchObject([{ id }]);
+
+    const run = await call("POST", "/api/needs-you/do-all/run", {
+      cluster: "config_proposals",
+      projectId: "ai",
+      ids: [id],
+    });
+    expect(run.status).toBe(200);
+    const [result] = (run.json as { results: { outcome: string; actionId: string }[] }).results;
+    expect(result).toMatchObject({ outcome: "done" });
+    expect((await call("GET", "/api/config-changes")).json).toEqual([]);
+    const view = (await call("GET", "/api/projects/ai/autopilot")).json as {
+      lastDay: number;
+      actions: { askedBy?: string }[];
+    };
+    expect(view.lastDay).toBe(0);
+    expect(view.actions[0]?.askedBy).toBe("user:uid-1");
+    const undone = await call(
+      "POST",
+      `/api/projects/ai/autopilot/actions/${result!.actionId}/undo`,
+    );
+    expect(undone.status).toBe(200);
+    expect((await call("GET", "/api/config-changes")).json).toMatchObject([
+      { id, status: "pending" },
+    ]);
+  });
+
+  it("GivenABadGroupOrNoIds_WhenDoAllIsCalled_Then400", async () => {
+    const { call } = await setup();
+    expect(
+      (await call("POST", "/api/needs-you/do-all/preview", { cluster: "merge_failed" })).status,
+    ).toBe(400);
+    expect(
+      (await call("POST", "/api/needs-you/do-all/run", { cluster: "not_ready", ids: [] })).status,
+    ).toBe(400);
+  });
 });
