@@ -21,6 +21,8 @@ export type RoutineCluster =
   | "leftovers"
   | "config_proposals"
   | "epics_to_break_down"
+  /** AI-917: GitHub's API limit for the App: shown while it lasts, clears itself. */
+  | "github_limit"
   | "stale";
 
 /**
@@ -71,6 +73,12 @@ export const ROUTINE_CLUSTERS: readonly {
     one: "epic to break down",
     many: "epics to break down",
     group: "decide",
+  },
+  {
+    id: "github_limit",
+    one: "GitHub limit that clears itself",
+    many: "GitHub limits that clear themselves",
+    group: "critical",
   },
   {
     id: "stale",
@@ -185,6 +193,7 @@ export const emptyRoutine = (): Record<RoutineCluster, number> => ({
   leftovers: 0,
   config_proposals: 0,
   epics_to_break_down: 0,
+  github_limit: 0,
   stale: 0,
 });
 
@@ -237,3 +246,7 @@ export function summaryText(summary: NeedsYouSummary): string[] {
   if (summary.routine > 0) out.push(`Routine: ${of("routine")}.`);
   return out;
 }
+
+/** A blocker row's routine cluster (AI-917): GitHub's limit needs nothing from Andy. */
+export const blockerRoutine = (cause: string | undefined): RoutineCluster | null =>
+  cause === "github_limited" ? "github_limit" : null;

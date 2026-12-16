@@ -9,6 +9,7 @@ import type {
   RepoSettingMethod,
 } from "@andy/contracts";
 import { GitHubCodeHost } from "@andy/github";
+import { countGitHubCall, gitHubLimit } from "./call-meter";
 import { commitDocsChecked, prepareBaselineProposal, proposeFileChecked } from "./pre-pr";
 
 /** How long a read connection is reused; Secret Manager is read at most this often. */
@@ -19,7 +20,13 @@ export const NOT_CONNECTED_CACHE_MS = 10_000;
 export type CodeHostFactory = (connection: CodeHostConnection) => CodeHost;
 
 export const gitHubCodeHost: CodeHostFactory = (c) =>
-  new GitHubCodeHost({ appId: c.appId, slug: c.slug, privateKey: c.privateKey });
+  new GitHubCodeHost(
+    { appId: c.appId, slug: c.slug, privateKey: c.privateKey },
+    undefined,
+    Date.now,
+    // AI-917: one limit state per server, and every call counted per caller.
+    { limit: gitHubLimit, onCall: countGitHubCall },
+  );
 
 /**
  * The GitHub App connection (ADR-0043), read from the store and cached per instance, so a

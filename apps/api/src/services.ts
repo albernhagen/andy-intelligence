@@ -123,6 +123,7 @@ import type { AppDeps } from "./app";
 import type { AuthEnv } from "./auth";
 import { noReviewFindings } from "./config-proposals";
 import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/connection";
+import { gitHubLimit } from "./github/call-meter";
 import { BaselineSettingsService } from "./github/baseline-settings";
 import {
   BEFORE_MERGE_DEADLINE_MS,
@@ -656,8 +657,9 @@ export function createServices(raw: AppDeps): Services {
   };
   // AI-315: one line per dispatch event with the documents it read (also counted in its request).
   const dispatchNext = async (projectId: string, wakeWaiters = true) => {
-    const { value, reads, collections } = await measureReads(() =>
-      dispatchOnce(projectId, wakeWaiters),
+    const { value, reads, collections } = await measureReads(
+      () => dispatchOnce(projectId, wakeWaiters),
+      "dispatch",
     );
     console.log(
       JSON.stringify({
@@ -757,6 +759,8 @@ export function createServices(raw: AppDeps): Services {
   runs.setPlatformFixer(platformFixes);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
+  // AI-917: starts wait (Andy's queue) while GitHub's API limit for the App is used up.
+  runs.setGitHubLimit(() => gitHubLimit.limitedUntil());
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
   // case as an eval task through `runs`, which tells them when it ends.
   const taskEvals = deps.taskEvals
@@ -824,7 +828,9 @@ export function createServices(raw: AppDeps): Services {
     },
   );
   // AI-901: blockers that stop all work, for the inbox, MCP, the digest and the at-once email.
-  const criticalBlockers = new CriticalBlockersReader(deps.tracker, mergeHolds, quota);
+  const criticalBlockers = new CriticalBlockersReader(deps.tracker, mergeHolds, quota, () =>
+    gitHubLimit.limitedUntil(),
+  );
   // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
   // local dev: in memory). AI-721: the digest lists its choices.
   const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();

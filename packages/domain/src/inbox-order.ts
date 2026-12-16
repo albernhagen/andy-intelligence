@@ -3,6 +3,7 @@ import { isHaltingMerge } from "./critical-blockers";
 import { checkDor } from "./dor";
 import { groupRank, needsYouGroupOf, type NeedsYouGroup } from "./needs-you-group";
 import {
+  blockerRoutine,
   emptyRoutine,
   needsYouSummary,
   routineClusterOf,
@@ -60,7 +61,8 @@ export interface WaitingParts {
   merges?: Waiting;
   configProposals?: Waiting;
   epicsToBreakDown?: Waiting;
-  blockers?: Waiting;
+  /** `cause`: a GitHub limit row is routine (AI-917, `blockerRoutine`). */
+  blockers?: readonly { projectId: string | null; cause?: string }[];
   /** AI-778: one row per project with weekly-review section proposals waiting. */
   sectionProposals?: Waiting;
 }
@@ -147,7 +149,10 @@ export function waitingCounts(
     const halts = r.ticketTitle !== undefined && isHaltingMerge({ ticketTitle: r.ticketTitle });
     addTo(r.projectId, halts ? "critical" : "merge");
   }
-  for (const r of blockers) addTo(r.projectId, "critical");
+  for (const r of blockers) {
+    addTo(r.projectId, "critical");
+    addRoutine(r.projectId, blockerRoutine(r.cause));
+  }
   for (const r of [...decisions, ...configProposals, ...epicsToBreakDown, ...sectionProposals])
     addTo(r.projectId, "decide");
   for (const r of [...alerts, ...reviews]) addTo(r.projectId, "security");
