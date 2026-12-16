@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import {
   SECTION_EDIT_MAX_CHARS,
   type DocsPullRequest,
   type SectionConfirmation,
   type SectionEntry,
+  type SectionId,
   type SectionView,
 } from "@andy/contracts";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
@@ -26,6 +27,18 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { fileUrl, sectionUrl, useSectionChanges, useSections } from "@/lib/doc-page-queries";
 import { dateOnly } from "@/lib/format";
 import { showsError } from "@/lib/live";
+import { useWhatChanged } from "@/lib/queries";
+import {
+  LOOK_BACK_MAX_DAYS,
+  after,
+  changedSections,
+  defaultSince,
+  lastLooked,
+  markSectionSeen,
+  sectionSeen,
+  unreadLine,
+} from "@/lib/what-changed";
+import { WHAT_CHANGED_ANCHOR } from "@/components/WhatChangedPanel";
 import { DOC_COPY, DOC_PAGES, EMPTY_PROMPT, type DocPageKey } from "@/lib/product-pages";
 
 /**
@@ -65,6 +78,12 @@ function DocPage({ page }: { page: DocPageKey }) {
 
 function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
   const read = useSections(projectId, page);
+  // AI-784: sections changed since Andy last opened them, from the last 30 days' merges.
+  const [now] = useState(() => Date.now());
+  const [since] = useState(() => defaultSince(now, LOOK_BACK_MAX_DAYS));
+  const [looked] = useState(() => lastLooked(projectId, now));
+  const [seen, setSeen] = useState<Partial<Record<SectionId, string>>>({});
+  const changes = useWhatChanged(projectId, since);
   const label = DOC_PAGES[page].label;
   if (read.isPending) return <ListSkeleton rows={6} />;
   if (showsError(read) || !read.data)
@@ -94,6 +113,25 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
     },
   ].filter((g) => g.items.length > 0);
   const fileHref = (path: string) => fileUrl(repo, defaultBranch, path);
+  const marks = changes.data
+    ? changedSections(
+        changes.data.changes,
+        sections,
+        (id) => seen[id] ?? sectionSeen(projectId, id),
+        looked,
+      )
+    : new Map<SectionId, string>();
+  const unread = changes.data
+    ? {
+        product: after(changes.data.changes.product, looked).length,
+        tech: after(changes.data.changes.tech, looked).length,
+      }
+    : null;
+  const open = (id: SectionId) => {
+    const at = new Date().toISOString();
+    markSectionSeen(projectId, id, at);
+    setSeen((m) => ({ ...m, [id]: at }));
+  };
   return (
     <ReadingLayout outline={outline}>
       {mapProblem && (
@@ -101,6 +139,7 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
           {DOC_COPY.mapIgnored(mapProblem)}
         </p>
       )}
+      <UnreadStrip projectId={projectId} changes={unread} />
       <ChangesBar
         projectId={projectId}
         pending={read.data.sections.filter((s) => s.pending).length}
@@ -119,6 +158,8 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
             />
           }
           fileHref={fileHref}
+          changedAt={marks.get(s.id) ?? null}
+          onOpen={() => open(s.id)}
         />
       ))}
     </ReadingLayout>
@@ -186,17 +227,54 @@ function ChangesBar({
   );
 }
 
+/**
+ * The one-line unread strip (AI-784): how many product and tech changes merged since Andy last
+ * opened What changed, and the link to it. Hidden when there are none.
+ */
+function UnreadStrip({
+  projectId,
+  changes,
+}: {
+  projectId: string;
+  changes: { product: number; tech: number } | null;
+}) {
+  if (!changes || changes.product + changes.tech === 0) return null;
+  return (
+    <p
+      role="status"
+      aria-label={DOC_COPY.unreadLabel}
+      className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm"
+    >
+      {unreadLine(changes.product, changes.tech)}
+      <Link
+        to="/p/$projectId/insights"
+        params={{ projectId }}
+        hash={WHAT_CHANGED_ANCHOR}
+        className="ml-auto underline underline-offset-2"
+      >
+        {DOC_COPY.seeWhatChanged}
+      </Link>
+    </p>
+  );
+}
+
 /** One section with Edit, and its pending change marked with Discard (AI-740). */
 function EditableSection({
   projectId,
   section: s,
   meta,
   fileHref,
+  changedAt,
+  onOpen,
 }: {
   projectId: string;
   section: SectionView;
   meta: React.ReactNode;
   fileHref: (path: string) => string;
+  /** AI-784: the newest merge that changed it since Andy last opened it; null when none. */
+  changedAt: string | null;
+  /** Andy opened the section: its mark clears. */
+  onOpen: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const { discard } = useSectionChanges(projectId);
@@ -209,6 +287,18 @@ function EditableSection({
       meta={meta}
       actions={
         <>
+          {changedAt && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 sm:h-8"
+              title={DOC_COPY.changedHint}
+              onClick={onOpen}
+            >
+              {DOC_COPY.changedMark(dateOnly(changedAt))}
+            </Button>
+          )}
           {s.pending && <Badge variant="attention">{DOC_COPY.pendingMark}</Badge>}
           {s.pending && !editing && (
             <Button

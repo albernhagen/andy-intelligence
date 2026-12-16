@@ -134,5 +134,6 @@ export function countsView(counts: Awaited<ReturnType<typeof readWaiting>>["coun
     ...counts,
     byProject: Object.fromEntries(counts.byProject),
     byProjectGroup: Object.fromEntries(counts.byProjectGroup),
+    byProjectRoutine: Object.fromEntries(counts.byProjectRoutine),
   };
 }

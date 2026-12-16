@@ -18,6 +18,7 @@ import { Markdown, safeUrl } from "@/components/Markdown";
 import { RunReviewNow } from "@/components/inbox/ReviewAlerts";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
+import { WhatChangedPanel } from "@/components/WhatChangedPanel";
 import { OpenSparkline, ReviewTrendPanel, openTotal } from "@/components/ReviewTrends";
 import { HealthBadge, SUMMARY_ANCHOR, WeeklySummary } from "@/components/ReviewSummary";
 import { ListSkeleton } from "@/components/PageSkeleton";
@@ -98,7 +99,17 @@ function useProjectReviews(projectId: string) {
   });
 }
 
+/** The State view (AI-775): What changed first (AI-784), then the reviews. */
 function ProjectReviews({ projectId }: { projectId: string }) {
+  return (
+    <div className="space-y-4">
+      <WhatChangedPanel projectId={projectId} />
+      <ProjectReviewCards projectId={projectId} />
+    </div>
+  );
+}
+
+function ProjectReviewCards({ projectId }: { projectId: string }) {
   const reviews = useProjectReviews(projectId);
   if (reviews.isPending) return <ListSkeleton />;
   if (showsError(reviews) || !reviews.data)

@@ -7,7 +7,7 @@ import {
   InMemoryRunStore,
   RUNS_AT_ONCE_MAX,
 } from "@andy/contracts";
-import { TicketService } from "@andy/domain";
+import { emptyRoutine, TicketService } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -233,7 +233,12 @@ describe("list_needs_me", () => {
         byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
         byProject: {},
         byProjectGroup: {},
+        // AI-923: per routine cluster.
+        byRoutine: emptyRoutine(),
+        byProjectRoutine: {},
       },
+      // AI-923: the summary the inbox and the daily email open with.
+      summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
       cards: [],
       questions: [],
       tickets: [],
@@ -306,7 +311,12 @@ describe("answer_question", () => {
         byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
         byProject: {},
         byProjectGroup: {},
+        // AI-923: per routine cluster.
+        byRoutine: emptyRoutine(),
+        byProjectRoutine: {},
       },
+      // AI-923: the summary the inbox and the daily email open with.
+      summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
       cards: [],
       questions: [],
       tickets: [],
@@ -398,6 +408,7 @@ describe("status", () => {
         sectionProposals: 0,
         blockers: 0,
         byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
+        byRoutine: emptyRoutine(),
         projectPlans: 0,
         epicBreakdowns: 0,
         milestoneInterviews: 0,
