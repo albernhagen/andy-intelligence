@@ -22,11 +22,13 @@ import {
   needsYouWeekCounts,
   needsYouWeekHeadline,
   renderWhatChangedLines,
+  routineClusterOf,
   requireCan,
   type DailyDigest,
   type DigestItem,
   type NeedsYou,
   type NeedsYouWeek,
+  type RoutineCluster,
   type WaitingPlan,
 } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
@@ -75,6 +77,8 @@ export interface DigestSources {
   /** A project's weekly Needs-you report on the report day, else null (AI-864); absent: none. */
   needsYouWeek?: (projectId: string) => Promise<NeedsYouWeek | null>;
 }
+
+const withRoutine = (routine: RoutineCluster | null) => (routine ? { routine } : {});
 
 /** Product and tech entries the weekly summary names; the rest are counted (AI-784). */
 const WEEK_CHANGES_SHOWN = 3;
@@ -221,6 +225,8 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         label: `${t.key}: ${t.title}`,
         line: needsYouLine(card.questions, t),
         group: card.group,
+        // AI-923: the summary at the top counts it as routine or as needing judgement.
+        ...withRoutine(routineClusterOf(t, card.questions.length)),
         link: at(card.projectId, `/t/${encodeURIComponent(t.key)}`),
       });
     }

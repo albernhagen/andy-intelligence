@@ -33,6 +33,7 @@ import {
   type InboxCard,
   type TicketStatus,
   requiredOpenOf,
+  summaryIn,
   whyContext,
   whyYou,
   type WhyContext,
@@ -388,6 +389,8 @@ export async function listNeedsMe(deps: ToolDeps) {
     // The same numbers as the header, side nav, inbox heading and What's next: one per inbox row
     // with an action (AI-347, AI-478, AI-539).
     counts: countsView(waiting.counts),
+    // AI-923: the inbox's and the digest's summary: judgement versus routine clusters.
+    summary: summaryIn(waiting.counts),
     cards: linkedCards,
     // Every open question, a waiting breakdown's included.
     questions: allCards.flatMap((c) => c.questions),
@@ -401,6 +404,8 @@ export async function listNeedsMe(deps: ToolDeps) {
       ...m,
       ...why(m.projectId, { type: "interview", interview: m }),
     })),
+    // AI-774: plan changes waiting for Andy, one per project; owner-only.
+    planChanges: waiting.planChanges,
     // AI-901: halting blockers with no row of their own, pinned first ("Blocking all work").
     criticalBlockers: waiting.criticalBlockers,
     // AI-218: the same list as the inbox's "Waiting for your merge".

@@ -139,6 +139,13 @@ export const SCREENS: Screen[] = [
     url: "/p/ai/product/brief",
     ready: "Agents build to green PRs",
   },
+  // AI-774: the seeded project has no edits, so the plan change page shows its empty state.
+  {
+    route: "/p/$projectId/plan",
+    name: "plan-change",
+    url: "/p/ai/plan",
+    ready: "No edits to plan.",
+  },
   // AI-739: served (doc-page-fixtures.ts) as the fake has no GitHub.
   {
     route: "/p/$projectId/product",

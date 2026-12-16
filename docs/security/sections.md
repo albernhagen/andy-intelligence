@@ -1,6 +1,6 @@
 # Threat model: Product and architecture sections
 
-The section read (AI-738, ADR-0272): repo files shown as a project's Product and Architecture pages. Risks: [R-AI-738](risks/R-AI-738.md); edits in place (AI-740, ADR-0286): [R-AI-740](risks/R-AI-740.md); the first fill (AI-741, ADR-0297): [R-AI-741](risks/R-AI-741.md).
+The section read (AI-738, ADR-0272): repo files shown as a project's Product and Architecture pages. Risks: [R-AI-738](risks/R-AI-738.md); edits in place (AI-740, ADR-0286): [R-AI-740](risks/R-AI-740.md); the first fill (AI-741, ADR-0297): [R-AI-741](risks/R-AI-741.md); Plan this change (AI-774, ADR-0311): [R-AI-774](risks/R-AI-774.md).
 
 ## Entry points
 
@@ -18,3 +18,4 @@ The section read (AI-738, ADR-0272): repo files shown as a project's Product and
 - **Writes (AI-740):** `CodeHost.commitDocs` takes only markdown under `docs/` (no dot segments) on a `docs/` branch, checked by the contract schema in the fake and the GitHub adapter. Folder sections can't be edited. Caps: 20,000 characters per section, 100,000 for all pending changes, 5 docs PRs an hour per instance.
 - **Storage:** `Project.sectionConfirmations` holds dates and PR or review references only, no section text. `Project.pendingSectionChanges` holds the owner's unsent section text (capped as above) until its PR merges or it is discarded; `Project.docsPullRequest` the open PR's number, link, branch and kept files.
 - **First fill (AI-741):** a read-only agent task drafts empty sections; its result is checked (`FirstFillOutput`) and a draft is stored only for a section still empty on the default branch with no pending change, then sent through the docs PR above. Started automatically at most once per project (not while paused), refused at the dial, the global cap and the spend caps; `system` may start only this step. Repo text is data to the agent.
+- **Plan this change (AI-774):** owner only (`edit_sections`); a model turn reads the pending edits and open ticket titles as escaped, untrusted data, and its checked, capped proposal creates nothing until Andy approves it. Autopilot never approves one. Approval sends the edits through the same docs PR.
