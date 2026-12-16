@@ -1202,7 +1202,14 @@ export function createServices(raw: AppDeps): Services {
   // AI-924 (ADR-0312): Autopilot starts again a task that couldn't be dispatched once an hour
   // passed, and refines a not-ready Up next ticket once for what the Ready checklist misses.
   const autopilotRoutine = autopilot
-    ? new AutopilotRoutine(deps.tracker, autopilotLog, runs, service, now)
+    ? new AutopilotRoutine(
+        deps.tracker,
+        autopilotLog,
+        runs,
+        service,
+        deps.watchdog?.queue ?? null,
+        now,
+      )
     : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
