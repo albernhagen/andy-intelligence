@@ -8,7 +8,7 @@ import {
   isPaletteKey,
   moveFocus,
   shortcutHandler,
-  type NewKind,
+  type NewStart,
   type ShortcutCommand,
 } from "@/lib/shortcuts";
 
@@ -23,7 +23,7 @@ export function KeyboardShortcuts(props: {
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
   /** Opens the New dialog (AI-632, AI-682): `c`, `m`, `e` and the palette's New items. */
-  openNew: (what: NewKind) => void;
+  openNew: (what: NewStart) => void;
 }) {
   const { scope, section, paletteOpen, setPaletteOpen, openNew } = props;
   const navigate = useNavigate();

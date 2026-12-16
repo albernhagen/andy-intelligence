@@ -207,6 +207,31 @@ describe("composeDigest", () => {
     undo: `${APP}/p/ai/settings#automation`,
   };
 
+  // AI-864: the weekly Needs-you report is news with its lines per cause.
+  it("GivenOnlyAWeeklyNeedsYouReport_WhenComposed_ThenSentAsNewsWithItsCauseLines", () => {
+    const notice = composeDigest(
+      [
+        {
+          kind: "needs-you-week",
+          project: "AI",
+          label: "3 Needs-you rows this week, 5 last week",
+          line: "Settled by Autopilot 1, would be settled 1, needs Andy 1. Autopilot is off.",
+          details: ["An agent task failed: 2 (settled 1, would be settled 1, needs Andy 0)"],
+          link: `${APP}/p/ai/inbox`,
+        },
+      ],
+      APP,
+    )!;
+    expect(notice.title).toBe("andy-intelligence: this week's Needs-you report");
+    expect(notice.body).toContain("Nothing waits on you. This week's Needs-you report is below.");
+    expect(notice.body).toContain("Needs-you this week (1)");
+    expect(notice.body).toContain("AI · 3 Needs-you rows this week, 5 last week");
+    expect(notice.body).toContain("Autopilot is off.");
+    expect(notice.body).toContain(
+      "  An agent task failed: 2 (settled 1, would be settled 1, needs Andy 0)",
+    );
+  });
+
   it("GivenOnlyAutopilotChoices_WhenComposed_ThenSentAsNewsWithEachUndo", () => {
     const notice = composeDigest([choice], APP)!;
     expect(notice.title).toBe("andy-intelligence: Autopilot's choices today");

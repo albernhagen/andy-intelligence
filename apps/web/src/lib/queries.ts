@@ -10,6 +10,7 @@ import type {
   AutoMerge,
   MergeMode,
   Milestone,
+  NewWorkSort,
   MilestoneCase,
   MilestoneStatus,
   DeployKind,
@@ -735,7 +736,30 @@ export type NewTicketInput = {
   upNext?: boolean;
 };
 
-/** Creates a ticket in any project (AI-632: the shell's New ticket dialog). */
+/**
+ * Sorts a description into ticket, epic or milestone (AI-916: the New dialog's first step). One
+ * chat turn; creates nothing, so no reads go stale.
+ */
+export function useSortNewWork() {
+  const api = useApi();
+  return useMutation({
+    mutationFn: async ({
+      projectId,
+      text,
+    }: {
+      projectId: string;
+      text: string;
+    }): Promise<NewWorkSort> =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/new/sort", {
+          params: { path: { projectId } },
+          body: { text },
+        }),
+      ),
+  });
+}
+
+/** Creates a ticket in any project (AI-632: the shell's New dialog). */
 export function useCreateTicket() {
   const api = useApi();
   return useWrite(async ({ projectId, ...body }: NewTicketInput) =>

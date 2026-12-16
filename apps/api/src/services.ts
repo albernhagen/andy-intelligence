@@ -47,6 +47,7 @@ import {
   SystemReviewService,
   WeeklyReviewService,
   SystemReviewAlertsReader,
+  NewWorkSortService,
   SystemReviewSummaryService,
   SystemReviewsPage,
   TaskEvalService,
@@ -101,6 +102,8 @@ import {
   AdrNumbers,
   BaselineConfigService,
   autopilotDigest,
+  needsYouWeekOnMonday,
+  NeedsYouWeekly,
 } from "@andy/domain";
 import {
   RELEASE_NOTE_LIST_MAX,
@@ -112,6 +115,7 @@ import {
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
   InMemoryStageMoveStore,
+  DIGEST_TIME_ZONE,
   type Ticket,
 } from "@andy/contracts";
 import type { AppDeps } from "./app";
@@ -132,6 +136,7 @@ import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
 import { IdeateChatService } from "./ideate-chat-service";
+import { chatSortTurn } from "./new-work";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
 import { RefineChatService } from "./refine-chat-service";
@@ -181,6 +186,8 @@ export interface Services extends Required<ToolServices> {
   readCache: ProjectReadCache | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
   chat: ChatService | null;
+  /** The New dialog's sort (AI-916): falls back to a ticket without chat. */
+  newWork: NewWorkSortService;
   snapshots: TicketSnapshots | null;
   /** The 2-hour Verifying check (AI-181), delivered by the watchdog queue. */
   verifying: VerifyingChecks;
@@ -899,6 +906,10 @@ export function createServices(raw: AppDeps): Services {
   const briefQuestions = new BriefQuestions(brief, briefChat, runs);
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
+  const newWork = new NewWorkSortService({
+    tracker: deps.tracker,
+    turn: chat ? chatSortTurn(chat) : null,
+  });
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
   // AI-758: built below with Autopilot; a new interview draft queues its grace-end check.
   let autopilotInterviews: AutopilotInterviews | null = null;
@@ -1277,6 +1288,7 @@ export function createServices(raw: AppDeps): Services {
     planQuestions,
     briefQuestions,
     ideateChat,
+    newWork,
     milestoneInterview,
     refineChat,
     breakdowns,
@@ -1403,6 +1415,8 @@ export function createServices(raw: AppDeps): Services {
     dependencyAlertsReadOnly: alertsReader,
     dependencyBumps,
     digestSummaries,
+    // AI-864: the weekly Needs-you report, for the digest email and MCP `digest`.
+    needsYouWeekly: new NeedsYouWeekly(deps.tracker, autopilotLog, now),
     merges,
     // AI-549: what each in-review PR waits on; session PRs judged by `merge_pr`'s verdict.
     prWaits: new PrWaitReader(
@@ -1489,7 +1503,7 @@ function digestEmail(
     queue: email.flushQueue,
     appUrl: email.appUrl,
     now: email.now ?? now,
-    read: () => readDigestItems(digestSources(services()), email.appUrl),
+    read: () => readDigestItems(digestSources(services(), email.now ?? now), email.appUrl),
     // AI-593: a sent digest's weekly summaries aren't named again.
     sent: async (items) => {
       const summaries = services().systemReviewSummaries;
@@ -1503,7 +1517,7 @@ function digestEmail(
 }
 
 /** The digest's sources: the inbox's readers, alerts read only (no bump starts; AI-518). */
-function digestSources(s: Services): DigestSources {
+function digestSources(s: Services, now: () => Date = s.now): DigestSources {
   return {
     tracker: s.tracker,
     needsYou: () => s.service.needsYou(),
@@ -1539,5 +1553,7 @@ function digestSources(s: Services): DigestSources {
       const state = await s.autopilotLog.get(projectId);
       return autopilotDigest(projectId, state?.actions ?? [], { from, to });
     },
+    // AI-864: each project's weekly Needs-you report, on Mondays (the digest's time zone) only.
+    needsYouWeek: needsYouWeekOnMonday(s.needsYouWeekly, now, DIGEST_TIME_ZONE),
   };
 }

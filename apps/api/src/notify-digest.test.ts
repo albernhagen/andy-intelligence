@@ -1,4 +1,5 @@
 import type { Question, Ticket } from "@andy/contracts";
+import { needsYouWeek } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
 import { readDigestItems, type DigestSources } from "./notify-digest";
 
@@ -315,5 +316,45 @@ describe("readDigestItems", () => {
       APP,
     );
     expect(items.map((i) => i.kind)).toEqual(["brief"]);
+  });
+
+  // AI-864: on the report day, each project's weekly Needs-you report, the same counts MCP
+  // `digest` returns (both read `NeedsYouWeekly.report`); a failing read leaves that project out.
+  it("GivenWeeklyReports_WhenRead_ThenEachProjectsCountsAndSwitchAreNews", async () => {
+    const week = needsYouWeek({
+      projectId: "ai",
+      projectKey: "AI",
+      autopilot: false,
+      raises: [
+        { ticketId: "t1", cause: "verify_cap", at: "2026-12-13T00:00:00.000Z", rule: true },
+        { ticketId: "t2", cause: "merge_hold", at: "2026-12-05T00:00:00.000Z", rule: false },
+      ],
+      actions: [],
+      now: new Date("2026-12-14T12:00:00.000Z"),
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        needsYouWeek: async (projectId) => {
+          if (projectId === "medi") throw new Error("down");
+          return week;
+        },
+      }),
+      APP,
+    );
+    log.mockRestore();
+    expect(items.filter((i) => i.kind === "needs-you-week")).toEqual([
+      {
+        kind: "needs-you-week",
+        project: "AI",
+        label: "1 Needs-you row this week, 1 last week",
+        line: "Settled by Autopilot 0, would be settled 1, needs Andy 0. Autopilot is off.",
+        details: [
+          "Post-deploy checks ended without a verdict: 1 (settled 0, would be settled 1, needs Andy 0)",
+        ],
+        link: `${APP}/p/ai/inbox`,
+      },
+    ]);
   });
 });

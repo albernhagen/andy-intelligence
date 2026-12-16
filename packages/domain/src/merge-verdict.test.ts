@@ -259,12 +259,9 @@ describe("path lists", () => {
   });
 
   it("GivenTheMergeRuleItself_WhenChecked_ThenItIsKept", () => {
-    expect(
-      keptFiles([
-        file("packages/domain/src/merge-paths.ts"),
-        file("platform/procedures/coordinate.md"),
-      ]),
-    ).toHaveLength(2);
+    expect(keptFiles([file("packages/domain/src/merge-paths.ts"), file("AGENTS.md")])).toHaveLength(
+      2,
+    );
   });
 
   it("GivenWhatJudgesOrMergesAPr_WhenChecked_ThenItIsKept", () => {
@@ -276,7 +273,6 @@ describe("path lists", () => {
       "platform/procedures/threat-model.md",
       "platform/procedures/ship-pr.md",
       "platform/procedures/verify.md",
-      "platform/procedures/verify.schema.json",
       "platform/procedures/build.md",
       "platform/procedures/fix.schema.json",
       "platform/procedures/sync.md",
@@ -303,6 +299,11 @@ describe("path lists", () => {
       "platform/baseline/plan.mjs",
       "platform/baseline/github.test.mjs",
       "platform/baseline/catch-up.json",
+      // ADR-0296: the merge rule's documents, the coordinator procedure, evals.
+      "docs/architecture/adr/0124-merge-modes.md",
+      "docs/runbooks/coordinating-sessions.md",
+      "platform/procedures/coordinate.md",
+      "platform/evals/cases/refine-ai-773.json",
     ];
     expect(keptFiles(released.map((p) => file(p)))).toEqual([]);
   });

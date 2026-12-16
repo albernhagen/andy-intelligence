@@ -18,11 +18,15 @@ import {
   inboxCards,
   isHaltingMerge,
   needsYouLine,
+  needsYouWeekCauseLines,
+  needsYouWeekCounts,
+  needsYouWeekHeadline,
   renderWhatChangedLines,
   requireCan,
   type DailyDigest,
   type DigestItem,
   type NeedsYou,
+  type NeedsYouWeek,
   type WaitingPlan,
 } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
@@ -68,6 +72,8 @@ export interface DigestSources {
   blockers?: (merges: readonly WaitingMerge[]) => Promise<readonly CriticalBlocker[]>;
   /** A project's Autopilot choices in the last 24 hours (AI-721); absent: none. */
   autopilot?: (projectId: string) => Promise<readonly DigestAutopilot[]>;
+  /** A project's weekly Needs-you report on the report day, else null (AI-864); absent: none. */
+  needsYouWeek?: (projectId: string) => Promise<NeedsYouWeek | null>;
 }
 
 /** Product and tech entries the weekly summary names; the rest are counted (AI-784). */
@@ -103,30 +109,46 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
   };
 
   const autopilotOf = s.autopilot;
-  const [inbox, plans, breakdowns, interviews, merges, alerts, systemReviews, summaries, choices] =
-    await Promise.all([
-      settle("needs-you", s.needsYou, null),
-      settle("plans", s.plans, []),
-      settle("breakdowns", s.breakdowns, []),
-      settle("interviews", s.interviews, []),
-      settle("merges", s.merges, { merges: [] }),
-      settle("alerts", s.alerts, { groups: [] }),
-      settle(
-        "system-reviews",
-        s.systemReviews ?? (() => Promise.resolve([])),
-        [] as readonly SystemReviewAlert[],
-      ),
-      settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
-      // AI-721: one log read per project; a project whose log fails is left out.
-      Promise.all(
-        projects.map(async (p) => ({
-          p,
-          entries: autopilotOf
-            ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), [])
-            : [],
-        })),
-      ),
-    ]);
+  const weekOf = s.needsYouWeek;
+  const [
+    inbox,
+    plans,
+    breakdowns,
+    interviews,
+    merges,
+    alerts,
+    systemReviews,
+    summaries,
+    choices,
+    weeks,
+  ] = await Promise.all([
+    settle("needs-you", s.needsYou, null),
+    settle("plans", s.plans, []),
+    settle("breakdowns", s.breakdowns, []),
+    settle("interviews", s.interviews, []),
+    settle("merges", s.merges, { merges: [] }),
+    settle("alerts", s.alerts, { groups: [] }),
+    settle(
+      "system-reviews",
+      s.systemReviews ?? (() => Promise.resolve([])),
+      [] as readonly SystemReviewAlert[],
+    ),
+    settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
+    // AI-721: one log read per project; a project whose log fails is left out.
+    Promise.all(
+      projects.map(async (p) => ({
+        p,
+        entries: autopilotOf ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), []) : [],
+      })),
+    ),
+    // AI-864: one report per project on the report day; a project whose read fails is left out.
+    Promise.all(
+      projects.map(async (p) => ({
+        p,
+        week: weekOf ? await settle(`needs-you-week ${p.id}`, () => weekOf(p.id), null) : null,
+      })),
+    ),
+  ]);
 
   const items: DigestItem[] = [];
   // AI-901: blockers that stop all work, listed first (their section leads the digest).
@@ -245,6 +267,18 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         ...(e.undone ? {} : { undo: `${appUrl}${e.undoHref}` }),
       });
     }
+  }
+  for (const { p, week } of weeks) {
+    // Nothing raised this week or last: nothing to report.
+    if (!week || week.thisWeek.total + week.lastWeek.total === 0) continue;
+    items.push({
+      kind: "needs-you-week",
+      project: p.key,
+      label: needsYouWeekHeadline(week),
+      line: needsYouWeekCounts(week),
+      details: needsYouWeekCauseLines(week),
+      link: at(p.id, "/inbox"),
+    });
   }
   for (const m of merges.merges) {
     items.push({
