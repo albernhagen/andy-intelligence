@@ -22,6 +22,8 @@ interface Meter {
   route?: string;
   /** AI-875: reads by collection, logged on a big request's line. */
   collections?: Map<string, number>;
+  /** AI-917: who is running, for the GitHub call count: `METHOD /route`, `dispatch`, a webhook. */
+  caller?: string;
 }
 
 /** A request reading at least this many documents names its top collections in its line. */
@@ -128,8 +130,10 @@ function withMeter<T>(meter: Meter, fn: () => Promise<T>): Promise<T> {
 /** Runs `fn` with a meter of its own (nested inside any open one) and returns its reads. */
 export async function measureReads<T>(
   fn: () => Promise<T>,
+  /** AI-917: the caller name GitHub calls in `fn` are counted under. */
+  caller?: string,
 ): Promise<{ value: T; reads: number; collections: Record<string, number> | null }> {
-  const meter: Meter = { reads: 0 };
+  const meter: Meter = { reads: 0, ...(caller ? { caller } : {}) };
   try {
     const value = await withMeter(meter, fn);
     return {
@@ -142,10 +146,46 @@ export async function measureReads<T>(
   }
 }
 
+/**
+ * AI-917: runs `fn` under `caller` for the GitHub call count. Its reads still count toward the
+ * meters around it; it logs nothing of its own.
+ */
+export function asCaller<T>(caller: string, fn: () => Promise<T>): Promise<T> {
+  return withMeter({ reads: 0, caller: caller.slice(0, 120) }, fn);
+}
+
 /** Names the MCP tool the current request runs, for its log line. Called by the tool itself. */
 export function noteTool(name: string): void {
   const request = open.getStore()?.[0];
   if (request) request.tool = name.slice(0, 100);
+}
+
+/**
+ * AI-917: names the work running here for the GitHub call count, e.g. a webhook's event
+ * (`webhook check_run.completed`). The innermost open meter takes it.
+ */
+export function noteCaller(name: string): void {
+  const meter = open.getStore()?.at(-1);
+  if (meter) meter.caller = name.slice(0, 120);
+}
+
+/**
+ * AI-917: who the current work is for: the innermost named caller (an MCP tool, a webhook event,
+ * a dispatch), else the request's route; `after <route>` once the request has answered, else
+ * `background`.
+ */
+export function currentCaller(): string {
+  const meters = open.getStore() ?? [];
+  const outer = meters[0];
+  if (!outer) return "background";
+  if (outer.closed) return `after ${outer.route ?? "?"}`;
+  for (let i = meters.length - 1; i >= 0; i--) {
+    const m = meters[i];
+    if (!m || m.closed) continue;
+    if (i === 0 && m.tool) return `mcp ${m.tool}`;
+    if (m.caller) return m.caller;
+  }
+  return "request";
 }
 
 /**
@@ -164,7 +204,8 @@ function routeOf(c: Context): string {
 /** One INFO line per request that read anything: method, route, MCP tool, status, reads. */
 export function readMeterMiddleware(): MiddlewareHandler {
   return async (c, next) => {
-    const meter: Meter = { reads: 0 };
+    // AI-917: the route names its GitHub calls (matched before the middleware runs).
+    const meter: Meter = { reads: 0, caller: `${c.req.method} ${routeOf(c)}` };
     await withMeter(meter, () => next());
     meter.closed = true;
     meter.route = `${c.req.method} ${routeOf(c)}`;
