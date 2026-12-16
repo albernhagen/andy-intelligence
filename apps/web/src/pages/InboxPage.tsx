@@ -28,6 +28,7 @@ import {
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
+import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
 import { PlanChangesWaiting } from "@/pages/PlanChangePage";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { WhyYou } from "@/components/inbox/WhyYou";
@@ -47,6 +48,7 @@ import {
   groupCountIn,
   inboxCards,
   NEEDS_YOU_GROUPS,
+  summaryIn,
   type InboxCard,
   type NeedsYouGroup,
 } from "@/lib/needs-you";
@@ -157,6 +159,11 @@ export function InboxPage() {
   // Every row with an action, as the header, side nav and What's next count them (AI-539); the
   // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
   const count = counts ? countIn(counts, projectId) : 0;
+  // AI-923: judgement versus routine, above the list; on a phone (a queue, no group sections)
+  // the parts are plain text.
+  const summary = counts ? (
+    <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} />
+  ) : null;
   // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
   const breakdownsFailed = breakdowns.error ? (
     <QueryError
@@ -212,6 +219,7 @@ export function InboxPage() {
       <section className="space-y-4">
         <NowStrip projectId={projectId} />
         {heading}
+        {summary}
         {breakdownsFailed}
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {nothing && <InboxAllClear projectId={projectId} />}
@@ -234,6 +242,7 @@ export function InboxPage() {
   return (
     <div className="space-y-3">
       <NowStrip projectId={projectId} />
+      {summary}
       <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-hidden rounded-lg border border-border">
         <div className="space-y-4 border-r border-border p-3">
           {heading}
@@ -244,7 +253,12 @@ export function InboxPage() {
             // their own state, so they never remount when its count reaches 0. With nothing
             // counted it has no heading and no name.
             n === 0 && group !== "decide" ? null : (
-              <section key={group} aria-label={n > 0 ? title : undefined} className="space-y-1">
+              <section
+                key={group}
+                id={groupSectionId(group)}
+                aria-label={n > 0 ? title : undefined}
+                className="space-y-1"
+              >
                 {n > 0 && (
                   <h3 className="px-2 heading-group">
                     {title} <span className="tabular-nums">{n}</span>
