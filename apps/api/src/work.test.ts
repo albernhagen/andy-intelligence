@@ -110,6 +110,7 @@ describe("work across projects (AI-198)", () => {
     leftovers: 0,
     config_proposals: 0,
     epics_to_break_down: 0,
+    github_limit: 0,
     stale: 0,
   };
 

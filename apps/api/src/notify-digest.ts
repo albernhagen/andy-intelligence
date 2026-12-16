@@ -24,6 +24,7 @@ import {
   renderWhatChangedLines,
   routineClusterOf,
   requireCan,
+  blockerRoutine,
   type DailyDigest,
   type DigestItem,
   type NeedsYou,
@@ -162,8 +163,11 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     : [];
   for (const b of blockers) {
     const project = b.projectId ? key(b.projectId) : "All";
+    // AI-917: GitHub's limit clears itself: routine, not judgement.
+    const routine = blockerRoutine(b.cause);
     items.push({
       kind: "blocker",
+      ...(routine ? { routine } : {}),
       project,
       label: b.title,
       line: `${b.why}${b.detail ? ` ${b.detail}` : ""}`,
