@@ -85,7 +85,7 @@ export const AUTONOMY_TEXT: Record<
   },
   autopilot: {
     label: "Autopilot",
-    runs: "Also takes the recommended choice on routine Needs-you items, each with Undo.",
+    runs: "Also takes the recommended choice on routine Needs-you items, each with Undo, and merges agent PRs on green unless they change CI, credentials, sign-in, merge rules or agent rules.",
     yours: "You decide only what needs your judgement.",
   },
 };

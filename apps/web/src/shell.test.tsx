@@ -145,8 +145,8 @@ describe("app shell", () => {
       ["Board", "/p/ai"],
       ["Insights", "/p/ai/insights"],
     ]);
-    // New ticket and Settings sit beside them.
-    expect(screen.getByRole("button", { name: /New ticket/ })).toBeTruthy();
+    // New and Settings sit beside them.
+    expect(screen.getByRole("button", { name: /^New\b/ })).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Settings" })).toBeTruthy();
   });
 

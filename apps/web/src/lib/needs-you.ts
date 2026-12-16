@@ -9,6 +9,7 @@ export {
   inboxCards,
   inboxItems,
   isStale,
+  summaryIn,
   waitingCounts,
   withoutQuestion,
   type InboxCard,
