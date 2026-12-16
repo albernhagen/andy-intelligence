@@ -239,6 +239,8 @@ export const SectionsView = z.discriminatedUnion("readable", [
      * markdown file under `docs/`. 0 for a caller who may not edit sections.
      */
     draftable: z.number().int().min(0).default(0),
+    /** Brief sections cut to their word cap when built from the pending changes (AI-744). */
+    briefTrimmed: z.array(z.string()).optional(),
   }),
   z.object({ readable: z.literal(false), problem: z.string() }),
 ]);

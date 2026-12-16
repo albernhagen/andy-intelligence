@@ -158,6 +158,7 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
         projectId={projectId}
         pending={read.data.sections.filter((s) => s.pending).length}
         pullRequest={read.data.pullRequest}
+        briefTrimmed={read.data.briefTrimmed ?? []}
       />
       {sections.map((s) => (
         <EditableSection
@@ -238,10 +239,12 @@ function ChangesBar({
   projectId,
   pending,
   pullRequest,
+  briefTrimmed,
 }: {
   projectId: string;
   pending: number;
   pullRequest: DocsPullRequest | null;
+  briefTrimmed: readonly string[];
 }) {
   const { send } = useSectionChanges(projectId);
   if (pending === 0 && !pullRequest) return null;
@@ -292,6 +295,7 @@ function ChangesBar({
           </Button>
         </div>
       )}
+      {briefTrimmed.length > 0 && <p>{DOC_COPY.briefTrimmed(briefTrimmed)}</p>}
       {send.error && <QueryError error={send.error} />}
     </div>
   );

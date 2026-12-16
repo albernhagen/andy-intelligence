@@ -15,6 +15,9 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { appPrBody } from "./app-pr-note";
+import { BRIEF_PATH } from "./brief";
+import { buildBrief } from "./brief-build";
+import { feedsBrief } from "./brief-trim";
 import { DomainError } from "./errors";
 import { keptFiles } from "./merge-verdict";
 import { requireCan } from "./permissions";
@@ -211,6 +214,7 @@ export class SectionEditService {
         );
       }
       const touched = new Set([parts.file, ...(before ? [fileOf(before)] : [])]);
+      if (feedsBrief(sectionId)) touched.add(BRIEF_PATH);
       const files = await this.render(repo, changes, touched);
       const pullRequest = project.docsPullRequest;
       if (pullRequest) {
@@ -246,7 +250,9 @@ export class SectionEditService {
         if (changes.length === 0 && (await this.close(repo, pullRequest))) {
           pullRequest = null;
         } else {
-          const files = await this.render(repo, changes, new Set([fileOf(gone)]));
+          const touched = new Set([fileOf(gone)]);
+          if (feedsBrief(sectionId)) touched.add(BRIEF_PATH);
+          const files = await this.render(repo, changes, touched);
           await this.commit(repo, pullRequest, files, `${project.key}: discard ${sectionId}`);
         }
       }
@@ -343,7 +349,9 @@ export class SectionEditService {
     if (changes.length === 0) return { status: "nothing_to_send" };
     const repo = await this.repoOf(project);
     const host = this.host();
-    const files = await this.render(repo, changes, new Set(changes.map(fileOf)));
+    const paths = new Set(changes.map(fileOf));
+    if (changes.some((c) => feedsBrief(c.sectionId))) paths.add(BRIEF_PATH);
+    const files = await this.render(repo, changes, paths);
     const kept = keptFiles(files.map((f) => ({ path: f.path, previousPath: null })));
     const message = `${project.key}: update product and architecture sections`;
     let pullRequest = project.docsPullRequest;
@@ -459,12 +467,15 @@ export class SectionEditService {
     paths: Set<string>,
   ): Promise<{ path: string; content: string | null }[]> {
     const host = this.host();
-    return Promise.all(
+    const rendered = await Promise.all(
       [...paths].sort().map(async (path) => {
         const base = await host.readFile(repo.fullName, path, repo.defaultBranch);
         const mine = changes.filter((c) => fileOf(c) === path);
-        if (mine.length === 0) return { path, content: base };
-        const content = renderDocsFile(base, mine);
+        // The brief follows the sections it draws on (AI-744); a repo with no brief gets none.
+        if (path === BRIEF_PATH && base === null && mine.length === 0) return null;
+        if (mine.length === 0 && path !== BRIEF_PATH) return { path, content: base };
+        let content = mine.length > 0 ? renderDocsFile(base, mine) : (base ?? "");
+        if (path === BRIEF_PATH) content = buildBrief(content, changes);
         if (content.length > DOCS_PR_MAX_CHARS) {
           throw new DomainError(
             "section_too_long",
@@ -474,6 +485,7 @@ export class SectionEditService {
         return { path, content };
       }),
     );
+    return rendered.filter((f) => f !== null);
   }
 
   /**

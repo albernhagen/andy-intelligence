@@ -13,6 +13,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { ADR_DIR } from "./adr-numbers";
+import { briefTrimmed as briefTrimmedOf } from "./brief-trim";
 import { can } from "./permissions";
 import { OVERVIEW_PATH } from "./architecture-seed";
 
@@ -303,7 +304,15 @@ export class SectionService {
     const draftable = editor
       ? view.sections.filter((s) => isEmptySection(s) && !allPending.has(s.id)).length
       : 0;
-    return { ...view, sections, pullRequest: project.docsPullRequest, firstFill, draftable };
+    const briefTrimmed = editor ? briefTrimmedOf(project.pendingSectionChanges) : [];
+    return {
+      ...view,
+      sections,
+      pullRequest: project.docsPullRequest,
+      firstFill,
+      draftable,
+      briefTrimmed,
+    };
   }
 
   private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {

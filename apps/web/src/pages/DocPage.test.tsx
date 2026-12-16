@@ -81,6 +81,23 @@ describe("product page", () => {
     expect(h.codeHost.proposals[0]?.proposal.content).toContain("## Users\n\nAndy and his agents.");
   });
 
+  it("GivenAnOverCapPendingSection_WhenThePageOpens_ThenItNamesTheBriefSectionThatWillBeCut", async () => {
+    const h = await open("/p/ai/product", {
+      "docs/product/goals.md": "Ship.",
+    });
+    const goals = await screen.findByRole("region", { name: "Goals and non-goals" }, PAGE_LOAD);
+    fireEvent.click(within(goals).getByRole("button", { name: "Edit" }));
+    const long = Array.from({ length: 400 }, (_, i) => `w${i}`).join(" ");
+    fireEvent.change(within(goals).getByRole("textbox", { name: /markdown/ }), {
+      target: { value: long },
+    });
+    fireEvent.click(within(goals).getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(/Goals and non-goals will be cut in the brief/, {}, PAGE_LOAD),
+    ).toBeTruthy();
+    expect(h.codeHost.proposals).toHaveLength(0);
+  });
+
   it("GivenAnEmptySection_WhenThePageOpens_ThenItSaysWhatFillsItAndWhereItGoes", async () => {
     await open("/p/ai/product", { [SECTION_MAP_PATH]: map, "docs/product/brief.md": brief });
     const questions = await screen.findByRole("region", { name: "Open questions" }, PAGE_LOAD);
