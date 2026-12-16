@@ -12,15 +12,23 @@ import {
   type WaitingEpicBreakdown,
   type WaitingMerge,
   type WaitingMilestoneInterview,
+  type WhatChanged,
 } from "@andy/contracts";
 import {
   inboxCards,
   isHaltingMerge,
   needsYouLine,
+  needsYouWeekCauseLines,
+  needsYouWeekCounts,
+  needsYouWeekHeadline,
+  renderWhatChangedLines,
+  routineClusterOf,
   requireCan,
   type DailyDigest,
   type DigestItem,
   type NeedsYou,
+  type NeedsYouWeek,
+  type RoutineCluster,
   type WaitingPlan,
 } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
@@ -60,11 +68,20 @@ export interface DigestSources {
   summaries?: () => Promise<
     readonly { projectId: string; projectKey: string; summary: SystemReviewSummary }[]
   >;
+  /** A project's product and tech changes over the last 7 days (AI-784); absent: none. */
+  weekChanges?: (projectId: string) => Promise<WhatChanged>;
   /** Halting blockers with no row of their own (AI-901), given the merges read; absent: none. */
   blockers?: (merges: readonly WaitingMerge[]) => Promise<readonly CriticalBlocker[]>;
   /** A project's Autopilot choices in the last 24 hours (AI-721); absent: none. */
   autopilot?: (projectId: string) => Promise<readonly DigestAutopilot[]>;
+  /** A project's weekly Needs-you report on the report day, else null (AI-864); absent: none. */
+  needsYouWeek?: (projectId: string) => Promise<NeedsYouWeek | null>;
 }
+
+const withRoutine = (routine: RoutineCluster | null) => (routine ? { routine } : {});
+
+/** Product and tech entries the weekly summary names; the rest are counted (AI-784). */
+const WEEK_CHANGES_SHOWN = 3;
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -96,30 +113,46 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
   };
 
   const autopilotOf = s.autopilot;
-  const [inbox, plans, breakdowns, interviews, merges, alerts, systemReviews, summaries, choices] =
-    await Promise.all([
-      settle("needs-you", s.needsYou, null),
-      settle("plans", s.plans, []),
-      settle("breakdowns", s.breakdowns, []),
-      settle("interviews", s.interviews, []),
-      settle("merges", s.merges, { merges: [] }),
-      settle("alerts", s.alerts, { groups: [] }),
-      settle(
-        "system-reviews",
-        s.systemReviews ?? (() => Promise.resolve([])),
-        [] as readonly SystemReviewAlert[],
-      ),
-      settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
-      // AI-721: one log read per project; a project whose log fails is left out.
-      Promise.all(
-        projects.map(async (p) => ({
-          p,
-          entries: autopilotOf
-            ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), [])
-            : [],
-        })),
-      ),
-    ]);
+  const weekOf = s.needsYouWeek;
+  const [
+    inbox,
+    plans,
+    breakdowns,
+    interviews,
+    merges,
+    alerts,
+    systemReviews,
+    summaries,
+    choices,
+    weeks,
+  ] = await Promise.all([
+    settle("needs-you", s.needsYou, null),
+    settle("plans", s.plans, []),
+    settle("breakdowns", s.breakdowns, []),
+    settle("interviews", s.interviews, []),
+    settle("merges", s.merges, { merges: [] }),
+    settle("alerts", s.alerts, { groups: [] }),
+    settle(
+      "system-reviews",
+      s.systemReviews ?? (() => Promise.resolve([])),
+      [] as readonly SystemReviewAlert[],
+    ),
+    settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
+    // AI-721: one log read per project; a project whose log fails is left out.
+    Promise.all(
+      projects.map(async (p) => ({
+        p,
+        entries: autopilotOf ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), []) : [],
+      })),
+    ),
+    // AI-864: one report per project on the report day; a project whose read fails is left out.
+    Promise.all(
+      projects.map(async (p) => ({
+        p,
+        week: weekOf ? await settle(`needs-you-week ${p.id}`, () => weekOf(p.id), null) : null,
+      })),
+    ),
+  ]);
 
   const items: DigestItem[] = [];
   // AI-901: blockers that stop all work, listed first (their section leads the digest).
@@ -192,6 +225,8 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         label: `${t.key}: ${t.title}`,
         line: needsYouLine(card.questions, t),
         group: card.group,
+        // AI-923: the summary at the top counts it as routine or as needing judgement.
+        ...withRoutine(routineClusterOf(t, card.questions.length)),
         link: at(card.projectId, `/t/${encodeURIComponent(t.key)}`),
       });
     }
@@ -206,7 +241,17 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       link: `${appUrl}${a.href}`,
     });
   }
-  for (const { projectId, projectKey, summary } of summaries) {
+  // AI-784: each summary carries its week's product and tech changes, three of each.
+  const weekChangesOf = s.weekChanges;
+  const changes = await Promise.all(
+    summaries.map(async ({ projectId }) =>
+      weekChangesOf
+        ? settle(`week changes ${projectId}`, () => weekChangesOf(projectId), null)
+        : null,
+    ),
+  );
+  for (const [i, { projectId, projectKey, summary }] of summaries.entries()) {
+    const week = changes[i];
     items.push({
       kind: "summary",
       project: projectKey,
@@ -214,6 +259,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: summary.headline ?? "This week's state of the system is written",
       link: at(projectId, "/reviews#summary"),
       summary: { projectId, week: summary.week },
+      ...(week ? { extra: renderWhatChangedLines(week, WEEK_CHANGES_SHOWN) } : {}),
     });
   }
   for (const { p, entries } of choices) {
@@ -227,6 +273,18 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         ...(e.undone ? {} : { undo: `${appUrl}${e.undoHref}` }),
       });
     }
+  }
+  for (const { p, week } of weeks) {
+    // Nothing raised this week or last: nothing to report.
+    if (!week || week.thisWeek.total + week.lastWeek.total === 0) continue;
+    items.push({
+      kind: "needs-you-week",
+      project: p.key,
+      label: needsYouWeekHeadline(week),
+      line: needsYouWeekCounts(week),
+      details: needsYouWeekCauseLines(week),
+      link: at(p.id, "/inbox"),
+    });
   }
   for (const m of merges.merges) {
     items.push({

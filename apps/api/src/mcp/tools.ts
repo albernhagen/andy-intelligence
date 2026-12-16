@@ -38,13 +38,20 @@ import {
   type CatchUps,
   type WhatsNewReader,
   type DigestSummaryService,
+  type NeedsYouWeekly,
   type ProjectTickets,
   type DashboardReader,
   type DoraReader,
   type ReleaseReader,
   type ReleaseService,
 } from "@andy/domain";
-import type { AdrNumbers, CostEstimates, MergeHoldReader, TicketCosts } from "@andy/domain";
+import type {
+  AdrNumbers,
+  CostEstimates,
+  MergeHoldReader,
+  NewWorkSortService,
+  TicketCosts,
+} from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
 import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
@@ -117,6 +124,8 @@ export interface ToolDeps {
   /** A plan's questions and redraft (AI-486); the app always passes it, unit tests may not. */
   planQuestions?: PlanQuestions;
   ideateChat?: IdeateChatService;
+  /** The New dialog's sort (AI-916); the app always passes it, unit tests may not. */
+  newWork?: NewWorkSortService;
   /** The milestone interview (AI-434); absent or null: no interview tools (no milestone store). */
   milestoneInterview?: MilestoneInterviewService | null;
   /** The refine chat (AI-436). */
@@ -210,6 +219,8 @@ export interface ToolDeps {
   catchUps?: CatchUps | null;
   /** AI-323: the digest's model-written summary; null where it isn't wired. */
   digestSummaries?: DigestSummaryService | null;
+  /** AI-864: the weekly Needs-you report, in `digest`; absent or null: not shown. */
+  needsYouWeekly?: NeedsYouWeekly | null;
   /** The app's public URL for page links in tool text (the digest links What's new); null in dev. */
   publicUrl?: string | null;
   /** Milestones (ADR-0131): `status` shows a ticket's milestone hold (AI-306); null holds any. */

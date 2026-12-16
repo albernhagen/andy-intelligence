@@ -11,7 +11,8 @@ import { stubResizeObserver } from "@/test/resize-observer";
 /**
  * AI-632: the New ticket wizard from any screen, over the real API in-process: Describe (same
  * call as MCP create_ticket), Refine (the refine chat on the Ideas ticket), Start. AI-682: the
- * same dialog's milestone (into its interview) and epic (into its breakdown).
+ * same dialog's milestone (into its interview) and epic (into its breakdown). AI-916: one
+ * description first, sorted into the kind (MCP sort_new_work), with a switch to override.
  */
 
 const REPO = "albernhagen/andy-intelligence";
@@ -57,10 +58,14 @@ async function board(opts: Parameters<typeof renderApp>[1] = {}) {
   return { harness, epic };
 }
 
+/** New, describe, Continue: with no chat here the sort falls back to a ticket titled by it. */
 async function describeTicket(harness: ReturnType<typeof renderApp>, title: string) {
   await harness.user.click(screen.getByRole("button", { name: /^New\b/ }));
+  const describe = await screen.findByRole("form", { name: "Describe the work" });
+  await harness.user.type(within(describe).getByLabelText("What do you want done?"), title);
+  await harness.user.click(within(describe).getByRole("button", { name: "Continue" }));
   const form = await screen.findByRole("form", { name: "New ticket" });
-  await harness.user.type(within(form).getByLabelText("Title"), title);
+  expect(within(form).getByLabelText<HTMLInputElement>("Title").value).toBe(title);
   return form;
 }
 
@@ -129,13 +134,48 @@ describe("New ticket wizard", () => {
     expect((await created(harness))?.upNextRank).not.toBeNull();
   });
 
-  it("GivenAnyScreen_WhenAndyPressesC_ThenTheWizardOpensWithTheTitleFocused", async () => {
+  it("GivenAnyScreen_WhenAndyPressesC_ThenNewOpensOnOneDescriptionBoxFocused", async () => {
     const { harness } = await board();
 
     await harness.user.keyboard("c");
 
-    const form = await screen.findByRole("form", { name: "New ticket" });
-    await waitFor(() => expect(document.activeElement).toBe(within(form).getByLabelText("Title")));
+    const form = await screen.findByRole("form", { name: "Describe the work" });
+    expect(screen.getByRole("heading", { name: "New" })).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(form).getByLabelText("What do you want done?")),
+    );
+  });
+
+  it("GivenTheSortCallFailsOnTheNetwork_WhenAndyContinues_ThenItGoesOnAsATicketWithHisText", async () => {
+    const { harness } = await board({
+      beforeFetch: async (request) => {
+        if (request.url.endsWith("/new/sort")) throw new Error("offline");
+      },
+    });
+    await describeTicket(harness, "Keep my words");
+
+    expect(screen.getByLabelText("Why this kind").textContent).toMatch(/couldn't sort it/);
+  });
+
+  it("GivenTheSortIsRefused_WhenAndyContinues_ThenStep1StaysWithTheError", async () => {
+    const { harness } = await board();
+    await harness.user.keyboard("c");
+    const describe = await screen.findByRole("form", { name: "Describe the work" });
+    await harness.user.click(within(describe).getByLabelText("What do you want done?"));
+    await harness.user.paste("x".repeat(8_001));
+
+    await harness.user.click(within(describe).getByRole("button", { name: "Continue" }));
+
+    expect(await within(describe).findByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "New ticket" })).toBeNull();
+  });
+
+  it("GivenChatIsOff_WhenAndyContinues_ThenItStartsAsATicketAndSaysWhy", async () => {
+    const { harness } = await board();
+    await describeTicket(harness, "Fix the export button");
+
+    expect(screen.getByLabelText("Why this kind").textContent).toMatch(/^Started as a ticket: /);
+    expect(screen.getByRole("heading", { name: "New ticket" })).toBeTruthy();
   });
 
   it("GivenTheCreateFails_WhenAndySubmits_ThenTheWizardStaysWithTheErrorAndHisText", async () => {
@@ -232,14 +272,50 @@ describe("New milestone and epic", () => {
     });
   });
 
-  it("GivenTheKindSwitch_WhenAndyPicksMilestone_ThenTheMilestoneFormShows", async () => {
+  it("GivenTheKindSwitch_WhenAndyPicksMilestone_ThenTheMilestoneFormShowsWithTheDraftedName", async () => {
     const { harness } = await board();
-    await harness.user.keyboard("c");
-    await screen.findByRole("form", { name: "New ticket" });
+    await describeTicket(harness, "Plan from the web");
 
     await harness.user.click(screen.getByRole("button", { name: "Milestone" }));
 
-    expect(await screen.findByRole("form", { name: "New milestone" })).toBeTruthy();
+    const form = await screen.findByRole("form", { name: "New milestone" });
+    await waitFor(() =>
+      expect(within(form).getByLabelText<HTMLInputElement>("Name").value).toBe(
+        "M1: Plan from the web",
+      ),
+    );
+  });
+
+  it("GivenClaudeSortsAnEpic_WhenAndyContinues_ThenTheEpicFormIsPrefilledWithWhy", async () => {
+    const model = new InMemoryChatModel({
+      chunks: [],
+      usage,
+      toolInput: {
+        kind: "epic",
+        title: "Plan from the web",
+        body: "",
+        outcome: "Andy plans in the web UI.",
+        reason: "Several screens toward one outcome.",
+      },
+    });
+    const { harness } = await board({ chatModel: model });
+    await harness.user.keyboard("c");
+    const describe = await screen.findByRole("form", { name: "Describe the work" });
+    await harness.user.type(
+      within(describe).getByLabelText("What do you want done?"),
+      "Let me plan milestones and epics from the web",
+    );
+    await harness.user.click(within(describe).getByRole("button", { name: "Continue" }));
+
+    const form = await screen.findByRole("form", { name: "New epic" }, PAGE_LOAD);
+    expect(within(form).getByLabelText<HTMLInputElement>("Title").value).toBe("Plan from the web");
+    expect(within(form).getByLabelText<HTMLInputElement>("Outcome (optional)").value).toBe(
+      "Andy plans in the web UI.",
+    );
+    expect(screen.getByLabelText("Why this kind").textContent).toBe(
+      "Claude sorted this as an epic: Several screens toward one outcome.",
+    );
+    expect(await harness.tracker.listTickets("ai")).toHaveLength(1);
   });
 });
 

@@ -44,7 +44,7 @@ import {
   type Scope,
   type Section,
 } from "@/lib/scope";
-import type { NewKind } from "@/lib/shortcuts";
+import type { NewStart } from "@/lib/shortcuts";
 import { destinations, settingsLinks, type NavItem } from "@/lib/shell-routes";
 import {
   PROJECT_SETTINGS_SECTIONS,
@@ -95,14 +95,14 @@ function ShellLayout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   // The New dialog (AI-632, AI-682): open, and which kind it starts on.
   const [newOpen, setNewOpen] = useState(false);
-  const [newKind, setNewKind] = useState<NewKind>("ticket");
-  const openNew = (what: NewKind = "ticket") => {
+  const [newKind, setNewKind] = useState<NewStart>("any");
+  const openNew = (what: NewStart = "any") => {
     // A shortcut pressed while it is open must not restart it mid-flow (PR 693 review).
     if (newOpen) return;
     setNewKind(what);
     setNewOpen(true);
   };
-  const openNewTicket = () => openNew("ticket");
+  const openNewTicket = () => openNew("any");
   const links = destinations(scope, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
@@ -424,13 +424,13 @@ function PhoneNav({ links }: { links: NavItem[] }) {
 const PHONE_HEADER_BUTTON =
   "inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
 
-/** New ticket on a phone (AI-632, AI-775): the + in the header, as the bottom bar holds the five. */
+/** New on a phone (AI-632, AI-775, AI-916): the + in the header, as the bottom bar holds the five. */
 function PhoneNewTicket({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label="New ticket"
+      aria-label="New"
       className={cn(PHONE_HEADER_BUTTON, "text-primary")}
     >
       <Plus aria-hidden className="size-5" />
