@@ -40,4 +40,5 @@ End with the structured output the run asks for: `product-review.schema.json`, n
 
 - `summary`: markdown, at most 150 words: whether the project is on track to its brief, the one or two findings that matter most, last week's findings still open, and anything you couldn't check and why.
 - `notApplicable`: null, or what is missing for the review to apply (then `findings` is empty). The control plane already skips projects with no brief; use it only if the brief holds no goals at all ("the brief has no goals: add them on the Brief page").
+- `findings`: a scope-drift or stale finding about one product section also sets `section` (`product.overview`, `.users`, `.goals`, `.features`, `.glossary`, `.questions`) and `proposedEdit`: that section's whole corrected markdown, from what you read, at most 20,000 characters. It becomes a pending change Andy reads and sends as a docs PR; nothing is applied.
 - `findings`: each `title` (the problem, plain words), `severity`, `evidence` (goal lines, milestones, ticket keys, PR numbers, files you read).
