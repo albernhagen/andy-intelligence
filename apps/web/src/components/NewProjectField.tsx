@@ -25,14 +25,16 @@ export function saveLastProject(projectId: string) {
 
 /**
  * The project a New form writes to: the scope's, else the last one used, else the first listed;
- * `field` is its picker, shown only with more than one project.
+ * `field` is its picker, shown only with more than one project. `locked`: the project an earlier
+ * step picked (AI-916: the description's), with no picker.
  */
-export function useProjectChoice(scope: Scope) {
+export function useProjectChoice(scope: Scope, locked?: string) {
   const projects = useProjects();
   const ids = useMemo(() => (projects.data ?? []).map((p) => p.id), [projects.data]);
   const preferred = scope.kind === "project" ? scope.projectId : lastProject();
   const [chosen, setChosen] = useState<string | null>(null);
   const projectId = chosen ?? (preferred && ids.includes(preferred) ? preferred : (ids[0] ?? ""));
+  if (locked) return { projectId: locked, field: null, error: null };
   const field =
     ids.length > 1 ? (
       <Field label="Project">

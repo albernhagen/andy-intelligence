@@ -78,6 +78,7 @@ import {
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
 import { projectSectionPatch, type DocsCommit } from "../entities/sections";
+import { projectPlanChangePatch } from "../entities/plan-change";
 import { projectSystemReviewPatch } from "../entities/system-review";
 import { projectCheckCommandPatch } from "../entities/check-commands";
 
@@ -153,6 +154,8 @@ export const TicketFields = Ticket.pick({
   archived: true,
   upNextRank: true,
   upNextAt: true,
+  queuedStep: true,
+  queuedAt: true,
   sentBackReason: true,
   refineAssumptions: true,
   risk: true,
@@ -175,6 +178,9 @@ export const TicketFields = Ticket.pick({
     archived: z.boolean().optional(),
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
+    /** Set only by the system (AI-899): Andy's start waiting for a slot. */
+    queuedStep: z.enum(["refine", "build"]).nullable().optional(),
+    queuedAt: Timestamp.nullable().optional(),
     sentBackReason: z.string().max(300).nullable().optional(),
     /** Set only by the system (ADR-0177, ADR-0188); the edit paths leave it out. */
     needsYouReason: NeedsYouReason.nullable().optional(),
@@ -296,6 +302,7 @@ export const ProjectPatch = z.strictObject({
   ...projectRefineChatPatch,
   ...projectOnboardingPatch,
   ...projectSectionPatch,
+  ...projectPlanChangePatch,
   defaultWorker: Worker.optional(),
   environments: EnvironmentPolicy.optional(),
   deployKind: DeployKind.optional(),
@@ -341,6 +348,11 @@ export const TicketFilter = z.object({
    * of the Backlog (AI-315: dispatch reads only what it uses).
    */
   upNext: z.literal(true).optional(),
+  /**
+   * true: only tickets with a queued start (`queuedStep`, AI-899), read by a single-field
+   * inequality on `queuedAt` without the rest of the project.
+   */
+  queued: z.literal(true).optional(),
   /** Only the children of this ticket (ADR-0164: an epic's stage is synced from them). */
   parentId: Id.optional(),
   /**
@@ -637,7 +649,8 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
  * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
  * AI-720: whether Autopilot approves an epic breakdown once its grace period ends. AI-758: the
- * same for a milestone interview's draft.
+ * same for a milestone interview's draft. AI-893: an accepted interview's tickets, created in the
+ * background after Andy's accept returned (ADR on decided work).
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 export const QueuedCheck = z.discriminatedUnion("kind", [
@@ -660,6 +673,13 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     kind: z.literal("autopilot_draft"),
     projectId: CheckSubject,
     epicId: CheckSubject,
+    at: Timestamp,
+  }),
+  // AI-893: an accepted milestone interview's tickets, created after the accept returned.
+  z.object({
+    kind: z.literal("interview_accept"),
+    projectId: CheckSubject,
+    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     at: Timestamp,
   }),
   z.object({
@@ -704,6 +724,8 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `autopilot-draft-${check.epicId}-${Math.ceil(ms / 1000)}`;
     case "autopilot_interview":
       return `autopilot-interview-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
+    case "interview_accept":
+      return `interview-accept-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
   }
 }
 

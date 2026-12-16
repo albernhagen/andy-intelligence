@@ -73,6 +73,7 @@ describe("needs-you groups", () => {
       configProposals: [{ projectId: null }],
     });
     expect(counts.byGroup).toEqual({
+      critical: 0,
       merge: 2,
       decide: 2,
       act: 0,
@@ -85,5 +86,36 @@ describe("needs-you groups", () => {
     expect(groupCountIn(counts, "merge", "ai")).toBe(1);
     expect(groupCountIn(counts, "merge", "ops")).toBe(1);
     expect(groupCountIn(counts, "decide", "ai")).toBe(1);
+  });
+
+  // AI-901: a blocker that stops all work is pinned above every other kind of ask.
+  it("GivenHaltingFlags_WhenGrouped_ThenCriticalFirstWhateverElseTheyHold", () => {
+    expect(NEEDS_YOU_GROUPS[0]!.id).toBe("critical");
+    for (const cause of ["main_red_fix", "deploy_fix", "platform_fix"] as const) {
+      expect(needsYouGroupOf(flagged("a", system(cause)), 0)).toBe("critical");
+    }
+    // A failed task on a fix ticket halts too, open questions or not.
+    const fix = { ...flagged("fix", failed(false)), title: "Fix main: ci is red" };
+    expect(needsYouGroupOf(fix, 1)).toBe("critical");
+    // Done, it no longer blocks anything.
+    expect(needsYouGroupOf({ ...fix, stage: "done" }, 0)).toBe("failed");
+  });
+
+  it("GivenAFixMergeAndABlocker_WhenCounted_ThenBothCountUnderCritical", () => {
+    const counts = waitingCounts(
+      { tickets: [], questions: [] },
+      {
+        merges: [
+          { projectId: "ai", ticketTitle: "Fix deploy: deploy failed" },
+          { projectId: "ai", ticketTitle: "Add a button" },
+        ],
+        blockers: [{ projectId: "ai" }, { projectId: null }],
+      },
+    );
+    expect(counts.byGroup.critical).toBe(3);
+    expect(counts.byGroup.merge).toBe(1);
+    expect(counts.blockers).toBe(2);
+    expect(counts.total).toBe(4);
+    expect(groupCountIn(counts, "critical", "ai")).toBe(2);
   });
 });

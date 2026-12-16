@@ -1,3 +1,4 @@
+import type { CriticalBlockersReader } from "../critical-blockers";
 import { WorkTrackerError, type EventActor, type Ticket, type WorkTracker } from "@andy/contracts";
 import {
   type MilestoneReader,
@@ -16,6 +17,7 @@ import {
   type ProjectPlanService,
   type AutoPlan,
   type EpicBreakdownService,
+  type PlanChangeService,
   type SystemReviewAlertsReader,
   type SystemReviewsPage,
   type WeeklyReviewService,
@@ -37,13 +39,20 @@ import {
   type CatchUps,
   type WhatsNewReader,
   type DigestSummaryService,
+  type NeedsYouWeekly,
   type ProjectTickets,
   type DashboardReader,
   type DoraReader,
   type ReleaseReader,
   type ReleaseService,
 } from "@andy/domain";
-import type { AdrNumbers, CostEstimates, MergeHoldReader, TicketCosts } from "@andy/domain";
+import type {
+  AdrNumbers,
+  CostEstimates,
+  MergeHoldReader,
+  NewWorkSortService,
+  TicketCosts,
+} from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
 import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
@@ -56,6 +65,7 @@ import type { PlanQuestions } from "../plan-questions";
 import type { IdeateChatService } from "../ideate-chat-service";
 import type { MilestoneInterviewService } from "../milestone-interview-service";
 import type { EpicDraftService } from "../epic-draft-service";
+import type { PlanChangeDraftService } from "../plan-change-draft-service";
 import type { RefineChatService } from "../refine-chat-service";
 import type { SpendSettingsService } from "../spend";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -116,6 +126,8 @@ export interface ToolDeps {
   /** A plan's questions and redraft (AI-486); the app always passes it, unit tests may not. */
   planQuestions?: PlanQuestions;
   ideateChat?: IdeateChatService;
+  /** The New dialog's sort (AI-916); the app always passes it, unit tests may not. */
+  newWork?: NewWorkSortService;
   /** The milestone interview (AI-434); absent or null: no interview tools (no milestone store). */
   milestoneInterview?: MilestoneInterviewService | null;
   /** The refine chat (AI-436). */
@@ -124,6 +136,10 @@ export interface ToolDeps {
   breakdowns?: EpicBreakdownService | null;
   /** Direct epic drafting (AI-527); absent or null: breakdown drafts start agent tasks. */
   epicDrafts?: EpicDraftService | null;
+  /** Plan this change (AI-774); absent or null: no plan change tools, none in `list_needs_me`. */
+  planChanges?: PlanChangeService | null;
+  /** Its direct drafting turn (AI-774); null with `planChanges`. */
+  planChangeDrafts?: PlanChangeDraftService | null;
   /** Auto-plan (AI-546): `run_auto_plan`; absent or null: no such tool. */
   autoPlan?: AutoPlan | null;
   /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */
@@ -209,6 +225,8 @@ export interface ToolDeps {
   catchUps?: CatchUps | null;
   /** AI-323: the digest's model-written summary; null where it isn't wired. */
   digestSummaries?: DigestSummaryService | null;
+  /** AI-864: the weekly Needs-you report, in `digest`; absent or null: not shown. */
+  needsYouWeekly?: NeedsYouWeekly | null;
   /** The app's public URL for page links in tool text (the digest links What's new); null in dev. */
   publicUrl?: string | null;
   /** Milestones (ADR-0131): `status` shows a ticket's milestone hold (AI-306); null holds any. */
@@ -217,6 +235,8 @@ export interface ToolDeps {
   tickets?: ProjectTickets;
   /** Merge holds while a default branch is red (AI-382), in `status`; absent or null: none. */
   mergeHolds?: MergeHoldReader | null;
+  /** Halting blockers (AI-901), in `list_needs_me` and the counts; absent: none. */
+  criticalBlockers?: Pick<CriticalBlockersReader, "read"> | null;
   /** MCP `merge_pr` (AI-220); absent or null: no `merge_pr` tool. */
   merges?: PullRequestMerger | null;
   /** Signed-in email, shown by `status` so it doubles as the connection check. */

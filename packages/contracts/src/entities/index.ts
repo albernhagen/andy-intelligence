@@ -35,6 +35,7 @@ import { runVerifyFields } from "./verify";
 import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
 import { projectBriefChatFields } from "./brief-chat";
 import { projectSectionFields } from "./sections";
+import { projectPlanChangeFields } from "./plan-change";
 import { projectPlanChatFields } from "./plan-chat";
 import { projectIdeateChatFields } from "./ideate-chat";
 import { projectMilestoneInterviewFields } from "./milestone-interview";
@@ -162,6 +163,8 @@ export const Project = z.object({
   ...projectOnboardingFields,
   /** When each product and architecture section was last confirmed (AI-738, ADR-0272). */
   ...projectSectionFields,
+  /** The plan change drafted from pending section edits (AI-774, ADR-0311). */
+  ...projectPlanChangeFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
   // `executor` (ADR-0089, removed by AI-767): stored projects may still carry it; reads drop it.
@@ -483,6 +486,14 @@ export const Ticket = z.object({
   upNextRank: z.string().min(1).nullable().default(null),
   /** When it last entered Up next; each entry runs refine once. */
   upNextAt: Timestamp.nullable().default(null),
+  /**
+   * A start Andy asked for that waits for a free agent task slot (AI-899, ADR-0298): the step,
+   * or null. Dispatch starts it first when a slot frees, by Andy's start rules; starting it, Done
+   * and Cancelled clear it. Null on older documents.
+   */
+  queuedStep: z.enum(["refine", "build"]).nullable().default(null),
+  /** When that start was queued: the oldest starts first. */
+  queuedAt: Timestamp.nullable().default(null),
   /** Refine's one line when it sent the ticket back to Ideas; cleared on the next entry. */
   sentBackReason: z.string().max(REFINE_REASON_MAX).nullable().default(null),
   /** What refine assumed instead of asking (ADR-0075). */

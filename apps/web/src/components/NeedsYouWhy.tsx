@@ -18,6 +18,7 @@ import {
   isActiveRun,
   useEvents,
   useMoveTicket,
+  queuedMessage,
   useProjects,
   useRuns,
   useStartRun,
@@ -124,6 +125,11 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
           </a>
         ))}
       </div>
+      {queuedMessage(start.data) && (
+        <p role="status" className="text-muted-foreground">
+          {queuedMessage(start.data)}.
+        </p>
+      )}
       {start.error && <QueryError error={start.error} />}
       {move.error && <QueryError error={move.error} />}
     </section>

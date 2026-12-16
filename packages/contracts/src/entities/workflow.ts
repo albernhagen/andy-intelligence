@@ -28,11 +28,22 @@ const Href = z.string().refine((h) => h.startsWith("/") || h.startsWith("https:/
   message: "a web path or an https URL",
 });
 
+/**
+ * A step the button takes in place on the ticket page (AI-909), instead of only linking there:
+ * `up_next` moves it from Ideas to Up next (MCP `set_up_next`), `refine` / `build` start that
+ * agent task (MCP `refine` / `build`), `done` closes an epic that waits for Andy's check
+ * (MCP `move_ticket` to done).
+ */
+export const WorkflowDo = z.enum(["up_next", "refine", "build", "done"]);
+export type WorkflowDo = z.infer<typeof WorkflowDo>;
+
 export const WorkflowAction = z.object({
   /** The button's words, verb first: "Answer 2 required questions on AI-5". */
   label: z.string(),
   /** Where it is done: the exact section, deep-linked. */
   href: Href,
+  /** The step it takes in place where `href` is the page it sits on; absent: a link only. */
+  do: WorkflowDo.optional(),
 });
 export type WorkflowAction = z.infer<typeof WorkflowAction>;
 

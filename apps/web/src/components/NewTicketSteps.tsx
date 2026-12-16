@@ -12,6 +12,7 @@ import {
   useProjects,
   useReadiness,
   useSetUpNext,
+  queuedMessage,
   useStartRun,
   useTicketByRef,
 } from "@/lib/queries";
@@ -152,7 +153,13 @@ export function StartStep({ created, onDone }: { created: Ticket; onDone: () => 
         { onSuccess: () => done("In Up next.") },
       );
     else if (where === "build")
-      build.mutate({ step: "build" }, { onSuccess: () => done("Build started.") });
+      build.mutate(
+        { step: "build" },
+        {
+          onSuccess: (data) =>
+            done(queuedMessage(data) ? `${queuedMessage(data)}.` : "Build started."),
+        },
+      );
     else done(where === "ready" ? "Ready." : "In Ideas.");
   };
 

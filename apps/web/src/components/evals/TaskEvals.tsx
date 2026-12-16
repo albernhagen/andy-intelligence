@@ -7,7 +7,7 @@ import { dateTime } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
 
 /**
- * Task evals (AI-700, ADR-0245) on Settings → Models: start a run of the eval cases and read the
+ * Task evals (AI-700, ADR-0245) on Settings → Default models: start a run of the eval cases and read the
  * latest runs. Each case is a past ticket replayed as a real agent task on the subscription; the
  * run stops at the 80% quota reserve. MCP: `task_evals`, `start_task_evals`. AI-701: each case
  * shows its grades (the check that failed, criteria met), and a finished run its verdict against
@@ -145,7 +145,7 @@ export function TaskEvalsSection() {
   const inFlight = runs.some((r) => r.status === "running");
   return (
     <section aria-label="Task evals" className="space-y-2">
-      <h3 className="text-sm font-medium">Task evals</h3>
+      <h3 className="heading-section">Task evals</h3>
       <p className="text-xs text-muted-foreground">
         Replays up to 5 past tickets as real build, refine and fix tasks at the commit each started
         from, one at a time, to compare models, effort and procedures. Subscription only: no money,

@@ -10,7 +10,7 @@ import { RoutingEditor } from "./RoutingEditor";
 
 /**
  * Project settings → Models (AI-435, ADR-0175): this project's model routing. A project with
- * its own routing runs exactly that; one without runs on the global defaults (Settings → Models)
+ * its own routing runs exactly that; one without runs on the global defaults (Settings → Default models)
  * until it saves here, or keeps the defaults as its own with one button (AI-439). Leaving the page or the section with unsaved changes asks first. Its
  * changes are in the project's Changes section.
  */
@@ -45,7 +45,7 @@ export function ProjectRouting({ projectId }: { projectId: string }) {
       <p className="text-sm text-muted-foreground">
         {project.config
           ? "This project has its own routing."
-          : "This project uses the global defaults (Settings → Models); saving here gives it its own routing."}
+          : "This project uses the global defaults (Settings → Default models); saving here gives it its own routing."}
         {locked.length > 0 &&
           ` ${locked.map((k) => PROVIDER_LABELS[k].name).join(", ")} stays on for this project.`}
       </p>

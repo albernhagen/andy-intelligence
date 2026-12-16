@@ -1,6 +1,13 @@
 import { Stage, type Question, type Ticket } from "@andy/contracts";
+import { isHaltingMerge } from "./critical-blockers";
 import { checkDor } from "./dor";
 import { groupRank, needsYouGroupOf, type NeedsYouGroup } from "./needs-you-group";
+import {
+  emptyRoutine,
+  needsYouSummary,
+  routineClusterOf,
+  type RoutineCluster,
+} from "./needs-you-summary";
 
 const STAGES: readonly Stage[] = Stage.options;
 
@@ -42,7 +49,9 @@ type Waiting = readonly { projectId: string | null; epicId?: string }[];
  * `alerts`: security alert rows, one per repo and package, and repos that couldn't be checked
  * (AI-514); `merges`: PRs waiting for Andy's merge; `configProposals`: pending config changes;
  * `epicsToBreakDown`: a new project's epics with no stories yet (AI-430); `reviews`: review types
- * gone stale, failed or with high/critical findings open over 7 days (AI-591).
+ * gone stale, failed or with high/critical findings open over 7 days (AI-591); `blockers`: halting
+ * blockers with no row of their own (AI-901, `criticalBlockers`), a global one with no project.
+ * A merge whose PR fixes a red default branch or a failed deploy counts under `critical`.
  */
 export interface WaitingParts {
   decisions?: Waiting;
@@ -51,6 +60,7 @@ export interface WaitingParts {
   merges?: Waiting;
   configProposals?: Waiting;
   epicsToBreakDown?: Waiting;
+  blockers?: Waiting;
 }
 
 /**
@@ -59,7 +69,12 @@ export interface WaitingParts {
  * part of `tickets` whose ticket is Done, listed last. Every other inbox row with an action counts
  * once (`WaitingParts`, AI-539), so the number never reads lower than the rows Andy sees.
  */
-export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
+export function waitingCounts(
+  data: NeedsYou,
+  parts: Omit<WaitingParts, "merges"> & {
+    merges?: readonly { projectId: string | null; ticketTitle?: string }[];
+  } = {},
+) {
   const { questions, flagged } = inboxItems(data);
   const tickets = new Map(data.tickets.map((t) => [t.id, t]));
   // One entry per inbox card: the ticket a question is on, or the flagged ticket itself.
@@ -80,6 +95,17 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
     counts[group]++;
     byProjectGroup.set(projectId, counts);
   };
+  // AI-923: the same rows per routine cluster, for the summary (none: the row needs judgement).
+  const byRoutine = emptyRoutine();
+  const byProjectRoutine = new Map<string, Record<RoutineCluster, number>>();
+  const addRoutine = (projectId: string | null, cluster: RoutineCluster | null) => {
+    if (cluster === null) return;
+    byRoutine[cluster]++;
+    if (projectId === null) return;
+    const counts = byProjectRoutine.get(projectId) ?? emptyRoutine();
+    counts[cluster]++;
+    byProjectRoutine.set(projectId, counts);
+  };
   const openOn = new Map<string, number>();
   for (const q of questions) openOn.set(q.ticketId, (openOn.get(q.ticketId) ?? 0) + 1);
   let stale = 0;
@@ -87,8 +113,14 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
     add(projectId);
     const ticket = tickets.get(ticketId);
     // Stale cards are listed last under their own heading, not in a group (AI-683).
-    if (isStale(ticket)) stale++;
-    else addTo(projectId, needsYouGroupOf(ticket, openOn.get(ticketId) ?? 0));
+    const open = openOn.get(ticketId) ?? 0;
+    if (isStale(ticket)) {
+      stale++;
+      addRoutine(projectId, "stale");
+    } else {
+      addTo(projectId, needsYouGroupOf(ticket, open));
+      addRoutine(projectId, routineClusterOf(ticket, open));
+    }
   }
   const decisions = parts.decisions ?? [];
   const alerts = parts.alerts ?? [];
@@ -96,7 +128,9 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
   const configProposals = parts.configProposals ?? [];
   const epicsToBreakDown = parts.epicsToBreakDown ?? [];
   const reviews = parts.reviews ?? [];
+  const blockers = parts.blockers ?? [];
   const rest = [
+    ...blockers,
     ...decisions,
     ...alerts,
     ...reviews,
@@ -105,10 +139,16 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
     ...epicsToBreakDown,
   ];
   for (const r of rest) if (r.projectId !== null) add(r.projectId);
-  for (const r of merges) addTo(r.projectId, "merge");
+  for (const r of merges) {
+    const halts = r.ticketTitle !== undefined && isHaltingMerge({ ticketTitle: r.ticketTitle });
+    addTo(r.projectId, halts ? "critical" : "merge");
+  }
+  for (const r of blockers) addTo(r.projectId, "critical");
   for (const r of [...decisions, ...configProposals, ...epicsToBreakDown])
     addTo(r.projectId, "decide");
   for (const r of [...alerts, ...reviews]) addTo(r.projectId, "security");
+  for (const r of configProposals) addRoutine(r.projectId, "config_proposals");
+  for (const r of epicsToBreakDown) addRoutine(r.projectId, "epics_to_break_down");
   return {
     total: cards.size + rest.length,
     tickets: cards.size,
@@ -119,9 +159,12 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
     merges: merges.length,
     configProposals: configProposals.length,
     epicsToBreakDown: epicsToBreakDown.length,
+    blockers: blockers.length,
     byGroup,
     byProject,
     byProjectGroup,
+    byRoutine,
+    byProjectRoutine,
   };
 }
 
@@ -136,7 +179,23 @@ export const groupCountIn = (
   projectId?: string,
 ) => (projectId ? (counts.byProjectGroup.get(projectId)?.[group] ?? 0) : counts.byGroup[group]);
 
+/**
+ * The Needs-you summary in one scope (AI-923): every project's, or one project's. Its two parts add
+ * up to `countIn` for the same scope.
+ */
+export const summaryIn = (counts: ReturnType<typeof waitingCounts>, projectId?: string) =>
+  needsYouSummary(
+    projectId
+      ? {
+          total: counts.byProject.get(projectId) ?? 0,
+          byGroup: counts.byProjectGroup.get(projectId) ?? emptyGroups(),
+          byRoutine: counts.byProjectRoutine.get(projectId) ?? emptyRoutine(),
+        }
+      : counts,
+  );
+
 const emptyGroups = (): Record<NeedsYouGroup, number> => ({
+  critical: 0,
   merge: 0,
   decide: 0,
   act: 0,

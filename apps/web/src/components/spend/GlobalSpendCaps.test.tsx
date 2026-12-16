@@ -6,7 +6,7 @@ import { stubResizeObserver } from "@/test/resize-observer";
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
 stubResizeObserver();
 
-/** AI-276: the global spend caps on Settings → Models, against the in-process API and store. */
+/** AI-276: the global spend caps on Settings → Default models, against the in-process API and store. */
 
 async function modelsPage() {
   const h = renderApp("/settings/models");

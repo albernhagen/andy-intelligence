@@ -46,10 +46,10 @@ describe("phone shell", () => {
     expect(within(nav).queryAllByRole("button")).toEqual([]);
   });
 
-  it("GivenAPhoneScreen_WhenAndyPressesNewTicketInTheHeader_ThenTheDialogOpens", async () => {
+  it("GivenAPhoneScreen_WhenAndyPressesNewInTheHeader_ThenTheDialogOpens", async () => {
     const harness = await project("/p/ai/inbox");
     const [header] = (await screen.findAllByRole("banner")) as [HTMLElement];
-    await harness.user.click(within(header).getByRole("button", { name: "New ticket" }));
+    await harness.user.click(within(header).getByRole("button", { name: "New" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
@@ -61,7 +61,7 @@ describe("phone shell", () => {
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((i) => i.textContent);
-    expect(items).toEqual(["Project settings", "GitHub", "Models", "Email"]);
+    expect(items).toEqual(["Project settings", "GitHub", "Default models", "Email"]);
     await harness.user.click(within(menu).getByRole("menuitem", { name: "GitHub" }));
     await waitFor(() => expect(harness.router.state.location.pathname).toBe("/settings/github"));
   });

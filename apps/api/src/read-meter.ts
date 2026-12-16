@@ -20,6 +20,32 @@ interface Meter {
   closed?: boolean;
   /** A request meter's `METHOD /route`, set when it closes, naming its later reads' origin. */
   route?: string;
+  /** AI-875: reads by collection, logged on a big request's line. */
+  collections?: Map<string, number>;
+}
+
+/** A request reading at least this many documents names its top collections in its line. */
+export const COLLECTION_DETAIL_MIN_READS = 100;
+/** Collections named per line, the biggest first. */
+const TOP_COLLECTIONS = 5;
+
+function tally(map: Map<string, number>, key: string, docs: number): void {
+  map.set(key, (map.get(key) ?? 0) + docs);
+}
+
+/** A big read's top collections for its line; null under `COLLECTION_DETAIL_MIN_READS`. */
+function collectionsField(
+  reads: number,
+  map: Map<string, number> | undefined,
+): Record<string, number> | null {
+  return reads >= COLLECTION_DETAIL_MIN_READS ? topCollections(map) : null;
+}
+
+/** The biggest `TOP_COLLECTIONS` entries, as a plain object for the JSON line. */
+function topCollections(map: Map<string, number> | undefined): Record<string, number> {
+  return Object.fromEntries(
+    [...(map ?? new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, TOP_COLLECTIONS),
+  );
 }
 
 const open = new AsyncLocalStorage<Meter[]>();
@@ -30,25 +56,32 @@ const open = new AsyncLocalStorage<Meter[]>();
  * logged its line (work the response didn't wait for), goes to the background tally, logged once
  * a minute, so every billed read shows up in the log.
  */
-export function addReads(docs: number): void {
+export function addReads(docs: number, collection = "?"): void {
   const meters = open.getStore() ?? [];
-  for (const m of meters) if (!m.closed) m.reads += docs;
-  const outer = meters[0];
-  if (!outer || outer.closed) {
-    const origin = outer?.route ? `after ${outer.route}` : "background";
-    background.set(origin, (background.get(origin) ?? 0) + docs);
+  for (const m of meters) {
+    if (m.closed) continue;
+    m.reads += docs;
+    m.collections ??= new Map();
+    tally(m.collections, collection, docs);
   }
+  const outer = meters[0];
+  if (outer && !outer.closed) return;
+  const origin = outer?.route ? `after ${outer.route}` : "background";
+  const entry = background.get(origin) ?? { reads: 0, collections: new Map<string, number>() };
+  entry.reads += docs;
+  tally(entry.collections, collection, docs);
+  background.set(origin, entry);
 }
 
-/** Reads no open request counted, by origin, since the last background line. */
-const background = new Map<string, number>();
+/** Reads no open request counted, by origin (and collection), since the last background line. */
+const background = new Map<string, { reads: number; collections: Map<string, number> }>();
 
 /** How often the background tally is logged and cleared. */
 export const BACKGROUND_LOG_MS = 60_000;
 
 /** Logs one line per origin with reads since the last call, and clears the tally. */
 export function flushBackgroundReads(): void {
-  for (const [origin, reads] of background) {
+  for (const [origin, { reads, collections }] of background) {
     console.log(
       JSON.stringify({
         severity: "INFO",
@@ -56,6 +89,9 @@ export function flushBackgroundReads(): void {
         component: "read-meter",
         route: origin,
         reads,
+        ...(reads >= COLLECTION_DETAIL_MIN_READS
+          ? { collections: topCollections(collections) }
+          : {}),
       }),
     );
   }
@@ -90,11 +126,17 @@ function withMeter<T>(meter: Meter, fn: () => Promise<T>): Promise<T> {
 }
 
 /** Runs `fn` with a meter of its own (nested inside any open one) and returns its reads. */
-export async function measureReads<T>(fn: () => Promise<T>): Promise<{ value: T; reads: number }> {
+export async function measureReads<T>(
+  fn: () => Promise<T>,
+): Promise<{ value: T; reads: number; collections: Record<string, number> | null }> {
   const meter: Meter = { reads: 0 };
   try {
     const value = await withMeter(meter, fn);
-    return { value, reads: meter.reads };
+    return {
+      value,
+      reads: meter.reads,
+      collections: collectionsField(meter.reads, meter.collections),
+    };
   } finally {
     meter.closed = true;
   }
@@ -137,6 +179,9 @@ export function readMeterMiddleware(): MiddlewareHandler {
         ...(meter.tool ? { tool: meter.tool } : {}),
         status: c.res.status,
         reads: meter.reads,
+        ...(meter.reads >= COLLECTION_DETAIL_MIN_READS
+          ? { collections: topCollections(meter.collections) }
+          : {}),
       }),
     );
   };

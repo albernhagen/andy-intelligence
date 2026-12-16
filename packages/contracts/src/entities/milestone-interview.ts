@@ -191,6 +191,11 @@ export const MilestoneInterviewAccept = z.object({
     .string()
     .regex(/^[A-Za-z0-9-]{1,64}$/)
     .nullish(),
+  /**
+   * AI-893: when Andy's accept was queued for the background; null once a callback takes it.
+   * A queued accept counts as running for a few minutes, so the page shows progress.
+   */
+  queuedAt: Timestamp.nullish(),
 });
 export type MilestoneInterviewAccept = z.infer<typeof MilestoneInterviewAccept>;
 
@@ -264,17 +269,24 @@ export const MilestoneInterviewAnswerRequest = z.strictObject({
     .min(0)
     .max(L.questions - 1),
   answer: text(L.answer),
+  /**
+   * AI-863: false stores the answer only and reports `due`; the caller starts the redraft itself
+   * (the web streams it as an interview turn). Left out or true: a due redraft runs inline (MCP).
+   */
+  redraft: z.boolean().optional(),
 });
 export type MilestoneInterviewAnswerRequest = z.infer<typeof MilestoneInterviewAnswerRequest>;
 
 /**
  * An answer recorded: the draft with it, and, when it settled the last required question (or the
  * last one, with none required), the redraft turn it started: done, off or failed. Null: no
- * redraft due yet.
+ * redraft due yet, or the request asked for none (`redraft: false`). `due` (AI-863): this answer
+ * made a redraft due, whether or not it ran here.
  */
 export const MilestoneInterviewAnswerResult = z.object({
   draft: MilestoneInterviewDraft,
   redraft: MilestoneInterviewTurnResult.nullable(),
+  due: z.boolean(),
 });
 export type MilestoneInterviewAnswerResult = z.infer<typeof MilestoneInterviewAnswerResult>;
 
@@ -308,7 +320,13 @@ const Created = z.object({ id: Id, key: z.string(), title: z.string() });
 
 /** `POST …/milestones/:id/interview/accept`: the epics now on the milestone, each with its stories. */
 export const MilestoneInterviewAcceptResult = z.object({
+  /** Empty when `queued`: the tickets are created in the background. */
   epics: z.array(Created.extend({ stories: z.array(Created) })),
+  /**
+   * AI-893: true when the accept was claimed and queued, so the call returned before any ticket
+   * exists; the interview's `accepting` shows the progress.
+   */
+  queued: z.boolean().default(false),
 });
 export type MilestoneInterviewAcceptResult = z.infer<typeof MilestoneInterviewAcceptResult>;
 

@@ -43,7 +43,7 @@ export function AutoPlanHolds({ projectId }: { projectId?: string }) {
   if (shown.length === 0) return null;
   return (
     <section aria-label="Auto-plan cap reached" className="space-y-1">
-      <h3 className="px-2 text-xs font-medium text-muted-foreground">Auto-plan cap reached</h3>
+      <h3 className="px-2 heading-group">Auto-plan cap reached</h3>
       <ul className="space-y-0.5">
         {shown.map((h) => (
           <li key={h.projectId}>
@@ -86,7 +86,7 @@ export function EpicsToBreakDown({
   if (shown.length === 0) return null;
   return (
     <section aria-label="Epics to break down" className="space-y-1">
-      <h3 className="px-2 text-xs font-medium text-muted-foreground">
+      <h3 className="px-2 heading-group">
         Epics to break down <span className="tabular-nums">{shown.length}</span>
       </h3>
       <ul className="space-y-0.5">
