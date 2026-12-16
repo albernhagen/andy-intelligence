@@ -57,6 +57,8 @@ export type DigestItemKind =
   | "system-review"
   | "summary"
   | "autopilot"
+  /** A project's weekly Needs-you report (AI-864): on the report day only. */
+  | "needs-you-week"
   | "merge"
   | "alert"
   /** A halting blocker with no row of its own (AI-901): listed first. */
@@ -84,13 +86,12 @@ export interface DigestItem {
   routine?: RoutineCluster;
   /** An Autopilot choice's Undo (AI-721): Settings → Automation. */
   undo?: string;
+  /** Further lines under the item (AI-864: the weekly report's counts per cause). */
+  details?: readonly string[];
 }
 
 /** The group a non-ticket item is listed under (AI-683): the inbox's own. */
-const KIND_GROUP: Record<
-  Exclude<DigestItemKind, "ticket" | "summary" | "autopilot">,
-  NeedsYouGroup
-> = {
+const KIND_GROUP: Record<Exclude<DigestItemKind, NewsKind | "ticket">, NeedsYouGroup> = {
   brief: "decide",
   plan: "decide",
   interview: "decide",
@@ -101,30 +102,37 @@ const KIND_GROUP: Record<
   blocker: "critical",
 };
 
-/** Items that are news, not asks: never counted as waiting (AI-593, AI-721). */
-const isNews = (i: DigestItem) => i.kind === "summary" || i.kind === "autopilot";
+/** Items that are news, not asks: never counted as waiting (AI-593, AI-721, AI-864). */
+type NewsKind = "summary" | "autopilot" | "needs-you-week";
+const NEWS_KINDS: ReadonlySet<DigestItemKind> = new Set<NewsKind>([
+  "summary",
+  "autopilot",
+  "needs-you-week",
+]);
+const isNews = (i: DigestItem) => NEWS_KINDS.has(i.kind);
 
 /**
- * An item's section: its ask's group, as the inbox groups it; a weekly summary and Autopilot's
- * choices are news.
+ * An item's section: its ask's group, as the inbox groups it; a weekly summary, Autopilot's
+ * choices and the weekly Needs-you report are news.
  */
-const sectionOf = (i: DigestItem): NeedsYouGroup | "summary" | "autopilot" =>
-  i.kind === "summary" || i.kind === "autopilot"
-    ? i.kind
-    : i.kind === "ticket"
-      ? (i.group ?? "decide")
-      : (i.group ?? KIND_GROUP[i.kind]);
+function sectionOf(i: DigestItem): NeedsYouGroup | NewsKind {
+  const kind = i.kind;
+  if (kind === "summary" || kind === "autopilot" || kind === "needs-you-week") return kind;
+  return kind === "ticket" ? (i.group ?? "decide") : (i.group ?? KIND_GROUP[kind]);
+}
 
 /**
  * The sections in order (AI-683): the inbox's groups, quick asks first and the platform's own
  * problems last, then the week's news.
  */
-const SECTIONS: readonly { id: NeedsYouGroup | "summary" | "autopilot"; title: string }[] = [
+const SECTIONS: readonly { id: NeedsYouGroup | NewsKind; title: string }[] = [
   ...NEEDS_YOU_GROUPS.map((g) => ({ id: g.id, title: g.title })),
   // AI-721: what Autopilot chose for Andy in the last 24 hours, each with its Undo.
   { id: "autopilot", title: "Autopilot's choices in the last 24 hours" },
   // AI-593: news, not an ask: named once, the day after it is written.
   { id: "summary", title: "Weekly state of the system" },
+  // AI-864: Needs-you rows of the last 7 days per project, by cause and by who settles them.
+  { id: "needs-you-week", title: "Needs-you this week" },
 ];
 
 /**
@@ -139,7 +147,9 @@ export function digestSummary(asks: readonly DigestItem[]) {
   const byRoutine = emptyRoutine();
   for (const item of asks) {
     const section = sectionOf(item);
-    if (section !== "summary" && section !== "autopilot") byGroup[section]++;
+    if (section !== "summary" && section !== "autopilot" && section !== "needs-you-week") {
+      byGroup[section]++;
+    }
     if (item.routine) byRoutine[item.routine]++;
   }
   return needsYouSummary({ total: asks.length, byGroup, byRoutine });
@@ -346,6 +356,8 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
   // count as things waiting.
   const asks = items.filter((i) => !isNews(i));
   const summaries = items.some((i) => i.kind === "summary");
+  const week = items.some((i) => i.kind === "needs-you-week");
+  const autopilot = items.some((i) => i.kind === "autopilot");
   const projects = new Set(asks.map((i) => i.project)).size;
   const lines =
     asks.length > 0
@@ -356,7 +368,9 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
       : [
           summaries
             ? "Nothing waits on you. This week's state of the system is written."
-            : "Nothing waits on you. Autopilot made choices for you.",
+            : autopilot || !week
+              ? "Nothing waits on you. Autopilot made choices for you."
+              : "Nothing waits on you. This week's Needs-you report is below.",
           "",
         ];
   if (asks.length > 0) lines.push(...summaryText(digestSummary(asks)), "");
@@ -369,6 +383,7 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
         `${plainLine(item.project, 20)} · ${plainLine(item.label)}`,
         `  ${plainLine(item.line, 300)}`,
         `  ${safeLink(item.link)}`,
+        ...(item.details ?? []).map((d) => `  ${plainLine(d, 300)}`),
         ...(item.undo ? [`  Undo: ${safeLink(item.undo)}`] : []),
         "",
       );
@@ -383,7 +398,9 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
         ? `andy-intelligence: ${count(asks.length, "thing")} need${asks.length === 1 ? "s" : ""} you today`
         : summaries
           ? "andy-intelligence: this week's state of the system"
-          : "andy-intelligence: Autopilot's choices today",
+          : autopilot || !week
+            ? "andy-intelligence: Autopilot's choices today"
+            : "andy-intelligence: this week's Needs-you report",
     body: lines.join("\n"),
     urgency: "low",
     link: inbox,

@@ -101,6 +101,8 @@ import {
   AdrNumbers,
   BaselineConfigService,
   autopilotDigest,
+  needsYouWeekOnMonday,
+  NeedsYouWeekly,
 } from "@andy/domain";
 import {
   InMemoryBaselineConfigStore,
@@ -111,6 +113,7 @@ import {
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
   InMemoryStageMoveStore,
+  DIGEST_TIME_ZONE,
   type Ticket,
 } from "@andy/contracts";
 import type { AppDeps } from "./app";
@@ -1410,6 +1413,8 @@ export function createServices(raw: AppDeps): Services {
     dependencyAlertsReadOnly: alertsReader,
     dependencyBumps,
     digestSummaries,
+    // AI-864: the weekly Needs-you report, for the digest email and MCP `digest`.
+    needsYouWeekly: new NeedsYouWeekly(deps.tracker, autopilotLog, now),
     merges,
     // AI-549: what each in-review PR waits on; session PRs judged by `merge_pr`'s verdict.
     prWaits: new PrWaitReader(
@@ -1496,7 +1501,7 @@ function digestEmail(
     queue: email.flushQueue,
     appUrl: email.appUrl,
     now: email.now ?? now,
-    read: () => readDigestItems(digestSources(services()), email.appUrl),
+    read: () => readDigestItems(digestSources(services(), email.now ?? now), email.appUrl),
     // AI-593: a sent digest's weekly summaries aren't named again.
     sent: async (items) => {
       const summaries = services().systemReviewSummaries;
@@ -1510,7 +1515,7 @@ function digestEmail(
 }
 
 /** The digest's sources: the inbox's readers, alerts read only (no bump starts; AI-518). */
-function digestSources(s: Services): DigestSources {
+function digestSources(s: Services, now: () => Date = s.now): DigestSources {
   return {
     tracker: s.tracker,
     needsYou: () => s.service.needsYou(),
@@ -1532,5 +1537,7 @@ function digestSources(s: Services): DigestSources {
       const state = await s.autopilotLog.get(projectId);
       return autopilotDigest(projectId, state?.actions ?? [], { from, to });
     },
+    // AI-864: each project's weekly Needs-you report, on Mondays (the digest's time zone) only.
+    needsYouWeek: needsYouWeekOnMonday(s.needsYouWeekly, now, DIGEST_TIME_ZONE),
   };
 }
