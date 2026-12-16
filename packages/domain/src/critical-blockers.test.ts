@@ -98,6 +98,22 @@ describe("critical blockers", () => {
     expect(criticalBlockers({ holds: [], merges: [], quota: quota("warn") })).toEqual([]);
   });
 
+  it("GivenGitHubsLimitUsedUp_WhenRead_ThenAGlobalRowFirstWithItsReset", () => {
+    const rows = criticalBlockers({
+      holds: [],
+      merges: [],
+      quota: quota("pause"),
+      gitHubLimitedUntil: "2026-12-13T17:00:26.000Z",
+    });
+    expect(rows.map((r) => r.cause)).toEqual(["github_limited", "quota_paused"]);
+    expect(rows[0]).toMatchObject({ id: "github_limited", projectId: null });
+    expect(rows[0]!.detail).toMatch(/resets at 17:00 UTC/);
+    expect(rows[0]!.href).toMatch(/^https:\/\/docs\.github\.com\//);
+    expect(
+      criticalBlockers({ holds: [], merges: [], quota: null, gitHubLimitedUntil: null }),
+    ).toEqual([]);
+  });
+
   it("GivenTicketsAndMerges_WhenAsked_ThenOnlyFixesAndHaltingCausesHalt", () => {
     const t = (over: Partial<Ticket>) =>
       ({ needsAttention: true, needsYouReason: null, stage: "ready", ...over }) as Ticket;

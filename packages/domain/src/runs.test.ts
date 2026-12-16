@@ -318,7 +318,8 @@ describe("RunService", () => {
   it("GivenDispatchFails_WhenStarted_ThenAnAutopilotPassIsQueuedAfterTheLimitWindow", async () => {
     const queue = new InMemoryWatchdogQueue();
     const queued = new RunService(tracker, runs, new WorkflowExecutor(host), () => NOW, queue);
-    host.failDispatch = new Error("API rate limit exceeded for installation ID 1");
+    // A GitHub limit takes AI-917's queued-start path instead; any other failure queues the pass.
+    host.failDispatch = new Error("Server Error");
     await rejects(queued.start(projectId, ticketId, "refine"), "dispatch_failed");
     expect([...queue.queued.values()]).toEqual([
       { kind: "autopilot_retry", projectId, at: "2026-11-04T13:01:00.000Z" },

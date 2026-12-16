@@ -1,6 +1,7 @@
 import { InMemoryOAuthGrantStore, type Digest } from "@andy/contracts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { NeedsYouWeek } from "@andy/domain";
 import { describe, expect, it } from "vitest";
 import { REPO, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
@@ -11,6 +12,9 @@ import { hashToken, newToken } from "./mcp/tokens";
 const MCP_URL = "https://cp.example/mcp";
 /** The MCP digest links the What's new page (AI-159). */
 const WHATS_NEW_LINK = "\n\nWhat's new: https://cp.example/p/ai/whats-new";
+/** AI-864: then the weekly Needs-you report; the seed raises no Needs-you row. */
+const QUIET_WEEK =
+  "\n\nNeeds-you this week (AI): 0 Needs-you rows this week, 0 last week.\nSettled by Autopilot 0, would be settled 0, needs Andy 0. Autopilot is on.";
 const ROUTE = { harness: "claude-code", provider: "claude-sub", model: "sonnet" } as const;
 
 async function setup() {
@@ -109,7 +113,7 @@ describe("daily digest", () => {
     expect(text.indexOf("Merged (1)")).toBeLessThan(text.indexOf("Totals"));
 
     const mcp = await mcpDigest({});
-    expect(mcp.text).toBe(`${digest.text}${WHATS_NEW_LINK}`);
+    expect(mcp.text).toBe(`${digest.text}${QUIET_WEEK}${WHATS_NEW_LINK}`);
     expect(mcp.digest.exceptions).toEqual(digest.exceptions);
     expect(mcp.digest.totals).toEqual(digest.totals);
   });
@@ -190,7 +194,7 @@ describe("daily digest", () => {
 
     const mcp = await mcpDigest({});
     expect(mcp.digest.handover).toEqual(digest.handover);
-    expect(mcp.text).toBe(`${digest.text}${WHATS_NEW_LINK}`);
+    expect(mcp.text).toBe(`${digest.text}${QUIET_WEEK}${WHATS_NEW_LINK}`);
   });
 
   it("GivenTheSameSeedAndAPastWindow_WhenRead_ThenOneLineNothingHappened", async () => {
@@ -205,7 +209,33 @@ describe("daily digest", () => {
     );
     expect(digest.handover).toBeNull();
 
-    expect((await mcpDigest({ until })).text).toBe(`${digest.text}${WHATS_NEW_LINK}`);
+    expect((await mcpDigest({ until })).text).toBe(`${digest.text}${QUIET_WEEK}${WHATS_NEW_LINK}`);
+  });
+
+  // AI-864: a raised Needs-you row is counted by cause; a move-to-Done flag is Autopilot's rule.
+  it("GivenAFlagRaisedThisWeek_WhenDigestReadOverMcp_ThenTheWeeklyReportCountsItByCause", async () => {
+    const { tracker, project, failing, mcpDigest } = await setup();
+    await tracker.updateTicket(
+      project.id,
+      failing.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "verifying_stuck",
+            note: "It sat in Verifying.",
+            at: new Date().toISOString(),
+          },
+        },
+      },
+      "system",
+    );
+    const { digest, text } = await mcpDigest({});
+    const week = (digest as unknown as { needsYouWeek: NeedsYouWeek }).needsYouWeek;
+    expect(week.thisWeek).toEqual({ total: 1, settled: 0, wouldSettle: 1, needsAndy: 0 });
+    expect(week.causes.map((c) => c.cause)).toEqual(["verifying_stuck"]);
+    expect(text).toContain("1 Needs-you row this week, 0 last week");
   });
 
   it("GivenABadWindowOrProject_WhenRead_Then400Or404", async () => {

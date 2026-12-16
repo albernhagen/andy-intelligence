@@ -52,7 +52,13 @@ export const DOC_COPY = {
   modeMerge: "It merges by the project's merge mode.",
   keptMerge: (files: readonly string[]) =>
     `It changes owner-merge files (${files.join(", ")}), so Andy merges it.`,
+  briefTrimmed: (titles: readonly string[]) =>
+    `The brief keeps its word limits: ${titles.join(", ")} will be cut in the brief; the section keeps its full text.`,
   emptyMark: "Empty",
+  changedMark: (day: string) => `Changed ${day}`,
+  changedHint: "Changed since you last opened it. Press to mark it read.",
+  unreadLabel: "Unread changes",
+  seeWhatChanged: "See what changed",
   notConfirmed: "not confirmed yet",
   cut: "Cut at the read limit: the file has the rest.",
   cutFolder: (shown: number) =>

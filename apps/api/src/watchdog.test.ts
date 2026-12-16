@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
 import { Hono } from "hono";
 import type { AuthEnv } from "./auth";
-import { invokerTokenVerifier, registerRunWatchdog } from "./watchdog";
+import { GITHUB_LIMIT_PATH, invokerTokenVerifier, registerRunWatchdog } from "./watchdog";
 
 const INVOKER = "tasks-invoker@p.iam.gserviceaccount.com";
 const START = new Date("2026-11-04T12:00:00.000Z");
@@ -523,5 +523,43 @@ describe("weekly system reviews pass (AI-588)", () => {
 
     expect(((await (await pass()).json()) as { results: unknown[] }).results).toEqual([]);
     expect(await runs.listActive(project.id)).toEqual([]);
+  });
+});
+
+describe("dispatch after GitHub's limit resets (AI-917)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  function setup(dispatchAll = vi.fn(async () => 2)) {
+    const app = new Hono<AuthEnv>();
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      dispatchAll,
+    });
+    const call = (token: string | null = "invoker") =>
+      app.request(GITHUB_LIMIT_PATH, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+    return { call, dispatchAll };
+  }
+
+  it("GivenNoOrAWrongToken_WhenCalled_Then401_AndNothingIsDispatched", async () => {
+    const { call, dispatchAll } = setup();
+    expect((await call(null)).status).toBe(401);
+    expect((await call("andy")).status).toBe(401);
+    expect(dispatchAll).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheInvokerToken_WhenCalled_ThenEveryProjectIsDispatched", async () => {
+    const { call, dispatchAll } = setup();
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ projects: 2 });
+    expect(dispatchAll).toHaveBeenCalledOnce();
   });
 });

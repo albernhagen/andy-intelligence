@@ -10,7 +10,7 @@ import { flagForAndy } from "../needs-you-reason";
 import { highestAdrOnDefaultBranch } from "../adr-numbers";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { buildCandidates, buildRoute } from "../builds";
-import { DomainError } from "../errors";
+import { DomainError, GitHubLimited, gitHubLimitedUntil } from "../errors";
 import { skippedText, type EffectiveRouting, type ResolvedRoute } from "../route-resolver";
 import { chooseRoute, routeAvailability } from "../route-fallback";
 import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS, log, type RouteFallback } from "./shared";
@@ -136,6 +136,8 @@ export abstract class RunDispatch extends RunServiceBase {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     let handle;
     try {
+      // AI-917: no call while GitHub's limit is used up; the refusal below queues Andy's start.
+      this.checkGitHubLimit();
       handle = await executor.start({
         runId: run.id,
         projectRef: repo,
@@ -149,6 +151,20 @@ export abstract class RunDispatch extends RunServiceBase {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      const limitedUntil = gitHubLimitedUntil(err, this.now());
+      if (limitedUntil) {
+        // AI-917: not a failure of the task: it starts again after the reset.
+        log("WARNING", "run dispatch waits for GitHub's limit", {
+          runId: run.id,
+          ticket: ticket?.key,
+          until: limitedUntil.toISOString(),
+        });
+        await this.fail(
+          run.id,
+          `GitHub's API limit was used up until ${limitedUntil.toISOString()}`,
+        );
+        throw err instanceof GitHubLimited ? err : new GitHubLimited(limitedUntil);
+      }
       log("ERROR", "run dispatch failed", { runId: run.id, ticket: ticket?.key, error: message });
       await this.fail(run.id, `starting it failed: ${message}`);
       await this.queueRetryPass(run.projectId);

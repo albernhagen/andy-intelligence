@@ -27,3 +27,11 @@ export {
   type DeliveryMeta,
   type RecordedEvent,
 } from "./webhook";
+export {
+  GitHubApiLimit,
+  GitHubLimitedError,
+  EtagCache,
+  limitedUntil,
+  watchCalls,
+  type GitHubCall,
+} from "./api-limit";
