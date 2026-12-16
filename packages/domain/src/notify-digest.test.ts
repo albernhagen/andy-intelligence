@@ -185,6 +185,18 @@ describe("composeDigest", () => {
     expect(notice.body).toContain(`${APP}/p/ai/reviews#summary`);
   });
 
+  it("GivenASummaryWithTheWeeksChanges_WhenComposed_ThenEachLinePrintedPlainUnderIt", () => {
+    const notice = composeDigest(
+      [{ ...summaryItem, extra: ["Product changes (1)", "- Feature: New\u0007 page · PR #9"] }],
+      APP,
+    )!;
+    const lines = notice.body.split("\n");
+    const at = lines.indexOf(`  ${APP}/p/ai/reviews#summary`);
+    expect(lines[at + 1]).toBe("  Product changes (1)");
+    expect(lines[at + 2]).toMatch(/^ {2}- Feature: New ?page · PR #9$/);
+    expect(notice.body).not.toContain("\u0007");
+  });
+
   // AI-721: Autopilot's choices are news with their Undo, never a thing waiting.
   const choice = {
     kind: "autopilot" as const,
@@ -194,6 +206,31 @@ describe("composeDigest", () => {
     link: `${APP}/p/ai/t/AI-7`,
     undo: `${APP}/p/ai/settings#automation`,
   };
+
+  // AI-864: the weekly Needs-you report is news with its lines per cause.
+  it("GivenOnlyAWeeklyNeedsYouReport_WhenComposed_ThenSentAsNewsWithItsCauseLines", () => {
+    const notice = composeDigest(
+      [
+        {
+          kind: "needs-you-week",
+          project: "AI",
+          label: "3 Needs-you rows this week, 5 last week",
+          line: "Settled by Autopilot 1, would be settled 1, needs Andy 1. Autopilot is off.",
+          details: ["An agent task failed: 2 (settled 1, would be settled 1, needs Andy 0)"],
+          link: `${APP}/p/ai/inbox`,
+        },
+      ],
+      APP,
+    )!;
+    expect(notice.title).toBe("andy-intelligence: this week's Needs-you report");
+    expect(notice.body).toContain("Nothing waits on you. This week's Needs-you report is below.");
+    expect(notice.body).toContain("Needs-you this week (1)");
+    expect(notice.body).toContain("AI · 3 Needs-you rows this week, 5 last week");
+    expect(notice.body).toContain("Autopilot is off.");
+    expect(notice.body).toContain(
+      "  An agent task failed: 2 (settled 1, would be settled 1, needs Andy 0)",
+    );
+  });
 
   it("GivenOnlyAutopilotChoices_WhenComposed_ThenSentAsNewsWithEachUndo", () => {
     const notice = composeDigest([choice], APP)!;

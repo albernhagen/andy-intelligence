@@ -1,4 +1,5 @@
 import type { Question, Ticket } from "@andy/contracts";
+import { needsYouWeek } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
 import { readDigestItems, type DigestSources } from "./notify-digest";
 
@@ -229,6 +230,70 @@ describe("readDigestItems", () => {
     ]);
   });
 
+  // AI-784: the summary carries the week's product and tech changes.
+  const weekSummary = async () => [
+    {
+      projectId: "ai",
+      projectKey: "AI",
+      summary: { week: "2026-12-07", health: "watch", headline: "One high finding." } as never,
+    },
+  ];
+  const changeEntry = (n: number) => ({
+    kind: "feature" as const,
+    page: "product" as const,
+    sectionId: "product.features" as const,
+    text: `Change ${n}`,
+    detail: null,
+    paths: ["docs/features/a.md"],
+    prNumber: n,
+    prUrl: `https://github.com/o/r/pull/${n}`,
+    ticketKey: null,
+    mergedAt: "2026-12-10T00:00:00.000Z",
+  });
+
+  it("GivenAWeekOfChanges_WhenRead_ThenTheSummaryCarriesThemThreeOfEach", async () => {
+    const weekChanges = vi.fn(async () => ({
+      product: [1, 2, 3, 4].map(changeEntry),
+      tech: [],
+      drift: [],
+    }));
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        summaries: weekSummary,
+        weekChanges,
+      }),
+      APP,
+    );
+    expect(weekChanges).toHaveBeenCalledWith("ai");
+    expect(items.find((i) => i.kind === "summary")?.extra).toEqual([
+      "Product changes (4)",
+      "- Feature: Change 1 · PR #1",
+      "- Feature: Change 2 · PR #2",
+      "- Feature: Change 3 · PR #3",
+      "- and 1 more",
+      "Tech changes (0)",
+    ]);
+  });
+
+  it("GivenTheWeekChangesReadFails_WhenRead_ThenTheSummaryStillListsWithoutThem", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        summaries: weekSummary,
+        weekChanges: async () => {
+          throw new Error("store down");
+        },
+      }),
+      APP,
+    );
+    const summary = items.find((i) => i.kind === "summary");
+    expect(summary?.line).toBe("One high finding.");
+    expect(summary).not.toHaveProperty("extra");
+    vi.restoreAllMocks();
+  });
+
   it("GivenOneSourceFails_WhenRead_ThenTheRestStillList", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const items = await readDigestItems(
@@ -251,5 +316,45 @@ describe("readDigestItems", () => {
       APP,
     );
     expect(items.map((i) => i.kind)).toEqual(["brief"]);
+  });
+
+  // AI-864: on the report day, each project's weekly Needs-you report, the same counts MCP
+  // `digest` returns (both read `NeedsYouWeekly.report`); a failing read leaves that project out.
+  it("GivenWeeklyReports_WhenRead_ThenEachProjectsCountsAndSwitchAreNews", async () => {
+    const week = needsYouWeek({
+      projectId: "ai",
+      projectKey: "AI",
+      autopilot: false,
+      raises: [
+        { ticketId: "t1", cause: "verify_cap", at: "2026-12-13T00:00:00.000Z", rule: true },
+        { ticketId: "t2", cause: "merge_hold", at: "2026-12-05T00:00:00.000Z", rule: false },
+      ],
+      actions: [],
+      now: new Date("2026-12-14T12:00:00.000Z"),
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        needsYouWeek: async (projectId) => {
+          if (projectId === "medi") throw new Error("down");
+          return week;
+        },
+      }),
+      APP,
+    );
+    log.mockRestore();
+    expect(items.filter((i) => i.kind === "needs-you-week")).toEqual([
+      {
+        kind: "needs-you-week",
+        project: "AI",
+        label: "1 Needs-you row this week, 1 last week",
+        line: "Settled by Autopilot 0, would be settled 1, needs Andy 0. Autopilot is off.",
+        details: [
+          "Post-deploy checks ended without a verdict: 1 (settled 0, would be settled 1, needs Andy 0)",
+        ],
+        link: `${APP}/p/ai/inbox`,
+      },
+    ]);
   });
 });

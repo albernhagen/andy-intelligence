@@ -30,6 +30,7 @@ export { apiRoutes as milestoneInterview } from "./milestone-interview";
 export { apiRoutes as milestoneMap } from "./milestone-map";
 export { apiRoutes as milestones } from "./milestones";
 export { apiRoutes as modelCatalog } from "./model-catalog";
+export { apiRoutes as newWork } from "./new-work";
 export { apiRoutes as nextActions } from "./next-actions";
 export { apiRoutes as notify } from "./notify";
 export { apiRoutes as notifyDigest } from "./notify-digest";

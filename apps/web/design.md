@@ -9,6 +9,7 @@ Stack: React, Tailwind v4, shadcn/ui components in `src/components/ui/`, icons f
 ## Principles
 
 - Simple before complete. One obvious way to do each thing.
+- Guided and tailored, never overloaded (Andy, Dec 13): ask for the least input, let the system decide what it can (New sorts a description into ticket, epic or milestone, AI-916), then show one step at a time with only what this task needs. Show the system's choice and why, with a one-click override.
 - Status visible without opening anything: a card says where it is and what it waits for.
 - Automatic by default, editable everywhere.
 - Fast: keyboard first; moves apply at once. Motion only explains a change (Motion below).
@@ -16,8 +17,8 @@ Stack: React, Tailwind v4, shadcn/ui components in `src/components/ui/`, icons f
 
 ## Layout
 
-- One shell on every screen (`src/components/AppShell.tsx`, AI-370). Desktop: a sunken left sidebar (picker, New ticket, destinations, Settings group, quota, palette, gear menu). The picker names the project once, so there is no brand row. Settings sits below a rule with a gear icon; its links are nested (indent, left rule, shorter rows) under sentence-case headings "This project" and "All projects", and no two links share a name (AI-862). Every section heading uses `heading-section` and every group label `heading-group` (see [type](design-details.md#type)), never all caps; phone: header (mark, picker) and bottom bar. Pages never draw their own navigation.
-- At most seven destinations. Five (AI-775): Inbox, Product, Architecture, Board (views Stages, Plan, List) and Insights (views State, Metrics, Releases), plus New ticket and the sidebar's Settings group (AI-528); theme and Sign out in the gear menu. A view is a tab beside the page title with its own URL (`ViewTabs`). A new screen goes under a destination or replaces one (AI-335); `lib/shell-routes.ts` lists it (a test checks every route).
+- One shell on every screen (`src/components/AppShell.tsx`, AI-370). Desktop: a sunken left sidebar (picker, New, destinations, Settings group, quota, palette, gear menu). The picker names the project once, so there is no brand row. Settings sits below a rule with a gear icon; its links are nested (indent, left rule, shorter rows) under sentence-case headings "This project" and "All projects", and no two links share a name (AI-862). Every section heading uses `heading-section` and every group label `heading-group` (see [type](design-details.md#type)), never all caps; phone: header (mark, picker) and bottom bar. Pages never draw their own navigation.
+- At most seven destinations. Five (AI-775): Inbox, Product, Architecture, Board (views Stages, Plan, List) and Insights (views State, Metrics, Releases), plus New and the sidebar's Settings group (AI-528); theme and Sign out in the gear menu. A view is a tab beside the page title with its own URL (`ViewTabs`). A new screen goes under a destination or replaces one (AI-335); `lib/shell-routes.ts` lists it (a test checks every route).
 - The picker is the global scope: project screens under `/p/<project>/…`, cross-project under `/all/…`. A new screen gets both, or says why not (the board needs one project).
 - Every page uses one of three [page templates](design-details.md#page-templates) beside the sidebar: list with detail, settings with section nav, reading page (AI-371 to AI-378). A content-heavy page is a reading page, built on `ReadingLayout` (AI-739). Padding `px-4 sm:px-6 py-4`.
 - A page opens with `PageHeader` (`src/components/PageHeader.tsx`): title, view controls beside it, actions at the end, a border below.

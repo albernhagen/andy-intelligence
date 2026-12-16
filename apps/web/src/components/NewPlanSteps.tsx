@@ -67,17 +67,25 @@ export function nextMilestoneName(names: readonly string[]): string {
  */
 export function DescribeMilestone(props: {
   scope: Scope;
+  /** The project the description step picked (AI-916). */
+  project?: string;
+  /** Fields the sort drafted (AI-916): the name after the `M<n>: ` prefix, and the outcome. */
+  initial?: { title: string; outcome: string };
   cancel: () => void;
   onCreated: (m: Milestone) => void;
 }) {
-  const { projectId, field, error } = useProjectChoice(props.scope);
+  const { projectId, field, error } = useProjectChoice(props.scope, props.project);
   const milestones = useMilestones(projectId, projectId !== "");
   const create = useCreateMilestone();
   // null until Andy types: the field shows the next M number for the picked project.
   const [typedName, setName] = useState<string | null>(null);
-  const [outcome, setOutcome] = useState("");
+  const [outcome, setOutcome] = useState(props.initial?.outcome ?? "");
   const [approve, setApprove] = useState(true);
-  const name = typedName ?? nextMilestoneName((milestones.data ?? []).map((m) => m.name));
+  const name =
+    typedName ??
+    (
+      nextMilestoneName((milestones.data ?? []).map((m) => m.name)) + (props.initial?.title ?? "")
+    ).slice(0, MILESTONE_NAME_MAX);
   const canSubmit =
     projectId !== "" && name.trim() !== "" && outcome.trim() !== "" && !create.isPending;
 
@@ -154,16 +162,20 @@ export function DescribeMilestone(props: {
  */
 export function DescribeEpic(props: {
   scope: Scope;
+  /** The project the description step picked (AI-916). */
+  project?: string;
+  /** Fields the sort drafted (AI-916). */
+  initial?: { title: string; outcome: string };
   cancel: () => void;
   onCreated: (epic: Ticket) => void;
 }) {
-  const { projectId, field, error } = useProjectChoice(props.scope);
+  const { projectId, field, error } = useProjectChoice(props.scope, props.project);
   const roadmap = useRoadmap(projectId || undefined);
   const milestones = roadmap.data?.projects[0]?.milestones ?? [];
   const open = milestones.filter((m) => !m.done);
   const create = useCreateEpicInMilestone(projectId);
-  const [title, setTitle] = useState("");
-  const [outcome, setOutcome] = useState("");
+  const [title, setTitle] = useState(props.initial?.title.slice(0, EPIC_TITLE_MAX) ?? "");
+  const [outcome, setOutcome] = useState(props.initial?.outcome ?? "");
   // null until Andy picks: the first approved milestone not done, else none.
   const [picked, setPicked] = useState<string | null>(null);
   const fallback = open.find((m) => m.status === "approved")?.id ?? "";

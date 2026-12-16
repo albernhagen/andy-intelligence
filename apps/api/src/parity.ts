@@ -188,6 +188,12 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
+      "New: sort a description into ticket, epic or milestone with drafted fields, before creating it (AI-916)",
+    routes: [`POST ${P}/new/sort`],
+    tools: ["sort_new_work"],
+  },
+  {
+    action:
       "Milestone: interview with Claude that drafts its epics and their tickets, read it, start over (AI-434), accept it to create them (AI-452), answer its questions, list the waiting ones (AI-485)",
     routes: [
       `POST ${P}/milestones/:milestoneId/interview`,
