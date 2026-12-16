@@ -185,6 +185,18 @@ describe("composeDigest", () => {
     expect(notice.body).toContain(`${APP}/p/ai/reviews#summary`);
   });
 
+  it("GivenASummaryWithTheWeeksChanges_WhenComposed_ThenEachLinePrintedPlainUnderIt", () => {
+    const notice = composeDigest(
+      [{ ...summaryItem, extra: ["Product changes (1)", "- Feature: New\u0007 page · PR #9"] }],
+      APP,
+    )!;
+    const lines = notice.body.split("\n");
+    const at = lines.indexOf(`  ${APP}/p/ai/reviews#summary`);
+    expect(lines[at + 1]).toBe("  Product changes (1)");
+    expect(lines[at + 2]).toMatch(/^ {2}- Feature: New ?page · PR #9$/);
+    expect(notice.body).not.toContain("\u0007");
+  });
+
   // AI-721: Autopilot's choices are news with their Undo, never a thing waiting.
   const choice = {
     kind: "autopilot" as const,

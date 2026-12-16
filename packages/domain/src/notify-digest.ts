@@ -78,6 +78,8 @@ export interface DigestItem {
   group?: NeedsYouGroup;
   /** An Autopilot choice's Undo (AI-721): Settings → Automation. */
   undo?: string;
+  /** A weekly summary's week of product and tech changes (AI-784), one plain line each. */
+  extra?: readonly string[];
   /** Further lines under the item (AI-864: the weekly report's counts per cause). */
   details?: readonly string[];
 }
@@ -354,6 +356,7 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
         `${plainLine(item.project, 20)} · ${plainLine(item.label)}`,
         `  ${plainLine(item.line, 300)}`,
         `  ${safeLink(item.link)}`,
+        ...(item.extra ?? []).map((line) => `  ${plainLine(line, 300)}`),
         ...(item.details ?? []).map((d) => `  ${plainLine(d, 300)}`),
         ...(item.undo ? [`  Undo: ${safeLink(item.undo)}`] : []),
         "",
