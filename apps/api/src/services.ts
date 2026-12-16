@@ -44,6 +44,7 @@ import {
   AutoPlanRefused,
   DomainError,
   EpicBreakdownService,
+  PlanChangeService,
   SystemReviewService,
   WeeklyReviewService,
   SystemReviewAlertsReader,
@@ -139,6 +140,7 @@ import { IdeateChatService } from "./ideate-chat-service";
 import { chatSortTurn } from "./new-work";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
+import { PlanChangeDraftService } from "./plan-change-draft-service";
 import { RefineChatService } from "./refine-chat-service";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -968,6 +970,12 @@ export function createServices(raw: AppDeps): Services {
   const epicDrafts = breakdowns
     ? new EpicDraftService(deps.tracker, breakdowns, brief, chat, runs, deps.runs, now)
     : null;
+  // AI-774 (ADR-0311): Plan this change, from pending section edits to milestones, epics and
+  // tickets, drafted in one direct model turn. Needs milestones (their store).
+  const planChanges = milestoneService
+    ? new PlanChangeService(deps.tracker, milestoneService, service, sectionEdits, now)
+    : null;
+  const planChangeDrafts = planChanges ? new PlanChangeDraftService(planChanges, chat) : null;
   // AI-546: auto-plan drafts the current milestones' epics and breakdowns on its own, as
   // `system`, capped per project per day; the web and MCP `run_auto_plan` start a sweep.
   const autoPlan =
@@ -1293,6 +1301,8 @@ export function createServices(raw: AppDeps): Services {
     refineChat,
     breakdowns,
     epicDrafts,
+    planChanges,
+    planChangeDrafts,
     autoPlan,
     systemReviews,
     prOutcomes:
@@ -1380,6 +1390,7 @@ export function createServices(raw: AppDeps): Services {
         plans,
         breakdowns,
         milestoneInterview,
+        planChanges,
         alertCounts: alertsReader,
         waitingMerges,
         configProposals,

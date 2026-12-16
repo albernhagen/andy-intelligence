@@ -404,6 +404,8 @@ export async function listNeedsMe(deps: ToolDeps) {
       ...m,
       ...why(m.projectId, { type: "interview", interview: m }),
     })),
+    // AI-774: plan changes waiting for Andy, one per project; owner-only.
+    planChanges: waiting.planChanges,
     // AI-901: halting blockers with no row of their own, pinned first ("Blocking all work").
     criticalBlockers: waiting.criticalBlockers,
     // AI-218: the same list as the inbox's "Waiting for your merge".

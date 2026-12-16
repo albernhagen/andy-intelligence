@@ -95,6 +95,26 @@ export const PARITY: readonly ParityEntry[] = [
     ],
   },
   {
+    action:
+      "Plan this change: read, draft, answer, approve, send back or discard the plan change (AI-774)",
+    routes: [
+      `GET ${P}/plan-change`,
+      `POST ${P}/plan-change/draft`,
+      `POST ${P}/plan-change/answers`,
+      `POST ${P}/plan-change/decision`,
+      `DELETE ${P}/plan-change`,
+      "GET /api/plan-changes/waiting",
+    ],
+    tools: [
+      "read_plan_change",
+      "plan_this_change",
+      "answer_plan_change",
+      "approve_plan_change",
+      "send_back_plan_change",
+      "discard_plan_change",
+    ],
+  },
+  {
     action: "Project plan: submit, read, decide",
     routes: [
       `POST ${P}/plan`,
