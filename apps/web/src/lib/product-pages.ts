@@ -76,6 +76,8 @@ export const EMPTY_PROMPT: Readonly<Record<SectionId, string>> = {
   "product.features": "What does it do? One entry per feature: how it works and how to use it.",
   "product.glossary": "Which words mean one thing here?",
   "product.questions": "What is still undecided about the product?",
+  "product.future":
+    "What might come after version one? Written down, not planned until moved into Goals.",
   "architecture.overview": "How is it built, in a paragraph?",
   "architecture.components":
     "Which parts is it made of: what each owns, its tech and where it runs?",

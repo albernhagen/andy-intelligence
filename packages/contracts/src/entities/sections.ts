@@ -18,6 +18,7 @@ export const SectionId = z.enum([
   "product.features",
   "product.glossary",
   "product.questions",
+  "product.future",
   "architecture.overview",
   "architecture.components",
   "architecture.data",

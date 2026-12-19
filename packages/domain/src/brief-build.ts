@@ -1,4 +1,4 @@
-import { plainAnswer } from "./brief";
+import { FUTURE_IDEAS_NOTE, plainAnswer } from "./brief";
 import { fitted, type Feeder } from "./brief-trim";
 import { headingRange, headingSlug } from "./sections";
 
@@ -30,7 +30,8 @@ function replaceLine(lines: string[], from: number, to: number, prefix: string, 
 export function buildBrief(base: string, changes: readonly Feeder[]): string {
   let text = base.replace(/\r\n/g, "\n");
   for (const { title, slot, fit: f } of fitted(changes)) {
-    const body = f.body === "" ? "None yet." : f.body;
+    const said = f.body === "" ? "None yet." : f.body;
+    const body = title === "Future ideas" ? `${FUTURE_IDEAS_NOTE}\n\n${said}` : said;
     const range = headingRange(text, headingSlug(title));
     if (slot && range) {
       const one = plainAnswer(body);

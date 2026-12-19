@@ -64,6 +64,12 @@ export const SECTIONS: Readonly<Record<SectionId, SectionSpec>> = {
     title: "Open questions",
     defaultPath: "docs/product/open-questions.md",
   },
+  // AI-937: ideas for after version one; the brief keeps a short copy, marked out of scope.
+  "product.future": {
+    page: "product",
+    title: "Future ideas",
+    defaultPath: "docs/product/future-ideas.md",
+  },
   "architecture.overview": {
     page: "architecture",
     title: "Overview",

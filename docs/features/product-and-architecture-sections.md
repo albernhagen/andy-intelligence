@@ -4,7 +4,7 @@ Each project's Product and Architecture pages are made of fixed sections read fr
 
 | Page         | Sections                                                                                             |
 | ------------ | ---------------------------------------------------------------------------------------------------- |
-| Product      | Overview and vision, Users, Goals and non-goals, Features, Glossary, Open questions                  |
+| Product      | Overview and vision, Users, Goals and non-goals, Features, Glossary, Open questions, Future ideas    |
 | Architecture | Overview, Components, Data, Outside services, Decisions, Constraints and quality bar, Open questions |
 
 **Where each lives:** by default one file per section in `docs/product/` and `docs/architecture/` (decisions: the `docs/architecture/adr/` folder, listed). A repo can move any section with `docs/sections.json`: `{ "sections": { "product.users": "docs/product/brief.md#users-and-business" } }`. A path is a markdown file under `docs/`, one heading in one (`#` and the heading's GitHub anchor, ASCII; a repeated heading takes `-1`, `-2`) or a folder under `docs/` (trailing `/`). Nothing outside `docs/` can be mapped. An invalid map is ignored and its problem shown. This repo's map points at the brief, `ARCHITECTURE.md` headings, `docs/features/`, the glossary and the ADRs.

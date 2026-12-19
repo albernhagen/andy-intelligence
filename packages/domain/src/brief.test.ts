@@ -3,6 +3,7 @@ import {
   BRIEF_MAX_WORDS,
   BRIEF_SECTIONS,
   BriefAnswers,
+  FUTURE_IDEAS_MAX_WORDS,
   InMemoryCodeHost,
   InMemoryWorkTracker,
 } from "@andy/contracts";
@@ -17,6 +18,7 @@ import {
   countWords,
   discoveryPrefill,
   DESIGN_NOT_STATED,
+  FUTURE_IDEAS_NOTE,
   plainAnswer,
   renderBrief,
 } from "./brief";
@@ -102,7 +104,11 @@ describe("renderBrief", () => {
 
   it("GivenEverySectionAtItsCap_WhenRendered_ThenTheBriefFitsItsBudget", () => {
     // The longest project name, then each section's first answer padded to exactly its cap.
-    const answers: Record<string, unknown> = { ...full, projectName: "a ".repeat(30).trim() };
+    const answers: Record<string, unknown> = {
+      ...full,
+      projectName: "a ".repeat(30).trim(),
+      futureIdeas: ["x"],
+    };
     for (const { fields, maxWords } of BRIEF_SECTIONS) {
       for (const f of fields) if (Array.isArray(answers[f])) answers[f] = ["x"];
       const first = fields[0];
@@ -126,6 +132,25 @@ describe("renderBrief", () => {
       words: 401,
       maxWords: 400,
     });
+  });
+
+  it("GivenNoFutureIdeas_WhenRendered_ThenThereIsNoFutureIdeasSection", () => {
+    expect(rendered(full)).toBe(rendered({ ...full, futureIdeas: [] }));
+    expect(rendered(full)).not.toContain("## Future ideas");
+  });
+
+  it("GivenFutureIdeas_WhenRendered_ThenTheyCloseTheBriefMarkedOutOfScope", () => {
+    const md = rendered({ ...full, futureIdeas: ["Share runs with friends", "# Strava import"] });
+    expect(
+      md.endsWith(
+        `## Future ideas\n\n${FUTURE_IDEAS_NOTE}\n\n- Share runs with friends\n- \\# Strava import\n`,
+      ),
+    ).toBe(true);
+  });
+
+  it("GivenFutureIdeasOverTheirCap_WhenRendered_ThenTheSectionIsNamed", () => {
+    const result = renderBrief({ ...full, futureIdeas: [words(FUTURE_IDEAS_MAX_WORDS)] });
+    expect(result).toMatchObject({ ok: false, section: "Future ideas" });
   });
 
   it("GivenAnAnswerWithNewlinesAndALeadingHash_WhenRendered_ThenItCannotAddAHeading", () => {

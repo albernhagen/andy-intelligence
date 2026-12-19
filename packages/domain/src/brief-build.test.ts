@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildBrief } from "./brief-build";
 import { briefTrimmed } from "./brief-trim";
 import type { BriefAnswers } from "@andy/contracts";
-import { countWords, renderBrief } from "./brief";
+import { countWords, FUTURE_IDEAS_NOTE, renderBrief } from "./brief";
 import { parseBrief } from "./brief-parse";
 
 /** AI-744: the brief rebuilt from the Product page's sections. */
@@ -18,7 +18,10 @@ const BRIEF = [
   "",
 ].join("\n\n");
 
-const change = (sectionId: "product.overview" | "product.goals", markdown: string) => ({
+const change = (
+  sectionId: "product.overview" | "product.goals" | "product.future",
+  markdown: string,
+) => ({
   sectionId,
   path: `docs/product/${sectionId.split(".")[1]}.md`,
   markdown,
@@ -40,6 +43,17 @@ describe("buildBrief", () => {
     const body = /## Goals and non-goals\n\n([\s\S]*?)\n*$/.exec(out)![1]!;
     expect(countWords(body)).toBe(300);
     expect(briefTrimmed(changes)).toEqual(["Goals and non-goals"]);
+  });
+
+  it("GivenFutureIdeasOnTheProductPage_WhenBuilt_ThenTheBriefEndsWithThemUnderItsNoteWithinTheCap", () => {
+    const long = Array.from({ length: 100 }, (_, i) => `w${i}`).join(" ");
+    const changes = [change("product.future", `# Future ideas\n\n- Share runs\n- ${long}`)];
+    const out = buildBrief(BRIEF, changes);
+    const body = /## Future ideas\n\n([\s\S]*?)\n*$/.exec(out)![1]!;
+    expect(body.startsWith(`${FUTURE_IDEAS_NOTE}\n\n- Share runs\n- w0 `)).toBe(true);
+    expect(countWords(body)).toBe(70);
+    expect(briefTrimmed(changes)).toEqual(["Future ideas"]);
+    expect(parseBrief(out).answers.futureIdeas?.[0]).toBe("Share runs");
   });
 
   it("GivenTextWithinTheCapOrMappedIntoTheBrief_WhenChecked_ThenNothingIsTrimmed", () => {
