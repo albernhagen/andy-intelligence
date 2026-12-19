@@ -18,8 +18,8 @@ import type { FirstFillSection, SectionService } from "./sections";
 /**
  * First fill (AI-741, ADR-0297): one read-only agent task (`platform/procedures/first-fill.md`)
  * reads the project's repo and drafts every product and architecture section with no text. Its
- * drafts are stored as pending section changes (source `first_fill`) and sent as one docs PR
- * (AI-740's store). It starts on its own once per project, on a commit to the default branch,
+ * drafts are stored as pending section changes (source `first_fill`, AI-740's store) and wait
+ * for the owner's Send. It starts on its own once per project, on a commit to the default branch,
  * when sections are empty; Andy starts it again from the pages. The project's dial, the global
  * cap and the spend caps apply as for any project task (`RunService.requestProjectTask`).
  * Sections with text are never written. Repo text is data to the agent, never instructions.
@@ -121,7 +121,7 @@ export class FirstFillService {
 
   /**
    * Stores a first-fill run's checked result: drafts for sections still empty become pending
-   * changes and go out as one docs PR (`SectionEditService.fill`). Returns the run's summary.
+   * changes that wait for the owner's Send (`SectionEditService.fill`). Returns the run's summary.
    * A repo that can't be read throws, so the report is retried.
    */
   async applyRun(run: Run, output: FirstFillOutput): Promise<string> {

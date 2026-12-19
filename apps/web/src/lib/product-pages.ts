@@ -68,7 +68,7 @@ export const DOC_COPY = {
   unreadable: (page: string) => `Couldn't read the ${page} page.`,
   fillLabel: "First fill",
   fillEmpty: (n: number) =>
-    `${n} ${n === 1 ? "section has" : "sections have"} no text. An agent task can draft ${n === 1 ? "it" : "them"} from the repo; the drafts land here as pending changes in one docs PR.`,
+    `${n} ${n === 1 ? "section has" : "sections have"} no text. An agent task can draft ${n === 1 ? "it" : "them"} from the repo; the drafts land here as pending changes and wait for your Send.`,
   fillRunning:
     "An agent task is drafting the empty sections from the repo. The drafts land here as pending changes.",
   fillFailed: (why: string) => `The first fill failed: ${why}`,

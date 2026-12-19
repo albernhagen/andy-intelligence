@@ -103,7 +103,7 @@ const FIRST_FILL_PR_NOTE = {
   whatChanged:
     "Product and architecture sections that had no text get a first draft, written by an agent from this repo.",
   howItWorks:
-    "A read-only agent task read the repo, the brief, the architecture docs and the ADRs, and drafted each empty section; Andy Intelligence wrote the drafts into the files that back them, in this one PR.",
+    "A read-only agent task read the repo, the brief, the architecture docs and the ADRs, and drafted each empty section; Andy read the drafts and sent them, written into the files that back them, in this one PR.",
   risks:
     "Docs only: markdown under docs/. The drafts are an agent's reading of the repo: a wrong line misleads planning until it is fixed. No section that had text is changed.",
   howVerified:
