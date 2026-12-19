@@ -31,6 +31,7 @@ import {
   type QueueJudgement,
   type QueueMergeResult,
   systemReasonOf,
+  queueTicketFacts,
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 
@@ -215,6 +216,7 @@ export class PullRequestMerger {
         kind: "merge_pr",
         actor: AUTO_ACTOR,
         headSha: pr.headSha,
+        ticket: queueTicketFacts(judged.ticket),
       });
       log("INFO", "auto offer", {
         projectId: project.id,
@@ -297,6 +299,7 @@ export class PullRequestMerger {
       kind: "merge_pr",
       actor,
       headSha: pr.headSha,
+      ticket: queueTicketFacts(judged.ticket),
       ...(approvedDiff ? { approval: { by: "owner" as const, diff: approvedDiff } } : {}),
     });
     if (offered.result === "merged") {

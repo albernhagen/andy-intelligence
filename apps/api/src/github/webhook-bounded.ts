@@ -1,6 +1,7 @@
 import type { Services } from "../services";
+import type { WebhookDeps } from "./webhooks";
 
-// Split from webhooks.ts (AI-917: max-lines): the delivery's bounded waits.
+// Split from webhooks.ts (AI-917, AI-847: max-lines): the delivery's bounded waits and auto offer.
 
 function log(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown>) {
   console.log(JSON.stringify({ severity, message, component: "github-webhook", ...fields }));
@@ -41,4 +42,10 @@ export async function bounded(
     log("INFO", `${what} still running after the delivery`, { projectId });
   }
   clearTimeout(timer);
+}
+
+/** ADR-0223: the automatic merge queue offer, when `merge_pr`'s service exists. */
+export function autoOffer(merges: Services["merges"]): Pick<WebhookDeps, "autoOfferSessionPr"> {
+  if (!merges) return {};
+  return { autoOfferSessionPr: (project, repo, n) => merges.autoOffer(project, repo, n) };
 }
