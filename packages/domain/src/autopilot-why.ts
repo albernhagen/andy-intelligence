@@ -17,11 +17,12 @@ import { breakdownChoice } from "./autopilot-drafts";
 import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
 import { interviewChoice } from "./autopilot-interviews";
 import { failedTask, moveChoice } from "./autopilot-tasks";
+import { routineChoice } from "./autopilot-routine";
 
 /**
  * "Why you" (AI-721): on every Needs-you item of a project whose Autopilot is on, one line from
  * the act/ask rule saying why the item waits for Andy, or that Autopilot takes it on its next
- * pass. The same rules Autopilot acts by (`configChangeChoice`, `moveChoice`, `failedTask`,
+ * pass. The same rules Autopilot acts by (`configChangeChoice`, `moveChoice`, `failedTask`, `routineChoice`,
  * `breakdownChoice`, `interviewChoice`); items no rule covers say so. Pure: the inbox, MCP `list_needs_me` and the
  * web all call it with the project's log.
  */
@@ -34,7 +35,7 @@ export type WhyYouItem =
         Ticket,
         "id" | "stage" | "archived" | "needsAttention" | "needsYouReason" | "sentBackReason"
       > &
-        Partial<Pick<Ticket, "title">>;
+        Partial<Pick<Ticket, "title" | "upNextRank" | "refineAssumptions">>;
       openQuestions: number;
     }
   | { type: "config_change"; change: ConfigChange }
@@ -68,6 +69,10 @@ export interface WhyContext extends AutopilotContext {
   restartedToday: ReadonlySet<string>;
   /** Tickets Autopilot ever sent back to refine for a build with nothing to change. */
   sentBack: ReadonlySet<string>;
+  /** Tickets Autopilot started again after a failed start in the last 24 hours (AI-924). */
+  retried: ReadonlySet<string>;
+  /** Tickets Autopilot ever refined again for the Ready checklist (AI-924). */
+  refined: ReadonlySet<string>;
   now: Date;
 }
 
@@ -94,6 +99,8 @@ export function whyContext(
     lastDay: actions.filter((a) => Date.parse(a.at) > since).length,
     restartedToday: ids((a) => a.kind === "restart_task" && Date.parse(a.at) > since),
     sentBack: ids((a) => a.kind === "send_back_no_change"),
+    retried: ids((a) => a.kind === "retry_start" && Date.parse(a.at) > since),
+    refined: ids((a) => a.kind === "refine_again"),
     now,
   };
 }
@@ -159,6 +166,9 @@ function ticketReason(
     if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return "daily_cap";
     return "waits_for_change";
   }
+  // AI-924: a task that couldn't start, and a not-ready ticket in Up next.
+  const routine = routineChoice(ticket, ctx);
+  if (routine) return routine.act ? "next_pass" : routine.why;
   return "no_rule";
 }
 

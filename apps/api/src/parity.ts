@@ -74,9 +74,10 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["architecture_status", "seed_architecture"],
   },
   {
-    action: "Product and architecture sections: read a page (AI-738)",
-    routes: [`GET ${P}/sections/:page`],
-    tools: ["read_sections"],
+    action:
+      "Product and architecture sections: read a page (AI-738), start the first fill (AI-741)",
+    routes: [`GET ${P}/sections/:page`, `POST ${P}/first-fill`],
+    tools: ["read_sections", "start_first_fill"],
   },
   {
     action:
@@ -113,11 +114,6 @@ export const PARITY: readonly ParityEntry[] = [
       "send_back_plan_change",
       "discard_plan_change",
     ],
-  },
-  {
-    action: "Product and architecture sections: start the first fill (AI-741)",
-    routes: [`POST ${P}/first-fill`],
-    tools: ["start_first_fill"],
   },
   {
     action: "Project plan: submit, read, decide",
@@ -326,9 +322,15 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action: "In flight; work across projects; digest",
-    routes: [`GET ${P}/in-flight`, "GET /api/work", "GET /api/now", `GET ${P}/digest`],
+    routes: [
+      `GET ${P}/in-flight`,
+      `GET ${P}/in-flight/view`,
+      "GET /api/work",
+      "GET /api/now",
+      `GET ${P}/digest`,
+    ],
     tools: ["list_in_flight", "list_work", "now", "digest"],
-    note: "AI-342 removed the board's In flight box (the cards and the Agents chip carry it); the web reads in-flight for the ticket status line, and a build's panel shows its branch and touches. AI-341 folded the Digest screen into What's new; AI-775 removed What's new (its URL opens Insights), so the web no longer reads the digest; MCP digest is unchanged. AI-545: the inbox's Now strip reads GET /api/now (MCP now): running, stuck, shipped today.",
+    note: "AI-342 removed the board's In flight box (the cards and the Agents chip carry it); the web reads in-flight for the ticket status line, and a build's panel shows its branch and touches. AI-341 folded the Digest screen into What's new; AI-775 removed What's new (its URL opens Insights), so the web no longer reads the digest; MCP digest is unchanged. AI-545: the inbox's Now strip reads GET /api/now (MCP now): running, stuck, shipped today. AI-902: Board → In flight reads …/in-flight/view (MCP list_in_flight): tasks, in-review PRs with their state, the Ready queue.",
   },
   {
     action: "Retry the digest summary after it failed (AI-323)",

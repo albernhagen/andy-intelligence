@@ -56,7 +56,23 @@ export function NowStrip({ projectId }: { projectId?: string }) {
       aria-label="Now"
       className="grid gap-x-6 gap-y-2 rounded-lg border border-border bg-raised px-3 py-2 sm:grid-cols-3"
     >
-      <Group title="Running" count={counts.running}>
+      <Group
+        title="Running"
+        count={counts.running}
+        more={
+          // AI-902: every task, PR state and the Ready queue on Board → In flight.
+          <Link
+            to={
+              projectId
+                ? `/p/${encodeURIComponent(projectId)}/board/in-flight`
+                : "/all/board/in-flight"
+            }
+            className="underline-offset-2 hover:underline"
+          >
+            In flight
+          </Link>
+        }
+      >
         {running.slice(0, SHOWN).map((r) => (
           <Entry key={r.runId} projectId={r.projectId} ticketKey={r.ticketKey} title={r.title}>
             <Link
@@ -97,11 +113,23 @@ export function NowStrip({ projectId }: { projectId?: string }) {
   );
 }
 
-function Group({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+function Group({
+  title,
+  count,
+  more,
+  children,
+}: {
+  title: string;
+  count: number;
+  /** A link beside the title to the full list. */
+  more?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section aria-label={title} className="min-w-0">
       <h3 className="heading-group">
         {title} <span className="tabular-nums">{count}</span>
+        {more && <span className="ml-2 font-normal">{more}</span>}
       </h3>
       {count === 0 ? (
         <p className="text-sm text-muted-foreground">None</p>

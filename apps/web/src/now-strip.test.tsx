@@ -24,7 +24,11 @@ describe("Now strip", () => {
 
     const strip = await screen.findByRole("region", { name: "Now" });
     const running = within(strip).getByRole("region", { name: "Running" });
-    expect(within(running).getByRole("heading").textContent).toBe("Running 1");
+    expect(within(running).getByRole("heading").textContent).toBe("Running 1In flight");
+    // AI-902: the Running group links to Board → In flight.
+    expect(within(running).getByRole("link", { name: "In flight" }).getAttribute("href")).toMatch(
+      /\/board\/in-flight$/,
+    );
     expect(within(running).getByRole("link", { name: /AI-1/ }).getAttribute("href")).toBe(
       "/p/ai/t/AI-1",
     );

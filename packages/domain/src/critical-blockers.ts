@@ -31,7 +31,9 @@ export type HaltingCause =
   /** A platform fault fails agent tasks; its fix couldn't start (`platform_fix`). */
   | "platform_fix"
   /** Subscription quota at the pause level. */
-  | "quota_paused";
+  | "quota_paused"
+  /** GitHub's API limit for the App used up (AI-917). */
+  | "github_limited";
 
 export interface HaltingCauseRule {
   title: string;
@@ -84,7 +86,16 @@ export const HALTING_CAUSES: Record<HaltingCause, HaltingCauseRule> = {
     why: "Auto-build starts no agent task in any project until usage drops below the pause level.",
     action: "Clear quota idle, if you don't believe the reading",
   },
+  github_limited: {
+    title: "GitHub's API limit is used up",
+    why: "Every GitHub call fails until it resets, so no agent task starts and no PR is read or merged; starts wait in line and run after the reset.",
+    action: "How GitHub's limit works",
+  },
 };
+
+/** GitHub's page on its API limits: what Andy reads beside a `github_limited` row (AI-917). */
+export const GITHUB_LIMIT_DOCS =
+  "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api";
 
 /** The Needs-you causes that halt all work: a ticket flagged with one is listed first. */
 export const HALTING_TICKET_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYouCause>([
@@ -130,7 +141,7 @@ export function repoOfPrUrl(url: string): string | null {
   return m?.[1]?.toLowerCase() ?? null;
 }
 
-/** Most rows one read returns: one per held repo (≤20 read a project) plus quota. */
+/** Most rows one read returns: one per held repo (≤20 read a project), quota and GitHub's limit. */
 const CRITICAL_BLOCKERS_MAX = 25;
 
 export interface CriticalFacts {
@@ -140,6 +151,8 @@ export interface CriticalFacts {
   merges: readonly Pick<WaitingMerge, "ticketTitle" | "prUrl">[];
   /** The subscription's quota; null when not read. */
   quota: Pick<QuotaStatus, "level" | "pausePct" | "windows"> | null;
+  /** AI-917: when GitHub's API limit for the App lets calls resume (ISO); null or absent: not limited. */
+  gitHubLimitedUntil?: string | null;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -192,6 +205,19 @@ export function criticalBlockers(f: CriticalFacts): CriticalBlocker[] {
         .join("; "),
       href: "/all/inbox?item=quota_paused",
       linkLabel: HALTING_CAUSES.quota_paused.action,
+      since: null,
+    });
+  }
+  if (f.gitHubLimitedUntil) {
+    out.unshift({
+      id: "github_limited",
+      cause: "github_limited",
+      projectId: null,
+      title: HALTING_CAUSES.github_limited.title,
+      why: HALTING_CAUSES.github_limited.why,
+      detail: `It resets at ${f.gitHubLimitedUntil.slice(11, 16)} UTC. Nothing to do: queued starts and auto-build go on by themselves then.`,
+      href: GITHUB_LIMIT_DOCS,
+      linkLabel: HALTING_CAUSES.github_limited.action,
       since: null,
     });
   }

@@ -25,6 +25,8 @@ import {
   AutopilotDrafts,
   AutopilotInterviews,
   AutopilotTasks,
+  AutopilotRoutine,
+  isRoutineKind,
   ConfigRevert,
   DigestReader,
   DispatchFactsReader,
@@ -59,6 +61,7 @@ import {
   TicketService,
   WaitingMergesReader,
   PrWaitReader,
+  InFlightViewReader,
   MergeEvidenceReader,
   DependencyAlertsReader,
   DependencyBumps,
@@ -124,6 +127,7 @@ import type { AppDeps } from "./app";
 import type { AuthEnv } from "./auth";
 import { noReviewFindings } from "./config-proposals";
 import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/connection";
+import { gitHubLimit } from "./github/call-meter";
 import { BaselineSettingsService } from "./github/baseline-settings";
 import {
   BEFORE_MERGE_DEADLINE_MS,
@@ -663,8 +667,9 @@ export function createServices(raw: AppDeps): Services {
   };
   // AI-315: one line per dispatch event with the documents it read (also counted in its request).
   const dispatchNext = async (projectId: string, wakeWaiters = true) => {
-    const { value, reads, collections } = await measureReads(() =>
-      dispatchOnce(projectId, wakeWaiters),
+    const { value, reads, collections } = await measureReads(
+      () => dispatchOnce(projectId, wakeWaiters),
+      "dispatch",
     );
     console.log(
       JSON.stringify({
@@ -764,6 +769,8 @@ export function createServices(raw: AppDeps): Services {
   runs.setPlatformFixer(platformFixes);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
+  // AI-917: starts wait (Andy's queue) while GitHub's API limit for the App is used up.
+  runs.setGitHubLimit(() => gitHubLimit.limitedUntil());
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
   // case as an eval task through `runs`, which tells them when it ends.
   const taskEvals = deps.taskEvals
@@ -831,7 +838,9 @@ export function createServices(raw: AppDeps): Services {
     },
   );
   // AI-901: blockers that stop all work, for the inbox, MCP, the digest and the at-once email.
-  const criticalBlockers = new CriticalBlockersReader(deps.tracker, mergeHolds, quota);
+  const criticalBlockers = new CriticalBlockersReader(deps.tracker, mergeHolds, quota, () =>
+    gitHubLimit.limitedUntil(),
+  );
   // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
   // local dev: in memory). AI-721: the digest lists its choices.
   const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();
@@ -1211,9 +1220,26 @@ export function createServices(raw: AppDeps): Services {
   autopilotTasks = autopilot
     ? new AutopilotTasks(deps.tracker, autopilotLog, runs, service, catchUps, now)
     : null;
+  // AI-924 (ADR-0312): Autopilot starts again a task that couldn't be dispatched once an hour
+  // passed, and refines a not-ready Up next ticket once for what the Ready checklist misses.
+  const autopilotRoutine = autopilot
+    ? new AutopilotRoutine(
+        deps.tracker,
+        autopilotLog,
+        runs,
+        service,
+        deps.watchdog?.queue ?? null,
+        now,
+      )
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
-    autopilot.onTicketUndo((projectId, action, actor) => tasks.putBack(projectId, action, actor));
+    const routine = autopilotRoutine;
+    autopilot.onTicketUndo((projectId, action, actor) =>
+      routine && isRoutineKind(action.kind)
+        ? routine.putBack(projectId, action, actor)
+        : tasks.putBack(projectId, action, actor),
+    );
   }
   // AI-720 (ADR-0268): Autopilot approves epic breakdowns with no open required question once
   // their grace period ends; every Autopilot pass ends with it, and its Undo is Autopilot's.
@@ -1255,13 +1281,19 @@ export function createServices(raw: AppDeps): Services {
     );
   }
   // Each pass ends with the drafts whose grace period ended, within what is left of its cap.
+  // AI-924: routine flags first, then the drafts and interviews, within what is left.
+  const passRoutine = autopilotRoutine;
   const passDrafts = autopilotDrafts;
   const passInterviews = autopilotInterviews;
-  if (passDrafts || passInterviews) {
+  if (passRoutine || passDrafts || passInterviews) {
     autopilotTasks?.onPass(async (projectId, budget) => {
-      const taken = passDrafts ? await passDrafts.pass(projectId, budget) : [];
-      const left = budget - taken.length;
-      if (passInterviews && left > 0) taken.push(...(await passInterviews.pass(projectId, left)));
+      const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
+      if (passDrafts && budget - taken.length > 0) {
+        taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
+      }
+      if (passInterviews && budget - taken.length > 0) {
+        taken.push(...(await passInterviews.pass(projectId, budget - taken.length)));
+      }
       return taken;
     });
   }
@@ -1281,6 +1313,14 @@ export function createServices(raw: AppDeps): Services {
   );
   // AI-518: read through the bumps, which start each group's bump ticket on its own.
   const dependencyAlerts = dependencyBumps ?? alertsReader;
+  // AI-549: what each in-review PR waits on; session PRs judged by `merge_pr`'s verdict.
+  const prWaits = new PrWaitReader(
+    deps.tracker,
+    deps.runs,
+    connection ? (p, repo, n) => merges.judge(p, repo, n) : null,
+    tickets,
+    now,
+  );
   const services: Services = {
     deps,
     now,
@@ -1451,11 +1491,15 @@ export function createServices(raw: AppDeps): Services {
     // AI-864: the weekly Needs-you report, for the digest email and MCP `digest`.
     needsYouWeekly: new NeedsYouWeekly(deps.tracker, autopilotLog, now),
     merges,
-    // AI-549: what each in-review PR waits on; session PRs judged by `merge_pr`'s verdict.
-    prWaits: new PrWaitReader(
+    prWaits,
+    // AI-902: Board → In flight and MCP `list_in_flight`: tasks, in-review PRs and the queue.
+    inFlightView: new InFlightViewReader(
       deps.tracker,
       deps.runs,
-      connection ? (p, repo, n) => merges.judge(p, repo, n) : null,
+      runs,
+      prWaits,
+      new DispatchFactsReader(runs, deps.runs, deps.quota ?? null, now),
+      deps.milestones ?? null,
       tickets,
       now,
     ),

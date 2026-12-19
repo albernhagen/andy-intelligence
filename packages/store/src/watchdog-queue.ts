@@ -27,6 +27,9 @@ export const releaseCheckUrl = (publicUrl: string, projectId: string, requestId:
 /** The weekly system reviews' pass (apps/api `WEEKLY_REVIEWS_PASS_PATH`, AI-588). */
 export const weeklyReviewsUrl = (publicUrl: string) => `${publicUrl}/system-reviews/weekly-pass`;
 
+/** Every project's dispatch just after GitHub's API limit resets (apps/api `GITHUB_LIMIT_PATH`, AI-917). */
+export const gitHubLimitUrl = (publicUrl: string) => `${publicUrl}/github/limit-reset`;
+
 /** An epic breakdown's Autopilot check at its grace end (apps/api `AUTOPILOT_DRAFT_CHECK_PATH`, AI-720). */
 export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/autopilot-check`;
@@ -34,6 +37,10 @@ export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: 
 /** A milestone interview's Autopilot check at its grace end (apps/api `AUTOPILOT_INTERVIEW_CHECK_PATH`, AI-758). */
 export const autopilotInterviewUrl = (publicUrl: string, projectId: string, milestoneId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(milestoneId)}/autopilot-check`;
+
+/** An Autopilot pass after a failed dispatch (apps/api `AUTOPILOT_RETRY_CHECK_PATH`, AI-924). */
+export const autopilotRetryUrl = (publicUrl: string, projectId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/autopilot-retry`;
 
 /** An accepted milestone interview's ticket creation (apps/api `INTERVIEW_ACCEPT_PATH`, AI-893). */
 export const interviewAcceptUrl = (publicUrl: string, projectId: string, milestoneId: string) =>
@@ -112,6 +119,10 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return autopilotInterviewUrl(base, check.projectId, check.milestoneId);
       case "interview_accept":
         return interviewAcceptUrl(base, check.projectId, check.milestoneId);
+      case "autopilot_retry":
+        return autopilotRetryUrl(base, check.projectId);
+      case "github_limit":
+        return gitHubLimitUrl(base);
     }
   }
 

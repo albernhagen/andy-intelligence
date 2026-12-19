@@ -35,6 +35,7 @@ import {
   type ModelCatalogService,
   type WaitingMergesReader,
   type PrWaitReader,
+  type InFlightViewReader,
   type DependencyAlertsReader,
   type DependencyBumps,
   type CatchUps,
@@ -212,6 +213,8 @@ export interface ToolDeps {
   waitingMerges?: WaitingMergesReader | null;
   /** What each in-review PR waits on (AI-549), in `status`; absent or null: not shown. */
   prWaits?: PrWaitReader | null;
+  /** The In flight view (AI-902), in `list_in_flight`; absent or null: tasks only. */
+  inFlightView?: InFlightViewReader | null;
   /** Open high and critical dependency alerts (AI-498), in `list_needs_me`; absent or null: none. */
   dependencyAlerts?: Pick<DependencyAlertsReader, "read"> | null;
   /**

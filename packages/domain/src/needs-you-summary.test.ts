@@ -118,6 +118,25 @@ describe("needs-you summary", () => {
     expect(ai.judgement + ai.routine).toBe(counts.byProject.get("ai"));
   });
 
+  it("GivenGitHubsLimitRow_WhenSummarized_ThenRoutineNotJudgement", () => {
+    // AI-917: the limit clears itself; a red main still needs Andy.
+    const s = summaryIn(
+      waitingCounts(
+        { questions: [], tickets: [] },
+        {
+          blockers: [
+            { projectId: null, cause: "github_limited" },
+            { projectId: "ai", cause: "main_red" },
+          ],
+        },
+      ),
+    );
+    expect(s).toMatchObject({ judgement: 1, routine: 1 });
+    expect(s.lines).toContainEqual(
+      expect.objectContaining({ kind: "routine", id: "github_limit", group: "critical" }),
+    );
+  });
+
   it("GivenNothing_WhenSummarized_ThenNoLines", () => {
     const s = summaryIn(waitingCounts({ questions: [], tickets: [] }));
     expect(s).toMatchObject({

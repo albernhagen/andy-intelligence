@@ -34,7 +34,7 @@ export const TYPE_ICONS: Record<TicketType, LucideIcon> = {
 export { MOVE_TRANSITION };
 
 /** The PR marker's colour per wait (AI-549): red failed, amber for Andy, blue running. */
-const PR_WAIT_VARIANT: Partial<
+export const PR_WAIT_VARIANT: Partial<
   Record<PrWait["kind"], "default" | "success" | "danger" | "attention" | "running">
 > = {
   checks_failed: "danger",

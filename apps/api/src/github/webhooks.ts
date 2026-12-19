@@ -41,7 +41,10 @@ import {
 } from "@andy/github";
 import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
+import { asCaller, noteCaller } from "../read-meter";
 import type { RouteModule, Services } from "../services";
+import { gitHubQuotaLow } from "./call-meter";
+import { bounded, bumpCheck } from "./webhook-bounded";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { BaselineSettingsService } from "./baseline-settings";
@@ -73,6 +76,11 @@ export const REPO_INDEX_TTL_MS = 60_000;
 export interface WebhookDeps {
   /** The webhook secret, or null before GitHub is connected (deliveries then get 503). */
   secret: () => Promise<string | null>;
+  /**
+   * AI-917: true while the App's GitHub calls for the hour are nearly used up: work the next
+   * event or sweep redoes (auto offers, PR summary cards, PR sweeps) is skipped. Absent: never.
+   */
+  gitHubQuotaLow?: () => boolean;
   events: CodeEventLog;
   tracker: WorkTracker;
   /** The app's ticket rules, with its run canceller (a merge stops the ticket's runs). */
@@ -549,6 +557,11 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           return c.json({ result: "ignored", reason: "branch" }, 202);
         }
         const result = await deps.events.record(record);
+        // AI-917: GitHub calls below are counted per event and step (`github calls` lines).
+        const delivery = `webhook ${event}${record.action ? `.${record.action}` : ""}`;
+        noteCaller(delivery);
+        const step = <T>(name: string, fn: () => Promise<T>) =>
+          asCaller(`${delivery}: ${name}`, fn);
         log("INFO", "webhook recorded", {
           event,
           action: record.action,
@@ -566,18 +579,37 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         if (result === "recorded") {
           await moveTicket(record, project);
           // After the move, so the card shows the ticket's new stage.
-          if (deps.prCards && PrSummaryCards.follows(record)) {
-            await bounded("pr summary card", writeCard(deps.prCards, record, project), project.id);
+          // AI-917: low on GitHub calls: skip what the next event or sweep redoes anyway.
+          const low = deps.gitHubQuotaLow?.() ?? false;
+          if (low) log("INFO", "GitHub calls low: optional webhook work skipped", { delivery });
+          if (!low && deps.prCards && PrSummaryCards.follows(record)) {
+            const cards = deps.prCards;
+            await bounded(
+              "pr summary card",
+              step("pr summary card", () => writeCard(cards, record, project)),
+              project.id,
+            );
           }
-          queueAdvanced = await applyGate(record, project, checksRunning);
+          queueAdvanced = await step("gate", () => applyGate(record, project, checksRunning));
           // ADR-0223: a clean session PR joins the queue on its own under all-clean.
-          if (await offerSessionPrs(record, project, checksRunning)) queueAdvanced = true;
+          if (
+            !low &&
+            (await step("auto offer", () => offerSessionPrs(record, project, checksRunning)))
+          ) {
+            queueAdvanced = true;
+          }
           if (record.kind === "check_run" && record.action === "completed") {
-            await deps.onCheckCompleted?.(project, record.checkRun, checksRunning);
-            await deps.prOutcomes?.checkCompleted(project, record.repo, record.checkRun);
+            const check = record.checkRun;
+            await step("check completed", async () => {
+              await deps.onCheckCompleted?.(project, check, checksRunning);
+              await deps.prOutcomes?.checkCompleted(project, record.repo, check);
+            });
           }
           if (record.kind === "workflow_run" && record.action === "completed") {
-            await deps.deployFixes?.workflowRunCompleted(project, record.repo, record.workflowRun);
+            const run = record.workflowRun;
+            await step("deploy fix", async () =>
+              deps.deployFixes?.workflowRunCompleted(project, record.repo, run),
+            );
           }
           await recordNote(record, project);
           // AI-786: a push to a PR checks its stale update-from-main flag, waited on ≤ 3 s.
@@ -596,9 +628,9 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         }
         // Idempotent, so a redelivery retries a refused or failed tag (AI-416).
         const release = await tagRelease(record);
-        const synced = await syncOnMove(record, project);
+        const synced = await step("branch moved", () => syncOnMove(record, project));
         if (advancesQueueAgain(result, queueAdvanced, movesDefaultBranch(record))) {
-          await advanceQueue(record, checksRunning);
+          await step("merge queue", () => advanceQueue(record, checksRunning));
         }
         await rollOut(release, record.deliveryId);
         await setUpNewRepo(record, project);
@@ -612,10 +644,19 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         if (result === "recorded" || isSource) await afterMerge(record, receivedMs);
         if (result === "recorded") await afterUpdateClosed(record, receivedMs);
         // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
-        if (result === "recorded") {
-          await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
-          if (deps.unownedPrs) {
-            await bounded("unowned PR sweep", deps.unownedPrs.maybeSweep(project), project.id);
+        if (result === "recorded" && !(deps.gitHubQuotaLow?.() ?? false)) {
+          await bounded(
+            "pull request sweep",
+            step("pr sweep", () => sweep.maybeSweep(project)),
+            project.id,
+          );
+          const unowned = deps.unownedPrs;
+          if (unowned) {
+            await bounded(
+              "unowned PR sweep",
+              step("unowned sweep", () => unowned.maybeSweep(project)),
+              project.id,
+            );
           }
         }
         if (!synced) {
@@ -674,6 +715,7 @@ export const publicRoutes: RouteModule = (app, s) => {
   if (!github || !connection) return;
   registerGitHubWebhook(app, {
     secret: async () => (await connection.get())?.webhookSecret ?? null,
+    gitHubQuotaLow: () => gitHubQuotaLow(),
     events: github.events,
     tracker: s.tracker,
     tickets: s.service,
@@ -758,37 +800,4 @@ export const publicRoutes: RouteModule = (app, s) => {
 function autoOffer(merges: Services["merges"]): Pick<WebhookDeps, "autoOfferSessionPr"> {
   if (!merges) return {};
   return { autoOfferSessionPr: (project, repo, n) => merges.autoOffer(project, repo, n) };
-}
-
-/** How long a delivery waits for the bump check after the sync (GitHub gives a delivery 10 s). */
-const BUMP_CHECK_WAIT_MS = 3_000;
-
-/** AI-518: the project's bump check, waited on for at most `BUMP_CHECK_WAIT_MS`; logs, never throws. */
-function bumpCheck(
-  bumps: Pick<NonNullable<Services["dependencyBumps"]>, "read">,
-  projectId: string,
-): Promise<void> {
-  return bounded("security bump check", bumps.read(projectId), projectId);
-}
-
-/** Waits on `work` for at most `BUMP_CHECK_WAIT_MS`; logs a failure or a late finish, never throws. */
-async function bounded(what: string, work: Promise<unknown>, projectId: string): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<"late">((resolve) => {
-    timer = setTimeout(() => resolve("late"), BUMP_CHECK_WAIT_MS);
-  });
-  const check = work.then(
-    () => "done" as const,
-    (err: unknown) => {
-      log("WARNING", `${what} failed`, {
-        projectId,
-        error: String(err).slice(0, 300),
-      });
-      return "failed" as const;
-    },
-  );
-  if ((await Promise.race([check, late])) === "late") {
-    log("INFO", `${what} still running after the delivery`, { projectId });
-  }
-  clearTimeout(timer);
 }

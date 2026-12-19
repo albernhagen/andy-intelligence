@@ -10,7 +10,7 @@ import { FAILURE_CAUSE_LABEL, needsYouReasonOf, flagForAndy } from "../needs-you
 import { classifyFailure, PLATFORM_CAUSES } from "../failure-cause";
 import { groupableBlocker } from "../platform-fixes";
 import { rankBetween } from "../ranks";
-import { DomainError } from "../errors";
+import { DomainError, GitHubLimited } from "../errors";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "../watchdog";
 import {
   type LocalCaller,
@@ -18,10 +18,16 @@ import {
   type LeaseOutcome,
   type WatchdogOutcome,
   sentBackLine,
+  STARTABLE_STEPS,
+  type StartableStep,
   log,
 } from "./shared";
+import { limitQueuedText } from "./queued";
 import { handleOf } from "./result-checks";
 import { RunCallbacks } from "./callbacks";
+
+const isStartable = (step: string): step is StartableStep =>
+  (STARTABLE_STEPS as readonly string[]).includes(step);
 
 /** Heartbeats, lease and deadline checks, retries, and cancelling a ticket's runs. */
 export abstract class RunWatchdog extends RunCallbacks {
@@ -288,6 +294,19 @@ export abstract class RunWatchdog extends RunCallbacks {
         log("INFO", "run retried", { runId: run.id, retryId: retry.id, reason });
         return "retried";
       } catch (err) {
+        // AI-917: GitHub's limit clears itself: the retry waits in line for the reset, unflagged.
+        if (err instanceof GitHubLimited && run.ticketId && isStartable(run.step)) {
+          await this.retryAfterLimit(err.until);
+          await this.queueStart(
+            run.projectId,
+            run.ticketId,
+            run.step,
+            "system",
+            limitQueuedText(run.step, err.until),
+          );
+          log("INFO", "automatic retry waits for GitHub's limit", { runId: run.id });
+          return "waiting";
+        }
         const message = err instanceof Error ? err.message : String(err);
         log("ERROR", "automatic retry failed to start", { runId: run.id, error: message });
         why += `, and the retry couldn't start: ${message}`;
