@@ -127,6 +127,8 @@ describe("get_project_settings", () => {
       mergeMode: "low-risk",
       suggestedMergeMode: null,
       runsAtOnce: 3,
+      parallelBuilds: false,
+      epicRunsAtOnce: 3,
       paused: true,
       milestonesInOrder: true,
       autoBuildMaxSize: "S",
@@ -187,6 +189,41 @@ describe("set_setting milestonesInOrder (AI-482)", () => {
     expect(logged.map((c) => c.diff)).toContainEqual({
       milestonesInOrder: { from: false, to: true },
     });
+  });
+});
+
+describe("set_setting parallelBuilds and epicRunsAtOnce (AI-846)", () => {
+  it("GivenTheSwitchOff_WhenSetOnAndTheLimitSet_ThenSavedAndLogged", async () => {
+    const ctx = await setup();
+    const on = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "parallelBuilds",
+      value: true,
+    });
+    expect(on.isError).toBe(false);
+    const two = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "epicRunsAtOnce",
+      value: 2,
+    });
+    expect(two.isError).toBe(false);
+    const project = await ctx.tracker.getProject("ai");
+    expect(project?.parallelBuilds).toBe(true);
+    expect(project?.epicRunsAtOnce).toBe(2);
+    const logged = await ctx.configChanges.listForProject("ai");
+    expect(logged.map((c) => c.diff)).toContainEqual({ epicRunsAtOnce: { from: 3, to: 2 } });
+  });
+
+  it("GivenALimitOfZero_WhenSetOverMcp_ThenRefusedNamingTheLimitAndNotSaved", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "epicRunsAtOnce",
+      value: 0,
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("epicRunsAtOnce");
+    expect((await ctx.tracker.getProject("ai"))?.epicRunsAtOnce).toBe(3);
   });
 });
 

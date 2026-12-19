@@ -104,6 +104,7 @@ import {
   PrOutcomes,
   TicketCosts,
   AdrNumbers,
+  FileLeases,
   BaselineConfigService,
   autopilotDigest,
   needsYouWeekOnMonday,
@@ -114,6 +115,7 @@ import {
   InMemoryBaselineConfigStore,
   InMemoryAutopilotLog,
   InMemoryMergeQueueStore,
+  InMemoryFileLeaseStore,
   type BaselineConfigStore,
   type AutopilotLog,
   InMemoryTicketCostStore,
@@ -183,6 +185,8 @@ export interface Services extends Required<ToolServices> {
   unownedPrs: UnownedPullRequests | null;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
+  /** File leases (AI-847, ADR-0307): released when a ticket's PR merges or closes. */
+  fileLeases: FileLeases;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
   baselineConfigs: BaselineConfigStore;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
@@ -293,6 +297,7 @@ export const METERED_READS = {
   autopilotLog: ["get"],
   projectVersions: ["get"],
   mergeQueues: ["get"],
+  fileLeases: ["get"],
 } satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
 
 /**
@@ -760,6 +765,9 @@ export function createServices(raw: AppDeps): Services {
   runs.setPlatformFixer(platformFixes);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
+  // AI-847 (ADR-0307): builds take file leases on their touches; merged or closed PRs release them.
+  const fileLeases = new FileLeases(deps.fileLeases ?? new InMemoryFileLeaseStore(), now);
+  runs.setFileLeases(fileLeases);
   // AI-917: starts wait (Andy's queue) while GitHub's API limit for the App is used up.
   runs.setGitHubLimit(() => gitHubLimit.limitedUntil());
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
@@ -1309,6 +1317,7 @@ export function createServices(raw: AppDeps): Services {
     deployFixes,
     unownedPrs,
     mergeQueue,
+    fileLeases,
     dispatchNext,
     verifyActionsToken:
       github && connection
