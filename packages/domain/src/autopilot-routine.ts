@@ -194,6 +194,50 @@ function log(severity: "INFO" | "ERROR", message: string, fields: Record<string,
   console.log(JSON.stringify({ severity, message, component: "autopilot-routine", ...fields }));
 }
 
+/** The log entry Autopilot keeps for settling a routine flag, with what Undo puts back. */
+function routineAction(o: {
+  id: string;
+  projectId: string;
+  ticket: Ticket;
+  choice: { kind: AutopilotAction["kind"]; reason: string };
+  at: Date;
+  asked: EventActor | null;
+  stage: "backlog" | "ready";
+  flag: NonNullable<ReturnType<typeof routineFlag>>;
+}): AutopilotAction {
+  const { id, projectId, ticket, choice, at, asked, stage, flag } = o;
+  return AutopilotAction.parse({
+    id,
+    projectId,
+    kind: choice.kind,
+    subject: {
+      type: "ticket",
+      id: ticket.id,
+      title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
+    },
+    reason: choice.reason,
+    at: at.toISOString(),
+    pullRequest: null,
+    undoneAt: null,
+    undoneBy: null,
+    ...askedField(asked),
+    restore: {
+      stage,
+      needsYouReason: flag.reason,
+      sentBackReason: ticket.sentBackReason,
+      ...(choice.kind === "refine_again"
+        ? {
+            fields: {
+              acceptanceCriteria: ticket.acceptanceCriteria,
+              size: ticket.size,
+              sizeReason: ticket.sizeReason,
+            },
+          }
+        : {}),
+    },
+  });
+}
+
 export class AutopilotRoutine {
   constructor(
     private readonly tracker: Pick<
@@ -274,36 +318,7 @@ export class AutopilotRoutine {
           : routineChoice(ticket, routineContext(current, at));
         if (!choice) return { state: current, result: "acted_already" };
         if (!choice.act) return { state: current, result: choice.why };
-        const action = AutopilotAction.parse({
-          id,
-          projectId,
-          kind: choice.kind,
-          subject: {
-            type: "ticket",
-            id: ticket.id,
-            title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
-          },
-          reason: choice.reason,
-          at: at.toISOString(),
-          pullRequest: null,
-          undoneAt: null,
-          undoneBy: null,
-          ...askedField(asked),
-          restore: {
-            stage,
-            needsYouReason: flag.reason,
-            sentBackReason: ticket.sentBackReason,
-            ...(choice.kind === "refine_again"
-              ? {
-                  fields: {
-                    acceptanceCriteria: ticket.acceptanceCriteria,
-                    size: ticket.size,
-                    sizeReason: ticket.sizeReason,
-                  },
-                }
-              : {}),
-          },
-        });
+        const action = routineAction({ id, projectId, ticket, choice, at, asked, stage, flag });
         return {
           state: { actions: withAction(current.actions, action) },
           result: action,
