@@ -27,7 +27,7 @@ As built (PR events, build dispatch): [`history/workflow-as-built.md`](history/w
 ### 4.2 Definition of Ready (per type, ADR-0058)
 - **Type** set: feature, chore, bug, spike or epic; refine fills it.
 - Problem/intent stated (a non-empty body; for a bug, refine asks for steps to reproduce and actual behaviour, not checked mechanically).
-- Acceptance criteria: **feature**, at least one, each in **EARS** form, any sentence with "… shall …" ("WHEN … the API shall …"); **bug**, at least one stating the expected behaviour; **chore**, a "done when" checklist, any wording; **spike**, what its findings answer.
+- Acceptance criteria: **feature**, at least one, each in **EARS** form, any sentence with "… shall …" ("WHEN … the API shall …"). Refine rewrites criteria that aren't in EARS form (keeping their meaning) when it proposes only EARS ones, so EARS form alone never flags a ticket not ready; a criterion it can't keep in EARS form becomes a question (AI-818). **Bug**, at least one stating the expected behaviour; **chore**, a "done when" checklist, any wording; **spike**, what its findings answer.
 - Size S/M/L with one-line justification (`sizeReason`) (rubric in `docs/agent/size-rubric.md`).
 - Dependencies declared (ticket "blocked by" links).
 - **No open questions** and no held gaps (§4.3). Assumptions listed.
