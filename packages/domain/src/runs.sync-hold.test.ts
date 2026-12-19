@@ -114,4 +114,17 @@ describe("RunService.startSync and merge_hold (AI-891)", () => {
     });
     expect(failed).toHaveBeenCalledWith(expect.objectContaining({ id: run.id, step: "sync" }));
   });
+
+  it("GivenACallerWhoCantStartTasks_WhenItAsksForAPlatformFix_ThenItIsRefusedAndNothingIsFiled (AI-952)", async () => {
+    const requested = vi.fn(async () => "AI-900");
+    service.setPlatformFixer({ failed: async () => null, closed: async () => {}, requested });
+    const t = await flaggedTicket("fix_cap", "Fix tasks are used up for PR #7.");
+    await expect(service.requestPlatformFix(projectId, t.id, "agent")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(requested).not.toHaveBeenCalled();
+    await expect(service.requestPlatformFix(projectId, t.id, "andy")).resolves.toEqual({
+      fix: "AI-900",
+    });
+  });
 });

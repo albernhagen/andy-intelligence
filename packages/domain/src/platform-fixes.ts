@@ -269,7 +269,9 @@ export class PlatformFixes implements PlatformFixer {
     // the executor's own words filed (security review on PR 700).
     const open = mine.find(
       (t) =>
+        // Never the failed ticket itself, nor a fix already waiting on it (a cycle never starts).
         t.id !== failed.id &&
+        !t.blockedBy.includes(failed.key) &&
         !t.archived &&
         !CLOSED.has(t.stage) &&
         hasLine(t.body, signatureLine(signature)) &&
@@ -479,11 +481,14 @@ export class PlatformFixes implements PlatformFixer {
 
   /** Restarts one waiting ticket's build, when its last build failed for the platform. */
   private async restart(t: Ticket, fixKey: string): Promise<void> {
-    // Newest first: the ticket's last task. AI-952: an update from main or a fix task runs again
-    // on its own trigger; a refine or a build starts again here.
-    const last = (await this.runStore.listForTicket(t.projectId, t.id))[0];
+    // Newest first: the ticket's last task the platform failed, so a later run of another step
+    // doesn't hide it. AI-952: an update from main or a fix task runs again on its own trigger; a
+    // refine or a build starts again here.
+    const last = (await this.runStore.listForTicket(t.projectId, t.id)).find(
+      (r) =>
+        AUTO_FIX_STEPS.has(r.step) && (r.failure?.platform === true || groupableBlocker(r.failure)),
+    );
     if (!last || !RESTARTABLE.has(last.step)) return;
-    if (!last.failure?.platform && !groupableBlocker(last.failure)) return;
     if ((await this.runs.activeForTicket(t.projectId, t.id)).length > 0) return;
     try {
       await this.runs.start(t.projectId, t.id, last.step);

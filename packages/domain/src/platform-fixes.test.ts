@@ -555,6 +555,42 @@ describe("PlatformFixes", () => {
       expect((await reload(first!)).blockedBy).toEqual([key]);
     });
 
+    it("GivenTwoFixesWithOneSignature_WhenAndyAsksOnEach_ThenTheyNeverWaitOnEachOther", async () => {
+      // A is filed for CAP_LINE, B for "other line"; then each fails with the other's signature.
+      const other = { cause: "sandbox_blocked" as const, evidence: "other line", platform: true };
+      await fixes.failed(failedRun(medi, failed.id));
+      const t2 = await tracker.createTicket(medi, { type: "chore", title: "Other" }, "system");
+      await fixes.failed(failedRun(medi, t2.id, { id: "run-2", failure: other }));
+      const [a, b] = await fixTickets();
+      await flag(a!, failedRun(ai, a!.id, { id: "run-a", failure: other }));
+      await flag(b!, failedRun(ai, b!.id, { id: "run-b" }));
+      const forA = await fixes.requested(ai, a!.id);
+      const forB = await fixes.requested(ai, b!.id);
+      // A waits on B's reuse at most; B never waits on A, which already waits on it.
+      expect(forA).toBe(b!.key);
+      expect(forB).not.toBe(a!.key);
+      expect((await reload(b!)).blockedBy).not.toContain(a!.key);
+    });
+
+    it("GivenALaterRunOfAnotherStep_WhenTheFixIsDone_ThenThePlatformFailedBuildStillRestarts", async () => {
+      await fixes.failed(failedRun(medi, failed.id));
+      history = [
+        failedRun(medi, failed.id, { id: "run-v", step: "verify", failure: null }),
+        failedRun(medi, failed.id),
+      ];
+      start.mockClear();
+      const fix = (await fixTickets())[0]!;
+      await fixes.closed(
+        await tracker.updateTicket(
+          ai,
+          fix.id,
+          { fields: {}, stage: { to: "done", forced: true, reason: null } },
+          "system",
+        ),
+      );
+      expect(start).toHaveBeenCalledWith(medi, failed.id, "build");
+    });
+
     it("GivenATicketNotFlaggedForThePlatform_WhenAndyAsks_ThenItIsRefused", async () => {
       await flag(failed, failedRun(medi, failed.id, { failure: null }));
       await expect(fixes.requested(medi, failed.id)).rejects.toMatchObject({
