@@ -42,8 +42,9 @@ import { RunTicketChecks } from "./ticket-checks";
 export abstract class RunStarts extends RunTicketChecks {
   /**
    * Andy's "Have the platform fix it" on a ticket flagged for a platform failure (AI-952): files
-   * or reuses its platform fix and starts that fix's build. Owner-only on the ticket's project and
-   * the platform's. The fix ticket's key.
+   * or reuses its platform fix and starts that fix's build. Checks `start_run` on the ticket's
+   * project only; the fix is filed in the platform's project as `system` (one owner today). The
+   * fix ticket's key.
    */
   async requestPlatformFix(
     projectId: string,
