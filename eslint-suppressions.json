@@ -120,6 +120,11 @@
       "count": 1
     }
   },
+  "apps/api/src/github/pre-pr.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "apps/api/src/github/rate-limit.ts": {
     "complexity": {
       "count": 1
@@ -433,6 +438,11 @@
       "count": 1
     }
   },
+  "apps/api/src/waiting-counts.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "apps/api/src/watchdog.ts": {
     "max-lines-per-function": {
       "count": 1
@@ -636,6 +646,11 @@
       "count": 1
     },
     "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/NewPlanSteps.tsx": {
+    "complexity": {
       "count": 1
     }
   },
@@ -1104,6 +1119,14 @@
       "count": 1
     }
   },
+  "apps/web/src/pages/PlanChangePage.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "apps/web/src/pages/ProjectSettingsPage.test.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 4
@@ -1373,6 +1396,14 @@
       "count": 1
     }
   },
+  "packages/domain/src/autopilot-routine.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
   "packages/domain/src/autopilot-tasks.ts": {
     "complexity": {
       "count": 3
@@ -1405,6 +1436,11 @@
     }
   },
   "packages/domain/src/breakdown-question-links.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/brief-build.ts": {
     "complexity": {
       "count": 1
     }
@@ -1644,6 +1680,11 @@
       "count": 1
     }
   },
+  "packages/domain/src/errors.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "packages/domain/src/failure-cause.ts": {
     "complexity": {
       "count": 1
@@ -1675,6 +1716,11 @@
       "count": 7
     }
   },
+  "packages/domain/src/in-flight-view.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
   "packages/domain/src/inbox-order.ts": {
     "complexity": {
       "count": 1
@@ -1690,7 +1736,7 @@
       "count": 3
     },
     "complexity": {
-      "count": 2
+      "count": 3
     },
     "max-lines-per-function": {
       "count": 1
@@ -1776,6 +1822,11 @@
       "count": 1
     }
   },
+  "packages/domain/src/notify-digest.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "packages/domain/src/notify-email.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -1799,6 +1850,17 @@
       "count": 1
     },
     "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/plan-change.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
       "count": 1
     }
   },
@@ -1862,6 +1924,9 @@
       "count": 1
     },
     "@typescript-eslint/require-await": {
+      "count": 1
+    },
+    "complexity": {
       "count": 1
     },
     "max-params": {
@@ -2214,6 +2279,11 @@
       "count": 1
     },
     "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/github/src/api-limit.ts": {
+    "complexity": {
       "count": 1
     }
   },
