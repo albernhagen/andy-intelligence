@@ -67,6 +67,10 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "POST /api/config-changes/:changeId/reject": "Check the change's project.",
   "POST /api/config-changes/:changeId/scope":
     "Check the change's project (AI-567); a platform route files into project AI as the owner.",
+  "POST /api/needs-you/do-all/preview":
+    "Do all's rows (AI-925): a body `projectId` is checked; without one every project's group, each project owner only (`requireCan` per project, enforced).",
+  "POST /api/needs-you/do-all/run":
+    "Runs Do all (AI-925): a body `projectId` is checked; owner only, per project and per row (`requireCan`, enforced).",
   "POST /api/github/connect": "GitHub App setup: owner only.",
   "POST /api/notify/email/test":
     "Needs-you email test send: owner only (`send_test_email`, enforced).",
@@ -98,6 +102,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
  */
 export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   accept_config_change: "Check the change's project.",
+  act_on_group:
+    "Do all (AI-925): with `project` checked; without, every project's group, owner only per project and per row (`requireCan`, enforced).",
   answer_question: "Check the question's ticket's project.",
   clear_quota_idle: "Subscription quota: owner only.",
   create_project: "Creates a project: owner only (`register_project`, enforced); no project yet.",

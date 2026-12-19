@@ -34,6 +34,7 @@ export interface ParityEntry {
 
 const P = "/api/projects/:projectId";
 const T = `${P}/tickets/:ticketId`;
+const DO_ALL = ["POST /api/needs-you/do-all/preview", "POST /api/needs-you/do-all/run"];
 
 export const PARITY: readonly ParityEntry[] = [
   {
@@ -48,9 +49,10 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["run_auto_plan"],
   },
   {
-    action: "See what Autopilot did on a project, and undo one of its actions (AI-717)",
-    routes: [`GET ${P}/autopilot`, `POST ${P}/autopilot/actions/:actionId/undo`],
-    tools: ["list_autopilot_actions", "undo_autopilot_action"],
+    action:
+      "See what Autopilot did on a project, undo one of its actions (AI-717), and run Do all on a routine Needs-you group through its rules (AI-925)",
+    routes: [`GET ${P}/autopilot`, `POST ${P}/autopilot/actions/:actionId/undo`, ...DO_ALL],
+    tools: ["list_autopilot_actions", "undo_autopilot_action", "act_on_group"],
   },
   {
     action: "Start a security bump for an alert group by hand (AI-518)",

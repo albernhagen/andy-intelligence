@@ -15,6 +15,7 @@ export { apiRoutes as configProposals } from "./config-proposals";
 export { apiRoutes as dashboard } from "./dashboard";
 export { apiRoutes as dependencyBumps } from "./dependency-bumps";
 export { apiRoutes as digest } from "./digest";
+export { apiRoutes as doAll } from "./do-all";
 export { apiRoutes as dora } from "./dora";
 export { apiRoutes as epicBreakdown } from "./epic-breakdown";
 export { apiRoutes as epics } from "./epics";

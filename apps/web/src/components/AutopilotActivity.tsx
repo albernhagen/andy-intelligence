@@ -96,7 +96,8 @@ export function AutopilotActivity({ projectId }: { projectId: string }) {
                   )}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {dateTime(a.at)} · {a.reason}
+                  {dateTime(a.at)}
+                  {a.askedBy && " · asked by you with Do all"} · {a.reason}
                 </p>
               </div>
               {a.undoneAt ? (
