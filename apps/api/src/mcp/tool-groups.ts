@@ -12,6 +12,7 @@ export { registerConfigLogTools as configLog } from "./tools-config-log";
 export { registerCoreTools as core } from "./tools-core";
 export { registerDashboardTools as dashboard } from "./tools-dashboard";
 export { registerDigestTools as digest } from "./tools-digest";
+export { registerDoAllTools as doAll } from "./tools-do-all";
 export { registerEpicBreakdownTools as epicBreakdown } from "./tools-epic-breakdown";
 export { registerHistoryTools as history } from "./tools-history";
 export { registerIdeateTools as ideate } from "./tools-ideate";

@@ -26,6 +26,7 @@ import {
   AutopilotInterviews,
   AutopilotTasks,
   AutopilotRoutine,
+  NeedsYouBatch,
   isRoutineKind,
   ConfigRevert,
   DigestReader,
@@ -1367,6 +1368,16 @@ export function createServices(raw: AppDeps): Services {
     taskEvals,
     configProposals,
     autopilot,
+    // AI-925 (ADR-0317): Do all on routine Needs-you groups, through Autopilot's own rules.
+    doAll: autopilot
+      ? new NeedsYouBatch(
+          deps.tracker,
+          autopilotLog,
+          configProposals,
+          { routine: autopilotRoutine, tasks: autopilotTasks, autopilot },
+          now,
+        )
+      : null,
     autopilotTasks,
     autopilotDrafts,
     autopilotInterviews,

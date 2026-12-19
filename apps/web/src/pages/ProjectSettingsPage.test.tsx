@@ -215,6 +215,7 @@ describe("project settings page", () => {
             undoneAt: null,
             undoneBy: null,
             runId: "r2",
+            askedBy: "user:u1",
           },
         ],
       },
@@ -224,6 +225,8 @@ describe("project settings page", () => {
     const automation = await open(h, "Automation");
     const row = await automation.findByRole("listitem", { name: "Autopilot action a2" });
     expect(row.textContent).toContain("Started a failed task again: AI-712: Fix main");
+    // AI-925: an action Andy asked for with Do all says so.
+    expect(row.textContent).toContain("asked by you with Do all");
     expect(
       within(row)
         .getByRole("link", { name: /AI-712/ })

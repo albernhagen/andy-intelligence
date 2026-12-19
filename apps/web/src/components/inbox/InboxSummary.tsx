@@ -1,4 +1,10 @@
-import type { NeedsYouSummary, NeedsYouSummaryLine } from "@andy/domain";
+import type { DoAllCluster } from "@andy/contracts";
+import {
+  DO_ALL_LABELS,
+  hasDoAll,
+  type NeedsYouSummary,
+  type NeedsYouSummaryLine,
+} from "@andy/domain";
 import { scrollIntoViewGently } from "@/lib/motion";
 
 /** A group section's element id in the inbox list, where a summary line jumps (AI-923). */
@@ -8,14 +14,17 @@ export const groupSectionId = (group: NeedsYouSummaryLine["group"]) => `needs-yo
  * The inbox's summary (AI-923): what needs Andy's judgement and what is routine, one line each,
  * every part a link to its group in the list. The daily email and MCP `list_needs_me` open with
  * the same summary (`summaryIn`). Nothing waiting: nothing shown. `linked` false (the phone
- * queue, which has no group sections to jump to): the parts are plain text.
+ * queue, which has no group sections to jump to): the parts are plain text. With `onDoAll`, a
+ * routine cluster one action settles gets a Do all button (AI-925) that opens its row list.
  */
 export function InboxSummary({
   summary,
   linked = true,
+  onDoAll,
 }: {
   summary: NeedsYouSummary;
   linked?: boolean;
+  onDoAll?: (cluster: DoAllCluster) => void;
 }) {
   if (summary.judgement + summary.routine === 0) return null;
   const part = (kind: NeedsYouSummaryLine["kind"], title: string, n: number) => {
@@ -45,6 +54,9 @@ export function InboxSummary({
                 {l.text}
               </a>
             )}
+            {onDoAll && l.kind === "routine" && hasDoAll(l.id) && (
+              <DoAllButton cluster={l.id} text={l.text} onDoAll={onDoAll} />
+            )}
           </span>
         ))}
       </p>
@@ -55,5 +67,26 @@ export function InboxSummary({
       {part("judgement", "Needs your judgement", summary.judgement)}
       {part("routine", "Routine", summary.routine)}
     </section>
+  );
+}
+
+function DoAllButton({
+  cluster,
+  text,
+  onDoAll,
+}: {
+  cluster: DoAllCluster;
+  text: string;
+  onDoAll: (cluster: DoAllCluster) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`Do all: ${DO_ALL_LABELS[cluster]} for ${text}`}
+      className="ml-1.5 rounded-md border border-border bg-background px-1.5 py-0.5 text-xs font-medium text-foreground hover:bg-muted max-sm:min-h-11 max-sm:px-3"
+      onClick={() => onDoAll(cluster)}
+    >
+      Do all
+    </button>
   );
 }

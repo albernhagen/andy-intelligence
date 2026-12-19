@@ -88,6 +88,10 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Autopilot already refined it once for what the Ready checklist misses, and it is still not ready: refine it with Claude.",
   answers_pending:
     "You answered some of its questions and the draft hasn't been redrafted with them yet: send them, or answer the rest.",
+  acted_already:
+    "Autopilot or Do all already acted on it since it was flagged: its task or move is under way.",
+  paused:
+    "The project is paused, so nothing starts or moves there until you resume it (Settings → Automation).",
   cant_accept:
     "Its draft can't be accepted as it stands (no epics yet, the milestone isn't approved, or a ticket fails its check), so it waits for you.",
 };
@@ -139,10 +143,78 @@ function ownerMerged(file: string): boolean {
 
 const DAY_MS = 86_400_000;
 
-/** Actions in the 24 hours before `now`, undone ones included (they were spent). */
+/**
+ * Autopilot's own actions in the 24 hours before `now`, undone ones included (they were spent).
+ * Andy's Do all (AI-925, `askedBy`) is his choice, capped per click, so it uses none of them.
+ */
 export function actionsInLastDay(state: AutopilotLogState | null, now: Date): number {
   const since = now.getTime() - DAY_MS;
-  return (state?.actions ?? []).filter((a) => Date.parse(a.at) > since).length;
+  return (state?.actions ?? []).filter((a) => !a.askedBy && Date.parse(a.at) > since).length;
+}
+
+/**
+ * The context of a rule when Andy asks with Do all (AI-925): his click is the switch, an earlier
+ * Undo of his doesn't hold him back, and the daily cap is Autopilot's own, not his. Every other
+ * check of the rule holds.
+ */
+export const askedContext = (): AutopilotContext => ({
+  enabled: true,
+  undone: new Set(),
+  lastDay: 0,
+});
+
+/** One row of a Do all (AI-925): the action taken, why the rule left it, or what failed. */
+export type DoAllOutcome =
+  | { outcome: "done"; action: AutopilotAction }
+  | { outcome: "skipped"; why: AutopilotAskReason }
+  | { outcome: "failed"; error: string };
+
+/** The ticket comment an action leaves: whose it was, what it did, where its Undo is. */
+export const actionComment = (action: Pick<AutopilotAction, "reason" | "askedBy">): string =>
+  `${action.askedBy ? "Do all in Needs-you, by Autopilot's rule" : "Autopilot"}: ${action.reason} Undo it in Settings → Automation.`;
+
+/** The `askedBy` field of an action Andy asked for; nothing for Autopilot's own. */
+export const askedField = (asked: EventActor | null) => (asked ? { askedBy: asked } : {});
+
+/** Kinds whose entries the rules remember for good: once per ticket, never again. */
+const REMEMBERED: ReadonlySet<AutopilotActionKind> = new Set([
+  "refine_again",
+  "send_back_no_change",
+]);
+
+/**
+ * The log with `action` added, at most `AUTOPILOT_LOG_MAX` (ADR-0028). Past the cap the oldest
+ * entry the rules don't need goes first; an undone action or a once-per-ticket kind goes only
+ * when nothing else is left, so a busy day of Do all (AI-925) can't make Autopilot forget Andy's
+ * Undo or refine a ticket twice.
+ */
+export function withAction(
+  actions: readonly AutopilotAction[],
+  action: AutopilotAction,
+): AutopilotAction[] {
+  const next = [...actions, action];
+  while (next.length > AUTOPILOT_LOG_MAX) {
+    const i = next.findIndex((a) => a.undoneAt === null && !REMEMBERED.has(a.kind));
+    next.splice(i === -1 || i === next.length - 1 ? 0 : i, 1);
+  }
+  return next;
+}
+
+/**
+ * Whether any action on the subject was taken at or after `since` (its flag or failure). With
+ * `live`, an undone one doesn't count (AI-925): its Undo put the flag back as it was, so Andy's
+ * Do all may act on it again.
+ */
+export function actedSince(
+  state: AutopilotLogState,
+  subjectId: string,
+  since: number,
+  live = false,
+): boolean {
+  return state.actions.some(
+    (a) =>
+      a.subject.id === subjectId && Date.parse(a.at) >= since && !(live && a.undoneAt !== null),
+  );
 }
 
 /** Subject ids Andy undid an action on. */
@@ -153,7 +225,7 @@ export function undoneSubjects(state: AutopilotLogState | null): Set<string> {
 }
 
 /** The one-line title of a proposal, from its stored rule's first line. */
-function proposalTitle(change: ConfigChange): string {
+export function proposalTitle(change: ConfigChange): string {
   const diff = ConfigProposalDiff.safeParse(change.diff);
   const first = diff.success ? diff.data.proposedText.split("\n")[0] : "";
   const title = (first ?? "").replace(/^#+\s*/, "").trim() || `Config proposal ${change.id}`;
@@ -192,8 +264,8 @@ export class Autopilot {
       const taken: AutopilotAction[] = [];
       for (const change of pending) {
         if (taken.length >= AUTOPILOT_LIMITS.perPass) break;
-        const action = await this.decideOne(projectId, change);
-        if (action) taken.push(action);
+        const result = await this.decideOne(projectId, change, null);
+        if (result.outcome === "done") taken.push(result.action);
       }
       return taken;
     } catch (err) {
@@ -202,38 +274,62 @@ export class Autopilot {
     }
   }
 
+  /**
+   * Andy's Do all on one pending proposal (AI-925): decided by the same rule, as Autopilot,
+   * logged as asked by him with its Undo. Never throws.
+   */
+  async decideNow(projectId: string, changeId: string, asked: EventActor): Promise<DoAllOutcome> {
+    try {
+      const change = (await this.proposals.listPending(projectId)).find((c) => c.id === changeId);
+      if (!change) return { outcome: "skipped", why: "acted_already" };
+      return await this.decideOne(projectId, change, asked);
+    } catch (err) {
+      return { outcome: "failed", error: String(err) };
+    }
+  }
+
   private async decideOne(
     projectId: string,
     change: ConfigChange,
-  ): Promise<AutopilotAction | null> {
+    asked: EventActor | null,
+  ): Promise<DoAllOutcome> {
     const at = this.now();
     const id = this.newId();
     // Choose and take the slot in one atomic step, from the log as stored now.
-    const reserved = await this.store.update(projectId, (state) => {
-      const current = state ?? { actions: [] };
-      const choice = configChangeChoice(change, {
-        enabled: true,
-        undone: undoneSubjects(current),
-        lastDay: actionsInLastDay(current, at),
-      });
-      if (!choice.act) return { state: current, result: null };
-      const action = AutopilotAction.parse({
-        id,
-        projectId,
-        kind: choice.kind,
-        subject: { type: "config_change", id: change.id, title: proposalTitle(change) },
-        reason: choice.reason,
-        at: at.toISOString(),
-        pullRequest: null,
-        undoneAt: null,
-        undoneBy: null,
-      });
-      return {
-        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
-        result: action,
-      };
-    });
-    if (!reserved) return null;
+    const reserved = await this.store.update<AutopilotAction | AutopilotAskReason>(
+      projectId,
+      (state) => {
+        const current = state ?? { actions: [] };
+        const choice = configChangeChoice(
+          change,
+          asked
+            ? askedContext()
+            : {
+                enabled: true,
+                undone: undoneSubjects(current),
+                lastDay: actionsInLastDay(current, at),
+              },
+        );
+        if (!choice.act) return { state: current, result: choice.why };
+        const action = AutopilotAction.parse({
+          id,
+          projectId,
+          kind: choice.kind,
+          subject: { type: "config_change", id: change.id, title: proposalTitle(change) },
+          reason: choice.reason,
+          at: at.toISOString(),
+          pullRequest: null,
+          undoneAt: null,
+          undoneBy: null,
+          ...askedField(asked),
+        });
+        return {
+          state: { actions: withAction(current.actions, action) },
+          result: action,
+        };
+      },
+    );
+    if (typeof reserved === "string") return { outcome: "skipped", why: reserved };
     const decision = reserved.kind === "accept_config_change" ? "accepted" : "rejected";
     let pullRequest: AutopilotAction["pullRequest"];
     try {
@@ -252,7 +348,7 @@ export class Autopilot {
         change: change.id,
         error: String(err),
       });
-      return null;
+      return { outcome: "failed", error: String(err) };
     }
     // Decided: the action stays in the log whatever happens next, so it can be undone.
     const done = { ...reserved, pullRequest };
@@ -274,8 +370,9 @@ export class Autopilot {
       change: change.id,
       decision,
       pullRequest: pullRequest?.number ?? null,
+      askedBy: asked,
     });
-    return done;
+    return { outcome: "done", action: done };
   }
 
   private async replace(projectId: string, action: AutopilotAction): Promise<void> {
