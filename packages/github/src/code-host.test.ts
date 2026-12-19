@@ -401,11 +401,18 @@ describe("GitHubCodeHost", () => {
       const full = Array.from({ length: 100 }, (_, i) => ({
         filename: `f${i}`,
         previous_filename: i === 0 ? "old" : undefined,
+        additions: 7,
+        deletions: 2,
       }));
       const fetch = fakeGitHub({ ...installed, [`GET ${R}/pulls/5/files`]: () => json(200, full) });
       const files = await host(fetch).listChangedFiles("albernhagen/andy-intelligence", 5);
       expect(files.complete).toBe(false);
-      expect(files.items[0]).toEqual({ path: "f0", previousPath: "old" });
+      expect(files.items[0]).toEqual({
+        path: "f0",
+        previousPath: "old",
+        additions: 7,
+        deletions: 2,
+      });
       expect(files.items).toHaveLength(300);
     });
 

@@ -555,7 +555,12 @@ export class GitHubCodeHost implements CodeHost {
       );
       items.push(
         ...res.data.map((f) =>
-          ChangedFile.parse({ path: f.filename, previousPath: f.previous_filename ?? null }),
+          ChangedFile.parse({
+            path: f.filename,
+            previousPath: f.previous_filename ?? null,
+            additions: f.additions,
+            deletions: f.deletions,
+          }),
         ),
       );
       if (res.data.length < PER_PAGE) return { items, complete: true };
