@@ -29,8 +29,8 @@ import { storedChatTurn } from "./stored-chat";
  * Ask for changes (AI-742, ADR-0318): the one chat box on the Product and Architecture pages.
  * One ask from Andy, one streamed turn through the chat gateway (step `chat`, the model from
  * routing), then the conversation is stored on the project and each proposed section is stored
- * as an edit (source `chat`) through the section edit service, as a typed edit is. It never
- * writes the repo or tickets itself. Owner only, as section edits are.
+ * as an edit (source `chat`) through the section edit service, as a typed edit is (with a docs PR
+ * open, that commits it to the PR branch). It never writes tickets. Owner only, as section edits are.
  *
  * Caps (ADR-0028): `SECTION_CHAT_LIMITS` per conversation (messages, characters, spend), the
  * gateway's per turn and one turn in flight per project. The turn itself is `storedChatTurn`.
@@ -40,6 +40,8 @@ const OFF_NO_GATEWAY = "chat needs the spend ledger and a chat model";
 const L = SECTION_CHAT_LIMITS;
 
 export class SectionChatService {
+  private readonly queues = new Map<string, Promise<void>>();
+
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject" | "updateProject">,
     private readonly sections: Pick<SectionService, "read">,
@@ -147,12 +149,17 @@ export class SectionChatService {
           "the section was edited since: discard it on the section instead",
         );
       }
-      if (current) {
-        if (proposal.replaced !== null) {
-          await this.edits.edit(projectId, proposal.sectionId, proposal.replaced, actor, "owner");
-        } else {
-          await this.edits.discard(projectId, proposal.sectionId, actor);
-        }
+      if (!current) {
+        throw new DomainError(
+          "not_acceptable",
+          "the section has no stored edit now: it was sent in a docs PR or removed",
+        );
+      }
+      if (proposal.replaced !== null) {
+        const source = proposal.replacedSource ?? "owner";
+        await this.edits.edit(projectId, proposal.sectionId, proposal.replaced, actor, source);
+      } else {
+        await this.edits.discard(projectId, proposal.sectionId, actor);
       }
     }
     const status = action === "keep" ? ("kept" as const) : ("discarded" as const);
@@ -162,14 +169,29 @@ export class SectionChatService {
 
   /** Starts the chat over: the conversation and its proposals go; stored edits stay. */
   async clear(projectId: string, actor: EventActor): Promise<void> {
-    const project = await this.ownProject(projectId, actor);
-    if (project.sectionChat || project.sectionChatProposals.length > 0) {
-      await this.tracker.updateProject(projectId, { sectionChat: null, sectionChatProposals: [] });
-    }
+    requireCan(actor, "edit_sections", projectId);
+    await this.serial(projectId, async () => {
+      const project = await this.ownProject(projectId, actor);
+      if (project.sectionChat || project.sectionChatProposals.length > 0) {
+        await this.tracker.updateProject(projectId, {
+          sectionChat: null,
+          sectionChatProposals: [],
+        });
+      }
+    });
   }
 
   /** Writes the conversation and the new proposals while the stored `rev` is `expectedRev`. */
   private async record(
+    projectId: string,
+    expectedRev: string | null,
+    chat: SectionChatView["chat"],
+    output: { output: SectionChatEditsInput; runId: string } | null,
+  ): Promise<{ stored: boolean; value: SectionChatProposal[] }> {
+    return this.serial(projectId, () => this.recordNow(projectId, expectedRev, chat, output));
+  }
+
+  private async recordNow(
     projectId: string,
     expectedRev: string | null,
     chat: SectionChatView["chat"],
@@ -214,7 +236,9 @@ export class SectionChatService {
     added: SectionChatProposal[],
   ): Promise<SectionChatProposal[]> {
     if (added.length === 0) return (await this.ownProject(projectId, actor)).sectionChatProposals;
-    const updates: Array<Pick<SectionChatProposal, "id" | "status" | "problem" | "replaced">> = [];
+    const updates: Array<
+      Pick<SectionChatProposal, "id" | "status" | "problem" | "replaced" | "replacedSource">
+    > = [];
     for (const p of added) {
       const before = (await this.ownProject(projectId, actor)).pendingSectionChanges.find(
         (c) => c.sectionId === p.sectionId,
@@ -226,6 +250,7 @@ export class SectionChatService {
           status: "proposed",
           problem: null,
           replaced: before ? before.markdown : null,
+          replacedSource: before ? before.source : null,
         });
       } catch (err) {
         const known = err instanceof DomainError || err instanceof WorkTrackerError;
@@ -234,6 +259,7 @@ export class SectionChatService {
           status: "failed",
           problem: (known ? err.message : "couldn't store this edit").slice(0, 500),
           replaced: null,
+          replacedSource: null,
         });
       }
     }
@@ -243,18 +269,39 @@ export class SectionChatService {
   private async setStatus(
     projectId: string,
     updates: Array<
-      Pick<SectionChatProposal, "id" | "status" | "problem"> & { replaced?: string | null }
+      Pick<SectionChatProposal, "id" | "status" | "problem"> &
+        Partial<Pick<SectionChatProposal, "replaced" | "replacedSource">>
     >,
   ): Promise<SectionChatProposal[]> {
-    const project = await this.tracker.getProject(projectId);
-    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
-    const byId = new Map(updates.map((u) => [u.id, u]));
-    const proposals = project.sectionChatProposals.map((p) => {
-      const u = byId.get(p.id);
-      return u ? { ...p, ...u } : p;
+    return this.serial(projectId, async () => {
+      const project = await this.tracker.getProject(projectId);
+      if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+      const byId = new Map(updates.map((u) => [u.id, u]));
+      const proposals = project.sectionChatProposals.map((p) => {
+        const u = byId.get(p.id);
+        return u ? { ...p, ...u } : p;
+      });
+      await this.tracker.updateProject(projectId, { sectionChatProposals: proposals });
+      return proposals;
     });
-    await this.tracker.updateProject(projectId, { sectionChatProposals: proposals });
-    return proposals;
+  }
+
+  /**
+   * Runs one read-modify-write of the project's chat and proposal list at a time per project, so
+   * a Keep in one tab and a turn's write in another can't overwrite each other's change.
+   */
+  private serial<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    const prior = this.queues.get(projectId) ?? Promise.resolve();
+    const run = prior.then(work, work);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.queues.set(projectId, tail);
+    void tail.then(() => {
+      if (this.queues.get(projectId) === tail) this.queues.delete(projectId);
+    });
+    return run;
   }
 
   private async ownProject(projectId: string, actor: EventActor) {

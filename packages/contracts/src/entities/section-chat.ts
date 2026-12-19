@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BriefChat, BriefChatStatus } from "./brief-chat";
 import { Timestamp } from "./common";
-import { SECTION_EDIT_MAX_CHARS, SectionId } from "./sections";
+import { SECTION_EDIT_MAX_CHARS, SectionChangeSource, SectionId } from "./sections";
 
 /**
  * Ask for changes (AI-742, ADR-0318): the one chat box, in the bar of the Product and
@@ -63,6 +63,8 @@ export const SectionChatProposal = z.object({
   markdown: z.string().max(SECTION_EDIT_MAX_CHARS),
   /** The section's edit this replaced (restored on Discard); null when there was none. */
   replaced: z.string().max(SECTION_EDIT_MAX_CHARS).nullable(),
+  /** Who wrote the replaced edit, so Discard restores it with its own source; absent on old rows. */
+  replacedSource: SectionChangeSource.nullable().optional(),
   status: z.enum(["proposed", "kept", "discarded", "failed"]),
   problem: z.string().max(500).nullable(),
   runId: z.string().min(1),

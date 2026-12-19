@@ -22,7 +22,7 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 
 - **Entry points:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/ask`, `POST /api/projects/:id/ask/proposals/:proposalId`; MCP `ask_for_changes`, `ask_for_changes_settle`, `ask_for_changes_reset`. Owner only (`edit_sections`). Ask ≤ 8,000 characters.
 - **Input to the model:** both pages' section text, escaped, as untrusted data. No hosts: no fetching.
-- **Output tool:** `propose_edits` is never run; its input is checked and stored only for editable sections, each through the section edit service (source `chat`). Risk: [R-AI-742](risks/R-AI-742.md).
+- **Output tool:** `propose_edits` is never run; its input is checked and stored only for editable sections, each through the section edit service (source `chat`); with a docs PR open, that commits it to the PR branch at once. Proposal-list writes run one at a time per project. Risk: [R-AI-742](risks/R-AI-742.md).
 - **Stored:** the conversation and up to 40 proposals on the project, capped (20 asks, 200,000 characters, $5).
 
 ## Brief chat (AI-421)

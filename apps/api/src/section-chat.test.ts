@@ -143,8 +143,82 @@ describe("ask for changes", () => {
       body: JSON.stringify({ action: "discard" }),
     });
     expect((await s.tracker.getProject("web"))!.pendingSectionChanges).toEqual([
-      expect.objectContaining({ sectionId: "product.users", markdown: "Typed by Andy." }),
+      expect.objectContaining({
+        sectionId: "product.users",
+        markdown: "Typed by Andy.",
+        source: "owner",
+      }),
     ]);
+  });
+
+  it("GivenAnEarlierChatEdit_WhenTheLaterProposalIsDiscarded_ThenTheEarlierOneKeepsSourceChat", async () => {
+    const s = await setup();
+    await events(await s.send("rewrite Users"));
+    s.model.answer = {
+      chunks: ["Shorter."],
+      usage,
+      toolInput: { edits: [{ sectionId: "product.users", markdown: "Shorter." }] },
+    };
+    const done = (await events(await s.send("shorter"))).at(-1)!;
+    if (done.type !== "result" || done.result.kind !== "done") throw new Error("no result");
+    const second = done.result.proposals.at(-1)!;
+    expect(second).toMatchObject({ replaced: USERS, replacedSource: "chat" });
+    await s.call(`/api/projects/web/ask/proposals/${second.id}`, {
+      method: "POST",
+      body: JSON.stringify({ action: "discard" }),
+    });
+    expect((await s.tracker.getProject("web"))!.pendingSectionChanges).toEqual([
+      expect.objectContaining({ sectionId: "product.users", markdown: USERS, source: "chat" }),
+    ]);
+  });
+
+  it("GivenTheEditWasSentOrRemoved_WhenTheOwnerDiscardsTheProposal_ThenItIsRefusedAndStaysOpen", async () => {
+    const s = await setup();
+    await events(await s.send("rewrite Users"));
+    const id = (await json(await s.call("/api/projects/web/ask"))).proposals[0].id;
+    // As when its docs PR merged and reconcile cleared it, or Andy discarded it on the section.
+    await s.tracker.updateProject("web", { pendingSectionChanges: [] });
+    const res = await s.call(`/api/projects/web/ask/proposals/${id}`, {
+      method: "POST",
+      body: JSON.stringify({ action: "discard" }),
+    });
+    expect(res.status).toBe(409);
+    expect((await json(res)).error).toMatch(/no stored edit/);
+    const view = await json(await s.call("/api/projects/web/ask"));
+    expect(view.proposals[0].status).toBe("proposed");
+  });
+
+  it("GivenTwoKeepsAtOnce_WhenBothWrite_ThenNeitherIsLost", async () => {
+    const s = await setup();
+    s.model.answer = {
+      chunks: ["Both."],
+      usage,
+      toolInput: {
+        edits: [
+          { sectionId: "product.users", markdown: USERS },
+          { sectionId: "product.goals", markdown: "No double bookings." },
+        ],
+      },
+    };
+    s.host.files.set("docs/product/goals.md", "Old.\n");
+    await events(await s.send("rewrite Users and Goals"));
+    const view = await json(await s.call("/api/projects/web/ask"));
+    expect(view.proposals).toHaveLength(2);
+    // The tracker yields between its read and its write, so unserialised writes would interleave.
+    const keep = (id: string) =>
+      s.call(`/api/projects/web/ask/proposals/${id}`, {
+        method: "POST",
+        body: JSON.stringify({ action: "keep" }),
+      });
+    const get = s.tracker.getProject.bind(s.tracker);
+    vi.spyOn(s.tracker, "getProject").mockImplementation(async (id) => {
+      const project = await get(id);
+      await new Promise((r) => setTimeout(r, 5));
+      return project;
+    });
+    await Promise.all(view.proposals.map((p: { id: string }) => keep(p.id)));
+    const after = (await s.tracker.getProject("web"))!.sectionChatProposals;
+    expect(after.map((p) => p.status)).toEqual(["kept", "kept"]);
   });
 
   it.each([

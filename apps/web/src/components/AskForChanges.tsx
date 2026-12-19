@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { SECTION_CHAT_LIMITS, type SectionChatProposal } from "@andy/contracts";
+import {
+  SECTION_CHAT_LIMITS,
+  type BriefChatMessage,
+  type BriefChatStatus,
+  type SectionChatProposal,
+} from "@andy/contracts";
 import { SECTIONS } from "@andy/domain";
 import { Markdown } from "@/components/Markdown";
 import { QueryError } from "@/components/Status";
@@ -22,11 +27,8 @@ export function AskForChanges({ projectId }: { projectId: string }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const messages = view.data?.chat?.messages ?? [];
   const proposals = view.data?.proposals ?? [];
-  const status = view.data?.status;
-  const off = status && !status.on ? status.reason : null;
+  const off = offReason(view.data?.status);
   const canSend = text.trim() !== "" && !ask.sending && !off;
-  const failed = ask.result && ask.result.kind !== "done" ? ask.result.reason : null;
-  const problem = ask.result?.kind === "done" ? ask.result.problem : null;
   const started = messages.length > 0 || proposals.length > 0;
 
   const send = async () => {
@@ -46,55 +48,25 @@ export function AskForChanges({ projectId }: { projectId: string }) {
       className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 mt-6 space-y-2 border-t border-border bg-background py-2 sm:bottom-0"
     >
       {started && (
-        <div className="max-h-[50vh] space-y-2 overflow-y-auto text-sm" aria-live="polite">
-          {messages.map((m, i) =>
-            m.role === "user" ? (
-              <p key={i} className="font-medium">
-                {m.text}
-              </p>
-            ) : (
-              <div key={i} className="text-muted-foreground">
-                <Markdown>{m.text}</Markdown>
-              </div>
-            ),
-          )}
-          {proposals.length > 0 && (
-            <ul className="space-y-1" aria-label="Proposed edits">
-              {proposals.map((p) => (
-                <ProposalRow
-                  key={p.id}
-                  projectId={projectId}
-                  proposal={p}
-                  busy={settle.isPending}
-                  onKeep={() => settle.mutate({ id: p.id, action: "keep" })}
-                  onDiscard={() => settle.mutate({ id: p.id, action: "discard" })}
-                  onChange={() => changeIt(p)}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
+        <ChatLog
+          projectId={projectId}
+          messages={messages}
+          proposals={proposals}
+          busy={settle.isPending}
+          onSettle={(id, action) => settle.mutate({ id, action })}
+          onChange={changeIt}
+        />
       )}
-      {ask.streaming && (
-        <div className="text-sm" aria-live="polite">
-          <p className="font-medium">{ask.streaming.message}</p>
-          <p className="text-muted-foreground">{ask.streaming.text || "Writing a reply…"}</p>
-        </div>
-      )}
-      {off && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Chat is off: {off}.
-        </p>
-      )}
-      {failed && (
-        <p role="alert" className="text-sm text-destructive">
-          The reply failed: {failed}. Your ask wasn't stored; send it again.
-        </p>
-      )}
-      {problem && <p className="text-sm text-muted-foreground">No edits stored: {problem}.</p>}
-      {ask.error ? <QueryError error={ask.error} /> : null}
-      {settle.error && <QueryError error={settle.error} />}
-      {view.error && <QueryError error={view.error} what="the chat" />}
+      <Notices
+        streaming={ask.streaming}
+        off={off}
+        result={ask.result}
+        errors={[
+          { error: ask.error },
+          { error: settle.error },
+          { error: view.error, what: "the chat" },
+        ]}
+      />
       <form
         className="flex items-end gap-2"
         onSubmit={(e) => {
@@ -138,6 +110,100 @@ export function AskForChanges({ projectId }: { projectId: string }) {
         </Button>
       </form>
     </div>
+  );
+}
+
+type SendAsk = ReturnType<typeof useSendAsk>;
+
+function offReason(status: BriefChatStatus | undefined): string | null {
+  return status && !status.on ? status.reason : null;
+}
+
+/** The conversation so far and the proposed edits, each with Keep, Change it and Discard. */
+function ChatLog({
+  projectId,
+  messages,
+  proposals,
+  busy,
+  onSettle,
+  onChange,
+}: {
+  projectId: string;
+  messages: BriefChatMessage[];
+  proposals: SectionChatProposal[];
+  busy: boolean;
+  onSettle: (id: string, action: "keep" | "discard") => void;
+  onChange: (p: SectionChatProposal) => void;
+}) {
+  return (
+    <div className="max-h-[50vh] space-y-2 overflow-y-auto text-sm" aria-live="polite">
+      {messages.map((m, i) =>
+        m.role === "user" ? (
+          <p key={i} className="font-medium">
+            {m.text}
+          </p>
+        ) : (
+          <div key={i} className="text-muted-foreground">
+            <Markdown>{m.text}</Markdown>
+          </div>
+        ),
+      )}
+      {proposals.length > 0 && (
+        <ul className="space-y-1" aria-label="Proposed edits">
+          {proposals.map((p) => (
+            <ProposalRow
+              key={p.id}
+              projectId={projectId}
+              proposal={p}
+              busy={busy}
+              onKeep={() => onSettle(p.id, "keep")}
+              onDiscard={() => onSettle(p.id, "discard")}
+              onChange={() => onChange(p)}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** The streaming reply, and why chat is off, a turn failed or stored nothing. */
+function Notices({
+  streaming,
+  off,
+  result,
+  errors,
+}: {
+  streaming: SendAsk["streaming"];
+  off: string | null;
+  result: SendAsk["result"];
+  errors: Array<{ error: unknown; what?: string }>;
+}) {
+  const failed = result && result.kind !== "done" ? result.reason : null;
+  const problem = result?.kind === "done" ? result.problem : null;
+  return (
+    <>
+      {streaming && (
+        <div className="text-sm" aria-live="polite">
+          <p className="font-medium">{streaming.message}</p>
+          <p className="text-muted-foreground">{streaming.text || "Writing a reply…"}</p>
+        </div>
+      )}
+      {off && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Chat is off: {off}.
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="text-sm text-destructive">
+          The reply failed: {failed}. Your ask wasn't stored; send it again.
+        </p>
+      )}
+      {problem && <p className="text-sm text-muted-foreground">No edits stored: {problem}.</p>}
+      {errors.map(({ error, what }, i) =>
+        error ? <QueryError key={i} error={error} {...(what ? { what } : {})} /> : null,
+      )}
+    </>
   );
 }
 
