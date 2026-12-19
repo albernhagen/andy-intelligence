@@ -1,4 +1,5 @@
-import { FUTURE_IDEAS_NOTE, plainAnswer } from "./brief";
+import { FUTURE_IDEAS_MAX_WORDS } from "@andy/contracts";
+import { countWords, FUTURE_IDEAS_NOTE, plainAnswer } from "./brief";
 import { fitted, type Feeder } from "./brief-trim";
 import { headingRange, headingSlug } from "./sections";
 
@@ -22,6 +23,39 @@ function replaceLine(lines: string[], from: number, to: number, prefix: string, 
   return true;
 }
 
+/** The Product page's future ideas as brief items: one per non-empty line, list marks dropped. */
+function futureItems(body: string): string[] {
+  return body
+    .split("\n")
+    .map((l) => l.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim())
+    .filter((l) => l !== "");
+}
+
+/**
+ * The brief's Future ideas section as `renderBrief` writes it (AI-937): the note, then one bullet
+ * per idea, so it reads back as answers; no ideas, no section.
+ */
+function withFutureIdeas(text: string, items: string[]): string {
+  const range = headingRange(text, headingSlug("Future ideas"));
+  const lines = text.split("\n");
+  const kept = range ? [...lines.slice(0, range.heading), ...lines.slice(range.end)] : lines;
+  const base = kept.join("\n").trimEnd();
+  // Bullet marks count as words, as `renderBrief` counts them: cut to the section's cap.
+  let room = FUTURE_IDEAS_MAX_WORDS - countWords(FUTURE_IDEAS_NOTE);
+  const out: string[] = [];
+  for (const item of items) {
+    const words = plainAnswer(item)
+      .split(" ")
+      .slice(0, room - 1);
+    if (words.length === 0 || words[0] === "") break;
+    out.push(`- ${words.join(" ")}`);
+    room -= words.length + 1;
+  }
+  if (out.length === 0) return `${base}\n`;
+  const bullets = out.join("\n");
+  return `${base}\n\n## Future ideas\n\n${FUTURE_IDEAS_NOTE}\n\n${bullets}\n`;
+}
+
 /**
  * The brief with each fed section rewritten from the pending changes; others untouched. A page
  * section that owns one answer of a brief section rewrites only that answer's line, kept on one
@@ -30,8 +64,11 @@ function replaceLine(lines: string[], from: number, to: number, prefix: string, 
 export function buildBrief(base: string, changes: readonly Feeder[]): string {
   let text = base.replace(/\r\n/g, "\n");
   for (const { title, slot, fit: f } of fitted(changes)) {
-    const said = f.body === "" ? "None yet." : f.body;
-    const body = title === "Future ideas" ? `${FUTURE_IDEAS_NOTE}\n\n${said}` : said;
+    if (title === "Future ideas") {
+      text = withFutureIdeas(text, futureItems(f.body));
+      continue;
+    }
+    const body = f.body === "" ? "None yet." : f.body;
     const range = headingRange(text, headingSlug(title));
     if (slot && range) {
       const one = plainAnswer(body);

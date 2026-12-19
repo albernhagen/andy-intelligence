@@ -56,6 +56,26 @@ describe("buildBrief", () => {
     expect(parseBrief(out).answers.futureIdeas?.[0]).toBe("Share runs");
   });
 
+  it("GivenProseFutureIdeas_WhenBuiltAndReadBack_ThenEachLineIsAnIdeaAndItIsExact", () => {
+    const md = renderBrief(answers);
+    if (!md.ok) throw new Error("render");
+    const out = buildBrief(md.markdown, [
+      change("product.future", "# Future ideas\n\nShare runs\n\n* Strava import"),
+    ]);
+    expect(parseBrief(out)).toEqual({
+      answers: { ...answers, futureIdeas: ["Share runs", "Strava import"] },
+      exact: true,
+    });
+  });
+
+  it("GivenAnEmptyFutureIdeasSection_WhenBuilt_ThenTheBriefHasNoFutureIdeasSection", () => {
+    const md = renderBrief({ ...answers, futureIdeas: ["Old idea"] });
+    if (!md.ok) throw new Error("render");
+    const out = buildBrief(md.markdown, [change("product.future", "# Future ideas\n")]);
+    expect(out).not.toContain("## Future ideas");
+    expect(parseBrief(out)).toEqual({ answers: answers, exact: true });
+  });
+
   it("GivenTextWithinTheCapOrMappedIntoTheBrief_WhenChecked_ThenNothingIsTrimmed", () => {
     expect(briefTrimmed([change("product.goals", "Short.")])).toEqual([]);
     const long = Array.from({ length: 400 }, () => "w").join(" ");
