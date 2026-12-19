@@ -196,6 +196,27 @@ describe("refine chat", () => {
     expect((await harness.tracker.getProject("ai"))!.refineChat?.chat.messages ?? []).toEqual([]);
   });
 
+  it("GivenASettledProposal_WhenTheNextTurnFails_ThenApplyNoLongerLeads", async () => {
+    const model = new InMemoryChatModel({ chunks: ["Settled."], usage, toolInput: proposal([]) });
+    const harness = await page(model);
+    const form = await screen.findByRole("form", { name: "Refine chat" });
+    await harness.user.click(within(form).getByRole("button", { name: "Refine with Claude" }));
+    expect(await screen.findByText("Nothing left to ask.")).toBeTruthy();
+
+    // AI-950: the stored proposal may miss what the failed message asked for, so it no longer leads.
+    model.answer = { status: 529, reason: "overloaded" };
+    await harness.user.type(
+      screen.getByRole("textbox", { name: /Ask Claude for changes/ }),
+      "Add X",
+    );
+    await harness.user.click(screen.getByRole("button", { name: "Send to Claude" }));
+    await within(form).findByRole("alert");
+    expect(screen.queryByText("Nothing left to ask.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Send to Claude" }).className).toMatch(
+      /\bbg-primary\b/,
+    );
+  });
+
   it("GivenAnIdeasTicket_ThenThePanelOffersTheRefineChat", async () => {
     // AI-632: Ideas are refined in chat too (ADR-0187 amended), so auto-refine can't race it.
     await page(new InMemoryChatModel({ chunks: ["Hm."], usage }), false);

@@ -157,6 +157,9 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
   const failed = chat.result && chat.result.kind !== "done" ? chat.result.reason : null;
   const problem = chat.result?.kind === "done" ? chat.result.draftProblem : null;
   const gaps = view.draft?.proposal.gaps ?? [];
+  // AI-950: with nothing left to ask, applying is the next step, so it leads; not after a failed
+  // turn or a refused draft, where the stored proposal may miss Andy's last message.
+  const settled = Boolean(view.draft) && gaps.length === 0 && !chat.sending && !failed && !problem;
   const runId = view.draft?.runId ?? null;
   const edited = edits.runId === runId ? edits.values : [];
   const answers = gaps.map((g, i) => edited[i] ?? g.assumption);
@@ -169,8 +172,6 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
     : START_MESSAGE;
   const tooLong = composed.length > REFINE_CHAT_LIMITS.message;
   const asks = gaps.filter(shouldAsk).length;
-  // AI-950: with nothing left to ask, applying is the next step, so it leads.
-  const settled = Boolean(view.draft) && gaps.length === 0 && !chat.sending;
 
   const send = async () => {
     if (!composed || tooLong || busy) return;
