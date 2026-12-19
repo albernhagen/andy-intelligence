@@ -34,6 +34,7 @@ import {
   skippedNote,
   type RouteFallback,
   routeSkips,
+  log,
 } from "./shared";
 import { RunTicketChecks } from "./ticket-checks";
 
@@ -199,15 +200,34 @@ export abstract class RunStarts extends RunTicketChecks {
         `global cap: ${cap}`,
       ]);
     }
+    // AI-847 (ADR-0307): a build holds a file lease on its touches until its PR merges or closes.
+    const leased = startable === "build" ? await this.takeLease(run, ticket.key, opts) : null;
     const started = retryOf
       ? `Retrying the ${startable} task (attempt ${run.attempt} of ${MAX_RUN_ATTEMPTS})`
       : `Started a ${startable} task (${run.route.model})${skippedNote(resolved)}`;
-    const budget = await this.reserveSpend(run);
+    // A start that fails from here on gives back the lease it took.
+    const dropLease = async () => {
+      if (leased?.taken) await this.fileLeases?.release(projectId, ticketId).catch(() => false);
+    };
+    let budget: number | null;
+    try {
+      budget = await this.reserveSpend(run);
+    } catch (err) {
+      await dropLease();
+      throw err;
+    }
     let dispatched: Run;
     try {
-      dispatched = await this.dispatchRun(run, ticket, repo, started, budget);
+      dispatched = await this.dispatchRun(
+        run,
+        ticket,
+        repo,
+        leased?.refused ? `${started}. No file lease: ${leased.refused}` : started,
+        budget,
+      );
     } catch (err) {
       await this.closeSpend(run);
+      await dropLease();
       throw err;
     }
     if (startable === "build") await this.markInProgress(ticket);
@@ -216,6 +236,42 @@ export abstract class RunStarts extends RunTicketChecks {
       if (ticket.queuedStep) await this.clearQueued(ticket);
     }
     return dispatched;
+  }
+
+  /**
+   * AI-847 (ADR-0307): takes the build's file lease on its touches. A lease another ticket holds
+   * on an overlapping path refuses it: a dispatcher's start (`avoidOverlap`) then fails like a
+   * lost race; Andy's start and a retry run without one (ADR-0080: overlap is Andy's call), and
+   * the start comment says why. Null when no leases are kept.
+   */
+  private async takeLease(
+    run: Run,
+    ticketKey: string,
+    opts: { avoidOverlap?: boolean },
+  ): Promise<{ taken: boolean; refused: string | null } | null> {
+    if (!this.fileLeases || !run.ticketId) return null;
+    let outcome;
+    try {
+      outcome = await this.fileLeases.acquire(run.projectId, {
+        ticketId: run.ticketId,
+        ticketKey,
+        paths: run.touches,
+      });
+    } catch (err) {
+      await this.fail(run.id, `its file lease couldn't be taken: ${String(err)}`);
+      throw err;
+    }
+    if (outcome.taken) return { taken: true, refused: null };
+    log("WARNING", "file lease refused", {
+      runId: run.id,
+      ticket: ticketKey,
+      reason: outcome.reason,
+    });
+    if (opts.avoidOverlap === true) {
+      await this.fail(run.id, `file lease refused: ${outcome.reason}`);
+      throw new DomainError("run_limit", `${ticketKey} can't start: ${outcome.reason}`);
+    }
+    return { taken: false, refused: outcome.reason };
   }
 
   /**
