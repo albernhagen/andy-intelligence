@@ -27,6 +27,15 @@ describe("classifyFailure (AI-653)", () => {
     expect(f.cause).toBe("executor_limit");
   });
 
+  it("AI-915: GitHub's API limit hit while publishing is quota, not the platform's fault", () => {
+    const f = classifyFailure({
+      ...build,
+      error:
+        'The publish job failure: the change was not pushed or no PR was opened (opening the pull request returned HTTP 403: { "message": "API rate limit exceeded for installation ID 1." })',
+    });
+    expect(f).toMatchObject({ cause: "quota", platform: false });
+  });
+
   it("a protected path refused at publish is an executor limit", () => {
     expect(
       classifyFailure({ ...build, error: ".github/workflows/ci.yml: protected (.github/**)" })

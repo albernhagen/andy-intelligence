@@ -327,6 +327,8 @@ export const ProjectSettings = ProjectPatch.pick({
   autoMerge: true,
   mergeMode: true,
   runsAtOnce: true,
+  parallelBuilds: true,
+  epicRunsAtOnce: true,
   paused: true,
   milestonesInOrder: true,
   autoBuildMaxSize: true,
@@ -691,6 +693,8 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     at: Timestamp,
   }),
+  // AI-924: an Autopilot pass after an agent task couldn't be dispatched, once its limit resets.
+  z.object({ kind: z.literal("autopilot_retry"), projectId: CheckSubject, at: Timestamp }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -728,6 +732,9 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `autopilot-interview-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
     case "interview_accept":
       return `interview-accept-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
+    case "autopilot_retry":
+      // One per project and minute: a burst of failed dispatches queues one pass.
+      return `autopilot-retry-${check.projectId}-${Math.floor(ms / 60_000)}`;
     case "github_limit":
       return `github-limit-${Math.floor(ms / 60_000)}`;
   }

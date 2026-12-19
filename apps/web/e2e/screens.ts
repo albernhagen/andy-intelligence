@@ -43,6 +43,13 @@ export const SCREENS: Screen[] = [
   },
   { route: "/all/board/list", name: "all-work", url: "/all/board/list", ready: "Story side panel" },
   { route: "/all/board/plan", name: "all-roadmap", url: "/all/board/plan", ready: "M2: Backups" },
+  // AI-902: In flight shows one project, so under All projects it asks which.
+  {
+    route: "/all/board/in-flight",
+    name: "all-in-flight",
+    url: "/all/board/in-flight",
+    ready: "In flight shows one project",
+  },
   // AI-584: projects × review types; OPS has two runs, AI none.
   {
     route: "/all/insights",
@@ -91,6 +98,13 @@ export const SCREENS: Screen[] = [
     name: "roadmap",
     url: "/p/ops/board/plan",
     ready: "M2: Backups",
+  },
+  // AI-902: tasks, in-review PRs and the Ready queue.
+  {
+    route: "/p/$projectId/board/in-flight",
+    name: "in-flight",
+    url: "/p/ai/board/in-flight",
+    ready: "Waiting to start",
   },
   // AI-584: OPS's reviews: security with an open risk, a stale architecture run, two never run.
   {

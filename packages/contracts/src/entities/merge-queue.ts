@@ -10,6 +10,8 @@ import { Timestamp } from "./common";
 
 /** PRs waiting per repo at most (ADR-0028); a PR past it is dropped with a Needs-you note. */
 export const MERGE_QUEUE_MAX_ENTRIES = 20;
+/** Blocker keys kept per entry at most (ADR-0028); more are cut. */
+export const MERGE_QUEUE_MAX_BLOCKERS = 50;
 
 /** A commit as the code host names it (the PR schema's `headSha`), capped. */
 const Sha = z.string().min(1).max(100);
@@ -22,7 +24,7 @@ export const MergeQueueEntry = z.object({
   projectId: z.string().min(1).max(100),
   number: z.number().int().positive().max(1_000_000_000),
   kind: MergeQueueKind,
-  /** When the PR was first found clean: the queue's order (oldest first). */
+  /** When the PR was first found clean: the queue's last tie-break (oldest first). */
   enqueuedAt: Timestamp,
   /** Who asked for the merge: `system` for the gate, the caller for `merge_pr`. */
   enqueuedBy: z
@@ -50,6 +52,16 @@ export const MergeQueueEntry = z.object({
   approvedDiff: z.string().min(1).max(200).nullable().default(null),
   /** What the queue last found it waiting for, shown to Andy (AI-388); null until judged. */
   lastNote: z.string().max(500).nullable().default(null),
+  /**
+   * AI-851: the PR's ticket, its blockers and its board place, as last offered; the queue's order
+   * (blockers first, then board order, `orderQueue` in the domain). Null or absent: no ticket, or
+   * a record stored before.
+   */
+  ticketKey: z.string().min(1).max(40).nullable().optional(),
+  /** The ticket's `blockedBy` keys, capped: a queued entry named here merges first. */
+  blockedBy: z.array(z.string().min(1).max(100)).max(MERGE_QUEUE_MAX_BLOCKERS).optional(),
+  /** The ticket's board rank (`Ticket.rank`): lower merges first. */
+  rank: z.string().min(1).max(200).nullable().optional(),
 });
 export type MergeQueueEntry = z.infer<typeof MergeQueueEntry>;
 

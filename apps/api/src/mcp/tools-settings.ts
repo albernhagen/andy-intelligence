@@ -55,6 +55,8 @@ export const settingsOf = (p: Project) => ({
   mergeMode: p.mergeMode,
   suggestedMergeMode: p.mergeMode === null ? suggestedMergeMode(p) : null,
   runsAtOnce: p.runsAtOnce,
+  parallelBuilds: p.parallelBuilds,
+  epicRunsAtOnce: p.epicRunsAtOnce,
   paused: p.paused,
   milestonesInOrder: p.milestonesInOrder,
   // AI-725: the largest ticket size auto-build starts; null: any.
@@ -76,7 +78,7 @@ export function registerSettingsTools(server: McpServer, deps: ToolDeps, run: Ru
     "get_project_settings",
     {
       description:
-        "Reads every setting of one project: its Autonomy level (autonomy: `level` manual, automatic, autopilot or custom, `basedOn` the nearest level, `differs` the switches that differ from it, `label`; set_setting `autonomy` sets it), Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), the largest ticket size auto-build starts (autoBuildMaxSize, null: any), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_setting `emailNotifications` says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and auto-build's last decision (lastDispatch: why it is idle, or what it did). `set_setting` changes each one except Builds.",
+        "Reads every setting of one project: its Autonomy level (autonomy: `level` manual, automatic, autopilot or custom, `basedOn` the nearest level, `differs` the switches that differ from it, `label`; set_setting `autonomy` sets it), Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), parallel builds (parallelBuilds), runs at once per epic (epicRunsAtOnce), paused, milestones in order (milestonesInOrder), the largest ticket size auto-build starts (autoBuildMaxSize, null: any), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_setting `emailNotifications` says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and auto-build's last decision (lastDispatch: why it is idle, or what it did). `set_setting` changes each one except Builds.",
       inputSchema: SettingsInput,
       annotations: { readOnlyHint: true },
     },

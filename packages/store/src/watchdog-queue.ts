@@ -38,6 +38,10 @@ export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: 
 export const autopilotInterviewUrl = (publicUrl: string, projectId: string, milestoneId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(milestoneId)}/autopilot-check`;
 
+/** An Autopilot pass after a failed dispatch (apps/api `AUTOPILOT_RETRY_CHECK_PATH`, AI-924). */
+export const autopilotRetryUrl = (publicUrl: string, projectId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/autopilot-retry`;
+
 /** An accepted milestone interview's ticket creation (apps/api `INTERVIEW_ACCEPT_PATH`, AI-893). */
 export const interviewAcceptUrl = (publicUrl: string, projectId: string, milestoneId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(milestoneId)}/accept-finish`;
@@ -115,6 +119,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return autopilotInterviewUrl(base, check.projectId, check.milestoneId);
       case "interview_accept":
         return interviewAcceptUrl(base, check.projectId, check.milestoneId);
+      case "autopilot_retry":
+        return autopilotRetryUrl(base, check.projectId);
       case "github_limit":
         return gitHubLimitUrl(base);
     }

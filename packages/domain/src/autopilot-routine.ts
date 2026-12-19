@@ -1,0 +1,503 @@
+import {
+  AUTOPILOT_LOG_MAX,
+  AutopilotAction,
+  NeedsYouReason,
+  compareRanks,
+  configChangeId,
+  type AutopilotActionKind,
+  type AutopilotAskReason,
+  type AutopilotLog,
+  type AutopilotLogState,
+  type EventActor,
+  type NeedsYouCause,
+  type SystemNeedsYouReason,
+  type Ticket,
+  type WatchdogQueue,
+  type WorkTracker,
+} from "@andy/contracts";
+import {
+  AUTOPILOT_LIMITS,
+  actionsInLastDay,
+  undoneSubjects,
+  type AutopilotContext,
+} from "./autopilot";
+import { isHaltingTicket } from "./critical-blockers";
+import { checkDor, heldGaps } from "./dor";
+import { DomainError } from "./errors";
+import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
+import { rankBetween } from "./ranks";
+import { readyRepairReason } from "./refine-gate";
+import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS, type RunService } from "./runs";
+import type { TicketService } from "./tickets";
+
+/**
+ * Autopilot on routine Needs-you flags (AI-924, ADR-0312), the two that filled Andy's inbox on
+ * Dec 14: a task that couldn't start (`start_failed`) because its agent task wasn't dispatched
+ * (the GitHub App's hourly limit) is started again once the hour has passed; a not-ready Up next
+ * ticket (`not_ready`) is refined once more, told what the Ready checklist misses, and that refine
+ * may fill or rewrite exactly those fields (`readyRepairFills`). Each is logged with Undo, once per
+ * ticket (a retry once per 24 hours), within `AUTOPILOT_LIMITS`.
+ */
+
+/**
+ * The routine causes and the one action that settles each: Autopilot's rules here, and the batch
+ * "Do all" on an inbox group (AI-925) use the same list.
+ */
+export const ROUTINE_ACTIONS = {
+  start_failed: { kind: "retry_start", label: "Start again" },
+  not_ready: { kind: "refine_again", label: "Refine again" },
+} as const satisfies Partial<Record<NeedsYouCause, { kind: AutopilotActionKind; label: string }>>;
+
+export type RoutineCause = keyof typeof ROUTINE_ACTIONS;
+type RoutineKind = (typeof ROUTINE_ACTIONS)[RoutineCause]["kind"];
+
+const ROUTINE_KINDS: ReadonlySet<AutopilotActionKind> = new Set(
+  Object.values(ROUTINE_ACTIONS).map((a) => a.kind),
+);
+
+/** Whether an Autopilot action is one of these rules' (its Undo is `AutopilotRoutine.putBack`). */
+export const isRoutineKind = (kind: AutopilotActionKind): boolean => ROUTINE_KINDS.has(kind);
+
+/** Flagged tickets one pass reads at most (ADR-0191). */
+export const ROUTINE_SCAN_MAX = 50;
+
+const DAY_MS = 86_400_000;
+
+/** A ticket as far as the rules read it (the inbox's "Why you" passes the same shape). */
+export type RoutineTicket = Pick<
+  Ticket,
+  "id" | "stage" | "archived" | "needsAttention" | "needsYouReason"
+> &
+  Partial<Pick<Ticket, "title" | "upNextRank" | "refineAssumptions">>;
+
+/** A routine flag on a ticket, and the task its action starts. */
+export interface RoutineFlag {
+  cause: RoutineCause;
+  reason: SystemNeedsYouReason;
+  step: "refine" | "build";
+}
+
+/**
+ * The ticket's routine flag, or null: a system flag of a routine cause on a ticket whose task
+ * Autopilot can start (refine in Up next, build in Ready). Halting blockers are never its.
+ */
+export function routineFlag(ticket: RoutineTicket): RoutineFlag | null {
+  if (!ticket.needsAttention || ticket.archived) return null;
+  if (isHaltingTicket(ticket)) return null;
+  const r = ticket.needsYouReason;
+  if (r?.kind !== "system") return null;
+  const upNext = ticket.stage === "backlog" && (ticket.upNextRank ?? null) !== null;
+  if (r.cause === "start_failed") {
+    const step = ticket.stage === "ready" ? "build" : upNext ? "refine" : null;
+    return step ? { cause: r.cause, reason: r, step } : null;
+  }
+  if (r.cause === "not_ready" && upNext) return { cause: r.cause, reason: r, step: "refine" };
+  return null;
+}
+
+export interface RoutineContext extends AutopilotContext {
+  /** Tickets Autopilot started again after a failed start in the last 24 hours. */
+  retried: ReadonlySet<string>;
+  /** Tickets Autopilot ever refined again for the Ready checklist. */
+  refined: ReadonlySet<string>;
+  now: Date;
+}
+
+export type RoutineChoice =
+  | { act: true; kind: RoutineKind; step: "refine" | "build"; reason: string }
+  | { act: false; why: AutopilotAskReason };
+
+/** Whether a `start_failed` note names a dispatch refusal (not a routing or settings problem). */
+export const isDispatchFailure = (note: string): boolean => note.includes(DISPATCH_FAILED_TEXT);
+
+/**
+ * The act-or-ask rule for a routine flag (null: not one). Ask when Autopilot is off, Andy undid
+ * an earlier action on it, it is a settings problem a retry repeats, it already acted once, the
+ * limit window hasn't passed, held questions wait, or the daily cap is used.
+ */
+export function routineChoice(ticket: RoutineTicket, ctx: RoutineContext): RoutineChoice | null {
+  const flag = routineFlag(ticket);
+  if (!flag) return null;
+  if (!ctx.enabled) return { act: false, why: "off" };
+  if (ctx.undone.has(ticket.id)) return { act: false, why: "undone" };
+  if (flag.cause === "start_failed") {
+    if (!isDispatchFailure(flag.reason.note)) return { act: false, why: "fix_route" };
+    if (ctx.retried.has(ticket.id)) return { act: false, why: "restarted_once" };
+    if (ctx.now.getTime() - Date.parse(flag.reason.at) < START_RETRY_WAIT_MS) {
+      return { act: false, why: "waits_for_reset" };
+    }
+  } else {
+    // A held question is Andy's to answer or accept; refine would hold it again.
+    if (heldGaps(ticket).length > 0) return { act: false, why: "held_questions" };
+    if (ctx.refined.has(ticket.id)) return { act: false, why: "refined_once" };
+  }
+  if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return { act: false, why: "daily_cap" };
+  return flag.cause === "start_failed"
+    ? {
+        act: true,
+        kind: "retry_start",
+        step: flag.step,
+        reason: `Started the ${flag.step} task again: it couldn't start (GitHub refused its agent task, often for the hourly API limit), and an hour has passed.`,
+      }
+    : {
+        act: true,
+        kind: "refine_again",
+        step: "refine",
+        reason:
+          "Refined it again, told exactly what the Ready checklist misses, so it can fill those fields.",
+      };
+}
+
+/** The rule's context for a project, from its stored log. */
+export function routineContext(state: AutopilotLogState | null, now: Date): RoutineContext {
+  const actions = state?.actions ?? [];
+  const since = now.getTime() - DAY_MS;
+  return {
+    enabled: true,
+    undone: undoneSubjects(state),
+    lastDay: actionsInLastDay(state, now),
+    retried: new Set(
+      actions
+        .filter((a) => a.kind === "retry_start" && Date.parse(a.at) > since)
+        .map((a) => a.subject.id),
+    ),
+    refined: new Set(actions.filter((a) => a.kind === "refine_again").map((a) => a.subject.id)),
+    now,
+  };
+}
+
+function log(severity: "INFO" | "ERROR", message: string, fields: Record<string, unknown>) {
+  console.log(JSON.stringify({ severity, message, component: "autopilot-routine", ...fields }));
+}
+
+export class AutopilotRoutine {
+  constructor(
+    private readonly tracker: Pick<
+      WorkTracker,
+      "getProject" | "getTicket" | "listTickets" | "updateTicket" | "addComment"
+    >,
+    private readonly store: AutopilotLog,
+    private readonly runs: Pick<RunService, "start" | "activeForTicket" | "cancelForTicket">,
+    private readonly tickets: Pick<TicketService, "move">,
+    /** AI-935: queues the next-day pass after a refused retry; null: none (the next pass). */
+    private readonly queue: Pick<WatchdogQueue, "scheduleCheck"> | null,
+    private readonly now: () => Date = () => new Date(),
+    private readonly newId: () => string = () => configChangeId(),
+  ) {}
+
+  /** Settles the project's routine flags, oldest first, at most `budget`. Never throws. */
+  async pass(projectId: string, budget: number): Promise<AutopilotAction[]> {
+    try {
+      const project = await this.tracker.getProject(projectId);
+      if (!project?.autopilot || project.paused || budget <= 0) return [];
+      const flagged = (await this.tracker.listTickets(projectId, { needsAttention: true }))
+        .flatMap((t) => {
+          const flag = routineFlag(t);
+          return flag ? [{ ticket: t, at: flag.reason.at }] : [];
+        })
+        .sort((a, b) => a.at.localeCompare(b.at))
+        .slice(0, ROUTINE_SCAN_MAX)
+        .map((f) => f.ticket);
+      const taken: AutopilotAction[] = [];
+      for (const ticket of flagged) {
+        if (taken.length >= budget) break;
+        const action = await this.actOn(projectId, ticket);
+        if (action) taken.push(action);
+      }
+      return taken;
+    } catch (err) {
+      log("ERROR", "autopilot routine pass failed", { projectId, error: String(err) });
+      return [];
+    }
+  }
+
+  private async actOn(projectId: string, ticket: Ticket): Promise<AutopilotAction | null> {
+    const flag = routineFlag(ticket);
+    const stage = ticket.stage === "backlog" || ticket.stage === "ready" ? ticket.stage : null;
+    if (!flag || !stage) return null;
+    const flaggedAt = Date.parse(flag.reason.at);
+    const at = this.now();
+    const id = this.newId();
+    // Choose and take the slot in one atomic step, from the log as stored now.
+    const reserved = await this.store.update(projectId, (state) => {
+      const current = state ?? { actions: [] };
+      // Once per flag: a concurrent pass that already acted on it leaves it alone.
+      if (current.actions.some((a) => a.subject.id === ticket.id && Date.parse(a.at) >= flaggedAt))
+        return { state: current, result: null };
+      const choice = routineChoice(ticket, routineContext(current, at));
+      if (!choice?.act) return { state: current, result: null };
+      const action = AutopilotAction.parse({
+        id,
+        projectId,
+        kind: choice.kind,
+        subject: {
+          type: "ticket",
+          id: ticket.id,
+          title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
+        },
+        reason: choice.reason,
+        at: at.toISOString(),
+        pullRequest: null,
+        undoneAt: null,
+        undoneBy: null,
+        restore: {
+          stage,
+          needsYouReason: flag.reason,
+          sentBackReason: ticket.sentBackReason,
+          ...(choice.kind === "refine_again"
+            ? {
+                fields: {
+                  acceptanceCriteria: ticket.acceptanceCriteria,
+                  size: ticket.size,
+                  sizeReason: ticket.sizeReason,
+                },
+              }
+            : {}),
+        },
+      });
+      return {
+        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
+        result: action,
+      };
+    });
+    if (!reserved) return null;
+    let runId: string;
+    try {
+      runId = await this.perform(projectId, ticket, flag.step, reserved);
+    } catch (err) {
+      // GitHub refused the start again: keep the attempt logged, so it counts against the daily
+      // cap and the once-a-day retry instead of repeating on every pass (R-AI-924).
+      if (err instanceof DomainError && err.code === "dispatch_failed") {
+        await this.keepRefused(projectId, ticket, reserved, err.message);
+        return null;
+      }
+      // Not done (a cap refused the start, the ticket changed meanwhile): give the slot back; the
+      // ticket still waits in Needs-you as before.
+      await this.store.update(projectId, (state) => ({
+        state: { actions: (state?.actions ?? []).filter((a) => a.id !== reserved.id) },
+        result: null,
+      }));
+      log("ERROR", "autopilot couldn't settle a routine flag", {
+        projectId,
+        ticket: ticket.key,
+        kind: reserved.kind,
+        error: String(err),
+      });
+      return null;
+    }
+    const done = { ...reserved, runId };
+    const failed = (what: string) => (err: unknown) =>
+      log("ERROR", `autopilot follow-up failed: ${what}`, {
+        projectId,
+        actionId: done.id,
+        error: String(err),
+      });
+    await this.store
+      .update(projectId, (state) => ({
+        state: { actions: (state?.actions ?? []).map((a) => (a.id === done.id ? done : a)) },
+        result: null,
+      }))
+      .catch(failed("task logged"));
+    await this.tracker
+      .addComment(
+        projectId,
+        ticket.id,
+        `Autopilot: ${done.reason} Undo it in Settings → Automation.`,
+        AUTOPILOT_ACTOR,
+      )
+      .catch(failed("comment"));
+    log("INFO", "autopilot settled a routine flag", {
+      projectId,
+      ticket: ticket.key,
+      kind: done.kind,
+      runId,
+    });
+    return done;
+  }
+
+  /**
+   * A start GitHub refused again: the logged attempt says so, and the ticket keeps its flag with a
+   * comment, so it waits for Andy until the next day's retry. Never throws.
+   */
+  private async keepRefused(
+    projectId: string,
+    ticket: Ticket,
+    action: AutopilotAction,
+    error: string,
+  ): Promise<void> {
+    const reason = `${action.reason} It couldn't start again: ${error}`.slice(0, 500);
+    await this.store
+      .update(projectId, (state) => ({
+        state: {
+          actions: (state?.actions ?? []).map((a) => (a.id === action.id ? { ...a, reason } : a)),
+        },
+        result: null,
+      }))
+      .catch(() => undefined);
+    // A fresh flag time, after this attempt: the once-per-flag check then lets the next day's
+    // retry through, and the 24-hour `retried` window holds it until then. Only while the ticket
+    // still carries the flag Autopilot acted on: a start or a newer flag meanwhile wins.
+    const at = new Date(Math.max(this.now().getTime(), Date.parse(action.at) + 1));
+    const refreshed = await this.refreshFlag(projectId, ticket, at).catch(() => false);
+    // A pass once the 24 hours are up, so the retry comes even when nothing else wakes the project.
+    if (refreshed && this.queue) {
+      const due = new Date(at.getTime() + DAY_MS + 60_000).toISOString();
+      await this.queue
+        .scheduleCheck({ kind: "autopilot_retry", projectId, at: due })
+        .catch((err: unknown) =>
+          log("ERROR", "autopilot next-day retry not queued", { projectId, error: String(err) }),
+        );
+    }
+    await this.tracker
+      .addComment(
+        projectId,
+        ticket.id,
+        `Autopilot: tried to start it again, but it couldn't start: ${error}. It tries once more after 24 hours, unless you start it first.`,
+        AUTOPILOT_ACTOR,
+      )
+      .catch(() => undefined);
+    log("ERROR", "autopilot retry refused again", { projectId, ticket: ticket.key, error });
+  }
+
+  /** Moves the ticket's `start_failed` flag to `at`, if it is still the one Autopilot acted on. */
+  private async refreshFlag(projectId: string, ticket: Ticket, at: Date): Promise<boolean> {
+    const before = ticket.needsYouReason;
+    const now = await this.tracker.getTicket(projectId, ticket.id);
+    const flag = now?.needsYouReason;
+    if (
+      !now?.needsAttention ||
+      flag?.kind !== "system" ||
+      flag.cause !== "start_failed" ||
+      before?.kind !== "system" ||
+      flag.at !== before.at
+    ) {
+      return false;
+    }
+    await this.tracker.updateTicket(
+      projectId,
+      ticket.id,
+      {
+        fields: { needsYouReason: { ...flag, at: at.toISOString() } },
+        ifUpdatedAt: now.updatedAt,
+      },
+      AUTOPILOT_ACTOR,
+    );
+    return true;
+  }
+
+  /** Starts the task (its start clears the flag); throws when it didn't start. */
+  private async perform(
+    projectId: string,
+    ticket: Ticket,
+    step: RoutineFlag["step"],
+    action: AutopilotAction,
+  ): Promise<string> {
+    requireCan(AUTOPILOT_ACTOR, "start_run", projectId);
+    if (action.kind !== "refine_again") {
+      // An automatic start: the per-ticket run caps, the dials and the spend caps all hold.
+      return (await this.runs.start(projectId, ticket.id, step)).id;
+    }
+    const missing = checkDor(ticket, 0).missing;
+    await this.tracker.updateTicket(
+      projectId,
+      ticket.id,
+      {
+        fields: { sentBackReason: readyRepairReason(missing) },
+        ifUpdatedAt: ticket.updatedAt,
+      },
+      AUTOPILOT_ACTOR,
+    );
+    let runId: string;
+    try {
+      runId = (await this.runs.start(projectId, ticket.id, "refine")).id;
+    } catch (err) {
+      await this.tracker
+        .updateTicket(
+          projectId,
+          ticket.id,
+          { fields: { sentBackReason: ticket.sentBackReason } },
+          AUTOPILOT_ACTOR,
+        )
+        .catch(() => undefined);
+      throw err;
+    }
+    // Only this task's result may repair the ticket (`isReadyRepair`); if the write fails, its
+    // result fills only empty fields, as any refine.
+    await this.tracker
+      .updateTicket(
+        projectId,
+        ticket.id,
+        { fields: { sentBackReason: readyRepairReason(missing, runId) } },
+        AUTOPILOT_ACTOR,
+      )
+      .catch((err: unknown) =>
+        log("ERROR", "autopilot repair marker not written", {
+          projectId,
+          ticket: ticket.key,
+          error: String(err),
+        }),
+      );
+    return runId;
+  }
+
+  /**
+   * Undo (`Autopilot.undo` checked the owner and marked it undone): a task still running is
+   * cancelled. A retry whose task ended is refused (its result is on the ticket). A refine's
+   * fields are put back while the ticket is still in Up next or Ready (back to Up next); refused
+   * once it moved on. The Needs-you flag comes back, so the ticket waits for Andy as before.
+   */
+  async putBack(projectId: string, action: AutopilotAction, actor: EventActor): Promise<void> {
+    const ticket = await this.tracker.getTicket(projectId, action.subject.id);
+    if (!ticket)
+      throw new DomainError("invalid_reference", `ticket ${action.subject.id} not found`);
+    const active = await this.runs.activeForTicket(projectId, ticket.id);
+    const running = action.runId ? active.some((r) => r.id === action.runId) : false;
+    if (action.kind === "retry_start" && !running) {
+      throw new DomainError(
+        "not_acceptable",
+        "the task Autopilot started again already ended: its result is on the ticket",
+      );
+    }
+    if (action.kind === "refine_again" && ticket.stage !== "backlog" && ticket.stage !== "ready") {
+      throw new DomainError("not_acceptable", `${ticket.key} moved on since Autopilot refined it`);
+    }
+    if (running) await this.runs.cancelForTicket(projectId, ticket.id);
+    const restore = action.restore;
+    if (restore && ticket.stage !== restore.stage) {
+      await this.tickets.move(projectId, ticket.id, restore.stage, actor, {
+        force: true,
+        reason: "Undo of an Autopilot action",
+      });
+    }
+    const reason = NeedsYouReason.safeParse(restore?.needsYouReason);
+    const upNext =
+      restore?.stage === "backlog" && ticket.stage !== "backlog"
+        ? await this.endOfUpNext(projectId)
+        : {};
+    await this.tracker.updateTicket(
+      projectId,
+      ticket.id,
+      {
+        fields: {
+          ...(restore?.fields ?? {}),
+          ...upNext,
+          needsAttention: true,
+          needsYouReason: reason.success ? reason.data : null,
+          sentBackReason: restore?.sentBackReason ?? null,
+        },
+      },
+      actor,
+    );
+  }
+
+  /** An Up next rank after the last one (a ticket moved back to Backlog lands in Ideas). */
+  private async endOfUpNext(projectId: string): Promise<{ upNextRank: string; upNextAt: string }> {
+    const ranks = (await this.tracker.listTickets(projectId, { upNext: true }))
+      .flatMap((t) => t.upNextRank ?? [])
+      .sort(compareRanks);
+    return {
+      upNextRank: rankBetween(ranks.at(-1) ?? null, null),
+      upNextAt: this.now().toISOString(),
+    };
+  }
+}

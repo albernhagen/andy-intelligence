@@ -349,6 +349,44 @@ describe("autopilot interview check route (AI-758)", () => {
   });
 });
 
+describe("Autopilot retry check route (AI-924)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  function setup() {
+    const app = new Hono<AuthEnv>();
+    const pass = vi.fn(async () => []);
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      autopilotTasks: { pass },
+    });
+    const call = (token: string | null = "invoker", project = "ai") =>
+      app.request(`/projects/${project}/autopilot-retry`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+    return { call, pass };
+  }
+
+  it("GivenTheInvokersToken_WhenTheCheckArrives_ThenAnAutopilotPassRuns", async () => {
+    const { call, pass } = setup();
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ actions: 0 });
+    expect(pass).toHaveBeenCalledWith("ai", null);
+  });
+
+  it("GivenNoOrAWrongTokenOrABadProject_WhenCalled_ThenNothingRuns", async () => {
+    const { call, pass } = setup();
+    expect((await call(null)).status).toBe(401);
+    expect((await call("andy")).status).toBe(401);
+    expect((await call("invoker", "a.b")).status).toBe(404);
+    expect(pass).not.toHaveBeenCalled();
+  });
+});
+
 describe("queued milestone interview accept (AI-893)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});

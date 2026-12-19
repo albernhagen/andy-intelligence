@@ -30,6 +30,8 @@ const ctx: WhyContext = {
   lastDay: 0,
   restartedToday: new Set(),
   sentBack: new Set(),
+  retried: new Set(),
+  refined: new Set(),
   now: NOW,
 };
 
@@ -162,6 +164,43 @@ describe("whyYouReason", () => {
       ),
       ctx,
     ],
+    // AI-924: a dispatch that failed two hours ago is retried; a not-ready Up next ticket refined.
+    [
+      "next_pass",
+      card(
+        ticket({
+          stage: "ready",
+          needsYouReason: systemReasonOf(
+            "start_failed",
+            "Build couldn't start: couldn't start the agent task: API rate limit exceeded.",
+            new Date("2026-12-10T10:00:00.000Z"),
+          ),
+        }),
+      ),
+      ctx,
+    ],
+    [
+      "next_pass",
+      card(
+        ticket({
+          stage: "backlog",
+          upNextRank: "m",
+          needsYouReason: systemReasonOf("not_ready", "Misses size justification.", NOW),
+        }),
+      ),
+      ctx,
+    ],
+    [
+      "refined_once",
+      card(
+        ticket({
+          stage: "backlog",
+          upNextRank: "m",
+          needsYouReason: systemReasonOf("not_ready", "Misses size justification.", NOW),
+        }),
+      ),
+      { ...ctx, refined: new Set(["t1"]) },
+    ],
     ["no_rule", card(ticket({ needsYouReason: failed({ kind: "task_lost" }) })), ctx],
     ["no_rule", card(ticket({ needsYouReason: null })), ctx],
     // AI-901: a halting blocker is never Autopilot's, even a failed task it would restart.
@@ -265,6 +304,31 @@ describe("whyContext", () => {
     expect([...c.restartedToday]).toEqual(["t1"]);
     expect([...c.sentBack]).toEqual(["t3"]);
     expect([...c.undone]).toEqual(["t4"]);
+    expect([...c.retried]).toEqual([]);
+  });
+
+  it("GivenRoutineActions_WhenRead_ThenRetriesCountForADayAndRefinesForever", () => {
+    const c = whyContext(
+      true,
+      {
+        actions: [
+          action({ kind: "retry_start" }),
+          action({
+            kind: "retry_start",
+            subject: { type: "ticket", id: "t2", title: "AI-2: y" },
+            at: "2026-12-08T00:00:00.000Z",
+          }),
+          action({
+            kind: "refine_again",
+            subject: { type: "ticket", id: "t3", title: "AI-3: z" },
+            at: "2026-12-01T00:00:00.000Z",
+          }),
+        ],
+      },
+      NOW,
+    );
+    expect([...c.retried]).toEqual(["t1"]);
+    expect([...c.refined]).toEqual(["t3"]);
   });
 });
 
