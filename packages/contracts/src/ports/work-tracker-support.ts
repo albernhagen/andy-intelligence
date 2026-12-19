@@ -78,6 +78,8 @@ export function buildProject(input: NewProject): Project {
     pendingSectionChanges: [],
     docsPullRequest: null,
     planChange: null,
+    sectionChat: null,
+    sectionChatProposals: [],
     logoUpdatedAt: null,
   };
 }

@@ -137,6 +137,7 @@ import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/regist
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
+import { SectionChatService } from "./section-chat-service";
 import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
@@ -899,6 +900,8 @@ export function createServices(raw: AppDeps): Services {
     now,
     sectionEdits,
   );
+  // AI-742: Ask for changes, the one chat box; proposals become section edits (source chat).
+  const sectionChat = new SectionChatService(deps.tracker, sections, sectionEdits, chat, now);
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
   // AI-494: and opens the architecture PR, without waiting for it.
   const plans = new ProjectPlanService(
@@ -1330,6 +1333,7 @@ export function createServices(raw: AppDeps): Services {
     architecture,
     sections,
     sectionEdits,
+    sectionChat,
     ideate,
     plans,
     planChat,
