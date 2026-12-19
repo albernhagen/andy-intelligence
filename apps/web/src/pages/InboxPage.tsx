@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
 import type {
   CriticalBlocker,
+  DoAllCluster,
   DependencyAlert,
   DependencyAlertGroup,
   DependencyAlertProblem,
@@ -28,6 +29,7 @@ import {
 } from "@/components/inbox/DependencyAlerts";
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
+import { DoAllDialog } from "@/components/inbox/DoAllDialog";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
 import { PlanChangesWaiting } from "@/pages/PlanChangePage";
@@ -122,6 +124,8 @@ export function InboxPage() {
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(
     item ? { id: item, index: 0 } : null,
   );
+  // AI-925: the routine group whose Do all dialog is open.
+  const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
   if (needsYou.isPending) return <Loading />;
   if (needsYou.data === undefined || showsError(needsYou))
     return (
@@ -166,7 +170,12 @@ export function InboxPage() {
   // AI-923: judgement versus routine, above the list; on a phone (a queue, no group sections)
   // the parts are plain text.
   const summary = counts ? (
-    <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} />
+    <>
+      <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} onDoAll={setDoAll} />
+      {doAll && (
+        <DoAllDialog cluster={doAll} projectId={projectId ?? null} onClose={() => setDoAll(null)} />
+      )}
+    </>
   ) : null;
   // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
   const breakdownsFailed = breakdowns.error ? (

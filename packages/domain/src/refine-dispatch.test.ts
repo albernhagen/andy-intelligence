@@ -5,6 +5,7 @@ import {
   InMemoryWorkTracker,
   type Executor,
   type Run,
+  type Ticket,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectService } from "./projects";
@@ -204,6 +205,37 @@ describe("RefineDispatcher", () => {
     await finish(runs, (await refines(second.id))[0]!);
     expect(await refines(third.id)).toHaveLength(1);
     expect((await refines(first.id)).length).toBe(1);
+  });
+
+  it("GivenManyTicketsInUpNext_WhenDispatched_ThenOpenQuestionsAreReadOnceAndOnlyRefineRunsPerTicket", async () => {
+    const { tickets, projects } = wire();
+    await projects.update(projectId, { autoRefine: false }, OWNER);
+    const created: Ticket[] = [];
+    for (let i = 0; i < 6; i++) {
+      created.push(
+        await tickets.create(projectId, { type: "feature", title: `Waiting ${i}` }, "andy", {
+          upNext: true,
+        }),
+      );
+    }
+    // The oldest five already asked Andy something, so the dispatcher walks past them.
+    for (const t of created.slice(0, 5)) {
+      await tracker.askQuestion(projectId, t.id, { text: "Which?" }, "system");
+    }
+    const questions = vi.spyOn(tracker, "listQuestions");
+    const forTicket = vi.spyOn(runStore, "listForTicket");
+
+    await projects.update(projectId, { autoRefine: true }, OWNER);
+
+    // AI-949: one project-wide read of open questions, not one per waiting ticket.
+    const projectWide = questions.mock.calls.filter(([f]) => f?.ticketId === undefined);
+    expect(projectWide).toEqual([[{ projectId, status: "open" }]]);
+    // The tickets already asked are skipped with no per-ticket read; only the started one reads.
+    const started = created[5]!.id;
+    expect(questions.mock.calls.filter(([f]) => f?.ticketId && f.ticketId !== started)).toEqual([]);
+    expect(forTicket.mock.calls.filter(([, t]) => t !== started)).toEqual([]);
+    expect(forTicket.mock.calls).toContainEqual([projectId, started, "refine"]);
+    expect(await refines(created[5]!.id)).toHaveLength(1);
   });
 
   it("GivenRefineAskedQuestions_WhenAndyAnswersAllAndTheDorIsMet_ThenTheTicketIsReadyAndNoRunStarts", async () => {
