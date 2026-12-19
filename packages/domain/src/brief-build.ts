@@ -64,44 +64,44 @@ function withFutureIdeas(text: string, items: string[]): string {
 export function buildBrief(base: string, changes: readonly Feeder[]): string {
   let text = base.replace(/\r\n/g, "\n");
   for (const { title, slot, fit: f } of fitted(changes)) {
-    if (title === "Future ideas") {
-      text = withFutureIdeas(text, futureItems(f.body));
-      continue;
+    if (title === "Future ideas") text = withFutureIdeas(text, futureItems(f.body));
+    else {
+      const body = f.body === "" ? "None yet." : f.body;
+      text = slot ? withSlot(text, title, slot, body) : withSection(text, title, body);
     }
-    const body = f.body === "" ? "None yet." : f.body;
-    const range = headingRange(text, headingSlug(title));
-    if (slot && range) {
-      const one = plainAnswer(body);
-      const lines = text.split("\n");
-      if (slot === "idea") {
-        // The idea is the section's first paragraph; the problem paragraph after it stays.
-        let first = range.start;
-        while (first < range.end && (lines[first] ?? "").trim() === "") first++;
-        if (first < range.end) {
-          lines[first] = one;
-          text = lines.join("\n");
-          continue;
-        }
-      } else if (replaceLine(lines, range.start, range.end, SLOT_LINE[slot], one)) {
-        text = lines.join("\n");
-        continue;
-      }
-    }
-    if (slot && !range) {
-      // No such section yet: add it with only this answer.
-      const line = slot === "idea" ? plainAnswer(body) : `${SLOT_LINE[slot]}${plainAnswer(body)}`;
-      text = `${text.trimEnd()}\n\n## ${title}\n\n${line}\n`;
-      continue;
-    }
-    if (slot) continue; // the section exists but lacks the answer's line: leave it as it is
-    if (!range) {
-      text = `${text.trimEnd()}\n\n## ${title}\n\n${body}\n`;
-      continue;
-    }
-    const lines = text.split("\n");
-    const after = lines.slice(range.end);
-    const rest = after.every((l) => l.trim() === "") ? [""] : ["", ...after];
-    text = [...lines.slice(0, range.start), "", body, ...rest].join("\n");
   }
   return text.endsWith("\n") ? text : `${text}\n`;
+}
+
+type Slot = NonNullable<ReturnType<typeof fitted>[number]["slot"]>;
+
+/** One answer line of a brief section rewritten; the section added with only it when missing. */
+function withSlot(text: string, title: string, slot: Slot, body: string): string {
+  const one = plainAnswer(body);
+  const range = headingRange(text, headingSlug(title));
+  if (!range) {
+    // No such section yet: add it with only this answer.
+    const line = slot === "idea" ? one : `${SLOT_LINE[slot]}${one}`;
+    return `${text.trimEnd()}\n\n## ${title}\n\n${line}\n`;
+  }
+  const lines = text.split("\n");
+  if (slot === "idea") {
+    // The idea is the section's first paragraph; the problem paragraph after it stays.
+    let first = range.start;
+    while (first < range.end && (lines[first] ?? "").trim() === "") first++;
+    if (first < range.end) lines[first] = one;
+    return lines.join("\n");
+  }
+  // The section exists but lacks the answer's line: leave it as it is.
+  return replaceLine(lines, range.start, range.end, SLOT_LINE[slot], one) ? lines.join("\n") : text;
+}
+
+/** A whole brief section's body replaced, or the section added when missing. */
+function withSection(text: string, title: string, body: string): string {
+  const range = headingRange(text, headingSlug(title));
+  if (!range) return `${text.trimEnd()}\n\n## ${title}\n\n${body}\n`;
+  const lines = text.split("\n");
+  const after = lines.slice(range.end);
+  const rest = after.every((l) => l.trim() === "") ? [""] : ["", ...after];
+  return [...lines.slice(0, range.start), "", body, ...rest].join("\n");
 }
