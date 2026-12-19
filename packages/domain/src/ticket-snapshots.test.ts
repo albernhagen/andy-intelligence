@@ -271,7 +271,6 @@ describe("listFromSnapshots (AI-813)", () => {
     const narrow = [
       { stage: "ready" as const },
       { upNext: true as const },
-      { needsAttention: true },
       { parentId: s.made[2]!.id },
       { archived: true },
       { stage: "ready" as const, archived: false },
@@ -282,6 +281,26 @@ describe("listFromSnapshots (AI-813)", () => {
         await s.raw.listTickets("ai", filter),
       );
       expect(s.counted.reads(), JSON.stringify(filter)).toBeGreaterThan(0);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAnAttentionFilter_WhenListedWarm_ThenItComesFromTheSnapshotWithNoRead", async () => {
+    // AI-949: the store reads every ticket for this filter (no index), about 930 per Autopilot
+    // pass; the snapshot answers it, fresh as of the project's last change.
+    const s = await served();
+    await s.raw.updateTicket("ai", s.made[3]!.id, { fields: { needsAttention: true } }, "andy");
+    await s.tracker.listTickets("ai");
+    expect(await s.raw.listTickets("ai", { needsAttention: true })).toHaveLength(1);
+    for (const filter of [
+      { needsAttention: true },
+      { needsAttention: false, archived: false as const },
+    ]) {
+      s.counted.reset();
+      expect(await s.tracker.listTickets("ai", filter)).toEqual(
+        await s.raw.listTickets("ai", filter),
+      );
+      expect(s.counted.reads(), JSON.stringify(filter)).toBe(0);
     }
     vi.restoreAllMocks();
   });
