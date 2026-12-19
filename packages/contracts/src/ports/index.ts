@@ -268,6 +268,11 @@ export const QuestionFilter = z.object({
   projectId: Id.optional(),
   ticketId: Id.optional(),
   status: QuestionStatus.optional(),
+  /**
+   * Only questions asked at or after this time (AI-949): the daily question cap counts a day's
+   * questions without reading every question the project ever had.
+   */
+  createdSince: Timestamp.optional(),
 });
 export type QuestionFilter = z.infer<typeof QuestionFilter>;
 

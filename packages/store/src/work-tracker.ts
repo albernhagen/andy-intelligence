@@ -485,6 +485,18 @@ export class FirestoreWorkTracker implements WorkTracker {
   }
 
   async listQuestions(filter: QuestionFilter = {}): Promise<Question[]> {
+    // AI-949: a range on `createdAt` alone (single-field index; with an equality it would need a
+    // composite one), the other filters in memory: a day's questions across projects are few.
+    if (filter.createdSince !== undefined) {
+      const found = (
+        await this.questions().where("createdAt", ">=", filter.createdSince).get()
+      ).docs.map((d) => d.data());
+      return found
+        .filter((q) => filter.projectId === undefined || q.projectId === filter.projectId)
+        .filter((q) => filter.ticketId === undefined || q.ticketId === filter.ticketId)
+        .filter((q) => filter.status === undefined || q.status === filter.status)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
     let query: Query<Question> = this.questions();
     if (filter.projectId !== undefined) query = query.where("projectId", "==", filter.projectId);
     if (filter.ticketId !== undefined) query = query.where("ticketId", "==", filter.ticketId);

@@ -381,6 +381,7 @@ export class InMemoryWorkTracker implements WorkTracker {
       .filter((q) => filter.projectId === undefined || q.projectId === filter.projectId)
       .filter((q) => filter.ticketId === undefined || q.ticketId === filter.ticketId)
       .filter((q) => filter.status === undefined || q.status === filter.status)
+      .filter((q) => filter.createdSince === undefined || q.createdAt >= filter.createdSince)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((q) => structuredClone(q));
   }
