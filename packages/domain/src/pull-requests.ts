@@ -8,6 +8,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import type { FileLeases } from "./file-leases";
 import { mergeHoldFor } from "./merge-hold-flags";
 import type { PullRequestTarget } from "./stages";
 import { syncFlagFor } from "./sync-flags";
@@ -92,6 +93,8 @@ export interface PullRequestTicketResult {
   unflagged?: boolean;
   /** ADR numbers the ticket held that this merge or close released (AI-384). */
   releasedAdrs?: number[];
+  /** The ticket's file lease, released by this merge or close (AI-847). */
+  releasedLease?: boolean;
 }
 
 export interface PullRequestTicketsOptions {
@@ -99,6 +102,8 @@ export interface PullRequestTicketsOptions {
   verifying?: boolean;
   /** Reads a merged PR's changed files, to send docs- and infra-only merges straight to Done. */
   files?: Pick<CodeHost, "listChangedFiles">;
+  /** AI-847 (ADR-0307): file leases, released when the ticket's PR merges or closes. */
+  leases?: Pick<FileLeases, "release"> | null;
 }
 
 export class PullRequestTickets {
@@ -137,11 +142,14 @@ export class PullRequestTickets {
     // Like ticket moves, only PRs into the default branch release (an epic-branch PR doesn't).
     const released =
       outcome !== "opened" && pr.intoDefaultBranch ? await this.releaseAdrHolds(ticket) : [];
+    const leaseReleased =
+      outcome !== "opened" && pr.intoDefaultBranch ? await this.releaseLease(ticket) : false;
     const base = {
       result: "linked" as const,
       ticket: key,
       outcome,
       ...(released.length ? { releasedAdrs: released } : {}),
+      ...(leaseReleased ? { releasedLease: true } : {}),
     };
     // An epic never runs, so a PR naming one is a mistake or a reference: link only.
     if (ticket.type === "epic") return { ...base, moves: [] };
@@ -201,6 +209,28 @@ export class PullRequestTickets {
         }),
       );
       return [];
+    }
+  }
+
+  /**
+   * AI-847: a merged or closed PR releases its ticket's file lease. Never fails the move: a
+   * lease left behind expires on its own (`FILE_LEASE_MAX_AGE_MS`).
+   */
+  private async releaseLease(ticket: Ticket): Promise<boolean> {
+    if (!this.options.leases) return false;
+    try {
+      return await this.options.leases.release(ticket.projectId, ticket.id);
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "file lease not released",
+          component: "pull-requests",
+          ticket: ticket.key,
+          error: String(err),
+        }),
+      );
+      return false;
     }
   }
 

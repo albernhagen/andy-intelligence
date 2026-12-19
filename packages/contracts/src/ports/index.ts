@@ -327,6 +327,8 @@ export const ProjectSettings = ProjectPatch.pick({
   autoMerge: true,
   mergeMode: true,
   runsAtOnce: true,
+  parallelBuilds: true,
+  epicRunsAtOnce: true,
   paused: true,
   milestonesInOrder: true,
   autoBuildMaxSize: true,

@@ -30,6 +30,8 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   autoMerge: "Auto-merge",
   mergeMode: "Merge mode",
   runsAtOnce: "Agent tasks at once",
+  parallelBuilds: "Parallel builds",
+  epicRunsAtOnce: "Runs at once per epic",
   paused: "Paused",
   milestonesInOrder: "Milestones in order",
   autoBuildMaxSize: "Largest auto-build size",
