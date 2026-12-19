@@ -113,7 +113,10 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       route: TIER_ROUTES.strong,
       tier: "strong",
       deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
-      prompt: projectTaskPrompt(step, project, repo, idea, draft, input.sections ?? []),
+      prompt: projectTaskPrompt(step, project, repo, idea, {
+        draft,
+        fill: input.sections ?? [],
+      }),
       maxTurns: limits.maxTurns,
       idea,
       fetchHosts: draft?.fetchHosts ?? [],

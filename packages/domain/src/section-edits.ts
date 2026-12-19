@@ -349,7 +349,7 @@ export class SectionEditService {
         pullRequest = { ...found, keptFiles: kept, openedAt: this.now().toISOString() };
       } else {
         const drafted = changes.some((c) => c.source === "first_fill");
-        pullRequest = await this.open(project, repo, files, kept, message, drafted);
+        pullRequest = await this.open(project, repo, files, { kept, message, drafted });
         status = "opened";
       }
       // Stored before the rest is committed: a failure below leaves a PR the next send syncs.
@@ -372,10 +372,9 @@ export class SectionEditService {
     project: Project,
     repo: Repo,
     files: { path: string; content: string | null }[],
-    kept: string[],
-    message: string,
-    drafted: boolean,
+    pr: { kept: string[]; message: string; drafted: boolean },
   ): Promise<DocsPullRequest> {
+    const { kept, message, drafted } = pr;
     const first = files[0];
     if (!first || first.content === null) throw new Error("a docs PR needs a file to write");
     const at = this.now();
