@@ -1,6 +1,7 @@
 // Dead-code check (AI-497): unused files, exports and dependencies. Runs in `pnpm lint`.
 // ignoreIssues and ignoreDependencies are the baseline of findings that predate the check: delete
-// an entry when you fix it; never add one for new code (export only what another module uses).
+// an entry when you fix it. The ratchet (scripts/ratchet.mjs, AI-823) fails a PR that adds any
+// `ignore*` entry; only Andy's ratchet-accepted label allows one.
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
