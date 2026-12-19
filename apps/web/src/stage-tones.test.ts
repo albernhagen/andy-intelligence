@@ -29,23 +29,47 @@ function themes(): Map<string, [number, number, number]>[] {
   });
 }
 
-/** Relative luminance of an OKLCH colour, clipped to sRGB. */
-function luminance([l, c, h]: [number, number, number]): number {
+type Oklch = [number, number, number];
+type Rgb = [number, number, number];
+
+/** An OKLCH colour as gamma-encoded sRGB, clipped to the gamut. */
+function srgb([l, c, h]: Oklch): Rgb {
   const a = c * Math.cos((h * Math.PI) / 180);
   const b = c * Math.sin((h * Math.PI) / 180);
   const l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s_ = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const clip = (x: number) => Math.min(1, Math.max(0, x));
-  const r = clip(4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_);
-  const g = clip(-1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_);
-  const bl = clip(-0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  const linear: Rgb = [
+    4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+    -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+    -0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_,
+  ];
+  return linear.map((x) => {
+    const v = Math.min(1, Math.max(0, x));
+    return v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+  }) as Rgb;
 }
 
-function contrast(x: [number, number, number], y: [number, number, number]): number {
+/** WCAG relative luminance of a gamma-encoded sRGB colour. */
+function luminance(rgb: Rgb): number {
+  const [r, g, b] = rgb.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+/** `bg-x/20` drawn over a surface: the browser blends gamma-encoded sRGB. */
+function over(fg: Oklch, alpha: number, surface: Oklch): Rgb {
+  const [f, s] = [srgb(fg), srgb(surface)];
+  return f.map((v, i) => alpha * v + (1 - alpha) * s[i]!) as Rgb;
+}
+
+/** WCAG contrast of two sRGB colours. */
+function contrastRgb(x: Rgb, y: Rgb): number {
   const [hi, lo] = [luminance(x), luminance(y)].sort((p, q) => q - p);
   return (hi! + 0.05) / (lo! + 0.05);
+}
+
+function contrast(x: Oklch, y: Oklch): number {
+  return contrastRgb(srgb(x), srgb(y));
 }
 
 /** The token a tone's text class names: `text-stage-ready` → `stage-ready`. */
@@ -81,5 +105,23 @@ describe("stage tones", () => {
         const ratio = contrast(vars.get(name)!, vars.get(`${name}-tint`)!);
         expect(ratio, `${name} on its tint`).toBeGreaterThanOrEqual(4.5);
       }
+  });
+
+  it("GivenAStatusMarker_WhenItsTextSitsOnIts20PercentTint_ThenItMeetsAA", () => {
+    for (const vars of themes())
+      for (const role of ["attention", "running", "success", "destructive"])
+        for (const surface of ["background", "raised"]) {
+          const fg = vars.get(role)!;
+          const tint = over(fg, 0.2, vars.get(surface)!);
+          const ratio = contrastRgb(srgb(fg), tint);
+          expect(ratio, `${role} on its tint over ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+  });
+
+  it("GivenTheCurrentSidebarLink_WhenItIsSelected_ThenItsTextMeetsAA", () => {
+    for (const vars of themes()) {
+      const ratio = contrast(vars.get("selected-foreground")!, vars.get("selected")!);
+      expect(ratio, "selected-foreground on selected").toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

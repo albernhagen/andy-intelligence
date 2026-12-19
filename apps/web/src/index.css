@@ -42,7 +42,7 @@
   /* Text on the selected state: the current sidebar link (AI-936). */
   --selected-foreground: oklch(0.53 0.22 280);
   /* Role colours, dark enough for AA text on their own 20% tint (AI-936). */
-  --destructive: oklch(0.5 0.19 27);
+  --destructive: oklch(0.48 0.19 27);
   --attention: oklch(0.48 0.13 55);
   --running: oklch(0.47 0.17 255);
   --success: oklch(0.44 0.12 155);
