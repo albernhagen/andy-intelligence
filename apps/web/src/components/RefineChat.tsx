@@ -169,6 +169,8 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
     : START_MESSAGE;
   const tooLong = composed.length > REFINE_CHAT_LIMITS.message;
   const asks = gaps.filter(shouldAsk).length;
+  // AI-950: with nothing left to ask, applying is the next step, so it leads.
+  const settled = Boolean(view.draft) && gaps.length === 0 && !chat.sending;
 
   const send = async () => {
     if (!composed || tooLong || busy) return;
@@ -268,6 +270,12 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
         Each message is one paid Claude turn, within your spend caps. Nothing changes on the ticket
         until you apply the proposal.
       </p>
+      {settled && (
+        <p role="status" className="rounded-md border border-primary bg-background p-2">
+          <span className="font-medium">Nothing left to ask.</span> The ticket hasn&apos;t changed
+          yet: press Apply to the ticket to write this proposal, or send Claude a change first.
+        </p>
+      )}
       {view.draft && (
         <p className="text-xs text-muted-foreground">
           Apply writes the proposed fields over the ticket&apos;s own.
@@ -277,7 +285,13 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className={BUTTON} disabled={!composed || tooLong || busy}>
+        <Button
+          type="submit"
+          size="sm"
+          variant={settled ? "outline" : "default"}
+          className={BUTTON}
+          disabled={!composed || tooLong || busy}
+        >
           {chat.sending
             ? "Claude is answering…"
             : !started
@@ -289,7 +303,7 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
         {view.draft && (
           <Button
             type="button"
-            variant="outline"
+            variant={settled ? "default" : "outline"}
             size="sm"
             className={BUTTON}
             disabled={busy}

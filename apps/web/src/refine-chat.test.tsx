@@ -96,11 +96,23 @@ describe("refine chat", () => {
 
     // AI-911: the gap's own answer box starts with Claude's recommendation, so accepting it is
     // one click on Send; the answer goes with its question.
+    // AI-950: with a gap open, sending the answers leads; Apply waits.
+    expect(screen.queryByText("Nothing left to ask.")).toBeNull();
     const box = screen.getByLabelText<HTMLTextAreaElement>("1. Which day should the email go out?");
     expect(box.value).toBe("Monday, as the brief says.");
     model.answer = { chunks: ["Settled."], usage, toolInput: proposal([], "S") };
     await harness.user.click(screen.getByRole("button", { name: "Send answers" }));
     await waitFor(() => expect(screen.queryByText("What Claude would have to guess")).toBeNull());
+    // AI-950: nothing left to ask, so the panel says the ticket hasn't changed and Apply leads.
+    expect(screen.getByText("Nothing left to ask.").parentElement!.textContent).toMatch(
+      /The ticket hasn't changed yet: press Apply to the ticket/,
+    );
+    expect(screen.getByRole("button", { name: "Apply to the ticket" }).className).toMatch(
+      /\bbg-primary\b/,
+    );
+    expect(screen.getByRole("button", { name: "Send to Claude" }).className).not.toMatch(
+      /\bbg-primary\b/,
+    );
     expect(model.calls[1]!.messages[2]!.content).toContain(
       "Andy:\n1. Which day should the email go out?\nAnswer: Monday, as the brief says.",
     );
