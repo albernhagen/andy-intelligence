@@ -28,6 +28,7 @@ import {
   type RepoToken,
   type RequiredCheck,
   type Run,
+  type RunStep,
   type RunStatus,
   type WorkflowDispatch,
   type WorkflowRun,
@@ -461,9 +462,10 @@ export class InMemoryRunStore implements RunStore {
     return clone(this.runs.get(runId));
   }
 
-  async listForTicket(projectId: string, ticketId: string): Promise<Run[]> {
+  async listForTicket(projectId: string, ticketId: string, step?: RunStep): Promise<Run[]> {
     return [...this.runs.values()]
       .filter((r) => r.projectId === projectId && r.ticketId === ticketId)
+      .filter((r) => step === undefined || r.step === step)
       .sort(newestFirst)
       .map((r) => structuredClone(r));
   }

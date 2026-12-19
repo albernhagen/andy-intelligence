@@ -1495,6 +1495,15 @@ export function runStoreContract(
       expect(ids).toEqual([second.id, first.id]);
     });
 
+    it("GivenRunsOfTwoSteps_WhenListedForOneStep_ThenOnlyThatStepsRuns", async () => {
+      const store = await make();
+      const p = project();
+      const refine = await store.create(newRun(p, "a"));
+      await store.create({ ...newRun(p, "a"), step: "build" });
+      expect((await store.listForTicket(p, "a", "refine")).map((r) => r.id)).toEqual([refine.id]);
+      expect(await store.listForTicket(p, "b", "refine")).toEqual([]);
+    });
+
     it("GivenQueuedAndFinishedRuns_WhenListingActive_ThenOnlyQueuedOrRunning", async () => {
       const store = await make();
       const p = project();

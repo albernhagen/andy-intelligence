@@ -71,6 +71,10 @@ export class RefineDispatcher {
       milestoneOrderOf(project, this.tracker),
     );
     const epics: Ticket[] = [];
+    // AI-949: every Up next ticket's open questions in one read, not one read per ticket.
+    const asked = new Set(
+      (await this.tracker.listQuestions({ projectId, status: "open" })).map((q) => q.ticketId),
+    );
 
     for (const ticket of await this.upNext(projectId)) {
       // Backlog only, so Done and cancelled tickets never qualify; nor do hidden ones. Epics do
@@ -82,7 +86,7 @@ export class RefineDispatcher {
         log("INFO", "refine waits: milestone not approved", { ticket: ticket.key, reason: hold });
         continue;
       }
-      if (!(await this.waiting(ticket))) continue;
+      if (asked.has(ticket.id) || !(await this.waiting(ticket))) continue;
       try {
         const run = await this.runs.start(projectId, ticket.id, "refine");
         log("INFO", "refine started on its own", { ticket: ticket.key, runId: run.id });
@@ -164,12 +168,10 @@ export class RefineDispatcher {
     );
   }
 
+  /** Whether refine should run on the ticket; the caller has checked it has no open question. */
   private async waiting(ticket: Ticket): Promise<boolean> {
-    const open = await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" });
-    if (open.length > 0) return false;
-    const refines = (await this.runStore.listForTicket(ticket.projectId, ticket.id)).filter(
-      (r) => r.step === "refine",
-    );
+    // AI-949: refine runs only, not every build, review and verify run of the ticket.
+    const refines = await this.runStore.listForTicket(ticket.projectId, ticket.id, "refine");
     const entered = ticket.upNextAt;
     const newEntry = entered !== null && !refines.some((r) => (r.createdAt ?? "") >= entered);
     const gapAnswered = ticket.refineAssumptions.some((a) => a.status === "answered");
