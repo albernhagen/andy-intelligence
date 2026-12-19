@@ -1023,6 +1023,18 @@ export function useStartRun(path: TicketPath) {
   );
 }
 
+/** "Have the platform fix it" (AI-952): files or reuses the platform fix and starts its build. */
+export function useFixPlatform(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/platform-fix", {
+        params: { path },
+      }),
+    ),
+  );
+}
+
 /** GitHub App connection and installed repos (ADR-0043). Errors when GitHub isn't configured. */
 export function useGitHub() {
   const api = useApi();

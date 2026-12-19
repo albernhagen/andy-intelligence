@@ -300,9 +300,9 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["status"],
   },
   {
-    action: "Start refine or build",
-    routes: [`POST ${T}/runs`],
-    tools: ["refine", "build"],
+    action: "Start refine or build; have the platform fix a platform failure (AI-952)",
+    routes: [`POST ${T}/runs`, `POST ${T}/platform-fix`],
+    tools: ["refine", "build", "fix_platform"],
   },
   {
     action: "Worker",

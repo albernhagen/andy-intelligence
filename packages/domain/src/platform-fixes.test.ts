@@ -10,6 +10,7 @@ import {
   platformSignature,
 } from "./platform-fixes";
 import { BUILDABLE_STAGES } from "./builds";
+import { needsYouReasonOf } from "./needs-you-reason";
 import { readySkip } from "./next-up";
 import { DomainError, TicketService } from "./tickets";
 
@@ -449,6 +450,118 @@ describe("PlatformFixes", () => {
       ai,
     );
     expect(await early.failed(failedRun(medi, failed.id))).toBeNull();
+  });
+
+  describe("every step and Andy's start (AI-952)", () => {
+    const flag = async (t: Ticket, run: Run) =>
+      tracker.updateTicket(
+        t.projectId,
+        t.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: needsYouReasonOf(run, "task_failed", "refused", NOW),
+          },
+        },
+        "system",
+      );
+
+    it("GivenAnUpdateFromMainThePlatformFailed_WhenFailed_ThenAFixIsFiledAndTheTicketKeepsItsStage", async () => {
+      const inReview = await tracker.updateTicket(
+        medi,
+        failed.id,
+        { fields: {}, stage: { to: "ready_for_review", forced: true, reason: null } },
+        "system",
+      );
+      const key = await fixes.failed(failedRun(medi, inReview.id, { step: "sync" }));
+      const fix = (await fixTickets()).find((t) => t.key === key)!;
+      expect(fix.title).toBe(
+        `Fix platform: platform limit stopped ${failed.key}'s update from main`,
+      );
+      expect(fix.body).toContain("runs again on its own once this ticket is Done");
+      expect(await reload(failed)).toMatchObject({
+        stage: "ready_for_review",
+        blockedBy: [key],
+        needsAttention: false,
+      });
+    });
+
+    it("GivenAnUpdateFromMainsFixIsDone_WhenClosed_ThenNothingStartsOnTheTicket", async () => {
+      await fixes.failed(failedRun(medi, failed.id, { step: "sync" }));
+      history = [failedRun(medi, failed.id, { step: "sync" })];
+      start.mockClear();
+      const fix = (await fixTickets())[0]!;
+      await fixes.closed(
+        await tracker.updateTicket(
+          ai,
+          fix.id,
+          { fields: {}, stage: { to: "done", forced: true, reason: null } },
+          "system",
+        ),
+      );
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenARefineThePlatformFailed_WhenItsFixIsDone_ThenTheRefineStartsAgainOutsideReady", async () => {
+      const backlog = await tracker.updateTicket(
+        medi,
+        failed.id,
+        { fields: {}, stage: { to: "backlog", forced: true, reason: null } },
+        "system",
+      );
+      await fixes.failed(failedRun(medi, backlog.id, { step: "refine" }));
+      history = [failedRun(medi, failed.id, { step: "refine" })];
+      start.mockClear();
+      const fix = (await fixTickets())[0]!;
+      await fixes.closed(
+        await tracker.updateTicket(
+          ai,
+          fix.id,
+          { fields: {}, stage: { to: "done", forced: true, reason: null } },
+          "system",
+        ),
+      );
+      expect(start).toHaveBeenCalledWith(medi, failed.id, "refine");
+    });
+
+    it("GivenAFlaggedPlatformFailurePastTheCap_WhenAndyAsks_ThenAFixIsFiledAndStarted", async () => {
+      for (let i = 0; i < PLATFORM_FIX_DAILY_CAP; i++) {
+        await tracker.createTicket(
+          ai,
+          platformFixTicket(failed, medi, {
+            failure: { cause: "sandbox_blocked", evidence: `h${i}`, platform: true },
+            links: {},
+          }),
+          "system",
+        );
+      }
+      await flag(failed, failedRun(medi, failed.id));
+      const key = await fixes.requested(medi, failed.id);
+      expect((await fixTickets()).map((t) => t.key)).toContain(key);
+      expect(start).toHaveBeenCalledWith(ai, expect.any(String), "build");
+      expect(await reload(failed)).toMatchObject({ blockedBy: [key], needsAttention: false });
+    });
+
+    it("GivenAFixTicketsOwnFailure_WhenAndyAsks_ThenAnotherFixIsFiledNotItself", async () => {
+      await fixes.failed(failedRun(medi, failed.id));
+      const [first] = await fixTickets();
+      const own = failedRun(ai, first!.id, {
+        id: "run-9",
+        failure: { cause: "sandbox_blocked", evidence: "blocked host x", platform: true },
+      });
+      await flag(first!, own);
+      const key = await fixes.requested(ai, first!.id);
+      expect(key).not.toBe(first!.key);
+      expect((await reload(first!)).blockedBy).toEqual([key]);
+    });
+
+    it("GivenATicketNotFlaggedForThePlatform_WhenAndyAsks_ThenItIsRefused", async () => {
+      await flag(failed, failedRun(medi, failed.id, { failure: null }));
+      await expect(fixes.requested(medi, failed.id)).rejects.toMatchObject({
+        code: "not_acceptable",
+      });
+      expect(await fixTickets()).toHaveLength(0);
+    });
   });
 
   describe("closed", () => {

@@ -60,10 +60,14 @@ const HEADLINE: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
   task_lost: (step) => `The local ${step} task was lost`,
 };
 
+/** What the platform failure's button does (AI-952), after the words on why a restart won't help. */
+const PLATFORM_FIX_STEP =
+  "Have the platform fix it files a fix ticket that an agent builds; this ticket goes on when the fix is Done.";
+
 const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
   task_failed: (step) => `Check the task's log, then start the ${step} task again.`,
   platform_failed: () =>
-    "Not your ticket's fault: the platform needs a fix. Starting the task again won't help until it is fixed.",
+    `Not your ticket's fault: the platform needs a fix, and starting the task again won't help. ${PLATFORM_FIX_STEP}`,
   task_lost: () =>
     "Start it again once your computer is back, set the ticket's Runs on to GitHub Actions, or take it over.",
 };
@@ -98,7 +102,7 @@ const FAILURE_ADVICE: Record<
   executor_limit: {
     headline: (step) => `The platform refused the ${step} task's change`,
     nextStep: () =>
-      "Not your ticket's fault: the change hit a platform limit (patch size, protected path or publish). Starting it again repeats the refusal until the platform is fixed.",
+      `Not your ticket's fault: the change hit a platform limit (patch size, protected path or publish), and starting it again repeats the refusal. ${PLATFORM_FIX_STEP}`,
     hint: {
       headline: (step) => `The ${step} task's report points to a platform limit`,
       nextStep: (step) =>
@@ -108,7 +112,7 @@ const FAILURE_ADVICE: Record<
   sandbox_blocked: {
     headline: (step) => `The sandbox blocked the ${step} task`,
     nextStep: () =>
-      "Not your ticket's fault: the sandbox blocked a host, path or permission the task needs. Starting it again hits the same block until the platform is fixed.",
+      `Not your ticket's fault: the sandbox blocked a host, path or permission the task needs, and starting it again hits the same block. ${PLATFORM_FIX_STEP}`,
     hint: {
       headline: (step) => `The ${step} task's report points to a sandbox block`,
       nextStep: (step) =>
@@ -119,7 +123,7 @@ const FAILURE_ADVICE: Record<
     headline: (step) => `The ${step} task couldn't set up`,
     // The platform's line often names no step (AI-713): the log's first red step is the cause.
     nextStep: () =>
-      "Not your ticket's fault: the platform failed before the agent ran. Open the task log: the first red step in the agent job is the cause, and the platform needs a fix. If the task names a package that doesn't exist, fix the ticket and start the build again.",
+      `Not your ticket's fault: the platform failed before the agent ran (the task log's first red step in the agent job is the cause). If the task names a package that doesn't exist, fix the ticket and start the build again. Otherwise: ${PLATFORM_FIX_STEP}`,
     hint: {
       headline: (step) => `The ${step} task couldn't set up`,
       nextStep: (step) =>
@@ -422,7 +426,9 @@ export const EPIC_FIXUP_RUNBOOK =
  * https page (the PR, a task log, a runbook). `task`: the task's page in the app. `settings`: a
  * section of the project's settings. `refine_chat`: the ticket's Refine with Claude chat (MCP
  * `refine_chat`), where Andy fills what the Ready checklist misses (AI-656); `fields`: the
- * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`).
+ * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`). `platform_fix`: file
+ * or reuse a platform fix for the ticket's platform failure and start its build (AI-952, MCP
+ * `fix_platform`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
@@ -431,7 +437,11 @@ export type NeedsYouAction =
   | { kind: "task"; label: string; runId: string }
   | { kind: "settings"; label: string; section: "models" }
   | { kind: "refine_chat"; label: string }
-  | { kind: "fields"; label: string };
+  | { kind: "fields"; label: string }
+  | { kind: "platform_fix"; label: string };
+
+/** The platform failure's one action (AI-952): a restart repeats, so the platform gets fixed. */
+export const PLATFORM_FIX_LABEL = "Have the platform fix it";
 
 /**
  * Whether starting the same agent task again can settle a cause (AI-656):
@@ -595,9 +605,11 @@ export function needsYouAction(
     ? ({ kind: "task", label: taskLinkLabel(advice), runId: advice.runId } as const)
     : null;
   if (advice.kind !== "system") {
-    // A platform failure (its kind, or AI-653's cause) leads with its log: a restart repeats.
+    // A platform failure (its kind, or AI-653's cause): a restart repeats, so the platform gets
+    // a fix ticket (AI-952); the task log stays among the links.
     if (advice.platform) {
-      return log ? { kind: "link", label: "Open the task log", url: log } : task;
+      if (advice.runId) return { kind: "platform_fix", label: PLATFORM_FIX_LABEL };
+      return log ? { kind: "link", label: "Open the task log", url: log } : null;
     }
     // AI-769: a removed plan task's ticket is settled by its build.
     if (RUN_RESTART[advice.kind] !== "repeats" && advice.step === "plan") {

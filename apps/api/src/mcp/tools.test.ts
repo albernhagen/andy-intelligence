@@ -500,6 +500,13 @@ describe("build tool", () => {
       text: expect.stringContaining("connect GitHub"),
     });
   });
+
+  it("GivenATicketNotWaitingOnAPlatformFailure_WhenFixPlatformIsCalled_ThenItIsRefused (AI-952)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const text = expect.stringContaining("isn't waiting on a platform failure");
+    expect(await ctx.call("fix_platform", { ticket: "AI-1" })).toMatchObject({ text });
+  });
 });
 
 describe("Up next and assumptions", () => {

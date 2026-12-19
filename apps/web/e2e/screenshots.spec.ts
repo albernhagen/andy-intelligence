@@ -520,8 +520,10 @@ test("ticket panel: the platform failed before the agent ran (AI-444)", async ({
   await flagFailedTask(page, "platform_failed");
   await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
   const why = page.getByRole("region", { name: "Why it needs you" });
-  await expect(why.getByText("Not your ticket's fault: the platform needs a fix.")).toBeVisible();
+  await expect(why.getByText(/Not your ticket's fault: the platform needs a fix,/)).toBeVisible();
   await expect(why.getByRole("button", { name: /Start build task/ })).toHaveCount(0);
+  // AI-952: the platform gets a fix instead of a restart.
+  await expect(why.getByRole("button", { name: "Have the platform fix it" })).toBeVisible();
   await expect(page).toShowScreen("ticket-platform-failed.png");
 });
 
