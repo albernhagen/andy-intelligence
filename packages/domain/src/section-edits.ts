@@ -110,14 +110,10 @@ const FIRST_FILL_PR_NOTE = {
     "Only sections with no text on the default branch were written; this repo's checks run on this PR. Read each draft before merging.",
 };
 
-/** What a first fill stored (AI-741): the drafted sections, the skipped ones and the send. */
+/** What a first fill stored (AI-741): the drafted sections and the skipped ones. */
 export interface FirstFillResult {
   stored: SectionId[];
   skipped: SectionId[];
-  /** The docs PR opened or updated; null when nothing was stored or the send failed. */
-  send: SectionSendResult | null;
-  /** Why the send failed; the drafts stay pending for Andy's Send. */
-  sendError: string | null;
 }
 
 export class SectionEditService {
@@ -277,11 +273,12 @@ export class SectionEditService {
 
   /**
    * The first fill's drafts (AI-741, ADR-0297): each one for a section in `empty` (no text on the
-   * default branch) with no pending change is stored as a pending change (source `first_fill`),
-   * then all pending changes go out as one docs PR. A section with text or an owner's pending
-   * change is never touched; a folder, a section outside a markdown file and a draft past the docs
-   * PR cap are skipped. A failed send leaves the drafts pending for Andy's Send. The caller (the
-   * project's own first-fill run) is the permission check: no owner action is asked here.
+   * default branch) with no pending change is stored as a pending change (source `first_fill`).
+   * Nothing is sent: the drafts wait on the pages for Andy's Send, so agent text never reaches the
+   * repo, and no unsent owner edit is published, without his action. A section with text or an
+   * owner's pending change is never touched; a folder, a section outside a markdown file and a
+   * draft past the docs PR cap are skipped. The caller (the project's own first-fill run) is the
+   * permission check: no owner action is asked here.
    */
   async fill(
     projectId: string,
@@ -324,21 +321,10 @@ export class SectionEditService {
           at,
         });
       }
-      if (added.length === 0) return { stored: [], skipped, send: null, sendError: null };
+      if (added.length === 0) return { stored: [], skipped };
       const changes = [...project.pendingSectionChanges, ...added];
       await this.tracker.updateProject(projectId, { pendingSectionChanges: changes });
-      try {
-        const send = await this.sendNow({ ...project, pendingSectionChanges: changes });
-        return { stored: added.map((c) => c.sectionId), skipped, send, sendError: null };
-      } catch (err) {
-        log("WARNING", "first fill not sent", { projectId, error: errorText(err) });
-        return {
-          stored: added.map((c) => c.sectionId),
-          skipped,
-          send: null,
-          sendError: errorText(err),
-        };
-      }
+      return { stored: added.map((c) => c.sectionId), skipped };
     });
   }
 

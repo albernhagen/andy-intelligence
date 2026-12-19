@@ -176,10 +176,8 @@ function summaryOf(result: FirstFillResult, agentSummary: string): string {
   if (result.skipped.length > 0) {
     parts.push(`Skipped ${result.skipped.join(", ")}: it has text, a pending change, or no room.`);
   }
-  if (result.send && result.send.status !== "nothing_to_send") {
-    parts.push(`Docs PR: ${result.send.pullRequest.url}`);
-  } else if (result.sendError) {
-    parts.push(`Not sent (${result.sendError}): send them from the page.`);
+  if (result.stored.length > 0) {
+    parts.push("They wait on the Product and Architecture pages: read them, then Send.");
   }
   return `${parts.join(" ")}\n\n${agentSummary}`;
 }

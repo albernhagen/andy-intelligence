@@ -25,6 +25,6 @@ Each project's Product and Architecture pages are made of fixed sections read fr
 
 - **What:** a read-only agent task (`platform/procedures/first-fill.md`) reads the repo, the brief, the architecture docs and the ADRs, and drafts every empty section: a file or heading under `docs/` with no text and no pending change. Folders (decisions) are never drafted, and a section with text is never changed.
 - **When:** on its own once per project, after a commit to the default branch, when sections are empty (not while the project is paused). The project's agent-tasks-at-once dial, the global cap and the spend caps apply; a refused start is tried again on the next commit. Managed projects get it too.
-- **Result:** each draft lands as a pending change (source `first_fill`), and all pending changes go out as one docs PR, as Send does. The task's run summary names what it drafted and skipped.
+- **Result:** each draft lands as a pending change (source `first_fill`) and waits on the page. Nothing is sent on its own: read the drafts, edit them if needed, then press **Send**, which opens the docs PR. The task's run summary names what it drafted and skipped.
 - **On the pages:** "Draft empty sections" while sections are empty and no task runs; while it runs, the bar says so; failed, it says why with **Start again**.
 - **How to use:** `POST /api/projects/<project>/first-fill` (owner only); MCP `start_first_fill` (`project`). The page read (`read_sections`) carries the last task as `firstFill` (`running`, `succeeded` or `failed`, with its message).

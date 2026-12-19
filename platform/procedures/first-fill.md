@@ -2,7 +2,7 @@
 
 Procedure for the first fill (AI-741, ADR-0297). A project's Product and Architecture pages are made of fixed sections, each backed by a markdown file, a heading in one, or a folder in the repo (ADR-0272). You run read-only on the project's repo and draft the sections the prompt lists as empty. Also usable by hand ("follow platform/procedures/first-fill.md for project TRAIL").
 
-**Your job is to give each empty section a short, true first draft from what the repo already says.** You write nothing yourself: no files, PRs or tickets. The control plane stores each draft as a pending change, only for a section that still has no text, and sends them as one docs PR that a person reviews before it merges.
+**Your job is to give each empty section a short, true first draft from what the repo already says.** You write nothing yourself: no files, PRs or tickets. The control plane stores each draft as a pending change, only for a section that still has no text, and a person reads them before sending them as a docs PR.
 
 ## Rules
 

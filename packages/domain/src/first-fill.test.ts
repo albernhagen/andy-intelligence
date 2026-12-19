@@ -168,7 +168,7 @@ describe("FirstFillService.start", () => {
 });
 
 describe("FirstFillService.applyRun", () => {
-  it("GivenDrafts_WhenTheTaskEnds_ThenEachEmptySectionIsPendingAndOneDocsPrHoldsThem", async () => {
+  it("GivenDrafts_WhenTheTaskEnds_ThenEachEmptySectionIsPendingAndNoDocsPrOpensUntilAndySends", async () => {
     const t = await setup();
     await t.fill.auto("trl");
     const run = (await t.runs.get((await t.project()).firstFill!.runId!))!;
@@ -183,6 +183,11 @@ describe("FirstFillService.applyRun", () => {
     ]);
     // Sections with text are left unchanged.
     expect(summary).toContain("Skipped product.users, architecture.data");
+    expect(summary).toContain("read them, then Send");
+    // Agent text reaches the repo only through Andy's Send.
+    expect(t.host.proposals).toHaveLength(0);
+    expect(project.docsPullRequest).toBeNull();
+    await t.edits.send("trl", "user:andy-uid");
     expect(t.host.proposals).toHaveLength(1);
     const files = [
       t.host.proposals[0]!.proposal,
@@ -192,7 +197,7 @@ describe("FirstFillService.applyRun", () => {
     expect(brief?.content).toContain("## Users\n\nHikers.");
     expect(brief?.content).toContain("## Goals\n\nDraft of product.goals.");
     expect(files.some((f) => f.path === "docs/architecture/data.md")).toBe(false);
-    expect(project.docsPullRequest).not.toBeNull();
+    expect((await t.project()).docsPullRequest).not.toBeNull();
     expect(t.host.proposals[0]!.proposal.body).toContain("first-fill agent task");
   });
 
@@ -243,7 +248,7 @@ describe("SectionEditService.fill skips (AI-741)", () => {
       [draft("product.features", "Folder text.")],
       new Set(["product.features"]),
     );
-    expect(result).toMatchObject({ stored: [], skipped: ["product.features"], send: null });
+    expect(result).toEqual({ stored: [], skipped: ["product.features"] });
     expect((await t.project()).pendingSectionChanges).toEqual([]);
     expect(t.host.proposals).toHaveLength(0);
   });
@@ -297,16 +302,19 @@ describe("SectionEditService.fill skips (AI-741)", () => {
     expect(total).toBeLessThanOrEqual(DOCS_PR_MAX_CHARS);
   });
 
-  it("GivenTheDocsPrCannotBeOpened_WhenTheTaskEnds_ThenTheDraftsStayPendingAndTheSummarySaysNotSent", async () => {
+  it("GivenAnOwnersUnsentEdit_WhenTheTaskEnds_ThenNothingIsPublished", async () => {
     const t = await setup();
+    await t.edits.edit("trl", "product.users", "Private draft.", "user:andy-uid");
     await t.fill.auto("trl");
     const run = (await t.runs.get((await t.project()).firstFill!.runId!))!;
-    t.host.failPropose = new Error("GitHub is down");
-    const summary = await t.fill.applyRun(run, drafts("product.overview"));
-    expect(summary).toContain("Not sent (GitHub is down): send them from the page.");
+    await t.fill.applyRun(run, drafts("product.overview"));
+    expect(t.host.proposals).toHaveLength(0);
+    expect(t.host.docsCommits).toHaveLength(0);
     const project = await t.project();
-    expect(project.pendingSectionChanges.map((c) => c.sectionId)).toEqual(["product.overview"]);
-    expect(project.docsPullRequest).toBeNull();
+    expect(project.pendingSectionChanges.map((c) => c.sectionId).sort()).toEqual([
+      "product.overview",
+      "product.users",
+    ]);
   });
 
   it("GivenAnotherSectionWriteHoldsTheLock_WhenTheTaskEnds_ThenTheReportIsRetriedAndNothingIsLost", async () => {

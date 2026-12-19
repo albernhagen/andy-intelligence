@@ -89,7 +89,7 @@ export function registerSectionTools(
     "start_first_fill",
     {
       description:
-        "Owner only. Starts the first fill, as the pages' Draft empty sections button does: a read-only agent task reads the project's repo, brief, architecture docs and ADRs and drafts every Product and Architecture section with no text. Its drafts land as pending changes and go out as one docs PR; a section with text or a pending change is never touched. Refused when nothing is empty, while one is in flight, at the project's agent-tasks-at-once dial, or at a cap (spend caps included). Returns the task.",
+        "Owner only. Starts the first fill, as the pages' Draft empty sections button does: a read-only agent task reads the project's repo, brief, architecture docs and ADRs and drafts every Product and Architecture section with no text. Its drafts land as pending changes and wait for the owner's Send (send_section_changes); a section with text or a pending change is never touched. Refused when nothing is empty, while one is in flight, at the project's agent-tasks-at-once dial, or at a cap (spend caps included). Returns the task.",
       inputSchema: { project: ProjectKey },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
