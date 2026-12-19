@@ -6,7 +6,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import type { AutopilotLog } from "@andy/contracts";
-import { MOVE_REASON } from "./autopilot-tasks";
+import { MOVE_REASON } from "./autopilot-moves";
 import { isHaltingTicket } from "./critical-blockers";
 import { DomainError } from "./errors";
 import { CAUSE_ADVICE } from "./needs-you-reason";

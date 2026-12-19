@@ -26,7 +26,7 @@ import type {
   WeeklyReviewSwitches,
   WeeklyReviewType,
 } from "@andy/contracts";
-import { DEFAULT_SIZE_TIERS, RoutingConfig } from "@andy/contracts";
+import { DEFAULT_SIZE_TIERS, RoutingConfig, type DoAllCluster } from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
@@ -1149,6 +1149,47 @@ export function useUndoAutopilotAction(projectId: string) {
     unwrap(
       await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
         params: { path: { projectId, actionId } },
+      }),
+    ),
+  );
+}
+
+/**
+ * Do all's rows on a routine Needs-you group (AI-925), read when its dialog opens: nothing runs.
+ * Not polled: the list Andy confirms stays the list he saw.
+ */
+export function useDoAllPreview(cluster: DoAllCluster | null, projectId: string | null) {
+  const api = useApi();
+  return useQuery({
+    enabled: cluster !== null,
+    queryKey: ["do-all", cluster, projectId],
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async () => {
+      if (!cluster) throw new Error("no group picked");
+      return unwrap(
+        await api.POST("/api/needs-you/do-all/preview", { body: { cluster, projectId } }),
+      );
+    },
+  });
+}
+
+/** Runs Do all on the rows the preview showed; one result per row. */
+export function useDoAllRun() {
+  const api = useApi();
+  return useWrite(
+    async (vars: { cluster: DoAllCluster; projectId: string | null; ids: string[] }) =>
+      unwrap(await api.POST("/api/needs-you/do-all/run", { body: vars })),
+  );
+}
+
+/** Undo of one Do all row: its Autopilot log entry, in the row's own project. */
+export function useUndoDoAll() {
+  const api = useApi();
+  return useWrite(async (vars: { projectId: string; actionId: string }) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
+        params: { path: vars },
       }),
     ),
   );

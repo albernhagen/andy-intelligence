@@ -2,6 +2,7 @@ import type { CriticalBlockersReader } from "../critical-blockers";
 import { WorkTrackerError, type EventActor, type Ticket, type WorkTracker } from "@andy/contracts";
 import {
   type MilestoneReader,
+  type NeedsYouBatch,
   type MilestoneService,
   DomainError,
   type DigestReader,
@@ -155,6 +156,8 @@ export interface ToolDeps {
   configProposals?: ConfigProposals | null;
   /** Autopilot (AI-717): its log and Undo; absent or null: no autopilot tools. */
   autopilot?: Autopilot | null;
+  /** Do all on routine Needs-you groups (AI-925): `act_on_group`; absent or null: no such tool. */
+  doAll?: NeedsYouBatch | null;
   /** The settings change log and revert (M4.12); absent or null: no change-log tools. */
   configRevert?: ConfigRevert | null;
   /** Model routing settings (AI-239); absent or null: no routing tools. */
