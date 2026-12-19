@@ -101,7 +101,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     "create_ticket",
     {
       description:
-        "Creates a ticket in Ideas (the unordered part of the Backlog); a title alone is enough and nothing runs. Returns its key and what the Ready checklist still needs. With `upNext: true` it goes straight to Up next, where refine starts on its own if the project's auto-refine is on.",
+        "Creates a ticket in Ideas (the unordered part of the Backlog); a title alone is enough and nothing runs. Returns its key and what the Ready checklist still needs. With `upNext: true` it goes straight to Up next, where refine starts on its own if the project's auto-refine is on. Open the body with the big picture (AI-951): one or two plain sentences on what part of the product it is about, what a user would notice and what it changes in the architecture, then the technical detail.",
       inputSchema: CreateTicketInput,
       annotations: { destructiveHint: false, idempotentHint: false },
     },

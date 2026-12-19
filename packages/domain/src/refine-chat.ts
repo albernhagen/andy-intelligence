@@ -22,7 +22,7 @@ import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import type { RefineGate } from "./refine-gate";
 import { ONE_IN_ONE_OUT_RULE } from "./one-in-one-out";
-import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
  * The refine chat's rules (AI-436, ADR-0187): the fixed prompt, the conversation as the model
@@ -78,6 +78,7 @@ export const REFINE_CHAT_SYSTEM = [
   "- You can't read file contents or reach the web: you see only file paths. A file list marked cut shows the shallowest paths, and <folders> then names every folder with its file count: name a folder glob in touches where you can't see the files. No facts you can't trace to what you were sent or Andy's messages. What only the code can settle is a gap, or a note in the summary.",
   "- If the ticket is too big for one pull request or too vague to build, say so in the reply and tell Andy to split it or send it back himself; still hand back your best proposal.",
   `- ${PLAIN_WRITING_RULE}`,
+  `- ${BIG_PICTURE_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

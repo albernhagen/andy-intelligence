@@ -112,7 +112,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 800,
-            "description": "Two to four sentences: the idea in plain words, the brief line it contradicts (quoted), why it matters now."
+            "description": "Two to four sentences, big picture first: the idea in plain words and how it changes the product, the brief line it contradicts (quoted), why it matters now."
           },
           "options": {
             "type": "array",

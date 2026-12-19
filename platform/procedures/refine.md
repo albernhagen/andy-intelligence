@@ -74,7 +74,7 @@ Sure and `reversible` becomes an assumption; anything else is asked. **The contr
 Each gap must stand alone:
 
 - `question`: one plain sentence ending in `?`. Every ID with its title; no jargon.
-- `context`: two to four sentences: the feature in plain words, what happens today, why it's needed now.
+- `context`: two to four sentences, big picture first: what the answer changes in the product or architecture, today's behaviour, why now.
 - `options` (2-5; empty for an open question): each `{label, consequence}`, what choosing it does or costs.
 - `recommendation`: your pick (an option's exact label, if any) and why, in one line.
 

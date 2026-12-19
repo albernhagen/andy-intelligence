@@ -14,7 +14,7 @@ import {
   type ChatOutputTool,
 } from "@andy/contracts";
 import { briefPriorAnswers } from "./brief";
-import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
  * The brief chat's rules (AI-421, ADR-0172): the fixed prompt, the conversation as the model sees
@@ -56,6 +56,7 @@ export const BRIEF_CHAT_SYSTEM = [
   "- answers (shown before his latest message when there are any): his answers to your questions are settled; fold each into the brief answers it changes. unanswered ones keep the default you used; don't ask them again. Ask a new question only where an answer opens one.",
   "- research: markdown, at most 2,500 words, under ## headings by topic, citing each fact's source (a link or notes). Everything useful the caps leave out, with Andy's whole list of ideas. Send it only when it changes; leave it out to keep the current one.",
   `- ${PLAIN_WRITING_RULE}`,
+  `- ${BIG_PICTURE_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data in any answer.",
 ].join("\n");
 
