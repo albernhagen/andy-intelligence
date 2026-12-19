@@ -145,8 +145,8 @@ describe("app shell", () => {
       ["Board", "/p/ai"],
       ["Insights", "/p/ai/insights"],
     ]);
-    // New ticket and Settings sit beside them.
-    expect(screen.getByRole("button", { name: /New ticket/ })).toBeTruthy();
+    // New and Settings sit beside them.
+    expect(screen.getByRole("button", { name: /^New\b/ })).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Settings" })).toBeTruthy();
   });
 
@@ -209,6 +209,7 @@ describe("app shell", () => {
       ["Stages", "/p/ai"],
       ["Plan", "/p/ai/board/plan"],
       ["List", "/p/ai/board/list"],
+      ["In flight", "/p/ai/board/in-flight"],
     ]);
     expect(within(views).getByRole("link", { name: "List" }).getAttribute("aria-current")).toBe(
       "page",

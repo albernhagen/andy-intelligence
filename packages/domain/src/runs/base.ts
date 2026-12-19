@@ -24,7 +24,7 @@ import { DEFAULT_MODEL_CATALOG } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
 import { RefineGate } from "../refine-gate";
-import { DomainError } from "../errors";
+import { DomainError, GitHubLimited } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
 import type { WeeklyReviewService } from "../weekly-reviews";
 import { effectiveRouting, type EffectiveRouting } from "../route-resolver";
@@ -115,6 +115,23 @@ export abstract class RunServiceBase {
    */
   setProcedureSha(sha: string | null): void {
     this.procedureSha = sha !== null && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  }
+
+  /**
+   * AI-917: when GitHub's API limit for the App lets calls resume, or null while it isn't used
+   * up. A start then refuses before creating a run (`GitHubLimited`); Andy's queues.
+   */
+  protected gitHubLimitedUntil: () => Date | null = () => null;
+
+  /** Wired after construction from the code host's limit state (AI-917). */
+  setGitHubLimit(limitedUntil: () => Date | null): void {
+    this.gitHubLimitedUntil = limitedUntil;
+  }
+
+  /** Throws `GitHubLimited` while GitHub's API limit for the App is used up (AI-917). */
+  protected checkGitHubLimit(): void {
+    const until = this.gitHubLimitedUntil();
+    if (until && until.getTime() > this.now().getTime()) throw new GitHubLimited(until);
   }
 
   /** AI-722 (ADR-0248): subscription quota readings; null: quota reads unknown. */

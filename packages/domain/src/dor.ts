@@ -30,6 +30,9 @@ export interface DorResult {
 /** EARS form, any subject (ADR-0058): "WHEN … the API shall …", "IF … THEN the system shall …". */
 const EARS = /\S\s+shall\s+\S/i;
 
+/** Whether one acceptance criterion is in EARS form (the feature check below). */
+export const isEars = (criterion: string): boolean => EARS.test(criterion);
+
 /**
  * Definition of Ready (ARCHITECTURE §4.2, per type from ADR-0058: Ticket model). Every type
  * needs an intent, no open questions and no held gaps (`isHeld`); an epic needs nothing else. Features, bugs and chores
@@ -59,7 +62,7 @@ export function checkDor(ticket: DorInput, openQuestions: number): DorResult {
   const criteria = ticket.acceptanceCriteria.filter((c) => c.trim() !== "");
   if (ticket.type === "feature") {
     if (criteria.length === 0) missing.push("acceptance criteria");
-    const notEars = criteria.filter((c) => !EARS.test(c)).length;
+    const notEars = criteria.filter((c) => !isEars(c)).length;
     if (notEars > 0) {
       missing.push(`${notEars} acceptance criterion/criteria in EARS form ("… shall …")`);
     }

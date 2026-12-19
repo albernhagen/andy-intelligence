@@ -177,12 +177,46 @@ describe("composeDigest", () => {
     link: `${APP}/p/ai/reviews#summary`,
   };
 
+  // AI-923: the email opens with what needs Andy's judgement and what is routine.
+  it("GivenRoutineAndJudgementAsks_WhenComposed_ThenTheSummaryLeadsBeforeTheSections", () => {
+    const notReady = (n: number): DigestItem => ({
+      ...ticket(n),
+      group: "decide",
+      routine: "not_ready",
+    });
+    const merge: DigestItem = {
+      kind: "merge",
+      project: "AI",
+      label: "AI-9: Ship it",
+      line: "PR #9 is clean and waits for your merge",
+      link: `${APP}/p/ai/t/AI-9`,
+    };
+    const notice = composeDigest([notReady(1), notReady(2), merge, summaryItem], APP)!;
+    const body = notice.body;
+    expect(body).toContain(
+      "1 needs your judgement; 2 are routine.\nNeeds your judgement: 1 PR ready to merge.\nRoutine: 2 tickets not ready to build.",
+    );
+    expect(body.indexOf("Routine:")).toBeLessThan(body.indexOf("Ready to merge (1)"));
+  });
+
   it("GivenOnlyAWeeklySummary_WhenComposed_ThenSentAsNewsNotAsAThingWaiting", () => {
     const notice = composeDigest([summaryItem], APP)!;
     expect(notice.title).toBe("andy-intelligence: this week's state of the system");
     expect(notice.body).toContain("Nothing waits on you.");
     expect(notice.body).toContain("Weekly state of the system (1)");
     expect(notice.body).toContain(`${APP}/p/ai/reviews#summary`);
+  });
+
+  it("GivenASummaryWithTheWeeksChanges_WhenComposed_ThenEachLinePrintedPlainUnderIt", () => {
+    const notice = composeDigest(
+      [{ ...summaryItem, extra: ["Product changes (1)", "- Feature: New\u0007 page · PR #9"] }],
+      APP,
+    )!;
+    const lines = notice.body.split("\n");
+    const at = lines.indexOf(`  ${APP}/p/ai/reviews#summary`);
+    expect(lines[at + 1]).toBe("  Product changes (1)");
+    expect(lines[at + 2]).toMatch(/^ {2}- Feature: New ?page · PR #9$/);
+    expect(notice.body).not.toContain("\u0007");
   });
 
   // AI-721: Autopilot's choices are news with their Undo, never a thing waiting.
@@ -194,6 +228,31 @@ describe("composeDigest", () => {
     link: `${APP}/p/ai/t/AI-7`,
     undo: `${APP}/p/ai/settings#automation`,
   };
+
+  // AI-864: the weekly Needs-you report is news with its lines per cause.
+  it("GivenOnlyAWeeklyNeedsYouReport_WhenComposed_ThenSentAsNewsWithItsCauseLines", () => {
+    const notice = composeDigest(
+      [
+        {
+          kind: "needs-you-week",
+          project: "AI",
+          label: "3 Needs-you rows this week, 5 last week",
+          line: "Settled by Autopilot 1, would be settled 1, needs Andy 1. Autopilot is off.",
+          details: ["An agent task failed: 2 (settled 1, would be settled 1, needs Andy 0)"],
+          link: `${APP}/p/ai/inbox`,
+        },
+      ],
+      APP,
+    )!;
+    expect(notice.title).toBe("andy-intelligence: this week's Needs-you report");
+    expect(notice.body).toContain("Nothing waits on you. This week's Needs-you report is below.");
+    expect(notice.body).toContain("Needs-you this week (1)");
+    expect(notice.body).toContain("AI · 3 Needs-you rows this week, 5 last week");
+    expect(notice.body).toContain("Autopilot is off.");
+    expect(notice.body).toContain(
+      "  An agent task failed: 2 (settled 1, would be settled 1, needs Andy 0)",
+    );
+  });
 
   it("GivenOnlyAutopilotChoices_WhenComposed_ThenSentAsNewsWithEachUndo", () => {
     const notice = composeDigest([choice], APP)!;

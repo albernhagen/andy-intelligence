@@ -6,6 +6,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
+import type * as MergeVerdict from "./merge-verdict";
 import { AUTOPILOT_ACTOR } from "./permissions";
 import {
   DOCS_PR_CHECK_MS,
@@ -16,6 +17,19 @@ import {
 import { SECTION_MAP_PATH, SectionService } from "./sections";
 
 /** AI-740: section edits held as pending changes and sent as one docs PR. */
+
+// ADR-0296 left no docs/ file among the kept paths; this stand-in keeps the PR's kept-file wiring tested.
+const STAND_IN_KEPT = "docs/runbooks/coordinating-sessions.md";
+vi.mock("./merge-verdict", async (importOriginal) => {
+  const real = await importOriginal<typeof MergeVerdict>();
+  return {
+    ...real,
+    keptFiles: (files: Parameters<typeof real.keptFiles>[0]) => [
+      ...real.keptFiles(files),
+      ...files.filter((f) => f.path === STAND_IN_KEPT).map((f) => f.path),
+    ],
+  };
+});
 
 const REPO = "albernhagen/trail-log";
 const OWNER = "user:andy-uid";
@@ -182,6 +196,20 @@ describe("SectionEditService", () => {
     });
   });
 
+  it("GivenASectionTheBriefDrawsOn_WhenSent_ThenTheSamePrRewritesTheBrief", async () => {
+    const t = await setup();
+    t.host.files.set("docs/product/brief.md", "# Brief\n\n## Idea\n\nOld.\n\n## Vision\n\nV.\n");
+    await t.edits.edit("trl", "product.overview", "A trail log.", OWNER);
+    await t.edits.send("trl", OWNER);
+    const proposal = t.host.proposals[0]!.proposal;
+    expect(proposal.path).toBe("docs/product/brief.md");
+    expect(proposal.content).toContain("## Idea\n\nA trail log.\n");
+    expect(proposal.content).toContain("## Vision\n\nV.");
+    expect(t.host.docsCommits[0]!.commit.files.map((f) => f.path)).toEqual([
+      "docs/product/overview.md",
+    ]);
+  });
+
   it("GivenPendingChangesAndNoPr_WhenSent_ThenOnePrHoldsThemAll", async () => {
     const t = await setup();
     await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
@@ -290,7 +318,12 @@ describe("SectionEditService", () => {
     const left = await t.edits.discard("trl", "product.overview", OWNER);
     expect(left.changes.map((c) => c.sectionId)).toEqual(["product.users"]);
     // The overview file isn't on the default branch, so the PR deletes it again.
+    // The overview feeds the brief, so the brief goes back to the default branch's text too.
     expect(t.host.docsCommits.at(-1)!.commit.files).toEqual([
+      {
+        path: "docs/product/brief.md",
+        content: BRIEF.replace("Hikers.", "Hikers and runners."),
+      },
       { path: "docs/product/overview.md", content: null },
     ]);
   });

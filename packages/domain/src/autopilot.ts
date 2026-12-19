@@ -78,6 +78,14 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   security: "Security alerts and review findings need your judgement; Autopilot decides none.",
   no_rule: "Autopilot has no rule for this kind of item yet, so it waits for you.",
   halts_all_work: "It stops all work, so Autopilot never settles it: you see it first.",
+  waits_for_reset:
+    "Its task couldn't start while GitHub's hourly API limit was used up; Autopilot starts it again once the hour has passed, unless you do first.",
+  held_questions:
+    "Its held questions wait to be asked when the question caps allow; answer or accept them to finish it sooner.",
+  fix_route:
+    "No model route could start its task; fix the project's model settings or the ticket's model pin, then start it.",
+  refined_once:
+    "Autopilot already refined it once for what the Ready checklist misses, and it is still not ready: refine it with Claude.",
   answers_pending:
     "You answered some of its questions and the draft hasn't been redrafted with them yet: send them, or answer the rest.",
   cant_accept:

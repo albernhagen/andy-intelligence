@@ -167,6 +167,18 @@ describe("critical notices", () => {
           linkLabel: "Open it",
           since: null,
         },
+        // AI-917: clears itself within the hour: shown in Needs-you, never emailed.
+        {
+          id: "github_limited",
+          cause: "github_limited",
+          projectId: null,
+          title: "GitHub's API limit is used up",
+          why: "Every GitHub call fails.",
+          detail: null,
+          href: "https://docs.github.com/en/rest",
+          linkLabel: "Read",
+          since: null,
+        },
       ],
       projects: [
         { id: "ai", key: "AI" },

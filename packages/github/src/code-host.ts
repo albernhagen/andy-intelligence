@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
 import {
+  type CallWatch,
+  EtagCache,
+  GitHubApiLimit,
+  type GitHubCall,
+  watchCalls,
+} from "./api-limit";
+import {
   AGENT_TOKEN_ENVIRONMENT,
   AGENT_TOKEN_SECRET,
   AgentTokenTarget,
@@ -267,6 +274,7 @@ export class GitHubCodeHost implements CodeHost {
   private readonly requiredChecks: TtlCache<RequiredCheck[]>;
   private readonly compares: TtlCache<boolean>;
   private readonly quotaLoggedAt = new Map<string, number>();
+  private readonly calls: CallWatch;
   /** AI-618: each repo's last read image scan list by artifact id, so an unchanged one isn't downloaded again. */
   private readonly imageScans = new Map<
     string,
@@ -279,6 +287,11 @@ export class GitHubCodeHost implements CodeHost {
     fetchImpl?: typeof fetch,
     /** Test seam: the clock the read caches use. */
     private readonly now: () => number = Date.now,
+    /**
+     * AI-917: the installation limit's state (shared per server, so a limit seen by one caller
+     * stops the others) and the per-call report for the call count.
+     */
+    options: { limit?: GitHubApiLimit; onCall?: (call: GitHubCall) => void } = {},
   ) {
     this.installations = new TtlCache(now);
     this.repos = new TtlCache(now);
@@ -290,6 +303,17 @@ export class GitHubCodeHost implements CodeHost {
       auth: { appId: credentials.appId, privateKey: credentials.privateKey },
       request: this.request,
     });
+    this.calls = {
+      limit: options.limit ?? new GitHubApiLimit(now),
+      etags: new EtagCache(),
+      ...(options.onCall ? { onCall: options.onCall } : {}),
+    };
+    watchCalls(this.octokit, null, this.calls);
+  }
+
+  /** AI-917: when the App's installation limit lets calls resume, or null when it isn't used up. */
+  rateLimitedUntil(): Date | null {
+    return this.calls.limit.limitedUntil();
   }
 
   async getRepo(fullName: string): Promise<Repo | null> {
@@ -1532,6 +1556,8 @@ export class GitHubCodeHost implements CodeHost {
     };
     const client = new Octokit({ auth: token, request: this.request });
     client.hook.after("request", (res) => this.watchQuota(installationId, res.headers));
+    // AI-917: refused here while the limit is used up; GETs asked with their ETag; counted.
+    watchCalls(client, installationId, this.calls);
     return client;
   }
 

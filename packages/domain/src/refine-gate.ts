@@ -15,7 +15,7 @@ import {
   type TicketFields,
   type WorkTracker,
 } from "@andy/contracts";
-import { checkDor, heldGaps } from "./dor";
+import { checkDor, heldGaps, isEars } from "./dor";
 import { linkSiblingBlockers } from "./sibling-links";
 import { questionsReason, questionsFlag, systemReasonOf } from "./needs-you-reason";
 
@@ -126,6 +126,54 @@ export function answeredGaps(ticket: Ticket, run: Pick<Run, "createdAt">): Assum
       a.status === "answered" &&
       (run.createdAt === null || (a.answeredAt !== null && a.answeredAt <= run.createdAt)),
   );
+}
+
+/**
+ * How `sentBackReason` starts when Autopilot refines a not-ready ticket again (AI-924, ADR-0312):
+ * the run may then rewrite the fields the Ready checklist misses (`readyRepairFills`).
+ */
+export const READY_REPAIR_PREFIX = "Autopilot refine: the Ready checklist still misses ";
+
+/**
+ * The `sentBackReason` for Autopilot's refine of a not-ready ticket (≤ 300 characters). Once its
+ * task started, the reason names it (`runId`): only that task's result may repair the ticket, so a
+ * marker left by a task that failed never lets a later refine rewrite fields.
+ */
+export function readyRepairReason(missing: readonly string[], runId: string | null = null): string {
+  const tag = runId ? ` [${runId}]` : "";
+  const text = `${READY_REPAIR_PREFIX}${missing.join(", ")}. Fill exactly those.`;
+  const room = 300 - tag.length;
+  return `${text.length <= room ? text : `${text.slice(0, room - 1)}…`}${tag}`;
+}
+
+/** Whether the ticket's `sentBackReason` names `runId` as Autopilot's repair refine. */
+export const isReadyRepair = (sentBackReason: string | null, runId: string): boolean =>
+  (sentBackReason?.startsWith(READY_REPAIR_PREFIX) ?? false) &&
+  (sentBackReason?.endsWith(` [${runId}]`) ?? false);
+
+/**
+ * What a ready-repair refine writes beyond `refineFills` (AI-924): a size with its reason when the
+ * reason is missing, and a feature's criteria when some aren't in EARS form and every proposed one
+ * is. Nothing else is overwritten; Undo in the Autopilot log puts these back.
+ */
+export function readyRepairFills(ticket: Ticket, output: RefineOutput): TicketFields {
+  const proposed = output.acceptanceCriteria.filter((c) => c.trim() !== "");
+  const rewrite =
+    ticket.type === "feature" &&
+    ticket.acceptanceCriteria.some((c) => c.trim() !== "" && !isEars(c)) &&
+    proposed.length > 0 &&
+    proposed.every(isEars);
+  return {
+    ...(!ticket.sizeReason?.trim() && output.sizeReason.trim()
+      ? { size: output.size, sizeReason: output.sizeReason }
+      : {}),
+    ...(rewrite ? { acceptanceCriteria: proposed } : {}),
+    // The marks refineFills matched against the old criteria, matched against the new ones.
+    ...(rewrite && ticket.postDeployCriteria === null && output.postDeployCriteria !== null
+      ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, proposed) }
+      : {}),
+    sentBackReason: null,
+  };
 }
 
 /**
@@ -388,7 +436,12 @@ export class RefineGate {
         run.id,
       );
     }
-    const fills = refocus ? {} : chat ? refineChatFills(output) : refineFills(ticket, output);
+    const repair = !refocus && !chat && isReadyRepair(ticket.sentBackReason, run.id);
+    const fills = refocus
+      ? {}
+      : chat
+        ? refineChatFills(output)
+        : { ...refineFills(ticket, output), ...(repair ? readyRepairFills(ticket, output) : {}) };
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
     const dor = checkDor({ ...ticket, ...fills, refineAssumptions }, open);
     const readyNow = open === 0 && dor.met;

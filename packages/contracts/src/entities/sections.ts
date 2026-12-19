@@ -179,6 +179,8 @@ export const SectionsView = z.discriminatedUnion("readable", [
     sections: z.array(SectionView),
     /** The project's open docs PR holding the pending changes (AI-740); null when none. */
     pullRequest: DocsPullRequest.nullable(),
+    /** Brief sections cut to their word cap when built from the pending changes (AI-744). */
+    briefTrimmed: z.array(z.string()).optional(),
   }),
   z.object({ readable: z.literal(false), problem: z.string() }),
 ]);

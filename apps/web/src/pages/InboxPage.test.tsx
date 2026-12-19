@@ -174,6 +174,10 @@ vi.mock("@/components/setup/FirstStories", () => ({
   AutoPlanHolds: () => null,
   useAutoPlanHolds: () => ({ shown: [] }),
 }));
+vi.mock("@/pages/PlanChangePage", () => ({ PlanChangesWaiting: () => null }));
+vi.mock("@/lib/plan-change-queries", () => ({
+  useWaitingPlanChanges: () => ({ shown: [], error: null }),
+}));
 vi.mock("@/lib/auto-plan", () => ({ useAutoPlanOnMount: () => {} }));
 vi.mock("@/components/ConfigChanges", () => ({ ConfigChanges: () => null }));
 vi.mock("@/components/inbox/NowStrip", () => ({ NowStrip: () => null }));

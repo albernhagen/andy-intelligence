@@ -7,7 +7,7 @@ import {
   InMemoryRunStore,
   RUNS_AT_ONCE_MAX,
 } from "@andy/contracts";
-import { TicketService } from "@andy/domain";
+import { emptyRoutine, TicketService } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -232,13 +232,19 @@ describe("list_needs_me", () => {
         byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
         byProject: {},
         byProjectGroup: {},
+        // AI-923: per routine cluster.
+        byRoutine: emptyRoutine(),
+        byProjectRoutine: {},
       },
+      // AI-923: the summary the inbox and the daily email open with.
+      summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
       cards: [],
       questions: [],
       tickets: [],
       projectPlans: [],
       epicBreakdowns: [],
       milestoneInterviews: [],
+      planChanges: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
@@ -303,13 +309,19 @@ describe("answer_question", () => {
         byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
         byProject: {},
         byProjectGroup: {},
+        // AI-923: per routine cluster.
+        byRoutine: emptyRoutine(),
+        byProjectRoutine: {},
       },
+      // AI-923: the summary the inbox and the daily email open with.
+      summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
       cards: [],
       questions: [],
       tickets: [],
       projectPlans: [],
       epicBreakdowns: [],
       milestoneInterviews: [],
+      planChanges: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
@@ -393,9 +405,11 @@ describe("status", () => {
         epicsToBreakDown: 0,
         blockers: 0,
         byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
+        byRoutine: emptyRoutine(),
         projectPlans: 0,
         epicBreakdowns: 0,
         milestoneInterviews: 0,
+        planChanges: 0,
       },
       mergeHolds: [],
     });
@@ -986,6 +1000,12 @@ describe("list_in_flight", () => {
         pullRequest: null,
       }),
     ]);
+    // AI-902: the same answer as Board → In flight: in-review PRs and the Ready queue too.
+    expect(res.data.prs).toEqual([]);
+    const waiting = res.data.queue.find((q: { ticketKey: string }) => q.ticketKey === "AI-2");
+    expect(waiting).toMatchObject({ status: "skipped" });
+    expect(waiting.reason).toMatch(/^Its files overlap AI-1: Building/);
+    expect(typeof res.data.idle).toBe("string");
     const status = await ctx.call("status", { ticket: "AI-2" });
     expect(status.data.statusLine.text).toBe("Waiting: overlaps AI-1 in flight");
   });

@@ -51,3 +51,53 @@ export class SlotFull extends DomainError {
     super("run_limit", message, details);
   }
 }
+
+/**
+ * A start refused because GitHub's API limit for the App is used up (AI-917): every call to
+ * GitHub fails until `until`. Andy's start queues instead and starts after the reset, as at a
+ * full slot; auto-build skips the ticket without flagging it.
+ */
+export class GitHubLimited extends DomainError {
+  constructor(readonly until: Date) {
+    super(
+      "rate_limited",
+      `GitHub's API limit for the App is used up until ${until.toISOString().slice(11, 16)} UTC`,
+    );
+  }
+}
+
+/** Longest wait taken from a limited answer's headers (a bad clock can't stop work for long). */
+const MAX_LIMIT_WAIT_MS = 61 * 60_000;
+/** A 403/429 that says it is the limit but gives no time waits this long. */
+const DEFAULT_LIMIT_WAIT_MS = 60_000;
+
+/**
+ * When calls may resume, if `err` is GitHub refusing for its API limit (AI-917): a 403 or 429
+ * whose headers say the limit is used up (`x-ratelimit-remaining: 0`) or ask to wait
+ * (`retry-after`, the secondary limit), or a message that says so. Null for any other error.
+ */
+export function gitHubLimitedUntil(err: unknown, now: Date): Date | null {
+  if (err instanceof GitHubLimited) return err.until;
+  if (typeof err !== "object" || err === null) return null;
+  const { status, response, message } = err as {
+    status?: unknown;
+    response?: { headers?: Record<string, unknown> };
+    message?: unknown;
+  };
+  const limitMessage =
+    typeof message === "string" && /rate limit exceeded|secondary rate limit/i.test(message);
+  if (status !== 403 && status !== 429 && !limitMessage) return null;
+  const headers = response?.headers ?? {};
+  const left = headers["x-ratelimit-remaining"];
+  const remaining = typeof left === "string" || typeof left === "number" ? String(left) : "";
+  const reset = Number(headers["x-ratelimit-reset"]);
+  const retryAfter = Number(headers["retry-after"]);
+  let until: number | null = null;
+  if (remaining === "0" && Number.isFinite(reset) && reset > 0) until = reset * 1000;
+  else if (headers["retry-after"] !== undefined && Number.isFinite(retryAfter) && retryAfter >= 0) {
+    until = now.getTime() + retryAfter * 1000;
+  } else if (remaining === "0" || limitMessage) until = now.getTime() + DEFAULT_LIMIT_WAIT_MS;
+  if (until === null) return null;
+  const at = Math.min(Math.max(until, now.getTime() + 1000), now.getTime() + MAX_LIMIT_WAIT_MS);
+  return new Date(at);
+}

@@ -28,6 +28,7 @@ import {
   FirestoreTicketCostStore,
   FirestoreDashboardDayStore,
   FirestoreStageMoveStore,
+  FirestoreTicketSnapshotStore,
   FirestorePrOutcomeStore,
   FirestoreProjectVersions,
   FirestoreRunStore,
@@ -53,6 +54,7 @@ import { ClientMetadataResolver } from "./mcp";
 import { ResendNotifier, emailConfigFromEnv } from "./notifier-email";
 import { ownerOnlyAccess } from "./project-access";
 import { addReads, logBackgroundReads } from "./read-meter";
+import { logGitHubCalls } from "./github/call-meter";
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -69,6 +71,8 @@ async function main() {
   // request or dispatch waited on are logged once a minute as background reads.
   countFirestoreReads(db, addReads);
   logBackgroundReads();
+  // AI-917: GitHub calls per caller, once a minute.
+  logGitHubCalls();
   // MCP is on only when the public URL is set (it is the OAuth issuer and resource).
   const publicUrl = process.env.PUBLIC_URL?.replace(/\/+$/, "");
   // Run watchdog (M1.6b): on when its queue and invoker are set; tasks target the public URL.
@@ -144,6 +148,7 @@ async function main() {
     ticketCosts: new FirestoreTicketCostStore(db),
     dashboardDays: new FirestoreDashboardDayStore(db),
     stageMoves: new FirestoreStageMoveStore(db),
+    ticketSnapshots: new FirestoreTicketSnapshotStore(db),
     prOutcomes: new FirestorePrOutcomeStore(db),
     projectLogos: new FirestoreProjectLogoStore(db),
     spendLedger: new FirestoreSpendLedger(db),

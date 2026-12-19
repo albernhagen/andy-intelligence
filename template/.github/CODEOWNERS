@@ -1,4 +1,4 @@
-# Kept kinds (ADR-0124, narrowed by ADR-0224, in andy-intelligence): the paths only Andy merges, in every merge mode.
+# Kept kinds (ADR-0124, narrowed by ADR-0224 and ADR-0296, in andy-intelligence): the paths only Andy merges, in every merge mode.
 # The control plane's gate and MCP merge_pr refuse them in code. The baseline's `protect-main`
 # ruleset asks for a code owner's review on them; GitHub does not enforce that when the only
 # code owner authors the PR (AI-380, onboard-a-repo.md §1b in andy-intelligence). Every other
@@ -9,10 +9,6 @@
 # Add lines for paths this project always wants Andy to merge (auth, payments, migrations).
 
 # Who merges.
-/docs/architecture/adr/0124-merge-modes.md @albernhagen
-/docs/architecture/adr/0134-*.md @albernhagen
-/platform/procedures/coordinate.md @albernhagen
-/docs/runbooks/coordinating-sessions.md @albernhagen
 /AGENTS.md @albernhagen
 /CLAUDE.md @albernhagen
 /packages/domain/src/merge-* @albernhagen
@@ -37,7 +33,6 @@
 /platform/procedures/build* @albernhagen
 /platform/procedures/fix* @albernhagen
 /platform/procedures/sync* @albernhagen
-/platform/evals/** @albernhagen
 /scripts/review-* @albernhagen
 /packages/domain/src/gate* @albernhagen
 

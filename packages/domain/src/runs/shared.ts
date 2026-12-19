@@ -144,6 +144,15 @@ export interface RunResult {
 export const NO_PULL_REQUEST_ERROR =
   "It finished without opening a pull request (no changes, or the PR couldn't be opened).";
 
+/**
+ * How a dispatch refusal's message starts (an executor error, e.g. the GitHub App's hourly limit);
+ * Autopilot retries a `start_failed` flag naming it once the limit window passed (AI-924).
+ */
+export const DISPATCH_FAILED_TEXT = "couldn't start the agent task";
+
+/** How long after a failed dispatch Autopilot starts the task again: GitHub's limit window (AI-924). */
+export const START_RETRY_WAIT_MS = 60 * 60_000;
+
 /** Refine's `sentBackReason` after a build failed its checks twice (AI-654): ≤ 300 characters. */
 export function sentBackLine(evidence: string): string {
   const line = `Its build failed its checks twice: ${evidence.replace(/\s+/g, " ").trim()}`;

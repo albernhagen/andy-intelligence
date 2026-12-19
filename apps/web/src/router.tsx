@@ -10,8 +10,8 @@ import { AppShell } from "@/components/AppShell";
 import { NotFound } from "@/components/NotFound";
 import { loadScope, scopePath, type Section } from "@/lib/scope";
 import { BoardPage } from "@/pages/BoardPage";
-import { BriefPage } from "@/pages/BriefPage";
 import { DashboardsPage } from "@/pages/DashboardsPage";
+import { InFlightPage } from "@/pages/InFlightPage";
 import { PickProjectPage } from "@/pages/PickProjectPage";
 import { GitHubCallbackPage, GitHubPage } from "@/pages/GitHubPage";
 import { InboxPage } from "@/pages/InboxPage";
@@ -30,6 +30,7 @@ import { RoadmapPage } from "@/pages/RoadmapPage";
 import { ReviewsPage } from "@/pages/ReviewsPage";
 import { ArchitecturePage, ProductPage } from "@/pages/DocPage";
 import { MilestonePage } from "@/pages/MilestonePage";
+import { PlanChangePage } from "@/pages/PlanChangePage";
 import { WorkPage } from "@/pages/WorkPage";
 
 /** A bare section link's screen; the old names (AI-775) open their new place. */
@@ -157,6 +158,12 @@ const routeTree = rootRoute.addChildren([
   }),
   // The board's Plan view (was Roadmap, AI-202): milestones and their epics, both scopes.
   createRoute({ getParentRoute: () => rootRoute, path: "/all/board/plan", component: RoadmapPage }),
+  // In flight (AI-902) shows one project, so under All projects it asks which.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/all/board/in-flight",
+    component: PickProjectPage,
+  }),
   // Insights, State (was Reviews, AI-584): a grid of projects × review types.
   createRoute({ getParentRoute: () => rootRoute, path: "/all/insights", component: ReviewsPage }),
   // Insights, Metrics (was Dashboards, AI-117): both scopes.
@@ -201,6 +208,12 @@ const routeTree = rootRoute.addChildren([
     // AI-622: the decision pane's selection: `m:<milestone id>` or an epic's key.
     validateSearch: roadmapSearch,
   }),
+  // In flight (AI-902): tasks, in-review PRs with their state, and the Ready queue.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/board/in-flight",
+    component: InFlightPage,
+  }),
   // Insights (AI-775): State (today's Reviews), Metrics (was Dashboards), Releases.
   createRoute({
     getParentRoute: () => rootRoute,
@@ -239,11 +252,13 @@ const routeTree = rootRoute.addChildren([
     path: "/p/$projectId/architecture",
     component: ArchitecturePage,
   }),
-  // AI-484: the brief's edit form, under Product (AI-775), until AI-740 edits sections in place.
+  // The brief's old edit form (AI-484) is gone: the brief follows the Product page (AI-744).
+  moved("/p/$projectId/product/brief", "/p/$projectId/product"),
+  // AI-774: the project's plan change, built from its Product and Architecture edits.
   createRoute({
     getParentRoute: () => rootRoute,
-    path: "/p/$projectId/product/brief",
-    component: BriefPage,
+    path: "/p/$projectId/plan",
+    component: PlanChangePage,
   }),
   // A milestone's own page (AI-405): by id, as milestones have no readable key.
   createRoute({

@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import type {
   AutopilotDrafts,
   AutopilotInterviews,
+  AutopilotTasks,
   MilestoneInterviewAccepts,
   ReleaseService,
   RunService,
@@ -36,8 +37,12 @@ export const AUTOPILOT_DRAFT_CHECK_PATH = "/projects/:projectId/epics/:epicId/au
 /** A milestone interview's Autopilot check at its grace end (AI-758, ADR-0269). */
 export const AUTOPILOT_INTERVIEW_CHECK_PATH =
   "/projects/:projectId/milestones/:milestoneId/autopilot-check";
+/** An Autopilot pass an hour after an agent task couldn't be dispatched (AI-924, ADR-0312). */
+export const AUTOPILOT_RETRY_CHECK_PATH = "/projects/:projectId/autopilot-retry";
 /** An accepted milestone interview's ticket creation, queued by Andy's accept (AI-893). */
 export const INTERVIEW_ACCEPT_PATH = "/projects/:projectId/milestones/:milestoneId/accept-finish";
+/** Every project dispatched again just after GitHub's API limit resets (AI-917). */
+export const GITHUB_LIMIT_PATH = "/github/limit-reset";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -83,8 +88,15 @@ export interface RunWatchdogDeps {
   autopilotDrafts?: Pick<AutopilotDrafts, "check">;
   /** Autopilot's check of a waiting milestone interview (AI-758); its route is absent when unset. */
   autopilotInterviews?: Pick<AutopilotInterviews, "check">;
+  /** Autopilot's pass after a failed dispatch (AI-924); its route is absent when unset. */
+  autopilotTasks?: Pick<AutopilotTasks, "pass">;
   /** A queued milestone interview accept (AI-893); its route is absent when unset. */
   interviewAccepts?: Pick<MilestoneInterviewAccepts, "finish">;
+  /**
+   * AI-917: dispatches every project (queued starts first), called just after GitHub's API limit
+   * resets; its route is absent when unset.
+   */
+  dispatchAll?: () => Promise<number>;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -195,6 +207,19 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const dispatchAll = deps.dispatchAll;
+  if (dispatchAll) {
+    app.post(GITHUB_LIMIT_PATH, async (c) => {
+      if (!(await verified(c.req.header("authorization"), "github-limit"))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      const projects = await dispatchAll();
+      log("INFO", "dispatch after GitHub's limit reset", { projects });
+      return c.json({ projects }, 200);
+    });
+  }
+
   const drafts = deps.autopilotDrafts;
   if (drafts) {
     app.post(AUTOPILOT_DRAFT_CHECK_PATH, async (c) => {
@@ -237,6 +262,25 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const tasks = deps.autopilotTasks;
+  if (tasks) {
+    app.post(AUTOPILOT_RETRY_CHECK_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      if (!projectId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), projectId.data))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      // The pass reads the project's own switch and flags; it never throws.
+      const actions = await tasks.pass(projectId.data, null);
+      log("INFO", "autopilot retry check done", {
+        projectId: projectId.data,
+        actions: actions.length,
+      });
+      return c.json({ actions: actions.length }, 200);
+    });
+  }
+
   const accepts = deps.interviewAccepts;
   if (accepts) {
     app.post(INTERVIEW_ACCEPT_PATH, async (c) => {
@@ -273,8 +317,22 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
     ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
     ...(s.autopilotInterviews ? { autopilotInterviews: s.autopilotInterviews } : {}),
+    ...(s.autopilotTasks ? { autopilotTasks: s.autopilotTasks } : {}),
     ...(s.interviewAccepts ? { interviewAccepts: s.interviewAccepts } : {}),
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
+    // AI-917: one project's failure doesn't stop the others; dispatch never throws by design.
+    dispatchAll: async () => {
+      const projects = await s.tracker.listProjects();
+      for (const p of projects) {
+        await s.dispatchNext(p.id).catch((err: unknown) =>
+          log("WARNING", "dispatch after GitHub's limit reset failed", {
+            projectId: p.id,
+            error: String(err),
+          }),
+        );
+      }
+      return projects.length;
+    },
     verify:
       watchdog.verifyInvokerToken ??
       invokerTokenVerifier(watchdog.publicUrl, watchdog.invokerEmail),

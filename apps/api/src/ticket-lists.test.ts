@@ -1,4 +1,11 @@
-import { InMemoryProjectVersions, InMemoryRunStore, InMemoryWorkTracker } from "@andy/contracts";
+import {
+  InMemoryProjectVersions,
+  InMemoryRunStore,
+  InMemoryTicketSnapshotStore,
+  InMemoryWorkTracker,
+  type TicketSnapshotStore,
+  type WorkTracker,
+} from "@andy/contracts";
 import { countReads } from "@andy/contracts/testing";
 import { describe, expect, it, vi } from "vitest";
 import { parseAllowList } from "./auth";
@@ -25,6 +32,54 @@ async function services(withVersions: boolean) {
   });
   return { s, tracker };
 }
+
+/** AI-903: one service instance as a Cloud Run instance sees it, over shared stores. */
+function instance(
+  tracker: WorkTracker,
+  versions: InMemoryProjectVersions,
+  snaps: TicketSnapshotStore,
+) {
+  return createServices({
+    projectAccess: ownerOnlyAccess(),
+    verifier: { verify: () => Promise.reject(new Error("unused")) },
+    allowedEmails: parseAllowList("andy@example.com"),
+    version: "test",
+    webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
+    tracker,
+    runs: new InMemoryRunStore(),
+    projectVersions: versions,
+    ticketSnapshots: snaps,
+  });
+}
+
+describe("stored ticket snapshots through the services (AI-903)", () => {
+  it("GivenAStoredSnapshot_WhenANewInstanceListsEveryTicket_ThenItReadsOnlyTheChanges", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    let at = Date.parse("2026-12-01T00:00:00.000Z");
+    const raw = new InMemoryWorkTracker(() => new Date(at));
+    await raw.createProject({ name: "A", key: "AI" });
+    for (let i = 0; i < 39; i++)
+      await raw.createTicket("ai", { title: `T${i}`, type: "chore" }, "andy");
+    at += 10 * 60_000;
+    await raw.createTicket("ai", { title: "Latest", type: "chore" }, "andy");
+    const tracker = countReads(raw);
+    const versions = new InMemoryProjectVersions();
+    const snaps = new InMemoryTicketSnapshotStore();
+
+    expect(
+      await instance(tracker.store, versions, snaps).deps.tracker.listTickets("ai"),
+    ).toHaveLength(40);
+    expect(tracker.reads()).toBe(40);
+    tracker.reset();
+    // A deploy: the next instance starts empty but finds the stored snapshot.
+    expect(
+      await instance(tracker.store, versions, snaps).deps.tracker.listTickets("ai"),
+    ).toHaveLength(40);
+    // Only the tickets changed since the stored newest, less the overlap: the latest one.
+    expect(tracker.reads()).toBe(1);
+    vi.restoreAllMocks();
+  });
+});
 
 describe("ticket lists through the services (AI-813)", () => {
   it("GivenVersions_WhenAFullListIsReadTwice_ThenTheSecondReadsNoTicket", async () => {

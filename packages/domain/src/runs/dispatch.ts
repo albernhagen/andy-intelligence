@@ -10,10 +10,10 @@ import { flagForAndy } from "../needs-you-reason";
 import { highestAdrOnDefaultBranch } from "../adr-numbers";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { buildCandidates, buildRoute } from "../builds";
-import { DomainError } from "../errors";
+import { DomainError, GitHubLimited, gitHubLimitedUntil } from "../errors";
 import { skippedText, type EffectiveRouting, type ResolvedRoute } from "../route-resolver";
 import { chooseRoute, routeAvailability } from "../route-fallback";
-import { log, type RouteFallback } from "./shared";
+import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS, log, type RouteFallback } from "./shared";
 import { RunServiceBase } from "./base";
 
 /**
@@ -108,6 +108,21 @@ export abstract class RunDispatch extends RunServiceBase {
     });
   }
 
+  /**
+   * AI-924: an Autopilot pass once the limit window after a failed dispatch passed, so its retry
+   * comes even when nothing else wakes the project. Best effort: a missing queue or a failed
+   * schedule leaves the retry to the next pass (task end, commit on main, deploy).
+   */
+  private async queueRetryPass(projectId: string): Promise<void> {
+    if (!this.watchdog) return;
+    const at = new Date(this.now().getTime() + START_RETRY_WAIT_MS + 60_000).toISOString();
+    await this.watchdog
+      .scheduleCheck({ kind: "autopilot_retry", projectId, at })
+      .catch((err: unknown) =>
+        log("ERROR", "autopilot retry pass not queued", { projectId, error: String(err) }),
+      );
+  }
+
   /** Hands a created run to the executor and records its handle and watchdog. */
   protected async dispatchRun(
     run: Run,
@@ -121,6 +136,8 @@ export abstract class RunDispatch extends RunServiceBase {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     let handle;
     try {
+      // AI-917: no call while GitHub's limit is used up; the refusal below queues Andy's start.
+      this.checkGitHubLimit();
       handle = await executor.start({
         runId: run.id,
         projectRef: repo,
@@ -134,9 +151,24 @@ export abstract class RunDispatch extends RunServiceBase {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      const limitedUntil = gitHubLimitedUntil(err, this.now());
+      if (limitedUntil) {
+        // AI-917: not a failure of the task: it starts again after the reset.
+        log("WARNING", "run dispatch waits for GitHub's limit", {
+          runId: run.id,
+          ticket: ticket?.key,
+          until: limitedUntil.toISOString(),
+        });
+        await this.fail(
+          run.id,
+          `GitHub's API limit was used up until ${limitedUntil.toISOString()}`,
+        );
+        throw err instanceof GitHubLimited ? err : new GitHubLimited(limitedUntil);
+      }
       log("ERROR", "run dispatch failed", { runId: run.id, ticket: ticket?.key, error: message });
       await this.fail(run.id, `starting it failed: ${message}`);
-      throw new DomainError("dispatch_failed", `couldn't start the agent task: ${message}`);
+      await this.queueRetryPass(run.projectId);
+      throw new DomainError("dispatch_failed", `${DISPATCH_FAILED_TEXT}: ${message}`);
     }
 
     let dispatched: Run;
