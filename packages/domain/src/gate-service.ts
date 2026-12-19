@@ -35,6 +35,7 @@ import {
 import { clearMergeHold, mergeHoldFor, notReadyWhy } from "./merge-hold-flags";
 import { mergeVerdict, type MergeVerdict } from "./merge-verdict";
 import { syncPendingFor } from "./sync-runs";
+import { queueTicketFacts } from "./queue-order";
 import type { TicketService } from "./tickets";
 
 /**
@@ -197,6 +198,8 @@ export class PullRequestGate {
       kind: "gate",
       actor: "system",
       headSha: pr.headSha,
+      // AI-851: blockers merge first, then board order.
+      ticket: queueTicketFacts(agent.ticket),
     });
     if (offered.result === "merged") return { result: "merged", ...base };
     return { result: offered.result === "queued" ? "queued" : "assessed", ...base };
