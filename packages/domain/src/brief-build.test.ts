@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildBrief } from "./brief-build";
 import { briefTrimmed } from "./brief-trim";
-import type { BriefAnswers } from "@andy/contracts";
+import { FUTURE_IDEAS_MAX_WORDS, type BriefAnswers } from "@andy/contracts";
 import { countWords, FUTURE_IDEAS_NOTE, renderBrief } from "./brief";
 import { parseBrief } from "./brief-parse";
 
@@ -66,6 +66,17 @@ describe("buildBrief", () => {
       answers: { ...answers, futureIdeas: ["Share runs", "Strava import"] },
       exact: true,
     });
+  });
+
+  it("GivenAFirstIdeaOverTheCapThenMore_WhenBuilt_ThenTheSectionStaysWithinItsCap", () => {
+    const long = Array.from({ length: 100 }, (_, i) => `w${i}`).join(" ");
+    const many = Array.from({ length: 20 }, (_, i) => `- idea ${i} more`).join("\n");
+    for (const source of [`- ${long}\n- Share runs today`, many]) {
+      const out = buildBrief(BRIEF, [change("product.future", source)]);
+      const body = /## Future ideas\n\n([\s\S]*?)\n*$/.exec(out)![1]!;
+      expect(countWords(body)).toBeLessThanOrEqual(FUTURE_IDEAS_MAX_WORDS);
+      expect(body.split("\n").filter((l) => l.startsWith("- ")).length).toBeLessThanOrEqual(15);
+    }
   });
 
   it("GivenAnEmptyFutureIdeasSection_WhenBuilt_ThenTheBriefHasNoFutureIdeasSection", () => {

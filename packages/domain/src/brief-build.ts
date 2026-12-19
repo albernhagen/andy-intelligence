@@ -1,4 +1,4 @@
-import { FUTURE_IDEAS_MAX_WORDS } from "@andy/contracts";
+import { BRIEF_LIST_ITEMS, FUTURE_IDEAS_MAX_WORDS } from "@andy/contracts";
 import { countWords, FUTURE_IDEAS_NOTE, plainAnswer } from "./brief";
 import { fitted, type Feeder } from "./brief-trim";
 import { headingRange, headingSlug } from "./sections";
@@ -43,11 +43,12 @@ function withFutureIdeas(text: string, items: string[]): string {
   // Bullet marks count as words, as `renderBrief` counts them: cut to the section's cap.
   let room = FUTURE_IDEAS_MAX_WORDS - countWords(FUTURE_IDEAS_NOTE);
   const out: string[] = [];
-  for (const item of items) {
+  for (const item of items.slice(0, BRIEF_LIST_ITEMS)) {
+    // A bullet needs its mark plus at least one word.
+    if (room < 2) break;
     const words = plainAnswer(item)
       .split(" ")
       .slice(0, room - 1);
-    if (words.length === 0 || words[0] === "") break;
     out.push(`- ${words.join(" ")}`);
     room -= words.length + 1;
   }
