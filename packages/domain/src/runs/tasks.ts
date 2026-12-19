@@ -28,6 +28,7 @@ import {
 } from "../project-tasks";
 import { countsForDial, EPIC_TASK_LIMITS, routeSkips } from "./shared";
 import { briefDraftInput } from "./refine-prompt";
+import type { FirstFillSection } from "../sections";
 import { RunQueuedStarts } from "./queued";
 
 /**
@@ -44,10 +45,18 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
   async requestProjectTask(
     projectId: string,
     step: string,
-    input: { idea?: string | null; notes?: string; feedback?: string | null },
+    input: {
+      idea?: string | null;
+      notes?: string;
+      feedback?: string | null;
+      /** AI-741: the empty sections a first-fill task drafts. */
+      sections?: readonly FirstFillSection[];
+    },
     actor: EventActor,
   ): Promise<Run> {
-    requireCan(actor, "start_run", projectId);
+    // AI-741 (ADR-0297): the system starts a project's first fill on its own; every other start
+    // is the owner's. `system` is set only by code, never from a request.
+    if (!(actor === "system" && step === "first-fill")) requireCan(actor, "start_run", projectId);
     if (!isProjectTaskStep(step)) {
       throw new DomainError("invalid_step", `${step} is not a project-level agent task`);
     }
@@ -104,7 +113,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       route: TIER_ROUTES.strong,
       tier: "strong",
       deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
-      prompt: projectTaskPrompt(step, project, repo, idea, draft),
+      prompt: projectTaskPrompt(step, project, repo, idea, draft, input.sections ?? []),
       maxTurns: limits.maxTurns,
       idea,
       fetchHosts: draft?.fetchHosts ?? [],
