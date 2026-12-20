@@ -98,10 +98,7 @@ export class EpicBreakdownService {
   constructor(
     private readonly tracker: WorkTracker,
     private readonly store: EpicBreakdownStore,
-    private readonly tickets: Pick<
-      TicketService,
-      "create" | "move" | "setUpNext" | "cancel" | "archive"
-    >,
+    private readonly tickets: Pick<TicketService, "create" | "sendOn" | "cancel" | "archive">,
     private readonly milestones: Pick<MilestoneService, "list" | "setEpicMilestone">,
     private readonly now: () => Date,
     /**

@@ -363,11 +363,64 @@ export class TicketService {
     );
   }
 
+  /** A rank after the last Up next ticket. */
   private async endOfUpNext(projectId: string): Promise<string> {
-    const ranks = (await this.tracker.listTickets(projectId, { stage: "backlog" }))
+    return rankBetween(await this.endOfUpNextRank(projectId), null);
+  }
+
+  /**
+   * AI-639: an approved plan's stories go on to build without another click. Each one still in
+   * Ideas, in draft order: Definition of Ready met: Ready (auto-build takes it); otherwise: Up
+   * next (auto-refine readies it). Epics never move (their state follows their stories), and a
+   * story moved since it was created is left where it is. Used by epic breakdown and plan change
+   * approval.
+   *
+   * AI-895: one batch. The Up next lane is read once per project for the ranks, and the build
+   * queue wakes once per project at the end, not after each ticket (each wake reads every
+   * project and the project's lanes).
+   */
+  async sendOn(made: readonly Ticket[], actor: EventActor): Promise<void> {
+    const lastRank = new Map<string, string>();
+    // Projects to wake once at the end. A made ticket already in Ready or Up next counts too: a
+    // retry after a failed batch must still wake for the tickets the first run moved.
+    const wake = new Set<string>();
+    try {
+      for (const t of made) {
+        if (t.type === "epic") continue;
+        const now = await this.tracker.getTicket(t.projectId, t.id);
+        if (!now || now.archived) continue;
+        if (now.stage === "ready" || (now.stage === "backlog" && now.upNextRank !== null)) {
+          wake.add(now.projectId);
+          continue;
+        }
+        if (now.stage !== "backlog") continue;
+        if (checkDor(now, await this.openQuestionCount(now.id)).met) {
+          await this.writeMove(now, "ready", actor, false, null, false, undefined, false);
+        } else {
+          const rank = rankBetween(
+            lastRank.get(now.projectId) ?? (await this.endOfUpNextRank(now.projectId)),
+            null,
+          );
+          await this.enterUpNext(now, rank, actor);
+          lastRank.set(now.projectId, rank);
+        }
+        wake.add(now.projectId);
+      }
+    } finally {
+      // Wake even when a later move throws, so the tickets already moved aren't left waiting.
+      for (const projectId of wake) await this.dispatchNext?.(projectId);
+    }
+  }
+
+  /**
+   * The last Up next rank in the project, or null when the lane is empty. Reads only the Up next
+   * lane, not all of Ideas (AI-895).
+   */
+  private async endOfUpNextRank(projectId: string): Promise<string | null> {
+    const ranks = (await this.tracker.listTickets(projectId, { upNext: true }))
       .flatMap((t) => t.upNextRank ?? [])
       .sort(compareRanks);
-    return rankBetween(ranks.at(-1) ?? null, null);
+    return ranks.at(-1) ?? null;
   }
 
   /**
@@ -782,6 +835,8 @@ export class TicketService {
     reason: string | null,
     fixQueued = false,
     verification?: TicketVerification,
+    /** False: the caller wakes the build queue once for a batch (`sendOn`, AI-895). */
+    wake = true,
   ): Promise<Ticket> {
     const { projectId, id: ticketId } = ticket;
     // Only Done or Cancelled tickets stay archived, so moving out of them unarchives.
@@ -820,7 +875,7 @@ export class TicketService {
     // A ticket reaching Ready may be the next build (ADR-0063); a PR that stopped waiting frees
     // room under the cap on PRs waiting for Andy (ADR-0079).
     const dispatched = to === "ready" || ticket.stage === "ready_for_review";
-    if (dispatched) await this.dispatchNext?.(projectId);
+    if (dispatched && wake) await this.dispatchNext?.(projectId);
     if (to === "done") await this.wakeDependents(moved, dispatched);
     if (to === "verifying") await this.enteredVerifying?.(moved);
     return moved;
