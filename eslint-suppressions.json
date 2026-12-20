@@ -1328,7 +1328,7 @@
   },
   "packages/domain/src/autopilot-tasks.ts": {
     "complexity": {
-      "count": 3
+      "count": 2
     },
     "max-params": {
       "count": 1
