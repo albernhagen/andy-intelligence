@@ -970,25 +970,6 @@
       "count": 3
     }
   },
-  "apps/web/src/pages/BriefPage.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/web/src/pages/BriefPage.tsx": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 4
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "apps/web/src/pages/DashboardsPage.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -1463,7 +1444,7 @@
       "count": 3
     },
     "complexity": {
-      "count": 2
+      "count": 1
     },
     "max-lines-per-function": {
       "count": 1
@@ -2388,11 +2369,6 @@
     }
   },
   "packages/store/src/run-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/runner-store.ts": {
     "import-x/no-cycle": {
       "count": 1
     }

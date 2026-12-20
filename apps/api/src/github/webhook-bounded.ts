@@ -1,3 +1,5 @@
+import type { Project } from "@andy/contracts";
+import type { PullRequestSweep } from "@andy/domain";
 import type { Services } from "../services";
 import type { WebhookDeps } from "./webhooks";
 
@@ -42,6 +44,35 @@ export async function bounded(
     log("INFO", `${what} still running after the delivery`, { projectId });
   }
   clearTimeout(timer);
+}
+
+/**
+ * The project's hourly sweeps, each waited on for at most `BUMP_CHECK_WAIT_MS`: missed PR merges
+ * and closes (AI-537), red agent PRs whose check delivery was missed (AI-974), and PRs no ticket
+ * owns (AI-730). Each decides on its own whether its hour is up; none throws.
+ */
+export async function hourlySweeps(
+  project: Project,
+  step: <T>(name: string, fn: () => Promise<T>) => Promise<T>,
+  prs: Pick<PullRequestSweep, "maybeSweep">,
+  fixes: WebhookDeps["onFixSweep"],
+  unowned: WebhookDeps["unownedPrs"],
+): Promise<void> {
+  await bounded(
+    "pull request sweep",
+    step("pr sweep", () => prs.maybeSweep(project)),
+    project.id,
+  );
+  if (fixes)
+    await bounded(
+      "fix sweep",
+      step("fix sweep", () => fixes(project)),
+      project.id,
+    );
+  if (unowned) {
+    const sweep = () => unowned.maybeSweep(project);
+    await bounded("unowned PR sweep", step("unowned sweep", sweep), project.id);
+  }
 }
 
 /** ADR-0223: the automatic merge queue offer, when `merge_pr`'s service exists. */
