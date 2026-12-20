@@ -33,7 +33,7 @@ Architecture page:
 - `architecture.constraints`: what limits every change: rules, quality bar, budgets.
 - `architecture.questions`: what is still undecided about how it is built.
 
-`architecture.decisions` is a folder of decision records: never drafted here.
+`architecture.decisions` (a folder of decision records) and `product.future` (Andy's own ideas for later) are never drafted here.
 
 ## Steps
 

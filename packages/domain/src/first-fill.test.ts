@@ -351,8 +351,8 @@ describe("SectionService.read draftable (AI-741)", () => {
     );
     const sections = new SectionService(t.tracker, t.host, () => T0, t.edits);
     const owner = await sections.read("trl", "product", OWNER);
-    // Empty and draftable: overview, goals, questions. Users has text; features and glossary
-    // are never drafted.
+    // Empty and draftable: overview, goals, questions. Users has text; features, glossary and
+    // future ideas (AI-937) are never drafted.
     expect(owner.readable && owner.draftable).toBe(3);
     await t.edits.edit("trl", "product.overview", "Andy's overview.", OWNER);
     const after = await sections.read("trl", "product", OWNER);
