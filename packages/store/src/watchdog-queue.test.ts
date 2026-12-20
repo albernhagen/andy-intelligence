@@ -102,6 +102,17 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
+  it("GivenTheOpenPrPass_WhenScheduled_ThenANamedTaskPostsToThePassOncePerHour", async () => {
+    const client = new FakeCloudTasks();
+    const queue = make(client);
+    const check = { kind: "open_pr_pass" as const, at: "2026-12-20T02:00:00.000Z" };
+    await queue.scheduleCheck(check);
+    const seconds = Date.parse(check.at) / 1000;
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [`${QUEUE}/tasks/open-pr-pass-${seconds}`, `${PUBLIC_URL}/merge-queue/open-pr-pass`],
+    ]);
+  });
+
   it("GivenAnAutopilotDraftCheck_WhenScheduled_ThenANamedTaskPostsToTheEpicsCheck", async () => {
     const client = new FakeCloudTasks();
     await make(client).scheduleCheck({

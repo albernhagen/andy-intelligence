@@ -702,6 +702,8 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   }),
   // AI-924: an Autopilot pass after an agent task couldn't be dispatched, once its limit resets.
   z.object({ kind: z.literal("autopilot_retry"), projectId: CheckSubject, at: Timestamp }),
+  // AI-981: the hourly pass over open agent and session PRs, which queues the next one.
+  z.object({ kind: z.literal("open_pr_pass"), at: Timestamp }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -744,6 +746,8 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `autopilot-retry-${check.projectId}-${Math.floor(ms / 60_000)}`;
     case "github_limit":
       return `github-limit-${Math.floor(ms / 60_000)}`;
+    case "open_pr_pass":
+      return `open-pr-pass-${Math.ceil(ms / 1000)}`;
   }
 }
 

@@ -223,8 +223,9 @@ export type TaskEvalRunStatus = z.infer<typeof TaskEvalRunStatus>;
 
 /**
  * AI-701: a finished run against its baseline, the last finished run of the same cases on the
- * same models and effort levels (`routeKey`). `no_baseline`: the first such run, which becomes
- * the next one's baseline. Cost per completed case: all cases' cost over the cases passed (null
+ * same models and effort levels (`routeKey`). AI-882: the baseline is always a main run (a run on
+ * main's harness, or a passed PR run whose PR merged), for main and PR runs alike. `no_baseline`:
+ * no such main run yet. Cost per completed case: all cases' cost over the cases passed (null
  * when none passed).
  */
 export const TaskEvalVerdict = z.object({
@@ -256,6 +257,20 @@ export const TaskEvalRun = z.object({
   routeKey: z.string().max(2000).nullable().default(null),
   /** AI-701: set when the run finishes; null while it runs, and on a stopped run. */
   verdict: TaskEvalVerdict.nullable().default(null),
+  /**
+   * AI-882: the platform repo commit the run's agent tool and procedures ran with, read when it
+   * starts; a PR run's is its PR head. Null on runs from before AI-882, and when the code host
+   * couldn't say.
+   */
+  harnessSha: Sha.nullable().default(null),
+  /** AI-882: a PR run's pull request on the platform repo; null: a main run. */
+  pullRequest: z.number().int().positive().nullable().default(null),
+  /**
+   * AI-882: when a PR run's PR merged into main at the commit the run tested, set even while the
+   * run still goes. From then, once its verdict passed, it counts as a main run for the baseline;
+   * a failed run never does. Null on main runs and on PR runs not merged.
+   */
+  mergedAt: Timestamp.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   endedAt: Timestamp.nullable(),
