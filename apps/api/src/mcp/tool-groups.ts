@@ -37,6 +37,7 @@ export { registerReleaseTools as releases } from "./tools-releases";
 export { registerRoadmapTools as roadmap } from "./tools-roadmap";
 export { registerRoutingTools as routing } from "./tools-routing";
 export { registerScoreTools as scores } from "./tools-scores";
+export { registerSectionChatTools as sectionChat } from "./tools-section-chat";
 export { registerSectionTools as sections } from "./tools-sections";
 export { registerSettingsTools as settings } from "./tools-settings";
 export { registerSpendTools as spend } from "./tools-spend";

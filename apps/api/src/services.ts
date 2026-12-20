@@ -141,6 +141,7 @@ import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/regist
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
+import { SectionChatService } from "./section-chat-service";
 import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
@@ -920,6 +921,8 @@ export function createServices(raw: AppDeps): Services {
     sectionEdits,
     { view: (project) => firstFill?.view(project) ?? Promise.resolve(null) },
   );
+  // AI-742: Ask for changes, the one chat box; proposals become section edits (source chat).
+  const sectionChat = new SectionChatService(deps.tracker, sections, sectionEdits, chat, now);
   // AI-741 (ADR-0297): the first fill drafts every empty section; needs GitHub.
   const firstFill: FirstFillService | null = connection
     ? new FirstFillService({
@@ -1363,6 +1366,7 @@ export function createServices(raw: AppDeps): Services {
     architecture,
     sections,
     sectionEdits,
+    sectionChat,
     firstFill,
     ideate,
     plans,

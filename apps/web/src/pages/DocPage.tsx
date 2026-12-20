@@ -9,6 +9,7 @@ import {
   type SectionId,
   type SectionView,
 } from "@andy/contracts";
+import { AskForChanges } from "@/components/AskForChanges";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { PageHeader } from "@/components/PageHeader";
@@ -177,6 +178,7 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
           onOpen={() => open(s.id)}
         />
       ))}
+      <AskForChanges projectId={projectId} />
     </ReadingLayout>
   );
 }
