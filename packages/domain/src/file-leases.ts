@@ -4,7 +4,7 @@ import {
   type FileLease,
   type FileLeaseStore,
 } from "@andy/contracts";
-import { overlaps } from "./dispatch-conflicts";
+import { knownTouches, overlaps } from "./dispatch-conflicts";
 
 /**
  * File leases (AI-847, ADR-0307). A ticket whose build starts takes a lease on its `touches`;
@@ -51,12 +51,25 @@ export function overlapReason(holder: LeaseHolder, held: FileLease): string {
   return `${held.ticketKey} holds a file lease on ${leasedPaths(held.paths)}, which overlaps ${leasedPaths(holder.paths)}`;
 }
 
-/** The first lease (oldest first) another ticket holds that overlaps the ticket's touches. */
+/** Whether a lease's paths can block another ticket: only known paths do (AI-1002). */
+export function leaseBlocks(lease: Pick<FileLease, "paths">): boolean {
+  return knownTouches(lease.paths);
+}
+
+/**
+ * The first lease (oldest first) another ticket holds that overlaps the ticket's touches, when
+ * both name known paths; null for a ticket with unknown touches (AI-1002, ADR-0335).
+ */
 export function blockingLease(
   ticket: { id: string; touches: readonly string[] },
   leases: readonly FileLease[],
 ): FileLease | null {
-  return leases.find((l) => l.ticketId !== ticket.id && overlaps(ticket.touches, l.paths)) ?? null;
+  if (!knownTouches(ticket.touches)) return null;
+  return (
+    leases.find(
+      (l) => l.ticketId !== ticket.id && leaseBlocks(l) && overlaps(ticket.touches, l.paths),
+    ) ?? null
+  );
 }
 
 /**

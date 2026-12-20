@@ -433,10 +433,26 @@ describe("BuildDispatcher", () => {
       const { dispatcher, runs } = wire();
       const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
       runs.setFileLeases(leases);
-      await leases.acquire(projectId, { ticketId: "other", ticketKey: "AI-9", paths: [] });
+      await leases.acquire(projectId, { ticketId: "other", ticketKey: "AI-9", paths: ["apps"] });
       await inReady("Web", { touches: ["apps/web"] });
       expect(await dispatcher.next(projectId)).toBeNull();
       expect(await decision()).toBe("touches_overlap");
+    });
+
+    it("GivenLeasesOnTheWholeRepoAndKnownPaths_WhenTicketsWithProseTouchesWait_ThenOneStarts", async () => {
+      // AI-1002 (ADR-0335): the Dec 20 stall. Open PRs held leases; Ready tickets named prose
+      // ("merge path"), which overlapped every lease, so nothing started for hours.
+      const { dispatcher, runs } = wire();
+      const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
+      runs.setFileLeases(leases);
+      await leases.acquire(projectId, { ticketId: "a", ticketKey: "AI-8", paths: [] });
+      await leases.acquire(projectId, { ticketId: "b", ticketKey: "AI-9", paths: ["docs/"] });
+      const prose = await inReady("Prose", { touches: ["merge path"] });
+      const docs = await inReady("Docs", { touches: ["docs/features/x.md"] });
+      await dispatcher.next(projectId);
+      expect(await builds(prose.id)).toHaveLength(1);
+      // Known paths still wait for an overlapping lease.
+      expect(await builds(docs.id)).toEqual([]);
     });
 
     it("GivenOnlyOverlappingTicketsWait_WhenNext_ThenTheDecisionIsTouchesOverlap", async () => {
