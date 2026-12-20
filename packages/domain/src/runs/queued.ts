@@ -141,6 +141,7 @@ export abstract class RunQueuedStarts extends RunStarts {
         .sort((a, b) => a.at.localeCompare(b.at));
       if (queued.length === 0) return null;
       const busy = new Set((await this.runs.listActive(projectId)).map((r) => r.ticketId));
+      let capped = false;
       for (const { t: ticket, step } of queued.filter((q) => q.step !== "integrate")) {
         if (busy.has(ticket.id)) {
           // Started some other way meanwhile (auto-build, a second press).
@@ -152,10 +153,14 @@ export abstract class RunQueuedStarts extends RunStarts {
           first ??= run;
           log("INFO", "queued start started", { ticket: ticket.key, step, runId: run.id });
         } catch (err) {
-          if (err instanceof SlotFull) break;
+          if (err instanceof SlotFull) {
+            capped = true;
+            break;
+          }
           // AI-917: every start fails until GitHub's limit resets; they stay queued for then.
           if (err instanceof GitHubLimited) {
             await this.retryAfterLimit(err.until);
+            capped = true;
             break;
           }
           // A concurrent dispatch started it meanwhile: its run is the queued start.
@@ -182,11 +187,15 @@ export abstract class RunQueuedStarts extends RunStarts {
           }
         }
       }
-      // AI-857: the integrator's waiting starts, after Andy's; a cap keeps each for the next pass.
-      first ??= await this.startQueuedIntegrations(
-        projectId,
-        queued.flatMap((q) => (q.step === "integrate" ? [q.t.id] : [])),
-      );
+      // AI-857: the integrator's waiting starts, after Andy's, whenever his didn't stop on a cap
+      // (a start of his that succeeded leaves them to try); a cap keeps each for the next pass.
+      if (!capped) {
+        const integrated = await this.startQueuedIntegrations(
+          projectId,
+          queued.flatMap((q) => (q.step === "integrate" ? [q.t.id] : [])),
+        );
+        first ??= integrated;
+      }
     } catch (err) {
       log("ERROR", "queued starts failed", { projectId, error: String(err) });
     }

@@ -18,6 +18,7 @@ import { WEEKLY_REVIEW_RUN } from "../weekly-reviews";
 import { requireCan } from "../permissions";
 import { TIER_ROUTES } from "../tiers";
 import { resolveRoute, skippedText } from "../route-resolver";
+import { subscriptionQuotaLevels } from "../route-fallback";
 import { DIGEST_SUMMARY_RUN } from "../digest-summary";
 import { VERIFY_RUN } from "../verify-dispatch";
 import { PROJECT_TASK_LIMITS, isProjectTaskStep, projectTaskPrompt } from "../project-tasks";
@@ -49,7 +50,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
   /**
    * The integrator (AI-857, ADR-0352): when every ticket of an epic has merged, one read-only
    * task on the epic runs the project's e2e command on the latest default branch. A cap that
-   * blocks it (`isIntegrateCap`) queues it on the epic (`queuedStep: "integrate"`, wait reason
+   * blocks it (`isIntegrateCap`, the quota reserve too) queues it on the epic (`queuedStep: "integrate"`, wait reason
    * `cap`, one comment), and every scheduler pass tries it again (`startQueued`). Skipped, with
    * a log line, when the project has no e2e command, builds are off, the epic isn't one or isn't
    * finished, or an integrator is already in flight for it. Never throws.
@@ -140,12 +141,21 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
         : skippedText(resolved.skipped);
       return `no usable integrator route in the ${resolved.tier} tier: ${why}`;
     }
+    const route = resolved.route;
+    if (PROVIDER_BILLING[route.provider] === "subscription") {
+      // The quota brake (ADR-0248), as for the other automatic starts: wait at the reserve.
+      const routing = await this.routingOf(projectId);
+      const levels = await subscriptionQuotaLevels(this.quota, routing, this.now());
+      if (levels[route.provider] === "pause") {
+        throw new DomainError("quota_reserve", `${route.provider} is at its quota reserve`);
+      }
+    }
     const merged = await this.tracker.listTickets(projectId, { parentId: epic.id, stage: "done" });
     const run = await this.runs.create({
       projectId,
       ticketId: epic.id,
       step: "integrate",
-      route: resolved.route,
+      route,
       routeSkips: routeSkips(resolved),
       tier: resolved.tier,
       deadline: new Date(

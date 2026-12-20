@@ -1,4 +1,9 @@
-import { InMemoryCodeHost, InMemoryRunStore, InMemoryWorkTracker } from "@andy/contracts";
+import {
+  InMemoryCodeHost,
+  InMemoryQuotaStore,
+  InMemoryRunStore,
+  InMemoryWorkTracker,
+} from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { integratePrompt, integrateResult, isIntegrateCap } from "./integrate";
 import { DomainError, SlotFull } from "./errors";
@@ -180,6 +185,63 @@ describe("RunService.integrateEpic", () => {
 
     expect(out.waiting).toContain("paused");
     expect((await get(epic.id)).queuedStep).toBe("integrate");
+  });
+
+  it("GivenTheSubscriptionAtItsQuotaReserve_WhenTheIntegratorStarts_ThenItWaitsWithoutATask", async () => {
+    const quota = new InMemoryQuotaStore();
+    const reading = {
+      provider: "claude-sub" as const,
+      usedPct: 99,
+      resetsAt: new Date(NOW.getTime() + 3_600_000).toISOString(),
+      source: "test",
+      takenAt: NOW.toISOString(),
+      confidence: "high" as const,
+    };
+    await quota.save([
+      { ...reading, window: "5h" },
+      { ...reading, window: "weekly" },
+    ]);
+    service.setQuota(quota);
+    const epic = await epicWithMergedTicket();
+
+    const out = await service.integrateEpic(projectId, epic.id);
+
+    expect(out.waiting).toContain("quota reserve");
+    expect((await get(epic.id)).queuedStep).toBe("integrate");
+    expect(await runs.listForTicket(projectId, epic.id)).toEqual([]);
+  });
+
+  it("GivenAQueuedBuildAndAQueuedIntegrator_WhenAPassStartsTheBuild_ThenItTriesTheIntegratorToo", async () => {
+    await tracker.updateProject(projectId, { runsAtOnce: 3 });
+    const epic = await epicWithMergedTicket();
+    const ticket = await tracker.createTicket(projectId, { type: "chore", title: "T" }, "andy");
+    await tracker.updateTicket(
+      projectId,
+      ticket.id,
+      {
+        fields: {
+          upNextRank: "0000000001",
+          queuedStep: "refine",
+          queuedAt: "2026-12-20T11:00:00.000Z",
+        },
+      },
+      "system",
+    );
+    await tracker.updateTicket(
+      projectId,
+      epic.id,
+      { fields: { queuedStep: "integrate", queuedAt: "2026-12-20T11:30:00.000Z" } },
+      "system",
+    );
+
+    const first = await service.startQueued(projectId);
+
+    expect(first).toMatchObject({ step: "refine", ticketId: ticket.id });
+    const integrate = (await runs.listForTicket(projectId, epic.id)).filter(
+      (r) => r.step === "integrate",
+    );
+    expect(integrate).toHaveLength(1);
+    expect((await get(epic.id)).queuedStep).toBeNull();
   });
 
   it("GivenAnEpicWithTicketsLeft_WhenTheIntegratorIsAsked_ThenItIsSkipped", async () => {
