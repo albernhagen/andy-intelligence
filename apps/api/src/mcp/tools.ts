@@ -12,6 +12,7 @@ import {
   type QuotaClearer,
   type ArchitectureSeedService,
   type SectionEditService,
+  type FirstFillService,
   type SectionService,
   type BriefService,
   type IdeateService,
@@ -117,6 +118,8 @@ export interface ToolDeps {
   sections?: SectionService;
   /** Section edits in place (AI-740); the app always passes it, unit tests may not. */
   sectionEdits?: SectionEditService;
+  /** The first fill (AI-741); null without GitHub, absent in unit tests. */
+  firstFill?: FirstFillService | null;
   /** A brief draft's questions and redraft (AI-502); the app always passes it, unit tests may not. */
   briefQuestions?: BriefQuestions;
   /** Ideation (AI-114); the app always passes it, unit tests may not. */

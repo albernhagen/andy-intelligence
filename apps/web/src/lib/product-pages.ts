@@ -66,6 +66,14 @@ export const DOC_COPY = {
   mapIgnored: (problem: string) =>
     `docs/sections.json was ignored: ${problem}. The default layout shows instead.`,
   unreadable: (page: string) => `Couldn't read the ${page} page.`,
+  fillLabel: "First fill",
+  fillEmpty: (n: number) =>
+    `${n} ${n === 1 ? "section has" : "sections have"} no text. An agent task can draft ${n === 1 ? "it" : "them"} from the repo; the drafts land here as pending changes and wait for your Send.`,
+  fillRunning:
+    "An agent task is drafting the empty sections from the repo. The drafts land here as pending changes.",
+  fillFailed: (why: string) => `The first fill failed: ${why}`,
+  fillStart: "Draft empty sections",
+  fillAgain: "Start again",
 } as const;
 
 /** What an empty section is for, shown in its place until its file is written (AI-765). */
