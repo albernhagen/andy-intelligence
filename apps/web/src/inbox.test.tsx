@@ -379,9 +379,17 @@ describe("inbox v2", () => {
       within(onTicket).getByText("The platform failed before the build agent ran"),
     ).toBeTruthy();
     expect(
-      within(onTicket).getByText(/Not your ticket's fault: the platform needs a fix\./),
+      within(onTicket).getByText(/Not your ticket's fault: the platform needs a fix,/),
     ).toBeTruthy();
     expect(within(onTicket).queryByRole("button", { name: /Start build task/ })).toBeNull();
+    // AI-952: the button files a platform fix and the ticket waits on it.
+    await h.user.click(within(onTicket).getByRole("button", { name: "Have the platform fix it" }));
+    expect(await within(onTicket).findByText(/Platform fix AI-\d+ is filed/)).toBeTruthy();
+    const held = (await h.tracker.getTicket("ai", t.id))!;
+    expect(held).toMatchObject({
+      needsAttention: false,
+      blockedBy: [expect.stringMatching(/^AI-/)],
+    });
   });
 
   // AI-473 (ADR-0189): a system flag says why and what to do, and a stuck Verifying ticket

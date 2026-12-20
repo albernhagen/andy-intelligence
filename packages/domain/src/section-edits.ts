@@ -99,6 +99,23 @@ const DOCS_PR_NOTE = {
     "Written from the saved section text; this repo's checks run on this PR. Andy read each edit before saving it.",
 };
 
+const FIRST_FILL_PR_NOTE = {
+  whatChanged:
+    "Product and architecture sections that had no text get a first draft, written by an agent from this repo.",
+  howItWorks:
+    "A read-only agent task read the repo, the brief, the architecture docs and the ADRs, and drafted each empty section; Andy read the drafts and sent them, written into the files that back them, in this one PR.",
+  risks:
+    "Docs only: markdown under docs/. The drafts are an agent's reading of the repo: a wrong line misleads planning until it is fixed. No section that had text is changed.",
+  howVerified:
+    "Only sections with no text on the default branch were written; this repo's checks run on this PR. Read each draft before merging.",
+};
+
+/** What a first fill stored (AI-741): the drafted sections and the skipped ones. */
+export interface FirstFillResult {
+  stored: SectionId[];
+  skipped: SectionId[];
+}
+
 export class SectionEditService {
   private readonly opened: number[] = [];
   /** Projects with a write in flight on this instance: writes of one project run one at a time. */
@@ -249,58 +266,124 @@ export class SectionEditService {
    */
   async send(projectId: string, actor: EventActor): Promise<SectionSendResult> {
     requireCan(actor, "edit_sections", projectId);
+    return this.exclusive(projectId, async () =>
+      this.sendNow(await this.reconcile(projectId, true)),
+    );
+  }
+
+  /**
+   * The first fill's drafts (AI-741, ADR-0297): each one for a section in `empty` (no text on the
+   * default branch) with no pending change is stored as a pending change (source `first_fill`).
+   * Nothing is sent: the drafts wait on the pages for Andy's Send, so agent text never reaches the
+   * repo, and no unsent owner edit is published, without his action. A section with text or an
+   * owner's pending change is never touched; a folder, a section outside a markdown file and a
+   * draft past the docs PR cap are skipped. The caller (the project's own first-fill run) is the
+   * permission check: no owner action is asked here.
+   */
+  async fill(
+    projectId: string,
+    drafts: readonly { sectionId: SectionId; markdown: string }[],
+    empty: ReadonlySet<SectionId>,
+  ): Promise<FirstFillResult> {
     return this.exclusive(projectId, async () => {
       const project = await this.reconcile(projectId, true);
-      const changes = project.pendingSectionChanges;
-      if (changes.length === 0) return { status: "nothing_to_send" };
       const repo = await this.repoOf(project);
-      const host = this.host();
-      const paths = new Set(changes.map(fileOf));
-      if (changes.some((c) => feedsBrief(c.sectionId))) paths.add(BRIEF_PATH);
-      const files = await this.render(repo, changes, paths);
-      const kept = keptFiles(files.map((f) => ({ path: f.path, previousPath: null })));
-      const message = `${project.key}: update product and architecture sections`;
-      let pullRequest = project.docsPullRequest;
-      let status: "opened" | "updated" = "updated";
-      if (!pullRequest) {
-        const open = await host.listOpenPullRequests(repo.fullName, docsBranchPrefix(project.id));
-        const found = open?.[0];
-        if (found) {
-          pullRequest = { ...found, keptFiles: kept, openedAt: this.now().toISOString() };
-        } else {
-          pullRequest = await this.open(project, repo, files, kept, message);
-          status = "opened";
+      const layout = resolveLayout(
+        await this.host().readFile(repo.fullName, SECTION_MAP_PATH, repo.defaultBranch),
+      );
+      const pendingIds = new Set(project.pendingSectionChanges.map((c) => c.sectionId));
+      let total = project.pendingSectionChanges.reduce((n, c) => n + c.markdown.length, 0);
+      const at = this.now().toISOString();
+      const added: PendingSectionChange[] = [];
+      const skipped: SectionId[] = [];
+      for (const draft of drafts) {
+        const path = layout.paths[draft.sectionId];
+        const parts = pathParts(path);
+        const fits = total + draft.markdown.length <= DOCS_PR_MAX_CHARS;
+        if (
+          !empty.has(draft.sectionId) ||
+          pendingIds.has(draft.sectionId) ||
+          parts.kind === "folder" ||
+          !DocsFilePath.safeParse(parts.file).success ||
+          draft.markdown.length > SECTION_EDIT_MAX_CHARS ||
+          !fits
+        ) {
+          skipped.push(draft.sectionId);
+          continue;
         }
-        // Stored before the rest is committed: a failure below leaves a PR the next send syncs.
-        await this.tracker.updateProject(projectId, { docsPullRequest: pullRequest });
-        if (status === "opened") files.shift();
-      } else {
-        pullRequest = { ...pullRequest, keptFiles: kept };
-        await this.tracker.updateProject(projectId, { docsPullRequest: pullRequest });
+        total += draft.markdown.length;
+        pendingIds.add(draft.sectionId);
+        added.push({
+          sectionId: draft.sectionId,
+          path,
+          markdown: draft.markdown,
+          source: "first_fill",
+          at,
+        });
       }
-      if (files.length > 0) await this.commit(repo, pullRequest, files, message);
-      log("INFO", `docs PR ${status}`, {
-        projectId,
-        pullRequest: pullRequest.number,
-        files: changes.length,
-      });
-      return { status, pullRequest };
+      if (added.length === 0) return { stored: [], skipped };
+      const changes = [...project.pendingSectionChanges, ...added];
+      await this.tracker.updateProject(projectId, { pendingSectionChanges: changes });
+      return { stored: added.map((c) => c.sectionId), skipped };
     });
+  }
+
+  /** `send` under the project's lock, from the reconciled project. */
+  private async sendNow(project: Project): Promise<SectionSendResult> {
+    const projectId = project.id;
+    const changes = project.pendingSectionChanges;
+    if (changes.length === 0) return { status: "nothing_to_send" };
+    const repo = await this.repoOf(project);
+    const host = this.host();
+    const paths = new Set(changes.map(fileOf));
+    if (changes.some((c) => feedsBrief(c.sectionId))) paths.add(BRIEF_PATH);
+    const files = await this.render(repo, changes, paths);
+    const kept = keptFiles(files.map((f) => ({ path: f.path, previousPath: null })));
+    const message = `${project.key}: update product and architecture sections`;
+    let pullRequest = project.docsPullRequest;
+    let status: "opened" | "updated" = "updated";
+    if (!pullRequest) {
+      const open = await host.listOpenPullRequests(repo.fullName, docsBranchPrefix(project.id));
+      const found = open?.[0];
+      if (found) {
+        pullRequest = { ...found, keptFiles: kept, openedAt: this.now().toISOString() };
+      } else {
+        const drafted = changes.some((c) => c.source === "first_fill");
+        pullRequest = await this.open(project, repo, files, { kept, message, drafted });
+        status = "opened";
+      }
+      // Stored before the rest is committed: a failure below leaves a PR the next send syncs.
+      await this.tracker.updateProject(projectId, { docsPullRequest: pullRequest });
+      if (status === "opened") files.shift();
+    } else {
+      pullRequest = { ...pullRequest, keptFiles: kept };
+      await this.tracker.updateProject(projectId, { docsPullRequest: pullRequest });
+    }
+    if (files.length > 0) await this.commit(repo, pullRequest, files, message);
+    log("INFO", `docs PR ${status}`, {
+      projectId,
+      pullRequest: pullRequest.number,
+      files: changes.length,
+    });
+    return { status, pullRequest };
   }
 
   private async open(
     project: Project,
     repo: Repo,
     files: { path: string; content: string | null }[],
-    kept: string[],
-    message: string,
+    pr: { kept: string[]; message: string; drafted: boolean },
   ): Promise<DocsPullRequest> {
+    const { kept, message, drafted } = pr;
     const first = files[0];
     if (!first || first.content === null) throw new Error("a docs PR needs a file to write");
     const at = this.now();
     this.takeSlot(at.getTime());
     const branch = `${docsBranchPrefix(project.id)}${at.toISOString().replace(/\D/g, "").slice(0, 14)}-${this.suffix()}`;
-    const summary = `Edited in place on the Product and Architecture pages (AI-740): only markdown under docs/ changes. ${
+    const origin = drafted
+      ? "Drafted by the first-fill agent task for sections that had no text (AI-741), plus any edits saved on the Product and Architecture pages"
+      : "Edited in place on the Product and Architecture pages (AI-740)";
+    const summary = `${origin}: only markdown under docs/ changes. ${
       kept.length > 0
         ? `It changes owner-merge files (${kept.join(", ")}), so Andy merges it.`
         : "It merges by the project's merge mode."
@@ -312,7 +395,7 @@ export class SectionEditService {
         content: first.content,
         message,
         title: `${project.key}: Product and architecture sections`,
-        body: appPrBody(DOCS_PR_NOTE, summary),
+        body: appPrBody(drafted ? FIRST_FILL_PR_NOTE : DOCS_PR_NOTE, summary),
       })
       .catch((err: unknown) => {
         this.opened.pop();
