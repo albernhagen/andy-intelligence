@@ -13,7 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { BoardTicket, PrWait, Stage, Ticket, TicketType, Worker } from "@andy/contracts";
-import { scoreMarkers, startScore } from "@andy/domain";
+import { isNewTicket, isOpenTicket, scoreMarkers, startScore } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
@@ -368,6 +368,24 @@ export function Markers({
         {run}
       </Badge>
     ),
+    // AI-986: a Backlog card with nothing else to say says whether refine has finished with it:
+    // questions or a flag show above, a refine task as the run marker.
+    stage === "backlog" && type !== "epic" && openQuestions === 0 && !needsAttention && !run && (
+      <Badge
+        key="refine"
+        variant={ticket.dorStatus === "met" ? "success" : "default"}
+        data-refine={ticket.dorStatus === "met" ? "refined" : "not-refined"}
+        title={
+          ticket.dorStatus === "met"
+            ? "Refined: its Ready checklist is met"
+            : ticket.upNextRank === null
+              ? "Not refined: refine starts when it moves to Up next"
+              : "Not refined yet: refine runs in Up next"
+        }
+      >
+        {ticket.dorStatus === "met" ? "Refined" : "Not refined"}
+      </Badge>
+    ),
     pullRequest && (
       <Badge
         key="pr"
@@ -393,6 +411,12 @@ export function Markers({
       </Badge>
     ),
     archived && <Badge key="archived">Archived</Badge>,
+    // AI-986: fresh arrivals stand out among old ideas (the New chip lists them).
+    isOpenTicket(ticket) && isNewTicket(ticket) && (
+      <Badge key="new" title="Created in the last 7 days" data-new>
+        New
+      </Badge>
+    ),
     sentBack && (
       <Badge key="sent-back" variant="attention" title={sentBack}>
         Sent back

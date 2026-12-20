@@ -16,7 +16,7 @@ import {
 } from "@andy/contracts";
 import { currentMilestones } from "./auto-plan";
 import { isInFlight } from "./dispatch-caps";
-import { needsYouAdvice } from "./needs-you-reason";
+import { needsYouAdvice, type NeedsYouAdvice } from "./needs-you-reason";
 import { openBlockerKeys } from "./status-line";
 import {
   EPIC_DRAFT_STEPS,
@@ -49,8 +49,13 @@ export interface TicketWorkflowInput {
   /** In Up next (a Backlog ticket with an Up next place). */
   upNext: boolean;
   needsAttention: boolean;
-  /** The Needs-you headline and next step, when flagged (`needsYouAdvice`). */
-  advice: { headline: string; nextStep: string } | null;
+  /**
+   * The Needs-you headline and next step, when flagged (`needsYouAdvice`); `held` and `heldOnly`
+   * name a not_ready ticket's held questions (AI-1000).
+   */
+  advice:
+    | ({ headline: string; nextStep: string } & Partial<Pick<NeedsYouAdvice, "held" | "heldOnly">>)
+    | null;
   openQuestions: number;
   /** The run in flight, if any. */
   run: (RunningFact & { step: string }) | null;
@@ -137,6 +142,16 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
     });
   }
   if (t.needsAttention) {
+    // AI-1000: a held question is all it misses: name it and what Accept keeps.
+    const advice = t.advice;
+    const held = advice?.heldOnly ? advice.held?.[0] : undefined;
+    if (advice && held) {
+      return w({
+        actor: "andy",
+        headline: `${advice.headline}: ${held.question}`,
+        action: { label: `Accept the recommendation: ${held.recommendation}`, href: here },
+      });
+    }
     return w({
       actor: "andy",
       headline: t.advice?.headline ?? "Flagged for you.",

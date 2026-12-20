@@ -74,7 +74,15 @@ describe("board on direction A", () => {
     render(
       <WorkViewMenu
         view="agents"
-        counts={{ "needs-me": 1, mine: 0, agents: 9, blocked: 1, "in-review": 2 }}
+        counts={{
+          "needs-me": 1,
+          "can-pick": 0,
+          new: 0,
+          mine: 0,
+          agents: 9,
+          blocked: 1,
+          "in-review": 2,
+        }}
         needsYou={{ tickets: 1, stale: 0, toPickWorker: 0 }}
         total={11}
         onChange={() => {}}
@@ -158,6 +166,30 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     const badges = document.querySelectorAll("span.rounded-md");
     expect(badges.length).toBeGreaterThanOrEqual(10);
     for (const badge of badges) expect(badge.textContent?.trim()).not.toBe("");
+  });
+
+  it("GivenBacklogCards_WhenTheyShow_ThenEachSaysRefinedOrNotAndCanPickNarrowsToIdeas", async () => {
+    // AI-986: Andy sees which Backlog work refine has finished and which ideas he can move now.
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    await harness.service.create("ai", { title: "Raw idea" }, "andy");
+    const done = await harness.service.create("ai", { title: "Refined one" }, "andy");
+    await harness.tracker.updateTicket("ai", done.id, { fields: { dorStatus: "met" } }, "andy");
+    await harness.router.navigate({ to: "/p/ai" });
+    await screen.findByText("Raw idea", undefined, PAGE_LOAD);
+
+    const raw = document.querySelector<HTMLElement>('[data-ticket="AI-1"]')!;
+    const refined = document.querySelector<HTMLElement>('[data-ticket="AI-2"]')!;
+    expect(within(raw).getByText("Not refined")).toBeTruthy();
+    expect(within(refined).getByText("Refined")).toBeTruthy();
+    // Both were created just now, so both carry New and the New chip counts them.
+    expect(within(raw).getByText("New")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^New 2/ })).toBeTruthy();
+
+    const canPick = screen.getByRole("button", { name: /Can pick 2/ });
+    await harness.user.click(canPick);
+    expect(canPick.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector('[data-ticket="AI-1"]')).not.toBeNull();
   });
 
   it("GivenATypedTicket_WhenItsCardShows_ThenTheTypeHasAnIconAndItsName", async () => {

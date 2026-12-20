@@ -933,6 +933,17 @@ describe("Ideas grouped by milestone and epic, and the filter box", () => {
     expect(keysIn("Ready")).toEqual([]);
   });
 
+  it("GivenCanPick_WhenPicked_ThenOnlyIdeasShowAndTheParkedGroupOpens", async () => {
+    // AI-986: a work view opens collapsed Ideas groups, so the chip shows every idea it counts.
+    const harness = await seeded();
+    expect(keysIn("Backlog")).toEqual(["AI-3", "AI-5"]);
+
+    await harness.user.click(screen.getByRole("button", { name: /^Can pick 3/ }));
+
+    await waitFor(() => expect(keysIn("Backlog")).toEqual(["AI-3", "AI-4", "AI-5"]));
+    expect(keysIn("Ready")).toEqual([]);
+  });
+
   it("GivenAFilter_WhenEscapeIsPressedInTheBox_ThenItClearsAndEveryTicketShowsAgain", async () => {
     const harness = await seeded();
     await harness.user.type(filterBox(), "loose");
