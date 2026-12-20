@@ -616,6 +616,21 @@ describe("BuildDispatcher", () => {
     expect(await decision()).toBe("quota_reserve");
   });
 
+  it("GivenAFailingQuotaRead_WhenNext_ThenNothingStartsAndTheErrorIsLogged", async () => {
+    const quota = new InMemoryQuotaStore();
+    quota.latest = async () => {
+      throw new Error("quota read failed");
+    };
+    const { runs } = wire();
+    const dispatcher = new BuildDispatcher(tracker, runStore, runs, now, quota);
+    const ticket = await inReady("A");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await dispatcher.next(projectId)).toBeNull();
+    expect(log.mock.calls.join("\n")).toContain("quota read failed");
+    log.mockRestore();
+    expect(await builds(ticket.id)).toHaveLength(0);
+  });
+
   it("GivenAWarnLevelReading_WhenNext_ThenOneBuildStartsAndTheSecondWaitsOnQuotaWarn", async () => {
     const quota = new InMemoryQuotaStore();
     await quota.save([
