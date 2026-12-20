@@ -18,7 +18,6 @@ import {
 import { DomainError } from "./errors";
 import type { MilestoneService } from "./milestone-service";
 import { requireCan } from "./permissions";
-import { sendOn } from "./send-on";
 import { linkSiblingBlockers } from "./sibling-links";
 import type { TicketService } from "./tickets";
 
@@ -31,8 +30,8 @@ import type { TicketService } from "./tickets";
  *
  * A level above the epic breakdown (ADR-0155): approval sends the edits as the one docs PR, then
  * adds, changes or parks milestones, creates the epics on them and the first epic's tickets, and
- * sends those on (Ready when they meet the Definition of Ready, else Up next: `sendOn`, as an
- * approved breakdown does). Later epics get their tickets from auto-plan when each comes up.
+ * sends those on (Ready when they meet the Definition of Ready, else Up next:
+ * `TicketService.sendOn`, as an approved breakdown does). Later epics get their tickets from auto-plan when each comes up.
  * Approval records each step as it lands, so approving again after a failure resumes.
  *
  * Never approved by Autopilot at any level: it is the choice that changes the goal (AI-765).
@@ -96,7 +95,7 @@ export class PlanChangeService {
       MilestoneService,
       "list" | "create" | "update" | "setEpicMilestone"
     >,
-    private readonly tickets: Pick<TicketService, "create" | "move" | "setUpNext">,
+    private readonly tickets: Pick<TicketService, "create" | "sendOn">,
     private readonly edits: {
       send(projectId: string, actor: EventActor): Promise<SectionSendResult>;
     },
@@ -440,7 +439,7 @@ export class PlanChangeService {
       );
       if (!done.sentOn) {
         await linkSiblingBlockers(this.tracker, proposal.tickets, made, new Set(), by);
-        await sendOn(this.tracker, this.tickets, made, by);
+        await this.tickets.sendOn(made, by);
         await save({ sentOn: true });
       }
       const was = current;

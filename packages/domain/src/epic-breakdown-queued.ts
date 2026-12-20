@@ -11,7 +11,6 @@ import {
   type ApprovalDeps,
   type EpicBreakdownDecided,
 } from "./epic-breakdown-approval";
-import { sendOn } from "./send-on";
 import { linkSiblingBlockers } from "./sibling-links";
 import type { TicketService } from "./tickets";
 
@@ -90,7 +89,7 @@ export async function requeueApproval(
 export interface RunApprovalDeps {
   approval: ApprovalDeps;
   tracker: WorkTracker;
-  tickets: Pick<TicketService, "move" | "setUpNext">;
+  tickets: Pick<TicketService, "sendOn">;
   /** A stamp-checked write against what was read. */
   write: (next: EpicBreakdown, read: EpicBreakdown) => Promise<EpicBreakdown>;
   leaseUntil: () => string;
@@ -120,8 +119,7 @@ export async function runApproval(
     await linkSiblingBlockers(deps.tracker, current.proposal.tickets, made, new Set(), actor);
     // AI-482, AI-639: each still in Ideas goes on, in draft order; before the approval is
     // recorded, so a failure resumes here.
-    if (current.toUpNext)
-      await sendOn(deps.tracker, deps.tickets, made, current.decidedBy ?? actor);
+    if (current.toUpNext) await deps.tickets.sendOn(made, current.decidedBy ?? actor);
     const epics = await createSplitEpics(deps.approval, epic, current, (splitEpicIds) =>
       renew({ splitEpicIds }),
     );
