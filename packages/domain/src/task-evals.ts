@@ -35,7 +35,7 @@ import type { RunService } from "./runs";
 export const TASK_EVAL_CASES_DIR = "platform/evals/tasks";
 
 /** What starting a run needs to read the case files. */
-export type CaseReader = Pick<CodeHost, "getRepo" | "listFiles" | "readFile">;
+export type CaseReader = Pick<CodeHost, "getRepo" | "listFiles" | "readFile" | "branchSha">;
 
 /** A case file, checked; or why it can't be used. */
 export type LoadedCase = { id: string; case: TaskEvalCase } | { id: string; problem: string };
@@ -185,6 +185,7 @@ export class TaskEvalService {
         `no usable eval case in ${TASK_EVAL_CASES_DIR}${why ? ` (${why})` : ""}`,
       );
     }
+    const harnessSha = await this.harnessCommit(this.codeHost);
     const at = this.now().toISOString();
     const run = await this.store.put(
       {
@@ -215,6 +216,9 @@ export class TaskEvalService {
         stopReason: null,
         routeKey: null,
         verdict: null,
+        harnessSha,
+        pullRequest: null,
+        mergedAt: null,
         createdAt: at,
         updatedAt: at,
         endedAt: null,
@@ -322,8 +326,10 @@ export class TaskEvalService {
       const next = current.cases[i];
       if (!next) {
         const routeKey = routeKeyOf(current.cases);
-        const baseline = (await this.store.listRecent(TASK_EVAL_LIMITS.listed)).find(
-          (r) => r.id !== current.id && r.status === "finished" && r.routeKey === routeKey,
+        const baseline = mainBaselineOf(
+          current.id,
+          routeKey,
+          await this.store.listRecent(TASK_EVAL_LIMITS.listed),
         );
         const at = this.stamp(current);
         return this.store.put(
@@ -331,7 +337,7 @@ export class TaskEvalService {
             ...current,
             status: "finished",
             routeKey,
-            verdict: verdictOf(current.cases, baseline ?? null),
+            verdict: verdictOf(current.cases, baseline),
             updatedAt: at,
             endedAt: at,
           },
@@ -399,6 +405,36 @@ export class TaskEvalService {
     const project = listed ? await this.tracker.getProject(listed.id) : null;
     if (!project) throw new DomainError("invalid_reference", `there is no project ${projectKey}`);
     return { evalCase: loaded.case, project };
+  }
+
+  /**
+   * AI-882: the harness commit a run starts with: the platform repo's default-branch tip, the ref
+   * the executor workflow runs from. Null when the code host can't say; the run still starts.
+   */
+  private async harnessCommit(codeHost: CaseReader): Promise<string | null> {
+    try {
+      const info = await codeHost.getRepo(this.casesRepo);
+      const tip = info ? await codeHost.branchSha(this.casesRepo, info.defaultBranch) : null;
+      return tip && SHA.test(tip) ? tip : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * AI-882: a PR merged into the platform repo's default branch. Its newest finished run, when
+   * its verdict passed, becomes a main run from `at` on, so the next runs are compared with it.
+   * Other repos, PRs with no run in the latest `TASK_EVAL_LIMITS.listed`, and runs that failed
+   * or were already merged change nothing. Idempotent; true when a run was marked.
+   */
+  async pullRequestMerged(repo: string, pullRequest: number, at: string): Promise<boolean> {
+    if (repo.toLowerCase() !== this.casesRepo.toLowerCase()) return false;
+    const run = (await this.store.listRecent(TASK_EVAL_LIMITS.listed)).find(
+      (r) => r.pullRequest === pullRequest && r.status === "finished",
+    );
+    if (!run || run.mergedAt !== null || run.verdict?.state !== "passed") return false;
+    await this.store.put({ ...run, mergedAt: at, updatedAt: this.stamp(run) }, run.updatedAt);
+    return true;
   }
 
   private async atQuotaReserve(): Promise<boolean> {
@@ -511,6 +547,36 @@ export function routeKeyOf(cases: readonly TaskEvalCaseResult[]): string {
     .map((c) => `${c.caseId}=${c.model ?? "-"}/${c.effort ?? "-"}`)
     .join(",")
     .slice(0, 2000);
+}
+
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * AI-882: when a run counts as main's: a main run (no PR) from when it ended, or a PR run from
+ * when its PR merged with its run passed. Null: not a main run. Runs from before AI-882 have no
+ * PR, so they count: the executor only ever ran main's harness.
+ */
+function onMainSince(r: TaskEvalRun): string | null {
+  if (r.pullRequest === null) return r.endedAt ?? r.createdAt;
+  return r.mergedAt;
+}
+
+/**
+ * AI-882: the baseline for a finished run, main or PR alike: the newest finished main run on the
+ * same routes (`routeKey`), newest by when it became main's. Null: no such run (`no_baseline`).
+ */
+export function mainBaselineOf(
+  runId: string,
+  routeKey: string,
+  recent: readonly TaskEvalRun[],
+): TaskEvalRun | null {
+  let best: { run: TaskEvalRun; since: string } | null = null;
+  for (const r of recent) {
+    if (r.id === runId || r.status !== "finished" || r.routeKey !== routeKey) continue;
+    const since = onMainSince(r);
+    if (since !== null && (!best || since > best.since)) best = { run: r, since };
+  }
+  return best?.run ?? null;
 }
 
 const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
