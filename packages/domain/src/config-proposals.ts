@@ -41,6 +41,7 @@ import {
   rulesPullRequest,
 } from "./config-proposals-pr";
 import { findingImpact, findingRule } from "./config-proposals-impact";
+import { requireWithinBudget } from "./context-budget";
 import { DomainError } from "./errors";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { PlatformFeedback, type PlatformFeedbackOptions } from "./platform-feedback-router";
@@ -753,6 +754,7 @@ export class ConfigProposals {
       parsed.map((p) => ruleText(p.diff)),
     );
     if (added.length === 0) return null;
+    await requireWithinBudget(this.codeHost, repo, { path: file, base: current, next: content });
     const branch = rulesBranch(parsed.map((p) => p.change.id));
     let pr;
     try {
