@@ -76,10 +76,14 @@ export const PROTECTED_GLOBS = [
   "**/.yarnrc*",
   "**/.pnpmfile.cjs",
   // Files that define what the required checks and installs run: every package's scripts and
-  // pnpm settings, the workspace's install rules, the root test config with the coverage floors.
+  // pnpm settings, the workspace's install rules, every test config (the root one holds the coverage floors).
   "**/package.json",
   "**/pnpm-workspace.yaml",
-  "vitest.config.ts",
+  "**/vitest.config.*",
+  // Git hooks and attributes run on Andy's machine once he pulls main.
+  "**/lefthook.yml",
+  "**/.lefthook.yml",
+  "**/.gitattributes",
   // Data rules and the result schema the executor reads.
   "**/firestore.rules",
   "packages/store/src/index.ts",
