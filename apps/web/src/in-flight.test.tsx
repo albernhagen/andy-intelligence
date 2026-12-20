@@ -81,7 +81,28 @@ describe("in-flight view", () => {
     await within(tasks).findByRole("link", { name: new RegExp(building.key) });
     const task = within(tasks).getByRole("link", { name: /^Build queued/ });
     expect(task.getAttribute("href")).toBe(`/p/ai/runs/${run.id}`);
-    expect(screen.getByRole("link", { name: "In flight", current: "page" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^In flight/, current: "page" })).toBeTruthy();
+  });
+
+  // AI-958: the In flight tab counts running agent tasks on every Board view.
+  it("GivenABuildInFlight_WhenTheBoardOpens_ThenTheInFlightTabCountsIt", async () => {
+    const { harness } = await withBuildInFlight();
+    await harness.router.navigate({ to: "/p/ai" });
+
+    const views = await screen.findByRole("navigation", { name: "Board views" }, PAGE_LOAD);
+    const tab = within(views).getByRole("link", { name: /^In flight/ });
+    const count = await within(tab).findByTitle("1 agent task running");
+    expect(count.textContent).toBe("1 running");
+  });
+
+  it("GivenNothingRunning_WhenTheBoardOpens_ThenTheInFlightTabHasNoCount", async () => {
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    await harness.router.navigate({ to: "/p/ai" });
+
+    const views = await screen.findByRole("navigation", { name: "Board views" }, PAGE_LOAD);
+    const tab = within(views).getByRole("link", { name: /^In flight/ });
+    expect(tab.textContent).toBe("In flight");
   });
 
   it("GivenAReadyTicket_WhenBoardInFlightOpens_ThenItIsListedWaitingToStart", async () => {
