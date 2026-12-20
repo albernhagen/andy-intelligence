@@ -38,7 +38,8 @@ describe("queuePositions", () => {
       entries: [e("ai", "AI-5"), e("ops", "OPS-1"), e("ai", "AI-6")],
     };
     const p = queuePositions("ai", [q]);
-    expect(p.get("AI-6")).toEqual({ position: 3, of: 3 });
+    expect(p.get("AI-6")).toEqual({ position: 2, of: 2 });
+    expect(p.get("AI-5")).toEqual({ position: 1, of: 2 });
     expect(p.has("OPS-1")).toBe(false);
   });
 });

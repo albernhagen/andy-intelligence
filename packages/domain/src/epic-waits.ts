@@ -52,8 +52,8 @@ export function epicTicketWait(
 
 /**
  * Each queued ticket's place in the merge queues of the project's repos, by ticket key: its index
- * among the repo's entries (already in merge order) and their count. Entries of other projects
- * count as places but are not named.
+ * among the project's own entries (already in merge order) and their count. Other projects'
+ * entries are neither counted nor named, so the numbers leak nothing about them.
  */
 export function queuePositions(
   projectId: string,
@@ -61,10 +61,9 @@ export function queuePositions(
 ): Map<string, QueuePosition> {
   const out = new Map<string, QueuePosition>();
   for (const q of queues) {
-    q.entries.forEach((e, i) => {
-      if (e.projectId === projectId && e.ticketKey) {
-        out.set(e.ticketKey, { position: i + 1, of: q.entries.length });
-      }
+    const own = q.entries.filter((e) => e.projectId === projectId);
+    own.forEach((e, i) => {
+      if (e.ticketKey) out.set(e.ticketKey, { position: i + 1, of: own.length });
     });
   }
   return out;

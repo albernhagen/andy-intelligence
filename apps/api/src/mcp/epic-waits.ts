@@ -2,9 +2,6 @@ import type { MergeQueueState, Project, Ticket } from "@andy/contracts";
 import { epicLimit, epicTicketWait, queuePositions, type EpicWaitFacts } from "@andy/domain";
 import type { ToolDeps } from "./tools";
 
-/** The most repos whose merge queue is read for one epic (ADR-0028). */
-const MAX_QUEUE_REPOS = 5;
-
 /**
  * An epic's children with `wait` (blocker, lease or cap, and the ticket behind it) and `queue`
  * (its PR's place in the merge queue). A failed read costs those fields, never `status` (AI-860).
@@ -25,11 +22,7 @@ export async function childrenWithWaits<
     const [leases, inFlight, queues] = await Promise.all([
       deps.runs.heldLeases(project.id),
       deps.runs.inFlight(project.id),
-      Promise.all(
-        project.repos
-          .slice(0, MAX_QUEUE_REPOS)
-          .map(async (repo) => (await deps.mergeQueues?.get(repo)) ?? null),
-      ),
+      Promise.all(project.repos.map(async (repo) => (await deps.mergeQueues?.get(repo)) ?? null)),
     ]);
     const facts: EpicWaitFacts = {
       leases,
