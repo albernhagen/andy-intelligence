@@ -125,4 +125,9 @@ export const runSyncFields = {
   syncRun: SyncRunRecord.nullable().default(null),
   /** A build run's PR sync state; null until main first moves under its PR. */
   prSync: PrSyncState.nullable().default(null),
+  /**
+   * AI-852: how many times the merge queue asked for its PR to be updated from the default
+   * branch (the queue entry's `syncs`); 0 until the first one.
+   */
+  queueUpdates: z.number().int().nonnegative().max(1000).default(0),
 };
