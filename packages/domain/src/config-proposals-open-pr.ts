@@ -6,6 +6,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { appendRules, ruleText, rulesBranch, rulesPullRequest } from "./config-proposals-pr";
+import { requireWithinBudget } from "./context-budget";
 import { DomainError } from "./errors";
 
 /**
@@ -66,6 +67,7 @@ export async function openRulesPr(
     parsed.map((p) => ruleText(p.diff)),
   );
   if (added.length === 0) return null;
+  await requireWithinBudget(codeHost, repo, { path: file, base: current, next: content });
   const branch = rulesBranch(parsed.map((p) => p.change.id));
   let pr;
   try {
