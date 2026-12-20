@@ -31,11 +31,20 @@ const UNTRUSTED =
  */
 export function registerConfigTools(
   server: McpServer,
-  deps: Pick<ToolDeps, "configProposals" | "actor" | "tracker">,
+  deps: Pick<ToolDeps, "configProposals" | "actor" | "tracker" | "projectAccess">,
   run: <T extends object>(fn: () => Promise<T>) => Promise<CallToolResult>,
 ): void {
   const proposals = deps.configProposals;
   if (!proposals) return;
+
+  /** One change by id, as the REST read: an unreadable project's change looks the same as an unknown one. */
+  const readableChange = async (id: string): Promise<ConfigChange> => {
+    const change = await proposals.get(id);
+    if (change.projectId && !(await deps.projectAccess.canRead(deps.actor, change.projectId))) {
+      throw new DomainError("invalid_reference", `config change ${id} not found`);
+    }
+    return change;
+  };
 
   server.registerTool(
     "list_config_changes",
@@ -56,7 +65,7 @@ export function registerConfigTools(
         // AI-680: each change leads with what it changes and what Accept does.
         changes: await withChangeLines(
           id
-            ? [await proposals.get(id)]
+            ? [await readableChange(id)]
             : status === "routed"
               ? await proposals.listRouted(project?.toLowerCase())
               : await proposals.listPending(project?.toLowerCase()),

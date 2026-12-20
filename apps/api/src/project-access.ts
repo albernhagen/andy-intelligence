@@ -110,7 +110,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
     "Without `project`, every project's figures: readable projects only (canRead, enforced).",
   get_quota: "Subscription quota: owner only.",
   get_routing: "Without `project`, the global routing: nothing to filter.",
-  list_config_changes: "Without `project`, every project's changes: keep readable projects.",
+  list_config_changes:
+    "Without `project`, every project's changes: keep readable projects. With `id` (AI-897): its project readable (canRead, enforced), else the same error as unknown.",
   list_installed_repos:
     "Add project's repo picker (AI-562): owner only (`register_project`, enforced); no project yet.",
   list_needs_me: "Every project's inbox: keep readable projects.",
