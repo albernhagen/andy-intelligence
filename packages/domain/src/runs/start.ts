@@ -41,6 +41,24 @@ import { RunTicketChecks } from "./ticket-checks";
 /** Starting refine, build, sync and fix runs on a ticket. */
 export abstract class RunStarts extends RunTicketChecks {
   /**
+   * Andy's "Have the platform fix it" on a ticket flagged for a platform failure (AI-952): files
+   * or reuses its platform fix and starts that fix's build. Checks `start_run` on the ticket's
+   * project only; the fix is filed in the platform's project as `system` (one owner today). The
+   * fix ticket's key.
+   */
+  async requestPlatformFix(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<{ fix: string }> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.platformFixer) {
+      throw new DomainError("not_acceptable", "platform fixes aren't available on this server");
+    }
+    return { fix: await this.platformFixer.requested(projectId, ticketId) };
+  }
+
+  /**
    * A run the owner asks for (UI, API, MCP): owner-only (`start_run`, AI-19), then `start`. The
    * dispatchers and the watchdog's retry call `start` directly: those are the
    * rules starting runs, not a request.

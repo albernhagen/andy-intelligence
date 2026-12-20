@@ -94,6 +94,45 @@ async function withProject() {
   return ctx;
 }
 
+/** What list_needs_me returns when nothing needs Andy. */
+const emptyInbox = {
+  counts: {
+    total: 0,
+    tickets: 0,
+    stale: 0,
+    decisions: 0,
+    alerts: 0,
+    reviews: 0,
+    merges: 0,
+    configProposals: 0,
+    epicsToBreakDown: 0,
+    sectionProposals: 0,
+    blockers: 0,
+    byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
+    byProject: {},
+    byProjectGroup: {},
+    // AI-923: per routine cluster.
+    byRoutine: emptyRoutine(),
+    byProjectRoutine: {},
+  },
+  // AI-923: the summary the inbox and the daily email open with.
+  summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
+  cards: [],
+  questions: [],
+  tickets: [],
+  projectPlans: [],
+  epicBreakdowns: [],
+  milestoneInterviews: [],
+  planChanges: [],
+  waitingMerges: { merges: [], truncated: false },
+  dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
+  systemReviewAlerts: [],
+  criticalBlockers: [],
+  sectionProposals: [],
+  configProposals: [],
+  epicsToBreakDown: [],
+};
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("create_ticket", () => {
@@ -218,41 +257,7 @@ describe("list_needs_me", () => {
   it("GivenNothingOpen_WhenListed_ThenTheInboxIsEmpty", async () => {
     const ctx = await withProject();
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: {
-        total: 0,
-        tickets: 0,
-        stale: 0,
-        decisions: 0,
-        alerts: 0,
-        reviews: 0,
-        merges: 0,
-        configProposals: 0,
-        epicsToBreakDown: 0,
-        sectionProposals: 0,
-        blockers: 0,
-        byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
-        byProject: {},
-        byProjectGroup: {},
-        // AI-923: per routine cluster.
-        byRoutine: emptyRoutine(),
-        byProjectRoutine: {},
-      },
-      // AI-923: the summary the inbox and the daily email open with.
-      summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
-      cards: [],
-      questions: [],
-      tickets: [],
-      projectPlans: [],
-      epicBreakdowns: [],
-      milestoneInterviews: [],
-      planChanges: [],
-      waitingMerges: { merges: [], truncated: false },
-      dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
-      systemReviewAlerts: [],
-      criticalBlockers: [],
-      sectionProposals: [],
-      configProposals: [],
-      epicsToBreakDown: [],
+      ...emptyInbox,
     });
   });
 
@@ -297,41 +302,7 @@ describe("answer_question", () => {
     });
     expect(res.data.ticket).toMatchObject({ key: "AI-1", needsAttention: false, dorStatus: "met" });
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: {
-        total: 0,
-        tickets: 0,
-        stale: 0,
-        decisions: 0,
-        alerts: 0,
-        reviews: 0,
-        merges: 0,
-        configProposals: 0,
-        epicsToBreakDown: 0,
-        sectionProposals: 0,
-        blockers: 0,
-        byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
-        byProject: {},
-        byProjectGroup: {},
-        // AI-923: per routine cluster.
-        byRoutine: emptyRoutine(),
-        byProjectRoutine: {},
-      },
-      // AI-923: the summary the inbox and the daily email open with.
-      summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
-      cards: [],
-      questions: [],
-      tickets: [],
-      projectPlans: [],
-      epicBreakdowns: [],
-      milestoneInterviews: [],
-      planChanges: [],
-      waitingMerges: { merges: [], truncated: false },
-      dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
-      systemReviewAlerts: [],
-      criticalBlockers: [],
-      sectionProposals: [],
-      configProposals: [],
-      epicsToBreakDown: [],
+      ...emptyInbox,
     });
   });
 
@@ -504,6 +475,13 @@ describe("build tool", () => {
       isError: true,
       text: expect.stringContaining("connect GitHub"),
     });
+  });
+
+  it("GivenATicketNotWaitingOnAPlatformFailure_WhenFixPlatformIsCalled_ThenItIsRefused (AI-952)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const text = expect.stringContaining("isn't waiting on a platform failure");
+    expect(await ctx.call("fix_platform", { ticket: "AI-1" })).toMatchObject({ text });
   });
 });
 
