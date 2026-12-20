@@ -316,11 +316,11 @@ describe("composeDigest", () => {
           link: `${APP}/p/ai/t/AI-9`,
         },
         {
-          kind: "brief",
+          kind: "plan",
           project: "MEDI",
-          label: "Brief",
-          line: "2 open questions (1 required)",
-          link: `${APP}/p/medi/brief`,
+          label: "Project plan",
+          line: "Plan waiting: approve it, answer its questions or send it back",
+          link: `${APP}/p/medi/settings`,
         },
       ],
       APP,
@@ -332,7 +332,7 @@ describe("composeDigest", () => {
     expect(at("Ready to merge")).toBeGreaterThan(-1);
     expect(at("Ready to merge")).toBeLessThan(at("Answer and approve"));
     expect(at("Answer and approve")).toBeLessThan(at("Platform problems"));
-    expect(body).toContain(`${APP}/p/medi/brief`);
+    expect(body).toContain(`${APP}/p/medi/settings`);
     expect(body).toContain(`${APP}/p/ai/t/AI-1`);
     expect(body).toContain(`${APP}/settings/email`);
   });

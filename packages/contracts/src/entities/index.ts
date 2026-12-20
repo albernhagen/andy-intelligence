@@ -32,8 +32,7 @@ import { runLocalFields } from "./runner";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
-import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
-import { projectBriefChatFields } from "./brief-chat";
+import { runFetchHostFields } from "./fetch-host";
 import { projectSectionFields } from "./sections";
 import { projectSectionChatFields } from "./section-chat";
 import { projectPlanChangeFields } from "./plan-change";
@@ -153,8 +152,6 @@ export const Project = z.object({
   ...projectDispatchFields,
   ...projectNotifyFields,
   ...projectPlanFields,
-  ...projectBriefDraftFields,
-  ...projectBriefChatFields,
   ...projectPlanChatFields,
   ...projectRefineChatFields,
   ...projectOnboardingFields,

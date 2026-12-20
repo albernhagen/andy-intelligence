@@ -137,9 +137,7 @@ import {
 import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/registration";
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
-import { BriefChatService } from "./brief-chat-service";
 import { SectionChatService } from "./section-chat-service";
-import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
 import { chatSortTurn } from "./new-work";
@@ -448,10 +446,6 @@ export function createServices(raw: AppDeps): Services {
   const plansLater: Pick<ProjectPlanService, "proposeFromRun"> = {
     proposeFromRun: (run, output) => plans.proposeFromRun(run, output),
   };
-  // AI-412: draft-brief results are stored by the brief service, built below.
-  const draftsLater: Pick<BriefService, "recordDraftFromRun"> = {
-    recordDraftFromRun: (run, output) => brief.recordDraftFromRun(run, output),
-  };
   // AI-741: first-fill results are stored by the first-fill service, built below.
   const fillsLater: Pick<FirstFillService, "applyRun"> = {
     applyRun: (run, output) => {
@@ -459,11 +453,7 @@ export function createServices(raw: AppDeps): Services {
       return firstFill.applyRun(run, output);
     },
   };
-  const projectTasks: ProjectTaskResults = new ProjectTaskResults(
-    plansLater,
-    draftsLater,
-    fillsLater,
-  );
+  const projectTasks: ProjectTaskResults = new ProjectTaskResults(plansLater, fillsLater);
   // AI-383: plan-epic tasks are checked, prompted and stored by the breakdown service, built
   // below with the ticket and milestone services; null without a breakdown or milestone store.
   const epicTasks: Pick<EpicBreakdownService, "prepareTask" | "applyRun"> | null =
@@ -884,8 +874,6 @@ export function createServices(raw: AppDeps): Services {
     connection ? new ConnectedCodeHost(connection) : null,
     now,
   );
-  // AI-421: the brief chat, through the chat gateway; off (it says why) without one.
-  const briefChat = new BriefChatService(deps.tracker, brief, chat, now);
   // AI-304: milestones (ADR-0131); each write is logged when the change log is configured.
   const milestoneService = deps.milestones
     ? new MilestoneService(deps.tracker, deps.milestones, deps.configChanges ?? null, now)
@@ -937,8 +925,6 @@ export function createServices(raw: AppDeps): Services {
   const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
   // AI-486: the plan's questions; the last required answer redrafts (chat on, else a task).
   const planQuestions = new PlanQuestions(plans, planChat, runs);
-  // AI-502: the brief draft's questions, the same way (chat on, else a draft-brief task).
-  const briefQuestions = new BriefQuestions(brief, briefChat, runs);
   const newWork = new NewWorkSortService({
     tracker: deps.tracker,
     turn: chat ? chatSortTurn(chat) : null,
@@ -1311,7 +1297,6 @@ export function createServices(raw: AppDeps): Services {
     criticalNotices: criticalEmail(input.email, now, () => services),
     quota,
     brief,
-    briefChat,
     architecture,
     sections,
     sectionEdits,
@@ -1320,7 +1305,6 @@ export function createServices(raw: AppDeps): Services {
     plans,
     planChat,
     planQuestions,
-    briefQuestions,
     newWork,
     refineChat,
     breakdowns,

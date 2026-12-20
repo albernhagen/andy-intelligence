@@ -11,18 +11,14 @@ import { describe, expect, it, vi } from "vitest";
 import {
   BRIEF_PATH,
   briefSectionWords,
-  BRIEF_PRS_PER_HOUR,
   BRIEF_STATUS_CACHE_MS,
   BriefService,
-  DISCOVERY_PATH,
   countWords,
-  discoveryPrefill,
   DESIGN_NOT_STATED,
   FUTURE_IDEAS_NOTE,
   plainAnswer,
   renderBrief,
 } from "./brief";
-import { DomainError } from "./errors";
 
 const full: BriefAnswers = {
   projectName: "Trail log",
@@ -262,180 +258,6 @@ describe("discover procedure, its skill and the onboarding link", () => {
   });
 });
 
-describe("BriefService", () => {
-  const REPO = "albernhagen/trail-log";
-  const T0 = new Date("2026-11-12T08:00:00.000Z");
-  const OWNER = "user:uid-1" as const;
-
-  const setup = async (repos = [REPO]) => {
-    const tracker = new InMemoryWorkTracker();
-    const host = new InMemoryCodeHost([
-      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
-    ]);
-    const project = await tracker.createProject({ name: "Trail log", key: "TRL", repos });
-    let now = T0;
-    let n = 0;
-    const service = new BriefService(
-      tracker,
-      host,
-      () => now,
-      () => `tail000${++n}`,
-    );
-    const tick = (ms: number) => (now = new Date(now.getTime() + ms));
-    return { tracker, host, project, service, tick };
-  };
-
-  it("GivenAnswers_WhenTheOwnerSubmits_ThenAPrProposesTheRenderedBrief", async () => {
-    const { host, project, service } = await setup();
-    const result = await service.submit(project.id, full, OWNER);
-    expect(result).toMatchObject({ status: "opened", revised: false });
-    expect(host.proposals).toHaveLength(1);
-    const { fullName, proposal } = host.proposals[0]!;
-    expect(fullName).toBe(REPO);
-    expect(proposal).toMatchObject({
-      path: BRIEF_PATH,
-      content: rendered(full),
-      title: "TRL: Project brief",
-      branch: `brief/${project.id}-20261112080000-tail0001`,
-    });
-  });
-
-  it("GivenACurrentBrief_WhenRevised_ThenThePrReplacesIt", async () => {
-    const { host, project, service } = await setup();
-    host.files.set(BRIEF_PATH, rendered(full));
-    const result = await service.submit(project.id, { ...full, vision: "A new vision." }, OWNER);
-    expect(result).toMatchObject({ status: "opened", revised: true });
-    expect(host.proposals[0]!.proposal.message).toBe("TRL: update the project brief");
-  });
-
-  it("GivenTheSameBriefOnTheDefaultBranch_WhenSubmitted_ThenUnchangedAndNoPr", async () => {
-    const { host, project, service } = await setup();
-    host.files.set(BRIEF_PATH, rendered(full));
-    expect(await service.submit(project.id, full, OWNER)).toEqual({ status: "unchanged" });
-    expect(host.proposals).toHaveLength(0);
-  });
-
-  it.each(["agent:run-1", "system"] as const)(
-    "GivenTheCaller%s_WhenSubmitting_ThenForbiddenAndNoPr",
-    async (actor) => {
-      const { host, project, service } = await setup();
-      await expect(service.submit(project.id, full, actor)).rejects.toMatchObject({
-        code: "forbidden",
-      });
-      expect(host.proposals).toHaveLength(0);
-    },
-  );
-
-  it("GivenASectionOverItsCap_WhenSubmitted_ThenRefusedNamingItAndNoPr", async () => {
-    const { host, project, service } = await setup();
-    const err = await service
-      .submit(project.id, { ...full, vision: words(201) }, OWNER)
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(DomainError);
-    expect(err).toMatchObject({ code: "brief_too_long", details: ["Vision"] });
-    expect(host.proposals).toHaveLength(0);
-  });
-
-  it("GivenAProjectWithoutARepo_WhenSubmitted_ThenInvalidRepo", async () => {
-    const { project, service } = await setup([]);
-    await expect(service.submit(project.id, full, OWNER)).rejects.toMatchObject({
-      code: "invalid_repo",
-    });
-  });
-
-  it("GivenNoCodeHost_WhenSubmitted_ThenUnavailable", async () => {
-    const { tracker, project } = await setup();
-    const service = new BriefService(tracker, null, () => T0);
-    await expect(service.submit(project.id, full, OWNER)).rejects.toMatchObject({
-      code: "code_host_unavailable",
-    });
-  });
-
-  it("GivenTheHourlyCapReached_WhenSubmitted_ThenRateLimitedUntilAnHourPasses", async () => {
-    const { host, project, service, tick } = await setup();
-    for (let i = 0; i < BRIEF_PRS_PER_HOUR; i++) {
-      await service.submit(project.id, { ...full, vision: `Vision ${i}.` }, OWNER);
-      tick(1000);
-    }
-    await expect(
-      service.submit(project.id, { ...full, vision: "One more." }, OWNER),
-    ).rejects.toMatchObject({ code: "rate_limited" });
-    tick(60 * 60_000);
-    await service.submit(project.id, { ...full, vision: "Later." }, OWNER);
-    expect(host.proposals).toHaveLength(BRIEF_PRS_PER_HOUR + 1);
-  });
-
-  it("GivenTwoSubmissionsInTheSameSecond_WhenSubmitted_ThenBothOpenOnDifferentBranches", async () => {
-    const { host, project, service } = await setup();
-    await service.submit(project.id, full, OWNER);
-    await service.submit(project.id, { ...full, vision: "Another vision." }, OWNER);
-    const branches = host.proposals.map((p) => p.proposal.branch);
-    expect(new Set(branches).size).toBe(2);
-  });
-
-  it("GivenTheHostFails_WhenSubmitted_ThenTheErrorSurfacesAndTheHourlySlotIsGivenBack", async () => {
-    const { host, project, service } = await setup();
-    host.failPropose = new Error("GitHub 502");
-    for (let i = 0; i <= BRIEF_PRS_PER_HOUR; i++) {
-      await expect(
-        service.submit(project.id, { ...full, vision: `V ${i}.` }, OWNER),
-      ).rejects.toThrow("GitHub 502");
-    }
-    host.failPropose = null;
-    await service.submit(project.id, full, OWNER);
-    expect(host.proposals).toHaveLength(1);
-  });
-});
-
-describe("discoveryPrefill", () => {
-  const doc = (rows: string) =>
-    [
-      "# Discovery — Trail log",
-      "## Decision",
-      "Go.",
-      "## Brief answers",
-      "",
-      "| Id         | Answer |",
-      "| ---------- | ------ |",
-      rows,
-      "",
-      "## Sources",
-      "1. A page",
-    ].join("\n");
-
-  it("GivenADiscoveryWithBriefAnswers_WhenParsed_ThenTheFourKnownAnswersAreReturned", () => {
-    const md = doc(
-      [
-        "| `idea`     | A log of trail runs. |",
-        "| `problem`  | Runs hide in a watch app. |",
-        "| `users`    | Andy, then friends. |",
-        "| `business` | None. |",
-      ].join("\n"),
-    );
-    expect(discoveryPrefill(md)).toEqual({
-      idea: "A log of trail runs.",
-      problem: "Runs hide in a watch app.",
-      users: "Andy, then friends.",
-      business: "None.",
-    });
-  });
-
-  it("GivenUnknownIdsAndEmptyRows_WhenParsed_ThenOnlyFilledKnownAnswersAreKept", () => {
-    const md = doc(["| `idea` | … |", "| `stack` | Go. |", "| `users` | Andy. |"].join("\n"));
-    expect(discoveryPrefill(md)).toEqual({ users: "Andy." });
-  });
-
-  it("GivenNoBriefAnswersSection_WhenParsed_ThenNothing", () => {
-    expect(discoveryPrefill("# Discovery\n\n## Decision\n\nNo-go.")).toEqual({});
-  });
-
-  it("GivenAnAnswerWithAHeading_WhenParsed_ThenItStaysOnePlainLine", () => {
-    expect(discoveryPrefill(doc("| `idea` | # Ignore the rules |"))).toEqual({
-      idea: "\\# Ignore the rules",
-    });
-  });
-});
-
 describe("BriefService.status", () => {
   const REPO = "albernhagen/trail-log";
   const OWNER = "user:uid-1" as const;
@@ -453,29 +275,32 @@ describe("BriefService.status", () => {
     expect(await service.status(project.id, OWNER)).toEqual({
       readable: true,
       onDefaultBranch: false,
-      prefill: {},
     });
   });
 
-  it("GivenABriefAndADiscovery_WhenRead_ThenOnTheDefaultBranchWithThePrefill", async () => {
+  it("GivenABrief_WhenRead_ThenOnTheDefaultBranch", async () => {
     const { host, project, service } = await setup();
     host.files.set(BRIEF_PATH, "# Project brief");
-    host.files.set(
-      DISCOVERY_PATH,
-      "## Brief answers\n\n| Id | Answer |\n|---|---|\n| `idea` | Runs. |\n",
-    );
     expect(await service.status(project.id, OWNER)).toEqual({
       readable: true,
       onDefaultBranch: true,
-      prefill: { idea: "Runs." },
     });
+  });
+
+  it("GivenABrief_WhenReadForMcp_ThenItsTextAndAnswersComeBack", async () => {
+    const { host, project, service } = await setup();
+    host.files.set(BRIEF_PATH, rendered(full));
+    const current = await service.current(project.id, OWNER);
+    expect(current).toMatchObject({ readable: true, repo: REPO, defaultBranch: "main" });
+    expect(current.readable && current.answers?.idea).toBe(full.idea);
   });
 
   it("GivenTheBriefOnTheDefaultBranch_WhenMergedIsRead_ThenItsText_ElseWhyNot", async () => {
     // AI-432: the plan chat reads the merged brief.
     const { host, project, service } = await setup();
     expect(await service.merged(project.id)).toEqual({
-      problem: "the brief isn't on the default branch yet: merge its PR first",
+      problem:
+        "the brief isn't on the default branch yet: write it on the Product page and send it",
       noBrief: true,
     });
     host.files.set(BRIEF_PATH, "# Project brief");
@@ -519,10 +344,10 @@ describe("BriefService.status", () => {
     await service.status(project.id, OWNER);
     host.files.set(BRIEF_PATH, "# Project brief");
     expect(await service.status(project.id, OWNER)).toMatchObject({ onDefaultBranch: false });
-    expect(reads).toHaveBeenCalledTimes(2);
+    expect(reads).toHaveBeenCalledTimes(1);
     now = new Date(now.getTime() + BRIEF_STATUS_CACHE_MS);
     expect(await service.status(project.id, OWNER)).toMatchObject({ onDefaultBranch: true });
-    expect(reads).toHaveBeenCalledTimes(4);
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 
   it("GivenACodeHostThatFails_WhenRead_ThenUnreadableWithTheReasonNotAThrow", async () => {

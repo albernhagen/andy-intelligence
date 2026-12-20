@@ -128,37 +128,14 @@ export const PARITY: readonly ParityEntry[] = [
     note: "One service (`EpicBreakdownService`; drafts through `EpicDraftService`, AI-527: direct on Claude when chat is on, else `RunService.requestEpicTask`), same caps and refusals. The web streams the draft (`/draft`); MCP `start_epic_breakdown` waits for it and `reject_epic_breakdown` redrafts. A Claude session can draft by hand (plan-epic.md).",
   },
   {
-    action: "Project brief: submit",
-    routes: [`POST ${P}/brief`],
-    tools: ["submit_brief"],
-    note: "A Claude session writes the brief (onboard.md); the web shows it.",
-  },
-  {
     action: "Project brief: read its state for the setup path (AI-373)",
     routes: [`GET ${P}/brief`],
     tools: ["brief_status"],
   },
   {
-    action: "Project brief: read it and edit it after onboarding (AI-484)",
-    routes: [`GET ${P}/brief/current`, `POST ${P}/brief/edit`],
-    tools: ["read_brief", "edit_brief"],
-  },
-  {
-    action: "Project brief: draft it from notes, read the draft (AI-412)",
-    routes: [`POST ${P}/brief/draft/agent-task`, `GET ${P}/brief/draft`],
-    tools: ["start_draft_brief", "brief_draft"],
-  },
-  {
-    action:
-      "Project brief: chat with Claude to draft it, read the conversation, start over (AI-421)",
-    routes: [`POST ${P}/brief/chat`, `GET ${P}/brief/chat`, `DELETE ${P}/brief/chat`],
-    tools: ["brief_chat", "brief_chat_reset"],
-    note: "The web streams the reply as it is written (server-sent events); brief_chat returns it whole.",
-  },
-  {
-    action: "Project brief: answer the draft's open questions, redraft with the answers (AI-502)",
-    routes: [`POST ${P}/brief/draft/answers`, `POST ${P}/brief/draft/redraft`],
-    tools: ["answer_brief_question", "redraft_brief"],
+    action: "Project brief: read it with its answers (AI-484; the Product page writes it, AI-960)",
+    routes: [`GET ${P}/brief/current`],
+    tools: ["read_brief"],
   },
   {
     action:

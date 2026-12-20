@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BriefChat, BriefChatStatus } from "./brief-chat";
+import { StoredChat, ChatStatus } from "./stored-chat";
 import { Id, Size, Timestamp, Urgency } from "./common";
 import { GapConfidence, GapCost } from "./gap";
 import { questionLine, recommendationIsAnOption, refineQuestionFields } from "./question-format";
@@ -106,10 +106,10 @@ export const RefineChatDraft = z.object({
 });
 export type RefineChatDraft = z.infer<typeof RefineChatDraft>;
 
-/** The project's one refine chat: which ticket, the conversation (the brief chat's shape), the draft. */
+/** The project's one refine chat: which ticket, the conversation (`StoredChat`), the draft. */
 export const RefineChat = z.object({
   ticketId: Id,
-  chat: BriefChat,
+  chat: StoredChat,
   draft: RefineChatDraft.nullable().default(null),
 });
 export type RefineChat = z.infer<typeof RefineChat>;
@@ -122,11 +122,11 @@ export type RefineChatTurnRequest = z.infer<typeof RefineChatTurnRequest>;
 
 /** `GET …/tickets/:id/refine-chat`: this ticket's refine chat and whether it can run. */
 export const RefineChatView = z.object({
-  status: BriefChatStatus,
+  status: ChatStatus,
   /** Why this ticket can't be refined in chat now (not in Up next, an epic, open questions); else null. */
   problem: z.string().nullable(),
   /** This ticket's conversation; null: none yet. */
-  chat: BriefChat.nullable(),
+  chat: StoredChat.nullable(),
   draft: RefineChatDraft.nullable(),
   /** Another ticket's refine chat is under way in this project (one at a time); else null. */
   busyWith: z.object({ ticketId: Id, key: z.string(), title: z.string() }).nullable(),
@@ -139,7 +139,7 @@ export const RefineChatTurnResult = z.discriminatedUnion("kind", [
     kind: z.literal("done"),
     reply: z.string(),
     stop: z.enum(["end", "max_tokens", "paused", "refused"]),
-    chat: BriefChat,
+    chat: StoredChat,
     draft: RefineChatDraft.nullable(),
     /** Why the proposal didn't change this turn (it failed its check); null otherwise. */
     draftProblem: z.string().nullable(),

@@ -18,4 +18,4 @@ It never writes tickets or the default branch: edits reach the repo when Andy se
 
 **API and MCP:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/ask`; `POST /api/projects/:id/ask/proposals/:proposalId` (`keep` or `discard`). MCP `ask_for_changes` (read, or send with `message`: the same conversation as the web), `ask_for_changes_settle` and `ask_for_changes_reset`. Owner only.
 
-**One chat:** the component (`apps/web/src/components/AskForChanges.tsx`) and service (`apps/api/src/section-chat-service.ts`) are the base for Chat with Andy Intelligence (AI-643); the brief chat and plan chat go in AI-779.
+**One chat:** the component (`apps/web/src/components/AskForChanges.tsx`) and service (`apps/api/src/section-chat-service.ts`) are the base for Chat with Andy Intelligence (AI-643); the brief chat went in AI-960; the plan chat goes in AI-961.

@@ -60,9 +60,7 @@ import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BaselineSettingsService } from "../github/baseline-settings";
 import type { BaselineConfigService, TaskEvalService } from "@andy/domain";
-import type { BriefChatService } from "../brief-chat-service";
 import type { SectionChatService } from "../section-chat-service";
-import type { BriefQuestions } from "../brief-questions";
 import type { PlanChatService } from "../plan-chat-service";
 import type { PlanQuestions } from "../plan-questions";
 import type { EpicDraftService } from "../epic-draft-service";
@@ -106,10 +104,8 @@ export interface ToolDeps {
   dailyDigest?: DailyDigest | null;
   /** Clears a quota idle (AI-74); the app always passes it, unit tests may not. */
   quota?: QuotaClearer;
-  /** The project brief's write (AI-107); the app always passes it, unit tests may not. */
+  /** The project brief's reads (AI-373, AI-484); the app always passes it, unit tests may not. */
   brief?: BriefService;
-  /** The brief chat (AI-421); the app always passes it, unit tests may not. */
-  briefChat?: BriefChatService;
   /** The architecture foundation PR (AI-494); the app always passes it, unit tests may not. */
   architecture?: ArchitectureSeedService;
   /** Product and architecture sections' read (AI-738); the app always passes it, unit tests may not. */
@@ -120,8 +116,6 @@ export interface ToolDeps {
   sectionChat?: SectionChatService;
   /** The first fill (AI-741); null without GitHub, absent in unit tests. */
   firstFill?: FirstFillService | null;
-  /** A brief draft's questions and redraft (AI-502); the app always passes it, unit tests may not. */
-  briefQuestions?: BriefQuestions;
   /** Project plans (AI-108); the app always passes it, unit tests may not. */
   plans?: ProjectPlanService;
   /** The plan chat (AI-432); the app always passes it, unit tests may not. */

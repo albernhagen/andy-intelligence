@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BriefChat, BriefChatStatus } from "./brief-chat";
+import { StoredChat, ChatStatus } from "./stored-chat";
 import { MilestoneCase } from "./milestone";
 import { PLAN_LIMITS, PlannedMilestone, ProjectPlan } from "./project-plan";
 import { DRAFT_QUESTION_LIMITS, DraftQuestion } from "./question-format";
@@ -32,8 +32,8 @@ export const PLAN_CHAT_LIMITS = {
 
 const L = PLAN_CHAT_LIMITS;
 
-/** The stored conversation: the brief chat's shape (messages, spend, `rev`); nothing is fetched. */
-export const PlanChat = BriefChat;
+/** The stored conversation: `StoredChat` (messages, spend, `rev`); nothing is fetched. */
+export const PlanChat = StoredChat;
 export type PlanChat = z.infer<typeof PlanChat>;
 
 /** `POST …/plan/chat`: one message from Andy; none on the first round means "plan from the brief". */
@@ -56,7 +56,7 @@ export type PlanChatProposalInput = z.infer<typeof PlanChatProposalInput>;
 
 /** `GET …/plan/chat`: the conversation, whether chat is on, and the project's plan. */
 export const PlanChatView = z.object({
-  status: BriefChatStatus,
+  status: ChatStatus,
   chat: PlanChat.nullable(),
   plan: ProjectPlan.nullable(),
 });

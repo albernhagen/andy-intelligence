@@ -27,9 +27,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Project setup checklist | `GET …/setup` | `project_setup` (AI-287) |
 | Architecture foundation: read, open the PR | `GET`/`POST …/architecture` (Project settings → Setup) | `architecture_status`, `seed_architecture` (AI-494) |
 | Ask for changes: send an ask, read it with its proposed edits, keep or discard one, start over | `GET`/`POST`/`DELETE …/ask`, `POST …/ask/proposals/:proposalId` (the web streams the reply) | `ask_for_changes`, `ask_for_changes_settle`, `ask_for_changes_reset` (AI-742) |
-| Brief chat: read, send a message, start over | `GET`/`POST`/`DELETE …/brief/chat` (the web streams the reply) | `brief_chat`, `brief_chat_reset` (AI-421) |
 | Plan chat: read, send a message, start over | `GET`/`POST`/`DELETE …/plan/chat` (the web streams the reply) | `plan_chat`, `plan_chat_reset` (AI-432) |
-| Brief questions: answer one, redraft with answers (AI-502) | `POST …/brief/draft/answers`, `POST …/brief/draft/redraft` | `answer_brief_question`, `redraft_brief` |
 | Plan questions: answer one, redraft with answers (AI-486) | `POST …/plan/answers`, `POST …/plan/redraft` | `answer_plan_question`, `redraft_project_plan` |
 | Refine chat on a ticket: read, send a message, start over, apply the proposal | `GET`/`POST`/`DELETE …/tickets/:ticketId/refine-chat` (the web streams the reply), `POST …/refine-chat/apply` | `refine_chat`, `refine_chat_reset`, `refine_chat_apply` (AI-436) |
 | Onboarding steps: read, mark a hand step done | `GET …/onboarding`, `POST …/onboarding/marks` | `project_setup` (`onboarding`, `mark`; AI-381) |
@@ -94,6 +92,6 @@ The registry `apps/api/src/parity.ts` (AI-300) holds every action with its route
 | Turn Builds on or off                                 | Web only | ADR-0063: Builds is set only in the app                                                                  |
 | OAuth consent (`POST /oauth/approve`)                 | Web only | The browser half of MCP sign-in                                                                          |
 | GitHub App setup (`/github`, `/manifest`, `/connect`) | Web only | GitHub's manifest flow needs a browser                                                                   |
-| `submit_brief`, `submit_project_plan`                 | MCP only | Written by a Claude session following `onboard.md` and `plan-project.md`; the web shows and decides them; the setup path (AI-373) also submits the brief through `POST …/brief` |
+| `submit_project_plan`                                 | MCP only | Written by a Claude session following `plan-project.md`; the web shows and decides it. The brief is written on the Product page (`edit_section`, `send_section_changes`; AI-960) |
 
 Not covered here: step 4 of AI-285 (refreshing a long-lived Claude session's tool list) has no ticket yet.

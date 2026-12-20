@@ -1,6 +1,6 @@
 import type {
-  BriefChat,
-  BriefChatFetch,
+  StoredChat,
+  StoredChatFetch,
   ChatEvent,
   ChatMessage,
   ChatOutputTool,
@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { ChatService, ChatTurnOutcome } from "./chat-service";
 
 /**
- * One turn of a conversation stored on the project (AI-421 the brief chat, AI-432 the plan chat):
+ * One turn of a conversation stored on the project (AI-432 the plan chat; the brief chat, AI-421, is gone: AI-960):
  * Andy's message, one Claude turn through the chat gateway (`ChatService`: run, spend
  * reservation, settle), then the conversation and what Claude handed back through the step's
  * output tool are stored together.
@@ -36,7 +36,7 @@ export interface StoredChatTurn<TOutput, TValue> {
   projectId: string;
   step: ChatStep;
   /** The conversation as stored when the turn starts; null: none yet. */
-  stored: BriefChat | null;
+  stored: StoredChat | null;
   /** Andy's message, as it is stored. */
   message: string;
   system: string;
@@ -51,12 +51,12 @@ export interface StoredChatTurn<TOutput, TValue> {
   /** Checks the output tool's input; `fetched`: every page fetched in the conversation. */
   parse: (
     toolInput: unknown,
-    fetched: BriefChatFetch[],
+    fetched: StoredChatFetch[],
   ) => { output: TOutput | null; problem: string | null };
   /** Writes the conversation (null: remove it) and the output when `expectedRev` is stored. */
   record: (
     expectedRev: string | null,
-    chat: BriefChat | null,
+    chat: StoredChat | null,
     output: { output: TOutput; runId: string } | null,
   ) => Promise<{ stored: boolean; value: TValue }>;
   /** The reply stored when Claude handed back an output and no text. */
@@ -72,7 +72,7 @@ export type StoredChatResult<TValue> =
       kind: "done";
       reply: string;
       stop: Extract<ChatTurnOutcome, { kind: "done" }>["stop"];
-      chat: BriefChat;
+      chat: StoredChat;
       value: TValue;
       problem: string | null;
     }
@@ -83,7 +83,7 @@ export async function storedChatTurn<TOutput, TValue>(
   t: StoredChatTurn<TOutput, TValue>,
 ): Promise<StoredChatResult<TValue>> {
   const sentAt = t.now().toISOString();
-  const prior: BriefChat = t.stored ?? {
+  const prior: StoredChat = t.stored ?? {
     messages: [],
     spentMicroUsd: 0,
     startedAt: sentAt,
@@ -98,7 +98,7 @@ export async function storedChatTurn<TOutput, TValue>(
     if (!t.stored) await t.record(prior.rev, null, null);
   };
 
-  const fetched: BriefChatFetch[] = [];
+  const fetched: StoredChatFetch[] = [];
   let outcome: ChatTurnOutcome;
   try {
     outcome = await t.chat.turn({
@@ -148,7 +148,7 @@ export async function storedChatTurn<TOutput, TValue>(
   const reply =
     outcome.text.trim().slice(0, t.limits.reply) ||
     (proposed.output ? t.silentReply : "(No reply.)");
-  const chat: BriefChat = {
+  const chat: StoredChat = {
     messages: [
       ...prior.messages,
       { role: "user", text: t.message, at: sentAt, runId: null, fetched: [] },

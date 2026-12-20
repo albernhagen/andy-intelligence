@@ -24,6 +24,9 @@ import { keptFiles } from "./merge-verdict";
 import { requireCan } from "./permissions";
 import { SECTIONS, SECTION_MAP_PATH, headingRange, pathParts, resolveLayout } from "./sections";
 
+/** A new brief's first line, as `renderBrief` starts one, before the sections fill it. */
+const NEW_BRIEF = "# Project brief\n";
+
 /**
  * Section edits in place (AI-740, ADR-0286): a saved edit is stored on the project as a pending
  * change and shown in place; `send` opens one docs PR holding all of them, with the App's
@@ -517,10 +520,17 @@ export class SectionEditService {
       [...paths].sort().map(async (path) => {
         const base = await host.readFile(repo.fullName, path, repo.defaultBranch);
         const mine = changes.filter((c) => fileOf(c) === path);
-        // The brief follows the sections it draws on (AI-744); a repo with no brief gets none.
-        if (path === BRIEF_PATH && base === null && mine.length === 0) return null;
+        // The brief follows the sections it draws on (AI-744). A repo with no brief gets one from
+        // them (AI-960: the Product page is the only way to write it), under the template's
+        // heading. While no change feeds it, it stays absent: deleted on an open PR that had one,
+        // so a discarded section's text can't merge through the brief.
+        const fed = changes.some((c) => feedsBrief(c.sectionId));
+        if (path === BRIEF_PATH && base === null && mine.length === 0 && !fed) {
+          return { path, content: null };
+        }
         if (mine.length === 0 && path !== BRIEF_PATH) return { path, content: base };
-        let content = mine.length > 0 ? renderDocsFile(base, mine) : (base ?? "");
+        const start = path === BRIEF_PATH && base === null ? NEW_BRIEF : base;
+        let content = mine.length > 0 ? renderDocsFile(start, mine) : (start ?? "");
         if (path === BRIEF_PATH) content = buildBrief(content, changes);
         if (content.length > DOCS_PR_MAX_CHARS) {
           throw new DomainError(
@@ -531,7 +541,7 @@ export class SectionEditService {
         return { path, content };
       }),
     );
-    return rendered.filter((f) => f !== null);
+    return rendered;
   }
 
   /**

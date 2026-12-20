@@ -1,6 +1,6 @@
 import {
   PLAN_CHAT_LIMITS,
-  type BriefChatMessage,
+  type StoredChatMessage,
   type PlanChat,
   type ProjectPlan,
   type ProjectPlanProposal,
@@ -18,14 +18,14 @@ import {
 /** AI-432: the plan chat's rules. */
 
 const AT = "2026-12-01T12:00:00.000Z";
-const msg = (role: "user" | "assistant", text: string): BriefChatMessage => ({
+const msg = (role: "user" | "assistant", text: string): StoredChatMessage => ({
   role,
   text,
   at: AT,
   runId: role === "assistant" ? "r1" : null,
   fetched: [],
 });
-const chat = (messages: BriefChatMessage[], spentMicroUsd = 0): PlanChat => ({
+const chat = (messages: StoredChatMessage[], spentMicroUsd = 0): PlanChat => ({
   messages,
   spentMicroUsd,
   startedAt: AT,

@@ -51,8 +51,6 @@
     "apps/web/src/components/ui/sheet.tsx": ["exports"],
     "apps/web/src/lib/needs-you.ts": ["exports"],
     "apps/web/src/lib/queries.ts": ["exports"],
-    "packages/contracts/src/entities/brief-chat.ts": ["exports"],
-    "packages/contracts/src/entities/brief-draft.ts": ["exports"],
     "packages/contracts/src/entities/brief.ts": ["exports", "types"],
     "packages/contracts/src/entities/build.ts": ["exports"],
     "packages/contracts/src/entities/ci-fix.ts": ["exports"],
