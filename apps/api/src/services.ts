@@ -16,7 +16,9 @@ import {
   DeployFixes,
   UnownedPullRequests,
   PlatformFixes,
-  MergeQueue,
+  type MergeQueue,
+  MergeQueueWithUpdateFixes,
+  QueueUpdateFixes,
   ProjectService,
   RefineDispatcher,
   RunService,
@@ -606,7 +608,9 @@ export function createServices(raw: AppDeps): Services {
   // AI-615: the ticket service is built below; the fixer reads it when a fix is due.
   let ticketService: TicketService | null = null;
   const mergeQueue = connection
-    ? new MergeQueue(
+    ? // AI-852: a PR whose checks fail after a queue update goes back to its agent (the fixer).
+      new MergeQueueWithUpdateFixes(
+        new QueueUpdateFixes(deps.tracker, deps.runs, new ConnectedCodeHost(connection), fixer),
         mergeQueues,
         new ConnectedCodeHost(connection),
         now,
