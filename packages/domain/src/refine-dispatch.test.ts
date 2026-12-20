@@ -390,7 +390,11 @@ describe("RefineDispatcher", () => {
     const ticket = await tickets.create(projectId, { type: "feature", title: "Board" }, "andy", {
       upNext: true,
     });
-    expect(await tracker.getTicket(projectId, ticket.id)).toMatchObject({ needsAttention: true });
+    expect(await tracker.getTicket(projectId, ticket.id)).toMatchObject({
+      needsAttention: true,
+      // AI-868: a dispatch refusal, so its action is a start again.
+      needsYouReason: { cause: "start_failed", start: { refusedBy: "dispatch", step: "refine" } },
+    });
     const last = (await tracker.listEvents(projectId, ticket.id)).findLast(
       (e) => e.kind === "comment",
     );

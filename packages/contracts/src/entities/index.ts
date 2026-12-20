@@ -310,7 +310,7 @@ export const NeedsYouCause = z.enum([
   "refine_cap",
   /** Build or plan tasks gave up. */
   "build_cap",
-  /** A task couldn't start (routing, dispatch). */
+  /** A task couldn't start: `SystemNeedsYouReason.start` says what refused it (AI-868). */
   "start_failed",
   /** CI fix tasks used up on its PR. */
   "fix_cap",
@@ -352,6 +352,23 @@ export const NeedsYouCause = z.enum([
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
 /**
+ * What refused a task's start (AI-868, ADR-0355): `routing`: no route of the project's model
+ * settings is usable; `model_pin`: the ticket's model pin is one of the unusable routes; `cap`: a
+ * cap on agent tasks or spend (a full slot, the spend cap, the quota reserve, the API limit);
+ * `builds_off`: the project's builds are turned off; `dispatch`: the executor refused the agent
+ * task.
+ */
+export const StartRefusal = z.enum(["routing", "model_pin", "cap", "builds_off", "dispatch"]);
+export type StartRefusal = z.infer<typeof StartRefusal>;
+
+/** A `start_failed` flag's refusal and the task it was for (AI-868). */
+export const StartFailure = z.object({
+  refusedBy: StartRefusal,
+  step: z.enum(["refine", "build"]),
+});
+export type StartFailure = z.infer<typeof StartFailure>;
+
+/**
  * Why the system flagged a ticket (ADR-0189): the cause and the note it wrote on the timeline,
  * which says what to do. System-written, but it can quote names from outside (check names, PR
  * numbers): plain text only.
@@ -363,6 +380,17 @@ export const SystemNeedsYouReason = z.object({
   at: Timestamp,
   /** The agent task the flag is about, when there is one (AI-542): linked by its step, never shown as an id. */
   run: z.object({ id: Id, step: RunStep }).optional(),
+  /**
+   * `start_failed` only (AI-868): what refused the start, so the action and Autopilot's retry
+   * match it. Absent on flags stored before it (the note decides: dispatch or routing).
+   */
+  start: StartFailure.optional(),
+  /**
+   * `start_failed` only (AI-868): set on every flag written since `start` exists. With it and no
+   * `start`, the refusal was none of the five (no repo, the ticket changed): Autopilot never
+   * starts it again. Without it, the flag predates the field and its note decides.
+   */
+  startRecorded: z.literal(true).optional(),
 });
 export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
 

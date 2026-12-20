@@ -10,6 +10,7 @@ import {
   type Ticket,
   type WorkTracker,
   type NeedsYouCause,
+  type StartFailure,
 } from "@andy/contracts";
 import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
@@ -28,7 +29,7 @@ import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
 import { readySkip } from "./next-up";
 import { DomainError } from "./tickets";
-import { flagForAndy } from "./needs-you-reason";
+import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 
 /** Whether the ticket is in Needs-you for a `blockedBy` cycle (AI-848). */
 function cycleFlagged(t: Ticket): boolean {
@@ -264,6 +265,7 @@ export class BuildDispatcher {
             ticket,
             `Build couldn't start: ${err.message}. Start it again from the ticket.`,
             "start_failed",
+            { refusedBy: "dispatch", step: "build" },
           );
         }
         // AI-248, AI-261: a task with no route left (every one at its reserve or refused at a
@@ -446,7 +448,13 @@ export class BuildDispatcher {
   }
 
   /** Puts the ticket in Needs-you with the reason as a comment; the flag keeps it skipped. */
-  private async flag(ticket: Ticket, reason: string, cause: NeedsYouCause): Promise<void> {
-    await flagForAndy(this.tracker, ticket, cause, reason, this.now());
+  private async flag(
+    ticket: Ticket,
+    reason: string,
+    cause: NeedsYouCause,
+    start?: StartFailure,
+  ): Promise<void> {
+    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), start);
+    else await flagForAndy(this.tracker, ticket, cause, reason, this.now());
   }
 }

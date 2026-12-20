@@ -1,7 +1,8 @@
 // Andy's starts that wait for a free agent task slot (AI-899, ADR-0298).
-import type { EventActor, Run } from "@andy/contracts";
+import type { EventActor, Run, StartFailure } from "@andy/contracts";
 import { DomainError, GitHubLimited, SlotFull } from "../errors";
-import { flagForAndy } from "../needs-you-reason";
+import { flagStartFailed } from "../needs-you-reason";
+import { startRefusalOf } from "../start-refusal";
 import {
   log,
   QUEUED_TEXT,
@@ -18,6 +19,12 @@ export const LIMIT_RETRY_DELAY_MS = 30_000;
 /** The queued line for a start that waits for GitHub's API limit (AI-917). */
 export function limitQueuedText(step: StartableStep, until: Date): string {
   return `Queued: GitHub's API limit is used up, so the ${step} task starts after it resets at ${until.toISOString().slice(11, 16)} UTC`;
+}
+
+/** What refused a queued start (AI-868); undefined when it is none of the five. */
+function queuedRefusal(err: unknown, step: string): StartFailure | undefined {
+  const refusedBy = startRefusalOf(err);
+  return refusedBy && (step === "refine" || step === "build") ? { refusedBy, step } : undefined;
 }
 
 /** Queueing Andy's start at a full slot, and starting queued starts when one frees. */
@@ -172,12 +179,12 @@ export abstract class RunQueuedStarts extends RunStarts {
           log("WARNING", "queued start refused", { ticket: ticket.key, step, error: message });
           await this.clearQueued(ticket);
           if (err instanceof DomainError && !ticket.needsAttention) {
-            await flagForAndy(
+            await flagStartFailed(
               this.tracker,
               ticket,
-              "start_failed",
               `The queued ${step} task couldn't start: ${message}. Fix what it names, then start it again from the ticket.`,
               this.now(),
+              queuedRefusal(err, step),
             ).catch((e: unknown) =>
               log("ERROR", "queued start flag not written", {
                 ticket: ticket.key,
