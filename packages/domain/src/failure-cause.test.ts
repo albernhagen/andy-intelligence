@@ -66,11 +66,17 @@ describe("classifyFailure (AI-653)", () => {
     expect(f).toMatchObject({ cause: "executor_limit", platform: true });
   });
 
-  it("a protected path refused at publish is an executor limit", () => {
+  it("AI-1003: a protected path refused at publish is the ticket's to fix, not a platform limit", () => {
+    const f = classifyFailure({
+      ...build,
+      error:
+        "The publish job failure: the change was not pushed or no PR was opened (packages/domain/src/gate-service.ts: protected (packages/domain/src/gate*); packages/domain/src/gate-touches.test.ts: protected (packages/domain/src/gate*))",
+    });
+    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
     expect(
       classifyFailure({ ...build, error: ".github/workflows/ci.yml: protected (.github/**)" })
         .cause,
-    ).toBe("executor_limit");
+    ).toBe("result_rejected");
   });
 
   it.each([
