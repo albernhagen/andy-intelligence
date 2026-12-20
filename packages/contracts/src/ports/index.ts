@@ -174,7 +174,7 @@ export const TicketFields = Ticket.pick({
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
     /** Set only by the system (AI-899): Andy's start waiting for a slot. */
-    queuedStep: z.enum(["refine", "build"]).nullable().optional(),
+    queuedStep: z.enum(["refine", "build", "integrate"]).nullable().optional(),
     queuedAt: Timestamp.nullable().optional(),
     sentBackReason: z.string().max(300).nullable().optional(),
     /** Set only by the system (ADR-0177, ADR-0188); the edit paths leave it out. */

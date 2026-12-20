@@ -6,6 +6,7 @@ import {
   log,
   QUEUED_TEXT,
   type QueuedStart,
+  type QueuedStep,
   type StartableStep,
   type StartOutcome,
 } from "./shared";
@@ -69,17 +70,31 @@ export abstract class RunQueuedStarts extends RunStarts {
     }
   }
 
+  /** The integrator's start (AI-857), in `RunAgentTasks`; queued starts call it on each pass. */
+  abstract integrateEpic(projectId: string, epicId: string): Promise<{ started: Run | null }>;
+
+  /** The epics' queued integrator starts (AI-857), in order; the first task started, or null. */
+  private async startQueuedIntegrations(projectId: string, epicIds: string[]): Promise<Run | null> {
+    let first: Run | null = null;
+    for (const epicId of epicIds) {
+      const { started } = await this.integrateEpic(projectId, epicId);
+      first ??= started;
+    }
+    return first;
+  }
+
   /**
    * Records a start that waits for a slot (AI-899): the step and when, the flag cleared with its
-   * reason, one comment. A ticket already queued keeps its place in line.
+   * reason, one comment. A ticket already queued keeps its place in line. The integrator's wait
+   * (AI-857) is the system's, not Andy's answer, so it leaves the epic's flag as it is.
    */
-  async queueStart(
+  async queueStart<S extends QueuedStep>(
     projectId: string,
     ticketId: string,
-    step: StartableStep,
+    step: S,
     actor: EventActor,
     message: string = QUEUED_TEXT[step],
-  ): Promise<QueuedStart> {
+  ): Promise<QueuedStart<S>> {
     const ticket = await this.requireTicket(projectId, ticketId);
     const at =
       ticket.queuedStep === step && ticket.queuedAt ? ticket.queuedAt : this.now().toISOString();
@@ -90,7 +105,9 @@ export abstract class RunQueuedStarts extends RunStarts {
         fields: {
           queuedStep: step,
           queuedAt: at,
-          ...(ticket.needsAttention ? { needsAttention: false, needsYouReason: null } : {}),
+          ...(ticket.needsAttention && step !== "integrate"
+            ? { needsAttention: false, needsYouReason: null }
+            : {}),
         },
       },
       actor,
@@ -124,7 +141,7 @@ export abstract class RunQueuedStarts extends RunStarts {
         .sort((a, b) => a.at.localeCompare(b.at));
       if (queued.length === 0) return null;
       const busy = new Set((await this.runs.listActive(projectId)).map((r) => r.ticketId));
-      for (const { t: ticket, step } of queued) {
+      for (const { t: ticket, step } of queued.filter((q) => q.step !== "integrate")) {
         if (busy.has(ticket.id)) {
           // Started some other way meanwhile (auto-build, a second press).
           await this.clearQueued(ticket);
@@ -165,6 +182,11 @@ export abstract class RunQueuedStarts extends RunStarts {
           }
         }
       }
+      // AI-857: the integrator's waiting starts, after Andy's; a cap keeps each for the next pass.
+      first ??= await this.startQueuedIntegrations(
+        projectId,
+        queued.flatMap((q) => (q.step === "integrate" ? [q.t.id] : [])),
+      );
     } catch (err) {
       log("ERROR", "queued starts failed", { projectId, error: String(err) });
     }
