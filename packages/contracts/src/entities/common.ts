@@ -60,19 +60,19 @@ export const HarnessKey = z.enum(["claude-code", "direct"]);
 export type HarnessKey = z.infer<typeof HarnessKey>;
 
 /**
- * Agent-task steps. `plan-project` and `ideate` (AI-134) are project-level: their runs have no
+ * Agent-task steps. `plan-project` (AI-134) is project-level: its runs have no
  * ticket. The executor runs only the read-only steps it lists, build and sync, and refuses others.
  * `summarize` (AI-323, ADR-0137) writes the digest summary; its runs have no ticket either.
  * `plan-epic` (AI-383, ADR-0155) drafts an epic's child tickets; its runs are on the epic.
  * `draft-brief` (AI-412, ADR-0167) is project-level: it drafts the brief from Andy's notes.
  * `brief-chat` (AI-423, ADR-0171) is one chat turn on the brief step: a direct Claude API call,
  * never an agent task; its runs have no ticket. `plan-chat` (AI-432, ADR-0179) is the same on the
- * plan step, `ideate-chat` (AI-433, ADR-0180) on the board's ideate form, `milestone-chat`
- * (AI-434, ADR-0181) in a milestone's interview, and `refine-chat` (AI-436, ADR-0187) on a
+ * plan step, `milestone-chat` (AI-434, ADR-0181) in a milestone's interview, and `refine-chat` (AI-436, ADR-0187) on a
  * ticket (its runs carry no ticket either, as every chat step's).
  * `milestone-review` (AI-483, ADR-0200) is retired (AI-770, ADR-0271): the weekly reviews cover a
  * finished milestone. Nothing starts it; it stays so runs and routing configs stored before still
- * read (domain `RETIRED_STEPS`; `LIVE_STEPS` leaves it out).
+ * read (domain `RETIRED_STEPS`; `LIVE_STEPS` leaves it out). `ideate` and `ideate-chat` (Shape an
+ * idea, AI-134, AI-433) are retired the same way (AI-779): Plan this change replaced them.
  * `epic-chat` (AI-527, ADR-0205) drafts an epic's tickets in one direct Claude turn (the
  * breakdown panel's Draft, Redraft and Send back); unlike other chat steps its run carries the epic.
  * `fix` (AI-443, ADR-0178) fixes failed required checks on an open agent PR; an editing step like sync.
@@ -95,12 +95,14 @@ export const RunStep = z.enum([
   "scout",
   "sync",
   "plan-project",
+  /** History only: Shape an idea was removed (AI-779). Old runs carry it; nothing starts one. */
   "ideate",
   "plan-epic",
   "summarize",
   "draft-brief",
   "brief-chat",
   "plan-chat",
+  /** History only: the Shape an idea chat was removed (AI-779). */
   "ideate-chat",
   "milestone-chat",
   "fix",

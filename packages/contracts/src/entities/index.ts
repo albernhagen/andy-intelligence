@@ -38,7 +38,6 @@ import { projectSectionFields } from "./sections";
 import { projectSectionChatFields } from "./section-chat";
 import { projectPlanChangeFields } from "./plan-change";
 import { projectPlanChatFields } from "./plan-chat";
-import { projectIdeateChatFields } from "./ideate-chat";
 import { projectMilestoneInterviewFields } from "./milestone-interview";
 import { projectRefineChatFields } from "./refine-chat";
 import { GapConfidence, GapCost } from "./gap";
@@ -158,7 +157,6 @@ export const Project = z.object({
   ...projectBriefDraftFields,
   ...projectBriefChatFields,
   ...projectPlanChatFields,
-  ...projectIdeateChatFields,
   ...projectMilestoneInterviewFields,
   ...projectRefineChatFields,
   ...projectOnboardingFields,

@@ -177,11 +177,6 @@
       "count": 1
     }
   },
-  "apps/api/src/ideate.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/logo-sanitize.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
@@ -540,17 +535,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/IdeateChat.tsx": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/Markdown.tsx": {
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
@@ -850,11 +834,6 @@
       "count": 1
     }
   },
-  "apps/web/src/ideate.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "apps/web/src/inbox.test.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
@@ -881,11 +860,6 @@
   "apps/web/src/lib/idea-groups.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 6
-    }
-  },
-  "apps/web/src/lib/ideate-queries.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "apps/web/src/lib/queries.ts": {
@@ -1612,16 +1586,6 @@
   "packages/domain/src/gate.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    }
-  },
-  "packages/domain/src/ideate-chat.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/ideate.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
     }
   },
   "packages/domain/src/in-flight-view.ts": {

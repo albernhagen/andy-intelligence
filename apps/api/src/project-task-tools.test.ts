@@ -5,8 +5,8 @@ import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
 
 /**
- * AI-320: starting the plan-project and ideate agent tasks over MCP (`start_plan_project`,
- * `start_ideate`) does what `POST …/plan/agent-task` and `POST …/ideate/agent-task` do: one
+ * AI-320: starting project agent tasks over MCP (`start_plan_project`, `start_draft_brief`) does
+ * what `POST …/plan/agent-task` and `POST …/brief/draft/agent-task` do: one
  * service, the same task, the same refusals. GitHub is faked, as in project-task-flow.test.ts.
  */
 
@@ -55,32 +55,15 @@ describe("project agent tasks over MCP and REST (AI-320 parity)", () => {
     expect(t.host.workflowRuns.size).toBe(1);
   });
 
-  it("GivenAnIdea_WhenAndyStartsIdeateOverMcp_ThenTheTaskKeepsTheIdeaAndASecondIsRefusedOnBothSides", async () => {
-    const { t, mcp, rest, project } = await setup();
-
-    const started = await mcp("start_ideate", { project: "TRL", idea: "A weekly summary" });
-    expect(started.isError).toBe(false);
-    expect(started.data.run).toMatchObject({ step: "ideate", status: "queued" });
-    const [run] = await t.runs.listActive(project.id);
-    expect(run).toMatchObject({ step: "ideate", ticketId: null, idea: "A weekly summary" });
-
-    const viaRest = await rest("/ideate/agent-task", { idea: "Another" });
-    expect(viaRest.status).toBe(409);
-    expect(viaRest.json.error).toMatch(/already has a ideate task in flight/);
-    const viaMcp = await mcp("start_ideate", { project: "TRL", idea: "Another" });
-    expect(viaMcp.isError).toBe(true);
-    expect(viaMcp.text).toContain(viaRest.json.error);
-  });
-
-  it("GivenADialOfOne_WhenAPlanProjectRuns_ThenIdeateIsRefusedAtTheDialOverBoth", async () => {
+  it("GivenADialOfOne_WhenAPlanProjectRuns_ThenADraftBriefIsRefusedAtTheDialOverBoth", async () => {
     const { t, mcp, rest, project } = await setup();
     await t.tracker.updateProject(project.id, { runsAtOnce: 1 });
     expect((await mcp("start_plan_project", { project: "TRL" })).isError).toBe(false);
 
-    const viaRest = await rest("/ideate/agent-task", { idea: "x" });
+    const viaRest = await rest("/brief/draft/agent-task", { notes: "x" });
     expect(viaRest.status).toBe(409);
     expect(viaRest.json.error).toMatch(/agent-tasks-at-once dial/);
-    const viaMcp = await mcp("start_ideate", { project: "TRL", idea: "x" });
+    const viaMcp = await mcp("start_draft_brief", { project: "TRL", notes: "x" });
     expect(viaMcp.text).toContain(viaRest.json.error);
   });
 
@@ -91,14 +74,6 @@ describe("project agent tasks over MCP and REST (AI-320 parity)", () => {
     expect(viaRest.status).toBe(502);
     const viaMcp = await mcp("start_plan_project", { project: "TRL" });
     expect(viaMcp.isError).toBe(true);
-    expect(await t.runs.listActive(project.id)).toEqual([]);
-  });
-
-  it("GivenABlankIdea_WhenStartingIdeateOverMcp_ThenItIsRefusedAndNothingStarts", async () => {
-    const { t, mcp, project } = await setup();
-
-    const res = await mcp("start_ideate", { project: "TRL", idea: "   " });
-    expect(res.isError).toBe(true);
     expect(await t.runs.listActive(project.id)).toEqual([]);
   });
 });

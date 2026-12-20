@@ -43,7 +43,6 @@ import {
   SectionService,
   FirstFillService,
   BriefService,
-  IdeateService,
   ProjectPlanService,
   AutoPlan,
   AutoPlanRefused,
@@ -146,7 +145,6 @@ import { SectionChatService } from "./section-chat-service";
 import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
-import { IdeateChatService } from "./ideate-chat-service";
 import { chatSortTurn } from "./new-work";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
@@ -453,13 +451,10 @@ export function createServices(raw: AppDeps): Services {
   // then builds start up to the caps (ADR-0079). `next` and `wakeGlobalCapWaiters` never throw.
   // When a run ends at the global cap, `wakeAfterRunEnd` offers the slot to other projects in
   // `dispatchOrder` (AI-91), syncs and refines too, until it's taken; the freeing project goes last.
-  // AI-134: plan-project and ideate results are stored by the plan and ideate services, built
+  // AI-134: plan-project results are stored by the plan service, built
   // below (they need the ticket service, which needs `runs`); a report only calls these later.
   const plansLater: Pick<ProjectPlanService, "proposeFromRun"> = {
     proposeFromRun: (run, output) => plans.proposeFromRun(run, output),
-  };
-  const ideasLater: Pick<IdeateService, "submitFromRun"> = {
-    submitFromRun: (run, output) => ideate.submitFromRun(run, output),
   };
   // AI-412: draft-brief results are stored by the brief service, built below.
   const draftsLater: Pick<BriefService, "recordDraftFromRun"> = {
@@ -474,7 +469,6 @@ export function createServices(raw: AppDeps): Services {
   };
   const projectTasks: ProjectTaskResults = new ProjectTaskResults(
     plansLater,
-    ideasLater,
     draftsLater,
     fillsLater,
   );
@@ -900,12 +894,6 @@ export function createServices(raw: AppDeps): Services {
   );
   // AI-421: the brief chat, through the chat gateway; off (it says why) without one.
   const briefChat = new BriefChatService(deps.tracker, brief, chat, now);
-  const ideate = new IdeateService(
-    deps.tracker,
-    service,
-    connection ? new ConnectedCodeHost(connection) : null,
-    now,
-  );
   // AI-304: milestones (ADR-0131); each write is logged when the change log is configured.
   const milestoneService = deps.milestones
     ? new MilestoneService(deps.tracker, deps.milestones, deps.configChanges ?? null, now)
@@ -959,8 +947,6 @@ export function createServices(raw: AppDeps): Services {
   const planQuestions = new PlanQuestions(plans, planChat, runs);
   // AI-502: the brief draft's questions, the same way (chat on, else a draft-brief task).
   const briefQuestions = new BriefQuestions(brief, briefChat, runs);
-  // AI-433: the ideate chat, the same way.
-  const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   const newWork = new NewWorkSortService({
     tracker: deps.tracker,
     turn: chat ? chatSortTurn(chat) : null,
@@ -1395,12 +1381,10 @@ export function createServices(raw: AppDeps): Services {
     sectionEdits,
     sectionChat,
     firstFill,
-    ideate,
     plans,
     planChat,
     planQuestions,
     briefQuestions,
-    ideateChat,
     newWork,
     milestoneInterview,
     refineChat,

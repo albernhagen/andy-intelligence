@@ -61,7 +61,6 @@
     "packages/contracts/src/entities/dashboard.ts": ["exports"],
     "packages/contracts/src/entities/digest-summary.ts": ["exports"],
     "packages/contracts/src/entities/dispatch-caps.ts": ["exports"],
-    "packages/contracts/src/entities/ideate-chat.ts": ["exports"],
     "packages/contracts/src/entities/in-flight.ts": ["types"],
     "packages/contracts/src/entities/milestone-interview.ts": ["exports"],
     "packages/contracts/src/entities/model-catalog.ts": ["exports"],

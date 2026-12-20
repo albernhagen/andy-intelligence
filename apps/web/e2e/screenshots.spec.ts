@@ -1,12 +1,7 @@
 import { type Page, type Route } from "@playwright/test";
 import { SEED_NOW, test } from "./test";
 import { expect } from "./screen-expect";
-import type {
-  IdeateChatView,
-  MilestoneInterviewView,
-  RefineChatView,
-  Ticket,
-} from "@andy/contracts";
+import type { MilestoneInterviewView, RefineChatView, Ticket } from "@andy/contracts";
 import { cancelDrag, holdMidDrag } from "./drag";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
@@ -109,39 +104,6 @@ test("work under All projects, Assigned to agents", async ({ page }) => {
   await open(page, "/all/board/list", "Story side panel");
   await expect(page).toShowScreen("work-all-projects.png", { fullPage: true });
 });
-
-/** AI-299: the board's Ideate form, open with an idea typed. */
-test("board: Ideate form open", async ({ page }) => {
-  await open(page, "/p/ai", "Building · 12 min");
-  await page.getByRole("button", { name: "Shape an idea" }).click();
-  await page.getByRole("textbox", { name: "Idea" }).fill("A weekly summary email of what shipped");
-  await expect(page.getByRole("button", { name: "Shape the idea" })).toBeEnabled();
-  await expect(page).toShowScreen("board-ideate.png");
-});
-
-/** AI-433: the same form with chat on, one round done: the conversation and the proposal to record. */
-for (const phone of [false, true]) {
-  test(`board: Ideate with Claude, a proposal ready${phone ? " on a phone" : ""}`, async ({
-    page,
-  }) => {
-    if (phone) await page.setViewportSize({ width: 390, height: 844 });
-    await page.route("**/api/projects/ai/ideate/chat", (route) =>
-      route.request().method() === "GET" ? route.fulfill({ json: IDEATE_ROUND }) : route.fallback(),
-    );
-    await open(page, "/p/ai", phone ? "Story side panel" : "Building · 12 min");
-    if (phone) await page.getByRole("button", { name: "Options" }).click();
-    await page.getByRole("button", { name: "Shape an idea" }).click();
-    await page.getByLabel("Ask Claude for changes").fill("Send it on Monday morning");
-    await expect(page.getByRole("button", { name: "Record epic" })).toBeEnabled();
-    if (phone) {
-      await expectPageFits(page);
-      await expectTouchTargets(page.getByRole("form", { name: "Shape an idea with Claude" }));
-    }
-    await expect(page).toShowScreen(`${phone ? "phone-" : ""}board-ideate-chat.png`, {
-      fullPage: phone,
-    });
-  });
-}
 
 /** AI-434, AI-485: an approved milestone's interview, one round done: a required question open, an optional one answered, and the proposal so far. */
 for (const phone of [false, true]) {
@@ -394,58 +356,6 @@ const INTERVIEW_ROUND: MilestoneInterviewView = {
         },
       ],
     },
-  },
-};
-
-/** One round of the ideate chat: Andy's idea, Claude's reply and the proposal it handed back. */
-const IDEATE_ROUND: IdeateChatView = {
-  status: { on: true },
-  chat: {
-    messages: [
-      {
-        role: "user",
-        text: "A weekly summary email of what shipped",
-        at: "2026-11-04T14:58:00.000Z",
-        runId: null,
-        fetched: [],
-      },
-      {
-        role: "assistant",
-        text: "This fits the brief's goal of knowing what changed without opening the app. I kept it to one email a week, built from merged PRs' release notes. Open: which day it goes out; I assumed Friday.",
-        at: "2026-11-04T14:58:20.000Z",
-        runId: "run-ideate-chat-1",
-        fetched: [],
-      },
-    ],
-    spentMicroUsd: 41_000,
-    startedAt: "2026-11-04T14:58:00.000Z",
-    updatedAt: "2026-11-04T14:58:20.000Z",
-    rev: "rev-1",
-  },
-  draft: {
-    idea: "A weekly summary email of what shipped",
-    proposal: {
-      summary: "One email a week listing what shipped, from release notes.",
-      epic: {
-        title: "Get a weekly email of what shipped",
-        outcome: "Andy reads what shipped last week in one email, without opening the app.",
-        body: "Shipped work is easy to miss. Send one email a week built from release notes.",
-        acceptanceCriteria: [
-          "WHEN it is Friday 16:00 the system shall email the week's release notes",
-          "IF nothing shipped THEN the system shall send no email",
-        ],
-        slices: [
-          { title: "Collect the week's release notes", summary: "Read merged PRs' notes." },
-          { title: "Send the email", summary: "One email, grouped by project." },
-        ],
-      },
-      spec: {
-        path: "specs/weekly-shipped-email.md",
-        markdown: "## Problem\n\nShipped work is easy to miss.",
-      },
-    },
-    runId: "run-ideate-chat-1",
-    draftedAt: "2026-11-04T14:58:20.000Z",
   },
 };
 

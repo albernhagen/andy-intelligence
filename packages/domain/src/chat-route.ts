@@ -16,7 +16,7 @@ import type { PricedModel } from "./spend-estimate";
 
 /**
  * Chat turns' routes (AI-423, ADR-0171). A chat step (`brief-chat`, `plan-chat`,
- * `ideate-chat`, `milestone-chat`, `refine-chat`) never runs an agent: it is one model call with no
+ * `milestone-chat`, `refine-chat`, …) never runs an agent: it is one model call with no
  * tools of its own (`direct` harness) on the Claude API with a key, behind the spend caps. With
  * that provider off, chat is off (chat on the subscription was removed, ADR-0273). The model follows the step's tier in routing settings: the tier's first
  * Claude route names it (`opus`, `sonnet`, `haiku`, `fable` or a priced `claude-…` id, AI-471), so
@@ -28,7 +28,6 @@ import type { PricedModel } from "./spend-estimate";
 export const CHAT_STEPS = [
   "brief-chat",
   "plan-chat",
-  "ideate-chat",
   "milestone-chat",
   "refine-chat",
   "epic-chat",
