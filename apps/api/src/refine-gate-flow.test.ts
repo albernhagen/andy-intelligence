@@ -443,6 +443,22 @@ describe("refine gate flow", () => {
       });
     });
 
+    it("GivenAnotherHeldQuestionLeft_WhenAndyAcceptsOne_ThenNoRefineStartsAndTheFlagNamesWhatIsMissing", async () => {
+      const t = await setup({ autopilot: true });
+      const second = await heldOnTheDailyCap(t, [gap("B?"), gap("C?")], ["Andy sees his tickets"]);
+      const [first] = (await t.ticket(second.id)).refineAssumptions;
+      const before = (await t.runs(second.id)).length;
+
+      await t.post(`${t.path(second.id)}/assumptions/${first!.id}/accept`);
+      const after = await t.ticket(second.id);
+      // A held question is Andy's to settle: the repair refine would hold it again.
+      expect(await t.runs(second.id)).toHaveLength(before);
+      expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(after.needsYouReason?.kind === "system" && after.needsYouReason.note).toContain(
+        "1 held question(s) asked or accepted, 1 acceptance criterion/criteria in EARS form",
+      );
+    });
+
     it("GivenNoRepairRefineCanStart_WhenAndyAcceptsAHeldGap_ThenTheFlagNamesWhatIsMissing", async () => {
       // No Autopilot routine wired: nothing starts the repair refine.
       const t = await setup();

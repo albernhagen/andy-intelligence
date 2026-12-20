@@ -1175,7 +1175,8 @@ export function createServices(raw: AppDeps): Services {
   const repairRoutine = autopilotRoutine;
   service.setHeldAccepted(
     repairRoutine
-      ? (projectId, ticketId, actor) => repairRoutine.actNow(projectId, ticketId, actor)
+      ? async (projectId, ticketId, actor) =>
+          (await repairRoutine.actNow(projectId, ticketId, actor)).outcome === "done"
       : null,
   );
   // AI-865: Autopilot presses an `epic_sync` flag's button once, as soon as it is raised.

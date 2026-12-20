@@ -120,6 +120,13 @@ export const ARCHIVABLE_STAGES: readonly Stage[] = ["done", "cancelled"];
 /** How many concurrent writes a PR walk re-reads past before it gives up (ADR-0067). */
 export const PULL_REQUEST_CONFLICT_RETRIES = 3;
 
+/** Starts the repair refine after an accept (AI-1024); resolves whether it started, never throws. */
+export type HeldAcceptedHook = (
+  projectId: string,
+  ticketId: string,
+  actor: EventActor,
+) => Promise<boolean>;
+
 /** Stops a ticket's runs in flight before it is cancelled; RunService implements it. */
 export interface RunCanceller {
   cancelForTicket(projectId: string, ticketId: string): Promise<Run[]>;
@@ -190,15 +197,13 @@ export class TicketService {
   /**
    * After Andy accepts a held question and the Ready checklist still misses fields (AI-1024):
    * starts the ready-repair refine for them as his own Do all (`AutopilotRoutine.actNow`), so
-   * his click doesn't leave the ticket in Needs-you. It never throws.
+   * his click doesn't leave the ticket in Needs-you. Resolves whether it started; never throws.
    */
   private heldAccepted:
     ((projectId: string, ticketId: string, actor: EventActor) => Promise<unknown>) | null = null;
 
   /** Wired after construction: the Autopilot routine is built with the runs. */
-  setHeldAccepted(
-    hook: ((projectId: string, ticketId: string, actor: EventActor) => Promise<unknown>) | null,
-  ): void {
+  setHeldAccepted(hook: HeldAcceptedHook | null): void {
     this.heldAccepted = hook;
   }
 
@@ -521,13 +526,9 @@ export class TicketService {
     const upNext = ticket.upNextRank !== null;
     if (next === "promote" && upNext) return void (await this.promote(ticket));
     if (next === "repair" && upNext && this.heldAccepted) {
-      await this.heldAccepted(ticket.projectId, ticket.id, actor).catch((err: unknown) =>
-        log("ERROR", "repair refine after accept failed", {
-          ticket: ticket.key,
-          error: String(err),
-        }),
-      );
-      return;
+      // Not started (held questions left, refined once, a cap): the flag stays, naming the gaps.
+      if (await this.heldAccepted(ticket.projectId, ticket.id, actor)) return;
+      log("INFO", "no repair refine after accept", { ticket: ticket.key });
     }
     if (open === 0) await this.dispatchNext?.(ticket.projectId);
   }
