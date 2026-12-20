@@ -37,7 +37,7 @@ Per project: each baseline path or ruleset rule `follow` (default), `off` or `ke
 - **Committed to the repo (AI-585):** each update PR writes the deviations, Andy's reasons included, into `.andy/baseline.json` and its description. A public managed repo publishes them: keep reasons free of private detail.
 - **Read by (AI-585):** drift and update PRs (`baseline-drift.ts`), the App's settings rollout (`settings-rollout.ts`). A config that can't be read fails the read, the update PR and that repo's rollout; nothing is written without it.
 - **Locked:** the security floor (`BASELINE_SECURITY_FLOOR`, `packages/domain/src/baseline-config.ts`) is refused by the setters and ignored by the resolver if stored.
-- Risk: [R-AI-582](risks/R-AI-582.md).
+- Risks: [R-AI-582](risks/R-AI-582.md); the CLI guard's config signal from the repo record (AI-603): [R-AI-603](risks/R-AI-603.md).
 
 ## Settings change log and revert (AI-119: M4.12)
 
