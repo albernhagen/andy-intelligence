@@ -55,7 +55,7 @@ const prRun = (pullRequest: number, state: "passed" | "failed"): TaskEvalRun => 
   endedAt: AT,
 });
 
-const merged = (number: number, repo = REPO) => ({
+const merged = (number: number, repo = REPO, headSha = "c".repeat(40)) => ({
   action: "closed",
   repository: { full_name: repo, default_branch: "main" },
   pull_request: {
@@ -65,7 +65,7 @@ const merged = (number: number, repo = REPO) => ({
     merge_commit_sha: "e".repeat(40),
     draft: false,
     title: "AI-1: A procedure change",
-    head: { ref: "AI-1/procedure", sha: "abc123", repo: { full_name: repo } },
+    head: { ref: "AI-1/procedure", sha: headSha, repo: { full_name: repo } },
     base: { ref: "main" },
     html_url: `https://github.com/${repo}/pull/${number}`,
   },
@@ -112,5 +112,14 @@ describe("task eval runs on a platform PR merge (AI-882)", () => {
 
     expect((await taskEvals.get("e-31"))!.mergedAt).not.toBeNull();
     expect((await taskEvals.get("e-32"))!.mergedAt).toBeNull();
+  });
+
+  it("GivenAMergedPlatformPrWithAHeadItsRunNeverTested_WhenDelivered_ThenTheRunStaysUnmerged", async () => {
+    const { taskEvals, deliver } = await setup();
+    await taskEvals.put(prRun(33, "passed"), null);
+
+    expect((await deliver(merged(33, REPO, "d".repeat(40)))).status).toBe(200);
+
+    expect((await taskEvals.get("e-33"))!.mergedAt).toBeNull();
   });
 });

@@ -8,6 +8,7 @@ interface MergedPr {
   repo: string;
   number: number;
   headRef: string;
+  headSha: string;
   mergeSha: string;
   budgetMs: number;
 }
@@ -23,7 +24,12 @@ export function defaultBranchMergeFollowUps(
   connection: GitHubConnection,
 ) {
   return (pr: MergedPr) => {
-    const evals = s.taskEvals?.pullRequestMerged(pr.repo, pr.number, s.now().toISOString());
+    const evals = s.taskEvals?.pullRequestMerged(
+      pr.repo,
+      pr.number,
+      pr.headSha,
+      s.now().toISOString(),
+    );
     const rollout = new SettingsRollout(
       new ConnectedCodeHost(connection),
       s.tracker,

@@ -129,6 +129,8 @@ export interface WebhookDeps {
     repo: string;
     number: number;
     headRef: string;
+    /** The PR's head commit when it merged (AI-882: a task eval run counts only if it ran this). */
+    headSha: string;
     mergeSha: string;
     /** What is left of the delivery's time budget (`MERGE_DELIVERY_BUDGET_MS`), never below 0. */
     budgetMs: number;
@@ -406,6 +408,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         repo: record.repo,
         number: pr.number,
         headRef: pr.headRef,
+        headSha: pr.headSha,
         mergeSha: pr.mergeSha,
         budgetMs: Math.max(0, MERGE_DELIVERY_BUDGET_MS - (Date.now() - receivedMs)),
       });

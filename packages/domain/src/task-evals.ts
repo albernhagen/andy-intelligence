@@ -422,19 +422,25 @@ export class TaskEvalService {
   }
 
   /**
-   * AI-882: a PR merged into the platform repo's default branch. Its newest finished run, when
-   * its verdict passed, becomes a main run from `at` on, so the next runs are compared with it.
-   * Other repos, PRs with no run in the latest `TASK_EVAL_LIMITS.listed`, and runs that failed
-   * or were already merged change nothing. Idempotent; true when a run was marked.
+   * AI-882: a platform PR merged at head commit `headSha`. Its newest run, if it tested that head
+   * (a push after the run leaves it out), counts as main's from `at` once its verdict passed; a
+   * run still going is marked now and counts only if it passes (`onMainSince`). Idempotent;
+   * one retry on a conflict. True when a run was marked.
    */
-  async pullRequestMerged(repo: string, pullRequest: number, at: string): Promise<boolean> {
+  async pullRequestMerged(repo: string, pr: number, headSha: string, at: string) {
     if (repo.toLowerCase() !== this.casesRepo.toLowerCase()) return false;
-    const run = (await this.store.listRecent(TASK_EVAL_LIMITS.listed)).find(
-      (r) => r.pullRequest === pullRequest && r.status === "finished",
-    );
-    if (!run || run.mergedAt !== null || run.verdict?.state !== "passed") return false;
-    await this.store.put({ ...run, mergedAt: at, updatedAt: this.stamp(run) }, run.updatedAt);
-    return true;
+    for (let attempt = 0; ; attempt++) {
+      const recent = await this.store.listRecent(TASK_EVAL_LIMITS.listed);
+      const run = recent.find((r) => r.pullRequest === pr);
+      if (!run || run.mergedAt !== null || run.harnessSha !== headSha) return false;
+      if (run.status !== "running" && run.verdict?.state !== "passed") return false;
+      try {
+        await this.store.put({ ...run, mergedAt: at, updatedAt: this.stamp(run) }, run.updatedAt);
+        return true;
+      } catch (err) {
+        if (attempt > 0 || !(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
+      }
+    }
   }
 
   private async atQuotaReserve(): Promise<boolean> {
@@ -553,12 +559,12 @@ const SHA = /^[0-9a-f]{40}$/;
 
 /**
  * AI-882: when a run counts as main's: a main run (no PR) from when it ended, or a PR run from
- * when its PR merged with its run passed. Null: not a main run. Runs from before AI-882 have no
- * PR, so they count: the executor only ever ran main's harness.
+ * when its PR merged at the run's commit and its run passed. Null: not a main run. Runs from
+ * before AI-882 have no PR, so they count: the executor only ever ran main's harness.
  */
 function onMainSince(r: TaskEvalRun): string | null {
   if (r.pullRequest === null) return r.endedAt ?? r.createdAt;
-  return r.mergedAt;
+  return r.verdict?.state === "passed" ? r.mergedAt : null;
 }
 
 /**

@@ -259,14 +259,16 @@ export const TaskEvalRun = z.object({
   verdict: TaskEvalVerdict.nullable().default(null),
   /**
    * AI-882: the platform repo commit the run's agent tool and procedures ran with, read when it
-   * starts. Null on runs from before AI-882, and when the code host couldn't say.
+   * starts; a PR run's is its PR head. Null on runs from before AI-882, and when the code host
+   * couldn't say.
    */
   harnessSha: Sha.nullable().default(null),
   /** AI-882: a PR run's pull request on the platform repo; null: a main run. */
   pullRequest: z.number().int().positive().nullable().default(null),
   /**
-   * AI-882: a PR run whose verdict passed, when its PR merged into main. From then it counts as
-   * a main run for the baseline. Null on main runs and on PR runs not merged.
+   * AI-882: when a PR run's PR merged into main at the commit the run tested, set even while the
+   * run still goes. From then, once its verdict passed, it counts as a main run for the baseline;
+   * a failed run never does. Null on main runs and on PR runs not merged.
    */
   mergedAt: Timestamp.nullable().default(null),
   createdAt: Timestamp,

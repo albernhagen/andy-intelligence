@@ -342,9 +342,20 @@ describe("mainBaselineOf (AI-882)", () => {
   it("GivenAPrRunMergedAfterTheLastMainRun_WhenJudged_ThenItIsMainsBaseline", () => {
     const recent = [
       run("main-new", { endedAt: "2026-12-10T03:00:00.000Z" }),
-      run("pr-merged", { pullRequest: 7, mergedAt: "2026-12-10T04:00:00.000Z" }),
+      run("pr-merged", {
+        pullRequest: 7,
+        mergedAt: "2026-12-10T04:00:00.000Z",
+        verdict: { state: "passed" } as TaskEvalRun["verdict"],
+      }),
     ];
     expect(mainBaselineOf("next", "a=opus/-", recent)?.id).toBe("pr-merged");
+    // A PR run marked merged while it ran, then failed: never main's.
+    const failed = run("pr-failed", {
+      pullRequest: 8,
+      mergedAt: "2026-12-10T05:00:00.000Z",
+      verdict: { state: "failed" } as TaskEvalRun["verdict"],
+    });
+    expect(mainBaselineOf("next", "a=opus/-", [...recent, failed])?.id).toBe("pr-merged");
   });
 });
 
@@ -722,7 +733,7 @@ describe("TaskEvalService", () => {
     now = new Date(now.getTime() + 60_000);
     const branch = await evals.start(ANDY, { cases: [] });
     const stored = (await store.get(branch.id))!;
-    await store.put({ ...stored, pullRequest: 42 }, stored.updatedAt);
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
     await report(await task(branch.cases[0]!.runId!), { costUsd: 1 });
     expect((await store.get(branch.id))!.verdict).toMatchObject({
       state: "passed",
@@ -730,15 +741,21 @@ describe("TaskEvalService", () => {
     });
 
     // Another repo's PR 42, and an unmerged PR, change nothing.
-    expect(await evals.pullRequestMerged(MEDI.fullName, 42, now.toISOString())).toBe(false);
+    expect(await evals.pullRequestMerged(MEDI.fullName, 42, sha("b"), now.toISOString())).toBe(
+      false,
+    );
     now = new Date(now.getTime() + 60_000);
     const next = await evals.start(ANDY, { cases: [] });
     await report(await task(next.cases[0]!.runId!), { costUsd: 1 });
     expect((await store.get(next.id))!.verdict?.baselineRunId).toBe(main.id);
 
     now = new Date(now.getTime() + 60_000);
-    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, now.toISOString())).toBe(true);
-    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, now.toISOString())).toBe(false);
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), now.toISOString())).toBe(
+      true,
+    );
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), now.toISOString())).toBe(
+      false,
+    );
     expect((await store.get(branch.id))!.mergedAt).toBe(now.toISOString());
     now = new Date(now.getTime() + 60_000);
     const after = await evals.start(ANDY, { cases: [] });
@@ -753,14 +770,87 @@ describe("TaskEvalService", () => {
     now = new Date(now.getTime() + 60_000);
     const branch = await evals.start(ANDY, { cases: [] });
     const stored = (await store.get(branch.id))!;
-    await store.put({ ...stored, pullRequest: 42 }, stored.updatedAt);
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
     await report(await task(branch.cases[0]!.runId!), {
       evalGrade: { ...GOOD_GRADE, criteria: [{ met: false, why: "No cost line." }] },
     });
     expect((await store.get(branch.id))!.verdict?.state).toBe("failed");
 
-    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, now.toISOString())).toBe(false);
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), now.toISOString())).toBe(
+      false,
+    );
     expect((await store.get(branch.id))!.mergedAt).toBeNull();
+  });
+
+  it("GivenABranchRunThatPassed_WhenItsPrMergesAtALaterCommit_ThenItIsNotMainsBaseline", async () => {
+    putCase(buildCase("a-build"));
+    const main = await evals.start(ANDY, { cases: [] });
+    await report(await task(main.cases[0]!.runId!), { costUsd: 1 });
+    now = new Date(now.getTime() + 60_000);
+    const branch = await evals.start(ANDY, { cases: [] });
+    const stored = (await store.get(branch.id))!;
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
+    await report(await task(branch.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(branch.id))!.verdict?.state).toBe("passed");
+
+    // A push after the run: the PR merges at a head the run never tested.
+    const at = now.toISOString();
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("d"), at)).toBe(false);
+    expect((await store.get(branch.id))!.mergedAt).toBeNull();
+    now = new Date(now.getTime() + 60_000);
+    const after = await evals.start(ANDY, { cases: [] });
+    await report(await task(after.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(after.id))!.verdict?.baselineRunId).toBe(main.id);
+  });
+
+  it("GivenABranchRunStillGoing_WhenItsPrMergesAndThenItPasses_ThenTheNextRunIsJudgedAgainstIt", async () => {
+    putCase(buildCase("a-build"));
+    const main = await evals.start(ANDY, { cases: [] });
+    await report(await task(main.cases[0]!.runId!), { costUsd: 1 });
+    now = new Date(now.getTime() + 60_000);
+    const branch = await evals.start(ANDY, { cases: [] });
+    const stored = (await store.get(branch.id))!;
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
+
+    const mergedAt = now.toISOString();
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), mergedAt)).toBe(true);
+    now = new Date(now.getTime() + 60_000);
+    await report(await task(branch.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(branch.id))!).toMatchObject({
+      status: "finished",
+      verdict: { state: "passed", baselineRunId: main.id },
+      mergedAt,
+    });
+
+    now = new Date(now.getTime() + 60_000);
+    const after = await evals.start(ANDY, { cases: [] });
+    await report(await task(after.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(after.id))!.verdict?.baselineRunId).toBe(branch.id);
+  });
+
+  it("GivenABranchRunStillGoing_WhenItsPrMergesAndThenItFails_ThenItIsNotMainsBaseline", async () => {
+    putCase(buildCase("a-build"));
+    const main = await evals.start(ANDY, { cases: [] });
+    await report(await task(main.cases[0]!.runId!), { costUsd: 1 });
+    now = new Date(now.getTime() + 60_000);
+    const branch = await evals.start(ANDY, { cases: [] });
+    const stored = (await store.get(branch.id))!;
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
+
+    const at = now.toISOString();
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), at)).toBe(true);
+    await report(await task(branch.cases[0]!.runId!), {
+      evalGrade: { ...GOOD_GRADE, criteria: [{ met: false, why: "No cost line." }] },
+    });
+    expect((await store.get(branch.id))!).toMatchObject({
+      verdict: { state: "failed" },
+      mergedAt: at,
+    });
+
+    now = new Date(now.getTime() + 60_000);
+    const after = await evals.start(ANDY, { cases: [] });
+    await report(await task(after.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(after.id))!.verdict?.baselineRunId).toBe(main.id);
   });
 
   it("GivenMoreCasesThanTheCap_WhenStarted_ThenOnlyTheFirstFiveByIdRun", async () => {
