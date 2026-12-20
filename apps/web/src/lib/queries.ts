@@ -635,6 +635,7 @@ export function useUpdateProject(projectId: string) {
       environments?: EnvironmentPolicy;
       deployKind?: DeployKind;
       checkCommands?: string[];
+      e2eCommand?: string;
     }) =>
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),

@@ -54,6 +54,7 @@ export function buildProject(input: NewProject): Project {
     environments: "prod-only",
     deployKind: "none",
     checkCommands: [],
+    e2eCommand: "",
     spendCaps: {},
     autoMerge: "s-and-m",
     // AI-776 (ADR-0277): new projects start on Autopilot, so PRs merge when green.

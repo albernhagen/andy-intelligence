@@ -332,6 +332,7 @@ export const ProjectSettings = ProjectPatch.pick({
   environments: true,
   deployKind: true,
   checkCommands: true,
+  e2eCommand: true,
   spendCaps: true,
 });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;

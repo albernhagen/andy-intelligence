@@ -272,6 +272,7 @@ export const PARITY: readonly ParityEntry[] = [
       "autoRefine",
       "dailyQuestionCap",
       "checkCommands",
+      "e2eCommand",
       "systemReviews",
       "defaultWorker",
       "deployKind",
