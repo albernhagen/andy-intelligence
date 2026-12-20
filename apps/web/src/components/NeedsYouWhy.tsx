@@ -23,6 +23,7 @@ import {
   useRecomputeEpicStage,
   useRuns,
   useStartRun,
+  useFixPlatform,
 } from "@/lib/queries";
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
 
@@ -32,7 +33,8 @@ import { InlineMarkdown, Markdown } from "@/components/Markdown";
  * (`needsYouAction`, AI-533): start the task again, move to Done, open the PR, the task, its log,
  * the settings section, the ticket's Refine with Claude chat (AI-656), or recompute an epic's
  * stage from its tickets (AI-865). Secondary links lead to where it is settled (AI-505): the PR, the
- * task (for verify_failed, the verify report) and its log. A platform failure offers no restart.
+ * task (for verify_failed, the verify report) and its log. A platform failure offers no restart:
+ * its button has the platform fixed instead (AI-952), filing or reusing a fix ticket.
  * A failed task names its cause and evidence line (AI-653).
  * Open questions are their own ask, shown by the question cards. The text renders as safe markdown (AI-543).
  */
@@ -41,6 +43,7 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   const runs = useRuns(path).data;
   const start = useStartRun(path);
   const move = useMoveTicket(path);
+  const fixPlatform = useFixPlatform(path);
   const events = useEvents(path).data ?? [];
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const advice = needsYouAdvice(ticket);
@@ -92,17 +95,12 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
             action={action}
             disabled={
               (action.kind === "start" && (start.isPending || inFlight)) ||
-              (action.kind === "move" && move.isPending)
+              (action.kind === "move" && move.isPending) ||
+              (action.kind === "platform_fix" && (fixPlatform.isPending || fixPlatform.isSuccess))
             }
             onStart={(step) => start.mutate({ step })}
-            onMove={() => {
-              const forward = nextMove(ticket.stage, deploys) === "done";
-              move.mutate({
-                to: "done",
-                force: !forward,
-                reason: "Moved to Done from the Needs-you box",
-              });
-            }}
+            onFixPlatform={() => fixPlatform.mutate()}
+            onMove={() => move.mutate(doneMove(ticket, deploys))}
           />
         )}
         {taskId && (
@@ -132,9 +130,27 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
           {queuedMessage(start.data)}.
         </p>
       )}
+      <FixFiled fix={fixPlatform.data?.fix} error={fixPlatform.error} />
       {start.error && <QueryError error={start.error} />}
       {move.error && <QueryError error={move.error} />}
     </section>
+  );
+}
+
+/** The box's Move to Done: forced when Done isn't the ticket's next stage. */
+function doneMove(ticket: Ticket, deploys: boolean) {
+  const forward = nextMove(ticket.stage, deploys) === "done";
+  return { to: "done" as const, force: !forward, reason: "Moved to Done from the Needs-you box" };
+}
+
+/** What Have the platform fix it did (AI-952): the fix it filed, or why it was refused. */
+function FixFiled({ fix, error }: { fix: string | undefined; error: Error | null }) {
+  if (error) return <QueryError error={error} />;
+  if (!fix) return null;
+  return (
+    <p role="status" className="text-muted-foreground">
+      Platform fix {fix} is filed and its build started; this ticket goes on when it is Done.
+    </p>
   );
 }
 
@@ -148,12 +164,14 @@ function Primary({
   disabled,
   onStart,
   onMove,
+  onFixPlatform,
 }: {
   ticket: Ticket;
   action: NeedsYouAction;
   disabled: boolean;
   onStart: (step: "refine" | "build") => void;
   onMove: () => void;
+  onFixPlatform: () => void;
 }) {
   const cls = "max-sm:w-full";
   switch (action.kind) {
@@ -166,6 +184,12 @@ function Primary({
           disabled={disabled}
           onClick={() => onStart(action.step)}
         >
+          {action.label}
+        </Button>
+      );
+    case "platform_fix":
+      return (
+        <Button type="button" size="sm" className={cls} disabled={disabled} onClick={onFixPlatform}>
           {action.label}
         </Button>
       );

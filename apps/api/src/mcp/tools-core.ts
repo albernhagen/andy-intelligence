@@ -53,6 +53,9 @@ const RefineInput = {
   ),
 };
 
+const FixPlatformInput = {
+  ticket: TicketKey.describe('Ticket key flagged for a platform failure, e.g. "MEDI-12".'),
+};
 const BuildInput = {
   ticket: TicketKey.describe(
     'Ticket key, e.g. "AI-42". Must be Ready (or In progress, to restart) and meet the Ready checklist.',
@@ -219,6 +222,21 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
             link: started.links.executorRun ?? null,
           },
         };
+      }),
+  );
+
+  server.registerTool(
+    "fix_platform",
+    {
+      description:
+        "Andy's Have the platform fix it (AI-952) on a ticket flagged for a platform failure (`status` needsYou.platform true: a restart repeats). Files or reuses a `Fix platform: …` bug ticket in project AI for that failure, starts its build, and holds the ticket on it (blocked by the fix, out of Needs-you); the ticket goes on when the fix is Done. Not held by the daily cap on automatic platform fixes. Returns the fix ticket's key. Refused (`not_acceptable`) when the ticket isn't waiting on a platform failure. Call it only when Andy asks.",
+      inputSchema: FixPlatformInput,
+      annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    ({ ticket }) =>
+      run(async () => {
+        const found = await service.findByKey(ticket);
+        return deps.runs.requestPlatformFix(found.projectId, found.id, deps.actor);
       }),
   );
 

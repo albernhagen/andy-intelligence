@@ -186,7 +186,9 @@ describe("the header's PR line", () => {
     ).toBeTruthy();
     expect(within(why).getByText("The change is 23178325 bytes; the cap is 5242880")).toBeTruthy();
     expect(within(why).queryByRole("button", { name: /Start build task/ })).toBeNull();
-    expect(within(why).getByRole("link", { name: "Open the task log" })).toBeTruthy();
+    // AI-952: the primary has the platform fixed; the log stays a secondary link.
+    expect(within(why).getByRole("button", { name: "Have the platform fix it" })).toBeTruthy();
+    expect(within(why).getByRole("link", { name: "Task log" })).toBeTruthy();
   });
 
   it("GivenAnOpenPrOnATicketInReview_WhenThePanelOpens_ThenItOffersMergeThroughTheQueue", async () => {

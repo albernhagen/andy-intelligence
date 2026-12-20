@@ -10,4 +10,4 @@
 | ------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Lease check `POST /runs/{runId}/lease` (`apps/api/src/watchdog.ts`) | Internet; meant for Cloud Tasks (`run-watchdog` queue) | As the run watchdog: Google OIDC token for `tasks-invoker` | Kept only so a stored in-flight local run ends; shares the watchdog's 30-per-minute cap after verification; else `401`. |
 
-Risks [R-AI-44](risks/R-AI-44.md), [R-AI-294](risks/R-AI-294.md) and [R-AI-351](risks/R-AI-351.md) are closed. AI-830 deletes the runner app and its store.
+Risks [R-AI-44](risks/R-AI-44.md), [R-AI-294](risks/R-AI-294.md) and [R-AI-351](risks/R-AI-351.md) are closed. AI-830 deleted the runner app and its store.

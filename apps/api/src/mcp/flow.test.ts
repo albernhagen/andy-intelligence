@@ -194,6 +194,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "edit_brief",
       "edit_section",
       "edit_ticket",
+      "fix_platform",
       "get_baseline_config",
       "get_model_catalog",
       "get_project_settings",

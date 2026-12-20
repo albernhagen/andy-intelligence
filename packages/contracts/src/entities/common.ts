@@ -81,6 +81,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * own procedure and has its own tier.
  * `chat` (AI-644, ADR-0234) is one turn of Chat with Andy Intelligence, the drawer opened from any
  * item or the project; its runs carry no ticket, as every chat step's.
+ * `first-fill` (AI-741, ADR-0297) is project-level and read-only: it drafts every empty product
+ * and architecture section; its drafts are stored as pending section changes.
  */
 export const RunStep = z.enum([
   "refine",
@@ -110,6 +112,7 @@ export const RunStep = z.enum([
   "product-review",
   "summary-chat",
   "chat",
+  "first-fill",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

@@ -8,7 +8,7 @@ import {
 } from "@andy/contracts";
 import { FAILURE_CAUSE_LABEL, needsYouReasonOf, flagForAndy } from "../needs-you-reason";
 import { classifyFailure, PLATFORM_CAUSES } from "../failure-cause";
-import { groupableBlocker } from "../platform-fixes";
+import { AUTO_FIX_STEPS, groupableBlocker } from "../platform-fixes";
 import { rankBetween } from "../ranks";
 import { DomainError, GitHubLimited } from "../errors";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "../watchdog";
@@ -261,8 +261,11 @@ export abstract class RunWatchdog extends RunCallbacks {
     // AI-654 (ADR-0237): a cloud build the platform failed waits on a platform fix ticket
     // instead of a retry that repeats the failure; null when none was filed: flagged below.
     // AI-669 (ADR-0241): a reported blocker groups there only when another ticket repeats it.
-    const toFix = run.failure?.platform === true || groupableBlocker(run.failure);
-    if (run.step === "build" && toFix && !run.localRun && this.platformFixer) {
+    // AI-952: every step's platform failure files one; reported blockers group on builds only.
+    const toFix =
+      (run.failure?.platform === true && AUTO_FIX_STEPS.has(run.step)) ||
+      (run.step === "build" && groupableBlocker(run.failure));
+    if (toFix && !run.localRun && this.platformFixer) {
       const fix = await this.platformFixer.failed(run);
       if (fix) {
         log("INFO", "run waits on a platform fix", { runId: run.id, fix });

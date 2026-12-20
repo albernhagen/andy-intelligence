@@ -91,6 +91,16 @@ describe("ticket lists through the services (AI-813)", () => {
     vi.restoreAllMocks();
   });
 
+  it("GivenAWarmSnapshot_WhenAutopilotListsTicketsNeedingAttention_ThenItReadsNoTicket", async () => {
+    // AI-949: Autopilot's scans after every finished task read the whole project each time.
+    const { s, tracker } = await services(true);
+    await s.deps.tracker.listTickets("ai");
+    tracker.reset();
+    await s.deps.tracker.listTickets("ai", { needsAttention: true, archived: false });
+    expect(tracker.reads()).toBe(0);
+    vi.restoreAllMocks();
+  });
+
   it("GivenNoVersions_WhenAFullListIsRead_ThenItReadsTheStoreEachTime", async () => {
     const { s, tracker } = await services(false);
     await s.deps.tracker.listTickets("ai");
