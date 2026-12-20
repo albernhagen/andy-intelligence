@@ -393,6 +393,23 @@ function ticket(over: Partial<TicketWorkflowInput> = {}): TicketWorkflowInput {
 }
 
 describe("ticketWorkflow", () => {
+  // AI-1000: a held question is all it misses: the strip names it and what Accept keeps.
+  it("GivenOnlyAHeldQuestionMissing_WhenComputed_ThenTheStripNamesItAndAccept", () => {
+    const held = [{ id: "a1", question: "Refuse, or read the config?", recommendation: "Refuse" }];
+    const advice = { headline: "A held question keeps it out of Ready", nextStep: "n", held };
+    const w = ticketWorkflow(
+      ticket({ needsAttention: true, advice: { ...advice, heldOnly: true } }),
+      NOW,
+    );
+    expect(w.headline).toBe("A held question keeps it out of Ready: Refuse, or read the config?");
+    expect(w.action?.label).toBe("Accept the recommendation: Refuse");
+    const both = ticketWorkflow(
+      ticket({ needsAttention: true, advice: { ...advice, heldOnly: false } }),
+      NOW,
+    );
+    expect(both.action?.label).toBe("n");
+  });
+
   it("GivenVerifyingWithAndWithoutCriteriaToCheck_WhenComputed_ThenTheNextLineSaysWhatHappens", () => {
     const checked = ticketWorkflow(
       ticket({ stage: "verifying", deploys: true, postDeployChecks: 2 }),
