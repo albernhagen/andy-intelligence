@@ -128,6 +128,8 @@ describe("protected paths", () => {
     // ADR-0329: the test exemption lifts only the scripts and baseline-engine globs.
     "scripts/review-gate.test.mjs",
     "scripts/agent-review-finish.test.mjs",
+    "scripts/security-review-coverage.test.mjs",
+    "scripts/lib/review-gate.test.mjs",
     "scripts/x/.github/y.test.js",
     "scripts/x/AGENTS.md",
   ])("GivenACorePath_%s_WhenOnAutopilot_ThenItIsStillProtected", (path) => {

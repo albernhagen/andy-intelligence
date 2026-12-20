@@ -58,8 +58,7 @@ export const PROTECTED_GLOBS = [
   "platform/baseline/*.mjs",
   "platform/baseline/manifest.json",
   "scripts/**",
-  "scripts/review-*",
-  "scripts/agent-review-*",
+  "scripts/**/*review*",
   // The prompts that judge a PR.
   "platform/procedures/adversarial-review*",
   "platform/procedures/security-review*",
@@ -130,7 +129,7 @@ export const AUTOPILOT_EXEMPT_GLOBS = [
 /**
  * The core globs the test-file exemption may lift (ADR-0329). Every other core glob still holds a
  * test file, so a nested `.github`, CODEOWNERS or agent rule under `scripts/` stays protected, and
- * so do the tests of the scripts that judge a PR (`review-*`, `agent-review-*`).
+ * so do the tests of the scripts that judge a PR (any `*review*` name, at any depth).
  */
 const EXEMPTABLE_CORE_GLOBS = ["scripts/**", "platform/baseline/*.mjs"];
 
