@@ -42,6 +42,7 @@ No architecture docs at all: set `notApplicable` to what is missing ("no archite
 
 End with the structured output the run asks for: `architecture-review.schema.json`, next to this file. A result that doesn't match it fails the run; nothing is recorded.
 
+- `findings`: a stale-docs finding about one architecture section also sets `section` (its id: `architecture.overview`, `.components`, `.data`, `.services`, `.decisions`, `.constraints`, `.questions`) and `proposedEdit`: that section's whole corrected markdown, from what you read, at most 20,000 characters. It becomes a pending change Andy reads and sends as a docs PR; nothing is applied. Never propose for a folder section (decisions are edited in the repo).
 - `summary`: markdown, at most 150 words: how the code holds up against its design, the one or two findings that matter most, last week's findings still open, and what you didn't get to (which areas you read and which you skipped).
 - `notApplicable`: null, or what is missing for the review to apply (then `findings` is empty).
 - `findings`: each `title` (the problem, plain words), `severity`, `evidence` (the rule's doc or ADR, and the file that breaks it).

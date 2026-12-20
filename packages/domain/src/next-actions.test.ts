@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Onboarding, ProjectPlan } from "@andy/contracts";
+import type { Onboarding } from "@andy/contracts";
 import { nextActions, outsideInbox, type NextActionFacts } from "./next-actions";
 
 const ANDY = new Set(["baseline_pr", "builds_on"]);
@@ -23,12 +23,15 @@ const onboarding = (left: string[] = []) =>
       owner: ANDY.has(key) ? "andy" : "system",
     })),
   }) as unknown as Onboarding;
-const plan = (status: string) => ({ status }) as unknown as ProjectPlan;
 
 const quiet: NextActionFacts = {
   projectId: "web",
   storyCount: 3,
-  setup: { briefOnDefaultBranch: true, plan: plan("approved"), onboarding: onboarding() },
+  setup: {
+    briefOnDefaultBranch: true,
+    milestones: { total: 1, approved: 1 },
+    onboarding: onboarding(),
+  },
   roadmap: { projectId: "web", milestones: [], epics: [] },
   needsYou: 0,
   blocked: 0,
@@ -45,7 +48,7 @@ describe("nextActions (AI-445)", () => {
     expect(nextActions({ ...quiet, setup })).toEqual([
       {
         kind: "setup",
-        title: "Setup step 5 of 5: Label builds_on",
+        title: "Setup step 4 of 4: Label builds_on",
         detail: "1 step left",
         href: "/p/web/setup",
         linkLabel: "Open setup",
@@ -65,7 +68,7 @@ describe("nextActions (AI-445)", () => {
 
   it("GivenStoriesAndNoPlan_WhenAsked_ThenNoSetupAction", () => {
     // A project made before the setup path never shows it (AI-430).
-    const setup = { briefOnDefaultBranch: null, plan: null, onboarding: onboarding(["builds_on"]) };
+    const setup = { briefOnDefaultBranch: null, onboarding: onboarding(["builds_on"]) };
     expect(nextActions({ ...quiet, setup })).toEqual([]);
   });
 

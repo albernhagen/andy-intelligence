@@ -1,4 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { Badge } from "@/components/ui/badge";
+import { useNow } from "@/lib/now";
 import { loadScope, scopeFromPath, sectionFromPath } from "@/lib/scope";
 import { viewLinks } from "@/lib/shell-routes";
 import { cn } from "@/lib/utils";
@@ -31,8 +33,31 @@ export function ViewTabs({ under }: { under: "board" | "insights" }) {
           )}
         >
           {v.label}
+          {v.section === "in-flight" && scope.kind === "project" && (
+            <RunningCount projectId={scope.projectId} />
+          )}
         </Link>
       ))}
     </nav>
+  );
+}
+
+/**
+ * How many agent tasks are running in the project, beside the In flight tab (AI-958), so the board
+ * says work is being built without a click. Nothing while loading, on failure or at zero. Shares
+ * the Now strip's `GET /api/now` cache at the slow pace.
+ */
+function RunningCount({ projectId }: { projectId: string }) {
+  const running = useNow(projectId, "slow").data?.counts.running ?? 0;
+  if (running === 0) return null;
+  return (
+    <Badge
+      variant="running"
+      className="ml-1.5"
+      title={running === 1 ? "1 agent task running" : `${running} agent tasks running`}
+    >
+      {running}
+      <span className="sr-only"> running</span>
+    </Badge>
   );
 }

@@ -33,7 +33,7 @@ The setup path checks each one before the first step (Add project shows public a
 | 8   | Run one refine on a ticket in the new project (the setup path offers one on an Up-next ticket). In the repo's Actions run, the `agent` job shows environment `agent` and "Check the model credential" passes.                                                                                                                                                                       | Live: a refine task succeeded; by hand if the app can't see back far enough                                                                                         | [`agent-environment.md`](agent-environment.md) step 4       |
 | 9   | Turn **Builds** on in the project's settings (the app only, no MCP tool). The setup checklist shows Repo connected, Baseline merged and Threat model started done; Deploy proven and Budget caps set are hidden until M6 (`SHOW_M6_ITEMS`).                                                                                                                                         | Live: builds on                                                                                                                                                     | —                                                           |
 
-The setup path puts the brief, plan and approve steps between 7a and 8: the brief is a PR on the repo (its checks need steps 4 to 6), and the proving refine needs a ticket from the approved plan.
+The setup path puts the brief and plan steps between 7a and 8: the brief is a PR on the repo (its checks need steps 4 to 6), and the proving refine needs a ticket from the approved plan change.
 
 ### Commands
 

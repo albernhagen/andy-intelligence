@@ -16,6 +16,62 @@ export const STAGE_LABELS: Record<Stage, string> = {
   cancelled: "Cancelled",
 };
 
+/**
+ * Each stage's colour (AI-936): its lane's tint and border, its header text and dot, and the
+ * 3px edge on its cards. Whole class names, so Tailwind sees them; tokens in index.css.
+ */
+export interface StageTone {
+  lane: string;
+  text: string;
+  dot: string;
+  edge: string;
+}
+
+export const STAGE_TONES: Record<Stage, StageTone> = {
+  backlog: {
+    lane: "bg-stage-backlog-tint border-stage-backlog/25",
+    text: "text-stage-backlog",
+    dot: "bg-stage-backlog",
+    edge: "shadow-[inset_3px_0_0_var(--stage-backlog)]",
+  },
+  ready: {
+    lane: "bg-stage-ready-tint border-stage-ready/25",
+    text: "text-stage-ready",
+    dot: "bg-stage-ready",
+    edge: "shadow-[inset_3px_0_0_var(--stage-ready)]",
+  },
+  in_progress: {
+    lane: "bg-stage-in-progress-tint border-stage-in-progress/25",
+    text: "text-stage-in-progress",
+    dot: "bg-stage-in-progress",
+    edge: "shadow-[inset_3px_0_0_var(--stage-in-progress)]",
+  },
+  ready_for_review: {
+    lane: "bg-stage-review-tint border-stage-review/25",
+    text: "text-stage-review",
+    dot: "bg-stage-review",
+    edge: "shadow-[inset_3px_0_0_var(--stage-review)]",
+  },
+  verifying: {
+    lane: "bg-stage-verifying-tint border-stage-verifying/25",
+    text: "text-stage-verifying",
+    dot: "bg-stage-verifying",
+    edge: "shadow-[inset_3px_0_0_var(--stage-verifying)]",
+  },
+  done: {
+    lane: "bg-stage-done-tint border-stage-done/25",
+    text: "text-stage-done",
+    dot: "bg-stage-done",
+    edge: "shadow-[inset_3px_0_0_var(--stage-done)]",
+  },
+  cancelled: {
+    lane: "bg-stage-backlog-tint border-stage-backlog/25",
+    text: "text-stage-backlog",
+    dot: "bg-stage-backlog",
+    edge: "shadow-[inset_3px_0_0_var(--stage-backlog)]",
+  },
+};
+
 /** Ticket types (ADR-0058: Ticket model). */
 export const TYPE_LABELS: Record<TicketType, string> = {
   feature: "Feature",

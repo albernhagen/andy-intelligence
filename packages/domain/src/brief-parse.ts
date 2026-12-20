@@ -49,6 +49,9 @@ export function parseBrief(markdown: string): { answers: BriefFound; exact: bool
   const open = briefSection(text, "Open questions");
   if (open !== null) set("openQuestions", items(open, /^-\s+(.*)$/));
 
+  const future = briefSection(text, "Future ideas");
+  if (future !== null) set("futureIdeas", items(future, /^-\s+(.*)$/));
+
   return { answers, exact: rendersSame(answers, text) };
 }
 
@@ -103,6 +106,7 @@ function rendersSame(answers: BriefFound, text: string): boolean {
     qualityBar: qualityBar!,
     ...(answers.design ? { design: answers.design } : {}),
     openQuestions: answers.openQuestions ?? [],
+    ...(answers.futureIdeas?.length ? { futureIdeas: answers.futureIdeas } : {}),
   });
   return rendered.ok && rendered.markdown === text;
 }

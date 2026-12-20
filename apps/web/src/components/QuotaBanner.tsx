@@ -24,7 +24,7 @@ export function QuotaBanner() {
   return (
     <p
       role="alert"
-      className="border-b border-border bg-attention/15 px-4 py-1.5 text-sm font-medium break-words text-attention sm:px-6"
+      className="border-b border-border bg-attention/20 px-4 py-1.5 text-sm font-medium break-words text-attention sm:px-6"
     >
       {`Claude quota past the warning level (${status.warnPct}%): ${atLevel(status)}.`}
     </p>

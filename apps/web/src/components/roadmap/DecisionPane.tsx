@@ -3,7 +3,6 @@ import { X } from "lucide-react";
 import { EpicBreakdownPanel } from "@/components/EpicBreakdown";
 import { EpicTicketsBrief } from "@/components/EpicChildren";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
-import { MilestoneInterview } from "@/components/MilestoneInterview";
 import { DraftsWaitingStep } from "@/components/roadmap/RoadmapParts";
 import { QueryError } from "@/components/Status";
 import { WorkflowStrip } from "@/components/WorkflowStrip";
@@ -14,7 +13,7 @@ import type { ChildEpic, Epic, Milestone, ProjectRoadmap } from "@/lib/roadmap";
 /**
  * The roadmap's decision pane (AI-622, AI-547): beside the Plan tree, the selected milestone's or
  * epic's next decision, so Andy settles it without leaving the roadmap: a milestone's case while
- * it waits for review (its status menu stays on its row), its interview with Claude while one leads; an epic's breakdown
+ * it waits for review (its status menu stays on its row); an epic's breakdown
  * (its questions and Approve). Each leads with its workflow strip, which says what runs next and
  * who acts when nothing waits on him. The selection is the URL's `sel`: `m:<milestone id>` or an
  * epic's key, so a link opens the pane.
@@ -107,10 +106,6 @@ function MilestoneDecision({
   epics: Epic[];
 }) {
   const own = epics.filter((e) => m.epicKeys.includes(e.key));
-  const interview =
-    m.status === "approved" &&
-    !m.done &&
-    (m.nextStep?.kind === "start_interview" || m.nextStep?.kind === "continue_interview");
   return (
     <div className="space-y-3">
       {m.workflow && <WorkflowStrip workflow={m.workflow} />}
@@ -128,12 +123,6 @@ function MilestoneDecision({
         <MilestoneCaseView projectId={projectId} milestone={m} />
       )}
       <DraftsWaitingStep projectId={projectId} epics={own} />
-      {interview && (
-        <section aria-label="Interview with Claude" className="space-y-2">
-          <h4 className="heading-section">Interview with Claude</h4>
-          <MilestoneInterview projectId={projectId} milestoneId={m.id} />
-        </section>
-      )}
     </div>
   );
 }

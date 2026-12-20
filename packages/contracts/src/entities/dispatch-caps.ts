@@ -43,6 +43,8 @@ export const DispatchDecision = z.enum([
   "milestone_held",
   // Ready tickets wait only because they are above the project's auto-build size or unsized (AI-725).
   "size_held",
+  // Ready tickets wait only because their epic has its runs at once in flight (AI-848).
+  "epic_cap",
 ]);
 export type DispatchDecision = z.infer<typeof DispatchDecision>;
 
@@ -64,7 +66,8 @@ export const projectDispatchFields = {
   parallelBuilds: z.boolean().default(false),
   /**
    * Runs at once per epic (AI-846): 1 up to the project's dial (`runsAtOnce`), checked when
-   * Andy sets it. Nothing reads it yet.
+   * Andy sets it. The build dispatcher starts no more builds of one epic than the lower of the
+   * two (AI-848).
    */
   epicRunsAtOnce: RunsAtOnce.default(EPIC_RUNS_AT_ONCE_DEFAULT),
   /** The dispatchers start nothing in this project; runs in flight finish (ADR-0079). */

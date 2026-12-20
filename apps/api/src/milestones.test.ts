@@ -347,7 +347,7 @@ describe("milestone page actions over REST and MCP (AI-405)", () => {
   });
 });
 
-describe("milestone case from plan to change log (ADR-0149, AI-365)", () => {
+describe("milestone case to change log (ADR-0149, AI-365)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
@@ -357,33 +357,35 @@ describe("milestone case from plan to change log (ADR-0149, AI-365)", () => {
     expectedReturn: "He approves or parks a milestone in a minute.",
     cheapestTest: "Write one case by hand and ask him.",
   };
-  const plan = {
-    summary: "Two milestones.",
-    milestones: [
-      {
-        title: "Walking skeleton",
-        goal: "Andy can open the app.",
-        doneWhen: ["The URL loads"],
-        slices: ["Repo"],
-        case: CASE,
-      },
-      {
-        title: "Log a run",
-        goal: "Andy can log a run.",
-        doneWhen: ["A run shows"],
-        slices: ["Form"],
-      },
-    ],
-  };
-
-  it("GivenAPlanWithCases_WhenApprovedReadAndEdited_ThenTheCaseShowsOnTheRoadmapAndEachEditIsLogged", async () => {
+  it("GivenMilestonesWithAndWithoutACase_WhenApprovedReadAndEdited_ThenTheCaseShowsOnTheRoadmapAndEachEditIsLogged", async () => {
+    // The project plan that created these was removed (AI-961); the milestone tools make them.
     const { rest, mcp, tracker } = await setup();
-    expect((await mcp("submit_project_plan", { project: "AI", plan })).isError).toBe(false);
-    expect((await mcp("approve_project_plan", { project: "AI" })).isError).toBe(false);
-    const epics = await tracker.listTickets("ai");
+    const made = [];
+    for (const [name, outcome, c] of [
+      ["M1: Walking skeleton", "Andy can open the app.", CASE],
+      ["M2: Log a run", "Andy can log a run.", undefined],
+    ] as const) {
+      const m = await mcp("create_milestone", { project: "AI", name, outcome, case: c });
+      expect(m.isError).toBe(false);
+      await mcp("set_milestone_status", {
+        project: "AI",
+        milestone: m.data.id,
+        status: "approved",
+      });
+      made.push(m.data.id as string);
+    }
+    const epic = await tracker.createTicket(
+      "ai",
+      { title: "Walking skeleton", type: "epic" },
+      "andy",
+    );
+    expect(
+      (await mcp("set_epic_milestone", { project: "AI", epic: epic.key, milestone: made[0] }))
+        .isError,
+    ).toBe(false);
     await tracker.createTicket(
       "ai",
-      { title: "Repo and CI", type: "chore", parentId: epics[0]!.id, size: "M" },
+      { title: "Repo and CI", type: "chore", parentId: epic.id, size: "M" },
       "andy",
     );
 

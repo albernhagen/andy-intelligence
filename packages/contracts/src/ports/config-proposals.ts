@@ -21,14 +21,20 @@ export interface RecentFindingsQuery {
 export interface ReviewFindingSource {
   /** The project's findings from its most recently reviewed PRs, newest first. */
   recent(projectId: string, query: RecentFindingsQuery): Promise<ReviewFinding[]>;
+  /**
+   * One PR's findings: each reviewer's latest verdict on it (AI-957). A read per reviewer, not
+   * the project's whole log, for the merge gate and the merge evidence.
+   */
+  forPull(projectId: string, repo: string, pullNumber: number): Promise<ReviewFinding[]>;
 }
 
 /** The writer side (ADR-0097 PR B): the review workflow's callback records each verdict. */
 export interface ReviewFindingLog extends ReviewFindingSource {
   /**
    * Stores a reviewer's verdict on a PR, replacing that reviewer's earlier verdict on the same
-   * PR (latest head wins), and keeps at most `maxPerProject` verdicts per project: the oldest
-   * by `recordedAt` are deleted in the same write.
+   * PR (latest head wins), and keeps at most `maxPerProject` verdicts per project. Past the cap
+   * the oldest by `recordedAt` are deleted down to `maxPerProject - verdictPruneRoom(max)`, so
+   * the whole project is read once per that many writes, not on every write (AI-957).
    */
   recordVerdict(verdict: ReviewVerdict, maxPerProject: number): Promise<void>;
 }

@@ -19,7 +19,7 @@ export function BlockingBanner() {
   return (
     <p
       role="alert"
-      className="border-b border-border bg-destructive/15 px-4 py-1.5 text-sm font-medium break-words text-destructive sm:px-6"
+      className="border-b border-border bg-destructive/20 px-4 py-1.5 text-sm font-medium break-words text-destructive sm:px-6"
     >
       {n === 1 ? "1 item is blocking all work" : `${n} items are blocking all work`}
       {first && `: ${first.title}`}{" "}

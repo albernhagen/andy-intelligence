@@ -22,6 +22,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { REVIEW_CHECKS } from "./gate";
@@ -49,12 +50,21 @@ import { PLAIN_WRITING_RULE } from "./plain-writing";
  *
  * State lives on the PR's build run (`prFix`): a wanted fix that has to wait records the head
  * and why, and every dispatch tick tries those again.
+ *
+ * AI-974: a check delivery can be missed (a deploy mid-delivery, an earlier webhook step that
+ * threw, the GitHub-limit skip), and then nothing recorded the PR as wanting a fix, so it sat red
+ * in review with no fix task and no Needs-you (MEDI-16, Dec 13). An hourly fix sweep per project
+ * (`maybeSweep`, started by the webhook beside the PR sweep) runs the same look on open agent PRs.
  */
 
 /** A check can name several PRs; each costs host reads (ADR-0028). */
 export const MAX_PRS_PER_CHECK_EVENT = 3;
 /** Waiting PRs one tick tries again (three host reads each, ADR-0028). */
 export const MAX_FIX_PRS_PER_TICK = 10;
+/** PRs one fix sweep looks at, rotating (three host reads each, ADR-0028, AI-974). */
+export const MAX_FIX_SWEEP_PRS = 5;
+/** One automatic fix sweep per project per instance in this window, like the PR sweep (AI-537). */
+export const FIX_SWEEP_INTERVAL_MS = 60 * 60_000;
 
 /** Stages with an open agent PR: in review, or back in progress for rework. */
 const PR_STAGES = new Set<Stage>(["ready_for_review", "in_progress"]);
@@ -300,6 +310,9 @@ type Host = Pick<
 >;
 
 export class CiFixRuns {
+  private readonly lastSweep = new Map<string, number>();
+  private readonly sweepCursor = new Map<string, number>();
+
   constructor(
     private readonly tracker: WorkTracker,
     private readonly runStore: RunStore,
@@ -355,7 +368,7 @@ export class CiFixRuns {
       let first: Run | null = null;
       const due = (await this.waiting(project)).slice(0, MAX_FIX_PRS_PER_TICK);
       for (const { run, ticket, headSha } of due) {
-        const number = Number(/\/pull\/(\d{1,9})$/.exec(run.links.pullRequest ?? "")?.[1]);
+        const number = prNumberOf(run);
         const pr = number ? await this.host.getPullRequest(repo, number) : null;
         if (!pr || pr.headSha !== headSha) {
           // Closed or moved on: the new head's own check results decide. An answered head that
@@ -375,6 +388,56 @@ export class CiFixRuns {
       log("ERROR", "fix dispatch failed", { projectId, error: String(err) });
       return null;
     }
+  }
+
+  /**
+   * AI-974: the automatic trigger, at most hourly per project per instance; the webhook calls it
+   * on any recorded delivery from the project, as it does the PR sweep. Never throws.
+   */
+  async maybeSweep(project: Project): Promise<Run | null> {
+    const at = this.now().getTime();
+    const last = this.lastSweep.get(project.id);
+    if (last !== undefined && at - last < FIX_SWEEP_INTERVAL_MS) return null;
+    this.lastSweep.set(project.id, at);
+    return this.sweep(project);
+  }
+
+  /**
+   * Looks at up to `MAX_FIX_SWEEP_PRS` open agent PRs, rotating through them by ticket key, with
+   * the same look a finished check gets: a settled red head with no fix on it starts one (within
+   * the caps), or records why it waits; a used-up cap flags Andy once per head. PRs already
+   * waiting are the dispatch tick's (`next`). One PR's failed read is logged; the rest go on.
+   */
+  async sweep(project: Project): Promise<Run | null> {
+    const repo = project.repos[0];
+    if (!this.host || !repo) return null;
+    let first: Run | null = null;
+    try {
+      const candidates = (await agentPrRuns(this.tracker, this.runStore, project, PR_STAGES))
+        .filter(({ run }) => !run.prFix?.wantedHeadSha)
+        .sort((a, b) => a.ticket.key.localeCompare(b.ticket.key));
+      if (candidates.length === 0) return null;
+      const start = (this.sweepCursor.get(project.id) ?? 0) % candidates.length;
+      const count = Math.min(MAX_FIX_SWEEP_PRS, candidates.length);
+      this.sweepCursor.set(project.id, start + count);
+      for (const { run, ticket } of rotate(candidates, start, count)) {
+        try {
+          const number = prNumberOf(run);
+          const pr = number ? await this.host.getPullRequest(repo, number) : null;
+          if (!pr || pr.headSha === run.prFix?.capFlaggedHeadSha) continue;
+          const started = await this.consider(project, repo, pr, run, ticket);
+          if (started) {
+            log("INFO", "fix sweep started a fix", { ticket: ticket.key, pr: pr.number });
+            first ??= started;
+          }
+        } catch (err) {
+          log("WARNING", "fix sweep look failed", { ticket: ticket.key, error: String(err) });
+        }
+      }
+    } catch (err) {
+      log("ERROR", "fix sweep failed", { projectId: project.id, error: String(err) });
+    }
+    return first;
   }
 
   /** Starts a fix run for the PR if its required checks failed and the caps allow. */
@@ -641,18 +704,13 @@ export class CiFixRuns {
   private async waiting(
     project: Project,
   ): Promise<{ run: Run; ticket: Ticket; headSha: string }[]> {
-    const tickets = (
-      await Promise.all(
-        [...PR_STAGES].map((stage) => this.tracker.listTickets(project.id, { stage })),
-      )
-    ).flat();
     const out: { run: Run; ticket: Ticket; headSha: string }[] = [];
-    for (const ticket of tickets) {
-      const runs = await this.runStore.listForTicket(project.id, ticket.id);
-      const run = runs.find(
-        (r) => r.step === "build" && r.status === "succeeded" && !!r.links.pullRequest,
-      );
-      if (!run?.branch || run.outcome !== null) continue;
+    for (const { run, ticket, runs } of await agentPrRuns(
+      this.tracker,
+      this.runStore,
+      project,
+      PR_STAGES,
+    )) {
       if (run.prFix?.wantedHeadSha) {
         out.push({ run, ticket, headSha: run.prFix.wantedHeadSha });
         continue;

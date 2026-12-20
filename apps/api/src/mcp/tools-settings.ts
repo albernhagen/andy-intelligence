@@ -1,4 +1,4 @@
-import { Project, WorkTrackerError, checkCommandsOf } from "@andy/contracts";
+import { Project, WorkTrackerError, checkCommandsOf, e2eCommandWarning } from "@andy/contracts";
 import { DomainError, autoPlanHold, suggestedMergeMode } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -68,6 +68,9 @@ export const settingsOf = (p: Project) => ({
   // AI-670: the project's own check commands ([] = the default ones) and what tasks run.
   checkCommands: p.checkCommands,
   checksRun: checkCommandsOf(p),
+  // AI-856: the integrator's e2e command ("" = none) and the project warning while it is empty.
+  e2eCommand: p.e2eCommand,
+  e2eWarning: e2eCommandWarning(p),
   // AI-393: when the logo last changed, null for the default mark; `get_project_logo` reads it.
   logoUpdatedAt: p.logoUpdatedAt,
   lastDispatch: p.lastDispatch,

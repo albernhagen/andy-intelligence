@@ -54,4 +54,17 @@ describe("InboxSummary", () => {
     );
     expect(container.innerHTML).toBe("");
   });
+
+  it("GivenDoAll_WhenShown_ThenOnlyRoutineClustersOneActionSettlesGetAButton", () => {
+    const onDoAll = vi.fn();
+    render(<InboxSummary summary={summary} onDoAll={onDoAll} />);
+    const buttons = screen.getAllByRole("button", { name: /^Do all/ });
+    // Both routine clusters here have Do all; no judgement group (merges, blockers) has one.
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Do all: Refine again for 12 tickets not ready to build",
+      "Do all: Start again for 7 tasks that couldn't start",
+    ]);
+    fireEvent.click(buttons[0]!);
+    expect(onDoAll).toHaveBeenCalledWith("not_ready");
+  });
 });

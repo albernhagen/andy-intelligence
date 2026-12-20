@@ -1,6 +1,5 @@
 import { useContext, useState } from "react";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 import { milestoneReorder } from "@andy/domain";
 import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
@@ -10,7 +9,6 @@ import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ListSkeleton } from "@/components/PageSkeleton";
-import { MilestoneNextStep } from "@/components/MilestoneNextStep";
 import { WorkflowStrip } from "@/components/WorkflowStrip";
 import { DraftsWaitingStep, MilestoneSummary } from "@/components/roadmap/RoadmapParts";
 import { EpicTree, StatusMenu, TreeSelection } from "@/components/roadmap/PlanTree";
@@ -31,7 +29,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
-import { unwrap, useApi } from "@/lib/api";
 import { useProjects, useReorderMilestones } from "@/lib/queries";
 import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { useRoadmap, type Epic, type Milestone, type ProjectRoadmap } from "@/lib/roadmap";
@@ -68,12 +65,11 @@ export function RoadmapPage() {
     <section>
       <PageHeader
         title="Board"
-        actions={
+        tabs={<ViewTabs under="board" />}
+        toolbar={
           <Segmented label="Show milestones" value={show} options={SHOW} onChange={setShow} />
         }
-      >
-        <ViewTabs under="board" />
-      </PageHeader>
+      />
       <div className="space-y-6">
         {roadmap.isPending && <ListSkeleton />}
         {showsError(roadmap) && (
@@ -209,8 +205,14 @@ function ProjectTree({
         <EmptyState
           className="items-start text-left sm:flex-row sm:items-center sm:justify-between"
           title="No milestones yet"
-          description="A plan turns this project's brief into milestones and epics for you to approve."
-          action={<StartPlan projectId={r.projectId} />}
+          description="Edit the Product page, then Plan this change: Claude proposes milestones and epics for you to approve."
+          action={
+            <Button asChild className="h-11 sm:h-9">
+              <Link to="/p/$projectId/product" params={{ projectId: r.projectId }}>
+                Open the Product page
+              </Link>
+            </Button>
+          }
         />
       )}
       {milestones.length > 0 && (
@@ -222,6 +224,12 @@ function ProjectTree({
       {loose.length > 0 && show === "all" && (
         <section aria-label="No milestone" className="space-y-2">
           <h4 className="heading-group">No milestone</h4>
+          {/* AI-985: say what the group is, so it doesn't read as milestones waiting on Andy. */}
+          <p className="text-sm text-muted-foreground">
+            Epics no milestone owns, mostly platform fixes, follow-ups and one-offs. Their tickets
+            still build by stage; a milestone only groups epics here. To move one, open it and set
+            its Milestone.
+          </p>
           <EpicTree epics={loose} projectId={r.projectId} />
         </section>
       )}
@@ -231,45 +239,6 @@ function ProjectTree({
         </p>
       )}
     </section>
-  );
-}
-
-/**
- * The empty roadmap's one next step: a plan-project agent task (AI-320's route, as MCP
- * `start_plan_project`). Owner only; the API's refusal shows here.
- */
-function StartPlan({ projectId }: { projectId: string }) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const start = useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/plan/agent-task", {
-          params: { path: { projectId } },
-        }),
-      ),
-    onSuccess: () => queryClient.invalidateQueries(),
-  });
-  if (start.data)
-    return (
-      <p className="text-sm">
-        <Link
-          to="/p/$projectId/runs/$runId"
-          params={{ projectId, runId: start.data.id }}
-          className="underline underline-offset-2"
-        >
-          Agent task · plan-project
-        </Link>{" "}
-        started. Its plan waits in your inbox.
-      </p>
-    );
-  return (
-    <div className="space-y-1">
-      <Button className="h-11 sm:h-9" disabled={start.isPending} onClick={() => start.mutate()}>
-        Plan this project
-      </Button>
-      {start.error && <QueryError error={start.error} />}
-    </div>
   );
 }
 
@@ -391,25 +360,17 @@ function MilestoneRow({
         )}
       </div>
       {m.workflow ? (
-        <>
-          {/* AI-536: where it is, who acts next and what runs now, seen without opening the row. */}
-          {/* AI-622: once selected, the pane beside the tree carries the strip. */}
-          {m.status !== "parked" && !m.done && !selected && (
-            <div className="px-3 pb-2 pl-10">
-              <WorkflowStrip workflow={m.workflow} compact />
-            </div>
-          )}
-          {/* Optional, not the lead: refining a milestone that already has epics (AI-517). */}
-          {m.nextStep?.kind === "refine_interview" && (
-            <MilestoneNextStep projectId={projectId} milestone={m} className="px-3 pb-2 pl-10" />
-          )}
-        </>
+        // AI-536: where it is, who acts next and what runs now, seen without opening the row.
+        // AI-622: once selected, the pane beside the tree carries the strip.
+        m.status !== "parked" &&
+        !m.done &&
+        !selected && (
+          <div className="px-3 pb-2 pl-10">
+            <WorkflowStrip workflow={m.workflow} compact />
+          </div>
+        )
       ) : (
-        <>
-          {/* AI-453: the step that leads into the milestone's interview, seen without opening the row. */}
-          <MilestoneNextStep projectId={projectId} milestone={m} className="px-3 pb-2 pl-10" />
-          <DraftsWaitingStep projectId={projectId} epics={epics} className="px-3 pb-2 pl-10" />
-        </>
+        <DraftsWaitingStep projectId={projectId} epics={epics} className="px-3 pb-2 pl-10" />
       )}
       {open && (
         <div className="space-y-2 border-t border-border bg-background/40 px-3 pt-2 pb-3 pl-10">

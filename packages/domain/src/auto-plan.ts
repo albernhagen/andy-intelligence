@@ -15,9 +15,9 @@ import { milestoneDone, milestoneEpics } from "./milestones";
  * Auto-plan (AI-546, ADR-0209): planning chains itself once Andy approves. A sweep finds, in the
  * project's current milestones (the first approved one that isn't done with milestones in order,
  * else every approved one that isn't done, roadmap order):
- * - a milestone with no epics → draft its epics (a milestone interview turn; one interview per
- *   project at a time, so it waits while another milestone's interview is stored);
- * - an epic with no tickets and no breakdown → draft its tickets (a breakdown).
+ * an epic with no tickets and no breakdown → draft its tickets (a breakdown). A milestone with no
+ * epics gets none drafted: the milestone interview that drafted them was removed (AI-959), and
+ * Plan this change creates milestones with their epics.
  * Each start is claimed on the project first (`autoPlanState`, a guarded write, so two sweeps
  * never start the same draft), at most once per draft per 24 hours, at most
  * `AUTO_PLAN_LIMITS.perDay` a project per rolling 24 hours and `perSweep` per sweep (ADR-0191:
@@ -42,8 +42,8 @@ export class AutoPlanRefused extends Error {
 export interface AutoPlanCandidate {
   target: AutoPlanTarget;
   label: string;
-  kind: "interview" | "breakdown";
-  /** The milestone (interview) or the epic (breakdown) id. */
+  kind: "breakdown";
+  /** The epic's id. */
   id: string;
 }
 
@@ -101,8 +101,6 @@ export interface AutoPlanPorts {
   hasBreakdown(projectId: string, epicId: string): Promise<boolean>;
   /** Starts drafting the epic's tickets; throws (`AutoPlanRefused` before any spend) when it can't. */
   startBreakdown(projectId: string, epicId: string): Promise<void>;
-  /** Starts drafting the milestone's epics; throws (`AutoPlanRefused` before any spend) when it can't. */
-  startInterview(projectId: string, milestoneId: string): Promise<void>;
   now(): Date;
 }
 
@@ -126,20 +124,7 @@ export class AutoPlan {
     ]);
     const out: AutoPlanCandidate[] = [];
     for (const m of currentMilestones(milestones, tickets, project.milestonesInOrder)) {
-      const epics = milestoneEpics(tickets, m.id);
-      if (epics.length === 0) {
-        // One interview per project: one stored for any milestone (this one included) waits.
-        if (!project.milestoneInterview) {
-          out.push({
-            target: `interview:${m.id}`,
-            label: `epics for milestone ${m.name}`,
-            kind: "interview",
-            id: m.id,
-          });
-        }
-        continue;
-      }
-      for (const epic of epics) {
+      for (const epic of milestoneEpics(tickets, m.id)) {
         if (epic.stage === "done") continue;
         const hasTickets = tickets.some((t) => t.parentId === epic.id && t.stage !== "cancelled");
         if (hasTickets || (await ports.hasBreakdown(project.id, epic.id))) continue;
@@ -177,8 +162,7 @@ export class AutoPlan {
         if (!claimed) break; // another sweep wrote first: it carries on from here
         state = claimed;
         try {
-          if (c.kind === "interview") await this.ports.startInterview(projectId, c.id);
-          else await this.ports.startBreakdown(projectId, c.id);
+          await this.ports.startBreakdown(projectId, c.id);
           result.started.push({ target: c.target, label: c.label });
         } catch (err) {
           result.failed.push({ target: c.target, label: c.label, reason: reasonOf(err) });

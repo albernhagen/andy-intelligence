@@ -4,7 +4,7 @@ import {
   type FileLease,
   type FileLeaseStore,
 } from "@andy/contracts";
-import { overlaps } from "./dispatch-conflicts";
+import { knownTouches, overlaps } from "./dispatch-conflicts";
 
 /**
  * File leases (AI-847, ADR-0307). A ticket whose build starts takes a lease on its `touches`;
@@ -31,7 +31,9 @@ export interface LeaseHolder {
 }
 
 export type FileLeaseOutcome =
-  { taken: true; lease: FileLease } | { taken: false; heldBy: FileLease | null; reason: string };
+  /** `renewed`: the ticket already held a live lease, which this call only refreshed. */
+  | { taken: true; lease: FileLease; renewed: boolean }
+  | { taken: false; heldBy: FileLease | null; reason: string };
 
 /** How a lease's paths read to Andy: the first few, or the whole repo. */
 export function leasedPaths(paths: readonly string[]): string {
@@ -49,12 +51,25 @@ export function overlapReason(holder: LeaseHolder, held: FileLease): string {
   return `${held.ticketKey} holds a file lease on ${leasedPaths(held.paths)}, which overlaps ${leasedPaths(holder.paths)}`;
 }
 
-/** The first lease (oldest first) another ticket holds that overlaps the ticket's touches. */
+/** Whether a lease's paths can block another ticket: only known paths do (AI-1002). */
+export function leaseBlocks(lease: Pick<FileLease, "paths">): boolean {
+  return knownTouches(lease.paths);
+}
+
+/**
+ * The first lease (oldest first) another ticket holds that overlaps the ticket's touches, when
+ * both name known paths; null for a ticket with unknown touches (AI-1002, ADR-0335).
+ */
 export function blockingLease(
   ticket: { id: string; touches: readonly string[] },
   leases: readonly FileLease[],
 ): FileLease | null {
-  return leases.find((l) => l.ticketId !== ticket.id && overlaps(ticket.touches, l.paths)) ?? null;
+  if (!knownTouches(ticket.touches)) return null;
+  return (
+    leases.find(
+      (l) => l.ticketId !== ticket.id && leaseBlocks(l) && overlaps(ticket.touches, l.paths),
+    ) ?? null
+  );
 }
 
 /**
@@ -89,7 +104,9 @@ export class FileLeases {
   async acquire(projectId: string, holder: LeaseHolder): Promise<FileLeaseOutcome> {
     for (let tries = 1; ; tries++) {
       const state = await this.store.get(projectId);
-      const others = this.live(state.leases).filter((l) => l.ticketId !== holder.ticketId);
+      const live = this.live(state.leases);
+      const others = live.filter((l) => l.ticketId !== holder.ticketId);
+      const renewed = others.length < live.length;
       const heldBy = blockingLease({ id: holder.ticketId, touches: holder.paths }, others);
       if (heldBy) return { taken: false, heldBy, reason: overlapReason(holder, heldBy) };
       if (others.length >= FILE_LEASES_MAX) {
@@ -107,7 +124,7 @@ export class FileLeases {
       };
       try {
         await this.store.put({ ...state, leases: [...others, lease] }, state.version);
-        return { taken: true, lease };
+        return { taken: true, lease, renewed };
       } catch (err) {
         if (!(err instanceof WorkTrackerError && err.code === "conflict") || tries >= MAX_TRIES) {
           throw err;

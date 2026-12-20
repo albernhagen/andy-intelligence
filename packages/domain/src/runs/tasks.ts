@@ -2,7 +2,6 @@
 import {
   WEEKLY_REVIEW_STEPS,
   type WeeklyReviewType,
-  IdeateTaskRequest,
   notFound,
   type EventActor,
   type QuotaLevel,
@@ -12,7 +11,6 @@ import {
 } from "@andy/contracts";
 import { isInFlight } from "../dispatch-caps";
 import { PROVIDER_BILLING } from "../provider-billing";
-import { DISCOVERY_PATH } from "../brief";
 import { DomainError } from "../errors";
 import { WEEKLY_REVIEW_RUN } from "../weekly-reviews";
 import { requireCan } from "../permissions";
@@ -20,14 +18,9 @@ import { TIER_ROUTES } from "../tiers";
 import { resolveRoute, skippedText } from "../route-resolver";
 import { DIGEST_SUMMARY_RUN } from "../digest-summary";
 import { VERIFY_RUN } from "../verify-dispatch";
-import {
-  PROJECT_TASK_LIMITS,
-  checkProjectTaskStartable,
-  isProjectTaskStep,
-  projectTaskPrompt,
-} from "../project-tasks";
+import { PROJECT_TASK_LIMITS, isProjectTaskStep, projectTaskPrompt } from "../project-tasks";
 import { countsForDial, EPIC_TASK_LIMITS, routeSkips } from "./shared";
-import { briefDraftInput } from "./refine-prompt";
+import type { FirstFillSection } from "../sections";
 import { RunQueuedStarts } from "./queued";
 
 /**
@@ -36,18 +29,23 @@ import { RunQueuedStarts } from "./queued";
  */
 export abstract class RunAgentTasks extends RunQueuedStarts {
   /**
-   * A project-level agent task the owner asks for (AI-134): `plan-project`, or `ideate` with the
-   * idea. No ticket; the cloud executor runs it read-only on the project's repo. One of each
-   * step per project in flight; it counts against the project's dial and the global cap, and the
+   * A project-level agent task the owner asks for (AI-134): `first-fill`. No
+   * ticket; the cloud executor runs it read-only on the project's repo. One of each step per
+   * project in flight; it counts against the project's dial and the global cap, and the
    * oldest wins a race, as for `start`. Never retried: a failure ends it (see the run's error).
    */
   async requestProjectTask(
     projectId: string,
     step: string,
-    input: { idea?: string | null; notes?: string; feedback?: string | null },
+    input: {
+      /** AI-741: the empty sections a first-fill task drafts. */
+      sections?: readonly FirstFillSection[];
+    },
     actor: EventActor,
   ): Promise<Run> {
-    requireCan(actor, "start_run", projectId);
+    // AI-741 (ADR-0297): the system starts a project's first fill on its own; every other start
+    // is the owner's. `system` is set only by code, never from a request.
+    if (!(actor === "system" && step === "first-fill")) requireCan(actor, "start_run", projectId);
     if (!isProjectTaskStep(step)) {
       throw new DomainError("invalid_step", `${step} is not a project-level agent task`);
     }
@@ -58,21 +56,6 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
     if (!project) throw notFound("project", projectId);
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
-    checkProjectTaskStartable(project, step);
-    const idea = step === "ideate" ? IdeateTaskRequest.parse({ idea: input.idea }).idea : null;
-    // AI-412, ADR-0167: the notes, feedback (a redraft) and the hosts Andy links. AI-419: in
-    // his notes, his answers and feedback, and discovery on the default branch; never the agent's.
-    const draft =
-      step === "draft-brief"
-        ? briefDraftInput(
-            input,
-            await this.readRepoDoc(projectId, repo, DISCOVERY_PATH),
-            project.briefDraft,
-          )
-        : null;
-    if (draft?.feedback && !project.briefDraft) {
-      throw new DomainError("not_acceptable", "there is no draft to redraft: draft it first");
-    }
     const sameStep = (r: Run) => r.ticketId === null && r.step === step;
     const everywhere = await this.inFlightEverywhere();
     const cap = await this.globalCapFor(projectId);
@@ -96,7 +79,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       ]);
     }
     const limits = PROJECT_TASK_LIMITS[step];
-    // Shaping a project or an idea reads the whole brief and weighs it: the strong tier.
+    // Shaping a project reads the whole brief and weighs it: the strong tier.
     const run = await this.runs.create({
       projectId,
       ticketId: null,
@@ -104,10 +87,8 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       route: TIER_ROUTES.strong,
       tier: "strong",
       deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
-      prompt: projectTaskPrompt(step, project, repo, idea, draft),
+      prompt: projectTaskPrompt(step, project, repo, { fill: input.sections ?? [] }),
       maxTurns: limits.maxTurns,
-      idea,
-      fetchHosts: draft?.fetchHosts ?? [],
     });
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);

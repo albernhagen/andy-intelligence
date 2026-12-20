@@ -71,6 +71,22 @@ describe("previousAttempt", () => {
     expect(read.failedChecks[0]!.output).toMatch(/^\[cut: 53 earlier characters\] x+END$/);
   });
 
+  it("AI-1003: a protected-path refusal tells the retry to leave the path out", () => {
+    const previous = previousAttempt(
+      failed({
+        step: "build",
+        failure: {
+          cause: "result_rejected",
+          evidence: "packages/domain/src/gate-service.ts: protected (packages/domain/src/gate*)",
+          platform: false,
+        },
+      }),
+    );
+    const text = previousAttemptLines("build", previous).join("\n");
+    expect(text).toContain("leave that path out");
+    expect(text).not.toContain("result schema");
+  });
+
   it("GivenARefineAttempt_WhenItsStepRunsAgain_ThenItsPromptEndsWithTheBlock", () => {
     const previous = previousAttempt(failed());
     const refine = refinePrompt(ticket, "o/r", [], [], previous);

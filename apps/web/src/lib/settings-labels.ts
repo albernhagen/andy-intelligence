@@ -40,6 +40,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   environments: "Environments",
   deployKind: "Deploy kind",
   checkCommands: "Agent checks",
+  e2eCommand: "E2E command",
   spendCaps: "Spend caps",
 };
 
@@ -209,6 +210,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     description: "Epic → epic breakdown (draft child tickets) for your approval",
   },
   "draft-brief": { name: "Draft brief", description: "Your notes → draft brief" },
+  "first-fill": {
+    name: "First fill",
+    description: "The repo → drafts of empty product and architecture sections",
+  },
   "brief-chat": { name: "Brief chat", description: "Chat turn on the brief → updated draft brief" },
   "plan-chat": {
     name: "Plan chat",

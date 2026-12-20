@@ -34,26 +34,13 @@ function sources(over: Partial<DigestSources> = {}): DigestSources {
   return {
     tracker: {
       listProjects: async () => [
-        {
-          id: "ai",
-          key: "AI",
-          briefDraft: null,
-        },
-        {
-          id: "medi",
-          key: "MEDI",
-          briefDraft: {
-            output: { questions: [{ required: true }, { required: false }, { required: true }] },
-            answers: [{ question: 0 }],
-          },
-        },
-        { id: "old", key: "OLD", archived: true, briefDraft: null },
+        { id: "ai", key: "AI" },
+        { id: "medi", key: "MEDI" },
+        { id: "old", key: "OLD", archived: true },
       ],
     },
     needsYou: async () => ({ questions: [question], tickets: [ticket()] }),
-    plans: async () => [],
     breakdowns: async () => [],
-    interviews: async () => [],
     merges: async () => ({ merges: [] }),
     alerts: async () => ({ groups: [] }),
     ...over,
@@ -61,16 +48,9 @@ function sources(over: Partial<DigestSources> = {}): DigestSources {
 }
 
 describe("readDigestItems", () => {
-  it("GivenABriefDraftWithOpenQuestionsAndATicketQuestion_WhenRead_ThenBothLinkedToWhereTheyAreAnswered", async () => {
+  it("GivenATicketQuestion_WhenRead_ThenLinkedToWhereItIsAnswered", async () => {
     const items = await readDigestItems(sources(), APP);
     expect(items).toEqual([
-      {
-        kind: "brief",
-        project: "MEDI",
-        label: "Brief draft",
-        line: "2 open questions (1 required) to answer",
-        link: `${APP}/p/medi/brief`,
-      },
       {
         kind: "ticket",
         project: "AI",
@@ -132,20 +112,6 @@ describe("readDigestItems", () => {
     const items = await readDigestItems(
       sources({
         needsYou: async () => ({ questions: [], tickets: [] }),
-        plans: async () => [{ projectId: "ai", key: "AI", name: "AI", plan: {} as never }],
-        interviews: async () => [
-          {
-            projectId: "ai",
-            projectKey: "AI",
-            milestoneId: "m1",
-            milestoneName: "M1",
-            open: 3,
-            requiredOpen: 0,
-            draftedAt: "2026-12-01T00:00:00.000Z",
-            epics: 2,
-            answered: 0,
-          },
-        ],
         breakdowns: async () => [
           {
             projectId: "ai",
@@ -187,9 +153,6 @@ describe("readDigestItems", () => {
       APP,
     );
     expect(items.map((i) => [i.kind, i.link])).toEqual([
-      ["brief", `${APP}/p/medi/brief`],
-      ["plan", `${APP}/p/ai/settings`],
-      ["interview", `${APP}/p/ai/m/m1`],
       ["breakdown", `${APP}/p/ai/t/AI-9`],
       ["merge", `${APP}/p/ai/t/AI-5`],
       ["alert", `${APP}/p/ai/inbox`],
@@ -304,7 +267,7 @@ describe("readDigestItems", () => {
       }),
       APP,
     );
-    expect(items.map((i) => i.kind)).toEqual(["brief", "ticket"]);
+    expect(items.map((i) => i.kind)).toEqual(["ticket"]);
     vi.restoreAllMocks();
   });
 
@@ -315,7 +278,7 @@ describe("readDigestItems", () => {
       }),
       APP,
     );
-    expect(items.map((i) => i.kind)).toEqual(["brief"]);
+    expect(items.map((i) => i.kind)).toEqual([]);
   });
 
   // AI-864: on the report day, each project's weekly Needs-you report, the same counts MCP

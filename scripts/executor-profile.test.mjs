@@ -420,7 +420,7 @@ describe("buildProfile: fetch hosts (AI-412, ADR-0167)", () => {
   it("GivenAnotherStepAndHosts_WhenBuilt_ThenTheHostsAreIgnored", () => {
     const settings = buildProfile({
       profile,
-      step: "ideate",
+      step: "plan-project",
       root: ROOT,
       fetchHosts: "x.example.com",
     });

@@ -40,8 +40,9 @@ export function ReadingLayout({
   children: ReactNode;
 }) {
   const ids = outline.flatMap((g) => g.items.map((i) => i.id));
-  const onScreen = useSectionOnScreen(ids);
+  // Scroll to the named section first, so the highlight's first measure sees where it landed.
   useScrollToNamedSection(ids);
+  const onScreen = useSectionOnScreen(ids);
   return (
     <div className="lg:grid lg:grid-cols-[10.5rem_minmax(0,47.5rem)] lg:gap-8">
       <nav
@@ -135,8 +136,8 @@ function useScrollToNamedSection(ids: readonly string[]) {
 
 /**
  * The section being read, for the outline's highlight: the last one whose top has passed the
- * upper fifth of the view. At the page's end the later sections can't reach that line, so the
- * one the URL names wins while it is on screen.
+ * upper fifth of the view. Near the page's end the later sections can't reach that line, so the
+ * one the URL names wins while it is on screen and the scroll room left can't lift it there.
  */
 function useSectionOnScreen(ids: readonly string[]): string | null {
   const [onScreen, setOnScreen] = useState<string | null>(ids[0] ?? null);
@@ -152,13 +153,20 @@ function useSectionOnScreen(ids: readonly string[]): string | null {
         const top = document.getElementById(id)?.getBoundingClientRect().top;
         if (top !== undefined && top <= line) current = id;
       }
-      const atEnd =
-        window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      // Scroll room left below: a named section still on screen that this room can't lift to the
+      // line is as far up as it goes, so it wins (not only at the exact end: late content below
+      // can add a few pixels of room without moving anything).
+      const room = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
       const named = decodeURIComponent(window.location.hash.slice(1));
       const namedTop = list.includes(named)
         ? document.getElementById(named)?.getBoundingClientRect().top
         : undefined;
-      if (atEnd && namedTop !== undefined && namedTop >= 0 && namedTop < window.innerHeight)
+      if (
+        namedTop !== undefined &&
+        namedTop >= 0 &&
+        namedTop < window.innerHeight &&
+        namedTop - room > line
+      )
         current = named;
       setOnScreen(current);
     };
@@ -168,7 +176,12 @@ function useSectionOnScreen(ids: readonly string[]): string | null {
     update();
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("hashchange", schedule);
+    // Sections that finish rendering after the first pass (markdown, late reads) move the others
+    // without a scroll event; re-measure when the page's size changes, so the highlight follows.
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    resized?.observe(document.body);
     return () => {
+      resized?.disconnect();
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("hashchange", schedule);
       if (frame) window.cancelAnimationFrame(frame);

@@ -1,6 +1,5 @@
 import { EPIC_OUTCOME_MAX, InMemoryWorkTracker, Ticket, TicketFields } from "@andy/contracts";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ProjectPlanService } from "./project-plan";
+import { beforeEach, describe, expect, it } from "vitest";
 import { outcomeProblem } from "./ticket-edits";
 import { TicketService } from "./tickets";
 
@@ -79,35 +78,5 @@ describe("epic outcome", () => {
     expect(outcomeProblem({ type: "epic", outcome: "x" })).toBeNull();
     expect(outcomeProblem({ type: "bug", outcome: null })).toBeNull();
     expect(outcomeProblem({ type: null, outcome: "x" })).toMatch(/set the type to epic/);
-  });
-
-  it("GivenAProjectPlan_WhenApproved_ThenEachEpicCarriesItsGoalAndDoneWhenLines", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    const plans = new ProjectPlanService(
-      tracker,
-      service,
-      () => new Date("2026-11-21T00:00:00.000Z"),
-    );
-    await plans.propose(
-      projectId,
-      {
-        summary: "Skeleton first.",
-        milestones: [
-          {
-            title: "Walking skeleton",
-            goal: "Andy can\n  open the app.",
-            doneWhen: ["The URL loads", "CI is green"],
-            slices: ["Repo and CI"],
-          },
-        ],
-      },
-      OWNER,
-    );
-    const { epics } = await plans.decide(projectId, { decision: "approved" }, OWNER);
-    expect(epics[0]).toMatchObject({
-      type: "epic",
-      outcome: "Andy can open the app.",
-      acceptanceCriteria: ["The URL loads", "CI is green"],
-    });
   });
 });

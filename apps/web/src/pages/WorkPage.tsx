@@ -70,33 +70,38 @@ export function WorkPage() {
 
   return (
     <section>
-      <PageHeader title="Board">
-        <ViewTabs under="board" />
-        {work.data && (
-          <>
-            <WorkViewChips
-              view={view}
-              counts={work.data.counts}
-              needsYou={work.data.needsYou}
-              total={null}
-              views={VIEWS}
-              labels={LABELS}
-              onChange={(next) =>
-                void navigate({ to: pathname, search: { view: next ?? undefined } })
-              }
-            />
-            <span className="text-sm text-muted-foreground">
-              Tasks running now{" "}
-              <span className="tabular-nums text-foreground">{work.data.running}</span>
-            </span>
-          </>
-        )}
-        <Button asChild variant="outline" size="sm" className="h-11 sm:h-8">
-          <Link to={scopePath(projectId ? { kind: "project", projectId } : ALL, "inbox")}>
-            Needs you: open the inbox
-          </Link>
-        </Button>
-      </PageHeader>
+      <PageHeader
+        title="Board"
+        tabs={<ViewTabs under="board" />}
+        actions={
+          <Button asChild variant="outline" size="sm" className="h-11 sm:h-8">
+            <Link to={scopePath(projectId ? { kind: "project", projectId } : ALL, "inbox")}>
+              Needs you: open the inbox
+            </Link>
+          </Button>
+        }
+        toolbar={
+          work.data && (
+            <>
+              <WorkViewChips
+                view={view}
+                counts={work.data.counts}
+                needsYou={work.data.needsYou}
+                total={null}
+                views={VIEWS}
+                labels={LABELS}
+                onChange={(next) =>
+                  void navigate({ to: pathname, search: { view: next ?? undefined } })
+                }
+              />
+              <span className="text-sm text-muted-foreground">
+                Tasks running now{" "}
+                <span className="tabular-nums text-foreground">{work.data.running}</span>
+              </span>
+            </>
+          )
+        }
+      />
       <div className="space-y-4">
         {work.isPending && <ListSkeleton />}
         {showsError(work) && (

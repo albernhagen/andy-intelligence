@@ -25,6 +25,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
+import { recomputeEpicStage } from "./epic-state";
 import { DomainError } from "./errors";
 import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
 import { requireCan } from "./permissions";
@@ -65,6 +66,24 @@ export { DomainError } from "./errors";
 /** ADR-0131: a milestone is attached only through `MilestoneService` (owner, logged). */
 /** ADR-0239: `verification` is written only by a verify verdict's move (`MoveOptions`). */
 export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId" | "verification">;
+
+/** Most tickets one Up next batch moves (AI-999): a cap on the reads and writes it fans out to. */
+export const MAX_UP_NEXT_BATCH = 50;
+
+/** Why a ticket in an Up next batch didn't move. */
+export type UpNextSkipReason = "not_found" | "not_in_backlog" | "already_up_next" | "changed";
+
+export interface UpNextSkip {
+  ticketId: string;
+  key: string | null;
+  reason: UpNextSkipReason;
+}
+
+export interface UpNextBatchResult {
+  /** Entered Up next, in the order given. */
+  moved: Ticket[];
+  skipped: UpNextSkip[];
+}
 
 /** One ticket at a glance: where it is, what blocks Ready, and what happened lately. */
 export interface TicketStatus {
@@ -257,13 +276,82 @@ export class TicketService {
         actor,
       );
     }
+    const entered = await this.enterUpNext(
+      ticket,
+      rank ?? (await this.endOfUpNext(projectId)),
+      actor,
+    );
+    await this.dispatchNext?.(projectId);
+    return entered;
+  }
+
+  /**
+   * Moves several Ideas to Up next in one go (AI-999), in the order given, after the ones
+   * already there. Each one is checked and written as `setUpNext` would; one that can't move is
+   * skipped with its reason and the rest still move. The build queue wakes once, at the end.
+   */
+  async setUpNextMany(
+    projectId: string,
+    ticketIds: readonly string[],
+    actor: EventActor,
+  ): Promise<UpNextBatchResult> {
+    requireCan(actor, "set_up_next", projectId);
+    const ids = [...new Set(ticketIds)];
+    if (ids.length === 0) throw new DomainError("invalid_transition", "Pick at least one ticket");
+    if (ids.length > MAX_UP_NEXT_BATCH) {
+      throw new DomainError(
+        "invalid_transition",
+        `At most ${MAX_UP_NEXT_BATCH} tickets at once; ${ids.length} were picked`,
+      );
+    }
+    const backlog = await this.tracker.listTickets(projectId, { stage: "backlog" });
+    const byId = new Map(backlog.map((t) => [t.id, t]));
+    let last =
+      backlog
+        .flatMap((t) => t.upNextRank ?? [])
+        .sort(compareRanks)
+        .at(-1) ?? null;
+    const moved: Ticket[] = [];
+    const skipped: UpNextSkip[] = [];
+    for (const id of ids) {
+      const ticket = byId.get(id) ?? (await this.tracker.getTicket(projectId, id));
+      if (!ticket) {
+        skipped.push({ ticketId: id, key: null, reason: "not_found" });
+        continue;
+      }
+      if (ticket.stage !== "backlog") {
+        skipped.push({ ticketId: id, key: ticket.key, reason: "not_in_backlog" });
+        continue;
+      }
+      if (ticket.upNextRank !== null) {
+        skipped.push({ ticketId: id, key: ticket.key, reason: "already_up_next" });
+        continue;
+      }
+      const rank = rankBetween(last, null);
+      try {
+        moved.push(await this.enterUpNext(ticket, rank, actor));
+        last = rank;
+      } catch (err) {
+        if (!(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
+        // Changed since the read (ifUpdatedAt): skip it, the others still move.
+        skipped.push({ ticketId: id, key: ticket.key, reason: "changed" });
+      }
+    }
+    if (moved.length > 0) await this.dispatchNext?.(projectId);
+    log("INFO", "up next batch", { projectId, moved: moved.length, skipped: skipped.length });
+    return { moved, skipped };
+  }
+
+  /** Puts an Ideas ticket into Up next at `rank`; the caller wakes the queue. */
+  private async enterUpNext(ticket: Ticket, rank: string, actor: EventActor): Promise<Ticket> {
+    const { projectId, id: ticketId } = ticket;
     const open = await this.openQuestionCount(ticketId);
-    const entered = await this.tracker.updateTicket(
+    return this.tracker.updateTicket(
       projectId,
       ticketId,
       {
         fields: {
-          upNextRank: rank ?? (await this.endOfUpNext(projectId)),
+          upNextRank: rank,
           upNextAt: this.now().toISOString(),
           sentBackReason: null,
           // Pulling it forward is Andy's decision, so an old flag doesn't hold it back.
@@ -273,8 +361,6 @@ export class TicketService {
       },
       actor,
     );
-    await this.dispatchNext?.(projectId);
-    return entered;
   }
 
   private async endOfUpNext(projectId: string): Promise<string> {
@@ -816,6 +902,20 @@ export class TicketService {
       { fields: { archived }, ifUpdatedAt: ticket.updatedAt },
       actor,
     );
+  }
+
+  /**
+   * An `epic_sync` flag's button (AI-865): the epic's stage recomputed from its tickets, with the
+   * sync's retries, and the flag cleared. Throws when the sync still fails; the flag stays.
+   */
+  async recomputeEpicStage(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<Ticket> {
+    requireCan(actor, "recompute_epic_stage", projectId);
+    await this.require(projectId, ticketId);
+    return recomputeEpicStage(this.tracker, projectId, ticketId, actor);
   }
 
   /**

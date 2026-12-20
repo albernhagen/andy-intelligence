@@ -1,5 +1,4 @@
 import {
-  AUTOPILOT_LOG_MAX,
   AutopilotAction,
   NeedsYouReason,
   compareRanks,
@@ -17,9 +16,15 @@ import {
 } from "@andy/contracts";
 import {
   AUTOPILOT_LIMITS,
+  actionComment,
+  actedSince,
   actionsInLastDay,
+  askedContext,
+  askedField,
   undoneSubjects,
   type AutopilotContext,
+  type DoAllOutcome,
+  withAction,
 } from "./autopilot";
 import { isHaltingTicket } from "./critical-blockers";
 import { checkDor, heldGaps } from "./dor";
@@ -166,8 +171,71 @@ export function routineContext(state: AutopilotLogState | null, now: Date): Rout
   };
 }
 
+/**
+ * The rule for a routine flag when Andy asks with Do all (AI-925): his click is the switch and
+ * Autopilot's daily cap isn't his, but every other check holds (the hour after a refused start,
+ * once a day, held questions, once per ticket). Null: not one.
+ */
+export function routineAskedChoice(
+  ticket: RoutineTicket,
+  state: AutopilotLogState | null,
+  now: Date,
+): RoutineChoice | null {
+  const flag = routineFlag(ticket);
+  if (!flag) return null;
+  const current = state ?? { actions: [] };
+  if (actedSince(current, ticket.id, Date.parse(flag.reason.at), true)) {
+    return { act: false, why: "acted_already" };
+  }
+  return routineChoice(ticket, { ...routineContext(current, now), ...askedContext() });
+}
+
 function log(severity: "INFO" | "ERROR", message: string, fields: Record<string, unknown>) {
   console.log(JSON.stringify({ severity, message, component: "autopilot-routine", ...fields }));
+}
+
+/** The log entry Autopilot keeps for settling a routine flag, with what Undo puts back. */
+function routineAction(o: {
+  id: string;
+  projectId: string;
+  ticket: Ticket;
+  choice: { kind: AutopilotAction["kind"]; reason: string };
+  at: Date;
+  asked: EventActor | null;
+  stage: "backlog" | "ready";
+  flag: NonNullable<ReturnType<typeof routineFlag>>;
+}): AutopilotAction {
+  const { id, projectId, ticket, choice, at, asked, stage, flag } = o;
+  return AutopilotAction.parse({
+    id,
+    projectId,
+    kind: choice.kind,
+    subject: {
+      type: "ticket",
+      id: ticket.id,
+      title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
+    },
+    reason: choice.reason,
+    at: at.toISOString(),
+    pullRequest: null,
+    undoneAt: null,
+    undoneBy: null,
+    ...askedField(asked),
+    restore: {
+      stage,
+      needsYouReason: flag.reason,
+      sentBackReason: ticket.sentBackReason,
+      ...(choice.kind === "refine_again"
+        ? {
+            fields: {
+              acceptanceCriteria: ticket.acceptanceCriteria,
+              size: ticket.size,
+              sizeReason: ticket.sizeReason,
+            },
+          }
+        : {}),
+    },
+  });
 }
 
 export class AutopilotRoutine {
@@ -201,8 +269,8 @@ export class AutopilotRoutine {
       const taken: AutopilotAction[] = [];
       for (const ticket of flagged) {
         if (taken.length >= budget) break;
-        const action = await this.actOn(projectId, ticket);
-        if (action) taken.push(action);
+        const result = await this.actOn(projectId, ticket, null);
+        if (result.outcome === "done") taken.push(result.action);
       }
       return taken;
     } catch (err) {
@@ -211,56 +279,53 @@ export class AutopilotRoutine {
     }
   }
 
-  private async actOn(projectId: string, ticket: Ticket): Promise<AutopilotAction | null> {
+  /**
+   * Andy's Do all on one routine flag (AI-925): settled by the same rule, as Autopilot, logged as
+   * asked by him with its Undo. Never throws.
+   */
+  async actNow(projectId: string, ticketId: string, asked: EventActor): Promise<DoAllOutcome> {
+    try {
+      const ticket = await this.tracker.getTicket(projectId, ticketId);
+      if (!ticket) return { outcome: "failed", error: `ticket ${ticketId} not found` };
+      return await this.actOn(projectId, ticket, asked);
+    } catch (err) {
+      return { outcome: "failed", error: String(err) };
+    }
+  }
+
+  private async actOn(
+    projectId: string,
+    ticket: Ticket,
+    asked: EventActor | null,
+  ): Promise<DoAllOutcome> {
     const flag = routineFlag(ticket);
     const stage = ticket.stage === "backlog" || ticket.stage === "ready" ? ticket.stage : null;
-    if (!flag || !stage) return null;
+    if (!flag || !stage) return { outcome: "skipped", why: "acted_already" };
     const flaggedAt = Date.parse(flag.reason.at);
     const at = this.now();
     const id = this.newId();
     // Choose and take the slot in one atomic step, from the log as stored now.
-    const reserved = await this.store.update(projectId, (state) => {
-      const current = state ?? { actions: [] };
-      // Once per flag: a concurrent pass that already acted on it leaves it alone.
-      if (current.actions.some((a) => a.subject.id === ticket.id && Date.parse(a.at) >= flaggedAt))
-        return { state: current, result: null };
-      const choice = routineChoice(ticket, routineContext(current, at));
-      if (!choice?.act) return { state: current, result: null };
-      const action = AutopilotAction.parse({
-        id,
-        projectId,
-        kind: choice.kind,
-        subject: {
-          type: "ticket",
-          id: ticket.id,
-          title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
-        },
-        reason: choice.reason,
-        at: at.toISOString(),
-        pullRequest: null,
-        undoneAt: null,
-        undoneBy: null,
-        restore: {
-          stage,
-          needsYouReason: flag.reason,
-          sentBackReason: ticket.sentBackReason,
-          ...(choice.kind === "refine_again"
-            ? {
-                fields: {
-                  acceptanceCriteria: ticket.acceptanceCriteria,
-                  size: ticket.size,
-                  sizeReason: ticket.sizeReason,
-                },
-              }
-            : {}),
-        },
-      });
-      return {
-        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
-        result: action,
-      };
-    });
-    if (!reserved) return null;
+    const reserved = await this.store.update<AutopilotAction | AutopilotAskReason>(
+      projectId,
+      (state) => {
+        const current = state ?? { actions: [] };
+        // Once per flag: a concurrent pass that already acted on it leaves it alone.
+        if (actedSince(current, ticket.id, flaggedAt, asked !== null)) {
+          return { state: current, result: "acted_already" };
+        }
+        const choice = asked
+          ? routineAskedChoice(ticket, current, at)
+          : routineChoice(ticket, routineContext(current, at));
+        if (!choice) return { state: current, result: "acted_already" };
+        if (!choice.act) return { state: current, result: choice.why };
+        const action = routineAction({ id, projectId, ticket, choice, at, asked, stage, flag });
+        return {
+          state: { actions: withAction(current.actions, action) },
+          result: action,
+        };
+      },
+    );
+    if (typeof reserved === "string") return { outcome: "skipped", why: reserved };
     let runId: string;
     try {
       runId = await this.perform(projectId, ticket, flag.step, reserved);
@@ -269,7 +334,7 @@ export class AutopilotRoutine {
       // cap and the once-a-day retry instead of repeating on every pass (R-AI-924).
       if (err instanceof DomainError && err.code === "dispatch_failed") {
         await this.keepRefused(projectId, ticket, reserved, err.message);
-        return null;
+        return { outcome: "failed", error: err.message };
       }
       // Not done (a cap refused the start, the ticket changed meanwhile): give the slot back; the
       // ticket still waits in Needs-you as before.
@@ -283,7 +348,7 @@ export class AutopilotRoutine {
         kind: reserved.kind,
         error: String(err),
       });
-      return null;
+      return { outcome: "failed", error: err instanceof Error ? err.message : String(err) };
     }
     const done = { ...reserved, runId };
     const failed = (what: string) => (err: unknown) =>
@@ -299,20 +364,16 @@ export class AutopilotRoutine {
       }))
       .catch(failed("task logged"));
     await this.tracker
-      .addComment(
-        projectId,
-        ticket.id,
-        `Autopilot: ${done.reason} Undo it in Settings → Automation.`,
-        AUTOPILOT_ACTOR,
-      )
+      .addComment(projectId, ticket.id, actionComment(done), AUTOPILOT_ACTOR)
       .catch(failed("comment"));
     log("INFO", "autopilot settled a routine flag", {
       projectId,
       ticket: ticket.key,
       kind: done.kind,
       runId,
+      askedBy: asked,
     });
-    return done;
+    return { outcome: "done", action: done };
   }
 
   /**
@@ -463,7 +524,7 @@ export class AutopilotRoutine {
     }
     if (running) await this.runs.cancelForTicket(projectId, ticket.id);
     const restore = action.restore;
-    if (restore && ticket.stage !== restore.stage) {
+    if (restore?.stage && ticket.stage !== restore.stage) {
       await this.tickets.move(projectId, ticket.id, restore.stage, actor, {
         force: true,
         reason: "Undo of an Autopilot action",

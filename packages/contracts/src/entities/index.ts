@@ -20,7 +20,6 @@ import { projectDispatchFields } from "./dispatch-caps";
 import { projectCheckCommandFields } from "./check-commands";
 import { projectAutoPlanFields } from "./auto-plan";
 import { projectNotifyFields } from "./notify-email";
-import { projectPlanFields } from "./project-plan";
 import { projectOnboardingFields } from "./onboarding";
 import { configChangeProposalFields } from "./config-proposals";
 import { RunCostFields } from "./cost";
@@ -32,13 +31,10 @@ import { runLocalFields } from "./runner";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
-import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
-import { projectBriefChatFields } from "./brief-chat";
+import { runFetchHostFields } from "./fetch-host";
 import { projectSectionFields } from "./sections";
+import { projectSectionChatFields } from "./section-chat";
 import { projectPlanChangeFields } from "./plan-change";
-import { projectPlanChatFields } from "./plan-chat";
-import { projectIdeateChatFields } from "./ideate-chat";
-import { projectMilestoneInterviewFields } from "./milestone-interview";
 import { projectRefineChatFields } from "./refine-chat";
 import { GapConfidence, GapCost } from "./gap";
 import { runRouteFields } from "./routing";
@@ -153,18 +149,14 @@ export const Project = z.object({
   mergeMode: MergeMode.nullable().default(null),
   ...projectDispatchFields,
   ...projectNotifyFields,
-  ...projectPlanFields,
-  ...projectBriefDraftFields,
-  ...projectBriefChatFields,
-  ...projectPlanChatFields,
-  ...projectIdeateChatFields,
-  ...projectMilestoneInterviewFields,
   ...projectRefineChatFields,
   ...projectOnboardingFields,
   /** When each product and architecture section was last confirmed (AI-738, ADR-0272). */
   ...projectSectionFields,
   /** The plan change drafted from pending section edits (AI-774, ADR-0311). */
   ...projectPlanChangeFields,
+  /** Ask for changes: the conversation and its proposed edits (AI-742, ADR-0318). */
+  ...projectSectionChatFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
   // `executor` (ADR-0089, removed by AI-767): stored projects may still carry it; reads drop it.
@@ -354,6 +346,8 @@ export const NeedsYouCause = z.enum([
   "pr_unowned",
   /** A bot's red PR filed this fix and its task couldn't start (cap, builds off) (AI-730). */
   "bot_pr_fix",
+  /** Tickets block each other in a `blockedBy` cycle, so none of them can start (AI-848). */
+  "blocker_cycle",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
@@ -978,6 +972,10 @@ export const Run = z.object({
   outsideDocs: z.array(z.string().max(300)).max(50).default([]),
   /** When the gate flagged the ticket for a protected path or missing output; flags once. */
   gateFlaggedAt: Timestamp.nullable().default(null),
+  /** AI-854: the last touches check of the PR's changed files; null before the first one. */
+  touchesCheck: z.enum(["ok", "outside", "unavailable"]).nullable().default(null),
+  /** Changed paths outside the run's touches, capped. Never holds the merge. */
+  touchesOutside: z.array(z.string().max(300)).max(50).default([]),
   /** The head commit of the last merge attempt, set before the call: one attempt per head. */
   mergeAttemptedSha: z.string().max(64).nullable().default(null),
   /** Why the merge call failed. */

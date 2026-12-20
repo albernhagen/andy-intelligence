@@ -49,6 +49,20 @@ export class FirestoreTicketCostStore implements TicketCostStore {
     return snap.docs.map((d) => d.data());
   }
 
+  async listUpdatedSince(
+    projectId: string,
+    since: string,
+    limit: number,
+  ): Promise<{ costs: StoredTicketCost[]; complete: boolean }> {
+    // AI-957: one range on the automatic single-field index (no composite index); the project
+    // is filtered here. Only records changed since the caller's last read match: a few.
+    const snap = await this.costs().where("updatedAt", ">=", since).limit(limit).get();
+    return {
+      costs: snap.docs.map((d) => d.data()).filter((c) => c.projectId === projectId),
+      complete: snap.size < limit,
+    };
+  }
+
   async getBuild(projectId: string): Promise<TicketCostBuild | null> {
     return (await this.build(projectId).get()).data() ?? null;
   }

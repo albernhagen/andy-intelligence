@@ -20,28 +20,23 @@ export default [
     layers: [
       {
         files: ["packages/contracts/**"],
-        forbid: OWN("domain", "store", "github", "api", "web", "local-runner"),
+        forbid: OWN("domain", "store", "github", "api", "web"),
         message: "contracts is the bottom layer: no other @andy package.",
       },
       {
         files: ["packages/domain/**", "packages/store/**", "packages/github/**"],
-        forbid: OWN("domain", "store", "github", "api", "web", "local-runner"),
+        forbid: OWN("domain", "store", "github", "api", "web"),
         message: "domain and the adapters depend on @andy/contracts only (ports, ADR-0032).",
       },
       {
-        files: ["apps/local-runner/**"],
-        forbid: OWN("domain", "store", "github", "api", "web"),
-        message: "local-runner depends on @andy/contracts only.",
-      },
-      {
         files: ["apps/api/**"],
-        forbid: OWN("web", "local-runner"),
+        forbid: OWN("web"),
         message: "apps don't import each other.",
       },
       {
         files: ["apps/web/src/**"],
         ignores: ["apps/web/src/test/**"],
-        forbid: OWN("store", "github", "api", "local-runner"),
+        forbid: OWN("store", "github", "api"),
         message: "web talks to the API over HTTP; only its test harness may build the app.",
       },
     ],

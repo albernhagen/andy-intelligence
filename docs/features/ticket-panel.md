@@ -5,4 +5,4 @@ A ticket slides in over the board, led by the decision (AI-336; direction A, AI-
 
 **How to use:** click a card on the board, or open `/p/<project>/t/<KEY>`; MCP `move_ticket`, `set_worker`, `set_executor` and `edit_ticket` do the same
 
-**Closing:** Close, `Esc`, or a click outside the panel on empty space (AI-474). A click on another card, a link or a button outside opens that instead; while a menu or dialog is open, the click only closes that.
+**Closing:** Close, `Esc`, or a click outside the panel on empty space (AI-474). A click on another card, a link or a button outside opens that instead; while a menu or dialog is open, the click only closes that. **The board keeps its place** (AI-998): opening a ticket, switching to another, and closing leave the board's scroll where it was (router scroll restoration keys the board and its panels as one page, `apps/web/src/lib/board-scroll.ts`). A ticket opened from List, Plan or In flight closes back to that view at its scroll.

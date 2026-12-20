@@ -136,7 +136,7 @@ describe("fix run flow", () => {
     });
 
     /** CI fails on `head` (check run `id`); the reviews pass. Delivers the `ci` result. */
-    const ciFails = (head: string, id: number) => {
+    const ciFails = (head: string, id: number, prs: { number: number }[] = [{ number: 40 }]) => {
       const pr = t.host.pullRequests.get(40)!;
       pr.pullRequest.headSha = head;
       pr.checks = {
@@ -159,7 +159,7 @@ describe("fix run flow", () => {
           conclusion: "failure",
           head_sha: head,
           html_url: `https://github.com/${REPO}/runs/${id}`,
-          pull_requests: [{ number: 40 }],
+          pull_requests: prs,
         },
       });
     };
@@ -232,5 +232,18 @@ describe("fix run flow", () => {
     await w.ciFails(sha("c"), 13);
     expect(await w.fixes()).toHaveLength(2);
     expect((await w.read()).needsAttention).toBe(true);
+  });
+
+  it("GivenARedAgentPrWhoseCheckDeliveryNamedNoPr_WhenAnyDeliveryArrives_ThenTheHourlyFixSweepStartsItsFix", async () => {
+    const w = await world();
+    // AI-974 (MEDI-16): the deciding delivery reaches nothing, as when it is missed or dropped.
+    expect((await w.ciFails(sha("a"), 11, [])).status).toBe(200);
+    const [fix, ...more] = await w.fixes();
+    expect(more).toEqual([]);
+    expect(fix).toMatchObject({ step: "fix", fixRun: { number: 40, headSha: sha("a") } });
+
+    // Within the hour, later deliveries don't sweep again, and the head already has its fix.
+    await w.ciFails(sha("a"), 11, []);
+    expect(await w.fixes()).toHaveLength(1);
   });
 });

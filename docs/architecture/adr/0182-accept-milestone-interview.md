@@ -1,6 +1,6 @@
 ---
 title: Andy accepts a milestone interview once; its epics and stories are created resumably, and the spec is stored on the milestone
-status: accepted
+status: superseded by 0338 (milestone interview removed, AI-959); was accepted
 date: 2026-12-01
 amends: 0181 (the draft can now create tickets, by Andy's accept only)
 ---

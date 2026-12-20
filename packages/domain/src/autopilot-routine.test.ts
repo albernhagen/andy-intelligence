@@ -331,6 +331,78 @@ describe("AutopilotRoutine", () => {
     });
   });
 
+  describe("Do all (AI-925)", () => {
+    beforeEach(() =>
+      setUp(
+        {
+          needsAttention: true,
+          needsYouReason: systemReasonOf("start_failed", LIMIT_NOTE, FLAGGED_AT),
+        },
+        "ready",
+      ),
+    );
+
+    it("GivenAutopilotIsOff_WhenAndyAsks_ThenItStartsAgainLoggedAsHisWithUndo", async () => {
+      await tracker.updateProject("ai", { autopilot: false });
+      const result = await routine.actNow("ai", ticket.id, OWNER);
+      expect(result).toMatchObject({
+        outcome: "done",
+        action: { kind: "retry_start", askedBy: OWNER, runId: "run2" },
+      });
+      const view = await autopilot.view("ai");
+      // His click isn't Autopilot's: its daily cap is untouched.
+      expect(view.lastDay).toBe(0);
+      expect(view.actions[0]?.askedBy).toBe(OWNER);
+      if (result.outcome !== "done") throw new Error("not done");
+      await autopilot.undo("ai", result.action.id, OWNER);
+      expect(runs.cancelForTicket).toHaveBeenCalled();
+      expect((await current()).needsAttention).toBe(true);
+    });
+
+    it("GivenTheDailyCapIsUsed_WhenAndyAsks_ThenItStillActs", async () => {
+      await store.update("ai", () => ({
+        state: {
+          actions: Array.from({ length: AUTOPILOT_LIMITS.perDay }, (_, i) => ({
+            id: `a${i}`,
+            projectId: "ai",
+            kind: "move_to_done" as const,
+            subject: { type: "ticket" as const, id: `other${i}`, title: "AI-9: Other" },
+            reason: "Moved.",
+            at: NOW.toISOString(),
+            pullRequest: null,
+            undoneAt: null,
+            undoneBy: null,
+          })),
+        },
+        result: null,
+      }));
+      expect((await routine.actNow("ai", ticket.id, OWNER)).outcome).toBe("done");
+    });
+
+    it("GivenAutopilotAlreadyRetriedThisFlag_WhenAndyAsks_ThenItIsSkippedAsActedAlready", async () => {
+      await routine.pass("ai", 5);
+      await setUp(
+        {
+          needsAttention: true,
+          needsYouReason: systemReasonOf("start_failed", LIMIT_NOTE, FLAGGED_AT),
+        },
+        null,
+      );
+      expect(await routine.actNow("ai", ticket.id, OWNER)).toEqual({
+        outcome: "skipped",
+        why: "acted_already",
+      });
+    });
+
+    it("GivenGitHubRefusesTheStart_WhenAndyAsks_ThenTheRowFailsWithTheError", async () => {
+      runs.start.mockRejectedValueOnce(new DomainError("dispatch_failed", "limit again"));
+      expect(await routine.actNow("ai", ticket.id, OWNER)).toEqual({
+        outcome: "failed",
+        error: "limit again",
+      });
+    });
+  });
+
   describe("a not-ready ticket in Up next", () => {
     beforeEach(() =>
       setUp(

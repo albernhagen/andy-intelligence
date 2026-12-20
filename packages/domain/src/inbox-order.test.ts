@@ -113,6 +113,17 @@ describe("needs you", () => {
   });
 });
 
+describe("section proposals (AI-778)", () => {
+  it("GivenOneRowPerProject_WhenCounted_ThenEachCountsOnceUnderDecide", () => {
+    const counts = waitingCounts(
+      { questions: [], tickets: [] },
+      { sectionProposals: [{ projectId: "ai" }, { projectId: "ops" }] },
+    );
+    expect(counts).toMatchObject({ total: 2, sectionProposals: 2 });
+    expect(counts.byProjectGroup.get("ai")?.decide).toBe(1);
+  });
+});
+
 const full = (id: string, fields: Partial<Ticket>) =>
   ({
     id,
