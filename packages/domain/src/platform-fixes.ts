@@ -44,6 +44,8 @@ import type { TicketService } from "./tickets";
  * check). A platform failure still flagged (past the cap, a fix ticket's own, a local task's)
  * gets Andy's "Have the platform fix it" (`requested`): his start files or reuses the fix with
  * no daily cap (ADR-0191: his own spend) and starts its build.
+ *
+ * AI-870: a plan task's platform failure files and waits the same way, and starts again on Done.
  */
 export interface PlatformFixer {
   /**
@@ -98,10 +100,16 @@ export function stepWords(step: Run["step"]): string {
 }
 
 /** A ticket's task steps whose platform failure files a fix on its own (AI-952). */
-export const AUTO_FIX_STEPS: ReadonlySet<Run["step"]> = new Set(["refine", "build", "sync", "fix"]);
+export const AUTO_FIX_STEPS: ReadonlySet<Run["step"]> = new Set([
+  "plan",
+  "refine",
+  "build",
+  "sync",
+  "fix",
+]);
 
 /** Steps that start again on their own ticket when their fix is Done (AI-952). */
-const RESTARTABLE = new Set<Run["step"]>(["refine", "build"]);
+const RESTARTABLE = new Set<Run["step"]>(["plan", "refine", "build"]);
 
 const signatureLine = (signature: string) => `Platform signature: ${signature}`;
 const projectLine = (projectId: string) => `Failed in project: ${projectId}`;

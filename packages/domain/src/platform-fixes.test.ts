@@ -524,6 +524,47 @@ describe("PlatformFixes", () => {
       expect(start).toHaveBeenCalledWith(medi, failed.id, "refine");
     });
 
+    it("GivenAPlanThePlatformFailed_WhenFailedAndItsFixIsDone_ThenOneFixIsFiledAndThePlanStartsAgain", async () => {
+      const backlog = await tracker.updateTicket(
+        medi,
+        failed.id,
+        { fields: {}, stage: { to: "backlog", forced: true, reason: null } },
+        "system",
+      );
+      const key = await fixes.failed(failedRun(medi, backlog.id, { step: "plan" }));
+      expect(key).toBe((await fixTickets())[0]!.key);
+      expect((await tracker.getTicket(medi, failed.id))!.blockedBy).toContain(key);
+      history = [failedRun(medi, failed.id, { step: "plan" })];
+      start.mockClear();
+      const fix = (await fixTickets())[0]!;
+      await fixes.closed(
+        await tracker.updateTicket(
+          ai,
+          fix.id,
+          { fields: {}, stage: { to: "done", forced: true, reason: null } },
+          "system",
+        ),
+      );
+      expect(start).toHaveBeenCalledWith(medi, failed.id, "plan");
+    });
+
+    it("GivenAPlanThePlatformFailedPastTheCap_WhenFailed_ThenNothingIsFiledAndTheCapIsNamed", async () => {
+      for (let i = 0; i < PLATFORM_FIX_DAILY_CAP; i++) {
+        await tracker.createTicket(
+          ai,
+          platformFixTicket(failed, medi, {
+            failure: { cause: "sandbox_blocked", evidence: `h${i}`, platform: true },
+            links: {},
+          }),
+          "system",
+        );
+      }
+      const key = await fixes.failed(failedRun(medi, failed.id, { step: "plan" }));
+      expect(key).toBeNull();
+      const comments = await tracker.listEvents(medi, failed.id);
+      expect(comments.some((c) => c.kind === "comment" && c.body?.includes("cap of 3"))).toBe(true);
+    });
+
     it("GivenAFlaggedPlatformFailurePastTheCap_WhenAndyAsks_ThenAFixIsFiledAndStarted", async () => {
       for (let i = 0; i < PLATFORM_FIX_DAILY_CAP; i++) {
         await tracker.createTicket(
