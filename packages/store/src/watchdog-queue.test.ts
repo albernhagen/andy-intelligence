@@ -130,6 +130,23 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
+  it("GivenAQueuedBreakdownApproval_WhenScheduled_ThenANamedTaskPostsToTheEpicsApproveFinish", async () => {
+    const client = new FakeCloudTasks();
+    await make(client).scheduleCheck({
+      kind: "breakdown_approve",
+      projectId: "ai",
+      epicId: "e1",
+      at: "2026-12-20T10:00:00.000Z",
+    });
+    const seconds = Date.parse("2026-12-20T10:00:00.000Z") / 1000;
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [
+        `${QUEUE}/tasks/breakdown-approve-e1-${seconds}`,
+        `${PUBLIC_URL}/projects/ai/epics/e1/approve-finish`,
+      ],
+    ]);
+  });
+
   it("GivenCloudTasksFails_WhenScheduled_ThenTheErrorSurfaces", async () => {
     const queue = make({
       createTask: async () => {
