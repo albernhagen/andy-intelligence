@@ -6,6 +6,9 @@ import {
   CatchUpId,
   CheckCommands,
   checkCommandsOf,
+  E2E_COMMAND_MISSING,
+  E2eCommand,
+  e2eCommandWarning,
   DEFAULT_CHECK_COMMANDS,
   DeployKind,
   EnvironmentPolicy,
@@ -293,6 +296,14 @@ export const SETTINGS = {
     ),
     "The commands build, fix and update-from-main tasks run as the project's checks.",
     (p) => ({ checksRun: checkCommandsOf(p) }),
+  ),
+  e2eCommand: field(
+    "e2eCommand",
+    E2eCommand.describe(
+      `One command of up to ${CHECK_COMMAND_LIMITS.chars} characters (no ; | & $ quotes, brackets or redirects). "": none set; the project shows "${E2E_COMMAND_MISSING}".`,
+    ),
+    "The end-to-end test command the integrator runs.",
+    (p) => ({ warning: e2eCommandWarning(p) }),
   ),
   systemReviews: def({
     scope: "project",
