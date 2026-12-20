@@ -1,4 +1,4 @@
-import type { EventActor, Ticket, TicketChange, WorkTracker } from "@andy/contracts";
+import type { EventActor, Project, Ticket, TicketChange, WorkTracker } from "@andy/contracts";
 import { Stage as StageSchema, type Stage } from "@andy/contracts";
 import { DomainError } from "./errors";
 import { flagForAndy } from "./needs-you-reason";
@@ -77,10 +77,24 @@ const log = (severity: "INFO" | "ERROR", message: string, fields: object = {}) =
   console.log(JSON.stringify({ severity, message, component: "epic-state", ...fields }));
 
 /**
+ * Whether the integrator runs for this project's epics (AI-857): an e2e command, builds on and a
+ * repo. Then an epic whose tickets have all merged waits in Ready for review ("Waiting for your
+ * check") until its e2e run passes or Andy closes it (AI-858, ADR-0357).
+ */
+export const e2eGateOn = (p: Pick<Project, "e2eCommand" | "buildEnabled" | "repos">) =>
+  p.e2eCommand !== "" && p.buildEnabled && p.repos.length > 0;
+
+async function holdsForE2e(tracker: WorkTracker, projectId: string): Promise<boolean> {
+  const project = await tracker.getProject(projectId);
+  return project !== null && e2eGateOn(project);
+}
+
+/**
  * Sets one epic's stage to what its children give it, as `system`. Returns the epic after the
  * write, or null when nothing was written (not an epic, Cancelled, already in step). Leaving Done
  * unarchives it, as `TicketService.move` does. Reads (ADR-0028): the epic, and its children's
- * counts per stage by aggregation, the same however many children it has.
+ * counts per stage by aggregation, the same however many children it has; the project only when
+ * the epic would reach Done (the e2e hold, AI-858).
  */
 export async function syncEpicStage(
   tracker: WorkTracker,
@@ -90,7 +104,10 @@ export async function syncEpicStage(
   const epic = await tracker.getTicket(projectId, epicId);
   if (!epic || epic.type !== "epic" || epic.stage === "cancelled") return null;
   const counts = await tracker.countChildrenByStage(projectId, epic.id);
-  const to = epicStage(epic, counts);
+  let to = epicStage(epic, counts);
+  // AI-858 (ADR-0357): with an integrator to run, Done waits for its passing e2e run.
+  const held = to === "done" && epic.stage !== "done" && (await holdsForE2e(tracker, projectId));
+  if (held) to = "ready_for_review";
   if (to === epic.stage) return null;
   const leavesDone = epic.archived && to !== "done";
   const updated = await tracker.updateTicket(
@@ -98,7 +115,11 @@ export async function syncEpicStage(
     epic.id,
     {
       fields: leavesDone ? { archived: false } : {},
-      stage: { to, forced: false, reason: epicStageReason(counts) },
+      stage: {
+        to,
+        forced: false,
+        reason: `${epicStageReason(counts)}${held ? "; waits for a passing e2e run" : ""}`,
+      },
       ifUpdatedAt: epic.updatedAt,
     },
     "system",

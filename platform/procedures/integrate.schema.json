@@ -28,6 +28,40 @@
       "maxLength": 4000,
       "description": "The last lines of the command's output that show the result, secrets redacted."
     },
+    "failures": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "fail only: the failing tests grouped by cause, one entry per distinct cause; two tests that fail for the same reason are one entry naming both. Each entry opens one bug ticket in the epic. Empty for pass and not_run.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The shared cause in plain words, as the output shows it."
+          },
+          "tests": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "The failing tests' names, as the output prints them."
+          },
+          "logs": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "The output lines that show this group's failure, secrets redacted."
+          }
+        },
+        "required": ["cause", "tests", "logs"]
+      }
+    },
     "blockers": {
       "type": "array",
       "maxItems": 5,
@@ -58,5 +92,5 @@
       }
     }
   },
-  "required": ["summary", "verdict", "command", "commit", "output", "blockers"]
+  "required": ["summary", "verdict", "command", "commit", "output", "failures", "blockers"]
 }

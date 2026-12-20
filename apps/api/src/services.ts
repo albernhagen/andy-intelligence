@@ -749,6 +749,8 @@ export function createServices(raw: AppDeps): Services {
         );
       }
     },
+    // AI-858: an epic whose last e2e run failed doesn't close.
+    deps.runs,
   ));
   // AI-654 (ADR-0237): a build the platform failed files a fix ticket in the platform's project
   // and waits on it; the fix reaching Done restarts the builds waiting on it. Every project.

@@ -33,11 +33,12 @@ export function MoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactN
 
 /**
  * An epic has no moves (ADR-0164): its stage follows its tickets. The one decision left is
- * closing an epic that waits for Andy's check (`needsCheck`, all its tickets Done).
+ * closing an epic that waits for Andy's check (all its tickets Done, and `needsCheck` on or its
+ * e2e run not passed yet: AI-858). The server refuses it while its last e2e run failed.
  */
 function EpicMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNode }) {
   const move = useMoveTicket({ projectId: ticket.projectId, ticketId: ticket.id });
-  const waiting = ticket.needsCheck && ticket.stage === "ready_for_review";
+  const waiting = ticket.stage === "ready_for_review";
   return (
     <section aria-label="Move" className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">

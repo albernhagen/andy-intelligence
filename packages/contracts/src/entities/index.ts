@@ -31,6 +31,7 @@ import { runLocalFields } from "./runner";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
+import { runIntegrateFields } from "./integrate";
 import { runFetchHostFields } from "./fetch-host";
 import { projectSectionFields } from "./sections";
 import { projectSectionChatFields } from "./section-chat";
@@ -1025,6 +1026,7 @@ export const Run = z.object({
   ...runFetchHostFields,
   ...runMilestoneFields,
   ...runEvalFields,
+  ...runIntegrateFields,
 });
 export type Run = z.infer<typeof Run>;
 

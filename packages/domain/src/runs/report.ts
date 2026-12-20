@@ -1,5 +1,6 @@
 // Part of the run service (AI-727: split from runs.ts).
-import { integrateResult } from "../integrate";
+import { applyIntegrateVerdict, integrateResult } from "../integrate";
+import type { IntegrateOutput } from "@andy/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   resultBlockers,
@@ -64,6 +65,7 @@ export abstract class RunReports extends RunWatchdog {
     let built: BuildRecord | null = null;
     let synced: SyncRunRecord | null = null;
     let fixed: FixRunRecord | null = null;
+    let integrated: IntegrateOutput | null = null;
     // The outcome is applied before the run is closed: the write is idempotent per run, so a
     // report replayed after a crash here finishes the job instead of duplicating it.
     if (run.step === "refine" && status === "succeeded") {
@@ -151,6 +153,7 @@ export abstract class RunReports extends RunWatchdog {
         log("WARNING", "integrate result rejected", { runId: run.id, error });
       } else {
         summary = checked.summary.slice(0, RUN_SUMMARY_MAX);
+        integrated = checked.result;
       }
     }
     if (run.step === "build") {
@@ -229,6 +232,7 @@ export abstract class RunReports extends RunWatchdog {
             : {}),
           ...(synced ? { syncRun: synced, toolingFiles: toolingOf(result) } : {}),
           ...(fixed ? { fixRun: fixed, toolingFiles: toolingOf(result) } : {}),
+          ...(integrated ? { integrateVerdict: integrated.verdict } : {}),
         },
         ACTIVE_RUN_STATUSES,
       );
@@ -245,6 +249,8 @@ export abstract class RunReports extends RunWatchdog {
       costUsd: cost.costUsd,
     });
     await this.closeSpend(run, usage);
+    // AI-858 (ADR-0357): a pass closes the epic waiting for it; a failure opens its bug tickets.
+    const verdictNote = integrated ? await this.applyIntegrate(done, integrated) : "";
     if (done.ticketId) {
       const asks = asked > 0 ? `\n\nAsked ${asked} question(s): answer them in Needs you.` : "";
       const pr = built?.pullRequest ? `\n\nPull request: ${built.pullRequest}` : "";
@@ -270,7 +276,7 @@ export abstract class RunReports extends RunWatchdog {
         : fixed
           ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
           : status === "succeeded"
-            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}`
+            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${verdictNote}`
             : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
       await this.tracker.addComment(done.projectId, done.ticketId, body, `agent:${run.id}`);
     }
@@ -295,6 +301,16 @@ export abstract class RunReports extends RunWatchdog {
     // After the retry, so a retry keeps the project's run slot.
     await this.runEnded(done);
     return "recorded";
+  }
+
+  /** The integrator's verdict applied to its epic; a failure is logged and leaves the comment. */
+  private async applyIntegrate(run: Run, result: IntegrateOutput): Promise<string> {
+    try {
+      return await applyIntegrateVerdict(this.tracker, run, result);
+    } catch (err) {
+      log("ERROR", "integrate verdict not applied", { runId: run.id, error: String(err) });
+      return "\n\nThe verdict wasn't applied to the epic; the logs say why.";
+    }
   }
 
   /**

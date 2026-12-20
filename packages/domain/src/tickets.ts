@@ -14,6 +14,7 @@ import {
   type Question,
   type RoutingConfigStore,
   type Run,
+  type RunStore,
   type Ticket,
   type TicketVerification,
   type TicketEvent,
@@ -26,6 +27,7 @@ import {
 } from "@andy/contracts";
 import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
 import { recomputeEpicStage } from "./epic-state";
+import { failedE2eRefusal, lastFailedE2eRun } from "./integrate";
 import { DomainError } from "./errors";
 import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
 import { requireCan } from "./permissions";
@@ -181,6 +183,8 @@ export class TicketService {
      */
     private readonly answered:
       ((question: Question, actor: EventActor) => Promise<void>) | null = null,
+    /** AI-858: the epics' integrate runs, read when an epic closes; null skips that check. */
+    private readonly e2eRuns: Pick<RunStore, "listForTicket"> | null = null,
   ) {}
 
   /**
@@ -815,7 +819,7 @@ export class TicketService {
     if (to === "cancelled") {
       throw new DomainError("invalid_transition", "cancel the ticket instead of moving it");
     }
-    if (ticket.type === "epic") checkEpicMove(ticket, to, actor);
+    if (ticket.type === "epic") await this.checkEpicMove(ticket, to, actor);
     if (ticket.stage === "cancelled") requireCan(actor, "reopen_ticket", projectId);
     if (force) {
       // ADR-0057: the reason is optional; `forced: true` in history is the audit trail.
@@ -1097,7 +1101,7 @@ export class TicketService {
   async moveBySession(key: string, to: Stage, actor: EventActor): Promise<Ticket> {
     const ticket = await this.findByKey(key);
     // ADR-0164: backward moves skip `move`, so the epic rule is checked here too.
-    if (ticket.type === "epic") checkEpicMove(ticket, to, actor);
+    if (ticket.type === "epic") await this.checkEpicMove(ticket, to, actor);
     if (isForwardMove(ticket.stage, to)) return this.move(ticket.projectId, ticket.id, to, actor);
     if (to === ticket.stage) {
       throw new DomainError("invalid_transition", `${key} is already in ${to}`);
@@ -1404,6 +1408,18 @@ export class TicketService {
     }
   }
 
+  /**
+   * AI-858: an epic whose last e2e run failed doesn't close, whatever its stage (the refusal links
+   * the run); then ADR-0164's epic rule.
+   */
+  private async checkEpicMove(epic: Ticket, to: Stage, actor: EventActor): Promise<void> {
+    if (to === "done" && epic.stage !== "done" && this.e2eRuns) {
+      const failed = await lastFailedE2eRun(this.e2eRuns, epic.projectId, epic.id);
+      if (failed) throw failedE2eRefusal(epic, failed);
+    }
+    checkEpicMove(epic, to, actor);
+  }
+
   private async openQuestionCount(ticketId: string): Promise<number> {
     return (await this.tracker.listQuestions({ ticketId, status: "open" })).length;
   }
@@ -1416,11 +1432,11 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
 /**
  * ADR-0164: an epic's stage follows its tickets, so nobody moves it, forced or not. Two moves
  * stay: reopening a Cancelled epic, and the owner closing one that waits for his check
- * (`needsCheck`, Ready for review → Done).
+ * (Ready for review → Done: `needsCheck`, or AI-858's wait for a passing e2e run).
  */
 function checkEpicMove(epic: Ticket, to: Stage, actor: EventActor): void {
   if (epic.stage === "cancelled" && to === "backlog") return;
-  if (epic.needsCheck && epic.stage === "ready_for_review" && to === "done") {
+  if (epic.stage === "ready_for_review" && to === "done") {
     requireCan(actor, "epic_check", epic.projectId);
     return;
   }

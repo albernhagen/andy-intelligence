@@ -599,6 +599,7 @@ export const RunPatch = Run.pick({
   prFix: true,
   localRun: true,
   evalGrade: true,
+  integrateVerdict: true,
 }).partial();
 export type RunPatch = z.input<typeof RunPatch>;
 

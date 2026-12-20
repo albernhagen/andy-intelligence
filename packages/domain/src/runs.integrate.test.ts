@@ -263,7 +263,7 @@ describe("integrate helpers", () => {
       output: "12 passed",
       blockers: [],
     });
-    expect(out).toEqual({
+    expect(out).toMatchObject({
       summary:
         "Integrator: the e2e command passed at 0123456789ab. All 12 e2e tests passed.\n\nCommand: `pnpm test:e2e`",
     });
