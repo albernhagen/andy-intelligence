@@ -5,6 +5,7 @@ import {
   InMemoryWorkTracker,
   NeedsYouCause,
   NEEDS_YOU_NOTE_MAX,
+  StartRefusal,
 } from "@andy/contracts";
 import {
   adviceLine,
@@ -12,7 +13,6 @@ import {
   FAILURE_CAUSE_LABEL,
   failureReason,
   flagForAndy,
-  linkedPullRequest,
   needsYouAction,
   needsYouAdvice,
   needsYouLinks,
@@ -22,7 +22,9 @@ import {
   systemReasonOf,
   taskLinkLabel,
 } from "./needs-you-reason";
+import { linkedPullRequest } from "./linked-pull-request";
 import { CAUSE_ADVICE } from "./needs-you-advice";
+import { START_REFUSAL_RULES } from "./start-refusal";
 
 const AT = "2026-12-01T05:00:00.000Z";
 const reason = (over: Partial<RunNeedsYouReason> = {}): RunNeedsYouReason => ({
@@ -98,8 +100,8 @@ describe("needsYouAdvice", () => {
       cause: "fix_cap",
       headline: "Fix tasks are used up for this PR",
       reason: "checks still fail on PR #9.",
-      nextStep:
-        "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
+      // AI-866: the fresh build leads.
+      nextStep: expect.stringMatching(/^Close the PR and build fresh: one new build starts/),
       move: null,
       runId: null,
     });
@@ -355,6 +357,34 @@ describe("needsYouAction (AI-533)", () => {
       if (rule.restart === "repeats") expect(action?.kind, `${cause} repeats`).not.toBe("start");
       if (action?.kind === "start") expect(rule.restart, cause).not.toBe("none");
       if (action?.kind === "link") expect(action.url, cause).toMatch(/^https:\/\//);
+    }
+  });
+
+  // AI-868: the guard, per stored refusal of a task that couldn't start.
+  it("GivenEveryStartRefusal_WhenActed_ThenItsOwnActionAndNoRestartThatRepeats", () => {
+    const expected: Record<StartRefusal, unknown> = {
+      routing: { kind: "settings", label: "Open model settings", section: "models" },
+      model_pin: { kind: "fields", label: "Change the model pin" },
+      cap: { kind: "start", step: "refine", label: "Start refine task again" },
+      builds_off: { kind: "settings", label: "Turn on builds", section: "automation" },
+      dispatch: { kind: "start", step: "refine", label: "Start refine task again" },
+    };
+    for (const refusedBy of StartRefusal.options) {
+      const advice = needsYouAdvice({
+        needsAttention: true,
+        needsYouReason: {
+          kind: "system",
+          cause: "start_failed",
+          note: "Couldn't start.",
+          at: AT,
+          start: { refusedBy, step: "refine" },
+        },
+      })!;
+      const action = needsYouAction(advice, PR);
+      expect(action, refusedBy).toEqual(expected[refusedBy]);
+      const rule = START_REFUSAL_RULES[refusedBy];
+      if (rule.restart === "repeats") expect(action?.kind, refusedBy).not.toBe("start");
+      expect(advice.nextStep, refusedBy).toBe(rule.nextStep);
     }
   });
 

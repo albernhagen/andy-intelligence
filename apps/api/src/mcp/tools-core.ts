@@ -67,6 +67,12 @@ const BuildInput = {
   ticket: TicketKey.describe(
     'Ticket key, e.g. "AI-42". Must be Ready (or In progress, to restart) and meet the Ready checklist.',
   ),
+  fresh: z
+    .boolean()
+    .optional()
+    .describe(
+      "AI-866: true on a ticket flagged `fix_cap` (its PR's fix tasks ran out): closes that PR and starts one fresh build from main with the failed checks' log ends. Once per ticket.",
+    ),
 };
 
 const RunAutoPlanInput = { project: ProjectKey };
@@ -216,15 +222,12 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
       inputSchema: BuildInput,
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    ({ ticket }) =>
+    ({ ticket, fresh }) =>
       run(async () => {
         const found = await service.findByKey(ticket);
-        const outcome = await deps.runs.requestOrQueue(
-          found.projectId,
-          found.id,
-          "build",
-          deps.actor,
-        );
+        const outcome = fresh
+          ? await deps.runs.requestFreshBuild(found.projectId, found.id, deps.actor)
+          : await deps.runs.requestOrQueue(found.projectId, found.id, "build", deps.actor);
         // AI-899: no free slot: queued, started first when one frees.
         if (outcome.queued) return { run: null, queued: outcome.queued };
         const started = outcome.run;
@@ -349,7 +352,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     "move_ticket",
     {
       description:
-        "Moves a ticket one stage forward (backlog → ready → in_progress → ready_for_review → done; for projects that deploy, ready_for_review → verifying → done), or back to any earlier stage in one call (out of verifying: only to in_progress). Any move into ready needs the Ready checklist. A ticket moved back to Backlog lands in Ideas, not Up next. Refused: skipping forward; moving out of Done or Cancelled (Andy, in the UI); moving back while an agent task or an open PR is on the ticket; any move of an epic, whose state follows its tickets (ADR-0164), except Andy closing one waiting for his check (ready_for_review → done).",
+        "Moves a ticket one stage forward (backlog → ready → in_progress → ready_for_review → done; for projects that deploy, ready_for_review → verifying → done), or back to any earlier stage in one call (out of verifying: only to in_progress). Any move into ready needs the Ready checklist. A ticket moved back to Backlog lands in Ideas, not Up next. Ready for review waits on a PR (AI-1012): a move into it needs an open PR, and a ticket finished with no PR (a spike, a review, a hand step) goes from in_progress straight to done (comment its findings and follow-up tickets first). Refused: skipping forward (except that one); moving out of Done or Cancelled (Andy, in the UI); moving back while an agent task or an open PR is on the ticket; any move of an epic, whose state follows its tickets (ADR-0164), except Andy closing one waiting for his check (ready_for_review → done).",
       inputSchema: MoveInput,
       annotations: { destructiveHint: false, idempotentHint: false },
     },

@@ -100,6 +100,22 @@ const routes = {
       409: ok(ErrorBody, "Not waiting on a platform failure"),
     },
   }),
+  // AI-866: "Close the PR and build fresh" on a ticket whose PR's fix tasks ran out.
+  freshBuild: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/tickets/{ticketId}/fresh-build",
+    request: { params: TicketParams },
+    responses: {
+      201: ok(Run, "The PR closed and the fresh build started"),
+      202: ok(QueuedStartBody, "The PR closed; no agent task slot is free, so the build queued"),
+      403: ok(ErrorBody, "Not allowed"),
+      404: ok(ErrorBody, "Not found"),
+      409: ok(ErrorBody, "Not waiting on used-up fix tasks, or its fresh build is spent"),
+      422: ok(ErrorBody, "Rule violation"),
+      503: ok(ErrorBody, "GitHub isn't connected"),
+    },
+  }),
 };
 
 export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): void {
@@ -124,6 +140,13 @@ export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): 
       step,
       actorOf(c.get("identity")),
     );
+    if (outcome.queued) return c.json({ queued: outcome.queued }, 202);
+    return c.json(outcome.run, 201);
+  });
+
+  app.openapi(routes.freshBuild, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    const outcome = await runs.requestFreshBuild(projectId, ticketId, actorOf(c.get("identity")));
     if (outcome.queued) return c.json({ queued: outcome.queued }, 202);
     return c.json(outcome.run, 201);
   });

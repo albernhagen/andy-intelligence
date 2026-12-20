@@ -9,6 +9,8 @@ import {
   type AutopilotLogState,
   type EventActor,
   type NeedsYouCause,
+  type StartFailure,
+  type StartRefusal,
   type SystemNeedsYouReason,
   type Ticket,
   type WatchdogQueue,
@@ -32,7 +34,8 @@ import { DomainError } from "./errors";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { rankBetween } from "./ranks";
 import { readyRepairReason } from "./refine-gate";
-import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS, type RunService } from "./runs";
+import { START_RETRY_WAIT_MS, type RunService } from "./runs";
+import { startFailureOf, startRefusalOf } from "./start-refusal";
 import type { TicketService } from "./tickets";
 
 /**
@@ -42,6 +45,10 @@ import type { TicketService } from "./tickets";
  * ticket (`not_ready`) is refined once more, told what the Ready checklist misses, and that refine
  * may fill or rewrite exactly those fields (`readyRepairFills`). Each is logged with Undo, once per
  * ticket (a retry once per 24 hours), within `AUTOPILOT_LIMITS`.
+ *
+ * AI-868 (ADR-0355): the flag stores what refused the start. A cap or dispatch refusal is started
+ * again once an hour has passed; a routing, model pin or builds-off refusal once its cause has
+ * cleared (`RunService.startCleared`: a route resolves, builds are on).
  */
 
 /**
@@ -106,14 +113,53 @@ export interface RoutineContext extends AutopilotContext {
   /** Tickets Autopilot ever refined again for the Ready checklist. */
   refined: ReadonlySet<string>;
   now: Date;
+  /**
+   * Tickets whose start refusal waiting on Andy's change (routing, model pin, builds off) has
+   * cleared (AI-868). Absent: none known to have, so the rule asks.
+   */
+  cleared?: ReadonlySet<string>;
+}
+
+/** Refusals that clear when Andy changes something; the others clear with time (AI-868). */
+const CHANGE_CLEARS: ReadonlySet<StartRefusal> = new Set(["routing", "model_pin", "builds_off"]);
+
+/** Whether the refusal clears only on Andy's change, so the routine checks it first. */
+const clearsOnChange = (start: StartFailure): boolean => CHANGE_CLEARS.has(start.refusedBy);
+
+/** What Autopilot's log says it did, per refusal. */
+const RETRY_REASON: Record<StartRefusal, string> = {
+  routing: "the model settings left no usable route, and now one resolves.",
+  model_pin: "the ticket's model pin wasn't usable, and now a route resolves.",
+  builds_off: "the project's builds were off, and now they are on.",
+  cap: "a cap refused it (a full agent task slot, the spend cap or the quota reserve), and an hour has passed.",
+  dispatch:
+    "GitHub refused its agent task (often for the hourly API limit), and an hour has passed.",
+};
+
+/**
+ * Why a start refusal stays Andy's for now (AI-868), or null: one waiting on his change until it
+ * cleared, a retry once per 24 hours, a cap or dispatch refusal until an hour has passed.
+ */
+function startAsk(
+  ticketId: string,
+  start: StartFailure,
+  flaggedAt: string,
+  ctx: RoutineContext,
+): AutopilotAskReason | null {
+  const onChange = clearsOnChange(start);
+  if (onChange && !ctx.cleared?.has(ticketId)) {
+    return start.refusedBy === "builds_off" ? "builds_off" : "fix_route";
+  }
+  if (ctx.retried.has(ticketId)) return "restarted_once";
+  if (!onChange && ctx.now.getTime() - Date.parse(flaggedAt) < START_RETRY_WAIT_MS) {
+    return start.refusedBy === "cap" ? "waits_for_cap" : "waits_for_reset";
+  }
+  return null;
 }
 
 export type RoutineChoice =
   | { act: true; kind: RoutineKind; step: "refine" | "build"; reason: string }
   | { act: false; why: AutopilotAskReason };
-
-/** Whether a `start_failed` note names a dispatch refusal (not a routing or settings problem). */
-export const isDispatchFailure = (note: string): boolean => note.includes(DISPATCH_FAILED_TEXT);
 
 /**
  * The act-or-ask rule for a routine flag (null: not one). Ask when Autopilot is off, Andy undid
@@ -125,24 +171,24 @@ export function routineChoice(ticket: RoutineTicket, ctx: RoutineContext): Routi
   if (!flag) return null;
   if (!ctx.enabled) return { act: false, why: "off" };
   if (ctx.undone.has(ticket.id)) return { act: false, why: "undone" };
-  if (flag.cause === "start_failed") {
-    if (!isDispatchFailure(flag.reason.note)) return { act: false, why: "fix_route" };
-    if (ctx.retried.has(ticket.id)) return { act: false, why: "restarted_once" };
-    if (ctx.now.getTime() - Date.parse(flag.reason.at) < START_RETRY_WAIT_MS) {
-      return { act: false, why: "waits_for_reset" };
-    }
+  const start = startFailureOf(flag.reason);
+  // AI-868: refused for none of the five (no repo, the ticket changed): no rule starts it again.
+  if (flag.cause === "start_failed" && !start) return { act: false, why: "no_rule" };
+  if (start) {
+    const why = startAsk(ticket.id, start, flag.reason.at, ctx);
+    if (why) return { act: false, why };
   } else {
     // A held question is Andy's to answer or accept; refine would hold it again.
     if (heldGaps(ticket).length > 0) return { act: false, why: "held_questions" };
     if (ctx.refined.has(ticket.id)) return { act: false, why: "refined_once" };
   }
   if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return { act: false, why: "daily_cap" };
-  return flag.cause === "start_failed"
+  return start
     ? {
         act: true,
         kind: "retry_start",
         step: flag.step,
-        reason: `Started the ${flag.step} task again: it couldn't start (GitHub refused its agent task, often for the hourly API limit), and an hour has passed.`,
+        reason: `Started the ${flag.step} task again: it couldn't start because ${RETRY_REASON[start.refusedBy]}`,
       }
     : {
         act: true,
@@ -180,6 +226,7 @@ export function routineAskedChoice(
   ticket: RoutineTicket,
   state: AutopilotLogState | null,
   now: Date,
+  cleared?: ReadonlySet<string>,
 ): RoutineChoice | null {
   const flag = routineFlag(ticket);
   if (!flag) return null;
@@ -187,7 +234,13 @@ export function routineAskedChoice(
   if (actedSince(current, ticket.id, Date.parse(flag.reason.at), true)) {
     return { act: false, why: "acted_already" };
   }
-  return routineChoice(ticket, { ...routineContext(current, now), ...askedContext() });
+  return routineChoice(ticket, { ...routineContext(current, now), ...askedContext(), cleared });
+}
+
+/** A system reason without its stored start refusal. */
+function withoutStart(r: SystemNeedsYouReason): Omit<SystemNeedsYouReason, "start"> {
+  const { start: _start, ...rest } = r;
+  return rest;
 }
 
 function log(severity: "INFO" | "ERROR", message: string, fields: Record<string, unknown>) {
@@ -245,7 +298,10 @@ export class AutopilotRoutine {
       "getProject" | "getTicket" | "listTickets" | "updateTicket" | "addComment"
     >,
     private readonly store: AutopilotLog,
-    private readonly runs: Pick<RunService, "start" | "activeForTicket" | "cancelForTicket">,
+    private readonly runs: Pick<
+      RunService,
+      "start" | "activeForTicket" | "cancelForTicket" | "startCleared"
+    >,
     private readonly tickets: Pick<TicketService, "move">,
     /** AI-935: queues the next-day pass after a refused retry; null: none (the next pass). */
     private readonly queue: Pick<WatchdogQueue, "scheduleCheck"> | null,
@@ -302,6 +358,7 @@ export class AutopilotRoutine {
     const stage = ticket.stage === "backlog" || ticket.stage === "ready" ? ticket.stage : null;
     if (!flag || !stage) return { outcome: "skipped", why: "acted_already" };
     const flaggedAt = Date.parse(flag.reason.at);
+    const cleared = await this.clearedFor(projectId, ticket, flag);
     const at = this.now();
     const id = this.newId();
     // Choose and take the slot in one atomic step, from the log as stored now.
@@ -314,8 +371,8 @@ export class AutopilotRoutine {
           return { state: current, result: "acted_already" };
         }
         const choice = asked
-          ? routineAskedChoice(ticket, current, at)
-          : routineChoice(ticket, routineContext(current, at));
+          ? routineAskedChoice(ticket, current, at, cleared)
+          : routineChoice(ticket, { ...routineContext(current, at), cleared });
         if (!choice) return { state: current, result: "acted_already" };
         if (!choice.act) return { state: current, result: choice.why };
         const action = routineAction({ id, projectId, ticket, choice, at, asked, stage, flag });
@@ -330,13 +387,21 @@ export class AutopilotRoutine {
     try {
       runId = await this.perform(projectId, ticket, flag.step, reserved);
     } catch (err) {
-      // GitHub refused the start again: keep the attempt logged, so it counts against the daily
-      // cap and the once-a-day retry instead of repeating on every pass (R-AI-924).
-      if (err instanceof DomainError && err.code === "dispatch_failed") {
-        await this.keepRefused(projectId, ticket, reserved, err.message);
+      // The start was refused again, whatever refused it: keep the attempt logged, so it counts
+      // against the daily cap and the once-a-day retry instead of repeating on every pass
+      // (R-AI-924, R-AI-868). The flag stores this refusal, or none of the five.
+      if (reserved.kind === "retry_start" && err instanceof DomainError) {
+        const refusedBy = startRefusalOf(err);
+        await this.keepRefused(
+          projectId,
+          ticket,
+          reserved,
+          err.message,
+          refusedBy ? { refusedBy, step: flag.step } : null,
+        );
         return { outcome: "failed", error: err.message };
       }
-      // Not done (a cap refused the start, the ticket changed meanwhile): give the slot back; the
+      // Not done (a refine again that failed, an unexpected error): give the slot back; the
       // ticket still waits in Needs-you as before.
       await this.store.update(projectId, (state) => ({
         state: { actions: (state?.actions ?? []).filter((a) => a.id !== reserved.id) },
@@ -377,14 +442,16 @@ export class AutopilotRoutine {
   }
 
   /**
-   * A start GitHub refused again: the logged attempt says so, and the ticket keeps its flag with a
-   * comment, so it waits for Andy until the next day's retry. Never throws.
+   * A start refused again: the logged attempt says so, and the ticket keeps its flag with a
+   * comment, so it waits for Andy until the next day's retry. `start` null: refused for none of
+   * the five, so the flag stays Andy's and no retry is queued. Never throws.
    */
   private async keepRefused(
     projectId: string,
     ticket: Ticket,
     action: AutopilotAction,
     error: string,
+    start: StartFailure | null,
   ): Promise<void> {
     const reason = `${action.reason} It couldn't start again: ${error}`.slice(0, 500);
     await this.store
@@ -399,9 +466,9 @@ export class AutopilotRoutine {
     // retry through, and the 24-hour `retried` window holds it until then. Only while the ticket
     // still carries the flag Autopilot acted on: a start or a newer flag meanwhile wins.
     const at = new Date(Math.max(this.now().getTime(), Date.parse(action.at) + 1));
-    const refreshed = await this.refreshFlag(projectId, ticket, at).catch(() => false);
+    const refreshed = await this.refreshFlag(projectId, ticket, at, start).catch(() => false);
     // A pass once the 24 hours are up, so the retry comes even when nothing else wakes the project.
-    if (refreshed && this.queue) {
+    if (refreshed && start && this.queue) {
       const due = new Date(at.getTime() + DAY_MS + 60_000).toISOString();
       await this.queue
         .scheduleCheck({ kind: "autopilot_retry", projectId, at: due })
@@ -413,15 +480,25 @@ export class AutopilotRoutine {
       .addComment(
         projectId,
         ticket.id,
-        `Autopilot: tried to start it again, but it couldn't start: ${error}. It tries once more after 24 hours, unless you start it first.`,
+        start
+          ? `Autopilot: tried to start it again, but it couldn't start: ${error}. It tries once more after 24 hours, unless you start it first.`
+          : `Autopilot: tried to start it again, but it couldn't start: ${error}. Fix what it names, then start it from the ticket.`,
         AUTOPILOT_ACTOR,
       )
       .catch(() => undefined);
     log("ERROR", "autopilot retry refused again", { projectId, ticket: ticket.key, error });
   }
 
-  /** Moves the ticket's `start_failed` flag to `at`, if it is still the one Autopilot acted on. */
-  private async refreshFlag(projectId: string, ticket: Ticket, at: Date): Promise<boolean> {
+  /**
+   * Moves the ticket's `start_failed` flag to `at` with what refused the start this time (null:
+   * none of the five), if it is still the one Autopilot acted on.
+   */
+  private async refreshFlag(
+    projectId: string,
+    ticket: Ticket,
+    at: Date,
+    start: StartFailure | null,
+  ): Promise<boolean> {
     const before = ticket.needsYouReason;
     const now = await this.tracker.getTicket(projectId, ticket.id);
     const flag = now?.needsYouReason;
@@ -438,12 +515,41 @@ export class AutopilotRoutine {
       projectId,
       ticket.id,
       {
-        fields: { needsYouReason: { ...flag, at: at.toISOString() } },
+        fields: {
+          needsYouReason: {
+            ...withoutStart(flag),
+            at: at.toISOString(),
+            ...(start ? { start } : {}),
+            startRecorded: true,
+          },
+        },
         ifUpdatedAt: now.updatedAt,
       },
       AUTOPILOT_ACTOR,
     );
     return true;
+  }
+
+  /**
+   * The ticket, in a set, when its start refusal waits on Andy's change and that has cleared
+   * (AI-868); empty otherwise, so the rule asks. A failed check reads as not cleared.
+   */
+  private async clearedFor(
+    projectId: string,
+    ticket: Ticket,
+    flag: RoutineFlag,
+  ): Promise<ReadonlySet<string>> {
+    const start = startFailureOf(flag.reason);
+    if (!start || !clearsOnChange(start)) return new Set();
+    const cleared = await this.runs.startCleared(projectId, ticket, start).catch((err: unknown) => {
+      log("ERROR", "autopilot couldn't check a start refusal", {
+        projectId,
+        ticket: ticket.key,
+        error: String(err),
+      });
+      return false;
+    });
+    return cleared ? new Set([ticket.id]) : new Set();
   }
 
   /** Starts the task (its start clears the flag); throws when it didn't start. */

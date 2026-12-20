@@ -71,6 +71,12 @@ export const countsForDial = (r: Run) => r.step !== "sync" && r.step !== "fix";
 export const EPIC_TASK_LIMITS = { maxTurns: 40, timeoutMinutes: 45 } as const;
 
 /**
+ * The integrator's caps (AI-857, ADR-0352): read-only, one e2e command and its report. Context 5 +
+ * agent 30 + report 5 minutes, plus queueing.
+ */
+export const INTEGRATE_TASK_LIMITS = { maxTurns: 30, timeoutMinutes: 45 } as const;
+
+/**
  * Refine runs per ticket, counting every run that reached the executor (ADR-0028: each one
  * spends subscription quota). A first pass, a re-refine after answers, and one retry.
  */
@@ -192,11 +198,13 @@ export const TASK_REPLACED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYou
   "plan_review",
   "plan_rejected",
   "not_ready",
+  // AI-1012: a task now works on a ticket that waited in Ready for review with no PR.
+  "review_no_pr",
 ]);
 
 /** Andy's start waiting for a free agent task slot (AI-899, ADR-0298). */
-export interface QueuedStart {
-  step: StartableStep;
+export interface QueuedStart<S extends QueuedStep = StartableStep> {
+  step: S;
   /** When it was queued (ISO): the oldest starts first. */
   at: string;
   /** What the web and MCP show: "Queued: …starts when a slot frees". */
@@ -206,8 +214,18 @@ export interface QueuedStart {
 /** Andy's start: the task it started, or the start queued for a free slot. */
 export type StartOutcome = { run: Run; queued: null } | { run: null; queued: QueuedStart };
 
-/** The queued line, per step (glossary: agent task). */
-export const QUEUED_TEXT: Record<StartableStep, string> = {
+/**
+ * A start waiting on the ticket (`Ticket.queuedStep`): Andy's refine or build start (AI-899), or
+ * the integrator's start on an epic that a cap held (AI-857, ADR-0352).
+ */
+export type QueuedStep = StartableStep | "integrate";
+
+/** The integrator's wait reason while a cap holds its start (AI-857). */
+export const INTEGRATE_WAIT_REASON = "cap";
+
+/** The queued line, per step (glossary: agent task, integrator). */
+export const QUEUED_TEXT: Record<QueuedStep, string> = {
   refine: "Queued: the refine task starts when an agent task slot frees",
   build: "Queued: the build task starts when an agent task slot frees",
+  integrate: `Integrator waits: ${INTEGRATE_WAIT_REASON}`,
 };

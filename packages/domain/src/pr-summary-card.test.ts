@@ -1,4 +1,12 @@
-import type { CodeHostEvent, Project, PullRequest, Run, Ticket } from "@andy/contracts";
+import type {
+  ChangedFile,
+  CodeHostEvent,
+  Listing,
+  Project,
+  PullRequest,
+  Run,
+  Ticket,
+} from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   PR_CARD_END,
@@ -6,6 +14,7 @@ import {
   PR_CARD_START,
   PrSummaryCards,
   cell,
+  netCodeLines,
   renderPrCard,
   withPrCard,
   type PrCardInput,
@@ -168,8 +177,45 @@ describe("renderPrCard", () => {
     expect(note).toMatchObject({ whatChanged: "real", howItWorks: "real" });
   });
 
+  it("GivenNetCodeLines_WhenRendered_ThenACodeRowWithTheSignedNet", () => {
+    const grew = renderPrCard(
+      input({ code: { added: 1_300, removed: 100, files: 4, complete: true } }),
+    );
+    expect(grew).toContain(
+      "| **Code** | +1,200 net non-test source lines · 1,300 added, 100 removed in 4 files |",
+    );
+    const shrank = renderPrCard(
+      input({ code: { added: 10, removed: 50, files: 1, complete: false } }),
+    );
+    expect(shrank).toContain("-40 net non-test source lines · 10 added, 50 removed in 1 file");
+    expect(shrank).toContain("counts cover the listed ones");
+    expect(renderPrCard(input())).not.toContain("**Code**");
+  });
+
   it("GivenTheSameInput_WhenRenderedTwice_ThenIdentical", () => {
     expect(renderPrCard(input())).toBe(renderPrCard(input()));
+  });
+});
+
+describe("netCodeLines", () => {
+  it("GivenSourceTestAndDocFiles_WhenCounted_ThenOnlySourceLinesCount", () => {
+    const code = netCodeLines({
+      items: [
+        { path: "packages/domain/src/a.ts", previousPath: null, additions: 40, deletions: 10 },
+        { path: "apps/web/src/b.tsx", previousPath: null, additions: 5, deletions: 25 },
+        { path: "packages/domain/src/a.test.ts", previousPath: null, additions: 90, deletions: 0 },
+        { path: "apps/web/e2e/c.ts", previousPath: null, additions: 30, deletions: 0 },
+        { path: "docs/features/x.md", previousPath: null, additions: 12, deletions: 1 },
+      ],
+      complete: true,
+    });
+    expect(code).toEqual({ added: 45, removed: 35, files: 2, complete: true });
+  });
+
+  it("GivenASourceFileWithoutCounts_WhenCounted_ThenNullNotAPartialSum", () => {
+    expect(
+      netCodeLines({ items: [{ path: "src/a.ts", previousPath: null }], complete: true }),
+    ).toBeNull();
   });
 });
 
@@ -269,8 +315,14 @@ describe("PrSummaryCards", () => {
     ],
   ]);
 
-  function cards(body = "https://ai.andybernhagen.com/p/ai/t/AI-665\n\nWhat changed: x") {
-    const state = { body, writes: 0 };
+  function cards(
+    body = "https://ai.andybernhagen.com/p/ai/t/AI-665\n\nWhat changed: x",
+    listChangedFiles: () => Promise<Listing<ChangedFile>> = async () => ({
+      items: [{ path: "src/a.ts", previousPath: null, additions: 12, deletions: 2 }],
+      complete: true,
+    }),
+  ) {
+    const state = { body, writes: 0, fileReads: 0 };
     const service = new PrSummaryCards({
       appUrl: APP,
       tracker: {
@@ -283,6 +335,10 @@ describe("PrSummaryCards", () => {
       },
       codeHost: {
         getPullRequestDetails: async () => ({ body: state.body, mergedBy: null, mergedAt: null }),
+        listChangedFiles: async () => {
+          state.fileReads++;
+          return listChangedFiles();
+        },
         editPullRequestBody: async (_r, _n, edit) => {
           const next = edit(state.body);
           if (next === null) return "skipped";
@@ -304,10 +360,21 @@ describe("PrSummaryCards", () => {
     });
     expect(state.body).toContain(`(${APP}/p/ai/m/m5)`);
     expect(state.body).toContain("AI-664: Give every PR");
+    expect(state.body).toContain("| **Code** | +10 net non-test source lines");
     // Our own write comes back as `edited`: the card is there, so nothing is read or written.
     expect((await service.refresh(prEvent("edited"), project)).reason).toBe("present");
     expect((await service.refresh(prEvent("synchronize"), project)).reason).toBe("present");
     expect(state.writes).toBe(1);
+    expect(state.fileReads).toBe(1);
+  });
+
+  it("GivenTheFileListFails_WhenRefreshed_ThenTheCardIsWrittenWithoutACodeRow", async () => {
+    const { service, state } = cards(undefined, async () => {
+      throw new Error("rate limited");
+    });
+    expect((await service.refresh(prEvent("opened"), project)).result).toBe("written");
+    expect(state.body).toContain(PR_CARD_START);
+    expect(state.body).not.toContain("**Code**");
   });
 
   it("GivenAPushAfterSomeoneRemovedTheCard_WhenRefreshed_ThenRestored", async () => {

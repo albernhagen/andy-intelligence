@@ -104,6 +104,31 @@ export const BaselineConfig = z.object({
 });
 export type BaselineConfig = z.infer<typeof BaselineConfig>;
 
+// ── The system security review's read (AI-627) ───────────────────────────────
+
+/** One deviation as the update PR mirrors it into `.andy/baseline.json` `overrides` (AI-585). */
+export const MirroredBaselineOverride = z.object({
+  state: z.enum(["off", "keep-local"]),
+  reason: z.string().nullable(),
+});
+export type MirroredBaselineOverride = z.infer<typeof MirroredBaselineOverride>;
+
+/**
+ * A repo's baseline deviations from the control plane's own config, in the shape the update PR
+ * mirrors (floor and stale entries left out), so the system security review can compare the repo's
+ * mirror with it (AI-627). `overrides` is null when nothing deviates.
+ */
+export const BaselineDeviationsResponse = z.object({
+  repository: z.string(),
+  overrides: z
+    .object({
+      paths: z.record(z.string(), MirroredBaselineOverride),
+      rules: z.record(z.string(), MirroredBaselineOverride),
+    })
+    .nullable(),
+});
+export type BaselineDeviationsResponse = z.infer<typeof BaselineDeviationsResponse>;
+
 // ── The settings screen and MCP (AI-586) ──────────────────────────────────────
 
 /** What a configurable baseline item is: a manifest path or a ruleset rule. */

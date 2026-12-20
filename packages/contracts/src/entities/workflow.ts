@@ -31,8 +31,8 @@ const Href = z.string().refine((h) => h.startsWith("/") || h.startsWith("https:/
 /**
  * A step the button takes in place on the ticket page (AI-909), instead of only linking there:
  * `up_next` moves it from Ideas to Up next (MCP `set_up_next`), `refine` / `build` start that
- * agent task (MCP `refine` / `build`), `done` closes an epic that waits for Andy's check
- * (MCP `move_ticket` to done).
+ * agent task (MCP `refine` / `build`), `done` closes an epic that waits for Andy's check,
+ * or a ticket in Ready for review with no PR (AI-1012) (MCP `move_ticket` to done).
  */
 export const WorkflowDo = z.enum(["up_next", "refine", "build", "done"]);
 export type WorkflowDo = z.infer<typeof WorkflowDo>;

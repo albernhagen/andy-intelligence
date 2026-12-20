@@ -12,7 +12,7 @@ import {
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
 import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
-import { DomainError, SlotFull } from "../errors";
+import { BuildsOff, DomainError, SlotFull } from "../errors";
 import { requireCan } from "../permissions";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
 import {
@@ -35,6 +35,7 @@ import {
   type RouteFallback,
   routeSkips,
   log,
+  type StartOutcome,
 } from "./shared";
 import { RunTicketChecks } from "./ticket-checks";
 
@@ -56,6 +57,23 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("not_acceptable", "platform fixes aren't available on this server");
     }
     return { fix: await this.platformFixer.requested(projectId, ticketId) };
+  }
+
+  /**
+   * Andy's "Close the PR and build fresh" on a ticket flagged `fix_cap` (AI-866): closes its PR
+   * and starts (or queues) one build from main with the failed checks' log ends. Checks
+   * `start_run`; refused when the ticket isn't waiting on used-up fix tasks or had its one already.
+   */
+  async requestFreshBuild(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<StartOutcome> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.freshBuilder) {
+      throw new DomainError("not_acceptable", "fresh builds aren't available on this server");
+    }
+    return this.freshBuilder.request(projectId, ticketId, actor);
   }
 
   /**
@@ -113,7 +131,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (startable === "refine") await this.checkRefinable(ticket, capped);
     else {
       if (!project.buildEnabled) {
-        throw new DomainError("not_buildable", `builds are off for project ${project.key}`, [
+        throw new BuildsOff(project.key, [
           "Andy turns them on in /projects after the live sandbox proof (runbook agent-runs.md §9)",
         ]);
       }
@@ -306,7 +324,7 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     if (c.step !== "refine" && !project.buildEnabled) {
-      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+      throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
@@ -429,7 +447,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (!project) throw notFound("project", projectId);
     const ticket = await this.requireTicket(projectId, ticketId);
     if (!project.buildEnabled) {
-      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+      throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
@@ -549,7 +567,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (!project) throw notFound("project", projectId);
     const ticket = await this.requireTicket(projectId, ticketId);
     if (!project.buildEnabled) {
-      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+      throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);

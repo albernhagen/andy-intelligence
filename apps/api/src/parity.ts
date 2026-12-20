@@ -210,8 +210,9 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["status", "recompute_epic_stage"],
   },
   {
-    action: "Start refine or build; have the platform fix a platform failure (AI-952)",
-    routes: [`POST ${T}/runs`, `POST ${T}/platform-fix`],
+    action:
+      "Start refine or build; have the platform fix a platform failure (AI-952); build fresh after fix tasks ran out (AI-866)",
+    routes: [`POST ${T}/runs`, `POST ${T}/platform-fix`, `POST ${T}/fresh-build`],
     tools: ["refine", "build", "fix_platform"],
   },
   {
@@ -336,6 +337,7 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Config proposals: list, accept, reject, sweep, switch scope (AI-567)",
     routes: [
       "GET /api/config-changes",
+      "GET /api/config-changes/:changeId",
       "POST /api/config-changes/decide",
       "POST /api/config-changes/:changeId/accept",
       "POST /api/config-changes/:changeId/reject",

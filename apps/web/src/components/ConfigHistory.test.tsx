@@ -89,6 +89,7 @@ describe("settings Changes list", () => {
       scopeReason: null,
       scopeLocked: false,
       platformTicket: null,
+      prOpening: null,
     });
     await h.queryClient.invalidateQueries();
     const row = (await within(await changes()).findByText("Routing: tiers changed")).closest("li")!;

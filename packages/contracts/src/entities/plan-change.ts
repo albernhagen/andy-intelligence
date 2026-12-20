@@ -159,6 +159,11 @@ export const PlanChange = z.object({
   created: PlanChangeCreated.nullable(),
   /** Until when an approval holds it; another approval is refused until then. */
   approvalLeaseUntil: Timestamp.nullable(),
+  /**
+   * AI-896 (ADR-0300): when Andy's approval was queued to finish in the background; null once it
+   * finishes or when it runs inline. Absent on plan changes stored before it.
+   */
+  approvalQueuedAt: Timestamp.nullish(),
   updatedAt: Timestamp,
 });
 export type PlanChange = z.infer<typeof PlanChange>;

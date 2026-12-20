@@ -1,5 +1,6 @@
 import type { CodeHost, MainFixTicket, NewTicket, Ticket, WorkTracker } from "@andy/contracts";
-import { linkedPullRequest, flagForAndy } from "./needs-you-reason";
+import { flagForAndy } from "./needs-you-reason";
+import { linkedPullRequest } from "./linked-pull-request";
 import type { RunService } from "./runs";
 import type { TicketService } from "./tickets";
 

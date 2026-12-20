@@ -528,3 +528,68 @@ describe("recomputeEpicStage (AI-865)", () => {
     );
   });
 });
+
+describe("syncEpicStages onAllMerged (AI-857)", () => {
+  let raw: InMemoryWorkTracker;
+  let tracker: WorkTracker;
+  let service: TicketService;
+  let merged: string[];
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    raw = new InMemoryWorkTracker();
+    await raw.createProject({ key: "AI", name: "AI", repos: ["o/r"], autonomy: "gated" });
+    merged = [];
+    tracker = syncEpicStages(raw, undefined, {
+      sleep: async () => {},
+      onAllMerged: async (epic) => {
+        merged.push(`${epic.key}:${epic.stage}`);
+      },
+    });
+    service = new TicketService(tracker);
+  });
+
+  const newEpic = (needsCheck = false) =>
+    service.create("ai", { type: "epic", title: "Epic", parentId: null, needsCheck }, "andy");
+  const newTicket = (parentId: string) =>
+    service.create("ai", { type: "feature", title: "Ticket", parentId }, "andy");
+  const moveTo = (t: Ticket, to: Stage) =>
+    tracker.updateTicket("ai", t.id, { stage: { to, forced: false, reason: null } }, "system");
+
+  it("GivenAnEpicWithTwoTickets_WhenTheLastOneMerges_ThenTheHookRunsOnce", async () => {
+    const epic = await newEpic();
+    const a = await newTicket(epic.id);
+    const b = await newTicket(epic.id);
+    await moveTo(a, "done");
+    expect(merged).toEqual([]);
+    await moveTo(b, "done");
+    expect(merged).toEqual([`${epic.key}:done`]);
+  });
+
+  it("GivenAnEpicWaitingForItsCheck_WhenAndyClosesIt_ThenTheHookDoesNotRunAgain", async () => {
+    const epic = await newEpic(true);
+    const a = await newTicket(epic.id);
+    await moveTo(a, "done");
+    expect(merged).toEqual([`${epic.key}:ready_for_review`]);
+    await tracker.updateTicket(
+      "ai",
+      epic.id,
+      { stage: { to: "done", forced: false, reason: null } },
+      "andy",
+    );
+    expect(merged).toHaveLength(1);
+  });
+
+  it("GivenTheHookFails_WhenTheLastTicketMerges_ThenTheWriteStillSucceeds", async () => {
+    tracker = syncEpicStages(raw, undefined, {
+      onAllMerged: async () => {
+        throw new Error("boom");
+      },
+    });
+    service = new TicketService(tracker);
+    const epic = await newEpic();
+    const a = await newTicket(epic.id);
+    await expect(moveTo(a, "done")).resolves.toMatchObject({ stage: "done" });
+    expect((await raw.getTicket("ai", epic.id))?.stage).toBe("done");
+  });
+});

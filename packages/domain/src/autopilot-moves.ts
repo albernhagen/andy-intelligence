@@ -25,11 +25,19 @@ export const MOVE_REASON: Partial<Record<SystemNeedsYouReason["cause"], string>>
     "Moved to Done: it was moved to Verifying by hand, so no post-deploy check looks at it.",
   verify_cap:
     "Moved to Done: its post-deploy checks ended without a verdict, so nothing checked it.",
+  review_no_pr:
+    "Moved to Done: it sat in Ready for review for over an hour with no PR, so no merge would ever move it on. Its work is on its timeline.",
+};
+
+/** The stage a move-to-Done flag (other than `todo`) is settled from, by cause (AI-1012). */
+const MOVE_STAGE: Partial<Record<SystemNeedsYouReason["cause"], Ticket["stage"]>> = {
+  review_no_pr: "ready_for_review",
 };
 
 /**
  * The ticket's system flag, when its only action is a move to Done (`CAUSE_RULES`): a `todo`
- * anywhere open, the others only while the ticket is in Verifying. Null otherwise.
+ * anywhere open, `review_no_pr` only while the ticket is in Ready for review (AI-1012), the others
+ * only while it is in Verifying. Null otherwise.
  */
 export function moveFlag(ticket: Ticket): SystemNeedsYouReason | null {
   if (!ticket.needsAttention || ticket.archived) return null;
@@ -38,7 +46,7 @@ export function moveFlag(ticket: Ticket): SystemNeedsYouReason | null {
   if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
   const r = ticket.needsYouReason;
   if (r?.kind !== "system" || CAUSE_RULES[r.cause].action.kind !== "move") return null;
-  if (r.cause !== "todo" && ticket.stage !== "verifying") return null;
+  if (r.cause !== "todo" && ticket.stage !== (MOVE_STAGE[r.cause] ?? "verifying")) return null;
   return r;
 }
 

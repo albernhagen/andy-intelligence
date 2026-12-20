@@ -23,7 +23,9 @@ export const AUTOPILOT_LOG_MAX = 100;
  * hour passed; `refine_again` refined a not-ready Up next ticket once, aimed at what the Ready
  * checklist misses. AI-865: `recompute_epic_stage` pressed an `epic_sync` flag's button once: the
  * epic's stage recomputed from its tickets, the flag cleared. AI-869 (ADR-0326): `send_back_timeout`
- * sent a build that timed out on both attempts back to refine to narrow or split it.
+ * sent a build that timed out on both attempts back to refine to narrow or split it. AI-866:
+ * `fresh_build` pressed a `fix_cap` flag's button once per ticket: its PR closed and one build
+ * started from main with the failed checks' log ends.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -38,6 +40,7 @@ export const AutopilotActionKind = z.enum([
   "refine_again",
   "recompute_epic_stage",
   "send_back_timeout",
+  "fresh_build",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -72,7 +75,9 @@ export const AutopilotAction = z.strictObject({
   restore: z
     .strictObject({
       /** Absent (AI-865): an epic's stage follows its tickets, so Undo leaves it. */
-      stage: z.enum(["backlog", "ready", "in_progress", "verifying"]).optional(),
+      stage: z
+        .enum(["backlog", "ready", "in_progress", "ready_for_review", "verifying"])
+        .optional(),
       /** The ticket's Needs-you reason as stored; checked against `NeedsYouReason` before use. */
       needsYouReason: z.unknown(),
       sentBackReason: z.string().max(300).nullable(),
@@ -167,6 +172,10 @@ export const AutopilotAskReason = z.enum([
   "refined_once",
   /** A task couldn't start for a routing or settings reason a retry repeats (AI-924). */
   "fix_route",
+  /** A build couldn't start because the project's builds are off; turning them on starts it (AI-868). */
+  "builds_off",
+  /** A task couldn't start at a cap; Autopilot starts it again once an hour has passed (AI-868). */
+  "waits_for_cap",
   /** Autopilot or Do all already acted on this flag (AI-925): its task or move is under way. */
   "acted_already",
   /** The project is paused: Autopilot starts nothing there, and Do all neither (AI-925). */
@@ -177,6 +186,8 @@ export const AutopilotAskReason = z.enum([
   "waits_for_quota",
   /** A build that timed out on both attempts where auto-refine is off: refine it by hand (AI-869). */
   "timed_out",
+  /** This ticket already had its one fresh build, and its PR's fix tasks ran out again (AI-866). */
+  "fresh_build_once",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

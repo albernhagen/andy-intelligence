@@ -300,6 +300,8 @@ export const NeedsYouCause = z.enum([
   "verifying_stuck",
   /** 2 hours in Verifying after a hand move in, so no verify task watches it. */
   "verifying_moved_by_hand",
+  /** An hour in Ready for review with no open PR, so no merge will move it on (AI-1012). */
+  "review_no_pr",
   /** The verify task failed it, or its fix couldn't be queued. */
   "verify_failed",
   /** Verify tasks ended without a verdict too often. */
@@ -310,7 +312,7 @@ export const NeedsYouCause = z.enum([
   "refine_cap",
   /** Build or plan tasks gave up. */
   "build_cap",
-  /** A task couldn't start (routing, dispatch). */
+  /** A task couldn't start: `SystemNeedsYouReason.start` says what refused it (AI-868). */
   "start_failed",
   /** CI fix tasks used up on its PR. */
   "fix_cap",
@@ -352,6 +354,23 @@ export const NeedsYouCause = z.enum([
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
 /**
+ * What refused a task's start (AI-868, ADR-0355): `routing`: no route of the project's model
+ * settings is usable; `model_pin`: the ticket's model pin is one of the unusable routes; `cap`: a
+ * cap on agent tasks or spend (a full slot, the spend cap, the quota reserve, the API limit);
+ * `builds_off`: the project's builds are turned off; `dispatch`: the executor refused the agent
+ * task.
+ */
+export const StartRefusal = z.enum(["routing", "model_pin", "cap", "builds_off", "dispatch"]);
+export type StartRefusal = z.infer<typeof StartRefusal>;
+
+/** A `start_failed` flag's refusal and the task it was for (AI-868). */
+export const StartFailure = z.object({
+  refusedBy: StartRefusal,
+  step: z.enum(["refine", "build"]),
+});
+export type StartFailure = z.infer<typeof StartFailure>;
+
+/**
  * Why the system flagged a ticket (ADR-0189): the cause and the note it wrote on the timeline,
  * which says what to do. System-written, but it can quote names from outside (check names, PR
  * numbers): plain text only.
@@ -363,6 +382,17 @@ export const SystemNeedsYouReason = z.object({
   at: Timestamp,
   /** The agent task the flag is about, when there is one (AI-542): linked by its step, never shown as an id. */
   run: z.object({ id: Id, step: RunStep }).optional(),
+  /**
+   * `start_failed` only (AI-868): what refused the start, so the action and Autopilot's retry
+   * match it. Absent on flags stored before it (the note decides: dispatch or routing).
+   */
+  start: StartFailure.optional(),
+  /**
+   * `start_failed` only (AI-868): set on every flag written since `start` exists. With it and no
+   * `start`, the refusal was none of the five (no repo, the ticket changed): Autopilot never
+   * starts it again. Without it, the flag predates the field and its note decides.
+   */
+  startRecorded: z.literal(true).optional(),
 });
 export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
 
@@ -483,9 +513,10 @@ export const Ticket = z.object({
   /**
    * A start Andy asked for that waits for a free agent task slot (AI-899, ADR-0298): the step,
    * or null. Dispatch starts it first when a slot frees, by Andy's start rules; starting it, Done
-   * and Cancelled clear it. Null on older documents.
+   * and Cancelled clear it. Null on older documents. `integrate` (AI-857, epics only): the
+   * integrator's start a cap held; the next scheduler pass tries it again.
    */
-  queuedStep: z.enum(["refine", "build"]).nullable().default(null),
+  queuedStep: z.enum(["refine", "build", "integrate"]).nullable().default(null),
   /** When that start was queued: the oldest starts first. */
   queuedAt: Timestamp.nullable().default(null),
   /** Refine's one line when it sent the ticket back to Ideas; cleared on the next entry. */
@@ -1181,6 +1212,11 @@ export const ConfigDecisionResult = z.object({
    * a store error); they are in the PR, so wait for it before accepting them again.
    */
   failed: z.array(z.string()).default([]),
+  /**
+   * AI-897: the accept was recorded and its PR opens in the background; `changes` are still
+   * pending with `prOpening` set, and `pullRequest` is null until then.
+   */
+  queued: z.boolean().optional(),
 });
 export type ConfigDecisionResult = z.infer<typeof ConfigDecisionResult>;
 
@@ -1595,6 +1631,9 @@ export type CheckRun = z.infer<typeof CheckRun>;
 export const ChangedFile = z.object({
   path: z.string().min(1),
   previousPath: z.string().min(1).nullable(),
+  /** Lines the file adds and removes (AI-825: the PR card's net code lines); absent when not read. */
+  additions: z.number().int().nonnegative().optional(),
+  deletions: z.number().int().nonnegative().optional(),
 });
 export type ChangedFile = z.infer<typeof ChangedFile>;
 

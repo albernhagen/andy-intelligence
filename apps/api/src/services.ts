@@ -6,6 +6,8 @@ import {
   BuildDispatcher,
   SyncRuns,
   CiFixRuns,
+  FreshBuilds,
+  AutopilotFreshBuild,
   MergeHoldReader,
   CriticalNotices,
   criticalNotices,
@@ -141,6 +143,7 @@ import { chatSortTurn } from "./new-work";
 import { EpicDraftService } from "./epic-draft-service";
 import { PlanChangeDraftService } from "./plan-change-draft-service";
 import { RefineChatService } from "./refine-chat-service";
+import { baselineDeviationsAudience } from "./github/baseline-deviations";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
 import { measureReads, meterReads } from "./read-meter";
@@ -185,6 +188,11 @@ export interface Services extends Required<ToolServices> {
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
+  /**
+   * The same verifier for `GET /github/baseline-deviations` (AI-627), with that route's own
+   * audience, so its token can't get a repo token at `/github/token` nor the reverse.
+   */
+  verifyBaselineDeviationsToken: ActionsTokenVerifier | null;
   /** Unchanged board and ticket-list polls served per project version (AI-222); null without versions. */
   readCache: ProjectReadCache | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
@@ -303,6 +311,7 @@ export const ALL_PROJECTS_WRITES = {
     "decide",
     "appendReason",
     "refreshDiff",
+    "setPrOpening",
     "setScope",
     "route",
     "attachTicket",
@@ -385,11 +394,16 @@ export function createServices(raw: AppDeps): Services {
   const epicSyncFlagged: {
     press: ((projectId: string, epicId: string) => Promise<unknown>) | null;
   } = { press: null };
+  // AI-857 (ADR-0352): an epic whose last ticket merged starts the integrator (set below).
+  const epicMerged: { start: ((epic: Ticket) => Promise<unknown>) | null } = { start: null };
   const synced = {
     ...bumped,
     tracker: syncEpicStages(bumped.tracker, undefined, {
       onFlagged: async (projectId, epicId) => {
         await epicSyncFlagged.press?.(projectId, epicId);
+      },
+      onAllMerged: async (epic) => {
+        await epicMerged.start?.(epic);
       },
     }),
   };
@@ -558,6 +572,7 @@ export function createServices(raw: AppDeps): Services {
     catalogNow,
     weeklyReviews,
   );
+  epicMerged.start = (epic) => runs.integrateEpic(epic.projectId, epic.id);
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
   const builder = new BuildDispatcher(
     deps.tracker,
@@ -709,6 +724,8 @@ export function createServices(raw: AppDeps): Services {
     async (projectId) => {
       if (autopilotTasks) await autopilotTasks.pass(projectId, null);
     },
+    // AI-1012: a no-PR ticket in review with a task in flight is looked at again, not flagged.
+    (projectId, ticketId) => runs.activeForTicket(projectId, ticketId),
   );
   const service = (ticketService = new TicketService(
     deps.tracker,
@@ -717,7 +734,11 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.routing ?? null,
     tickets,
-    (ticket) => verifying.entered(ticket),
+    // AI-1012: a hand or session move into Ready for review gets the no-PR check instead.
+    (ticket) =>
+      ticket.stage === "ready_for_review"
+        ? verifying.enteredReview(ticket)
+        : verifying.entered(ticket),
     // AI-481: answering an epic breakdown's last open decision redrafts it with the answers, as
     // the one who answered; a refusal (drafts used, a cap) leaves the Redraft button. AI-527:
     // directly on Claude when chat is on (the answer waits for it), else an agent task.
@@ -753,6 +774,13 @@ export function createServices(raw: AppDeps): Services {
     now,
   );
   runs.setPlatformFixer(platformFixes);
+  // AI-866: a `fix_cap` flag's button closes the PR and builds fresh from main, once per ticket.
+  const freshBuilds = new FreshBuilds(
+    deps.tracker,
+    runs,
+    connection ? new ConnectedCodeHost(connection) : null,
+  );
+  runs.setFreshBuilder(freshBuilds);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
   // AI-847 (ADR-0307): builds take file leases on their touches; merged or closed PRs release them.
@@ -803,7 +831,12 @@ export function createServices(raw: AppDeps): Services {
   const projects = new ProjectService(
     deps.tracker,
     projectHost,
-    dispatchNext,
+    // AI-868: a settings save (builds turned on) may clear why a task couldn't start; Autopilot's
+    // pass starts it once. The pass reads the project's own switch and never throws.
+    async (projectId) => {
+      await dispatchNext(projectId);
+      if (autopilotTasks) await autopilotTasks.pass(projectId, null);
+    },
     now,
     deps.configChanges ?? null,
     undefined,
@@ -943,7 +976,14 @@ export function createServices(raw: AppDeps): Services {
   // AI-774 (ADR-0311): Plan this change, from pending section edits to milestones, epics and
   // tickets, drafted in one direct model turn. Needs milestones (their store).
   const planChanges = milestoneService
-    ? new PlanChangeService(deps.tracker, milestoneService, service, sectionEdits, now)
+    ? new PlanChangeService(
+        deps.tracker,
+        milestoneService,
+        service,
+        sectionEdits,
+        // AI-896 (ADR-0300): Andy's approval queues its records' creation; no queue: inline.
+        { now, queue: deps.watchdog?.queue ?? null },
+      )
     : null;
   const planChangeDrafts = planChanges ? new PlanChangeDraftService(planChanges, chat) : null;
   // AI-546: auto-plan drafts the current milestones' epics' breakdowns on its own, as
@@ -1028,6 +1068,8 @@ export function createServices(raw: AppDeps): Services {
         },
       )
     : null;
+  // AI-897 (ADR-0300): Andy's accept opens its PR in the background; no queue: inline.
+  configProposals?.queueAcceptsOn(deps.watchdog?.queue ?? null);
   // AI-717 (ADR-0247): Autopilot decides what each sweep leaves pending, by its recommendation.
   // One log for both, so the daily cap and Undo see every action (`autopilotLog`, above).
   const autopilot =
@@ -1170,6 +1212,24 @@ export function createServices(raw: AppDeps): Services {
         now,
       )
     : null;
+  // AI-868: a project's model settings saved may let a task that couldn't start route now.
+  const routingTasks = autopilotTasks;
+  routing?.onProjectSaved(
+    routingTasks
+      ? async (projectId) => {
+          await routingTasks.pass(projectId, null);
+        }
+      : null,
+  );
+  // AI-1024: Andy's accept of a held question also starts the repair refine for the fields the
+  // Ready checklist still misses, as his own Do all, so the ticket leaves Needs-you.
+  const repairRoutine = autopilotRoutine;
+  service.setHeldAccepted(
+    repairRoutine
+      ? async (projectId, ticketId, actor) =>
+          (await repairRoutine.actNow(projectId, ticketId, actor)).outcome === "done"
+      : null,
+  );
   // AI-865: Autopilot presses an `epic_sync` flag's button once, as soon as it is raised.
   const autopilotEpicSync = autopilot
     ? new AutopilotEpicSync(deps.tracker, autopilotLog, service, now)
@@ -1177,12 +1237,22 @@ export function createServices(raw: AppDeps): Services {
   epicSyncFlagged.press = autopilotEpicSync
     ? (projectId, epicId) => autopilotEpicSync.onFlagged(projectId, epicId)
     : null;
+  // AI-866: Autopilot presses a `fix_cap` flag's button once per ticket, as soon as it is raised.
+  const autopilotFreshBuild = autopilot
+    ? new AutopilotFreshBuild(deps.tracker, autopilotLog, freshBuilds, runs, now)
+    : null;
+  fixer.onCapFlagged = autopilotFreshBuild
+    ? (projectId, ticketId) => autopilotFreshBuild.onFlagged(projectId, ticketId)
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
     const routine = autopilotRoutine;
     autopilot.onTicketUndo((projectId, action, actor) => {
       if (autopilotEpicSync && action.kind === "recompute_epic_stage") {
         return autopilotEpicSync.putBack(projectId, action, actor);
+      }
+      if (autopilotFreshBuild && action.kind === "fresh_build") {
+        return autopilotFreshBuild.putBack(projectId, action, actor);
       }
       return routine && isRoutineKind(action.kind)
         ? routine.putBack(projectId, action, actor)
@@ -1213,12 +1283,17 @@ export function createServices(raw: AppDeps): Services {
   const passRoutine = autopilotRoutine;
   const passDrafts = autopilotDrafts;
   const passEpicSync = autopilotEpicSync;
-  if (passRoutine || passDrafts || passEpicSync) {
+  const passFreshBuild = autopilotFreshBuild;
+  if (passRoutine || passDrafts || passEpicSync || passFreshBuild) {
     autopilotTasks?.onPass(async (projectId, budget) => {
       const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
       // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
       if (passEpicSync && budget - taken.length > 0) {
         taken.push(...(await passEpicSync.pass(projectId, budget - taken.length)));
+      }
+      // AI-866: a `fix_cap` flag Autopilot didn't press when it was raised.
+      if (passFreshBuild && budget - taken.length > 0) {
+        taken.push(...(await passFreshBuild.pass(projectId, budget - taken.length)));
       }
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
@@ -1264,6 +1339,11 @@ export function createServices(raw: AppDeps): Services {
     verifyActionsToken:
       github && connection
         ? (github.verifyActionsToken ?? actionsTokenVerifier(github.publicUrl))
+        : null,
+    verifyBaselineDeviationsToken:
+      github && connection
+        ? (github.verifyBaselineDeviationsToken ??
+          actionsTokenVerifier(baselineDeviationsAudience(github.publicUrl)))
         : null,
     tracker: deps.tracker,
     service,

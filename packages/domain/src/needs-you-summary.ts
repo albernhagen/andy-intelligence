@@ -100,6 +100,7 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   not_ready: "not_ready",
   verifying_stuck: "to_done",
   verifying_moved_by_hand: "to_done",
+  review_no_pr: "to_done",
   verify_failed: null,
   verify_cap: "to_done",
   deploy_failed: null,

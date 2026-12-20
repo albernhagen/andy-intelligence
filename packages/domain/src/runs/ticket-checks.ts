@@ -30,6 +30,7 @@ import {
   TASK_REPLACED_CAUSES,
 } from "./shared";
 import { refinePrompt } from "./refine-prompt";
+import { freshBuildContext } from "../fresh-build-marks";
 import { RunDispatch } from "./dispatch";
 
 /**
@@ -87,14 +88,20 @@ export abstract class RunTicketChecks extends RunDispatch {
     return prompt;
   }
 
-  /** AI-458: the failed verdict a build after a failed verification should fix, if any. */
-  protected async findingsFor(ticket: Ticket): Promise<string | null> {
+  /**
+   * AI-458: the failed verdict a build after a failed verification should fix, if any; AI-866:
+   * the fresh-build note after a PR's fix tasks ran out, if any. One timeline read.
+   */
+  protected async findingsFor(
+    ticket: Ticket,
+  ): Promise<{ verify: string | null; fresh: string | null }> {
     try {
-      return verifyFindings(await this.tracker.listEvents(ticket.projectId, ticket.id));
+      const events = await this.tracker.listEvents(ticket.projectId, ticket.id);
+      return { verify: verifyFindings(events), fresh: freshBuildContext(events) };
     } catch (err) {
       // Optional context: a build still starts without it.
       log("WARNING", "verify findings unreadable", { ticket: ticket.key, error: String(err) });
-      return null;
+      return { verify: null, fresh: null };
     }
   }
 
@@ -108,14 +115,16 @@ export abstract class RunTicketChecks extends RunDispatch {
     previousRun?: Run,
   ): Promise<string> {
     if (step === "build") {
+      const findings = await this.findingsFor(ticket);
       return buildPrompt(
         ticket,
         repo,
         questions,
         reservedAdr,
-        await this.findingsFor(ticket),
+        findings.verify,
         previousAttempt(previousRun),
         checks,
+        findings.fresh,
       );
     }
     // AI-559: the epic's settled decisions apply to its children; refine must not re-ask them.

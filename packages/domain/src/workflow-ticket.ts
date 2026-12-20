@@ -226,10 +226,12 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
               next: `It merges on its own when clean (${s.mergeMode}); a finding comes back to you.`,
             });
       }
+      // AI-1012: no open PR, so no merge moves it on: the move to Done is Andy's (or Autopilot's).
       return w({
-        actor: "system",
-        headline: "In review.",
-        next: "Moves to Done when its PR merges.",
+        actor: "andy",
+        headline: "In review with no PR, so no merge will move it on.",
+        action: { label: "Move to Done", href: here, do: "done" },
+        next: "If the work isn't finished, move it back to In progress. An hour in, it shows in Needs-you, and Autopilot moves it to Done.",
       });
     case "verifying":
       return (t.postDeployChecks ?? 0) > 0

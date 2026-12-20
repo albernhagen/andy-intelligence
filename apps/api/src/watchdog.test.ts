@@ -187,8 +187,15 @@ describe("Verifying check endpoint (AI-181)", () => {
 
   it("GivenAMoveIntoVerifying_WhenMade_ThenItsCheckIsQueuedTwoHoursLater", async () => {
     const { queue, project, ticket } = await setup();
-    // AI-981: the boot also queues the hourly open PR pass.
+    // AI-981: the boot also queues the hourly open PR pass. AI-1012: the hand move into Ready
+    // for review queued its one-hour no-PR check on the same kind and route.
     expect([...queue.queued.values()].filter((c) => c.kind !== "open_pr_pass")).toEqual([
+      {
+        kind: "verifying",
+        projectId: project.id,
+        ticketId: ticket.id,
+        at: "2026-11-04T13:00:00.000Z",
+      },
       {
         kind: "verifying",
         projectId: project.id,

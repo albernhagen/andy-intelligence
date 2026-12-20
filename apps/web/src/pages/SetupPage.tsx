@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { TicketKey } from "@/components/TicketKey";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Check } from "lucide-react";
@@ -11,11 +11,17 @@ import { RepoLimits } from "@/components/setup/RepoLimits";
 import { RoutingStep } from "@/components/setup/RoutingStep";
 import { MainButton, StepCard, StepPosition } from "@/components/setup/StepCard";
 import { SystemProgress } from "@/components/setup/SystemProgress";
+import {
+  planApprovalProgress,
+  usePlanApprovalFinished,
+  usePlanChange,
+} from "@/lib/plan-change-queries";
 import { useMarkStep, useSetupFacts, useStartRefine } from "@/lib/setup-queries";
 import {
   andyStepPosition,
   canOpen,
   onboardingStep,
+  planChangeApprovalRunning,
   setupComplete,
   setupSteps,
   waitingOn,
@@ -265,52 +271,16 @@ function StepBody({
         </StepCard>
       );
     case "plan":
-      if (approved > 0)
-        return (
-          <StepCard
-            step="plan"
-            title="Milestones are approved"
-            onSubmit={onNext}
-            actions={
-              <>
-                {toRoadmap}
-                {next}
-              </>
-            }
-          >
-            <p className="text-sm">
-              {approved} of {facts.milestones?.total ?? approved} milestones on the roadmap are
-              approved.
-            </p>
-          </StepCard>
-        );
-      // AI-961: the first plan is a plan change, drafted from the Product page's edits.
       return (
-        <StepCard
-          step="plan"
-          title="Plan the first change"
-          actions={
-            <>
-              <Button asChild variant="outline" className="h-11 sm:h-9">
-                <Link to="/p/$projectId/plan" params={{ projectId }}>
-                  Open the plan change
-                </Link>
-              </Button>
-              <Button asChild className="h-11 sm:h-9">
-                <Link to="/p/$projectId/product" params={{ projectId }}>
-                  Open the Product page
-                </Link>
-              </Button>
-            </>
-          }
-        >
-          <p className="text-sm">
-            On the Product page, press <strong>Plan this change</strong>. Claude drafts milestones,
-            epics and first tickets from the brief and your edits, with any questions it has.
-            Approve it on the plan change page and its milestones land on the roadmap, approved.
-            This step is done then.
-          </p>
-        </StepCard>
+        <PlanApproving projectId={projectId}>
+          <PlanStep
+            projectId={projectId}
+            facts={facts}
+            next={next}
+            toRoadmap={toRoadmap}
+            onNext={onNext}
+          />
+        </PlanApproving>
       );
     case "proving_refine":
       return <RefineStep projectId={projectId} facts={facts} onNext={onNext} onBoard={onBoard} />;
@@ -322,6 +292,102 @@ function StepBody({
         />
       );
   }
+}
+
+/** The plan step (AI-961): done once a milestone is approved; else plan the first change. */
+function PlanStep({
+  projectId,
+  facts,
+  next,
+  toRoadmap,
+  onNext,
+}: {
+  projectId: string;
+  facts: NonNullable<ReturnType<typeof useSetupFacts>["facts"]>;
+  next: ReactNode;
+  toRoadmap: ReactNode;
+  onNext: () => void;
+}) {
+  const approved = facts.milestones?.approved ?? 0;
+  if (approved > 0)
+    return (
+      <StepCard
+        step="plan"
+        title="Milestones are approved"
+        onSubmit={onNext}
+        actions={
+          <>
+            {toRoadmap}
+            {next}
+          </>
+        }
+      >
+        <p className="text-sm">
+          {approved} of {facts.milestones?.total ?? approved} milestones on the roadmap are
+          approved.
+        </p>
+      </StepCard>
+    );
+  // AI-961: the first plan is a plan change, drafted from the Product page's edits.
+  return (
+    <StepCard
+      step="plan"
+      title="Plan the first change"
+      actions={
+        <>
+          <Button asChild variant="outline" className="h-11 sm:h-9">
+            <Link to="/p/$projectId/plan" params={{ projectId }}>
+              Open the plan change
+            </Link>
+          </Button>
+          <Button asChild className="h-11 sm:h-9">
+            <Link to="/p/$projectId/product" params={{ projectId }}>
+              Open the Product page
+            </Link>
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm">
+        On the Product page, press <strong>Plan this change</strong>. Claude drafts milestones,
+        epics and first tickets from the brief and your edits, with any questions it has. Approve it
+        on the plan change page and its milestones land on the roadmap, approved. This step is done
+        then.
+      </p>
+    </StepCard>
+  );
+}
+
+/**
+ * AI-896: while a plan change approval creates its records (queued in the background, or another
+ * tab's), the plan step shows its progress instead; when it finishes, everything reloads.
+ */
+function PlanApproving({ projectId, children }: { projectId: string; children: ReactNode }) {
+  const read = usePlanChange(projectId);
+  const pc = read.data?.planChange;
+  usePlanApprovalFinished(projectId, pc);
+  if (pc?.status !== "approving") return <>{children}</>;
+  const running = planChangeApprovalRunning(pc, new Date());
+  return (
+    <StepCard
+      step="plan"
+      title={running ? "Approving the plan change" : "The plan change approval stopped part way"}
+      actions={
+        <Button asChild className="h-11 sm:h-9">
+          <Link to="/p/$projectId/plan" params={{ projectId }}>
+            Open the plan change
+          </Link>
+        </Button>
+      }
+    >
+      <p role="status" className="text-sm tabular-nums">
+        {planApprovalProgress(pc)}.{" "}
+        {running
+          ? "It runs in the background; this step is done when its milestones are approved."
+          : "Finish it on the plan change page."}
+      </p>
+    </StepCard>
+  );
 }
 
 /**

@@ -239,6 +239,119 @@ describe("readyRepairFills (AI-924)", () => {
   });
 });
 
+describe("RefineGate criteria not in EARS form (AI-818)", () => {
+  const at = "2026-12-10T09:00:00.000Z";
+  const output = (acceptanceCriteria: string[], gaps: RefineGap[] = []): RefineOutput => ({
+    summary: "s",
+    type: "feature",
+    size: "S",
+    sizeReason: "One module.",
+    risk: "low",
+    riskReason: "r",
+    confidence: "high",
+    confidenceReason: "r",
+    outOfScope: [],
+    touches: [],
+    body: null,
+    acceptanceCriteria,
+    postDeployCriteria: null,
+    epicOutcome: null,
+    outcome: "ready",
+    reason: "Nothing more to ask",
+    children: [],
+    gaps,
+  });
+
+  async function setup() {
+    let ms = Date.parse(at);
+    const clock = () => new Date(ms++);
+    const tracker = new InMemoryWorkTracker(clock);
+    const project = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    await tracker.updateProject(project.id, { dailyQuestionCap: 5 });
+    const made = await tracker.createTicket(
+      project.id,
+      { title: "Board", type: "feature" },
+      "andy",
+    );
+    await tracker.updateTicket(
+      project.id,
+      made.id,
+      {
+        fields: {
+          upNextRank: "0000000001",
+          size: "S",
+          sizeReason: "Mine.",
+          body: "Log each use.",
+          acceptanceCriteria: ["It logs", "WHEN used, the app shall work"],
+        },
+      },
+      "system",
+    );
+    const run = { id: "run-1", projectId: project.id, ticketId: made.id, createdAt: at } as Run;
+    const gate = new RefineGate(tracker, clock);
+    const ticket = async () => (await tracker.getTicket(project.id, made.id))!;
+    return { tracker, gate, run, ticket };
+  }
+
+  beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  it("GivenNonEarsCriteriaAndNothingToAsk_WhenRefineEnds_ThenTheyAreRewrittenAndTheTicketIsReady", async () => {
+    const t = await setup();
+    const rewritten = ["WHEN used, the app shall log it", "WHEN used, the app shall work"];
+    await t.gate.apply(t.run, output(rewritten));
+    expect(await t.ticket()).toMatchObject({
+      stage: "ready",
+      acceptanceCriteria: rewritten,
+      needsAttention: false,
+      dorStatus: "met",
+    });
+    // Andy's old wording stays recoverable in the ticket's history.
+    const events = await t.tracker.listEvents((await t.ticket()).projectId, (await t.ticket()).id);
+    expect(events.some((e) => JSON.stringify(e.data).includes("It logs"))).toBe(true);
+  });
+
+  it("GivenFewerProposedCriteriaThanTheTicketHas_WhenRefineEnds_ThenTheOriginalsStay", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output(["WHEN used, the app shall log it"]));
+    expect((await t.ticket()).acceptanceCriteria).toEqual([
+      "It logs",
+      "WHEN used, the app shall work",
+    ]);
+  });
+
+  it("GivenAPostDeployMarkOnARewrittenCriterion_WhenRefineEnds_ThenItIsMatchedToTheNewWording", async () => {
+    const t = await setup();
+    const rewritten = ["WHEN used, the app shall log it", "WHEN used, the app shall work"];
+    await t.gate.apply(t.run, { ...output(rewritten), postDeployCriteria: [rewritten[1]!] });
+    expect((await t.ticket()).postDeployCriteria).toEqual([rewritten[1]]);
+  });
+
+  it("GivenRewrittenCriteriaThatAreNotAllEars_WhenRefineEnds_ThenTheOriginalsStayAndItIsNotReady", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output(["Still vague"]));
+    expect(await t.ticket()).toMatchObject({
+      stage: "backlog",
+      acceptanceCriteria: ["It logs", "WHEN used, the app shall work"],
+    });
+  });
+
+  it("GivenACriterionRefineCannotKeepInEars_WhenItAsksOne_ThenTheTicketWaitsOnTheQuestion", async () => {
+    const t = await setup();
+    await t.gate.apply(
+      t.run,
+      output(["Still vague"], [gap("What must it log?", { cost: "scope" })]),
+    );
+    expect(
+      await t.tracker.listQuestions({ ticketId: (await t.ticket()).id, status: "open" }),
+    ).toHaveLength(1);
+    expect((await t.ticket()).needsYouReason?.kind).not.toBe("not_ready");
+    expect((await t.ticket()).acceptanceCriteria).toEqual([
+      "It logs",
+      "WHEN used, the app shall work",
+    ]);
+  });
+});
+
 describe("RefineGate.askHeld (AI-75)", () => {
   const at = "2026-11-11T09:00:00.000Z";
   const held = (n: number, over: Partial<Assumption> = {}): Assumption =>

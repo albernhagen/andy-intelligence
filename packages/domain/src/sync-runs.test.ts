@@ -465,10 +465,18 @@ describe("SyncRuns", () => {
     );
     expect(capped).toHaveLength(1);
 
-    // 24 hours later the cap lifts.
+    // 24 hours later the cap lifts: the update starts again without Andy, and the flag goes (AI-866).
     now = new Date(now.getTime() + 24 * 3_600_000 + 1);
     await sync.next(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(4);
+    expect(await tracker.getTicket(projectId, pr.ticket.id)).toMatchObject({
+      needsAttention: false,
+      needsYouReason: null,
+    });
+    const reset = (await tracker.listEvents(projectId, pr.ticket.id)).filter((e) =>
+      e.body?.includes("cap on updates from main reset"),
+    );
+    expect(reset).toHaveLength(1);
   });
 
   describe("session PRs (AI-715)", () => {

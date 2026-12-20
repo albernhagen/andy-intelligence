@@ -2,21 +2,22 @@ import {
   type FailureCause,
   NEEDS_YOU_NOTE_MAX,
   NEEDS_YOU_REASON_MAX,
-  PullRequestLink,
   type NeedsYouCause,
   type NeedsYouReason,
   type Run,
   type RunNeedsYouReason,
   type RunFailure,
   type RunStep,
+  type StartFailure,
   type SystemNeedsYouReason,
-  type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
 import { type AdviceTicket, heldAction, refusedPath, rejStep, withHeld } from "./needs-you-held";
 import type { HeldAsk } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
+import { FIX_CAP_SPENT_STEP, FRESH_BUILD_ACTION, spentFixCap } from "./fresh-build-marks";
 import { CAUSE_ADVICE } from "./needs-you-advice";
+import { START_REFUSAL_RULES, startFailureOf } from "./start-refusal";
 
 export type { AdviceTicket, HeldAsk } from "./needs-you-held";
 
@@ -58,6 +59,11 @@ export interface NeedsYouAdvice {
   epic: boolean;
   /** A not_ready ticket's held questions (AI-1000); empty for any other cause. */
   held: HeldAsk[];
+  /**
+   * A `start_failed` flag's refusal and step (AI-868), stored or read from an older note; absent
+   * or null for any other cause.
+   */
+  start?: StartFailure | null;
   /** They are all the Ready checklist misses: the action accepts the first (AI-1000). */
   heldOnly: boolean;
 }
@@ -232,6 +238,7 @@ function systemAdvice(
   const words = CAUSE_ADVICE[r.cause];
   // verify_failed: its report is the post-deploy check's page (AI-533).
   const verifyRun = r.cause === "verify_failed" ? (VERIFY_RUN.exec(r.note)?.[1] ?? null) : null;
+  const start = startFailureOf(r);
   return {
     kind: "system",
     cause: r.cause,
@@ -240,7 +247,11 @@ function systemAdvice(
     headline: words.headline,
     // AI-899: the stored note of a removed step repeats its old ask ("A plan waits…").
     reason: LEGACY_PLAN_CAUSES.has(r.cause) ? "" : r.note,
-    nextStep: words.nextStep,
+    nextStep: start
+      ? START_REFUSAL_RULES[start.refusedBy].nextStep
+      : spentFixCap(r.cause, r.note)
+        ? FIX_CAP_SPENT_STEP
+        : words.nextStep,
     move: CAUSE_RULES[r.cause].action.kind === "move" ? "done" : null,
     step: r.run?.step ?? null,
     runId: r.run?.id ?? verifyRun,
@@ -248,6 +259,7 @@ function systemAdvice(
     epic,
     held: [],
     heldOnly: false,
+    start,
   };
 }
 
@@ -264,7 +276,7 @@ export interface NeedsYouLink {
 }
 
 /** Causes settled on the ticket's pull request (its link leads the box), besides `pr` actions. */
-const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set(["pr_closed"]);
+const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set(["pr_closed", "fix_cap"]);
 
 /** Whether its links need the ticket's PR: read the history only then. */
 export function adviceNeedsPr(advice: NeedsYouAdvice): boolean {
@@ -299,19 +311,21 @@ export function needsYouLinks(
  * `recompute_epic_stage`). `platform_fix`: file or reuse a platform fix for the ticket's platform
  * failure and start its build (AI-952, MCP `fix_platform`). `accept_assumption`: accept a held
  * question's recommendation, when held questions are all a not_ready ticket misses (AI-1000, MCP
- * `accept_assumption`).
+ * `accept_assumption`). `fresh_build`: close a `fix_cap` ticket's PR and start one fresh build from
+ * main with the failed checks' log ends (AI-866, MCP `build` with `fresh`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
   | { kind: "move"; to: "done"; label: string }
   | { kind: "link"; label: string; url: string }
   | { kind: "task"; label: string; runId: string }
-  | { kind: "settings"; label: string; section: "models" }
+  | { kind: "settings"; label: string; section: "models" | "automation" }
   | { kind: "refine_chat"; label: string }
   | { kind: "accept_assumption"; label: string; assumptionId: string }
   | { kind: "fields"; label: string }
   | { kind: "recompute_epic"; label: string }
-  | { kind: "platform_fix"; label: string };
+  | { kind: "platform_fix"; label: string }
+  | { kind: "fresh_build"; label: string };
 
 /** The platform failure's one action (AI-952): a restart repeats, so the platform gets fixed. */
 export const PLATFORM_FIX_LABEL = "Have the platform fix it";
@@ -338,7 +352,8 @@ export interface CauseRule {
     | { kind: "link"; label: string; url: string }
     | { kind: "refine_chat"; label: string }
     | { kind: "fields"; label: string }
-    | { kind: "recompute_epic"; label: string };
+    | { kind: "recompute_epic"; label: string }
+    | { kind: "fresh_build"; label: string };
   restart: RestartHelps;
   /**
    * The inbox group it is listed under (AI-683): quick asks first, harder problems after. A
@@ -368,6 +383,7 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   },
   verifying_stuck: { action: { kind: "move" }, restart: "none", group: "act" },
   verifying_moved_by_hand: { action: { kind: "move" }, restart: "none", group: "act" },
+  review_no_pr: { action: { kind: "move" }, restart: "none", group: "act" },
   verify_failed: {
     action: { kind: "start", step: "build", label: "Start a fix build" },
     restart: "helps",
@@ -390,13 +406,15 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "may_repeat",
     group: "failed",
   },
-  // A broken route fails every start until the routing or the ticket's pin changes.
+  // A broken route fails every start until the routing or the ticket's pin changes. AI-868: a
+  // flag's stored refusal picks its own action (`START_REFUSAL_RULES`); this is the fallback.
   start_failed: {
     action: { kind: "settings", label: "Open model settings", section: "models" },
     restart: "repeats",
     group: "failed",
   },
-  fix_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
+  // AI-866: a fresh build from main carries the failed checks' log ends; once per ticket.
+  fix_cap: { action: FRESH_BUILD_ACTION, restart: "helps", group: "failed" },
   sync_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
   sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   pr_closed: {
@@ -505,7 +523,11 @@ export function needsYouAction(
     return task ?? (log ? { kind: "link", label: "Open the task log", url: log } : null);
   }
   if (!advice.cause) return null;
-  const rule = CAUSE_RULES[advice.cause].action;
+  // AI-868: what refused the start decides what settles it.
+  if (advice.start) return START_REFUSAL_RULES[advice.start.refusedBy].action(advice.start.step);
+  // AI-866: a spent fresh build leaves the PR to Andy.
+  const spent = spentFixCap(advice.cause, advice.reason);
+  const rule = spent ? ({ kind: "pr" } as const) : CAUSE_RULES[advice.cause].action;
   switch (rule.kind) {
     case "ask":
       return null;
@@ -523,25 +545,6 @@ export function needsYouAction(
     default:
       return rule;
   }
-}
-
-/** A pull request page on github.com; group 1 is `owner/repo`. */
-const PR_URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/pull\/\d+$/;
-
-/**
- * The ticket's newest linked PR, any state, when its URL is a pull request page in one of the
- * project's repos (`owner/repo`, any case): the URL comes from a webhook, so it is checked.
- */
-export function linkedPullRequest(
-  events: readonly TicketEvent[],
-  repos: readonly string[],
-): { number: number; url: string; state: PullRequestLink["state"] } | null {
-  const e = events.findLast((e) => e.kind === "pr_linked");
-  const pr = PullRequestLink.safeParse(e?.data);
-  if (!pr.success) return null;
-  const repo = PR_URL.exec(pr.data.url)?.[1]?.toLowerCase();
-  if (!repo || !repos.some((r) => r.toLowerCase() === repo)) return null;
-  return { number: pr.data.number, url: pr.data.url, state: pr.data.state };
 }
 
 /** "The build task failed: <reason>": the advice on one line (status line, inbox row). */
@@ -616,6 +619,7 @@ export function systemReasonOf(
   note: string,
   at: Date,
   run?: FlagWhy["run"],
+  start?: StartFailure,
 ): SystemNeedsYouReason {
   const text = note.replace(/^Needs you:\s*/i, "").trim() || CAUSE_ADVICE[cause].headline;
   return {
@@ -624,6 +628,7 @@ export function systemReasonOf(
     note: text.length > NEEDS_YOU_NOTE_MAX ? `${text.slice(0, NEEDS_YOU_NOTE_MAX - 1)}…` : text,
     at: at.toISOString(),
     ...(run ? { run: { id: run.id, step: run.step } } : {}),
+    ...(start ? { start: { refusedBy: start.refusedBy, step: start.step } } : {}),
   };
 }
 
@@ -638,11 +643,38 @@ export async function flagForAndy(
   note: string,
   at: Date = new Date(),
 ): Promise<void> {
+  await writeFlag(tracker, ticket, note, systemReasonOf(cause, note, at));
+}
+
+/**
+ * Flags a ticket `start_failed` (AI-868) with what refused the start; `start` left out when it
+ * is none of the five refusals. `startRecorded` marks it written since then, so a flag without
+ * `start` isn't read as an older one.
+ */
+export async function flagStartFailed(
+  tracker: Pick<WorkTracker, "updateTicket" | "addComment">,
+  ticket: { projectId: string; id: string },
+  note: string,
+  at: Date,
+  start?: StartFailure,
+): Promise<void> {
+  await writeFlag(tracker, ticket, note, {
+    ...systemReasonOf("start_failed", note, at, undefined, start),
+    startRecorded: true,
+  });
+}
+
+async function writeFlag(
+  tracker: Pick<WorkTracker, "updateTicket" | "addComment">,
+  ticket: { projectId: string; id: string },
+  note: string,
+  reason: SystemNeedsYouReason,
+): Promise<void> {
   await tracker.addComment(ticket.projectId, ticket.id, note, "system");
   await tracker.updateTicket(
     ticket.projectId,
     ticket.id,
-    { fields: { needsAttention: true, needsYouReason: systemReasonOf(cause, note, at) } },
+    { fields: { needsAttention: true, needsYouReason: reason } },
     "system",
   );
 }

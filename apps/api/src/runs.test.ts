@@ -145,6 +145,32 @@ describe("run routes", () => {
   });
 });
 
+describe("fresh build route (AI-866)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  const freshPath = (projectId: string, ticketId: string) =>
+    `/api/projects/${projectId}/tickets/${ticketId}/fresh-build`;
+
+  it("GivenATicketNotWaitingOnUsedUpFixTasks_WhenBuiltFresh_Then409AndNoBuildStarts", async () => {
+    const { call, project, ticket, runs } = await setup();
+    const res = await call(freshPath(project.id, ticket.id), { method: "POST" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      error: expect.stringContaining("isn't waiting on used-up fix tasks"),
+    });
+    expect(await runs.listActive(project.id)).toEqual([]);
+  });
+
+  it("GivenNoAndyToken_WhenBuiltFresh_Then401", async () => {
+    const { call, project, ticket } = await setup();
+    expect((await call(freshPath(project.id, ticket.id), { method: "POST" }, null)).status).toBe(
+      401,
+    );
+  });
+});
+
 describe("run detail route (AI-101)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});

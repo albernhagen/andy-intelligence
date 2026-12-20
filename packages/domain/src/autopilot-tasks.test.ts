@@ -657,6 +657,27 @@ describe("AutopilotTasks", () => {
       expect(await tasks.pass("ai", null)).toEqual([]);
       expect(await current()).toMatchObject({ stage: "verifying", needsAttention: true });
     });
+    it("GivenANoPrTicketFlaggedInReview_WhenPassed_ThenDoneAndUndoPutsItBackInReview", async () => {
+      // AI-1012: a ticket with no PR waiting in Ready for review.
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: { needsYouReason: systemReasonOf("review_no_pr", "No PR.", now()) },
+          stage: { to: "ready_for_review", forced: true, reason: null },
+        },
+        OWNER,
+      );
+      const [action] = await tasks.pass("ai", null);
+      expect(action).toMatchObject({ kind: "move_to_done", reason: MOVE_REASON.review_no_pr });
+      expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
+      await autopilot.undo("ai", action!.id, OWNER);
+      expect(await current()).toMatchObject({
+        stage: "ready_for_review",
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "review_no_pr" },
+      });
+    });
   });
 
   describe("a flag of the removed plan approval (AI-899)", () => {
