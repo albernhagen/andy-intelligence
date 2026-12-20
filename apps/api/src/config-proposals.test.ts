@@ -3,6 +3,7 @@ import {
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
   InMemoryConfigChangeStore,
+  InMemoryWatchdogQueue,
   InMemoryReviewFindingSource,
   InMemoryRunStore,
   InMemoryWorkTracker,
@@ -38,7 +39,9 @@ const finding = (pullNumber: number): ReviewFinding =>
     recordedAt: `2026-11-12T10:0${pullNumber}:00.000Z`,
   });
 
-async function setup(options: { store?: boolean; findings?: boolean } = {}) {
+async function setup(
+  options: { store?: boolean; findings?: boolean; queue?: InMemoryWatchdogQueue } = {},
+) {
   const tracker = new InMemoryWorkTracker();
   const repo = "albernhagen/andy-intelligence";
   // Autopilot off (AI-717): these tests decide proposals by hand.
@@ -71,6 +74,18 @@ async function setup(options: { store?: boolean; findings?: boolean } = {}) {
     runs: new InMemoryRunStore(),
     ...(options.store === false ? {} : { configChanges: changes }),
     ...(options.findings === false ? {} : { reviewFindings: findings }),
+    ...(options.queue
+      ? {
+          watchdog: {
+            queue: options.queue,
+            publicUrl: "https://control-plane.example.run.app",
+            invokerEmail: "tasks-invoker@example.iam.gserviceaccount.com",
+            verifyInvokerToken: async (jwt: string) => {
+              if (jwt !== "invoker") throw new Error("bad token");
+            },
+          },
+        }
+      : {}),
     github: {
       publicUrl: "https://control-plane.example.run.app",
       connections,
@@ -90,7 +105,14 @@ async function setup(options: { store?: boolean; findings?: boolean } = {}) {
       json: (text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text) as unknown,
     };
   };
-  return { call, changes, findings, host, tracker };
+  const finish = async (projectId: string, changeId: string, token: string) =>
+    (
+      await app.request(`/projects/${projectId}/config-changes/${changeId}/accept-finish`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).status;
+  return { call, changes, findings, host, tracker, finish };
 }
 
 describe("config proposals API", () => {
@@ -151,6 +173,42 @@ describe("config proposals API", () => {
     expect(decided.json).toMatchObject({
       pullRequest: { number: host.proposals[0]!.opened.number },
       changes: [{ status: "accepted" }, { status: "accepted" }],
+    });
+  });
+
+  it("GivenAQueue_WhenAndyAccepts_ThenItReturnsOpeningAndTheCallbackOpensThePr", async () => {
+    const queue = new InMemoryWatchdogQueue();
+    const { call, findings, host, finish } = await setup({ queue });
+    findings.add(finding(1), finding(2), finding(3));
+    const sweep = (await call("POST", "/api/projects/ai/config-proposals/sweep"))
+      .json as ConfigProposalSweep;
+    const id = sweep.created[0]!;
+
+    const decided = await call("POST", "/api/config-changes/decide", {
+      ids: [id],
+      decision: "accept",
+    });
+
+    expect(decided.status).toBe(200);
+    expect(decided.json).toMatchObject({
+      queued: true,
+      pullRequest: null,
+      changes: [{ status: "pending", prOpening: { error: null } }],
+    });
+    expect(host.proposals).toHaveLength(0);
+    const [check] = queue.takeDue(new Date(Date.now() + 60_000));
+    expect(check).toMatchObject({ kind: "config_accept", projectId: "ai", changeId: id });
+
+    // Only the queue's invoker can finish it.
+    expect(await finish("ai", id, "andy")).toBe(401);
+    expect(host.proposals).toHaveLength(0);
+    expect(await finish("ai", id, "invoker")).toBe(200);
+    expect(host.proposals).toHaveLength(1);
+    const read = await call("GET", `/api/config-changes/${id}`);
+    expect(read.json).toMatchObject({
+      status: "accepted",
+      prOpening: null,
+      pullRequest: { number: host.proposals[0]!.opened.number },
     });
   });
 

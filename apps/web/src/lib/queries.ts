@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import type {
   AutoMerge,
+  ConfigChange,
   MergeMode,
   NewWorkSort,
   MilestoneCase,
@@ -1038,6 +1039,22 @@ export function useConfigChanges(projectId?: string) {
     queryKey: ["config-changes", projectId ?? null],
     queryFn: async () =>
       unwrap(await api.GET("/api/config-changes", { params: { query: { projectId } } })),
+  });
+}
+
+/**
+ * One config change (AI-897): followed after a queued accept, every 5 s while its PR opens,
+ * until it is accepted with its PR or the opening failed.
+ */
+export function useConfigChange(id: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll<ConfigChange>("live", (c) => c.status === "pending" && c.prOpening !== null),
+    queryKey: ["config-changes", "one", id],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/config-changes/{changeId}", { params: { path: { changeId: id } } }),
+      ),
   });
 }
 

@@ -906,6 +906,7 @@ describe("ConfigProposals", () => {
         decidedBy: null,
         decidedAt: null,
         pullRequest: null,
+        prOpening: null,
         scope: "project",
         scopeReason: null,
         scopeLocked: false,

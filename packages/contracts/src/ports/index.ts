@@ -692,6 +692,13 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // AI-896 (ADR-0300): an approved plan change's milestones, epics and first tickets, created
   // after Andy's approval returned.
   z.object({ kind: z.literal("plan_approve"), projectId: CheckSubject, at: Timestamp }),
+  // AI-897 (ADR-0300): an accepted config change's PR, opened after Andy's accept returned.
+  z.object({
+    kind: z.literal("config_accept"),
+    projectId: CheckSubject,
+    changeId: CheckSubject,
+    at: Timestamp,
+  }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -736,6 +743,8 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `breakdown-approve-${check.epicId}-${Math.ceil(ms / 1000)}`;
     case "plan_approve":
       return `plan-approve-${check.projectId}-${Math.ceil(ms / 1000)}`;
+    case "config_accept":
+      return `config-accept-${check.changeId}-${Math.ceil(ms / 1000)}`;
   }
 }
 

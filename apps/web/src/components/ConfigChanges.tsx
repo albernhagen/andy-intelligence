@@ -1,6 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ConfigProposalDiff, type ConfigChange, type ConfigDecisionResult } from "@andy/contracts";
+import {
+  ConfigProposalDiff,
+  configPrOpening,
+  type ConfigChange,
+  type ConfigDecisionResult,
+} from "@andy/contracts";
 import { proposalChange } from "@andy/domain";
 import { ProposalImpact } from "@/components/ProposalImpact";
 import { QueryError } from "@/components/Status";
@@ -8,6 +14,7 @@ import { TicketKey } from "@/components/TicketKey";
 import { WhyYou } from "@/components/inbox/WhyYou";
 import { errorText } from "@/lib/api";
 import {
+  useConfigChange,
   useConfigChanges,
   useDecideConfigChange,
   useProjects,
@@ -236,8 +243,62 @@ export function groupByFile(
 
 type OnDecided = (result: ConfigDecisionResult | null) => void;
 
+/**
+ * AI-897: an accept whose PR opens in the background. Follows the batch's first change: Opening
+ * PR, then the PR link once it is accepted, or why opening failed (the card's Retry accepts again).
+ */
+function QueuedPullRequest({
+  result,
+  first,
+}: {
+  result: ConfigDecisionResult;
+  first: ConfigChange;
+}) {
+  const queryClient = useQueryClient();
+  const current = useConfigChange(first.id).data ?? first;
+  const state = current.status === "pending" ? configPrOpening(current, new Date()) : null;
+  const settled = state?.state !== "opening";
+  // Once it settles, the pending list shows each card's new state (gone, or Retry).
+  useEffect(() => {
+    if (settled) void queryClient.invalidateQueries({ queryKey: ["config-changes"] });
+  }, [settled, queryClient]);
+  if (current.status === "accepted") {
+    return (
+      <OpenedPullRequest
+        result={{
+          ...result,
+          queued: false,
+          pullRequest: current.pullRequest,
+          changes: result.changes.map((c) => ({ ...c, status: "accepted" })),
+        }}
+      />
+    );
+  }
+  const file = first.entityId;
+  if (state?.state === "failed") {
+    return (
+      <p role="status" className="rounded-md border border-border bg-muted p-2 text-sm">
+        <span className="text-destructive">
+          Couldn't open the PR for {file}: {state.reason}.
+        </span>{" "}
+        Retry from its card below.
+      </p>
+    );
+  }
+  if (state === null) return null;
+  return (
+    <p role="status" className="rounded-md border border-border bg-muted p-2 text-sm">
+      Opening PR adding{" "}
+      {result.changes.length === 1 ? "the rule" : `${result.changes.length} rules`} to {file}… You
+      can leave this page; the PR link shows here when it exists.
+    </p>
+  );
+}
+
 /** The PR the last accept opened (AI-540), or that its rules were already in the file. */
 function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
+  const first = result.changes[0];
+  if (result.queued && first) return <QueuedPullRequest result={result} first={first} />;
   const pr = result.pullRequest;
   const file = result.changes[0]?.entityId ?? "the file";
   const filed = result.changes.flatMap((c) => (c.platformTicket ? [c.platformTicket.key] : []));
@@ -295,14 +356,28 @@ function DecideButtons({
   ids,
   all,
   onDecided,
+  change,
 }: {
   ids: string[];
   all: boolean;
   onDecided: OnDecided;
+  /** The change whose background PR state the buttons follow (AI-897). */
+  change: ConfigChange | undefined;
 }) {
   const decide = useDecideConfigChange();
+  const opening = change ? configPrOpening(change, new Date()) : null;
+  if (opening?.state === "opening") {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Opening PR…
+      </p>
+    );
+  }
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
+      {opening?.state === "failed" && (
+        <span className="text-destructive">Couldn't open the PR: {opening.reason}.</span>
+      )}
       {(["accept", "reject"] as const).map((decision) => (
         <button
           key={decision}
@@ -317,8 +392,8 @@ function DecideButtons({
             )
           }
         >
-          {decision === "accept" ? "Accept" : "Reject"}
-          {all ? " all" : ""}
+          {decision === "accept" ? (opening ? "Retry" : "Accept") : "Reject"}
+          {all && !(decision === "accept" && opening) ? " all" : ""}
         </button>
       ))}
       {decide.isPending && <span className="text-xs text-muted-foreground">Working…</span>}
@@ -368,7 +443,12 @@ function ConfigChangeGroup({
             : `${group.changes.length} proposed rules. Accept all opens one PR adding every rule.`}
         </span>
       </p>
-      <DecideButtons ids={group.changes.map((c) => c.id)} all onDecided={onDecided} />
+      <DecideButtons
+        ids={group.changes.map((c) => c.id)}
+        all
+        onDecided={onDecided}
+        change={group.changes[0]}
+      />
       {group.changes.map((c) => (
         <ConfigChangeCard key={c.id} change={c} onDecided={onDecided} />
       ))}
@@ -434,7 +514,7 @@ function ConfigChangeCard({
           </details>
         </>
       )}
-      <DecideButtons ids={[change.id]} all={false} onDecided={onDecided} />
+      <DecideButtons ids={[change.id]} all={false} onDecided={onDecided} change={change} />
     </article>
   );
 }

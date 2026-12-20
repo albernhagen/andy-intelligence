@@ -49,6 +49,10 @@ export const breakdownApproveUrl = (publicUrl: string, projectId: string, epicId
 export const planApproveUrl = (publicUrl: string, projectId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/plan-change/approve-finish`;
 
+/** An accepted config change's PR, opened in the background (apps/api `CONFIG_ACCEPT_PATH`, AI-897). */
+export const configAcceptUrl = (publicUrl: string, projectId: string, changeId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/config-changes/${encodeURIComponent(changeId)}/accept-finish`;
+
 /** The one Cloud Tasks call this adapter makes; a test seam. */
 export interface TaskCreator {
   createTask(request: {
@@ -128,6 +132,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return breakdownApproveUrl(base, check.projectId, check.epicId);
       case "plan_approve":
         return planApproveUrl(base, check.projectId);
+      case "config_accept":
+        return configAcceptUrl(base, check.projectId, check.changeId);
     }
   }
 

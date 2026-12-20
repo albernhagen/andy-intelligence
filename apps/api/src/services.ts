@@ -305,6 +305,7 @@ export const ALL_PROJECTS_WRITES = {
     "decide",
     "appendReason",
     "refreshDiff",
+    "setPrOpening",
     "setScope",
     "route",
     "attachTicket",
@@ -1068,6 +1069,8 @@ export function createServices(raw: AppDeps): Services {
           now,
         )
       : null;
+  // AI-897 (ADR-0300): Andy's accept queues its PR; no queue: inline.
+  configProposals?.queueAccepts(deps.watchdog?.queue ?? null);
   if (configProposals && autopilot) {
     configProposals.onSwept((projectId) => autopilot.decideConfigChanges(projectId));
   }

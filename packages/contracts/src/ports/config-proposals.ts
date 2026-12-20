@@ -79,7 +79,7 @@ export interface ConfigChangeStore extends ConfigChangeLog {
   setLookupCursor(cursor: ProposalLookupCursor): Promise<void>;
   /**
    * Pending → accepted or rejected, recording who and when, and for an accept the PR that adds
-   * its text (AI-540); `appliedAt` stays null. `conflict` when the change isn't pending,
+   * its text (AI-540); `prOpening` is cleared and `appliedAt` stays null. `conflict` when the change isn't pending,
    * `not_found` when unknown.
    */
   decide(
@@ -89,6 +89,11 @@ export interface ConfigChangeStore extends ConfigChangeLog {
     at: string,
     pullRequest?: ConfigChange["pullRequest"],
   ): Promise<ConfigChange>;
+  /**
+   * Sets or clears a pending change's `prOpening` (AI-897); nothing else changes. Atomic.
+   * `conflict` when the change isn't pending (decided meanwhile), `not_found` when unknown.
+   */
+  setPrOpening(id: string, opening: ConfigChange["prOpening"]): Promise<ConfigChange>;
   /**
    * A decided change back to pending (AI-717: Undo of an Autopilot decision): status pending,
    * `decidedBy`, `decidedAt` and `pullRequest` cleared; nothing else changes. Atomic. `conflict`
@@ -154,5 +159,12 @@ export function appendedReason(reason: string, text: string): string {
 
 /** A decided change back to pending, as `reopen` writes it (shared by every adapter). */
 export function reopened<T extends { status: string }>(change: T): T {
-  return { ...change, status: "pending", decidedBy: null, decidedAt: null, pullRequest: null };
+  return {
+    ...change,
+    status: "pending",
+    decidedBy: null,
+    decidedAt: null,
+    pullRequest: null,
+    prOpening: null,
+  };
 }

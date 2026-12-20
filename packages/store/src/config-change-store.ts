@@ -241,6 +241,7 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
         decidedBy: by,
         decidedAt: at,
         pullRequest,
+        prOpening: null,
       });
       tx.set(ref, decided);
       return decided;
@@ -282,6 +283,10 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
 
   async refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange> {
     return this.transition(id, "pending", (c) => ({ ...c, diff }));
+  }
+
+  async setPrOpening(id: string, opening: ConfigChange["prOpening"]): Promise<ConfigChange> {
+    return this.transition(id, "pending", (c) => ({ ...c, prOpening: opening }));
   }
 
   async setScope(

@@ -294,6 +294,24 @@ export const configChangeProposalFields = {
     .nullable()
     .default(null),
   /**
+   * Andy's accept while its PR opens in the background (AI-897, ADR-0300): the change stays
+   * pending with this claim until the queued callback opens the PR and marks it accepted. `ids`:
+   * the batch one PR covers (Accept all); `by`: who accepted; `error`: why opening failed (Andy
+   * accepts again to retry). Null when no accept is in flight.
+   */
+  prOpening: z
+    .object({
+      ids: z
+        .array(z.string().regex(/^[A-Za-z0-9-]{1,64}$/))
+        .min(1)
+        .max(10),
+      by: z.string().min(1).max(200),
+      queuedAt: Timestamp,
+      error: z.string().max(500).nullable(),
+    })
+    .nullable()
+    .default(null),
+  /**
    * Where a proposal belongs (AI-567, ADR-0214): `project` changes its own repo's file;
    * `platform` becomes a platform-feedback ticket in the platform project instead.
    */
@@ -311,6 +329,26 @@ export const configChangeProposalFields = {
     .nullable()
     .default(null),
 };
+
+/** A queued accept counts as opening its PR this long; past it with no PR, it stopped (AI-897). */
+export const CONFIG_PR_OPENING_MS = 10 * 60_000;
+
+/**
+ * Where a change's background PR stands (AI-897): `opening` while queued and fresh, `failed`
+ * with the reason (or once it went stale), null when no accept is in flight.
+ */
+export function configPrOpening(
+  change: { prOpening: { queuedAt: string; error: string | null } | null },
+  now: Date,
+): { state: "opening" } | { state: "failed"; reason: string } | null {
+  const opening = change.prOpening;
+  if (!opening) return null;
+  if (opening.error !== null) return { state: "failed", reason: opening.error };
+  if (Date.parse(opening.queuedAt) + CONFIG_PR_OPENING_MS < now.getTime()) {
+    return { state: "failed", reason: "Opening the PR stopped part way" };
+  }
+  return { state: "opening" };
+}
 
 /** Andy's switch of a proposal's scope from its Inbox card (AI-567). */
 export const ConfigScopeRequest = z.strictObject({ scope: ConfigChangeScope });

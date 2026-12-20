@@ -5,10 +5,12 @@ import {
   ConfigDecisionResult,
   ConfigProposalSweep,
   ConfigScopeRequest,
+  notFound,
   type ReviewFindingSource,
 } from "@andy/contracts";
 import { type ConfigProposals, type ProjectReadCache } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
+import type { ProjectAccess } from "./project-access";
 import type { RouteModule } from "./services";
 
 /**
@@ -101,7 +103,7 @@ const routes = {
     responses: {
       200: json(
         ConfigDecisionResult,
-        "Decided; an accept opened one App PR adding every rule (`pullRequest`), Andy merges it",
+        "Decided; an accept opened one App PR adding every rule (`pullRequest`), Andy merges it. With the queue (AI-897), `queued`: the PR opens in the background and each change carries `prOpening` until it is accepted",
       ),
       403: json(ErrorBody, "Only the owner decides config changes"),
       409: json(ErrorBody, "One isn't pending, or the PR's branch already exists"),
@@ -130,6 +132,19 @@ const routes = {
       422: json(ErrorBody, "Unknown config change"),
     },
   }),
+  get: createRoute({
+    ...secured,
+    method: "get",
+    path: "/api/config-changes/{changeId}",
+    request: { params: ChangeParams },
+    responses: {
+      200: json(
+        ConfigChange,
+        "One config change, any status (AI-897): `prOpening` while its PR opens, then `pullRequest`",
+      ),
+      422: json(ErrorBody, "Unknown config change"),
+    },
+  }),
   accept: decideRoute("accept"),
   reject: decideRoute("reject"),
 };
@@ -138,6 +153,7 @@ export function registerConfigProposalRoutes(
   app: OpenAPIHono<AuthEnv>,
   proposals: ConfigProposals,
   readCache: ProjectReadCache | null = null,
+  access: ProjectAccess | null = null,
 ): void {
   app.openapi(routes.list, async (c) => {
     const { projectId, status } = c.req.valid("query");
@@ -148,6 +164,17 @@ export function registerConfigProposalRoutes(
     const view = `config-changes:${JSON.stringify([actorOf(c.get("identity")), projectId ?? null, status ?? null])}`;
     const body = readCache ? await readCache.allProjects(view, load) : await load();
     return c.json(body, 200);
+  });
+
+  app.openapi(routes.get, async (c) => {
+    const { changeId } = c.req.valid("param");
+    const change = await proposals.get(changeId);
+    // A change of a project the caller can't read looks like an unknown one.
+    const actor = actorOf(c.get("identity"));
+    if (change.projectId && access && !(await access.canRead(actor, change.projectId))) {
+      throw notFound("config change", changeId);
+    }
+    return c.json(change, 200);
   });
 
   app.openapi(routes.scope, async (c) => {
@@ -183,5 +210,6 @@ export function registerConfigProposalRoutes(
 
 /** Listed in `api-routes.ts` (AI-145); absent when the config-change store is not configured. */
 export const apiRoutes: RouteModule = (app, s) => {
-  if (s.configProposals) registerConfigProposalRoutes(app, s.configProposals, s.readCache);
+  if (s.configProposals)
+    registerConfigProposalRoutes(app, s.configProposals, s.readCache, s.deps.projectAccess);
 };

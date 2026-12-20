@@ -1210,6 +1210,11 @@ export const ConfigDecisionResult = z.object({
    * a store error); they are in the PR, so wait for it before accepting them again.
    */
   failed: z.array(z.string()).default([]),
+  /**
+   * AI-897 (ADR-0300): the accept was recorded and its PR opens in the background; `changes`
+   * carry `prOpening`, `pullRequest` is null until the PR exists.
+   */
+  queued: z.boolean().optional(),
 });
 export type ConfigDecisionResult = z.infer<typeof ConfigDecisionResult>;
 

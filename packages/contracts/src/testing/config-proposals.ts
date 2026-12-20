@@ -189,6 +189,23 @@ export function configChangeStoreContract(
       expect((await store.get(change.id))?.pullRequest).toEqual(pullRequest);
     });
 
+    it("GivenAnAcceptWhosePrIsOpening_WhenDecided_ThenTheClaimIsSetThenCleared", async () => {
+      const store = await make();
+      const change = pendingConfigChange();
+      await store.createPending(change, 10);
+      const opening = { ids: [change.id], by: "andy", queuedAt: at, error: null };
+
+      const claimed = await store.setPrOpening(change.id, opening);
+      expect(claimed).toMatchObject({ status: "pending", prOpening: opening });
+      expect((await store.get(change.id))?.prOpening).toEqual(opening);
+
+      const decided = await store.decide(change.id, "accepted", "andy", at, null);
+      expect(decided.prOpening).toBeNull();
+      await expect(store.setPrOpening(change.id, opening)).rejects.toMatchObject({
+        code: "conflict",
+      });
+    });
+
     it("GivenAKeyDecidedTwice_WhenTheLatestDecisionIsRead_ThenTheNewestDecisionComesBack", async () => {
       const store = await make();
       const first = pendingConfigChange({ dedupeKey: "k" });
