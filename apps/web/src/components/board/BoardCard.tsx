@@ -1,8 +1,10 @@
 import type { MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useSortable } from "@dnd-kit/sortable";
+import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import {
   Bug,
+  Check,
   CircleDashed,
   FlaskConical,
   Lightbulb,
@@ -14,7 +16,6 @@ import type { BoardTicket, PrWait, Stage, Ticket, TicketType, Worker } from "@an
 import { scoreMarkers, startScore } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
 import { DRAG_PREVIEW_CLASS, MOVE_TRANSITION } from "@/components/DragPreview";
 import { QueryError } from "@/components/Status";
@@ -147,8 +148,8 @@ export function BoardCard({
 
 /** A card's border and fill: picked (AI-999), or the plain card with room for its checkbox. */
 function cardLook(select: CardSelect | undefined): string {
-  if (select?.selected) return "border-primary bg-selected ring-1 ring-primary pr-8";
-  return `border-border bg-raised hover:border-foreground/30 ${select ? "pr-8" : ""}`;
+  if (select?.selected) return "border-primary bg-selected ring-1 ring-primary pr-11 sm:pr-8";
+  return `border-border bg-raised hover:border-foreground/30 ${select ? "pr-11 sm:pr-8" : ""}`;
 }
 
 /**
@@ -168,8 +169,9 @@ function pickOnClick(e: MouseEvent, select: CardSelect) {
  */
 function SelectBox({ ticketKey, select }: { ticketKey: string; select: CardSelect }) {
   const shown = select.active || select.selected;
+  // The target is 44 px on a phone (design.md "Phone"); the box drawn inside it stays small.
   return (
-    <Checkbox
+    <CheckboxPrimitive.Root
       aria-label={`Select ${ticketKey}`}
       checked={select.selected}
       tabIndex={select.active ? 0 : -1}
@@ -178,10 +180,16 @@ function SelectBox({ ticketKey, select }: { ticketKey: string; select: CardSelec
         e.preventDefault();
         select.onToggle(e.shiftKey);
       }}
-      className={`absolute top-2 right-2 size-5 sm:size-4 ${
+      className={`group/box absolute top-0 right-0 flex size-11 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-ring sm:top-1 sm:right-1 sm:size-7 ${
         shown ? "" : "opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100"
       }`}
-    />
+    >
+      <span className="flex size-5 items-center justify-center rounded-sm border border-border bg-raised text-primary-foreground group-data-[state=checked]/box:border-primary group-data-[state=checked]/box:bg-primary sm:size-4">
+        <CheckboxPrimitive.Indicator>
+          <Check className="size-3" aria-hidden />
+        </CheckboxPrimitive.Indicator>
+      </span>
+    </CheckboxPrimitive.Root>
   );
 }
 
