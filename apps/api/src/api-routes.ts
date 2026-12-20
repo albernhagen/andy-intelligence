@@ -47,6 +47,7 @@ export { apiRoutes as releases } from "./releases";
 export { apiRoutes as roadmap } from "./roadmap";
 export { apiRoutes as routing } from "./routing";
 export { apiRoutes as runs } from "./runs";
+export { apiRoutes as sectionChat } from "./section-chat";
 export { apiRoutes as sections } from "./sections";
 export { apiRoutes as setup } from "./setup";
 export { apiRoutes as spend } from "./spend";

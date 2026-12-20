@@ -18,6 +18,13 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Spend:** every turn is a run reserved in the ledger before the call; output cap and fetches are sized to the reservation; usage settles it; unknown usage keeps it in full, and a failure that proves nothing was billed (nothing sent, a 4xx rejection other than 408/409 before any output) releases it. No price (any model outside `CLAUDE_API_PRICES`) refuses the turn.
 - **Untrusted output:** reply text and fetched pages are data. Only text, fetch URLs and usage leave the adapter. Logs carry model, status, stop reason and usage only: never the key, messages, reply or error bodies (tested).
 
+## Ask for changes (AI-742)
+
+- **Entry points:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/ask`, `POST /api/projects/:id/ask/proposals/:proposalId`; MCP `ask_for_changes`, `ask_for_changes_settle`, `ask_for_changes_reset`. Owner only (`edit_sections`). Ask ≤ 8,000 characters.
+- **Input to the model:** both pages' section text, escaped, as untrusted data. No hosts: no fetching.
+- **Output tool:** `propose_edits` is never run; its input is checked and stored only for editable sections, each through the section edit service (source `chat`); with a docs PR open, that commits it to the PR branch at once. Proposal-list writes run one at a time per project. Risk: [R-AI-742](risks/R-AI-742.md).
+- **Stored:** the conversation and up to 40 proposals on the project, capped (20 asks, 200,000 characters, $5).
+
 ## Brief chat (AI-421)
 
 - **Entry points:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/brief/chat`; MCP `brief_chat`, `brief_chat_reset`. Owner only (`submit_brief`), behind the allow-list. Body ≤ 60,000 characters.
@@ -25,5 +32,5 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Output tool:** `propose_draft` is never run; its input is untrusted, checked with the draft-brief schema, and stored as the project's draft. A failing input keeps the old draft.
 - **Stored:** the conversation on the project, capped (20 messages from Andy, 200,000 characters, $5), cleared when the brief PR opens. Replies are shown as text (escaped; only http(s) links become links).
 - **Errors:** a refusal known before the call is plain HTTP (409); once the stream is open, only our own error messages are sent; anything else is logged and sent as "the chat turn broke".
-- **Request time:** Cloud Run's request timeout is 240 s (was 60 s) so a 180 s turn can finish. The app ends every request at 60 s (504), except an MCP chat call that sends a message (`brief_chat`, `plan_chat`, `ideate_chat`, `milestone_interview`, `refine_chat`): 200 s after auth and the body limit. A streamed turn answers at once; its stream ends at the turn's 180 s deadline. A timed-out handler isn't cancelled, only its response.
+- **Request time:** Cloud Run's request timeout is 240 s (was 60 s) so a 180 s turn can finish. The app ends every request at 60 s (504), except an MCP chat call that sends a message (`brief_chat`, `plan_chat`, `ideate_chat`, `milestone_interview`, `refine_chat`, `ask_for_changes`): 200 s after auth and the body limit. A streamed turn answers at once; its stream ends at the turn's 180 s deadline. A timed-out handler isn't cancelled, only its response.
 - **Late writes:** each stored conversation has a random `rev`; a turn writes only while it is unchanged, so a reply after a start-over or a proposed brief is dropped (check then write, not a transaction).
