@@ -194,6 +194,7 @@ export abstract class RunReports extends RunWatchdog {
             verification: built?.verification ?? [],
             outcome: synced?.outcome ?? fixed?.outcome ?? null,
             blockers,
+            deniedEdits: result.deniedEdits ?? [],
           })
         : null;
     const usage = result.usage ?? null;
@@ -332,6 +333,7 @@ export abstract class RunReports extends RunWatchdog {
             summary: result.summary,
             platformFailure: result.platformFailure === true,
             blockers,
+            deniedEdits: result.deniedEdits ?? [],
           })
         : null;
     const usage = result.usage ?? null;
