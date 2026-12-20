@@ -56,18 +56,21 @@ export function PageHeader({
         className,
       )}
     >
-      {toolbar ? (
+      {tabs || toolbar ? (
         <>
-          {/* Title and tabs keep one row of their own; on a phone the tabs scroll inside it. */}
+          {/* Title and tabs keep one row of their own, whether or not a toolbar follows; on a
+              phone it never wraps and the tabs scroll inside it (AI-902, AI-975). */}
           <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 max-sm:flex-nowrap">
             {bar}
           </div>
-          <div
-            data-slot="page-toolbar"
-            className="flex w-full flex-wrap items-center gap-x-4 gap-y-2"
-          >
-            {toolbar}
-          </div>
+          {toolbar && (
+            <div
+              data-slot="page-toolbar"
+              className="flex w-full flex-wrap items-center gap-x-4 gap-y-2"
+            >
+              {toolbar}
+            </div>
+          )}
         </>
       ) : (
         bar

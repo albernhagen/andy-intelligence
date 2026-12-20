@@ -64,11 +64,15 @@ describe("PageHeader", () => {
     expect(toolbar.className).toContain("w-full");
   });
 
-  it("GivenTabsWithoutAToolbar_WhenRendered_ThenOneRowTitleThenTabs", () => {
+  it("GivenTabsWithoutAToolbar_WhenRendered_ThenTitleThenTabsInTheSameNoWrapRow", () => {
     render(<PageHeader title="Insights" tabs={<nav aria-label="Insights views">State</nav>} />);
 
+    // The same one-row wrapper as with a toolbar, so the tabs never wrap on a phone.
     const bar = screen.getByRole("banner");
-    expect(bar.children).toHaveLength(2);
-    expect(bar.children[1]!.getAttribute("aria-label")).toBe("Insights views");
+    expect(bar.children).toHaveLength(1);
+    const row = bar.children[0]!;
+    expect(row.className).toContain("max-sm:flex-nowrap");
+    expect(row.children[1]!.getAttribute("aria-label")).toBe("Insights views");
+    expect(bar.querySelector('[data-slot="page-toolbar"]')).toBeNull();
   });
 });

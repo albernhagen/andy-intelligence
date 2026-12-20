@@ -27,7 +27,7 @@ import {
 } from "@andy/domain";
 import { BoardCard, BoardCardPreview } from "@/components/board/BoardCard";
 import { DragPreview } from "@/components/DragPreview";
-import { BoardDispatchStatus } from "@/components/DispatchControls";
+import { useBoardDispatchStatus } from "@/components/DispatchControls";
 import { IdeateForm } from "@/components/IdeateForm";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
@@ -129,6 +129,7 @@ export function BoardPage() {
   const [chosenEpic, setChosenEpic] = useState<string | null>(null);
   const [ideating, setIdeating] = useState(false);
   const isPhone = useIsPhone();
+  const dispatchStatus = useBoardDispatchStatus(projectId);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const epics = useMemo(() => boardEpics(board.data ?? []), [board.data]);
   // An epic that left the board (another project's data, or deleted) stops filtering.
@@ -205,7 +206,6 @@ export function BoardPage() {
   const filterRow = (
     <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${isPhone ? "w-full" : ""}`}>
       {/* On a phone under Options with the rest, counted on its button while it has text. */}
-      {isPhone && <BoardDispatchStatus projectId={projectId} />}
       {board.data && <BoardFilter value={q ?? ""} onChange={filterBy} className="max-sm:w-full" />}
       {board.data && <SizeFilter value={size ?? null} onChange={pickSize} />}
       <EpicControls
@@ -249,10 +249,16 @@ export function BoardPage() {
         hideTitleOnPhone
         className="mb-0"
         tabs={<ViewTabs under="board" />}
-        actions={isPhone ? phoneControls : <BoardDispatchStatus projectId={projectId} />}
+        actions={isPhone ? phoneControls : dispatchStatus}
         toolbar={
           isPhone ? (
-            optionsOpen && filterRow
+            // The dispatch status stays in sight on a phone, on the row the filters open into.
+            (dispatchStatus !== null || optionsOpen) && (
+              <>
+                {dispatchStatus}
+                {optionsOpen && filterRow}
+              </>
+            )
           ) : (
             <>
               {chips}

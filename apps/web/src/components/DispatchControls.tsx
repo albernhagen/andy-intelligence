@@ -41,10 +41,14 @@ export function DispatchStatus({ project }: { project: Project }) {
   );
 }
 
-/** The status line on a project's board. */
-export function BoardDispatchStatus({ projectId }: { projectId: string }) {
+/**
+ * The status line on a project's board, or null when there is none, so the board can tell whether
+ * it takes room (on a phone it gets a row of its own, AI-975).
+ */
+export function useBoardDispatchStatus(projectId: string): ReactNode {
   const project = useProjects().data?.find((p) => p.id === projectId);
-  return project ? <DispatchStatus project={project} /> : null;
+  if (!project?.autoBuild || !project.lastDispatch) return null;
+  return <DispatchStatus project={project} />;
 }
 
 /**
