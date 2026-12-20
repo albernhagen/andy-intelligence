@@ -170,7 +170,7 @@ function EpicNode({
   );
 }
 
-function TicketNode({
+export function TicketNode({
   ticket: t,
   projectId,
   nested,

@@ -277,7 +277,7 @@ function Proposal({
 }
 
 /** One question: required ones start unpicked, optional ones show the recommendation picked. */
-function Question({
+export function Question({
   question,
   answer,
   pending,

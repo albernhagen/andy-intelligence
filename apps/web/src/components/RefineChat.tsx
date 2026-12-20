@@ -355,7 +355,7 @@ function Applied({ result }: { result: RefineChatApplyResult }) {
 }
 
 /** One gap: the question, its context, options and default, and a place to answer it. */
-function Gap({
+export function Gap({
   index,
   gap,
   value,
