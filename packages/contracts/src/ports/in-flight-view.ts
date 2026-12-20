@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { InFlightRun } from "../entities/in-flight";
+import { InFlightRun, RUN_TOUCHES_MAX } from "../entities/in-flight";
 import { RunStep } from "../entities/common";
 import { DigestNextUpItem } from "./digest";
 import { PrWait } from "./pr-waits";
@@ -28,6 +28,25 @@ export const InFlightPr = PrWait.extend({
 });
 export type InFlightPr = z.infer<typeof InFlightPr>;
 
+/**
+ * A file lease the project holds (AI-847, ADR-0307): a ticket's build took it on its touches and
+ * keeps it until the ticket's PR merges or closes. AI-1002: shown so Andy sees what holds paths.
+ */
+export const InFlightLease = z.object({
+  ticketKey: z.string().min(1).max(40),
+  /** Untrusted text: the ticket's title; empty when the ticket isn't in the project's list. */
+  ticketTitle: z.string(),
+  /** Untrusted agent text: the build's touches at start. Empty: none named. */
+  paths: z.array(z.string().max(300)).max(RUN_TOUCHES_MAX),
+  takenAt: z.string(),
+  /**
+   * Whether it can hold back a Ready ticket: only a lease on known paths does (ADR-0335). Empty
+   * or prose paths block nothing.
+   */
+  blocks: z.boolean(),
+});
+export type InFlightLease = z.infer<typeof InFlightLease>;
+
 export const InFlightView = z.object({
   /** Agent tasks queued or running, oldest first (`RunService.inFlight`). */
   tasks: z.array(InFlightRun),
@@ -41,5 +60,7 @@ export const InFlightView = z.object({
   queueTruncated: z.boolean(),
   /** One line on why nothing (more) starts now; null when it couldn't be read. */
   idle: z.string().nullable(),
+  /** The project's live file leases, oldest first (AI-1002); empty when none are kept. */
+  leases: z.array(InFlightLease).default([]),
 });
 export type InFlightView = z.infer<typeof InFlightView>;

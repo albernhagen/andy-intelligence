@@ -8,7 +8,6 @@ import {
 } from "@andy/contracts";
 import {
   adviceLine,
-  CAUSE_ADVICE,
   CAUSE_RULES,
   FAILURE_CAUSE_LABEL,
   failureReason,
@@ -23,6 +22,7 @@ import {
   taskLinkLabel,
 } from "./needs-you-reason";
 import { linkedPullRequest } from "./linked-pull-request";
+import { CAUSE_ADVICE } from "./needs-you-advice";
 
 const AT = "2026-12-01T05:00:00.000Z";
 const reason = (over: Partial<RunNeedsYouReason> = {}): RunNeedsYouReason => ({

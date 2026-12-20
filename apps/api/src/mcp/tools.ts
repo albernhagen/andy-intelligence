@@ -15,7 +15,6 @@ import {
   type FirstFillService,
   type SectionService,
   type BriefService,
-  type IdeateService,
   type ProjectPlanService,
   type AutoPlan,
   type EpicBreakdownService,
@@ -66,8 +65,6 @@ import type { SectionChatService } from "../section-chat-service";
 import type { BriefQuestions } from "../brief-questions";
 import type { PlanChatService } from "../plan-chat-service";
 import type { PlanQuestions } from "../plan-questions";
-import type { IdeateChatService } from "../ideate-chat-service";
-import type { MilestoneInterviewService } from "../milestone-interview-service";
 import type { EpicDraftService } from "../epic-draft-service";
 import type { PlanChangeDraftService } from "../plan-change-draft-service";
 import type { RefineChatService } from "../refine-chat-service";
@@ -125,19 +122,14 @@ export interface ToolDeps {
   firstFill?: FirstFillService | null;
   /** A brief draft's questions and redraft (AI-502); the app always passes it, unit tests may not. */
   briefQuestions?: BriefQuestions;
-  /** Ideation (AI-114); the app always passes it, unit tests may not. */
-  ideate?: IdeateService;
   /** Project plans (AI-108); the app always passes it, unit tests may not. */
   plans?: ProjectPlanService;
   /** The plan chat (AI-432); the app always passes it, unit tests may not. */
   planChat?: PlanChatService;
   /** A plan's questions and redraft (AI-486); the app always passes it, unit tests may not. */
   planQuestions?: PlanQuestions;
-  ideateChat?: IdeateChatService;
   /** The New dialog's sort (AI-916); the app always passes it, unit tests may not. */
   newWork?: NewWorkSortService;
-  /** The milestone interview (AI-434); absent or null: no interview tools (no milestone store). */
-  milestoneInterview?: MilestoneInterviewService | null;
   /** The refine chat (AI-436). */
   refineChat?: RefineChatService;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */

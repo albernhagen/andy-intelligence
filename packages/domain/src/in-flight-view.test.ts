@@ -1,5 +1,6 @@
 import {
   buildRun,
+  type FileLease,
   type InFlightRun,
   type PrWait,
   type Project,
@@ -137,7 +138,12 @@ describe("InFlightViewReader", () => {
 
   function reader(
     tickets: Ticket[],
-    over: { dispatch?: boolean; factsFail?: boolean; runsOf?: (ticketId: string) => Run[] } = {},
+    over: {
+      dispatch?: boolean;
+      factsFail?: boolean;
+      runsOf?: (ticketId: string) => Run[];
+      leases?: FileLease[] | "fail";
+    } = {},
   ) {
     const tracker = {
       getProject: vi.fn(),
@@ -149,7 +155,14 @@ describe("InFlightViewReader", () => {
       listActive: vi.fn(() => Promise.resolve([] as Run[])),
       listForTicket: vi.fn((_p: string, id: string) => Promise.resolve(over.runsOf?.(id) ?? [])),
     };
-    const runs = { inFlight: vi.fn(() => Promise.resolve([task("AI-1", "fix")])) };
+    const runs = {
+      inFlight: vi.fn(() => Promise.resolve([task("AI-1", "fix")])),
+      heldLeases: vi.fn(() =>
+        over.leases === "fail"
+          ? Promise.reject(new Error("store down"))
+          : Promise.resolve(over.leases ?? []),
+      ),
+    };
     const prWaits = {
       read: vi.fn(() =>
         Promise.resolve({
@@ -162,8 +175,10 @@ describe("InFlightViewReader", () => {
       over.dispatch === false
         ? null
         : {
-            facts: vi.fn(() =>
-              over.factsFail ? Promise.reject(new Error("quota down")) : Promise.resolve(facts),
+            facts: vi.fn((_p: string, known: { leases?: readonly FileLease[] }) =>
+              over.factsFail
+                ? Promise.reject(new Error("quota down"))
+                : Promise.resolve({ ...facts, leases: known.leases }),
             ),
           };
     const view = new InFlightViewReader(
@@ -195,6 +210,46 @@ describe("InFlightViewReader", () => {
     expect(v.idle).toBeTruthy();
     // The Ready and in-review tickets' agent tasks are read, so the caps are checked.
     expect(runStore.listForTicket).toHaveBeenCalledTimes(3);
+  });
+
+  it("GivenAFileLease_WhenRead_ThenItIsListedAndTheTicketItHoldsBackNamesIt", async () => {
+    // AI-1002: Dec 20, In flight said "starts now" while dispatch skipped every ticket on leases.
+    const leases: FileLease[] = [
+      {
+        ticketId: "t1",
+        ticketKey: "AI-1",
+        paths: [ticket(2).touches[0]!],
+        takenAt: NOW.toISOString(),
+      },
+      { ticketId: "t9", ticketKey: "AI-9", paths: [], takenAt: NOW.toISOString() },
+    ];
+    const { view } = reader([inReview, ticket(2), ticket(3)], { leases });
+    const v = await view.read("ai");
+    expect(v.leases).toEqual([
+      {
+        ticketKey: "AI-1",
+        ticketTitle: "Show it",
+        paths: leases[0]!.paths,
+        takenAt: NOW.toISOString(),
+        blocks: true,
+      },
+      { ticketKey: "AI-9", ticketTitle: "", paths: [], takenAt: NOW.toISOString(), blocks: false },
+    ]);
+    expect(v.queue.map((q) => `${q.ticketKey} ${q.status}`)).toEqual([
+      "AI-2 skipped",
+      "AI-3 starts_now",
+    ]);
+    expect(v.queue[0]?.reason).toMatch(/file lease AI-1: Show it holds/);
+  });
+
+  it("GivenLeasesUnreadable_WhenRead_ThenTheQueueSaysItCouldntBeRead", async () => {
+    const { view } = reader([inReview, ticket(2)], { leases: "fail" });
+    const v = await view.read("ai");
+    expect(v.prs).toHaveLength(1);
+    expect(v.leases).toEqual([]);
+    expect(v.queue).toEqual([]);
+    expect(v.queueTruncated).toBe(true);
+    expect(v.idle).toBeNull();
   });
 
   it("GivenThePrsWaitingCapReached_WhenRead_ThenNothingStartsAndTheIdleLineSaysWhy", async () => {

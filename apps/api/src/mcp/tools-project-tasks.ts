@@ -1,6 +1,5 @@
 import {
   BRIEF_DRAFT_LIMITS,
-  IDEATE_LIMITS,
   Project,
   type EventActor,
   type Run as AgentTask,
@@ -12,8 +11,8 @@ import { z } from "zod";
 
 /**
  * MCP tools that start project-level agent tasks (AI-320; AI-134 built them): plan-project and
- * ideate. Each calls `RunService.requestProjectTask`, as `POST …/plan/agent-task` and
- * `POST …/ideate/agent-task` do: owner only, one of each in flight per project, the
+ * draft-brief. Each calls `RunService.requestProjectTask`, as `POST …/plan/agent-task` does:
+ * owner only, one of each in flight per project, the
  * agent-tasks-at-once dial, the global cap and the spend reservation, with the same refusals.
  */
 
@@ -96,28 +95,6 @@ export function registerProjectTaskTools(
     ({ project }) =>
       run(async () =>
         started(await deps.runs.requestProjectTask(id(project), "plan-project", {}, deps.actor)),
-      ),
-  );
-
-  server.registerTool(
-    "start_ideate",
-    {
-      description:
-        "Owner only. Starts a shape-an-idea agent task on an idea now: an agent reads the project's brief read-only, follows platform/procedures/ideate.md and records the result as `ideate` would: an epic in Ideas with a spec draft PR, or an Ideas ticket with one question (about 10-40 minutes). Use it instead of running the procedure yourself. Spends Claude quota. Refused while a shape-an-idea task is in flight, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection; the hourly cap on ideas applies when it records.",
-      inputSchema: {
-        project: ProjectKey,
-        idea: z
-          .string()
-          .trim()
-          .min(1)
-          .max(IDEATE_LIMITS.idea)
-          .describe("The idea, in Andy's words."),
-      },
-      annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    },
-    ({ project, idea }) =>
-      run(async () =>
-        started(await deps.runs.requestProjectTask(id(project), "ideate", { idea }, deps.actor)),
       ),
   );
 }

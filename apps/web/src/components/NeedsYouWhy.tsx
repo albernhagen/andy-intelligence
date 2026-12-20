@@ -67,7 +67,7 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   return (
     <section
       aria-label="Why it needs you"
-      className="space-y-2 rounded-md border border-attention/60 bg-attention/15 p-3 text-sm"
+      className="space-y-2 rounded-md border border-attention/60 bg-attention/20 p-3 text-sm"
     >
       <p className="font-medium">
         <InlineMarkdown>{advice.headline}</InlineMarkdown>

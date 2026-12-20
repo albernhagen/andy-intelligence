@@ -6,8 +6,8 @@ import type { ChatService } from "./chat-service";
 import type { RouteModule } from "./services";
 
 /**
- * Sorting new work (AI-916): the New dialog's first step. Andy's description in; ticket, epic or
- * milestone out, with the fields that kind's form starts from. Creates nothing. Owner only. MCP
+ * Sorting new work (AI-916): the New dialog's first step. Andy's description in; ticket or epic
+ * out, with the fields that kind's form starts from. Creates nothing. Owner only. MCP
  * `sort_new_work` reaches the same service.
  */
 
@@ -51,7 +51,7 @@ const sortRoute = createRoute({
   responses: {
     200: json(
       NewWorkSort,
-      "Ticket, epic or milestone with its drafted fields; a fallback ticket with the reason when Claude didn't sort it",
+      "Ticket or epic with its drafted fields; a fallback ticket with the reason when Claude didn't sort it",
     ),
     400: json(ErrorBody, "Invalid description"),
     403: json(ErrorBody, "Only the owner"),

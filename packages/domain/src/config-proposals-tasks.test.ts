@@ -28,6 +28,7 @@ import {
   type TaskTicket,
 } from "./config-proposals-tasks";
 import { CHAT_STEPS } from "./chat-route";
+import { RETIRED_STEPS } from "./step-groups";
 
 const NOW = new Date("2026-12-01T12:00:00.000Z");
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
@@ -97,8 +98,8 @@ describe("taskCauses", () => {
   });
 
   it("GivenEveryAgentStepAndCause_WhenCounted_ThenTheLookupCapCoversEveryKind", () => {
-    const chat: readonly string[] = CHAT_STEPS;
-    const steps = RunStep.options.filter((s) => !chat.includes(s));
+    const skipped: readonly string[] = [...CHAT_STEPS, ...RETIRED_STEPS];
+    const steps = RunStep.options.filter((s) => !skipped.includes(s));
     expect(steps.length * TaskCause.options.length).toBeLessThanOrEqual(
       TASK_PROPOSAL_LIMITS.maxDecisionLookups,
     );
@@ -107,6 +108,10 @@ describe("taskCauses", () => {
   it("GivenAChatTurn_ThenItIsNotAnAgentTask", () => {
     for (const step of CHAT_STEPS) expect(isAgentTask(run({ step }))).toBe(false);
     expect(isAgentTask(run({ step: "build" }))).toBe(true);
+  });
+
+  it("GivenARetiredStep_ThenItIsNotCounted", () => {
+    for (const step of RETIRED_STEPS) expect(isAgentTask(run({ step }))).toBe(false);
   });
 
   it("GivenACleanOrCancelledTask_WhenClassified_ThenNoCause", () => {

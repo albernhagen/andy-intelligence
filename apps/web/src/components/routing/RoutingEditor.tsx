@@ -137,7 +137,7 @@ export function RoutingEditor({
       {changedElsewhere && (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-2 rounded-md bg-attention/15 p-2 text-sm text-attention"
+          className="flex flex-wrap items-center gap-2 rounded-md bg-attention/20 p-2 text-sm text-attention"
         >
           Routing changed since you opened it; saving from here will be refused until you reload.
           <Button

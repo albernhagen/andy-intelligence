@@ -28,8 +28,8 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); AI-719 moves
  * move-to-Done flags and settles reasonless ones; AI-720 approves complete epic breakdowns
  * (`AutopilotDrafts`); AI-721 says on every other item why it waits (`autopilot-why.ts`) and
- * lists the day's actions in the digests (`autopilot-digest.ts`); AI-758 accepts complete
- * milestone interviews (`AutopilotInterviews`).
+ * lists the day's actions in the digests (`autopilot-digest.ts`); AI-758 accepted complete
+ * milestone interviews until AI-959 removed the interview.
  */
 
 /** Caps on automatic actions (ADR-0191: automatic work is capped). */
@@ -478,17 +478,6 @@ export class Autopilot {
     this.breakdownUndo = undo;
   }
 
-  /** Undo of a milestone interview accept (AI-758): `AutopilotInterviews.putBack`, set where both are built. */
-  private interviewUndo:
-    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
-    null;
-
-  onInterviewUndo(
-    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
-  ): void {
-    this.interviewUndo = undo;
-  }
-
   /** Puts the item back for Andy; see `undo`. */
   private async putBack(
     projectId: string,
@@ -496,10 +485,11 @@ export class Autopilot {
     actor: EventActor,
   ): Promise<void> {
     if (action.subject.type === "milestone_interview") {
-      if (!this.interviewUndo) {
-        throw new DomainError("not_acceptable", "Undo of this action is off");
-      }
-      return this.interviewUndo(projectId, action, actor);
+      // AI-959: the milestone interview was removed; its past accepts still read in the log.
+      throw new DomainError(
+        "not_acceptable",
+        "The milestone interview was removed: undo its tickets by hand",
+      );
     }
     if (action.subject.type === "epic_breakdown") {
       if (!this.breakdownUndo) {

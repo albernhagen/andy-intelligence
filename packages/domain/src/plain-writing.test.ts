@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { BRIEF_CHAT_SYSTEM } from "./brief-chat";
 import { EPIC_CHAT_SYSTEM } from "./epic-chat";
-import { IDEATE_CHAT_SYSTEM } from "./ideate-chat";
-import { MILESTONE_INTERVIEW_SYSTEM } from "./milestone-interview";
 import { BIG_PICTURE_RULE, PLAIN_WRITING_BANNED, PLAIN_WRITING_RULE } from "./plain-writing";
 import { SORT_NEW_WORK_SYSTEM } from "./new-work-sort";
 import { PLAN_CHANGE_SYSTEM } from "./plan-change-chat";
@@ -18,8 +16,6 @@ describe("plain writing (AI-686)", () => {
     for (const system of [
       BRIEF_CHAT_SYSTEM,
       EPIC_CHAT_SYSTEM,
-      IDEATE_CHAT_SYSTEM,
-      MILESTONE_INTERVIEW_SYSTEM,
       PLAN_CHAT_SYSTEM,
       REFINE_CHAT_SYSTEM,
       REVIEW_SUMMARY_SYSTEM,
@@ -69,8 +65,6 @@ describe("plain writing (AI-686)", () => {
     for (const system of [
       BRIEF_CHAT_SYSTEM,
       EPIC_CHAT_SYSTEM,
-      IDEATE_CHAT_SYSTEM,
-      MILESTONE_INTERVIEW_SYSTEM,
       SORT_NEW_WORK_SYSTEM,
       PLAN_CHANGE_SYSTEM,
       PLAN_CHAT_SYSTEM,

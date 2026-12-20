@@ -1,4 +1,4 @@
-# Threat model: Claude chat steps (plan, ideate, milestone interview, refine, epic draft)
+# Threat model: Claude chat steps (plan, refine, epic draft)
 
 The chat steps after the brief chat. The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
 
@@ -11,23 +11,13 @@ The chat steps after the brief chat. The gateway, the key, outbound requests, sp
 - **Stored:** the conversation on the project, capped (20 messages from Andy, 100,000 characters, $5), removed when the plan is approved or rejected. Replies and plan text are shown as plain text.
 - **Late writes:** as the brief chat's `rev`; also nothing is written once the plan is being approved or approved.
 
-## Ideate chat (AI-433)
+## Ideate chat (AI-433): removed
 
-As the plan chat, except:
+Removed with Shape an idea (AI-779, ADR-0336): no routes, MCP tools or stored conversations remain.
 
-- **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/ideate/chat`, `POST …/ideate/chat/record`; MCP `ideate_chat`, `ideate_chat_reset`, `ideate_chat_record`. Owner only (`start_run`).
-- **Output tool:** `propose_epic`: its input is checked (ideate schema) and stored as a draft that creates nothing.
-- **Record:** the draft is recorded as a submitted ideate result is (ADR-0050), one at a time; then conversation and draft are deleted.
+## Milestone interview (AI-434): removed
 
-## Milestone interview (AI-434)
-
-As the plan chat, except:
-
-- **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/milestones/:milestoneId/interview`; MCP `milestone_interview`, `milestone_interview_reset`; accept and answers below. Owner only (`start_run`); approved milestones only; one interview per project.
-- **Sent:** the brief, the milestone and its case, other milestones' names and outcomes, this milestone's epic titles: escaped, untrusted.
-- **Output tool:** `propose_breakdown` (overview: what, why, how (AI-637); summary, spec, questions, epics with their tickets; all rendered as safe markdown): checked and stored as a draft. A turn creates nothing.
-- **Answers (AI-485, ADR-0196):** `POST …/interview/answers`; MCP `milestone_interview_answer`; `GET /api/milestone-interviews/waiting` (empty for anyone but the owner). Owner only (`start_run`). An answer (at most 1,000 characters) is stored on the draft by a checked write against its `runId`; the last required one runs one interview turn as Andy, within the interview's caps. Answers go to Claude as Andy's words in his message, never in the system prompt.
-- **Accept (AI-452, ADR-0182, R-AI-452):** `POST …/interview/accept`; MCP `milestone_interview_accept`. Owner only (`start_run`, `change_milestones`). Creates the draft's epics on the milestone and their stories (at most 6 of 6), then sends each story on: Ready when it meets the Definition of Ready, else Up next, where auto-build and auto-refine take them (AI-639, R-AI-639); stores the spec on the milestone, deletes the interview. Claimed by an atomic checked write and a lease; resumable; never twice. No model call.
+Removed by AI-959 (ADR-0338): no routes, MCP tools, accept, answers or Autopilot rule remain. Stored interviews are dropped on read; a milestone's spec and settled answers stay (still untrusted model text, shown as plain text).
 
 ## Refine chat (AI-436, ADR-0187, R-AI-436)
 

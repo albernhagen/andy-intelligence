@@ -28,6 +28,7 @@ const DECISION_TEXT: Record<DispatchDecision, string> = {
   milestone_held: "Nothing starts: Ready tickets wait for their milestone's approval.",
   size_held:
     "Nothing starts: Ready tickets are above the largest auto-build size, or have no size.",
+  epic_cap: "Nothing new starts: Ready tickets wait for their epic's runs at once.",
 };
 
 /** Why nothing is starting, or that a task started, in plain words (ADR-0079); nothing while auto-build is off. */
@@ -138,7 +139,7 @@ function PauseButton({ project }: { project: Project }) {
       onClick={() => update.mutate({ paused: !project.paused })}
       className={cn(
         "min-h-11 min-w-11 rounded-md border border-border px-2 text-xs font-medium disabled:opacity-50 md:hidden",
-        project.paused ? "bg-attention/15 text-attention" : "bg-background text-foreground",
+        project.paused ? "bg-attention/20 text-attention" : "bg-background text-foreground",
         failed && "border-destructive text-destructive",
       )}
     >

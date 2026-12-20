@@ -321,7 +321,7 @@ export async function listNeedsMe(deps: ToolDeps) {
     (id) => deps.projectAccess.canRead(deps.actor, id),
     { startBumps: true },
   );
-  const { inbox, projectPlans, milestoneInterviews } = waiting;
+  const { inbox, projectPlans } = waiting;
   const why = await whyYouReader(deps);
   const { active, stale } = inboxCards(inbox);
   const ordered = [...active, ...stale];
@@ -399,11 +399,6 @@ export async function listNeedsMe(deps: ToolDeps) {
     projectPlans: projectPlans.map((p) => ({ ...p, ...why(p.projectId, { type: "plan" }) })),
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.
     epicBreakdowns,
-    // AI-485: milestone interviews whose questions wait; answer with milestone_interview_answer.
-    milestoneInterviews: milestoneInterviews.map((m) => ({
-      ...m,
-      ...why(m.projectId, { type: "interview", interview: m }),
-    })),
     // AI-774: plan changes waiting for Andy, one per project; owner-only.
     planChanges: waiting.planChanges,
     // AI-901: halting blockers with no row of their own, pinned first ("Blocking all work").

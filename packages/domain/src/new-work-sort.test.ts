@@ -109,16 +109,17 @@ describe("parseNewWorkDraft", () => {
     ).toEqual({ kind: "ticket", title: "T", body: "B", outcome: "", reason: "R" });
   });
 
-  it("GivenAMilestoneWithNoOutcome_WhenParsed_ThenItTakesItsTitle", () => {
+  it("GivenAnEpicWithNoOutcome_WhenParsed_ThenItTakesItsTitle", () => {
     expect(
-      parseNewWorkDraft({
-        kind: "milestone",
-        title: "Go live",
-        body: "B",
-        outcome: "",
-        reason: "R",
-      }),
+      parseNewWorkDraft({ kind: "epic", title: "Go live", body: "B", outcome: "", reason: "R" }),
     ).toMatchObject({ body: "", outcome: "Go live" });
+  });
+
+  it("GivenAMilestone_WhenParsed_ThenItDoesNotFit", () => {
+    // AI-959: New milestone was removed; a milestone answer falls back to a ticket.
+    expect(
+      parseNewWorkDraft({ kind: "milestone", title: "Go", body: "", outcome: "O", reason: "R" }),
+    ).toBeNull();
   });
 });
 

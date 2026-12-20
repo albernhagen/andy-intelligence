@@ -73,7 +73,7 @@ export abstract class RunServiceBase {
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
     /** AI-248: reserves pay_per_use tasks' spend; without it every pay_per_use start is refused. */
     protected readonly spendGate: SpendGate | null = null,
-    /** Stores plan-project and ideate results (AI-134); null: those tasks can't start. */
+    /** Stores project-level task results (AI-134); null: those tasks can't start. */
     protected readonly projectTasks: ProjectTaskResults | null = null,
     /** Stores and fails digest summaries (AI-323); null: summarize tasks can't start. */
     protected readonly digestSummaries: DigestSummaryResults | null = null,

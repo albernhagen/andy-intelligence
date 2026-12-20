@@ -29,9 +29,8 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * proposes (a split), leaves it to Andy. Logged with Undo, which cancels the created tickets
  * and puts the draft back (`EpicBreakdownService.reopenApproved`).
  *
- * Project plans, briefs and milestone interviews are never Autopilot's here: it holds only
- * `decide_breakdown`, never `decide_plan`, `submit_brief` or `change_milestones`. Milestone
- * interviews follow in AI-758.
+ * Project plans and briefs are never Autopilot's here: it holds only `decide_breakdown`, never
+ * `decide_plan`, `submit_brief` or `change_milestones`.
  *
  * Triggered by a queued check at the end of each new draft's grace period, and on every
  * Autopilot pass (a deploy, a commit on main, a task ending) for drafts that waited longer.

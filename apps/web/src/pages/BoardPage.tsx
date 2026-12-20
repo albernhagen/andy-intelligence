@@ -28,7 +28,6 @@ import {
 import { BoardCard, BoardCardPreview } from "@/components/board/BoardCard";
 import { DragPreview } from "@/components/DragPreview";
 import { useBoardDispatchStatus } from "@/components/DispatchControls";
-import { IdeateForm } from "@/components/IdeateForm";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
 import { EpicControls } from "@/components/board/EpicControls";
@@ -43,6 +42,7 @@ import {
   ShowAllIdeas,
 } from "@/components/board/Lane";
 import { BoardFilter } from "@/components/board/BoardFilter";
+import { useIdeaSelection } from "@/components/board/use-idea-selection";
 import { readySearch } from "@/lib/ready";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
@@ -127,7 +127,6 @@ export function BoardPage() {
   const navigate = useNavigate({ from: "/p/$projectId" });
   const [grouped, setGrouped] = useState(loadGroupByEpic);
   const [chosenEpic, setChosenEpic] = useState<string | null>(null);
-  const [ideating, setIdeating] = useState(false);
   const isPhone = useIsPhone();
   const dispatchStatus = useBoardDispatchStatus(projectId);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -224,17 +223,6 @@ export function BoardPage() {
         checked={showArchived}
         onCheckedChange={setShowArchived}
       />
-      {/* AI-299: an idea into an epic in Ideas, as MCP `ideate`; outline, not the primary. */}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-11 sm:h-8"
-        aria-expanded={ideating}
-        onClick={() => setIdeating((open) => !open)}
-      >
-        Shape an idea
-      </Button>
     </div>
   );
 
@@ -268,7 +256,6 @@ export function BoardPage() {
         }
       />
 
-      {ideating && <IdeateForm projectId={projectId} onClose={() => setIdeating(false)} />}
       {board.isPending && <BoardSkeleton />}
       {showsError(board) && (
         <QueryError error={board.error} what="the board" onRetry={() => void board.refetch()} />
@@ -457,6 +444,13 @@ function Lanes({
     (!view || workViews(t, allById).includes(view)) &&
     matchesText(t, query, allById) &&
     matchesReadyFilters(t, { size: filters.size });
+  // AI-999: the Ideas the filters show can be picked and moved to Up next together.
+  const selection = useIdeaSelection(
+    projectId,
+    splitBacklog(lanes.backlog)
+      .ideas.filter((t) => inEpic(t, epicId) && inView(t))
+      .map((t) => t.id),
+  );
   // Collapsed Ideas groups would hide matches, so any narrowing filter (a work view too, AI-986)
   // opens them all.
   const filtering = Boolean(query?.trim()) || Boolean(filters.size) || Boolean(view);
@@ -572,7 +566,13 @@ function Lanes({
     const toggle = () =>
       setExpanded((e) => (e.includes(stage) ? e.filter((s) => s !== stage) : [...e, stage]));
     const card = (t: BoardTicket) => (
-      <BoardCard key={t.id} {...cardFacts(t)} projectId={projectId} error={errors[t.id] ?? null} />
+      <BoardCard
+        key={t.id}
+        {...cardFacts(t)}
+        projectId={projectId}
+        error={errors[t.id] ?? null}
+        select={selection.selectFor(t.id)}
+      />
     );
     // Backlog shows two parts (Up next, then Ideas); each is grouped on its own.
     const split = stage === "backlog" ? splitBacklog(lanes.backlog) : null;
@@ -598,6 +598,9 @@ function Lanes({
       ...parts.flat().flatMap((g) => g.cards),
       ...ideaList.flatMap((r) => (r.kind === "card" ? [r.card] : [])),
     ];
+    if (split) {
+      selection.setShownOrder(ideaList.flatMap((r) => (r.kind === "card" ? [r.card.id] : [])));
+    }
     const total = parts.flat().reduce((n, g) => n + g.cards.length, 0) + ideas.length;
     const list = (groups: EpicGroup<BoardTicket>[]) =>
       groups.map(({ epic, cards }) => (
@@ -709,7 +712,12 @@ function Lanes({
               hint="Drag a ticket here to start refine."
             />
             {list(parts[0]!)}
-            <LaneZone id={IDEAS_ZONE} label="Ideas" count={ideas.length} />
+            <LaneZone
+              id={IDEAS_ZONE}
+              label="Ideas"
+              count={ideas.length}
+              action={selection.zoneAction}
+            />
             {ideaGroups}
           </>
         )}
@@ -755,6 +763,7 @@ function Lanes({
         {lanesByStage.filter(({ stage }) => !phone || stage === shownStage).map((l) => l.lane)}
       </div>
       <DragPreview>{dragged ? <BoardCardPreview {...cardFacts(dragged)} /> : null}</DragPreview>
+      {selection.bar}
     </DndContext>
   );
 }

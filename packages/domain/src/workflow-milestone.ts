@@ -1,6 +1,4 @@
 import {
-  milestoneInterviewQuestions,
-  milestoneInterviewStoryCount,
   type EpicBreakdown,
   type MilestoneStatus,
   type Workflow,
@@ -64,51 +62,14 @@ export interface MilestoneWorkflowInput {
     blocked: number;
   };
   progress: { done: number; total: number };
-  /** The project's interview, as it bears on this milestone; null when none is under way. */
-  interview:
-    | {
-        kind: "mine";
-        draft: InterviewDraftFact | null;
-        turn: RunningFact | null;
-        accepting: boolean;
-      }
-    | { kind: "other"; milestoneId: string; name: string }
-    | null;
-  /** Whether chat is on; null: not known. */
-  chat: { on: true } | { on: false; reason: string } | null;
   settings: WorkflowSettings;
   /** One of auto-plan's current milestones (AI-546): the first open one with milestones in order. */
   current?: boolean;
 }
 
-export interface InterviewDraftFact {
-  epics: number;
-  stories: number;
-  questions: QuestionCounts;
-}
-
-/** The interview draft's shape for a strip: epics, stories and open questions. */
-export function interviewDraftFact(
-  draft: Parameters<typeof milestoneInterviewQuestions>[0] | null,
-): InterviewDraftFact | null {
-  if (!draft) return null;
-  const counts = { required: 0, optional: 0 };
-  for (const q of milestoneInterviewQuestions(draft)) {
-    if (q.answer) continue;
-    if (q.required) counts.required += 1;
-    else counts.optional += 1;
-  }
-  return {
-    epics: draft.proposal.epics.length,
-    stories: milestoneInterviewStoryCount(draft.proposal),
-    questions: counts,
-  };
-}
-
 /** The workflow of one milestone. Pure. */
 export function milestoneWorkflow(m: MilestoneWorkflowInput, now: Date): Workflow {
   const { projectId, milestone } = m;
-  const interviewHref = milestoneHref(projectId, milestone.id, WORKFLOW_ANCHORS.interview);
   const w = (s: WorkflowShape) => workflowFrom(MILESTONE_STEPS, s);
   if (milestone.done) {
     return w({
@@ -131,111 +92,17 @@ export function milestoneWorkflow(m: MilestoneWorkflowInput, now: Date): Workflo
       actor: "andy",
       headline: "Not approved yet: nothing plans or builds.",
       action: { label: "Review and approve it", href: milestoneHref(projectId, milestone.id) },
-      next: "Then interview with Claude to plan its epics and their tickets.",
-    });
-  }
-  const iv = m.interview;
-  if (iv?.kind === "mine") {
-    const turn: WorkflowRunning | null = iv.turn
-      ? {
-          label: iv.draft
-            ? "Claude is redrafting the proposal"
-            : "Claude is drafting epics and their tickets",
-          since: iv.turn.since,
-          href: interviewHref,
-        }
-      : null;
-    if (iv.accepting) {
-      return w({
-        current: "plan",
-        actor: "system",
-        headline: "Creating the accepted epics and their tickets.",
-        running: { label: "Creating tickets from the proposal", since: null, href: interviewHref },
-        next: "Then each epic shows here with its child tickets in Ideas.",
-      });
-    }
-    if (turn) {
-      return w({
-        current: "plan",
-        actor: "system",
-        headline: `${turn.label}.`,
-        running: turn,
-        questions: iv.draft?.questions ?? null,
-        next: "Nothing for you yet. When it finishes, its questions or the proposal to accept show in the interview.",
-      });
-    }
-    const d = iv.draft;
-    if (d && d.questions.required > 0) {
-      return w({
-        current: "plan",
-        actor: "andy",
-        headline: `The proposal (${workflowCount(d.epics, "epic")}, ${workflowCount(d.stories, "ticket")}) waits on ${questionWords(d.questions)}.`,
-        action: {
-          label: `Answer ${workflowCount(d.questions.required, "required question")}`,
-          href: interviewHref,
-        },
-        questions: d.questions,
-        next: "Answering the last required one redrafts on its own; then you accept.",
-      });
-    }
-    if (d && d.epics > 0) {
-      return w({
-        current: "plan",
-        actor: "andy",
-        headline: `Proposal ready: ${workflowCount(d.epics, "epic")}, ${workflowCount(d.stories, "ticket")}${d.questions.optional ? `; ${workflowCount(d.questions.optional, "optional question")} left (the recommendation stands)` : ""}.`,
-        action: { label: "Accept the proposal", href: interviewHref },
-        questions: d.questions,
-        next: "Accepting creates the epics and their child tickets in Ideas; epics without child tickets then get drafted.",
-      });
-    }
-    return w({
-      current: "plan",
-      actor: "andy",
-      headline: d
-        ? "Claude needs more from you before it proposes epics."
-        : "Your interview is under way.",
-      action: { label: "Reply in the interview", href: interviewHref },
-      questions: d?.questions ?? null,
+      next: "Then plan its epics: Plan this change on Product proposes them with their tickets.",
     });
   }
   if (m.epics.length === 0) {
-    if (iv?.kind === "other") {
-      return w({
-        current: "plan",
-        actor: "andy",
-        headline: `No epics yet. One interview runs at a time, and the one for ${iv.name} is under way.`,
-        action: {
-          label: `Open the interview for ${iv.name}`,
-          href: milestoneHref(projectId, iv.milestoneId, WORKFLOW_ANCHORS.interview),
-        },
-      });
-    }
-    if (m.chat && !m.chat.on) {
-      return w({
-        current: "plan",
-        actor: "andy",
-        headline: `No epics yet. Chat with Claude is off: ${m.chat.reason}.`,
-        action: {
-          label: "Turn chat on in Model routing",
-          href: `${projectPath(projectId)}/settings#models`,
-        },
-        next: "Then interview with Claude. Or add an epic on the milestone page and use Draft tickets on it.",
-      });
-    }
-    if (m.current && autoPlanWillDraft(m.settings, `interview:${m.milestone.id}`)) {
-      return w({
-        current: "plan",
-        actor: "system",
-        headline: "No epics yet: auto-plan drafts them with a milestone interview.",
-        next: AUTO_PLAN_NEXT,
-      });
-    }
+    // AI-959: the milestone interview is gone; Plan this change proposes epics and tickets.
     return w({
       current: "plan",
       actor: "andy",
       headline: "No epics yet.",
-      action: { label: "Interview with Claude", href: interviewHref },
-      next: "Claude asks what it needs, then proposes epics and their tickets for you to accept.",
+      action: { label: "Plan this change", href: `${projectPath(projectId)}/product` },
+      next: "Edit Product or Architecture for it, then Plan this change proposes its epics and their tickets.",
     });
   }
   return w(milestoneBreakdownShape(m, now));

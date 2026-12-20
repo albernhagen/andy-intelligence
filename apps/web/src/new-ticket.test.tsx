@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { InMemoryChatModel } from "@andy/contracts";
 import { BRIEF_PATH } from "@andy/domain";
-import { nextMilestoneName } from "@/components/NewPlanSteps";
 import { startOptions } from "@/components/NewTicketSteps";
 import { Toaster, resetToasts } from "@/components/ui/toast";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
@@ -11,7 +10,7 @@ import { stubResizeObserver } from "@/test/resize-observer";
 /**
  * AI-632: the New ticket wizard from any screen, over the real API in-process: Describe (same
  * call as MCP create_ticket), Refine (the refine chat on the Ideas ticket), Start. AI-682: the
- * same dialog's milestone (into its interview) and epic (into its breakdown). AI-916: one
+ * same dialog's epic (into its breakdown; New milestone went with AI-959). AI-916: one
  * description first, sorted into the kind (MCP sort_new_work), with a switch to override.
  */
 
@@ -201,44 +200,7 @@ describe("New ticket wizard", () => {
 
 const AT = "2026-12-08T00:00:00.000Z";
 
-describe("New milestone and epic", () => {
-  it("GivenApproveNow_WhenAndyCreatesAMilestone_ThenItIsApprovedAndItsInterviewOpensInPlace", async () => {
-    const { harness } = await board();
-
-    await harness.user.keyboard("m");
-    const form = await screen.findByRole("form", { name: "New milestone" });
-    const name = within(form).getByLabelText<HTMLInputElement>("Name");
-    await waitFor(() => expect(name.value).toBe("M1: "));
-    await harness.user.type(name, "Plan from the web");
-    await harness.user.type(within(form).getByLabelText("Outcome"), "Andy plans in the web UI.");
-    await harness.user.click(within(form).getByRole("button", { name: "Next: interview" }));
-
-    // Chat is off in this harness: the interview says so, in place.
-    expect(await screen.findByText(/Chat with Claude is off for this project/)).toBeTruthy();
-    const [m] = await harness.milestones.list("ai");
-    expect(m).toMatchObject({
-      name: "M1: Plan from the web",
-      outcome: "Andy plans in the web UI.",
-      status: "approved",
-    });
-    await harness.user.click(screen.getByRole("button", { name: "Done" }));
-    expect(await screen.findByText("Created milestone M1: Plan from the web")).toBeTruthy();
-  });
-
-  it("GivenApproveNowOff_WhenAndyCreates_ThenItWaitsNotReviewedAndTheDialogCloses", async () => {
-    const { harness } = await board();
-    await harness.user.keyboard("m");
-    const form = await screen.findByRole("form", { name: "New milestone" });
-    await harness.user.type(within(form).getByLabelText("Outcome"), "Something works.");
-    await harness.user.click(within(form).getByRole("checkbox", { name: /Approve it now/ }));
-
-    await harness.user.click(within(form).getByRole("button", { name: "Create" }));
-
-    expect(await screen.findByText(/^Created milestone M1:/)).toBeTruthy();
-    expect(screen.queryByRole("form", { name: "New milestone" })).toBeNull();
-    expect((await harness.milestones.list("ai"))[0]?.status).toBe("not_reviewed");
-  });
-
+describe("New epic", () => {
   it("GivenAnApprovedMilestone_WhenAndyCreatesAnEpic_ThenItIsInThatMilestoneWithItsBreakdownInPlace", async () => {
     const { harness } = await board();
     await harness.milestones.create({
@@ -272,18 +234,14 @@ describe("New milestone and epic", () => {
     });
   });
 
-  it("GivenTheKindSwitch_WhenAndyPicksMilestone_ThenTheMilestoneFormShowsWithTheDraftedName", async () => {
+  it("GivenTheKindSwitch_ThenItOffersTicketAndEpicOnly", async () => {
+    // AI-959: New milestone was removed with the milestone interview.
     const { harness } = await board();
     await describeTicket(harness, "Plan from the web");
-
-    await harness.user.click(screen.getByRole("button", { name: "Milestone" }));
-
-    const form = await screen.findByRole("form", { name: "New milestone" });
-    await waitFor(() =>
-      expect(within(form).getByLabelText<HTMLInputElement>("Name").value).toBe(
-        "M1: Plan from the web",
-      ),
-    );
+    expect(screen.getByRole("button", { name: "Epic" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Milestone" })).toBeNull();
+    await harness.user.keyboard("m");
+    expect(screen.queryByRole("form", { name: "New milestone" })).toBeNull();
   });
 
   it("GivenClaudeSortsAnEpic_WhenAndyContinues_ThenTheEpicFormIsPrefilledWithWhy", async () => {
@@ -319,7 +277,7 @@ describe("New milestone and epic", () => {
   });
 });
 
-describe("New milestone and epic: partial failures", () => {
+describe("New epic: partial failures", () => {
   const approvedM1 = (harness: ReturnType<typeof renderApp>) =>
     harness.milestones.create({
       id: "m1",
@@ -331,26 +289,6 @@ describe("New milestone and epic: partial failures", () => {
       createdAt: AT,
       updatedAt: AT,
     });
-
-  it("GivenTheApproveIsRefused_WhenAndyCreates_ThenTheMilestoneExistsNotReviewedTheErrorSaysSoAndTheFieldsClear", async () => {
-    const { harness } = await board({
-      beforeFetch: async (request) => {
-        if (request.method === "PATCH" && /\/milestones\//.test(request.url))
-          throw new Error("offline");
-      },
-    });
-    await harness.user.keyboard("m");
-    const form = await screen.findByRole("form", { name: "New milestone" });
-    await harness.user.type(within(form).getByLabelText("Outcome"), "Something works.");
-
-    await harness.user.click(within(form).getByRole("button", { name: "Next: interview" }));
-
-    expect(await within(form).findByText(/was created but is still Not reviewed/)).toBeTruthy();
-    expect(within(form).getByLabelText<HTMLInputElement>("Outcome").value).toBe("");
-    const all = await harness.milestones.list("ai");
-    expect(all).toHaveLength(1);
-    expect(all[0]?.status).toBe("not_reviewed");
-  });
 
   it("GivenTheAttachIsRefused_WhenAndyCreatesAnEpic_ThenItExistsWithNoMilestoneAndTheTitleClears", async () => {
     const { harness } = await board({
@@ -399,17 +337,6 @@ describe("New milestone and epic: partial failures", () => {
 
     expect(screen.queryByRole("form", { name: "New epic" })).toBeNull();
     expect(screen.getByRole("heading", { name: "New ticket · AI-2" })).toBeTruthy();
-  });
-});
-
-describe("nextMilestoneName", () => {
-  it("GivenNumberedMilestones_ThenItIsOnePastTheHighest", () => {
-    expect(nextMilestoneName(["M1: A", "M4: B", "Later"])).toBe("M5: ");
-  });
-
-  it("GivenNoNumbers_ThenItCountsThem", () => {
-    expect(nextMilestoneName([])).toBe("M1: ");
-    expect(nextMilestoneName(["Beta"])).toBe("M2: ");
   });
 });
 

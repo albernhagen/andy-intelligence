@@ -110,6 +110,14 @@ function pairOverlaps(a: string, b: string): boolean {
 }
 
 /**
+ * Whether a `touches` list names paths the overlap rule can read: not empty, within the limits,
+ * and every entry in the safe subset. Prose such as "merge path" is unknown.
+ */
+export function knownTouches(list: readonly string[]): boolean {
+  return safeList(list) !== null;
+}
+
+/**
  * Whether two `touches` lists can edit the same file: any glob of one matches or contains any
  * glob of the other. An unknown list (empty, or outside the safe subset) overlaps everything.
  */

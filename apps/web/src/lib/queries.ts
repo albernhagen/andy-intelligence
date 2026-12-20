@@ -9,7 +9,6 @@ import {
 import type {
   AutoMerge,
   MergeMode,
-  Milestone,
   NewWorkSort,
   MilestoneCase,
   MilestoneStatus,
@@ -300,62 +299,6 @@ export function useCreateEpicInMilestone(projectId: string) {
 }
 
 export const ticketQueryKey = (projectId: string, ref: string) => ["ticket", projectId, ref];
-
-/** The new milestone was created, but approving it was refused: it waits Not reviewed. */
-export class MilestoneApproveError extends ApiError {
-  constructor(
-    readonly milestone: Milestone,
-    status: number,
-    why: string,
-  ) {
-    super(
-      status,
-      `${milestone.name} was created but is still Not reviewed: ${why}. Approve it on its page.`,
-    );
-    this.name = "MilestoneApproveError";
-  }
-}
-
-/**
- * The New dialog's milestone (AI-682): creates it (`POST …/milestones`, as MCP
- * `create_milestone`), then, when `approve`, approves it with the logged status PATCH (as
- * `set_milestone_status`), which lets auto-plan draft for it. A refused approve leaves the
- * milestone Not reviewed and throws `MilestoneApproveError`, so no retry creates a second one.
- */
-export function useCreateMilestone() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useWrite(
-    async (input: { projectId: string; name: string; outcome: string; approve: boolean }) => {
-      const { projectId, approve, ...body } = input;
-      const created = unwrap(
-        await api.POST("/api/projects/{projectId}/milestones", {
-          params: { path: { projectId } },
-          body,
-        }),
-      );
-      if (!approve) return created;
-      try {
-        return unwrap(
-          await api.PATCH("/api/projects/{projectId}/milestones/{milestoneId}", {
-            params: { path: { projectId, milestoneId: created.id } },
-            body: { status: "approved", reason: "Approved in the New dialog" },
-          }),
-        );
-      } catch (e) {
-        void queryClient.invalidateQueries();
-        throw new MilestoneApproveError(
-          created,
-          e instanceof ApiError ? e.status : 500,
-          e instanceof ApiError ? e.message : "approving it failed",
-        );
-      }
-    },
-    (queryClient, { projectId, approve }) => {
-      if (approve) kickAutoPlan(api, queryClient, projectId);
-    },
-  );
-}
 
 /** A ticket by key (`AI-2`, readable links) or by id (older links). */
 export function useTicketByRef(projectId: string, ref: string) {
@@ -904,6 +847,19 @@ export function useSetUpNext(projectId: string) {
   );
 }
 
+/** Moves several Ideas to Up next at once, in this order (AI-999); skips come back with why. */
+export function useSetUpNextMany(projectId: string) {
+  const api = useApi();
+  return useWrite(async (ticketIds: string[]) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/up-next", {
+        params: { path: { projectId } },
+        body: { ticketIds },
+      }),
+    ),
+  );
+}
+
 /** Turns one of refine's assumptions into an open question (ADR-0075). */
 export function usePromoteAssumption(path: TicketPath) {
   const api = useApi();
@@ -1005,22 +961,6 @@ export function useRun(projectId: string, runId: string) {
       ),
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 3,
   });
-}
-
-/**
- * Starts an ideate agent task on an idea (AI-299, the route AI-134 added): owner-only, refused
- * at the agent-task caps or while one is in flight, as MCP is. The result lands in Ideas.
- */
-export function useStartIdeate(projectId: string) {
-  const api = useApi();
-  return useWrite(async (idea: string) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/ideate/agent-task", {
-        params: { path: { projectId } },
-        body: { idea },
-      }),
-    ),
-  );
 }
 
 /**

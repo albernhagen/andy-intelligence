@@ -3,24 +3,24 @@ import { MILESTONE_OUTCOME_MAX } from "./milestone";
 
 /**
  * Sorting new work (AI-916): Andy describes what he wants once, in the New dialog or MCP
- * `sort_new_work`; one capped chat turn decides whether it is one ticket, an epic (several
- * tickets toward one outcome) or a milestone (several epics), and drafts the fields that kind's
- * form needs. Nothing is created: the dialog shows the decision with a one-click switch, then the
- * kind's own form and flow (refine, breakdown or interview). With chat off or failed, it falls
+ * `sort_new_work`; one capped chat turn decides whether it is one ticket or an epic (several
+ * tickets toward one outcome), and drafts the fields that kind's form needs (a milestone too
+ * until AI-959). Nothing is created: the dialog shows the decision with a one-click switch, then
+ * the kind's own form and flow (refine or breakdown). With chat off or failed, it falls
  * back to a ticket and says why, so New never blocks on Claude. Model text is untrusted.
  */
 
-export const NewWorkKind = z.enum(["ticket", "epic", "milestone"]);
+export const NewWorkKind = z.enum(["ticket", "epic"]);
 export type NewWorkKind = z.infer<typeof NewWorkKind>;
 
 export const NEW_WORK_LIMITS = {
   /** Andy's description. */
   text: 8_000,
-  /** A drafted title or milestone name. */
+  /** A drafted title. */
   title: 120,
   /** A ticket description: as long as the description it came from, so a fallback drops nothing. */
   body: 8_000,
-  /** A drafted epic or milestone outcome. */
+  /** A drafted epic outcome. */
   outcome: MILESTONE_OUTCOME_MAX,
   /** The one-line reason for the kind. */
   reason: 200,
@@ -42,9 +42,9 @@ export type NewWorkSortRequest = z.infer<typeof NewWorkSortRequest>;
 export const NewWorkDraft = z.object({
   kind: NewWorkKind,
   title: z.string().trim().min(1).max(L.title),
-  /** Ticket: its description (markdown). Epic and milestone: empty. */
+  /** Ticket: its description (markdown). Epic: empty. */
   body: z.string().trim().max(L.body),
-  /** Epic and milestone: what is true when it's done, one sentence. Ticket: empty. */
+  /** Epic: what is true when it's done, one sentence. Ticket: empty. */
   outcome: z.string().trim().max(L.outcome),
   reason: z.string().trim().min(1).max(L.reason),
 });
