@@ -647,7 +647,8 @@ export async function flagForAndy(
 
 /**
  * Flags a ticket `start_failed` (AI-868) with what refused the start; `start` left out when it
- * is none of the five refusals.
+ * is none of the five refusals. `startRecorded` marks it written since then, so a flag without
+ * `start` isn't read as an older one.
  */
 export async function flagStartFailed(
   tracker: Pick<WorkTracker, "updateTicket" | "addComment">,
@@ -656,12 +657,10 @@ export async function flagStartFailed(
   at: Date,
   start?: StartFailure,
 ): Promise<void> {
-  await writeFlag(
-    tracker,
-    ticket,
-    note,
-    systemReasonOf("start_failed", note, at, undefined, start),
-  );
+  await writeFlag(tracker, ticket, note, {
+    ...systemReasonOf("start_failed", note, at, undefined, start),
+    startRecorded: true,
+  });
 }
 
 async function writeFlag(

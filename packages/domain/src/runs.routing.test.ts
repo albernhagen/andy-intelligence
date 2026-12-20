@@ -257,6 +257,8 @@ describe("RunService routing", () => {
     const reason = (await tracker.getTicket(projectId, t.id))?.needsYouReason;
     expect(reason).toMatchObject({ cause: "start_failed" });
     expect(reason && "start" in reason ? reason.start : undefined).toBeUndefined();
+    // Marked as written since AI-868, so it isn't read as an older routing flag.
+    expect(reason).toMatchObject({ startRecorded: true });
   });
 
   it("GivenBuildsOff_WhenTheyAreTurnedOn_ThenTheRefusalHasCleared", async () => {

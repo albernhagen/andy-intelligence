@@ -28,15 +28,17 @@ export function startRefusalOf(err: unknown): StartRefusal | null {
 }
 
 /**
- * A `start_failed` flag's refusal and step (null for any other flag). A flag stored before AI-868
- * has none: its note decides, as Autopilot read it before (a dispatch refusal, else routing), and
- * the step is the one its first clause names ("Refine couldn't start: …").
+ * A `start_failed` flag's refusal and step (null for any other flag, and for one written since
+ * AI-868 whose refusal was none of the five). A flag stored before AI-868 has none: its note
+ * decides, as Autopilot read it before (a dispatch refusal, else routing), and the step is the one
+ * its first clause names ("Refine couldn't start: …").
  */
 export function startFailureOf(
-  r: Pick<SystemNeedsYouReason, "cause" | "note" | "start">,
+  r: Pick<SystemNeedsYouReason, "cause" | "note" | "start" | "startRecorded">,
 ): StartFailure | null {
   if (r.cause !== "start_failed") return null;
   if (r.start) return r.start;
+  if (r.startRecorded) return null;
   const head = r.note.split(":")[0] ?? "";
   return {
     refusedBy: r.note.includes(DISPATCH_FAILED_TEXT) ? "dispatch" : "routing",

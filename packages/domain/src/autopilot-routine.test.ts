@@ -15,7 +15,7 @@ import {
   routineChoice,
   type RoutineContext,
 } from "./autopilot-routine";
-import { DomainError } from "./errors";
+import { BuildsOff, DomainError } from "./errors";
 import { CAUSE_RULES, systemReasonOf } from "./needs-you-reason";
 import { READY_REPAIR_PREFIX, isReadyRepair } from "./refine-gate";
 import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS } from "./runs";
@@ -105,6 +105,16 @@ describe("routineChoice", () => {
       act: false,
       why: "fix_route",
     });
+  });
+
+  it("GivenAFlagWrittenWithNoneOfTheFiveRefusals_WhenChosen_ThenItNeverStartsAgain", () => {
+    const unknown = {
+      ...systemReasonOf("start_failed", "Couldn't start a build task: no repo.", FLAGGED_AT),
+      startRecorded: true as const,
+    };
+    expect(
+      routineChoice(flagged({ needsYouReason: unknown }), { ...ctx, cleared: new Set(["t1"]) }),
+    ).toEqual({ act: false, why: "no_rule" });
   });
 
   // AI-868: the stored refusal decides when Autopilot starts it again.
@@ -451,6 +461,32 @@ describe("AutopilotRoutine", () => {
       expect((await current()).needsYouReason).toMatchObject({
         start: { refusedBy: "cap", step: "build" },
       });
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenTheClearedRetryIsRefusedForNoneOfTheFive_WhenPassedAgain_ThenItIsNotStartedAgain", async () => {
+      runs.startCleared.mockResolvedValue(true);
+      runs.start.mockRejectedValue(new DomainError("invalid_repo", "the repo is gone"));
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect((await autopilot.view("ai")).actions).toHaveLength(1);
+      const reason = (await current()).needsYouReason;
+      expect(reason).toMatchObject({ cause: "start_failed", startRecorded: true });
+      expect(reason).not.toHaveProperty("start");
+      expect(queue.queued.size).toBe(0);
+      clock += 2 * DAY;
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenBuildsOffRefusesTheClearedRetry_WhenPassedAgain_ThenTheAttemptCountsAndTheFlagSaysBuildsOff", async () => {
+      runs.startCleared.mockResolvedValue(true);
+      runs.start.mockRejectedValue(new BuildsOff("AI"));
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect((await current()).needsYouReason).toMatchObject({
+        start: { refusedBy: "builds_off", step: "build" },
+      });
+      clock += 60 * 60_000;
       expect(await routine.pass("ai", 5)).toEqual([]);
       expect(runs.start).toHaveBeenCalledTimes(1);
     });

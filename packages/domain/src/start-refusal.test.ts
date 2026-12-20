@@ -54,6 +54,15 @@ describe("startFailureOf (AI-868)", () => {
     ).toEqual({ refusedBy: "routing", step: "build" });
   });
 
+  it("GivenAFlagWrittenSinceWithNoneOfTheFive_WhenRead_ThenNullNotRouting", () => {
+    expect(
+      startFailureOf({
+        ...reason("Couldn't start a build task: no usable route for the m tier."),
+        startRecorded: true,
+      }),
+    ).toBeNull();
+  });
+
   it("GivenAnotherCause_WhenRead_ThenNull", () => {
     expect(startFailureOf({ cause: "build_cap", note: "x" })).toBeNull();
   });

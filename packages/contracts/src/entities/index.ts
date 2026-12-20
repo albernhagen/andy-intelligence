@@ -385,6 +385,12 @@ export const SystemNeedsYouReason = z.object({
    * match it. Absent on flags stored before it (the note decides: dispatch or routing).
    */
   start: StartFailure.optional(),
+  /**
+   * `start_failed` only (AI-868): set on every flag written since `start` exists. With it and no
+   * `start`, the refusal was none of the five (no repo, the ticket changed): Autopilot never
+   * starts it again. Without it, the flag predates the field and its note decides.
+   */
+  startRecorded: z.literal(true).optional(),
 });
 export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
 

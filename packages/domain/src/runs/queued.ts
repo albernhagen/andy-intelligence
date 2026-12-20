@@ -21,9 +21,9 @@ export function limitQueuedText(step: StartableStep, until: Date): string {
 }
 
 /** What refused a queued start (AI-868); undefined when it is none of the five. */
-function queuedRefusal(err: unknown, step: StartableStep): StartFailure | undefined {
+function queuedRefusal(err: unknown, step: string): StartFailure | undefined {
   const refusedBy = startRefusalOf(err);
-  return refusedBy ? { refusedBy, step } : undefined;
+  return refusedBy && (step === "refine" || step === "build") ? { refusedBy, step } : undefined;
 }
 
 /** Queueing Andy's start at a full slot, and starting queued starts when one frees. */

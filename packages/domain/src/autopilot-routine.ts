@@ -172,6 +172,8 @@ export function routineChoice(ticket: RoutineTicket, ctx: RoutineContext): Routi
   if (!ctx.enabled) return { act: false, why: "off" };
   if (ctx.undone.has(ticket.id)) return { act: false, why: "undone" };
   const start = startFailureOf(flag.reason);
+  // AI-868: refused for none of the five (no repo, the ticket changed): no rule starts it again.
+  if (flag.cause === "start_failed" && !start) return { act: false, why: "no_rule" };
   if (start) {
     const why = startAsk(ticket.id, start, flag.reason.at, ctx);
     if (why) return { act: false, why };
@@ -233,6 +235,12 @@ export function routineAskedChoice(
     return { act: false, why: "acted_already" };
   }
   return routineChoice(ticket, { ...routineContext(current, now), ...askedContext(), cleared });
+}
+
+/** A system reason without its stored start refusal. */
+function withoutStart(r: SystemNeedsYouReason): Omit<SystemNeedsYouReason, "start"> {
+  const { start: _start, ...rest } = r;
+  return rest;
 }
 
 function log(severity: "INFO" | "ERROR", message: string, fields: Record<string, unknown>) {
@@ -379,18 +387,21 @@ export class AutopilotRoutine {
     try {
       runId = await this.perform(projectId, ticket, flag.step, reserved);
     } catch (err) {
-      // GitHub or a cap refused the start again: keep the attempt logged, so it counts against
-      // the daily cap and the once-a-day retry instead of repeating on every pass (R-AI-924,
-      // R-AI-868).
-      const refusedBy = startRefusalOf(err);
-      if (err instanceof DomainError && (refusedBy === "dispatch" || refusedBy === "cap")) {
-        await this.keepRefused(projectId, ticket, reserved, err.message, {
-          refusedBy,
-          step: flag.step,
-        });
+      // The start was refused again, whatever refused it: keep the attempt logged, so it counts
+      // against the daily cap and the once-a-day retry instead of repeating on every pass
+      // (R-AI-924, R-AI-868). The flag stores this refusal, or none of the five.
+      if (reserved.kind === "retry_start" && err instanceof DomainError) {
+        const refusedBy = startRefusalOf(err);
+        await this.keepRefused(
+          projectId,
+          ticket,
+          reserved,
+          err.message,
+          refusedBy ? { refusedBy, step: flag.step } : null,
+        );
         return { outcome: "failed", error: err.message };
       }
-      // Not done (a cap refused the start, the ticket changed meanwhile): give the slot back; the
+      // Not done (a refine again that failed, an unexpected error): give the slot back; the
       // ticket still waits in Needs-you as before.
       await this.store.update(projectId, (state) => ({
         state: { actions: (state?.actions ?? []).filter((a) => a.id !== reserved.id) },
@@ -431,15 +442,16 @@ export class AutopilotRoutine {
   }
 
   /**
-   * A start GitHub refused again: the logged attempt says so, and the ticket keeps its flag with a
-   * comment, so it waits for Andy until the next day's retry. Never throws.
+   * A start refused again: the logged attempt says so, and the ticket keeps its flag with a
+   * comment, so it waits for Andy until the next day's retry. `start` null: refused for none of
+   * the five, so the flag stays Andy's and no retry is queued. Never throws.
    */
   private async keepRefused(
     projectId: string,
     ticket: Ticket,
     action: AutopilotAction,
     error: string,
-    start: StartFailure,
+    start: StartFailure | null,
   ): Promise<void> {
     const reason = `${action.reason} It couldn't start again: ${error}`.slice(0, 500);
     await this.store
@@ -456,7 +468,7 @@ export class AutopilotRoutine {
     const at = new Date(Math.max(this.now().getTime(), Date.parse(action.at) + 1));
     const refreshed = await this.refreshFlag(projectId, ticket, at, start).catch(() => false);
     // A pass once the 24 hours are up, so the retry comes even when nothing else wakes the project.
-    if (refreshed && this.queue) {
+    if (refreshed && start && this.queue) {
       const due = new Date(at.getTime() + DAY_MS + 60_000).toISOString();
       await this.queue
         .scheduleCheck({ kind: "autopilot_retry", projectId, at: due })
@@ -468,7 +480,9 @@ export class AutopilotRoutine {
       .addComment(
         projectId,
         ticket.id,
-        `Autopilot: tried to start it again, but it couldn't start: ${error}. It tries once more after 24 hours, unless you start it first.`,
+        start
+          ? `Autopilot: tried to start it again, but it couldn't start: ${error}. It tries once more after 24 hours, unless you start it first.`
+          : `Autopilot: tried to start it again, but it couldn't start: ${error}. Fix what it names, then start it from the ticket.`,
         AUTOPILOT_ACTOR,
       )
       .catch(() => undefined);
@@ -476,14 +490,14 @@ export class AutopilotRoutine {
   }
 
   /**
-   * Moves the ticket's `start_failed` flag to `at` with what refused the start this time, if it is
-   * still the one Autopilot acted on.
+   * Moves the ticket's `start_failed` flag to `at` with what refused the start this time (null:
+   * none of the five), if it is still the one Autopilot acted on.
    */
   private async refreshFlag(
     projectId: string,
     ticket: Ticket,
     at: Date,
-    start: StartFailure,
+    start: StartFailure | null,
   ): Promise<boolean> {
     const before = ticket.needsYouReason;
     const now = await this.tracker.getTicket(projectId, ticket.id);
@@ -501,7 +515,14 @@ export class AutopilotRoutine {
       projectId,
       ticket.id,
       {
-        fields: { needsYouReason: { ...flag, at: at.toISOString(), start } },
+        fields: {
+          needsYouReason: {
+            ...withoutStart(flag),
+            at: at.toISOString(),
+            ...(start ? { start } : {}),
+            startRecorded: true,
+          },
+        },
         ifUpdatedAt: now.updatedAt,
       },
       AUTOPILOT_ACTOR,
