@@ -1,69 +1,39 @@
 import { SETTLED_ANSWERS_RULE } from "./settled-answers";
-import {
-  FirstFillOutput,
-  RUN_PROMPT_MAX,
-  ProjectPlanProposal,
-  type Project,
-  type Run,
-  type RunStep,
-} from "@andy/contracts";
+import { FirstFillOutput, type Project, type Run, type RunStep } from "@andy/contracts";
 import { DomainError } from "./errors";
 import type { FirstFillService } from "./first-fill";
 import type { FirstFillSection } from "./sections";
-import { planPriorAnswers, planRedraftable, type ProjectPlanService } from "./project-plan";
 
 /**
- * Project-level agent tasks (AI-134): `plan-project` (`platform/procedures/plan-project.md`)
- * and `first-fill`. Their runs have no ticket; the executor runs them read-only. The
- * owner starts one (`RunService.requestProjectTask`); its checked result is stored exactly as the
- * owner-only routes store a submitted one (`ProjectPlanService.proposeFromRun`). `ideate` was
- * removed with Shape an idea (AI-779), `draft-brief` with the brief step (AI-960).
+ * Project-level agent tasks (AI-134): `first-fill` (AI-741). Its runs have no ticket; the
+ * executor runs it read-only. The owner starts one (`RunService.requestProjectTask`); its checked
+ * result is stored as pending section changes. `ideate` was removed with Shape an idea (AI-779),
+ * `draft-brief` with the brief step (AI-960), `plan-project` with the project plan (AI-961):
+ * Plan this change proposes milestones.
  */
 
-export const PROJECT_TASK_STEPS = [
-  "plan-project",
-  "first-fill",
-] as const satisfies readonly RunStep[];
+export const PROJECT_TASK_STEPS = ["first-fill"] as const satisfies readonly RunStep[];
 export type ProjectTaskStep = (typeof PROJECT_TASK_STEPS)[number];
 
 export const isProjectTaskStep = (step: string): step is ProjectTaskStep =>
   (PROJECT_TASK_STEPS as readonly string[]).includes(step);
 
 /**
- * Turn and time caps (ADR-0028). Read-only like plan: the agent job's 30 minutes bound it first;
+ * Turn and time caps (ADR-0028). Read-only: the agent job's 30 minutes bound it first;
  * the deadline is context 5 + agent 30 + report 5 minutes, plus queueing.
  */
 export const PROJECT_TASK_LIMITS: Record<
   ProjectTaskStep,
   { maxTurns: number; timeoutMinutes: number }
 > = {
-  "plan-project": { maxTurns: 50, timeoutMinutes: 45 },
   // AI-741: reads the repo, brief, architecture docs and ADRs, and drafts up to 12 sections.
   "first-fill": { maxTurns: 60, timeoutMinutes: 45 },
 };
 
 /**
- * Refuses a start that couldn't be stored: a plan-project while a plan waits or is approved. A
- * waiting plan with an answer and no required question open may be redrafted (AI-486).
- */
-export function checkProjectTaskStartable(project: Project, step: ProjectTaskStep): void {
-  if (step !== "plan-project") return;
-  const plan = project.projectPlan;
-  const status = plan?.status;
-  if ((plan?.status === "proposed" && !planRedraftable(plan)) || status === "approving") {
-    throw new DomainError(
-      "not_acceptable",
-      `project ${project.key} already has a plan waiting for Andy: approve or reject it, or answer its required questions first`,
-    );
-  }
-  if (status === "approved") {
-    throw new DomainError("not_acceptable", `project ${project.key} already has an approved plan`);
-  }
-}
-
-/**
  * The run's instructions; the executor puts the step's procedure in front. Fixed text first, so
- * the prefix is stable for caching (ADR-0046), then the untrusted part: the empty sections, or the reason Andy gave for rejecting the last plan. `<` is escaped so that text can't close its block.
+ * the prefix is stable for caching (ADR-0046), then the untrusted part: the empty sections. `<` is
+ * escaped so that text can't close its block.
  */
 export function projectTaskPrompt(
   step: ProjectTaskStep,
@@ -82,36 +52,11 @@ export function projectTaskPrompt(
     `Repository: ${repo}`,
   ];
   const escape = (text: string) => JSON.stringify(text).replace(/</g, "\\u003c");
-  if (step === "first-fill") {
-    // AI-741: the empty sections the control plane found; only these may be drafted.
-    const list = fill.map((s) => ({ sectionId: s.id, title: s.title, path: s.path }));
-    return [...head, "<empty-sections>", escape(JSON.stringify(list)), "</empty-sections>"].join(
-      "\n",
-    );
-  }
-  const rejected =
-    project.projectPlan?.status === "rejected" && project.projectPlan.reason
-      ? ["<rejected-plan-reason>", escape(project.projectPlan.reason), "</rejected-plan-reason>"]
-      : [];
-  // AI-486: a redraft carries the last plan and Andy's answers to its questions.
-  const plan = project.projectPlan;
-  const prior = planPriorAnswers(plan);
-  const redraft =
-    prior && plan
-      ? [
-          "<previous-plan>",
-          escape(JSON.stringify(plan.proposal)),
-          "</previous-plan>",
-          "<answers>",
-          escape(JSON.stringify(prior)),
-          "</answers>",
-        ]
-      : [];
-  const prompt = [...head, ...rejected, ...redraft].join("\n");
-  // The previous plan is context only; the answers are what the redraft must use.
-  return prompt.length <= RUN_PROMPT_MAX
-    ? prompt
-    : [...head, ...rejected, ...redraft.slice(3)].join("\n").slice(0, RUN_PROMPT_MAX);
+  // AI-741: the empty sections the control plane found; only these may be drafted.
+  const list = fill.map((s) => ({ sectionId: s.id, title: s.title, path: s.path }));
+  return [...head, "<empty-sections>", escape(JSON.stringify(list)), "</empty-sections>"].join(
+    "\n",
+  );
 }
 
 export type ProjectTaskOutcome = { summary: string } | { error: string };
@@ -119,22 +64,21 @@ export type ProjectTaskOutcome = { summary: string } | { error: string };
 /** Applies a project-level agent task's result: a summary line, or why it was rejected. */
 export class ProjectTaskResults {
   constructor(
-    private readonly plans: Pick<ProjectPlanService, "proposeFromRun">,
     /** AI-741: stores first-fill drafts as pending section changes; null: those runs fail. */
     private readonly fills: Pick<FirstFillService, "applyRun"> | null = null,
   ) {}
 
   /**
    * A result that fails the procedure's check (the contract schema the owner-only routes use),
-   * or a rule (a plan already waits, no repo), fails the run with the
+   * or a rule (no repo), fails the run with the
    * reason and records nothing. Other errors are thrown, so the report is answered with an
-   * error and retried; both services find a replayed report's own result and record it once.
+   * error and retried; the service finds a replayed report's own result and record it once.
    */
   async apply(run: Run, output: unknown): Promise<ProjectTaskOutcome> {
-    const checked =
-      run.step === "first-fill"
-        ? FirstFillOutput.safeParse(output)
-        : ProjectPlanProposal.safeParse(output);
+    if (run.step !== "first-fill") {
+      return { error: `${run.step} is not a project-level agent task; nothing was recorded.` };
+    }
+    const checked = FirstFillOutput.safeParse(output);
     if (!checked.success) {
       const issues = checked.error.issues
         .slice(0, 5)
@@ -152,10 +96,6 @@ export class ProjectTaskResults {
   }
 
   private async record(run: Run, output: unknown): Promise<string> {
-    if (run.step === "plan-project") {
-      const plan = await this.plans.proposeFromRun(run, output);
-      return `Proposed a plan of ${plan.proposal.milestones.length} milestone(s) for Andy to approve or reject (Needs you).\n\n${plan.proposal.summary}`;
-    }
     if (run.step === "first-fill") {
       if (!this.fills) throw new DomainError("invalid_step", "first fills aren't wired here");
       return this.fills.applyRun(run, FirstFillOutput.parse(output));

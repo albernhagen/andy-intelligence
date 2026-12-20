@@ -40,7 +40,6 @@ function sources(over: Partial<DigestSources> = {}): DigestSources {
       ],
     },
     needsYou: async () => ({ questions: [question], tickets: [ticket()] }),
-    plans: async () => [],
     breakdowns: async () => [],
     merges: async () => ({ merges: [] }),
     alerts: async () => ({ groups: [] }),
@@ -113,7 +112,6 @@ describe("readDigestItems", () => {
     const items = await readDigestItems(
       sources({
         needsYou: async () => ({ questions: [], tickets: [] }),
-        plans: async () => [{ projectId: "ai", key: "AI", name: "AI", plan: {} as never }],
         breakdowns: async () => [
           {
             projectId: "ai",
@@ -155,7 +153,6 @@ describe("readDigestItems", () => {
       APP,
     );
     expect(items.map((i) => [i.kind, i.link])).toEqual([
-      ["plan", `${APP}/p/ai/settings`],
       ["breakdown", `${APP}/p/ai/t/AI-9`],
       ["merge", `${APP}/p/ai/t/AI-5`],
       ["alert", `${APP}/p/ai/inbox`],

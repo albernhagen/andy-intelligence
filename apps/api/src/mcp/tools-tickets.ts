@@ -321,7 +321,7 @@ export async function listNeedsMe(deps: ToolDeps) {
     (id) => deps.projectAccess.canRead(deps.actor, id),
     { startBumps: true },
   );
-  const { inbox, projectPlans } = waiting;
+  const { inbox } = waiting;
   const why = await whyYouReader(deps);
   const { active, stale } = inboxCards(inbox);
   const ordered = [...active, ...stale];
@@ -396,7 +396,6 @@ export async function listNeedsMe(deps: ToolDeps) {
     questions: allCards.flatMap((c) => c.questions),
     tickets: await withWorkers(deps, inbox.tickets),
     // AI-721: every item below carries `whyYou` while its project's Autopilot is on.
-    projectPlans: projectPlans.map((p) => ({ ...p, ...why(p.projectId, { type: "plan" }) })),
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.
     epicBreakdowns,
     // AI-774: plan changes waiting for Andy, one per project; owner-only.

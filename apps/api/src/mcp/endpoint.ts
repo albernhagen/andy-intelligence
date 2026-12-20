@@ -80,9 +80,8 @@ function withToolNames(server: McpServer): McpServer {
   return server;
 }
 
-/** MCP tools that run a whole chat turn when called with a message (AI-421, AI-432, AI-436). */
+/** MCP tools that run a whole chat turn when called with a message (AI-436, AI-742). */
 const CHAT_TURN_TOOLS: readonly unknown[] = [
-  "plan_chat",
   "refine_chat",
   // AI-742: Ask for changes.
   "ask_for_changes",

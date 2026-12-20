@@ -209,18 +209,6 @@ async function setup(notify?: (n: Notice) => Promise<void>) {
 }
 
 describe("EmailNotifications", () => {
-  it("GivenAProjectPlanWaits_WhenTheWindowFlushes_ThenOneEmailLinksToItsSettings", async () => {
-    const { notifications, sent, setNow } = await setup();
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    await notifications.planNeedsYou("ai", 3);
-    setNow(at(EMAIL_BATCH_WINDOW_MS));
-    expect(await notifications.flush()).toBe("sent");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.body).toContain("AI-plan: Project plan");
-    expect(sent[0]!.body).toContain("Plan waiting: 3 milestones to approve or reject.");
-    expect(sent[0]!.body).toContain(`${APP}/p/ai/settings`);
-  });
-
   it("GivenADraftedBreakdownWaits_WhenTheWindowFlushes_ThenTheEmailSaysWhyAndWhatToDo", async () => {
     const { notifications, sent, ticket, setNow } = await setup();
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -239,7 +227,8 @@ describe("EmailNotifications", () => {
     );
     vi.spyOn(console, "log").mockImplementation(() => {});
     const other = await tracker.createTicket("ai", { type: "epic", title: "Two" }, "andy");
-    await notifications.planNeedsYou("ai", 1);
+    const first = await tracker.createTicket("ai", { type: "epic", title: "One" }, "andy");
+    await notifications.breakdownNeedsYou(first, { tickets: 1, required: 0, optional: 0 });
     setNow(at(EMAIL_BATCH_WINDOW_MS * 2));
     const call = notifications.breakdownNeedsYou(other, { tickets: 2, required: 0, optional: 0 });
     const done = await Promise.race([

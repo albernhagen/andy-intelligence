@@ -40,7 +40,7 @@ import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE } from "./plain-writing";
  * submits them over MCP. The draft is stored as a proposal; no ticket exists until Andy approves
  * it. Approval creates the tickets under the epic in Ideas (or Up next, AI-482), in order, then turns their sibling
  * indexes into `blockedBy` keys; nothing builds. A send-back records his note for the next draft.
- * Same lifecycle as a project plan (`project-plan.ts`): one waits at a time, approval resumes.
+ * One waits at a time, approval resumes (as the removed project plan did, AI-961).
  *
  * Questions (AI-481): a draft may ask Andy its open decisions, each required or optional, as
  * questions on the epic (Needs-you). The draft uses each recommendation, so it can be approved as

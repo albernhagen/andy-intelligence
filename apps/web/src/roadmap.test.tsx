@@ -147,7 +147,7 @@ describe("roadmap", () => {
     expect(await screen.findByRole("region", { name: "Andy Intelligence" })).toBeTruthy();
     const ops = screen.getByRole("region", { name: "Ops" });
     expect(within(ops).getByText("No milestones yet")).toBeTruthy();
-    expect(within(ops).getByRole("button", { name: "Plan this project" })).toBeTruthy();
+    expect(within(ops).getByRole("link", { name: "Open the Product page" })).toBeTruthy();
   });
 
   it("GivenTheBoard_WhenAProjectIsOpen_ThenItsPlanViewIsLinked", async () => {

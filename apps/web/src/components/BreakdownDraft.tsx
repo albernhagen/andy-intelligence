@@ -3,7 +3,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { BreakdownQuestion, EpicBreakdown, Question } from "@andy/contracts";
 import { breakdownQuestionPlacement } from "@andy/domain";
-import { RejectControls } from "@/components/ProjectPlan";
+import { RejectControls } from "@/components/RejectControls";
 import { QuestionCard } from "@/components/QuestionCard";
 import { QueryError } from "@/components/Status";
 import { draftedTicketRow } from "@/components/tickets/DraftedTicketRow";

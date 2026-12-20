@@ -1,47 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { Toaster, resetToasts } from "@/components/ui/toast";
-import { SHOWN_CHECK_MS } from "@/lib/query-client";
+import { screen, waitFor, within } from "@testing-library/react";
 import { BASELINE_FILES, BRIEF_PATH } from "@andy/domain";
-import {
-  AGENT_TOKEN_SECRET_PATHS,
-  DEFAULT_ROUTING,
-  InMemoryChatModel,
-  type ProjectPlan,
-} from "@andy/contracts";
+import { AGENT_TOKEN_SECRET_PATHS, DEFAULT_ROUTING, type InMemoryChatModel } from "@andy/contracts";
 import { readyStory, renderApp } from "@/test/harness";
 import { optionsOf, pick } from "@/test/pick";
 
 /** AI-373: a new project's setup path, against the in-process API with the GitHub fake. */
 
 const REPO = "albernhagen/andy-intelligence";
-
-const plan: ProjectPlan = {
-  status: "proposed",
-  proposal: {
-    summary: "Smallest slice first.",
-    milestones: [
-      {
-        title: "Sign-in and one run",
-        goal: "You sign in and see one run.",
-        doneWhen: ["One run shows"],
-        slices: ["Sign-in", "Import"],
-        case: { serves: "Andy", expectedReturn: "No copying.", cheapestTest: "Import once." },
-      },
-      { title: "Weekly summary", goal: "Monday totals.", doneWhen: ["Totals"], slices: ["Totals"] },
-      { title: "Share", goal: "Friends see runs.", doneWhen: ["Invite"], slices: ["Invites"] },
-    ],
-    questions: [],
-  },
-  proposedBy: "user:andy",
-  proposedAt: "2026-11-12T10:00:00.000Z",
-  decidedBy: null,
-  decidedAt: null,
-  reason: null,
-  epicIds: [],
-  answers: [],
-  settled: [],
-};
 
 /**
  * AI-381: the GitHub and terminal steps done, as the App reads them (platform files, ruleset,
@@ -95,7 +61,6 @@ async function project(
   path: string,
   opts: {
     brief?: boolean;
-    plan?: ProjectPlan;
     chatModel?: InMemoryChatModel;
     /** False: the project still runs on the global defaults (AI-439). */
     routingConfirmed?: boolean;
@@ -105,7 +70,6 @@ async function project(
   await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
   await onboard(h, opts.routingConfirmed);
   if (opts.brief) h.codeHost.files.set(BRIEF_PATH, "# Project brief");
-  if (opts.plan) await h.tracker.updateProject("trl", { projectPlan: opts.plan });
   await h.queryClient.invalidateQueries();
   return h;
 }
@@ -240,7 +204,7 @@ describe("setup path", () => {
     await h.queryClient.invalidateQueries();
 
     const card = within(await screen.findByRole("region", { name: "Model routing" }));
-    expect(card.getByText("Step 5 of 9", { exact: false })).toBeTruthy();
+    expect(card.getByText("Step 5 of 8", { exact: false })).toBeTruthy();
     // AI-777: the four groups, each with its tier and first route, then the steps it covers.
     const chat = within(await card.findByRole("group", { name: "Chat" }));
     expect(chat.getByText("Refine chat")).toBeTruthy();
@@ -286,19 +250,25 @@ describe("setup path", () => {
     expect(
       await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Plan milestones/ }).hasAttribute("disabled")).toBe(
-      true,
+    expect(
+      screen.getByRole("button", { name: /Plan the first change/ }).hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("GivenTheBriefMerged_WhenSetupOpens_ThenThePlanStepSendsAndyToPlanThisChange", async () => {
+    // AI-961: the first plan is a plan change, started from the Product page.
+    await project("/p/trl/setup", { brief: true });
+    expect(await screen.findByRole("heading", { name: "Plan the first change" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the Product page" }).getAttribute("href")).toBe(
+      "/p/trl/product",
+    );
+    expect(screen.getByRole("link", { name: "Open the plan change" }).getAttribute("href")).toBe(
+      "/p/trl/plan",
     );
   });
 
-  it("GivenTheBriefMerged_WhenSetupOpens_ThenThePlanStepIsCurrentWithItsOneButton", async () => {
-    await project("/p/trl/setup", { brief: true });
-    expect(await screen.findByRole("heading", { name: "Plan milestones" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
-  });
-
-  it("GivenMilestonesOnTheRoadmapAndNoPlan_WhenSetupOpens_ThenPlanAndApproveAreDone", async () => {
-    // AI-747: a project planned before this path has milestones and no stored plan.
+  it("GivenAnApprovedMilestone_WhenSetupOpens_ThenThePlanStepIsDone", async () => {
+    // AI-747, AI-961: an approved milestone (a plan change's, or one from before this path).
     const h = await project("/p/trl/setup", { brief: true });
     for (const [id, order, status] of [
       ["m1", 1, "approved"],
@@ -318,147 +288,14 @@ describe("setup path", () => {
 
     const nav = within(await screen.findByRole("navigation", { name: "Set up Trail log" }));
     await waitFor(() =>
-      expect(nav.getByRole("button", { name: /Done:\s*Plan milestones/ })).toBeTruthy(),
+      expect(nav.getByRole("button", { name: /Done:\s*Plan the first change/ })).toBeTruthy(),
     );
-    expect(nav.getByRole("button", { name: /Done:\s*Approve the plan/ })).toBeTruthy();
-    await h.user.click(nav.getByRole("button", { name: /Plan milestones/ }));
-    expect(
-      await screen.findByRole("heading", { name: "Milestones are on the roadmap" }),
-    ).toBeTruthy();
+    await h.user.click(nav.getByRole("button", { name: /Plan the first change/ }));
+    expect(await screen.findByRole("heading", { name: "Milestones are approved" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open the roadmap" }).getAttribute("href")).toBe(
       "/p/trl/board/plan",
     );
-    await h.user.click(nav.getByRole("button", { name: /Approve the plan/ }));
-    expect(await screen.findByText("1 of 2 milestones on the roadmap are approved.")).toBeTruthy();
-  });
-
-  it("GivenAProposedPlan_WhenAndyParksOneAndApproves_ThenTwoAreApprovedAndOneParked", async () => {
-    const h = await project("/p/trl/setup", { brief: true, plan });
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    expect(screen.getByText(/Serves: Andy\. Expected return: No copying\./)).toBeTruthy();
-    await h.user.click(
-      within(await screen.findByRole("group", { name: "M3: Share" })).getByRole("button", {
-        name: "Park",
-      }),
-    );
-    await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
-    await waitFor(async () =>
-      expect((await h.milestones.list("trl")).map((m) => [m.name, m.status])).toEqual([
-        ["M1: Sign-in and one run", "approved"],
-        ["M2: Weekly summary", "approved"],
-        ["M3: Share", "parked"],
-      ]),
-    );
-  });
-
-  it("GivenAParkThatFails_WhenAndyApproves_ThenAToastNamesTheMilestoneAfterTheStepMovesOn", async () => {
-    resetToasts();
-    render(<Toaster />);
-    const h = renderApp("/p/trl/setup", {
-      githubConnected: true,
-      beforeFetch: async (request) => {
-        if (request.method === "PATCH" && request.url.includes("/milestones/"))
-          throw new Error("network down");
-      },
-    });
-    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
-    await onboard(h);
-    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
-    await h.tracker.updateProject("trl", { projectPlan: plan });
-    await h.queryClient.invalidateQueries();
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    await h.user.click(
-      within(await screen.findByRole("group", { name: "M3: Share" })).getByRole("button", {
-        name: "Park",
-      }),
-    );
-    await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
-    // Within the toast list: Radix also puts a hidden copy of a new toast at the body's end for
-    // about a second, for screen readers, so a page-wide query found two once it rendered.
-    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
-    expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
-    // AI-566: auto-refine starts the first refine; Turn builds on waits for it.
-    expect(
-      await screen.findByRole("heading", { name: "Waiting on: Prove one refine" }),
-    ).toBeTruthy();
-    // Past the net's check (query-client.ts): the hook's toast is the only one that says it.
-    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
-    expect(toasts.getAllByText(/couldn't park M3: Share/)).toHaveLength(1);
-  });
-
-  it("GivenMilestonesThatFailToLoadAfterApproval_WhenAndyParksOne_ThenOneToastSaysIt", async () => {
-    resetToasts();
-    render(<Toaster />);
-    let decided = false;
-    const h = renderApp("/p/trl/setup", {
-      githubConnected: true,
-      beforeFetch: async (request) => {
-        if (request.method === "POST" && request.url.includes("/plan/decision")) decided = true;
-        else if (decided && request.method === "GET" && request.url.endsWith("/milestones"))
-          throw new Error("network down");
-      },
-    });
-    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
-    await onboard(h);
-    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
-    await h.tracker.updateProject("trl", { projectPlan: plan });
-    await h.queryClient.invalidateQueries();
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    await h.user.click(
-      within(await screen.findByRole("group", { name: "M3: Share" })).getByRole("button", {
-        name: "Park",
-      }),
-    );
-    await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
-    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
-    expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
-    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
-    expect(toasts.getAllByText(/couldn't load milestones to park/)).toHaveLength(1);
-  });
-
-  it("GivenAnApprovalThatFails_WhenAndyApproves_ThenTheStepSaysItOnceAndNoParkToast", async () => {
-    resetToasts();
-    render(<Toaster />);
-    const h = renderApp("/p/trl/setup", {
-      githubConnected: true,
-      beforeFetch: async (request) => {
-        if (request.method === "POST" && request.url.includes("/plan/decision"))
-          throw new Error("network down");
-      },
-    });
-    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
-    await onboard(h);
-    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
-    await h.tracker.updateProject("trl", { projectPlan: plan });
-    await h.queryClient.invalidateQueries();
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    await h.user.click(screen.getByRole("button", { name: /^Approve 3/ }));
-    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "network down");
-    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
-    expect(screen.getByRole("heading", { name: "Approve the plan" })).toBeTruthy();
-    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
-    expect(toasts.queryByText(/network down/)).toBeNull();
-  });
-
-  it("GivenAProposedPlan_WhenAndyPressesCmdEnter_ThenTheMainButtonsActionRuns", async () => {
-    const h = await project("/p/trl/setup", { brief: true, plan });
-    const heading = await screen.findByRole("heading", { name: "Approve the plan" });
-    fireEvent.keyDown(heading, { key: "Enter", metaKey: true });
-    await waitFor(async () => expect(await h.milestones.list("trl")).toHaveLength(3));
-  });
-
-  it("GivenAProposedPlan_WhenSentBackWithANote_ThenThePlanIsRejectedWithThatNote", async () => {
-    const h = await project("/p/trl/setup", { brief: true, plan });
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    await h.user.click(screen.getByRole("button", { name: "Send back with a note" }));
-    await h.user.type(screen.getByLabelText("What should the next plan change?"), "Fewer steps.");
-    await h.user.click(screen.getByRole("button", { name: "Send back" }));
-    await waitFor(async () =>
-      expect((await h.tracker.getProject("trl"))?.projectPlan).toMatchObject({
-        status: "rejected",
-        reason: "Fewer steps.",
-      }),
-    );
+    expect(screen.getByText("1 of 2 milestones on the roadmap are approved.")).toBeTruthy();
   });
 
   it("GivenAHandStepTheAppCantRead_WhenAndyMarksItDone_ThenItShowsMarkedByHandAndTheNextStepOpens", async () => {
@@ -506,149 +343,5 @@ describe("setup path", () => {
       await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
     ).toBeTruthy();
     expect((await h.tracker.getProject("trl"))?.setupMarks.repo_settings).toBeTruthy();
-  });
-
-  describe("plan chat (AI-432)", () => {
-    const usage = {
-      inputTokens: 1_000,
-      outputTokens: 200,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      fetches: 0,
-    };
-    const milestone = (title: string) => ({
-      title,
-      goal: "You sign in and see one run.",
-      doneWhen: ["One run shows"],
-      slices: ["Sign-in"],
-      case: { serves: "Andy", expectedReturn: "No copying.", cheapestTest: "Import once." },
-    });
-    const proposed = (...titles: string[]) => ({
-      summary: "Smallest slice first.",
-      milestones: titles.map(milestone),
-    });
-
-    async function chatOn(h: Awaited<ReturnType<typeof project>>) {
-      await projectRouting(h, true);
-      await h.queryClient.invalidateQueries();
-    }
-
-    it("GivenChatOn_WhenAndyPlansAndAsksForAChange_ThenThePlanUpdatesInPlaceAndIsApprovable", async () => {
-      const model = new InMemoryChatModel({
-        chunks: ["Two milestones, skeleton first."],
-        usage,
-        toolInput: proposed("Walking skeleton", "Log a run"),
-      });
-      const h = await project("/p/trl/setup", { brief: true, chatModel: model });
-      await chatOn(h);
-      await h.user.type(
-        await screen.findByLabelText("Anything Claude should know first?"),
-        "Keep it small",
-      );
-      await h.user.click(screen.getByRole("button", { name: /^Plan with Claude/ }));
-      // The plan arrives and the path moves to the approve step by itself.
-      expect(await screen.findByRole("heading", { name: "Approve the plan" })).toBeTruthy();
-      expect(await screen.findByText("M2: Log a run")).toBeTruthy();
-      expect(screen.getByText("Two milestones, skeleton first.")).toBeTruthy();
-      expect(screen.getByText(/Claude proposed 2 milestones/)).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Send back with a note" })).toBeNull();
-      expect(model.calls[0]!.messages[0]!.content).toContain("Andy:\nKeep it small");
-
-      // Round two: a parked choice belongs to the old plan; the new one starts from Approve.
-      await h.user.click(
-        within(await screen.findByRole("group", { name: "M2: Log a run" })).getByRole("button", {
-          name: "Park",
-        }),
-      );
-      expect(screen.getByRole("button", { name: /^Approve 1, park 1/ })).toBeTruthy();
-      model.answer = {
-        chunks: ["Folded logging in."],
-        usage,
-        toolInput: proposed("Walking skeleton with logging"),
-      };
-      await h.user.type(screen.getByLabelText("Ask Claude for changes"), "Fold M2 into M1");
-      await h.user.click(screen.getByRole("button", { name: "Send to Claude" }));
-      expect(await screen.findByText("M1: Walking skeleton with logging")).toBeTruthy();
-      expect(screen.getByText("Folded logging in.")).toBeTruthy();
-      expect(screen.queryByText("M2: Log a run")).toBeNull();
-      expect((screen.getByLabelText("Ask Claude for changes") as HTMLTextAreaElement).value).toBe(
-        "",
-      );
-
-      await h.user.click(screen.getByRole("button", { name: /^Approve 1/ }));
-      await waitFor(async () =>
-        expect((await h.milestones.list("trl")).map((m) => m.name)).toEqual([
-          "M1: Walking skeleton with logging",
-        ]),
-      );
-    });
-
-    it("GivenAFailedTurn_WhenShown_ThenItSaysWhyAndOffersThePlanAgent", async () => {
-      const model = new InMemoryChatModel({ status: 529 });
-      const h = await project("/p/trl/setup", { brief: true, chatModel: model });
-      await chatOn(h);
-      await h.user.click(await screen.findByRole("button", { name: /^Plan with Claude/ }));
-      expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
-      await h.user.click(screen.getByRole("button", { name: "Use the plan agent instead" }));
-      expect(await screen.findByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
-      await h.user.click(screen.getByRole("button", { name: "Back to planning with Claude" }));
-      expect(await screen.findByRole("button", { name: /^Plan with Claude/ })).toBeTruthy();
-    });
-
-    it("GivenATurnWithoutAPlan_WhenItEnds_ThenTheReplyAndWhyShowAndAndyCanSendAgain", async () => {
-      const model = new InMemoryChatModel({ chunks: ["The brief has no goals."], usage });
-      const h = await project("/p/trl/setup", { brief: true, chatModel: model });
-      await chatOn(h);
-      await h.user.click(await screen.findByRole("button", { name: /^Plan with Claude/ }));
-      expect(
-        await screen.findByText(/The brief has no goals\. \(Claude didn.t hand back a plan/),
-      ).toBeTruthy();
-      expect(
-        screen.getByRole("button", { name: /^Plan with Claude/ }).hasAttribute("disabled"),
-      ).toBe(false);
-    });
-
-    it("GivenChatOff_WhenThePlanStepOpens_ThenTheAgentStepSaysWhyAndLinksToRouting", async () => {
-      await project("/p/trl/setup", { brief: true, chatModel: new InMemoryChatModel() });
-      expect(await screen.findByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
-      expect(screen.getByText(/Chat with Claude is off: .*provider is off/)).toBeTruthy();
-      expect(
-        screen.getByRole("link", { name: "this project's model settings" }).getAttribute("href"),
-      ).toBe("/p/trl/settings#models");
-    });
-
-    it("GivenAPlanTheOwnerSubmittedWithNoChat_WhenApproveOpens_ThenItIsNotCalledClaudes", async () => {
-      const h = await project("/p/trl/setup", {
-        brief: true,
-        chatModel: new InMemoryChatModel(),
-        plan,
-      });
-      await chatOn(h);
-      await screen.findByRole("heading", { name: "Approve the plan" });
-      await screen.findByLabelText("Ask Claude for changes");
-      expect(screen.getByText(/3 milestones proposed from your brief/)).toBeTruthy();
-      expect(screen.queryByText(/Claude proposed/)).toBeNull();
-    });
-
-    it("GivenAnAgentsPlanAndChatOn_WhenATurnFails_ThenSendBackIsOfferedAgain", async () => {
-      const model = new InMemoryChatModel({ status: 529 });
-      const h = await project("/p/trl/setup", {
-        brief: true,
-        chatModel: model,
-        plan: { ...plan, proposedBy: "agent:run-1" },
-      });
-      await chatOn(h);
-      await screen.findByRole("heading", { name: "Approve the plan" });
-      expect(screen.getByText(/the plan agent proposed 3 milestones/)).toBeTruthy();
-      await h.user.type(await screen.findByLabelText("Ask Claude for changes"), "Fewer");
-      await h.user.click(screen.getByRole("button", { name: "Send to Claude" }));
-      expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Send back with a note" })).toBeTruthy();
-      // A failed billed turn stores a conversation with no messages: the plan is still the agent's.
-      expect(screen.getByText(/the plan agent proposed 3 milestones/)).toBeTruthy();
-      expect((screen.getByLabelText("Ask Claude for changes") as HTMLTextAreaElement).value).toBe(
-        "Fewer",
-      );
-    });
   });
 });
