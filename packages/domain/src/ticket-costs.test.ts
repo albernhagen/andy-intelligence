@@ -290,13 +290,11 @@ describe("ticket costs (AI-455)", () => {
       subscriptionCostUsd: 3,
     });
 
-    // Past the reuse time its stored record comes with the changed ones (AI-957): no re-total.
+    // Past the reuse time it is read again.
     perTicket.mockClear();
     clock = new Date(clock.getTime() + FILL_REUSE_MS);
-    expect((await costs.forTickets("ai", ["t1"])).byTicket.get("t1")).toMatchObject({
-      subscriptionCostUsd: 3,
-    });
-    expect(perTicket).not.toHaveBeenCalled();
+    await costs.forTickets("ai", ["t1"]);
+    expect(perTicket).toHaveBeenCalledTimes(1);
   });
 
   it("GivenKeptRecords_WhenReadAgain_ThenOnlyTheChangedOnesAreFetchedUntilTheFullReadIsDue", async () => {
@@ -319,6 +317,15 @@ describe("ticket costs (AI-455)", () => {
     clock = new Date(clock.getTime() + COST_FULL_READ_MS);
     await costs.forProject("ai");
     expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenAnIncompleteBuild_WhenReadAgain_ThenTheMarkerAndListAreReadAgain", async () => {
+    const { store, costs } = await setup();
+    await store.markBuilt("ai", false);
+    expect((await costs.forProject("ai")).complete).toBe(false);
+    // Another instance completes the build: the next read sees it, not a kept marker.
+    await store.markBuilt("ai", true);
+    expect((await costs.forProject("ai")).complete).toBe(true);
   });
 
   it("GivenTooManyChanges_WhenReadAgain_ThenTheWholeListIsRead", async () => {

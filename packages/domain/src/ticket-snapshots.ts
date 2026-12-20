@@ -70,12 +70,12 @@ export class TicketSnapshots {
     private readonly stored: TicketSnapshotStore | null = null,
   ) {}
 
-  /** The project's tickets (archived too) at `version`, sorted by rank. */
   /** Whether the project's snapshot is loaded on this instance. */
   has(projectId: string): boolean {
     return this.projects.has(projectId);
   }
 
+  /** The project's tickets (archived too) at `version`, sorted by rank. */
   async tickets(projectId: string, version: number): Promise<Ticket[]> {
     const snap = this.projects.get(projectId);
     if (!snap || this.now() - snap.loadedAt >= SNAPSHOT_FULL_READ_MS) {
@@ -326,8 +326,8 @@ export function listFromSnapshots<T extends WorkTracker>(
 }
 
 /**
- * No filter but `archived: false`, `needsAttention` (AI-949), (AI-949): lists
- * the snapshot answers with no read once warm. A key set to undefined is no filter: callers spread fields.
+ * No filter but `archived: false` and `needsAttention` (AI-949), the filters the store applies in
+ * memory after reading every ticket. A key set to undefined is no filter: callers spread fields.
  */
 export function isFullList(filter: TicketFilter): boolean {
   return Object.entries(filter as Record<string, unknown>).every(

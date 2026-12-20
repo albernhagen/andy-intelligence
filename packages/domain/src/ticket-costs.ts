@@ -134,12 +134,14 @@ export class TicketCosts {
 
   /**
    * The kept records with the changes since the last read merged in, or null when the whole
-   * list must be read: none kept, kept too long, too many changes, or the read failed.
+   * list must be read: none kept, an incomplete build, kept too long, too many changes, or the
+   * read failed.
    */
   private async refresh(projectId: string): Promise<KeptCosts | null> {
     const kept = this.kept.get(projectId);
     const at = this.now().getTime();
-    if (!kept || at - kept.fullAt >= COST_FULL_READ_MS) return null;
+    // An incomplete build can be completed by another instance: read the marker again.
+    if (!kept?.build.complete || at - kept.fullAt >= COST_FULL_READ_MS) return null;
     try {
       const since = new Date(kept.readAt - COST_OVERLAP_MS).toISOString();
       const changed = await this.store.listUpdatedSince(projectId, since, MAX_COST_CHANGES);
