@@ -48,10 +48,6 @@ export interface DigestSources {
         id: string;
         key: string;
         archived?: boolean;
-        briefDraft?: {
-          output: { questions?: readonly { required: boolean }[] };
-          answers: readonly { question: number }[];
-        } | null;
       }[]
     >;
   };
@@ -162,21 +158,6 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: `${b.why}${b.detail ? ` ${b.detail}` : ""}`,
       // A blocker's own row in the inbox, where its link or button is.
       link: `${appUrl}/all/inbox?item=${encodeURIComponent(b.id)}`,
-    });
-  }
-  // Brief drafts' open questions (AI-502): not in the inbox yet, read off each project.
-  for (const p of projects) {
-    const questions = p.briefDraft?.output.questions ?? [];
-    const answered = new Set((p.briefDraft?.answers ?? []).map((a) => a.question));
-    const open = questions.filter((_, i) => !answered.has(i));
-    if (open.length === 0) continue;
-    const required = open.filter((q) => q.required).length;
-    items.push({
-      kind: "brief",
-      project: p.key,
-      label: "Brief draft",
-      line: `${plural(open.length, "open question")}${required ? ` (${required} required)` : ""} to answer`,
-      link: at(p.id, "/brief"),
     });
   }
   for (const plan of plans) {

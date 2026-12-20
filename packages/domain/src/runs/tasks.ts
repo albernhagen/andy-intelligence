@@ -11,7 +11,6 @@ import {
 } from "@andy/contracts";
 import { isInFlight } from "../dispatch-caps";
 import { PROVIDER_BILLING } from "../provider-billing";
-import { DISCOVERY_PATH } from "../brief";
 import { DomainError } from "../errors";
 import { WEEKLY_REVIEW_RUN } from "../weekly-reviews";
 import { requireCan } from "../permissions";
@@ -26,7 +25,6 @@ import {
   projectTaskPrompt,
 } from "../project-tasks";
 import { countsForDial, EPIC_TASK_LIMITS, routeSkips } from "./shared";
-import { briefDraftInput } from "./refine-prompt";
 import type { FirstFillSection } from "../sections";
 import { RunQueuedStarts } from "./queued";
 
@@ -36,17 +34,15 @@ import { RunQueuedStarts } from "./queued";
  */
 export abstract class RunAgentTasks extends RunQueuedStarts {
   /**
-   * A project-level agent task the owner asks for (AI-134): `plan-project`, `draft-brief` or
-   * `first-fill`. No ticket; the cloud executor runs it read-only on the project's repo. One of each
-   * step per project in flight; it counts against the project's dial and the global cap, and the
+   * A project-level agent task the owner asks for (AI-134): `plan-project` or `first-fill`. No
+   * ticket; the cloud executor runs it read-only on the project's repo. One of each step per
+   * project in flight; it counts against the project's dial and the global cap, and the
    * oldest wins a race, as for `start`. Never retried: a failure ends it (see the run's error).
    */
   async requestProjectTask(
     projectId: string,
     step: string,
     input: {
-      notes?: string;
-      feedback?: string | null;
       /** AI-741: the empty sections a first-fill task drafts. */
       sections?: readonly FirstFillSection[];
     },
@@ -66,19 +62,6 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     checkProjectTaskStartable(project, step);
-    // AI-412, ADR-0167: the notes, feedback (a redraft) and the hosts Andy links. AI-419: in
-    // his notes, his answers and feedback, and discovery on the default branch; never the agent's.
-    const draft =
-      step === "draft-brief"
-        ? briefDraftInput(
-            input,
-            await this.readRepoDoc(projectId, repo, DISCOVERY_PATH),
-            project.briefDraft,
-          )
-        : null;
-    if (draft?.feedback && !project.briefDraft) {
-      throw new DomainError("not_acceptable", "there is no draft to redraft: draft it first");
-    }
     const sameStep = (r: Run) => r.ticketId === null && r.step === step;
     const everywhere = await this.inFlightEverywhere();
     const cap = await this.globalCapFor(projectId);
@@ -110,12 +93,8 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       route: TIER_ROUTES.strong,
       tier: "strong",
       deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
-      prompt: projectTaskPrompt(step, project, repo, {
-        draft,
-        fill: input.sections ?? [],
-      }),
+      prompt: projectTaskPrompt(step, project, repo, { fill: input.sections ?? [] }),
       maxTurns: limits.maxTurns,
-      fetchHosts: draft?.fetchHosts ?? [],
     });
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);

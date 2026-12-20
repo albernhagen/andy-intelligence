@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { TicketKey } from "@/components/TicketKey";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Check } from "lucide-react";
@@ -6,14 +6,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryError } from "@/components/Status";
-import { BriefStep } from "@/components/setup/BriefStep";
 import { ApproveStep, PlanStep } from "@/components/setup/PlanSteps";
 import { ExternalButton, HandStep, MarkedLine, canMark } from "@/components/setup/HandStep";
 import { RepoLimits } from "@/components/setup/RepoLimits";
 import { RoutingStep } from "@/components/setup/RoutingStep";
 import { MainButton, StepCard, StepPosition } from "@/components/setup/StepCard";
 import { SystemProgress } from "@/components/setup/SystemProgress";
-import { clearDraft } from "@/lib/brief-draft";
 import { useMarkStep, useSetupFacts, useStartRefine } from "@/lib/setup-queries";
 import {
   andyStepPosition,
@@ -41,11 +39,6 @@ export function SetupPage() {
   const navigate = useNavigate();
   const s = useSetupFacts(projectId);
   const [picked, setPicked] = useState<SetupStepKey | null>(null);
-  const merged = s.facts?.briefOnDefaultBranch === true;
-  // The brief is stored on the default branch: the draft kept in this browser has done its job.
-  useEffect(() => {
-    if (merged) clearDraft(projectId);
-  }, [merged, projectId]);
 
   if (s.error) return <QueryError error={s.error} what="this project's setup" onRetry={s.retry} />;
   if (!s.facts || !s.project)
@@ -247,17 +240,31 @@ function StepBody({
             }
           >
             <p role="alert" className="text-sm text-destructive">
-              {s.brief.problem}. The brief is a PR on the repo, so the repo comes first.
+              {s.brief.problem}. The brief is a file on the repo, so the repo comes first.
             </p>
           </StepCard>
         );
+      // AI-960: the brief is the top of the Product page; its docs PR writes the file.
       return (
-        <BriefStep
-          projectId={projectId}
-          projectName={name}
-          prefill={s.brief?.prefill ?? {}}
-          onDone={onBoard}
-        />
+        <StepCard
+          step="brief"
+          title="Write the brief on the Product page"
+          actions={
+            <Button asChild className="h-11 sm:h-9">
+              <Link to="/p/$projectId/product" params={{ projectId }}>
+                Open the Product page
+              </Link>
+            </Button>
+          }
+        >
+          <p className="text-sm">
+            The brief is the top of the Product page: what the product is, who it is for, and its
+            goals. Press <strong>Draft empty sections</strong> there and an agent drafts every empty
+            section from the repo. Read and edit the drafts, then press <strong>Send</strong>: its
+            pull request writes <code>docs/product/brief.md</code>. This step is done once that pull
+            request merges.
+          </p>
+        </StepCard>
       );
     case "plan":
       if (onRoadmap && onRoadmap.total > 0)

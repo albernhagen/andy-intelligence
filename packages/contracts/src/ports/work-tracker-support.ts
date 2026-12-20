@@ -67,8 +67,6 @@ export function buildProject(input: NewProject): Project {
     lastDispatch: null,
     emailNotifications: true,
     projectPlan: null,
-    briefDraft: null,
-    briefChat: null,
     planChat: null,
     refineChat: null,
     setupMarks: {},

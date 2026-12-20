@@ -2,13 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Toaster, resetToasts } from "@/components/ui/toast";
 import { SHOWN_CHECK_MS } from "@/lib/query-client";
-import { BASELINE_FILES, BRIEF_PATH, DISCOVERY_PATH, renderBrief } from "@andy/domain";
+import { BASELINE_FILES, BRIEF_PATH } from "@andy/domain";
 import {
   AGENT_TOKEN_SECRET_PATHS,
   DEFAULT_ROUTING,
   InMemoryChatModel,
-  type BriefAnswers,
-  type BriefDraftOutput,
   type ProjectPlan,
 } from "@andy/contracts";
 import { readyStory, renderApp } from "@/test/harness";
@@ -111,30 +109,6 @@ async function project(
   await h.queryClient.invalidateQueries();
   return h;
 }
-
-/** Types into the labelled field on the current brief page. */
-async function fill(h: Awaited<ReturnType<typeof project>>, label: string, text: string) {
-  const field = await screen.findByLabelText(label);
-  await h.user.clear(field);
-  await h.user.type(field, text);
-}
-
-/** Leaves the brief's notes page (AI-412) for the form. */
-async function skipNotes(h: Awaited<ReturnType<typeof project>>) {
-  await h.user.click(await screen.findByRole("button", { name: "Skip, fill in by hand" }));
-}
-
-/** An optional draft question (AI-502) whose recommendation is GCP. */
-const question = (line: string) => ({
-  question: line,
-  required: false,
-  context: "The notes don't say.",
-  options: [
-    { label: "GCP", consequence: "Cloud Run." },
-    { label: "AWS", consequence: "Lambda." },
-  ],
-  recommendation: { answer: "GCP", reason: "Your other projects run there." },
-});
 
 describe("setup path", () => {
   it("GivenAddProject_WhenItOpens_ThenTheFormLeadsWithNoTerminalCommand", async () => {
@@ -241,107 +215,13 @@ describe("setup path", () => {
     expect(progress.queryByRole("button")).toBeNull();
   });
 
-  it("GivenTheBriefForm_WhenAndySubmitsIt_ThenTheProposedBriefIsWhatSubmitBriefStores", async () => {
-    const h = await project("/p/trl/setup");
-    await skipNotes(h);
-    await fill(h, "The idea", "A log of trail runs.");
-    await fill(h, "The problem it solves", "Runs hide in a watch app.");
-    await fill(h, "Who uses it", "Andy.");
-    await fill(h, "Business", "None.");
-    await h.user.click(screen.getByRole("button", { name: /^Next/ }));
-    await fill(h, "Vision", "Monday totals without typing.");
-    await fill(h, "Goals, most important first", "Weekly totals{Enter}Zero typing");
-    await h.user.click(screen.getByRole("button", { name: /^Next/ }));
-    await fill(h, "Stack", "TypeScript.");
-    await fill(h, "Cloud", "GCP.");
-    await fill(h, "Environments", "Dev and prod.");
-    await fill(h, "Quality bar", "Tests pass.");
-    await h.user.click(screen.getByRole("button", { name: /^Next/ }));
-    await fill(h, "Constraints", "Free tier only.");
-    await h.user.click(screen.getByRole("button", { name: /^Propose the brief/ }));
-
-    expect(await screen.findByText("Merge the brief to go on")).toBeTruthy();
-    const expected: BriefAnswers = {
-      projectName: "Trail log",
-      idea: "A log of trail runs.",
-      problem: "Runs hide in a watch app.",
-      users: "Andy.",
-      business: "None.",
-      vision: "Monday totals without typing.",
-      goals: ["Weekly totals", "Zero typing"],
-      nonGoals: [],
-      stack: "TypeScript.",
-      cloud: "GCP.",
-      environments: "Dev and prod.",
-      constraints: "Free tier only.",
-      qualityBar: "Tests pass.",
-      openQuestions: [],
-    };
-    const rendered = renderBrief(expected);
-    const proposal = h.codeHost.proposals.find((p) => p.proposal.path === BRIEF_PATH);
-    expect(proposal?.proposal.content).toBe(rendered.ok ? rendered.markdown : "");
-  });
-
-  it("GivenAnAgentDraft_WhenAndyAnswersAQuestionAndUsesIt_ThenTheAnswerIsStoredAndTheFormHoldsTheDraft", async () => {
-    const h = await project("/p/trl/setup");
-    await h.tracker.updateProject("trl", {
-      briefDraft: {
-        runId: "run-1",
-        draftedAt: "2026-11-30T12:00:00.000Z",
-        output: {
-          answers: {
-            idea: "A log of trail runs.",
-            problem: "",
-            users: "",
-            business: "",
-            vision: "",
-            goals: ["Weekly totals", "Zero typing"],
-            nonGoals: [],
-            stack: "",
-            cloud: "",
-            environments: "",
-            constraints: "",
-            qualityBar: "",
-            design: "",
-            openQuestions: [],
-          },
-          research: "## Ideas",
-          sources: [],
-          questions: [question("Which cloud?"), question("Which quality bar?")],
-        },
-        answers: [],
-        settled: [],
-      },
-    });
-    await h.queryClient.invalidateQueries();
-    expect(await screen.findByText("Which cloud?")).toBeTruthy();
-    const redraft = screen.getByRole("button", { name: "Redraft" });
-    expect(redraft.hasAttribute("disabled")).toBe(true);
-    await fill(h, "Your notes", "A trail log.");
-    expect(redraft.hasAttribute("disabled")).toBe(false);
-    // AI-502: one click on an option answers; one optional question left, so no redraft yet.
-    const cloud = within(screen.getByRole("listitem", { name: "Question: Which cloud?" }));
-    await h.user.click(cloud.getByRole("button", { name: /^GCP/ }));
-    expect(await cloud.findByLabelText("Your answer")).toBeTruthy();
-    const stored = (await h.tracker.getProject("trl"))?.briefDraft;
-    expect(stored?.answers.map((a) => [a.question, a.answer])).toEqual([[0, "GCP"]]);
-    await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
-    expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();
-  });
-
-  it("GivenNotesWithALink_WhenTyped_ThenTheStepNamesTheOnlySiteTheAgentMayOpen", async () => {
-    const h = await project("/p/trl/setup");
-    await fill(h, "Your notes", "See https://docs.example.com/api");
-    const link = await screen.findByRole("link", { name: "docs.example.com" });
-    expect(link.getAttribute("href")).toBe("https://docs.example.com");
-    expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
-  });
-
   it("GivenAProjectWithoutItsOwnRouting_WhenSetupOpens_ThenTheDefaultsAreSavedAndTheBriefStepIsNext", async () => {
     // AI-541: the setup read saves the global defaults as the project's own; no click.
     await project("/p/trl/setup", { routingConfirmed: false });
 
-    expect(await screen.findByRole("button", { name: "Skip, fill in by hand" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Model routing" })).toBeNull();
   });
 
@@ -378,27 +258,10 @@ describe("setup path", () => {
 
     await waitFor(async () => expect(await h.routing.getProject("trl")).not.toBeNull());
     // The step ticks itself off and the brief step, the first to use the routing, opens.
-    expect(await screen.findByRole("button", { name: "Skip, fill in by hand" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Model routing" })).toBeNull();
-  });
-
-  it("GivenAPageWithAnUnansweredQuestion_WhenShown_ThenNextIsDisabled", async () => {
-    await skipNotes(await project("/p/trl/setup"));
-    expect(await screen.findByText("What are you building, and for whom?")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Next/ }).hasAttribute("disabled")).toBe(true);
-  });
-
-  it("GivenADiscoveryDoc_WhenTheBriefStepOpens_ThenItsAnswersPreFillTheForm", async () => {
-    const h = renderApp("/p/trl/setup", { githubConnected: true });
-    h.codeHost.files.set(
-      DISCOVERY_PATH,
-      "## Brief answers\n\n| Id | Answer |\n|---|---|\n| `idea` | Trail runs from the watch. |\n",
-    );
-    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
-    await onboard(h);
-    await h.queryClient.invalidateQueries();
-    await skipNotes(h);
-    expect(await screen.findByDisplayValue("Trail runs from the watch.")).toBeTruthy();
   });
 
   it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenNoWhatsNextCardShows", async () => {
@@ -410,9 +273,19 @@ describe("setup path", () => {
     expect(screen.queryByRole("region", { name: "What's next" })).toBeNull();
   });
 
+  it("GivenTheBriefNotMerged_WhenSetupOpens_ThenTheStepLinksToTheProductPage", async () => {
+    // AI-960: the Product page writes the brief; setup sends Andy there.
+    await project("/p/trl/setup");
+    const link = await screen.findByRole("link", { name: "Open the Product page" });
+    expect(link.getAttribute("href")).toBe("/p/trl/product");
+    expect(screen.queryByRole("button", { name: /Propose the brief/ })).toBeNull();
+  });
+
   it("GivenTheBriefNotMerged_WhenSetupOpens_ThenThePlanStepCannotBeOpenedYet", async () => {
     await project("/p/trl/setup");
-    expect(await screen.findByText("Start from your notes")).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: /Plan milestones/ }).hasAttribute("disabled")).toBe(
       true,
     );
@@ -567,25 +440,6 @@ describe("setup path", () => {
     expect(toasts.queryByText(/network down/)).toBeNull();
   });
 
-  it("GivenASubmittedBrief_WhenAndyReloadsAndEditsIt_ThenEveryAnswerIsStillThere", async () => {
-    const draft = { idea: "Trail runs.", vision: "Monday totals." };
-    localStorage.setItem("brief-draft:trl", JSON.stringify(draft));
-    localStorage.setItem(
-      "brief-pr:trl",
-      JSON.stringify({ number: 7, url: "https://github.com/albernhagen/andy-intelligence/pull/7" }),
-    );
-    const h = await project("/p/trl/setup");
-    await h.user.click(await screen.findByRole("button", { name: "Edit the brief" }));
-    expect(await screen.findByDisplayValue("Trail runs.")).toBeTruthy();
-  });
-
-  it("GivenTheBriefMerged_WhenSetupOpens_ThenTheDraftInThisBrowserIsCleared", async () => {
-    localStorage.setItem("brief-draft:trl", JSON.stringify({ idea: "Old." }));
-    await project("/p/trl/setup", { brief: true });
-    await screen.findByRole("heading", { name: "Plan milestones" });
-    await waitFor(() => expect(localStorage.getItem("brief-draft:trl")).toBeNull());
-  });
-
   it("GivenAProposedPlan_WhenAndyPressesCmdEnter_ThenTheMainButtonsActionRuns", async () => {
     const h = await project("/p/trl/setup", { brief: true, plan });
     const heading = await screen.findByRole("heading", { name: "Approve the plan" });
@@ -648,102 +502,12 @@ describe("setup path", () => {
 
     await h.user.click(within(card).getByRole("button", { name: /^Mark done/ }));
 
-    expect(await screen.findByText("Start from your notes")).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
+    ).toBeTruthy();
     expect((await h.tracker.getProject("trl"))?.setupMarks.repo_settings).toBeTruthy();
   });
 
-  describe("brief chat (AI-421)", () => {
-    const answers: BriefDraftOutput["answers"] = {
-      idea: "A log of trail runs.",
-      problem: "",
-      users: "",
-      business: "",
-      vision: "",
-      goals: ["Weekly totals"],
-      nonGoals: [],
-      stack: "",
-      cloud: "",
-      environments: "",
-      constraints: "",
-      qualityBar: "",
-      design: "",
-      openQuestions: [],
-    };
-    const usage = {
-      inputTokens: 1_000,
-      outputTokens: 200,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      fetches: 0,
-    };
-
-    async function chatOn(h: Awaited<ReturnType<typeof project>>) {
-      await projectRouting(h, true);
-      await h.queryClient.invalidateQueries();
-    }
-
-    it("GivenChatOn_WhenAndySendsNotesAndAnswersTheRequiredQuestion_ThenClaudeRedraftsInPlace", async () => {
-      const model = new InMemoryChatModel({
-        chunks: ["I drafted ", "the idea."],
-        usage,
-        fetched: ["https://trails.example.com/"],
-        toolInput: {
-          answers,
-          questions: [{ ...question("Which cloud?"), required: true }],
-          research: "## Ideas",
-        },
-      });
-      const h = await project("/p/trl/setup", { chatModel: model });
-      await chatOn(h);
-      const draftIt = await screen.findByRole("button", { name: /^Draft it with Claude/ });
-      await fill(h, "Your notes", "A trail log. https://trails.example.com");
-      await h.user.click(draftIt);
-      expect(await screen.findByText("I drafted the idea.")).toBeTruthy();
-      expect(await screen.findByText("1 required question before the brief is right")).toBeTruthy();
-      expect(model.calls[0]).toMatchObject({ fetchHosts: ["trails.example.com"] });
-
-      // AI-502: answering the last required question redrafts at once, with the answer.
-      model.answer = {
-        chunks: ["Cloud settled."],
-        usage,
-        toolInput: {
-          answers: { ...answers, cloud: "GCP" },
-          questions: [question("Who uses it?")],
-        },
-      };
-      const cloud = within(screen.getByRole("listitem", { name: "Question: Which cloud?" }));
-      await h.user.click(cloud.getByRole("button", { name: /^GCP/ }));
-      expect(await screen.findByText("Claude redrafted the brief with your answers.")).toBeTruthy();
-      expect(await screen.findByText("Who uses it?")).toBeTruthy();
-      expect(model.calls[1]!.messages.at(-1)!.content).toContain('"answer":"GCP"');
-
-      await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
-      expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();
-    });
-
-    it("GivenAFailedTurn_WhenShown_ThenItSaysWhyAndOffersTheAgentDraft", async () => {
-      const model = new InMemoryChatModel({ status: 529 });
-      const h = await project("/p/trl/setup", { chatModel: model });
-      await chatOn(h);
-      const draftIt = await screen.findByRole("button", { name: /^Draft it with Claude/ });
-      await fill(h, "Your notes", "A trail log.");
-      await h.user.click(draftIt);
-      expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
-      await h.user.click(screen.getByRole("button", { name: "Use the agent draft instead" }));
-      expect(await screen.findByRole("button", { name: /^Draft it for me/ })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Back to the chat with Claude" })).toBeTruthy();
-    });
-
-    it("GivenChatOff_WhenTheNotesPageOpens_ThenItSaysWhyAndLinksToTheProjectsRouting", async () => {
-      await project("/p/trl/setup", { chatModel: new InMemoryChatModel() });
-      expect(
-        await screen.findByText(/Chat with Claude is off: the Claude API provider is off/),
-      ).toBeTruthy();
-      expect(
-        screen.getByRole("link", { name: "this project's model settings" }).getAttribute("href"),
-      ).toBe("/p/trl/settings#models");
-    });
-  });
   describe("plan chat (AI-432)", () => {
     const usage = {
       inputTokens: 1_000,

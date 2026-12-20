@@ -175,10 +175,7 @@ describe("project-level agent tasks (AI-134)", () => {
     it("GivenTheDialIsFull_WhenAProjectTaskIsRequested_ThenRunLimit", async () => {
       await tracker.updateProject(project.id, { runsAtOnce: 1 });
       await service.requestProjectTask(project.id, "plan-project", {}, OWNER);
-      await rejects(
-        service.requestProjectTask(project.id, "draft-brief", { notes: "A trail log" }, OWNER),
-        "run_limit",
-      );
+      await rejects(service.requestProjectTask(project.id, "first-fill", {}, OWNER), "run_limit");
     });
 
     it("GivenAPlanWaitingForAndy_WhenAPlanProjectTaskIsRequested_ThenNotAcceptable", async () => {

@@ -2,15 +2,12 @@ import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   PlanChatStreamEvent,
-  type BriefAnswers,
-  type BriefChatTurnResult,
-  type BriefChatView,
   type MarkStepBody,
   type PlanChatTurnResult,
   type PlanChatView,
   type ProjectPlan,
 } from "@andy/contracts";
-import { readSse } from "@/lib/brief-chat";
+import { readSse } from "@/lib/sse";
 import { nextMilestoneNumber, plainAnswer } from "@andy/domain";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
@@ -119,26 +116,6 @@ export function useProjectPlan(projectId: string, enabled = true) {
     queryKey: ["project-plan", projectId],
     queryFn: async () =>
       unwrap(await api.GET("/api/projects/{projectId}/plan", { params: { path: { projectId } } })),
-  });
-}
-
-/** Submits the brief through the same route and service as MCP `submit_brief`. */
-export function useSubmitBrief(projectId: string) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (answers: BriefAnswers) =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/brief", {
-          params: { path: { projectId } },
-          body: answers,
-        }),
-      ),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["brief", projectId] });
-      // AI-412: an opened brief PR clears the stored draft.
-      await queryClient.invalidateQueries({ queryKey: ["brief-draft", projectId] });
-    },
   });
 }
 
@@ -363,172 +340,6 @@ export function useSetupFacts(projectId: string, enabled = true) {
     error,
     retry,
   };
-}
-
-/** The project's latest brief draft (AI-412), polled while a draft-brief task may land one. */
-export function useBriefDraft(projectId: string, polling: boolean) {
-  const api = useApi();
-  const poll = useLivePoll("slow");
-  return useQuery({
-    ...poll,
-    refetchInterval: (q) => (polling ? poll.refetchInterval(q) : false),
-    queryKey: ["brief-draft", projectId],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/brief/draft", {
-          params: { path: { projectId } },
-        }),
-      ),
-  });
-}
-
-/** Starts a draft-brief agent task on the notes; feedback redrafts the stored draft. */
-export function useStartBriefDraft(projectId: string) {
-  const api = useApi();
-  return useMutation({
-    mutationFn: async (body: { notes: string; feedback?: string }) =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/brief/draft/agent-task", {
-          params: { path: { projectId } },
-          body,
-        }),
-      ),
-  });
-}
-
-/**
- * Answers one of the brief draft's questions (AI-502); the last required answer redrafts the brief
- * on the server (a brief chat turn, or a draft-brief task) and the result says which.
- */
-export function useAnswerBriefQuestion(projectId: string) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (body: { draftedAt: string; question: number; answer: string }) =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/brief/draft/answers", {
-          params: { path: { projectId } },
-          body,
-        }),
-      ),
-    onSuccess: (result) => {
-      queryClient.setQueryData(["brief-draft", projectId], { draft: result.draft });
-      void queryClient.invalidateQueries({ queryKey: ["brief-chat", projectId] });
-    },
-  });
-}
-
-/** "Redraft with answers" for the brief (AI-502): once every required question is answered. */
-export function useRedraftBrief(projectId: string) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/brief/draft/redraft", {
-          params: { path: { projectId } },
-        }),
-      ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["brief-draft", projectId] });
-      void queryClient.invalidateQueries({ queryKey: ["brief-chat", projectId] });
-    },
-  });
-}
-
-/** The brief chat (AI-421): the conversation, whether chat is on, and the latest draft. */
-export function useBriefChat(projectId: string) {
-  const api = useApi();
-  return useQuery({
-    queryKey: ["brief-chat", projectId],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/brief/chat", {
-          params: { path: { projectId } },
-        }),
-      ) as BriefChatView,
-  });
-}
-
-/** A turn as it streams: the reply so far and the pages fetched. */
-export interface BriefChatStreaming {
-  message: string;
-  text: string;
-  fetches: { url: string; ok: boolean }[];
-}
-
-/**
- * Sends one message and streams Claude's reply (AI-421). When the turn ends, the conversation and
- * the draft are read from its result, so the form and the questions update at once.
- */
-export function useSendBriefChat(projectId: string) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const [streaming, setStreaming] = useState<BriefChatStreaming | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [result, setResult] = useState<BriefChatTurnResult | null>(null);
-
-  const send = useCallback(
-    async (message: string): Promise<BriefChatTurnResult | null> => {
-      setError(null);
-      setResult(null);
-      setStreaming({ message, text: "", fetches: [] });
-      const ended: { result: BriefChatTurnResult | null } = { result: null };
-      try {
-        const res = await api.POST("/api/projects/{projectId}/brief/chat", {
-          params: { path: { projectId } },
-          body: { message },
-          parseAs: "stream",
-        });
-        if (!res.response.ok || !res.data) unwrap({ ...res, data: undefined });
-        await readSse(res.data as ReadableStream<Uint8Array>, (event) => {
-          if (event.type === "text") {
-            setStreaming((s) => s && { ...s, text: s.text + event.text });
-          } else if (event.type === "fetch") {
-            setStreaming((s) => s && { ...s, fetches: [...s.fetches, event] });
-          } else if (event.type === "result") {
-            ended.result = event.result;
-          } else {
-            throw new Error(event.error);
-          }
-        });
-        const done = ended.result;
-        if (!done) throw new Error("the reply stopped before it finished: send it again");
-        setResult(done);
-        if (done.kind === "done") {
-          queryClient.setQueryData<BriefChatView>(["brief-chat", projectId], (view) =>
-            view ? { ...view, chat: done.chat, draft: done.draft } : view,
-          );
-          queryClient.setQueryData(["brief-draft", projectId], { draft: done.draft });
-        }
-        void queryClient.invalidateQueries({ queryKey: ["brief-chat", projectId] });
-        return done;
-      } catch (err) {
-        setError(err);
-        return null;
-      } finally {
-        setStreaming(null);
-      }
-    },
-    [api, projectId, queryClient],
-  );
-
-  return { send, streaming, error, result, sending: streaming !== null };
-}
-
-/** Starts the brief chat over: the conversation goes, the draft stays (AI-421). */
-export function useClearBriefChat(projectId: string) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async () => {
-      const res = await api.DELETE("/api/projects/{projectId}/brief/chat", {
-        params: { path: { projectId } },
-      });
-      if (!res.response.ok) unwrap({ ...res, data: undefined });
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["brief-chat", projectId] }),
-  });
 }
 
 /** The plan chat (AI-432): the conversation, whether chat is on, and the project's plan. */

@@ -100,7 +100,7 @@ function PlanChatStep({
       hint={
         briefMerged
           ? "One paid Claude turn, within your spend caps. You ask for changes in the next step."
-          : "Merge the brief PR first: Claude plans from the brief on the default branch."
+          : "Merge the Product page's pull request first: Claude plans from the brief on the default branch."
       }
       actions={
         <MainButton onClick={go} disabled={!canSend}>
@@ -200,7 +200,7 @@ function PlanAgentStep({
       hint={
         briefMerged
           ? "Uses Claude quota. One plan-project task at a time."
-          : "Merge the brief PR first: the plan agent reads the brief from the default branch."
+          : "Merge the Product page's pull request first: the plan agent reads the brief from the default branch."
       }
       actions={
         <MainButton onClick={go} disabled={!briefMerged || start.isPending}>

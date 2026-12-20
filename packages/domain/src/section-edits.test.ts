@@ -211,6 +211,30 @@ describe("SectionEditService", () => {
     ]);
   });
 
+  it("GivenARepoWithNoBrief_WhenASectionItDrawsOnIsSent_ThenThePrCreatesTheBrief", async () => {
+    // AI-960: the Product page is the only way to write the brief, so it starts one.
+    const t = await setup();
+    t.host.files.delete("docs/product/brief.md");
+    await t.edits.edit("trl", "product.overview", "A trail log.", OWNER);
+    await t.edits.send("trl", OWNER);
+    const proposal = t.host.proposals[0]!.proposal;
+    expect(proposal.path).toBe("docs/product/brief.md");
+    expect(proposal.content.startsWith("# Project brief\n")).toBe(true);
+    expect(proposal.content).toContain("## Idea\n\nA trail log.\n");
+  });
+
+  it("GivenARepoWithNoBrief_WhenOnlyOtherSectionsAreSent_ThenNoBriefIsWritten", async () => {
+    const t = await setup();
+    t.host.files.delete("docs/product/brief.md");
+    await t.edits.edit("trl", "architecture.data", "Firestore.", OWNER);
+    await t.edits.send("trl", OWNER);
+    const paths = [
+      t.host.proposals[0]!.proposal.path,
+      ...t.host.docsCommits.flatMap((c) => c.commit.files.map((f) => f.path)),
+    ];
+    expect(paths).not.toContain("docs/product/brief.md");
+  });
+
   it("GivenPendingChangesAndNoPr_WhenSent_ThenOnePrHoldsThemAll", async () => {
     const t = await setup();
     await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);

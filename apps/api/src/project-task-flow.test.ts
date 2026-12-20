@@ -5,7 +5,7 @@ import type { ActionsClaims } from "./github/token";
 
 /**
  * AI-134: project-level agent tasks end to end in-process: the real API and domain with only
- * GitHub faked. Andy starts a plan-project or draft-brief task; the executor reads its context (no
+ * GitHub faked. Andy starts a plan-project task; the executor reads its context (no
  * ticket) and reports; the result is stored as the owner-only routes store a submitted one.
  */
 
@@ -103,10 +103,6 @@ describe("project task flow (AI-134)", () => {
   it("GivenABadRequest_WhenStartingAProjectTask_ThenItIsRefusedAndNothingIsDispatched", async () => {
     const { t, post, base } = await setup();
 
-    expect((await post(`${base}/brief/draft/agent-task`, { notes: "" })).status).toBe(400);
-    expect(
-      (await post(`${base}/brief/draft/agent-task`, { notes: "x", actor: "andy" })).status,
-    ).toBe(400);
     expect((await post(`${base}/plan/agent-task`, {}, null)).status).toBe(401);
     expect((await post(`/api/projects/nope/plan/agent-task`)).status).toBe(404);
     expect(t.host.workflowRuns.size).toBe(0);

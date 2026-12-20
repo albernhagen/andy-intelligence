@@ -116,16 +116,3 @@ export function carryLateDraftAnswers(
     answers: carried.map((c, i) => ({ ...c.answer, question: questions.length + i })),
   };
 }
-
-/**
- * A typed answer, as opposed to a click on one of the agent's options: only typed text is Andy's
- * own words, so only it may add hosts a draft-brief task can fetch (ADR-0167, AI-502).
- */
-export function typedAnswers(
-  questions: readonly DraftQuestion[],
-  answers: readonly Pick<DraftAnswer, "question" | "answer">[],
-): string[] {
-  return answers
-    .filter((a) => !(questions[a.question]?.options ?? []).some((o) => o.label === a.answer))
-    .map((a) => a.answer);
-}

@@ -57,7 +57,7 @@ export function renderApp(
     tracker?: InMemoryWorkTracker;
     /** A component to render alone, against the same API, instead of the router. */
     ui?: React.ReactElement;
-    /** AI-421: a chat model (with a spend ledger) for the brief chat; absent: chat is off. */
+    /** AI-421: a chat model (with a spend ledger) for the chats; absent: chat is off. */
     chatModel?: InMemoryChatModel;
     /** AI-893: a task queue, so decided work is queued; `deliver` runs what it holds. */
     watchdogQueue?: InMemoryWatchdogQueue;

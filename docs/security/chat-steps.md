@@ -1,6 +1,6 @@
 # Threat model: Claude chat steps (plan, refine, epic draft)
 
-The chat steps after the brief chat. The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
+The chat steps (the brief chat was removed by AI-960). The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
 
 ## Plan chat (AI-432)
 
@@ -9,7 +9,7 @@ The chat steps after the brief chat. The gateway, the key, outbound requests, sp
 - **No fetch:** the turn passes no hosts, so the web fetch tool isn't offered.
 - **Output tool:** `propose_plan` is never run; its input is untrusted, checked with the plan schema (every milestone with its case), and stored as the project's proposal. A failing input keeps the old plan. Nothing is created until Andy approves.
 - **Stored:** the conversation on the project, capped (20 messages from Andy, 100,000 characters, $5), removed when the plan is approved or rejected. Replies and plan text are shown as plain text.
-- **Late writes:** as the brief chat's `rev`; also nothing is written once the plan is being approved or approved.
+- **Late writes:** as every stored chat's `rev` ([`chat.md`](chat.md)); also nothing is written once the plan is being approved or approved.
 
 ## Ideate chat (AI-433): removed
 
