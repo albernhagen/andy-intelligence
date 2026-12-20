@@ -35,6 +35,7 @@ import {
   type RouteFallback,
   routeSkips,
   log,
+  type StartOutcome,
 } from "./shared";
 import { RunTicketChecks } from "./ticket-checks";
 
@@ -56,6 +57,23 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("not_acceptable", "platform fixes aren't available on this server");
     }
     return { fix: await this.platformFixer.requested(projectId, ticketId) };
+  }
+
+  /**
+   * Andy's "Close the PR and build fresh" on a ticket flagged `fix_cap` (AI-866): closes its PR
+   * and starts (or queues) one build from main with the failed checks' log ends. Checks
+   * `start_run`; refused when the ticket isn't waiting on used-up fix tasks or had its one already.
+   */
+  async requestFreshBuild(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<StartOutcome> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.freshBuilder) {
+      throw new DomainError("not_acceptable", "fresh builds aren't available on this server");
+    }
+    return this.freshBuilder.request(projectId, ticketId, actor);
   }
 
   /**

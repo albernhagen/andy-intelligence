@@ -7,6 +7,7 @@ import type {
   Ticket,
   WhyYou,
 } from "@andy/contracts";
+import { freshBuildChoice } from "./autopilot-fresh-build";
 import {
   AUTOPILOT_ASK_TEXT,
   AUTOPILOT_LIMITS,
@@ -69,6 +70,8 @@ export interface WhyContext extends AutopilotContext {
   refined: ReadonlySet<string>;
   /** Epics Autopilot recomputed the stage of in the last 24 hours (AI-865). */
   recomputedToday: ReadonlySet<string>;
+  /** Tickets Autopilot ever built fresh after their fix tasks ran out (AI-866). */
+  freshBuilt?: ReadonlySet<string>;
   now: Date;
 }
 
@@ -103,6 +106,7 @@ export function whyContext(
     retried: ids((a) => a.kind === "retry_start" && Date.parse(a.at) > since),
     refined: ids((a) => a.kind === "refine_again"),
     recomputedToday: ids((a) => a.kind === "recompute_epic_stage" && Date.parse(a.at) > since),
+    freshBuilt: ids((a) => a.kind === "fresh_build"),
     now,
   };
 }
@@ -154,6 +158,9 @@ function ticketReason(
   // AI-865: an epic whose stage sync failed.
   const sync = epicSyncChoice(ticket, ctx);
   if (sync) return sync.act ? "next_pass" : sync.why;
+  // AI-866: a PR whose fix tasks ran out gets one fresh build.
+  const fresh = freshBuildChoice(ticket, { ...ctx, freshBuilt: ctx.freshBuilt ?? new Set() });
+  if (fresh) return fresh.act ? "next_pass" : fresh.why;
   const r = ticket.needsYouReason;
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";

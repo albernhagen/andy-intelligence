@@ -22,6 +22,7 @@ import {
   queuedMessage,
   useProjects,
   useRecomputeEpicStage,
+  useFreshBuild,
   useRuns,
   useStartRun,
   useFixPlatform,
@@ -273,6 +274,8 @@ function Primary({
       );
     case "recompute_epic":
       return <RecomputeButton ticket={ticket} label={action.label} className={cls} />;
+    case "fresh_build":
+      return <FreshBuildButton ticket={ticket} label={action.label} className={cls} />;
     case "link":
       return (
         <Button asChild size="sm" className={cls}>
@@ -321,6 +324,33 @@ function Primary({
         </Button>
       );
   }
+}
+
+/** A `fix_cap` flag's button (AI-866): closes the PR and starts one fresh build from main. */
+function FreshBuildButton({
+  ticket,
+  label,
+  className,
+}: {
+  ticket: Ticket;
+  label: string;
+  className: string;
+}) {
+  const fresh = useFreshBuild({ projectId: ticket.projectId, ticketId: ticket.id });
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        className={className}
+        disabled={fresh.isPending}
+        onClick={() => fresh.mutate()}
+      >
+        {label}
+      </Button>
+      {fresh.error && <QueryError error={fresh.error} />}
+    </>
+  );
 }
 
 /** An `epic_sync` flag's button (AI-865): recomputes the epic's stage from its tickets. */
