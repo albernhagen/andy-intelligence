@@ -126,9 +126,6 @@ export const collections = {
   digestSummaryDays: { path: () => "digestSummaryDays" },
   oauthGrants: { path: () => "oauthGrants", schema: OAuthGrant },
   codeHostEvents: { path: () => "codeHostEvents", schema: CodeHostEvent },
-  /** Local runners and their per-run tokens (ADR-0089); validated by `FirestoreRunnerStore`. */
-  runners: { path: () => "runners" },
-  runTokens: { path: () => "runTokens" },
   /** Per-project change counters (AI-222), server-only; read by `FirestoreProjectVersions`. */
   projectVersions: { path: () => "projectVersions" },
   /** Web Push (M7.7), server-only; subscriptions keyed by SHA-256 of the endpoint, the rest by uid. */

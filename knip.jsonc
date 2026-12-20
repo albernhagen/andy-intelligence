@@ -34,10 +34,6 @@
     "apps/web": {
       "entry": ["scripts/*.ts", "e2e/fake-api.ts", "public/sw.js"],
     },
-    "apps/local-runner": {
-      "entry": ["src/main.ts", "test/stub-claude.mjs"],
-      "ignoreDependencies": ["zod"],
-    },
     "packages/contracts": {
       "ignoreDependencies": ["vitest"],
     },
@@ -49,7 +45,6 @@
     "apps/api/src/fix-epic-stages.ts": ["files"],
     "apps/api/src/mcp/index.ts": ["exports"],
     "apps/api/src/mcp/tools-scores.ts": ["exports"],
-    "apps/local-runner/src/git.ts": ["exports"],
     "apps/web/src/components/MilestoneControls.tsx": ["exports"],
     "apps/web/src/components/SavedCue.tsx": ["files"],
     "apps/web/src/components/ui/select.tsx": ["exports"],
@@ -86,7 +81,6 @@
     "packages/contracts/src/fakes/events-and-evals.ts": ["exports"],
     "packages/contracts/src/fakes/project-versions.ts": ["exports"],
     "packages/contracts/src/fakes/release-notes.ts": ["exports"],
-    "packages/contracts/src/fakes/runner.ts": ["exports"],
     "packages/contracts/src/ports/digest.ts": ["exports"],
     "packages/contracts/src/ports/model-gateway.ts": ["exports"],
     "packages/contracts/src/ports/release-notes.ts": ["exports"],
@@ -107,7 +101,6 @@
     "packages/contracts/src/testing/release-notes.ts": ["exports"],
     "packages/contracts/src/testing/release-requests.ts": ["exports"],
     "packages/contracts/src/testing/routing.ts": ["exports"],
-    "packages/contracts/src/testing/runner.ts": ["exports"],
     "packages/contracts/src/testing/spend-caps.ts": ["exports"],
     "packages/contracts/src/testing/spend-notices.ts": ["exports"],
     "packages/contracts/src/testing/spend.ts": ["exports"],

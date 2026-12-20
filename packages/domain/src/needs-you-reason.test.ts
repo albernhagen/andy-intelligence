@@ -56,8 +56,9 @@ describe("needsYouAdvice", () => {
     })!;
     expect(advice.platform).toBe(true);
     expect(advice.headline).toBe("The platform failed before the build agent ran");
-    expect(advice.nextStep).toMatch(/^Not your ticket's fault: the platform needs a fix\./);
-    expect(advice.nextStep).toMatch(/won't help until it is fixed\.$/);
+    expect(advice.nextStep).toMatch(/^Not your ticket's fault: the platform needs a fix, /);
+    // AI-952: the words name the button that gets the platform fixed.
+    expect(advice.nextStep).toMatch(/Have the platform fix it files a fix ticket/);
   });
 
   it("GivenALostLocalTask_WhenAdvised_ThenTheRunnerChoices", () => {
@@ -281,7 +282,7 @@ describe("needsYouAction (AI-533)", () => {
     expect(flagged("verify_failed", "Sent back from Verifying.").runId).toBeNull();
   });
 
-  it("GivenAFailedTask_WhenActed_ThenARestartAndAPlatformFailureOpensTheLog", () => {
+  it("GivenAFailedTask_WhenActed_ThenARestartAndAPlatformFailureFixesThePlatform", () => {
     const failed = needsYouAdvice({ needsAttention: true, needsYouReason: reason() })!;
     expect(needsYouAction(failed, null)).toEqual({
       kind: "start",
@@ -292,16 +293,15 @@ describe("needsYouAction (AI-533)", () => {
       needsAttention: true,
       needsYouReason: reason({ kind: "platform_failed" }),
     })!;
+    // AI-952: a restart repeats, so the action files a platform fix; the log stays a link.
     expect(needsYouAction(platform, null)).toEqual({
-      kind: "link",
-      label: "Open the task log",
+      kind: "platform_fix",
+      label: "Have the platform fix it",
+    });
+    expect(needsYouLinks(platform, null)).toContainEqual({
+      label: "Task log",
       url: "https://github.com/o/r/actions/runs/1",
     });
-    const noLog = needsYouAdvice({
-      needsAttention: true,
-      needsYouReason: reason({ kind: "platform_failed", logUrl: null }),
-    })!;
-    expect(needsYouAction(noLog, null)).toMatchObject({ kind: "task", runId: "run-1" });
   });
 
   it("GivenACauseOnThePr_WhenActed_ThenItOpensThePrOrNothingWithoutOne", () => {
@@ -445,9 +445,8 @@ describe("failure causes (AI-653)", () => {
     });
     expect(advice.nextStep).toMatch(/^Not your ticket's fault/);
     expect(needsYouAction(advice, null)).toEqual({
-      kind: "link",
-      label: "Open the task log",
-      url: "https://github.com/o/r/actions/runs/1",
+      kind: "platform_fix",
+      label: "Have the platform fix it",
     });
   });
 
@@ -460,7 +459,7 @@ describe("failure causes (AI-653)", () => {
     expect(advice.nextStep).toMatch(/^Not your ticket's fault/);
     expect(advice.nextStep).toMatch(/first red step/);
     expect(advice.nextStep).not.toMatch(/start the build task again/);
-    expect(needsYouAction(advice, null)).toMatchObject({ kind: "link" });
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "platform_fix" });
   });
 
   it("GivenATicketCause_WhenAdvised_ThenItsOwnNextStepAndARestart", () => {

@@ -277,6 +277,15 @@ describe("whyContext", () => {
       ...over,
     }) as AutopilotAction;
 
+  it("GivenDoAllActions_WhenRead_ThenTheyUseNoneOfTheDailyCap", () => {
+    const c = whyContext(
+      true,
+      { actions: [action({}), action({ askedBy: "user:u1" }), action({ askedBy: "user:u1" })] },
+      new Date("2026-12-10T12:00:00.000Z"),
+    );
+    expect(c.lastDay).toBe(1);
+  });
+
   it("GivenALog_WhenRead_ThenItCountsTheDayAndNamesUndoneRestartedAndSentBackItems", () => {
     const c = whyContext(
       true,

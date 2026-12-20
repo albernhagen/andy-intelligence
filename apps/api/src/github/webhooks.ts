@@ -742,6 +742,8 @@ export const publicRoutes: RouteModule = (app, s) => {
               projectId,
             )
           : null,
+        // AI-741: once per project, a first fill drafts the sections with no text.
+        s.firstFill ? bounded("first fill", s.firstFill.auto(projectId), projectId) : null,
       ]);
       return synced;
     },
