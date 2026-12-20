@@ -218,19 +218,6 @@ export function renderApp(
     releaseRequests,
     routing,
     service: new TicketService(tracker),
-    /** AI-893: delivers each queued milestone accept to its callback, as Cloud Tasks would. */
-    deliverQueuedAccepts: async () => {
-      const queue = opts.watchdogQueue;
-      if (!queue) return;
-      for (const [key, check] of [...queue.queued]) {
-        if (check.kind !== "interview_accept") continue;
-        queue.queued.delete(key);
-        await app.request(
-          `/projects/${check.projectId}/milestones/${check.milestoneId}/accept-finish`,
-          { method: "POST", headers: { authorization: "Bearer invoker" } },
-        );
-      }
-    },
   };
 }
 

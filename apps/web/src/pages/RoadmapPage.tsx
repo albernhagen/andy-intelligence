@@ -10,7 +10,6 @@ import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ListSkeleton } from "@/components/PageSkeleton";
-import { MilestoneNextStep } from "@/components/MilestoneNextStep";
 import { WorkflowStrip } from "@/components/WorkflowStrip";
 import { DraftsWaitingStep, MilestoneSummary } from "@/components/roadmap/RoadmapParts";
 import { EpicTree, StatusMenu, TreeSelection } from "@/components/roadmap/PlanTree";
@@ -396,25 +395,17 @@ function MilestoneRow({
         )}
       </div>
       {m.workflow ? (
-        <>
-          {/* AI-536: where it is, who acts next and what runs now, seen without opening the row. */}
-          {/* AI-622: once selected, the pane beside the tree carries the strip. */}
-          {m.status !== "parked" && !m.done && !selected && (
-            <div className="px-3 pb-2 pl-10">
-              <WorkflowStrip workflow={m.workflow} compact />
-            </div>
-          )}
-          {/* Optional, not the lead: refining a milestone that already has epics (AI-517). */}
-          {m.nextStep?.kind === "refine_interview" && (
-            <MilestoneNextStep projectId={projectId} milestone={m} className="px-3 pb-2 pl-10" />
-          )}
-        </>
+        // AI-536: where it is, who acts next and what runs now, seen without opening the row.
+        // AI-622: once selected, the pane beside the tree carries the strip.
+        m.status !== "parked" &&
+        !m.done &&
+        !selected && (
+          <div className="px-3 pb-2 pl-10">
+            <WorkflowStrip workflow={m.workflow} compact />
+          </div>
+        )
       ) : (
-        <>
-          {/* AI-453: the step that leads into the milestone's interview, seen without opening the row. */}
-          <MilestoneNextStep projectId={projectId} milestone={m} className="px-3 pb-2 pl-10" />
-          <DraftsWaitingStep projectId={projectId} epics={epics} className="px-3 pb-2 pl-10" />
-        </>
+        <DraftsWaitingStep projectId={projectId} epics={epics} className="px-3 pb-2 pl-10" />
       )}
       {open && (
         <div className="space-y-2 border-t border-border bg-background/40 px-3 pt-2 pb-3 pl-10">

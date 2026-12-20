@@ -53,7 +53,6 @@ function sources(over: Partial<DigestSources> = {}): DigestSources {
     needsYou: async () => ({ questions: [question], tickets: [ticket()] }),
     plans: async () => [],
     breakdowns: async () => [],
-    interviews: async () => [],
     merges: async () => ({ merges: [] }),
     alerts: async () => ({ groups: [] }),
     ...over,
@@ -133,19 +132,6 @@ describe("readDigestItems", () => {
       sources({
         needsYou: async () => ({ questions: [], tickets: [] }),
         plans: async () => [{ projectId: "ai", key: "AI", name: "AI", plan: {} as never }],
-        interviews: async () => [
-          {
-            projectId: "ai",
-            projectKey: "AI",
-            milestoneId: "m1",
-            milestoneName: "M1",
-            open: 3,
-            requiredOpen: 0,
-            draftedAt: "2026-12-01T00:00:00.000Z",
-            epics: 2,
-            answered: 0,
-          },
-        ],
         breakdowns: async () => [
           {
             projectId: "ai",
@@ -189,7 +175,6 @@ describe("readDigestItems", () => {
     expect(items.map((i) => [i.kind, i.link])).toEqual([
       ["brief", `${APP}/p/medi/brief`],
       ["plan", `${APP}/p/ai/settings`],
-      ["interview", `${APP}/p/ai/m/m1`],
       ["breakdown", `${APP}/p/ai/t/AI-9`],
       ["merge", `${APP}/p/ai/t/AI-5`],
       ["alert", `${APP}/p/ai/inbox`],

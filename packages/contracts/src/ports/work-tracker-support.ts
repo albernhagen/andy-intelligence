@@ -70,8 +70,6 @@ export function buildProject(input: NewProject): Project {
     briefDraft: null,
     briefChat: null,
     planChat: null,
-    milestoneInterview: null,
-    autopilotInterview: null,
     refineChat: null,
     setupMarks: {},
     sectionConfirmations: {},

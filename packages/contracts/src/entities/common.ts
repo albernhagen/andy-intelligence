@@ -67,7 +67,7 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * `draft-brief` (AI-412, ADR-0167) is project-level: it drafts the brief from Andy's notes.
  * `brief-chat` (AI-423, ADR-0171) is one chat turn on the brief step: a direct Claude API call,
  * never an agent task; its runs have no ticket. `plan-chat` (AI-432, ADR-0179) is the same on the
- * plan step, `milestone-chat` (AI-434, ADR-0181) in a milestone's interview, and `refine-chat` (AI-436, ADR-0187) on a
+ * plan step, `milestone-chat` (AI-434, ADR-0181) was a milestone's interview (removed, AI-959), and `refine-chat` (AI-436, ADR-0187) on a
  * ticket (its runs carry no ticket either, as every chat step's).
  * `milestone-review` (AI-483, ADR-0200) is retired (AI-770, ADR-0271): the weekly reviews cover a
  * finished milestone. Nothing starts it; it stays so runs and routing configs stored before still
@@ -104,6 +104,7 @@ export const RunStep = z.enum([
   "plan-chat",
   /** History only: the Shape an idea chat was removed (AI-779). */
   "ideate-chat",
+  /** History only: the milestone interview was removed (AI-959). */
   "milestone-chat",
   "fix",
   "refine-chat",

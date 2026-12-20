@@ -6,8 +6,8 @@ import type { RouteModule } from "./services";
 
 /**
  * Auto-plan sweep (AI-546, ADR-0209): looks at one project's current milestones and starts the
- * drafts that are due (a milestone's epics, an epic's tickets), within the daily cap. The web
- * calls it after each approval (plan, milestone, breakdown, interview accept) and when the inbox
+ * drafts that are due (an epic's tickets), within the daily cap. The web
+ * calls it after each approval (plan, milestone, breakdown) and when the inbox
  * or roadmap opens, and waits for it in the background: the request holds the instance's CPU
  * while a draft starts (Cloud Run throttles work after a response). MCP `run_auto_plan` is the
  * same. Owner only; the starts themselves run as `system`. Off or paused: nothing is read.

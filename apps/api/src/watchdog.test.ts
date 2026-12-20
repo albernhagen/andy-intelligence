@@ -291,70 +291,6 @@ describe("Autopilot draft check endpoint (AI-720)", () => {
   });
 });
 
-describe("autopilot interview check route (AI-758)", () => {
-  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
-
-  function setup() {
-    const t = githubApp(
-      {},
-      {
-        configChanges: new InMemoryConfigChangeStore(),
-        milestones: new InMemoryMilestoneStore(),
-        epicBreakdowns: new InMemoryEpicBreakdownStore(),
-        watchdog: {
-          queue: new InMemoryWatchdogQueue(),
-          publicUrl: PUBLIC_URL,
-          invokerEmail: INVOKER,
-          verifyInvokerToken: async (jwt) => {
-            if (jwt !== "invoker") throw new Error("bad token");
-          },
-        },
-      },
-    );
-    const check = (token: string | null = "invoker", milestone = "m_1") =>
-      t.call(`/projects/ai/milestones/${milestone}/autopilot-check`, { method: "POST" }, token);
-    return { check };
-  }
-
-  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
-    const { check } = setup();
-    expect((await check(null)).status).toBe(401);
-    expect((await check("andy")).status).toBe(401);
-  });
-
-  it("GivenNoWaitingInterview_WhenTheCheckArrives_ThenNotWaiting", async () => {
-    const res = await setup().check();
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ outcome: "not_waiting" });
-  });
-
-  it("GivenAMalformedMilestoneId_WhenCalled_Then404", async () => {
-    expect((await setup().check("invoker", "a.b")).status).toBe(404);
-  });
-
-  it.each([
-    ["accepted", 200],
-    ["early", 503],
-  ] as const)("GivenTheCheckOutcome%s_WhenItArrives_ThenStatus%s", async (outcome, status) => {
-    const app = new Hono<AuthEnv>();
-    const check = vi.fn(async () => outcome);
-    registerRunWatchdog(app, {
-      runs: {} as never,
-      verify: async (jwt) => {
-        if (jwt !== "invoker") throw new Error("bad token");
-      },
-      autopilotInterviews: { check },
-    });
-    const res = await app.request("/projects/ai/milestones/m1/autopilot-check", {
-      method: "POST",
-      headers: { authorization: "Bearer invoker" },
-    });
-    expect(res.status).toBe(status);
-    expect(await res.json()).toEqual({ outcome });
-    expect(check).toHaveBeenCalledWith("ai", "m1");
-  });
-});
-
 describe("Autopilot retry check route (AI-924)", () => {
   beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
 
@@ -390,57 +326,6 @@ describe("Autopilot retry check route (AI-924)", () => {
     expect((await call("andy")).status).toBe(401);
     expect((await call("invoker", "a.b")).status).toBe(404);
     expect(pass).not.toHaveBeenCalled();
-  });
-});
-
-describe("queued milestone interview accept (AI-893)", () => {
-  beforeEach(() => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-  });
-
-  function setup(finish = vi.fn(async () => "accepted" as const)) {
-    const app = new Hono<AuthEnv>();
-    registerRunWatchdog(app, {
-      runs: {} as never,
-      verify: async (jwt) => {
-        if (jwt !== "invoker") throw new Error("bad token");
-      },
-      interviewAccepts: { finish },
-    });
-    const call = (token: string | null = "invoker", milestone = "m_1") =>
-      app.request(`/projects/ai/milestones/${milestone}/accept-finish`, {
-        method: "POST",
-        headers: token ? { authorization: `Bearer ${token}` } : {},
-      });
-    return { call, finish };
-  }
-
-  it("GivenNoOrAWrongToken_WhenCalled_Then401_AndNothingRuns", async () => {
-    const { call, finish } = setup();
-    expect((await call(null)).status).toBe(401);
-    expect((await call("andy")).status).toBe(401);
-    expect(finish).not.toHaveBeenCalled();
-  });
-
-  it("GivenTheInvokerToken_WhenCalled_ThenTheAcceptFinishes", async () => {
-    const { call, finish } = setup();
-    const res = await call();
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ outcome: "accepted" });
-    expect(finish).toHaveBeenCalledWith("ai", "m_1");
-  });
-
-  it("GivenAMalformedMilestoneId_WhenCalled_Then404", async () => {
-    expect((await setup().call("invoker", "a.b")).status).toBe(404);
-  });
-
-  it("GivenTheAcceptFailsPartWay_WhenCalled_ThenNot2xx_SoTheQueueDeliversItAgain", async () => {
-    const { call } = setup(
-      vi.fn(async () => {
-        throw new Error("firestore unavailable");
-      }),
-    );
-    expect((await call()).status).toBeGreaterThanOrEqual(500);
   });
 });
 

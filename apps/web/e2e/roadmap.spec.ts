@@ -119,7 +119,6 @@ const ROADMAP: ProjectRoadmap = {
       epicKeys: ["AI-21"],
       case: null,
       spec: null,
-      nextStep: null,
       workflow: null,
       cost: NO_ROADMAP_COST,
       estimate: NO_ESTIMATE,
@@ -137,8 +136,6 @@ const ROADMAP: ProjectRoadmap = {
       epicKeys: ["AI-84", "AI-285"],
       case: null,
       spec: null,
-      // AI-453: its interview has a proposal waiting, so the row leads back into it.
-      nextStep: { kind: "continue_interview", proposal: true, accepting: false },
       // AI-536: one epic drafts while another's draft waits on Andy's answers.
       workflow: {
         steps: [
@@ -179,7 +176,6 @@ const ROADMAP: ProjectRoadmap = {
       epicKeys: ["AI-153"],
       case: null,
       spec: null,
-      nextStep: null,
       workflow: null,
       cost: NO_ROADMAP_COST,
       estimate: NO_ESTIMATE,
@@ -196,7 +192,6 @@ const ROADMAP: ProjectRoadmap = {
       counts: counts({ notStarted: 6 }),
       epicKeys: ["AI-290"],
       spec: null,
-      nextStep: null,
       workflow: null,
       case: {
         serves: "People Andy brings onto a project",

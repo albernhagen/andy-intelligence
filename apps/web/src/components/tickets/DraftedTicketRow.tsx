@@ -7,7 +7,7 @@ import type { TicketRow } from "@/components/tickets/TicketRows";
  * One drafted ticket (not created yet) as a `TicketRows` row (AI-636, AI-637): number, title,
  * type, size and first sentence on the row; size reason, body, acceptance criteria, touches and
  * blockers when it opens. `siblings` are the drafted tickets its `blockedBy` indexes name. The
- * epic breakdown adds its questions through `extra`; the milestone interview's proposal uses it as is.
+ * epic breakdown adds its questions through `extra`.
  */
 export function draftedTicketRow({
   id,

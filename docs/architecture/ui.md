@@ -7,7 +7,7 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 ### 7.5 UI (React + Vite + shadcn/ui + Tailwind, TanStack Router/Query/Table, dnd-kit, shadcn charts)
 v1.x screens:
 - **Needs-you inbox** (questions, gate reviews, pending config changes, quota warnings) — home screen. Above it the **Now strip** (AI-545): agent tasks running, tickets stuck, shipped today. It is the one place for Needs-you items: Work has no Needs-you tab and the other screens leave inbox items out.
-- **Decided work runs in the background** (ADR-0300): once Andy approves, accepts or decides, the page returns at once and shows the rest's progress (first: milestone interview accept, AI-893; epic AI-892). Chat turns, answers and redrafts stay live.
+- **Decided work runs in the background** (ADR-0300): once Andy approves, accepts or decides, the page returns at once and shows the rest's progress (first: milestone interview accept, AI-893, since removed by AI-959; epic AI-892). Chat turns, answers and redrafts stay live.
 - **Phone** (M7: Mobile, ADR-0052): the SPA installed from Safari, phone layout for the inbox, ticket detail, releases and quota banner; push deep-links to the item; answer, approve, promote, pause from the phone.
 - **Quota & spend** (per provider gauges with reset times; paid spend vs caps; built: header gauge, banner on warn/pause/unknown).
 - **Project settings** (AI-46, built): `/p/:projectId/settings`, header link; switches explained, saved by PATCH; setup checklist first (AI-95). `/projects` opens the current project's; `/projects/new` adds one.

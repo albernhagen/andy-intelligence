@@ -165,12 +165,6 @@ const breakdownsRead = vi.hoisted((): { error: unknown; refetch: () => void } =>
 vi.mock("@/components/EpicBreakdown", () => ({
   useWaitingBreakdowns: () => ({ shown: [], ...breakdownsRead }),
 }));
-vi.mock("@/lib/milestone-interview-queries", () => ({
-  useWaitingInterviews: () => ({ shown: [], error: null }),
-}));
-vi.mock("@/components/MilestoneInterviewQuestions", () => ({
-  MilestoneInterviewsWaiting: () => null,
-}));
 vi.mock("@/components/setup/FirstStories", () => ({
   EpicsToBreakDown: () => null,
   useEpicsToBreakDown: () => ({ shown: [{ projectId: "ai", key: "AI-50" }] }),

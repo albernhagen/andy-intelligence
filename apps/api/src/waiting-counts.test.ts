@@ -19,7 +19,6 @@ const sources = (): WaitingSources =>
     service: { needsYou: () => Promise.resolve({ questions: [question], tickets: [ticket] }) },
     plans: { waiting: () => Promise.resolve([{ projectId: "ops" }]) },
     breakdowns: { waiting: () => Promise.resolve([{ projectId: "medi", epicKey: "MEDI-2" }]) },
-    milestoneInterview: { waiting: () => Promise.resolve([]) },
     alertCounts: {
       read: () =>
         Promise.resolve({
