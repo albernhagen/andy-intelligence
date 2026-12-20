@@ -383,6 +383,7 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   },
   verifying_stuck: { action: { kind: "move" }, restart: "none", group: "act" },
   verifying_moved_by_hand: { action: { kind: "move" }, restart: "none", group: "act" },
+  review_no_pr: { action: { kind: "move" }, restart: "none", group: "act" },
   verify_failed: {
     action: { kind: "start", step: "build", label: "Start a fix build" },
     restart: "helps",

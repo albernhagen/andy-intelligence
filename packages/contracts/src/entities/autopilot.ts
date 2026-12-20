@@ -75,7 +75,9 @@ export const AutopilotAction = z.strictObject({
   restore: z
     .strictObject({
       /** Absent (AI-865): an epic's stage follows its tickets, so Undo leaves it. */
-      stage: z.enum(["backlog", "ready", "in_progress", "verifying"]).optional(),
+      stage: z
+        .enum(["backlog", "ready", "in_progress", "ready_for_review", "verifying"])
+        .optional(),
       /** The ticket's Needs-you reason as stored; checked against `NeedsYouReason` before use. */
       needsYouReason: z.unknown(),
       sentBackReason: z.string().max(300).nullable(),

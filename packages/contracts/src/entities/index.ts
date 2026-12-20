@@ -300,6 +300,8 @@ export const NeedsYouCause = z.enum([
   "verifying_stuck",
   /** 2 hours in Verifying after a hand move in, so no verify task watches it. */
   "verifying_moved_by_hand",
+  /** An hour in Ready for review with no open PR, so no merge will move it on (AI-1012). */
+  "review_no_pr",
   /** The verify task failed it, or its fix couldn't be queued. */
   "verify_failed",
   /** Verify tasks ended without a verdict too often. */
