@@ -353,6 +353,8 @@ export const NeedsYouCause = z.enum([
   "pr_unowned",
   /** A bot's red PR filed this fix and its task couldn't start (cap, builds off) (AI-730). */
   "bot_pr_fix",
+  /** Tickets block each other in a `blockedBy` cycle, so none of them can start (AI-848). */
+  "blocker_cycle",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 

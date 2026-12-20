@@ -9,7 +9,7 @@ import type { AutopilotLog } from "@andy/contracts";
 import { MOVE_REASON } from "./autopilot-moves";
 import { isHaltingTicket } from "./critical-blockers";
 import { DomainError } from "./errors";
-import { CAUSE_ADVICE } from "./needs-you-reason";
+import { CAUSE_ADVICE } from "./needs-you-advice";
 
 /**
  * The weekly Needs-you report (AI-864): per project, the Needs-you rows raised in the last 7 days

@@ -15,6 +15,7 @@ import {
 } from "@andy/contracts";
 import { type AdviceTicket, type HeldAsk, heldAction, withHeld } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
+import { CAUSE_ADVICE } from "./needs-you-advice";
 
 export type { AdviceTicket, HeldAsk } from "./needs-you-held";
 
@@ -162,144 +163,6 @@ const FAILURE_ADVICE: Record<
   },
   runner_lost: null,
   unknown: null,
-};
-
-/** A system flag's headline and next step, by cause (ADR-0189). */
-export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: string }> = {
-  questions: {
-    headline: "Questions wait for your answer",
-    nextStep: "Answer them on the ticket or in the inbox.",
-  },
-  // History only (AI-769: ticket plans were removed): a flag stored before still reads.
-  // AI-899: such flags are cleared and their builds queued on their own (`LEGACY_PLAN_CAUSES`).
-  plan_review: {
-    headline: "Left over from plan approval, which was removed",
-    nextStep:
-      "Nothing to approve. Start build: it plans itself first, and queues if no agent task slot is free.",
-  },
-  not_ready: {
-    headline: "The ticket isn't ready to build",
-    nextStep:
-      "Refine with Claude on the ticket to fill what the Ready checklist misses, then apply it.",
-  },
-  verifying_stuck: {
-    headline: "Stuck in Verifying for over 2 hours",
-    nextStep:
-      "Check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
-  },
-  verifying_moved_by_hand: {
-    headline: "Moved to Verifying by hand, so no post-deploy check checks it",
-    nextStep:
-      "If the change is live, move the ticket to Done; if not, move it back to In progress.",
-  },
-  verify_failed: {
-    headline: "The post-deploy check failed it",
-    nextStep:
-      "Read the post-deploy check's report, then start a fix build (it gets the failed criteria), or move the ticket by hand.",
-  },
-  verify_cap: {
-    headline: "Post-deploy checks ended without a verdict",
-    nextStep: "Check the change by hand, then move the ticket to Done or back to In progress.",
-  },
-  deploy_failed: {
-    headline: "The deploy of its change failed",
-    nextStep:
-      "Check the deploy workflow's run, then start a fix build and merge again, or move the ticket by hand.",
-  },
-  refine_cap: {
-    headline: "Refine gave up on this ticket",
-    nextStep:
-      "Refine with Claude on the ticket to fill what the Ready checklist misses, then apply it.",
-  },
-  build_cap: {
-    headline: "Building gave up on this ticket",
-    nextStep:
-      "Read the last task's reason, then start it again (your own start isn't capped), or move the ticket back to Backlog to refine it.",
-  },
-  start_failed: {
-    headline: "A task couldn't start",
-    nextStep:
-      "Fix what the note names (often the project's model settings or the ticket's model pin), then start the task again from the ticket.",
-  },
-  fix_cap: {
-    headline: "Fix tasks are used up for this PR",
-    nextStep:
-      "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
-  },
-  sync_cap: {
-    headline: "Update-from-main tasks are used up for today",
-    nextStep: "Merge main into the PR by hand, or wait 24 hours for the next update from main.",
-  },
-  sync_stopped: {
-    headline: "Its PR conflicts with main and the update from main couldn't fix it",
-    nextStep:
-      "Open the PR, merge main into its branch and resolve the files the note names, then push. A new head gets an update from main again on its own.",
-  },
-  pr_closed: {
-    headline: "Its PR was closed without merging",
-    nextStep: "Start a build again, move the ticket back to Backlog, or cancel it.",
-  },
-  merge_hold: {
-    headline: "Its PR is green and only you merge it",
-    nextStep: "Review the PR, then merge it yourself or send it back.",
-  },
-  merge_failed: {
-    headline: "Its PR couldn't merge",
-    nextStep: "Read the note, then merge again once the PR is clean, or merge it yourself.",
-  },
-  // History only (AI-769).
-  plan_rejected: {
-    headline: "You rejected its plan, before plan approval was removed",
-    nextStep:
-      "Start build: it plans itself first, and queues if no agent task slot is free. Or take the ticket over.",
-  },
-  epic_sync: {
-    headline: "The epic's stage couldn't follow its tickets",
-    nextStep:
-      "It was retried 3 times already. Recompute its stage from its tickets here; its next ticket change also retries.",
-  },
-  night_skipped: {
-    headline: "Left over from a night launch",
-    nextStep: "Build it by hand once what it waits on is done.",
-  },
-  night_report: {
-    headline: "A night launch ended",
-    nextStep: "Read the report on the timeline, then merge or rework its PR.",
-  },
-  todo: {
-    headline: "A step for you",
-    nextStep: "Follow the steps in the ticket's description, then move it to Done.",
-  },
-  main_red_fix: {
-    headline: "Main is red and its fix task didn't start",
-    nextStep:
-      "Open main's failing check from the note, then start the fix build here, or fix main by hand.",
-  },
-  platform_fix: {
-    // AI-669: also a fix grouped from reported blockers, which waits for Andy on purpose.
-    headline: "A platform fix waits for you to start its build",
-    nextStep:
-      "Read the note, then start the fix build here, or cancel the fix to hand its tickets back; the tickets waiting on it restart on their own when it is Done.",
-  },
-  platform_restart: {
-    headline: "Its platform fix is Done; the build didn't restart",
-    nextStep: "Start the build here once the note's reason is settled.",
-  },
-  deploy_fix: {
-    headline: "A deploy failed and its fix task didn't start",
-    nextStep:
-      "Open the failed deploy run from the note, then start the fix build here, or fix the deploy by hand.",
-  },
-  pr_unowned: {
-    headline: "A PR no ticket owns has waited over a day",
-    nextStep:
-      "Open the PR and settle what the note names: merge it, close it, or fix it. Once it merges or closes, this ticket closes itself.",
-  },
-  bot_pr_fix: {
-    headline: "A bot's PR is red and its fix task didn't start",
-    nextStep:
-      "Open the bot's PR from the note, then start the fix build here, or close the PR if the change isn't wanted.",
-  },
 };
 
 /**
@@ -473,6 +336,7 @@ export interface CauseRule {
     | { kind: "settings"; label: string; section: "models" }
     | { kind: "link"; label: string; url: string }
     | { kind: "refine_chat"; label: string }
+    | { kind: "fields"; label: string }
     | { kind: "recompute_epic"; label: string };
   restart: RestartHelps;
   /**
@@ -589,6 +453,13 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
     group: "failed",
+  },
+  // AI-848: editing one ticket's Blocked by breaks the cycle; the next build pass that reads
+  // the flagged ticket (a cycle ticket, or one of its epic's, still in Ready) clears the flag.
+  blocker_cycle: {
+    action: { kind: "fields", label: "Open the ticket" },
+    restart: "none",
+    group: "decide",
   },
 };
 
