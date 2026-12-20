@@ -46,6 +46,12 @@ export const OPEN_PR_PASS_MAX_PRS = 20;
 export const OPEN_PR_PASS_MAX_LINKS = 40;
 /** Minutes between passes. */
 export const OPEN_PR_PASS_MINUTES = 60;
+/**
+ * Wall-clock time one pass may spend, well under the 60 s request (and queue dispatch) limit. Past
+ * it the pass stops, returns what it did, and the next pass starts with the project and PR it
+ * didn't reach, so a slow GitHub never makes the queue retry a whole pass.
+ */
+export const OPEN_PR_PASS_BUDGET_MS = 40_000;
 
 /** What the pass did for one PR. */
 export type OpenPrAction =
@@ -69,6 +75,8 @@ export interface OpenPrResult {
 
 export interface OpenPrProjectResult {
   projectId: string;
+  /** The time budget ran out during this project: later PRs and the repairs wait for next pass. */
+  cutShort: boolean;
   /** Why nothing was looked at or started; null when the pass ran. */
   skipped: "paused" | "builds_off" | "no_repo" | "github_limit" | "main_red" | null;
   prs: OpenPrResult[];
@@ -122,7 +130,17 @@ export function openPrKind(pr: PullRequest): "agent" | "session" | null {
 }
 
 export class OpenPrPass {
+  /** Where the next pass starts: the first project and, per project, PR this one didn't reach. */
+  private projectCursor = 0;
+  private readonly prCursor = new Map<string, number>();
+  /** The running pass's end (epoch ms); none outside a pass. */
+  private deadline = Infinity;
+
   constructor(private readonly deps: OpenPrPassDeps) {}
+
+  private outOfTime(): boolean {
+    return this.deps.now().getTime() >= this.deadline;
+  }
 
   /**
    * Queues the next pass (idempotent per pass time): at boot and before every pass, so the chain
@@ -151,15 +169,38 @@ export class OpenPrPass {
       return [];
     }
     const out: OpenPrProjectResult[] = [];
-    for (const project of projects) {
-      try {
-        out.push(await this.project(project));
-      } catch (err) {
-        log("ERROR", "open PR pass failed for a project", {
-          projectId: project.id,
-          error: errorText(err),
-        });
+    this.deadline = this.deps.now().getTime() + OPEN_PR_PASS_BUDGET_MS;
+    try {
+      const start = projects.length ? this.projectCursor % projects.length : 0;
+      for (let i = 0; i < projects.length; i++) {
+        const project = projects[(start + i) % projects.length];
+        if (!project) break;
+        if (this.outOfTime()) {
+          // The next pass starts with the first project this one didn't reach.
+          this.projectCursor = start + i;
+          log("WARNING", "open PR pass out of time", {
+            reached: i,
+            projects: projects.length,
+            budgetMs: OPEN_PR_PASS_BUDGET_MS,
+          });
+          break;
+        }
+        try {
+          const result = await this.project(project);
+          out.push(result);
+          if (result.cutShort) {
+            this.projectCursor = start + i;
+            break;
+          }
+        } catch (err) {
+          log("ERROR", "open PR pass failed for a project", {
+            projectId: project.id,
+            error: errorText(err),
+          });
+        }
       }
+    } finally {
+      this.deadline = Infinity;
     }
     return out;
   }
@@ -169,6 +210,7 @@ export class OpenPrPass {
     const result: OpenPrProjectResult = {
       projectId: project.id,
       skipped: null,
+      cutShort: false,
       prs: [],
       fixStarted: null,
       syncStarted: null,
@@ -188,7 +230,18 @@ export class OpenPrPass {
     // ADR-0154: a red default branch holds every merge, and its own fix task comes first.
     if (await this.mainRed(repo, first.pr)) return skip("main_red");
 
-    for (const { ticket, pr, kind } of open) {
+    // Rotated: a pass cut short starts the next one at the first PR it didn't reach.
+    const from = (this.prCursor.get(project.id) ?? 0) % open.length;
+    for (let i = 0; i < open.length; i++) {
+      const next = open[(from + i) % open.length];
+      if (!next) break;
+      const { ticket, pr, kind } = next;
+      if (this.outOfTime()) {
+        result.cutShort = true;
+        this.prCursor.set(project.id, from + i);
+        log("WARNING", "open PR pass out of time", { projectId: project.id, reached: i });
+        return result;
+      }
       if (this.deps.gitHubLimited()) {
         log("INFO", "open PR pass stopped: GitHub calls low", { projectId: project.id });
         break;

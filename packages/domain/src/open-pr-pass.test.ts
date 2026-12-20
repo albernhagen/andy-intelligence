@@ -10,6 +10,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  OPEN_PR_PASS_BUDGET_MS,
   OPEN_PR_PASS_MAX_PRS,
   OpenPrPass,
   nextOpenPrPassAt,
@@ -235,6 +236,41 @@ describe("OpenPrPass", () => {
     await linked(911, (k) => `agent/${k}/abc`);
     const [result] = await pass.pass();
     expect(result!.prs.map((r) => r.actions)).toEqual([["failed"], ["offered"]]);
+  });
+
+  it("GivenASlowGitHub_WhenTheBudgetRunsOutMidPass_ThenItStopsAndTheNextPassResumesThere", async () => {
+    // Each gate review takes 15 s: the third PR would pass the 40 s budget.
+    deps.gate.recheck = vi.fn(async () => {
+      clock += 15_000;
+      return { result: "judged" };
+    });
+    for (let i = 0; i < 4; i++) await linked(1100 + i, (k) => `agent/${k}/abc`);
+    const [first] = await pass.pass();
+    expect(first).toMatchObject({ cutShort: true });
+    expect(first!.prs.map((r) => r.pr)).toEqual([1100, 1101, 1102]);
+    // Out of time: no fix sweep or update-from-main tick on top.
+    expect(deps.fixer.sweep).not.toHaveBeenCalled();
+    expect(OPEN_PR_PASS_BUDGET_MS).toBeLessThan(60_000);
+
+    const [second] = await pass.pass();
+    expect(second!.prs.map((r) => r.pr)).toEqual([1103, 1100, 1101]);
+  });
+
+  it("GivenTwoProjectsAndTheBudgetUsedOnTheFirst_WhenPassedAgain_ThenItResumesWhereItStopped", async () => {
+    const other = await tracker.createProject({ name: "Med", key: "MEDI", repos: ["a/medi"] });
+    await tracker.updateProject(other.id, { buildEnabled: true });
+    deps.gate.recheck = vi.fn(async () => {
+      clock += OPEN_PR_PASS_BUDGET_MS;
+      return { result: "judged" };
+    });
+    await linked(1200, (k) => `agent/${k}/abc`);
+    await linked(1201, (k) => `agent/${k}/abc`);
+    const first = await pass.pass();
+    expect(first.map((r) => r.projectId)).toEqual([project.id]);
+    const second = await pass.pass();
+    expect(second[0]!.projectId).toBe(project.id);
+    // The project it stopped in resumes at the PR it didn't reach.
+    expect(second[0]!.prs[0]!.pr).toBe(1201);
   });
 
   it("GivenTheQueue_WhenScheduled_ThenTheNextHourIsQueuedOnce", async () => {
