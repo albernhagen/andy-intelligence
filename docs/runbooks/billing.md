@@ -108,13 +108,13 @@ Cloud Monitoring emails `alert_email` within minutes when usage spikes. Budgets 
 2. GitHub → Settings → Secrets and variables → Actions → **New repository secret** `TF_VAR_ALERT_EMAIL`, value the same address without quotes. CI plans fail without it.
 3. `terraform plan -out=cp.tfplan`, review, `terraform apply cp.tfplan`.
 
-The Firestore reads alert is 50,000 for now (AI-890): each deploy's new servers re-read whole projects, so a burst of merges crossed 20,000 with quiet hours under 3,500. It goes back to 20,000 once new servers load a stored ticket snapshot.
+The Firestore reads alert is 200,000 an hour (AI-1039). With the read fixes of Dec 9–20, busy hours (merges, deploys, many ticket edits) still reach 50,000–70,000 reads with no loop, and reads are cheap: 2.3 million over 14 days cost about $0.70 (us-central1, $0.03 per 100,000), so a 50,000 hour is about 1.5 cents. 200,000 (about 6 cents) stays above every real busy hour and still catches a runaway loop within the hour. Managed projects keep 20,000 (`infra/modules/project-env`).
 
 | Alert (Monitoring → Alerting)     | Fires when                         | Variable key                |
 | --------------------------------- | ---------------------------------- | --------------------------- |
 | Usage: Cloud Run requests spike   | > 3,000 requests in 5 minutes      | `run_requests_per_5m`       |
 | Usage: Cloud Run bytes sent spike | > 1 GiB sent in 1 hour             | `run_sent_bytes_per_hour`   |
-| Usage: Firestore reads spike      | > 50,000 document reads in 1 hour  | `firestore_reads_per_hour`  |
+| Usage: Firestore reads spike      | > 200,000 document reads in 1 hour | `firestore_reads_per_hour`  |
 | Usage: Firestore writes spike     | > 10,000 document writes in 1 hour | `firestore_writes_per_hour` |
 | Usage: Firestore deletes spike    | > 10,000 deletes in 1 hour         | `firestore_writes_per_hour` |
 | Usage: Log ingestion spike        | > 500 MiB ingested in 1 hour       | `log_bytes_per_hour`        |
