@@ -57,3 +57,37 @@ describe("clearSyncFlag (AI-786)", () => {
     );
   });
 });
+
+describe("clearSyncFlag with capReset (AI-866)", () => {
+  const ticketWith = (cause: string, note: string) =>
+    ({
+      ...flagged(cause, note),
+      id: "t1",
+      projectId: "ai",
+      updatedAt: "2026-12-10T13:11:00.000Z",
+    }) as unknown as Ticket;
+  const trackerFor = (ticket: Ticket) => ({
+    listQuestions: vi.fn(async () => []),
+    updateTicket: vi.fn(async () => ticket),
+    addComment: vi.fn(async () => ticket),
+  });
+
+  it("GivenASyncStoppedFlag_WhenTheCapResets_ThenTheFlagStays", async () => {
+    const ticket = ticketWith("sync_stopped", "Update from main stopped on PR #725.");
+    const tracker = trackerFor(ticket);
+    expect(await clearSyncFlag(tracker as never, ticket, 725, new Date(), true)).toBe(false);
+    expect(tracker.updateTicket).not.toHaveBeenCalled();
+  });
+
+  it("GivenASyncCapFlag_WhenTheCapResets_ThenItIsClearedAndSaysWhy", async () => {
+    const ticket = ticketWith("sync_cap", "Needs you: PR #725 has had 3 updates from main.");
+    const tracker = trackerFor(ticket);
+    expect(await clearSyncFlag(tracker as never, ticket, 725, new Date(), true)).toBe(true);
+    expect(tracker.addComment).toHaveBeenCalledWith(
+      "ai",
+      "t1",
+      expect.stringContaining("24-hour cap"),
+      "system",
+    );
+  });
+});

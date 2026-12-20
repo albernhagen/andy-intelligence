@@ -9,7 +9,13 @@ import {
 } from "@andy/contracts";
 import { failedRequiredChecks, type FailedCheck } from "./ci-fix-runs";
 import { DomainError } from "./errors";
-import { FRESH_BUILD_LOG_CHARS, FRESH_BUILD_PREFIX, freshBuildUsed } from "./fresh-build-marks";
+import {
+  FRESH_BUILD_LOG_CHARS,
+  FRESH_BUILD_PREFIX,
+  freshBuildUsed,
+  freshBuildWithdrawnComment,
+  unfinishedFreshBuild,
+} from "./fresh-build-marks";
 import { flagForAndy } from "./needs-you-reason";
 import { linkedPullRequest } from "./linked-pull-request";
 import { requireCan } from "./permissions";
@@ -24,7 +30,7 @@ import type { StartOutcome } from "./runs/shared";
  * reaches `fix_cap` again stays with Andy, and its note says so.
  *
  * The context and the once-per-ticket mark are one system comment on the ticket's timeline
- * (`FRESH_BUILD_PREFIX`), written after the PR closes. Only a `system` comment counts, so a
+ * (`FRESH_BUILD_PREFIX`), written before the PR closes (taken back if the close doesn't happen). Only a `system` comment counts, so a
  * person's comment can't spend or fake it.
  */
 
@@ -69,11 +75,16 @@ export class FreshBuilds {
   ) {}
 
   /**
-   * The `fix_cap` button (Andy's, or Autopilot's once): closes the ticket's open PR, records the
-   * failed checks' log ends, moves the ticket back to In progress out of Needs-you, and starts
-   * (or queues) one build. Refused, with nothing changed, when the ticket isn't flagged
+   * The `fix_cap` button (Andy's, or Autopilot's once): records the failed checks' log ends,
+   * closes the ticket's open PR, moves the ticket back to In progress out of Needs-you, and
+   * starts (or queues) one build. Refused, with nothing changed, when the ticket isn't flagged
    * `fix_cap`, already had its fresh build, has no open PR, or the PR has commits besides the
    * App's (`closeProposal` never closes someone's own work).
+   *
+   * The mark comment is written before the close, so the close's webhook sees it and doesn't
+   * treat the close as rework. A close that is refused or fails takes the mark back. A press
+   * that stopped after the mark (the close or the ticket update failed) is resumed by the next
+   * press while the ticket is still flagged `fix_cap`.
    */
   async request(projectId: string, ticketId: string, actor: EventActor): Promise<StartOutcome> {
     requireCan(actor, "start_run", projectId);
@@ -81,27 +92,17 @@ export class FreshBuilds {
     if (!host) {
       throw new DomainError("executor_unavailable", "GitHub isn't connected: no PR can be closed");
     }
-    const { ticket, repo, pr } = await this.target(host, projectId, ticketId);
-    const { failures, reviews } = await this.failed(host, repo, pr);
-    const closed = await host.closeProposal(
-      repo,
-      pr.number,
-      pr.headSha,
-      `Closed by andy-intelligence: fix tasks ran out on this PR, so ${ticket.key} gets one fresh build from main.`,
-    );
-    if (!closed) {
-      throw new DomainError(
-        "not_acceptable",
-        `PR #${pr.number} has commits besides the App's or moved on: close it on GitHub, then start a build`,
+    const { ticket, repo, pr, resumed } = await this.target(host, projectId, ticketId);
+    if (!resumed) {
+      const { failures, reviews } = await this.failed(host, repo, pr);
+      await this.tracker.addComment(
+        projectId,
+        ticketId,
+        freshBuildComment(pr.number, failures, reviews),
+        "system",
       );
     }
-    log("INFO", "PR closed for a fresh build", { ticket: ticket.key, pr: pr.number });
-    await this.tracker.addComment(
-      projectId,
-      ticketId,
-      freshBuildComment(pr.number, failures, reviews),
-      "system",
-    );
+    if (pr.state === "open") await this.close(host, projectId, ticket, repo, pr);
     await this.tracker.updateTicket(
       projectId,
       ticketId,
@@ -133,15 +134,55 @@ export class FreshBuilds {
     }
   }
 
+  /** Closes the PR after its mark; a refused or failed close takes the mark back. */
+  private async close(
+    host: Host,
+    projectId: string,
+    ticket: Ticket,
+    repo: string,
+    pr: PullRequest,
+  ): Promise<void> {
+    let closed: boolean;
+    try {
+      closed = await host.closeProposal(
+        repo,
+        pr.number,
+        pr.headSha,
+        `Closed by andy-intelligence: fix tasks ran out on this PR, so ${ticket.key} gets one fresh build from main.`,
+      );
+    } catch (err) {
+      await this.withdraw(projectId, ticket, pr.number);
+      throw err;
+    }
+    if (!closed) {
+      await this.withdraw(projectId, ticket, pr.number);
+      throw new DomainError(
+        "not_acceptable",
+        `PR #${pr.number} has commits besides the App's or moved on: close it on GitHub, then start a build`,
+      );
+    }
+    log("INFO", "PR closed for a fresh build", { ticket: ticket.key, pr: pr.number });
+  }
+
+  /** Takes PR `number`'s mark back. If that fails too, the next press resumes from the mark. */
+  private async withdraw(projectId: string, ticket: Ticket, number: number): Promise<void> {
+    await this.tracker
+      .addComment(projectId, ticket.id, freshBuildWithdrawnComment(number), "system")
+      .catch((err: unknown) =>
+        log("ERROR", "fresh build mark not withdrawn", { ticket: ticket.key, error: String(err) }),
+      );
+  }
+
   /**
-   * The ticket, flagged `fix_cap` with its fresh build unspent, and its open PR; refused
-   * otherwise, with nothing changed.
+   * The ticket, flagged `fix_cap`, and its PR: open with the fresh build unspent, or (resumed)
+   * the PR a live mark names when an earlier press stopped after writing it. Refused otherwise,
+   * with nothing changed.
    */
   private async target(
     host: Host,
     projectId: string,
     ticketId: string,
-  ): Promise<{ ticket: Ticket; repo: string; pr: PullRequest }> {
+  ): Promise<{ ticket: Ticket; repo: string; pr: PullRequest; resumed: boolean }> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const ticket = await this.tracker.getTicket(projectId, ticketId);
@@ -150,19 +191,36 @@ export class FreshBuilds {
       throw new DomainError("not_acceptable", `${ticket.key} isn't waiting on used-up fix tasks`);
     }
     const events = await this.tracker.listEvents(projectId, ticketId);
-    if (freshBuildUsed(events)) {
+    const link = linkedPullRequest(events, project.repos);
+    const flag = ticket.needsYouReason;
+    const resumed =
+      link !== null && flag !== null && unfinishedFreshBuild(events, link.number, flag.at) !== null;
+    if (!resumed && freshBuildUsed(events)) {
       throw new DomainError(
         "not_acceptable",
         `${ticket.key} already had its one fresh build: fix the PR's branch by hand or close it`,
       );
     }
-    const link = linkedPullRequest(events, project.repos);
+    const { repo, pr } = await this.linkedPr(host, ticket, link, resumed);
+    return { ticket, repo, pr, resumed };
+  }
+
+  /** The linked PR: open, or (resumed) closed by the earlier press; refused otherwise. */
+  private async linkedPr(
+    host: Host,
+    ticket: Ticket,
+    link: { number: number; url: string } | null,
+    resumed: boolean,
+  ): Promise<{ repo: string; pr: PullRequest }> {
     const repo = link ? repoOfPullRequestUrl(link.url) : null;
     const pr = link && repo ? await host.getPullRequest(repo, link.number) : null;
-    if (!repo || !pr || pr.state !== "open" || pr.url !== link?.url) {
+    if (!repo || !pr || pr.url !== link?.url || (pr.state !== "open" && !resumed)) {
       throw new DomainError("not_acceptable", `${ticket.key} has no open PR to close`);
     }
-    return { ticket, repo, pr };
+    if (pr.state === "merged") {
+      throw new DomainError("not_acceptable", `PR #${pr.number} merged: no fresh build needed`);
+    }
+    return { repo, pr };
   }
 
   /** The PR head's failed CI checks with their log ends, and the failed review checks' names. */

@@ -142,10 +142,17 @@ describe("FreshBuilds (AI-866)", () => {
     const h = host();
     const fresh = new FreshBuilds(tracker, { requestOrQueue: async () => started }, h);
     await fresh.request(projectId, ticket.id, "andy");
+    // Flagged again, later than the fresh build's mark.
+    const later = new Date(NOW.getTime() + 60_000).toISOString();
     await tracker.updateTicket(
       projectId,
       ticket.id,
-      { fields: { needsAttention: true, needsYouReason: ticket.needsYouReason } },
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: { ...ticket.needsYouReason!, at: later } as Ticket["needsYouReason"],
+        },
+      },
       "system",
     );
     await expect(fresh.request(projectId, ticket.id, "andy")).rejects.toThrow(
@@ -182,6 +189,56 @@ describe("FreshBuilds (AI-866)", () => {
     ).rejects.toThrow(/commits besides the App's/);
     expect(runs.requestOrQueue).not.toHaveBeenCalled();
     expect(freshBuildUsed(await tracker.listEvents(projectId, ticket.id))).toBe(false);
+  });
+
+  it("GivenTheCloseWebhookRunsDuringTheClose_WhenItReadsTheMark_ThenTheCloseIsNotRework", async () => {
+    const h = host();
+    let markedAtClose = false;
+    h.closeProposal.mockImplementation(async () => {
+      // The pull_request.closed webhook can be handled before closeProposal returns.
+      markedAtClose = closedForFreshBuild(await tracker.listEvents(projectId, ticket.id), 7);
+      return true;
+    });
+    await new FreshBuilds(tracker, { requestOrQueue: async () => started }, h).request(
+      projectId,
+      ticket.id,
+      "andy",
+    );
+    expect(markedAtClose).toBe(true);
+  });
+
+  it("GivenTheCloseFails_WhenBuiltFresh_ThenTheMarkIsTakenBackAndTheButtonStillWorks", async () => {
+    const h = host();
+    h.closeProposal.mockRejectedValueOnce(new Error("GitHub 502"));
+    const fresh = new FreshBuilds(tracker, { requestOrQueue: async () => started }, h);
+    await expect(fresh.request(projectId, ticket.id, "andy")).rejects.toThrow(/502/);
+    const events = await tracker.listEvents(projectId, ticket.id);
+    expect(freshBuildUsed(events)).toBe(false);
+    expect(closedForFreshBuild(events, 7)).toBe(false);
+    await expect(fresh.request(projectId, ticket.id, "andy")).resolves.toBe(started);
+  });
+
+  it("GivenTheTicketUpdateFailsAfterTheClose_WhenPressedAgain_ThenItResumesAndBuilds", async () => {
+    const h = host();
+    const runs = { requestOrQueue: vi.fn(async () => started) };
+    const flaky = Object.create(tracker) as InMemoryWorkTracker;
+    let fail = true;
+    flaky.updateTicket = async (...args: Parameters<InMemoryWorkTracker["updateTicket"]>) => {
+      if (fail) {
+        fail = false;
+        throw new Error("store down");
+      }
+      return tracker.updateTicket(...args);
+    };
+    const fresh = new FreshBuilds(flaky, runs, h);
+    await expect(fresh.request(projectId, ticket.id, "andy")).rejects.toThrow(/store down/);
+    expect(runs.requestOrQueue).not.toHaveBeenCalled();
+    // The PR is closed now; the ticket still waits on its fix_cap flag.
+    h.getPullRequest.mockResolvedValue({ ...openPr, state: "closed" });
+    await expect(fresh.request(projectId, ticket.id, "andy")).resolves.toBe(started);
+    expect(h.closeProposal).toHaveBeenCalledTimes(1);
+    expect(h.checkLog).toHaveBeenCalledTimes(1);
+    expect(await tracker.getTicket(projectId, ticket.id)).toMatchObject({ needsAttention: false });
   });
 
   it("GivenAnAgent_WhenBuiltFresh_ThenItIsRefused", async () => {
@@ -225,6 +282,63 @@ describe("FreshBuilds (AI-866)", () => {
       expect(await a.onFlagged(projectId, ticket.id)).toBeNull();
       expect(await a.pass(projectId, 5)).toEqual([]);
       expect((await log.get(projectId))?.actions).toHaveLength(1);
+    });
+
+    it("GivenAQueuedFreshBuild_WhenUndone_ThenItLeavesTheQueue", async () => {
+      const queued = {
+        run: null,
+        queued: { step: "build" as const, at: NOW.toISOString(), message: "Queued" },
+      };
+      const cancelForTicket = vi.fn();
+      const a = new AutopilotFreshBuild(
+        tracker,
+        log,
+        {
+          request: async () => {
+            await tracker.updateTicket(
+              projectId,
+              ticket.id,
+              {
+                fields: {
+                  needsAttention: false,
+                  needsYouReason: null,
+                  queuedStep: "build",
+                  queuedAt: NOW.toISOString(),
+                },
+              },
+              "system",
+            );
+            return queued;
+          },
+        },
+        { activeForTicket: async () => [], cancelForTicket },
+        () => NOW,
+      );
+      const action = (await a.onFlagged(projectId, ticket.id))!;
+      expect(action.runId ?? null).toBeNull();
+      await a.putBack(projectId, action, "andy");
+      const now = await tracker.getTicket(projectId, ticket.id);
+      expect(now).toMatchObject({ queuedStep: null, queuedAt: null, needsAttention: true });
+      expect(cancelForTicket).not.toHaveBeenCalled();
+    });
+
+    it("GivenAQueuedFreshBuildThatStartedSince_WhenUndone_ThenItsBuildIsStopped", async () => {
+      const cancelForTicket = vi.fn();
+      const a = new AutopilotFreshBuild(
+        tracker,
+        log,
+        {
+          request: async () => ({
+            run: null,
+            queued: { step: "build" as const, at: NOW.toISOString(), message: "Queued" },
+          }),
+        },
+        { activeForTicket: async () => [{ id: "r9" } as Run], cancelForTicket },
+        () => NOW,
+      );
+      const action = (await a.onFlagged(projectId, ticket.id))!;
+      await a.putBack(projectId, action, "andy");
+      expect(cancelForTicket).toHaveBeenCalledWith(projectId, ticket.id);
     });
 
     it("GivenAFreshBuild_WhenUndone_ThenItStopsAndTheFlagComesBackSayingItIsSpent", async () => {

@@ -194,7 +194,7 @@ export class AutopilotFreshBuild {
 
   /**
    * Undo (`Autopilot.undo` checked the owner and marked it undone): the fresh build is stopped
-   * while it runs, and the `fix_cap` flag is put back as it was. The closed PR stays closed.
+   * while it runs or taken out of the slot queue, and the `fix_cap` flag is put back as it was. The closed PR stays closed.
    */
   async putBack(projectId: string, action: AutopilotAction, actor: EventActor): Promise<void> {
     const ticket = await this.tracker.getTicket(projectId, action.subject.id);
@@ -209,6 +209,10 @@ export class AutopilotFreshBuild {
         );
       }
       await this.runs.cancelForTicket(projectId, ticket.id);
+    } else if (ticket.queuedStep !== "build") {
+      // Queued for a slot when pressed, and started since: stop the build it started.
+      const active = await this.runs.activeForTicket(projectId, ticket.id);
+      if (active.length > 0) await this.runs.cancelForTicket(projectId, ticket.id);
     }
     // The fresh build is spent (the PR is closed): the restored note says so.
     const parsed = NeedsYouReason.safeParse(action.restore?.needsYouReason);
@@ -220,7 +224,14 @@ export class AutopilotFreshBuild {
     await this.tracker.updateTicket(
       projectId,
       ticket.id,
-      { fields: { needsAttention: true, needsYouReason: restored } },
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: restored,
+          // A build still queued for a slot leaves the queue with the undo.
+          ...(ticket.queuedStep === "build" ? { queuedStep: null, queuedAt: null } : {}),
+        },
+      },
       actor,
     );
   }
