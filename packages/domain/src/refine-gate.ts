@@ -157,22 +157,38 @@ export const isReadyRepair = (sentBackReason: string | null, runId: string): boo
  * is. Nothing else is overwritten; Undo in the Autopilot log puts these back.
  */
 export function readyRepairFills(ticket: Ticket, output: RefineOutput): TicketFields {
-  const proposed = output.acceptanceCriteria.filter((c) => c.trim() !== "");
-  const rewrite =
-    ticket.type === "feature" &&
-    ticket.acceptanceCriteria.some((c) => c.trim() !== "" && !isEars(c)) &&
-    proposed.length > 0 &&
-    proposed.every(isEars);
   return {
     ...(!ticket.sizeReason?.trim() && output.sizeReason.trim()
       ? { size: output.size, sizeReason: output.sizeReason }
       : {}),
-    ...(rewrite ? { acceptanceCriteria: proposed } : {}),
+    ...earsFills(ticket, output),
+    sentBackReason: null,
+  };
+}
+
+/**
+ * A feature's criteria rewritten into EARS form (AI-818): refine owns that wording, so when some
+ * criteria aren't in EARS form and every proposed one is, the proposed ones replace them. A proposal
+ * with a criterion still not in EARS form, or with fewer criteria than the ticket has, changes
+ * nothing; refine then asks (see refine.md). The old wording stays in the ticket's history (the
+ * `fields_changed` event keeps `from`).
+ */
+export function earsFills(ticket: Ticket, output: RefineOutput): TicketFields {
+  const proposed = output.acceptanceCriteria.filter((c) => c.trim() !== "");
+  const current = ticket.acceptanceCriteria.filter((c) => c.trim() !== "");
+  // A proposal with fewer criteria than the ticket has would drop some: refine asks instead.
+  const rewrite =
+    ticket.type === "feature" &&
+    current.some((c) => !isEars(c)) &&
+    proposed.length >= current.length &&
+    proposed.every(isEars);
+  if (!rewrite) return {};
+  return {
+    acceptanceCriteria: proposed,
     // The marks refineFills matched against the old criteria, matched against the new ones.
-    ...(rewrite && ticket.postDeployCriteria === null && output.postDeployCriteria !== null
+    ...(ticket.postDeployCriteria === null && output.postDeployCriteria !== null
       ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, proposed) }
       : {}),
-    sentBackReason: null,
   };
 }
 
@@ -441,7 +457,11 @@ export class RefineGate {
       ? {}
       : chat
         ? refineChatFills(output)
-        : { ...refineFills(ticket, output), ...(repair ? readyRepairFills(ticket, output) : {}) };
+        : {
+            ...refineFills(ticket, output),
+            ...earsFills(ticket, output),
+            ...(repair ? readyRepairFills(ticket, output) : {}),
+          };
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
     const dor = checkDor({ ...ticket, ...fills, refineAssumptions }, open);
     const readyNow = open === 0 && dor.met;

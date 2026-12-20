@@ -57,14 +57,17 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "Fix what the note names (often the project's model settings or the ticket's model pin), then start the task again from the ticket.",
   },
+  // AI-866: one fresh build from main per ticket; a second time the PR is Andy's.
   fix_cap: {
     headline: "Fix tasks are used up for this PR",
     nextStep:
-      "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
+      "Close the PR and build fresh: one new build starts from the latest main with the failed checks' log ends. Or fix the PR's branch by hand; for review findings you judge not real, add the review's override label with your reason.",
   },
+  // AI-866: the update from main starts again on its own once the 24 hours pass.
   sync_cap: {
     headline: "Update-from-main tasks are used up for today",
-    nextStep: "Merge main into the PR by hand, or wait 24 hours for the next update from main.",
+    nextStep:
+      "Nothing to press: the update from main starts again on its own once the 24-hour cap resets, and this flag clears. To go sooner, merge main into the PR by hand.",
   },
   sync_stopped: {
     headline: "Its PR conflicts with main and the update from main couldn't fix it",

@@ -100,7 +100,9 @@ export async function createDraftedTickets(
   const orphans: Ticket[] = [];
   if (resuming && made.length < drafted.length && start.decidedAt && start.decidedBy) {
     const since = start.decidedAt;
-    const candidates = (await deps.tracker.listTickets(epic.projectId)).filter(
+    // AI-895: only the epic's children, not the whole project.
+    const children = await deps.tracker.listTickets(epic.projectId, { parentId: epic.id });
+    const candidates = children.filter(
       (t) => t.parentId === epic.id && t.createdAt >= since && !start.ticketIds.includes(t.id),
     );
     for (const t of candidates) {

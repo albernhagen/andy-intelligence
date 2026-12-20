@@ -35,4 +35,5 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - AI-575: after merge, apply `infra/control-plane` (3 to add), then [run Deploy control plane](https://github.com/albernhagen/andy-intelligence/actions/workflows/deploy.yml).
 - What's new: `release-note` as a required check.
 - AI-627: System review checks the baseline deviations mirror against the control plane: after merge and deploy, add the fetch to `system-security-review-run.yml` (kept path; runbook `security-review.md`, Baseline deviations). Until then each review says the mirror wasn't compared.
+- AI-857: The integrator starts, but runs read-only with no shell, so each task reports "didn't run": give the `integrate` step Bash in the build sandbox in `platform/executor/profile.json` and `claude-executor.yml`, with the context job re-checking `e2eCommand` (kept paths; R-AI-857).
 - AI-851: Merge queue ordered by dependencies and board order: the order logic (`queue-order.ts`) is wired into `merge-queue.ts`, `gate-service.ts` and `merge.ts` (kept paths: Andy merges).

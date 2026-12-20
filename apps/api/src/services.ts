@@ -6,6 +6,8 @@ import {
   BuildDispatcher,
   SyncRuns,
   CiFixRuns,
+  FreshBuilds,
+  AutopilotFreshBuild,
   MergeHoldReader,
   CriticalNotices,
   criticalNotices,
@@ -391,11 +393,16 @@ export function createServices(raw: AppDeps): Services {
   const epicSyncFlagged: {
     press: ((projectId: string, epicId: string) => Promise<unknown>) | null;
   } = { press: null };
+  // AI-857 (ADR-0352): an epic whose last ticket merged starts the integrator (set below).
+  const epicMerged: { start: ((epic: Ticket) => Promise<unknown>) | null } = { start: null };
   const synced = {
     ...bumped,
     tracker: syncEpicStages(bumped.tracker, undefined, {
       onFlagged: async (projectId, epicId) => {
         await epicSyncFlagged.press?.(projectId, epicId);
+      },
+      onAllMerged: async (epic) => {
+        await epicMerged.start?.(epic);
       },
     }),
   };
@@ -564,6 +571,7 @@ export function createServices(raw: AppDeps): Services {
     catalogNow,
     weeklyReviews,
   );
+  epicMerged.start = (epic) => runs.integrateEpic(epic.projectId, epic.id);
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
   const builder = new BuildDispatcher(
     deps.tracker,
@@ -759,6 +767,13 @@ export function createServices(raw: AppDeps): Services {
     now,
   );
   runs.setPlatformFixer(platformFixes);
+  // AI-866: a `fix_cap` flag's button closes the PR and builds fresh from main, once per ticket.
+  const freshBuilds = new FreshBuilds(
+    deps.tracker,
+    runs,
+    connection ? new ConnectedCodeHost(connection) : null,
+  );
+  runs.setFreshBuilder(freshBuilds);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
   // AI-847 (ADR-0307): builds take file leases on their touches; merged or closed PRs release them.
@@ -1176,6 +1191,15 @@ export function createServices(raw: AppDeps): Services {
         now,
       )
     : null;
+  // AI-1024: Andy's accept of a held question also starts the repair refine for the fields the
+  // Ready checklist still misses, as his own Do all, so the ticket leaves Needs-you.
+  const repairRoutine = autopilotRoutine;
+  service.setHeldAccepted(
+    repairRoutine
+      ? async (projectId, ticketId, actor) =>
+          (await repairRoutine.actNow(projectId, ticketId, actor)).outcome === "done"
+      : null,
+  );
   // AI-865: Autopilot presses an `epic_sync` flag's button once, as soon as it is raised.
   const autopilotEpicSync = autopilot
     ? new AutopilotEpicSync(deps.tracker, autopilotLog, service, now)
@@ -1183,12 +1207,22 @@ export function createServices(raw: AppDeps): Services {
   epicSyncFlagged.press = autopilotEpicSync
     ? (projectId, epicId) => autopilotEpicSync.onFlagged(projectId, epicId)
     : null;
+  // AI-866: Autopilot presses a `fix_cap` flag's button once per ticket, as soon as it is raised.
+  const autopilotFreshBuild = autopilot
+    ? new AutopilotFreshBuild(deps.tracker, autopilotLog, freshBuilds, runs, now)
+    : null;
+  fixer.onCapFlagged = autopilotFreshBuild
+    ? (projectId, ticketId) => autopilotFreshBuild.onFlagged(projectId, ticketId)
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
     const routine = autopilotRoutine;
     autopilot.onTicketUndo((projectId, action, actor) => {
       if (autopilotEpicSync && action.kind === "recompute_epic_stage") {
         return autopilotEpicSync.putBack(projectId, action, actor);
+      }
+      if (autopilotFreshBuild && action.kind === "fresh_build") {
+        return autopilotFreshBuild.putBack(projectId, action, actor);
       }
       return routine && isRoutineKind(action.kind)
         ? routine.putBack(projectId, action, actor)
@@ -1219,12 +1253,17 @@ export function createServices(raw: AppDeps): Services {
   const passRoutine = autopilotRoutine;
   const passDrafts = autopilotDrafts;
   const passEpicSync = autopilotEpicSync;
-  if (passRoutine || passDrafts || passEpicSync) {
+  const passFreshBuild = autopilotFreshBuild;
+  if (passRoutine || passDrafts || passEpicSync || passFreshBuild) {
     autopilotTasks?.onPass(async (projectId, budget) => {
       const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
       // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
       if (passEpicSync && budget - taken.length > 0) {
         taken.push(...(await passEpicSync.pass(projectId, budget - taken.length)));
+      }
+      // AI-866: a `fix_cap` flag Autopilot didn't press when it was raised.
+      if (passFreshBuild && budget - taken.length > 0) {
+        taken.push(...(await passFreshBuild.pass(projectId, budget - taken.length)));
       }
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));

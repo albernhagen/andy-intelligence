@@ -67,6 +67,12 @@ const BuildInput = {
   ticket: TicketKey.describe(
     'Ticket key, e.g. "AI-42". Must be Ready (or In progress, to restart) and meet the Ready checklist.',
   ),
+  fresh: z
+    .boolean()
+    .optional()
+    .describe(
+      "AI-866: true on a ticket flagged `fix_cap` (its PR's fix tasks ran out): closes that PR and starts one fresh build from main with the failed checks' log ends. Once per ticket.",
+    ),
 };
 
 const RunAutoPlanInput = { project: ProjectKey };
@@ -216,15 +222,12 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
       inputSchema: BuildInput,
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    ({ ticket }) =>
+    ({ ticket, fresh }) =>
       run(async () => {
         const found = await service.findByKey(ticket);
-        const outcome = await deps.runs.requestOrQueue(
-          found.projectId,
-          found.id,
-          "build",
-          deps.actor,
-        );
+        const outcome = fresh
+          ? await deps.runs.requestFreshBuild(found.projectId, found.id, deps.actor)
+          : await deps.runs.requestOrQueue(found.projectId, found.id, "build", deps.actor);
         // AI-899: no free slot: queued, started first when one frees.
         if (outcome.queued) return { run: null, queued: outcome.queued };
         const started = outcome.run;

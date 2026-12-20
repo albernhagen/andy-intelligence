@@ -82,6 +82,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * item or the project; its runs carry no ticket, as every chat step's.
  * `first-fill` (AI-741, ADR-0297) is project-level and read-only: it drafts every empty product
  * and architecture section; its drafts are stored as pending section changes.
+ * `integrate` (AI-857, ADR-0352) is the integrator: once every ticket of an epic has merged, it
+ * runs the project's e2e command on the latest default branch; read-only, its run is on the epic.
  */
 export const RunStep = z.enum([
   "refine",
@@ -119,6 +121,7 @@ export const RunStep = z.enum([
   "summary-chat",
   "chat",
   "first-fill",
+  "integrate",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

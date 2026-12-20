@@ -483,9 +483,10 @@ export const Ticket = z.object({
   /**
    * A start Andy asked for that waits for a free agent task slot (AI-899, ADR-0298): the step,
    * or null. Dispatch starts it first when a slot frees, by Andy's start rules; starting it, Done
-   * and Cancelled clear it. Null on older documents.
+   * and Cancelled clear it. Null on older documents. `integrate` (AI-857, epics only): the
+   * integrator's start a cap held; the next scheduler pass tries it again.
    */
-  queuedStep: z.enum(["refine", "build"]).nullable().default(null),
+  queuedStep: z.enum(["refine", "build", "integrate"]).nullable().default(null),
   /** When that start was queued: the oldest starts first. */
   queuedAt: Timestamp.nullable().default(null),
   /** Refine's one line when it sent the ticket back to Ideas; cleared on the next entry. */

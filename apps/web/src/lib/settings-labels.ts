@@ -197,6 +197,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     name: "Post-deploy check",
     description: "Deployed release → pass or fail per ticket; a pass moves the ticket to Done",
   },
+  integrate: {
+    name: "Integrator",
+    description: "Epic whose tickets all merged → its e2e command's result on the epic",
+  },
   sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
   fix: { name: "Fix", description: "Agent PR with failed required checks → fix commits" },
   "plan-project": {
