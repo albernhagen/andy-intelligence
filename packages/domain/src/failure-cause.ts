@@ -102,12 +102,19 @@ const RULES: readonly {
     pattern: /it needs packages its plan didn't name/i,
     trusted: true,
   },
+  // AI-965: only "no PR" can be a refused edit's doing; a rejected result, a missing plan, an
+  // unpushed fix or unwired tools are their own causes, whatever edit was refused on the way.
+  {
+    cause: "result_rejected",
+    pattern: /finished without opening a pull request/i,
+    trusted: true,
+    refusal: true,
+  },
   {
     cause: "result_rejected",
     pattern:
-      /its result was rejected|no plan was recorded|finished without (opening a pull request|pushing)|aren't wired on this instance/i,
+      /its result was rejected|no plan was recorded|finished without pushing|aren't wired on this instance/i,
     trusted: true,
-    refusal: true,
   },
   { cause: "timeout", pattern: TIMEOUT, trusted: true },
   // GitHub's own API limit (AI-915): it clears by itself, so a restart helps. Before the publish

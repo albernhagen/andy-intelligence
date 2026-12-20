@@ -134,6 +134,20 @@ describe("classifyFailure (AI-653)", () => {
       );
     });
 
+    it("a rejected result, an unpushed fix or unwired tools stay as before after a refused edit", () => {
+      for (const error of [
+        "Its result was rejected (BuildOutput: summary missing).",
+        "It finished without pushing.",
+        "Its tools aren't wired on this instance.",
+        "No plan was recorded.",
+      ]) {
+        expect(classifyFailure({ ...build, error, deniedEdits: ["AGENTS.md"] })).toMatchObject({
+          cause: "result_rejected",
+          platform: false,
+        });
+      }
+    });
+
     it("no refused edit: a build with no PR stays the ticket's (the agent's words prove nothing)", () => {
       const f = classifyFailure({
         ...build,
