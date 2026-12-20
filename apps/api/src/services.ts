@@ -958,7 +958,14 @@ export function createServices(raw: AppDeps): Services {
   // AI-774 (ADR-0311): Plan this change, from pending section edits to milestones, epics and
   // tickets, drafted in one direct model turn. Needs milestones (their store).
   const planChanges = milestoneService
-    ? new PlanChangeService(deps.tracker, milestoneService, service, sectionEdits, now)
+    ? new PlanChangeService(
+        deps.tracker,
+        milestoneService,
+        service,
+        sectionEdits,
+        // AI-896 (ADR-0300): Andy's approval queues its records' creation; no queue: inline.
+        { now, queue: deps.watchdog?.queue ?? null },
+      )
     : null;
   const planChangeDrafts = planChanges ? new PlanChangeDraftService(planChanges, chat) : null;
   // AI-546: auto-plan drafts the current milestones' epics' breakdowns on its own, as

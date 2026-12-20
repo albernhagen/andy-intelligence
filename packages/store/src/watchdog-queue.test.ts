@@ -147,6 +147,22 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
+  it("GivenAQueuedPlanChangeApproval_WhenScheduled_ThenANamedTaskPostsToTheProjectsApproveFinish", async () => {
+    const client = new FakeCloudTasks();
+    await make(client).scheduleCheck({
+      kind: "plan_approve",
+      projectId: "ai",
+      at: "2026-12-20T10:00:00.000Z",
+    });
+    const seconds = Date.parse("2026-12-20T10:00:00.000Z") / 1000;
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [
+        `${QUEUE}/tasks/plan-approve-ai-${seconds}`,
+        `${PUBLIC_URL}/projects/ai/plan-change/approve-finish`,
+      ],
+    ]);
+  });
+
   it("GivenCloudTasksFails_WhenScheduled_ThenTheErrorSurfaces", async () => {
     const queue = make({
       createTask: async () => {

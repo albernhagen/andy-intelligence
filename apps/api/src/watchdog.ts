@@ -3,6 +3,7 @@ import type {
   AutopilotDrafts,
   AutopilotTasks,
   EpicBreakdownService,
+  PlanChangeService,
   ReleaseService,
   RunService,
   VerifyingChecks,
@@ -43,6 +44,8 @@ export const GITHUB_LIMIT_PATH = "/github/limit-reset";
 export const OPEN_PR_PASS_PATH = "/merge-queue/open-pr-pass";
 /** An approved epic breakdown's tickets, created after Andy's approval returned (AI-894, ADR-0300). */
 export const BREAKDOWN_APPROVE_PATH = "/projects/:projectId/epics/:epicId/approve-finish";
+/** An approved plan change's milestones, epics and first tickets, created after Andy's approval returned (AI-896, ADR-0300). */
+export const PLAN_APPROVE_PATH = "/projects/:projectId/plan-change/approve-finish";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -93,6 +96,8 @@ export interface RunWatchdogDeps {
   dispatchAll?: () => Promise<number>;
   /** A queued epic breakdown approval's finish (AI-894); its route is absent when unset. */
   breakdowns?: Pick<EpicBreakdownService, "finishQueued">;
+  /** A queued plan change approval's finish (AI-896); its route is absent when unset. */
+  planChanges?: Pick<PlanChangeService, "finishQueued">;
   /** The hourly open PR pass (AI-981); its route is absent when unset. */
   openPrs?: Pick<OpenPrPass, "pass" | "scheduleNext">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
@@ -282,6 +287,22 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const planChanges = deps.planChanges;
+  if (planChanges) {
+    app.post(PLAN_APPROVE_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      if (!projectId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), projectId.data))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      // A failure throws (500), so the queue delivers it again and the approval resumes.
+      const outcome = await planChanges.finishQueued(projectId.data);
+      log("INFO", "queued plan change approval done", { projectId: projectId.data, outcome });
+      return c.json({ outcome }, 200);
+    });
+  }
+
   const tasks = deps.autopilotTasks;
   if (tasks) {
     app.post(AUTOPILOT_RETRY_CHECK_PATH, async (c) => {
@@ -318,6 +339,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
     ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
     ...(s.breakdowns ? { breakdowns: s.breakdowns } : {}),
+    ...(s.planChanges ? { planChanges: s.planChanges } : {}),
     ...(s.autopilotTasks ? { autopilotTasks: s.autopilotTasks } : {}),
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     // AI-917: one project's failure doesn't stop the others; dispatch never throws by design.
