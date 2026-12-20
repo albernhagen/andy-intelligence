@@ -381,24 +381,35 @@ export class TicketService {
    */
   async sendOn(made: readonly Ticket[], actor: EventActor): Promise<void> {
     const lastRank = new Map<string, string>();
-    const moved = new Set<string>();
-    for (const t of made) {
-      if (t.type === "epic") continue;
-      const now = await this.tracker.getTicket(t.projectId, t.id);
-      if (!now || now.stage !== "backlog" || now.upNextRank !== null || now.archived) continue;
-      if (checkDor(now, await this.openQuestionCount(now.id)).met) {
-        await this.writeMove(now, "ready", actor, false, null, false, undefined, false);
-      } else {
-        const rank = rankBetween(
-          lastRank.get(now.projectId) ?? (await this.endOfUpNextRank(now.projectId)),
-          null,
-        );
-        await this.enterUpNext(now, rank, actor);
-        lastRank.set(now.projectId, rank);
+    // Projects to wake once at the end. A made ticket already in Ready or Up next counts too: a
+    // retry after a failed batch must still wake for the tickets the first run moved.
+    const wake = new Set<string>();
+    try {
+      for (const t of made) {
+        if (t.type === "epic") continue;
+        const now = await this.tracker.getTicket(t.projectId, t.id);
+        if (!now || now.archived) continue;
+        if (now.stage === "ready" || (now.stage === "backlog" && now.upNextRank !== null)) {
+          wake.add(now.projectId);
+          continue;
+        }
+        if (now.stage !== "backlog") continue;
+        if (checkDor(now, await this.openQuestionCount(now.id)).met) {
+          await this.writeMove(now, "ready", actor, false, null, false, undefined, false);
+        } else {
+          const rank = rankBetween(
+            lastRank.get(now.projectId) ?? (await this.endOfUpNextRank(now.projectId)),
+            null,
+          );
+          await this.enterUpNext(now, rank, actor);
+          lastRank.set(now.projectId, rank);
+        }
+        wake.add(now.projectId);
       }
-      moved.add(now.projectId);
+    } finally {
+      // Wake even when a later move throws, so the tickets already moved aren't left waiting.
+      for (const projectId of wake) await this.dispatchNext?.(projectId);
     }
-    for (const projectId of moved) await this.dispatchNext?.(projectId);
   }
 
   /**
