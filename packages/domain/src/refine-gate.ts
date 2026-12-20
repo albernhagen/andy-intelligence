@@ -169,14 +169,18 @@ export function readyRepairFills(ticket: Ticket, output: RefineOutput): TicketFi
 /**
  * A feature's criteria rewritten into EARS form (AI-818): refine owns that wording, so when some
  * criteria aren't in EARS form and every proposed one is, the proposed ones replace them. A proposal
- * with a criterion still not in EARS form changes nothing; refine then asks (see refine.md).
+ * with a criterion still not in EARS form, or with fewer criteria than the ticket has, changes
+ * nothing; refine then asks (see refine.md). The old wording stays in the ticket's history (the
+ * `fields_changed` event keeps `from`).
  */
 export function earsFills(ticket: Ticket, output: RefineOutput): TicketFields {
   const proposed = output.acceptanceCriteria.filter((c) => c.trim() !== "");
+  const current = ticket.acceptanceCriteria.filter((c) => c.trim() !== "");
+  // A proposal with fewer criteria than the ticket has would drop some: refine asks instead.
   const rewrite =
     ticket.type === "feature" &&
-    ticket.acceptanceCriteria.some((c) => c.trim() !== "" && !isEars(c)) &&
-    proposed.length > 0 &&
+    current.some((c) => !isEars(c)) &&
+    proposed.length >= current.length &&
     proposed.every(isEars);
   if (!rewrite) return {};
   return {

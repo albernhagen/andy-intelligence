@@ -305,6 +305,25 @@ describe("RefineGate criteria not in EARS form (AI-818)", () => {
       needsAttention: false,
       dorStatus: "met",
     });
+    // Andy's old wording stays recoverable in the ticket's history.
+    const events = await t.tracker.listEvents((await t.ticket()).projectId, (await t.ticket()).id);
+    expect(events.some((e) => JSON.stringify(e.data).includes("It logs"))).toBe(true);
+  });
+
+  it("GivenFewerProposedCriteriaThanTheTicketHas_WhenRefineEnds_ThenTheOriginalsStay", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output(["WHEN used, the app shall log it"]));
+    expect((await t.ticket()).acceptanceCriteria).toEqual([
+      "It logs",
+      "WHEN used, the app shall work",
+    ]);
+  });
+
+  it("GivenAPostDeployMarkOnARewrittenCriterion_WhenRefineEnds_ThenItIsMatchedToTheNewWording", async () => {
+    const t = await setup();
+    const rewritten = ["WHEN used, the app shall log it", "WHEN used, the app shall work"];
+    await t.gate.apply(t.run, { ...output(rewritten), postDeployCriteria: [rewritten[1]!] });
+    expect((await t.ticket()).postDeployCriteria).toEqual([rewritten[1]]);
   });
 
   it("GivenRewrittenCriteriaThatAreNotAllEars_WhenRefineEnds_ThenTheOriginalsStayAndItIsNotReady", async () => {
@@ -326,6 +345,10 @@ describe("RefineGate criteria not in EARS form (AI-818)", () => {
       await t.tracker.listQuestions({ ticketId: (await t.ticket()).id, status: "open" }),
     ).toHaveLength(1);
     expect((await t.ticket()).needsYouReason?.kind).not.toBe("not_ready");
+    expect((await t.ticket()).acceptanceCriteria).toEqual([
+      "It logs",
+      "WHEN used, the app shall work",
+    ]);
   });
 });
 
