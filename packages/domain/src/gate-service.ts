@@ -95,8 +95,14 @@ export class PullRequestGate {
     queue: MergeQueue | null = null,
     /** Asks for a sync tick (sync tasks, ADR-0083) for a queued agent PR's conflict; null: none. */
     private readonly syncTick: ((projectId: string) => Promise<unknown>) | null = null,
+    /**
+     * AI-981: false for a second gate on the shared queue (the hourly open PR pass): it offers
+     * PRs, and the webhook's gate stays the one that judges and merges the queue's entries.
+     */
+    judgesQueue = true,
   ) {
     this.queue = queue ?? new MergeQueue(new InMemoryMergeQueueStore(), host, now);
+    if (!judgesQueue) return;
     this.queue.register("gate", {
       judge: (repo, entry) => this.judgeQueued(repo, entry),
       merge: (repo, entry, headSha) => this.mergeQueued(repo, entry, headSha),
@@ -137,6 +143,14 @@ export class PullRequestGate {
       return [await this.review(event.repo, pr.number, project)];
     }
     return [];
+  }
+
+  /**
+   * AI-981: the hourly open PR pass judges a PR with no event, as a finished check would: the
+   * same review, so a clean agent PR whose event was missed is offered to the merge queue.
+   */
+  recheck(repo: string, number: number, project: Project): Promise<GateResult> {
+    return this.review(repo, number, project);
   }
 
   private async review(repo: string, number: number, project: Project): Promise<GateResult> {
