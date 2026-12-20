@@ -538,14 +538,6 @@
   "apps/web/src/components/NewDialog.tsx": {
     "complexity": {
       "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/NewPlanSteps.tsx": {
-    "complexity": {
-      "count": 1
     }
   },
   "apps/web/src/components/ProjectPlan.test.tsx": {

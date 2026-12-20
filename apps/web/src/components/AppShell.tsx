@@ -44,7 +44,6 @@ import {
   type Scope,
   type Section,
 } from "@/lib/scope";
-import type { NewStart } from "@/lib/shortcuts";
 import { destinations, settingsLinks, type NavItem } from "@/lib/shell-routes";
 import {
   PROJECT_SETTINGS_SECTIONS,
@@ -93,16 +92,14 @@ function ShellLayout() {
   const phone = useIsPhone();
   const headerEnd = useContext(HeaderEndContext);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  // The New dialog (AI-632, AI-682): open, and which kind it starts on.
+  // The New dialog (AI-632).
   const [newOpen, setNewOpen] = useState(false);
-  const [newKind, setNewKind] = useState<NewStart>("any");
-  const openNew = (what: NewStart = "any") => {
+  const openNew = () => {
     // A shortcut pressed while it is open must not restart it mid-flow (PR 693 review).
     if (newOpen) return;
-    setNewKind(what);
     setNewOpen(true);
   };
-  const openNewTicket = () => openNew("any");
+  const openNewTicket = openNew;
   const links = destinations(scope, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
@@ -115,7 +112,7 @@ function ShellLayout() {
         setPaletteOpen={setPaletteOpen}
         openNew={openNew}
       />
-      <NewDialog open={newOpen} onOpenChange={setNewOpen} scope={scope} initialKind={newKind} />
+      <NewDialog open={newOpen} onOpenChange={setNewOpen} scope={scope} />
     </>
   );
 
