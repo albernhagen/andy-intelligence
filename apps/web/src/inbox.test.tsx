@@ -643,6 +643,18 @@ describe("inbox v2", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it("GivenAcceptAll_WhenItAnswersTwoQuestions_ThenTheCacheRefetchesOnceNotPerAnswer", async () => {
+    const h = await twoTickets();
+    const invalidate = vi.spyOn(h.queryClient, "invalidateQueries");
+    await h.user.click(
+      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole("article", { name: "AI-1: Board" })).toBeNull());
+    // AI-898: one refetch for the batch.
+    expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+
   it("GivenThePickedItemIsSettled_WhenItLeaves_ThenTheNextIsPickedAndFocusedSoKeysCarryOn", async () => {
     const h = await twoTickets();
     await h.user.click(
