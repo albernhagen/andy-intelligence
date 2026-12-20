@@ -5,6 +5,8 @@ import {
   type Run,
   type RunPatch,
   type RunStore,
+  type StoredTicketCost,
+  type TicketCostBuild,
   type TicketCostStore,
 } from "@andy/contracts";
 import { costTotals } from "./cost";
@@ -38,6 +40,25 @@ export const FILL_REUSE_MS = 5 * 60_000;
 /** Filled totals an instance remembers; past it the oldest are forgotten. */
 const MAX_REMEMBERED_FILLS = 5_000;
 const EPOCH = "1970-01-01T00:00:00.000Z";
+/**
+ * How long an instance keeps a project's records and fetches only the changed ones (AI-957):
+ * Now, the roadmap and the board re-read every record (about 150 for AI) on every change.
+ * Past it, the whole list is read again, as the ticket snapshot does.
+ */
+export const COST_FULL_READ_MS = 6 * 60 * 60_000;
+/** Read back past the last read, for writes stamped before it that committed after (AI-957). */
+export const COST_OVERLAP_MS = 60_000;
+/** Changed records one refresh reads (ADR-0028); past it, the whole list is read instead. */
+export const MAX_COST_CHANGES = 500;
+
+interface KeptCosts {
+  byTicket: Map<string, StoredTicketCost>;
+  build: TicketCostBuild;
+  /** When the last read of this project started. */
+  readAt: number;
+  /** When the last whole-list read started. */
+  fullAt: number;
+}
 
 export interface ProjectCosts {
   /** Totals by ticket id; a ticket with no finished agent task has no entry. */
@@ -70,6 +91,8 @@ export class TicketCosts {
   private readonly building = new Map<string, Promise<void>>();
   /** When this instance's last build of a project failed. */
   private readonly failedAt = new Map<string, number>();
+  /** Each built project's records as last read here, refreshed by changes only (AI-957). */
+  private readonly kept = new Map<string, KeptCosts>();
   /** Totals this instance filled, by project and ticket, with when: reused for `FILL_REUSE_MS`. */
   private readonly filled = new Map<string, { totals: CostTotals; at: number }>();
 
@@ -95,12 +118,42 @@ export class TicketCosts {
 
   /** The project's stored totals, building them from its past tasks the first time. */
   async forProject(projectId: string): Promise<ProjectCosts> {
+    const kept = await this.refresh(projectId);
+    if (kept) return costsOf(kept);
+    const startedAt = this.now().getTime();
     let [costs, build] = await this.read(projectId);
     if (!build && (await this.buildOnce(projectId))) [costs, build] = await this.read(projectId);
-    return {
-      byTicket: new Map(costs.map((c) => [c.ticketId, c])),
-      complete: costs.length < MAX_COSTED_TICKETS && build?.complete === true,
-    };
+    if (build) {
+      const byTicket = new Map(costs.map((c) => [c.ticketId, c]));
+      const next = { byTicket, build, readAt: startedAt, fullAt: startedAt };
+      this.kept.set(projectId, next);
+      return costsOf(next);
+    }
+    return { byTicket: new Map(costs.map((c) => [c.ticketId, c])), complete: false };
+  }
+
+  /**
+   * The kept records with the changes since the last read merged in, or null when the whole
+   * list must be read: none kept, kept too long, too many changes, or the read failed.
+   */
+  private async refresh(projectId: string): Promise<KeptCosts | null> {
+    const kept = this.kept.get(projectId);
+    const at = this.now().getTime();
+    if (!kept || at - kept.fullAt >= COST_FULL_READ_MS) return null;
+    try {
+      const since = new Date(kept.readAt - COST_OVERLAP_MS).toISOString();
+      const changed = await this.store.listUpdatedSince(projectId, since, MAX_COST_CHANGES);
+      if (!changed.complete) return null;
+      for (const c of changed.costs) kept.byTicket.set(c.ticketId, c);
+      kept.readAt = at;
+      return kept;
+    } catch (err) {
+      log("WARNING", "changed ticket costs not read; reading them all", {
+        projectId,
+        error: String(err),
+      });
+      return null;
+    }
   }
 
   /**
@@ -224,6 +277,13 @@ export class TicketCosts {
       });
     }
   }
+}
+
+function costsOf(kept: KeptCosts): ProjectCosts {
+  return {
+    byTicket: new Map(kept.byTicket),
+    complete: kept.byTicket.size < MAX_COSTED_TICKETS && kept.build.complete,
+  };
 }
 
 function fillKey(projectId: string, ticketId: string): string {

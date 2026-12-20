@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BUILD_RETRY_MS,
+  COST_FULL_READ_MS,
   FILL_REUSE_MS,
   MAX_COST_BUILD_RUNS,
   MAX_COST_FILLS,
@@ -289,11 +290,46 @@ describe("ticket costs (AI-455)", () => {
       subscriptionCostUsd: 3,
     });
 
-    // Past the reuse time it is read again.
+    // Past the reuse time its stored record comes with the changed ones (AI-957): no re-total.
     perTicket.mockClear();
     clock = new Date(clock.getTime() + FILL_REUSE_MS);
-    await costs.forTickets("ai", ["t1"]);
-    expect(perTicket).toHaveBeenCalledTimes(1);
+    expect((await costs.forTickets("ai", ["t1"])).byTicket.get("t1")).toMatchObject({
+      subscriptionCostUsd: 3,
+    });
+    expect(perTicket).not.toHaveBeenCalled();
+  });
+
+  it("GivenKeptRecords_WhenReadAgain_ThenOnlyTheChangedOnesAreFetchedUntilTheFullReadIsDue", async () => {
+    // AI-957: Now, the roadmap and the board re-read every record on every change.
+    const { raw, store, costs, runs, start, end } = await setup();
+    await end(await start("t1"), 1, raw);
+    await costs.forProject("ai");
+    const list = vi.spyOn(store, "list");
+    const changed = vi.spyOn(store, "listUpdatedSince");
+
+    clock = new Date(clock.getTime() + 10 * 60_000);
+    await end(await start("t2"), 2, runs);
+    const read = await costs.forProject("ai");
+
+    expect(list).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect([...read.byTicket.keys()].sort()).toEqual(["t1", "t2"]);
+    expect(read.byTicket.get("t2")).toMatchObject({ subscriptionCostUsd: 2 });
+
+    clock = new Date(clock.getTime() + COST_FULL_READ_MS);
+    await costs.forProject("ai");
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenTooManyChanges_WhenReadAgain_ThenTheWholeListIsRead", async () => {
+    const { raw, store, costs, start, end } = await setup();
+    await end(await start("t1"), 1, raw);
+    await costs.forProject("ai");
+    vi.spyOn(store, "listUpdatedSince").mockResolvedValue({ costs: [], complete: false });
+    const list = vi.spyOn(store, "list");
+
+    expect((await costs.forProject("ai")).byTicket.has("t1")).toBe(true);
+    expect(list).toHaveBeenCalledTimes(1);
   });
 
   it("GivenAFillTheStoreDropsAsOlder_WhenAskedAgain_ThenItIsNotReused", async () => {

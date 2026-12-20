@@ -21,10 +21,6 @@ import { cascadesFrom } from "./overrides";
  * PRs, AI-220) share, so both judge a PR from the same facts.
  */
 
-/** Review findings read per verdict (ADR-0028): the project's latest reviewed PRs only. */
-const FINDING_PULLS = 30;
-const FINDING_LIMIT = 300;
-
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 2000);
 
@@ -49,9 +45,8 @@ export async function ticketMergeMode(
 /**
  * Open findings recorded for this head. Without a source, 0: the review checks fail on every
  * open finding (ADR-0134, Andy's answer (a)), so a clean gate already means none, and an
- * override label makes the verdict wait. With one, null (wait) when the read fails or may
- * have been cut short: `recent` returns the newest PRs' findings, so a PR missing from a full
- * page (or a read at the findings cap) may have findings it didn't return.
+ * override label makes the verdict wait. With one, the PR's own verdicts (AI-957), and null
+ * (wait) when the read fails.
  */
 export async function openFindingsFor(
   findings: ReviewFindingSource | null,
@@ -62,14 +57,9 @@ export async function openFindingsFor(
 ): Promise<number | null> {
   if (!findings) return 0;
   try {
-    const recent = await findings.recent(projectId, {
-      maxPulls: FINDING_PULLS,
-      maxFindings: FINDING_LIMIT,
-    });
-    const pulls = new Set(recent.map((f) => `${f.repo}#${f.pullNumber}`));
-    const listed = pulls.has(`${repo}#${pr.number}`);
-    if (recent.length >= FINDING_LIMIT || (!listed && pulls.size >= FINDING_PULLS)) return null;
-    return openFindingsOn(recent, { repo, number: pr.number, headSha: pr.headSha });
+    // AI-957: this PR's verdicts only, not the project's last 100 (about 100 reads each time).
+    const own = await findings.forPull(projectId, repo, pr.number);
+    return openFindingsOn(own, { repo, number: pr.number, headSha: pr.headSha });
   } catch (err) {
     console.log(
       JSON.stringify({
