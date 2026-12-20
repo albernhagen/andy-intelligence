@@ -60,6 +60,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Every project's review state (AI-584): readable projects only (canRead, enforced).",
   "POST /api/config-changes/decide":
     "Check the named changes' one project (AI-540: Accept all; refused across projects).",
+  "GET /api/config-changes/:changeId":
+    "One change (AI-897): its project readable (canRead, enforced), else the same 422 as unknown.",
   "POST /api/config-changes/:changeId/accept": "Check the change's project.",
   "POST /api/config-changes/:changeId/reject": "Check the change's project.",
   "POST /api/config-changes/:changeId/scope":

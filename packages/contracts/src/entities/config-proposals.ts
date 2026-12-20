@@ -275,6 +275,36 @@ export type ConfigProposalSource = z.infer<typeof ConfigProposalSource>;
 export const ConfigChangeScope = z.enum(["project", "platform"]);
 export type ConfigChangeScope = z.infer<typeof ConfigChangeScope>;
 
+/** At most this many pending changes one decision (Accept all, Reject all) covers (AI-540). */
+export const CONFIG_DECISION_MAX_IDS = 10;
+
+/** A PR still opening this long after Andy's accept was queued counts as failed (AI-897). */
+export const PR_OPENING_STALE_MS = 10 * 60_000;
+
+/**
+ * Andy's accept whose PR opens in the background (AI-897, ADR-0300): the changes the one PR
+ * covers, who accepted, when, and why it failed (null while opening). The change stays pending
+ * until the PR is open; a failed or stale claim is retried by accepting again.
+ */
+export const PrOpening = z.object({
+  ids: z.array(Id).min(1).max(CONFIG_DECISION_MAX_IDS),
+  by: z.string().min(1).max(200),
+  at: Timestamp,
+  error: z.string().max(500).nullable(),
+});
+export type PrOpening = z.infer<typeof PrOpening>;
+
+/** `opening` while the claim is fresh and unfailed, `failed` once it failed or went stale. */
+export function prOpeningState(
+  change: { status: string; prOpening?: PrOpening | null },
+  now: Date,
+): "opening" | "failed" | null {
+  const claim = change.prOpening;
+  if (change.status !== "pending" || !claim) return null;
+  if (claim.error !== null) return "failed";
+  return Date.parse(claim.at) + PR_OPENING_STALE_MS > now.getTime() ? "opening" : "failed";
+}
+
 /**
  * Additive ConfigChange fields (ADR-0097); every one defaults, so stored documents without them
  * still read. `dedupeKey`: at most one pending change per key. `decidedBy`/`decidedAt`: who
@@ -310,6 +340,8 @@ export const configChangeProposalFields = {
     .object({ id: Id, key: z.string().min(1).max(40) })
     .nullable()
     .default(null),
+  /** Andy's accept while its PR opens in the background (AI-897); null otherwise. */
+  prOpening: PrOpening.nullable().default(null),
 };
 
 /** Andy's switch of a proposal's scope from its Inbox card (AI-567). */
@@ -321,9 +353,6 @@ export type ConfigScopeRequest = z.infer<typeof ConfigScopeRequest>;
  * project per UTC day (Andy's own switch is not capped), and routed changes one read lists.
  */
 export const PLATFORM_FEEDBACK_LIMITS = { dailyPerProject: 3, listRouted: 50 } as const;
-
-/** At most this many pending changes one decision (Accept all, Reject all) covers (AI-540). */
-export const CONFIG_DECISION_MAX_IDS = 10;
 
 /** Andy's decision on one or more pending changes of one project (AI-540: Accept all). */
 export const ConfigDecisionRequest = z.strictObject({

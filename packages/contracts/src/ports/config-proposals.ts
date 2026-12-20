@@ -108,6 +108,16 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    */
   refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange>;
   /**
+   * A pending change's `prOpening` (AI-897), set only while its current claim's `at` is
+   * `expectedAt` (null: no claim): two accepts can't both claim it. Nothing else changes. Atomic.
+   * `conflict` when the change isn't pending or the claim moved, `not_found` when unknown.
+   */
+  setPrOpening(
+    id: string,
+    prOpening: ConfigChange["prOpening"],
+    expectedAt: string | null,
+  ): Promise<ConfigChange>;
+  /**
    * A pending change's scope and its reason (AI-567); nothing else changes. Atomic. `conflict`
    * when the change isn't pending, `not_found` when unknown.
    */

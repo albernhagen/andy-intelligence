@@ -300,6 +300,31 @@ export function configChangeStoreContract(
       });
     });
 
+    it("GivenAPendingChange_WhenItsPrOpeningIsSet_ThenOnlyWhileTheClaimIsTheOneExpected", async () => {
+      const store = await make();
+      const change = pendingConfigChange();
+      await store.createPending(change, 10);
+      const claim = { ids: [change.id], by: "andy", at, error: null };
+
+      const claimed = await store.setPrOpening(change.id, claim, null);
+
+      expect(claimed).toEqual({ ...change, prOpening: claim });
+      expect(await store.get(change.id)).toEqual(claimed);
+      // A second accept read no claim, but one is there now: refused.
+      await expect(store.setPrOpening(change.id, claim, null)).rejects.toMatchObject({
+        code: "conflict",
+      });
+      const failed = await store.setPrOpening(change.id, { ...claim, error: "no" }, at);
+      expect(failed.prOpening?.error).toBe("no");
+      await store.decide(change.id, "rejected", "andy", at);
+      await expect(store.setPrOpening(change.id, null, at)).rejects.toMatchObject({
+        code: "conflict",
+      });
+      await expect(store.setPrOpening(crypto.randomUUID(), null, null)).rejects.toMatchObject({
+        code: "not_found",
+      });
+    });
+
     it("GivenAPendingChange_WhenRoutedThenUnrouted_ThenItIsListedOnlyWhileRouted", async () => {
       const store = await make();
       const change = pendingConfigChange({ projectId: "medi" });

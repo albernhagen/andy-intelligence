@@ -231,7 +231,10 @@ export function renderApp(
             ? `/projects/${check.projectId}/epics/${check.epicId}/approve-finish`
             : check.kind === "plan_approve"
               ? `/projects/${check.projectId}/plan-change/approve-finish`
-              : null;
+              : // AI-897: an accepted config change's PR.
+                check.kind === "config_accept"
+                ? `/projects/${check.projectId}/config-changes/${check.changeId}/accept-finish`
+                : null;
         if (!path) continue;
         const res = await app.fetch(
           new Request(`http://localhost${path}`, {

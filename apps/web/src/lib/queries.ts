@@ -25,7 +25,12 @@ import type {
   WeeklyReviewSwitches,
   WeeklyReviewType,
 } from "@andy/contracts";
-import { DEFAULT_SIZE_TIERS, RoutingConfig, type DoAllCluster } from "@andy/contracts";
+import {
+  DEFAULT_SIZE_TIERS,
+  RoutingConfig,
+  prOpeningState,
+  type DoAllCluster,
+} from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
@@ -1034,10 +1039,32 @@ export function useConnectGitHub() {
 export function useConfigChanges(projectId?: string) {
   const api = useApi();
   return useQuery({
-    ...useLivePoll("slow"),
+    // AI-897: polled at 5 s while an accepted change's PR opens in the background.
+    ...useLivePoll("slow", (data: { status: string; prOpening: ConfigPrOpening }[]) =>
+      data.some((c) => prOpeningState(c, new Date()) === "opening"),
+    ),
     queryKey: ["config-changes", projectId ?? null],
     queryFn: async () =>
       unwrap(await api.GET("/api/config-changes", { params: { query: { projectId } } })),
+  });
+}
+
+type ConfigPrOpening = Parameters<typeof prOpeningState>[0]["prOpening"];
+
+/** One config change (AI-897): after an accept, until its background PR opened or failed. */
+export function useConfigChange(id: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll(
+      "slow",
+      (c: { status: string; prOpening: ConfigPrOpening }) =>
+        prOpeningState(c, new Date()) === "opening",
+    ),
+    queryKey: ["config-changes", "one", id],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/config-changes/{changeId}", { params: { path: { changeId: id } } }),
+      ),
   });
 }
 
