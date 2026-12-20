@@ -278,9 +278,9 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["accept_assumption", "promote_assumption"],
   },
   {
-    action: "Epic: its tickets and progress",
-    routes: [`GET ${T}/epic`],
-    tools: ["status"],
+    action: "Epic: its tickets and progress; recompute its stage (AI-865)",
+    routes: [`GET ${T}/epic`, `POST ${T}/recompute-stage`],
+    tools: ["status", "recompute_epic_stage"],
   },
   {
     action: "Start refine or build; have the platform fix a platform failure (AI-952)",

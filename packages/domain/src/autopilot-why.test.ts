@@ -34,6 +34,7 @@ const ctx: WhyContext = {
   autoRefine: true,
   retried: new Set(),
   refined: new Set(),
+  recomputedToday: new Set(),
   now: NOW,
 };
 

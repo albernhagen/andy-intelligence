@@ -633,7 +633,7 @@ export class AutopilotTasks {
       // Refine may have started on it meanwhile.
       await this.runs.cancelForTicket(projectId, ticket.id);
     }
-    if (restore && ticket.stage !== restore.stage) {
+    if (restore?.stage && ticket.stage !== restore.stage) {
       await this.tickets.move(projectId, ticket.id, restore.stage, actor, {
         force: true,
         reason: "Undo of an Autopilot action",

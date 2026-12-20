@@ -21,6 +21,7 @@ import {
   useMoveTicket,
   queuedMessage,
   useProjects,
+  useRecomputeEpicStage,
   useRuns,
   useStartRun,
   useFixPlatform,
@@ -33,7 +34,8 @@ import { InlineMarkdown, Markdown } from "@/components/Markdown";
  * Why the ticket needs Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
  * flag (AI-473, ADR-0189). One filled primary button performs or opens the recommended next step
  * (`needsYouAction`, AI-533): start the task again, move to Done, open the PR, the task, its log,
- * the settings section, or the ticket's Refine with Claude chat (AI-656). Secondary links lead to where it is settled (AI-505): the PR, the
+ * the settings section, the ticket's Refine with Claude chat (AI-656), or recompute an epic's
+ * stage from its tickets (AI-865). Secondary links lead to where it is settled (AI-505): the PR, the
  * task (for verify_failed, the verify report) and its log. A platform failure offers no restart:
  * its button has the platform fixed instead (AI-952), filing or reusing a fix ticket.
  * A failed task names its cause and evidence line (AI-653). A not_ready ticket lists its held
@@ -269,6 +271,8 @@ function Primary({
           {action.label}
         </Button>
       );
+    case "recompute_epic":
+      return <RecomputeButton ticket={ticket} label={action.label} className={cls} />;
     case "link":
       return (
         <Button asChild size="sm" className={cls}>
@@ -317,4 +321,31 @@ function Primary({
         </Button>
       );
   }
+}
+
+/** An `epic_sync` flag's button (AI-865): recomputes the epic's stage from its tickets. */
+function RecomputeButton({
+  ticket,
+  label,
+  className,
+}: {
+  ticket: Ticket;
+  label: string;
+  className: string;
+}) {
+  const recompute = useRecomputeEpicStage({ projectId: ticket.projectId, ticketId: ticket.id });
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        className={className}
+        disabled={recompute.isPending}
+        onClick={() => recompute.mutate()}
+      >
+        {label}
+      </Button>
+      {recompute.error && <QueryError error={recompute.error} />}
+    </>
+  );
 }

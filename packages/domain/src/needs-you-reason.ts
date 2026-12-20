@@ -255,7 +255,8 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   },
   epic_sync: {
     headline: "The epic's stage couldn't follow its tickets",
-    nextStep: "Its next ticket change retries; or run the fix-up in the runbook.",
+    nextStep:
+      "It was retried 3 times already. Recompute its stage from its tickets here; its next ticket change also retries.",
   },
   night_skipped: {
     headline: "Left over from a night launch",
@@ -423,20 +424,18 @@ export function needsYouLinks(
   return links;
 }
 
-/** The fix-up runbook for an epic whose stage didn't follow its tickets. */
-export const EPIC_FIXUP_RUNBOOK =
-  "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/epic-state-fixup.md";
-
 /**
  * The Needs-you box's one primary action (AI-533): it performs or opens the recommended next
  * step. `start`: start that agent task on the ticket. `move`: move the ticket to Done. `link`: an
  * https page (the PR, a task log, a runbook). `task`: the task's page in the app. `settings`: a
  * section of the project's settings. `refine_chat`: the ticket's Refine with Claude chat (MCP
  * `refine_chat`), where Andy fills what the Ready checklist misses (AI-656); `fields`: the
- * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`). `platform_fix`: file
- * or reuse a platform fix for the ticket's platform failure and start its build (AI-952, MCP
- * `fix_platform`). `accept_assumption`: accept a held question's recommendation, when held
- * questions are all a not_ready ticket misses (AI-1000, MCP `accept_assumption`).
+ * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`). `recompute_epic`:
+ * recompute the epic's stage from its tickets and clear the flag (AI-865, MCP
+ * `recompute_epic_stage`). `platform_fix`: file or reuse a platform fix for the ticket's platform
+ * failure and start its build (AI-952, MCP `fix_platform`). `accept_assumption`: accept a held
+ * question's recommendation, when held questions are all a not_ready ticket misses (AI-1000, MCP
+ * `accept_assumption`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
@@ -447,6 +446,7 @@ export type NeedsYouAction =
   | { kind: "refine_chat"; label: string }
   | { kind: "accept_assumption"; label: string; assumptionId: string }
   | { kind: "fields"; label: string }
+  | { kind: "recompute_epic"; label: string }
   | { kind: "platform_fix"; label: string };
 
 /** The platform failure's one action (AI-952): a restart repeats, so the platform gets fixed. */
@@ -472,7 +472,8 @@ export interface CauseRule {
     | { kind: "start"; step: "refine" | "build"; label: string }
     | { kind: "settings"; label: string; section: "models" }
     | { kind: "link"; label: string; url: string }
-    | { kind: "refine_chat"; label: string };
+    | { kind: "refine_chat"; label: string }
+    | { kind: "recompute_epic"; label: string };
   restart: RestartHelps;
   /**
    * The inbox group it is listed under (AI-683): quick asks first, harder problems after. A
@@ -545,8 +546,9 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "helps",
     group: "act",
   },
+  // AI-865: a web button, no runbook; Autopilot presses it once.
   epic_sync: {
-    action: { kind: "link", label: "Open the fix-up runbook", url: EPIC_FIXUP_RUNBOOK },
+    action: { kind: "recompute_epic", label: "Recompute the epic's stage" },
     restart: "none",
     group: "failed",
   },

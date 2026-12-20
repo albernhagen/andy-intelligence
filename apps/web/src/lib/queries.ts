@@ -820,6 +820,18 @@ export function useCancelTicket(path: TicketPath) {
   );
 }
 
+/** An `epic_sync` flag's button (AI-865): the epic's stage recomputed from its tickets. */
+export function useRecomputeEpicStage(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/recompute-stage", {
+        params: { path },
+      }),
+    ),
+  );
+}
+
 export function useArchiveTicket(path: TicketPath) {
   const api = useApi();
   return useWrite(async (body: { archived: boolean }) =>

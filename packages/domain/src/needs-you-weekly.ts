@@ -153,6 +153,7 @@ const TICKET_ACTIONS: ReadonlySet<AutopilotAction["kind"]> = new Set([
   "send_back_no_change",
   "send_back_timeout",
   "move_to_done",
+  "recompute_epic_stage",
 ]);
 
 type LoggedTicketAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt"> &

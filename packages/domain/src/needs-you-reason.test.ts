@@ -385,16 +385,34 @@ describe("needsYouAction (AI-533)", () => {
     });
   });
 
-  it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRunbook", () => {
+  it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRecompute", () => {
     expect(needsYouAction(flagged("verify_cap"), null)).toMatchObject({ kind: "move", to: "done" });
     expect(needsYouAction(flagged("todo"), null)).toMatchObject({ kind: "move", to: "done" });
     expect(needsYouAction(flagged("start_failed"), null)).toMatchObject({
       kind: "settings",
       section: "models",
     });
-    expect(needsYouAction(flagged("epic_sync"), null)).toMatchObject({ kind: "link" });
+    expect(needsYouAction(flagged("epic_sync"), null)).toEqual({
+      kind: "recompute_epic",
+      label: "Recompute the epic's stage",
+    });
     // Old plan flags (history only, AI-769) now offer a build.
     expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "build" });
+  });
+});
+
+describe("epic_sync's action (AI-865)", () => {
+  it("GivenAnEpicSyncFlag_WhenItsRuleIsRead_ThenAWebButtonAndNoRunbookLink", () => {
+    const rule = CAUSE_RULES.epic_sync.action;
+    expect(rule.kind).toBe("recompute_epic");
+    expect(JSON.stringify(rule)).not.toMatch(/runbook|https:/i);
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      type: "epic",
+      needsYouReason: { kind: "system", cause: "epic_sync", note: "x", at: AT },
+    })!;
+    expect(advice.nextStep).not.toMatch(/runbook|gcloud/i);
+    expect(needsYouLinks(advice, null)).toEqual([]);
   });
 });
 

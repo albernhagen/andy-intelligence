@@ -25,6 +25,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
+import { recomputeEpicStage } from "./epic-state";
 import { DomainError } from "./errors";
 import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
 import { requireCan } from "./permissions";
@@ -816,6 +817,20 @@ export class TicketService {
       { fields: { archived }, ifUpdatedAt: ticket.updatedAt },
       actor,
     );
+  }
+
+  /**
+   * An `epic_sync` flag's button (AI-865): the epic's stage recomputed from its tickets, with the
+   * sync's retries, and the flag cleared. Throws when the sync still fails; the flag stays.
+   */
+  async recomputeEpicStage(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<Ticket> {
+    requireCan(actor, "recompute_epic_stage", projectId);
+    await this.require(projectId, ticketId);
+    return recomputeEpicStage(this.tracker, projectId, ticketId, actor);
   }
 
   /**
