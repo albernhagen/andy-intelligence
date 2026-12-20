@@ -11,7 +11,7 @@
     },
     "sections": {
       "type": "array",
-      "maxItems": 13,
+      "maxItems": 14,
       "description": "One draft per empty section you could write from the repo; each sectionId at most once, and only ids listed in <empty-sections>.",
       "items": {
         "type": "object",
@@ -27,6 +27,7 @@
               "product.features",
               "product.glossary",
               "product.questions",
+              "product.future",
               "architecture.overview",
               "architecture.components",
               "architecture.data",

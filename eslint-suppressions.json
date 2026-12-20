@@ -1381,11 +1381,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/brief-build.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/domain/src/brief-chat.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

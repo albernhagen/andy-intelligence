@@ -412,12 +412,18 @@ export interface FirstFillSection {
   path: string;
 }
 
+/** Sections only Andy writes (AI-937): his future ideas are never drafted from the repo. */
+const OWNER_ONLY: ReadonlySet<SectionId> = new Set(["product.future"]);
+
 /**
  * True for a file or heading section under `docs/` with no text: missing, or blank. A section
- * with any text, a folder, or one mapped outside a markdown file is never empty here.
+ * with any text, a folder, one mapped outside a markdown file or one only Andy writes is never
+ * empty here.
  */
-export function isEmptySection(sec: Pick<SectionView, "kind" | "state" | "markdown" | "path">) {
-  if (sec.kind === "folder") return false;
+export function isEmptySection(
+  sec: Pick<SectionView, "id" | "kind" | "state" | "markdown" | "path">,
+) {
+  if (sec.kind === "folder" || OWNER_ONLY.has(sec.id)) return false;
   if (!DocsFilePath.safeParse(pathParts(sec.path).file).success) return false;
   return sec.state === "missing" || (sec.markdown ?? "").trim() === "";
 }
