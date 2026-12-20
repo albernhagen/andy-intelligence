@@ -50,6 +50,8 @@ describe("WorkReader", () => {
     ]);
     expect(list.counts).toEqual({
       "needs-me": 2,
+      "can-pick": 1,
+      new: 0,
       mine: 0,
       agents: 3,
       blocked: 0,
