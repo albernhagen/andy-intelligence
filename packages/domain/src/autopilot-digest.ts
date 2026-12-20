@@ -17,6 +17,7 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   accept_interview: "Accepted milestone interview",
   retry_start: "Started a task again after it couldn't start",
   refine_again: "Refined again for the Ready checklist",
+  recompute_epic_stage: "Recomputed the epic's stage",
 };
 
 /** Choices one digest lists at most; Autopilot takes at most 10 a project a day anyway. */

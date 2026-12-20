@@ -32,6 +32,7 @@ const ctx: WhyContext = {
   sentBack: new Set(),
   retried: new Set(),
   refined: new Set(),
+  recomputedToday: new Set(),
   now: NOW,
 };
 

@@ -38,6 +38,7 @@ export const OWNER_ACTIONS = {
   release: "promote or roll back a release",
   reserve_adr_number: "reserve an ADR number",
   epic_check: "turn an epic's check on or off, or close an epic waiting for it",
+  recompute_epic_stage: "recompute an epic's stage from its tickets",
   update_baseline: "open a platform files update PR",
   start_bump: "start a security bump ticket by hand",
   start_catch_up: "open a platform manual update ticket by hand",
@@ -69,6 +70,8 @@ export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>(
   // after its grace period. Only the accept's own milestone writes (the epics' milestone, the
   // spec and settled answers) run under it; every other milestone change stays `change_milestones`.
   "accept_interview",
+  // AI-865: press an `epic_sync` flag's button once: the epic's stage recomputed from its tickets.
+  "recompute_epic_stage",
 ]);
 
 /** The stored actor before AI-19; read as the owner forever (no migration). */

@@ -26,6 +26,7 @@ import {
   AutopilotInterviews,
   AutopilotTasks,
   AutopilotRoutine,
+  AutopilotEpicSync,
   NeedsYouBatch,
   isRoutineKind,
   ConfigRevert,
@@ -393,9 +394,17 @@ export function createServices(raw: AppDeps): Services {
       }
     : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
+  // AI-865: a sync that still fails after its retries is Autopilot's to press once (set below).
+  const epicSyncFlagged: {
+    press: ((projectId: string, epicId: string) => Promise<unknown>) | null;
+  } = { press: null };
   const synced = {
     ...bumped,
-    tracker: syncEpicStages(bumped.tracker),
+    tracker: syncEpicStages(bumped.tracker, undefined, {
+      onFlagged: async (projectId, epicId) => {
+        await epicSyncFlagged.press?.(projectId, epicId);
+      },
+    }),
   };
   const readCache = versions ? new ProjectReadCache(versions) : null;
   // AI-317: the board and ticket list refresh from changed tickets, not the whole project.
@@ -1220,14 +1229,24 @@ export function createServices(raw: AppDeps): Services {
         now,
       )
     : null;
+  // AI-865: Autopilot presses an `epic_sync` flag's button once, as soon as it is raised.
+  const autopilotEpicSync = autopilot
+    ? new AutopilotEpicSync(deps.tracker, autopilotLog, service, now)
+    : null;
+  epicSyncFlagged.press = autopilotEpicSync
+    ? (projectId, epicId) => autopilotEpicSync.onFlagged(projectId, epicId)
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
     const routine = autopilotRoutine;
-    autopilot.onTicketUndo((projectId, action, actor) =>
-      routine && isRoutineKind(action.kind)
+    autopilot.onTicketUndo((projectId, action, actor) => {
+      if (autopilotEpicSync && action.kind === "recompute_epic_stage") {
+        return autopilotEpicSync.putBack(projectId, action, actor);
+      }
+      return routine && isRoutineKind(action.kind)
         ? routine.putBack(projectId, action, actor)
-        : tasks.putBack(projectId, action, actor),
-    );
+        : tasks.putBack(projectId, action, actor);
+    });
   }
   // AI-720 (ADR-0268): Autopilot approves epic breakdowns with no open required question once
   // their grace period ends; every Autopilot pass ends with it, and its Undo is Autopilot's.
@@ -1273,9 +1292,14 @@ export function createServices(raw: AppDeps): Services {
   const passRoutine = autopilotRoutine;
   const passDrafts = autopilotDrafts;
   const passInterviews = autopilotInterviews;
-  if (passRoutine || passDrafts || passInterviews) {
+  const passEpicSync = autopilotEpicSync;
+  if (passRoutine || passDrafts || passInterviews || passEpicSync) {
     autopilotTasks?.onPass(async (projectId, budget) => {
       const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
+      // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
+      if (passEpicSync && budget - taken.length > 0) {
+        taken.push(...(await passEpicSync.pass(projectId, budget - taken.length)));
+      }
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
       }

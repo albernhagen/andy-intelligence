@@ -254,6 +254,16 @@ const routes = {
     request: { params: TicketParams, ...body(CancelTicket) },
     responses: { 200: ok(Ticket, "Cancelled; runs in flight stopped first"), ...errors },
   }),
+  recomputeEpicStage: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/tickets/{ticketId}/recompute-stage",
+    request: { params: TicketParams },
+    responses: {
+      200: ok(Ticket, "The epic's stage recomputed from its tickets; its epic_sync flag cleared"),
+      ...errors,
+    },
+  }),
   archiveTicket: createRoute({
     ...secured,
     method: "post",
@@ -459,6 +469,15 @@ export function registerTicketRoutes(
     const { reason } = c.req.valid("json");
     return c.json(
       await service.cancel(projectId, ticketId, actorOf(c.get("identity")), reason),
+      200,
+    );
+  });
+
+  // AI-865: an `epic_sync` flag's button.
+  app.openapi(routes.recomputeEpicStage, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    return c.json(
+      await service.recomputeEpicStage(projectId, ticketId, actorOf(c.get("identity"))),
       200,
     );
   });

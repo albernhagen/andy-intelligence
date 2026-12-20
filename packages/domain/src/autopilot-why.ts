@@ -16,6 +16,7 @@ import {
 import { breakdownChoice } from "./autopilot-drafts";
 import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
 import { interviewChoice } from "./autopilot-interviews";
+import { epicSyncChoice } from "./autopilot-epic-sync";
 import { moveChoice } from "./autopilot-moves";
 import { failedTask } from "./autopilot-tasks";
 import { routineChoice } from "./autopilot-routine";
@@ -74,6 +75,8 @@ export interface WhyContext extends AutopilotContext {
   retried: ReadonlySet<string>;
   /** Tickets Autopilot ever refined again for the Ready checklist (AI-924). */
   refined: ReadonlySet<string>;
+  /** Epics Autopilot recomputed the stage of in the last 24 hours (AI-865). */
+  recomputedToday: ReadonlySet<string>;
   now: Date;
 }
 
@@ -103,6 +106,7 @@ export function whyContext(
     sentBack: ids((a) => a.kind === "send_back_no_change"),
     retried: ids((a) => a.kind === "retry_start" && Date.parse(a.at) > since),
     refined: ids((a) => a.kind === "refine_again"),
+    recomputedToday: ids((a) => a.kind === "recompute_epic_stage" && Date.parse(a.at) > since),
     now,
   };
 }
@@ -158,6 +162,9 @@ function ticketReason(
   if (ctx.undone.has(ticket.id)) return "undone";
   const move = moveChoice(ticket as Ticket, ctx);
   if (move) return move.act ? "next_pass" : move.why;
+  // AI-865: an epic whose stage sync failed.
+  const sync = epicSyncChoice(ticket, ctx);
+  if (sync) return sync.act ? "next_pass" : sync.why;
   const r = ticket.needsYouReason;
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";

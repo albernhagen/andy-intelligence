@@ -225,6 +225,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "promote_assumption",
       "read_brief",
       "read_sections",
+      "recompute_epic_stage",
       "redraft_brief",
       "redraft_project_plan",
       "refine",

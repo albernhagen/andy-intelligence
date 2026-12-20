@@ -244,6 +244,23 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
   );
 
   server.registerTool(
+    "recompute_epic_stage",
+    {
+      description:
+        "Recomputes an epic's stage from its tickets and clears its `epic_sync` Needs-you flag (AI-865): the flag's action when the epic's stage couldn't follow its tickets after 3 retries. Andy only. Fails, leaving the flag, when it still can't.",
+      inputSchema: { ticket: TicketKey.describe('The epic\'s key, e.g. "AI-12".') },
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    ({ ticket }) =>
+      run(async () => {
+        const found = await service.findByKey(ticket);
+        return {
+          ticket: summary(await service.recomputeEpicStage(found.projectId, found.id, deps.actor)),
+        };
+      }),
+  );
+
+  server.registerTool(
     "archive_ticket",
     {
       description:
