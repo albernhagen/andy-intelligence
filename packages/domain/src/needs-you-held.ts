@@ -1,4 +1,5 @@
 import type { Ticket } from "@andy/contracts";
+import { PROTECTED_PATH } from "./failure-cause";
 import { checkDor, type DorInput, heldGaps } from "./dor";
 import type { NeedsYouAction, NeedsYouAdvice } from "./needs-you-reason";
 
@@ -74,4 +75,11 @@ export function heldAction(advice: NeedsYouAdvice): NeedsYouAction | null {
   const first = advice.heldOnly ? advice.held[0] : undefined;
   if (!first) return null;
   return { kind: "accept_assumption", label: "Accept the recommendation", assumptionId: first.id };
+}
+
+/** The next step for a rejected result; a protected-path refusal is the ticket's to change. */
+export function rejStep(step: string, failure?: { evidence: string } | null): string {
+  return PROTECTED_PATH.test(failure?.evidence ?? "")
+    ? `Leave the protected path out of the change, or split it into a ticket Andy builds; starting the ${step} task again repeats the refusal.`
+    : `Check the task log, then start the ${step} task again.`;
 }

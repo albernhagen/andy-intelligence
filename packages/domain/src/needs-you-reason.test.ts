@@ -36,6 +36,20 @@ const reason = (over: Partial<RunNeedsYouReason> = {}): RunNeedsYouReason => ({
 });
 
 describe("needsYouAdvice", () => {
+  it("AI-1003: a protected-path refusal says to leave the path out, not to start again", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({
+        failure: {
+          cause: "result_rejected",
+          evidence: ".github/workflows/ci.yml: protected (.github/**)",
+          platform: false,
+        },
+      }),
+    })!;
+    expect(advice.nextStep).toContain("Leave the protected path out");
+  });
+
   it("GivenATicketAFailedTaskFlagged_WhenAdvised_ThenTheReasonAndARestart", () => {
     const advice = needsYouAdvice({ needsAttention: true, needsYouReason: reason() })!;
     expect(advice).toMatchObject({

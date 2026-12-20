@@ -73,6 +73,11 @@ describe("classifyFailure (AI-653)", () => {
         "The publish job failure: the change was not pushed or no PR was opened (packages/domain/src/gate-service.ts: protected (packages/domain/src/gate*); packages/domain/src/gate-touches.test.ts: protected (packages/domain/src/gate*))",
     });
     expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+    // The executor wrote this report (platformFailure): still the ticket's to fix.
+    expect(classifyFailure({ ...build, platformFailure: true, error: f.evidence })).toMatchObject({
+      cause: "result_rejected",
+      platform: false,
+    });
     expect(
       classifyFailure({ ...build, error: ".github/workflows/ci.yml: protected (.github/**)" })
         .cause,

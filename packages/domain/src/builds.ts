@@ -1,4 +1,5 @@
 import { checkCommandLines } from "./check-commands";
+import { PROTECTED_PATH } from "./failure-cause";
 import { adrLabel } from "./dispatch-conflicts";
 import {
   DEFAULT_CHECK_COMMANDS,
@@ -235,6 +236,8 @@ function previousAttemptAdvice(previous: PreviousAttempt): string {
     case "executor_limit":
       return "A command, host or path was refused. The platform may have fixed that since: try the normal path once, and if it is refused again, don't work around it; report it as a blocker.";
     case "result_rejected":
+      if (PROTECTED_PATH.test(previous.evidence ?? ""))
+        return "It changed a protected path, which no agent build may change: leave that path out; don't retry the same change.";
       return "Its result didn't match the result schema: return output that matches it exactly.";
     default:
       return "Find why it failed from what it reported, and do that part differently.";

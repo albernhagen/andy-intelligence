@@ -13,7 +13,7 @@ import {
   type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
-import { type AdviceTicket, type HeldAsk, heldAction, withHeld } from "./needs-you-held";
+import { type AdviceTicket, type HeldAsk, heldAction, rejStep, withHeld } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
 
 export type { AdviceTicket, HeldAsk } from "./needs-you-held";
@@ -100,7 +100,7 @@ const FAILURE_ADVICE: Record<
   FailureCause,
   {
     headline: (step: string) => string;
-    nextStep: (step: string) => string;
+    nextStep: (step: string, failure?: { evidence: string } | null) => string;
     /** Words when only the agent's report or its checks point to it, not the executor. */
     hint?: { headline: (step: string) => string; nextStep: (step: string) => string };
   } | null
@@ -158,7 +158,7 @@ const FAILURE_ADVICE: Record<
   },
   result_rejected: {
     headline: (step) => `The ${step} task's result was rejected`,
-    nextStep: (step) => `Check the task log, then start the ${step} task again.`,
+    nextStep: rejStep,
   },
   runner_lost: null,
   unknown: null,
@@ -332,7 +332,7 @@ export function needsYouAdvice(ticket: AdviceTicket): NeedsYouAdvice | null {
     reason: r.reason,
     // A platform cause never words a restart (AI-653), whatever its kind was stored as.
     nextStep: words
-      ? words.nextStep(r.step)
+      ? words.nextStep(r.step, failure)
       : platform
         ? NEXT_STEP.platform_failed(r.step)
         : NEXT_STEP[r.kind](r.step),
