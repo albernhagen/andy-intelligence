@@ -129,6 +129,15 @@ describe("PrTouchesCheck", () => {
     expect((await check.check(event(), project)).result).toBe("outside");
   });
 
+  it("ignores prose or empty touches even when the file listing fails", async () => {
+    listError = new Error("rate limited");
+    for (const touches of [["PR checks"], []]) {
+      run = { ...baseRun, touches };
+      expect(await check.check(event(), project)).toEqual({ result: "ignored" });
+    }
+    expect(comments).toEqual([]);
+  });
+
   it("ignores prose touches, other branches and closed events", async () => {
     files.items = [{ path: "a.ts", previousPath: null }];
     run = { ...run, touches: ["PR checks"] };

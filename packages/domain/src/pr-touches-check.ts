@@ -1,6 +1,6 @@
 import type { CodeHost, CodeHostEvent, Project, Run, RunStore, WorkTracker } from "@andy/contracts";
 import { AGENT_BRANCH } from "./check-delivery";
-import { pathsOutsideTouches } from "./dispatch-conflicts";
+import { knownTouches, pathsOutsideTouches } from "./dispatch-conflicts";
 
 /**
  * AI-854: an agent PR's changed files against the `touches` its build recorded. Files outside
@@ -69,6 +69,8 @@ export class PrTouchesCheck {
     number: number,
     touches: readonly string[],
   ): Promise<{ state: State; outside: string[] } | null> {
+    // Nothing to compare against: skip the listing so a host error can't raise a warning.
+    if (!knownTouches(touches)) return null;
     try {
       const files = await this.host.listChangedFiles(repo, number);
       const paths = files.items.flatMap((f) =>
