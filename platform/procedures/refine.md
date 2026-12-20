@@ -16,7 +16,7 @@ Sources: [`refine-sources.md`](refine-sources.md).
 
 1. **Type**: `feature` (new or changed behaviour), `bug` (wrong behaviour), `chore` (no user-visible change), `spike` (findings, no code) or `epic` (a container that never runs).
 2. **Intent**: the problem and who has it. For a bug: steps to reproduce and the actual behaviour.
-3. **Acceptance criteria**, testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the API shall …"). Rewrite a feature's non-EARS criteria into EARS, all of them, same meaning (AI-818); if one can't keep its meaning, ask. Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.
+3. **Acceptance criteria**, testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the API shall …"). Rewrite a feature's non-EARS criteria into EARS, same meaning (AI-818); if one can't, ask. Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.
 4. **Size** S, M or L with a one-line reason that fits the files you expect to change. Spike: the timebox.
 5. **Scope**: `outOfScope` (must not change) and `touches` (areas or path globs it edits).
 6. **Dependencies**: tickets or changes needed first.
