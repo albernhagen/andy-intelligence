@@ -393,13 +393,14 @@ function Gap({
           <ul className="mt-1 list-disc break-words pl-5">
             {gap.options.map((o, i) => (
               <li key={i}>
-                {o.label}: <InlineMarkdown>{o.consequence}</InlineMarkdown>
+                <InlineMarkdown>{o.label}</InlineMarkdown>:{" "}
+                <InlineMarkdown>{o.consequence}</InlineMarkdown>
               </li>
             ))}
           </ul>
         )}
         <p className="mt-1 break-words">
-          Claude recommends: {gap.recommendation.answer}.{" "}
+          Claude recommends: <InlineMarkdown>{gap.recommendation.answer}</InlineMarkdown>.{" "}
           <InlineMarkdown>{gap.recommendation.reason}</InlineMarkdown>
         </p>
       </details>

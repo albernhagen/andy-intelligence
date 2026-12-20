@@ -1,4 +1,5 @@
 import { createContext, useContext, useState } from "react";
+import { InlineMarkdown } from "@/components/Markdown";
 import { MilestoneStatus } from "@andy/contracts";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
@@ -191,7 +192,7 @@ function TicketNode({
       <StepChip step={{ label: t.step.label, actor: t.actor }} headline={t.headline} />
       {t.needsYou && t.actor !== "andy" && <Badge variant="attention">Needs you</Badge>}
       <span className="min-w-0 basis-full truncate text-xs text-muted-foreground sm:basis-auto sm:flex-1">
-        {t.headline}
+        <InlineMarkdown>{t.headline}</InlineMarkdown>
       </span>
     </li>
   );

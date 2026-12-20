@@ -22,7 +22,7 @@ import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import type { RefineGate } from "./refine-gate";
 import { ONE_IN_ONE_OUT_RULE } from "./one-in-one-out";
-import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE } from "./plain-writing";
+import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE, TICKET_KEY_RULE } from "./plain-writing";
 
 /**
  * The refine chat's rules (AI-436, ADR-0187): the fixed prompt, the conversation as the model
@@ -79,6 +79,7 @@ export const REFINE_CHAT_SYSTEM = [
   "- If the ticket is too big for one pull request or too vague to build, say so in the reply and tell Andy to split it or send it back himself; still hand back your best proposal.",
   `- ${PLAIN_WRITING_RULE}`,
   `- ${BIG_PICTURE_RULE}`,
+  `- ${TICKET_KEY_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

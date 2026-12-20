@@ -295,7 +295,7 @@ function Question({
         <Badge variant={question.required ? "attention" : "default"}>
           {question.required ? "Required" : "Optional"}
         </Badge>
-        <span className="font-medium">{question.question}</span>
+        <InlineMarkdown className="font-medium">{question.question}</InlineMarkdown>
       </div>
       <ul aria-label="Answers" className="space-y-1">
         {question.options.map((o) => {
