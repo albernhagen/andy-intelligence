@@ -98,17 +98,6 @@ export const PARITY: readonly ParityEntry[] = [
     ],
   },
   {
-    action: "Project plan: submit, read, decide",
-    routes: [
-      `POST ${P}/plan`,
-      `GET ${P}/plan`,
-      "GET /api/project-plans/waiting",
-      `POST ${P}/plan/decision`,
-    ],
-    tools: ["submit_project_plan", "list_needs_me", "approve_project_plan", "reject_project_plan"],
-    note: "A Claude session writes the plan (plan-project.md); the web shows and decides it.",
-  },
-  {
     action: "Epic breakdown: start, submit, read, decide (AI-383)",
     routes: [
       `POST ${T}/breakdown/agent-task`,
@@ -128,49 +117,14 @@ export const PARITY: readonly ParityEntry[] = [
     note: "One service (`EpicBreakdownService`; drafts through `EpicDraftService`, AI-527: direct on Claude when chat is on, else `RunService.requestEpicTask`), same caps and refusals. The web streams the draft (`/draft`); MCP `start_epic_breakdown` waits for it and `reject_epic_breakdown` redrafts. A Claude session can draft by hand (plan-epic.md).",
   },
   {
-    action: "Project brief: submit",
-    routes: [`POST ${P}/brief`],
-    tools: ["submit_brief"],
-    note: "A Claude session writes the brief (onboard.md); the web shows it.",
-  },
-  {
     action: "Project brief: read its state for the setup path (AI-373)",
     routes: [`GET ${P}/brief`],
     tools: ["brief_status"],
   },
   {
-    action: "Project brief: read it and edit it after onboarding (AI-484)",
-    routes: [`GET ${P}/brief/current`, `POST ${P}/brief/edit`],
-    tools: ["read_brief", "edit_brief"],
-  },
-  {
-    action: "Project brief: draft it from notes, read the draft (AI-412)",
-    routes: [`POST ${P}/brief/draft/agent-task`, `GET ${P}/brief/draft`],
-    tools: ["start_draft_brief", "brief_draft"],
-  },
-  {
-    action:
-      "Project brief: chat with Claude to draft it, read the conversation, start over (AI-421)",
-    routes: [`POST ${P}/brief/chat`, `GET ${P}/brief/chat`, `DELETE ${P}/brief/chat`],
-    tools: ["brief_chat", "brief_chat_reset"],
-    note: "The web streams the reply as it is written (server-sent events); brief_chat returns it whole.",
-  },
-  {
-    action: "Project brief: answer the draft's open questions, redraft with the answers (AI-502)",
-    routes: [`POST ${P}/brief/draft/answers`, `POST ${P}/brief/draft/redraft`],
-    tools: ["answer_brief_question", "redraft_brief"],
-  },
-  {
-    action:
-      "Project plan: chat with Claude to plan milestones, read the conversation, start over (AI-432)",
-    routes: [`POST ${P}/plan/chat`, `GET ${P}/plan/chat`, `DELETE ${P}/plan/chat`],
-    tools: ["plan_chat", "plan_chat_reset"],
-    note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
-  },
-  {
-    action: "Project plan: answer its open questions, redraft with the answers (AI-486)",
-    routes: [`POST ${P}/plan/answers`, `POST ${P}/plan/redraft`],
-    tools: ["answer_plan_question", "redraft_project_plan"],
+    action: "Project brief: read it with its answers (AI-484; the Product page writes it, AI-960)",
+    routes: [`GET ${P}/brief/current`],
+    tools: ["read_brief"],
   },
   {
     action:
@@ -516,12 +470,6 @@ export const PARITY: readonly ParityEntry[] = [
       "set_epic_milestone",
     ],
     note: "The web sets status and attaches from the epic panel and the roadmap (AI-311), and reorders on the roadmap (AI-324). PATCH covers edit_milestone (order included) and set_milestone_status (ADR-0136). The milestone page (AI-405) does the same writes; its New epic is `POST …/tickets` (type epic) then this PUT, as MCP is create_ticket then set_epic_milestone, and its epic reorder is `PATCH …/tickets/:ticketId` rank, as MCP is reorder_ticket (a top-level epic's lane is its milestone's epics). The shell's New dialog (AI-682) creates a milestone with this POST then approves it with this PATCH, and an epic with `POST …/tickets` then this PUT, as MCP create_milestone + set_milestone_status and create_ticket + set_epic_milestone.",
-  },
-  {
-    action: "Start a project agent task (plan a project)",
-    routes: [`POST ${P}/plan/agent-task`],
-    tools: ["start_plan_project"],
-    note: "One service (`RunService.requestProjectTask`, AI-134), same caps and refusals (AI-320). The web starts plan-project from the project settings' Project plan card.",
   },
   // ── One side on purpose ─────────────────────────────────────────────────────
   {

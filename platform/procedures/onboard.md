@@ -1,8 +1,8 @@
 # /onboard — interview Andy for a project brief
 
-Procedure for the onboarding interview (ADR-0053: Project brief, ARCHITECTURE §7). It writes the answers behind a project's brief, `docs/product/brief.md`: the product and domain context that later steps read (refine all of it, plan and build the Architectural expectations, reviews the Goals and non-goals). Andy's Claude session follows this procedure, asks the questions and submits the answers with MCP `submit_brief`. The API renders the brief and opens a PR; Andy merges it.
+Procedure for the onboarding interview (ADR-0053: Project brief, ARCHITECTURE §7). It writes the answers behind a project's brief, `docs/product/brief.md`: the product and domain context that later steps read (refine all of it, plan and build the Architectural expectations, reviews the Goals and non-goals). Andy's Claude session asks the questions and writes the answers into the page sections (MCP `edit_section`, `send_section_changes`); Andy merges the docs PR, which rebuilds the brief (AI-960).
 
-**Your job is to get Andy's answers to the questions below, in his words, with as little of his time as possible.** You don't write the brief yourself: `renderBrief` (`packages/domain/src/brief.ts`) turns the answers into `brief.md` with a fixed template, no model call.
+**Your job is to get Andy's answers to the questions below, in his words, with as little of his time as possible.** You don't write `brief.md` yourself: the docs PR builds it from the sections with a fixed template, no model call.
 
 ## Rules
 
@@ -17,7 +17,7 @@ Procedure for the onboarding interview (ADR-0053: Project brief, ARCHITECTURE §
 1. **Start.** New project: ask every question (after discovery: see below). Revising: read the current `brief.md`, ask only what Andy wants to change, and carry the other answers over unchanged.
 2. **Interview.** For each section ask its questions, offering the suggested default. Read the section back in one or two lines before moving on.
 3. **Check.** Count each section against its cap. Over the cap: shorten with Andy, or move detail to a linked doc.
-4. **Submit** the answers as one object (the shape below). If the renderer rejects a section as too long, shorten that section and submit again.
+4. **Write** each answer into the section it belongs to (`read_sections`): the idea in Overview, users and business in Users, goals and non-goals in Goals, architectural expectations in Constraints, open questions and future ideas in theirs. Then `send_section_changes`; over a cap, shorten it with Andy.
 
 ## From discovery
 
@@ -52,4 +52,4 @@ The brief's whole budget is 1600 words (`context-budget.json`). Per section: Ide
 
 ## Result
 
-One `BriefAnswers` object: every id above; `goals` at least one item, `nonGoals`, `openQuestions` and `futureIdeas` may be empty. The renderer writes the sections in order (Future ideas only with items) under `# Project brief — <projectName>`; nothing is written until every section fits.
+One docs PR with every answer in its section (`goals` at least one item); the brief is rebuilt from them, cut to the caps above.

@@ -1,15 +1,20 @@
-# Threat model: Claude chat steps (plan, refine, epic draft)
+# Threat model: Claude chat steps (refine, epic draft, weekly summary, new work sort)
 
-The chat steps after the brief chat. The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
+The chat steps (the brief chat was removed by AI-960, the plan chat by AI-961). The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
 
-## Plan chat (AI-432)
+## Shared rules
 
-- **Entry points:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/plan/chat`; MCP `plan_chat`, `plan_chat_reset`. Owner only (`decide_plan`), behind the allow-list. Message ≤ 8,000 characters.
-- **Brief:** read by the control plane from the default branch each turn and sent as escaped, untrusted data, cut at 60,000 characters. The brief's text leaves for the Claude API; nothing else from the repo does.
+Each step below follows these unless it says otherwise (they began as the plan chat's, AI-432):
+
+- **Owner only**, behind the allow-list; message length capped per step.
+- **Brief:** read by the control plane from the default branch each turn and sent as escaped, untrusted data. Nothing else from the repo leaves unless the step says so.
 - **No fetch:** the turn passes no hosts, so the web fetch tool isn't offered.
-- **Output tool:** `propose_plan` is never run; its input is untrusted, checked with the plan schema (every milestone with its case), and stored as the project's proposal. A failing input keeps the old plan. Nothing is created until Andy approves.
-- **Stored:** the conversation on the project, capped (20 messages from Andy, 100,000 characters, $5), removed when the plan is approved or rejected. Replies and plan text are shown as plain text.
-- **Late writes:** as the brief chat's `rev`; also nothing is written once the plan is being approved or approved.
+- **Output tool:** never run; its input is untrusted, checked with the step's schema and stored as a proposal. A failing input keeps the old one. Nothing is created until Andy approves.
+- **Shown** as plain text. **Late writes:** as every stored chat's `rev` ([`chat.md`](chat.md)).
+
+## Plan chat (AI-432): removed
+
+Removed by AI-961 (ADR-0344) with the project plan it drafted: no routes, MCP tools or stored conversations remain. Plan this change on the Product page plans milestones now.
 
 ## Ideate chat (AI-433): removed
 
@@ -21,7 +26,7 @@ Removed by AI-959 (ADR-0338): no routes, MCP tools, accept, answers or Autopilot
 
 ## Refine chat (AI-436, ADR-0187, R-AI-436)
 
-As the plan chat, except:
+As the shared rules, except:
 
 - **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/tickets/:ticketId/refine-chat`; MCP `refine_chat`, `refine_chat_reset`; apply below. Owner only (`start_run`); backlog tickets (Ideas or Up next, ADR-0233) with no open question, never an epic; one refine chat per project. Message ≤ 4,000 characters.
 - **Sent:** the ticket (fields, its epic, answered questions, assumptions), the brief and the architecture overview (each cut at 30,000 characters) and the repo's file paths (≤ 1,500), read with the App's installation token: escaped, untrusted. No file contents beyond those two.
@@ -30,7 +35,7 @@ As the plan chat, except:
 
 ## Epic draft (AI-527, ADR-0205, R-AI-527)
 
-As the plan chat, except:
+As the shared rules, except:
 
 - **Entry points:** `POST /api/projects/:id/tickets/:ticketId/breakdown/draft` (server-sent events); MCP `start_epic_breakdown`, `reject_epic_breakdown`; the redraft after an epic's last required answer (`POST /api/questions/:id/answer`, MCP `answer_question`). Owner only (`start_run`); top-level epics in approved milestones, under ADR-0155's checks. Chat off: the plan-epic agent task instead.
 - **Sent:** the epic data a plan-epic task gets (epic, milestone and case, children's titles, send-back note, answers), the draft under review and the brief (cut at 40,000 characters): escaped, untrusted. No repo access, no fetch.
@@ -39,7 +44,7 @@ As the plan chat, except:
 
 ## Weekly summary (AI-593, ADR-0230, R-AI-593)
 
-As the plan chat, except:
+As the shared rules, except:
 
 - **Entry points:** none of its own: the weekly review pass (`POST /system-reviews/weekly-pass`, the watchdog queue's OIDC token) runs it. Read through `GET /api/projects/:id/system-reviews`, `GET /api/system-reviews` and MCP `system_reviews`.
 - **Sent:** the project's stored review runs (verdicts, summaries cut at 1,200 characters, open findings ≤ 30 with evidence cut at 300), trends and last week's summary: escaped, untrusted. No repo access, no fetch.
@@ -48,7 +53,7 @@ As the plan chat, except:
 
 ## New work sort (AI-916, R-AI-916)
 
-As the plan chat, except:
+As the shared rules, except:
 
 - **Entry points:** `POST /api/projects/:id/new/sort`; MCP `sort_new_work`. Owner only (`start_run`). Description ≤ 8,000 characters.
 - **Sent:** Andy's description only, escaped as untrusted data. No brief, no repo access, no fetch. Runs on the project's `chat` route.

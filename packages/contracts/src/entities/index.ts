@@ -20,7 +20,6 @@ import { projectDispatchFields } from "./dispatch-caps";
 import { projectCheckCommandFields } from "./check-commands";
 import { projectAutoPlanFields } from "./auto-plan";
 import { projectNotifyFields } from "./notify-email";
-import { projectPlanFields } from "./project-plan";
 import { projectOnboardingFields } from "./onboarding";
 import { configChangeProposalFields } from "./config-proposals";
 import { RunCostFields } from "./cost";
@@ -32,12 +31,10 @@ import { runLocalFields } from "./runner";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
-import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
-import { projectBriefChatFields } from "./brief-chat";
+import { runFetchHostFields } from "./fetch-host";
 import { projectSectionFields } from "./sections";
 import { projectSectionChatFields } from "./section-chat";
 import { projectPlanChangeFields } from "./plan-change";
-import { projectPlanChatFields } from "./plan-chat";
 import { projectRefineChatFields } from "./refine-chat";
 import { GapConfidence, GapCost } from "./gap";
 import { runRouteFields } from "./routing";
@@ -152,10 +149,6 @@ export const Project = z.object({
   mergeMode: MergeMode.nullable().default(null),
   ...projectDispatchFields,
   ...projectNotifyFields,
-  ...projectPlanFields,
-  ...projectBriefDraftFields,
-  ...projectBriefChatFields,
-  ...projectPlanChatFields,
   ...projectRefineChatFields,
   ...projectOnboardingFields,
   /** When each product and architecture section was last confirmed (AI-738, ADR-0272). */

@@ -1,6 +1,6 @@
 ---
 title: A plan change turns pending section edits into milestones, epics and tickets
-status: accepted
+status: "accepted, amended by 0344 (the only way to plan milestones, AI-961)"
 date: 2026-12-14
 amends: 0155 (the epic breakdown gains a level above it), 0286 (approval sends the pending edits as the docs PR)
 ---

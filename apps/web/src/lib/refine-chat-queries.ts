@@ -7,7 +7,7 @@ import {
   type RefineChatView,
 } from "@andy/contracts";
 import { unwrap, useApi } from "@/lib/api";
-import { readSse } from "@/lib/brief-chat";
+import { readSse } from "@/lib/sse";
 
 /** The refine chat's reads and writes (AI-436, ADR-0187). */
 

@@ -13,7 +13,7 @@ Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). D
 - `existingChildren`: tickets the epic already has. Draft only what is missing.
 - `sentBackNote`: why Andy sent back the last draft. Answer it; say how in `summary`.
 - `answers`: Andy's answers to the last draft's questions, settled. Fold each into the tickets it changes. `unanswered`: keep the default you used (`used`); don't ask again.
-- This drafts one epic's tickets, not one ticket's build (`plan.md`) or a project's milestones (`plan-project.md`).
+- This drafts one epic's tickets, not one ticket's build (`plan.md`) or milestones (Plan this change).
 
 ## How to cut tickets
 

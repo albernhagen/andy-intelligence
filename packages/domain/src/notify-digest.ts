@@ -50,9 +50,6 @@ export const DIGEST_SECTION_MAX = 25;
 
 export type DigestItemKind =
   | "ticket"
-  | "brief"
-  | "plan"
-  | "interview"
   | "breakdown"
   | "system-review"
   | "summary"
@@ -94,9 +91,6 @@ export interface DigestItem {
 
 /** The group a non-ticket item is listed under (AI-683): the inbox's own. */
 const KIND_GROUP: Record<Exclude<DigestItemKind, NewsKind | "ticket">, NeedsYouGroup> = {
-  brief: "decide",
-  plan: "decide",
-  interview: "decide",
   breakdown: "decide",
   "system-review": "security",
   merge: "merge",

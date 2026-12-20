@@ -60,14 +60,13 @@ export const HarnessKey = z.enum(["claude-code", "direct"]);
 export type HarnessKey = z.infer<typeof HarnessKey>;
 
 /**
- * Agent-task steps. `plan-project` (AI-134) is project-level: its runs have no
- * ticket. The executor runs only the read-only steps it lists, build and sync, and refuses others.
+ * Agent-task steps. `plan-project` (AI-134) was project-level, with no ticket; retired (AI-961). The executor runs only the read-only steps it lists, build and sync, and refuses others.
  * `summarize` (AI-323, ADR-0137) writes the digest summary; its runs have no ticket either.
  * `plan-epic` (AI-383, ADR-0155) drafts an epic's child tickets; its runs are on the epic.
- * `draft-brief` (AI-412, ADR-0167) is project-level: it drafts the brief from Andy's notes.
- * `brief-chat` (AI-423, ADR-0171) is one chat turn on the brief step: a direct Claude API call,
- * never an agent task; its runs have no ticket. `plan-chat` (AI-432, ADR-0179) is the same on the
- * plan step, `milestone-chat` (AI-434, ADR-0181) was a milestone's interview (removed, AI-959), and `refine-chat` (AI-436, ADR-0187) on a
+ * `draft-brief` (AI-412, ADR-0167) drafted the brief from Andy's notes and `brief-chat` (AI-423,
+ * ADR-0171) was one chat turn on the brief step; both are retired (AI-960): the Product page
+ * writes the brief. Chat steps are direct Claude API calls, never agent tasks, and their runs have
+ * no ticket. `plan-chat` (AI-432, ADR-0179) was one turn on the plan step (removed, AI-961), `milestone-chat` (AI-434, ADR-0181) was a milestone's interview (removed, AI-959), and `refine-chat` (AI-436, ADR-0187) on a
  * ticket (its runs carry no ticket either, as every chat step's).
  * `milestone-review` (AI-483, ADR-0200) is retired (AI-770, ADR-0271): the weekly reviews cover a
  * finished milestone. Nothing starts it; it stays so runs and routing configs stored before still
@@ -94,13 +93,17 @@ export const RunStep = z.enum([
   /** History only: the removed weekly model check (ADR-0273). Old runs carry it; nothing starts one. */
   "scout",
   "sync",
+  /** History only: the project plan was removed (AI-961); Plan this change replaced it. */
   "plan-project",
   /** History only: Shape an idea was removed (AI-779). Old runs carry it; nothing starts one. */
   "ideate",
   "plan-epic",
   "summarize",
+  /** History only: drafting the brief from notes was removed (AI-960). */
   "draft-brief",
+  /** History only: the brief chat was removed (AI-960). */
   "brief-chat",
+  /** History only: the plan chat was removed (AI-961). */
   "plan-chat",
   /** History only: the Shape an idea chat was removed (AI-779). */
   "ideate-chat",

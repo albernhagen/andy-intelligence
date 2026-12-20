@@ -6,7 +6,7 @@ import {
   type SectionChatView,
 } from "@andy/contracts";
 import { unwrap, useApi } from "@/lib/api";
-import { readSse } from "@/lib/brief-chat";
+import { readSse } from "@/lib/sse";
 
 /**
  * Ask for changes (AI-742): the one chat box on the Product and Architecture pages. The

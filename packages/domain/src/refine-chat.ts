@@ -3,7 +3,7 @@ import {
   RefineChatProposal,
   WorkTrackerError,
   refineChatProposalJsonSchema,
-  type BriefChat,
+  type StoredChat,
   type ChatMessage,
   type ChatOutputTool,
   ACTIVE_RUN_STATUSES,
@@ -124,7 +124,7 @@ export function recommendedRefineReply(
 }
 
 /** Why a new message can't be sent now, or null. */
-export function refineChatTurnRefusal(chat: BriefChat | null, message: string): string | null {
+export function refineChatTurnRefusal(chat: StoredChat | null, message: string): string | null {
   if (!chat) return null;
   const rounds = chat.messages.filter((m) => m.role === "user").length;
   if (rounds >= L.rounds) {
@@ -246,7 +246,7 @@ export function folderCounts(paths: string[], max: number): string[] {
  * The context is read fresh each turn and sent only with the newest message.
  */
 export function refineChatMessages(
-  chat: BriefChat | null,
+  chat: StoredChat | null,
   context: RefineChatContext,
   proposal: RefineChatProposal | null,
   message: string,
@@ -357,7 +357,7 @@ export class RefineChats {
     projectId: string,
     ticketId: string,
     expectedRev: string | null,
-    chat: BriefChat | null,
+    chat: StoredChat | null,
     draft: { proposal: RefineChatProposal; runId: string; ticketUpdatedAt: string } | null,
   ): Promise<{ stored: boolean; draft: RefineChatDraft | null }> {
     const project = await this.tracker.getProject(projectId);

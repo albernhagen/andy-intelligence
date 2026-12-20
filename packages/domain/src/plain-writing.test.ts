@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BRIEF_CHAT_SYSTEM } from "./brief-chat";
 import { EPIC_CHAT_SYSTEM } from "./epic-chat";
 import { BIG_PICTURE_RULE, PLAIN_WRITING_BANNED, PLAIN_WRITING_RULE } from "./plain-writing";
 import { SORT_NEW_WORK_SYSTEM } from "./new-work-sort";
 import { PLAN_CHANGE_SYSTEM } from "./plan-change-chat";
-import { PLAN_CHAT_SYSTEM } from "./plan-chat";
 import { REFINE_CHAT_SYSTEM } from "./refine-chat";
 import { REVIEW_SUMMARY_SYSTEM } from "./system-review-summary";
 
@@ -13,13 +11,7 @@ const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.m
 
 describe("plain writing (AI-686)", () => {
   it("GivenEveryChatSystemPrompt_WhenBuilt_ThenItCarriesThePlainWritingRule", () => {
-    for (const system of [
-      BRIEF_CHAT_SYSTEM,
-      EPIC_CHAT_SYSTEM,
-      PLAN_CHAT_SYSTEM,
-      REFINE_CHAT_SYSTEM,
-      REVIEW_SUMMARY_SYSTEM,
-    ]) {
+    for (const system of [EPIC_CHAT_SYSTEM, REFINE_CHAT_SYSTEM, REVIEW_SUMMARY_SYSTEM]) {
       expect(system).toContain(PLAIN_WRITING_RULE);
     }
   });
@@ -63,11 +55,9 @@ describe("plain writing (AI-686)", () => {
     // AI-951: tickets, questions and Needs-you asks open with what they change for the product
     // and the architecture, before any technical detail.
     for (const system of [
-      BRIEF_CHAT_SYSTEM,
       EPIC_CHAT_SYSTEM,
       SORT_NEW_WORK_SYSTEM,
       PLAN_CHANGE_SYSTEM,
-      PLAN_CHAT_SYSTEM,
       REFINE_CHAT_SYSTEM,
     ]) {
       expect(system).toContain(BIG_PICTURE_RULE);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BriefChat, BriefChatStatus } from "./brief-chat";
+import { StoredChat, ChatStatus } from "./stored-chat";
 import { Timestamp } from "./common";
 import { SECTION_EDIT_MAX_CHARS, SectionChangeSource, SectionId } from "./sections";
 
@@ -86,8 +86,8 @@ export type SectionChatProposalAction = z.infer<typeof SectionChatProposalAction
 
 /** `GET …/ask`: the conversation, its proposals and whether chat is on (and why not). */
 export const SectionChatView = z.object({
-  status: BriefChatStatus,
-  chat: BriefChat.nullable(),
+  status: ChatStatus,
+  chat: StoredChat.nullable(),
   proposals: z.array(SectionChatProposal),
 });
 export type SectionChatView = z.infer<typeof SectionChatView>;
@@ -98,7 +98,7 @@ export const SectionChatTurnResult = z.discriminatedUnion("kind", [
     kind: z.literal("done"),
     reply: z.string(),
     stop: z.enum(["end", "max_tokens", "paused", "refused"]),
-    chat: BriefChat,
+    chat: StoredChat,
     proposals: z.array(SectionChatProposal),
     /** Why the reply proposed no edits, or why its tool input failed the check. */
     problem: z.string().nullable(),
@@ -121,12 +121,12 @@ export type SectionChatStreamEvent = z.infer<typeof SectionChatStreamEvent>;
 
 /** Spread into `Project`: null and empty until Andy sends his first ask. */
 export const projectSectionChatFields = {
-  sectionChat: BriefChat.nullable().default(null),
+  sectionChat: StoredChat.nullable().default(null),
   sectionChatProposals: z.array(SectionChatProposal).max(L.proposals).default([]),
 };
 /** Spread into `ProjectPatch` (storage only; set by the service). */
 export const projectSectionChatPatch = {
-  sectionChat: BriefChat.nullable().optional(),
+  sectionChat: StoredChat.nullable().optional(),
   sectionChatProposals: z.array(SectionChatProposal).max(L.proposals).optional(),
 };
 

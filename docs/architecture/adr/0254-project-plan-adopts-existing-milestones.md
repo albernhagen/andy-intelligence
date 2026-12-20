@@ -1,6 +1,6 @@
 ---
 title: A project plan can adopt the project's existing milestones instead of creating new ones
-status: proposed
+status: "superseded by 0344 (project plan removed, AI-961); was proposed"
 date: 2026-12-10
 ---
 

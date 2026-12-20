@@ -19,7 +19,6 @@ import { AutopilotActivity } from "@/components/AutopilotActivity";
 import { AutonomySetting } from "@/components/AutonomySetting";
 import { ConfigHistory } from "@/components/ConfigHistory";
 import { DispatchControls } from "@/components/DispatchControls";
-import { ProjectPlanPanel } from "@/components/ProjectPlan";
 import { ArchitectureSeed } from "@/components/ArchitectureSeed";
 import { EmailNotificationsControl } from "@/components/EmailControls";
 import { SetupChecklist } from "@/components/SetupChecklist";
@@ -181,7 +180,6 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
               </Link>
             </p>
           )}
-          <ProjectPlanPanel projectId={project.id} />
           <SetupChecklist projectId={project.id} />
           <ArchitectureSeed projectId={project.id} />
         </section>

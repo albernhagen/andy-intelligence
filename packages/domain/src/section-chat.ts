@@ -2,7 +2,7 @@ import {
   SECTION_CHAT_LIMITS,
   SectionChatEditsInput,
   sectionChatEditsJsonSchema,
-  type BriefChat,
+  type StoredChat,
   type ChatMessage,
   type ChatOutputTool,
   type SectionId,
@@ -46,7 +46,7 @@ export const SECTION_CHAT_SYSTEM = [
 ].join("\n");
 
 /** Why a new ask can't be sent in this conversation, naming the cap, or null. */
-export function sectionChatRefusal(chat: BriefChat | null, message: string): string | null {
+export function sectionChatRefusal(chat: StoredChat | null, message: string): string | null {
   if (!chat) return null;
   const rounds = chat.messages.filter((m) => m.role === "user").length;
   if (rounds >= L.rounds) {
@@ -89,7 +89,7 @@ const escape = (text: string) => text.replace(/</g, "\\u003c");
  * every section (untrusted, escaped so it can't close its block).
  */
 export function sectionChatMessages(
-  chat: BriefChat | null,
+  chat: StoredChat | null,
   sections: readonly SectionChatSection[],
   message: string,
 ): ChatMessage[] {

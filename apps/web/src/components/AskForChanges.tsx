@@ -2,8 +2,8 @@ import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   SECTION_CHAT_LIMITS,
-  type BriefChatMessage,
-  type BriefChatStatus,
+  type StoredChatMessage,
+  type ChatStatus,
   type SectionChatProposal,
 } from "@andy/contracts";
 import { SECTIONS } from "@andy/domain";
@@ -115,7 +115,7 @@ export function AskForChanges({ projectId }: { projectId: string }) {
 
 type SendAsk = ReturnType<typeof useSendAsk>;
 
-function offReason(status: BriefChatStatus | undefined): string | null {
+function offReason(status: ChatStatus | undefined): string | null {
   return status && !status.on ? status.reason : null;
 }
 
@@ -129,7 +129,7 @@ function ChatLog({
   onChange,
 }: {
   projectId: string;
-  messages: BriefChatMessage[];
+  messages: StoredChatMessage[];
   proposals: SectionChatProposal[];
   busy: boolean;
   onSettle: (id: string, action: "keep" | "discard") => void;

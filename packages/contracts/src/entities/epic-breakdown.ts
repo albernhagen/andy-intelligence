@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { Id, Size, Timestamp } from "./common";
-import { BriefChatStatus } from "./brief-chat";
-import { ProjectPlanStatus } from "./project-plan";
+import { ChatStatus } from "./stored-chat";
 import { DRAFT_QUESTION_LIMITS, DraftQuestion } from "./question-format";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 
@@ -118,8 +117,8 @@ export const EpicBreakdownProposal = z
   });
 export type EpicBreakdownProposal = z.infer<typeof EpicBreakdownProposal>;
 
-/** Same lifecycle as a project plan: `approving` while tickets are created, resumable. */
-export const EpicBreakdownStatus = ProjectPlanStatus;
+/** `approving` while tickets are created, resumable (the removed project plan had the same, AI-961). */
+export const EpicBreakdownStatus = z.enum(["proposed", "approving", "approved", "rejected"]);
 export type EpicBreakdownStatus = z.infer<typeof EpicBreakdownStatus>;
 
 export const EpicBreakdown = z.object({
@@ -232,8 +231,8 @@ export const EPIC_CHAT_LIMITS = {
   reply: 4_000,
 } as const;
 
-/** Whether drafting runs directly now, or why not (the brief chat's status shape). */
-export const EpicDraftStatus = BriefChatStatus;
+/** Whether drafting runs directly now, or why not (the stored chat status shape). */
+export const EpicDraftStatus = ChatStatus;
 export type EpicDraftStatus = z.infer<typeof EpicDraftStatus>;
 
 /** `GET …/breakdown`: the epic's breakdown and whether drafting runs directly. */
