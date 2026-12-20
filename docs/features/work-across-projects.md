@@ -1,6 +1,6 @@
 # Work across projects
 
-One list of open tickets in a fixed work view (Mine, Assigned to agents, Blocked or In review) across every project, grouped by project with a count, or for one project. Rows show the card's markers and open the ticket. First 50 projects and 200 tickets; the list says when it stops (AI-198, ADR-0108).
+One list of open tickets in a fixed work view (Can pick, New, Mine, Assigned to agents, Blocked or In review; Can pick and New: AI-986) across every project, grouped by project with a count, or for one project. Rows show the card's markers and open the ticket. First 50 projects and 200 tickets; the list says when it stops (AI-198, ADR-0108).
 
 **Needs you is the inbox's** (AI-545): Work shows no Needs-you chip, only a "Needs you: open the inbox" link; an old `?view=needs-me` link shows the default view. "Assigned to agents" counts tickets whose worker is an agent; "Tasks running now" beside it counts tickets with an agent task queued or running (`running` in the response).
 

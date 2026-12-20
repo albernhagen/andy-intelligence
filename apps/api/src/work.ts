@@ -29,6 +29,8 @@ export const WorkListBody = z.object({
   view: WorkViewName,
   counts: z.object({
     "needs-me": Count,
+    "can-pick": Count,
+    new: Count,
     mine: Count,
     agents: Count,
     blocked: Count,
