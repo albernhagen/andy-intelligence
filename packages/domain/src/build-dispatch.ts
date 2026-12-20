@@ -30,6 +30,15 @@ import { readySkip } from "./next-up";
 import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
 
+/** Whether the ticket is in Needs-you for a `blockedBy` cycle (AI-848). */
+function cycleFlagged(t: Ticket): boolean {
+  return (
+    t.needsAttention &&
+    t.needsYouReason?.kind === "system" &&
+    t.needsYouReason.cause === "blocker_cycle"
+  );
+}
+
 /** A Ready ticket that didn't start on this pass, with its wait reason (AI-848). */
 function waits(ticket: Ticket, reason: BuildWait, fields: object = {}) {
   log("INFO", "build waits", { ticket: ticket.key, reason, ...fields });
@@ -350,44 +359,54 @@ export class BuildDispatcher {
   /**
    * AI-848: flags the epic of each ticket on a `blockedBy` cycle (`cycle`, among the lanes read,
    * none Done) Needs-you (`blocker_cycle`) once, and clears that flag on an epic read here whose
-   * tickets no longer form one. An epic flagged for another cause keeps its flag. A failed write
-   * is logged: the cycle's tickets still wait, and the rest of the pass goes on.
+   * tickets no longer form one. A Ready ticket on a cycle with no epic read here is flagged
+   * itself. Epics are read only as the parent of a ticket in a lane read. An epic flagged for
+   * another cause keeps that flag; the cycle flag follows on the first pass after it clears. A
+   * failed write is logged: the cycle's tickets still wait, and the rest of the pass goes on.
    */
   private async settleCycleFlags(tickets: Ticket[], cycle: ReadonlySet<string>): Promise<void> {
-    for (const epic of tickets.filter((t) => t.type === "epic")) {
+    const epics = new Set(tickets.filter((t) => t.type === "epic").map((t) => t.id));
+    // A ticket outside any epic read here carries its own flag: a Ready one on a cycle, or one
+    // flagged before (AI-848 review: a cycle with no epic would otherwise wait unflagged).
+    const loose = tickets.filter(
+      (t) =>
+        t.type !== "epic" &&
+        !(t.parentId && epics.has(t.parentId)) &&
+        ((t.stage === "ready" && cycle.has(t.id)) || cycleFlagged(t)),
+    );
+    for (const holder of [...tickets.filter((t) => epics.has(t.id)), ...loose]) {
+      const members = epics.has(holder.id)
+        ? tickets.filter((t) => t.parentId === holder.id && cycle.has(t.id))
+        : tickets.filter((t) => t.id === holder.id && cycle.has(t.id));
       try {
-        await this.settleCycleFlag(epic, tickets, cycle);
+        await this.settleCycleFlag(holder, members);
       } catch (err) {
-        log("ERROR", "blocker cycle flag not written", { epic: epic.key, error: String(err) });
+        log("ERROR", "blocker cycle flag not written", { ticket: holder.key, error: String(err) });
       }
     }
   }
 
-  private async settleCycleFlag(
-    epic: Ticket,
-    tickets: Ticket[],
-    cycle: ReadonlySet<string>,
-  ): Promise<void> {
-    const members = tickets.filter((t) => t.parentId === epic.id && cycle.has(t.id));
-    const flagged =
-      epic.needsAttention &&
-      epic.needsYouReason?.kind === "system" &&
-      epic.needsYouReason.cause === "blocker_cycle";
-    if (members.length > 0 && !epic.needsAttention) {
+  /** Flags `holder` (an epic, or a ticket with none) while `members` sit on a cycle; clears it after. */
+  private async settleCycleFlag(holder: Ticket, members: Ticket[]): Promise<void> {
+    if (members.length > 0 && !holder.needsAttention) {
       const keys = members.map((t) => t.key).join(", ");
       log("WARNING", "build waits: tickets block each other in a cycle", {
-        epic: epic.key,
+        ticket: holder.key,
         tickets: keys,
       });
+      const note =
+        holder.type === "epic"
+          ? `${keys} block each other in a cycle, so none of them can start.`
+          : `${keys} is on a Blocked by cycle, so it can't start.`;
       await this.flag(
-        epic,
-        `${keys} block each other in a cycle, so none of them can start. Remove one of them from another's Blocked by.`,
+        holder,
+        `${note} Remove one ticket of the cycle from another's Blocked by.`,
         "blocker_cycle",
       );
-    } else if (members.length === 0 && flagged) {
+    } else if (members.length === 0 && cycleFlagged(holder)) {
       await this.tracker.updateTicket(
-        epic.projectId,
-        epic.id,
+        holder.projectId,
+        holder.id,
         { fields: { needsAttention: false, needsYouReason: null } },
         "system",
       );

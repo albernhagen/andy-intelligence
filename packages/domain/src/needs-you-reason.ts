@@ -454,9 +454,10 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "helps",
     group: "failed",
   },
-  // AI-848: editing one ticket's Blocked by breaks the cycle; the next build pass clears the flag.
+  // AI-848: editing one ticket's Blocked by breaks the cycle; the next build pass that reads
+  // the flagged ticket (a cycle ticket, or one of its epic's, still in Ready) clears the flag.
   blocker_cycle: {
-    action: { kind: "fields", label: "Open the epic" },
+    action: { kind: "fields", label: "Open the ticket" },
     restart: "none",
     group: "decide",
   },

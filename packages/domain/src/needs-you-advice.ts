@@ -137,8 +137,8 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
       "Open the bot's PR from the note, then start the fix build here, or close the PR if the change isn't wanted.",
   },
   blocker_cycle: {
-    headline: "Tickets of this epic block each other in a cycle",
+    headline: "Tickets block each other in a Blocked by cycle",
     nextStep:
-      "Open one of the tickets the note names and remove the other from its Blocked by. The flag clears on the next build check.",
+      "Open one of the tickets the note names and remove the other from its Blocked by. The flag clears on the next build check while a ticket of the cycle (or of its epic) is still in Ready; otherwise clear it here.",
   },
 };

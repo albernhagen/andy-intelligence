@@ -936,6 +936,94 @@ describe("BuildDispatcher", () => {
       expect(await builds(a.id)).toHaveLength(1);
     });
 
+    it("GivenACycleOfTicketsWithNoEpic_WhenNext_ThenEachReadyOneIsFlaggedUntilItIsBroken", async () => {
+      const { dispatcher } = wire();
+      const a = await inReady("A");
+      const b = await inReady("B", { blockedBy: [a.key] });
+      await tracker.updateTicket(projectId, a.id, { fields: { blockedBy: [b.key] } }, "andy");
+
+      expect(await dispatcher.next(projectId)).toBeNull();
+
+      for (const t of [a, b]) {
+        const now = (await tracker.getTicket(projectId, t.id))!;
+        expect(now.needsAttention).toBe(true);
+        expect(now.needsYouReason).toMatchObject({ kind: "system", cause: "blocker_cycle" });
+      }
+
+      // Andy breaks the cycle: both flags clear, and A starts on the pass after.
+      await tracker.updateTicket(projectId, a.id, { fields: { blockedBy: [] } }, "andy");
+      await dispatcher.next(projectId);
+      expect((await tracker.getTicket(projectId, a.id))!.needsAttention).toBe(false);
+      expect((await tracker.getTicket(projectId, b.id))!.needsAttention).toBe(false);
+      await dispatcher.next(projectId);
+      expect(await builds(a.id)).toHaveLength(1);
+      expect(await builds(b.id)).toEqual([]);
+    });
+
+    it("GivenAnEpicFlaggedForAnotherCause_WhenACycleForms_ThenTheCycleFlagFollowsOnceThatClears", async () => {
+      const { dispatcher } = wire();
+      const e = await epic();
+      await tracker.updateTicket(
+        projectId,
+        e.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "system",
+              cause: "build_cap",
+              note: "Build ran 3 times.",
+              at: new Date().toISOString(),
+            },
+          },
+        },
+        "system",
+      );
+      const a = await inReady("A", { parentId: e.id });
+      const b = await inReady("B", { parentId: e.id, blockedBy: [a.key] });
+      await tracker.updateTicket(projectId, a.id, { fields: { blockedBy: [b.key] } }, "andy");
+
+      await dispatcher.next(projectId);
+      expect((await tracker.getTicket(projectId, e.id))!.needsYouReason).toMatchObject({
+        cause: "build_cap",
+      });
+      expect(waitReasons(a.key)).toEqual(["blocker_cycle"]);
+
+      // Andy settles the other flag: the next pass flags the cycle.
+      await tracker.updateTicket(
+        projectId,
+        e.id,
+        { fields: { needsAttention: false, needsYouReason: null } },
+        "andy",
+      );
+      await dispatcher.next(projectId);
+      expect((await tracker.getTicket(projectId, e.id))!.needsYouReason).toMatchObject({
+        cause: "blocker_cycle",
+      });
+      expect(await builds(a.id)).toEqual([]);
+    });
+
+    it("GivenNestedEpics_WhenNext_ThenTheLimitCountsEachTicketsDirectEpic", async () => {
+      await tracker.updateProject(projectId, { runsAtOnce: 4, epicRunsAtOnce: 1 });
+      const { dispatcher } = wire();
+      const top = await epic();
+      const child = await tracker.createTicket(
+        projectId,
+        { title: "Child epic", type: "epic", parentId: top.id },
+        "andy",
+      );
+      const a = await inReady("A", { parentId: top.id });
+      const b = await inReady("B", { parentId: child.id });
+      const c = await inReady("C", { parentId: child.id });
+
+      await dispatcher.next(projectId);
+
+      expect(await builds(a.id)).toHaveLength(1);
+      expect(await builds(b.id)).toHaveLength(1);
+      expect(await builds(c.id)).toEqual([]);
+      expect(waitReasons(c.key)).toEqual(["epic_cap"]);
+    });
+
     it("GivenTheCycleFlagWriteFails_WhenNext_ThenTheCycleWaitsAndAFreeTicketStillStarts", async () => {
       const { dispatcher } = wire();
       const e = await epic();
