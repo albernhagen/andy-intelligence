@@ -77,9 +77,7 @@ export function ReviewsPage() {
   const { projectId }: { projectId?: string } = useParams({ strict: false });
   return (
     <section>
-      <PageHeader title="Insights">
-        <ViewTabs under="insights" />
-      </PageHeader>
+      <PageHeader title="Insights" tabs={<ViewTabs under="insights" />} />
       {projectId ? <ProjectReviews projectId={projectId} /> : <AllReviews />}
     </section>
   );
