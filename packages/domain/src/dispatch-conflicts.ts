@@ -118,6 +118,23 @@ export function knownTouches(list: readonly string[]): boolean {
 }
 
 /**
+ * AI-854: the changed paths that no entry of `touches` covers (a literal covers itself and
+ * everything under it), in the given order. Null when the list is unknown (empty or prose), so
+ * there is nothing to compare. Case is ignored, as in `overlaps`.
+ */
+export function pathsOutsideTouches(
+  touches: readonly string[],
+  paths: readonly string[],
+): string[] | null {
+  const globs = safeList(touches);
+  if (!globs) return null;
+  return paths.filter((path) => {
+    const p = normalize(path);
+    return !globs.some((g) => globMatches(g, p) || (!g.includes("*") && p.startsWith(`${g}/`)));
+  });
+}
+
+/**
  * Whether two `touches` lists can edit the same file: any glob of one matches or contains any
  * glob of the other. An unknown list (empty, or outside the safe subset) overlaps everything.
  */

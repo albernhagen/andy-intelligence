@@ -972,6 +972,10 @@ export const Run = z.object({
   outsideDocs: z.array(z.string().max(300)).max(50).default([]),
   /** When the gate flagged the ticket for a protected path or missing output; flags once. */
   gateFlaggedAt: Timestamp.nullable().default(null),
+  /** AI-854: the last touches check of the PR's changed files; null before the first one. */
+  touchesCheck: z.enum(["ok", "outside", "unavailable"]).nullable().default(null),
+  /** Changed paths outside the run's touches, capped. Never holds the merge. */
+  touchesOutside: z.array(z.string().max(300)).max(50).default([]),
   /** The head commit of the last merge attempt, set before the call: one attempt per head. */
   mergeAttemptedSha: z.string().max(64).nullable().default(null),
   /** Why the merge call failed. */

@@ -584,6 +584,8 @@ export const RunPatch = Run.pick({
   protectedFiles: true,
   outsideDocs: true,
   gateFlaggedAt: true,
+  touchesCheck: true,
+  touchesOutside: true,
   mergeAttemptedSha: true,
   mergeError: true,
   mergeMode: true,
