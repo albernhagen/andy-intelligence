@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // Test coverage report (AI-407). Runs after the coverage floors are checked (vitest `--coverage`):
 // writes a per-package table and, on a pull request, the coverage of the PR's changed lines to the
-// job summary. Changed-line coverage is a warning only, never a failure; the floors in each repo's
-// vitest config are the gate. No dependencies: managed repos run it from the pinned action.
+// job summary. Changed-line coverage under 80% fails the `check` job (AI-823) and lists the lines
+// no test runs; a PR with no measured changed code lines passes. The floors in each repo's vitest
+// config gate whole packages. Files another suite tests (`coverage-gate.json` `otherSuites`, such
+// as the Firestore emulator suite for `packages/store`) are listed apart and left out of the share.
+// Andy's `ratchet-accepted` label turns the failure into a warning. No dependencies: managed repos
+// run it from the pinned action.
 //
 // CLI: coverage-report.mjs <coverage dir> [<diff file>]. Reads coverage-summary.json and
 // coverage-final.json (vitest reporters json-summary and json) from the dir, and, when given, a
@@ -10,11 +14,21 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { globToRegExp } from "./context-budget.mjs";
+import { ACCEPT_LABEL, COVERAGE_GATE_FILE, prLabels } from "./ratchet.mjs";
 
 const METRICS = ["lines", "statements", "functions", "branches"];
 const WORKSPACE_DIRS = new Set(["apps", "packages", "libs", "services"]);
-/** Below this, changed-line coverage gets a warning annotation. */
-export const CHANGED_LINES_WARN = 80;
+/** Below this, changed-line coverage fails the check. */
+export const CHANGED_LINES_MIN = 80;
+
+/** `otherSuites` from the repo's coverage-gate.json: `{ pattern, suite }`; none without one. */
+export function loadOtherSuites(root) {
+  const file = `${root}/${COVERAGE_GATE_FILE}`;
+  if (!existsSync(file)) return [];
+  const { otherSuites = [] } = JSON.parse(readFileSync(file, "utf8"));
+  return otherSuites.filter((s) => typeof s?.pattern === "string");
+}
 
 /** The package a repo-relative file belongs to: `apps/api`, `packages/domain`, or its top dir. */
 export function groupOf(file) {
@@ -82,11 +96,14 @@ export function lineHits(record) {
 
 /**
  * Coverage of the changed lines that hold code, across files the coverage report measured.
- * Files it doesn't measure (docs, tests, config) don't count.
+ * Files it doesn't measure (docs, tests, config) don't count. Files matching an `otherSuites`
+ * pattern go in `elsewhere` (with the suite that tests them) and don't count either.
  */
-export function changedLineCoverage(final, diff, root) {
+export function changedLineCoverage(final, diff, root, otherSuites = []) {
   const changed = changedLines(diff);
+  const suites = otherSuites.map((s) => ({ ...s, re: globToRegExp(s.pattern) }));
   const files = [];
+  const elsewhere = [];
   let covered = 0;
   let total = 0;
   for (const [abs, record] of Object.entries(final)) {
@@ -94,19 +111,21 @@ export function changedLineCoverage(final, diff, root) {
     const lines = changed.get(file);
     if (!lines) continue;
     const hits = lineHits(record);
-    const missed = [];
-    let fileTotal = 0;
-    for (const n of [...lines].sort((a, b) => a - b)) {
-      if (!hits.has(n)) continue;
-      fileTotal++;
-      if (hits.get(n) > 0) covered++;
-      else missed.push(n);
+    const code = [...lines].filter((n) => hits.has(n)).sort((a, b) => a - b);
+    if (code.length === 0) continue;
+    const suite = suites.find((s) => s.re.test(file));
+    if (suite) {
+      elsewhere.push({ file, total: code.length, suite: suite.suite ?? suite.pattern });
+      continue;
     }
-    total += fileTotal;
-    if (fileTotal > 0) files.push({ file, total: fileTotal, missed });
+    const missed = code.filter((n) => !(hits.get(n) > 0));
+    covered += code.length - missed.length;
+    total += code.length;
+    files.push({ file, total: code.length, missed });
   }
   files.sort((a, b) => a.file.localeCompare(b.file));
-  return { covered, total, percent: total === 0 ? null : pct(covered, total), files };
+  elsewhere.sort((a, b) => a.file.localeCompare(b.file));
+  return { covered, total, percent: total === 0 ? null : pct(covered, total), files, elsewhere };
 }
 
 /** Collapses sorted line numbers into ranges: [3,4,5,9] → "3-5, 9". */
@@ -130,7 +149,7 @@ export function coverageNotice(changed) {
   return `::notice title=Changed-line coverage::${fmt(changed.percent)} (${changed.covered} of ${changed.total} changed code lines run in tests)`;
 }
 
-/** The job-summary markdown, plus the warning annotation (or null). */
+/** The job-summary markdown, plus the gate's failure message (or null). */
 export function render(rows, changed) {
   const out = ["## Test coverage", ""];
   out.push("| Package | Lines | Statements | Functions | Branches |");
@@ -138,27 +157,54 @@ export function render(rows, changed) {
   for (const row of rows)
     out.push(`| ${row.name} | ${METRICS.map((m) => fmt(row[m])).join(" | ")} |`);
   out.push("", "Floors (the gate) are in the repo's vitest config: `coverage.thresholds`.");
-  let warning = null;
-  if (changed) {
-    out.push("", "### Changed lines");
-    if (changed.percent === null) {
-      out.push("", "No measured code lines changed.");
-    } else {
-      out.push(
-        "",
-        `${changed.covered} of ${changed.total} changed code lines run in tests: **${fmt(changed.percent)}**.`,
-      );
-      const missing = changed.files.filter((f) => f.missed.length > 0);
-      if (missing.length > 0) {
-        out.push("", "| File | Lines not run |", "| --- | --- |");
-        for (const f of missing) out.push(`| \`${f.file}\` | ${ranges(f.missed)} |`);
-      }
-      if (changed.percent < CHANGED_LINES_WARN) {
-        warning = `Changed-line coverage is ${fmt(changed.percent)} (under ${CHANGED_LINES_WARN}%): see the job summary for the lines no test runs`;
-      }
+  if (!changed) return { markdown: `${out.join("\n")}\n`, failure: null };
+  out.push("", "### Changed lines", "");
+  let failure = null;
+  if (changed.percent === null) {
+    out.push("No measured code lines changed.");
+  } else {
+    out.push(
+      `${changed.covered} of ${changed.total} changed code lines run in tests: **${fmt(changed.percent)}** (the gate: ${CHANGED_LINES_MIN}%).`,
+    );
+    const missing = changed.files.filter((f) => f.missed.length > 0);
+    if (missing.length > 0) {
+      out.push("", "| File | Lines not run |", "| --- | --- |");
+      for (const f of missing) out.push(`| \`${f.file}\` | ${ranges(f.missed)} |`);
+    }
+    if (changed.percent < CHANGED_LINES_MIN) {
+      failure = `Changed-line coverage is ${fmt(changed.percent)} (under ${CHANGED_LINES_MIN}%): add tests that run the lines listed`;
     }
   }
-  return { markdown: `${out.join("\n")}\n`, warning };
+  const elsewhere = changed.elsewhere ?? [];
+  if (elsewhere.length > 0) {
+    out.push(
+      "",
+      "Not measured here, so left out of the share above: another suite tests these files (`coverage-gate.json`).",
+      "",
+      "| File | Changed code lines | Tested by |",
+      "| --- | --: | --- |",
+    );
+    for (const f of elsewhere) out.push(`| \`${f.file}\` | ${f.total} | ${f.suite} |`);
+  }
+  return { markdown: `${out.join("\n")}\n`, failure };
+}
+
+/**
+ * What the step prints for the gate, and whether it fails: an error and each file's lines no
+ * test runs, or, with Andy's `ratchet-accepted` label, the same as a warning.
+ */
+export function gateOutput(changed, failure, labels) {
+  if (!failure) return { lines: [], failed: false };
+  const missing = changed.files
+    .filter((f) => f.missed.length > 0)
+    .map((f) => `  ${f.file}: ${ranges(f.missed)}`);
+  if (labels.includes(ACCEPT_LABEL)) {
+    return {
+      lines: [`::warning::${failure} (accepted: ${ACCEPT_LABEL} label)`, ...missing],
+      failed: false,
+    };
+  }
+  return { lines: [`::error title=Changed-line coverage::${failure}`, ...missing], failed: true };
 }
 
 function pct(covered, total) {
@@ -191,12 +237,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       JSON.parse(readFileSync(finalFile, "utf8")),
       readFileSync(diffFile, "utf8"),
       root,
+      loadOtherSuites(root),
     );
   }
-  const { markdown, warning } = render(rows, changed);
+  const { markdown, failure } = render(rows, changed);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown);
   else process.stdout.write(markdown);
   const notice = coverageNotice(changed);
   if (notice) process.stdout.write(`${notice}\n`);
-  if (warning) process.stdout.write(`::warning::${warning}\n`);
+  const gate = gateOutput(changed, failure, prLabels(process.env));
+  for (const line of gate.lines) process.stdout.write(`${line}\n`);
+  if (gate.failed) process.exit(1);
 }

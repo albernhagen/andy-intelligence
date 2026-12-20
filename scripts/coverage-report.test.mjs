@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import {
   coverageNotice,
   changedLineCoverage,
   changedLines,
+  gateOutput,
   groupOf,
   lineHits,
   ranges,
@@ -110,6 +111,15 @@ describe("changedLineCoverage", () => {
   it("GivenNoMeasuredLinesChanged_WhenMeasured_ThenPercentNull", () => {
     expect(changedLineCoverage({}, diff, "/r").percent).toBeNull();
   });
+
+  // AI-823: files another suite tests are listed apart, not counted.
+  it("GivenAFileAnotherSuiteTests_WhenMeasured_ThenListedApartAndNotCounted", () => {
+    const result = changedLineCoverage({ "/r/src/a.ts": record({ 2: 0, 3: 0 }) }, diff, "/r", [
+      { pattern: "src/**", suite: "emulator" },
+    ]);
+    expect(result.percent).toBeNull();
+    expect(result.elsewhere).toEqual([{ file: "src/a.ts", total: 2, suite: "emulator" }]);
+  });
 });
 
 describe("ranges", () => {
@@ -121,35 +131,68 @@ describe("ranges", () => {
 describe("render", () => {
   const rows = [{ name: "src", lines: 90, statements: 90, functions: 90, branches: 80 }];
 
-  it("GivenNoPr_WhenRendered_ThenTableOnlyAndNoWarning", () => {
-    const { markdown, warning } = render(rows, null);
+  const low = {
+    covered: 1,
+    total: 3,
+    percent: 33.3,
+    files: [{ file: "src/a.ts", total: 3, missed: [3, 4] }],
+    elsewhere: [],
+  };
+
+  it("GivenNoPr_WhenRendered_ThenTableOnlyAndNoFailure", () => {
+    const { markdown, failure } = render(rows, null);
     expect(markdown).toContain("| src | 90.0% | 90.0% | 90.0% | 80.0% |");
     expect(markdown).not.toContain("Changed lines");
-    expect(warning).toBeNull();
+    expect(failure).toBeNull();
   });
 
-  it("GivenLowChangedLineCoverage_WhenRendered_ThenListsMissedLinesAndWarns", () => {
-    const changed = {
-      covered: 1,
-      total: 3,
-      percent: 33.3,
-      files: [{ file: "src/a.ts", total: 3, missed: [3, 4] }],
-    };
-    const { markdown, warning } = render(rows, changed);
+  it("GivenLowChangedLineCoverage_WhenRendered_ThenListsMissedLinesAndFails", () => {
+    const { markdown, failure } = render(rows, low);
     expect(markdown).toContain("| `src/a.ts` | 3-4 |");
-    expect(warning).toContain("33.3%");
+    expect(failure).toContain("33.3%");
   });
 
-  it("GivenHighChangedLineCoverage_WhenRendered_ThenNoWarning", () => {
+  it("GivenHighOrNoMeasuredChange_WhenRendered_ThenNoFailure", () => {
     const changed = { covered: 9, total: 10, percent: 90, files: [] };
-    expect(render(rows, changed).warning).toBeNull();
+    expect(render(rows, changed).failure).toBeNull();
+    const none = { covered: 0, total: 0, percent: null, files: [] };
+    expect(render(rows, none).failure).toBeNull();
+  });
+
+  it("GivenFilesAnotherSuiteTests_WhenRendered_ThenNamesTheSuite", () => {
+    const changed = { ...low, elsewhere: [{ file: "s/x.ts", total: 4, suite: "emulator" }] };
+    expect(render(rows, changed).markdown).toContain("| `s/x.ts` | 4 | emulator |");
+  });
+});
+
+describe("gateOutput", () => {
+  const changed = { files: [{ file: "src/a.ts", total: 3, missed: [3, 4] }] };
+
+  it("GivenAFailure_WhenPrinted_ThenErrorAndTheUncoveredLines", () => {
+    expect(gateOutput(changed, "Changed-line coverage is 33.3%", [])).toEqual({
+      lines: [
+        "::error title=Changed-line coverage::Changed-line coverage is 33.3%",
+        "  src/a.ts: 3-4",
+      ],
+      failed: true,
+    });
+  });
+
+  it("GivenTheAcceptLabel_WhenPrinted_ThenWarnsAndPasses", () => {
+    const out = gateOutput(changed, "low", ["ratchet-accepted"]);
+    expect(out.failed).toBe(false);
+    expect(out.lines[0]).toBe("::warning::low (accepted: ratchet-accepted label)");
+  });
+
+  it("GivenNoFailure_WhenPrinted_ThenNothing", () => {
+    expect(gateOutput(changed, null, [])).toEqual({ lines: [], failed: false });
   });
 });
 
 describe("CLI", () => {
   const script = join(import.meta.dirname, "coverage-report.mjs");
 
-  it("GivenACoverageDirAndDiff_WhenRun_ThenAppendsSummaryAndWarns", () => {
+  it("GivenACoverageDirAndDiff_WhenRun_ThenAppendsSummaryAndFailsOnTheGate", () => {
     // Real path: on macOS tmpdir() is /var/…, but process.cwd() there reports /private/var/….
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "coverage-report-")));
     writeFileSync(
@@ -162,13 +205,18 @@ describe("CLI", () => {
     );
     writeFileSync(join(dir, "pr.diff"), diff);
     const summary = join(dir, "summary.md");
-    const out = execFileSync("node", [script, dir, join(dir, "pr.diff")], {
+    const env = { ...process.env, GITHUB_STEP_SUMMARY: summary };
+    delete env.GITHUB_EVENT_PATH;
+    const result = spawnSync("node", [script, dir, join(dir, "pr.diff")], {
       cwd: dir,
-      env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+      env,
       encoding: "utf8",
     });
+    const out = result.stdout;
+    expect(result.status).toBe(1);
     expect(readFileSync(summary, "utf8")).toContain("| src | 50.0%");
-    expect(out).toContain("::warning::Changed-line coverage is 0.0%");
+    expect(out).toContain("::error title=Changed-line coverage::Changed-line coverage is 0.0%");
+    expect(out).toContain("  src/a.ts: 2-3");
     expect(out).toContain(
       "::notice title=Changed-line coverage::0.0% (0 of 2 changed code lines run in tests)",
     );
