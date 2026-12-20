@@ -20,6 +20,7 @@ import {
   DependencyAlerts,
   SystemReviewAlert,
   CriticalBlocker,
+  SectionProposalRow,
 } from "@andy/contracts";
 import {
   matchesTicketFilter,
@@ -32,6 +33,8 @@ import {
   type DependencyAlertsReader,
   type SystemReviewAlertsReader,
   NO_DEPENDENCY_ALERTS,
+  MAX_UP_NEXT_BATCH,
+  sectionProposalRow,
 } from "@andy/domain";
 import type { WorkTracker } from "@andy/contracts";
 import { actorOf, signedIn, type AuthEnv } from "./auth";
@@ -104,6 +107,20 @@ const UpNext = z.object({
     .nullable()
     .default(null),
 });
+/** AI-999: several Ideas to Up next at once, in this order. */
+const UpNextMany = z.object({
+  ticketIds: z.array(z.uuid()).min(1).max(MAX_UP_NEXT_BATCH),
+});
+const UpNextManyResult = z.object({
+  moved: z.array(Ticket),
+  skipped: z.array(
+    z.object({
+      ticketId: z.string(),
+      key: z.string().nullable(),
+      reason: z.enum(["not_found", "not_in_backlog", "already_up_next", "changed"]),
+    }),
+  ),
+});
 const AssumptionParams = TicketParams.extend({
   assumptionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
 });
@@ -123,6 +140,8 @@ const NeedsYou = z.object({
   systemReviewAlerts: z.array(SystemReviewAlert).default([]),
   /** AI-901: halting blockers with no row of their own, pinned first ("Blocking all work"). */
   criticalBlockers: z.array(CriticalBlocker).default([]),
+  /** AI-778: one row per project with weekly-review section proposals waiting. */
+  sectionProposals: z.array(SectionProposalRow).default([]),
 });
 const BoolQuery = z
   .enum(["true", "false"])
@@ -230,6 +249,16 @@ const routes = {
     request: { params: TicketParams, ...body(UpNext) },
     responses: { 200: ok(Ticket, "Moved between Ideas and Up next, or reordered"), ...errors },
   }),
+  setUpNextMany: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/up-next",
+    request: { params: ProjectParams, ...body(UpNextMany) },
+    responses: {
+      200: ok(UpNextManyResult, "Moved what could move to Up next; the rest, with why"),
+      ...errors,
+    },
+  }),
   promoteAssumption: createRoute({
     ...secured,
     method: "post",
@@ -253,6 +282,16 @@ const routes = {
     path: "/api/projects/{projectId}/tickets/{ticketId}/cancel",
     request: { params: TicketParams, ...body(CancelTicket) },
     responses: { 200: ok(Ticket, "Cancelled; runs in flight stopped first"), ...errors },
+  }),
+  recomputeEpicStage: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/tickets/{ticketId}/recompute-stage",
+    request: { params: TicketParams },
+    responses: {
+      200: ok(Ticket, "The epic's stage recomputed from its tickets; its epic_sync flag cleared"),
+      ...errors,
+    },
   }),
   archiveTicket: createRoute({
     ...secured,
@@ -433,6 +472,15 @@ export function registerTicketRoutes(
     );
   });
 
+  app.openapi(routes.setUpNextMany, async (c) => {
+    const { projectId } = c.req.valid("param");
+    const { ticketIds } = c.req.valid("json");
+    return c.json(
+      await service.setUpNextMany(projectId, ticketIds, actorOf(c.get("identity"))),
+      200,
+    );
+  });
+
   app.openapi(routes.promoteAssumption, async (c) => {
     const { projectId, ticketId, assumptionId } = c.req.valid("param");
     return c.json(
@@ -459,6 +507,15 @@ export function registerTicketRoutes(
     const { reason } = c.req.valid("json");
     return c.json(
       await service.cancel(projectId, ticketId, actorOf(c.get("identity")), reason),
+      200,
+    );
+  });
+
+  // AI-865: an `epic_sync` flag's button.
+  app.openapi(routes.recomputeEpicStage, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    return c.json(
+      await service.recomputeEpicStage(projectId, ticketId, actorOf(c.get("identity"))),
       200,
     );
   });
@@ -524,17 +581,31 @@ export function registerTicketRoutes(
   app.openapi(routes.needsYou, async (c) => {
     const actor = actorOf(c.get("identity"));
     const load = async () => {
-      const [inbox, waitingMerges, dependencyAlerts, systemReviewAlerts] = await Promise.all([
-        service.needsYou(),
-        waiting ? waiting.read() : { merges: [], truncated: false },
-        alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
-        reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
-      ]);
+      const [inbox, waitingMerges, dependencyAlerts, systemReviewAlerts, projectList] =
+        await Promise.all([
+          service.needsYou(),
+          waiting ? waiting.read() : { merges: [], truncated: false },
+          alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
+          reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
+          tracker.listProjects(),
+        ]);
+      // AI-778: projects the viewer can read; the row holds section ids only, never proposal text.
+      const readable = await Promise.all(projectList.map((p) => blockersCanRead(actor, p.id)));
+      const sectionProposals = projectList
+        .filter((_, i) => readable[i])
+        .flatMap((p) => sectionProposalRow(p) ?? []);
       // AI-901: after the merges, so a held repo whose fix PR waits is that PR's row.
       const criticalBlockers = blockers
         ? await blockers.read((p) => blockersCanRead(actor, p), waitingMerges.merges)
         : [];
-      return { ...inbox, waitingMerges, dependencyAlerts, systemReviewAlerts, criticalBlockers };
+      return {
+        ...inbox,
+        waitingMerges,
+        dependencyAlerts,
+        systemReviewAlerts,
+        criticalBlockers,
+        sectionProposals,
+      };
     };
     // AI-707: the inbox polls this every 5 s. Kept per caller for one value of the all-projects
     // counter, so an unchanged poll reads that counter only. A minute at most: merge queues,

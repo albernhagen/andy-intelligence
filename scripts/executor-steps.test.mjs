@@ -5,7 +5,7 @@ import { ROOT, runContext, stepScript } from "./executor-workflow-testlib.mjs";
 
 /**
  * AI-134: the executor's step list. The context step of `.github/workflows/claude-executor.yml`
- * is run as written: build, sync and fix edit; every other step (plan-project, ideate and any new
+ * is run as written: build, sync and fix edit; every other step (plan-project, plan-epic and any new
  * one) runs read-only by default (ADR-0224). A name that fails the shape check is refused.
  */
 
@@ -27,7 +27,6 @@ describe("executor context step: step list (AI-134)", () => {
       "refine",
       "review",
       "plan-project",
-      "ideate",
       "plan-epic",
       "architecture-review",
       "design-review",
@@ -90,7 +89,6 @@ describe("executor context step: step list (AI-134)", () => {
         "refine",
         "review",
         "plan-project",
-        "ideate",
         "plan-epic",
         "architecture-review",
         "design-review",
@@ -255,7 +253,7 @@ describe("executor context step: draft-brief (AI-412, ADR-0167)", () => {
       context("draft-brief", { fetchHosts: ["db.internal"] }),
       context("draft-brief", { fetchHosts: ["a.example.com/x"] }),
       context("draft-brief", { fetchHosts: many }),
-      context("ideate", { fetchHosts: ["docs.example.com"] }),
+      context("plan-project", { fetchHosts: ["docs.example.com"] }),
     ]) {
       const r = runContext(c);
       expect(r.status, JSON.stringify(c.fetchHosts)).not.toBe(0);

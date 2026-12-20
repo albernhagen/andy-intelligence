@@ -3,11 +3,17 @@ import { Link } from "@tanstack/react-router";
 import { projectOfKey } from "@andy/domain";
 import { useProjects } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { TicketPreview } from "@/components/TicketPreview";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /**
  * Ticket keys are links (AI-475): wherever the UI shows a key like `AI-423`, it opens that ticket.
- * Every ticket-key link goes through `TicketKey`, so they look and behave the same.
+ * Every ticket-key link goes through `TicketKey`, so they look and behave the same, and each shows
+ * a preview card on hover or focus (AI-956) so a cut-off title can be read without a click.
  */
+
+/** Hover this long before the preview opens, so moving the pointer across a list opens nothing. */
+const PREVIEW_DELAY_MS = 400;
 
 /** A ticket key: a project key (a capital, then up to 9 capitals or digits), a dash, a number. */
 export const TICKET_KEY_PATTERN = /\b([A-Z][A-Z0-9]{0,9})-(\d+)\b/g;
@@ -41,10 +47,11 @@ export function TicketKey({
   /** The detail's open target for the inbox's `o` / Enter keys (`data-nav-open`). */
   navOpen?: boolean;
 }) {
-  return (
+  const project = projectId ?? projectOfKey(ticketKey) ?? "";
+  const link = (
     <Link
       to="/p/$projectId/t/$ticketRef"
-      params={{ projectId: projectId ?? projectOfKey(ticketKey) ?? "", ticketRef: ticketKey }}
+      params={{ projectId: project, ticketRef: ticketKey }}
       onClick={(e) => e.stopPropagation()}
       data-ticket-key={ticketKey}
       data-nav-open={navOpen || undefined}
@@ -60,6 +67,15 @@ export function TicketKey({
         ticketKey
       )}
     </Link>
+  );
+  return (
+    <Tooltip delayDuration={PREVIEW_DELAY_MS}>
+      <TooltipTrigger asChild>{link}</TooltipTrigger>
+      {/* Not interactive: the link itself opens the ticket, and the card never covers a click. */}
+      <TooltipContent className="pointer-events-none w-80 max-w-[calc(100vw-2rem)] px-3 py-2">
+        <TicketPreview ticketKey={ticketKey} projectId={project} title={title} />
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

@@ -16,9 +16,7 @@ import {
   MAX_ROADMAP_PROJECTS,
   RoadmapReader,
   buildRoadmap,
-  milestoneNextStep,
   roadmapState,
-  type RoadmapChat,
   type RoadmapWorkflowFacts,
 } from "./roadmap";
 import { subjectWorkflow } from "./workflow-ticket";
@@ -413,154 +411,6 @@ describe("roadmap milestone case and effort (ADR-0149, AI-365)", () => {
   });
 });
 
-describe("a milestone's next step (AI-453)", () => {
-  const AT = "2026-12-01T00:00:00.000Z";
-  const ms = (id: string, status: Milestone["status"] = "approved"): Milestone => ({
-    id,
-    projectId: "ai",
-    name: id.toUpperCase(),
-    outcome: `${id} works`,
-    order: Number(id.slice(1)),
-    status,
-    createdAt: AT,
-    updatedAt: AT,
-  });
-  const interview = (milestoneId: string, epics: number, accepting = false) => ({
-    milestoneId,
-    chat: { messages: [], spentMicroUsd: 0, startedAt: AT, updatedAt: AT, rev: "r" },
-    draft: {
-      runId: "run-1",
-      draftedAt: AT,
-      answers: [],
-      settled: [],
-      proposal: {
-        summary: "s",
-        spec: "## Goal",
-        questions: [],
-        epics: Array.from({ length: epics }, () => ({
-          title: "E",
-          outcome: "O",
-          body: "B",
-          acceptanceCriteria: ["c"],
-          stories: [],
-        })),
-      },
-    },
-    accept: accepting ? { by: "user:andy", startedAt: AT, leaseUntil: null, ticketIds: [] } : null,
-  });
-  const ON: RoadmapChat = { on: true };
-  const steps = (
-    project: Parameters<typeof buildRoadmap>[0],
-    chat: RoadmapChat,
-    tickets = [epic(1, { milestoneId: "m3" })],
-  ) =>
-    buildRoadmap(
-      project,
-      tickets,
-      [ms("m1"), ms("m2", "not_reviewed"), ms("m3")],
-      chat,
-    ).milestones.map((m) => m.nextStep);
-
-  it("GivenAnApprovedMilestoneWithNoEpics_ThenStartItsInterview_AndOthersHaveNoStep", () => {
-    expect(steps(PROJECT, ON)).toEqual([
-      { kind: "start_interview" },
-      null,
-      { kind: "refine_interview" },
-    ]);
-  });
-
-  it("GivenAMilestoneWithEpics_ThenItsInterviewCanRefineIt_OnlyWithChatOnAndNoInterview", () => {
-    expect(steps(PROJECT, ON)[2]).toEqual({ kind: "refine_interview" });
-    expect(steps(PROJECT, { on: false, reason: "off" })[2]).toBeNull();
-    expect(steps(PROJECT, null)[2]).toBeNull();
-    expect(steps({ ...PROJECT, milestoneInterview: interview("m1", 0) }, ON)[2]).toBeNull();
-  });
-
-  it("GivenChatOff_ThenTheStepSaysWhy_AndUnknownChatGivesNone", () => {
-    const off: RoadmapChat = { on: false, reason: "the Claude API provider is off" };
-    expect(steps(PROJECT, off)[0]).toEqual({
-      kind: "chat_off",
-      reason: "the Claude API provider is off",
-    });
-    expect(steps(PROJECT, null)).toEqual([null, null, null]);
-  });
-
-  it("GivenItsInterviewUnderWay_ThenReopenIt_SayingWhetherAProposalWaitsOrAnAcceptStopped", () => {
-    const at = (i: ReturnType<typeof interview>) =>
-      steps({ ...PROJECT, milestoneInterview: i }, null)[0];
-    expect(at(interview("m1", 0))).toEqual({
-      kind: "continue_interview",
-      proposal: false,
-      accepting: false,
-    });
-    expect(at(interview("m1", 2))).toMatchObject({ proposal: true, accepting: false });
-    expect(at(interview("m1", 2, true))).toMatchObject({ proposal: true, accepting: true });
-    // A milestone with epics still reopens its own interview.
-    expect(steps({ ...PROJECT, milestoneInterview: interview("m3", 1) }, ON)[2]).toMatchObject({
-      kind: "continue_interview",
-    });
-  });
-
-  it("GivenAnotherMilestonesInterview_ThenThisOneWaitsForIt_ByName", () => {
-    const project = { ...PROJECT, milestoneInterview: interview("m3", 0) };
-    expect(steps(project, ON)[0]).toEqual({
-      kind: "interview_busy",
-      milestoneId: "m3",
-      name: "M3",
-    });
-    expect(
-      milestoneNextStep(
-        { id: "m1", status: "approved", done: false, epicKeys: [] },
-        interview("gone", 0),
-        new Map(),
-        ON,
-      ),
-    ).toMatchObject({ name: "another milestone" });
-  });
-
-  it("GivenADoneOrParkedMilestone_ThenNoStep", () => {
-    const row = { id: "m1", epicKeys: [] };
-    expect(milestoneNextStep({ ...row, status: "approved", done: true }, null, new Map(), ON)).toBe(
-      null,
-    );
-    expect(milestoneNextStep({ ...row, status: "parked", done: false }, null, new Map(), ON)).toBe(
-      null,
-    );
-  });
-
-  it("GivenTheReader_ThenChatIsAskedOnlyWhenARowNeedsIt_AndAFailedReadCostsOnlyTheStep", async () => {
-    const tracker = new InMemoryWorkTracker();
-    await tracker.createProject({ name: "AI", key: "AI" });
-    const asked: string[] = [];
-    let fail = false;
-    let tickets = [epic(1, { milestoneId: "m1" })];
-    const reader = new RoadmapReader(
-      tracker,
-      { tickets: async () => tickets },
-      { list: async () => [ms("m1")] },
-      async (id) => {
-        asked.push(id);
-        if (fail) throw new Error("routing down");
-        return ON;
-      },
-    );
-    expect((await reader.project("ai")).milestones[0]!.nextStep).toEqual({
-      kind: "refine_interview",
-    });
-    expect(asked).toEqual(["ai"]);
-    asked.length = 0;
-    tickets = [];
-    expect((await reader.project("ai")).milestones[0]!.nextStep).toEqual({
-      kind: "start_interview",
-    });
-    const all = await reader.all(async () => true);
-    expect(all.projects[0]!.milestones[0]!.nextStep).toEqual({ kind: "start_interview" });
-    expect(asked).toEqual(["ai", "ai"]);
-    fail = true;
-    expect((await reader.project("ai")).milestones[0]!.nextStep).toBeNull();
-  });
-});
-
 describe("roadmap workflow strips (AI-536)", () => {
   const ms = (id: string, status: Milestone["status"] = "approved"): Milestone => ({
     id,
@@ -599,7 +449,6 @@ describe("roadmap workflow strips (AI-536)", () => {
       PROJECT,
       tickets,
       [ms("m1"), ms("m2", "not_reviewed")],
-      { on: true },
       undefined,
       { active: [draftRun], breakdowns: [waiting], openQuestionIds: new Set(["q1", "q2"]) },
       NOW,
@@ -624,7 +473,6 @@ describe("roadmap workflow strips (AI-536)", () => {
       PROJECT,
       [epic(1, { milestoneId: "m1" })],
       [ms("m1")],
-      { on: true },
       undefined,
       { active: [], breakdowns: many, openQuestionIds: new Set() },
       NOW,
@@ -637,9 +485,9 @@ describe("roadmap workflow strips (AI-536)", () => {
     const build = (milestonesInOrder: boolean) =>
       buildRoadmap(
         { ...PROJECT, autoPlan: true, autoPlanState: null, milestonesInOrder },
-        [],
+        // Each has an epic with no tickets: auto-plan drafts its breakdown on a current one.
+        [epic(1, { milestoneId: "m1" }), epic(2, { milestoneId: "m2" })],
         [ms("m1"), ms("m2")],
-        { on: true },
         undefined,
         facts,
         NOW,
@@ -663,7 +511,6 @@ describe("roadmap workflow strips (AI-536)", () => {
       tracker,
       { tickets: async () => [] },
       { list: async () => list },
-      null,
       null,
       {
         runs: {
@@ -790,7 +637,7 @@ describe("roadmap estimates (AI-457)", () => {
   ];
 
   it("GivenASizeRange_WhenBuilt_ThenEachEpicAndMilestoneSaysWhatIsLeft_AndTheRangesComeBack", () => {
-    const roadmap = buildRoadmap(PROJECT, tickets, [ms], null, model);
+    const roadmap = buildRoadmap(PROJECT, tickets, [ms], model);
 
     expect(roadmap.estimates).toEqual(model);
     expect(roadmap.epics[0]!.estimate).toEqual({
@@ -843,7 +690,7 @@ describe("roadmap Plan tree: epic tickets and strips (AI-620)", () => {
       epic(5, { parentId: "ai-t1" }),
       under(5, 50, { stage: "done" }),
     ];
-    const roadmap = buildRoadmap(PROJECT, tickets, [m1], null, undefined, facts(), NOW);
+    const roadmap = buildRoadmap(PROJECT, tickets, [m1], undefined, facts(), NOW);
     const e = roadmap.epics[0]!;
     expect(e.tickets).toEqual([
       {
@@ -876,7 +723,6 @@ describe("roadmap Plan tree: epic tickets and strips (AI-620)", () => {
       PROJECT,
       tickets,
       [m1],
-      null,
       undefined,
       facts({ breakdowns: [breakdown], openQuestionIds: new Set(["q1"]) }),
       NOW,
@@ -914,7 +760,7 @@ describe("roadmap Plan tree: epic tickets and strips (AI-620)", () => {
   it("GivenASentBackBreakdown_WhenBuilt_ThenTheRoadmapReadsNoDraft_WhereStatusSaysSentBack", () => {
     // The roadmap reads only waiting breakdowns (`listWaiting`), so a rejected one is unknown to it.
     const tickets = [epic(1, { milestoneId: "m1" })];
-    const roadmap = buildRoadmap(PROJECT, tickets, [m1], null, undefined, facts(), NOW);
+    const roadmap = buildRoadmap(PROJECT, tickets, [m1], undefined, facts(), NOW);
     expect(roadmap.epics[0]!.workflow).toMatchObject({
       current: "draft",
       headline: "No tickets yet: nothing drafts.",
@@ -942,7 +788,7 @@ describe("roadmap Plan tree: epic tickets and strips (AI-620)", () => {
   });
 
   it("GivenNoFacts_WhenBuilt_ThenEpicStripsAreNull_ButTicketStepsStillShow", () => {
-    const roadmap = buildRoadmap(PROJECT, [epic(1), under(1, 2)], [], null, undefined, null, NOW);
+    const roadmap = buildRoadmap(PROJECT, [epic(1), under(1, 2)], [], undefined, null, NOW);
     expect(roadmap.epics[0]!.workflow).toBeNull();
     expect(roadmap.epics[0]!.tickets.map((t) => t.step.key)).toEqual(["refine"]);
   });

@@ -12,7 +12,7 @@ export function useWhyYou(projectId: string, item: WhyYouItem | null) {
   const on = !!project?.autopilot;
   const log = useAutopilot(projectId, on);
   if (!on || !item || !log.data) return null;
-  return whyYou(item, whyContext(log.data.enabled, log.data, new Date()));
+  return whyYou(item, whyContext(log.data.enabled, log.data, new Date(), project.autoRefine));
 }
 
 export function WhyYou({ projectId, item }: { projectId: string; item: WhyYouItem | null }) {

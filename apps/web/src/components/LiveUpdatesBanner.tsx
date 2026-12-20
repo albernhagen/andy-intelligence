@@ -10,7 +10,7 @@ export function LiveUpdatesBanner() {
   return (
     <p
       role="status"
-      className="border-b border-border bg-attention/15 px-4 py-1.5 text-xs text-attention sm:px-6"
+      className="border-b border-border bg-attention/20 px-4 py-1.5 text-xs text-attention sm:px-6"
     >
       Updates delayed: can&apos;t reach the server. Retrying; this page may be out of date.
     </p>

@@ -67,17 +67,12 @@ import {
   type WorkflowRun,
   projectDispatchPatch,
   projectNotifyPatch,
-  projectPlanPatch,
-  projectBriefDraftPatch,
-  projectBriefChatPatch,
-  projectPlanChatPatch,
-  projectIdeateChatPatch,
-  projectMilestoneInterviewPatch,
   projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
 import { projectSectionPatch, type DocsCommit } from "../entities/sections";
+import { projectSectionChatPatch } from "../entities/section-chat";
 import { projectPlanChangePatch } from "../entities/plan-change";
 import { projectSystemReviewPatch } from "../entities/system-review";
 import { projectCheckCommandPatch } from "../entities/check-commands";
@@ -268,6 +263,11 @@ export const QuestionFilter = z.object({
   projectId: Id.optional(),
   ticketId: Id.optional(),
   status: QuestionStatus.optional(),
+  /**
+   * Only questions asked at or after this time (AI-949): the daily question cap counts a day's
+   * questions without reading every question the project ever had.
+   */
+  createdSince: Timestamp.optional(),
 });
 export type QuestionFilter = z.infer<typeof QuestionFilter>;
 
@@ -293,16 +293,11 @@ export const ProjectPatch = z.strictObject({
   mergeMode: MergeModeChoice.nullable().optional(),
   ...projectDispatchPatch,
   ...projectNotifyPatch,
-  ...projectPlanPatch,
-  ...projectBriefDraftPatch,
-  ...projectBriefChatPatch,
-  ...projectPlanChatPatch,
-  ...projectIdeateChatPatch,
-  ...projectMilestoneInterviewPatch,
   ...projectRefineChatPatch,
   ...projectOnboardingPatch,
   ...projectSectionPatch,
   ...projectPlanChangePatch,
+  ...projectSectionChatPatch,
   defaultWorker: Worker.optional(),
   environments: EnvironmentPolicy.optional(),
   deployKind: DeployKind.optional(),
@@ -337,6 +332,7 @@ export const ProjectSettings = ProjectPatch.pick({
   environments: true,
   deployKind: true,
   checkCommands: true,
+  e2eCommand: true,
   spendCaps: true,
 });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;
@@ -589,6 +585,8 @@ export const RunPatch = Run.pick({
   protectedFiles: true,
   outsideDocs: true,
   gateFlaggedAt: true,
+  touchesCheck: true,
+  touchesOutside: true,
   mergeAttemptedSha: true,
   mergeError: true,
   mergeMode: true,
@@ -610,8 +608,8 @@ export interface RunStore {
   /** A new run in `queued`, with a generated id and `createdAt`. */
   create(input: NewRun): Promise<Run>;
   get(runId: string): Promise<Run | null>;
-  /** Newest first. */
-  listForTicket(projectId: string, ticketId: string): Promise<Run[]>;
+  /** Newest first; with `step`, only that step's runs (AI-949: refine dispatch reads refines only). */
+  listForTicket(projectId: string, ticketId: string, step?: RunStep): Promise<Run[]>;
   /** Runs in `queued` or `running` for the project. */
   listActive(projectId: string): Promise<Run[]>;
   /**
@@ -651,8 +649,8 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
  * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
  * AI-720: whether Autopilot approves an epic breakdown once its grace period ends. AI-758: the
- * same for a milestone interview's draft. AI-893: an accepted interview's tickets, created in the
- * background after Andy's accept returned (ADR on decided work).
+ * same for a milestone interview's draft (removed, ADR-0338). AI-894: an approved epic breakdown's
+ * tickets, created in the background after Andy's approval returned (ADR-0300).
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 export const QueuedCheck = z.discriminatedUnion("kind", [
@@ -677,24 +675,19 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     epicId: CheckSubject,
     at: Timestamp,
   }),
-  // AI-893: an accepted milestone interview's tickets, created after the accept returned.
-  z.object({
-    kind: z.literal("interview_accept"),
-    projectId: CheckSubject,
-    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    at: Timestamp,
-  }),
   // AI-917: every project dispatched again just after GitHub's API limit for the App resets.
   z.object({ kind: z.literal("github_limit"), at: Timestamp }),
-  z.object({
-    kind: z.literal("autopilot_interview"),
-    projectId: CheckSubject,
-    // A milestone id may hold `_` (MilestoneId); task names allow it too.
-    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    at: Timestamp,
-  }),
   // AI-924: an Autopilot pass after an agent task couldn't be dispatched, once its limit resets.
   z.object({ kind: z.literal("autopilot_retry"), projectId: CheckSubject, at: Timestamp }),
+  // AI-981: the hourly pass over open agent and session PRs, which queues the next one.
+  z.object({ kind: z.literal("open_pr_pass"), at: Timestamp }),
+  // AI-894 (ADR-0300): an approved epic breakdown's tickets, created after Andy's approval returned.
+  z.object({
+    kind: z.literal("breakdown_approve"),
+    projectId: CheckSubject,
+    epicId: CheckSubject,
+    at: Timestamp,
+  }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -728,15 +721,15 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `weekly-reviews-${Math.ceil(ms / 1000)}`;
     case "autopilot_draft":
       return `autopilot-draft-${check.epicId}-${Math.ceil(ms / 1000)}`;
-    case "autopilot_interview":
-      return `autopilot-interview-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
-    case "interview_accept":
-      return `interview-accept-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
     case "autopilot_retry":
       // One per project and minute: a burst of failed dispatches queues one pass.
       return `autopilot-retry-${check.projectId}-${Math.floor(ms / 60_000)}`;
     case "github_limit":
       return `github-limit-${Math.floor(ms / 60_000)}`;
+    case "open_pr_pass":
+      return `open-pr-pass-${Math.ceil(ms / 1000)}`;
+    case "breakdown_approve":
+      return `breakdown-approve-${check.epicId}-${Math.ceil(ms / 1000)}`;
   }
 }
 

@@ -107,16 +107,10 @@ describe("auto-plan over REST and MCP (AI-546)", () => {
     expect((await sweep()).json.skipped).toBe("paused");
   });
 
-  it("GivenACurrentMilestoneWithNoEpicsAndChatOff_WhenSwept_ThenTheDraftFailsWithWhyAndIsTriedAgain", async () => {
+  it("GivenACurrentMilestoneWithNoEpics_WhenSwept_ThenNothingStarts", async () => {
+    // AI-959: the milestone interview that drafted a milestone's epics was removed.
     const { t, sweep, project, epic } = await setup();
     await t.tracker.updateTicket(project.id, epic.id, { fields: { milestoneId: null } }, "andy");
-
-    const first = await sweep();
-    expect(first.json.started).toEqual([]);
-    expect(first.json.failed).toEqual([
-      expect.objectContaining({ target: "interview:m1", reason: expect.stringContaining("chat") }),
-    ]);
-    // The claim went back: the next pass tries again.
-    expect((await sweep()).json.failed).toHaveLength(1);
+    expect((await sweep()).json).toMatchObject({ started: [], failed: [] });
   });
 });

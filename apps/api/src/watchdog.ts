@@ -1,20 +1,21 @@
 import type { Hono } from "hono";
 import type {
   AutopilotDrafts,
-  AutopilotInterviews,
   AutopilotTasks,
-  MilestoneInterviewAccepts,
+  EpicBreakdownService,
   ReleaseService,
   RunService,
   VerifyingChecks,
   WeeklyReviewService,
   SystemReviewSummaryService,
+  OpenPrPass,
 } from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
 import type { AuthEnv } from "./auth";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
+import { openPrPass } from "./open-pr-pass";
 
 /**
  * Run watchdog endpoint (M1.6b, ARCHITECTURE §7.1, §9). The watchdog queue calls it once per
@@ -34,15 +35,14 @@ export const RELEASE_CHECK_PATH = "/projects/:projectId/release-requests/:reques
 export const WEEKLY_REVIEWS_PASS_PATH = "/system-reviews/weekly-pass";
 /** An epic breakdown's Autopilot check at its grace end (AI-720, ADR-0268). */
 export const AUTOPILOT_DRAFT_CHECK_PATH = "/projects/:projectId/epics/:epicId/autopilot-check";
-/** A milestone interview's Autopilot check at its grace end (AI-758, ADR-0269). */
-export const AUTOPILOT_INTERVIEW_CHECK_PATH =
-  "/projects/:projectId/milestones/:milestoneId/autopilot-check";
 /** An Autopilot pass an hour after an agent task couldn't be dispatched (AI-924, ADR-0312). */
 export const AUTOPILOT_RETRY_CHECK_PATH = "/projects/:projectId/autopilot-retry";
-/** An accepted milestone interview's ticket creation, queued by Andy's accept (AI-893). */
-export const INTERVIEW_ACCEPT_PATH = "/projects/:projectId/milestones/:milestoneId/accept-finish";
 /** Every project dispatched again just after GitHub's API limit resets (AI-917). */
 export const GITHUB_LIMIT_PATH = "/github/limit-reset";
+/** The hourly pass over open agent and session PRs, which queues the next one (AI-981). */
+export const OPEN_PR_PASS_PATH = "/merge-queue/open-pr-pass";
+/** An approved epic breakdown's tickets, created after Andy's approval returned (AI-894, ADR-0300). */
+export const BREAKDOWN_APPROVE_PATH = "/projects/:projectId/epics/:epicId/approve-finish";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -68,8 +68,6 @@ export function invokerTokenVerifier(
 }
 
 const RunId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
-/** A milestone id may hold `_` (MilestoneId). */
-const MilestoneParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
 function log(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ severity, message, component: "run-watchdog", ...fields }));
@@ -86,17 +84,17 @@ export interface RunWatchdogDeps {
   weeklyReviews?: Pick<WeeklyReviewService, "pass" | "scheduleNext">;
   /** Autopilot's check of a waiting epic breakdown (AI-720); its route is absent when unset. */
   autopilotDrafts?: Pick<AutopilotDrafts, "check">;
-  /** Autopilot's check of a waiting milestone interview (AI-758); its route is absent when unset. */
-  autopilotInterviews?: Pick<AutopilotInterviews, "check">;
   /** Autopilot's pass after a failed dispatch (AI-924); its route is absent when unset. */
   autopilotTasks?: Pick<AutopilotTasks, "pass">;
-  /** A queued milestone interview accept (AI-893); its route is absent when unset. */
-  interviewAccepts?: Pick<MilestoneInterviewAccepts, "finish">;
   /**
    * AI-917: dispatches every project (queued starts first), called just after GitHub's API limit
    * resets; its route is absent when unset.
    */
   dispatchAll?: () => Promise<number>;
+  /** A queued epic breakdown approval's finish (AI-894); its route is absent when unset. */
+  breakdowns?: Pick<EpicBreakdownService, "finishQueued">;
+  /** The hourly open PR pass (AI-981); its route is absent when unset. */
+  openPrs?: Pick<OpenPrPass, "pass" | "scheduleNext">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -207,6 +205,28 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const openPrs = deps.openPrs;
+  if (openPrs) {
+    app.post(OPEN_PR_PASS_PATH, async (c) => {
+      if (!(await verified(c.req.header("authorization"), "open-pr-pass"))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      // Queued first, so a pass that dies midway still has a next one.
+      const next = await openPrs.scheduleNext();
+      const projects = await openPrs.pass();
+      log("INFO", "open PR pass delivered", {
+        next,
+        prs: projects.reduce((n, p) => n + p.prs.length, 0),
+        offered: projects.reduce(
+          (n, p) => n + p.prs.filter((r) => r.actions.includes("offered")).length,
+          0,
+        ),
+      });
+      return c.json({ next, projects }, 200);
+    });
+  }
+
   const dispatchAll = deps.dispatchAll;
   if (dispatchAll) {
     app.post(GITHUB_LIMIT_PATH, async (c) => {
@@ -241,24 +261,24 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
-  const interviews = deps.autopilotInterviews;
-  if (interviews) {
-    app.post(AUTOPILOT_INTERVIEW_CHECK_PATH, async (c) => {
+  const breakdowns = deps.breakdowns;
+  if (breakdowns) {
+    app.post(BREAKDOWN_APPROVE_PATH, async (c) => {
       const projectId = RunId.safeParse(c.req.param("projectId"));
-      const milestoneId = MilestoneParam.safeParse(c.req.param("milestoneId"));
-      if (!projectId.success || !milestoneId.success) return c.json({ error: "not found" }, 404);
-      if (!(await verified(c.req.header("authorization"), milestoneId.data))) {
+      const epicId = RunId.safeParse(c.req.param("epicId"));
+      if (!projectId.success || !epicId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), epicId.data))) {
         return c.json({ error: "unauthenticated" }, 401);
       }
       if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
-      const outcome = await interviews.check(projectId.data, milestoneId.data);
-      log("INFO", "autopilot interview check done", {
+      // A failure throws (500), so the queue delivers it again and the approval resumes.
+      const outcome = await breakdowns.finishQueued(projectId.data, epicId.data);
+      log("INFO", "queued breakdown approval done", {
         projectId: projectId.data,
-        milestoneId: milestoneId.data,
+        epicId: epicId.data,
         outcome,
       });
-      // Early: a non-2xx makes the queue deliver it again later (its retry policy).
-      return c.json({ outcome }, outcome === "early" ? 503 : 200);
+      return c.json({ outcome }, 200);
     });
   }
 
@@ -280,27 +300,6 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       return c.json({ actions: actions.length }, 200);
     });
   }
-
-  const accepts = deps.interviewAccepts;
-  if (accepts) {
-    app.post(INTERVIEW_ACCEPT_PATH, async (c) => {
-      const projectId = RunId.safeParse(c.req.param("projectId"));
-      const milestoneId = MilestoneParam.safeParse(c.req.param("milestoneId"));
-      if (!projectId.success || !milestoneId.success) return c.json({ error: "not found" }, 404);
-      if (!(await verified(c.req.header("authorization"), milestoneId.data))) {
-        return c.json({ error: "unauthenticated" }, 401);
-      }
-      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
-      // A thrown error answers 500, so the queue delivers it again (the accept resumes).
-      const outcome = await accepts.finish(projectId.data, milestoneId.data);
-      log("INFO", "queued milestone accept done", {
-        projectId: projectId.data,
-        milestoneId: milestoneId.data,
-        outcome,
-      });
-      return c.json({ outcome }, 200);
-    });
-  }
 }
 
 /**
@@ -310,15 +309,16 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
 export const publicRoutes: RouteModule = (app, s) => {
   const watchdog = s.deps.watchdog;
   if (!watchdog) return;
+  const openPrs = openPrPass(s);
   registerRunWatchdog(app, {
+    ...(openPrs ? { openPrs } : {}),
     runs: s.runs,
     verifying: s.verifying,
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
     ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
-    ...(s.autopilotInterviews ? { autopilotInterviews: s.autopilotInterviews } : {}),
+    ...(s.breakdowns ? { breakdowns: s.breakdowns } : {}),
     ...(s.autopilotTasks ? { autopilotTasks: s.autopilotTasks } : {}),
-    ...(s.interviewAccepts ? { interviewAccepts: s.interviewAccepts } : {}),
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     // AI-917: one project's failure doesn't stop the others; dispatch never throws by design.
     dispatchAll: async () => {
@@ -340,4 +340,6 @@ export const publicRoutes: RouteModule = (app, s) => {
   });
   // AI-588: each boot makes sure the next weekly review pass is queued (idempotent per pass time).
   void s.weeklyReviews?.scheduleNext();
+  // AI-981: and the next hourly open PR pass (idempotent per pass time).
+  void openPrs?.scheduleNext();
 };

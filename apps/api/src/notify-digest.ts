@@ -11,7 +11,6 @@ import {
   type SystemReviewSummary,
   type WaitingEpicBreakdown,
   type WaitingMerge,
-  type WaitingMilestoneInterview,
   type WhatChanged,
 } from "@andy/contracts";
 import {
@@ -30,7 +29,6 @@ import {
   type NeedsYou,
   type NeedsYouWeek,
   type RoutineCluster,
-  type WaitingPlan,
 } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
@@ -49,17 +47,11 @@ export interface DigestSources {
         id: string;
         key: string;
         archived?: boolean;
-        briefDraft?: {
-          output: { questions?: readonly { required: boolean }[] };
-          answers: readonly { question: number }[];
-        } | null;
       }[]
     >;
   };
   needsYou: () => Promise<NeedsYou>;
-  plans: () => Promise<readonly WaitingPlan[]>;
   breakdowns: () => Promise<readonly WaitingEpicBreakdown[]>;
-  interviews: () => Promise<readonly WaitingMilestoneInterview[]>;
   merges: () => Promise<{ merges: readonly WaitingMerge[] }>;
   /** Read only: never the bump-starting read (AI-518). */
   alerts: () => Promise<Pick<DependencyAlerts, "groups">>;
@@ -115,45 +107,35 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
 
   const autopilotOf = s.autopilot;
   const weekOf = s.needsYouWeek;
-  const [
-    inbox,
-    plans,
-    breakdowns,
-    interviews,
-    merges,
-    alerts,
-    systemReviews,
-    summaries,
-    choices,
-    weeks,
-  ] = await Promise.all([
-    settle("needs-you", s.needsYou, null),
-    settle("plans", s.plans, []),
-    settle("breakdowns", s.breakdowns, []),
-    settle("interviews", s.interviews, []),
-    settle("merges", s.merges, { merges: [] }),
-    settle("alerts", s.alerts, { groups: [] }),
-    settle(
-      "system-reviews",
-      s.systemReviews ?? (() => Promise.resolve([])),
-      [] as readonly SystemReviewAlert[],
-    ),
-    settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
-    // AI-721: one log read per project; a project whose log fails is left out.
-    Promise.all(
-      projects.map(async (p) => ({
-        p,
-        entries: autopilotOf ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), []) : [],
-      })),
-    ),
-    // AI-864: one report per project on the report day; a project whose read fails is left out.
-    Promise.all(
-      projects.map(async (p) => ({
-        p,
-        week: weekOf ? await settle(`needs-you-week ${p.id}`, () => weekOf(p.id), null) : null,
-      })),
-    ),
-  ]);
+  const [inbox, breakdowns, merges, alerts, systemReviews, summaries, choices, weeks] =
+    await Promise.all([
+      settle("needs-you", s.needsYou, null),
+      settle("breakdowns", s.breakdowns, []),
+      settle("merges", s.merges, { merges: [] }),
+      settle("alerts", s.alerts, { groups: [] }),
+      settle(
+        "system-reviews",
+        s.systemReviews ?? (() => Promise.resolve([])),
+        [] as readonly SystemReviewAlert[],
+      ),
+      settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
+      // AI-721: one log read per project; a project whose log fails is left out.
+      Promise.all(
+        projects.map(async (p) => ({
+          p,
+          entries: autopilotOf
+            ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), [])
+            : [],
+        })),
+      ),
+      // AI-864: one report per project on the report day; a project whose read fails is left out.
+      Promise.all(
+        projects.map(async (p) => ({
+          p,
+          week: weekOf ? await settle(`needs-you-week ${p.id}`, () => weekOf(p.id), null) : null,
+        })),
+      ),
+    ]);
 
   const items: DigestItem[] = [];
   // AI-901: blockers that stop all work, listed first (their section leads the digest).
@@ -173,39 +155,6 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: `${b.why}${b.detail ? ` ${b.detail}` : ""}`,
       // A blocker's own row in the inbox, where its link or button is.
       link: `${appUrl}/all/inbox?item=${encodeURIComponent(b.id)}`,
-    });
-  }
-  // Brief drafts' open questions (AI-502): not in the inbox yet, read off each project.
-  for (const p of projects) {
-    const questions = p.briefDraft?.output.questions ?? [];
-    const answered = new Set((p.briefDraft?.answers ?? []).map((a) => a.question));
-    const open = questions.filter((_, i) => !answered.has(i));
-    if (open.length === 0) continue;
-    const required = open.filter((q) => q.required).length;
-    items.push({
-      kind: "brief",
-      project: p.key,
-      label: "Brief draft",
-      line: `${plural(open.length, "open question")}${required ? ` (${required} required)` : ""} to answer`,
-      link: at(p.id, "/brief"),
-    });
-  }
-  for (const plan of plans) {
-    items.push({
-      kind: "plan",
-      project: plan.key,
-      label: "Project plan",
-      line: "Plan waiting: approve it, answer its questions or send it back",
-      link: at(plan.projectId, "/settings"),
-    });
-  }
-  for (const w of interviews) {
-    items.push({
-      kind: "interview",
-      project: w.projectKey,
-      label: `Milestone ${w.milestoneName}`,
-      line: `${plural(w.open, "open question")}${w.requiredOpen ? ` (${w.requiredOpen} required)` : ""} in its interview`,
-      link: at(w.projectId, `/m/${encodeURIComponent(w.milestoneId)}`),
     });
   }
   for (const w of breakdowns) {

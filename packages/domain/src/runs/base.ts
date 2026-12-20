@@ -16,7 +16,9 @@ import {
   type WorkTracker,
   type NeedsYouReason,
   type ModelCatalog,
+  type FileLease,
 } from "@andy/contracts";
+import type { FileLeases } from "../file-leases";
 import type { PlatformFixer } from "../platform-fixes";
 import { globalCap, isInFlight } from "../dispatch-caps";
 import { cascadesFrom, withEpicOverrides } from "../overrides";
@@ -69,7 +71,7 @@ export abstract class RunServiceBase {
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
     /** AI-248: reserves pay_per_use tasks' spend; without it every pay_per_use start is refused. */
     protected readonly spendGate: SpendGate | null = null,
-    /** Stores plan-project and ideate results (AI-134); null: those tasks can't start. */
+    /** Stores project-level task results (AI-134); null: those tasks can't start. */
     protected readonly projectTasks: ProjectTaskResults | null = null,
     /** Stores and fails digest summaries (AI-323); null: summarize tasks can't start. */
     protected readonly digestSummaries: DigestSummaryResults | null = null,
@@ -193,8 +195,57 @@ export abstract class RunServiceBase {
     return new Date(this.now().getTime() + RUNNER_LIMITS.leaseSeconds * 1000).toISOString();
   }
 
+  /** AI-847 (ADR-0307): file leases, taken when a build starts; null: none are kept. */
+  protected fileLeases: FileLeases | null = null;
+
+  /** Wired after construction, like the quota. */
+  setFileLeases(leases: FileLeases | null): void {
+    this.fileLeases = leases;
+  }
+
+  /** The project's live file leases; empty when none are kept. */
+  async heldLeases(projectId: string): Promise<FileLease[]> {
+    return this.fileLeases ? this.fileLeases.held(projectId) : [];
+  }
+
+  /**
+   * AI-847: a build that ended without opening a PR (failed, cancelled, or succeeded with none)
+   * releases its ticket's file lease, unless another build of the ticket is in flight (the
+   * watchdog's retry starts before this runs) or the ticket's PR is still open (it waits in Ready
+   * for review, or a rework runs In progress): its merge or close releases the lease. Logs, never throws: a lease left
+   * behind expires (`FILE_LEASE_MAX_AGE_MS`).
+   */
+  private async releaseLease(run: Run): Promise<void> {
+    if (!this.fileLeases || run.step !== "build") return;
+    if (run.status === "succeeded" && run.links.pullRequest) return;
+    const ticketId = run.ticketId;
+    if (!ticketId || run.evalCase) return;
+    try {
+      const active = await this.runs.listActive(run.projectId);
+      if (active.some((r) => r.id !== run.id && r.ticketId === ticketId && r.step === "build")) {
+        return;
+      }
+      const ticket = await this.tracker.getTicket(run.projectId, ticketId);
+      // An open PR keeps the lease whatever the stage: a rework runs In progress with its PR open.
+      if (ticket?.stage === "ready_for_review") return;
+      if (ticket) {
+        const events = await this.tracker.listEvents(run.projectId, ticketId);
+        if (events.findLast((e) => e.kind === "pr_linked")?.data.state === "open") return;
+      }
+      if (await this.fileLeases.release(run.projectId, ticketId)) {
+        log("INFO", "file lease released: build ended without a PR", {
+          runId: run.id,
+          ticketId,
+        });
+      }
+    } catch (err) {
+      log("ERROR", "file lease not released", { runId: run.id, error: String(err) });
+    }
+  }
+
   /** Lets the next waiting ticket start (the refine dispatcher); logs, never throws. */
   protected async runEnded(run: Run): Promise<void> {
+    await this.releaseLease(run);
     // AI-700: an ended eval task moves its eval run on (the next case, or the end).
     if (run.evalCase && this.taskEvals) {
       await this.taskEvals.ended(run).catch((err: unknown) =>

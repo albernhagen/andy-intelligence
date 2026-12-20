@@ -210,7 +210,13 @@ describe("epic roll-up API and MCP status (AI-85)", () => {
     const status = await mcpStatus(epic.key);
 
     // ADR-0164: MCP adds the epic's state, read from its stage as the roadmap reads it.
-    expect(status.epic).toEqual({ ...json, state: "not_started" });
+    // AI-860: each child also carries its state, wait and queue place.
+    const { children, ...rest } = status.epic;
+    const { children: restChildren, ...restJson } = json;
+    expect(rest).toEqual({ ...restJson, state: "not_started" });
+    expect(
+      children.map(({ state: _s, wait: _w, queue: _q, ...c }: Record<string, unknown>) => c),
+    ).toEqual(restChildren);
   });
 
   it("GivenAFeatureKey_WhenMcpStatusIsCalled_ThenNoEpicRollUp", async () => {

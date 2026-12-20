@@ -8,7 +8,7 @@ A managed project's design for agents to follow and review agents to judge again
 | `docs/architecture/adr/0001-architecture-from-the-brief.md` | Only when `docs/architecture/adr/` has no `NNNN-*.md`                                                                    | The brief's stack, cloud, environments, constraints and quality bar as the first decision                                               |
 | `AGENTS.md`                                                 | Block between `<!-- andy:architecture:start -->` and `…:end -->` added, or replaced when out of date; the rest untouched | Layering, testing, ADR, overview and conflict rules. Fixed text: brief text never enters `AGENTS.md`, which agents load as instructions |
 
-- **When:** approving a project plan opens it on its own (never holds up or fails the approval). No brief on the default branch, or nothing missing: no PR, with the reason.
+- **When:** approving a plan change opens it on its own (never holds up or fails the approval). No brief on the default branch, or nothing missing: no PR, with the reason.
 - **Caps:** 5 PRs per instance per rolling hour; status reads cached a minute per project.
 - The PR touches `AGENTS.md`, a kept path (ADR-0124): Andy merges it.
 

@@ -381,6 +381,34 @@ describe("RefineGate.askHeld (AI-75)", () => {
     expect(await t.gate.askHeld(after)).toBe(0);
   });
 
+  it("GivenManyOldAnsweredQuestions_WhenTheCapIsChecked_ThenNoneOfThemIsRead", async () => {
+    // AI-949: the cap read every question the project ever had (about 840) on each dispatch.
+    let ms = Date.parse(at) - 3 * 24 * 60 * 60_000;
+    const clock = () => new Date(ms++);
+    const tracker = new InMemoryWorkTracker(clock);
+    const project = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    await tracker.updateProject(project.id, { dailyQuestionCap: 2 });
+    const old = await tracker.createTicket(project.id, { title: "Old" }, "andy");
+    for (let i = 0; i < 20; i++) {
+      const q = await tracker.askQuestion(project.id, old.id, { text: `Old ${i}?` }, "system");
+      await tracker.answerQuestion(q.id, "yes", "ui", "andy");
+    }
+    ms = Date.parse(at);
+    const made = await tracker.createTicket(project.id, { title: "Board" }, "andy");
+    await tracker.updateTicket(
+      project.id,
+      made.id,
+      { fields: { upNextRank: "0000000001", refineAssumptions: [held(1), held(2), held(3)] } },
+      "system",
+    );
+    const listed = vi.spyOn(tracker, "listQuestions");
+    expect(
+      await new RefineGate(tracker, clock).askHeld((await tracker.getTicket(project.id, made.id))!),
+    ).toBe(2);
+    const read = await Promise.all(listed.mock.results.map((r) => r.value as Promise<unknown[]>));
+    expect(read.flat()).toEqual([]);
+  });
+
   it("GivenACheapOrUndemotedGap_WhenAsked_ThenNothingIsAsked", async () => {
     const t = await setup([held(1, { cost: "reversible" }), held(2, { demotedBy: null })]);
     expect(await t.gate.askHeld(await t.ticket())).toBe(0);

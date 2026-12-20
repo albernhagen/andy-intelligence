@@ -13,7 +13,6 @@ import { everyPackage, mockingTests, sharedProjects } from "./vitest.isolation.t
 // own workflow (firestore-suite), not in `check`. `platform` keeps its 2026-11-28 floors.
 const floors = {
   "apps/api/src/**": { lines: 90, statements: 87, functions: 87, branches: 77 },
-  "apps/local-runner/src/**": { lines: 73, statements: 71, functions: 71, branches: 63 },
   "apps/web/src/**": { lines: 86, statements: 86, functions: 84, branches: 79 },
   "packages/contracts/src/**": { lines: 94, statements: 94, functions: 93, branches: 90 },
   "packages/domain/src/**": { lines: 91, statements: 89, functions: 91, branches: 85 },
@@ -44,8 +43,7 @@ export default defineConfig({
       thresholds: floors,
     },
     // AI-511: most projects share one module graph per worker; files that mock modules run in an
-    // `-isolated` twin (vitest.isolation.ts). `store` (emulator, its own workflow) and
-    // `local-runner` (one file at a time, real processes) keep vitest's per-file isolation.
+    // `-isolated` twin (vitest.isolation.ts). `store` (emulator, its own workflow) keeps vitest's per-file isolation.
     projects: everyPackage([
       ...sharedProjects("packages/contracts", contracts),
       ...sharedProjects("packages/domain", domain),
@@ -53,7 +51,6 @@ export default defineConfig({
       "packages/store",
       ...sharedProjects("apps/api", api),
       ...sharedProjects("apps/web", web, ["src", "scripts"]),
-      "apps/local-runner",
       {
         test: {
           name: "scripts",

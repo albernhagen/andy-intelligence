@@ -1,36 +1,11 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 import { durationText, runLabel } from "@andy/domain";
 import { TicketKey } from "@/components/TicketKey";
-import { unwrap, useApi } from "@/lib/api";
-import { useLivePoll } from "@/lib/live";
+import { useNow } from "@/lib/now";
 
 /** Entries shown per group before "+N more"; the API sends at most 20. */
 const SHOWN = 5;
-
-/** The start of Andy's local day: "shipped today" counts from here. */
-function startOfToday(now = new Date()): string {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString();
-}
-
-/** `GET /api/now` (AI-545), polled fast while a task runs, else at the idle pace. */
-function useNow(projectId: string | undefined) {
-  const api = useApi();
-  const since = startOfToday();
-  return useQuery({
-    ...useLivePoll<{ counts: { running: number } }>("live", (d) => d.counts.running > 0),
-    queryKey: ["now", projectId ?? null, since],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/now", {
-          params: { query: { since, ...(projectId ? { project: projectId } : {}) } },
-        }),
-      ),
-  });
-}
 
 const minutesSince = (iso: string, now: number) => Math.floor((now - Date.parse(iso)) / 60_000);
 

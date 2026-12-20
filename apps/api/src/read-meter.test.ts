@@ -46,6 +46,7 @@ const FAKES: Record<keyof typeof METERED_READS, string> = {
   autopilotLog: "InMemoryAutopilotLog",
   projectVersions: "InMemoryProjectVersions",
   mergeQueues: "InMemoryMergeQueueStore",
+  fileLeases: "InMemoryFileLeaseStore",
 };
 
 /** Method names that read, by convention; each must be in its store's list. */

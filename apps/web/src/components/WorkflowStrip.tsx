@@ -84,7 +84,7 @@ export function WorkflowStrip({
           {w.questions && (
             <span className="ml-2 inline-flex gap-1 align-middle text-xs">
               {w.questions.required > 0 && (
-                <span className="rounded bg-attention/15 px-1.5 py-0.5 font-medium">
+                <span className="rounded bg-attention/20 px-1.5 py-0.5 font-medium">
                   {w.questions.required} required
                 </span>
               )}

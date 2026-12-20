@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildBrief } from "./brief-build";
 import { briefTrimmed } from "./brief-trim";
-import type { BriefAnswers } from "@andy/contracts";
-import { countWords, renderBrief } from "./brief";
+import { FUTURE_IDEAS_MAX_WORDS, type BriefAnswers } from "@andy/contracts";
+import { countWords, FUTURE_IDEAS_NOTE, renderBrief } from "./brief";
 import { parseBrief } from "./brief-parse";
 
 /** AI-744: the brief rebuilt from the Product page's sections. */
@@ -18,7 +18,10 @@ const BRIEF = [
   "",
 ].join("\n\n");
 
-const change = (sectionId: "product.overview" | "product.goals", markdown: string) => ({
+const change = (
+  sectionId: "product.overview" | "product.goals" | "product.future",
+  markdown: string,
+) => ({
   sectionId,
   path: `docs/product/${sectionId.split(".")[1]}.md`,
   markdown,
@@ -40,6 +43,48 @@ describe("buildBrief", () => {
     const body = /## Goals and non-goals\n\n([\s\S]*?)\n*$/.exec(out)![1]!;
     expect(countWords(body)).toBe(300);
     expect(briefTrimmed(changes)).toEqual(["Goals and non-goals"]);
+  });
+
+  it("GivenFutureIdeasOnTheProductPage_WhenBuilt_ThenTheBriefEndsWithThemUnderItsNoteWithinTheCap", () => {
+    const long = Array.from({ length: 100 }, (_, i) => `w${i}`).join(" ");
+    const changes = [change("product.future", `# Future ideas\n\n- Share runs\n- ${long}`)];
+    const out = buildBrief(BRIEF, changes);
+    const body = /## Future ideas\n\n([\s\S]*?)\n*$/.exec(out)![1]!;
+    expect(body.startsWith(`${FUTURE_IDEAS_NOTE}\n\n- Share runs\n- w0 `)).toBe(true);
+    expect(countWords(body)).toBe(70);
+    expect(briefTrimmed(changes)).toEqual(["Future ideas"]);
+    expect(parseBrief(out).answers.futureIdeas?.[0]).toBe("Share runs");
+  });
+
+  it("GivenProseFutureIdeas_WhenBuiltAndReadBack_ThenEachLineIsAnIdeaAndItIsExact", () => {
+    const md = renderBrief(answers);
+    if (!md.ok) throw new Error("render");
+    const out = buildBrief(md.markdown, [
+      change("product.future", "# Future ideas\n\nShare runs\n\n* Strava import"),
+    ]);
+    expect(parseBrief(out)).toEqual({
+      answers: { ...answers, futureIdeas: ["Share runs", "Strava import"] },
+      exact: true,
+    });
+  });
+
+  it("GivenAFirstIdeaOverTheCapThenMore_WhenBuilt_ThenTheSectionStaysWithinItsCap", () => {
+    const long = Array.from({ length: 100 }, (_, i) => `w${i}`).join(" ");
+    const many = Array.from({ length: 20 }, (_, i) => `- idea ${i} more`).join("\n");
+    for (const source of [`- ${long}\n- Share runs today`, many]) {
+      const out = buildBrief(BRIEF, [change("product.future", source)]);
+      const body = /## Future ideas\n\n([\s\S]*?)\n*$/.exec(out)![1]!;
+      expect(countWords(body)).toBeLessThanOrEqual(FUTURE_IDEAS_MAX_WORDS);
+      expect(body.split("\n").filter((l) => l.startsWith("- ")).length).toBeLessThanOrEqual(15);
+    }
+  });
+
+  it("GivenAnEmptyFutureIdeasSection_WhenBuilt_ThenTheBriefHasNoFutureIdeasSection", () => {
+    const md = renderBrief({ ...answers, futureIdeas: ["Old idea"] });
+    if (!md.ok) throw new Error("render");
+    const out = buildBrief(md.markdown, [change("product.future", "# Future ideas\n")]);
+    expect(out).not.toContain("## Future ideas");
+    expect(parseBrief(out)).toEqual({ answers: answers, exact: true });
   });
 
   it("GivenTextWithinTheCapOrMappedIntoTheBrief_WhenChecked_ThenNothingIsTrimmed", () => {

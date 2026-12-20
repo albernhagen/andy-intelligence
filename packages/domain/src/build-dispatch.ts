@@ -16,12 +16,33 @@ import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
 import { mayDispatch, waitsForSlot, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
-import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
+import {
+  blockerCycleMembers,
+  epicBuildsInFlight,
+  epicLimit,
+  type BuildWait,
+} from "./epic-schedule";
+import { atLeaseCap, blockingLease } from "./file-leases";
+import { dispatchQuotaLevel, quotaBrakeReached, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
 import { readySkip } from "./next-up";
 import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
+
+/** Whether the ticket is in Needs-you for a `blockedBy` cycle (AI-848). */
+function cycleFlagged(t: Ticket): boolean {
+  return (
+    t.needsAttention &&
+    t.needsYouReason?.kind === "system" &&
+    t.needsYouReason.cause === "blocker_cycle"
+  );
+}
+
+/** A Ready ticket that didn't start on this pass, with its wait reason (AI-848). */
+function waits(ticket: Ticket, reason: BuildWait, fields: object = {}) {
+  log("INFO", "build waits", { ticket: ticket.key, reason, ...fields });
+}
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "build-dispatch", ...fields }));
@@ -40,7 +61,13 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  * A Ready ticket waits when it isn't an epic, assigned to Andy (`overrides.assignee: "me"`), archived or flagged Needs-you, meets the Definition of Ready,
  * has every `blockedBy` ticket Done and is under its build-run cap. A ticket whose `touches`
  * overlap a build run in flight in the project is skipped for the next one in rank order
- * (ADR-0080); with nothing else started, the decision is `touches_overlap`.
+ * (ADR-0080), and so is one whose touches overlap a file lease another ticket holds (AI-847,
+ * ADR-0307); with nothing else started, the decision is `touches_overlap`.
+ *
+ * Epics (AI-848): a ticket of an epic waits while the epic has `epicLimit` builds in flight
+ * (`epic_cap` when nothing else started), and a ticket on a `blockedBy` cycle never starts: its
+ * epic is flagged Needs-you (`blocker_cycle`) until a pass finds the cycle gone. Each ticket that
+ * doesn't start is logged with its wait reason (`BuildWait`).
  */
 export class BuildDispatcher {
   constructor(
@@ -92,6 +119,9 @@ export class BuildDispatcher {
     const routing = await this.runs.routingOf(projectId);
     const fallback: RouteFallback = { levels: await this.quotaLevels(routing) };
     const quotaLevel = dispatchQuotaLevel(fallback.levels, routing.providers);
+    // AI-849: at 90% of a quota cap nothing new starts. A failed reading starts nothing and is
+    // logged; the error is rethrown to `next`, which logs it.
+    const capBrake = await quotaBrakeReached(this.quota, routing, this.now());
     const check = async (): Promise<"start" | DispatchIdleReason> => {
       const active = await this.runs.activeCounts(projectId);
       return mayDispatch(project, {
@@ -116,6 +146,15 @@ export class BuildDispatcher {
     let sizeHeld = false;
     // Build runs in flight here, kept current as this call starts more (ADR-0080).
     const inFlight = editingRuns(await this.runStore.listActive(projectId), this.now());
+    // AI-847 (ADR-0307): file leases held until a ticket's PR merges or closes.
+    const leases = await this.runs.heldLeases(projectId);
+    // AI-848: builds in flight per epic, kept current as this call starts more.
+    const limit = epicLimit(project);
+    const epicActive = epicBuildsInFlight(inFlight, tickets);
+    let epicHeld = false;
+    let capHeld = false;
+    const cycle = blockerCycleMembers(tickets.filter((t) => t.type !== "epic"));
+    await this.settleCycleFlags(tickets, cycle);
     let verdict = await check();
     // listTickets is sorted by rank: the first waiting ticket is the top of the order.
     for (const ticket of tickets.filter((t) => t.stage === "ready")) {
@@ -140,6 +179,19 @@ export class BuildDispatcher {
         log("INFO", "build waits: milestone not approved", { ticket: ticket.key, reason: hold });
         continue;
       }
+      if (cycle.has(ticket.id)) {
+        waits(ticket, "blocker_cycle");
+        continue;
+      }
+      const epicId = ticket.parentId;
+      if (epicId && (epicActive.get(epicId) ?? 0) >= limit) {
+        epicHeld = true;
+        waits(ticket, "epic_cap", {
+          epic: tickets.find((t) => t.id === epicId)?.key ?? null,
+          limit,
+        });
+        continue;
+      }
       const blocker = blockingRun(ticket, inFlight);
       if (blocker) {
         overlapSkipped = true;
@@ -151,7 +203,36 @@ export class BuildDispatcher {
         });
         continue;
       }
-      if (!(await this.waiting(ticket))) continue;
+      const lease = blockingLease(ticket, leases);
+      if (lease) {
+        overlapSkipped = true;
+        log("INFO", "build waits: touches overlap a file lease", {
+          ticket: ticket.key,
+          reason: "touches_overlap",
+          blockingTicket: lease.ticketKey,
+        });
+        continue;
+      }
+      // At the lease cap, a start would be refused and fail a counted build run: wait instead.
+      if (atLeaseCap(ticket.id, leases)) {
+        overlapSkipped = true;
+        log("INFO", "build waits: the project holds the most file leases it may", {
+          ticket: ticket.key,
+          reason: "file_lease_cap",
+          leases: leases.length,
+        });
+        continue;
+      }
+      if (capBrake) {
+        capHeld = true;
+        waits(ticket, "cap");
+        continue;
+      }
+      const wait = await this.waitReason(ticket);
+      if (wait) {
+        waits(ticket, wait);
+        continue;
+      }
       try {
         const run = await this.runs.start(projectId, ticket.id, "build", undefined, {
           avoidOverlap: true,
@@ -164,6 +245,16 @@ export class BuildDispatcher {
         });
         first ??= run;
         inFlight.push(...editingRuns([run], this.now()));
+        if (epicId) epicActive.set(epicId, (epicActive.get(epicId) ?? 0) + 1);
+        // Its new lease counts toward the cap for the rest of this call.
+        if (!leases.some((l) => l.ticketId === ticket.id)) {
+          leases.push({
+            ticketId: ticket.id,
+            ticketKey: ticket.key,
+            paths: [...run.touches],
+            takenAt: this.now().toISOString(),
+          });
+        }
       } catch (err) {
         if (!(err instanceof DomainError)) throw err;
         // run_limit: another start won the race. not_buildable: the ticket changed meanwhile.
@@ -190,11 +281,15 @@ export class BuildDispatcher {
           ? "started"
           : overlapSkipped
             ? "touches_overlap"
-            : milestoneHeld
-              ? "milestone_held"
-              : sizeHeld
-                ? "size_held"
-                : "nothing_ready";
+            : capHeld
+              ? "quota_reserve"
+              : epicHeld
+                ? "epic_cap"
+                : milestoneHeld
+                  ? "milestone_held"
+                  : sizeHeld
+                    ? "size_held"
+                    : "nothing_ready";
     await this.record(project, decision, first !== null);
     return first;
   }
@@ -272,11 +367,70 @@ export class BuildDispatcher {
     return subscriptionQuotaLevels(this.quota, routing, this.now());
   }
 
-  /** Whether a Ready ticket waits for a build now. */
-  private async waiting(ticket: Ticket): Promise<boolean> {
+  /**
+   * AI-848: flags the epic of each ticket on a `blockedBy` cycle (`cycle`, among the lanes read,
+   * none Done) Needs-you (`blocker_cycle`) once, and clears that flag on an epic read here whose
+   * tickets no longer form one. A Ready ticket on a cycle with no epic read here is flagged
+   * itself. Epics are read only as the parent of a ticket in a lane read. An epic flagged for
+   * another cause keeps that flag; the cycle flag follows on the first pass after it clears. A
+   * failed write is logged: the cycle's tickets still wait, and the rest of the pass goes on.
+   */
+  private async settleCycleFlags(tickets: Ticket[], cycle: ReadonlySet<string>): Promise<void> {
+    const epics = new Set(tickets.filter((t) => t.type === "epic").map((t) => t.id));
+    // A ticket outside any epic read here carries its own flag: a Ready one on a cycle, or one
+    // flagged before (AI-848 review: a cycle with no epic would otherwise wait unflagged).
+    const loose = tickets.filter(
+      (t) =>
+        t.type !== "epic" &&
+        !(t.parentId && epics.has(t.parentId)) &&
+        ((t.stage === "ready" && cycle.has(t.id)) || cycleFlagged(t)),
+    );
+    for (const holder of [...tickets.filter((t) => epics.has(t.id)), ...loose]) {
+      const members = epics.has(holder.id)
+        ? tickets.filter((t) => t.parentId === holder.id && cycle.has(t.id))
+        : tickets.filter((t) => t.id === holder.id && cycle.has(t.id));
+      try {
+        await this.settleCycleFlag(holder, members);
+      } catch (err) {
+        log("ERROR", "blocker cycle flag not written", { ticket: holder.key, error: String(err) });
+      }
+    }
+  }
+
+  /** Flags `holder` (an epic, or a ticket with none) while `members` sit on a cycle; clears it after. */
+  private async settleCycleFlag(holder: Ticket, members: Ticket[]): Promise<void> {
+    if (members.length > 0 && !holder.needsAttention) {
+      const keys = members.map((t) => t.key).join(", ");
+      log("WARNING", "build waits: tickets block each other in a cycle", {
+        ticket: holder.key,
+        tickets: keys,
+      });
+      const note =
+        holder.type === "epic"
+          ? `${keys} block each other in a cycle, so none of them can start.`
+          : `${keys} is on a Blocked by cycle, so it can't start.`;
+      await this.flag(
+        holder,
+        `${note} Remove one ticket of the cycle from another's Blocked by.`,
+        "blocker_cycle",
+      );
+    } else if (members.length === 0 && cycleFlagged(holder)) {
+      await this.tracker.updateTicket(
+        holder.projectId,
+        holder.id,
+        { fields: { needsAttention: false, needsYouReason: null } },
+        "system",
+      );
+    }
+  }
+
+  /** Why a Ready ticket can't build now, or null when it can. */
+  private async waitReason(ticket: Ticket): Promise<BuildWait | null> {
     const open = await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" });
-    if (!checkDor(ticket, open.length).met) return false;
-    if (unfinishedBlockers(ticket, await this.runs.blockerStages(ticket)).length > 0) return false;
+    if (!checkDor(ticket, open.length).met) return "not_ready";
+    if (unfinishedBlockers(ticket, await this.runs.blockerStages(ticket)).length > 0) {
+      return "blocker";
+    }
     const builds = (await this.runStore.listForTicket(ticket.projectId, ticket.id)).filter(
       (r) => r.step === "build" && wasDispatched(r),
     );
@@ -286,9 +440,9 @@ export class BuildDispatcher {
         `Build ran ${builds.length} times without a merged change. Read the last task's reason, then start it again from the ticket (your own start isn't capped) or send it back to refine.`,
         "build_cap",
       );
-      return false;
+      return "build_cap";
     }
-    return true;
+    return null;
   }
 
   /** Puts the ticket in Needs-you with the reason as a comment; the flag keeps it skipped. */

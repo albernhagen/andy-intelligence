@@ -2,8 +2,8 @@ import {
   InMemoryRunStore,
   InMemoryWorkTracker,
   REFINE_CHAT_LIMITS,
-  type BriefChat,
-  type BriefChatMessage,
+  type StoredChat,
+  type StoredChatMessage,
   type RefineChatProposal,
   type Ticket,
 } from "@andy/contracts";
@@ -28,14 +28,14 @@ import { RefineGate, refineChatFills } from "./refine-gate";
 /** AI-436: the refine chat's rules. */
 
 const AT = "2026-12-01T12:00:00.000Z";
-const msg = (role: "user" | "assistant", text: string): BriefChatMessage => ({
+const msg = (role: "user" | "assistant", text: string): StoredChatMessage => ({
   role,
   text,
   at: AT,
   runId: role === "assistant" ? "r1" : null,
   fetched: [],
 });
-const chat = (messages: BriefChatMessage[], spentMicroUsd = 0, rev = "r"): BriefChat => ({
+const chat = (messages: StoredChatMessage[], spentMicroUsd = 0, rev = "r"): StoredChat => ({
   messages,
   spentMicroUsd,
   startedAt: AT,

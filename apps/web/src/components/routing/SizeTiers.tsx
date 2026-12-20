@@ -69,7 +69,7 @@ export function SizeTiers({
         ))}
       </ul>
       {frontier.sizes.length > 0 && (
-        <p role="note" className="rounded-md bg-attention/15 p-2 text-xs text-attention">
+        <p role="note" className="rounded-md bg-attention/20 p-2 text-xs text-attention">
           {frontier.sizes.join(", ")} tickets run their{" "}
           {frontier.groups.join(" and ").toLowerCase()} steps on Frontier, which costs several times
           Strong. Spend caps still hold each task:{" "}

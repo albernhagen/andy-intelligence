@@ -18,6 +18,7 @@ export const SectionId = z.enum([
   "product.features",
   "product.glossary",
   "product.questions",
+  "product.future",
   "architecture.overview",
   "architecture.components",
   "architecture.data",
@@ -55,9 +56,10 @@ export type SectionMapFile = z.infer<typeof SectionMapFile>;
 
 /**
  * Where a pending section change came from (AI-740): Andy on the page or over MCP, a chat, a
- * merged PR or a weekly review. Later writers (AI-774 plans, AI-778 review fixes) reuse the store.
+ * merged PR, a weekly review or the first fill (AI-741). Later writers (AI-774 plans, AI-778
+ * review fixes) reuse the store.
  */
-export const SectionChangeSource = z.enum(["owner", "chat", "merged_pr", "review"]);
+export const SectionChangeSource = z.enum(["owner", "chat", "merged_pr", "review", "first_fill"]);
 export type SectionChangeSource = z.infer<typeof SectionChangeSource>;
 
 /** Characters one section edit may hold; more is refused with the limit. */
@@ -77,6 +79,18 @@ export const PendingSectionChange = z.object({
   at: Timestamp,
 });
 export type PendingSectionChange = z.infer<typeof PendingSectionChange>;
+
+/**
+ * AI-778: one Needs-you row per project holding weekly-review proposals (pending changes with
+ * source `review`), however many sections they cover.
+ */
+export const SectionProposalRow = z.object({
+  projectId: z.string(),
+  projectKey: z.string(),
+  projectName: z.string(),
+  sections: z.array(SectionId),
+});
+export type SectionProposalRow = z.infer<typeof SectionProposalRow>;
 
 /** The project's one open docs PR (AI-740): every pending change is committed on its branch. */
 export const DocsPullRequest = z.object({
@@ -126,6 +140,55 @@ export const SectionConfirmation = z.object({ at: Timestamp, by: SectionConfirme
 export type SectionConfirmation = z.infer<typeof SectionConfirmation>;
 
 /**
+ * The first fill (AI-741, ADR-0297): one read-only agent task drafts every empty section. Set when
+ * a task starts (`runId`), or when the automatic check found no empty section (`runId` null), so
+ * the automatic start happens at most once per project. Andy may start another from the pages.
+ */
+export const FirstFillRecord = z.object({
+  runId: z.string().min(1).max(100).nullable(),
+  at: Timestamp,
+});
+export type FirstFillRecord = z.infer<typeof FirstFillRecord>;
+
+/** Characters the first fill's summary may hold. */
+export const FIRST_FILL_SUMMARY_MAX = 2000;
+
+/**
+ * The first-fill task's result, checked by the control plane;
+ * `platform/procedures/first-fill.schema.json` is the agent's copy. Untrusted agent text: each
+ * draft is stored only for a section that is still empty, as a pending change.
+ */
+export const FirstFillOutput = z
+  .object({
+    summary: z.string().min(1).max(FIRST_FILL_SUMMARY_MAX),
+    sections: z
+      .array(
+        z
+          .object({
+            sectionId: SectionId,
+            markdown: z.string().trim().min(1).max(SECTION_EDIT_MAX_CHARS),
+          })
+          .strict(),
+      )
+      .max(SectionId.options.length)
+      .refine((list) => new Set(list.map((s) => s.sectionId)).size === list.length, {
+        message: "each section at most once",
+      }),
+  })
+  .strict();
+export type FirstFillOutput = z.infer<typeof FirstFillOutput>;
+
+/** The last first-fill task as the pages show it: running, done, or failed and why. */
+export const FirstFillView = z.object({
+  runId: z.string(),
+  status: z.enum(["running", "succeeded", "failed"]),
+  startedAt: Timestamp,
+  /** What the task did (succeeded) or why it failed; null while running. */
+  message: z.string().max(2000).nullable(),
+});
+export type FirstFillView = z.infer<typeof FirstFillView>;
+
+/**
  * Spread into `Project`: when each section was last confirmed, set by the writes that follow
  * (AI-740 docs PRs, AI-741 first fill, weekly reviews), and the pending changes and docs PR
  * (AI-740). Projects stored before them read as empty.
@@ -135,12 +198,15 @@ export const projectSectionFields = {
   /** Saved section edits not yet merged (AI-740), one per section at most. */
   pendingSectionChanges: z.array(PendingSectionChange).max(SectionId.options.length).default([]),
   docsPullRequest: DocsPullRequest.nullable().default(null),
+  /** The first fill (AI-741); null until its automatic check or a start. */
+  firstFill: FirstFillRecord.nullable().default(null),
 };
 /** Spread into `ProjectPatch` (storage only; set by the domain). */
 export const projectSectionPatch = {
   sectionConfirmations: z.partialRecord(SectionId, SectionConfirmation).optional(),
   pendingSectionChanges: z.array(PendingSectionChange).max(SectionId.options.length).optional(),
   docsPullRequest: DocsPullRequest.nullable().optional(),
+  firstFill: FirstFillRecord.nullable().optional(),
 };
 
 export const SectionEntry = z.object({ name: z.string(), path: z.string() });
@@ -179,6 +245,13 @@ export const SectionsView = z.discriminatedUnion("readable", [
     sections: z.array(SectionView),
     /** The project's open docs PR holding the pending changes (AI-740); null when none. */
     pullRequest: DocsPullRequest.nullable(),
+    /** The project's last first-fill task (AI-741); null when none ran. */
+    firstFill: FirstFillView.nullable().default(null),
+    /**
+     * Sections on this page a first fill may draft (AI-741): no text, no pending change, a
+     * markdown file under `docs/`. 0 for a caller who may not edit sections.
+     */
+    draftable: z.number().int().min(0).default(0),
     /** Brief sections cut to their word cap when built from the pending changes (AI-744). */
     briefTrimmed: z.array(z.string()).optional(),
   }),

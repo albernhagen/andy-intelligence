@@ -605,16 +605,23 @@ export class RefineGate {
 
   /** How much room the caps leave, not counting this run's own questions (a replay). */
   private async room(ticket: Ticket, runId: string | null): Promise<CapRoom> {
-    const [project, questions] = await Promise.all([
-      this.tracker.getProject(ticket.projectId),
-      this.tracker.listQuestions({ projectId: ticket.projectId }),
-    ]);
-    const others = runId === null ? questions : questions.filter((q) => q.runId !== runId);
     const since = new Date(this.now().getTime() - QUESTION_CAP_WINDOW_MS).toISOString();
+    // AI-949: the ticket's open questions and the project's last day of questions, not every
+    // question the project ever had (about 840 documents on each dispatch while one was held).
+    const [project, openOnTicket, today] = await Promise.all([
+      this.tracker.getProject(ticket.projectId),
+      this.tracker.listQuestions({
+        projectId: ticket.projectId,
+        ticketId: ticket.id,
+        status: "open",
+      }),
+      this.tracker.listQuestions({ projectId: ticket.projectId, createdSince: since }),
+    ]);
+    const notThisRun = (q: { runId: string | null }) => runId === null || q.runId !== runId;
     return {
-      openOnTicket: others.filter((q) => q.ticketId === ticket.id && isOpen(q)).length,
+      openOnTicket: openOnTicket.filter(notThisRun).length,
       // Refine's own questions: one Andy asked or promoted is his to spend.
-      openedToday: others.filter((q) => q.runId !== null && q.createdAt >= since).length,
+      openedToday: today.filter((q) => notThisRun(q) && q.runId !== null).length,
       dailyCap: project?.dailyQuestionCap ?? 0,
     };
   }

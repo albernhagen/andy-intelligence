@@ -67,13 +67,6 @@ function log(severity: "INFO" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "milestones", ...fields }));
 }
 
-/**
- * What a milestone write asks `can` for: `change_milestones`, or `accept_interview` for the
- * writes an interview accept makes (AI-758), so Autopilot's accept can attach its epics and store
- * the spec without being able to change milestones otherwise.
- */
-export type MilestoneWritePermission = "change_milestones" | "accept_interview";
-
 export class MilestoneService {
   constructor(
     private readonly tracker: WorkTracker,
@@ -151,9 +144,8 @@ export class MilestoneService {
     actor: EventActor,
     reason?: string,
     ifUpdatedAt?: string,
-    permission: MilestoneWritePermission = "change_milestones",
   ): Promise<Milestone> {
-    requireCan(actor, permission, projectId);
+    requireCan(actor, "change_milestones", projectId);
     await this.requireProject(projectId);
     const current = await this.requireMilestone(projectId, milestoneId);
     if (ifUpdatedAt !== undefined && current.updatedAt !== ifUpdatedAt) {
@@ -195,9 +187,8 @@ export class MilestoneService {
     actor: EventActor,
     reason?: string,
     ifUpdatedAt?: string,
-    permission: MilestoneWritePermission = "change_milestones",
   ): Promise<Ticket> {
-    requireCan(actor, permission, projectId);
+    requireCan(actor, "change_milestones", projectId);
     await this.requireProject(projectId);
     const epic =
       (await this.tracker.getTicketByKey(projectId, epicRef.toUpperCase())) ??

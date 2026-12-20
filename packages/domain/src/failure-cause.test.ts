@@ -27,11 +27,61 @@ describe("classifyFailure (AI-653)", () => {
     expect(f.cause).toBe("executor_limit");
   });
 
-  it("a protected path refused at publish is an executor limit", () => {
+  it("AI-915: GitHub's API limit hit while publishing is quota, not the platform's fault", () => {
+    const f = classifyFailure({
+      ...build,
+      error:
+        'The publish job failure: the change was not pushed or no PR was opened (opening the pull request returned HTTP 403: { "message": "API rate limit exceeded for installation ID 1." })',
+    });
+    expect(f).toMatchObject({ cause: "quota", platform: false });
+  });
+
+  it("AI-1001: a push rejected because the branch moved is a retryable rejection, not a platform limit", () => {
+    const f = classifyFailure({
+      step: "sync",
+      error:
+        "The publish job failure: the change was not pushed or no PR was opened (git push failed (exit 1): To https://github.com/o/r.git ! [rejected] HEAD -> branch (fetch first))",
+    });
+    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+  });
+
+  it("AI-1001: the ticket's real text (quoted 'rejected', no brackets) is the same retryable rejection", () => {
+    const f = classifyFailure({
+      step: "sync",
+      error:
+        "The publish job failure: the change was not pushed or no PR was opened (git push failed (exit 1): To https://github.com/o/r.git ! 'rejected' 76e82900f1b3d9e9b107e8c0febf7ce4",
+    });
+    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+  });
+
+  it.each([
+    "! [remote rejected] HEAD -> branch (refusing to allow a GitHub App to create or update workflow without `workflows` permission)",
+    "! [remote rejected] HEAD -> branch (protected branch hook declined)",
+    "remote: error: GH013: Repository rule violations found. push declined due to repository rule violations",
+  ])("AI-1001: a remote-side push refusal stays an executor limit: %s", (reason) => {
+    const f = classifyFailure({
+      step: "sync",
+      error: `The publish job failure: the change was not pushed or no PR was opened (git push failed (exit 1): To https://github.com/o/r.git ${reason})`,
+    });
+    expect(f).toMatchObject({ cause: "executor_limit", platform: true });
+  });
+
+  it("AI-1003: a protected path refused at publish is the ticket's to fix, not a platform limit", () => {
+    const f = classifyFailure({
+      ...build,
+      error:
+        "The publish job failure: the change was not pushed or no PR was opened (packages/domain/src/gate-service.ts: protected (packages/domain/src/gate*); packages/domain/src/gate-touches.test.ts: protected (packages/domain/src/gate*))",
+    });
+    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+    // The executor wrote this report (platformFailure): still the ticket's to fix.
+    expect(classifyFailure({ ...build, platformFailure: true, error: f.evidence })).toMatchObject({
+      cause: "result_rejected",
+      platform: false,
+    });
     expect(
       classifyFailure({ ...build, error: ".github/workflows/ci.yml: protected (.github/**)" })
         .cause,
-    ).toBe("executor_limit");
+    ).toBe("result_rejected");
   });
 
   it.each([

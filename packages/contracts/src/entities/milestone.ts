@@ -27,7 +27,7 @@ const CaseLine = z.string().trim().min(1).max(MILESTONE_CASE_LINE_MAX);
 
 /**
  * A milestone's case (ADR-0149, AI-365): why it is worth building, shown where Andy approves or
- * parks it. Written by the plan-project agent task or by Andy. Effort is not stored: the roadmap
+ * parks it. Written by Plan this change or by Andy. Effort is not stored: the roadmap
  * derives it from the milestone's tickets. All text is untrusted data.
  */
 export const MilestoneCase = z.strictObject({

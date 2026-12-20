@@ -45,7 +45,7 @@ type Waiting = readonly { projectId: string | null; epicId?: string }[];
 
 /**
  * The inbox's rows that aren't tickets (AI-539: each has its own action, so each counts).
- * `decisions`: epic breakdowns, project plans, milestone interviews and reviews waiting (AI-478);
+ * `decisions`: epic breakdowns, plan changes and reviews waiting (AI-478);
  * a waiting breakdown names its `epicId`, and that epic's own card is folded into it (AI-535);
  * `alerts`: security alert rows, one per repo and package, and repos that couldn't be checked
  * (AI-514); `merges`: PRs waiting for Andy's merge; `configProposals`: pending config changes;
@@ -63,6 +63,8 @@ export interface WaitingParts {
   epicsToBreakDown?: Waiting;
   /** `cause`: a GitHub limit row is routine (AI-917, `blockerRoutine`). */
   blockers?: readonly { projectId: string | null; cause?: string }[];
+  /** AI-778: one row per project with weekly-review section proposals waiting. */
+  sectionProposals?: Waiting;
 }
 
 /**
@@ -131,6 +133,7 @@ export function waitingCounts(
   const epicsToBreakDown = parts.epicsToBreakDown ?? [];
   const reviews = parts.reviews ?? [];
   const blockers = parts.blockers ?? [];
+  const sectionProposals = parts.sectionProposals ?? [];
   const rest = [
     ...blockers,
     ...decisions,
@@ -139,6 +142,7 @@ export function waitingCounts(
     ...merges,
     ...configProposals,
     ...epicsToBreakDown,
+    ...sectionProposals,
   ];
   for (const r of rest) if (r.projectId !== null) add(r.projectId);
   for (const r of merges) {
@@ -149,7 +153,7 @@ export function waitingCounts(
     addTo(r.projectId, "critical");
     addRoutine(r.projectId, blockerRoutine(r.cause));
   }
-  for (const r of [...decisions, ...configProposals, ...epicsToBreakDown])
+  for (const r of [...decisions, ...configProposals, ...epicsToBreakDown, ...sectionProposals])
     addTo(r.projectId, "decide");
   for (const r of [...alerts, ...reviews]) addTo(r.projectId, "security");
   for (const r of configProposals) addRoutine(r.projectId, "config_proposals");
@@ -165,6 +169,7 @@ export function waitingCounts(
     configProposals: configProposals.length,
     epicsToBreakDown: epicsToBreakDown.length,
     blockers: blockers.length,
+    sectionProposals: sectionProposals.length,
     byGroup,
     byProject,
     byProjectGroup,

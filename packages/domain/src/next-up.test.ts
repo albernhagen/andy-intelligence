@@ -157,6 +157,37 @@ describe("nextUp", () => {
     expect(r.items[1]!.reason).toBe("Its files overlap AI-1: Ticket 1, which would start first");
   });
 
+  it("GivenAnotherTicketsFileLease_WhenDryRun_ThenSkippedNamingTheHolderAndItsPaths", () => {
+    // AI-1002: the dry run checks leases as dispatch does, so it never says "starts now" wrongly.
+    const holder = ticket(1, { stage: "ready_for_review", title: "Open PR" });
+    const lease = {
+      ticketId: "t1",
+      ticketKey: "AI-1",
+      paths: ["areas/2/x.ts"],
+      takenAt: NOW.toISOString(),
+    };
+    const r = nextUp(
+      input({ tickets: [holder, ticket(2), ticket(3)], facts: { ...facts, leases: [lease] } }),
+    );
+    expect(statuses(r)).toEqual(["AI-2 skipped", "AI-3 starts_now"]);
+    expect(r.items[0]!.reason).toBe(
+      "Its files overlap the file lease AI-1: Open PR holds on `areas/2/x.ts`, whose PR is open or build is running",
+    );
+  });
+
+  it("GivenAWholeRepoLeaseOrProseTouches_WhenDryRun_ThenTheLeaseHoldsNothingBack", () => {
+    const lease = { ticketId: "t9", ticketKey: "AI-9", paths: [], takenAt: NOW.toISOString() };
+    const r = nextUp(
+      input({
+        tickets: [ticket(1), ticket(2, { touches: ["merge path"] })],
+        facts: { ...facts, leases: [lease] },
+      }),
+    );
+    expect(r.items[0]).toMatchObject({ ticketKey: "AI-1", status: "starts_now" });
+    // AI-2's prose touches still wait for AI-1's build (ADR-0080), not for the lease.
+    expect(r.items[1]!.reason).toBe("Its files overlap AI-1: Ticket 1, which would start first");
+  });
+
   it("GivenAnOpenQuestion_WhenDryRun_ThenSkippedForTheDefinitionOfReady", () => {
     const r = nextUp(input({ tickets: [ticket(1)], openQuestions: new Map([["t1", 1]]) }));
     expect(r.items[0]!.reason).toBe("Ready checklist not met: 1 open question(s) answered");
