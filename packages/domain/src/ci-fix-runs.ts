@@ -29,7 +29,7 @@ import { REVIEW_CHECKS } from "./gate";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
-import { flagForAndy } from "./needs-you-reason";
+import { flagFixCap } from "./fix-cap-flag";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
@@ -310,6 +310,11 @@ type Host = Pick<
 >;
 
 export class CiFixRuns {
+  /**
+   * AI-866: told when a ticket is flagged `fix_cap` with its fresh build still unspent, so
+   * Autopilot can press the button once (set after construction); null: nobody listens.
+   */
+  onCapFlagged: ((projectId: string, ticketId: string) => Promise<unknown>) | null = null;
   private readonly lastSweep = new Map<string, number>();
   private readonly sweepCursor = new Map<string, number>();
 
@@ -600,11 +605,12 @@ export class CiFixRuns {
       waiting: null,
       capFlaggedHeadSha: pr.headSha,
     });
-    await flagForAndy(
+    await flagFixCap(
       this.tracker,
       ticket,
-      "fix_cap",
-      `Needs you: checks still fail on PR #${pr.number} after ${cap} fix tasks (${names.join(", ")}).${findingsLine(reviews)} No more fix tasks start for this PR; fix the branch by hand or close the PR.`,
+      (spent) =>
+        `checks still fail on PR #${pr.number} after ${cap} fix tasks (${names.join(", ")}).${findingsLine(reviews)} No more fix tasks start for this PR; ${spent ? "fix the branch by hand or close the PR." : "close it and build fresh from main, or fix the branch by hand."}`,
+      this.onCapFlagged,
     );
   }
 
@@ -653,11 +659,12 @@ export class CiFixRuns {
     const what = refused
       ? "the review checks couldn't be re-run to read them"
       : "the review still fails after reading them";
-    await flagForAndy(
+    await flagFixCap(
       this.tracker,
       ticket,
-      "fix_cap",
-      `Needs you: the fix task answered the review findings on PR #${pr.number}, but ${what}.${findingsLine(reviews)} No more fix tasks start for this head.`,
+      () =>
+        `the fix task answered the review findings on PR #${pr.number}, but ${what}.${findingsLine(reviews)} No more fix tasks start for this head.`,
+      this.onCapFlagged,
     );
   }
 

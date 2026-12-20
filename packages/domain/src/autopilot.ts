@@ -96,6 +96,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Its build timed out on both attempts, so it is likely too big. Auto-refine is off: refine it to narrow or split it, or turn auto-refine on.",
   paused:
     "The project is paused, so nothing starts or moves there until you resume it (Settings → Automation).",
+  fresh_build_once:
+    "This ticket already had its one fresh build from main, and its PR's fix tasks ran out again, so it waits for you: fix the PR's branch by hand or close it.",
   recomputed_once:
     "Autopilot already recomputed this epic's stage once in the last 24 hours, so it waits for you: read the note, then recompute it again.",
   cant_accept:

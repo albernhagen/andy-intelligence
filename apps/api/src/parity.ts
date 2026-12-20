@@ -283,8 +283,9 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["status", "recompute_epic_stage"],
   },
   {
-    action: "Start refine or build; have the platform fix a platform failure (AI-952)",
-    routes: [`POST ${T}/runs`, `POST ${T}/platform-fix`],
+    action:
+      "Start refine or build; have the platform fix a platform failure (AI-952); build fresh after fix tasks ran out (AI-866)",
+    routes: [`POST ${T}/runs`, `POST ${T}/platform-fix`, `POST ${T}/fresh-build`],
     tools: ["refine", "build", "fix_platform"],
   },
   {

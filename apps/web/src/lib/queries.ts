@@ -832,6 +832,18 @@ export function useRecomputeEpicStage(path: TicketPath) {
   );
 }
 
+/** A `fix_cap` flag's button (AI-866): closes the PR and starts one fresh build from main. */
+export function useFreshBuild(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/fresh-build", {
+        params: { path },
+      }),
+    ),
+  );
+}
+
 export function useArchiveTicket(path: TicketPath) {
   const api = useApi();
   return useWrite(async (body: { archived: boolean }) =>

@@ -10,6 +10,7 @@ import { MOVE_REASON } from "./autopilot-moves";
 import { isHaltingTicket } from "./critical-blockers";
 import { DomainError } from "./errors";
 import { CAUSE_ADVICE } from "./needs-you-reason";
+import { freshBuildSpentNote } from "./fresh-build-marks";
 
 /**
  * The weekly Needs-you report (AI-864): per project, the Needs-you rows raised in the last 7 days
@@ -101,6 +102,10 @@ export function autopilotRuleCovers(
   if (isHaltingTicket({ needsAttention: true, needsYouReason: reason, title: ticket.title })) {
     return false;
   }
+  // AI-866: a first `fix_cap` gets one fresh build.
+  if (reason.kind === "system" && reason.cause === "fix_cap") {
+    return !freshBuildSpentNote(reason.note);
+  }
   if (reason.kind === "system") return MOVE_REASON[reason.cause] !== undefined;
   return (
     reason.kind === "task_failed" &&
@@ -154,6 +159,7 @@ const TICKET_ACTIONS: ReadonlySet<AutopilotAction["kind"]> = new Set([
   "send_back_timeout",
   "move_to_done",
   "recompute_epic_stage",
+  "fresh_build",
 ]);
 
 type LoggedTicketAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt"> &

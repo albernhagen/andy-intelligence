@@ -8,6 +8,8 @@ import {
   BuildDispatcher,
   SyncRuns,
   CiFixRuns,
+  FreshBuilds,
+  AutopilotFreshBuild,
   MergeHoldReader,
   CriticalNotices,
   criticalNotices,
@@ -785,6 +787,13 @@ export function createServices(raw: AppDeps): Services {
     now,
   );
   runs.setPlatformFixer(platformFixes);
+  // AI-866: a `fix_cap` flag's button closes the PR and builds fresh from main, once per ticket.
+  const freshBuilds = new FreshBuilds(
+    deps.tracker,
+    runs,
+    connection ? new ConnectedCodeHost(connection) : null,
+  );
+  runs.setFreshBuilder(freshBuilds);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
   // AI-847 (ADR-0307): builds take file leases on their touches; merged or closed PRs release them.
@@ -1265,12 +1274,22 @@ export function createServices(raw: AppDeps): Services {
   epicSyncFlagged.press = autopilotEpicSync
     ? (projectId, epicId) => autopilotEpicSync.onFlagged(projectId, epicId)
     : null;
+  // AI-866: Autopilot presses a `fix_cap` flag's button once per ticket, as soon as it is raised.
+  const autopilotFreshBuild = autopilot
+    ? new AutopilotFreshBuild(deps.tracker, autopilotLog, freshBuilds, runs, now)
+    : null;
+  fixer.onCapFlagged = autopilotFreshBuild
+    ? (projectId, ticketId) => autopilotFreshBuild.onFlagged(projectId, ticketId)
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
     const routine = autopilotRoutine;
     autopilot.onTicketUndo((projectId, action, actor) => {
       if (autopilotEpicSync && action.kind === "recompute_epic_stage") {
         return autopilotEpicSync.putBack(projectId, action, actor);
+      }
+      if (autopilotFreshBuild && action.kind === "fresh_build") {
+        return autopilotFreshBuild.putBack(projectId, action, actor);
       }
       return routine && isRoutineKind(action.kind)
         ? routine.putBack(projectId, action, actor)
@@ -1322,12 +1341,17 @@ export function createServices(raw: AppDeps): Services {
   const passDrafts = autopilotDrafts;
   const passInterviews = autopilotInterviews;
   const passEpicSync = autopilotEpicSync;
-  if (passRoutine || passDrafts || passInterviews || passEpicSync) {
+  const passFreshBuild = autopilotFreshBuild;
+  if (passRoutine || passDrafts || passInterviews || passEpicSync || passFreshBuild) {
     autopilotTasks?.onPass(async (projectId, budget) => {
       const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
       // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
       if (passEpicSync && budget - taken.length > 0) {
         taken.push(...(await passEpicSync.pass(projectId, budget - taken.length)));
+      }
+      // AI-866: a `fix_cap` flag Autopilot didn't press when it was raised.
+      if (passFreshBuild && budget - taken.length > 0) {
+        taken.push(...(await passFreshBuild.pass(projectId, budget - taken.length)));
       }
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));

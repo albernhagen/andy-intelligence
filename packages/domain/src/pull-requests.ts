@@ -8,6 +8,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { closedForFreshBuild } from "./fresh-build-marks";
 import type { FileLeases } from "./file-leases";
 import { mergeHoldFor } from "./merge-hold-flags";
 import type { PullRequestTarget } from "./stages";
@@ -139,11 +140,17 @@ export class PullRequestTickets {
       "system",
     );
     const reason = `PR #${pr.number} ${outcome}: ${pr.url}`;
+    // AI-866: a PR closed for a fresh build isn't rework: the fresh build holds the lease now.
+    const fresh =
+      outcome === "closed" &&
+      closedForFreshBuild(await this.tracker.listEvents(ticket.projectId, ticket.id), pr.number);
     // Like ticket moves, only PRs into the default branch release (an epic-branch PR doesn't).
     const released =
       outcome !== "opened" && pr.intoDefaultBranch ? await this.releaseAdrHolds(ticket) : [];
     const leaseReleased =
-      outcome !== "opened" && pr.intoDefaultBranch ? await this.releaseLease(ticket) : false;
+      outcome !== "opened" && pr.intoDefaultBranch && !fresh
+        ? await this.releaseLease(ticket)
+        : false;
     const base = {
       result: "linked" as const,
       ticket: key,
@@ -187,6 +194,7 @@ export class PullRequestTickets {
         return { ...base, moves, unflagged: !after.needsAttention };
       }
       case "closed":
+        if (fresh) return { ...base, moves: [], flagged: false };
         return this.rework(ticket, reason, base);
     }
   }

@@ -17,6 +17,7 @@ import {
   type NeedsYouReason,
   type ModelCatalog,
   type FileLease,
+  type EventActor,
 } from "@andy/contracts";
 import type { FileLeases } from "../file-leases";
 import type { PlatformFixer } from "../platform-fixes";
@@ -42,6 +43,7 @@ import {
   type RunCaller,
   isLocalCaller,
   log,
+  type StartOutcome,
 } from "./shared";
 
 /**
@@ -98,6 +100,16 @@ export abstract class RunServiceBase {
   /** Wired after construction: the fixer starts its fix builds through this service. */
   setPlatformFixer(fixer: PlatformFixer | null): void {
     this.platformFixer = fixer;
+  }
+
+  /** AI-866: a `fix_cap` ticket's fresh build (close its PR, build from main); null: none. */
+  protected freshBuilder: {
+    request(projectId: string, ticketId: string, actor: EventActor): Promise<StartOutcome>;
+  } | null = null;
+
+  /** Wired after construction: the fresh build starts its build through this service. */
+  setFreshBuilder(builder: RunServiceBase["freshBuilder"]): void {
+    this.freshBuilder = builder;
   }
 
   /** AI-700 (ADR-0245): told when an eval task ends, so its eval run moves on; null: none. */

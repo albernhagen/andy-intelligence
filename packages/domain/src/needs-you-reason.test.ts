@@ -13,7 +13,6 @@ import {
   FAILURE_CAUSE_LABEL,
   failureReason,
   flagForAndy,
-  linkedPullRequest,
   needsYouAction,
   needsYouAdvice,
   needsYouLinks,
@@ -23,6 +22,7 @@ import {
   systemReasonOf,
   taskLinkLabel,
 } from "./needs-you-reason";
+import { linkedPullRequest } from "./linked-pull-request";
 
 const AT = "2026-12-01T05:00:00.000Z";
 const reason = (over: Partial<RunNeedsYouReason> = {}): RunNeedsYouReason => ({
@@ -84,8 +84,8 @@ describe("needsYouAdvice", () => {
       cause: "fix_cap",
       headline: "Fix tasks are used up for this PR",
       reason: "checks still fail on PR #9.",
-      nextStep:
-        "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
+      // AI-866: the fresh build leads.
+      nextStep: expect.stringMatching(/^Close the PR and build fresh: one new build starts/),
       move: null,
       runId: null,
     });

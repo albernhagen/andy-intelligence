@@ -47,10 +47,13 @@ export class SyncFlags {
     }
   }
 
-  /** Clears the ticket's stale flag about PR `number`, if it has one; logs, never throws. */
-  async clear(ticket: Ticket, number: number): Promise<boolean> {
+  /**
+   * Clears the ticket's stale flag about PR `number`, if it has one; logs, never throws.
+   * `capReset` (AI-866): only a `sync_cap` flag, because its update from main started again.
+   */
+  async clear(ticket: Ticket, number: number, capReset = false): Promise<boolean> {
     try {
-      const cleared = await clearSyncFlag(this.tracker, ticket, number, this.now());
+      const cleared = await clearSyncFlag(this.tracker, ticket, number, this.now(), capReset);
       if (cleared) log("INFO", "stale flag cleared", { ticket: ticket.key, pr: number });
       return cleared;
     } catch (err) {
