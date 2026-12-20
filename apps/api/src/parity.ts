@@ -14,6 +14,7 @@
  */
 
 import type { SettingName } from "./mcp/settings-catalog";
+import { SECTION_PARITY } from "./parity-sections";
 
 export interface ParityEntry {
   action: string;
@@ -34,6 +35,7 @@ export interface ParityEntry {
 
 const P = "/api/projects/:projectId";
 const T = `${P}/tickets/:ticketId`;
+const DO_ALL = ["POST /api/needs-you/do-all/preview", "POST /api/needs-you/do-all/run"];
 
 export const PARITY: readonly ParityEntry[] = [
   {
@@ -48,9 +50,10 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["run_auto_plan"],
   },
   {
-    action: "See what Autopilot did on a project, and undo one of its actions (AI-717)",
-    routes: [`GET ${P}/autopilot`, `POST ${P}/autopilot/actions/:actionId/undo`],
-    tools: ["list_autopilot_actions", "undo_autopilot_action"],
+    action:
+      "See what Autopilot did on a project, undo one of its actions (AI-717), and run Do all on a routine Needs-you group through its rules (AI-925)",
+    routes: [`GET ${P}/autopilot`, `POST ${P}/autopilot/actions/:actionId/undo`, ...DO_ALL],
+    tools: ["list_autopilot_actions", "undo_autopilot_action", "act_on_group"],
   },
   {
     action: "Start a security bump for an alert group by hand (AI-518)",
@@ -73,27 +76,7 @@ export const PARITY: readonly ParityEntry[] = [
     routes: [`GET ${P}/architecture`, `POST ${P}/architecture`],
     tools: ["architecture_status", "seed_architecture"],
   },
-  {
-    action: "Product and architecture sections: read a page (AI-738)",
-    routes: [`GET ${P}/sections/:page`],
-    tools: ["read_sections"],
-  },
-  {
-    action:
-      "Product and architecture sections: edit in place, list, discard, send as a docs PR (AI-740)",
-    routes: [
-      `GET ${P}/section-changes`,
-      `PUT ${P}/section-changes/:sectionId`,
-      `DELETE ${P}/section-changes/:sectionId`,
-      `POST ${P}/section-changes/send`,
-    ],
-    tools: [
-      "list_section_changes",
-      "edit_section",
-      "discard_section_change",
-      "send_section_changes",
-    ],
-  },
+  ...SECTION_PARITY,
   {
     action:
       "Plan this change: read, draft, answer, approve, send back or discard the plan change (AI-774)",
@@ -300,9 +283,9 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["status"],
   },
   {
-    action: "Start refine or build",
-    routes: [`POST ${T}/runs`],
-    tools: ["refine", "build"],
+    action: "Start refine or build; have the platform fix a platform failure (AI-952)",
+    routes: [`POST ${T}/runs`, `POST ${T}/platform-fix`],
+    tools: ["refine", "build", "fix_platform"],
   },
   {
     action: "Worker",

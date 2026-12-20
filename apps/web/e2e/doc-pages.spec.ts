@@ -90,7 +90,7 @@ test.describe("phone", () => {
   test("phone product fits; the outline is behind Sections", async ({ page }) => {
     await openScreen(page, product);
     await expect(page.getByRole("navigation", { name: "Sections" })).toBeHidden();
-    await page.getByRole("button", { name: "Sections" }).click();
+    await page.getByRole("button", { name: "Sections", exact: true }).click();
     await page.getByRole("menuitem", { name: "Features" }).click();
     await expect(page).toHaveURL(/#features$/);
     await expectPageFits(page);

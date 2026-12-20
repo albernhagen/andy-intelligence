@@ -37,6 +37,24 @@
             "minLength": 1,
             "maxLength": 2000,
             "description": "What shows it: brief goal lines, milestones, ticket keys, PR numbers from the data block, or files you read."
+          },
+          "section": {
+            "type": ["string", "null"],
+            "enum": [
+              "product.overview",
+              "product.users",
+              "product.goals",
+              "product.features",
+              "product.glossary",
+              "product.questions",
+              null
+            ],
+            "description": "Only for a stale-docs or scope-drift finding about one product section: its id; else null or leave out."
+          },
+          "proposedEdit": {
+            "type": ["string", "null"],
+            "maxLength": 20000,
+            "description": "With section: the whole corrected markdown (no heading line), at most 20000 characters; else null or leave out. It is stored as a pending change for Andy to read and send, never applied."
           }
         },
         "required": ["title", "severity", "evidence"]

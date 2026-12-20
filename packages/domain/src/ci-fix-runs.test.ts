@@ -7,6 +7,7 @@ import {
   InMemoryWorkTracker,
   MAX_FIX_RUNS_PER_PR,
   MAX_REVIEW_FIX_RUNS_PER_PR,
+  PR_FIX_EMPTY,
   RUN_PROMPT_MAX,
   type HeadCheck,
   type Run,
@@ -14,6 +15,8 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CiFixRuns,
+  FIX_SWEEP_INTERVAL_MS,
+  MAX_FIX_SWEEP_PRS,
   failedRequiredChecks,
   fixPrompt,
   mayFix,
@@ -699,6 +702,89 @@ describe("CiFixRuns", () => {
     const [run] = await fixRunsOf(pr.ticket.id);
     expect(run!.fixRun!.checks).toEqual(["ci", "e2e"]);
     expect((await runs.context(run!.id, run!.executor!)).prompt).toContain("(no log available)");
+  });
+
+  describe("fix sweep (AI-974)", () => {
+    const project = async () => (await tracker.getProject(projectId))!;
+
+    it("GivenARedPrWhoseCheckResultWasNeverSeen_WhenTheSweepRuns_ThenItsFixStartsOnceAnHour", async () => {
+      const pr = await agentPr(40, sha("a"));
+      head(40, sha("a"), [check("ci", "failure", 1), check("e2e", "success")]);
+
+      expect(await fixer.maybeSweep(await project())).toMatchObject({ step: "fix" });
+      expect(await fixRunsOf(pr.ticket.id)).toHaveLength(1);
+      expect((await comments(pr.ticket.id)).at(-1)).toContain("Started a fix task: ci failed");
+
+      // The head already has its fix: a later sweep starts nothing, and none runs within the hour.
+      const reads = vi.spyOn(host, "getPullRequest");
+      expect(await fixer.maybeSweep(await project())).toBeNull();
+      expect(reads).not.toHaveBeenCalled();
+      now = new Date(now.getTime() + FIX_SWEEP_INTERVAL_MS);
+      expect(await fixer.maybeSweep(await project())).toBeNull();
+      expect(reads).toHaveBeenCalledTimes(1);
+      expect(await fixRunsOf(pr.ticket.id)).toHaveLength(1);
+    });
+
+    it("GivenReviewFindingsNobodyActedOn_WhenTheSweepRuns_ThenAFixRunGetsThem", async () => {
+      // MEDI-16: only the adversarial review failed, and no delivery started its fix.
+      const pr = await agentPr(40, sha("a"));
+      head(40, sha("a"), [...green, check("adversarial-review", "failure", 9)]);
+      review(40, verdict(sha("a")));
+      await fixer.sweep(await project());
+      const [run] = await fixRunsOf(pr.ticket.id);
+      expect(run!.fixRun).toMatchObject({ checks: ["adversarial-review"], headSha: sha("a") });
+    });
+
+    it("GivenManyRedPrs_WhenSweeps_ThenEachReadsAtMostTheCapAndRotates", async () => {
+      const prs = [];
+      for (let n = 40; n < 40 + MAX_FIX_SWEEP_PRS + 2; n++) {
+        prs.push(await agentPr(n, sha("a")));
+        head(n, sha("a"), [check("ci", "success", n), check("e2e", "success")]);
+      }
+      const reads = vi.spyOn(host, "getPullRequest");
+      await fixer.sweep(await project());
+      expect(reads).toHaveBeenCalledTimes(MAX_FIX_SWEEP_PRS);
+      reads.mockClear();
+      await fixer.sweep(await project());
+      expect(reads).toHaveBeenCalledTimes(MAX_FIX_SWEEP_PRS);
+      const seen = new Set(reads.mock.calls.map((c) => c[1]));
+      expect(seen.has(40 + MAX_FIX_SWEEP_PRS)).toBe(true);
+      expect(seen.has(40 + MAX_FIX_SWEEP_PRS + 1)).toBe(true);
+    });
+
+    it("GivenAWaitingFixOrAHeadAlreadyFlagged_WhenTheSweepRuns_ThenItLeavesThemAlone", async () => {
+      const waiting = await agentPr(40, sha("a"));
+      const flagged = await agentPr(41, sha("b"));
+      head(40, sha("a"), [check("ci", "failure", 1), check("e2e", "success")]);
+      head(41, sha("b"), [check("ci", "failure", 2), check("e2e", "success")]);
+      const base = { ...PR_FIX_EMPTY };
+      await store.update(
+        waiting.build.id,
+        { prFix: { ...base, wantedHeadSha: sha("a"), waiting: "paused" } },
+        ["succeeded"],
+      );
+      await store.update(flagged.build.id, { prFix: { ...base, capFlaggedHeadSha: sha("b") } }, [
+        "succeeded",
+      ]);
+      const reads = vi.spyOn(host, "getPullRequest");
+      expect(await fixer.sweep(await project())).toBeNull();
+      expect(reads.mock.calls.map((c) => c[1])).toEqual([41]);
+      expect(await fixRunsOf(waiting.ticket.id)).toEqual([]);
+      expect(await fixRunsOf(flagged.ticket.id)).toEqual([]);
+    });
+
+    it("GivenOnePrsReadFails_WhenTheSweepRuns_ThenTheNextPrStillGetsItsFix", async () => {
+      await agentPr(40, sha("a"));
+      const ok = await agentPr(41, sha("b"));
+      head(41, sha("b"), [check("ci", "failure", 2), check("e2e", "success")]);
+      const real = host.getPullRequest.bind(host);
+      vi.spyOn(host, "getPullRequest").mockImplementation(async (repo, n) => {
+        if (n === 40) throw new Error("boom");
+        return real(repo, n);
+      });
+      expect(await fixer.sweep(await project())).toMatchObject({ step: "fix" });
+      expect(await fixRunsOf(ok.ticket.id)).toHaveLength(1);
+    });
   });
 });
 

@@ -187,6 +187,33 @@ describe("RunService file leases (AI-847)", () => {
     expect(await held()).toEqual([[t.key, ["apps/web/board"]]]);
   });
 
+  it("GivenAFirstBuildWhoseDispatchFails_WhenTheStartThrows_ThenTheLeaseItTookIsReleased", async () => {
+    const t = await ready("Board", { touches: ["apps/web/board"] });
+    vi.spyOn(WorkflowExecutor.prototype, "start").mockRejectedValueOnce(
+      new Error("dispatch refused"),
+    );
+    await expect(service.start(projectId, t.id, "build")).rejects.toThrow();
+    expect(await held()).toEqual([]);
+  });
+
+  it("GivenAnOpenPrsLease_WhenAReworkStartFailsToDispatch_ThenTheLeaseIsKept", async () => {
+    const t = await ready("Board", { touches: ["apps/web/board"] });
+    const first = await service.start(projectId, t.id, "build");
+    await succeeded(first);
+    // Its PR is open; a rework build starts and renews the lease, then dispatch is refused.
+    await tracker.linkPullRequest(
+      projectId,
+      t.id,
+      { number: 7, url: "https://github.com/albernhagen/andy-intelligence/pull/7", state: "open" },
+      "system",
+    );
+    vi.spyOn(WorkflowExecutor.prototype, "start").mockRejectedValueOnce(
+      new Error("dispatch refused"),
+    );
+    await expect(service.start(projectId, t.id, "build")).rejects.toThrow();
+    expect(await held()).toEqual([[t.key, ["apps/web/board"]]]);
+  });
+
   it("GivenABuildThatSucceedsWithAPr_WhenItReports_ThenItsLeaseIsKept", async () => {
     const t = await ready("Board", { touches: ["apps/web/board"] });
     const run = await service.start(projectId, t.id, "build");

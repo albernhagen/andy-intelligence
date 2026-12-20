@@ -21,7 +21,8 @@ export const AUTOPILOT_LOG_MAX = 100;
  * interview's draft the same way, its epics and stories created on the milestone. AI-924:
  * `retry_start` started a task again that couldn't be dispatched (the GitHub App limit) once the
  * hour passed; `refine_again` refined a not-ready Up next ticket once, aimed at what the Ready
- * checklist misses.
+ * checklist misses. AI-869 (ADR-0326): `send_back_timeout` sent a build that timed out on both
+ * attempts back to refine to narrow or split it.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -34,6 +35,7 @@ export const AutopilotActionKind = z.enum([
   "accept_interview",
   "retry_start",
   "refine_again",
+  "send_back_timeout",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -83,6 +85,11 @@ export const AutopilotAction = z.strictObject({
     .nullish(),
   /** When the restarted task failed again and the ticket was told why Andy is needed (AI-718). */
   failedAgainAt: Timestamp.nullish(),
+  /**
+   * AI-925: who asked for it with Do all on a Needs-you group; absent or null: Autopilot's own
+   * pass. Taken by Autopilot's rule and logged with its Undo, but not counted in its daily cap.
+   */
+  askedBy: z.string().max(200).nullish(),
 });
 export type AutopilotAction = z.infer<typeof AutopilotAction>;
 
@@ -157,6 +164,14 @@ export const AutopilotAskReason = z.enum([
   "refined_once",
   /** A task couldn't start for a routing or settings reason a retry repeats (AI-924). */
   "fix_route",
+  /** Autopilot or Do all already acted on this flag (AI-925): its task or move is under way. */
+  "acted_already",
+  /** The project is paused: Autopilot starts nothing there, and Do all neither (AI-925). */
+  "paused",
+  /** A task that failed on the usage limit waits until the quota reading shows it reset (AI-869). */
+  "waits_for_quota",
+  /** A build that timed out on both attempts where auto-refine is off: refine it by hand (AI-869). */
+  "timed_out",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

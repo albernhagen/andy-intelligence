@@ -9,12 +9,14 @@ import type {
   VerifyingChecks,
   WeeklyReviewService,
   SystemReviewSummaryService,
+  OpenPrPass,
 } from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
 import type { AuthEnv } from "./auth";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
+import { openPrPass } from "./open-pr-pass";
 
 /**
  * Run watchdog endpoint (M1.6b, ARCHITECTURE §7.1, §9). The watchdog queue calls it once per
@@ -43,6 +45,8 @@ export const AUTOPILOT_RETRY_CHECK_PATH = "/projects/:projectId/autopilot-retry"
 export const INTERVIEW_ACCEPT_PATH = "/projects/:projectId/milestones/:milestoneId/accept-finish";
 /** Every project dispatched again just after GitHub's API limit resets (AI-917). */
 export const GITHUB_LIMIT_PATH = "/github/limit-reset";
+/** The hourly pass over open agent and session PRs, which queues the next one (AI-981). */
+export const OPEN_PR_PASS_PATH = "/merge-queue/open-pr-pass";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -97,6 +101,8 @@ export interface RunWatchdogDeps {
    * resets; its route is absent when unset.
    */
   dispatchAll?: () => Promise<number>;
+  /** The hourly open PR pass (AI-981); its route is absent when unset. */
+  openPrs?: Pick<OpenPrPass, "pass" | "scheduleNext">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -207,6 +213,28 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const openPrs = deps.openPrs;
+  if (openPrs) {
+    app.post(OPEN_PR_PASS_PATH, async (c) => {
+      if (!(await verified(c.req.header("authorization"), "open-pr-pass"))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      // Queued first, so a pass that dies midway still has a next one.
+      const next = await openPrs.scheduleNext();
+      const projects = await openPrs.pass();
+      log("INFO", "open PR pass delivered", {
+        next,
+        prs: projects.reduce((n, p) => n + p.prs.length, 0),
+        offered: projects.reduce(
+          (n, p) => n + p.prs.filter((r) => r.actions.includes("offered")).length,
+          0,
+        ),
+      });
+      return c.json({ next, projects }, 200);
+    });
+  }
+
   const dispatchAll = deps.dispatchAll;
   if (dispatchAll) {
     app.post(GITHUB_LIMIT_PATH, async (c) => {
@@ -310,7 +338,9 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
 export const publicRoutes: RouteModule = (app, s) => {
   const watchdog = s.deps.watchdog;
   if (!watchdog) return;
+  const openPrs = openPrPass(s);
   registerRunWatchdog(app, {
+    ...(openPrs ? { openPrs } : {}),
     runs: s.runs,
     verifying: s.verifying,
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
@@ -340,4 +370,6 @@ export const publicRoutes: RouteModule = (app, s) => {
   });
   // AI-588: each boot makes sure the next weekly review pass is queued (idempotent per pass time).
   void s.weeklyReviews?.scheduleNext();
+  // AI-981: and the next hourly open PR pass (idempotent per pass time).
+  void openPrs?.scheduleNext();
 };

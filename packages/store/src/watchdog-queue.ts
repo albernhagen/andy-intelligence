@@ -30,6 +30,9 @@ export const weeklyReviewsUrl = (publicUrl: string) => `${publicUrl}/system-revi
 /** Every project's dispatch just after GitHub's API limit resets (apps/api `GITHUB_LIMIT_PATH`, AI-917). */
 export const gitHubLimitUrl = (publicUrl: string) => `${publicUrl}/github/limit-reset`;
 
+/** The hourly pass over open PRs (apps/api `OPEN_PR_PASS_PATH`, AI-981). */
+export const openPrPassUrl = (publicUrl: string) => `${publicUrl}/merge-queue/open-pr-pass`;
+
 /** An epic breakdown's Autopilot check at its grace end (apps/api `AUTOPILOT_DRAFT_CHECK_PATH`, AI-720). */
 export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/autopilot-check`;
@@ -123,6 +126,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return autopilotRetryUrl(base, check.projectId);
       case "github_limit":
         return gitHubLimitUrl(base);
+      case "open_pr_pass":
+        return openPrPassUrl(base);
     }
   }
 

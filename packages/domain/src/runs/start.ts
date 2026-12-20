@@ -41,6 +41,24 @@ import { RunTicketChecks } from "./ticket-checks";
 /** Starting refine, build, sync and fix runs on a ticket. */
 export abstract class RunStarts extends RunTicketChecks {
   /**
+   * Andy's "Have the platform fix it" on a ticket flagged for a platform failure (AI-952): files
+   * or reuses its platform fix and starts that fix's build. Checks `start_run` on the ticket's
+   * project only; the fix is filed in the platform's project as `system` (one owner today). The
+   * fix ticket's key.
+   */
+  async requestPlatformFix(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<{ fix: string }> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.platformFixer) {
+      throw new DomainError("not_acceptable", "platform fixes aren't available on this server");
+    }
+    return { fix: await this.platformFixer.requested(projectId, ticketId) };
+  }
+
+  /**
    * A run the owner asks for (UI, API, MCP): owner-only (`start_run`, AI-19), then `start`. The
    * dispatchers and the watchdog's retry call `start` directly: those are the
    * rules starting runs, not a request.
@@ -205,9 +223,11 @@ export abstract class RunStarts extends RunTicketChecks {
     const started = retryOf
       ? `Retrying the ${startable} task (attempt ${run.attempt} of ${MAX_RUN_ATTEMPTS})`
       : `Started a ${startable} task (${run.route.model})${skippedNote(resolved)}`;
-    // A start that fails from here on gives back the lease it took.
+    // A start that fails from here on gives back the lease it took, never one it only renewed:
+    // a rework build's ticket still needs the lease its open PR holds.
     const dropLease = async () => {
-      if (leased?.taken) await this.fileLeases?.release(projectId, ticketId).catch(() => false);
+      if (leased?.taken && !leased.renewed)
+        await this.fileLeases?.release(projectId, ticketId).catch(() => false);
     };
     let budget: number | null;
     try {
@@ -248,7 +268,7 @@ export abstract class RunStarts extends RunTicketChecks {
     run: Run,
     ticketKey: string,
     opts: { avoidOverlap?: boolean },
-  ): Promise<{ taken: boolean; refused: string | null } | null> {
+  ): Promise<{ taken: boolean; renewed: boolean; refused: string | null } | null> {
     if (!this.fileLeases || !run.ticketId) return null;
     let outcome;
     try {
@@ -261,7 +281,7 @@ export abstract class RunStarts extends RunTicketChecks {
       await this.fail(run.id, `its file lease couldn't be taken: ${String(err)}`);
       throw err;
     }
-    if (outcome.taken) return { taken: true, refused: null };
+    if (outcome.taken) return { taken: true, renewed: outcome.renewed, refused: null };
     log("WARNING", "file lease refused", {
       runId: run.id,
       ticket: ticketKey,
@@ -271,7 +291,7 @@ export abstract class RunStarts extends RunTicketChecks {
       await this.fail(run.id, `file lease refused: ${outcome.reason}`);
       throw new DomainError("run_limit", `${ticketKey} can't start: ${outcome.reason}`);
     }
-    return { taken: false, refused: outcome.reason };
+    return { taken: false, renewed: false, refused: outcome.reason };
   }
 
   /**

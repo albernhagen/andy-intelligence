@@ -87,6 +87,19 @@ const routes = {
       503: ok(ErrorBody, "Nowhere to run it: GitHub isn't connected"),
     },
   }),
+  // AI-952: "Have the platform fix it" on a ticket flagged for a platform failure.
+  fixPlatform: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/tickets/{ticketId}/platform-fix",
+    request: { params: TicketParams },
+    responses: {
+      201: ok(z.object({ fix: z.string() }), "The platform fix ticket filed or reused"),
+      403: ok(ErrorBody, "Not allowed"),
+      404: ok(ErrorBody, "Not found"),
+      409: ok(ErrorBody, "Not waiting on a platform failure"),
+    },
+  }),
 };
 
 export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): void {
@@ -113,6 +126,14 @@ export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): 
     );
     if (outcome.queued) return c.json({ queued: outcome.queued }, 202);
     return c.json(outcome.run, 201);
+  });
+
+  app.openapi(routes.fixPlatform, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    return c.json(
+      await runs.requestPlatformFix(projectId, ticketId, actorOf(c.get("identity"))),
+      201,
+    );
   });
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
 import type {
   CriticalBlocker,
+  DoAllCluster,
   DependencyAlert,
   DependencyAlertGroup,
   DependencyAlertProblem,
@@ -18,6 +19,7 @@ import {
   type WhyYouItem,
 } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
+import { SectionProposalsWaiting } from "@/components/inbox/SectionProposals";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import {
   AlertGroupDetail,
@@ -27,6 +29,7 @@ import {
 } from "@/components/inbox/DependencyAlerts";
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
+import { DoAllDialog } from "@/components/inbox/DoAllDialog";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
 import { PlanChangesWaiting } from "@/pages/PlanChangePage";
@@ -121,6 +124,8 @@ export function InboxPage() {
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(
     item ? { id: item, index: 0 } : null,
   );
+  // AI-925: the routine group whose Do all dialog is open.
+  const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
   if (needsYou.isPending) return <Loading />;
   if (needsYou.data === undefined || showsError(needsYou))
     return (
@@ -143,6 +148,9 @@ export function InboxPage() {
   const reviews = needsYou.data.systemReviewAlerts.filter(
     (r) => !projectId || r.projectId === projectId,
   );
+  const sectionProposals = needsYou.data.sectionProposals.filter(
+    (r) => !projectId || r.projectId === projectId,
+  );
   // AI-901: a global blocker (quota) shows in every project's inbox too.
   const blockers = needsYou.data.criticalBlockers.filter(
     (b) => !projectId || b.projectId === null || b.projectId === projectId,
@@ -162,7 +170,12 @@ export function InboxPage() {
   // AI-923: judgement versus routine, above the list; on a phone (a queue, no group sections)
   // the parts are plain text.
   const summary = counts ? (
-    <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} />
+    <>
+      <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} onDoAll={setDoAll} />
+      {doAll && (
+        <DoAllDialog cluster={doAll} projectId={projectId ?? null} onClose={() => setDoAll(null)} />
+      )}
+    </>
   ) : null;
   // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
   const breakdownsFailed = breakdowns.error ? (
@@ -205,6 +218,7 @@ export function InboxPage() {
       <AutoPlanHolds projectId={projectId} />
       <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
       <ConfigChanges projectId={projectId} />
+      <SectionProposalsWaiting rows={sectionProposals} showProject={!projectId} />
     </>
   );
 

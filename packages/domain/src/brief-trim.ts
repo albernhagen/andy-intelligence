@@ -4,7 +4,7 @@ import {
   type PendingSectionChange,
   type SectionId,
 } from "@andy/contracts";
-import { BRIEF_PATH, countWords } from "./brief";
+import { BRIEF_PATH, countWords, FUTURE_IDEAS_NOTE } from "./brief";
 
 /**
  * Which page sections the brief draws on and how their text is cut to the brief template's word
@@ -27,6 +27,7 @@ export const BRIEF_SOURCES: Readonly<Partial<Record<SectionId, BriefSource>>> = 
   "product.goals": { title: "Goals and non-goals" },
   "architecture.constraints": { title: "Architectural expectations", slot: "constraints" },
   "product.questions": { title: "Open questions" },
+  "product.future": { title: "Future ideas" },
 };
 
 /** Whether a change to this section changes the brief. */
@@ -75,6 +76,8 @@ function fit(markdown: string, maxWords: number): Fitted {
 function capOf({ title, slot }: BriefSource): number {
   const sec = BRIEF_SECTIONS.find((s) => s.title === title);
   if (!sec) return 0;
+  // The brief writes its fixed note above the ideas (AI-937): the note shares the cap.
+  if (title === "Future ideas") return sec.maxWords - countWords(FUTURE_IDEAS_NOTE);
   return slot ? Math.floor(sec.maxWords / sec.fields.length) : sec.maxWords;
 }
 

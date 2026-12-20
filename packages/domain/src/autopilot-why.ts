@@ -16,7 +16,8 @@ import {
 import { breakdownChoice } from "./autopilot-drafts";
 import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
 import { interviewChoice } from "./autopilot-interviews";
-import { failedTask, moveChoice } from "./autopilot-tasks";
+import { moveChoice } from "./autopilot-moves";
+import { failedTask } from "./autopilot-task-choice";
 import { routineChoice } from "./autopilot-routine";
 
 /**
@@ -69,6 +70,10 @@ export interface WhyContext extends AutopilotContext {
   restartedToday: ReadonlySet<string>;
   /** Tickets Autopilot ever sent back to refine for a build with nothing to change. */
   sentBack: ReadonlySet<string>;
+  /** Tickets Autopilot ever sent back to refine for a build that timed out twice (AI-869). */
+  timeoutSentBack: ReadonlySet<string>;
+  /** Whether refine picks a sent-back ticket up on its own (the project's auto-refine). */
+  autoRefine: boolean;
   /** Tickets Autopilot started again after a failed start in the last 24 hours (AI-924). */
   retried: ReadonlySet<string>;
   /** Tickets Autopilot ever refined again for the Ready checklist (AI-924). */
@@ -79,7 +84,7 @@ export interface WhyContext extends AutopilotContext {
 const DAY_MS = 86_400_000;
 
 /** What the context reads of a logged action (the API's view of the log fits it too). */
-export type LoggedAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt"> & {
+export type LoggedAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt" | "askedBy"> & {
   subject: Pick<AutopilotAction["subject"], "id">;
 };
 
@@ -88,6 +93,8 @@ export function whyContext(
   enabled: boolean,
   state: { actions: readonly LoggedAction[] } | null,
   now: Date,
+  /** The project's auto-refine; a project without the field has it on (its default). */
+  autoRefine = true,
 ): WhyContext {
   const actions = state?.actions ?? [];
   const since = now.getTime() - DAY_MS;
@@ -96,9 +103,12 @@ export function whyContext(
   return {
     enabled,
     undone: ids((a) => a.undoneAt !== null),
-    lastDay: actions.filter((a) => Date.parse(a.at) > since).length,
+    // AI-925: Andy's Do all uses none of Autopilot's daily cap (as `actionsInLastDay`).
+    lastDay: actions.filter((a) => !a.askedBy && Date.parse(a.at) > since).length,
     restartedToday: ids((a) => a.kind === "restart_task" && Date.parse(a.at) > since),
     sentBack: ids((a) => a.kind === "send_back_no_change"),
+    timeoutSentBack: ids((a) => a.kind === "send_back_timeout"),
+    autoRefine,
     retried: ids((a) => a.kind === "retry_start" && Date.parse(a.at) > since),
     refined: ids((a) => a.kind === "refine_again"),
     now,
@@ -160,8 +170,19 @@ function ticketReason(
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";
   }
-  if (failedTask(ticket as Ticket)) {
+  const failed = failedTask(ticket as Ticket);
+  if (failed) {
     if (ctx.restartedToday.has(ticket.id)) return "restarted_once";
+    // AI-869: a usage-limit failure waits for the quota reading, not a deploy.
+    if (failed.failure?.cause === "quota") {
+      return ctx.lastDay >= AUTOPILOT_LIMITS.perDay ? "daily_cap" : "waits_for_quota";
+    }
+    // AI-869: a build that timed out on both attempts goes back to refine once, never restarted.
+    if (failed.step === "build" && failed.failure?.cause === "timeout") {
+      if (ctx.timeoutSentBack.has(ticket.id)) return "sent_back_once";
+      if (!ctx.autoRefine) return "timed_out";
+      return ctx.lastDay >= AUTOPILOT_LIMITS.perDay ? "daily_cap" : "next_pass";
+    }
     if (ctx.sentBack.has(ticket.id)) return "sent_back_once";
     if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return "daily_cap";
     return "waits_for_change";

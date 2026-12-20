@@ -408,6 +408,8 @@ export async function listNeedsMe(deps: ToolDeps) {
     planChanges: waiting.planChanges,
     // AI-901: halting blockers with no row of their own, pinned first ("Blocking all work").
     criticalBlockers: waiting.criticalBlockers,
+    // AI-778: one row per project with weekly-review section proposals (`list_section_changes`).
+    sectionProposals: waiting.sectionProposals,
     // AI-218: the same list as the inbox's "Waiting for your merge".
     waitingMerges: {
       ...waiting.waitingMerges,
@@ -460,7 +462,7 @@ async function whyYouReader(deps: ToolDeps) {
       projects.map(async (p) => {
         try {
           const view = await autopilot.view(p.id);
-          if (view.enabled) contexts.set(p.id, whyContext(true, view, now));
+          if (view.enabled) contexts.set(p.id, whyContext(true, view, now, p.autoRefine));
         } catch {
           // Left out: the item shows no "Why you" rather than a wrong one.
         }

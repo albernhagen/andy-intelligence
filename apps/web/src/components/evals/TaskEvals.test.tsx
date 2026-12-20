@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
 import type { TaskEvalCaseResult } from "@andy/contracts";
-import { caseFacts, verdictLine } from "./TaskEvals";
+import { caseFacts, commitLine, verdictLine } from "./TaskEvals";
 
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
 stubResizeObserver();
@@ -133,6 +133,22 @@ describe("verdictLine", () => {
         baselineCostPerCompletedUsd: 2,
         reasons: ["Pass rate fell 40 points."],
       }),
-    ).toBe("40% passed · no case passed (last run: 80% passed · ~$2.00 per passed case)");
+    ).toBe("40% passed · no case passed (main's last run: 80% passed · ~$2.00 per passed case)");
+  });
+});
+
+describe("commitLine (AI-882)", () => {
+  const sha = "abcdef1".padEnd(40, "0");
+  it("GivenEachKindOfRun_ThenTheCommitAndWhereItRan", () => {
+    expect(commitLine({ harnessSha: null, pullRequest: null, mergedAt: null })).toBeNull();
+    expect(commitLine({ harnessSha: sha, pullRequest: null, mergedAt: null })).toBe(
+      "Platform commit abcdef1 on main",
+    );
+    expect(commitLine({ harnessSha: sha, pullRequest: 42, mergedAt: null })).toBe(
+      "Platform commit abcdef1 on PR #42",
+    );
+    expect(
+      commitLine({ harnessSha: sha, pullRequest: 42, mergedAt: "2026-12-20T00:00:00.000Z" }),
+    ).toBe("Platform commit abcdef1 on PR #42, merged");
   });
 });

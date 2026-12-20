@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
 import { Hono } from "hono";
 import type { AuthEnv } from "./auth";
-import { GITHUB_LIMIT_PATH, invokerTokenVerifier, registerRunWatchdog } from "./watchdog";
+import {
+  GITHUB_LIMIT_PATH,
+  OPEN_PR_PASS_PATH,
+  invokerTokenVerifier,
+  registerRunWatchdog,
+} from "./watchdog";
 
 const INVOKER = "tasks-invoker@p.iam.gserviceaccount.com";
 const START = new Date("2026-11-04T12:00:00.000Z");
@@ -182,7 +187,8 @@ describe("Verifying check endpoint (AI-181)", () => {
 
   it("GivenAMoveIntoVerifying_WhenMade_ThenItsCheckIsQueuedTwoHoursLater", async () => {
     const { queue, project, ticket } = await setup();
-    expect([...queue.queued.values()]).toEqual([
+    // AI-981: the boot also queues the hourly open PR pass.
+    expect([...queue.queued.values()].filter((c) => c.kind !== "open_pr_pass")).toEqual([
       {
         kind: "verifying",
         projectId: project.id,
@@ -438,6 +444,59 @@ describe("queued milestone interview accept (AI-893)", () => {
   });
 });
 
+describe("hourly open PR pass (AI-981)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  async function setup() {
+    const queue = new InMemoryWatchdogQueue();
+    const t = githubApp(
+      {},
+      {
+        watchdog: {
+          queue,
+          publicUrl: PUBLIC_URL,
+          invokerEmail: INVOKER,
+          verifyInvokerToken: async (jwt) => {
+            if (jwt !== "invoker") throw new Error("bad token");
+          },
+        },
+      },
+    );
+    await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
+    const project = await t.tracker.createProject({ name: "Trail", key: "TRL", repos: [REPO] });
+    const pass = (token: string | null = "invoker") =>
+      t.call(OPEN_PR_PASS_PATH, { method: "POST" }, token);
+    return { ...t, queue, project, pass };
+  }
+
+  it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
+    const { queue } = await setup();
+    await vi.waitFor(() =>
+      expect([...queue.queued.values()].map((c) => c.kind)).toContain("open_pr_pass"),
+    );
+  });
+
+  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
+    const { pass } = await setup();
+    expect((await pass(null)).status).toBe(401);
+    expect((await pass("andy")).status).toBe(401);
+  });
+
+  it("GivenTheInvoker_WhenThePassArrives_ThenEachProjectIsReportedAndTheNextPassQueued", async () => {
+    const { pass, project } = await setup();
+    const res = await pass();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { next: string; projects: { projectId: string }[] };
+    expect(body.next).toEqual(expect.any(String));
+    // Builds are off for a new project: skipped, nothing read.
+    expect(body.projects).toEqual([
+      expect.objectContaining({ projectId: project.id, skipped: "builds_off", prs: [] }),
+    ]);
+  });
+});
+
 describe("weekly system reviews pass (AI-588)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -469,7 +528,11 @@ describe("weekly system reviews pass (AI-588)", () => {
   it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
     const { queue } = await setup();
     await vi.waitFor(() =>
-      expect([...queue.queued.values()].map((c) => c.kind)).toEqual(["weekly_reviews"]),
+      // AI-981: the hourly open PR pass is queued at boot too.
+      expect([...queue.queued.values()].map((c) => c.kind).sort()).toEqual([
+        "open_pr_pass",
+        "weekly_reviews",
+      ]),
     );
   });
 

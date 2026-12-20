@@ -170,7 +170,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 800,
-            "description": "Two to four sentences: what the feature is in plain words, what happens today, why the answer is needed now."
+            "description": "Two to four sentences. First the big picture: what part of the product this is about and how the answer changes the product or the architecture. Then what happens today and why the answer is needed now."
           },
           "assumption": {
             "type": "string",

@@ -26,6 +26,7 @@ import {
   AutopilotInterviews,
   AutopilotTasks,
   AutopilotRoutine,
+  NeedsYouBatch,
   isRoutineKind,
   ConfigRevert,
   DigestReader,
@@ -39,6 +40,7 @@ import {
   ArchitectureSeedService,
   SectionEditService,
   SectionService,
+  FirstFillService,
   BriefService,
   IdeateService,
   ProjectPlanService,
@@ -139,6 +141,7 @@ import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/regist
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
+import { SectionChatService } from "./section-chat-service";
 import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
@@ -453,10 +456,18 @@ export function createServices(raw: AppDeps): Services {
   const draftsLater: Pick<BriefService, "recordDraftFromRun"> = {
     recordDraftFromRun: (run, output) => brief.recordDraftFromRun(run, output),
   };
+  // AI-741: first-fill results are stored by the first-fill service, built below.
+  const fillsLater: Pick<FirstFillService, "applyRun"> = {
+    applyRun: (run, output) => {
+      if (!firstFill) throw new Error("first fills need GitHub");
+      return firstFill.applyRun(run, output);
+    },
+  };
   const projectTasks: ProjectTaskResults = new ProjectTaskResults(
     plansLater,
     ideasLater,
     draftsLater,
+    fillsLater,
   );
   // AI-383: plan-epic tasks are checked, prompted and stored by the breakdown service, built
   // below with the ticket and milestone services; null without a breakdown or milestone store.
@@ -538,6 +549,8 @@ export function createServices(raw: AppDeps): Services {
         milestones: deps.milestones ?? null,
         queue: deps.watchdog?.queue ?? null,
         now,
+        // AI-778: findings that name a drifted section propose its fix as a pending change.
+        sections: { propose: (p, id, md) => sectionEdits.propose(p, id, md) },
         // AI-590: product reads the merged brief (the brief service is built below), the
         // milestones and the week's release notes.
         kinds: {
@@ -906,7 +919,21 @@ export function createServices(raw: AppDeps): Services {
     connection ? new ConnectedCodeHost(connection) : null,
     now,
     sectionEdits,
+    { view: (project) => firstFill?.view(project) ?? Promise.resolve(null) },
   );
+  // AI-742: Ask for changes, the one chat box; proposals become section edits (source chat).
+  const sectionChat = new SectionChatService(deps.tracker, sections, sectionEdits, chat, now);
+  // AI-741 (ADR-0297): the first fill drafts every empty section; needs GitHub.
+  const firstFill: FirstFillService | null = connection
+    ? new FirstFillService({
+        tracker: deps.tracker,
+        sections,
+        edits: sectionEdits,
+        runs: deps.runs,
+        start: runs,
+        now,
+      })
+    : null;
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
   // AI-494: and opens the architecture PR, without waiting for it.
   const plans = new ProjectPlanService(
@@ -1207,6 +1234,9 @@ export function createServices(raw: AppDeps): Services {
   autopilotTasks = autopilot
     ? new AutopilotTasks(deps.tracker, autopilotLog, runs, service, catchUps, now)
     : null;
+  // AI-869 (ADR-0326): a task stopped by the usage limit restarts once the quota reading shows
+  // the limit reset; a pass is queued just after the next reset.
+  autopilotTasks?.watchQuota(() => quota.status(), deps.watchdog?.queue ?? null);
   // AI-924 (ADR-0312): Autopilot starts again a task that couldn't be dispatched once an hour
   // passed, and refines a not-ready Up next ticket once for what the Ready checklist misses.
   const autopilotRoutine = autopilot
@@ -1339,6 +1369,8 @@ export function createServices(raw: AppDeps): Services {
     architecture,
     sections,
     sectionEdits,
+    sectionChat,
+    firstFill,
     ideate,
     plans,
     planChat,
@@ -1367,6 +1399,16 @@ export function createServices(raw: AppDeps): Services {
     taskEvals,
     configProposals,
     autopilot,
+    // AI-925 (ADR-0317): Do all on routine Needs-you groups, through Autopilot's own rules.
+    doAll: autopilot
+      ? new NeedsYouBatch(
+          deps.tracker,
+          autopilotLog,
+          configProposals,
+          { routine: autopilotRoutine, tasks: autopilotTasks, autopilot },
+          now,
+        )
+      : null,
     autopilotTasks,
     autopilotDrafts,
     autopilotInterviews,

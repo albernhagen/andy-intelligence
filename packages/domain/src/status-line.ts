@@ -288,6 +288,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "plan-epic": "Drafting tickets",
   summarize: "Summarizing",
   "draft-brief": "Drafting the brief",
+  "first-fill": "Drafting empty sections",
   "brief-chat": "Chatting about the brief",
   "plan-chat": "Chatting about the plan",
   "ideate-chat": "Chatting about an idea",
