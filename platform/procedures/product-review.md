@@ -17,7 +17,7 @@ Procedure for the weekly product review (AI-590, ADR-0221). The control plane st
 
 ## What the block holds
 
-`context` (all from the control plane, capped): `brief` (the brief on the default branch), `milestones` (in order: outcome, case, status, `lastShippedAt`, epics with done and open counts), `unplannedEpics` (open epics under no milestone), `shipped` (release notes merged in the window, with ticket and epic; `shippedTotal`), `stuck` (tickets idle `staleDays` or waiting on Andy; `stuckTotal`).
+`context` (all from the control plane, capped): `brief` (the brief on the default branch), `milestones` (in order: outcome, case, status, `lastShippedAt`, epics with done and open counts), `unplannedEpics` (open epics under no milestone), `shipped` (release notes merged in the window, with ticket and epic; `shippedTotal`), `stuck` (tickets idle `staleDays` or waiting on Andy; `stuckTotal`), `drift` (merged PRs in the window that changed feature or component code but no Product or Architecture section: PR number, PR title, ticket key, merge time; `driftTotal` counts all of them, the list is capped).
 
 ## What to check
 
@@ -25,13 +25,14 @@ Procedure for the weekly product review (AI-590, ADR-0221). The control plane st
 2. **Scope drift.** Shipped notes and active epics that serve no goal, or that the brief's non-goals rule out. Name the note or epic and the goal it misses.
 3. **Stale milestones.** An approved milestone with open epics and nothing shipped in `staleDays` (`lastShippedAt`), or one whose outcome no remaining epic can make true.
 4. **Stuck work.** `stuck` lists tickets with no move in `staleDays` and those waiting on Andy. Group them by cause (one finding per cause, not per ticket).
-5. **Success measures.** Does the brief or a milestone case name a sign of success (`expectedReturn`, `cheapestTest`)? If shipped work claims an outcome and nothing shows whether it worked, that is a finding.
+5. **Code changed, no section updated.** When `drift` isn't empty, report one finding of severity `medium` for the whole list (not one per PR): title it as pages that may be out of date, and name each listed PR number and ticket key in `evidence`; when `driftTotal` is larger than the list, say how many more. Skip it when `drift` is empty.
+6. **Success measures.** Does the brief or a milestone case name a sign of success (`expectedReturn`, `cheapestTest`)? If shipped work claims an outcome and nothing shows whether it worked, that is a finding.
 
 ## Severity
 
 - `critical`: the project is building against its brief (a non-goal is the main work), or the current milestone's outcome can no longer be true.
 - `high`: a goal with no work and no plan, or a milestone stalled two weeks running; act this week.
-- `medium`: drift or stuck work worth a ticket soon.
+- `medium`: drift, stuck work, or code changed with no section updated; worth a ticket soon.
 - `low`: worth knowing; a ticket only if cheap.
 
 ## Result
