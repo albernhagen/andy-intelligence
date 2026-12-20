@@ -8,4 +8,4 @@ Claude reads a project's board as the web shows it: every stage's lane in workfl
 
 **Moving a ticket:** MCP `move_ticket` with `ticket` and `to`. Forward is one stage at a time (Backlog → Ready needs the Ready checklist); back is any earlier stage in one call (into Ready only with the Ready checklist; out of Verifying only to In progress), and a ticket moved back to Backlog lands in Ideas. Refused, with the reason: skipping forward, moving out of Done or Cancelled (Andy, in the web app), and moving back while an agent task or an open PR is on the ticket (ADR-0163).
 
-**Refine state (AI-986):** each Backlog ticket in `board` carries `refine`: `needs-you`, `refining`, `refined` (Ready checklist met) or `not-refined`, the same rule as the card's badge (`refineState` in `packages/domain`); null outside Backlog.
+**Refine state (AI-986):** each Backlog ticket in `board` carries `refine`: `needs-you`, `refining`, `refined` (Ready checklist met) or `not-refined`, by one rule (`refineState` in `packages/domain`); null outside Backlog. The card shows a running task's own marker in place of the Refined or Not refined badge.

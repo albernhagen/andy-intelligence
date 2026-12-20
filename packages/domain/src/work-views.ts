@@ -43,7 +43,7 @@ export const isOpenTicket = (t: Ticket) =>
  * Needs you matches the Needs-you inbox (an open question or the API's flag, AI-40) plus a
  * ticket whose worker is still to be picked (ADR-0082). An epic never runs, so it is never
  * Mine or Agents. Can pick (AI-986): an idea (Backlog, not Up next) Andy can move to Up next now:
- * nothing unfinished blocks it and it doesn't wait on him for something else. New (AI-986):
+ * nothing unfinished blocks it and no question or flag waits on him. New (AI-986):
  * created in the last `NEW_TICKET_DAYS` days, so fresh arrivals (a managed project's platform
  * feedback, a bump) can be found among old ideas.
  */
@@ -55,11 +55,13 @@ export function workViews(
   if (!isOpenTicket(ticket)) return [];
   const { worker, openQuestions } = ticket.summary;
   const runs = ticket.type !== "epic";
-  const needsMe = openQuestions > 0 || ticket.needsAttention || (runs && worker === "ask");
+  const waitsOnAndy = openQuestions > 0 || ticket.needsAttention;
+  const needsMe = waitsOnAndy || (runs && worker === "ask");
   const blocked = hasBlockerNotDone(ticket, byId);
   const tests: [WorkView, boolean][] = [
     ["needs-me", needsMe],
-    ["can-pick", runs && isIdea(ticket) && !needsMe && !blocked],
+    // Moving an idea to Up next needs no worker, so a worker still to pick doesn't stop it.
+    ["can-pick", runs && isIdea(ticket) && !waitsOnAndy && !blocked],
     ["new", isNewTicket(ticket, now)],
     ["mine", runs && worker === "me"],
     ["agents", runs && worker === "agent"],

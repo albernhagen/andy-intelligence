@@ -98,6 +98,14 @@ describe("can-pick (AI-986)", () => {
     expect(views(ticket(1, idea))).toEqual(["can-pick", "agents"]);
   });
 
+  it("GivenAnIdeaWhoseWorkerIsStillToPick_WhenClassified_ThenAndyCanStillPickIt", () => {
+    // Moving to Up next needs no worker; the worker choice stays in Needs you.
+    expect(views(ticket(1, { ...idea, summary: { worker: "ask" } }))).toEqual([
+      "needs-me",
+      "can-pick",
+    ]);
+  });
+
   it("GivenAnIdeaInUpNextOrBlockedOrWaitingOnAndy_WhenClassified_ThenItIsNotPickable", () => {
     expect(views(ticket(1))).not.toContain("can-pick");
     const blocker = ticket(2, { stage: "in_progress" });

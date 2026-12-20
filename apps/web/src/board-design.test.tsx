@@ -180,6 +180,9 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     const refined = document.querySelector<HTMLElement>('[data-ticket="AI-2"]')!;
     expect(within(raw).getByText("Not refined")).toBeTruthy();
     expect(within(refined).getByText("Refined")).toBeTruthy();
+    // Both were created just now, so both carry New and the New chip counts them.
+    expect(within(raw).getByText("New")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^New 2/ })).toBeTruthy();
 
     const canPick = screen.getByRole("button", { name: /Can pick 2/ });
     await harness.user.click(canPick);

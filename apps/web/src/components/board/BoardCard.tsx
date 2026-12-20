@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { BoardTicket, PrWait, Stage, Ticket, TicketType, Worker } from "@andy/contracts";
-import { isNewTicket, scoreMarkers, startScore } from "@andy/domain";
+import { isNewTicket, isOpenTicket, scoreMarkers, startScore } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
@@ -345,7 +345,7 @@ export function Markers({
     ),
     archived && <Badge key="archived">Archived</Badge>,
     // AI-986: fresh arrivals stand out among old ideas (the New chip lists them).
-    isNewTicket(ticket) && (
+    isOpenTicket(ticket) && isNewTicket(ticket) && (
       <Badge key="new" title="Created in the last 7 days" data-new>
         New
       </Badge>

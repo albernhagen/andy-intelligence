@@ -44,7 +44,7 @@ v1.x screens:
 - Drag (mouse, touch, keyboard; card under pointer, AI-396) within a lane sets `rank`; across lanes moves (forced if not allowed, not onto Cancelled), then ranks. Optimistic; refusals roll back with the reason. A drop never opens the ticket (AI-25).
 - Quick add atop Backlog. Up next above Ideas (ADR-0075). Done: a counted strip; Cancelled, archived behind a toggle.
 - Epics get no card (AI-403): lanes, lane counts and chips leave them out. Group by epic (AI-86, remembered): per lane, a header per epic (key and title linking to its panel, done of total; a child epic names its parent), No epic last; rank stays per lane. Epic filter, with Open for the picked epic.
-- Work view chips (AI-187): All plus five views, counted; one at a time, `?view=`, with the epic filter.
+- Work view chips (AI-187): All plus seven views (Can pick and New added by AI-986), counted; one at a time, `?view=`, with the epic filter.
 - Ideas (AI-400): by milestone, then epic (header links to the epic, with progress); parked collapsed; 10 per group. Filter box (`?q=`).
 
 **Built in AI-29: Ticket panel (M3, ADR-0059):**
