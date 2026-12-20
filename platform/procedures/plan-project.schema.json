@@ -103,7 +103,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 800,
-            "description": "Two to four sentences: what the decision is about, what the brief says today, which milestones it changes."
+            "description": "Two to four sentences, big picture first: what the decision is about and how it changes the product or architecture, what the brief says today, which milestones it changes."
           },
           "options": {
             "type": "array",
