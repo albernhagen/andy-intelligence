@@ -45,7 +45,7 @@ import { FixedWindowLimiter } from "../mcp/rate-limit";
 import { asCaller, noteCaller } from "../read-meter";
 import type { RouteModule } from "../services";
 import { gitHubQuotaLow } from "./call-meter";
-import { autoOffer, bounded, bumpCheck } from "./webhook-bounded";
+import { autoOffer, bounded, bumpCheck, hourlySweeps } from "./webhook-bounded";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { BaselineSettingsService } from "./baseline-settings";
@@ -106,6 +106,8 @@ export interface WebhookDeps {
     check: { headSha: string; pullRequestNumbers: readonly number[]; headBranch?: string | null },
     checksRunning: ChecksRunning | null,
   ) => Promise<void>;
+  /** AI-974: the hourly fix sweep (`CiFixRuns.maybeSweep`) for missed check deliveries. */
+  onFixSweep?: ((project: Project) => Promise<unknown>) | null;
   /** Release notes (AI-159): a PR merged into the default branch stores one. Off when unset. */
   releaseNotes?: ReleaseNoteStore;
   /**
@@ -647,21 +649,9 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         const isSource = record.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase();
         if (result === "recorded" || isSource) await afterMerge(record, receivedMs);
         if (result === "recorded") await afterUpdateClosed(record, receivedMs);
-        // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
+        // AI-537: any delivery from the project may start its hourly sweeps, each waited on ≤ 3 s.
         if (result === "recorded" && !(deps.gitHubQuotaLow?.() ?? false)) {
-          await bounded(
-            "pull request sweep",
-            step("pr sweep", () => sweep.maybeSweep(project)),
-            project.id,
-          );
-          const unowned = deps.unownedPrs;
-          if (unowned) {
-            await bounded(
-              "unowned PR sweep",
-              step("unowned sweep", () => unowned.maybeSweep(project)),
-              project.id,
-            );
-          }
+          await hourlySweeps(project, step, sweep, deps.onFixSweep, deps.unownedPrs);
         }
         if (!synced) {
           return c.json({ error: "update-from-main queueing failed; redeliver to retry" }, 500);
@@ -750,6 +740,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
     onCheckCompleted: (project, check, checksRunning) =>
       s.fixer.checkCompleted(project, check, checksRunning),
+    onFixSweep: (project) => s.fixer.maybeSweep(project),
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>
       new SettingsRollout(
