@@ -591,6 +591,19 @@ describe("not_ready points at its held questions (AI-1000)", () => {
     expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
   });
 
+  it("GivenAnEpicWithOnlyAHeldQuestion_WhenActed_ThenAcceptNotFields", () => {
+    const advice = notReady({ type: "epic" as never }, [heldGap("a1")]);
+    expect(advice.heldOnly).toBe(true);
+    expect(needsYouAction(advice, null)?.kind).toBe("accept_assumption");
+  });
+
+  it("GivenAHeldQuestionAndAnAskedOne_WhenActed_ThenAcceptDoesntLead", () => {
+    const asked = { ...heldGap("a2"), status: "promoted" as never };
+    const advice = notReady({}, [heldGap("a1"), asked]);
+    expect(advice.heldOnly).toBe(false);
+    expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
+  });
+
   it("GivenTheReadyFieldsWerentRead_WhenAdvised_ThenTheChatStaysTheAction", () => {
     const advice = needsYouAdvice({
       needsAttention: true,

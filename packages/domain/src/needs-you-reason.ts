@@ -640,10 +640,12 @@ export function needsYouAction(
     case "pr":
       return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
     case "refine_chat":
-      // An epic has no Refine with Claude chat: its fields are edited on its page.
-      if (advice.epic) return { kind: "fields", label: "Fill the missing fields" };
       // AI-1000: the chat can't settle a held question; accepting its recommendation does.
-      return heldAction(advice) ?? rule;
+      // An epic has no Refine with Claude chat: its fields are edited on its page.
+      return (
+        heldAction(advice) ??
+        (advice.epic ? { kind: "fields", label: "Fill the missing fields" } : rule)
+      );
     default:
       return rule;
   }

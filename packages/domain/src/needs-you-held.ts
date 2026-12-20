@@ -43,8 +43,11 @@ export function withHeld(advice: NeedsYouAdvice, ticket: AdviceTicket): NeedsYou
     recommendation: a.recommendation?.answer ?? a.text,
   }));
   if (held.length === 0) return advice;
+  // A promoted gap is an open question: Accept alone wouldn't make the ticket Ready. (Other open
+  // questions flag the ticket `questions`, not not_ready.)
+  const asked = (ticket.refineAssumptions ?? []).filter((a) => a.status === "promoted").length;
   const others = hasDorFields(ticket)
-    ? checkDor({ ...ticket, refineAssumptions: [] }, 0).missing.length
+    ? checkDor({ ...ticket, refineAssumptions: [] }, asked).missing.length
     : 1;
   const one = held.length === 1;
   if (others > 0) {
