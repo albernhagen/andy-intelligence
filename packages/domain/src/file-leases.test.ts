@@ -8,7 +8,13 @@ import {
   type Project,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FILE_LEASE_MAX_AGE_MS, FileLeases, blockingLease, leasedPaths } from "./file-leases";
+import {
+  FILE_LEASE_MAX_AGE_MS,
+  FileLeases,
+  blockingLease,
+  leaseBlocks,
+  leasedPaths,
+} from "./file-leases";
 import { PullRequestTickets } from "./pull-requests";
 import { TicketService } from "./tickets";
 
@@ -67,15 +73,15 @@ describe("FileLeases", () => {
     expect((await leases.acquire("other", holder("4", "apps/web/board"))).taken).toBe(true);
   });
 
-  it("GivenEmptyTouches_WhenAsked_ThenItLeasesTheWholeRepo", async () => {
-    await leases.acquire("ai", holder("1"));
-    const out = await leases.acquire("ai", holder("2", "docs/x.md"));
-    expect(out).toMatchObject({ taken: false, heldBy: { ticketId: "1" } });
-    expect(out.taken ? "" : out.reason).toContain("the whole repo");
-
-    await leases.release("ai", "1");
-    await leases.acquire("ai", holder("2", "docs/x.md"));
-    expect((await leases.acquire("ai", holder("3"))).taken).toBe(false);
+  it("GivenEmptyOrProseTouches_WhenAsked_ThenTheLeaseIsTakenButBlocksNothing", async () => {
+    // AI-1002 (ADR-0335): unknown paths would overlap every lease for the life of a PR.
+    expect((await leases.acquire("ai", holder("1"))).taken).toBe(true);
+    expect((await leases.acquire("ai", holder("2", "docs/x.md"))).taken).toBe(true);
+    expect((await leases.acquire("ai", holder("3", "merge path"))).taken).toBe(true);
+    expect((await leases.acquire("ai", holder("4"))).taken).toBe(true);
+    expect((await leases.held("ai")).map((l) => l.ticketId)).toEqual(["1", "2", "3", "4"]);
+    // Known paths still block each other.
+    expect((await leases.acquire("ai", holder("5", "docs/**"))).taken).toBe(false);
   });
 
   it("GivenTheTicketsOwnLease_WhenItAsksAgain_ThenRenewedWithTheNewPaths", async () => {
@@ -155,6 +161,23 @@ describe("blockingLease and leasedPaths", () => {
     expect(blockingLease({ id: "2", touches: ["apps/api"] }, [lease])).toBeNull();
     // The ticket's own lease never blocks it.
     expect(blockingLease({ id: "1", touches: ["apps/web"] }, [lease])).toBeNull();
+  });
+
+  it("GivenUnknownTouchesOnEitherSide_WhenChecked_ThenNoLeaseBlocks", () => {
+    // AI-1002: the Dec 20 stall: prose touches overlapped every open PR's lease.
+    expect(blockingLease({ id: "2", touches: [] }, [lease])).toBeNull();
+    expect(
+      blockingLease({ id: "2", touches: ["merge path", "GitHub adapter"] }, [lease]),
+    ).toBeNull();
+    const wholeRepo = { ...holder("3"), takenAt: NOW.toISOString() };
+    const prose = {
+      ...holder("4", "scheduler", "agent task start path"),
+      takenAt: NOW.toISOString(),
+    };
+    expect(blockingLease({ id: "2", touches: ["apps/api"] }, [wholeRepo, prose])).toBeNull();
+    expect(leaseBlocks(wholeRepo)).toBe(false);
+    expect(leaseBlocks(prose)).toBe(false);
+    expect(leaseBlocks(lease)).toBe(true);
   });
 
   it("GivenPaths_WhenShown_ThenTheFirstThreeOrTheWholeRepo", () => {

@@ -125,6 +125,16 @@ describe("in-flight view", () => {
     expect(screen.getByRole("region", { name: "Pull requests" })).toBeTruthy();
   });
 
+  // AI-1002: the leases dispatch checks are listed, so a stall shows who holds which files.
+  it("GivenNoFileLease_WhenBoardInFlightOpens_ThenTheLeasesListSaysNone", async () => {
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    await harness.router.navigate({ to: "/p/ai/board/in-flight" });
+
+    const leases = await screen.findByRole("region", { name: "File leases" }, PAGE_LOAD);
+    expect(within(leases).getByText("No ticket holds a file lease.")).toBeTruthy();
+  });
+
   it("GivenAllProjects_WhenInFlightOpens_ThenItAsksForAProject", async () => {
     const harness = renderApp();
     await harness.tracker.createProject({ name: "AI", key: "AI" });
