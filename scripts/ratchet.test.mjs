@@ -7,6 +7,7 @@ import {
   knipProblems,
   parseJsonc,
   prLabels,
+  knipMoveProblems,
   ratchetProblems,
   vitestFloorProblems,
   ratchetReport,
@@ -158,43 +159,40 @@ describe("ratchetProblems", () => {
 });
 
 describe("ratchetProblems and coverage-gate.json", () => {
-  const head = { "coverage-gate.json": '{ "otherSuites": [{ "pattern": "a/**" }] }' };
-
-  const added = ['coverage-gate.json: added otherSuites pattern "a/**" (left out of the gate)'];
-
-  it("GivenThePrThatBringsTheRatchet_WhenTheGateFileIsSeeded_ThenItPasses", () => {
-    const files = ["coverage-gate.json", "scripts/ratchet.mjs"];
-    expect(
-      ratchetProblems(
-        files,
-        (p) => head[p] ?? "",
-        () => null,
-      ),
-    ).toEqual([]);
-  });
-
-  it("GivenAManagedRepoWithNoRatchetScript_WhenAPatternIsAdded_ThenItFails", () => {
-    const base = { "coverage-gate.json": '{ "otherSuites": [] }' };
-    const read = (p) => base[p] ?? null;
-    expect(ratchetProblems(["coverage-gate.json"], (p) => head[p], read)).toEqual(added);
+  it("GivenNoGateFileOnTheBase_WhenAPatternIsAdded_ThenItFails", () => {
+    const head = { "coverage-gate.json": '{ "otherSuites": [{ "pattern": "a/**" }] }' };
     expect(
       ratchetProblems(
         ["coverage-gate.json"],
         (p) => head[p],
         () => null,
-      ),
-    ).toEqual(added);
-  });
-
-  it("GivenTheRatchetOnTheBase_WhenTheGateFileIsAdded_ThenEachPatternFails", () => {
-    const base = { "scripts/ratchet.mjs": "// ratchet" };
-    expect(
-      ratchetProblems(
-        ["coverage-gate.json"],
-        (p) => head[p],
-        (p) => base[p] ?? null,
       ),
     ).toEqual(['coverage-gate.json: added otherSuites pattern "a/**" (left out of the gate)']);
+  });
+});
+
+describe("knipMoveProblems", () => {
+  const base = { "knip.jsonc": "{}", "package.json": '{ "name": "x" }' };
+  const read = (p) => base[p] ?? null;
+
+  it("GivenTheBaseKnipConfigGone_WhenChecked_ThenItFails", () => {
+    expect(knipMoveProblems(["package.json"], (p) => base[p], read)).toEqual([
+      expect.stringContaining("knip.jsonc: removed"),
+    ]);
+  });
+
+  it("GivenAScriptConfigOrAPackageKey_WhenAdded_ThenEachFails", () => {
+    const head = { "package.json": '{ "name": "x", "knip": { "ignore": ["**"] } }' };
+    expect(
+      knipMoveProblems(["knip.jsonc", "knip.config.ts", "package.json"], (p) => head[p], read),
+    ).toEqual([
+      "knip.config.ts: added a knip config the ratchet can't read",
+      "package.json: added a knip key the ratchet can't read",
+    ]);
+  });
+
+  it("GivenNothingMoved_WhenChecked_ThenItPasses", () => {
+    expect(knipMoveProblems(["knip.jsonc", "package.json"], (p) => base[p], read)).toEqual([]);
   });
 });
 

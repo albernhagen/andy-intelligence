@@ -19,7 +19,6 @@ export const ACCEPT_LABEL = "ratchet-accepted";
 export const SUPPRESSIONS_FILE = "eslint-suppressions.json";
 export const KNIP_FILES = ["knip.json", "knip.jsonc", ".knip.json", ".knip.jsonc"];
 export const COVERAGE_GATE_FILE = "coverage-gate.json";
-const RATCHET_SCRIPT = "scripts/ratchet.mjs";
 const VITEST_CONFIG = /(^|\/)vitest\.config\.(ts|mts|cts|js|mjs|cjs)$/;
 const METRICS = ["lines", "statements", "functions", "branches"];
 
@@ -221,6 +220,38 @@ export function vitestFloorProblems(files, readHead, readBase) {
   return problems;
 }
 
+const OTHER_KNIP_CONFIG = /^\.?knip(\.config)?\.(ts|mts|cts|js|mjs|cjs)$/;
+
+/**
+ * A knip config the ratchet can't read (AI-823): the base's JSON config gone from the head, a
+ * script config (`knip.ts`, `knip.config.*`), or a new `knip` key in package.json. Each fails, so
+ * moving the config can't carry new ignore entries past the ratchet.
+ */
+export function knipMoveProblems(files, readHead, readBase) {
+  const tracked = new Set(files);
+  const problems = [];
+  const baseJson = KNIP_FILES.filter((f) => readBase(f) !== null);
+  if (baseJson.length > 0 && !KNIP_FILES.some((f) => tracked.has(f))) {
+    problems.push(`${baseJson[0]}: removed (knip's config must stay in ${KNIP_FILES.join(", ")})`);
+  }
+  for (const f of files.filter((f) => OTHER_KNIP_CONFIG.test(f))) {
+    if (readBase(f) === null) problems.push(`${f}: added a knip config the ratchet can't read`);
+  }
+  const hasKnipKey = (text) => {
+    try {
+      return text !== null && Object.hasOwn(JSON.parse(text), "knip");
+    } catch {
+      return false;
+    }
+  };
+  if (tracked.has("package.json") && hasKnipKey(readHead("package.json"))) {
+    if (!hasKnipKey(readBase("package.json"))) {
+      problems.push("package.json: added a knip key the ratchet can't read");
+    }
+  }
+  return problems;
+}
+
 /**
  * Every ratchet problem for a PR. `files` are the head's tracked files, `readHead(path)` and
  * `readBase(path)` return a file's text, or null when it doesn't exist there.
@@ -232,13 +263,9 @@ export function ratchetProblems(files, readHead, readBase) {
   for (const path of KNIP_FILES) {
     if (tracked.has(path)) problems.push(...knipProblems(...pair(path), path));
   }
+  problems.push(...knipMoveProblems(files, readHead, readBase));
   problems.push(...vitestFloorProblems(files, readHead, readBase));
-  // Only the PR that brings the ratchet into this repo (on the head, not the base) seeds the gate
-  // file. Managed repos run the platform's copy and have no ratchet script, so they're checked.
-  const seeding = readBase(RATCHET_SCRIPT) === null && tracked.has(RATCHET_SCRIPT);
-  if (!seeding) {
-    problems.push(...coverageGateProblems(...pair(COVERAGE_GATE_FILE)));
-  }
+  problems.push(...coverageGateProblems(...pair(COVERAGE_GATE_FILE)));
   return problems;
 }
 
