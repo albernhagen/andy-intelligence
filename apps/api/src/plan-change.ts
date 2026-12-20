@@ -43,6 +43,8 @@ export const PlanChangeDecisionResult = z.object({
   planChange: PlanChange,
   /** The redraft a send-back started; null on approval. */
   draft: PlanChangeDraftResult.nullable(),
+  /** AI-896: the approval was queued; its records are created in the background. */
+  queued: z.literal(true).optional(),
 });
 
 const path = "/api/projects/{projectId}/plan-change";
@@ -83,6 +85,10 @@ const routes = {
       200: json(
         PlanChangeDecisionResult,
         "Approved (docs PR, milestones, epics, tickets created), or sent back and redrafted",
+      ),
+      202: json(
+        PlanChangeDecisionResult,
+        "Approval claimed and queued (AI-896): the plan change is approving and its docs PR, milestones, epics and tickets are created in the background",
       ),
       ...errors,
     },
@@ -130,16 +136,14 @@ export function registerPlanChangeRoutes(
   });
   app.openapi(routes.decide, async (c) => {
     const { projectId } = c.req.valid("param");
-    return c.json(
-      await decidePlanChange(
-        plans,
-        drafts,
-        projectId,
-        c.req.valid("json"),
-        actorOf(c.get("identity")),
-      ),
-      200,
+    const decided = await decidePlanChange(
+      plans,
+      drafts,
+      projectId,
+      c.req.valid("json"),
+      actorOf(c.get("identity")),
     );
+    return decided.queued ? c.json(decided, 202) : c.json(decided, 200);
   });
   app.openapi(routes.discard, async (c) => {
     const { projectId } = c.req.valid("param");
@@ -165,7 +169,11 @@ export async function decidePlanChange(
   actor: Parameters<PlanChangeService["approve"]>[1],
 ): Promise<z.infer<typeof PlanChangeDecisionResult>> {
   if (decision.decision === "approved") {
-    return { planChange: await plans.approve(projectId, actor), draft: null };
+    const planChange = await plans.approve(projectId, actor);
+    // AI-896: still approving on return means queued (an inline approval returns it approved).
+    return planChange.status === "approving"
+      ? { planChange, draft: null, queued: true }
+      : { planChange, draft: null };
   }
   const draft = await drafts.draft(projectId, actor, decision.reason);
   const { planChange } = await plans.view(projectId, actor);

@@ -45,6 +45,10 @@ export const autopilotRetryUrl = (publicUrl: string, projectId: string) =>
 export const breakdownApproveUrl = (publicUrl: string, projectId: string, epicId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/approve-finish`;
 
+/** An approved plan change's milestones, epics and first tickets (apps/api `PLAN_APPROVE_PATH`, AI-896). */
+export const planApproveUrl = (publicUrl: string, projectId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/plan-change/approve-finish`;
+
 /** The one Cloud Tasks call this adapter makes; a test seam. */
 export interface TaskCreator {
   createTask(request: {
@@ -122,6 +126,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return openPrPassUrl(base);
       case "breakdown_approve":
         return breakdownApproveUrl(base, check.projectId, check.epicId);
+      case "plan_approve":
+        return planApproveUrl(base, check.projectId);
     }
   }
 
