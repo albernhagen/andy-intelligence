@@ -105,6 +105,10 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
   const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
 
   if (s.stage === "cancelled") return { text: "Cancelled", tone: "default" };
+  // AI-857: a Done epic whose integrator a cap holds says so, with the wait reason.
+  if (s.stage === "done" && s.queued === "integrate") {
+    return { text: join("Done", QUEUED_TEXT.integrate), tone: "running" };
+  }
   if (s.stage === "done") {
     // ADR-0239: Done without a checked criterion doesn't read as verified.
     return s.verification === "not_verified"
@@ -301,6 +305,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "product-review": "Reviewing the product",
   "summary-chat": "Writing the weekly summary",
   chat: "Chatting with Andy Intelligence",
+  integrate: "Running the e2e tests",
 };
 
 /** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */

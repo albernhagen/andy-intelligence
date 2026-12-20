@@ -278,6 +278,9 @@ export abstract class RunWatchdog extends RunCallbacks {
     } else if (run.step === "plan-epic") {
       // AI-383: each drafting task counts against the epic's cap; Andy decides whether to retry.
       why += "; drafting tasks aren't retried";
+    } else if (run.step === "integrate") {
+      // AI-857: one integrator per epic's last merge; a retry would only repeat the same tests.
+      why += "; integrator tasks aren't retried";
     } else if (run.step === "sync") {
       // No automatic retry (ADR-0083): the next move of main, or a run ending, queues another.
       why += "; update-from-main tasks aren't retried";

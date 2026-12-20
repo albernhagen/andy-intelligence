@@ -7,6 +7,7 @@ import {
   Id,
   PolicyScope,
   ProviderKey,
+  QueuedStep,
   Route,
   RunStep,
   Size,
@@ -483,9 +484,10 @@ export const Ticket = z.object({
   /**
    * A start Andy asked for that waits for a free agent task slot (AI-899, ADR-0298): the step,
    * or null. Dispatch starts it first when a slot frees, by Andy's start rules; starting it, Done
-   * and Cancelled clear it. Null on older documents.
+   * and Cancelled clear it. Null on older documents. `integrate` (AI-857, ADR-0352): an epic's
+   * integrator that a cap held when its last ticket merged; dispatch tries it again each pass.
    */
-  queuedStep: z.enum(["refine", "build"]).nullable().default(null),
+  queuedStep: QueuedStep.nullable().default(null),
   /** When that start was queued: the oldest starts first. */
   queuedAt: Timestamp.nullable().default(null),
   /** Refine's one line when it sent the ticket back to Ideas; cleared on the next entry. */

@@ -2,6 +2,7 @@ import type { EventActor, Ticket, TicketChange, WorkTracker } from "@andy/contra
 import { Stage as StageSchema, type Stage } from "@andy/contracts";
 import { DomainError } from "./errors";
 import { flagForAndy } from "./needs-you-reason";
+import { allTicketsMerged } from "./integrator";
 
 const STAGES = StageSchema.options;
 
@@ -171,22 +172,31 @@ export type EpicDoneHook = (epic: Ticket) => Promise<void>;
 export interface EpicSyncHooks {
   /** An epic was just flagged `epic_sync` (AI-865): Autopilot may press its button once. */
   onFlagged?: (projectId: string, epicId: string) => Promise<void>;
+  /**
+   * AI-857: an epic's stage just moved to Done or Waiting for your check because its last ticket
+   * reached Done: the integrator starts. Once per epic per write; its errors are logged only.
+   */
+  onTicketsMerged?: (epic: Ticket) => Promise<void>;
   /** The wait between retries; tests pass one that doesn't wait. */
   sleep?: Sleep;
 }
 
-/** Syncs an epic, then each epic above it whose child just changed stage. */
+/**
+ * Syncs an epic, then each epic above it whose child just changed stage. `done` gets each that
+ * reached Done; `merged` each whose tickets just all reached Done (AI-857).
+ */
 async function syncUp(
   tracker: WorkTracker,
   projectId: string,
   epicId: string,
-  done: Ticket[],
+  { done, merged }: { done: Ticket[]; merged: Ticket[] },
   sleep: Sleep,
 ): Promise<void> {
   let next: string | null = epicId;
   for (let depth = 0; next && depth < EPIC_SYNC_MAX_DEPTH; depth++) {
     const synced = await syncWithRetries(tracker, projectId, next, sleep);
     if (synced?.stage === "done") done.push(synced);
+    if (synced && allTicketsMerged(synced)) merged.push(synced);
     next = synced?.parentId ?? null;
   }
 }
@@ -219,14 +229,27 @@ export function syncEpicStages(
     key: string,
     done: Ticket[] = [],
   ) => {
+    const merged: Ticket[] = [];
     for (const id of new Set(epicIds.filter((x): x is string => x !== null))) {
       try {
-        await syncUp(tracker, projectId, id, done, sleep);
+        await syncUp(tracker, projectId, id, { done, merged }, sleep);
       } catch (err) {
         await reportFailedSync(tracker, hooks, projectId, id, { key, err });
       }
     }
     await reportDone(done);
+    await reportMerged(merged);
+  };
+  // AI-857: each epic whose tickets all reached Done on this write, once; errors are logged.
+  const reportMerged = async (merged: readonly Ticket[]) => {
+    if (!hooks.onTicketsMerged) return;
+    for (const epic of new Map(merged.map((e) => [e.id, e])).values()) {
+      await hooks
+        .onTicketsMerged(epic)
+        .catch((err: unknown) =>
+          log("ERROR", "epic merged hook failed", { epic: epic.key, error: String(err) }),
+        );
+    }
   };
   // AI-483: each epic that reached Done on this write, once; a hook error never fails the write.
   const reportDone = async (done: readonly Ticket[]) => {

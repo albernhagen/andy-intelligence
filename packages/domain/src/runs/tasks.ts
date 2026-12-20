@@ -7,11 +7,14 @@ import {
   type QuotaLevel,
   type Deployment,
   VERIFY_LIMITS,
+  E2eCommand,
   type Run,
 } from "@andy/contracts";
 import { isInFlight } from "../dispatch-caps";
 import { PROVIDER_BILLING } from "../provider-billing";
-import { DomainError } from "../errors";
+import { DomainError, SlotFull } from "../errors";
+import { INTEGRATE_PROMPT_TICKETS, INTEGRATE_RUN, integratePrompt } from "../integrator";
+import { quotaBrakeReached, subscriptionQuotaLevels } from "../route-fallback";
 import { WEEKLY_REVIEW_RUN } from "../weekly-reviews";
 import { requireCan } from "../permissions";
 import { TIER_ROUTES } from "../tiers";
@@ -486,5 +489,127 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       await this.closeSpend(run);
       throw err;
     }
+  }
+
+  /**
+   * The integrator (AI-857, ADR-0352): one `integrate` task on the epic, read-only, that runs the
+   * project's e2e command on the latest default branch. The `verify` step's caps: refused while
+   * paused, at the quota brake or reserve, at the project's dial or the global cap, at the spend
+   * cap, while GitHub's API limit is used up, with no e2e command, or when builds are off. One
+   * per epic in flight; the oldest wins a race (ADR-0079). Never retried on its own.
+   */
+  async requestIntegration(projectId: string, epicId: string): Promise<Run> {
+    const { project, epic, repo, command } = await this.integrationTarget(projectId, epicId);
+    const { resolved, route } = await this.integrationRoute(projectId);
+    const sameStep = (r: Run) => r.ticketId === epic.id && r.step === "integrate";
+    const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
+    const active = everywhere.filter((r) => r.projectId === projectId);
+    if (active.some(sameStep)) {
+      throw new DomainError(
+        "invalid_transition",
+        `an integrator task for ${epic.key} is in flight`,
+      );
+    }
+    if (active.filter(countsForDial).length >= project.runsAtOnce) {
+      throw new SlotFull(`project ${project.key} is at its agent-tasks-at-once dial`, [
+        `limit: ${project.runsAtOnce}`,
+      ]);
+    }
+    if (everywhere.length >= cap) {
+      throw new SlotFull("the cap on agent tasks across all projects is reached", [
+        `limit: ${cap}`,
+      ]);
+    }
+    const children = await this.tracker.listTickets(projectId, { parentId: epic.id });
+    const keys = children
+      .filter((t) => t.stage === "done")
+      .map((t) => t.key)
+      .slice(0, INTEGRATE_PROMPT_TICKETS);
+    const run = await this.runs.create({
+      projectId,
+      ticketId: epic.id,
+      step: "integrate",
+      route,
+      routeSkips: routeSkips(resolved),
+      tier: resolved.tier,
+      deadline: new Date(
+        this.now().getTime() + INTEGRATE_RUN.timeoutMinutes * 60_000,
+      ).toISOString(),
+      prompt: integratePrompt(project, repo, epic, keys, command),
+      maxTurns: INTEGRATE_RUN.maxTurns,
+    });
+    const after = await this.inFlightEverywhere();
+    const inProject = after.filter((r) => r.projectId === projectId);
+    const won =
+      after.slice(0, cap).some((r) => r.id === run.id) &&
+      inProject
+        .filter(countsForDial)
+        .slice(0, project.runsAtOnce)
+        .some((r) => r.id === run.id) &&
+      inProject.find(sameStep)?.id === run.id;
+    if (!won) {
+      await this.fail(run.id, "another agent task started at the same time");
+      throw new SlotFull(`project ${project.key} has no free agent task slot`);
+    }
+    const budget = await this.reserveSpend(run);
+    try {
+      return await this.dispatchRun(
+        run,
+        epic,
+        repo,
+        `Started the integrator (${route.model})`,
+        budget,
+      );
+    } catch (err) {
+      await this.closeSpend(run);
+      throw err;
+    }
+  }
+
+  /** The integrator's project, epic, repo and e2e command, or the refusal (AI-857). */
+  private async integrationTarget(projectId: string, epicId: string) {
+    if (!this.executor) {
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
+    }
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw notFound("project", projectId);
+    const epic = await this.tracker.getTicket(projectId, epicId);
+    if (!epic || epic.type !== "epic") throw notFound("epic", epicId);
+    const repo = project.repos[0];
+    if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
+    if (!project.buildEnabled) {
+      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+    }
+    // R-AI-670: the stored command is checked again where it is used.
+    const command = E2eCommand.safeParse(project.e2eCommand);
+    if (!command.success || command.data === "") {
+      throw new DomainError("invalid_field", `project ${project.key} has no e2e command`);
+    }
+    if (project.paused) throw new DomainError("paused", `auto-build is paused for ${project.key}`);
+    this.checkGitHubLimit();
+    return { project, epic, repo, command: command.data };
+  }
+
+  /** The integrator's route on the fast tier, or the cap that refuses it (AI-857). */
+  private async integrationRoute(projectId: string) {
+    const routing = await this.routingOf(projectId);
+    // AI-849: at 90% of a quota cap nothing new starts on its own.
+    if (await quotaBrakeReached(this.quota, routing, this.now())) {
+      throw new DomainError("quota_reserve", "quota use is at 90% of its cap");
+    }
+    const resolved = resolveRoute("integrate", "fast", routing);
+    if (!resolved.route || resolved.route.harness !== "claude-code") {
+      const why = resolved.route
+        ? `its route is ${resolved.route.harness}; the integrator runs only on claude-code`
+        : skippedText(resolved.skipped);
+      throw new DomainError("no_route", `no usable integrator route: ${why}`);
+    }
+    const route = resolved.route;
+    const levels = await subscriptionQuotaLevels(this.quota, routing, this.now());
+    if (PROVIDER_BILLING[route.provider] === "subscription" && levels[route.provider] === "pause") {
+      throw new DomainError("quota_reserve", `${route.provider} is at its quota reserve`);
+    }
+    return { resolved, route };
   }
 }

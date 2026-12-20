@@ -138,6 +138,7 @@ export const STEP_GROUP_OF = {
   "design-review": "reviewing",
   "product-review": "reviewing",
   "summary-chat": "reviewing",
+  integrate: "reviewing",
 } as const satisfies Record<RoutedStep, StepGroup>;
 
 /** Each group's tier until Andy changes it (the AI-765 design). */

@@ -119,12 +119,24 @@ export const RunStep = z.enum([
   "summary-chat",
   "chat",
   "first-fill",
+  /**
+   * The integrator (AI-857, ADR-0352): once every ticket of an epic has merged, it runs the
+   * project's e2e command on the latest default branch; its run carries the epic.
+   */
+  "integrate",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 
 /** The steps routing and settings offer: every step but history-only `scout` (ADR-0273). */
 export const RoutedStep = RunStep.exclude(["scout"]);
 export type RoutedStep = z.infer<typeof RoutedStep>;
+
+/**
+ * A start waiting on a ticket (AI-899): Andy's refine or build start at a full slot, or an epic's
+ * integrator held by a cap (AI-857).
+ */
+export const QueuedStep = z.enum(["refine", "build", "integrate"]);
+export type QueuedStep = z.infer<typeof QueuedStep>;
 
 export const Urgency = z.enum(["low", "normal", "high"]);
 export type Urgency = z.infer<typeof Urgency>;

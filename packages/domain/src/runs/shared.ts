@@ -11,6 +11,7 @@ import type {
   RunExecutor,
   RunContextResponse,
   RunStep,
+  QueuedStep,
 } from "@andy/contracts";
 import { TIER_ROUTES } from "../tiers";
 import { skippedText, type ResolvedRoute } from "../route-resolver";
@@ -206,8 +207,9 @@ export interface QueuedStart {
 /** Andy's start: the task it started, or the start queued for a free slot. */
 export type StartOutcome = { run: Run; queued: null } | { run: null; queued: QueuedStart };
 
-/** The queued line, per step (glossary: agent task). */
-export const QUEUED_TEXT: Record<StartableStep, string> = {
+/** The queued line, per step (glossary: agent task); `integrate` names its wait reason (AI-857). */
+export const QUEUED_TEXT: Record<QueuedStep, string> = {
   refine: "Queued: the refine task starts when an agent task slot frees",
   build: "Queued: the build task starts when an agent task slot frees",
+  integrate: "Integrator waits: cap. It starts on the next scheduler pass with room",
 };

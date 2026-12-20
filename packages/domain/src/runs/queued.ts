@@ -1,7 +1,8 @@
 // Andy's starts that wait for a free agent task slot (AI-899, ADR-0298).
-import type { EventActor, Run } from "@andy/contracts";
+import type { EventActor, Run, Ticket } from "@andy/contracts";
 import { DomainError, GitHubLimited, SlotFull } from "../errors";
 import { flagForAndy } from "../needs-you-reason";
+import { allTicketsMerged, integratorWait, integratorWaitText } from "../integrator";
 import {
   log,
   QUEUED_TEXT,
@@ -130,6 +131,12 @@ export abstract class RunQueuedStarts extends RunStarts {
           await this.clearQueued(ticket);
           continue;
         }
+        if (step === "integrate") {
+          // AI-857: an epic's integrator a cap held; it keeps its place while a cap still does.
+          const run = await this.startQueuedIntegration(ticket);
+          first ??= run;
+          continue;
+        }
         try {
           const run = await this.start(projectId, ticket.id, step, undefined, { byOwner: true });
           first ??= run;
@@ -169,5 +176,92 @@ export abstract class RunQueuedStarts extends RunStarts {
       log("ERROR", "queued starts failed", { projectId, error: String(err) });
     }
     return first;
+  }
+
+  /** Starts an epic's integrator (AI-857, ADR-0352); `RunAgentTasks` has it. */
+  abstract requestIntegration(projectId: string, epicId: string): Promise<Run>;
+
+  /**
+   * The epic's last ticket merged (AI-857, ADR-0352): starts its one integrator task. A cap
+   * (`integratorWait`) queues it on the epic with the wait reason, once; the next scheduler pass
+   * tries again (`startQueued`). Skipped without a word when the project has no e2e command (its
+   * settings already warn) or builds are off, or when one is queued or in flight for the epic.
+   * Any other refusal is a comment on the epic. Never throws.
+   */
+  async integrateEpic(projectId: string, epicId: string): Promise<Run | null> {
+    try {
+      const epic = await this.tracker.getTicket(projectId, epicId);
+      if (!epic || !allTicketsMerged(epic) || epic.queuedStep === "integrate") return null;
+      const project = await this.tracker.getProject(projectId);
+      if (!project?.buildEnabled || !project.e2eCommand) {
+        log("INFO", "integrator skipped: no e2e command or builds off", { epic: epic.key });
+        return null;
+      }
+      const active = await this.runs.listActive(projectId);
+      if (active.some((r) => r.ticketId === epic.id && r.step === "integrate")) return null;
+      try {
+        const run = await this.requestIntegration(projectId, epic.id);
+        log("INFO", "integrator started", { epic: epic.key, runId: run.id });
+        return run;
+      } catch (err) {
+        const wait = err instanceof DomainError ? integratorWait(err.code) : null;
+        const message = err instanceof Error ? err.message : String(err);
+        if (!wait) {
+          await this.integratorRefused(epic, message);
+          return null;
+        }
+        if (err instanceof GitHubLimited) await this.retryAfterLimit(err.until);
+        await this.tracker.updateTicket(
+          projectId,
+          epic.id,
+          { fields: { queuedStep: "integrate", queuedAt: this.now().toISOString() } },
+          "system",
+        );
+        log("INFO", "integrator waits", { epic: epic.key, reason: wait, error: message });
+        await this.tracker
+          .addComment(projectId, epic.id, integratorWaitText(wait, message), "system")
+          .catch((e: unknown) =>
+            log("ERROR", "integrator wait comment not written", {
+              ticket: epic.key,
+              error: String(e),
+            }),
+          );
+        return null;
+      }
+    } catch (err) {
+      log("ERROR", "integrator start failed", { projectId, epicId, error: String(err) });
+      return null;
+    }
+  }
+
+  /** A queued integrator's retry on a scheduler pass (AI-857): waits on while a cap holds it. */
+  private async startQueuedIntegration(epic: Ticket): Promise<Run | null> {
+    try {
+      const run = await this.requestIntegration(epic.projectId, epic.id);
+      await this.clearQueued(epic);
+      log("INFO", "queued integrator started", { ticket: epic.key, runId: run.id });
+      return run;
+    } catch (err) {
+      const wait = err instanceof DomainError ? integratorWait(err.code) : null;
+      const message = err instanceof Error ? err.message : String(err);
+      if (wait) {
+        if (err instanceof GitHubLimited) await this.retryAfterLimit(err.until);
+        log("INFO", "integrator waits", { ticket: epic.key, reason: wait, error: message });
+        return null;
+      }
+      await this.clearQueued(epic);
+      await this.integratorRefused(epic, message);
+      return null;
+    }
+  }
+
+  /** A final refusal: logged, and one comment on the epic saying why. Never throws. */
+  private async integratorRefused(epic: Ticket, message: string): Promise<void> {
+    log("WARNING", "integrator refused", { ticket: epic.key, error: message });
+    await this.tracker
+      .addComment(epic.projectId, epic.id, `The integrator couldn't start: ${message}.`, "system")
+      .catch((e: unknown) =>
+        log("ERROR", "integrator comment not written", { ticket: epic.key, error: String(e) }),
+      );
   }
 }

@@ -260,6 +260,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     name: "Chat with Andy Intelligence",
     description: "One turn of the chat you open from any item or the project",
   },
+  integrate: {
+    name: "Integrator",
+    description: "Epic whose tickets all merged → e2e command run on main, pass or fail",
+  },
 };
 
 /** The four step groups (AI-777): what each covers. Each has one tier on Models. */

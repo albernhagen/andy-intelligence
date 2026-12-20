@@ -20,6 +20,7 @@ import { costRatesOf, runCost } from "../cost";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor, isPullRequestOf } from "../builds";
 import { isProjectTaskStep } from "../project-tasks";
+import { integrateResult } from "../integrator";
 import { type RunCaller, type RunResult, NO_PULL_REQUEST_ERROR, log } from "./shared";
 import {
   checkSync,
@@ -136,6 +137,17 @@ export abstract class RunReports extends RunWatchdog {
         status = "failed";
         error = applied.error;
         log("WARNING", "verify result rejected", { runId: run.id, error });
+      } else {
+        summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
+      }
+    }
+    // AI-857: the integrator's pass or fail, recorded on the epic (run summary and comment).
+    if (run.step === "integrate" && status === "succeeded") {
+      const applied = integrateResult(run, result.output);
+      if ("error" in applied) {
+        status = "failed";
+        error = applied.error;
+        log("WARNING", "integrator result rejected", { runId: run.id, error });
       } else {
         summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
       }
