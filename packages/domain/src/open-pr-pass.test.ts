@@ -15,6 +15,7 @@ import {
   OpenPrPass,
   nextOpenPrPassAt,
   openPrKind,
+  rotated,
   type OpenPrPassDeps,
 } from "./open-pr-pass";
 import { TicketService } from "./tickets";
@@ -57,6 +58,14 @@ describe("openPrKind", () => {
     expect(openPrKind(pr(1, "claude/x", { fromFork: true }))).toBeNull();
     expect(openPrKind(pr(1, "claude/x", { intoDefaultBranch: false }))).toBeNull();
     expect(openPrKind(pr(1, "claude/x", { state: "merged" }))).toBeNull();
+  });
+});
+
+describe("rotated", () => {
+  it("GivenAnOffset_WhenRotated_ThenEachItemComesFirstInTurn", () => {
+    expect(rotated([1, 2, 3], 0)).toEqual([1, 2, 3]);
+    expect(rotated([1, 2, 3], 4)).toEqual([2, 3, 1]);
+    expect(rotated([], 2)).toEqual([]);
   });
 });
 
@@ -223,8 +232,10 @@ describe("OpenPrPass", () => {
     const [result] = await pass.pass();
     expect(deps.host.getPullRequest).toHaveBeenCalledTimes(OPEN_PR_PASS_MAX_PRS);
     expect(result!.prs).toHaveLength(OPEN_PR_PASS_MAX_PRS);
-    // Least recently updated first: the oldest tickets' PRs.
-    expect(result!.prs[0]!.pr).toBe(1000);
+    // Least recently updated first: the oldest tickets' PRs are the ones read.
+    expect(result!.prs.map((r) => r.pr).sort()).toEqual(
+      Array.from({ length: OPEN_PR_PASS_MAX_PRS }, (_, i) => 1000 + i),
+    );
   });
 
   it("GivenOnePrFails_WhenPassed_ThenItIsRecordedAndTheRestGoOn", async () => {
@@ -235,42 +246,53 @@ describe("OpenPrPass", () => {
     await linked(910, (k) => `agent/${k}/abc`);
     await linked(911, (k) => `agent/${k}/abc`);
     const [result] = await pass.pass();
-    expect(result!.prs.map((r) => r.actions)).toEqual([["failed"], ["offered"]]);
+    expect(result!.prs.map((r) => r.actions).sort()).toEqual([["failed"], ["offered"]]);
   });
 
-  it("GivenASlowGitHub_WhenTheBudgetRunsOutMidPass_ThenItStopsAndTheNextPassResumesThere", async () => {
-    // Each gate review takes 15 s: the third PR would pass the 40 s budget.
+  it("GivenASlowGitHub_WhenTheJudgeTimeRunsOut_ThenItStopsJudgingButStillRepairs", async () => {
+    // Each gate review takes 10 s: judging stops once 28 s are spent.
+    deps.gate.recheck = vi.fn(async () => {
+      clock += 10_000;
+      return { result: "judged" };
+    });
+    for (let i = 0; i < 5; i++) await linked(1100 + i, (k) => `agent/${k}/abc`);
+    const [result] = await pass.pass();
+    expect(result).toMatchObject({ cutShort: true });
+    expect(result!.prs).toHaveLength(3);
+    expect(deps.fixer.sweep).toHaveBeenCalledOnce();
+  });
+
+  it("GivenTheWholeBudgetSpent_WhenARepairIsDue_ThenItIsNotStarted", async () => {
     deps.gate.recheck = vi.fn(async () => {
       clock += 15_000;
       return { result: "judged" };
     });
-    for (let i = 0; i < 4; i++) await linked(1100 + i, (k) => `agent/${k}/abc`);
-    const [first] = await pass.pass();
-    expect(first).toMatchObject({ cutShort: true });
-    expect(first!.prs.map((r) => r.pr)).toEqual([1100, 1101, 1102]);
-    // Out of time: no fix sweep or update-from-main tick on top.
-    expect(deps.fixer.sweep).not.toHaveBeenCalled();
+    deps.fixer.sweep = vi.fn(async () => {
+      clock += 15_000;
+      return null;
+    });
+    for (let i = 0; i < 3; i++)
+      await linked(1110 + i, (k) => `agent/${k}/abc`, { conflicts: true });
+    const [result] = await pass.pass();
     expect(OPEN_PR_PASS_BUDGET_MS).toBeLessThan(60_000);
-
-    const [second] = await pass.pass();
-    expect(second!.prs.map((r) => r.pr)).toEqual([1103, 1100, 1101]);
+    expect(deps.fixer.sweep).toHaveBeenCalledOnce();
+    // 45 s spent after the fix sweep: past the 40 s budget, so no update-from-main tick.
+    expect(deps.syncer.next).not.toHaveBeenCalled();
+    expect(result!.cutShort).toBe(true);
   });
 
-  it("GivenTwoProjectsAndTheBudgetUsedOnTheFirst_WhenPassedAgain_ThenItResumesWhereItStopped", async () => {
-    const other = await tracker.createProject({ name: "Med", key: "MEDI", repos: ["a/medi"] });
-    await tracker.updateProject(other.id, { buildEnabled: true });
+  it("GivenPassesAlwaysCutShort_WhenTheHourMoves_ThenTheNextPassStartsOnePrLater", async () => {
     deps.gate.recheck = vi.fn(async () => {
-      clock += OPEN_PR_PASS_BUDGET_MS;
+      clock += 30_000;
       return { result: "judged" };
     });
-    await linked(1200, (k) => `agent/${k}/abc`);
-    await linked(1201, (k) => `agent/${k}/abc`);
-    const first = await pass.pass();
-    expect(first.map((r) => r.projectId)).toEqual([project.id]);
-    const second = await pass.pass();
-    expect(second[0]!.projectId).toBe(project.id);
-    // The project it stopped in resumes at the PR it didn't reach.
-    expect(second[0]!.prs[0]!.pr).toBe(1201);
+    for (let i = 0; i < 3; i++) await linked(1120 + i, (k) => `agent/${k}/abc`);
+    const [first] = await pass.pass();
+    clock += 60 * 60_000;
+    const [second] = await pass.pass();
+    const order = [1120, 1121, 1122];
+    const at = order.indexOf(first!.prs[0]!.pr);
+    expect(second!.prs[0]!.pr).toBe(order[(at + 1) % 3]);
   });
 
   it("GivenTheQueue_WhenScheduled_ThenTheNextHourIsQueuedOnce", async () => {

@@ -47,11 +47,15 @@ export const OPEN_PR_PASS_MAX_LINKS = 40;
 /** Minutes between passes. */
 export const OPEN_PR_PASS_MINUTES = 60;
 /**
- * Wall-clock time one pass may spend, well under the 60 s request (and queue dispatch) limit. Past
- * it the pass stops, returns what it did, and the next pass starts with the project and PR it
- * didn't reach, so a slow GitHub never makes the queue retry a whole pass.
+ * Wall-clock time one pass may spend, well under the 60 s request (and queue dispatch) limit:
+ * no step starts past it, so a slow GitHub doesn't make the queue retry a whole pass. Judging PRs
+ * stops earlier (`OPEN_PR_PASS_JUDGE_MS`), so a project cut short still gets its fix sweep and
+ * update-from-main tick. Projects and PRs start at an offset that moves each hour (stateless, so
+ * it survives restarts and instances), so a pass that is always cut short still reaches each one.
  */
 export const OPEN_PR_PASS_BUDGET_MS = 40_000;
+/** Time after which no more PRs are judged in this pass; the rest is left for the repairs. */
+export const OPEN_PR_PASS_JUDGE_MS = 28_000;
 
 /** What the pass did for one PR. */
 export type OpenPrAction =
@@ -129,17 +133,27 @@ export function openPrKind(pr: PullRequest): "agent" | "session" | null {
   return "session";
 }
 
+/** `items` rotated to start at `offset` (wrapping), so each one comes first in turn. */
+export function rotated<T>(items: readonly T[], offset: number): T[] {
+  if (!items.length) return [];
+  const start = ((offset % items.length) + items.length) % items.length;
+  return [...items.slice(start), ...items.slice(0, start)];
+}
+
 export class OpenPrPass {
-  /** Where the next pass starts: the first project and, per project, PR this one didn't reach. */
-  private projectCursor = 0;
-  private readonly prCursor = new Map<string, number>();
-  /** The running pass's end (epoch ms); none outside a pass. */
-  private deadline = Infinity;
+  /** When the running pass started (epoch ms); none outside a pass. */
+  private startedAt: number | null = null;
 
   constructor(private readonly deps: OpenPrPassDeps) {}
 
-  private outOfTime(): boolean {
-    return this.deps.now().getTime() >= this.deadline;
+  /** True once the pass has spent `budget` ms; never outside a pass. */
+  private spent(budget: number): boolean {
+    return this.startedAt !== null && this.deps.now().getTime() - this.startedAt >= budget;
+  }
+
+  /** The hour's rotation offset: moves by one each hourly pass. */
+  private offset(): number {
+    return Math.floor(this.deps.now().getTime() / (OPEN_PR_PASS_MINUTES * 60_000));
   }
 
   /**
@@ -169,29 +183,20 @@ export class OpenPrPass {
       return [];
     }
     const out: OpenPrProjectResult[] = [];
-    this.deadline = this.deps.now().getTime() + OPEN_PR_PASS_BUDGET_MS;
+    this.startedAt = this.deps.now().getTime();
     try {
-      const start = projects.length ? this.projectCursor % projects.length : 0;
-      for (let i = 0; i < projects.length; i++) {
-        const project = projects[(start + i) % projects.length];
-        if (!project) break;
-        if (this.outOfTime()) {
-          // The next pass starts with the first project this one didn't reach.
-          this.projectCursor = start + i;
+      for (const project of rotated(projects, this.offset())) {
+        if (this.spent(OPEN_PR_PASS_JUDGE_MS)) {
           log("WARNING", "open PR pass out of time", {
-            reached: i,
+            reached: out.length,
             projects: projects.length,
-            budgetMs: OPEN_PR_PASS_BUDGET_MS,
           });
           break;
         }
         try {
           const result = await this.project(project);
           out.push(result);
-          if (result.cutShort) {
-            this.projectCursor = start + i;
-            break;
-          }
+          if (result.cutShort) break;
         } catch (err) {
           log("ERROR", "open PR pass failed for a project", {
             projectId: project.id,
@@ -200,7 +205,7 @@ export class OpenPrPass {
         }
       }
     } finally {
-      this.deadline = Infinity;
+      this.startedAt = null;
     }
     return out;
   }
@@ -230,17 +235,15 @@ export class OpenPrPass {
     // ADR-0154: a red default branch holds every merge, and its own fix task comes first.
     if (await this.mainRed(repo, first.pr)) return skip("main_red");
 
-    // Rotated: a pass cut short starts the next one at the first PR it didn't reach.
-    const from = (this.prCursor.get(project.id) ?? 0) % open.length;
-    for (let i = 0; i < open.length; i++) {
-      const next = open[(from + i) % open.length];
-      if (!next) break;
-      const { ticket, pr, kind } = next;
-      if (this.outOfTime()) {
+    // Rotated by the hour: a pass that is always cut short still reaches every PR in turn.
+    for (const { ticket, pr, kind } of rotated(open, this.offset())) {
+      if (this.spent(OPEN_PR_PASS_JUDGE_MS)) {
         result.cutShort = true;
-        this.prCursor.set(project.id, from + i);
-        log("WARNING", "open PR pass out of time", { projectId: project.id, reached: i });
-        return result;
+        log("WARNING", "open PR pass out of time", {
+          projectId: project.id,
+          reached: result.prs.length,
+        });
+        break;
       }
       if (this.deps.gitHubLimited()) {
         log("INFO", "open PR pass stopped: GitHub calls low", { projectId: project.id });
@@ -269,13 +272,19 @@ export class OpenPrPass {
    * and applies the fix caps), and one update-from-main tick when any PR conflicts.
    */
   private async repair(project: Project, result: OpenPrProjectResult): Promise<void> {
-    if (result.prs.some((r) => r.kind === "agent") && !this.deps.gitHubLimited()) {
+    // Each step starts only inside the pass's budget, so the request ends before its limit.
+    const may = () => {
+      if (!this.spent(OPEN_PR_PASS_BUDGET_MS)) return !this.deps.gitHubLimited();
+      result.cutShort = true;
+      return false;
+    };
+    if (result.prs.some((r) => r.kind === "agent") && may()) {
       result.fixStarted = await this.started("fix sweep", project, () =>
         this.deps.fixer.sweep(project),
       );
     }
     const conflicts = result.prs.some((r) => r.actions.includes("conflict"));
-    if (conflicts && !this.deps.gitHubLimited()) {
+    if (conflicts && may()) {
       result.syncStarted = await this.started("update-from-main tick", project, () =>
         this.deps.syncer.next(project.id),
       );
