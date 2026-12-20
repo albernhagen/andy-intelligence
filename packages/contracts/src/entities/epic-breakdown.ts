@@ -147,6 +147,11 @@ export const EpicBreakdown = z.object({
    */
   approvalLeaseUntil: Timestamp.nullable().default(null),
   /**
+   * AI-894 (ADR-0300): when Andy's approval was queued to finish in the background; null once it
+   * ends, or when it ran inline. The default keeps older documents.
+   */
+  approvalQueuedAt: Timestamp.nullable().default(null),
+  /**
    * AI-482: approval sends the tickets to Up next instead of Ideas; kept so a resumed approval
    * does the same. The default keeps older documents.
    */

@@ -5,6 +5,7 @@ import {
   InMemoryEpicBreakdownStore,
   InMemoryMilestoneStore,
   InMemoryRunStore,
+  InMemoryWatchdogQueue,
   InMemoryWorkTracker,
   type DraftedTicket,
   type EpicBreakdownProposal,
@@ -14,6 +15,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EpicBreakdownService } from "./epic-breakdown";
+import { breakdownApprovalRunning } from "./epic-breakdown-queued";
 import { keptSplit } from "./epic-breakdown-approval";
 import { MilestoneService } from "./milestone-service";
 import { RunService } from "./runs";
@@ -666,6 +668,200 @@ describe("epic breakdowns (AI-383)", () => {
         breakdowns.decide(project.id, epic.key, { decision: "approved" }, "agent:r1"),
         "forbidden",
       );
+    });
+  });
+
+  describe("a queued approval (AI-894)", () => {
+    let queue: InMemoryWatchdogQueue;
+    let clock: Date;
+    let queued: EpicBreakdownService;
+    const at = (ms: number) => new Date(NOW.getTime() + ms);
+
+    beforeEach(() => {
+      queue = new InMemoryWatchdogQueue();
+      clock = NOW;
+      queued = new EpicBreakdownService(
+        tracker,
+        store,
+        tickets,
+        milestones,
+        () => clock,
+        undefined,
+        queue,
+      );
+    });
+
+    it("GivenAQueue_WhenAndyApproves_ThenTheClaimIsWrittenAndQueuedWithNoTicketsYet", async () => {
+      await queued.propose(project.id, epic.key, proposal, OWNER);
+
+      const decided = await queued.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+
+      expect(decided).toMatchObject({ queued: true, tickets: [], epics: [] });
+      expect(decided.breakdown).toMatchObject({
+        status: "approving",
+        decidedBy: OWNER,
+        approvalQueuedAt: NOW.toISOString(),
+        approvalLeaseUntil: null,
+      });
+      expect(await children()).toEqual([]);
+      expect(queue.takeDue(NOW)).toEqual([
+        {
+          kind: "breakdown_approve",
+          projectId: project.id,
+          epicId: epic.id,
+          at: NOW.toISOString(),
+        },
+      ]);
+    });
+
+    it("GivenAQueuedApproval_WhenTheCallbackRunsTwice_ThenTheTicketsAreCreatedOnceAsTheApprover", async () => {
+      await queued.propose(project.id, epic.key, proposal, OWNER);
+      await queued.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+
+      expect(await queued.finishQueued(project.id, epic.id)).toBe("approved");
+      expect(await queued.finishQueued(project.id, epic.id)).toBe("not_queued");
+
+      const made = await children();
+      expect(made.map((t) => t.title)).toEqual(["List runs", "Log a run"]);
+      const [created] = await tracker.listEvents(project.id, made[0]!.id);
+      expect(created?.actor).toBe(OWNER);
+      // Linked and sent on, as an inline approval does.
+      expect(made[0]?.blockedBy).toEqual([made[1]!.key]);
+      expect(made.every((t) => t.stage === "ready" || t.upNextRank !== null)).toBe(true);
+      const { breakdown } = await queued.get(project.id, epic.key);
+      expect(breakdown).toMatchObject({
+        status: "approved",
+        approvalQueuedAt: null,
+        approvalLeaseUntil: null,
+      });
+      expect(breakdown?.ticketIds).toHaveLength(2);
+    });
+
+    it("GivenAnEarlierDeliveryCreatedATicketItDidNotRecord_WhenRedelivered_ThenItIsAdoptedNotMadeAgain", async () => {
+      await queued.propose(project.id, epic.key, proposal, OWNER);
+      await queued.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+      // A delivery that died after creating the first ticket, before recording it.
+      await tickets.create(
+        project.id,
+        { ...proposal.tickets[0]!, parentId: epic.id, blockedBy: [] },
+        OWNER,
+      );
+
+      await queued.finishQueued(project.id, epic.id);
+
+      expect((await children()).map((t) => t.title)).toEqual(["List runs", "Log a run"]);
+    });
+
+    it("GivenAQueuedApproval_WhenAndyApprovesAgain_ThenRefusedWhileItRuns", async () => {
+      await queued.propose(project.id, epic.key, proposal, OWNER);
+      await queued.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+
+      await expect(
+        queued.decide(project.id, epic.key, { decision: "approved" }, OWNER),
+      ).rejects.toThrow(/approval of .* is running/);
+    });
+
+    it("GivenAHeldLease_WhenTheCallbackRuns_ThenItQueuesOneMoreAtTheLeaseEndWithinThirtyMinutes", async () => {
+      await queued.propose(project.id, epic.key, proposal, OWNER);
+      const { breakdown } = await queued.decide(
+        project.id,
+        epic.key,
+        { decision: "approved" },
+        OWNER,
+      );
+      queue.takeDue(NOW);
+      const leaseEnd = at(120_000).toISOString();
+      await store.put({ ...breakdown, approvalLeaseUntil: leaseEnd }, breakdown.updatedAt);
+
+      expect(await queued.finishQueued(project.id, epic.id)).toBe("requeued");
+      expect(queue.takeDue(at(120_000))).toEqual([
+        { kind: "breakdown_approve", projectId: project.id, epicId: epic.id, at: leaseEnd },
+      ]);
+      expect(await children()).toEqual([]);
+
+      // 29 minutes on, a lease that runs past the 30-minute window is left to Andy.
+      clock = at(29 * 60_000);
+      const held = (await store.get(project.id, epic.id))!;
+      await store.put(
+        { ...held, approvalLeaseUntil: at(31 * 60_000).toISOString() },
+        held.updatedAt,
+      );
+      expect(await queued.finishQueued(project.id, epic.id)).toBe("held");
+      expect(queue.takeDue(at(60 * 60_000))).toEqual([]);
+    });
+
+    it("GivenTheCallbackFails_WhenItIsRetried_ThenItResumesAtOnce", async () => {
+      await queued.propose(project.id, epic.key, proposal, OWNER);
+      await queued.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+      const create = vi.spyOn(tickets, "create").mockRejectedValueOnce(new Error("store down"));
+
+      await expect(queued.finishQueued(project.id, epic.id)).rejects.toThrow("store down");
+      create.mockRestore();
+      expect((await store.get(project.id, epic.id))?.approvalLeaseUntil).toBeNull();
+
+      expect(await queued.finishQueued(project.id, epic.id)).toBe("approved");
+      expect(await children()).toHaveLength(2);
+    });
+
+    it("GivenTheQueueCallFails_WhenAndyApproves_ThenTheApprovalRunsInline", async () => {
+      await queued.propose(project.id, epic.key, proposal, OWNER);
+      vi.spyOn(queue, "scheduleCheck").mockRejectedValueOnce(new Error("PERMISSION_DENIED"));
+
+      const decided = await queued.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+
+      expect(decided.queued).toBeUndefined();
+      expect(decided.tickets).toHaveLength(2);
+      expect(decided.breakdown).toMatchObject({ status: "approved", approvalQueuedAt: null });
+    });
+
+    it("GivenAQueue_WhenAutopilotApprovesInline_ThenTheTicketsAreCreatedBeforeItReturns", async () => {
+      await queued.propose(project.id, epic.key, proposal, OWNER);
+
+      const decided = await queued.decide(project.id, epic.key, { decision: "approved" }, OWNER, {
+        inline: true,
+      });
+
+      expect(decided.tickets).toHaveLength(2);
+      expect(queue.queued.size).toBe(0);
+    });
+
+    it("GivenAQueue_WhenAndySendsBack_ThenItIsDecidedAtOnce", async () => {
+      await queued.propose(project.id, epic.key, proposal, OWNER);
+
+      const decided = await queued.decide(
+        project.id,
+        epic.key,
+        { decision: "rejected", reason: "Smaller tickets" },
+        OWNER,
+      );
+
+      expect(decided.breakdown.status).toBe("rejected");
+      expect(queue.queued.size).toBe(0);
+    });
+
+    it("GivenAnApprovalThatRanInline_WhenAStaleCallbackArrives_ThenItDoesNothing", async () => {
+      await breakdowns.propose(project.id, epic.key, proposal, OWNER);
+      await breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+
+      expect(await queued.finishQueued(project.id, epic.id)).toBe("not_queued");
+      expect(await queued.finishQueued(project.id, "no-such-epic")).toBe("not_queued");
+    });
+
+    it("GivenTheRunningCheck_WhenTheQueuedWindowOrLeaseEnds_ThenItStopsCountingAsRunning", () => {
+      const base = {
+        status: "approving" as const,
+        approvalLeaseUntil: null,
+        approvalQueuedAt: NOW.toISOString(),
+      };
+      expect(breakdownApprovalRunning(base, at(4 * 60_000))).toBe(true);
+      expect(breakdownApprovalRunning(base, at(6 * 60_000))).toBe(false);
+      expect(
+        breakdownApprovalRunning(
+          { ...base, approvalLeaseUntil: at(10 * 60_000).toISOString() },
+          at(6 * 60_000),
+        ),
+      ).toBe(true);
+      expect(breakdownApprovalRunning({ ...base, status: "approved" }, NOW)).toBe(false);
     });
   });
 

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { BreakdownQuestion, EpicBreakdown, Question } from "@andy/contracts";
-import { breakdownQuestionPlacement } from "@andy/domain";
+import { breakdownApprovalRunning, breakdownQuestionPlacement } from "@andy/domain";
 import { RejectControls } from "@/components/RejectControls";
 import { QuestionCard } from "@/components/QuestionCard";
 import { QueryError } from "@/components/Status";
@@ -359,6 +359,11 @@ function QuestionCount({ open, required }: { open: number; required: number }) {
   );
 }
 
+/** AI-894: a queued approval's progress, in place of Approve while it runs. */
+function backgroundProgress(breakdown: EpicBreakdown): string {
+  return `Creating tickets in the background: ${breakdown.ticketIds.length} of ${breakdown.proposal.tickets.length}`;
+}
+
 /** The approve button's words: what approval creates (tickets, and the split epics kept). */
 export function approveLabel(breakdown: EpicBreakdown, keptEpics: number): string {
   const n = breakdown.proposal.tickets.length;
@@ -441,6 +446,8 @@ function Decide({
   const api = useApi();
   const queryClient = useQueryClient();
   const approving = breakdown.status === "approving";
+  // AI-894: a queued approval (or another tab's) is creating the tickets: its progress, no buttons.
+  const running = breakdownApprovalRunning(breakdown, new Date());
   // AI-482, AI-639: approve and send on (Ready, else Up next), so auto-build and auto-refine take them.
   const [upNext, setUpNext] = useState(breakdown.toUpNext);
   // AI-638: every proposed split epic starts ticked; a resumed approval shows what it kept.
@@ -459,11 +466,12 @@ function Decide({
           body,
         }),
       ),
-    onSuccess: async (_, body) => {
+    onSuccess: async (decided, body) => {
       // The redraft starts first, so the panel goes straight from the draft to its progress.
       if (body.decision === "rejected") onSentBack?.();
       // AI-546: the next epic's draft may be due (auto-plan; the cap or a dial held it back).
-      kickAutoPlan(api, queryClient, path.projectId);
+      // AI-894: not yet for a queued approval: the panel kicks it when the poll sees it finish.
+      if (!decided.queued) kickAutoPlan(api, queryClient, path.projectId);
       await queryClient.invalidateQueries();
     },
   });
@@ -483,14 +491,20 @@ function Decide({
         onCheckedChange={(on) => setUpNext(on === true)}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          className="h-11 sm:h-8"
-          disabled={decide.isPending || busy}
-          onClick={() => decide.mutate({ decision: "approved", upNext, split: kept })}
-        >
-          {approveLabel(breakdown, kept.length)}
-        </Button>
+        {running ? (
+          <p role="status" className="text-sm tabular-nums">
+            {backgroundProgress(breakdown)}. You can leave this page.
+          </p>
+        ) : (
+          <Button
+            size="sm"
+            className="h-11 sm:h-8"
+            disabled={decide.isPending || busy}
+            onClick={() => decide.mutate({ decision: "approved", upNext, split: kept })}
+          >
+            {approveLabel(breakdown, kept.length)}
+          </Button>
+        )}
         {!approving && (
           <RejectControls
             decide={(reason) => decide.mutate({ decision: "rejected", reason })}

@@ -648,8 +648,8 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
  * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
  * AI-720: whether Autopilot approves an epic breakdown once its grace period ends. AI-758: the
- * same for a milestone interview's draft. AI-893: an accepted interview's tickets, created in the
- * background after Andy's accept returned (ADR on decided work).
+ * same for a milestone interview's draft (removed, ADR-0338). AI-894: an approved epic breakdown's
+ * tickets, created in the background after Andy's approval returned (ADR-0300).
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 export const QueuedCheck = z.discriminatedUnion("kind", [
@@ -680,6 +680,13 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("autopilot_retry"), projectId: CheckSubject, at: Timestamp }),
   // AI-981: the hourly pass over open agent and session PRs, which queues the next one.
   z.object({ kind: z.literal("open_pr_pass"), at: Timestamp }),
+  // AI-894 (ADR-0300): an approved epic breakdown's tickets, created after Andy's approval returned.
+  z.object({
+    kind: z.literal("breakdown_approve"),
+    projectId: CheckSubject,
+    epicId: CheckSubject,
+    at: Timestamp,
+  }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -720,6 +727,8 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `github-limit-${Math.floor(ms / 60_000)}`;
     case "open_pr_pass":
       return `open-pr-pass-${Math.ceil(ms / 1000)}`;
+    case "breakdown_approve":
+      return `breakdown-approve-${check.epicId}-${Math.ceil(ms / 1000)}`;
   }
 }
 
