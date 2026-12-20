@@ -28,6 +28,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "If the change is live, move the ticket to Done; if not, move it back to In progress.",
   },
+  review_no_pr: {
+    headline: "In Ready for review with no PR, so nothing moves it on",
+    nextStep:
+      "If its work is done (findings on the timeline, follow-ups filed), move the ticket to Done; if not, move it back to In progress.",
+  },
   verify_failed: {
     headline: "The post-deploy check failed it",
     nextStep:

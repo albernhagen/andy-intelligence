@@ -717,7 +717,11 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.routing ?? null,
     tickets,
-    (ticket) => verifying.entered(ticket),
+    // AI-1012: a hand or session move into Ready for review gets the no-PR check instead.
+    (ticket) =>
+      ticket.stage === "ready_for_review"
+        ? verifying.enteredReview(ticket)
+        : verifying.entered(ticket),
     // AI-481: answering an epic breakdown's last open decision redrafts it with the answers, as
     // the one who answered; a refusal (drafts used, a cap) leaves the Redraft button. AI-527:
     // directly on Claude when chat is on (the answer waits for it), else an agent task.

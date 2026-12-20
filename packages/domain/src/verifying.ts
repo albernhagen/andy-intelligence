@@ -25,6 +25,16 @@ export const VERIFYING_SWITCH = true;
 export const VERIFYING_NEEDS_YOU_MS = 2 * 60 * 60 * 1000;
 
 /**
+ * A ticket in Ready for review this long with no open PR is flagged Needs-you (AI-1012,
+ * ADR-0351): nothing merges it, so nothing would ever move it on.
+ */
+export const REVIEW_NO_PR_MS = 60 * 60 * 1000;
+
+/** The flag's note: what is wrong and what settles it. */
+export const REVIEW_NO_PR_NOTE =
+  "In Ready for review for over an hour with no PR, so no merge will move it on. If its work is done (findings on the timeline, follow-ups filed), move it to Done; if not, move it back to In progress.";
+
+/**
  * Paths that never deploy: the same `paths-ignore` as `.github/workflows/deploy.yml`
  * (`docs/**`, `infra/**`, `**.md`).
  */
@@ -50,8 +60,10 @@ export function verifiesMerges(switchOn: boolean, project: Pick<Project, "deploy
 }
 
 export type VerifyingCheckOutcome =
-  /** Still in Verifying after 2 hours: flagged Needs-you, with a comment. */
+  /** Still in Verifying after 2 hours, or in Ready for review an hour with no PR: flagged. */
   | "flagged"
+  /** In Ready for review with an open PR: the PR's merge moves it on (AI-1012). */
+  | "has_pr"
   /** Still in Verifying and already flagged: nothing to do. */
   | "already_flagged"
   /** It left Verifying (verified, sent back, moved by hand, cancelled). */
@@ -68,7 +80,9 @@ const EARLY_SLACK_MS = 5 * 60 * 1000;
 /**
  * The 2-hour Needs-you check (ADR-0114), on the run watchdog's queue (ARCHITECTURE §7.1): one
  * delayed check per entry into Verifying, so nothing polls and the queue's caps apply. A late,
- * replayed or stale delivery changes nothing.
+ * replayed or stale delivery changes nothing. AI-1012 (ADR-0351): the same check, on the same
+ * queue kind and route, watches a hand or session move into Ready for review, an hour later: a
+ * ticket still there with no open PR (a spike, a review, a hand step) is flagged `review_no_pr`.
  */
 export class VerifyingChecks {
   constructor(
@@ -80,12 +94,24 @@ export class VerifyingChecks {
   ) {}
 
   /** Queues the ticket's check 2 hours from now. Logs and swallows a queue failure. */
-  async entered(ticket: Pick<Ticket, "projectId" | "id" | "key">): Promise<void> {
+  entered(ticket: Pick<Ticket, "projectId" | "id" | "key">): Promise<void> {
+    return this.schedule(ticket, VERIFYING_NEEDS_YOU_MS);
+  }
+
+  /** AI-1012: queues the no-PR check an hour after a move into Ready for review. Never throws. */
+  enteredReview(ticket: Pick<Ticket, "projectId" | "id" | "key">): Promise<void> {
+    return this.schedule(ticket, REVIEW_NO_PR_MS);
+  }
+
+  private async schedule(
+    ticket: Pick<Ticket, "projectId" | "id" | "key">,
+    delayMs: number,
+  ): Promise<void> {
     if (!this.queue) {
       log("WARNING", "verifying check not queued: no watchdog queue", { ticket: ticket.key });
       return;
     }
-    const at = new Date(this.now().getTime() + VERIFYING_NEEDS_YOU_MS).toISOString();
+    const at = new Date(this.now().getTime() + delayMs).toISOString();
     try {
       await this.queue.scheduleCheck({
         kind: "verifying",
@@ -102,13 +128,14 @@ export class VerifyingChecks {
   async check(projectId: string, ticketId: string): Promise<VerifyingCheckOutcome> {
     const ticket = await this.tracker.getTicket(projectId, ticketId);
     if (!ticket) return "not_found";
+    if (ticket.stage === "ready_for_review" && ticket.type !== "epic") {
+      return this.checkReview(ticket);
+    }
     if (ticket.stage !== "verifying") return "left";
     const events = await this.tracker.listEvents(projectId, ticketId);
     const entry = events.findLast((e) => e.kind === "stage_changed" && e.data.to === "verifying");
-    const enteredAt = entry ? Date.parse(entry.createdAt) : Date.parse(ticket.updatedAt);
-    const left = enteredAt + VERIFYING_NEEDS_YOU_MS - this.now().getTime();
-    if (left > EARLY_SLACK_MS) return "superseded";
-    if (left > 0) return "early";
+    const due = this.due(ticket, entry, VERIFYING_NEEDS_YOU_MS);
+    if (due) return due;
     if (ticket.needsAttention) return "already_flagged";
     // ADR-0189: a hand move into Verifying starts no deploy watch or post-deploy check, so say so.
     const byHand =
@@ -122,13 +149,51 @@ export class VerifyingChecks {
         : "In Verifying for over 2 hours: check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
       this.now(),
     );
-    await this.afterFlag?.(projectId).catch((err: unknown) =>
+    await this.settle(ticket);
+    return "flagged";
+  }
+
+  /**
+   * AI-1012: a ticket in Ready for review an hour after its last move in, with no open PR, is
+   * flagged `review_no_pr` (its button moves it to Done; Autopilot takes it). An open PR, a flag
+   * already up, or a newer entry leaves it alone.
+   */
+  private async checkReview(ticket: Ticket): Promise<VerifyingCheckOutcome> {
+    const events = await this.tracker.listEvents(ticket.projectId, ticket.id);
+    const entry = events.findLast(
+      (e) => e.kind === "stage_changed" && e.data.to === "ready_for_review",
+    );
+    const due = this.due(ticket, entry, REVIEW_NO_PR_MS);
+    if (due) return due;
+    if (ticket.needsAttention) return "already_flagged";
+    const pr = await this.tracker.getLatestPullRequest(ticket.projectId, ticket.id);
+    if (pr?.state === "open") return "has_pr";
+    await flagForAndy(this.tracker, ticket, "review_no_pr", REVIEW_NO_PR_NOTE, this.now());
+    await this.settle(ticket);
+    return "flagged";
+  }
+
+  /** "superseded" or "early" while the entry's wait isn't over; null once it is. */
+  private due(
+    ticket: Ticket,
+    entry: { createdAt: string } | undefined,
+    waitMs: number,
+  ): "superseded" | "early" | null {
+    const enteredAt = entry ? Date.parse(entry.createdAt) : Date.parse(ticket.updatedAt);
+    const left = enteredAt + waitMs - this.now().getTime();
+    if (left > EARLY_SLACK_MS) return "superseded";
+    if (left > 0) return "early";
+    return null;
+  }
+
+  /** AI-719: a flag whose only action is a move to Done is Autopilot's to settle now. */
+  private async settle(ticket: Ticket): Promise<void> {
+    await this.afterFlag?.(ticket.projectId).catch((err: unknown) =>
       log("ERROR", "autopilot pass after the verifying flag failed", {
         ticket: ticket.key,
         error: String(err),
       }),
     );
-    return "flagged";
   }
 }
 
