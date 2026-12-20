@@ -50,11 +50,6 @@
       "count": 1
     }
   },
-  "apps/api/src/config-proposals.ts": {
-    "@typescript-eslint/require-await": {
-      "count": 1
-    }
-  },
   "apps/api/src/dashboard-mcp.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

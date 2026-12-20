@@ -96,8 +96,9 @@ export class PrWaitReader {
   private async prOf(t: Ticket): Promise<{ pr: PullRequestLink; run: Run | null } | null> {
     const pr = await this.tracker.getLatestPullRequest(t.projectId, t.id);
     if (!pr || pr.state !== "open") return null;
-    const runs = await this.runs.listForTicket(t.projectId, t.id);
-    const run = runs.find((r) => r.step === "build" && r.links.pullRequest === pr.url) ?? null;
+    // AI-957: build runs only, as the inbox reads them.
+    const runs = await this.runs.listForTicket(t.projectId, t.id, "build");
+    const run = runs.find((r) => r.links.pullRequest === pr.url) ?? null;
     return { pr, run };
   }
 
