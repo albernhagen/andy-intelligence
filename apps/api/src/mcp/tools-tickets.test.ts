@@ -826,3 +826,39 @@ describe("workflow in status (AI-536)", () => {
     expect(status.data.workflow).toBeNull();
   });
 });
+
+describe("epic waits in status (AI-860)", () => {
+  it("GivenAnEpicWithABlockedReadyChild_WhenStatusIsRead_ThenEachChildHasStateAndWait", async () => {
+    const ctx = await setup();
+    const epic = await ctx.service.create("ai", { title: "Epic", type: "epic" }, "andy");
+    const a = await ctx.service.create("ai", { title: "A", parentId: epic.key }, "andy");
+    const b = await ctx.service.create("ai", { title: "B", parentId: epic.key }, "andy");
+    await ctx.tracker.updateTicket(
+      "ai",
+      b.id,
+      { stage: { to: "ready", forced: true, reason: null } },
+      "andy",
+    );
+    await ctx.call("edit_ticket", { ticket: b.key, blockedBy: [a.key] });
+    const status = await ctx.call("status", { ticket: epic.key });
+    const children = status.data.epic.children as Array<{
+      key: string;
+      state: string;
+      wait: { reason: string; by: string } | null;
+      queue: unknown;
+    }>;
+    expect(children.find((c) => c.key === a.key)).toMatchObject({ state: "backlog", wait: null });
+    expect(children.find((c) => c.key === b.key)).toMatchObject({
+      state: "ready",
+      wait: { reason: "blocker", by: a.key },
+      queue: null,
+    });
+  });
+
+  it("GivenAMissingEpic_WhenStatusIsRead_ThenNotFoundNamesIt", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("status", { ticket: "AI-9999" });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res)).toContain("AI-9999");
+  });
+});

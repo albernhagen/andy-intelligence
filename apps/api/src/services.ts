@@ -1437,6 +1437,7 @@ export function createServices(raw: AppDeps): Services {
       now,
     ),
     mergeHolds,
+    mergeQueues,
     criticalBlockers,
     // AI-295: one reader each for the Dashboards routes and MCP `dashboard`.
     dashboard: new DashboardReader(

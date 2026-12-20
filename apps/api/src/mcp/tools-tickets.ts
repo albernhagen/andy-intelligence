@@ -42,6 +42,7 @@ import {
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { countsView, readWaiting } from "../waiting-counts";
+import { childrenWithWaits } from "./epic-waits";
 import { run, summary, type ToolDeps } from "./tools";
 
 /**
@@ -181,7 +182,14 @@ export async function statusLineOf<S extends TicketStatus>(
     prWait,
     // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
     needsYou: await adviceWithLinks(deps, ticket, reposReader(deps)),
-    ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
+    ...(epic && {
+      epic: {
+        ...epic,
+        state: epicStateOf(ticket.stage),
+        // AI-860: each child's state, what it waits on and its place in the merge queue.
+        children: await childrenWithWaits(deps, project, tickets, epic.children),
+      },
+    }),
   };
 }
 
