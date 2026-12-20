@@ -194,6 +194,32 @@ export function coverageGateProblems(baseText, headText, file = COVERAGE_GATE_FI
     .map((p) => `${file}: added otherSuites pattern ${JSON.stringify(p)} (left out of the gate)`);
 }
 
+const VITEST_NAMES = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((e) => `vitest.config.${e}`);
+const dirOf = (path) => path.slice(0, path.lastIndexOf("/") + 1);
+
+/**
+ * Coverage floors per directory, not per path: a config renamed (`.ts` to `.mts`) is compared
+ * with the base's config in the same directory, and a package whose config is gone loses every
+ * floor it had (AI-823). Directories: the head's vitest configs and package.json files.
+ */
+export function vitestFloorProblems(files, readHead, readBase) {
+  const tracked = new Set(files);
+  const dirs = new Set(
+    files.filter((f) => VITEST_CONFIG.test(f) || /(^|\/)package\.json$/.test(f)).map(dirOf),
+  );
+  const problems = [];
+  for (const dir of [...dirs].sort()) {
+    const names = VITEST_NAMES.map((n) => `${dir}${n}`);
+    const basePath = names.find((p) => readBase(p) !== null);
+    if (!basePath) continue;
+    const headPath = names.find((p) => tracked.has(p)) ?? null;
+    // No config left: an empty head, so every floor reads as removed.
+    const headText = headPath ? readHead(headPath) : "";
+    problems.push(...floorProblems(readBase(basePath), headText, headPath ?? basePath));
+  }
+  return problems;
+}
+
 /**
  * Every ratchet problem for a PR. `files` are the head's tracked files, `readHead(path)` and
  * `readBase(path)` return a file's text, or null when it doesn't exist there.
@@ -205,9 +231,7 @@ export function ratchetProblems(files, readHead, readBase) {
   for (const path of KNIP_FILES) {
     if (tracked.has(path)) problems.push(...knipProblems(...pair(path), path));
   }
-  for (const path of files.filter((f) => VITEST_CONFIG.test(f))) {
-    problems.push(...floorProblems(...pair(path), path));
-  }
+  problems.push(...vitestFloorProblems(files, readHead, readBase));
   problems.push(...coverageGateProblems(...pair(COVERAGE_GATE_FILE)));
   return problems;
 }

@@ -19,7 +19,12 @@ import { DOCS_ONLY_HIGH_RISK_PATHS, HIGH_RISK_PATHS, KEPT_PATHS } from "./merge-
  */
 
 /** Labels by which Andy accepts a review finding instead of a fix: his merge, never the gate's. */
-export const ACCEPTED_LABELS: readonly string[] = ["review-accepted", "security-accepted"];
+export const ACCEPTED_LABELS: readonly string[] = [
+  "review-accepted",
+  "security-accepted",
+  // AI-823: lets a PR past the ratchet and the changed-line coverage gate.
+  "ratchet-accepted",
+];
 
 /**
  * Reasons that leave an otherwise clean PR for Andy (ADR-0124): his merge, not a wait or a fix.

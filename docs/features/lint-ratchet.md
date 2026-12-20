@@ -13,4 +13,4 @@ The lint step fails a PR that makes the excused findings or the coverage floors 
 
 **Exceptions:** rare, and Andy's. He adds the `ratchet-accepted` label to the PR; the ratchet then prints each problem as `ACCEPTED` and passes, and the changed-line coverage gate warns instead of failing. The check reads the label from the PR event, so after adding it, push a commit or close and reopen the PR. A new managed rule recorded with `--suppress-rule` (catch-up `eslint-function-limits`) needs the label too.
 
-**Managed projects:** the `ci-check` action runs the scripts from the pinned platform commit, so the ratchet and the changed-line gate arrive with the next baseline pin; no file to copy. The `ratchet-accepted` label has to exist in the repo (created by hand until the baseline's label list has it).
+**Managed projects:** the `ci-check` action runs the scripts from the pinned platform commit, so the ratchet and the changed-line gate arrive with the next baseline pin; no file to copy. The baseline's label list creates the `ratchet-accepted` label; a PR carrying it waits for Andy's merge.

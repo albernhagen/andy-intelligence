@@ -8,6 +8,7 @@ import {
   parseJsonc,
   prLabels,
   ratchetProblems,
+  vitestFloorProblems,
   ratchetReport,
   suppressionProblems,
 } from "./ratchet.mjs";
@@ -153,6 +154,37 @@ describe("ratchetProblems", () => {
       'knip.jsonc: added ignore entry ignore: "x"',
       "pkg/vitest.config.ts: lowered coverage floor x lines from 80 to 70",
     ]);
+  });
+});
+
+describe("vitestFloorProblems", () => {
+  const base = { "pkg/vitest.config.ts": "t = { x: { lines: 80 } }", "pkg/package.json": "{}" };
+  const check = (files, head) =>
+    vitestFloorProblems(
+      files,
+      (p) => head[p],
+      (p) => base[p] ?? null,
+    );
+
+  it("GivenARenamedConfigWithALowerFloor_WhenChecked_ThenItIsComparedWithTheOldName", () => {
+    expect(
+      check(["pkg/vitest.config.mts", "pkg/package.json"], {
+        "pkg/vitest.config.mts": "t = { x: { lines: 10 } }",
+      }),
+    ).toEqual(["pkg/vitest.config.mts: lowered coverage floor x lines from 80 to 10"]);
+  });
+
+  it("GivenAPackageWhoseConfigIsGone_WhenChecked_ThenEveryFloorIsRemoved", () => {
+    expect(check(["pkg/package.json"], {})).toEqual([
+      "pkg/vitest.config.ts: removed coverage floor x lines (was 80)",
+    ]);
+  });
+
+  it("GivenARegexLiteralWithAQuoteInTheHead_WhenChecked_ThenItFailsClosed", () => {
+    // stripComments doesn't know regex literals: a `/'/` hides the floors after it, which reads
+    // as removed floors, never as a pass.
+    const head = { "pkg/vitest.config.ts": "const r = /'/; t = { x: { lines: 10 } }" };
+    expect(check(["pkg/vitest.config.ts"], head)).not.toEqual([]);
   });
 });
 
