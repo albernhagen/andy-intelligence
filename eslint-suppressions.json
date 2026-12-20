@@ -348,11 +348,6 @@
       "count": 2
     }
   },
-  "apps/api/src/project-plan.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/project-reads.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -540,11 +535,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/ProjectPlan.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/QuestionCard.tsx": {
     "max-lines-per-function": {
       "count": 1
@@ -689,17 +679,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/setup/PlanSteps.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 2
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/setup/StepCard.tsx": {
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
@@ -808,11 +787,6 @@
       "count": 1
     },
     "complexity": {
-      "count": 1
-    }
-  },
-  "apps/web/src/lib/setup-queries.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1062,11 +1036,6 @@
   "apps/web/src/select.test.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
-    }
-  },
-  "apps/web/src/setup.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "apps/web/src/test/harness.tsx": {
@@ -1602,11 +1571,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/plan-chat.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    }
-  },
   "packages/domain/src/platform-fixes.ts": {
     "complexity": {
       "count": 1
@@ -1634,17 +1598,6 @@
   "packages/domain/src/pr-wait.ts": {
     "complexity": {
       "count": 1
-    }
-  },
-  "packages/domain/src/project-plan.ts": {
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 2
     }
   },
   "packages/domain/src/project-versions.ts": {

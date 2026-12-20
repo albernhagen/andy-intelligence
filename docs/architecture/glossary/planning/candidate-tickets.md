@@ -3,4 +3,4 @@ term: Candidate tickets
 order: 11
 ---
 
-Rough ticket titles in a project plan (`slices` in code); refine cuts the real tickets.
+Retired with the project plan (AI-961): rough ticket titles in it (`slices` in code). A plan change drafts first tickets instead.

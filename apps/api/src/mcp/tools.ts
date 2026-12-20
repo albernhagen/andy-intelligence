@@ -15,7 +15,6 @@ import {
   type FirstFillService,
   type SectionService,
   type BriefService,
-  type ProjectPlanService,
   type AutoPlan,
   type EpicBreakdownService,
   type PlanChangeService,
@@ -61,8 +60,6 @@ import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BaselineSettingsService } from "../github/baseline-settings";
 import type { BaselineConfigService, TaskEvalService } from "@andy/domain";
 import type { SectionChatService } from "../section-chat-service";
-import type { PlanChatService } from "../plan-chat-service";
-import type { PlanQuestions } from "../plan-questions";
 import type { EpicDraftService } from "../epic-draft-service";
 import type { PlanChangeDraftService } from "../plan-change-draft-service";
 import type { RefineChatService } from "../refine-chat-service";
@@ -116,12 +113,6 @@ export interface ToolDeps {
   sectionChat?: SectionChatService;
   /** The first fill (AI-741); null without GitHub, absent in unit tests. */
   firstFill?: FirstFillService | null;
-  /** Project plans (AI-108); the app always passes it, unit tests may not. */
-  plans?: ProjectPlanService;
-  /** The plan chat (AI-432); the app always passes it, unit tests may not. */
-  planChat?: PlanChatService;
-  /** A plan's questions and redraft (AI-486); the app always passes it, unit tests may not. */
-  planQuestions?: PlanQuestions;
   /** The New dialog's sort (AI-916); the app always passes it, unit tests may not. */
   newWork?: NewWorkSortService;
   /** The refine chat (AI-436). */

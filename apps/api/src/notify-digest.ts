@@ -29,7 +29,6 @@ import {
   type NeedsYou,
   type NeedsYouWeek,
   type RoutineCluster,
-  type WaitingPlan,
 } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
@@ -52,7 +51,6 @@ export interface DigestSources {
     >;
   };
   needsYou: () => Promise<NeedsYou>;
-  plans: () => Promise<readonly WaitingPlan[]>;
   breakdowns: () => Promise<readonly WaitingEpicBreakdown[]>;
   merges: () => Promise<{ merges: readonly WaitingMerge[] }>;
   /** Read only: never the bump-starting read (AI-518). */
@@ -109,10 +107,9 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
 
   const autopilotOf = s.autopilot;
   const weekOf = s.needsYouWeek;
-  const [inbox, plans, breakdowns, merges, alerts, systemReviews, summaries, choices, weeks] =
+  const [inbox, breakdowns, merges, alerts, systemReviews, summaries, choices, weeks] =
     await Promise.all([
       settle("needs-you", s.needsYou, null),
-      settle("plans", s.plans, []),
       settle("breakdowns", s.breakdowns, []),
       settle("merges", s.merges, { merges: [] }),
       settle("alerts", s.alerts, { groups: [] }),
@@ -158,15 +155,6 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: `${b.why}${b.detail ? ` ${b.detail}` : ""}`,
       // A blocker's own row in the inbox, where its link or button is.
       link: `${appUrl}/all/inbox?item=${encodeURIComponent(b.id)}`,
-    });
-  }
-  for (const plan of plans) {
-    items.push({
-      kind: "plan",
-      project: plan.key,
-      label: "Project plan",
-      line: "Plan waiting: approve it, answer its questions or send it back",
-      link: at(plan.projectId, "/settings"),
     });
   }
   for (const w of breakdowns) {

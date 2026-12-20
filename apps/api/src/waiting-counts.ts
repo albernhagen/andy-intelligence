@@ -19,7 +19,6 @@ import type { ToolDeps } from "./mcp/tools";
 export type WaitingSources = Pick<
   ToolDeps,
   | "service"
-  | "plans"
   | "breakdowns"
   | "planChanges"
   | "dependencyAlerts"
@@ -58,7 +57,6 @@ export async function readWaiting(
   // The inbox first: it fills each project's ticket snapshot, which the merges read reuses.
   const inbox = await src.service.needsYou();
   const [
-    projectPlans,
     epicBreakdowns,
     allPlanChanges,
     dependencyAlerts,
@@ -68,7 +66,6 @@ export async function readWaiting(
     projects,
     allReviewAlerts,
   ] = await Promise.all([
-    src.plans ? src.plans.waiting() : [],
     src.breakdowns ? src.breakdowns.waiting() : [],
     src.planChanges ? src.planChanges.waiting() : [],
     alerts ? alerts.read(projectId) : NO_DEPENDENCY_ALERTS,
@@ -105,7 +102,7 @@ export async function readWaiting(
     autoPlannedProjectIds(projects, new Date()),
   );
   const counts = waitingCounts(inbox, {
-    decisions: [...projectPlans, ...epicBreakdowns, ...planChanges],
+    decisions: [...epicBreakdowns, ...planChanges],
     alerts: [...dependencyAlerts.groups, ...dependencyAlerts.problems],
     reviews: systemReviewAlerts,
     merges: waitingMerges.merges,
@@ -116,7 +113,6 @@ export async function readWaiting(
   });
   return {
     inbox,
-    projectPlans,
     epicBreakdowns,
     planChanges,
     dependencyAlerts,

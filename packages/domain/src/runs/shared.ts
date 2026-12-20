@@ -67,7 +67,7 @@ export const FIX_RUN_LIMITS = { maxTurns: 80, timeoutMinutes: 105 } as const;
 /** Runs that count against a project's dial: every step but sync (ADR-0083) and fix (ADR-0178). */
 export const countsForDial = (r: Run) => r.step !== "sync" && r.step !== "fix";
 
-/** A plan-epic task's caps (ADR-0028), read-only like plan-project: turns and deadline. */
+/** A plan-epic task's caps (ADR-0028), read-only: turns and deadline. */
 export const EPIC_TASK_LIMITS = { maxTurns: 40, timeoutMinutes: 45 } as const;
 
 /**

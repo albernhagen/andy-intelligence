@@ -1,5 +1,5 @@
 /**
- * A chat turn's stream (AI-421, AI-432): chat routes such as `POST …/plan/chat` and `POST …/ask`
+ * A chat turn's stream (AI-421, AI-432): chat routes such as `POST …/ask`
  * answer with server-sent events, each `data` line one JSON event of that chat's stream schema.
  * EventSource can't POST or send the bearer token, so the page reads the body itself and splits
  * it here.

@@ -4,7 +4,6 @@ import {
   NEXT_ACTIONS_MAX,
   WorkTrackerError,
   type EventActor,
-  type ProjectPlan,
   type WorkTracker,
 } from "@andy/contracts";
 import {
@@ -16,7 +15,6 @@ import {
   type BoardReader,
   type BriefService,
   type MergeHoldReader,
-  type ProjectPlanService,
   type ProjectReadCache,
   type RoadmapLike,
   type RoadmapReader,
@@ -31,7 +29,7 @@ import { readWaiting, type WaitingSources } from "./waiting-counts";
  * A project's next actions (AI-445): what the web's "What's next" card and MCP `next_actions`
  * show, from one reader so they can't differ. Reads only what the board and the setup bar already
  * read, through their caches (ADR-0028): the board's tickets (one document read while the project
- * is unchanged, AI-222), the roadmap built from the same board, the plan and, for the owner while
+ * is unchanged, AI-222), the roadmap built from the same board and, for the owner while
  * the setup path is open, the onboarding steps and brief. A failed roadmap or setup read drops
  * only its own actions.
  */
@@ -59,7 +57,6 @@ export class NextActionsReader {
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject">,
     private readonly board: Pick<BoardReader, "tickets">,
-    private readonly plans: Pick<ProjectPlanService, "get">,
     private readonly brief: Pick<BriefService, "status">,
     private readonly onboarding: Pick<OnboardingReader, "read">,
     private readonly roadmap: Pick<RoadmapReader, "project">,
@@ -104,15 +101,12 @@ export class NextActionsReader {
     const open = tickets.filter((t) => !t.archived);
     // Stories as the board's stage counts have them: epics left out (ADR-0164).
     const storyCount = open.filter((t) => t.type !== "epic").length;
-    // The board's setup bar: only for a project with no stories or one with a plan.
-    const plan = await this.plans.get(projectId);
+    // The board's setup bar: only for a project with no stories or an approved milestone.
+    const planned = (milestoneCounts(roadmap)?.approved ?? 0) > 0;
     const actions = nextActions({
       projectId,
       storyCount,
-      setup:
-        storyCount > 0 && plan === null
-          ? null
-          : await this.setupFacts(projectId, actor, roadmap, plan),
+      setup: storyCount > 0 && !planned ? null : await this.setupFacts(projectId, actor, roadmap),
       roadmap,
       needsYou: await this.needsYou(projectId, actor, roadmap, open),
       // The board's Blocked chip, from the same tickets and rule, so the two numbers agree.
@@ -153,16 +147,14 @@ export class NextActionsReader {
   /**
    * The setup path's facts, as the setup page reads them (the board's setup bar and MCP
    * `project_setup`). Null for a reader who may not see the brief (owner only), and when a setup
-   * read fails. `roadmap` and `plan`: already read by the caller; undefined reads them here.
+   * read fails. `roadmap`: already read by the caller; undefined reads it here.
    */
   async setupFacts(
     projectId: string,
     actor: EventActor,
     roadmap?: Pick<RoadmapLike, "milestones"> | null,
-    known?: ProjectPlan | null,
   ): Promise<SetupFacts | null> {
     if (!can(actor, "submit_brief", projectId)) return null;
-    const plan = known === undefined ? await this.plans.get(projectId) : known;
     try {
       const [brief, onboarding] = await Promise.all([
         this.brief.status(projectId, actor),
@@ -170,7 +162,6 @@ export class NextActionsReader {
       ]);
       return {
         briefOnDefaultBranch: brief.readable ? brief.onDefaultBranch : null,
-        plan,
         onboarding,
         milestones: milestoneCounts(
           roadmap === undefined ? await this.roadmap.project(projectId).catch(() => null) : roadmap,

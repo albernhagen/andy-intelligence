@@ -153,10 +153,6 @@ vi.mock("@/lib/queries", () => ({
     data: [{ projectId: "ai" }, { projectId: "ai" }, { projectId: "ops" }, { projectId: null }],
   }),
 }));
-vi.mock("@/components/ProjectPlan", () => ({
-  ProjectPlansWaiting: () => null,
-  useWaitingPlans: () => ({ shown: [], error: null }),
-}));
 /** The waiting epic breakdowns read: a test makes it fail. */
 const breakdownsRead = vi.hoisted((): { error: unknown; refetch: () => void } => ({
   error: null,

@@ -38,7 +38,6 @@ import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
-import { ProjectPlansWaiting } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
 import { AutoPlanHolds, EpicsToBreakDown, useAutoPlanHolds } from "@/components/setup/FirstStories";
 import { useAutoPlanOnMount } from "@/lib/auto-plan";
@@ -207,11 +206,10 @@ export function InboxPage() {
       n: entries.filter((e) => e.group === "stale").length,
     },
   ].map((s) => ({ ...s, n: Math.max(s.n, s.rows.length) }));
-  // Plans, epics to break down and config proposals are decisions:
+  // Plan changes, epics to break down and config proposals are decisions:
   // listed under "Answer and approve" with the breakdown and question rows.
   const decideBlocks = (
     <>
-      <ProjectPlansWaiting projectId={projectId} />
       <PlanChangesWaiting projectId={projectId} />
       <AutoPlanHolds projectId={projectId} />
       <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
