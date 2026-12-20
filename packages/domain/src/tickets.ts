@@ -120,6 +120,13 @@ export const ARCHIVABLE_STAGES: readonly Stage[] = ["done", "cancelled"];
 /** How many concurrent writes a PR walk re-reads past before it gives up (ADR-0067). */
 export const PULL_REQUEST_CONFLICT_RETRIES = 3;
 
+/** Starts the repair refine after an accept (AI-1024); resolves whether it started, never throws. */
+export type HeldAcceptedHook = (
+  projectId: string,
+  ticketId: string,
+  actor: EventActor,
+) => Promise<boolean>;
+
 /** Stops a ticket's runs in flight before it is cancelled; RunService implements it. */
 export interface RunCanceller {
   cancelForTicket(projectId: string, ticketId: string): Promise<Run[]>;
@@ -185,6 +192,19 @@ export class TicketService {
   /** Wired after construction: the platform fixer is built with the runs. */
   setTicketClosed(hook: ((ticket: Ticket) => Promise<void>) | null): void {
     this.ticketClosed = hook;
+  }
+
+  /**
+   * After Andy accepts a held question and the Ready checklist still misses fields (AI-1024):
+   * starts the ready-repair refine for them as his own Do all (`AutopilotRoutine.actNow`), so
+   * his click doesn't leave the ticket in Needs-you. Resolves whether it started; never throws.
+   */
+  private heldAccepted:
+    ((projectId: string, ticketId: string, actor: EventActor) => Promise<unknown>) | null = null;
+
+  /** Wired after construction: the Autopilot routine is built with the runs. */
+  setHeldAccepted(hook: HeldAcceptedHook | null): void {
+    this.heldAccepted = hook;
   }
 
   /** Runs the closed hook; logs, never throws: the move stands either way. */
@@ -513,9 +533,11 @@ export class TicketService {
       a.id === assumptionId ? { ...a, status: "accepted" as const } : a,
     );
     const open = await this.openQuestionCount(ticketId);
-    const met = checkDor({ ...ticket, refineAssumptions }, open).met;
+    const dor = checkDor({ ...ticket, refineAssumptions }, open);
+    const met = dor.met;
     // An answered gap still needs its re-refine: clear the flag so the dispatcher runs it.
     const gapWaiting = refineAssumptions.some((a) => a.status === "answered");
+    const fieldsMissing = open === 0 && !met && !gapWaiting;
     const accepted = await this.tracker.updateTicket(
       projectId,
       ticketId,
@@ -523,12 +545,12 @@ export class TicketService {
         fields: {
           refineAssumptions,
           dorStatus: met ? "met" : "not_met",
-          ...(open === 0 && !met && !gapWaiting
+          ...(fieldsMissing
             ? {
                 needsAttention: true,
                 needsYouReason: systemReasonOf(
                   "not_ready",
-                  "The held gap is accepted, but the Ready checklist still misses fields.",
+                  `The held question is accepted, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
                   this.now(),
                 ),
               }
@@ -539,10 +561,29 @@ export class TicketService {
       actor,
     );
     log("INFO", "held gap accepted", { ticket: ticket.key, assumptionId });
-    if (met && !gapWaiting && accepted.upNextRank !== null) {
-      await this.promote(accepted);
-    } else if (open === 0) await this.dispatchNext?.(projectId);
+    const next = met && !gapWaiting ? "promote" : fieldsMissing ? "repair" : "dispatch";
+    await this.afterAccept(accepted, next, open, actor);
     return this.require(projectId, ticketId);
+  }
+
+  /**
+   * What follows an accepted held gap: Ready when nothing is missing; else the repair refine for
+   * the missing fields (AI-1024), whose start clears the flag; else the dispatcher's next run.
+   */
+  private async afterAccept(
+    ticket: Ticket,
+    next: "promote" | "repair" | "dispatch",
+    open: number,
+    actor: EventActor,
+  ): Promise<void> {
+    const upNext = ticket.upNextRank !== null;
+    if (next === "promote" && upNext) return void (await this.promote(ticket));
+    if (next === "repair" && upNext && this.heldAccepted) {
+      // Not started (held questions left, refined once, a cap): the flag stays, naming the gaps.
+      if (await this.heldAccepted(ticket.projectId, ticket.id, actor)) return;
+      log("INFO", "no repair refine after accept", { ticket: ticket.key });
+    }
+    if (open === 0) await this.dispatchNext?.(ticket.projectId);
   }
 
   /** The MCP form of `promoteAssumption`. */
