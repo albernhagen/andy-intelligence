@@ -30,7 +30,9 @@ export const BASELINE_DEVIATIONS_PATH = "/github/baseline-deviations";
  * token to get a repo token (R-AI-491, R-AI-627).
  */
 export function baselineDeviationsAudience(publicUrl: string): string {
-  return `${publicUrl.replace(/\/+$/, "")}${BASELINE_DEVIATIONS_PATH}`;
+  let end = publicUrl.length;
+  while (end > 0 && publicUrl[end - 1] === "/") end--;
+  return `${publicUrl.slice(0, end)}${BASELINE_DEVIATIONS_PATH}`;
 }
 /** Reads per instance per minute (ADR-0028): one per weekly run per repo is the need. */
 export const BASELINE_DEVIATIONS_RATE_LIMIT = 30;

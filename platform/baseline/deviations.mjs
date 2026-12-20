@@ -113,6 +113,8 @@ function readMirror(text, profile) {
  * The control plane's answer (`GET /github/baseline-deviations`, AI-627): `{ record }` with its
  * `overrides`, or `{ error }` (plain text) when it is missing, isn't JSON or is a refusal.
  */
+const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
 export function readControlPlane(text) {
   if (text === null) return { error: "no answer was saved" };
   let body;
@@ -124,7 +126,17 @@ export function readControlPlane(text) {
   if (!body || typeof body !== "object") return { error: "the answer isn't an object" };
   if (typeof body.error === "string") return { error: `it answered: ${plain(body.error, 200)}` };
   if (!("overrides" in body)) return { error: "the answer has no overrides" };
-  return { record: { overrides: body.overrides } };
+  // A malformed overrides must not read as "no deviations": it is an unreadable answer.
+  const o = body.overrides;
+  // null: the project has no baseline config, so nothing deviates.
+  if (o === null) return { record: { overrides: null } };
+  if (!isMap(o)) return { error: "the answer's overrides isn't an object" };
+  for (const key of ["paths", "rules"]) {
+    if (o[key] !== undefined && !isMap(o[key])) {
+      return { error: `the answer's overrides.${key} isn't an object` };
+    }
+  }
+  return { record: { overrides: o } };
 }
 
 const overridesOf = (record, kind) => {

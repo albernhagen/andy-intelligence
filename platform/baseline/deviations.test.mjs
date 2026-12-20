@@ -145,6 +145,16 @@ describe("control plane comparison (AI-627)", () => {
     expect(readControlPlane("{}").error).toBe("the answer has no overrides");
   });
 
+  it("calls a malformed overrides unreadable, never 'no deviations'", () => {
+    expect(readControlPlane(answer("x")).error).toMatch(/overrides isn't an object/);
+    expect(readControlPlane(answer([])).error).toMatch(/overrides isn't an object/);
+    expect(readControlPlane(answer({ paths: 5 })).error).toMatch(/overrides.paths isn't/);
+    expect(readControlPlane(answer({ rules: [] })).error).toMatch(/overrides.rules isn't/);
+    expect(readControlPlane(answer({ paths: {} }))).toEqual({
+      record: { overrides: { paths: {} } },
+    });
+  });
+
   it("finds entries only one side has, a different state, and a different reason", () => {
     const mirror = {
       overrides: {
