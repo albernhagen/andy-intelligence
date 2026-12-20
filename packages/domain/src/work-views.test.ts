@@ -128,6 +128,7 @@ describe("new (AI-986)", () => {
       at("2026-12-13T00:00:00Z"),
       ticket(1),
       ticket(1, { createdAt: "2026-12-19T00:00:00Z", stage: "done" }),
+      ticket(1, { createdAt: "2026-12-19T00:00:00Z", type: "epic" }),
     ])
       expect(workViews(t, new Map([[t.id, t]]), now)).not.toContain("new");
   });

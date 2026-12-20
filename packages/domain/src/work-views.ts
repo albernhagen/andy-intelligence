@@ -62,7 +62,8 @@ export function workViews(
     ["needs-me", needsMe],
     // Moving an idea to Up next needs no worker, so a worker still to pick doesn't stop it.
     ["can-pick", runs && isIdea(ticket) && !waitsOnAndy && !blocked],
-    ["new", isNewTicket(ticket, now)],
+    // Epics get no card on the board (AI-403), so New never lists one.
+    ["new", runs && isNewTicket(ticket, now)],
     ["mine", runs && worker === "me"],
     ["agents", runs && worker === "agent"],
     ["blocked", blocked],
