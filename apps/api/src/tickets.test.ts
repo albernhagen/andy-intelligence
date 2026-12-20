@@ -292,6 +292,7 @@ describe("ticket API", () => {
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
       criticalBlockers: [],
+      sectionProposals: [],
     });
     expect((await call("GET", base)).json).toMatchObject({
       needsAttention: false,

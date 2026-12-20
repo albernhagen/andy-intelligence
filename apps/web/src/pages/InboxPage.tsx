@@ -19,6 +19,7 @@ import {
   type WhyYouItem,
 } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
+import { SectionProposalsWaiting } from "@/components/inbox/SectionProposals";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import {
   AlertGroupDetail,
@@ -147,6 +148,9 @@ export function InboxPage() {
   const reviews = needsYou.data.systemReviewAlerts.filter(
     (r) => !projectId || r.projectId === projectId,
   );
+  const sectionProposals = needsYou.data.sectionProposals.filter(
+    (r) => !projectId || r.projectId === projectId,
+  );
   // AI-901: a global blocker (quota) shows in every project's inbox too.
   const blockers = needsYou.data.criticalBlockers.filter(
     (b) => !projectId || b.projectId === null || b.projectId === projectId,
@@ -214,6 +218,7 @@ export function InboxPage() {
       <AutoPlanHolds projectId={projectId} />
       <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
       <ConfigChanges projectId={projectId} />
+      <SectionProposalsWaiting rows={sectionProposals} showProject={!projectId} />
     </>
   );
 

@@ -31,7 +31,9 @@ export interface LeaseHolder {
 }
 
 export type FileLeaseOutcome =
-  { taken: true; lease: FileLease } | { taken: false; heldBy: FileLease | null; reason: string };
+  /** `renewed`: the ticket already held a live lease, which this call only refreshed. */
+  | { taken: true; lease: FileLease; renewed: boolean }
+  | { taken: false; heldBy: FileLease | null; reason: string };
 
 /** How a lease's paths read to Andy: the first few, or the whole repo. */
 export function leasedPaths(paths: readonly string[]): string {
@@ -89,7 +91,9 @@ export class FileLeases {
   async acquire(projectId: string, holder: LeaseHolder): Promise<FileLeaseOutcome> {
     for (let tries = 1; ; tries++) {
       const state = await this.store.get(projectId);
-      const others = this.live(state.leases).filter((l) => l.ticketId !== holder.ticketId);
+      const live = this.live(state.leases);
+      const others = live.filter((l) => l.ticketId !== holder.ticketId);
+      const renewed = others.length < live.length;
       const heldBy = blockingLease({ id: holder.ticketId, touches: holder.paths }, others);
       if (heldBy) return { taken: false, heldBy, reason: overlapReason(holder, heldBy) };
       if (others.length >= FILE_LEASES_MAX) {
@@ -107,7 +111,7 @@ export class FileLeases {
       };
       try {
         await this.store.put({ ...state, leases: [...others, lease] }, state.version);
-        return { taken: true, lease };
+        return { taken: true, lease, renewed };
       } catch (err) {
         if (!(err instanceof WorkTrackerError && err.code === "conflict") || tries >= MAX_TRIES) {
           throw err;

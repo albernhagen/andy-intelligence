@@ -108,6 +108,26 @@ export function sectionsOf(page: SectionPage): SectionId[] {
   return SectionId.options.filter((id) => SECTIONS[id].page === page);
 }
 
+/** AI-778: a section not confirmed for this many days is listed on the State page. */
+export const SECTION_STALE_DAYS = 30;
+
+/**
+ * Sections that are written but not confirmed in the last SECTION_STALE_DAYS (never confirmed
+ * counts), oldest first: the State page's "not confirmed" list. Missing and folder sections are
+ * left out: they have no text to confirm.
+ */
+export function staleSections(
+  views: readonly Pick<SectionView, "id" | "state" | "kind" | "lastConfirmed">[],
+  now: Date,
+): { id: SectionId; confirmedAt: string | null }[] {
+  const cutoff = now.getTime() - SECTION_STALE_DAYS * 86_400_000;
+  return views
+    .filter((v) => v.state === "present" && v.kind !== "folder")
+    .map((v) => ({ id: v.id, confirmedAt: v.lastConfirmed?.at ?? null }))
+    .filter((v) => v.confirmedAt === null || Date.parse(v.confirmedAt) < cutoff)
+    .sort((a, b) => (a.confirmedAt ?? "").localeCompare(b.confirmedAt ?? ""));
+}
+
 /** How a project's sections map to paths: the default layout overlaid with `docs/sections.json`. */
 export interface SectionLayout {
   paths: Record<SectionId, string>;
