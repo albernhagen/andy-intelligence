@@ -1480,6 +1480,17 @@ export function runStoreContract(
       expect(await store.get(run.id)).toMatchObject({ usage, quotaDelta });
     });
 
+    it("GivenAnIntegrateVerdict_WhenUpdated_ThenItIsReadBackAndListedForTheTicket", async () => {
+      const store = await make();
+      const p = project();
+      const run = await store.create({ ...newRun(p, "e"), step: "integrate" });
+      expect(run.integrateVerdict).toBeNull();
+      await store.update(run.id, { status: "succeeded", integrateVerdict: "fail" }, ["queued"]);
+      expect((await store.get(run.id))?.integrateVerdict).toBe("fail");
+      const listed = await store.listForTicket(p, "e", "integrate");
+      expect(listed.map((r) => r.integrateVerdict)).toEqual(["fail"]);
+    });
+
     it("GivenAnUnknownId_WhenRead_ThenNull", async () => {
       expect(await (await make()).get(crypto.randomUUID())).toBeNull();
     });

@@ -26,7 +26,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
-import { recomputeEpicStage } from "./epic-state";
+import { e2eGateOn, recomputeEpicStage } from "./epic-state";
 import { failedE2eRefusal, lastFailedE2eRun } from "./integrate";
 import { DomainError } from "./errors";
 import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
@@ -1415,7 +1415,10 @@ export class TicketService {
   private async checkEpicMove(epic: Ticket, to: Stage, actor: EventActor): Promise<void> {
     if (to === "done" && epic.stage !== "done" && this.e2eRuns) {
       const failed = await lastFailedE2eRun(this.e2eRuns, epic.projectId, epic.id);
-      if (failed) throw failedE2eRefusal(epic, failed);
+      // With the integrator off for the project (its e2e command cleared, say), no run will
+      // supersede the fail, so it doesn't block the close.
+      const project = failed ? await this.tracker.getProject(epic.projectId) : null;
+      if (failed && project && e2eGateOn(project)) throw failedE2eRefusal(epic, failed);
     }
     checkEpicMove(epic, to, actor);
   }

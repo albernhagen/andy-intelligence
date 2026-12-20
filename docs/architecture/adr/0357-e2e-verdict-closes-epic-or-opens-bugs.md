@@ -15,7 +15,7 @@ AI-858. ADR-0352's integrator runs the e2e command once an epic's tickets have m
 - **Verdict stored.** A checked integrate result stores its verdict on the run (`integrateVerdict`: `pass`, `fail`, `not_run`; null for other steps and older runs). No new index: closing reads the epic's integrate runs (`listForTicket`).
 - **Pass.** The epic moves to Done as `system`, when it waits only for the run (Ready for review, no `needsCheck`, every counted ticket Done). With `needsCheck` on it keeps waiting for Andy's check.
 - **Fail.** The result groups failing tests by cause (`failures`, at most 5 groups). Each group opens one bug ticket inside the epic: tests, cause, command, commit, the run's link and the logs. The open tickets put the epic back In progress; when they merge the sync holds the epic again and the integrator starts again. A failure with no groups opens one ticket for the suite.
-- **Close gate.** Moving an epic to Done is refused while its newest integrate run with a verdict says `fail`; the refusal links the run. `not_run` doesn't block: Andy may close an epic whose run couldn't run.
+- **Close gate.** Moving an epic to Done is refused while its newest finished integrate run says `fail`; the refusal links the run. A later run of any outcome supersedes the `fail`, including one that failed or timed out without a verdict, and the gate is off when the project's integrator is (its e2e command cleared, say), so a stale `fail` never leaves an epic unclosable. `not_run` doesn't block: Andy may close an epic whose run couldn't run.
 - **Andy's close.** The owner may close any epic waiting in Ready for review, not only a `needsCheck` one.
 
 ## Consequences

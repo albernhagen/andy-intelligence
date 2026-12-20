@@ -214,12 +214,14 @@ describe("epic panel", () => {
 
 /** ADR-0164 (AI-404): an epic's state follows its tickets, so its panel has no moves. */
 describe("epic state follows its tickets", () => {
-  async function openEpic({ needsCheck = false, childDone = false } = {}) {
+  async function openEpic({ needsCheck = false, childDone = false, e2e = false } = {}) {
     const harness = renderApp();
     const { tracker } = harness;
     // Seeds write as the app does, so the epic's stage follows its tickets.
     const service = new TicketService(syncEpicStages(tracker));
-    await tracker.createProject({ name: "AI", key: "AI" });
+    await tracker.createProject({ name: "AI", key: "AI", ...(e2e ? { repos: ["o/r"] } : {}) });
+    // AI-858: with an e2e command, a finished epic waits for its e2e run in Ready for review.
+    if (e2e) await tracker.updateProject("ai", { buildEnabled: true, e2eCommand: "pnpm e2e" });
     const epic = await service.create("ai", { title: "Epics", type: "epic", needsCheck }, "andy");
     const child = await service.create("ai", { title: "Child", parentId: epic.id }, "andy");
     if (childDone) await service.move("ai", child.id, "done", "andy", { force: true });
@@ -252,6 +254,18 @@ describe("epic state follows its tickets", () => {
 
     expect(await within(panel).findByText(/^Waiting for your check/)).toBeTruthy();
     await harness.user.click(within(panel).getByRole("button", { name: "Close epic" }));
+
+    await expect
+      .poll(async () => (await harness.tracker.getTicket("ai", epic.id))?.stage)
+      .toBe("done");
+  });
+
+  it("GivenAnEpicWaitingForItsE2eRunWithoutNeedsCheck_WhenAndyClicksCloseEpic_ThenItIsDone", async () => {
+    const { harness, epic, panel } = await openEpic({ childDone: true, e2e: true });
+
+    expect((await harness.tracker.getTicket("ai", epic.id))?.needsCheck).toBe(false);
+    expect((await harness.tracker.getTicket("ai", epic.id))?.stage).toBe("ready_for_review");
+    await harness.user.click(await within(panel).findByRole("button", { name: "Close epic" }));
 
     await expect
       .poll(async () => (await harness.tracker.getTicket("ai", epic.id))?.stage)

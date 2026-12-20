@@ -5,7 +5,7 @@ When every ticket of an epic has merged, the system starts one integrator task o
 - **Epic waits (AI-858, ADR-0357):** while the integrator runs for the project, an epic whose tickets have all merged waits in Waiting for your check instead of Done.
 - **Pass:** the epic moves to Done. An epic with "needs your check" on keeps waiting for you.
 - **Fail:** the agent groups failing tests by cause; each group (at most 5) opens one bug ticket inside the epic, titled "Fix e2e: " and the test names, with the cause, the command, the run's link and the logs. Two tests that fail for the same cause share one ticket. The open tickets put the epic back In progress; once they merge the epic waits again and the integrator runs again.
-- **Closing by hand:** you can close an epic that waits. It is refused, with a link to the run, while its last e2e run failed. A run that didn't run doesn't block.
+- **Closing by hand:** you can close an epic that waits. It is refused, with a link to the run, while its last finished e2e run failed and the project still has an e2e command. A later run that didn't run, or that failed without a verdict, doesn't block.
 
 - **When:** the move that puts the epic in Done, or in Waiting for your check, because its last ticket reached Done. Closing an epic that waited for your check doesn't start a second one.
 - **Caps:** the usual ones (agent tasks at once, the cap across projects, GitHub's API limit, the spend cap, the quota reserve, pause). When one holds it, the epic's status line reads "Integrator waits: cap" and a comment says which cap; the next scheduler pass (any dispatch event) tries again.

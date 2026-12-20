@@ -205,7 +205,9 @@ export async function applyIntegrateVerdict(
 }
 
 /**
- * The epic's last e2e run when it failed (AI-858): the newest integrate run with a verdict.
+ * The epic's last e2e run when it failed (AI-858): the newest finished integrate run, when its
+ * verdict is `fail`. A later run of any outcome (passed, not run, or failed or timed out without a
+ * verdict) supersedes an older `fail`, so a stale verdict never blocks the epic for good.
  * Closing the epic is refused while it is one. Reads the epic's integrate runs only.
  */
 export async function lastFailedE2eRun(
@@ -214,7 +216,7 @@ export async function lastFailedE2eRun(
   epicId: string,
 ): Promise<Run | null> {
   const last = (await runs.listForTicket(projectId, epicId, "integrate")).find(
-    (r) => r.integrateVerdict !== null,
+    (r) => r.status !== "queued" && r.status !== "running",
   );
   return last?.integrateVerdict === "fail" ? last : null;
 }

@@ -41,6 +41,7 @@ describe("the integrator's verdict on its epic", () => {
   let service: RunService;
   let tickets: TicketService;
   let projectId: string;
+  let now: Date;
 
   const get = async (t: Pick<Ticket, "id">) => (await raw.getTicket(projectId, t.id))!;
   const moveTo = (t: Ticket, to: Stage) =>
@@ -72,14 +73,15 @@ describe("the integrator's verdict on its epic", () => {
 
   beforeEach(async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    raw = new InMemoryWorkTracker(() => NOW);
+    now = NOW;
+    raw = new InMemoryWorkTracker(() => now);
     tracker = syncEpicStages(raw);
-    runs = new InMemoryRunStore(() => NOW);
+    runs = new InMemoryRunStore(() => now);
     service = new RunService(
       tracker,
       runs,
       new WorkflowExecutor(new InMemoryCodeHost([REPO])),
-      () => NOW,
+      () => now,
     );
     tickets = new TicketService(
       tracker,
@@ -217,6 +219,49 @@ describe("the integrator's verdict on its epic", () => {
     await expect(tickets.move(projectId, epic.id, "done", "andy")).rejects.toThrow(
       `/p/${projectId}/runs/${run.id}`,
     );
+  });
+
+  /** A failed run recorded without its bug tickets, so the epic keeps waiting in Ready for review. */
+  const failedRun = async (epic: Ticket) => {
+    const run = await integrate(epic);
+    await runs.update(run.id, { status: "succeeded", integrateVerdict: "fail" }, [
+      "running",
+      "queued",
+    ]);
+    return run;
+  };
+
+  it("GivenALaterE2eRunFailedWithoutAVerdict_WhenAndyClosesTheEpic_ThenTheOldFailNoLongerBlocksIt", async () => {
+    const epic = await mergedEpic();
+    await failedRun(epic);
+    now = new Date(NOW.getTime() + 60_000);
+    const later = await integrate(epic);
+    await runs.update(later.id, { status: "failed" }, ["running", "queued"]);
+
+    await tickets.move(projectId, epic.id, "done", "andy");
+
+    expect((await get(epic)).stage).toBe("done");
+  });
+
+  it("GivenALaterE2eRunStillRunning_WhenAndyClosesTheEpic_ThenTheFailStillBlocksIt", async () => {
+    const epic = await mergedEpic();
+    const run = await failedRun(epic);
+    now = new Date(NOW.getTime() + 60_000);
+    await integrate(epic);
+
+    await expect(tickets.move(projectId, epic.id, "done", "andy")).rejects.toThrow(
+      `/p/${projectId}/runs/${run.id}`,
+    );
+  });
+
+  it("GivenTheE2eCommandWasCleared_WhenAndyClosesAnEpicWhoseLastRunFailed_ThenItIsDone", async () => {
+    const epic = await mergedEpic();
+    await failedRun(epic);
+    await raw.updateProject(projectId, { e2eCommand: "" });
+
+    await tickets.move(projectId, epic.id, "done", "andy");
+
+    expect((await get(epic)).stage).toBe("done");
   });
 
   it("GivenAnEpicWaitingForAnE2eRunThatDidntRun_WhenAndyClosesIt_ThenItIsDone", async () => {
