@@ -17,7 +17,7 @@ import { breakdownChoice } from "./autopilot-drafts";
 import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
 import { interviewChoice } from "./autopilot-interviews";
 import { moveChoice } from "./autopilot-moves";
-import { failedTask } from "./autopilot-tasks";
+import { failedTask } from "./autopilot-task-choice";
 import { routineChoice } from "./autopilot-routine";
 
 /**
@@ -100,7 +100,7 @@ export function whyContext(
     // AI-925: Andy's Do all uses none of Autopilot's daily cap (as `actionsInLastDay`).
     lastDay: actions.filter((a) => !a.askedBy && Date.parse(a.at) > since).length,
     restartedToday: ids((a) => a.kind === "restart_task" && Date.parse(a.at) > since),
-    sentBack: ids((a) => a.kind === "send_back_no_change"),
+    sentBack: ids((a) => a.kind === "send_back_no_change" || a.kind === "send_back_timeout"),
     retried: ids((a) => a.kind === "retry_start" && Date.parse(a.at) > since),
     refined: ids((a) => a.kind === "refine_again"),
     now,
@@ -162,8 +162,13 @@ function ticketReason(
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";
   }
-  if (failedTask(ticket as Ticket)) {
+  const failed = failedTask(ticket as Ticket);
+  if (failed) {
     if (ctx.restartedToday.has(ticket.id)) return "restarted_once";
+    // AI-869: a usage-limit failure waits for the quota reading, not a deploy.
+    if (failed.failure?.cause === "quota") {
+      return ctx.lastDay >= AUTOPILOT_LIMITS.perDay ? "daily_cap" : "waits_for_quota";
+    }
     if (ctx.sentBack.has(ticket.id)) return "sent_back_once";
     if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return "daily_cap";
     return "waits_for_change";

@@ -1208,6 +1208,9 @@ export function createServices(raw: AppDeps): Services {
   autopilotTasks = autopilot
     ? new AutopilotTasks(deps.tracker, autopilotLog, runs, service, catchUps, now)
     : null;
+  // AI-869 (ADR-0326): a task stopped by the usage limit restarts once the quota reading shows
+  // the limit reset; a pass is queued just after the next reset.
+  autopilotTasks?.watchQuota(() => quota.status(), deps.watchdog?.queue ?? null);
   // AI-924 (ADR-0312): Autopilot starts again a task that couldn't be dispatched once an hour
   // passed, and refines a not-ready Up next ticket once for what the Ready checklist misses.
   const autopilotRoutine = autopilot

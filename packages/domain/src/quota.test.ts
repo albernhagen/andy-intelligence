@@ -11,6 +11,8 @@ import {
   quotaFreshness,
   quotaLevel,
   quotaStatus,
+  nextQuotaReset,
+  quotaResetSince,
 } from "./quota";
 
 /** The owner as owner-only rules take them (AI-19). */
@@ -143,6 +145,33 @@ describe("quotaStatus", () => {
   it("GivenBothWindowsOk_WhenSummarised_ThenOk", () => {
     const readings = [reading(), reading({ window: "weekly" })];
     expect(quotaStatus("claude-sub", readings, now).level).toBe("ok");
+  });
+});
+
+describe("quotaResetSince and nextQuotaReset (AI-869)", () => {
+  const failedAt = new Date("2026-11-08T11:00:00.000Z");
+  const status = (...rs: QuotaReading[]) => quotaStatus("claude-sub", rs, now);
+
+  it("GivenAWindowStillAtThePauseLevel_WhenChecked_ThenNotReset", () => {
+    const s = status(reading({ usedPct: 100 }), reading({ window: "weekly", usedPct: 5 }));
+    expect(quotaResetSince(s, failedAt, now)).toBe(false);
+    expect(nextQuotaReset(s, now)?.toISOString()).toBe(RESET);
+  });
+
+  it("GivenTheWindowResetAfterTheFailure_WhenChecked_ThenReset", () => {
+    const s = status(reading({ usedPct: 100, resetsAt: "2026-11-08T11:30:00.000Z" }));
+    expect(quotaResetSince(s, failedAt, now)).toBe(true);
+    expect(nextQuotaReset(s, now)).toBeNull();
+  });
+
+  it("GivenAFreshReadingUnderTheReserveTakenAfterTheFailure_WhenChecked_ThenReset", () => {
+    expect(quotaResetSince(status(reading()), failedAt, now)).toBe(true);
+  });
+
+  it("GivenOnlyReadingsFromBeforeTheFailure_WhenChecked_ThenNotReset", () => {
+    const old = reading({ takenAt: "2026-11-08T10:00:00.000Z" });
+    expect(quotaResetSince(status(old), failedAt, now)).toBe(false);
+    expect(quotaResetSince(status(), failedAt, now)).toBe(false);
   });
 });
 

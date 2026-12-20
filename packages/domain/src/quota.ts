@@ -184,6 +184,31 @@ export function quotaStatus(
   return { provider, ...thresholds, level, windows };
 }
 
+/**
+ * Whether the quota reading shows the usage limit reset since a task failed on it (AI-869,
+ * ADR-0326): no window is at the pause level, and some window shows news from after the failure:
+ * its reset time passed after the failure, or a fresh reading was taken after it. No readings:
+ * false, so a failure with nothing to read waits for Andy.
+ */
+export function quotaResetSince(status: QuotaStatus, failedAt: Date, now: Date): boolean {
+  if (status.windows.some((w) => w.level === "pause")) return false;
+  const after = failedAt.getTime();
+  return status.windows.some((w) => {
+    const reset = w.resetsAt ? Date.parse(w.resetsAt) : null;
+    if (reset !== null && reset > after && reset <= now.getTime()) return true;
+    const taken = w.takenAt ? Date.parse(w.takenAt) : null;
+    return w.freshness === "fresh" && taken !== null && taken > after;
+  });
+}
+
+/** The soonest window reset still ahead (AI-869): when to look at the quota again; null: none. */
+export function nextQuotaReset(status: QuotaStatus, now: Date): Date | null {
+  const ahead = status.windows
+    .map((w) => (w.resetsAt ? Date.parse(w.resetsAt) : NaN))
+    .filter((ms) => Number.isFinite(ms) && ms > now.getTime());
+  return ahead.length > 0 ? new Date(Math.min(...ahead)) : null;
+}
+
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "quota", ...fields }));
 }
