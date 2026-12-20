@@ -13,24 +13,28 @@ import {
   type Run,
   type Ticket,
   type WaitingEpicBreakdown,
+  type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
 import type { MilestoneService } from "./milestone-service";
 import { questionsFlag } from "./needs-you-reason";
-import { sendOn } from "./send-on";
 import { requireCan, requireOwnEpicTask } from "./permissions";
 import { SETTLED_ANSWERS_RULE, mergeSettled, settledFromQuestions } from "./settled-answers";
-import { linkSiblingBlockers } from "./sibling-links";
 import {
-  createDraftedTickets,
-  createSplitEpics,
   splitChoice,
   toQuestion,
   undoApproval,
-  type ApprovalDeps,
   type EpicBreakdownDecided,
 } from "./epic-breakdown-approval";
+import {
+  breakdownApprovalRunning,
+  queueApproval,
+  requeueApproval,
+  runApproval,
+  type QueuedApprovalOutcome,
+  type RunApprovalDeps,
+} from "./epic-breakdown-queued";
 import type { TicketService } from "./tickets";
 import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE } from "./plain-writing";
 
@@ -40,7 +44,7 @@ import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE } from "./plain-writing";
  * submits them over MCP. The draft is stored as a proposal; no ticket exists until Andy approves
  * it. Approval creates the tickets under the epic in Ideas (or Up next, AI-482), in order, then turns their sibling
  * indexes into `blockedBy` keys; nothing builds. A send-back records his note for the next draft.
- * Same lifecycle as a project plan (`project-plan.ts`): one waits at a time, approval resumes.
+ * One waits at a time, approval resumes (as the removed project plan did, AI-961).
  *
  * Questions (AI-481): a draft may ask Andy its open decisions, each required or optional, as
  * questions on the epic (Needs-you). The draft uses each recommendation, so it can be approved as
@@ -80,8 +84,15 @@ const ASK_QUESTIONS =
 
 export class EpicBreakdownService {
   private readonly deciding = new Set<string>();
-  private get approvalDeps(): ApprovalDeps {
-    return { tracker: this.tracker, tickets: this.tickets, milestones: this.milestones };
+  private get runDeps(): RunApprovalDeps {
+    return {
+      approval: { tracker: this.tracker, tickets: this.tickets, milestones: this.milestones },
+      tracker: this.tracker,
+      tickets: this.tickets,
+      write: (next, read) => this.write(next, read),
+      leaseUntil: () => this.leaseUntil(),
+      settle: (epic, done) => this.settleQuestions(epic, done),
+    };
   }
 
   constructor(
@@ -101,6 +112,8 @@ export class EpicBreakdownService {
       epic: Ticket,
       waiting: { tickets: number; required: number; optional: number },
     ) => Promise<void>,
+    /** AI-894: where an approval queues its tickets' creation; null runs it inline. */
+    private readonly queue: Pick<WatchdogQueue, "scheduleCheck"> | null = null,
   ) {}
 
   /** The epic and its breakdown (null when none was ever proposed). */
@@ -310,6 +323,7 @@ export class EpicBreakdownService {
         ticketIds: [],
         questionIds: [...asked.map((q) => q.id), ...carried.map((c) => c.stored.id)],
         approvalLeaseUntil: null,
+        approvalQueuedAt: null,
         // AI-639: approving sends the tickets on by default; the web box and MCP can opt out.
         toUpNext: true,
         splitKept: null,
@@ -342,6 +356,11 @@ export class EpicBreakdownService {
    * they meet the Definition of Ready, else Up next, AI-639) or sends back with a note (nothing
    * created). Approval is resumable: the breakdown is `approving` while tickets are created and
    * records each as it lands, so approving again after a failure carries on from the next one.
+   *
+   * AI-894 (ADR-0300): with a queue, an approval records the claim, queues the rest
+   * (`finishQueued`) and returns `queued: true` with no tickets yet. `inline` (Autopilot, which
+   * already runs in a queued check) or no queue: the tickets are created before it returns. Send
+   * back is always synchronous.
    */
   async decide(
     projectId: string,
@@ -349,11 +368,18 @@ export class EpicBreakdownService {
     // `upNext` may be left out: the draft's stored choice (AI-639).
     input: EpicBreakdownDecision | { decision: "approved"; upNext?: boolean },
     actor: EventActor,
+    options: { inline?: boolean } = {},
   ): Promise<EpicBreakdownDecided> {
     requireCan(actor, "decide_breakdown", projectId);
     const decision = EpicBreakdownDecision.parse(input);
     const epic = await this.epic(projectId, epicRef);
-    // One decision per epic at a time in this instance (a double click, two tabs).
+    return this.exclusive(epic, () =>
+      this.decideOnce(epic, decision, actor, options.inline ? null : this.queue),
+    );
+  }
+
+  /** One decision per epic at a time in this instance (a double click, two tabs, a callback). */
+  private async exclusive<T>(epic: Ticket, work: () => Promise<T>): Promise<T> {
     if (this.deciding.has(epic.id)) {
       throw new DomainError(
         "plan_not_decidable",
@@ -362,7 +388,7 @@ export class EpicBreakdownService {
     }
     this.deciding.add(epic.id);
     try {
-      return await this.decideOnce(epic, decision, actor);
+      return await work();
     } finally {
       this.deciding.delete(epic.id);
     }
@@ -372,6 +398,7 @@ export class EpicBreakdownService {
     epic: Ticket,
     decision: EpicBreakdownDecision,
     actor: EventActor,
+    queue: Pick<WatchdogQueue, "scheduleCheck"> | null,
   ): Promise<EpicBreakdownDecided> {
     const stored = await this.store.get(epic.projectId, epic.id);
     const resuming = stored?.status === "approving" && decision.decision === "approved";
@@ -389,83 +416,84 @@ export class EpicBreakdownService {
       log("epic breakdown sent back", { projectId: epic.projectId, epic: epic.key });
       return { breakdown: rejected, tickets: [], epics: [] };
     }
-    if (
-      resuming &&
-      stored.approvalLeaseUntil &&
-      Date.parse(stored.approvalLeaseUntil) > now.getTime()
-    ) {
+    // A worker holds the lease, or a queued approval hasn't started yet (AI-894).
+    if (resuming && breakdownApprovalRunning(stored, now)) {
       throw new DomainError(
         "plan_not_decidable",
         `an approval of ${epic.key}'s breakdown is running: try again in a few minutes`,
       );
     }
     const splitKept = splitChoice(epic, stored, resuming, decision.split);
+    const claim: EpicBreakdown = resuming
+      ? {
+          ...stored,
+          // AI-639: a resume keeps the first approval's choice unless the caller names one.
+          toUpNext: decision.upNext ?? stored.toUpNext,
+          splitKept,
+        }
+      : {
+          ...stored,
+          status: "approving",
+          decidedBy: actor,
+          decidedAt: at,
+          toUpNext: decision.upNext ?? stored.toUpNext,
+          splitKept,
+        };
+    if (queue) {
+      // AI-894: the claim, with no lease (no worker yet): the callback takes one when it runs.
+      const queued = await this.write(
+        { ...claim, approvalQueuedAt: at, approvalLeaseUntil: null },
+        stored,
+      );
+      if (await queueApproval(queue, epic, at)) {
+        return { breakdown: queued, tickets: [], epics: [], queued: true };
+      }
+      // The queue call failed: the approval runs here, as it does with no queue.
+      const leased = await this.write(
+        { ...queued, approvalQueuedAt: null, approvalLeaseUntil: this.leaseUntil() },
+        queued,
+      );
+      return runApproval(this.runDeps, epic, leased, resuming, actor);
+    }
     // The claim: a stamp-checked write only one caller wins, in any instance, before any ticket
     // is created. The lease keeps a second caller out until this one finishes or dies.
-    let current = await this.write(
-      resuming
-        ? {
-            ...stored,
-            // AI-639: a resume keeps the first approval's choice unless the caller names one.
-            toUpNext: decision.upNext ?? stored.toUpNext,
-            splitKept,
-            approvalLeaseUntil: this.leaseUntil(),
-          }
-        : {
-            ...stored,
-            status: "approving",
-            decidedBy: actor,
-            decidedAt: at,
-            toUpNext: decision.upNext ?? stored.toUpNext,
-            splitKept,
-            approvalLeaseUntil: this.leaseUntil(),
-          },
+    const leased = await this.write(
+      { ...claim, approvalQueuedAt: null, approvalLeaseUntil: this.leaseUntil() },
       stored,
     );
-    try {
-      const made = await createDraftedTickets(
-        this.approvalDeps,
-        epic,
-        current,
-        resuming,
-        async (ticketIds) => {
-          current = await this.write(
-            { ...current, ticketIds, approvalLeaseUntil: this.leaseUntil() },
-            current,
-          );
-        },
-      );
-      await linkSiblingBlockers(this.tracker, current.proposal.tickets, made, new Set(), actor);
-      if (current.toUpNext) await this.sendToUpNext(made, current.decidedBy ?? actor);
-      const epics = await createSplitEpics(
-        this.approvalDeps,
-        epic,
-        current,
-        async (splitEpicIds) => {
-          current = await this.write(
-            { ...current, splitEpicIds, approvalLeaseUntil: this.leaseUntil() },
-            current,
-          );
-        },
-      );
-      const done = await this.write(
-        { ...current, status: "approved", approvalLeaseUntil: null },
-        current,
-      );
-      await this.settleQuestions(epic, done);
-      log("epic breakdown approved", {
-        projectId: epic.projectId,
-        epic: epic.key,
-        tickets: made.length,
-        upNext: done.toUpNext,
-        splitEpics: epics.length,
-      });
-      return { breakdown: done, tickets: made, epics };
-    } catch (err) {
-      // Free the lease so approving again resumes at once; best effort (it runs out anyway).
-      await this.write({ ...current, approvalLeaseUntil: null }, current).catch(() => undefined);
-      throw err;
+    return runApproval(this.runDeps, epic, leased, resuming, actor);
+  }
+
+  /**
+   * AI-894: the queued approval's callback. Finishes the claimed approval as the actor who
+   * approved, with the approval's own checks; it never creates a ticket twice (each is recorded as
+   * it lands, under the lease, and a resume adopts one created but not recorded). Nothing queued:
+   * nothing to do. A live lease (another worker, or a crashed one's) queues one more callback at
+   * its end, for 30 minutes after the approval was queued. A failure throws, so the queue retries.
+   */
+  async finishQueued(projectId: string, epicId: string): Promise<QueuedApprovalOutcome> {
+    const epic = await this.tracker.getTicket(projectId, epicId);
+    if (!epic) return "not_queued";
+    const stored = await this.store.get(projectId, epic.id);
+    if (stored?.status !== "approving" || !stored.approvalQueuedAt || !stored.decidedBy) {
+      return "not_queued";
     }
+    const now = this.now();
+    const leaseEnd = stored.approvalLeaseUntil ? Date.parse(stored.approvalLeaseUntil) : 0;
+    if (leaseEnd > now.getTime() || this.deciding.has(epic.id)) {
+      // At the lease's end; this instance's own run (no lease yet) gets a lease's length.
+      const at = leaseEnd > now.getTime() ? leaseEnd : now.getTime() + APPROVAL_LEASE_MS;
+      return requeueApproval(this.queue, epic, stored, at);
+    }
+    const actor = stored.decidedBy;
+    requireCan(actor, "decide_breakdown", projectId);
+    await this.exclusive(epic, async () => {
+      // The worker's lease: a stamp-checked write, so a second delivery in another instance loses.
+      const leased = await this.write({ ...stored, approvalLeaseUntil: this.leaseUntil() }, stored);
+      // Resuming: an earlier delivery may have created a ticket it didn't record.
+      await runApproval(this.runDeps, epic, leased, true, actor);
+    });
+    return "approved";
   }
 
   /**
@@ -492,15 +520,6 @@ export class EpicBreakdownService {
     await this.refreshFlag(epic);
     log("autopilot's epic breakdown approval undone", { projectId, epic: epic.key });
     return written;
-  }
-
-  /**
-   * AI-482, AI-639: each created ticket still in Ideas goes on, in draft order: Ready when it
-   * meets the Definition of Ready, else Up next. Before the approval is recorded, so a failure
-   * resumes here.
-   */
-  private async sendToUpNext(made: readonly Ticket[], actor: EventActor): Promise<void> {
-    await sendOn(this.tracker, this.tickets, made, actor);
   }
 
   private leaseUntil(): string {
@@ -630,7 +649,7 @@ export class EpicBreakdownService {
   }
 
   /**
-   * For the next draft's prompt (AI-559): the milestone interview's answers (AI-576) and every
+   * For the next draft's prompt (AI-559): the milestone's settled answers (AI-576; from interviews before AI-959) and every
    * question Andy answered on the epic, from every earlier draft and refine, not only the last
    * draft's (settled: fold them in, never ask again),
    * and the ones the last waiting or sent-back draft asked that he left (the recommendation stands).
@@ -644,7 +663,7 @@ export class EpicBreakdownService {
     answers?: { question: string; answer: string }[];
     unanswered?: { question: string; used: string }[];
   }> {
-    // AI-576: the milestone interview's answers first, so the epic's own answer to the same
+    // AI-576: the milestone's settled answers first, so the epic's own answer to the same
     // question wins.
     const answered = mergeSettled(
       milestone.settled,

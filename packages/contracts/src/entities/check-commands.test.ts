@@ -63,3 +63,20 @@ describe("CheckCommand (AI-670)", () => {
     expect(ProjectSettings.safeParse({ checkCommands: ["go test; id"] }).success).toBe(false);
   });
 });
+
+describe("E2eCommand (AI-856)", () => {
+  it("GivenNoE2eCommand_WhenChecked_ThenTheProjectWarns", async () => {
+    const { e2eCommandWarning, ProjectSettings, E2eCommand } =
+      await import("./check-commands").then(async (m) => ({
+        ...m,
+        ProjectSettings: (await import("../ports")).ProjectSettings,
+      }));
+    expect(e2eCommandWarning({})).toBe("e2e command missing");
+    expect(e2eCommandWarning({ e2eCommand: "" })).toBe("e2e command missing");
+    expect(e2eCommandWarning({ e2eCommand: "pnpm run test:e2e" })).toBeNull();
+    expect(ProjectSettings.parse({ e2eCommand: " pnpm run test:e2e " })).toEqual({
+      e2eCommand: "pnpm run test:e2e",
+    });
+    expect(E2eCommand.safeParse("pnpm test; id").success).toBe(false);
+  });
+});

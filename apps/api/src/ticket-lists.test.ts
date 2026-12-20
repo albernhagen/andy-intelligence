@@ -101,6 +101,16 @@ describe("ticket lists through the services (AI-813)", () => {
     vi.restoreAllMocks();
   });
 
+  it("GivenAWarmSnapshot_WhenTheRefineDispatcherListsUpNext_ThenItReadsNoTicket", async () => {
+    // AI-957: the dispatcher listed Up next (about 180 tickets) after every agent task.
+    const { s, tracker } = await services(true);
+    await s.deps.tracker.listTickets("ai");
+    tracker.reset();
+    await s.deps.tracker.listTickets("ai", { upNext: true });
+    expect(tracker.reads()).toBe(0);
+    vi.restoreAllMocks();
+  });
+
   it("GivenNoVersions_WhenAFullListIsRead_ThenItReadsTheStoreEachTime", async () => {
     const { s, tracker } = await services(false);
     await s.deps.tracker.listTickets("ai");

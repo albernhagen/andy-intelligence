@@ -433,10 +433,26 @@ describe("BuildDispatcher", () => {
       const { dispatcher, runs } = wire();
       const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
       runs.setFileLeases(leases);
-      await leases.acquire(projectId, { ticketId: "other", ticketKey: "AI-9", paths: [] });
+      await leases.acquire(projectId, { ticketId: "other", ticketKey: "AI-9", paths: ["apps"] });
       await inReady("Web", { touches: ["apps/web"] });
       expect(await dispatcher.next(projectId)).toBeNull();
       expect(await decision()).toBe("touches_overlap");
+    });
+
+    it("GivenLeasesOnTheWholeRepoAndKnownPaths_WhenTicketsWithProseTouchesWait_ThenOneStarts", async () => {
+      // AI-1002 (ADR-0335): the Dec 20 stall. Open PRs held leases; Ready tickets named prose
+      // ("merge path"), which overlapped every lease, so nothing started for hours.
+      const { dispatcher, runs } = wire();
+      const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
+      runs.setFileLeases(leases);
+      await leases.acquire(projectId, { ticketId: "a", ticketKey: "AI-8", paths: [] });
+      await leases.acquire(projectId, { ticketId: "b", ticketKey: "AI-9", paths: ["docs/"] });
+      const prose = await inReady("Prose", { touches: ["merge path"] });
+      const docs = await inReady("Docs", { touches: ["docs/features/x.md"] });
+      await dispatcher.next(projectId);
+      expect(await builds(prose.id)).toHaveLength(1);
+      // Known paths still wait for an overlapping lease.
+      expect(await builds(docs.id)).toEqual([]);
     });
 
     it("GivenOnlyOverlappingTicketsWait_WhenNext_ThenTheDecisionIsTouchesOverlap", async () => {
@@ -598,6 +614,61 @@ describe("BuildDispatcher", () => {
     await inReady("A");
     expect(await dispatcher.next(projectId)).toBeNull();
     expect(await decision()).toBe("quota_reserve");
+  });
+
+  it("GivenQuotaAt92AndAPauseLevelOf99_WhenNext_ThenNothingStartsAndCapIsLoggedAsQuotaReserve", async () => {
+    const quota = new InMemoryQuotaStore();
+    await quota.save([
+      {
+        provider: "claude-sub",
+        window: "5h",
+        usedPct: 92,
+        resetsAt: new Date(ms + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: new Date(ms).toISOString(),
+        confidence: "high",
+      },
+    ]);
+    const { runs } = wire();
+    const real = runs.routingOf.bind(runs);
+    vi.spyOn(runs, "routingOf").mockImplementation(async (id: string) => {
+      const routing = await real(id);
+      return {
+        ...routing,
+        providers: {
+          ...routing.providers,
+          "claude-sub": { ...routing.providers["claude-sub"], warnPct: 95, pausePct: 99 },
+        },
+      };
+    });
+    const dispatcher = new BuildDispatcher(tracker, runStore, runs, now, quota);
+    const ticket = await inReady("A");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await dispatcher.next(projectId)).toBeNull();
+    const logged = log.mock.calls.join("\n");
+    log.mockRestore();
+    expect(logged).toContain("cap");
+    expect(await builds(ticket.id)).toHaveLength(0);
+    expect(await decision()).toBe("quota_reserve");
+  });
+
+  it("GivenTheBrakeReadFails_WhenNext_ThenNothingStartsAndTheErrorIsLogged", async () => {
+    const quota = new InMemoryQuotaStore();
+    const latest = quota.latest.bind(quota);
+    let calls = 0;
+    quota.latest = async (provider) => {
+      // The level read before the brake succeeds; only the brake's own read fails.
+      if (++calls > 1) throw new Error("quota read failed");
+      return latest(provider);
+    };
+    const { runs } = wire();
+    const dispatcher = new BuildDispatcher(tracker, runStore, runs, now, quota);
+    const ticket = await inReady("A");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await dispatcher.next(projectId)).toBeNull();
+    expect(log.mock.calls.join("\n")).toContain("quota read failed");
+    log.mockRestore();
+    expect(await builds(ticket.id)).toHaveLength(0);
   });
 
   it("GivenAWarnLevelReading_WhenNext_ThenOneBuildStartsAndTheSecondWaitsOnQuotaWarn", async () => {
@@ -801,5 +872,226 @@ describe("BuildDispatcher", () => {
     const t = await inReady("Board");
     await projects.update(projectId, { autoBuild: true }, OWNER);
     expect(await builds(t.id)).toHaveLength(1);
+  });
+
+  describe("epics (AI-848)", () => {
+    const epic = () => tracker.createTicket(projectId, { title: "Epic", type: "epic" }, "andy");
+    /** The wait reasons logged for the ticket, in order. */
+    const waitReasons = (key: string) =>
+      vi
+        .mocked(console.log)
+        .mock.calls.flatMap((c) => {
+          try {
+            return [
+              JSON.parse(String(c[0])) as { message?: string; ticket?: string; reason?: string },
+            ];
+          } catch {
+            return [];
+          }
+        })
+        .filter((l) => l.message === "build waits" && l.ticket === key)
+        .map((l) => l.reason);
+
+    it("GivenThreeReadyTicketsAndEpicRunsAtOnce2_WhenNext_ThenTheTopTwoInBoardOrderStart", async () => {
+      await tracker.updateProject(projectId, { runsAtOnce: 4, epicRunsAtOnce: 2 });
+      const { dispatcher } = wire();
+      const e = await epic();
+      const a = await inReady("A", { parentId: e.id });
+      const b = await inReady("B", { parentId: e.id });
+      const c = await inReady("C", { parentId: e.id });
+      // Board order is the priority: C moves to the top.
+      await tracker.updateTicket(projectId, c.id, { fields: { rank: "0000000000" } }, "andy");
+
+      await dispatcher.next(projectId);
+
+      expect(await builds(c.id)).toHaveLength(1);
+      expect(await builds(a.id)).toHaveLength(1);
+      expect(await builds(b.id)).toEqual([]);
+      expect(waitReasons(b.key)).toEqual(["epic_cap"]);
+      expect(await decision()).toBe("started");
+      // The next pass starts nothing: the epic's two are in flight.
+      expect(await dispatcher.next(projectId)).toBeNull();
+      expect(await decision()).toBe("epic_cap");
+    });
+
+    it("GivenTheDialBelowTheEpicLimit_WhenNext_ThenTheDialHolds", async () => {
+      await tracker.updateProject(projectId, { runsAtOnce: 1, epicRunsAtOnce: 3 });
+      const { dispatcher } = wire();
+      const e = await epic();
+      const a = await inReady("A", { parentId: e.id });
+      const b = await inReady("B", { parentId: e.id });
+      await dispatcher.next(projectId);
+      expect(await builds(a.id)).toHaveLength(1);
+      expect(await builds(b.id)).toEqual([]);
+      expect(await decision()).toBe("project_cap");
+    });
+
+    it("GivenAnEpicAtItsLimit_WhenNext_ThenAReadyTicketOfAnotherEpicStarts", async () => {
+      await tracker.updateProject(projectId, { runsAtOnce: 4, epicRunsAtOnce: 1 });
+      const { dispatcher } = wire();
+      const [e1, e2] = [await epic(), await epic()];
+      const a = await inReady("A", { parentId: e1.id });
+      const b = await inReady("B", { parentId: e1.id });
+      const c = await inReady("C", { parentId: e2.id });
+      await dispatcher.next(projectId);
+      expect(await builds(a.id)).toHaveLength(1);
+      expect(await builds(b.id)).toEqual([]);
+      expect(await builds(c.id)).toHaveLength(1);
+      expect(await decision()).toBe("started");
+    });
+
+    it("GivenABlockerNotMerged_WhenNext_ThenTheTicketWaitsWithReasonBlocker", async () => {
+      const { dispatcher } = wire();
+      const e = await epic();
+      const blocker = await tracker.createTicket(
+        projectId,
+        ready("Blocker", { parentId: e.id }),
+        "andy",
+      );
+      await tracker.updateTicket(
+        projectId,
+        blocker.id,
+        { stage: { to: "ready_for_review", forced: true, reason: null } },
+        "andy",
+      );
+      const blocked = await inReady("Blocked", { parentId: e.id, blockedBy: [blocker.key] });
+
+      expect(await dispatcher.next(projectId)).toBeNull();
+      expect(await builds(blocked.id)).toEqual([]);
+      expect(waitReasons(blocked.key)).toEqual(["blocker"]);
+    });
+
+    it("GivenACycleInBlockedBy_WhenNext_ThenNoneInItStartsAndTheEpicIsFlaggedUntilItIsBroken", async () => {
+      const { dispatcher } = wire();
+      const e = await epic();
+      const a = await inReady("A", { parentId: e.id });
+      const b = await inReady("B", { parentId: e.id, blockedBy: [a.key] });
+      await tracker.updateTicket(projectId, a.id, { fields: { blockedBy: [b.key] } }, "andy");
+      const free = await inReady("Free", { parentId: e.id });
+
+      await dispatcher.next(projectId);
+
+      expect(await builds(a.id)).toEqual([]);
+      expect(await builds(b.id)).toEqual([]);
+      expect(await builds(free.id)).toHaveLength(1);
+      expect(waitReasons(a.key)).toEqual(["blocker_cycle"]);
+      const flagged = (await tracker.getTicket(projectId, e.id))!;
+      expect(flagged.needsAttention).toBe(true);
+      expect(flagged.needsYouReason).toMatchObject({ kind: "system", cause: "blocker_cycle" });
+
+      // A second pass doesn't flag it again.
+      const comment = vi.spyOn(tracker, "addComment");
+      await dispatcher.next(projectId);
+      expect(comment).not.toHaveBeenCalled();
+
+      // Andy breaks the cycle: the flag clears; B still waits for A.
+      await tracker.updateTicket(projectId, a.id, { fields: { blockedBy: [] } }, "andy");
+      await dispatcher.next(projectId);
+      expect((await tracker.getTicket(projectId, e.id))!.needsAttention).toBe(false);
+      expect(await builds(a.id)).toHaveLength(1);
+    });
+
+    it("GivenACycleOfTicketsWithNoEpic_WhenNext_ThenEachReadyOneIsFlaggedUntilItIsBroken", async () => {
+      const { dispatcher } = wire();
+      const a = await inReady("A");
+      const b = await inReady("B", { blockedBy: [a.key] });
+      await tracker.updateTicket(projectId, a.id, { fields: { blockedBy: [b.key] } }, "andy");
+
+      expect(await dispatcher.next(projectId)).toBeNull();
+
+      for (const t of [a, b]) {
+        const now = (await tracker.getTicket(projectId, t.id))!;
+        expect(now.needsAttention).toBe(true);
+        expect(now.needsYouReason).toMatchObject({ kind: "system", cause: "blocker_cycle" });
+      }
+
+      // Andy breaks the cycle: both flags clear, and A starts on the pass after.
+      await tracker.updateTicket(projectId, a.id, { fields: { blockedBy: [] } }, "andy");
+      await dispatcher.next(projectId);
+      expect((await tracker.getTicket(projectId, a.id))!.needsAttention).toBe(false);
+      expect((await tracker.getTicket(projectId, b.id))!.needsAttention).toBe(false);
+      await dispatcher.next(projectId);
+      expect(await builds(a.id)).toHaveLength(1);
+      expect(await builds(b.id)).toEqual([]);
+    });
+
+    it("GivenAnEpicFlaggedForAnotherCause_WhenACycleForms_ThenTheCycleFlagFollowsOnceThatClears", async () => {
+      const { dispatcher } = wire();
+      const e = await epic();
+      await tracker.updateTicket(
+        projectId,
+        e.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "system",
+              cause: "build_cap",
+              note: "Build ran 3 times.",
+              at: new Date().toISOString(),
+            },
+          },
+        },
+        "system",
+      );
+      const a = await inReady("A", { parentId: e.id });
+      const b = await inReady("B", { parentId: e.id, blockedBy: [a.key] });
+      await tracker.updateTicket(projectId, a.id, { fields: { blockedBy: [b.key] } }, "andy");
+
+      await dispatcher.next(projectId);
+      expect((await tracker.getTicket(projectId, e.id))!.needsYouReason).toMatchObject({
+        cause: "build_cap",
+      });
+      expect(waitReasons(a.key)).toEqual(["blocker_cycle"]);
+
+      // Andy settles the other flag: the next pass flags the cycle.
+      await tracker.updateTicket(
+        projectId,
+        e.id,
+        { fields: { needsAttention: false, needsYouReason: null } },
+        "andy",
+      );
+      await dispatcher.next(projectId);
+      expect((await tracker.getTicket(projectId, e.id))!.needsYouReason).toMatchObject({
+        cause: "blocker_cycle",
+      });
+      expect(await builds(a.id)).toEqual([]);
+    });
+
+    it("GivenNestedEpics_WhenNext_ThenTheLimitCountsEachTicketsDirectEpic", async () => {
+      await tracker.updateProject(projectId, { runsAtOnce: 4, epicRunsAtOnce: 1 });
+      const { dispatcher } = wire();
+      const top = await epic();
+      const child = await tracker.createTicket(
+        projectId,
+        { title: "Child epic", type: "epic", parentId: top.id },
+        "andy",
+      );
+      const a = await inReady("A", { parentId: top.id });
+      const b = await inReady("B", { parentId: child.id });
+      const c = await inReady("C", { parentId: child.id });
+
+      await dispatcher.next(projectId);
+
+      expect(await builds(a.id)).toHaveLength(1);
+      expect(await builds(b.id)).toHaveLength(1);
+      expect(await builds(c.id)).toEqual([]);
+      expect(waitReasons(c.key)).toEqual(["epic_cap"]);
+    });
+
+    it("GivenTheCycleFlagWriteFails_WhenNext_ThenTheCycleWaitsAndAFreeTicketStillStarts", async () => {
+      const { dispatcher } = wire();
+      const e = await epic();
+      const a = await inReady("A", { parentId: e.id });
+      const b = await inReady("B", { parentId: e.id, blockedBy: [a.key] });
+      await tracker.updateTicket(projectId, a.id, { fields: { blockedBy: [b.key] } }, "andy");
+      const free = await inReady("Free", { parentId: e.id });
+      vi.spyOn(tracker, "addComment").mockRejectedValueOnce(new Error("store down"));
+
+      await dispatcher.next(projectId);
+
+      expect(await builds(a.id)).toEqual([]);
+      expect(await builds(free.id)).toHaveLength(1);
+    });
   });
 });

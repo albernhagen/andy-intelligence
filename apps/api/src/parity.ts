@@ -98,17 +98,6 @@ export const PARITY: readonly ParityEntry[] = [
     ],
   },
   {
-    action: "Project plan: submit, read, decide",
-    routes: [
-      `POST ${P}/plan`,
-      `GET ${P}/plan`,
-      "GET /api/project-plans/waiting",
-      `POST ${P}/plan/decision`,
-    ],
-    tools: ["submit_project_plan", "list_needs_me", "approve_project_plan", "reject_project_plan"],
-    note: "A Claude session writes the plan (plan-project.md); the web shows and decides it.",
-  },
-  {
     action: "Epic breakdown: start, submit, read, decide (AI-383)",
     routes: [
       `POST ${T}/breakdown/agent-task`,
@@ -128,87 +117,19 @@ export const PARITY: readonly ParityEntry[] = [
     note: "One service (`EpicBreakdownService`; drafts through `EpicDraftService`, AI-527: direct on Claude when chat is on, else `RunService.requestEpicTask`), same caps and refusals. The web streams the draft (`/draft`); MCP `start_epic_breakdown` waits for it and `reject_epic_breakdown` redrafts. A Claude session can draft by hand (plan-epic.md).",
   },
   {
-    action: "Project brief: submit",
-    routes: [`POST ${P}/brief`],
-    tools: ["submit_brief"],
-    note: "A Claude session writes the brief (onboard.md); the web shows it.",
-  },
-  {
     action: "Project brief: read its state for the setup path (AI-373)",
     routes: [`GET ${P}/brief`],
     tools: ["brief_status"],
   },
   {
-    action: "Project brief: read it and edit it after onboarding (AI-484)",
-    routes: [`GET ${P}/brief/current`, `POST ${P}/brief/edit`],
-    tools: ["read_brief", "edit_brief"],
+    action: "Project brief: read it with its answers (AI-484; the Product page writes it, AI-960)",
+    routes: [`GET ${P}/brief/current`],
+    tools: ["read_brief"],
   },
   {
-    action: "Project brief: draft it from notes, read the draft (AI-412)",
-    routes: [`POST ${P}/brief/draft/agent-task`, `GET ${P}/brief/draft`],
-    tools: ["start_draft_brief", "brief_draft"],
-  },
-  {
-    action:
-      "Project brief: chat with Claude to draft it, read the conversation, start over (AI-421)",
-    routes: [`POST ${P}/brief/chat`, `GET ${P}/brief/chat`, `DELETE ${P}/brief/chat`],
-    tools: ["brief_chat", "brief_chat_reset"],
-    note: "The web streams the reply as it is written (server-sent events); brief_chat returns it whole.",
-  },
-  {
-    action: "Project brief: answer the draft's open questions, redraft with the answers (AI-502)",
-    routes: [`POST ${P}/brief/draft/answers`, `POST ${P}/brief/draft/redraft`],
-    tools: ["answer_brief_question", "redraft_brief"],
-  },
-  {
-    action:
-      "Project plan: chat with Claude to plan milestones, read the conversation, start over (AI-432)",
-    routes: [`POST ${P}/plan/chat`, `GET ${P}/plan/chat`, `DELETE ${P}/plan/chat`],
-    tools: ["plan_chat", "plan_chat_reset"],
-    note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
-  },
-  {
-    action: "Project plan: answer its open questions, redraft with the answers (AI-486)",
-    routes: [`POST ${P}/plan/answers`, `POST ${P}/plan/redraft`],
-    tools: ["answer_plan_question", "redraft_project_plan"],
-  },
-  {
-    action:
-      "Shape an idea: chat with Claude to shape an idea into an epic, read the conversation, start over, record the proposal (AI-433)",
-    routes: [
-      `POST ${P}/ideate/chat`,
-      `GET ${P}/ideate/chat`,
-      `DELETE ${P}/ideate/chat`,
-      `POST ${P}/ideate/chat/record`,
-    ],
-    tools: ["ideate_chat", "ideate_chat_reset", "ideate_chat_record"],
-    note: "The web streams the reply as it is written (server-sent events); ideate_chat returns it whole.",
-  },
-  {
-    action:
-      "New: sort a description into ticket, epic or milestone with drafted fields, before creating it (AI-916)",
+    action: "New: draft a ticket from a description, before creating it (AI-916, AI-1005)",
     routes: [`POST ${P}/new/sort`],
     tools: ["sort_new_work"],
-  },
-  {
-    action:
-      "Milestone: interview with Claude that drafts its epics and their tickets, read it, start over (AI-434), accept it to create them (AI-452), answer its questions, list the waiting ones (AI-485)",
-    routes: [
-      `POST ${P}/milestones/:milestoneId/interview`,
-      `GET ${P}/milestones/:milestoneId/interview`,
-      `DELETE ${P}/milestones/:milestoneId/interview`,
-      `POST ${P}/milestones/:milestoneId/interview/accept`,
-      `POST ${P}/milestones/:milestoneId/interview/answers`,
-      "GET /api/milestone-interviews/waiting",
-    ],
-    tools: [
-      "milestone_interview",
-      "milestone_interview_reset",
-      "milestone_interview_accept",
-      "milestone_interview_answer",
-      "list_needs_me",
-    ],
-    note: "The web streams the reply as it is written (server-sent events); milestone_interview returns it whole.",
   },
   {
     action:
@@ -266,7 +187,13 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action: "Ticket: move, rank, Up next, cancel, archive",
-    routes: [`POST ${T}/stage`, `POST ${T}/up-next`, `POST ${T}/cancel`, `POST ${T}/archive`],
+    routes: [
+      `POST ${T}/stage`,
+      `POST ${T}/up-next`,
+      `POST ${P}/up-next`,
+      `POST ${T}/cancel`,
+      `POST ${T}/archive`,
+    ],
     tools: ["move_ticket", "set_up_next", "reorder_ticket", "cancel_ticket", "archive_ticket"],
   },
   {
@@ -278,9 +205,9 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["accept_assumption", "promote_assumption"],
   },
   {
-    action: "Epic: its tickets and progress",
-    routes: [`GET ${T}/epic`],
-    tools: ["status"],
+    action: "Epic: its tickets and progress; recompute its stage (AI-865)",
+    routes: [`GET ${T}/epic`, `POST ${T}/recompute-stage`],
+    tools: ["status", "recompute_epic_stage"],
   },
   {
     action: "Start refine or build; have the platform fix a platform failure (AI-952)",
@@ -345,6 +272,7 @@ export const PARITY: readonly ParityEntry[] = [
       "autoRefine",
       "dailyQuestionCap",
       "checkCommands",
+      "e2eCommand",
       "systemReviews",
       "defaultWorker",
       "deployKind",
@@ -526,12 +454,6 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["promote", "rollback", "list_release_requests"],
   },
   {
-    action: "Shape an idea",
-    routes: [`POST ${P}/ideate`],
-    tools: ["ideate"],
-    note: "The web's Shape an idea form on the board (AI-299) starts a shape-an-idea agent task (`POST …/ideate/agent-task`), which records its result through the same service and caps as this route and the tool.",
-  },
-  {
     action: "Milestones: list, create, edit, set status, attach or detach an epic",
     routes: [
       `GET ${P}/milestones`,
@@ -547,12 +469,6 @@ export const PARITY: readonly ParityEntry[] = [
       "set_epic_milestone",
     ],
     note: "The web sets status and attaches from the epic panel and the roadmap (AI-311), and reorders on the roadmap (AI-324). PATCH covers edit_milestone (order included) and set_milestone_status (ADR-0136). The milestone page (AI-405) does the same writes; its New epic is `POST …/tickets` (type epic) then this PUT, as MCP is create_ticket then set_epic_milestone, and its epic reorder is `PATCH …/tickets/:ticketId` rank, as MCP is reorder_ticket (a top-level epic's lane is its milestone's epics). The shell's New dialog (AI-682) creates a milestone with this POST then approves it with this PATCH, and an epic with `POST …/tickets` then this PUT, as MCP create_milestone + set_milestone_status and create_ticket + set_epic_milestone.",
-  },
-  {
-    action: "Start a project agent task (plan a project, shape an idea)",
-    routes: [`POST ${P}/plan/agent-task`, `POST ${P}/ideate/agent-task`],
-    tools: ["start_plan_project", "start_ideate"],
-    note: "One service (`RunService.requestProjectTask`, AI-134), same caps and refusals (AI-320). The web starts plan-project from the project settings' Project plan card and Shape an idea from the board (AI-299).",
   },
   // ── One side on purpose ─────────────────────────────────────────────────────
   {
@@ -601,7 +517,7 @@ export const WEB_ONLY_ALLOWED: ReadonlySet<string> = new Set(["OAuth consent", "
  * effort: the allow-list stays the main control, and review checks a name added to it.
  */
 export const CLAUDE_AREA_ROUTE =
-  /\/(tickets?|questions?|needs-you|plans?|plan-[a-z-]+|project-plans|milestones?|runs?|agent-tasks?|epics?|ideate|roadmap)(\/|$)/;
+  /\/(tickets?|questions?|needs-you|plans?|plan-[a-z-]+|project-plans|milestones?|runs?|agent-tasks?|epics?|roadmap)(\/|$)/;
 
 /** What breaks the ADR-0148 rule: web-only actions off the allow-list or in a Claude area. */
 export function webOnlyViolations(

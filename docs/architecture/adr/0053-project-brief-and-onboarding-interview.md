@@ -1,6 +1,6 @@
 ---
 title: "Project brief: a living context source, written at onboarding"
-status: accepted (built in M5: Multi-project in parallel), amended by 0103
+status: accepted (built in M5: Multi-project in parallel), amended by 0103, 0343 (the Product page writes the brief)
 date: 2026-11-04
 amends: 0033
 ---

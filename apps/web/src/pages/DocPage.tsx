@@ -144,7 +144,7 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
   return (
     <ReadingLayout outline={outline}>
       {mapProblem && (
-        <p className="rounded-md bg-attention/15 px-3 py-2 text-sm text-attention">
+        <p className="rounded-md bg-attention/20 px-3 py-2 text-sm text-attention">
           {DOC_COPY.mapIgnored(mapProblem)}
         </p>
       )}
@@ -255,7 +255,7 @@ function ChangesBar({
     <div
       role="status"
       aria-label={DOC_COPY.changesLabel}
-      className="space-y-2 rounded-md bg-attention/15 px-3 py-2 text-sm text-attention"
+      className="space-y-2 rounded-md bg-attention/20 px-3 py-2 text-sm text-attention"
     >
       {pullRequest ? (
         <p>

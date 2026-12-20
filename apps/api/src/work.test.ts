@@ -196,6 +196,23 @@ describe("work across projects (AI-198)", () => {
     expect(result.data.counts).toEqual(body.counts);
   });
 
+  it("GivenIdeas_WhenCanPickAndNewAreListedAndTheBoardRead_ThenTheyMatchTheWebRules", async () => {
+    // AI-986: AI-1 has a question and AI-2 is blocked by it; only a plain idea can be picked.
+    await tracker.createTicket("ai", { title: "Plain idea" }, "andy");
+
+    const canPick = await call("list_work", { view: "can-pick", project: "ai" });
+    const fresh = await call("list_work", { view: "new", project: "ai" });
+    const board = await call("board", { project: "AI", stage: "backlog" });
+
+    expect(canPick.data.projects[0].tickets.map((t: { key: string }) => t.key)).toEqual(["AI-3"]);
+    expect(fresh.data.counts.new).toBe(fresh.data.projects[0].count);
+    expect(fresh.data.projects[0].count).toBe(3);
+    const refine = Object.fromEntries(
+      board.data.lanes[0].tickets.map((t: { key: string; refine: string }) => [t.key, t.refine]),
+    );
+    expect(refine).toEqual({ "AI-1": "needs-you", "AI-2": "not-refined", "AI-3": "not-refined" });
+  });
+
   it("GivenAProjectKey_WhenListWorkIsCalled_ThenOnlyThatProjectIsListed", async () => {
     const result = await call("list_work", { view: "blocked", project: "ai" });
 

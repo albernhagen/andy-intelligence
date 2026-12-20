@@ -24,27 +24,19 @@ describe("NewWorkSortService", () => {
 
   const sorter = (turn: SortTurn | null) => new NewWorkSortService({ tracker, turn });
 
-  it("GivenClaudeSortsAnEpic_WhenSorted_ThenItReturnsItsDraftWithTheRun", async () => {
+  it("GivenClaudeDraftsATicket_WhenSorted_ThenItReturnsItsDraftWithTheRun", async () => {
     const turn = vi.fn<SortTurn>().mockResolvedValue({
       kind: "done",
       runId: "run-1",
-      toolInput: {
-        kind: "epic",
-        title: "Group the board by epic",
-        body: "dropped",
-        outcome: "The board shows each epic's tickets together.",
-        reason: "Several screens change toward one outcome.",
-      },
+      toolInput: { title: "Fix the Safari login", body: "Login returns 500 on Safari." },
     });
 
-    const result = await sorter(turn).sort(projectId, "group the board by epic", OWNER);
+    const result = await sorter(turn).sort(projectId, "login 500s on safari", OWNER);
 
     expect(result).toEqual({
-      kind: "epic",
-      title: "Group the board by epic",
-      body: "",
-      outcome: "The board shows each epic's tickets together.",
-      reason: "Several screens change toward one outcome.",
+      title: "Fix the Safari login",
+      body: "Login returns 500 on Safari.",
+      reason: null,
       by: "claude",
       runId: "run-1",
     });
@@ -59,7 +51,6 @@ describe("NewWorkSortService", () => {
     const result = await sorter(turn).sort(projectId, "Fix the login\nIt 500s on Safari", OWNER);
 
     expect(result).toMatchObject({
-      kind: "ticket",
       title: "Fix the login",
       body: "Fix the login\nIt 500s on Safari",
       by: "fallback",
@@ -78,18 +69,18 @@ describe("NewWorkSortService", () => {
       throw new Error("boom");
     }).sort(projectId, "x", OWNER);
 
-    expect(failed).toMatchObject({ kind: "ticket", by: "fallback", runId: "run-2" });
-    expect(thrown).toMatchObject({ kind: "ticket", by: "fallback", runId: null });
+    expect(failed).toMatchObject({ by: "fallback", runId: "run-2" });
+    expect(thrown).toMatchObject({ by: "fallback", runId: null });
   });
 
   it("GivenAnAnswerThatDoesntFit_WhenSorted_ThenItFallsBack", async () => {
     const result = await sorter(async () => ({
       kind: "done",
       runId: "run-3",
-      toolInput: { kind: "saga", title: "x", body: "", outcome: "", reason: "r" },
+      toolInput: { title: "", body: "" },
     })).sort(projectId, "x", OWNER);
 
-    expect(result).toMatchObject({ kind: "ticket", by: "fallback", runId: "run-3" });
+    expect(result).toMatchObject({ by: "fallback", runId: "run-3" });
   });
 
   it("GivenNoChatGateway_WhenSorted_ThenItFallsBackWithoutATurn", async () => {
@@ -103,22 +94,15 @@ describe("NewWorkSortService", () => {
 });
 
 describe("parseNewWorkDraft", () => {
-  it("GivenATicketWithAnOutcome_WhenParsed_ThenTheOutcomeIsDropped", () => {
+  it("GivenAnOldEpicAnswer_WhenParsed_ThenOnlyTheTicketFieldsAreKept", () => {
+    // AI-1005: New makes tickets only; a stray kind or outcome is dropped.
     expect(
-      parseNewWorkDraft({ kind: "ticket", title: "T", body: "B", outcome: "O", reason: "R" }),
-    ).toEqual({ kind: "ticket", title: "T", body: "B", outcome: "", reason: "R" });
+      parseNewWorkDraft({ kind: "epic", title: "T", body: "B", outcome: "O", reason: "R" }),
+    ).toEqual({ title: "T", body: "B" });
   });
 
-  it("GivenAMilestoneWithNoOutcome_WhenParsed_ThenItTakesItsTitle", () => {
-    expect(
-      parseNewWorkDraft({
-        kind: "milestone",
-        title: "Go live",
-        body: "B",
-        outcome: "",
-        reason: "R",
-      }),
-    ).toMatchObject({ body: "", outcome: "Go live" });
+  it("GivenNoTitle_WhenParsed_ThenItDoesNotFit", () => {
+    expect(parseNewWorkDraft({ title: " ", body: "B" })).toBeNull();
   });
 });
 

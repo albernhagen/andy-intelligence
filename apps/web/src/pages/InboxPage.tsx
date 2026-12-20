@@ -37,9 +37,7 @@ import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
-import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
-import { ProjectPlansWaiting } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
 import { AutoPlanHolds, EpicsToBreakDown, useAutoPlanHolds } from "@/components/setup/FirstStories";
 import { useAutoPlanOnMount } from "@/lib/auto-plan";
@@ -208,13 +206,11 @@ export function InboxPage() {
       n: entries.filter((e) => e.group === "stale").length,
     },
   ].map((s) => ({ ...s, n: Math.max(s.n, s.rows.length) }));
-  // Plans, interviews, epics to break down and config proposals are decisions:
+  // Plan changes, epics to break down and config proposals are decisions:
   // listed under "Answer and approve" with the breakdown and question rows.
   const decideBlocks = (
     <>
-      <ProjectPlansWaiting projectId={projectId} />
       <PlanChangesWaiting projectId={projectId} />
-      <MilestoneInterviewsWaiting projectId={projectId} />
       <AutoPlanHolds projectId={projectId} />
       <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
       <ConfigChanges projectId={projectId} />
@@ -263,7 +259,7 @@ export function InboxPage() {
           {breakdownsFailed}
           {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
           {sections.map(({ group, title, note, n, rows }) =>
-            // "Answer and approve" always renders: its plan, interview and proposal blocks keep
+            // "Answer and approve" always renders: its plan and proposal blocks keep
             // their own state, so they never remount when its count reaches 0. With nothing
             // counted it has no heading and no name.
             n === 0 && group !== "decide" ? null : (

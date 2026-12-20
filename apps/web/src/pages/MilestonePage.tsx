@@ -9,9 +9,8 @@ import { draftingRun, EpicBreakdownPanel, useWaitingBreakdowns } from "@/compone
 import { EpicTicketsBrief } from "@/components/EpicChildren";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
-import { MilestoneInterview } from "@/components/MilestoneInterview";
-import { INTERVIEW_ANCHOR, MilestoneLead } from "@/components/MilestoneNextStep";
 import { NotFound } from "@/components/NotFound";
+import { WorkflowStrip } from "@/components/WorkflowStrip";
 import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { PanelSelect } from "@/components/PanelSelect";
@@ -52,9 +51,8 @@ import { Markdown } from "@/components/Markdown";
  * (with the roadmap's status pick), progress, case and effort; every epic in it, Done ones
  * included and child epics nested, reordered and moved to another milestone as the roadmap's
  * writes do; Breakdown per epic (AI-383, AI-438); New epic, created straight into it; and what waits
- * on Andy inside it; and, while it is approved and not done, its interview with Claude (AI-434),
- * whose accepted proposal becomes its epics and its spec (AI-452); a next step leads into it (AI-453);
- * and, once done, where its review lands (AI-770: the weekly reviews).
+ * on Andy inside it; its workflow strip (AI-536); the spec an accepted interview wrote (AI-452;
+ * the interview itself was removed by AI-959); and, once done, where its review lands (AI-770).
  * Read from the roadmap's query, so the roadmap and this page share one cache.
  * An unknown id, or another project's, shows the not-found page.
  */
@@ -110,7 +108,7 @@ export function MilestonePage() {
           <CountChips counts={m.counts} />
         </div>
         {/* AI-536: steps, who acts next, what runs now and the one next move. */}
-        <MilestoneLead projectId={projectId} milestone={m} onPage />
+        {m.workflow && <WorkflowStrip workflow={m.workflow} />}
       </section>
       <section aria-labelledby="milestone-case" className="space-y-2">
         <h3 id="milestone-case" className="heading-section">
@@ -151,14 +149,6 @@ export function MilestonePage() {
             </Link>
             .
           </p>
-        </section>
-      )}
-      {m.status === "approved" && !m.done && (
-        <section aria-labelledby={INTERVIEW_ANCHOR} className="scroll-mt-16 space-y-2">
-          <h3 id={INTERVIEW_ANCHOR} className="heading-section">
-            Interview with Claude
-          </h3>
-          <MilestoneInterview projectId={projectId} milestoneId={m.id} />
         </section>
       )}
       <MilestoneEpics projectId={projectId} milestone={m} milestones={r.milestones} epics={epics} />

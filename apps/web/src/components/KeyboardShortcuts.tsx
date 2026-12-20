@@ -8,7 +8,6 @@ import {
   isPaletteKey,
   moveFocus,
   shortcutHandler,
-  type NewStart,
   type ShortcutCommand,
 } from "@/lib/shortcuts";
 
@@ -22,8 +21,8 @@ export function KeyboardShortcuts(props: {
   section: Section | null;
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
-  /** Opens the New dialog (AI-632, AI-682): `c`, `m`, `e` and the palette's New items. */
-  openNew: (what: NewStart) => void;
+  /** Opens the New dialog (AI-632): `c` and the palette's New item. */
+  openNew: () => void;
 }) {
   const { scope, section, paletteOpen, setPaletteOpen, openNew } = props;
   const navigate = useNavigate();
@@ -41,7 +40,7 @@ export function KeyboardShortcuts(props: {
       go: (target) => void navigate({ href: scopePath(scopeRef.current, target) }),
       toggleHelp: () => setHelpOpen((open) => !open),
       helpOpen: () => helpRef.current,
-      create: (what) => newRef.current(what),
+      create: () => newRef.current(),
     });
     // Cmd+K works even while typing in a field; the browser's own Cmd+K is not wanted here.
     const onPaletteKey = (e: KeyboardEvent) => {
@@ -61,7 +60,7 @@ export function KeyboardShortcuts(props: {
   const runCommand = (command: ShortcutCommand) => {
     if (command.kind === "go") void navigate({ href: scopePath(scope, command.target) });
     else if (command.kind === "move") moveFocus(command.delta);
-    else if (command.kind === "new") openNew(command.what);
+    else if (command.kind === "new") openNew();
     else setHelpOpen(true);
   };
 

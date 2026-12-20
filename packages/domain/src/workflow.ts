@@ -36,8 +36,8 @@ export interface WorkflowSettings {
   /** As `effectiveMergeMode` reads it. */
   mergeMode: MergeMode;
   /**
-   * Auto-plan (AI-546): the drafts it already started in its window (`interview:<milestoneId>`,
-   * `breakdown:<epicId>`), so it won't start them again; null when off or held by its daily cap.
+   * Auto-plan (AI-546): the drafts it already started in its window
+   * (`breakdown:<epicId>`), so it won't start them again; null when off or held by its daily cap.
    */
   autoPlan: ReadonlySet<string> | null;
 }
@@ -89,7 +89,6 @@ export const runHref = (projectId: string, runId: string) =>
 
 /** The section ids the strip's links land on (kept in step with the web pages). */
 export const WORKFLOW_ANCHORS = {
-  interview: "milestone-interview",
   epics: "milestone-epics",
   breakdown: "breakdown",
   questions: "questions",

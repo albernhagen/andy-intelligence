@@ -2,6 +2,7 @@ import {
   InMemoryEpicBreakdownStore,
   InMemoryMilestoneStore,
   InMemoryOAuthGrantStore,
+  InMemoryWatchdogQueue,
   type EpicBreakdownProposal,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +44,7 @@ const proposal: EpicBreakdownProposal = {
   questions: [],
 };
 
-async function setup({ approved = true } = {}) {
+async function setup({ approved = true, queue = null as InMemoryWatchdogQueue | null } = {}) {
   const grants = new InMemoryOAuthGrantStore();
   const milestones = new InMemoryMilestoneStore();
   const t = githubApp(
@@ -52,6 +53,18 @@ async function setup({ approved = true } = {}) {
       mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
       milestones,
       epicBreakdowns: new InMemoryEpicBreakdownStore(),
+      ...(queue
+        ? {
+            watchdog: {
+              queue,
+              publicUrl: PUBLIC_URL,
+              invokerEmail: "tasks-invoker@example.iam.gserviceaccount.com",
+              verifyInvokerToken: async (jwt: string) => {
+                if (jwt !== "invoker") throw new Error("bad token");
+              },
+            },
+          }
+        : {}),
     },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
@@ -346,5 +359,63 @@ describe("epic breakdown questions through the real services (AI-481)", () => {
     const res = await mcp("start_epic_breakdown", { ticket: epic.key });
     expect(res.isError).toBe(true);
     expect(res.text).toContain("answer its required questions");
+  });
+
+  describe("a queued approval (AI-894)", () => {
+    const finish = (
+      t: Awaited<ReturnType<typeof setup>>["t"],
+      projectId: string,
+      epicId: string,
+      token: string | null,
+    ) => t.call(`/projects/${projectId}/epics/${epicId}/approve-finish`, { method: "POST" }, token);
+
+    it("GivenAQueue_WhenAndyApprovesOverRest_Then202AndTheCallbackCreatesTheTicketsOnce", async () => {
+      const queue = new InMemoryWatchdogQueue();
+      const { t, rest, project, epic, children } = await setup({ queue });
+      await rest("", proposal);
+
+      const approved = await rest("/decision", { decision: "approved" });
+
+      expect(approved.status).toBe(202);
+      expect(approved.json).toMatchObject({ queued: true, tickets: [], epics: [] });
+      expect(approved.json.breakdown).toMatchObject({ status: "approving" });
+      expect(await children()).toEqual([]);
+      const [check] = queue.takeDue(new Date(Date.now() + 60_000));
+      expect(check).toMatchObject({
+        kind: "breakdown_approve",
+        projectId: project.id,
+        epicId: epic.id,
+      });
+
+      // Only the queue's invoker can finish it.
+      expect((await finish(t, project.id, epic.id, null)).status).toBe(401);
+      expect((await finish(t, project.id, epic.id, "andy")).status).toBe(401);
+      expect(await children()).toEqual([]);
+
+      const first = await finish(t, project.id, epic.id, "invoker");
+      expect(first.status).toBe(200);
+      expect(await first.json()).toEqual({ outcome: "approved" });
+      const again = await finish(t, project.id, epic.id, "invoker");
+      expect(await again.json()).toEqual({ outcome: "not_queued" });
+      expect((await children()).map((c) => c.title)).toEqual(["Log a run", "List runs"]);
+      expect((await rest("")).json.breakdown).toMatchObject({ status: "approved" });
+    });
+
+    it("GivenAQueue_WhenApprovedOverMcp_ThenItReturnsTheSameQueuedState", async () => {
+      const { mcp, epic, children } = await setup({ queue: new InMemoryWatchdogQueue() });
+      await mcp("submit_epic_breakdown", { ticket: epic.key, breakdown: proposal });
+
+      const approved = await mcp("approve_epic_breakdown", { ticket: epic.key });
+
+      expect(approved.isError).toBe(false);
+      expect(approved.data).toMatchObject({ queued: true, tickets: [], epics: [] });
+      expect(approved.data.breakdown).toMatchObject({ status: "approving" });
+      expect(await children()).toEqual([]);
+      // While it runs it still waits in Needs-you, and a second approval is refused.
+      expect((await mcp("list_needs_me")).data.epicBreakdowns).toHaveLength(1);
+      const second = await mcp("approve_epic_breakdown", { ticket: epic.key });
+      expect(second.isError).toBe(true);
+      expect(second.text).toContain("is running");
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { TicketKey } from "@/components/TicketKey";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Check } from "lucide-react";
@@ -6,14 +6,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryError } from "@/components/Status";
-import { BriefStep } from "@/components/setup/BriefStep";
-import { ApproveStep, PlanStep } from "@/components/setup/PlanSteps";
 import { ExternalButton, HandStep, MarkedLine, canMark } from "@/components/setup/HandStep";
 import { RepoLimits } from "@/components/setup/RepoLimits";
 import { RoutingStep } from "@/components/setup/RoutingStep";
 import { MainButton, StepCard, StepPosition } from "@/components/setup/StepCard";
 import { SystemProgress } from "@/components/setup/SystemProgress";
-import { clearDraft } from "@/lib/brief-draft";
 import { useMarkStep, useSetupFacts, useStartRefine } from "@/lib/setup-queries";
 import {
   andyStepPosition,
@@ -30,7 +27,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * `/p/<project>/setup` (AI-373, AI-381, AI-566): a new project's path from its repo to the first
- * agent task. Andy's steps (merge the baseline PR, brief, plan, approve, builds on, and any step
+ * agent task. Andy's steps (merge the baseline PR, brief, plan, builds on, and any step
  * that needs his command or mark) are direction B's one-step cards, in order, the next one open;
  * the system's steps (the App, the token sync, agent tasks) are progress lines below it, each with
  * its live status and, while not done, why and where it is fixed. The repo's limits sit above the
@@ -41,11 +38,6 @@ export function SetupPage() {
   const navigate = useNavigate();
   const s = useSetupFacts(projectId);
   const [picked, setPicked] = useState<SetupStepKey | null>(null);
-  const merged = s.facts?.briefOnDefaultBranch === true;
-  // The brief is stored on the default branch: the draft kept in this browser has done its job.
-  useEffect(() => {
-    if (merged) clearDraft(projectId);
-  }, [merged, projectId]);
 
   if (s.error) return <QueryError error={s.error} what="this project's setup" onRetry={s.retry} />;
   if (!s.facts || !s.project)
@@ -177,10 +169,9 @@ function StepBody({
   onNext: () => void;
 }) {
   const facts = s.facts!;
-  const plan = s.plan;
   const next = <MainButton onClick={onNext}>Go to the next step</MainButton>;
-  // AI-747: no stored plan, but milestones already on the roadmap (planned before this path).
-  const onRoadmap = plan === null ? (facts.milestones ?? null) : null;
+  // AI-747, AI-961: approved milestones mean planned (a plan change, or planned before this path).
+  const approved = facts.milestones?.approved ?? 0;
   const toRoadmap = (
     <Button asChild variant="outline" className="h-11 sm:h-9">
       <Link to="/p/$projectId/board/plan" params={{ projectId }}>
@@ -208,7 +199,7 @@ function StepBody({
         />
       );
     case "brief":
-      if (facts.briefOnDefaultBranch === true || (plan && plan.status !== "rejected"))
+      if (facts.briefOnDefaultBranch === true)
         return (
           <StepCard step="brief" title="The brief is merged" onSubmit={onNext} actions={next}>
             <p className="text-sm">
@@ -216,7 +207,7 @@ function StepBody({
             </p>
           </StepCard>
         );
-      if (onRoadmap && onRoadmap.total > 0)
+      if (approved > 0)
         return (
           <StepCard
             step="brief"
@@ -230,8 +221,8 @@ function StepBody({
             }
           >
             <p className="text-sm">
-              The roadmap already has {onRoadmap.total} milestones, planned before this setup path,
-              so the brief step is skipped.
+              The roadmap already has approved milestones, planned before this setup path, so the
+              brief step is skipped.
             </p>
           </StepCard>
         );
@@ -247,58 +238,37 @@ function StepBody({
             }
           >
             <p role="alert" className="text-sm text-destructive">
-              {s.brief.problem}. The brief is a PR on the repo, so the repo comes first.
+              {s.brief.problem}. The brief is a file on the repo, so the repo comes first.
             </p>
           </StepCard>
         );
+      // AI-960: the brief is the top of the Product page; its docs PR writes the file.
       return (
-        <BriefStep
-          projectId={projectId}
-          projectName={name}
-          prefill={s.brief?.prefill ?? {}}
-          onDone={onBoard}
-        />
+        <StepCard
+          step="brief"
+          title="Write the brief on the Product page"
+          actions={
+            <Button asChild className="h-11 sm:h-9">
+              <Link to="/p/$projectId/product" params={{ projectId }}>
+                Open the Product page
+              </Link>
+            </Button>
+          }
+        >
+          <p className="text-sm">
+            The brief is the top of the Product page: what the product is, who it is for, and its
+            goals. Press <strong>Draft empty sections</strong> there and an agent drafts every empty
+            section from the repo. Read and edit the drafts, then press <strong>Send</strong>: its
+            pull request writes <code>docs/product/brief.md</code>. This step is done once that pull
+            request merges.
+          </p>
+        </StepCard>
       );
     case "plan":
-      if (onRoadmap && onRoadmap.total > 0)
+      if (approved > 0)
         return (
           <StepCard
             step="plan"
-            title="Milestones are on the roadmap"
-            onSubmit={onNext}
-            actions={
-              <>
-                {toRoadmap}
-                {next}
-              </>
-            }
-          >
-            <p className="text-sm">
-              {onRoadmap.total} milestones were planned before this setup path, so there is no plan
-              to draft.
-            </p>
-          </StepCard>
-        );
-      if (plan && plan.status !== "rejected")
-        return (
-          <StepCard step="plan" title="The plan arrived" onSubmit={onNext} actions={next}>
-            <p className="text-sm">
-              {plan.proposal.milestones.length} milestones proposed from the brief.
-            </p>
-          </StepCard>
-        );
-      return (
-        <PlanStep
-          projectId={projectId}
-          briefMerged={facts.briefOnDefaultBranch === true}
-          rejected={plan?.status === "rejected" ? plan : null}
-        />
-      );
-    case "approve":
-      if (onRoadmap && onRoadmap.approved > 0)
-        return (
-          <StepCard
-            step="approve"
             title="Milestones are approved"
             onSubmit={onNext}
             actions={
@@ -309,19 +279,39 @@ function StepBody({
             }
           >
             <p className="text-sm">
-              {onRoadmap.approved} of {onRoadmap.total} milestones on the roadmap are approved.
+              {approved} of {facts.milestones?.total ?? approved} milestones on the roadmap are
+              approved.
             </p>
           </StepCard>
         );
-      if (plan?.status === "approved")
-        return (
-          <StepCard step="approve" title="The plan is approved" onSubmit={onNext} actions={next}>
-            <p className="text-sm">
-              {plan.epicIds.length} milestones are on the roadmap, each with its epic.
-            </p>
-          </StepCard>
-        );
-      return plan ? <ApproveStep projectId={projectId} plan={plan} /> : null;
+      // AI-961: the first plan is a plan change, drafted from the Product page's edits.
+      return (
+        <StepCard
+          step="plan"
+          title="Plan the first change"
+          actions={
+            <>
+              <Button asChild variant="outline" className="h-11 sm:h-9">
+                <Link to="/p/$projectId/plan" params={{ projectId }}>
+                  Open the plan change
+                </Link>
+              </Button>
+              <Button asChild className="h-11 sm:h-9">
+                <Link to="/p/$projectId/product" params={{ projectId }}>
+                  Open the Product page
+                </Link>
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm">
+            On the Product page, press <strong>Plan this change</strong>. Claude drafts milestones,
+            epics and first tickets from the brief and your edits, with any questions it has.
+            Approve it on the plan change page and its milestones land on the roadmap, approved.
+            This step is done then.
+          </p>
+        </StepCard>
+      );
     case "proving_refine":
       return <RefineStep projectId={projectId} facts={facts} onNext={onNext} onBoard={onBoard} />;
     case "builds_on":

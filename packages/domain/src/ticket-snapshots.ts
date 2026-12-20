@@ -70,6 +70,11 @@ export class TicketSnapshots {
     private readonly stored: TicketSnapshotStore | null = null,
   ) {}
 
+  /** Whether the project's snapshot is loaded on this instance. */
+  has(projectId: string): boolean {
+    return this.projects.has(projectId);
+  }
+
   /** The project's tickets (archived too) at `version`, sorted by rank. */
   async tickets(projectId: string, version: number): Promise<Ticket[]> {
     const snap = this.projects.get(projectId);
@@ -256,6 +261,11 @@ export class ProjectTickets {
     private readonly snapshots: TicketSnapshots | null = null,
   ) {}
 
+  /** Whether this instance holds the project's snapshot already, so a list costs no load. */
+  warm(projectId: string): boolean {
+    return this.versions !== null && this.snapshots?.has(projectId) === true;
+  }
+
   /** Every ticket of the project (archived too), sorted by rank, as `listTickets` returns them. */
   async list(projectId: string): Promise<Ticket[]> {
     if (!this.versions || !this.snapshots) return this.tracker.listTickets(projectId);
@@ -285,17 +295,24 @@ export class ProjectTickets {
  * A full list (no filter, or only `archived: false`) now costs one version read plus the changes.
  * A list filtered only by attention comes from the snapshot too (AI-949): the store has no index
  * for it and read every ticket to filter in memory, about 930 documents per Autopilot pass.
- * A list filtered by stage, Up next, parent or milestone stays a narrow Firestore query: those
- * are the dispatch and sweep reads, cheap already, and they keep reading the store.
+ * An Up next list comes from the snapshot when it is already loaded here (AI-957): the refine
+ * dispatcher listed Up next (about 180 documents for AI) after every agent task; on a cold
+ * instance the narrow query is cheaper than loading the project. A list filtered by stage,
+ * parent, milestone or a queued start stays a narrow Firestore query.
  * Every caller gets its own array (the tickets are shared, read-only by contract). Other calls
  * pass through.
  */
 export function listFromSnapshots<T extends WorkTracker>(
   tracker: T,
-  tickets: Pick<ProjectTickets, "list">,
+  tickets: Pick<ProjectTickets, "list"> & Partial<Pick<ProjectTickets, "warm">>,
 ): T {
   const listTickets = async (projectId: string, filter: TicketFilter = {}): Promise<Ticket[]> => {
-    if (!isFullList(filter)) return tracker.listTickets(projectId, filter);
+    const fromSnapshot =
+      isFullList(filter) ||
+      (filter.upNext === true &&
+        isFullList({ ...filter, upNext: undefined }) &&
+        tickets.warm?.(projectId) === true);
+    if (!fromSnapshot) return tracker.listTickets(projectId, filter);
     const all = await tickets.list(projectId);
     return all.filter((t) => matchesTicketFilter(t, filter));
   };

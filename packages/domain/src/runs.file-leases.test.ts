@@ -233,15 +233,18 @@ describe("RunService file leases (AI-847)", () => {
     expect(await held()).toEqual([[t.key, ["apps/web/board"]]]);
   });
 
-  it("GivenEmptyTouchesAndASucceededBuild_WhenAnotherBuildIsDispatched_ThenTheWholeRepoLeaseRefusesIt", async () => {
+  it("GivenEmptyTouchesAndASucceededBuild_WhenAnotherBuildIsDispatched_ThenTheLeaseDoesntRefuseIt", async () => {
+    // AI-1002 (ADR-0335): a lease naming no paths held every ticket back while its PR was open.
     const a = await ready("Whole repo", { touches: [] });
     await succeeded(await service.start(projectId, a.id, "build"));
     // The build ended; its lease stays until its PR merges or closes.
     expect(await runs.listActive(projectId)).toEqual([]);
     expect(await held()).toEqual([[a.key, []]]);
     const b = await ready("Docs", { touches: ["docs/x.md"] });
-    await expect(
-      service.start(projectId, b.id, "build", undefined, { avoidOverlap: true }),
-    ).rejects.toMatchObject({ message: expect.stringContaining("the whole repo") });
+    await service.start(projectId, b.id, "build", undefined, { avoidOverlap: true });
+    expect(await held()).toEqual([
+      [a.key, []],
+      [b.key, ["docs/x.md"]],
+    ]);
   });
 });

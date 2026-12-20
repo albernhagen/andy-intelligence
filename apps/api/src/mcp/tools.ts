@@ -1,5 +1,11 @@
 import type { CriticalBlockersReader } from "../critical-blockers";
-import { WorkTrackerError, type EventActor, type Ticket, type WorkTracker } from "@andy/contracts";
+import {
+  WorkTrackerError,
+  type EventActor,
+  type MergeQueueStore,
+  type Ticket,
+  type WorkTracker,
+} from "@andy/contracts";
 import {
   type MilestoneReader,
   type NeedsYouBatch,
@@ -15,8 +21,6 @@ import {
   type FirstFillService,
   type SectionService,
   type BriefService,
-  type IdeateService,
-  type ProjectPlanService,
   type AutoPlan,
   type EpicBreakdownService,
   type PlanChangeService,
@@ -61,13 +65,7 @@ import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BaselineSettingsService } from "../github/baseline-settings";
 import type { BaselineConfigService, TaskEvalService } from "@andy/domain";
-import type { BriefChatService } from "../brief-chat-service";
 import type { SectionChatService } from "../section-chat-service";
-import type { BriefQuestions } from "../brief-questions";
-import type { PlanChatService } from "../plan-chat-service";
-import type { PlanQuestions } from "../plan-questions";
-import type { IdeateChatService } from "../ideate-chat-service";
-import type { MilestoneInterviewService } from "../milestone-interview-service";
 import type { EpicDraftService } from "../epic-draft-service";
 import type { PlanChangeDraftService } from "../plan-change-draft-service";
 import type { RefineChatService } from "../refine-chat-service";
@@ -109,10 +107,8 @@ export interface ToolDeps {
   dailyDigest?: DailyDigest | null;
   /** Clears a quota idle (AI-74); the app always passes it, unit tests may not. */
   quota?: QuotaClearer;
-  /** The project brief's write (AI-107); the app always passes it, unit tests may not. */
+  /** The project brief's reads (AI-373, AI-484); the app always passes it, unit tests may not. */
   brief?: BriefService;
-  /** The brief chat (AI-421); the app always passes it, unit tests may not. */
-  briefChat?: BriefChatService;
   /** The architecture foundation PR (AI-494); the app always passes it, unit tests may not. */
   architecture?: ArchitectureSeedService;
   /** Product and architecture sections' read (AI-738); the app always passes it, unit tests may not. */
@@ -123,21 +119,8 @@ export interface ToolDeps {
   sectionChat?: SectionChatService;
   /** The first fill (AI-741); null without GitHub, absent in unit tests. */
   firstFill?: FirstFillService | null;
-  /** A brief draft's questions and redraft (AI-502); the app always passes it, unit tests may not. */
-  briefQuestions?: BriefQuestions;
-  /** Ideation (AI-114); the app always passes it, unit tests may not. */
-  ideate?: IdeateService;
-  /** Project plans (AI-108); the app always passes it, unit tests may not. */
-  plans?: ProjectPlanService;
-  /** The plan chat (AI-432); the app always passes it, unit tests may not. */
-  planChat?: PlanChatService;
-  /** A plan's questions and redraft (AI-486); the app always passes it, unit tests may not. */
-  planQuestions?: PlanQuestions;
-  ideateChat?: IdeateChatService;
   /** The New dialog's sort (AI-916); the app always passes it, unit tests may not. */
   newWork?: NewWorkSortService;
-  /** The milestone interview (AI-434); absent or null: no interview tools (no milestone store). */
-  milestoneInterview?: MilestoneInterviewService | null;
   /** The refine chat (AI-436). */
   refineChat?: RefineChatService;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */
@@ -247,6 +230,8 @@ export interface ToolDeps {
   tickets?: ProjectTickets;
   /** Merge holds while a default branch is red (AI-382), in `status`; absent or null: none. */
   mergeHolds?: MergeHoldReader | null;
+  /** Merge queues per repo (AI-860), for an epic's queue places in `status`; absent: none shown. */
+  mergeQueues?: Pick<MergeQueueStore, "get"> | null;
   /** Halting blockers (AI-901), in `list_needs_me` and the counts; absent: none. */
   criticalBlockers?: Pick<CriticalBlockersReader, "read"> | null;
   /** MCP `merge_pr` (AI-220); absent or null: no `merge_pr` tool. */

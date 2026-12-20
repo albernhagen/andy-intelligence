@@ -153,10 +153,6 @@ vi.mock("@/lib/queries", () => ({
     data: [{ projectId: "ai" }, { projectId: "ai" }, { projectId: "ops" }, { projectId: null }],
   }),
 }));
-vi.mock("@/components/ProjectPlan", () => ({
-  ProjectPlansWaiting: () => null,
-  useWaitingPlans: () => ({ shown: [], error: null }),
-}));
 /** The waiting epic breakdowns read: a test makes it fail. */
 const breakdownsRead = vi.hoisted((): { error: unknown; refetch: () => void } => ({
   error: null,
@@ -164,12 +160,6 @@ const breakdownsRead = vi.hoisted((): { error: unknown; refetch: () => void } =>
 }));
 vi.mock("@/components/EpicBreakdown", () => ({
   useWaitingBreakdowns: () => ({ shown: [], ...breakdownsRead }),
-}));
-vi.mock("@/lib/milestone-interview-queries", () => ({
-  useWaitingInterviews: () => ({ shown: [], error: null }),
-}));
-vi.mock("@/components/MilestoneInterviewQuestions", () => ({
-  MilestoneInterviewsWaiting: () => null,
 }));
 vi.mock("@/components/setup/FirstStories", () => ({
   EpicsToBreakDown: () => null,

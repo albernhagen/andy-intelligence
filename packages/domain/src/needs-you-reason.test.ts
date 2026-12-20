@@ -8,7 +8,6 @@ import {
 } from "@andy/contracts";
 import {
   adviceLine,
-  CAUSE_ADVICE,
   CAUSE_RULES,
   FAILURE_CAUSE_LABEL,
   failureReason,
@@ -23,6 +22,7 @@ import {
   systemReasonOf,
   taskLinkLabel,
 } from "./needs-you-reason";
+import { CAUSE_ADVICE } from "./needs-you-advice";
 
 const AT = "2026-12-01T05:00:00.000Z";
 const reason = (over: Partial<RunNeedsYouReason> = {}): RunNeedsYouReason => ({
@@ -36,6 +36,20 @@ const reason = (over: Partial<RunNeedsYouReason> = {}): RunNeedsYouReason => ({
 });
 
 describe("needsYouAdvice", () => {
+  it("AI-1003: a protected-path refusal says to leave the path out, not to start again", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({
+        failure: {
+          cause: "result_rejected",
+          evidence: ".github/workflows/ci.yml: protected (.github/**)",
+          platform: false,
+        },
+      }),
+    })!;
+    expect(advice.nextStep).toContain("Leave the protected path out");
+  });
+
   it("GivenATicketAFailedTaskFlagged_WhenAdvised_ThenTheReasonAndARestart", () => {
     const advice = needsYouAdvice({ needsAttention: true, needsYouReason: reason() })!;
     expect(advice).toMatchObject({
@@ -282,6 +296,20 @@ describe("needsYouAction (AI-533)", () => {
     expect(flagged("verify_failed", "Sent back from Verifying.").runId).toBeNull();
   });
 
+  it("AI-1003: a protected-path refusal leads with the task page, not a restart", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({
+        failure: {
+          cause: "result_rejected",
+          evidence: ".github/workflows/ci.yml: protected (.github/**)",
+          platform: false,
+        },
+      }),
+    })!;
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "task", runId: "run-1" });
+  });
+
   it("GivenAFailedTask_WhenActed_ThenARestartAndAPlatformFailureFixesThePlatform", () => {
     const failed = needsYouAdvice({ needsAttention: true, needsYouReason: reason() })!;
     expect(needsYouAction(failed, null)).toEqual({
@@ -385,16 +413,34 @@ describe("needsYouAction (AI-533)", () => {
     });
   });
 
-  it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRunbook", () => {
+  it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRecompute", () => {
     expect(needsYouAction(flagged("verify_cap"), null)).toMatchObject({ kind: "move", to: "done" });
     expect(needsYouAction(flagged("todo"), null)).toMatchObject({ kind: "move", to: "done" });
     expect(needsYouAction(flagged("start_failed"), null)).toMatchObject({
       kind: "settings",
       section: "models",
     });
-    expect(needsYouAction(flagged("epic_sync"), null)).toMatchObject({ kind: "link" });
+    expect(needsYouAction(flagged("epic_sync"), null)).toEqual({
+      kind: "recompute_epic",
+      label: "Recompute the epic's stage",
+    });
     // Old plan flags (history only, AI-769) now offer a build.
     expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "build" });
+  });
+});
+
+describe("epic_sync's action (AI-865)", () => {
+  it("GivenAnEpicSyncFlag_WhenItsRuleIsRead_ThenAWebButtonAndNoRunbookLink", () => {
+    const rule = CAUSE_RULES.epic_sync.action;
+    expect(rule.kind).toBe("recompute_epic");
+    expect(JSON.stringify(rule)).not.toMatch(/runbook|https:/i);
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      type: "epic",
+      needsYouReason: { kind: "system", cause: "epic_sync", note: "x", at: AT },
+    })!;
+    expect(advice.nextStep).not.toMatch(/runbook|gcloud/i);
+    expect(needsYouLinks(advice, null)).toEqual([]);
   });
 });
 
@@ -499,5 +545,118 @@ describe("failure causes (AI-653)", () => {
         new Date(AT),
       ).kind,
     ).toBe("task_lost");
+  });
+});
+
+describe("not_ready points at its held questions (AI-1000)", () => {
+  const heldGap = (id: string, answer: string | null = "Refuse on configured projects") => ({
+    id,
+    text: "Guard: refuse on configured projects.",
+    question: "Should the tool refuse, or read the config?",
+    options: [],
+    cost: "direction" as const,
+    confidence: "unsure" as const,
+    demotedBy: "daily_cap" as const,
+    runId: "r1",
+    status: "assumed" as const,
+    questionId: null,
+    answeredAt: null,
+    settledBy: null,
+    createdAt: AT,
+    context: null,
+    choices: [],
+    recommendation: answer === null ? null : { answer, reason: "No new credential." },
+  });
+  const ready = {
+    type: "feature" as const,
+    body: "Why.",
+    acceptanceCriteria: ["WHEN x the tool shall refuse"],
+    size: "M" as const,
+    sizeReason: "Small guard.",
+  };
+  const notReady = (
+    fields: Partial<typeof ready> | { sizeReason: null },
+    held: ReturnType<typeof heldGap>[],
+  ) =>
+    needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause: "not_ready", note: "n", at: AT },
+      ...ready,
+      ...fields,
+      refineAssumptions: held,
+    })!;
+
+  it("GivenOnlyHeldQuestionsMissing_WhenActed_ThenAcceptTheRecommendationNotTheChat", () => {
+    const advice = notReady({}, [heldGap("a1")]);
+    expect(advice.heldOnly).toBe(true);
+    expect(advice.headline).toBe("A held question keeps it out of Ready");
+    expect(advice.nextStep).toContain("Accept the recommended answer");
+    expect(advice.held).toEqual([
+      {
+        id: "a1",
+        question: "Should the tool refuse, or read the config?",
+        recommendation: "Refuse on configured projects",
+      },
+    ]);
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "accept_assumption",
+      label: "Accept the recommendation",
+      assumptionId: "a1",
+    });
+  });
+
+  it("GivenAHeldQuestionWithNoRecommendation_WhenListed_ThenTheAssumptionIsWhatAcceptKeeps", () => {
+    expect(notReady({}, [heldGap("a1", null)]).held[0]?.recommendation).toBe(
+      "Guard: refuse on configured projects.",
+    );
+  });
+
+  it("GivenOnlyFieldsMissing_WhenActed_ThenRefineWithClaude", () => {
+    const advice = notReady({ sizeReason: null }, []);
+    expect(advice.held).toEqual([]);
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "refine_chat",
+      label: "Refine with Claude",
+    });
+  });
+
+  it("GivenFieldsAndAHeldQuestionMissing_WhenActed_ThenRefineWithClaudeAndTheHeldQuestionListed", () => {
+    const advice = notReady({ acceptanceCriteria: [] }, [heldGap("a1"), heldGap("a2")]);
+    expect(advice.heldOnly).toBe(false);
+    expect(advice.held.map((h) => h.id)).toEqual(["a1", "a2"]);
+    expect(advice.nextStep).toContain("The 2 held questions below also need accepting or asking");
+    expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
+  });
+
+  it("GivenAnAcceptedOrReversibleGap_WhenAdvised_ThenNothingHeld", () => {
+    const advice = notReady({}, [
+      { ...heldGap("a1"), status: "accepted" as never },
+      { ...heldGap("a2"), cost: "reversible" as never },
+    ]);
+    expect(advice.held).toEqual([]);
+    expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
+  });
+
+  it("GivenAnEpicWithOnlyAHeldQuestion_WhenActed_ThenAcceptNotFields", () => {
+    const advice = notReady({ type: "epic" as never }, [heldGap("a1")]);
+    expect(advice.heldOnly).toBe(true);
+    expect(needsYouAction(advice, null)?.kind).toBe("accept_assumption");
+  });
+
+  it("GivenAHeldQuestionAndAnAskedOne_WhenActed_ThenAcceptDoesntLead", () => {
+    const asked = { ...heldGap("a2"), status: "promoted" as never };
+    const advice = notReady({}, [heldGap("a1"), asked]);
+    expect(advice.heldOnly).toBe(false);
+    expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
+  });
+
+  it("GivenTheReadyFieldsWerentRead_WhenAdvised_ThenTheChatStaysTheAction", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause: "not_ready", note: "n", at: AT },
+      refineAssumptions: [heldGap("a1")],
+    })!;
+    expect(advice.held).toHaveLength(1);
+    expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
   });
 });

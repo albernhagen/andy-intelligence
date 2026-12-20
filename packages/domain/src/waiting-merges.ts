@@ -95,7 +95,8 @@ export class WaitingMergesReader {
     ticket: Ticket,
     queues: Map<string, Promise<MergeQueueState | null>>,
   ): Promise<WaitingMerge | null> {
-    const run = waitingRun(await this.runs.listForTicket(ticket.projectId, ticket.id));
+    // AI-957: build runs only; review, verify, sync and fix runs were most of the inbox's reads.
+    const run = waitingRun(await this.runs.listForTicket(ticket.projectId, ticket.id, "build"));
     if (!run) return null;
     const url = run.links.pullRequest;
     const ref = pullRequestRef(url);

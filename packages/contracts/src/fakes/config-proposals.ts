@@ -278,7 +278,19 @@ export class InMemoryReviewFindingSource implements ReviewFindingLog {
     const ofProject = [...this.verdicts.entries()]
       .filter(([, v]) => v.projectId === parsed.projectId)
       .sort(([, a], [, b]) => b.recordedAt.localeCompare(a.recordedAt));
-    for (const [key] of ofProject.slice(maxPerProject)) this.verdicts.delete(key);
+    if (ofProject.length <= maxPerProject) return;
+    const keep = maxPerProject - verdictPruneRoom(maxPerProject);
+    for (const [key] of ofProject.slice(keep)) this.verdicts.delete(key);
+  }
+
+  async forPull(projectId: string, repo: string, pullNumber: number): Promise<ReviewFinding[]> {
+    const pull = pullKey({ repo, pullNumber });
+    const recorded = [...this.verdicts.values()]
+      .filter((v) => v.projectId === projectId && pullKey(v) === pull)
+      .flatMap((v) => v.findings);
+    return [...this.findings.filter((f) => f.projectId === projectId), ...recorded]
+      .filter((f) => pullKey(f) === pull)
+      .map((f) => structuredClone(f));
   }
 
   async recent(projectId: string, query: RecentFindingsQuery): Promise<ReviewFinding[]> {
@@ -291,6 +303,12 @@ export class InMemoryReviewFindingSource implements ReviewFindingLog {
     );
   }
 }
+
+/**
+ * How far below the cap a full log is pruned (AI-957): a fifth of it, so recording reads the
+ * whole project once per that many verdicts. 0 for caps under 5 (each write then prunes).
+ */
+export const verdictPruneRoom = (maxPerProject: number) => Math.floor(maxPerProject / 5);
 
 /** One stored verdict per project, PR and reviewer; repo names compare case-insensitively. */
 export const verdictKey = (

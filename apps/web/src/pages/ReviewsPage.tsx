@@ -22,7 +22,7 @@ import { WhatChangedPanel } from "@/components/WhatChangedPanel";
 import { OpenSparkline, ReviewTrendPanel, openTotal } from "@/components/ReviewTrends";
 import { HealthBadge, SUMMARY_ANCHOR, WeeklySummary } from "@/components/ReviewSummary";
 import { ListSkeleton } from "@/components/PageSkeleton";
-import { RejectControls } from "@/components/ProjectPlan";
+import { RejectControls } from "@/components/RejectControls";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { Badge } from "@/components/ui/badge";
@@ -77,9 +77,7 @@ export function ReviewsPage() {
   const { projectId }: { projectId?: string } = useParams({ strict: false });
   return (
     <section>
-      <PageHeader title="Insights">
-        <ViewTabs under="insights" />
-      </PageHeader>
+      <PageHeader title="Insights" tabs={<ViewTabs under="insights" />} />
       {projectId ? <ProjectReviews projectId={projectId} /> : <AllReviews />}
     </section>
   );

@@ -32,7 +32,7 @@ export function registerArchitectureTools(
     "seed_architecture",
     {
       description:
-        "Owner only. Opens one PR on the project repo with whatever of the architecture foundation is missing, rendered from the merged brief (docs/product/brief.md) with no model call: the overview and ADR-0001 only when absent (never overwritten), the AGENTS.md Architecture block added or refreshed (fixed text, no brief text). Approving a project plan opens it on its own; this is for existing projects. nothing_to_do, with the reason, when the brief isn't merged or nothing is missing. At most 5 an hour.",
+        "Owner only. Opens one PR on the project repo with whatever of the architecture foundation is missing, rendered from the merged brief (docs/product/brief.md) with no model call: the overview and ADR-0001 only when absent (never overwritten), the AGENTS.md Architecture block added or refreshed (fixed text, no brief text). nothing_to_do, with the reason, when the brief isn't merged or nothing is missing. At most 5 an hour.",
       inputSchema: { project: ProjectKey },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },

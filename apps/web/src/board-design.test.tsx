@@ -5,6 +5,7 @@ import { Markers, MOVE_TRANSITION } from "@/components/board/BoardCard";
 import { WorkViewMenu } from "@/components/board/WorkViewChips";
 import { BoardSkeleton, KeyHints } from "@/pages/BoardPage";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
+import { emulateWidth } from "@/test/phone";
 
 /** AI-374: Board and cards on the new design (direction A, ADR-0151). Behaviour: board.test.tsx. */
 
@@ -27,7 +28,8 @@ describe("board on direction A", () => {
       await harness.user.click(toggle);
       expect(toggle.getAttribute("aria-checked")).toBe("true");
     }
-    expect(screen.queryByRole("checkbox")).toBeNull();
+    // Only Ideas cards carry checkboxes (AI-999), to pick several.
+    expect(screen.queryByRole("checkbox", { name: /Group by epic|Show cancelled/ })).toBeNull();
   });
 
   it("GivenTheBoardIsLoading_WhenItRenders_ThenLaneShapedSkeletonsShowInsteadOfASpinner", () => {
@@ -72,7 +74,15 @@ describe("board on direction A", () => {
     render(
       <WorkViewMenu
         view="agents"
-        counts={{ "needs-me": 1, mine: 0, agents: 9, blocked: 1, "in-review": 2 }}
+        counts={{
+          "needs-me": 1,
+          "can-pick": 0,
+          new: 0,
+          mine: 0,
+          agents: 9,
+          blocked: 1,
+          "in-review": 2,
+        }}
         needsYou={{ tickets: 1, stale: 0, toPickWorker: 0 }}
         total={11}
         onChange={() => {}}
@@ -158,6 +168,30 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     for (const badge of badges) expect(badge.textContent?.trim()).not.toBe("");
   });
 
+  it("GivenBacklogCards_WhenTheyShow_ThenEachSaysRefinedOrNotAndCanPickNarrowsToIdeas", async () => {
+    // AI-986: Andy sees which Backlog work refine has finished and which ideas he can move now.
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    await harness.service.create("ai", { title: "Raw idea" }, "andy");
+    const done = await harness.service.create("ai", { title: "Refined one" }, "andy");
+    await harness.tracker.updateTicket("ai", done.id, { fields: { dorStatus: "met" } }, "andy");
+    await harness.router.navigate({ to: "/p/ai" });
+    await screen.findByText("Raw idea", undefined, PAGE_LOAD);
+
+    const raw = document.querySelector<HTMLElement>('[data-ticket="AI-1"]')!;
+    const refined = document.querySelector<HTMLElement>('[data-ticket="AI-2"]')!;
+    expect(within(raw).getByText("Not refined")).toBeTruthy();
+    expect(within(refined).getByText("Refined")).toBeTruthy();
+    // Both were created just now, so both carry New and the New chip counts them.
+    expect(within(raw).getByText("New")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^New 2/ })).toBeTruthy();
+
+    const canPick = screen.getByRole("button", { name: /Can pick 2/ });
+    await harness.user.click(canPick);
+    expect(canPick.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector('[data-ticket="AI-1"]')).not.toBeNull();
+  });
+
   it("GivenATypedTicket_WhenItsCardShows_ThenTheTypeHasAnIconAndItsName", async () => {
     const harness = renderApp();
     await harness.tracker.createProject({ name: "AI", key: "AI" });
@@ -168,5 +202,48 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     const card = document.querySelector<HTMLElement>('[data-ticket="AI-1"]')!;
     expect(card.querySelector('[title="Bug"] svg')).not.toBeNull();
     expect(within(card).getAllByText("Bug").length).toBeGreaterThan(0);
+  });
+});
+
+/** AI-975: the view tabs sit straight after the title on every Board view; filters on a row below. */
+describe("board header", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const header = () => screen.getByRole("heading", { level: 2, name: "Board" }).closest("header")!;
+  const toolbar = () => header().querySelector<HTMLElement>('[data-slot="page-toolbar"]');
+
+  it("GivenTheDesktopBoard_WhenItShows_ThenTabsFollowTheTitleAndFiltersSitOnTheRowBelow", async () => {
+    await boardWith(["One"]);
+
+    const heading = screen.getByRole("heading", { level: 2, name: "Board" });
+    expect(heading.nextElementSibling).toBe(
+      screen.getByRole("navigation", { name: "Board views" }),
+    );
+    const row = within(toolbar()!);
+    expect(row.getByRole("searchbox", { name: "Filter tickets" })).toBeTruthy();
+    expect(row.getByRole("switch", { name: "Group by epic" })).toBeTruthy();
+    // AI-779: Shape an idea is gone; Plan this change on Product is the way in.
+    expect(row.queryByRole("button", { name: "Shape an idea" })).toBeNull();
+    expect(within(heading.parentElement!).queryByRole("searchbox")).toBeNull();
+  });
+
+  it("GivenThePhoneBoard_WhenOptionsIsTapped_ThenTheFiltersOpenOnTheRowBelowTheTabs", async () => {
+    emulateWidth(true);
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    await harness.service.create("ai", { title: "One" }, "andy");
+    await harness.router.navigate({ to: "/p/ai" });
+    await screen.findByRole("button", { name: "Options" }, PAGE_LOAD);
+
+    // Tabs, View and Options share the title row; with Options closed there is no filter row.
+    const titleRow = screen.getByRole("heading", { level: 2, name: "Board" }).parentElement!;
+    expect(within(titleRow).getByRole("navigation", { name: "Board views" })).toBeTruthy();
+    const options = within(titleRow).getByRole("button", { name: "Options" });
+    expect(toolbar()).toBeNull();
+    expect(screen.queryByRole("searchbox", { name: "Filter tickets" })).toBeNull();
+
+    await harness.user.click(options);
+    expect(within(toolbar()!).getByRole("searchbox", { name: "Filter tickets" })).toBeTruthy();
+    expect(within(toolbar()!).getByRole("switch", { name: "Group by epic" })).toBeTruthy();
   });
 });

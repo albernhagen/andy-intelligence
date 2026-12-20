@@ -1,4 +1,4 @@
-import { SECTION_CHAT_LIMITS, type BriefChat, type SectionView } from "@andy/contracts";
+import { SECTION_CHAT_LIMITS, type StoredChat, type SectionView } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   PROPOSE_EDITS_TOOL,
@@ -10,7 +10,7 @@ import {
 } from "./section-chat";
 
 const at = "2026-12-19T00:00:00Z";
-const chat = (over: Partial<BriefChat> = {}): BriefChat => ({
+const chat = (over: Partial<StoredChat> = {}): StoredChat => ({
   messages: [],
   spentMicroUsd: 0,
   startedAt: at,

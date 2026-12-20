@@ -130,19 +130,19 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
-  it("GivenAnAutopilotInterviewCheck_WhenScheduled_ThenANamedTaskPostsToTheMilestonesCheck", async () => {
+  it("GivenAQueuedBreakdownApproval_WhenScheduled_ThenANamedTaskPostsToTheEpicsApproveFinish", async () => {
     const client = new FakeCloudTasks();
     await make(client).scheduleCheck({
-      kind: "autopilot_interview",
+      kind: "breakdown_approve",
       projectId: "ai",
-      milestoneId: "m_1",
-      at: "2026-11-04T18:00:00.000Z",
+      epicId: "e1",
+      at: "2026-12-20T10:00:00.000Z",
     });
-    const seconds = Date.parse("2026-11-04T18:00:00.000Z") / 1000;
+    const seconds = Date.parse("2026-12-20T10:00:00.000Z") / 1000;
     expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
       [
-        `${QUEUE}/tasks/autopilot-interview-m_1-${seconds}`,
-        `${PUBLIC_URL}/projects/ai/milestones/m_1/autopilot-check`,
+        `${QUEUE}/tasks/breakdown-approve-e1-${seconds}`,
+        `${PUBLIC_URL}/projects/ai/epics/e1/approve-finish`,
       ],
     ]);
   });

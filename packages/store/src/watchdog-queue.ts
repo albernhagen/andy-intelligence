@@ -37,17 +37,13 @@ export const openPrPassUrl = (publicUrl: string) => `${publicUrl}/merge-queue/op
 export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/autopilot-check`;
 
-/** A milestone interview's Autopilot check at its grace end (apps/api `AUTOPILOT_INTERVIEW_CHECK_PATH`, AI-758). */
-export const autopilotInterviewUrl = (publicUrl: string, projectId: string, milestoneId: string) =>
-  `${publicUrl}/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(milestoneId)}/autopilot-check`;
-
 /** An Autopilot pass after a failed dispatch (apps/api `AUTOPILOT_RETRY_CHECK_PATH`, AI-924). */
 export const autopilotRetryUrl = (publicUrl: string, projectId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/autopilot-retry`;
 
-/** An accepted milestone interview's ticket creation (apps/api `INTERVIEW_ACCEPT_PATH`, AI-893). */
-export const interviewAcceptUrl = (publicUrl: string, projectId: string, milestoneId: string) =>
-  `${publicUrl}/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(milestoneId)}/accept-finish`;
+/** An approved epic breakdown's tickets, created in the background (apps/api `BREAKDOWN_APPROVE_PATH`, AI-894). */
+export const breakdownApproveUrl = (publicUrl: string, projectId: string, epicId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/approve-finish`;
 
 /** The one Cloud Tasks call this adapter makes; a test seam. */
 export interface TaskCreator {
@@ -118,16 +114,14 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return weeklyReviewsUrl(base);
       case "autopilot_draft":
         return autopilotDraftUrl(base, check.projectId, check.epicId);
-      case "autopilot_interview":
-        return autopilotInterviewUrl(base, check.projectId, check.milestoneId);
-      case "interview_accept":
-        return interviewAcceptUrl(base, check.projectId, check.milestoneId);
       case "autopilot_retry":
         return autopilotRetryUrl(base, check.projectId);
       case "github_limit":
         return gitHubLimitUrl(base);
       case "open_pr_pass":
         return openPrPassUrl(base);
+      case "breakdown_approve":
+        return breakdownApproveUrl(base, check.projectId, check.epicId);
     }
   }
 

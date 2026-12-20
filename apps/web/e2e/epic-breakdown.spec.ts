@@ -77,6 +77,7 @@ const breakdown: EpicBreakdown = {
   ticketIds: [],
   questionIds: [],
   approvalLeaseUntil: null,
+  approvalQueuedAt: null,
   toUpNext: false,
   splitKept: null,
   splitEpicIds: [],

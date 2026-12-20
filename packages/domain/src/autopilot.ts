@@ -28,8 +28,8 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); AI-719 moves
  * move-to-Done flags and settles reasonless ones; AI-720 approves complete epic breakdowns
  * (`AutopilotDrafts`); AI-721 says on every other item why it waits (`autopilot-why.ts`) and
- * lists the day's actions in the digests (`autopilot-digest.ts`); AI-758 accepts complete
- * milestone interviews (`AutopilotInterviews`).
+ * lists the day's actions in the digests (`autopilot-digest.ts`); AI-758 accepted complete
+ * milestone interviews until AI-959 removed the interview.
  */
 
 /** Caps on automatic actions (ADR-0191: automatic work is capped). */
@@ -56,7 +56,7 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   restarted_once:
     "Autopilot already started this task again once in the last 24 hours after a change, and it failed again, so it waits for you: read the task log for why.",
   sent_back_once:
-    "Its build found nothing to change again after refine re-read it, so it waits for you: close it or say what should change.",
+    "Its build was already sent back to refine once and failed the same way again, so it waits for you: read the task log, then narrow it, close it or say what should change.",
   hand_step:
     "It is a step only you can do by hand (a grant, an apply, a secret); it closes once done, or move it to Done yourself.",
   required_question:
@@ -90,8 +90,14 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "You answered some of its questions and the draft hasn't been redrafted with them yet: send them, or answer the rest.",
   acted_already:
     "Autopilot or Do all already acted on it since it was flagged: its task or move is under way.",
+  waits_for_quota:
+    "Its task stopped at the usage limit; Autopilot starts it again once, when the quota reading shows the limit reset, unless you do first.",
+  timed_out:
+    "Its build timed out on both attempts, so it is likely too big. Auto-refine is off: refine it to narrow or split it, or turn auto-refine on.",
   paused:
     "The project is paused, so nothing starts or moves there until you resume it (Settings → Automation).",
+  recomputed_once:
+    "Autopilot already recomputed this epic's stage once in the last 24 hours, so it waits for you: read the note, then recompute it again.",
   cant_accept:
     "Its draft can't be accepted as it stands (no epics yet, the milestone isn't approved, or a ticket fails its check), so it waits for you.",
 };
@@ -180,6 +186,7 @@ export const askedField = (asked: EventActor | null) => (asked ? { askedBy: aske
 const REMEMBERED: ReadonlySet<AutopilotActionKind> = new Set([
   "refine_again",
   "send_back_no_change",
+  "send_back_timeout",
 ]);
 
 /**
@@ -469,17 +476,6 @@ export class Autopilot {
     this.breakdownUndo = undo;
   }
 
-  /** Undo of a milestone interview accept (AI-758): `AutopilotInterviews.putBack`, set where both are built. */
-  private interviewUndo:
-    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
-    null;
-
-  onInterviewUndo(
-    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
-  ): void {
-    this.interviewUndo = undo;
-  }
-
   /** Puts the item back for Andy; see `undo`. */
   private async putBack(
     projectId: string,
@@ -487,10 +483,11 @@ export class Autopilot {
     actor: EventActor,
   ): Promise<void> {
     if (action.subject.type === "milestone_interview") {
-      if (!this.interviewUndo) {
-        throw new DomainError("not_acceptable", "Undo of this action is off");
-      }
-      return this.interviewUndo(projectId, action, actor);
+      // AI-959: the milestone interview was removed; its past accepts still read in the log.
+      throw new DomainError(
+        "not_acceptable",
+        "The milestone interview was removed: undo its tickets by hand",
+      );
     }
     if (action.subject.type === "epic_breakdown") {
       if (!this.breakdownUndo) {

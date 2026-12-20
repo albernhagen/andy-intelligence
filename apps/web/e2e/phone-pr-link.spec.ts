@@ -53,7 +53,7 @@ test("phone: an open PR shows Open PR, clear of the bars", async ({ page }) => {
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   // Below the app header and the panel's sticky status line.
-  const header = (await page.locator("header").boundingBox())!;
+  const header = (await page.locator("header").first().boundingBox())!;
   const status = (await panel.getByRole("status", { name: "Status" }).boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
   expect(box.y).toBeGreaterThanOrEqual(status.y + status.height);
