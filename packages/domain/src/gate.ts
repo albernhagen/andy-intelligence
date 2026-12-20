@@ -58,6 +58,8 @@ export const PROTECTED_GLOBS = [
   "platform/baseline/*.mjs",
   "platform/baseline/manifest.json",
   "scripts/**",
+  "scripts/review-*",
+  "scripts/agent-review-*",
   // The prompts that judge a PR.
   "platform/procedures/adversarial-review*",
   "platform/procedures/security-review*",
@@ -74,6 +76,10 @@ export const PROTECTED_GLOBS = [
   "**/.npmrc",
   "**/.yarnrc*",
   "**/.pnpmfile.cjs",
+  // Root files that define what the required checks run: scripts, coverage floors, install rules.
+  "package.json",
+  "pnpm-workspace.yaml",
+  "vitest.config.ts",
   // Data rules and the result schema the executor reads.
   "**/firestore.rules",
   "packages/store/src/index.ts",
@@ -119,6 +125,13 @@ export const AUTOPILOT_EXEMPT_GLOBS = [
   "scripts/**/*.test.{mjs,js,ts}",
   "platform/baseline/*.test.mjs",
 ];
+
+/**
+ * The core globs the test-file exemption may lift (ADR-0329). Every other core glob still holds a
+ * test file, so a nested `.github`, CODEOWNERS or agent rule under `scripts/` stays protected, and
+ * so do the tests of the scripts that judge a PR (`review-*`, `agent-review-*`).
+ */
+const EXEMPTABLE_CORE_GLOBS = ["scripts/**", "platform/baseline/*.mjs"];
 
 /**
  * Paths that go to Andy only when the project's Autopilot is off (ADR-0296, ADR-0329): the rest of
@@ -226,12 +239,16 @@ export function protectedFiles(
   autopilot = false,
 ): string[] {
   const compile = (globs: string[]) => globs.flatMap(expandBraces).map(globToRegExp);
-  const core = compile(PROTECTED_GLOBS);
+  const exemptable = compile(EXEMPTABLE_CORE_GLOBS);
+  const held = compile([
+    ...PROTECTED_GLOBS.filter((g) => !EXEMPTABLE_CORE_GLOBS.includes(g)),
+    ...(autopilot ? [] : PROTECTED_UNLESS_AUTOPILOT_GLOBS),
+    ...extraGlobs,
+  ]);
   const exempt = autopilot ? compile(AUTOPILOT_EXEMPT_GLOBS) : [];
-  const rest = compile([...(autopilot ? [] : PROTECTED_UNLESS_AUTOPILOT_GLOBS), ...extraGlobs]);
   const hit = (p: string) =>
-    rest.some((re) => re.test(p)) ||
-    (core.some((re) => re.test(p)) && !exempt.some((re) => re.test(p)));
+    held.some((re) => re.test(p)) ||
+    (exemptable.some((re) => re.test(p)) && !exempt.some((re) => re.test(p)));
   const paths = files.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
   return [...new Set(paths.filter(hit))];
 }

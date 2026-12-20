@@ -121,6 +121,14 @@ describe("protected paths", () => {
     "AGENTS.md",
     ".npmrc",
     "apps/web/.pnpmfile.cjs",
+    "package.json",
+    "pnpm-workspace.yaml",
+    "vitest.config.ts",
+    // ADR-0329: the test exemption lifts only the scripts and baseline-engine globs.
+    "scripts/review-gate.test.mjs",
+    "scripts/agent-review-finish.test.mjs",
+    "scripts/x/.github/y.test.js",
+    "scripts/x/AGENTS.md",
   ])("GivenACorePath_%s_WhenOnAutopilot_ThenItIsStillProtected", (path) => {
     expect(protectedFiles([file(path)], [], true)).toEqual([path]);
   });
@@ -143,7 +151,8 @@ describe("protected paths", () => {
     "apps/api/src/github/connection.ts",
     "apps/api/src/mcp/tools-autopilot.ts",
     "context-budget.json",
-    "package.json",
+    "apps/web/package.json",
+    "apps/web/vitest.config.ts",
     "pnpm-lock.yaml",
     "lefthook.yml",
     "eslint.config.js",
@@ -169,8 +178,8 @@ describe("protected paths", () => {
   });
 
   it("GivenAScriptRenamedToATestName_WhenOnAutopilot_ThenTheOldNameStillCounts", () => {
-    const moved = file("scripts/review-gate.test.mjs", "scripts/review-gate.mjs");
-    expect(protectedFiles([moved], [], true)).toEqual(["scripts/review-gate.mjs"]);
+    const moved = file("scripts/executor-publish.test.mjs", "scripts/executor-publish.mjs");
+    expect(protectedFiles([moved], [], true)).toEqual(["scripts/executor-publish.mjs"]);
   });
 
   it("GivenThePublishScript_WhenItsToolingGlobsAreCompared_ThenTheGateHasTheSameList", async () => {
