@@ -50,11 +50,6 @@
       "count": 1
     }
   },
-  "apps/api/src/config-proposals.ts": {
-    "@typescript-eslint/require-await": {
-      "count": 1
-    }
-  },
   "apps/api/src/dashboard-mcp.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -531,14 +526,6 @@
     }
   },
   "apps/web/src/components/NewDialog.tsx": {
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/NewPlanSteps.tsx": {
     "complexity": {
       "count": 1
     }
@@ -1409,7 +1396,7 @@
   },
   "packages/domain/src/epic-breakdown.ts": {
     "complexity": {
-      "count": 2
+      "count": 1
     },
     "max-params": {
       "count": 2

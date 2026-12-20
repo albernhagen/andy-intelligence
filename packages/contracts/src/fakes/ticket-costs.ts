@@ -16,6 +16,18 @@ export class InMemoryTicketCostStore implements TicketCostStore {
     return structuredClone(found.slice(0, limit));
   }
 
+  async listUpdatedSince(
+    projectId: string,
+    since: string,
+    limit: number,
+  ): Promise<{ costs: StoredTicketCost[]; complete: boolean }> {
+    const matched = [...this.costs.values()].filter((c) => c.updatedAt >= since).slice(0, limit);
+    return {
+      costs: structuredClone(matched.filter((c) => c.projectId === projectId)),
+      complete: matched.length < limit,
+    };
+  }
+
   async getBuild(projectId: string): Promise<TicketCostBuild | null> {
     return structuredClone(this.builds.get(projectId) ?? null);
   }

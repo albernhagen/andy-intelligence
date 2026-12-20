@@ -9,9 +9,9 @@ import { stubResizeObserver } from "@/test/resize-observer";
 
 /**
  * AI-632: the New ticket wizard from any screen, over the real API in-process: Describe (same
- * call as MCP create_ticket), Refine (the refine chat on the Ideas ticket), Start. AI-682: the
- * same dialog's epic (into its breakdown; New milestone went with AI-959). AI-916: one
- * description first, sorted into the kind (MCP sort_new_work), with a switch to override.
+ * call as MCP create_ticket), Refine (the refine chat on the Ideas ticket), Start. AI-916: one
+ * description first, drafted by Claude (MCP sort_new_work). Tickets only since AI-1005: epics come
+ * from Plan this change.
  */
 
 const REPO = "albernhagen/andy-intelligence";
@@ -153,7 +153,7 @@ describe("New ticket wizard", () => {
     });
     await describeTicket(harness, "Keep my words");
 
-    expect(screen.getByLabelText("Why this kind").textContent).toMatch(/couldn't sort it/);
+    expect(screen.getByLabelText("About this draft").textContent).toMatch(/couldn't draft it/);
   });
 
   it("GivenTheSortIsRefused_WhenAndyContinues_ThenStep1StaysWithTheError", async () => {
@@ -169,11 +169,13 @@ describe("New ticket wizard", () => {
     expect(screen.queryByRole("form", { name: "New ticket" })).toBeNull();
   });
 
-  it("GivenChatIsOff_WhenAndyContinues_ThenItStartsAsATicketAndSaysWhy", async () => {
+  it("GivenChatIsOff_WhenAndyContinues_ThenItStartsFromHisTextAndSaysWhy", async () => {
     const { harness } = await board();
     await describeTicket(harness, "Fix the export button");
 
-    expect(screen.getByLabelText("Why this kind").textContent).toMatch(/^Started as a ticket: /);
+    expect(screen.getByLabelText("About this draft").textContent).toMatch(
+      /^Started from your text: /,
+    );
     expect(screen.getByRole("heading", { name: "New ticket" })).toBeTruthy();
   });
 
@@ -198,145 +200,41 @@ describe("New ticket wizard", () => {
   });
 });
 
-const AT = "2026-12-08T00:00:00.000Z";
-
-describe("New epic", () => {
-  it("GivenAnApprovedMilestone_WhenAndyCreatesAnEpic_ThenItIsInThatMilestoneWithItsBreakdownInPlace", async () => {
-    const { harness } = await board();
-    await harness.milestones.create({
-      id: "m1",
-      projectId: "ai",
-      name: "M1: First flow",
-      outcome: "It works",
-      order: 0,
-      status: "approved",
-      createdAt: AT,
-      updatedAt: AT,
-    });
-
-    await harness.user.keyboard("e");
-    const form = await screen.findByRole("form", { name: "New epic" });
-    await waitFor(() =>
-      expect(within(form).getByLabelText<HTMLSelectElement>("Milestone").value).toBe("m1"),
-    );
-    await harness.user.type(within(form).getByLabelText("Title"), "Plan from the web");
-    await harness.user.type(
-      within(form).getByLabelText("Outcome (optional)"),
-      "Andy plans in the web UI",
-    );
-    await harness.user.click(within(form).getByRole("button", { name: "Next: breakdown" }));
-
-    expect(await screen.findByRole("heading", { name: "New epic · AI-2" })).toBeTruthy();
-    expect(await created(harness)).toMatchObject({
-      type: "epic",
-      milestoneId: "m1",
-      outcome: "Andy plans in the web UI",
-    });
-  });
-
-  it("GivenTheKindSwitch_ThenItOffersTicketAndEpicOnly", async () => {
-    // AI-959: New milestone was removed with the milestone interview.
+describe("New makes tickets only (AI-1005)", () => {
+  it("GivenTheDescribeStep_ThenItOffersNoKindSwitchAndEDoesNothing", async () => {
     const { harness } = await board();
     await describeTicket(harness, "Plan from the web");
-    expect(screen.getByRole("button", { name: "Epic" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Milestone" })).toBeNull();
-    await harness.user.keyboard("m");
-    expect(screen.queryByRole("form", { name: "New milestone" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Epic" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Kind" })).toBeNull();
+
+    await harness.user.keyboard("{Escape}");
+    await harness.user.keyboard("e");
+
+    expect(screen.queryByRole("form", { name: "New epic" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "New epic" })).toBeNull();
   });
 
-  it("GivenClaudeSortsAnEpic_WhenAndyContinues_ThenTheEpicFormIsPrefilledWithWhy", async () => {
+  it("GivenClaudeDraftsATicket_WhenAndyContinues_ThenTheTicketFormIsPrefilled", async () => {
     const model = new InMemoryChatModel({
       chunks: [],
       usage,
-      toolInput: {
-        kind: "epic",
-        title: "Plan from the web",
-        body: "",
-        outcome: "Andy plans in the web UI.",
-        reason: "Several screens toward one outcome.",
-      },
+      toolInput: { title: "Export runs as CSV", body: "Add a CSV export to the runs list." },
     });
     const { harness } = await board({ chatModel: model });
     await harness.user.keyboard("c");
     const describe = await screen.findByRole("form", { name: "Describe the work" });
     await harness.user.type(
       within(describe).getByLabelText("What do you want done?"),
-      "Let me plan milestones and epics from the web",
+      "let me export runs as csv",
     );
     await harness.user.click(within(describe).getByRole("button", { name: "Continue" }));
 
-    const form = await screen.findByRole("form", { name: "New epic" }, PAGE_LOAD);
-    expect(within(form).getByLabelText<HTMLInputElement>("Title").value).toBe("Plan from the web");
-    expect(within(form).getByLabelText<HTMLInputElement>("Outcome (optional)").value).toBe(
-      "Andy plans in the web UI.",
-    );
-    expect(screen.getByLabelText("Why this kind").textContent).toBe(
-      "Claude sorted this as an epic: Several screens toward one outcome.",
+    const form = await screen.findByRole("form", { name: "New ticket" }, PAGE_LOAD);
+    expect(within(form).getByLabelText<HTMLInputElement>("Title").value).toBe("Export runs as CSV");
+    expect(screen.getByLabelText("About this draft").textContent).toBe(
+      "Claude drafted this ticket from your description.",
     );
     expect(await harness.tracker.listTickets("ai")).toHaveLength(1);
-  });
-});
-
-describe("New epic: partial failures", () => {
-  const approvedM1 = (harness: ReturnType<typeof renderApp>) =>
-    harness.milestones.create({
-      id: "m1",
-      projectId: "ai",
-      name: "M1: First flow",
-      outcome: "It works",
-      order: 0,
-      status: "approved",
-      createdAt: AT,
-      updatedAt: AT,
-    });
-
-  it("GivenTheAttachIsRefused_WhenAndyCreatesAnEpic_ThenItExistsWithNoMilestoneAndTheTitleClears", async () => {
-    const { harness } = await board({
-      beforeFetch: async (request) => {
-        if (request.method === "PUT" && request.url.endsWith("/milestone"))
-          throw new Error("offline");
-      },
-    });
-    await approvedM1(harness);
-    await harness.user.keyboard("e");
-    const form = await screen.findByRole("form", { name: "New epic" });
-    await waitFor(() =>
-      expect(within(form).getByLabelText<HTMLSelectElement>("Milestone").value).toBe("m1"),
-    );
-    await harness.user.type(within(form).getByLabelText("Title"), "Plan from the web");
-
-    await harness.user.click(within(form).getByRole("button", { name: "Next: breakdown" }));
-
-    expect(await within(form).findByText(/AI-2 was created with no milestone/)).toBeTruthy();
-    expect(within(form).getByLabelText<HTMLInputElement>("Title").value).toBe("");
-    expect(await created(harness)).toMatchObject({ type: "epic", milestoneId: null });
-  });
-
-  it("GivenNoMilestone_WhenAndyCreatesAnEpic_ThenItIsCreatedWithNoneAndItsBreakdownSaysToPickOne", async () => {
-    const { harness } = await board();
-    await approvedM1(harness);
-    await harness.user.keyboard("e");
-    const form = await screen.findByRole("form", { name: "New epic" });
-    await harness.user.type(within(form).getByLabelText("Title"), "Plan from the web");
-    await harness.user.selectOptions(within(form).getByLabelText("Milestone"), "");
-
-    await harness.user.click(within(form).getByRole("button", { name: "Next: breakdown" }));
-
-    expect(await screen.findByText(/Pick a milestone for this epic first/)).toBeTruthy();
-    expect(await created(harness)).toMatchObject({ type: "epic", milestoneId: null });
-  });
-
-  it("GivenTheTicketStepsAreOpen_WhenAndyPressesE_ThenTheDialogKeepsItsStep", async () => {
-    const { harness } = await board();
-    const form = await describeTicket(harness, "Keep going");
-    await harness.user.click(within(form).getByRole("button", { name: "Next: refine" }));
-    const skip = await screen.findByRole("button", { name: "Skip to start" });
-    skip.focus();
-
-    await harness.user.keyboard("e");
-
-    expect(screen.queryByRole("form", { name: "New epic" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "New ticket · AI-2" })).toBeTruthy();
   });
 });
 

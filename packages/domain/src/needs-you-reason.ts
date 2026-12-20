@@ -11,7 +11,8 @@ import {
   type SystemNeedsYouReason,
   type WorkTracker,
 } from "@andy/contracts";
-import { type AdviceTicket, type HeldAsk, heldAction, withHeld } from "./needs-you-held";
+import { type AdviceTicket, heldAction, refusedPath, rejStep, withHeld } from "./needs-you-held";
+import type { HeldAsk } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
 import { FIX_CAP_SPENT_STEP, FRESH_BUILD_ACTION, spentFixCap } from "./fresh-build-marks";
 import { CAUSE_ADVICE } from "./needs-you-advice";
@@ -100,7 +101,7 @@ const FAILURE_ADVICE: Record<
   FailureCause,
   {
     headline: (step: string) => string;
-    nextStep: (step: string) => string;
+    nextStep: (step: string, failure?: { evidence: string } | null) => string;
     /** Words when only the agent's report or its checks point to it, not the executor. */
     hint?: { headline: (step: string) => string; nextStep: (step: string) => string };
   } | null
@@ -158,7 +159,7 @@ const FAILURE_ADVICE: Record<
   },
   result_rejected: {
     headline: (step) => `The ${step} task's result was rejected`,
-    nextStep: (step) => `Check the task log, then start the ${step} task again.`,
+    nextStep: rejStep,
   },
   runner_lost: null,
   unknown: null,
@@ -194,7 +195,7 @@ export function needsYouAdvice(ticket: AdviceTicket): NeedsYouAdvice | null {
     reason: r.reason,
     // A platform cause never words a restart (AI-653), whatever its kind was stored as.
     nextStep: words
-      ? words.nextStep(r.step)
+      ? words.nextStep(r.step, failure)
       : platform
         ? NEXT_STEP.platform_failed(r.step)
         : NEXT_STEP[r.kind](r.step),
@@ -496,13 +497,13 @@ export function needsYouAction(
       if (advice.runId) return { kind: "platform_fix", label: PLATFORM_FIX_LABEL };
       return log ? { kind: "link", label: "Open the task log", url: log } : null;
     }
+    // AI-1003: a protected-path refusal repeats on a restart: the task page leads.
+    const again = RUN_RESTART[advice.kind] !== "repeats" && !refusedPath(advice);
     // AI-769: a removed plan task's ticket is settled by its build.
-    if (RUN_RESTART[advice.kind] !== "repeats" && advice.step === "plan") {
+    if (again && advice.step === "plan")
       return { kind: "start", step: "build", label: "Start build task" };
-    }
-    if (RUN_RESTART[advice.kind] !== "repeats" && isStartable(advice.step)) {
+    if (again && isStartable(advice.step))
       return { kind: "start", step: advice.step, label: `Start ${advice.step} task again` };
-    }
     // A task that can't be restarted leads with its page.
     return task ?? (log ? { kind: "link", label: "Open the task log", url: log } : null);
   }

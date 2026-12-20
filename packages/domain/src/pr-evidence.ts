@@ -234,10 +234,8 @@ export class MergeEvidenceReader {
       attempt("head checks", pr.url, () => this.host.listHeadChecks(pr.repo, found.headSha)),
       source
         ? attempt("review findings", pr.url, () =>
-            source.recent(ticket.projectId, {
-              maxPulls: FINDING_PULLS,
-              maxFindings: FINDING_LIMIT,
-            }),
+            // AI-957: this PR's verdicts only, not the project's last 100.
+            source.forPull(ticket.projectId, pr.repo, pr.number),
           )
         : Promise.resolve(null),
     ]);

@@ -17,12 +17,7 @@ export type ShortcutCommand =
   | { kind: "go"; target: GoTarget }
   | { kind: "move"; delta: 1 | -1 }
   | { kind: "help" }
-  | { kind: "new"; what: NewStart };
-
-/** What the shell's New dialog creates (AI-632 ticket; AI-682 epic; milestone until AI-959). */
-export type NewKind = "ticket" | "epic";
-/** Where New opens: `any` asks for a description and Claude sorts it (AI-916); a kind skips that. */
-export type NewStart = "any" | NewKind;
+  | { kind: "new" };
 
 export interface Shortcut {
   keys: string;
@@ -42,8 +37,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "a", does: "Focus the answer field of the picked ticket" },
   { keys: "1–9", does: "Focus the answer with that key (Enter chooses it)" },
   { keys: "x", does: "Select the focused idea on the board, to move several to Up next" },
-  { keys: "c", does: "New: describe it, Claude sorts it", command: { kind: "new", what: "any" } },
-  { keys: "e", does: "New epic", command: { kind: "new", what: "epic" } },
+  { keys: "c", does: "New ticket: describe it, Claude drafts it", command: { kind: "new" } },
   { keys: "g i", does: "Go to the inbox", command: { kind: "go", target: "inbox" } },
   { keys: "g b", does: "Go to the board", command: { kind: "go", target: "board" } },
   { keys: "g r", does: "Go to the Plan view", command: { kind: "go", target: "plan" } },
@@ -62,7 +56,6 @@ export const SEQUENCE_MS = 1500;
 
 export type GoTarget = "inbox" | "board" | "plan";
 const GO_KEYS: Record<string, GoTarget> = { i: "inbox", b: "board", r: "plan" };
-const NEW_KEYS: Record<string, NewStart> = { c: "any", e: "epic" };
 
 /** Typing in a field (or an editable element) never triggers a shortcut. */
 export function isTyping(target: EventTarget | null): boolean {
@@ -141,8 +134,8 @@ function focusInItem(selector: string, index = 0): boolean {
 export interface ShortcutActions {
   go: (target: GoTarget) => void;
   toggleHelp: () => void;
-  /** Opens New on a description Claude sorts (`c`, AI-916), or an epic (`e`). */
-  create?: (what: NewStart) => void;
+  /** Opens New on a description Claude drafts into a ticket (`c`, AI-916). */
+  create?: () => void;
   /** True while the `?` list is open: only `?` (and its own Esc) work then. */
   helpOpen?: () => boolean;
 }
@@ -170,7 +163,6 @@ export function shortcutHandler(actions: ShortcutActions, now: () => number = Da
       actions.go(goTo);
       return;
     }
-    const newKind = NEW_KEYS[e.key];
     let handled = false;
     if (e.key === "g") {
       gAt = now();
@@ -182,8 +174,8 @@ export function shortcutHandler(actions: ShortcutActions, now: () => number = Da
       handled = moveFocus(e.key === "j" ? 1 : -1);
     } else if (e.key === "Enter") {
       handled = openItem();
-    } else if (newKind && actions.create) {
-      actions.create(newKind);
+    } else if (e.key === "c" && actions.create) {
+      actions.create();
       handled = true;
     } else if (e.key === "a") {
       handled = focusInItem("[data-nav-answer]");

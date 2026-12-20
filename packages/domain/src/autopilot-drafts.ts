@@ -227,7 +227,10 @@ export class AutopilotDrafts {
     try {
       requireCan(AUTOPILOT_ACTOR, "decide_breakdown", projectId);
       // The draft's stored choice sends the tickets on (AI-639); split epics never reach here.
-      await this.service.decide(projectId, epic.id, { decision: "approved" }, AUTOPILOT_ACTOR);
+      // Inline (AI-894): this check already runs in a queued call, and its Undo needs the tickets.
+      await this.service.decide(projectId, epic.id, { decision: "approved" }, AUTOPILOT_ACTOR, {
+        inline: true,
+      });
     } catch (err) {
       // Approved part way (some tickets exist): the action stays, so Undo can take them back,
       // and the draft waits in Needs-you to resume. Otherwise the slot is given back.

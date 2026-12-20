@@ -40,6 +40,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   environments: "Environments",
   deployKind: "Deploy kind",
   checkCommands: "Agent checks",
+  e2eCommand: "E2E command",
   spendCaps: "Spend caps",
 };
 

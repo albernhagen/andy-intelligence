@@ -41,6 +41,10 @@ export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: 
 export const autopilotRetryUrl = (publicUrl: string, projectId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/autopilot-retry`;
 
+/** An approved epic breakdown's tickets, created in the background (apps/api `BREAKDOWN_APPROVE_PATH`, AI-894). */
+export const breakdownApproveUrl = (publicUrl: string, projectId: string, epicId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/approve-finish`;
+
 /** The one Cloud Tasks call this adapter makes; a test seam. */
 export interface TaskCreator {
   createTask(request: {
@@ -116,6 +120,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return gitHubLimitUrl(base);
       case "open_pr_pass":
         return openPrPassUrl(base);
+      case "breakdown_approve":
+        return breakdownApproveUrl(base, check.projectId, check.epicId);
     }
   }
 

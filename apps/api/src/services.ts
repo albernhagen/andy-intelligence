@@ -263,7 +263,7 @@ export const METERED_READS = {
     "getLookupCursor",
     "listRouted",
   ],
-  reviewFindings: ["recent"],
+  reviewFindings: ["recent", "forPull"],
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
@@ -276,7 +276,7 @@ export const METERED_READS = {
   spendLedger: ["get", "totals", "totalsByProvider"],
   spendCapsStore: ["getGlobal"],
   modelCatalogStore: ["get"],
-  ticketCosts: ["list", "getBuild"],
+  ticketCosts: ["list", "listUpdatedSince", "getBuild"],
   dashboardDays: ["list"],
   stageMoves: ["get"],
   ticketSnapshots: ["get"],
@@ -941,6 +941,8 @@ export function createServices(raw: AppDeps): Services {
             await autopilotDrafts?.schedule(epic.projectId, epic.id);
             if (email) await email.breakdownNeedsYou(epic, waiting);
           },
+          // AI-894 (ADR-0300): Andy's approval queues its tickets' creation; no queue: inline.
+          deps.watchdog?.queue ?? null,
         )
       : null;
   // AI-527: drafting an epic's tickets directly on Claude when chat is on, else an agent task.
@@ -1461,6 +1463,7 @@ export function createServices(raw: AppDeps): Services {
       now,
     ),
     mergeHolds,
+    mergeQueues,
     criticalBlockers,
     // AI-295: one reader each for the Dashboards routes and MCP `dashboard`.
     dashboard: new DashboardReader(

@@ -63,6 +63,8 @@ export interface EpicBreakdownDecided {
   tickets: Ticket[];
   /** The split epics created (or found on the milestone), in kept order. */
   epics: Ticket[];
+  /** AI-894: the approval was queued; its tickets are created in the background. */
+  queued?: true;
 }
 
 const sameTitle = (a: string, b: string) =>
@@ -272,6 +274,7 @@ export async function undoApproval(
     decidedAt: null,
     ticketIds: [],
     approvalLeaseUntil: null,
+    approvalQueuedAt: null,
     splitKept: null,
     splitEpicIds: [],
     questionIds: await reaskWithdrawn(deps, epic, stored, actor),

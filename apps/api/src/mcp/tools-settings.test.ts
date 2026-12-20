@@ -138,6 +138,8 @@ describe("get_project_settings", () => {
       deployKind: "cloud-run",
       checkCommands: [],
       checksRun: [...DEFAULT_CHECK_COMMANDS],
+      e2eCommand: "",
+      e2eWarning: "e2e command missing",
       logoUpdatedAt: null,
       lastDispatch: { decision: "paused", at: "2026-11-09T12:00:00.000Z" },
     });
@@ -759,5 +761,30 @@ describe("set_setting: one tool for every setting (AI-780)", () => {
     await ctx.call("set_setting", { project: "OPS", setting: "runsAtOnce", value: 4 });
     expect((await ctx.tracker.getProject("ops"))?.runsAtOnce).toBe(4);
     expect((await ctx.tracker.getProject("ai"))?.runsAtOnce).toBe(2);
+  });
+});
+
+describe("set_setting e2eCommand (AI-856)", () => {
+  it("GivenAnE2eCommand_WhenSet_ThenSavedWithAnAuditEntryAndTheWarningClears", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "e2eCommand",
+      value: "pnpm run test:e2e",
+    });
+    expect(res.isError).toBe(false);
+    expect((await ctx.tracker.getProject("ai"))?.e2eCommand).toBe("pnpm run test:e2e");
+    expect(await ctx.configChanges.listForProject("ai")).toContainEqual(
+      expect.objectContaining({ diff: { e2eCommand: { from: "", to: "pnpm run test:e2e" } } }),
+    );
+    expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
+      e2eWarning: null,
+    });
+    const bad = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "e2eCommand",
+      value: "x; id",
+    });
+    expect(bad.isError).toBe(true);
   });
 });

@@ -22,7 +22,10 @@ import type { RouteModule } from "./services";
  * Until findings are stored (PR B of ADR-0097: a callback from the review workflow), the source
  * has none, so a sweep proposes nothing.
  */
-export const noReviewFindings: ReviewFindingSource = { recent: async () => [] };
+export const noReviewFindings: ReviewFindingSource = {
+  recent: () => Promise.resolve([]),
+  forPull: () => Promise.resolve([]),
+};
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
 const json = <S extends z.ZodType>(schema: S, description: string) => ({

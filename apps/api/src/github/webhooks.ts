@@ -19,6 +19,7 @@ import {
   PrSummaryCards,
   PullRequestGate,
   PullRequestSweep,
+  PrTouchesCheck,
   PullRequestTickets,
   ReleaseNoteRecorder,
   projectForRepo,
@@ -234,6 +235,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     deps.onDefaultBranchMoved ?? null,
   );
   const queue = deps.mergeQueue ?? null;
+  const touchesCheck = new PrTouchesCheck(deps.codeHost, deps.tracker, deps.runs);
   const notes = deps.releaseNotes
     ? new ReleaseNoteRecorder(deps.codeHost, deps.tracker, deps.releaseNotes, now, deps.runs)
     : null;
@@ -292,6 +294,20 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
       const error = err instanceof Error ? err : new Error(String(err));
       log("ERROR", "webhook gate failed", { deliveryId: record.deliveryId, error: error.message });
       return false;
+    }
+  }
+
+  /** AI-854: a warning on the ticket, never a hold. Logged, never retried: the next push checks again. */
+  async function checkTouches(record: CodeHostEvent, project: Project) {
+    if (record.kind !== "pull_request") return;
+    const fields = { deliveryId: record.deliveryId, pr: record.pullRequest.number };
+    try {
+      const outcome = await touchesCheck.check(record, project);
+      if (outcome.result !== "ignored")
+        log("INFO", "webhook touches check", { ...fields, ...outcome });
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      log("ERROR", "webhook touches check failed", { ...fields, error: error.message });
     }
   }
 
@@ -616,6 +632,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
               deps.deployFixes?.workflowRunCompleted(project, record.repo, run),
             );
           }
+          if (!low) await step("touches check", () => checkTouches(record, project));
           await recordNote(record, project);
           // AI-786: a push to a PR checks its stale update-from-main flag, waited on ≤ 3 s.
           if (record.kind === "pull_request" && record.action === "synchronize") {
