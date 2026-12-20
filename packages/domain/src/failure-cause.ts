@@ -107,6 +107,13 @@ const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[]
     pattern: /git push failed[^\n]*(![ ]*[['"[]rejected[\]'"]|non-fast-forward|fetch first)/i,
     trusted: true,
   },
+  // AI-1003: a protected path (the kept paths in CODEOWNERS, `.github/`, `infra/`, ...) is the
+  // ticket's to fix, not the platform's: no agent build may change it, so a fix ticket can't help.
+  {
+    cause: "result_rejected",
+    pattern: /: protected \(/i,
+    trusted: true,
+  },
   {
     cause: "executor_limit",
     pattern:
