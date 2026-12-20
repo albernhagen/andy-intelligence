@@ -122,6 +122,7 @@ describe("protected paths", () => {
     ".npmrc",
     "apps/web/.pnpmfile.cjs",
     "package.json",
+    "apps/web/package.json",
     "pnpm-workspace.yaml",
     "vitest.config.ts",
     // ADR-0329: the test exemption lifts only the scripts and baseline-engine globs.
@@ -151,7 +152,6 @@ describe("protected paths", () => {
     "apps/api/src/github/connection.ts",
     "apps/api/src/mcp/tools-autopilot.ts",
     "context-budget.json",
-    "apps/web/package.json",
     "apps/web/vitest.config.ts",
     "pnpm-lock.yaml",
     "lefthook.yml",

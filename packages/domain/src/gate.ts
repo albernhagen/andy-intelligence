@@ -76,9 +76,10 @@ export const PROTECTED_GLOBS = [
   "**/.npmrc",
   "**/.yarnrc*",
   "**/.pnpmfile.cjs",
-  // Root files that define what the required checks run: scripts, coverage floors, install rules.
-  "package.json",
-  "pnpm-workspace.yaml",
+  // Files that define what the required checks and installs run: every package's scripts and
+  // pnpm settings, the workspace's install rules, the root test config with the coverage floors.
+  "**/package.json",
+  "**/pnpm-workspace.yaml",
   "vitest.config.ts",
   // Data rules and the result schema the executor reads.
   "**/firestore.rules",
