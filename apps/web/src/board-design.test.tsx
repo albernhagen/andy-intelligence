@@ -222,7 +222,8 @@ describe("board header", () => {
     const row = within(toolbar()!);
     expect(row.getByRole("searchbox", { name: "Filter tickets" })).toBeTruthy();
     expect(row.getByRole("switch", { name: "Group by epic" })).toBeTruthy();
-    expect(row.getByRole("button", { name: "Shape an idea" })).toBeTruthy();
+    // AI-779: Shape an idea is gone; Plan this change on Product is the way in.
+    expect(row.queryByRole("button", { name: "Shape an idea" })).toBeNull();
     expect(within(heading.parentElement!).queryByRole("searchbox")).toBeNull();
   });
 
@@ -243,6 +244,6 @@ describe("board header", () => {
 
     await harness.user.click(options);
     expect(within(toolbar()!).getByRole("searchbox", { name: "Filter tickets" })).toBeTruthy();
-    expect(within(toolbar()!).getByRole("button", { name: "Shape an idea" })).toBeTruthy();
+    expect(within(toolbar()!).getByRole("switch", { name: "Group by epic" })).toBeTruthy();
   });
 });

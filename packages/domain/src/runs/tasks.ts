@@ -2,7 +2,6 @@
 import {
   WEEKLY_REVIEW_STEPS,
   type WeeklyReviewType,
-  IdeateTaskRequest,
   notFound,
   type EventActor,
   type QuotaLevel,
@@ -37,8 +36,8 @@ import { RunQueuedStarts } from "./queued";
  */
 export abstract class RunAgentTasks extends RunQueuedStarts {
   /**
-   * A project-level agent task the owner asks for (AI-134): `plan-project`, or `ideate` with the
-   * idea. No ticket; the cloud executor runs it read-only on the project's repo. One of each
+   * A project-level agent task the owner asks for (AI-134): `plan-project`, `draft-brief` or
+   * `first-fill`. No ticket; the cloud executor runs it read-only on the project's repo. One of each
    * step per project in flight; it counts against the project's dial and the global cap, and the
    * oldest wins a race, as for `start`. Never retried: a failure ends it (see the run's error).
    */
@@ -46,7 +45,6 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
     projectId: string,
     step: string,
     input: {
-      idea?: string | null;
       notes?: string;
       feedback?: string | null;
       /** AI-741: the empty sections a first-fill task drafts. */
@@ -68,7 +66,6 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     checkProjectTaskStartable(project, step);
-    const idea = step === "ideate" ? IdeateTaskRequest.parse({ idea: input.idea }).idea : null;
     // AI-412, ADR-0167: the notes, feedback (a redraft) and the hosts Andy links. AI-419: in
     // his notes, his answers and feedback, and discovery on the default branch; never the agent's.
     const draft =
@@ -105,7 +102,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       ]);
     }
     const limits = PROJECT_TASK_LIMITS[step];
-    // Shaping a project or an idea reads the whole brief and weighs it: the strong tier.
+    // Shaping a project reads the whole brief and weighs it: the strong tier.
     const run = await this.runs.create({
       projectId,
       ticketId: null,
@@ -113,12 +110,11 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       route: TIER_ROUTES.strong,
       tier: "strong",
       deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
-      prompt: projectTaskPrompt(step, project, repo, idea, {
+      prompt: projectTaskPrompt(step, project, repo, {
         draft,
         fill: input.sections ?? [],
       }),
       maxTurns: limits.maxTurns,
-      idea,
       fetchHosts: draft?.fetchHosts ?? [],
     });
     const after = await this.inFlightEverywhere();

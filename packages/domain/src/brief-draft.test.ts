@@ -11,7 +11,6 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BRIEF_PATH, BriefService, DISCOVERY_PATH, RESEARCH_PATH } from "./brief";
-import { IdeateService } from "./ideate";
 import { ProjectPlanService } from "./project-plan";
 import { ProjectTaskResults } from "./project-tasks";
 import { RunService } from "./runs";
@@ -165,11 +164,7 @@ describe("draft-brief agent task", () => {
       host,
       null,
       null,
-      new ProjectTaskResults(
-        new ProjectPlanService(tracker, tickets, () => NOW),
-        new IdeateService(tracker, tickets, host, () => NOW),
-        brief,
-      ),
+      new ProjectTaskResults(new ProjectPlanService(tracker, tickets, () => NOW), brief),
     );
   });
 

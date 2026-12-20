@@ -1,4 +1,4 @@
-# Threat model: Claude chat steps (plan, ideate, milestone interview, refine, epic draft)
+# Threat model: Claude chat steps (plan, milestone interview, refine, epic draft)
 
 The chat steps after the brief chat. The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
 
@@ -11,13 +11,9 @@ The chat steps after the brief chat. The gateway, the key, outbound requests, sp
 - **Stored:** the conversation on the project, capped (20 messages from Andy, 100,000 characters, $5), removed when the plan is approved or rejected. Replies and plan text are shown as plain text.
 - **Late writes:** as the brief chat's `rev`; also nothing is written once the plan is being approved or approved.
 
-## Ideate chat (AI-433)
+## Ideate chat (AI-433): removed
 
-As the plan chat, except:
-
-- **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/ideate/chat`, `POST …/ideate/chat/record`; MCP `ideate_chat`, `ideate_chat_reset`, `ideate_chat_record`. Owner only (`start_run`).
-- **Output tool:** `propose_epic`: its input is checked (ideate schema) and stored as a draft that creates nothing.
-- **Record:** the draft is recorded as a submitted ideate result is (ADR-0050), one at a time; then conversation and draft are deleted.
+Removed with Shape an idea (AI-779, ADR-0336): no routes, MCP tools or stored conversations remain.
 
 ## Milestone interview (AI-434)
 

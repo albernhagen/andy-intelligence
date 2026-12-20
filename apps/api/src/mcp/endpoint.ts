@@ -84,7 +84,6 @@ function withToolNames(server: McpServer): McpServer {
 const CHAT_TURN_TOOLS: readonly unknown[] = [
   "brief_chat",
   "plan_chat",
-  "ideate_chat",
   "milestone_interview",
   "refine_chat",
   // AI-742: Ask for changes.

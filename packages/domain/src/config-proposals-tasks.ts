@@ -8,6 +8,7 @@ import {
   type TaskImpact,
 } from "@andy/contracts";
 import { CHAT_STEPS } from "./chat-route";
+import { RETIRED_STEPS } from "./step-groups";
 import { taskImpact } from "./config-proposals-impact";
 
 /**
@@ -56,11 +57,14 @@ export interface TaskProposal {
   reason: string;
 }
 
-const CHAT: ReadonlySet<RunStep> = new Set<RunStep>(CHAT_STEPS);
+const NOT_COUNTED: ReadonlySet<RunStep> = new Set<RunStep>([...CHAT_STEPS, ...RETIRED_STEPS]);
 
-/** Chat turns (`CHAT_STEPS`) are direct model calls, not agent tasks (ADR-0171): never counted. */
+/**
+ * Chat turns (`CHAT_STEPS`) are direct model calls, not agent tasks (ADR-0171), and retired steps
+ * (`RETIRED_STEPS`, e.g. Shape an idea, AI-779) start nothing new: neither is counted.
+ */
 export function isAgentTask(run: Run): boolean {
-  return !CHAT.has(run.step);
+  return !NOT_COUNTED.has(run.step);
 }
 
 /** `<step>-<cause>`: the group a task falls in, and the proposal's `kind`. */

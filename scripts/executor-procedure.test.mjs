@@ -28,7 +28,6 @@ describe("executor-procedure", () => {
 
   it.each([
     "plan-project",
-    "ideate",
     "plan-epic",
     "verify",
     "draft-brief",

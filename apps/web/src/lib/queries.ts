@@ -1009,22 +1009,6 @@ export function useRun(projectId: string, runId: string) {
 }
 
 /**
- * Starts an ideate agent task on an idea (AI-299, the route AI-134 added): owner-only, refused
- * at the agent-task caps or while one is in flight, as MCP is. The result lands in Ideas.
- */
-export function useStartIdeate(projectId: string) {
-  const api = useApi();
-  return useWrite(async (idea: string) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/ideate/agent-task", {
-        params: { path: { projectId } },
-        body: { idea },
-      }),
-    ),
-  );
-}
-
-/**
  * The queued line when a start found no free agent task slot (AI-899, ADR-0298: the API answers
  * 202 and dispatch starts it first when a slot frees); null when it started.
  */

@@ -28,7 +28,6 @@ import {
 import { BoardCard, BoardCardPreview } from "@/components/board/BoardCard";
 import { DragPreview } from "@/components/DragPreview";
 import { useBoardDispatchStatus } from "@/components/DispatchControls";
-import { IdeateForm } from "@/components/IdeateForm";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
 import { EpicControls } from "@/components/board/EpicControls";
@@ -128,7 +127,6 @@ export function BoardPage() {
   const navigate = useNavigate({ from: "/p/$projectId" });
   const [grouped, setGrouped] = useState(loadGroupByEpic);
   const [chosenEpic, setChosenEpic] = useState<string | null>(null);
-  const [ideating, setIdeating] = useState(false);
   const isPhone = useIsPhone();
   const dispatchStatus = useBoardDispatchStatus(projectId);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -225,17 +223,6 @@ export function BoardPage() {
         checked={showArchived}
         onCheckedChange={setShowArchived}
       />
-      {/* AI-299: an idea into an epic in Ideas, as MCP `ideate`; outline, not the primary. */}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-11 sm:h-8"
-        aria-expanded={ideating}
-        onClick={() => setIdeating((open) => !open)}
-      >
-        Shape an idea
-      </Button>
     </div>
   );
 
@@ -269,7 +256,6 @@ export function BoardPage() {
         }
       />
 
-      {ideating && <IdeateForm projectId={projectId} onClose={() => setIdeating(false)} />}
       {board.isPending && <BoardSkeleton />}
       {showsError(board) && (
         <QueryError error={board.error} what="the board" onRetry={() => void board.refetch()} />
