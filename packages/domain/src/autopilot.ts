@@ -56,7 +56,7 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   restarted_once:
     "Autopilot already started this task again once in the last 24 hours after a change, and it failed again, so it waits for you: read the task log for why.",
   sent_back_once:
-    "Its build found nothing to change again after refine re-read it, so it waits for you: close it or say what should change.",
+    "Its build was already sent back to refine once and failed the same way again, so it waits for you: read the task log, then narrow it, close it or say what should change.",
   hand_step:
     "It is a step only you can do by hand (a grant, an apply, a secret); it closes once done, or move it to Done yourself.",
   required_question:
@@ -90,6 +90,10 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "You answered some of its questions and the draft hasn't been redrafted with them yet: send them, or answer the rest.",
   acted_already:
     "Autopilot or Do all already acted on it since it was flagged: its task or move is under way.",
+  waits_for_quota:
+    "Its task stopped at the usage limit; Autopilot starts it again once, when the quota reading shows the limit reset, unless you do first.",
+  timed_out:
+    "Its build timed out on both attempts, so it is likely too big. Auto-refine is off: refine it to narrow or split it, or turn auto-refine on.",
   paused:
     "The project is paused, so nothing starts or moves there until you resume it (Settings → Automation).",
   recomputed_once:
@@ -182,6 +186,7 @@ export const askedField = (asked: EventActor | null) => (asked ? { askedBy: aske
 const REMEMBERED: ReadonlySet<AutopilotActionKind> = new Set([
   "refine_again",
   "send_back_no_change",
+  "send_back_timeout",
 ]);
 
 /**

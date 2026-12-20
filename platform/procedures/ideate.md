@@ -22,7 +22,7 @@ Compare the idea with the brief's **Goals and non-goals** and **Architectural ex
 The question follows the house format (the same as `refine.md`), for Andy away from the desk:
 
 - `question`: one plain sentence ending in `?`, naming the goal or non-goal: "This idea adds team accounts, but the brief's non-goals rule out multi-user: update the brief or change the idea?"
-- `context`: two to four sentences: the idea in plain words, the brief line it contradicts (quoted), why it matters now.
+- `context`: two to four sentences, big picture first: the idea in plain words and what it changes for the product, the brief line it contradicts (quoted), why it matters now.
 - `options`: usually "Update the brief" (the epic goes ahead and the build updates `brief.md` in the same PR, ADR-0053), "Change the idea" (say how) and "Drop it"; each with what choosing it does or costs.
 - `recommendation`: an option's exact label and why, in one line.
 
@@ -30,7 +30,7 @@ The question follows the house format (the same as `refine.md`), for Andy away f
 
 - `title`: a short outcome title, 3 to 7 words and at most 60 characters: verb first, sentence case, what someone can do when it ships ("Group the board by epic", not "Board epic grouping improvements and polish"), in the brief's own term for each thing; no ticket key, milestone number, "Epic:" prefix or trailing period.
 - `outcome`: one sentence, at most 300 characters, in Andy's words: what is true when the epic is done. No implementation detail. The roadmap shows it as the epic's summary (ADR-0108).
-- `body`: markdown: the problem and who has it, the proposal in a few sentences, which brief goal it serves, what is out of scope, and a link to the spec path.
+- `body`: markdown: first one or two plain sentences on the big picture (what part of the product, what a user would notice, what it changes in the architecture), then the problem and who has it, the proposal in a few sentences, which brief goal it serves, what is out of scope, and a link to the spec path.
 - `acceptanceCriteria`: testable, covering failure cases, in EARS form ("WHEN … the system shall …", "IF … THEN the system shall …").
 - `slices`: candidate tickets, each a title and one line, in build order; refinement cuts the real ones.
 

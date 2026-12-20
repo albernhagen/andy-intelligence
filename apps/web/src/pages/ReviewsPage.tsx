@@ -13,6 +13,7 @@ import type {
 } from "@andy/contracts";
 import { systemFindingAnchor } from "@andy/contracts";
 import { staleSystemFindingClaim } from "@andy/domain";
+import { StaleSections } from "@/components/StaleSections";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { RunReviewNow } from "@/components/inbox/ReviewAlerts";
 import { PageHeader } from "@/components/PageHeader";
@@ -76,9 +77,7 @@ export function ReviewsPage() {
   const { projectId }: { projectId?: string } = useParams({ strict: false });
   return (
     <section>
-      <PageHeader title="Insights">
-        <ViewTabs under="insights" />
-      </PageHeader>
+      <PageHeader title="Insights" tabs={<ViewTabs under="insights" />} />
       {projectId ? <ProjectReviews projectId={projectId} /> : <AllReviews />}
     </section>
   );
@@ -123,6 +122,7 @@ function ProjectReviewCards({ projectId }: { projectId: string }) {
         a ticket, or dismiss it with a reason.
       </p>
       <WeeklySummary projectId={projectId} summaries={summaries} />
+      <StaleSections projectId={projectId} />
       {types.map((t) => (
         <TypeCard key={t.type} projectId={projectId} state={t} />
       ))}

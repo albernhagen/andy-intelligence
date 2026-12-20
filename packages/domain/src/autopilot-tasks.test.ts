@@ -1,24 +1,25 @@
 import {
   InMemoryAutopilotLog,
   InMemoryWorkTracker,
+  type QuotaStatus,
   type Run,
   type RunNeedsYouReason,
   type Ticket,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_ASK_TEXT, AUTOPILOT_LIMITS, Autopilot } from "./autopilot";
+import { AutopilotTasks, REASONLESS_CLEARED, isReasonless } from "./autopilot-tasks";
 import {
-  AutopilotTasks,
   NO_CHANGE_SENT_BACK,
-  REASONLESS_CLEARED,
+  TIMEOUT_SENT_BACK,
   failedTaskChoice,
-  isReasonless,
   type TaskContext,
-} from "./autopilot-tasks";
+} from "./autopilot-task-choice";
 import { MOVE_REASON, moveChoice } from "./autopilot-moves";
 import { systemReasonOf } from "./needs-you-reason";
 import { LEGACY_PLAN_TEXT } from "./legacy-plan-flags";
 import { NO_PULL_REQUEST_ERROR } from "./runs";
+import { MAX_RUN_ATTEMPTS } from "./watchdog";
 import { TicketService } from "./tickets";
 
 const FAILED_AT = "2026-12-10T10:00:00.000Z";
@@ -135,6 +136,61 @@ describe("failedTaskChoice", () => {
     expect(
       failedTaskChoice(flagged(), { catchUpDone: null }, { ...ctx, autoRefine: false }),
     ).toBeNull();
+  });
+});
+
+describe("failedTaskChoice on quota and timeout (AI-869)", () => {
+  const quotaFlag = flagged({
+    needsYouReason: reason({
+      failure: { cause: "quota", evidence: "usage limit reached", platform: false },
+    }),
+  });
+  const timedOut = { noChange: null, timedOutTwice: true };
+
+  it("GivenAQuotaFailureAndTheQuotaReset_WhenChosen_ThenItRestartsWithoutAChange", () => {
+    const choice = failedTaskChoice(quotaFlag, null, {
+      ...ctx,
+      change: null,
+      quotaReset: (at) => at.toISOString() === FAILED_AT,
+    });
+    expect(choice).toEqual({
+      act: true,
+      kind: "restart_task",
+      reason:
+        "Started the build task again: it stopped at the usage limit, and the quota reading shows the limit reset.",
+    });
+  });
+
+  it("GivenAQuotaFailureAndNoReset_WhenAChangeComes_ThenItKeepsWaiting", () => {
+    expect(failedTaskChoice(quotaFlag, null, { ...ctx, quotaReset: () => false })).toBeNull();
+    expect(failedTaskChoice(quotaFlag, null, ctx)).toBeNull();
+  });
+
+  it("GivenAQuotaRestartToday_WhenTheQuotaResetsAgain_ThenItAsksWithRestartedOnce", () => {
+    const c = { ...ctx, quotaReset: () => true, restartedToday: new Set(["t1"]) };
+    expect(failedTaskChoice(quotaFlag, null, c)).toEqual({ act: false, why: "restarted_once" });
+  });
+
+  it("GivenABuildThatTimedOutTwice_WhenChosen_ThenItGoesBackToRefineOnce", () => {
+    const flag = flagged({
+      needsYouReason: reason({
+        failure: { cause: "timeout", evidence: "passed its deadline", platform: false },
+      }),
+    });
+    expect(failedTaskChoice(flag, timedOut, { ...ctx, change: null })).toMatchObject({
+      act: true,
+      kind: "send_back_timeout",
+    });
+    expect(failedTaskChoice(flag, timedOut, { ...ctx, timeoutSentBack: new Set(["t1"]) })).toEqual({
+      act: false,
+      why: "sent_back_once",
+    });
+    expect(failedTaskChoice(flag, timedOut, { ...ctx, enabled: false })).toEqual({
+      act: false,
+      why: "off",
+    });
+    expect(failedTaskChoice(flag, timedOut, { ...ctx, autoRefine: false })).toBeNull();
+    expect(TIMEOUT_SENT_BACK.length).toBeLessThanOrEqual(300);
   });
 });
 
@@ -406,6 +462,135 @@ describe("AutopilotTasks", () => {
 
     it("GivenABuildThatPushedABranch_WhenATaskEnds_ThenItIsLeftForAndy", async () => {
       failedRun = { ...failedRun, branch: "ai-1/x" };
+      expect(await tasks.pass("ai", null)).toEqual([]);
+    });
+  });
+
+  describe("a task that stopped at the usage limit (AI-869)", () => {
+    const status = (over: Partial<QuotaStatus["windows"][number]>): QuotaStatus => ({
+      provider: "claude-sub",
+      warnPct: 70,
+      pausePct: 80,
+      level: over.level ?? "ok",
+      windows: [
+        {
+          window: "5h",
+          freshness: "fresh",
+          level: "ok",
+          usedPct: 10,
+          resetsAt: null,
+          takenAt: null,
+          source: "x",
+          ...over,
+        },
+      ],
+    });
+    const quotaFailure = (over: Partial<RunNeedsYouReason> = {}) =>
+      reason({
+        failure: { cause: "quota", evidence: "usage limit reached", platform: false },
+        ...over,
+      });
+    let quota: QuotaStatus;
+    let queued: unknown[];
+
+    beforeEach(async () => {
+      await flag(quotaFailure());
+      queued = [];
+      tasks.watchQuota(async () => quota, {
+        scheduleCheck: async (c) => {
+          queued.push(c);
+          return "scheduled";
+        },
+      });
+    });
+
+    it("GivenTheLimitStillHeld_WhenPassed_ThenItWaitsAndQueuesAPassAfterTheReset", async () => {
+      quota = status({ level: "pause", usedPct: 100, resetsAt: "2026-12-10T14:00:00.000Z" });
+      expect(await tasks.pass("ai", "deploy")).toEqual([]);
+      expect(runs.start).not.toHaveBeenCalled();
+      expect(queued).toEqual([
+        { kind: "autopilot_retry", projectId: "ai", at: "2026-12-10T14:01:00.000Z" },
+      ]);
+    });
+
+    it("GivenTheResetPassed_WhenPassed_ThenItStartsOnceAndNotAgainThatDay", async () => {
+      quota = status({
+        freshness: "stale",
+        level: "unknown",
+        resetsAt: "2026-12-10T11:00:00.000Z",
+      });
+      const [action] = await tasks.pass("ai", null);
+      expect(action).toMatchObject({ kind: "restart_task", runId: "run2" });
+      expect(runs.start).toHaveBeenCalledWith("ai", ticket.id, "build");
+      // It fails on the limit again: flagged with the cause, and left to Andy that day.
+      clock += 60_000;
+      await flag(quotaFailure({ runId: "run3", at: now().toISOString() }));
+      clock += 60 * 60_000;
+      quota = status({ takenAt: now().toISOString() });
+      expect(await tasks.pass("ai", null)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+      expect(await current()).toMatchObject({
+        needsAttention: true,
+        needsYouReason: { failure: { cause: "quota" } },
+      });
+    });
+  });
+
+  describe("a build that timed out on both attempts (AI-869)", () => {
+    const timeoutFailure = (over: Partial<RunNeedsYouReason> = {}) =>
+      reason({
+        failure: { cause: "timeout", evidence: "passed its deadline", platform: false },
+        ...over,
+      });
+
+    beforeEach(async () => {
+      failedRun = {
+        id: "run1",
+        step: "build",
+        attempt: MAX_RUN_ATTEMPTS,
+        failure: { cause: "timeout", evidence: "passed its deadline", platform: false },
+        branch: "ai-1/x",
+      };
+      await flag(timeoutFailure());
+    });
+
+    it("GivenAutoRefineOn_WhenATaskEnds_ThenItGoesBackToUpNextOnceWithUndo", async () => {
+      const [action] = await tasks.pass("ai", null);
+      expect(action?.kind).toBe("send_back_timeout");
+      expect(await current()).toMatchObject({
+        stage: "backlog",
+        needsAttention: false,
+        sentBackReason: TIMEOUT_SENT_BACK,
+      });
+      expect(runs.start).not.toHaveBeenCalled();
+      await autopilot.undo("ai", action!.id, OWNER);
+      expect(await current()).toMatchObject({
+        stage: "in_progress",
+        needsAttention: true,
+        upNextRank: null,
+      });
+    });
+
+    it("GivenItWasSentBackOnce_WhenItTimesOutTwiceAgain_ThenItStaysFlaggedWithTheCause", async () => {
+      await tasks.pass("ai", null);
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        { stage: { to: "in_progress", forced: true, reason: null } },
+        OWNER,
+      );
+      clock += 60_000;
+      await flag(timeoutFailure({ runId: "run3", at: now().toISOString() }));
+      expect(await tasks.pass("ai", "deploy")).toEqual([]);
+      expect(await current()).toMatchObject({
+        stage: "in_progress",
+        needsAttention: true,
+        needsYouReason: { failure: { cause: "timeout" } },
+      });
+    });
+
+    it("GivenItsFirstAttempt_WhenATaskEnds_ThenItIsNotSentBack", async () => {
+      failedRun = { ...failedRun, attempt: 1 };
       expect(await tasks.pass("ai", null)).toEqual([]);
     });
   });

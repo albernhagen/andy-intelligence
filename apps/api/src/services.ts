@@ -142,6 +142,7 @@ import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/regist
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
+import { SectionChatService } from "./section-chat-service";
 import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
@@ -557,6 +558,8 @@ export function createServices(raw: AppDeps): Services {
         milestones: deps.milestones ?? null,
         queue: deps.watchdog?.queue ?? null,
         now,
+        // AI-778: findings that name a drifted section propose its fix as a pending change.
+        sections: { propose: (p, id, md) => sectionEdits.propose(p, id, md) },
         // AI-590: product reads the merged brief (the brief service is built below), the
         // milestones and the week's release notes.
         kinds: {
@@ -927,6 +930,8 @@ export function createServices(raw: AppDeps): Services {
     sectionEdits,
     { view: (project) => firstFill?.view(project) ?? Promise.resolve(null) },
   );
+  // AI-742: Ask for changes, the one chat box; proposals become section edits (source chat).
+  const sectionChat = new SectionChatService(deps.tracker, sections, sectionEdits, chat, now);
   // AI-741 (ADR-0297): the first fill drafts every empty section; needs GitHub.
   const firstFill: FirstFillService | null = connection
     ? new FirstFillService({
@@ -1238,6 +1243,9 @@ export function createServices(raw: AppDeps): Services {
   autopilotTasks = autopilot
     ? new AutopilotTasks(deps.tracker, autopilotLog, runs, service, catchUps, now)
     : null;
+  // AI-869 (ADR-0326): a task stopped by the usage limit restarts once the quota reading shows
+  // the limit reset; a pass is queued just after the next reset.
+  autopilotTasks?.watchQuota(() => quota.status(), deps.watchdog?.queue ?? null);
   // AI-924 (ADR-0312): Autopilot starts again a task that couldn't be dispatched once an hour
   // passed, and refines a not-ready Up next ticket once for what the Ready checklist misses.
   const autopilotRoutine = autopilot
@@ -1385,6 +1393,7 @@ export function createServices(raw: AppDeps): Services {
     architecture,
     sections,
     sectionEdits,
+    sectionChat,
     firstFill,
     ideate,
     plans,

@@ -26,7 +26,7 @@ import { EPIC_TITLE_RULE } from "./epic-title";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import { mergeSettled } from "./settled-answers";
-import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
  * The milestone interview's rules (AI-434, ADR-0181): the fixed prompt, the conversation as the
@@ -71,6 +71,7 @@ export const MILESTONE_INTERVIEW_SYSTEM = [
   "- overview: the milestone at a glance, which Andy reads before any epic. what: what is true for the user or the system when the milestone is done. why: why it matters now (who gains, what it unblocks, the risk it retires). how: the approach, how the epics split the work and their order. Each two or three plain sentences, no lists. Always fill it, from the first round.",
   "- summary: markdown, at most 150 words, the detail under overview: the shape of the breakdown and what is still open.",
   `- ${PLAIN_WRITING_RULE}`,
+  `- ${BIG_PICTURE_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

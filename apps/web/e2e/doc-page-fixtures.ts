@@ -78,6 +78,7 @@ const PRODUCT: SectionView[] = [
     markdown: "Terms live one per file, grouped by area: planning, stages, merging.",
   }),
   missing("product.questions", "Open questions", "docs/product/questions.md"),
+  missing("product.future", "Future ideas", "docs/product/future-ideas.md"),
 ];
 
 const ARCHITECTURE: SectionView[] = [

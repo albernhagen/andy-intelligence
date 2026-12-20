@@ -50,6 +50,12 @@ describe("parseBrief", () => {
     expect(exact).toBe(true);
   });
 
+  it("GivenFutureIdeas_WhenRenderedAndParsed_ThenTheyComeBackAndItIsExact", () => {
+    const later = { ...full, futureIdeas: ["Share runs", "# Strava import"] };
+    expect(parseBrief(rendered(later))).toEqual({ answers: later, exact: true });
+    expect(parseBrief(rendered(full)).answers.futureIdeas).toBeUndefined();
+  });
+
   it("GivenAnAnswerWithALeadingHash_WhenParsed_ThenItComesBackAsTyped", () => {
     const hashed = { ...full, vision: "# not a heading", goals: ["#1 goal"] };
     const { answers, exact } = parseBrief(rendered(hashed));

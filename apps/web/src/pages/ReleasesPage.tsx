@@ -29,11 +29,7 @@ export function ReleasesPage() {
   // One rollback write for the page: the one-a-minute cap is per project, not per column.
   const rollback = useRollback(String(projectId));
 
-  const header = (
-    <PageHeader title="Insights">
-      <ViewTabs under="insights" />
-    </PageHeader>
-  );
+  const header = <PageHeader title="Insights" tabs={<ViewTabs under="insights" />} />;
 
   if (projects.isPending) return <Loading />;
   if (projects.data === undefined || showsError(projects))

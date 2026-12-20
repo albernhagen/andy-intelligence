@@ -951,15 +951,6 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
     },
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 13
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
     "complexity": {
       "count": 2
     },
@@ -968,25 +959,6 @@
     },
     "max-lines-per-function": {
       "count": 3
-    }
-  },
-  "apps/web/src/pages/BriefPage.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/web/src/pages/BriefPage.tsx": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 4
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
     }
   },
   "apps/web/src/pages/DashboardsPage.tsx": {
@@ -1347,7 +1319,7 @@
   },
   "packages/domain/src/autopilot-tasks.ts": {
     "complexity": {
-      "count": 3
+      "count": 2
     },
     "max-params": {
       "count": 1
@@ -1377,11 +1349,6 @@
     }
   },
   "packages/domain/src/breakdown-question-links.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/brief-build.ts": {
     "complexity": {
       "count": 1
     }
@@ -1463,7 +1430,7 @@
       "count": 3
     },
     "complexity": {
-      "count": 2
+      "count": 1
     },
     "max-lines-per-function": {
       "count": 1
@@ -2388,11 +2355,6 @@
     }
   },
   "packages/store/src/run-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/runner-store.ts": {
     "import-x/no-cycle": {
       "count": 1
     }

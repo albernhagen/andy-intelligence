@@ -30,7 +30,8 @@ export type DraftField =
   | "constraints"
   | "qualityBar"
   | "design"
-  | "openQuestions";
+  | "openQuestions"
+  | "futureIdeas";
 
 export interface DraftQuestion {
   field: DraftField;
@@ -105,6 +106,13 @@ export const BRIEF_PAGES: readonly BriefPage[] = [
         optional: true,
         list: true,
       },
+      {
+        field: "futureIdeas",
+        label: "Future ideas",
+        placeholder: "Optional: for after version one, not planned yet; one per line",
+        optional: true,
+        list: true,
+      },
     ],
   },
 ];
@@ -124,6 +132,7 @@ export const EMPTY_DRAFT: BriefDraft = {
   qualityBar: "",
   design: "",
   openQuestions: "",
+  futureIdeas: "",
 };
 
 const lines = (text: string) =>
@@ -154,6 +163,7 @@ export function sectionWordsOf(draft: BriefDraft): Record<DraftField, SectionWor
     goals: lines(draft.goals),
     nonGoals: lines(draft.nonGoals),
     openQuestions: lines(draft.openQuestions),
+    futureIdeas: lines(draft.futureIdeas),
     design: draft.design.trim() ? draft.design : undefined,
   } as BriefAnswers;
   const out = {} as Record<DraftField, SectionWords>;
@@ -206,6 +216,7 @@ export function toAnswers(projectName: string, draft: BriefDraft): BriefAnswers 
     qualityBar: draft.qualityBar,
     ...(draft.design.trim() ? { design: draft.design } : {}),
     openQuestions: lines(draft.openQuestions),
+    ...(lines(draft.futureIdeas).length > 0 ? { futureIdeas: lines(draft.futureIdeas) } : {}),
   });
   return parsed.success ? parsed.data : null;
 }
@@ -292,7 +303,7 @@ export function saveOpenedBrief(projectId: string, pr: OpenedBrief): void {
 export function fromAgentDraft(form: BriefDraft, answers: BriefDraftAnswers): BriefDraft {
   const out = { ...form };
   for (const field of Object.keys(EMPTY_DRAFT) as DraftField[]) {
-    const value = answers[field];
+    const value = answers[field] ?? "";
     const text = Array.isArray(value) ? value.join("\n") : value;
     if (text.trim() !== "") out[field] = text;
   }

@@ -20,6 +20,7 @@ import {
   DependencyAlerts,
   SystemReviewAlert,
   CriticalBlocker,
+  SectionProposalRow,
 } from "@andy/contracts";
 import {
   matchesTicketFilter,
@@ -32,6 +33,7 @@ import {
   type DependencyAlertsReader,
   type SystemReviewAlertsReader,
   NO_DEPENDENCY_ALERTS,
+  sectionProposalRow,
 } from "@andy/domain";
 import type { WorkTracker } from "@andy/contracts";
 import { actorOf, signedIn, type AuthEnv } from "./auth";
@@ -123,6 +125,8 @@ const NeedsYou = z.object({
   systemReviewAlerts: z.array(SystemReviewAlert).default([]),
   /** AI-901: halting blockers with no row of their own, pinned first ("Blocking all work"). */
   criticalBlockers: z.array(CriticalBlocker).default([]),
+  /** AI-778: one row per project with weekly-review section proposals waiting. */
+  sectionProposals: z.array(SectionProposalRow).default([]),
 });
 const BoolQuery = z
   .enum(["true", "false"])
@@ -543,17 +547,31 @@ export function registerTicketRoutes(
   app.openapi(routes.needsYou, async (c) => {
     const actor = actorOf(c.get("identity"));
     const load = async () => {
-      const [inbox, waitingMerges, dependencyAlerts, systemReviewAlerts] = await Promise.all([
-        service.needsYou(),
-        waiting ? waiting.read() : { merges: [], truncated: false },
-        alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
-        reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
-      ]);
+      const [inbox, waitingMerges, dependencyAlerts, systemReviewAlerts, projectList] =
+        await Promise.all([
+          service.needsYou(),
+          waiting ? waiting.read() : { merges: [], truncated: false },
+          alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
+          reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
+          tracker.listProjects(),
+        ]);
+      // AI-778: projects the viewer can read; the row holds section ids only, never proposal text.
+      const readable = await Promise.all(projectList.map((p) => blockersCanRead(actor, p.id)));
+      const sectionProposals = projectList
+        .filter((_, i) => readable[i])
+        .flatMap((p) => sectionProposalRow(p) ?? []);
       // AI-901: after the merges, so a held repo whose fix PR waits is that PR's row.
       const criticalBlockers = blockers
         ? await blockers.read((p) => blockersCanRead(actor, p), waitingMerges.merges)
         : [];
-      return { ...inbox, waitingMerges, dependencyAlerts, systemReviewAlerts, criticalBlockers };
+      return {
+        ...inbox,
+        waitingMerges,
+        dependencyAlerts,
+        systemReviewAlerts,
+        criticalBlockers,
+        sectionProposals,
+      };
     };
     // AI-707: the inbox polls this every 5 s. Kept per caller for one value of the all-projects
     // counter, so an unchanged poll reads that counter only. A minute at most: merge queues,

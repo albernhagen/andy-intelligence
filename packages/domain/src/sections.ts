@@ -66,6 +66,12 @@ export const SECTIONS: Readonly<Record<SectionId, SectionSpec>> = {
     title: "Open questions",
     defaultPath: "docs/product/open-questions.md",
   },
+  // AI-937: ideas for after version one; the brief keeps a short copy, marked out of scope.
+  "product.future": {
+    page: "product",
+    title: "Future ideas",
+    defaultPath: "docs/product/future-ideas.md",
+  },
   "architecture.overview": {
     page: "architecture",
     title: "Overview",
@@ -106,6 +112,26 @@ export const SECTIONS: Readonly<Record<SectionId, SectionSpec>> = {
 /** The sections of one page, in order. */
 export function sectionsOf(page: SectionPage): SectionId[] {
   return SectionId.options.filter((id) => SECTIONS[id].page === page);
+}
+
+/** AI-778: a section not confirmed for this many days is listed on the State page. */
+export const SECTION_STALE_DAYS = 30;
+
+/**
+ * Sections that are written but not confirmed in the last SECTION_STALE_DAYS (never confirmed
+ * counts), oldest first: the State page's "not confirmed" list. Missing and folder sections are
+ * left out: they have no text to confirm.
+ */
+export function staleSections(
+  views: readonly Pick<SectionView, "id" | "state" | "kind" | "lastConfirmed">[],
+  now: Date,
+): { id: SectionId; confirmedAt: string | null }[] {
+  const cutoff = now.getTime() - SECTION_STALE_DAYS * 86_400_000;
+  return views
+    .filter((v) => v.state === "present" && v.kind !== "folder")
+    .map((v) => ({ id: v.id, confirmedAt: v.lastConfirmed?.at ?? null }))
+    .filter((v) => v.confirmedAt === null || Date.parse(v.confirmedAt) < cutoff)
+    .sort((a, b) => (a.confirmedAt ?? "").localeCompare(b.confirmedAt ?? ""));
 }
 
 /** How a project's sections map to paths: the default layout overlaid with `docs/sections.json`. */
@@ -406,12 +432,18 @@ export interface FirstFillSection {
   path: string;
 }
 
+/** Sections only Andy writes (AI-937): his future ideas are never drafted from the repo. */
+const OWNER_ONLY: ReadonlySet<SectionId> = new Set(["product.future"]);
+
 /**
  * True for a file or heading section under `docs/` with no text: missing, or blank. A section
- * with any text, a folder, or one mapped outside a markdown file is never empty here.
+ * with any text, a folder, one mapped outside a markdown file or one only Andy writes is never
+ * empty here.
  */
-export function isEmptySection(sec: Pick<SectionView, "kind" | "state" | "markdown" | "path">) {
-  if (sec.kind === "folder") return false;
+export function isEmptySection(
+  sec: Pick<SectionView, "id" | "kind" | "state" | "markdown" | "path">,
+) {
+  if (sec.kind === "folder" || OWNER_ONLY.has(sec.id)) return false;
   if (!DocsFilePath.safeParse(pathParts(sec.path).file).success) return false;
   return sec.state === "missing" || (sec.markdown ?? "").trim() === "";
 }

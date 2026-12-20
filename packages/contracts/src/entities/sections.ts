@@ -18,6 +18,7 @@ export const SectionId = z.enum([
   "product.features",
   "product.glossary",
   "product.questions",
+  "product.future",
   "architecture.overview",
   "architecture.components",
   "architecture.data",
@@ -78,6 +79,18 @@ export const PendingSectionChange = z.object({
   at: Timestamp,
 });
 export type PendingSectionChange = z.infer<typeof PendingSectionChange>;
+
+/**
+ * AI-778: one Needs-you row per project holding weekly-review proposals (pending changes with
+ * source `review`), however many sections they cover.
+ */
+export const SectionProposalRow = z.object({
+  projectId: z.string(),
+  projectKey: z.string(),
+  projectName: z.string(),
+  sections: z.array(SectionId),
+});
+export type SectionProposalRow = z.infer<typeof SectionProposalRow>;
 
 /** The project's one open docs PR (AI-740): every pending change is committed on its branch. */
 export const DocsPullRequest = z.object({

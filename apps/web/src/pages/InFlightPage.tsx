@@ -44,9 +44,7 @@ export function InFlightPage() {
   const view = useInFlightView(projectId);
   return (
     <section>
-      <PageHeader title="Board">
-        <ViewTabs under="board" />
-      </PageHeader>
+      <PageHeader title="Board" tabs={<ViewTabs under="board" />} />
       {view.isPending && <Loading />}
       {showsError(view) && (
         <QueryError

@@ -22,7 +22,8 @@ export const AUTOPILOT_LOG_MAX = 100;
  * `retry_start` started a task again that couldn't be dispatched (the GitHub App limit) once the
  * hour passed; `refine_again` refined a not-ready Up next ticket once, aimed at what the Ready
  * checklist misses. AI-865: `recompute_epic_stage` pressed an `epic_sync` flag's button once: the
- * epic's stage recomputed from its tickets, the flag cleared.
+ * epic's stage recomputed from its tickets, the flag cleared. AI-869 (ADR-0326): `send_back_timeout`
+ * sent a build that timed out on both attempts back to refine to narrow or split it.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -36,6 +37,7 @@ export const AutopilotActionKind = z.enum([
   "retry_start",
   "refine_again",
   "recompute_epic_stage",
+  "send_back_timeout",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -171,6 +173,10 @@ export const AutopilotAskReason = z.enum([
   "paused",
   /** Autopilot recomputed this epic's stage once in the last 24 hours (AI-865). */
   "recomputed_once",
+  /** A task that failed on the usage limit waits until the quota reading shows it reset (AI-869). */
+  "waits_for_quota",
+  /** A build that timed out on both attempts where auto-refine is off: refine it by hand (AI-869). */
+  "timed_out",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

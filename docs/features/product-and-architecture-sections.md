@@ -4,7 +4,7 @@ Each project's Product and Architecture pages are made of fixed sections read fr
 
 | Page         | Sections                                                                                             |
 | ------------ | ---------------------------------------------------------------------------------------------------- |
-| Product      | Overview and vision, Users, Goals and non-goals, Features, Glossary, Open questions                  |
+| Product      | Overview and vision, Users, Goals and non-goals, Features, Glossary, Open questions, Future ideas    |
 | Architecture | Overview, Components, Data, Outside services, Decisions, Constraints and quality bar, Open questions |
 
 **Where each lives:** by default one file per section in `docs/product/` and `docs/architecture/` (decisions: the `docs/architecture/adr/` folder, listed). A repo can move any section with `docs/sections.json`: `{ "sections": { "product.users": "docs/product/brief.md#users-and-business" } }`. A path is a markdown file under `docs/`, one heading in one (`#` and the heading's GitHub anchor, ASCII; a repeated heading takes `-1`, `-2`) or a folder under `docs/` (trailing `/`). Nothing outside `docs/` can be mapped. An invalid map is ignored and its problem shown. This repo's map points at the brief, `ARCHITECTURE.md` headings, `docs/features/`, the glossary and the ADRs.
@@ -20,6 +20,13 @@ Each project's Product and Architecture pages are made of fixed sections read fr
 - **Merge:** when the PR merges, its pending changes clear and their sections read "confirmed … by you" (Andy). Closed unmerged, the changes stay pending for the next send.
 - **Limits:** owner only; 20,000 characters per section, 100,000 for all pending changes, 5 docs PRs an hour.
 - **How to use:** `PUT /api/projects/<project>/section-changes/<section>` (`{ "markdown": … }`), `DELETE` the same to discard, `GET /api/projects/<project>/section-changes`, `POST .../section-changes/send`; MCP `edit_section`, `discard_section_change`, `list_section_changes`, `send_section_changes`.
+
+## Weekly review fixes (AI-778)
+
+- **Proposal:** the weekly architecture and product reviews may set `section` and `proposedEdit` (the section's whole corrected markdown, at most 20,000 characters) on a stale-docs or scope-drift finding. The control plane stores it as a pending change marked `review`, on a section of the review's own page. One per section, worst finding first. It never replaces a change Andy or a chat saved, and waits (is skipped) while a docs PR is open. A refused or failed proposal is logged and never fails the review.
+- **Inbox:** one row per project ("N proposed doc fixes", under Answer and approve; MCP `list_needs_me` `sectionProposals`), however many sections. It links to the page, where Andy reads, edits, discards or sends the fixes as one PR. Nothing reaches the repo until he sends it.
+- **State page:** "Not confirmed in 30 days" lists written sections whose last confirmation is older than 30 days, or that were never confirmed.
+- Review text is untrusted data: capped by the contract, shown as plain text, and the row shows section titles only.
 
 ## First fill (AI-741, ADR-0297)
 

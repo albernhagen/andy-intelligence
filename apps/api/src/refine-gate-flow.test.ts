@@ -190,6 +190,7 @@ describe("refine gate flow", () => {
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
       criticalBlockers: [],
+      sectionProposals: [],
     });
   });
 

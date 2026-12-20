@@ -365,4 +365,28 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     expect(host.merges).toEqual([]);
     expect((await queue.state(REPO.fullName)).entries).toEqual([]);
   });
+  it("GivenACleanPrNoEventWoke_WhenTheHourlyPassRechecksIt_ThenItMergesThroughTheWebhooksGate", async () => {
+    // AI-981: the webhook's gate judges the queue's entries; the pass's own gate only offers.
+    gate();
+    const passTick = vi.fn<(projectId: string) => Promise<unknown>>(async () => true);
+    const pass = new PullRequestGate(
+      host,
+      tracker,
+      runs,
+      tickets,
+      now,
+      null,
+      queue,
+      passTick,
+      false,
+    );
+    const a = await agentPr(await readyTicket("A"));
+    expect(await pass.recheck(REPO.fullName, a.pr.number, await project())).toMatchObject({
+      result: "merged",
+      pr: a.pr.number,
+    });
+    expect(host.merges).toEqual([
+      { fullName: REPO.fullName, number: a.pr.number, sha: a.pr.headSha },
+    ]);
+  });
 });

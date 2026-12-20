@@ -57,6 +57,8 @@ export const BriefDraftAnswers = z.strictObject({
   qualityBar: Answer,
   design: Answer,
   openQuestions: List,
+  /** Ideas for after version one (AI-937); optional so drafts from before it still parse. */
+  futureIdeas: List.optional(),
 });
 export type BriefDraftAnswers = z.infer<typeof BriefDraftAnswers>;
 

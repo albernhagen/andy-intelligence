@@ -37,6 +37,25 @@
             "minLength": 1,
             "maxLength": 2000,
             "description": "The doc or ADR that states the rule, and the file that breaks it."
+          },
+          "section": {
+            "type": ["string", "null"],
+            "enum": [
+              "architecture.overview",
+              "architecture.components",
+              "architecture.data",
+              "architecture.services",
+              "architecture.decisions",
+              "architecture.constraints",
+              "architecture.questions",
+              null
+            ],
+            "description": "Only for a stale-docs or scope-drift finding about one architecture section: its id; else null or leave out."
+          },
+          "proposedEdit": {
+            "type": ["string", "null"],
+            "maxLength": 20000,
+            "description": "With section: the whole corrected markdown (no heading line), at most 20000 characters; else null or leave out. It is stored as a pending change for Andy to read and send, never applied."
           }
         },
         "required": ["title", "severity", "evidence"]

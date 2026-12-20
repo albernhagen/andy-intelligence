@@ -87,6 +87,8 @@ const CHAT_TURN_TOOLS: readonly unknown[] = [
   "ideate_chat",
   "milestone_interview",
   "refine_chat",
+  // AI-742: Ask for changes.
+  "ask_for_changes",
 ];
 
 /** Tools that may run a direct epic draft turn whatever their arguments (AI-527). */

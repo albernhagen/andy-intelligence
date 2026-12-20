@@ -30,6 +30,8 @@ const ctx: WhyContext = {
   lastDay: 0,
   restartedToday: new Set(),
   sentBack: new Set(),
+  timeoutSentBack: new Set(),
+  autoRefine: true,
   retried: new Set(),
   refined: new Set(),
   recomputedToday: new Set(),
@@ -59,6 +61,12 @@ const ticket = (over: Partial<Ticket> = {}) =>
     sentBackReason: null,
     ...over,
   }) as Ticket;
+
+const timedOut = ticket({
+  needsYouReason: failed({
+    failure: { cause: "timeout", evidence: "Timed out after 60 minutes.", platform: false },
+  }),
+});
 
 const card = (t: Ticket, openQuestions = 0) =>
   ({ type: "ticket", ticket: t, openQuestions }) as const;
@@ -141,6 +149,12 @@ describe("whyYouReason", () => {
     ["restarted_once", card(ticket()), { ...ctx, restartedToday: new Set(["t1"]) }],
     ["sent_back_once", card(ticket()), { ...ctx, sentBack: new Set(["t1"]) }],
     ["daily_cap", card(ticket()), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+    // AI-869: a build that timed out twice goes back to refine, never waits for a change.
+    ["next_pass", card(timedOut), ctx],
+    ["sent_back_once", card(timedOut), { ...ctx, timeoutSentBack: new Set(["t1"]) }],
+    ["timed_out", card(timedOut), { ...ctx, autoRefine: false }],
+    ["daily_cap", card(timedOut), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+    ["waits_for_change", card(ticket()), { ...ctx, timeoutSentBack: new Set(["t1"]) }],
     ["undone", card(ticket()), { ...ctx, undone: new Set(["t1"]) }],
     [
       "platform_fault",
@@ -315,6 +329,14 @@ describe("whyContext", () => {
     expect([...c.sentBack]).toEqual(["t3"]);
     expect([...c.undone]).toEqual(["t4"]);
     expect([...c.retried]).toEqual([]);
+  });
+
+  it("GivenATimeoutSendBack_WhenRead_ThenItIsKeptApartFromNoChangeSendBacks", () => {
+    const c = whyContext(true, { actions: [action({ kind: "send_back_timeout" })] }, NOW, false);
+    expect([...c.timeoutSentBack]).toEqual(["t1"]);
+    expect([...c.sentBack]).toEqual([]);
+    expect(c.autoRefine).toBe(false);
+    expect(whyContext(true, null, NOW).autoRefine).toBe(true);
   });
 
   it("GivenRoutineActions_WhenRead_ThenRetriesCountForADayAndRefinesForever", () => {

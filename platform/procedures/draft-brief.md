@@ -14,7 +14,7 @@ Procedure for drafting the brief (AI-412, ADR-0167; the brief: ADR-0053; questio
 
 ## The answers
 
-One per brief question (`onboard.md`). Plain text, one line each (lists: one item per entry, at most 15 of 500 characters, most important first). Keep each section within its word cap (`onboard.md`: Idea 200, Users and business 200, Vision 200, Goals and non-goals 300, Architectural expectations 400 shared by six answers, Open questions 150), counted over all of its answers; a section over its cap cannot be proposed. Detail beyond a cap goes in `research`.
+One per brief question (`onboard.md`). Plain text, one line each (lists: one item per entry, at most 15 of 500 characters, most important first). Keep each section within its word cap (`onboard.md`: Idea 200, Users and business 200, Vision 200, Goals and non-goals 300, Architectural expectations 400 shared by six answers, Open questions 150, Future ideas 70 with its fixed note), counted over all of its answers; a section over its cap cannot be proposed. Detail beyond a cap goes in `research`.
 
 - `idea`, `problem`: what it is; what hurts today.
 - `users`, `business`: who uses it; revenue intent, or "none".
@@ -22,6 +22,7 @@ One per brief question (`onboard.md`). Plain text, one line each (lists: one ite
 - `goals` (priority order), `nonGoals`.
 - `stack`, `cloud`, `environments`, `constraints`, `qualityBar`, `design`.
 - `openQuestions`: what the brief itself should keep open.
+- `futureIdeas` (optional): what Andy wants later, after version one. Never a goal; leave it out when the notes name none.
 
 An answer the notes don't settle is a question (below) and uses your recommendation, or else the empty string (an empty list for lists) for the form to ask. Never guess silently.
 

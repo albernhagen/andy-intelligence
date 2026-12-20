@@ -18,6 +18,8 @@ export const BRIEF_CONTEXT_MAX_CHARS = 24_000;
 export const BRIEF_LIST_ITEMS = 15;
 export const BRIEF_LIST_ITEM_CHARS = 500;
 export const BRIEF_ANSWER_CHARS = 2000;
+/** The Future ideas section's cap (AI-937): what is left of BRIEF_MAX_WORDS at every other cap. */
+export const FUTURE_IDEAS_MAX_WORDS = 70;
 const ListItem = z.string().trim().min(1).max(BRIEF_LIST_ITEM_CHARS);
 const Answer = z.string().trim().min(1).max(BRIEF_ANSWER_CHARS);
 
@@ -41,6 +43,11 @@ export const BriefAnswers = z.object({
    */
   design: Answer.optional(),
   openQuestions: z.array(ListItem).max(BRIEF_LIST_ITEMS),
+  /**
+   * Ideas for after version one (AI-937): written down, out of scope until Andy moves one into
+   * Goals or a ticket. Optional so answer sets from before it still parse.
+   */
+  futureIdeas: z.array(ListItem).max(BRIEF_LIST_ITEMS).optional(),
 });
 export type BriefAnswers = z.infer<typeof BriefAnswers>;
 export type BriefField = keyof BriefAnswers;
@@ -63,6 +70,8 @@ export const BRIEF_SECTIONS = [
     fields: ["stack", "cloud", "environments", "constraints", "qualityBar", "design"],
   },
   { title: "Open questions", maxWords: 150, fields: ["openQuestions"] },
+  // AI-937: written only when it has items, so briefs from before it render unchanged.
+  { title: "Future ideas", maxWords: FUTURE_IDEAS_MAX_WORDS, fields: ["futureIdeas"] },
 ] as const satisfies readonly {
   title: string;
   maxWords: number;
@@ -91,5 +100,6 @@ export const BriefFound = z.object({
   qualityBar: z.string().optional(),
   design: z.string().optional(),
   openQuestions: z.array(z.string()).optional(),
+  futureIdeas: z.array(z.string()).optional(),
 });
 export type BriefFound = z.infer<typeof BriefFound>;
