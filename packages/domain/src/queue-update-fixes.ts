@@ -24,7 +24,8 @@ import { MergeQueue, type QueueJudge } from "./merge-queue";
  *   the fixed PR to the queue again.
  *
  * It wraps the gate's queue judge, so the queue and the gate (kept paths, ADR-0124) are unchanged.
- * A PR that isn't a build agent's open PR, or any failure here, keeps the old Needs-you flag.
+ * A PR that isn't a build agent's open PR, any failure here, or a look that leaves no fix
+ * started, waiting or cap-flagged on the new head keeps the old Needs-you flag.
  */
 export class QueueUpdateFixes {
   /** The head each queued PR was last judged failed on, per `repo#number`; one per entry. */
@@ -32,7 +33,7 @@ export class QueueUpdateFixes {
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject">,
-    private readonly runs: Pick<RunStore, "get" | "update">,
+    private readonly runs: Pick<RunStore, "get" | "update" | "listForTicket">,
     private readonly host: Pick<CodeHost, "getPullRequest">,
     private readonly fixer: Pick<CiFixRuns, "checkCompleted">,
   ) {}
@@ -92,7 +93,8 @@ export class QueueUpdateFixes {
       const project = await this.tracker.getProject(entry.projectId);
       if (project?.repos[0]?.toLowerCase() !== repo.toLowerCase()) return false;
       const pr = await this.host.getPullRequest(repo, entry.number);
-      if (!pr || pr.state !== "open" || !(await this.buildRunOf(entry, pr))) return false;
+      const run = pr?.state === "open" ? await this.buildRunOf(entry, pr) : null;
+      if (!pr || !run) return false;
       log("INFO", "checks failed after a queue update: back to its agent", {
         repo,
         pr: pr.number,
@@ -104,7 +106,16 @@ export class QueueUpdateFixes {
         pullRequestNumbers: [pr.number],
         headBranch: pr.headRef,
       });
-      return true;
+      // The look never throws and may do nothing (a failed read, checks still running, a moved
+      // head): only a fix on this head, started, waiting or flagged at its cap, counts.
+      const acted = await this.fixActed(entry, run, pr.headSha);
+      if (!acted) {
+        log("WARNING", "fix flow didn't act on the failed PR: Andy is flagged", {
+          repo,
+          pr: pr.number,
+        });
+      }
+      return acted;
     } catch (err) {
       log("WARNING", "failed PR not sent back to its agent", {
         repo,
@@ -113,6 +124,16 @@ export class QueueUpdateFixes {
       });
       return false;
     }
+  }
+
+  /** True when the fix flow started, queued or cap-flagged a fix for this head of the PR. */
+  private async fixActed(entry: MergeQueueEntry, run: Run, headSha: string): Promise<boolean> {
+    const fresh = (await this.runs.get(run.id)) ?? run;
+    const state = fresh.prFix;
+    if (state?.wantedHeadSha === headSha || state?.capFlaggedHeadSha === headSha) return true;
+    if (!run.ticketId) return false;
+    const runs = await this.runs.listForTicket(entry.projectId, run.ticketId, "fix");
+    return runs.some((f) => f.fixRun?.buildRunId === run.id && f.fixRun.headSha === headSha);
   }
 
   /** The succeeded build run that opened this open PR, as `CiFixRuns` finds it; null otherwise. */

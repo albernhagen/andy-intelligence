@@ -13,9 +13,11 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PullRequestGate } from "./gate-service";
-import type { CiFixRuns } from "./ci-fix-runs";
+import { CiFixRuns } from "./ci-fix-runs";
 import type { QueueJudge } from "./merge-queue";
 import { MergeQueueWithUpdateFixes, QueueUpdateFixes } from "./queue-update-fixes";
+import { RunService } from "./runs";
+import { WorkflowExecutor } from "./test-executor";
 import { TicketService } from "./tickets";
 
 /**
@@ -37,6 +39,8 @@ const check = (name: string, conclusion: "success" | "failure" = "success"): Hea
   conclusion,
   sourceId: "15368",
 });
+/** The PR's head after the queue merged main into it. */
+const SYNCED = "a".repeat(40);
 const MAIN_KEY = `${REPO.fullName.toLowerCase()}#main`;
 const green = () => REQUIRED.map((n) => check(n));
 const red = () => [check("check", "failure"), ...REQUIRED.slice(1).map((n) => check(n))];
@@ -48,6 +52,8 @@ describe("QueueUpdateFixes (AI-852)", () => {
   let tickets: TicketService;
   let queue: MergeQueueWithUpdateFixes;
   let checkCompleted: ReturnType<typeof vi.fn<CiFixRuns["checkCompleted"]>>;
+  /** The fix flow the queue hands failed PRs to: the real `CiFixRuns` unless a test swaps it. */
+  let fixer: Pick<CiFixRuns, "checkCompleted">;
   let projectId: string;
   let prNumber: number;
   const now = () => new Date("2026-12-20T10:00:00.000Z");
@@ -60,16 +66,30 @@ describe("QueueUpdateFixes (AI-852)", () => {
     host.requiredChecks = REQUIRED.map((name) => ({ name, sourceId: "15368" }));
     host.branches.set(MAIN_KEY, "e".repeat(40));
     tickets = new TicketService(tracker, null, null, now);
-    checkCompleted = vi.fn<CiFixRuns["checkCompleted"]>(async () => {});
+    const realFixer = new CiFixRuns(
+      tracker,
+      runs,
+      new RunService(tracker, runs, new WorkflowExecutor(host), now),
+      host,
+      now,
+    );
+    checkCompleted = vi.fn<CiFixRuns["checkCompleted"]>((p, c) => realFixer.checkCompleted(p, c));
+    fixer = { checkCompleted };
     queue = new MergeQueueWithUpdateFixes(
-      new QueueUpdateFixes(tracker, runs, host, { checkCompleted }),
+      new QueueUpdateFixes(tracker, runs, host, {
+        checkCompleted: (p, c) => fixer.checkCompleted(p, c),
+      }),
       new InMemoryMergeQueueStore(),
       host,
       now,
     );
     prNumber = 40;
     projectId = (await tracker.createProject({ name: "AI", key: "AI", repos: [REPO.fullName] })).id;
-    await tracker.updateProject(projectId, { mergeMode: "all-clean" });
+    await tracker.updateProject(projectId, {
+      mergeMode: "all-clean",
+      buildEnabled: true,
+      runsAtOnce: 4,
+    });
     // Registers the gate's judge on the queue, wrapped.
     theGate = new PullRequestGate(host, tracker, runs, tickets, now, null, queue, async () => true);
   });
@@ -174,16 +194,18 @@ describe("QueueUpdateFixes (AI-852)", () => {
     host.conflictsWithDefault.add(pr.headSha);
     await gate().apply(opened(pr), await project());
 
-    synced(pr.number, "synced-a", red());
+    synced(pr.number, SYNCED, red());
     await queue.advanceFor(REPO.fullName, [pr.number], false);
 
     expect(host.merges).toEqual([]);
     expect((await queue.state(REPO.fullName)).entries).toEqual([]);
     expect(checkCompleted).toHaveBeenCalledWith(expect.objectContaining({ id: projectId }), {
-      headSha: "synced-a",
+      headSha: SYNCED,
       pullRequestNumbers: [pr.number],
       headBranch: pr.headRef,
     });
+    const fixes = await runs.listForTicket(projectId, ticket.id, "fix");
+    expect(fixes.map((f) => f.fixRun?.headSha)).toEqual([SYNCED]);
     expect((await tracker.getTicket(projectId, ticket.id))?.needsAttention).toBe(false);
     const said = await comments(ticket);
     expect(said.some((c) => c.includes("after 1 update from main"))).toBe(true);
@@ -215,16 +237,54 @@ describe("QueueUpdateFixes (AI-852)", () => {
     );
   });
 
-  it("GivenTheFixFlowLookThrows_WhenChecksFailAfterAnUpdate_ThenAndyIsFlaggedAsBefore", async () => {
-    checkCompleted.mockRejectedValue(new Error("boom"));
+  /** Queues an agent PR that conflicts; its synced head lands with these checks and is dropped. */
+  async function failAfterUpdate(checks: HeadCheck[]): Promise<Ticket> {
     const ticket = await readyTicket("A");
     const { pr } = await agentPr(ticket);
     host.conflictsWithDefault.add(pr.headSha);
     await gate().apply(opened(pr), await project());
-
-    synced(pr.number, "synced-a", red());
+    synced(pr.number, SYNCED, checks);
     await queue.advanceFor(REPO.fullName, [pr.number], false);
+    expect((await queue.state(REPO.fullName)).entries).toEqual([]);
+    return ticket;
+  }
 
-    expect((await tracker.getTicket(projectId, ticket.id))?.needsAttention).toBe(true);
+  const flagged = async (ticket: Ticket) =>
+    (await tracker.getTicket(projectId, ticket.id))?.needsAttention;
+  const fixRuns = (ticket: Ticket) => runs.listForTicket(projectId, ticket.id, "fix");
+
+  it("GivenTheFixFlowLookThrows_WhenChecksFailAfterAnUpdate_ThenAndyIsFlaggedAsBefore", async () => {
+    checkCompleted.mockRejectedValue(new Error("boom"));
+    expect(await flagged(await failAfterUpdate(red()))).toBe(true);
+  });
+
+  it("GivenTheFixFlowDoesNothing_WhenChecksFailAfterAnUpdate_ThenAndyIsFlaggedAsBefore", async () => {
+    // The real fix flow without a code host returns without a fix, a wait or a flag.
+    const runService = new RunService(tracker, runs, new WorkflowExecutor(host), now);
+    fixer = new CiFixRuns(tracker, runs, runService, null, now);
+    const ticket = await failAfterUpdate(red());
+
+    expect(await fixRuns(ticket)).toEqual([]);
+    expect(await flagged(ticket)).toBe(true);
+    const said = await comments(ticket);
+    expect(said.some((c) => c.includes("fix task with the failing checks"))).toBe(false);
+  });
+
+  it("GivenOnlyAReviewCheckFailsWithNoFindingsToRead_WhenTheQueueDropsIt_ThenAndyIsFlagged", async () => {
+    const reviewRed = [check("check"), check("adversarial-review", "failure")];
+    const ticket = await failAfterUpdate([...reviewRed, check("security-review")]);
+
+    expect(await fixRuns(ticket)).toEqual([]);
+    expect(await flagged(ticket)).toBe(true);
+  });
+
+  it("GivenBuildsAreOff_WhenChecksFailAfterAnUpdate_ThenTheFixWaitsAndAndyIsNotFlagged", async () => {
+    await tracker.updateProject(projectId, { buildEnabled: false });
+    const ticket = await failAfterUpdate(red());
+
+    const build = (await runs.listForTicket(projectId, ticket.id, "build"))[0];
+    expect(build?.prFix?.wantedHeadSha).toBe(SYNCED);
+    expect(await fixRuns(ticket)).toEqual([]);
+    expect(await flagged(ticket)).toBe(false);
   });
 });
