@@ -12,6 +12,16 @@ export interface TicketCostStore {
    * some tickets may be missing.
    */
   list(projectId: string, limit: number): Promise<StoredTicketCost[]>;
+  /**
+   * The project's records stamped at or after `since` (AI-957), so a reader that keeps the list
+   * fetches only what changed. `complete` false: `limit` records matched (any project's count
+   * toward it) and some may be missing; read the whole list instead.
+   */
+  listUpdatedSince(
+    projectId: string,
+    since: string,
+    limit: number,
+  ): Promise<{ costs: StoredTicketCost[]; complete: boolean }>;
   /** Null until `markBuilt`: the project's past tasks haven't been totalled yet. */
   getBuild(projectId: string): Promise<TicketCostBuild | null>;
   /**

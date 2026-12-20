@@ -353,6 +353,8 @@ export class SyncRuns {
         });
         await this.setState(run, { pendingSince: null, waiting: null, ...checked });
         log("INFO", "sync started", { ticket: ticket.key, pr: pr.number, runId: started.id });
+        // AI-866: the daily cap reset and the update started again: its flag goes.
+        await this.flags.clear(ticket, pr.number, true);
         first ??= started;
       } catch (err) {
         if (!(err instanceof DomainError)) throw err;
@@ -416,6 +418,8 @@ export class SyncRuns {
         pr: pr.number,
         runId: started.id,
       });
+      // AI-866: the daily cap reset and the update started again: its flag goes.
+      await this.flags.clear(ticket, pr.number, true);
       return started;
     } catch (err) {
       if (!(err instanceof DomainError)) throw err;

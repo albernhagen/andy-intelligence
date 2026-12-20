@@ -51,8 +51,12 @@ export async function clearSyncFlag(
   ticket: Ticket,
   number: number,
   now: Date,
+  /** AI-866: only a `sync_cap` flag, cleared because the update from main started again. */
+  capReset = false,
 ): Promise<boolean> {
   if (!syncFlagFor(ticket, number)) return false;
+  const reason = ticket.needsYouReason;
+  if (capReset && (reason?.kind !== "system" || reason.cause !== "sync_cap")) return false;
   const open = (await tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
   await tracker.updateTicket(
     ticket.projectId,
@@ -71,7 +75,9 @@ export async function clearSyncFlag(
     .addComment(
       ticket.projectId,
       ticket.id,
-      `PR #${number} no longer conflicts with main, so its "update from main stopped" flag is cleared.`,
+      capReset
+        ? `The 24-hour cap on updates from main reset, so the update from main for PR #${number} started again and its flag is cleared.`
+        : `PR #${number} no longer conflicts with main, so its "update from main stopped" flag is cleared.`,
       "system",
     )
     .catch(() => undefined);

@@ -23,7 +23,9 @@ export const AUTOPILOT_LOG_MAX = 100;
  * hour passed; `refine_again` refined a not-ready Up next ticket once, aimed at what the Ready
  * checklist misses. AI-865: `recompute_epic_stage` pressed an `epic_sync` flag's button once: the
  * epic's stage recomputed from its tickets, the flag cleared. AI-869 (ADR-0326): `send_back_timeout`
- * sent a build that timed out on both attempts back to refine to narrow or split it.
+ * sent a build that timed out on both attempts back to refine to narrow or split it. AI-866:
+ * `fresh_build` pressed a `fix_cap` flag's button once per ticket: its PR closed and one build
+ * started from main with the failed checks' log ends.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -38,6 +40,7 @@ export const AutopilotActionKind = z.enum([
   "refine_again",
   "recompute_epic_stage",
   "send_back_timeout",
+  "fresh_build",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -179,6 +182,8 @@ export const AutopilotAskReason = z.enum([
   "waits_for_quota",
   /** A build that timed out on both attempts where auto-refine is off: refine it by hand (AI-869). */
   "timed_out",
+  /** This ticket already had its one fresh build, and its PR's fix tasks ran out again (AI-866). */
+  "fresh_build_once",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

@@ -2,7 +2,6 @@ import {
   type FailureCause,
   NEEDS_YOU_NOTE_MAX,
   NEEDS_YOU_REASON_MAX,
-  PullRequestLink,
   type NeedsYouCause,
   type NeedsYouReason,
   type Run,
@@ -10,12 +9,12 @@ import {
   type RunFailure,
   type RunStep,
   type SystemNeedsYouReason,
-  type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
 import { type AdviceTicket, heldAction, refusedPath, rejStep, withHeld } from "./needs-you-held";
 import type { HeldAsk } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
+import { FIX_CAP_SPENT_STEP, FRESH_BUILD_ACTION, spentFixCap } from "./fresh-build-marks";
 import { CAUSE_ADVICE } from "./needs-you-advice";
 
 export type { AdviceTicket, HeldAsk } from "./needs-you-held";
@@ -240,7 +239,7 @@ function systemAdvice(
     headline: words.headline,
     // AI-899: the stored note of a removed step repeats its old ask ("A plan waits…").
     reason: LEGACY_PLAN_CAUSES.has(r.cause) ? "" : r.note,
-    nextStep: words.nextStep,
+    nextStep: spentFixCap(r.cause, r.note) ? FIX_CAP_SPENT_STEP : words.nextStep,
     move: CAUSE_RULES[r.cause].action.kind === "move" ? "done" : null,
     step: r.run?.step ?? null,
     runId: r.run?.id ?? verifyRun,
@@ -264,7 +263,7 @@ export interface NeedsYouLink {
 }
 
 /** Causes settled on the ticket's pull request (its link leads the box), besides `pr` actions. */
-const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set(["pr_closed"]);
+const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set(["pr_closed", "fix_cap"]);
 
 /** Whether its links need the ticket's PR: read the history only then. */
 export function adviceNeedsPr(advice: NeedsYouAdvice): boolean {
@@ -299,7 +298,8 @@ export function needsYouLinks(
  * `recompute_epic_stage`). `platform_fix`: file or reuse a platform fix for the ticket's platform
  * failure and start its build (AI-952, MCP `fix_platform`). `accept_assumption`: accept a held
  * question's recommendation, when held questions are all a not_ready ticket misses (AI-1000, MCP
- * `accept_assumption`).
+ * `accept_assumption`). `fresh_build`: close a `fix_cap` ticket's PR and start one fresh build from
+ * main with the failed checks' log ends (AI-866, MCP `build` with `fresh`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
@@ -311,7 +311,8 @@ export type NeedsYouAction =
   | { kind: "accept_assumption"; label: string; assumptionId: string }
   | { kind: "fields"; label: string }
   | { kind: "recompute_epic"; label: string }
-  | { kind: "platform_fix"; label: string };
+  | { kind: "platform_fix"; label: string }
+  | { kind: "fresh_build"; label: string };
 
 /** The platform failure's one action (AI-952): a restart repeats, so the platform gets fixed. */
 export const PLATFORM_FIX_LABEL = "Have the platform fix it";
@@ -338,7 +339,8 @@ export interface CauseRule {
     | { kind: "link"; label: string; url: string }
     | { kind: "refine_chat"; label: string }
     | { kind: "fields"; label: string }
-    | { kind: "recompute_epic"; label: string };
+    | { kind: "recompute_epic"; label: string }
+    | { kind: "fresh_build"; label: string };
   restart: RestartHelps;
   /**
    * The inbox group it is listed under (AI-683): quick asks first, harder problems after. A
@@ -397,7 +399,8 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "repeats",
     group: "failed",
   },
-  fix_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
+  // AI-866: a fresh build from main carries the failed checks' log ends; once per ticket.
+  fix_cap: { action: FRESH_BUILD_ACTION, restart: "helps", group: "failed" },
   sync_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
   sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   pr_closed: {
@@ -506,7 +509,9 @@ export function needsYouAction(
     return task ?? (log ? { kind: "link", label: "Open the task log", url: log } : null);
   }
   if (!advice.cause) return null;
-  const rule = CAUSE_RULES[advice.cause].action;
+  // AI-866: a spent fresh build leaves the PR to Andy.
+  const spent = spentFixCap(advice.cause, advice.reason);
+  const rule = spent ? ({ kind: "pr" } as const) : CAUSE_RULES[advice.cause].action;
   switch (rule.kind) {
     case "ask":
       return null;
@@ -524,25 +529,6 @@ export function needsYouAction(
     default:
       return rule;
   }
-}
-
-/** A pull request page on github.com; group 1 is `owner/repo`. */
-const PR_URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/pull\/\d+$/;
-
-/**
- * The ticket's newest linked PR, any state, when its URL is a pull request page in one of the
- * project's repos (`owner/repo`, any case): the URL comes from a webhook, so it is checked.
- */
-export function linkedPullRequest(
-  events: readonly TicketEvent[],
-  repos: readonly string[],
-): { number: number; url: string; state: PullRequestLink["state"] } | null {
-  const e = events.findLast((e) => e.kind === "pr_linked");
-  const pr = PullRequestLink.safeParse(e?.data);
-  if (!pr.success) return null;
-  const repo = PR_URL.exec(pr.data.url)?.[1]?.toLowerCase();
-  if (!repo || !repos.some((r) => r.toLowerCase() === repo)) return null;
-  return { number: pr.data.number, url: pr.data.url, state: pr.data.state };
 }
 
 /** "The build task failed: <reason>": the advice on one line (status line, inbox row). */

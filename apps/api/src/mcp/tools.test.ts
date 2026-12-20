@@ -473,6 +473,17 @@ describe("build tool", () => {
     });
   });
 
+  it("GivenFreshOnATicketNotFlaggedFixCap_WhenBuildIsCalled_ThenTheFreshBuildPathRefusesIt (AI-866)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const result = await ctx.call("build", { ticket: "AI-1", fresh: true });
+    // The fresh path, not a plain build: it asks for GitHub to close a PR.
+    expect(result).toMatchObject({
+      isError: true,
+      text: expect.stringContaining("no PR can be closed"),
+    });
+  });
+
   it("GivenATicketNotWaitingOnAPlatformFailure_WhenFixPlatformIsCalled_ThenItIsRefused (AI-952)", async () => {
     const ctx = await withProject();
     await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });

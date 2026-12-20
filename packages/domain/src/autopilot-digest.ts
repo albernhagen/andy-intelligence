@@ -19,6 +19,7 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   refine_again: "Refined again for the Ready checklist",
   recompute_epic_stage: "Recomputed the epic's stage",
   send_back_timeout: "Sent back to refine, build timed out twice",
+  fresh_build: "Closed the PR and built fresh from main",
 };
 
 /** Choices one digest lists at most; Autopilot takes at most 10 a project a day anyway. */
