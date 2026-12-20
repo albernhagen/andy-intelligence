@@ -1170,6 +1170,14 @@ export function createServices(raw: AppDeps): Services {
         now,
       )
     : null;
+  // AI-1024: Andy's accept of a held question also starts the repair refine for the fields the
+  // Ready checklist still misses, as his own Do all, so the ticket leaves Needs-you.
+  const repairRoutine = autopilotRoutine;
+  service.setHeldAccepted(
+    repairRoutine
+      ? (projectId, ticketId, actor) => repairRoutine.actNow(projectId, ticketId, actor)
+      : null,
+  );
   // AI-865: Autopilot presses an `epic_sync` flag's button once, as soon as it is raised.
   const autopilotEpicSync = autopilot
     ? new AutopilotEpicSync(deps.tracker, autopilotLog, service, now)
