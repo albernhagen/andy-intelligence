@@ -12,7 +12,15 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import type { BoardTicket, PrWait, Stage, Ticket, TicketType, Worker } from "@andy/contracts";
+import type {
+  BoardTicket,
+  EpicCardWait,
+  PrWait,
+  Stage,
+  Ticket,
+  TicketType,
+  Worker,
+} from "@andy/contracts";
 import { isNewTicket, isOpenTicket, scoreMarkers, startScore } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +29,7 @@ import { DRAG_PREVIEW_CLASS, MOVE_TRANSITION } from "@/components/DragPreview";
 import { QueryError } from "@/components/Status";
 import { formatCostShort, formatCostTotals } from "@/components/TicketCostLine";
 import { WorkerBadges } from "@/components/WorkerControls";
-import { plural, runLabel } from "@/lib/board";
+import { epicWaitMarker, mergeQueueMarker, plural, runLabel } from "@/lib/board";
 import { workerStatus } from "@/lib/needs-you";
 import { STAGE_TONES, typeLabel } from "@/lib/tickets";
 import { InlineMarkdown } from "@/components/Markdown";
@@ -63,6 +71,8 @@ export interface CardProps {
   error: Error | null;
   /** What its open PR waits on in Ready for review (AI-549); null: unknown or none. */
   prWait?: PrWait | null;
+  /** A ticket of an epic: what it waits on and its merge queue place (AI-861); null: neither. */
+  epicWait?: EpicCardWait | null;
   /** Ideas cards only (AI-999): picking it to move to Up next with others. */
   select?: CardSelect;
 }
@@ -90,6 +100,7 @@ export function BoardCard({
   now,
   error,
   prWait = null,
+  epicWait,
   select,
 }: CardProps) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
@@ -135,6 +146,7 @@ export function BoardCard({
           next={next}
           now={now}
           prWait={prWait}
+          epicWait={epicWait}
         />
         <span className="sr-only">{typeLabel(t.type)}</span>
         {select?.selected && <span className="sr-only">Selected</span>}
@@ -193,7 +205,10 @@ function SelectBox({ ticketKey, select }: { ticketKey: string; select: CardSelec
   );
 }
 
-type BodyProps = Pick<CardProps, "ticket" | "blockers" | "position" | "next" | "now" | "prWait">;
+type BodyProps = Pick<
+  CardProps,
+  "ticket" | "blockers" | "position" | "next" | "now" | "prWait" | "epicWait"
+>;
 
 /**
  * Under a card whose PR waits for Andy's merge (AI-549): its merge card in the inbox, or the PR
@@ -218,7 +233,15 @@ function MergeLink({ projectId, wait }: { projectId: string; wait: PrWait }) {
 }
 
 /** What a card shows, on the board and in its dragged copy. */
-function CardBody({ ticket: t, blockers, position, next, now, prWait = null }: BodyProps) {
+function CardBody({
+  ticket: t,
+  blockers,
+  position,
+  next,
+  now,
+  prWait = null,
+  epicWait = null,
+}: BodyProps) {
   const Icon = t.type ? TYPE_ICONS[t.type] : CircleDashed;
   const { openQuestions, run, pullRequest, cost } = t.summary;
   return (
@@ -258,6 +281,7 @@ function CardBody({ ticket: t, blockers, position, next, now, prWait = null }: B
         run={run ? runLabel(run, now) : null}
         pullRequest={pullRequest}
         prWait={prWait}
+        epicWait={epicWait}
         blockers={blockers}
         archived={t.archived}
         worker={t.summary.worker}
@@ -298,6 +322,7 @@ export function Markers({
   run,
   pullRequest,
   prWait = null,
+  epicWait = null,
   blockers,
   archived,
   sentBack,
@@ -312,6 +337,8 @@ export function Markers({
   pullRequest: BoardTicket["summary"]["pullRequest"];
   /** What the open PR waits on (AI-549): its words replace "open" on the PR marker. */
   prWait?: PrWait | null;
+  /** What a ticket of an epic waits on and its merge queue place (AI-861). */
+  epicWait?: EpicCardWait | null;
   blockers: Pick<Ticket, "key">[];
   archived: boolean;
   sentBack: string | null;
@@ -328,6 +355,8 @@ export function Markers({
     pullRequest?.state === "open" &&
     pullRequest.number === prWait.prNumber;
   const score = scoreMarkers(ticket);
+  const wait = stage === "ready" ? epicWaitMarker(epicWait?.wait, blockers) : null;
+  const queued = mergeQueueMarker(epicWait?.queue);
   const label = startScore(ticket);
   const markers = [
     score.size && (
@@ -408,6 +437,16 @@ export function Markers({
       <Badge key="blocked" variant="danger">
         Blocked by {blockers[0]!.key}
         {blockers.length > 1 && ` +${blockers.length - 1}`}
+      </Badge>
+    ),
+    wait && (
+      <Badge key="wait" variant={wait.variant} title={wait.title} data-epic-wait>
+        {wait.text}
+      </Badge>
+    ),
+    queued && (
+      <Badge key="queue" title={queued.title} data-merge-queue>
+        {queued.text}
       </Badge>
     ),
     archived && <Badge key="archived">Archived</Badge>,

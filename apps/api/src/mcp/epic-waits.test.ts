@@ -1,6 +1,6 @@
 import { emptyMergeQueue, type MergeQueueEntry, type Project, type Ticket } from "@andy/contracts";
-import { describe, expect, it } from "vitest";
-import { childrenWithWaits } from "./epic-waits";
+import { describe, expect, it, vi } from "vitest";
+import { childrenWithWaits, epicCardWaits } from "./epic-waits";
 import type { ToolDeps } from "./tools";
 
 const entry = (projectId: string, ticketKey: string) =>
@@ -49,5 +49,66 @@ describe("childrenWithWaits", () => {
   it("GivenNoProject_ThenWaitAndQueueAreNull", async () => {
     const [c] = await childrenWithWaits(deps({}), null, [ticket], [child]);
     expect(c).toMatchObject({ wait: null, queue: null });
+  });
+});
+
+describe("epicCardWaits", () => {
+  const epic = { id: "e1", key: "AI-9", type: "epic", stage: "in_progress", archived: false };
+  const kid = (id: string, key: string, stage: string, blockedBy: string[] = []) =>
+    ({
+      id,
+      key,
+      type: "feature",
+      stage,
+      parentId: "e1",
+      blockedBy,
+      touches: [],
+      archived: false,
+      rank: id,
+    }) as unknown as Ticket;
+  const tickets = [
+    epic as unknown as Ticket,
+    kid("t1", "AI-1", "in_progress"),
+    kid("t3", "AI-3", "ready", ["AI-1"]),
+    kid("t4", "AI-4", "ready_for_review"),
+    kid("t5", "AI-5", "ready"),
+  ];
+
+  it("GivenAReadyTicketBehindABlocker_ThenItsWaitNamesTheBlocker", async () => {
+    const waits = await epicCardWaits(deps({}), project([]), tickets);
+    expect(waits.find((w) => w.ticketKey === "AI-3")?.wait).toEqual({
+      reason: "blocker",
+      by: "AI-1",
+    });
+    expect(waits.some((w) => w.ticketKey === "AI-5")).toBe(false);
+  });
+  it("GivenAQueuedPr_ThenItsPlaceIsReturned", async () => {
+    const q = { ...emptyMergeQueue("a/1"), entries: [entry("ai", "AI-4")] };
+    const waits = await epicCardWaits(deps({ queues: { "a/1": q } }), project(["a/1"]), tickets);
+    expect(waits.find((w) => w.ticketKey === "AI-4")).toEqual({
+      ticketKey: "AI-4",
+      wait: null,
+      queue: { position: 1, of: 1 },
+    });
+  });
+  it("GivenAReadThrows_ThenReadyTicketsWaitWithNoReason", async () => {
+    const d = deps({
+      heldLeases: async () => {
+        throw new Error("down");
+      },
+    });
+    const waits = await epicCardWaits(d, project(["a/1"]), tickets);
+    expect(waits.map((w) => [w.ticketKey, w.wait?.reason])).toEqual([
+      ["AI-3", null],
+      ["AI-5", null],
+    ]);
+  });
+  it("GivenNoEpic_ThenNothingIsRead", async () => {
+    const heldLeases = vi.fn(async () => []);
+    const waits = await epicCardWaits(deps({ heldLeases }), project([]), [
+      kid("t5", "AI-5", "ready"),
+    ]);
+    expect(waits).toEqual([]);
+    expect(heldLeases).not.toHaveBeenCalled();
   });
 });

@@ -494,6 +494,12 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["status"],
     note: "The board's cards read the project's list; MCP status returns one ticket's prWait.",
   },
+  {
+    action: "What each ticket of an epic waits on and its merge queue place (AI-861)",
+    routes: [`GET ${P}/epic-waits`],
+    tools: ["status"],
+    note: "The board's cards read every epic's at once; MCP status returns one epic's children (AI-860).",
+  },
 
   // ── Open gaps, each with its ticket ─────────────────────────────────────────
   {

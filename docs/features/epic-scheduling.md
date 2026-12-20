@@ -8,6 +8,10 @@ Each Ready ticket that doesn't start is logged as `build waits` with its reason:
 
 **How to use:** set Runs at once per epic in the project's settings (MCP `set_setting` `epicRunsAtOnce`). To settle a `blocker_cycle` flag, open one of the named tickets and remove the other from its Blocked by. The Parallel builds switch (`parallelBuilds`) is still stored only: the epic limit applies with it on or off.
 
+## Waits and queue place on the board (AI-861)
+
+Each card of a ticket in an open epic says where it stands without opening it. Running: the agent task marker ("Building · 3 min"). Waiting, on a Ready card: "Blocked by AI-3" (a blocker that isn't Done), "Files held by AI-2" (another ticket's file lease overlaps what it touches) or "Epic at its limit" (hover names a ticket that is building); "Waiting · unknown" when the reason couldn't be read. Queued to merge: "Merge queue 2 of 3", its PR's place among this project's PRs in the repo's merge queue. The board reads these from `GET /api/projects/<project>/epic-waits`, the same facts as `status` below, once for every epic; a failed lease, build or queue read shows every Ready ticket of an epic as "Waiting · unknown" and no queue places.
+
 ## Waits and queue place in `status` (AI-860)
 
 MCP `status` for an epic key returns each child in `epic.children` with `state` (its stage), `wait` and `queue`. `wait` is set only for a Ready child that isn't starting: `reason` is `blocker` (a `blockedBy` ticket isn't Done), `cap` (the epic already has its builds at once in flight) or `lease` (another ticket holds an overlapping file lease), and `by` is the ticket behind it. `queue` is `{position, of}` among this project's PRs in the repo's merge queue (1 merges first; other projects' PRs aren't counted), or null. `wait: null` doesn't prove the ticket will start: the quota brake, the file lease cap and milestone gates aren't reported. Checks run in the dispatcher's order. A failed lease, run or queue read leaves `wait` and `queue` null and never fails `status`. A key with no ticket returns a not-found error naming it.
