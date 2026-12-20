@@ -1,6 +1,6 @@
 ---
 title: On Autopilot, only core protected paths hold an agent's PR for Andy; kept paths drop the merge rule's documents, the coordinator procedure and evals
-status: proposed (Andy chose this on 2026-12-13 in AI-836; accepted when he merges its PR)
+status: proposed (Andy chose this on 2026-12-13 in AI-836; accepted when he merges its PR); amended by 0329 (core list narrowed to files that judge or merge a PR or hold a credential; tooling only off Autopilot)
 date: 2026-12-13
 amends: 0050 (the gate's protected paths depend on Autopilot), 0124 and 0224 (the kept paths)
 ---

@@ -37,15 +37,16 @@ export const TOOLING_GLOBS = [
 ];
 
 /**
- * Paths that always go to Andy, whatever a repo's CODEOWNERS says or its Autopilot (ADR-0296): CI,
- * the executor sandbox, every script (workflows run many with deploy, merge or push credentials),
- * every agent prompt (procedures), infrastructure, agent rules, data rules, the code host, the
- * API's webhook, token and MCP sign-in files, project settings and the MCP tools that set them
- * (Autopilot and merge mode), the
- * gate and merge rules, and auth, payment and migration code by its usual names.
+ * Paths that always go to Andy, whatever a repo's CODEOWNERS says or its Autopilot (ADR-0296,
+ * narrowed by ADR-0329): files that judge or merge a PR, or hold a credential. CI and deploy, the
+ * executor's sandbox and actions, the baseline engine that writes managed repos' workflows and
+ * settings, scripts (workflows run them with deploy, merge or push credentials, or as checks),
+ * the review procedures, infrastructure, agent rules and config, data rules, the code host, the
+ * API's token and MCP sign-in files, the gate, merge, queue and project settings rules, auth,
+ * payment and migration code by their usual names, and package registry config.
  */
 export const PROTECTED_GLOBS = [
-  // CI, deploy, infrastructure and the scripts that hold credentials or push.
+  // CI, deploy, infrastructure and the scripts that hold credentials, push or judge a PR.
   "**/.github/**",
   "**/CODEOWNERS",
   "infra/**",
@@ -54,10 +55,13 @@ export const PROTECTED_GLOBS = [
   "platform/actions/**",
   "platform/baseline/github/**",
   "platform/baseline/*.mjs",
-  "platform/baseline/*.json",
-  "platform/procedures/**",
+  "platform/baseline/manifest.json",
   "scripts/**",
-  // Config that runs commands on Andy's machine or steers agents.
+  // The prompts that judge a PR.
+  "platform/procedures/adversarial-review*",
+  "platform/procedures/security-review*",
+  "platform/procedures/threat-model.md",
+  // Config that runs commands on Andy's machine, steers agents or picks the package registry.
   ".mcp.json",
   "**/.claude/**",
   "**/.vscode/**",
@@ -66,25 +70,22 @@ export const PROTECTED_GLOBS = [
   "**/AGENTS.md",
   "**/CLAUDE.md",
   "docs/BUILD-PROMPT.md",
-  "context-budget.json",
+  "**/.npmrc",
+  "**/.yarnrc*",
+  "**/.pnpmfile.cjs",
   // Data rules and the result schema the executor reads.
   "**/firestore.rules",
   "packages/store/src/index.ts",
   "packages/contracts/src/entities/executor.ts",
-  // The code host, the API's webhook, token and MCP sign-in files, the gate and merge rules.
+  // The code host, the API's token and MCP sign-in files, the gate, merge and settings rules.
   "packages/github/**",
-  "apps/api/src/github/webhooks.ts",
   "apps/api/src/github/token.ts",
   "apps/api/src/github/agent-token-sync.ts",
-  "apps/api/src/github/connection.ts",
   "apps/api/src/mcp/endpoint.ts",
   "apps/api/src/mcp/index.ts",
   "apps/api/src/mcp/oauth.ts",
   "apps/api/src/mcp/tokens.ts",
   "apps/api/src/mcp/tools-merge.ts",
-  "apps/api/src/mcp/tools-settings*",
-  "apps/api/src/mcp/settings-catalog*",
-  "apps/api/src/mcp/tools-autopilot*",
   "packages/domain/src/gate*",
   "packages/domain/src/merge-*",
   "packages/domain/src/dispatch-caps*",
@@ -106,9 +107,20 @@ export const PROTECTED_GLOBS = [
 ];
 
 /**
- * Paths that go to Andy only when the project's Autopilot is off (ADR-0296): the rest of the
- * platform (evals, the baseline's plan and format code), decision and security docs, contracts,
- * the API's route wiring, GitHub and MCP code, the dispatchers and the permission table. On Autopilot these
+ * Test files under core script directories (ADR-0329): a test runs in CI like any other test and
+ * no workflow or check runs it as a judge, so on Autopilot it does not hold a PR. Off Autopilot
+ * they stay protected.
+ */
+export const AUTOPILOT_EXEMPT_GLOBS = [
+  "scripts/**/*.test.{mjs,js,ts}",
+  "platform/baseline/*.test.mjs",
+];
+
+/**
+ * Paths that go to Andy only when the project's Autopilot is off (ADR-0296, ADR-0329): the rest of
+ * the platform (evals, other procedures, the baseline's lists), decision and security docs,
+ * contracts, the API's route wiring, webhook, GitHub and MCP code (settings tools included), the
+ * dispatchers, the permission table, the context budget, and the tooling globs. On Autopilot these
  * merge on green checks and both review agents.
  */
 export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
@@ -122,6 +134,8 @@ export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
   "packages/domain/src/*-dispatch*",
   "**/permission*",
   "**/permission*/**",
+  "context-budget.json",
+  ...TOOLING_GLOBS,
 ];
 
 /** Where the code host looks for CODEOWNERS. */
@@ -199,19 +213,23 @@ export function codeownersGlobs(text: string): string[] {
 /**
  * Changed paths that are protected. A rename counts under both its names, so moving a file out
  * of a protected directory, or into one, can't hide it. Off Autopilot, or unknown, the longer list
- * applies (ADR-0296).
+ * applies (ADR-0296). CODEOWNERS globs (`extraGlobs`) apply at every level; the test-file exemption
+ * (ADR-0329) only lifts core matches, never a CODEOWNERS one.
  */
 export function protectedFiles(
   files: ChangedFile[],
   extraGlobs: string[],
   autopilot = false,
 ): string[] {
-  const strict = autopilot ? [] : PROTECTED_UNLESS_AUTOPILOT_GLOBS;
-  const patterns = [...PROTECTED_GLOBS, ...strict, ...TOOLING_GLOBS, ...extraGlobs]
-    .flatMap(expandBraces)
-    .map(globToRegExp);
+  const compile = (globs: string[]) => globs.flatMap(expandBraces).map(globToRegExp);
+  const core = compile(PROTECTED_GLOBS);
+  const exempt = autopilot ? compile(AUTOPILOT_EXEMPT_GLOBS) : [];
+  const rest = compile([...(autopilot ? [] : PROTECTED_UNLESS_AUTOPILOT_GLOBS), ...extraGlobs]);
+  const hit = (p: string) =>
+    rest.some((re) => re.test(p)) ||
+    (core.some((re) => re.test(p)) && !exempt.some((re) => re.test(p)));
   const paths = files.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
-  return [...new Set(paths.filter((p) => patterns.some((re) => re.test(p))))];
+  return [...new Set(paths.filter(hit))];
 }
 
 /**
