@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { BASELINE_FILES, BRIEF_PATH } from "@andy/domain";
 import { AGENT_TOKEN_SECRET_PATHS, DEFAULT_ROUTING, type InMemoryChatModel } from "@andy/contracts";
-import { readyStory, renderApp } from "@/test/harness";
+import { PAGE_LOAD, readyStory, renderApp } from "@/test/harness";
 import { optionsOf, pick } from "@/test/pick";
 
 /** AI-373: a new project's setup path, against the in-process API with the GitHub fake. */
@@ -265,6 +265,52 @@ describe("setup path", () => {
     expect(screen.getByRole("link", { name: "Open the plan change" }).getAttribute("href")).toBe(
       "/p/trl/plan",
     );
+  });
+
+  it("GivenAPlanChangeApprovingInTheBackground_WhenSetupOpens_ThenThePlanStepShowsItsProgress", async () => {
+    // AI-896: a queued approval creates its records in the background; the step shows how far.
+    const h = await project("/p/trl/setup", { brief: true });
+    const at = new Date().toISOString();
+    await h.tracker.updateProject("trl", {
+      planChange: {
+        status: "approving",
+        proposal: {
+          overview: { what: "Runs by week.", why: "Andy plans weekly.", how: "A chart." },
+          summary: "Adds a milestone.",
+          milestones: [
+            {
+              action: "add",
+              milestoneId: null,
+              name: "M1: Weekly runs",
+              outcome: "Andy sees runs by week.",
+              epics: [{ title: "Weekly chart", outcome: "A chart." }],
+            },
+          ],
+          ticketsFor: null,
+          tickets: [],
+          questions: [],
+        },
+        sections: [],
+        answers: {},
+        reason: null,
+        proposedBy: "system",
+        proposedAt: at,
+        decidedBy: "user:andy",
+        decidedAt: at,
+        created: null,
+        approvalLeaseUntil: null,
+        approvalQueuedAt: at,
+        updatedAt: at,
+      },
+    });
+    await h.queryClient.invalidateQueries();
+
+    expect(
+      await screen.findByRole("heading", { name: "Approving the plan change" }, PAGE_LOAD),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/0 of 1 milestones, 0 of 1 epics, 0 of 0 tickets created/),
+    ).toBeTruthy();
   });
 
   it("GivenAnApprovedMilestone_WhenSetupOpens_ThenThePlanStepIsDone", async () => {

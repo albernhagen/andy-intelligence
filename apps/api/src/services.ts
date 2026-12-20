@@ -143,6 +143,7 @@ import { chatSortTurn } from "./new-work";
 import { EpicDraftService } from "./epic-draft-service";
 import { PlanChangeDraftService } from "./plan-change-draft-service";
 import { RefineChatService } from "./refine-chat-service";
+import { baselineDeviationsAudience } from "./github/baseline-deviations";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
 import { measureReads, meterReads } from "./read-meter";
@@ -187,6 +188,11 @@ export interface Services extends Required<ToolServices> {
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
+  /**
+   * The same verifier for `GET /github/baseline-deviations` (AI-627), with that route's own
+   * audience, so its token can't get a repo token at `/github/token` nor the reverse.
+   */
+  verifyBaselineDeviationsToken: ActionsTokenVerifier | null;
   /** Unchanged board and ticket-list polls served per project version (AI-222); null without versions. */
   readCache: ProjectReadCache | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
@@ -305,6 +311,7 @@ export const ALL_PROJECTS_WRITES = {
     "decide",
     "appendReason",
     "refreshDiff",
+    "setPrOpening",
     "setScope",
     "route",
     "attachTicket",
@@ -717,6 +724,8 @@ export function createServices(raw: AppDeps): Services {
     async (projectId) => {
       if (autopilotTasks) await autopilotTasks.pass(projectId, null);
     },
+    // AI-1012: a no-PR ticket in review with a task in flight is looked at again, not flagged.
+    (projectId, ticketId) => runs.activeForTicket(projectId, ticketId),
   );
   const service = (ticketService = new TicketService(
     deps.tracker,
@@ -725,7 +734,11 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.routing ?? null,
     tickets,
-    (ticket) => verifying.entered(ticket),
+    // AI-1012: a hand or session move into Ready for review gets the no-PR check instead.
+    (ticket) =>
+      ticket.stage === "ready_for_review"
+        ? verifying.enteredReview(ticket)
+        : verifying.entered(ticket),
     // AI-481: answering an epic breakdown's last open decision redrafts it with the answers, as
     // the one who answered; a refusal (drafts used, a cap) leaves the Redraft button. AI-527:
     // directly on Claude when chat is on (the answer waits for it), else an agent task.
@@ -965,7 +978,14 @@ export function createServices(raw: AppDeps): Services {
   // AI-774 (ADR-0311): Plan this change, from pending section edits to milestones, epics and
   // tickets, drafted in one direct model turn. Needs milestones (their store).
   const planChanges = milestoneService
-    ? new PlanChangeService(deps.tracker, milestoneService, service, sectionEdits, now)
+    ? new PlanChangeService(
+        deps.tracker,
+        milestoneService,
+        service,
+        sectionEdits,
+        // AI-896 (ADR-0300): Andy's approval queues its records' creation; no queue: inline.
+        { now, queue: deps.watchdog?.queue ?? null },
+      )
     : null;
   const planChangeDrafts = planChanges ? new PlanChangeDraftService(planChanges, chat) : null;
   // AI-546: auto-plan drafts the current milestones' epics' breakdowns on its own, as
@@ -1050,6 +1070,8 @@ export function createServices(raw: AppDeps): Services {
         },
       )
     : null;
+  // AI-897 (ADR-0300): Andy's accept opens its PR in the background; no queue: inline.
+  configProposals?.queueAcceptsOn(deps.watchdog?.queue ?? null);
   // AI-717 (ADR-0247): Autopilot decides what each sweep leaves pending, by its recommendation.
   // One log for both, so the daily cap and Undo see every action (`autopilotLog`, above).
   const autopilot =
@@ -1319,6 +1341,11 @@ export function createServices(raw: AppDeps): Services {
     verifyActionsToken:
       github && connection
         ? (github.verifyActionsToken ?? actionsTokenVerifier(github.publicUrl))
+        : null,
+    verifyBaselineDeviationsToken:
+      github && connection
+        ? (github.verifyBaselineDeviationsToken ??
+          actionsTokenVerifier(baselineDeviationsAudience(github.publicUrl)))
         : null,
     tracker: deps.tracker,
     service,

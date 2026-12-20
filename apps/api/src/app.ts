@@ -305,6 +305,7 @@ export interface AppDeps {
     codeHostFor?: CodeHostFactory;
     exchangeCode?: (code: string) => Promise<CreatedApp>;
     verifyActionsToken?: ActionsTokenVerifier;
+    verifyBaselineDeviationsToken?: ActionsTokenVerifier;
     now?: () => Date;
   };
 }

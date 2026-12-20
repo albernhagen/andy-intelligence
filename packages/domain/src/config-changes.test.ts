@@ -110,6 +110,7 @@ describe("projectSettingsChange", () => {
       scopeReason: null,
       scopeLocked: false,
       platformTicket: null,
+      prOpening: null,
     });
   });
 

@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ConfigProposalDiff, type ConfigChange, type ConfigDecisionResult } from "@andy/contracts";
+import {
+  ConfigProposalDiff,
+  prOpeningState,
+  type ConfigChange,
+  type ConfigDecisionResult,
+} from "@andy/contracts";
 import { proposalChange } from "@andy/domain";
 import { ProposalImpact } from "@/components/ProposalImpact";
 import { QueryError } from "@/components/Status";
@@ -8,6 +13,7 @@ import { TicketKey } from "@/components/TicketKey";
 import { WhyYou } from "@/components/inbox/WhyYou";
 import { errorText } from "@/lib/api";
 import {
+  useConfigChange,
   useConfigChanges,
   useDecideConfigChange,
   useProjects,
@@ -238,6 +244,8 @@ type OnDecided = (result: ConfigDecisionResult | null) => void;
 
 /** The PR the last accept opened (AI-540), or that its rules were already in the file. */
 function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
+  const first = result.changes[0];
+  if (result.queued && first) return <OpeningPullRequest id={first.id} result={result} />;
   const pr = result.pullRequest;
   const file = result.changes[0]?.entityId ?? "the file";
   const filed = result.changes.flatMap((c) => (c.platformTicket ? [c.platformTicket.key] : []));
@@ -284,6 +292,85 @@ function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
   );
 }
 
+/**
+ * AI-897: an accept whose PR opens in the background. Says so, then shows the PR once its first
+ * change is accepted, or why it failed (the card keeps Retry).
+ */
+function OpeningPullRequest({ id, result }: { id: string; result: ConfigDecisionResult }) {
+  const read = useConfigChange(id);
+  const change = read.data;
+  if (read.error) {
+    return (
+      <QueryError
+        error={read.error}
+        what="the accepted config change"
+        onRetry={() => void read.refetch()}
+      />
+    );
+  }
+  if (change?.status === "accepted") {
+    const accepted = result.changes.map((c) => ({ ...c, status: change.status }));
+    return (
+      <OpenedPullRequest
+        result={{ changes: accepted, pullRequest: change.pullRequest, failed: [] }}
+      />
+    );
+  }
+  if (change && prOpeningState(change, new Date()) === "failed") {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {prFailedText(change)} Retry from its card.
+      </p>
+    );
+  }
+  return (
+    <p role="status" className="text-xs text-muted-foreground">
+      Opening PR adding{" "}
+      {result.changes.length === 1 ? "the rule" : `${result.changes.length} rules`} to{" "}
+      {fileOf(result)}…
+    </p>
+  );
+}
+
+const fileOf = (result: ConfigDecisionResult) => result.changes[0]?.entityId ?? "the file";
+
+/** Why a background accept's PR didn't open (AI-897). */
+function prFailedText(change: ConfigChange): string {
+  const why = change.prOpening?.error ?? "it didn't open within 10 minutes";
+  return `Couldn't open the PR: ${why}.`;
+}
+
+/** AI-897: the card's PR state while its accept runs in the background, or why it failed. */
+function PrOpeningLine({ change, onDecided }: { change: ConfigChange; onDecided: OnDecided }) {
+  const state = prOpeningState(change, new Date());
+  const decide = useDecideConfigChange();
+  if (state === "opening") {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Opening PR…
+      </p>
+    );
+  }
+  if (state !== "failed") return null;
+  const ids = change.prOpening?.ids ?? [change.id];
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-destructive">{prFailedText(change)}</span>
+      <button
+        type="button"
+        className={button}
+        disabled={decide.isPending}
+        onClick={() =>
+          decide.mutate({ ids, decision: "accept" }, { onSuccess: (result) => onDecided(result) })
+        }
+      >
+        Retry
+      </button>
+      {decide.error && <span className="text-destructive">{errorText(decide.error)}</span>}
+    </div>
+  );
+}
+
 /** AI-540: proposals whose mark failed after the PR opened: their rules are already in it. */
 function failedText(n: number): string {
   return n === 1
@@ -295,10 +382,13 @@ function DecideButtons({
   ids,
   all,
   onDecided,
+  opening = false,
 }: {
   ids: string[];
   all: boolean;
   onDecided: OnDecided;
+  /** AI-897: a PR is opening for one of them: neither decision is taken until it ends. */
+  opening?: boolean;
 }) {
   const decide = useDecideConfigChange();
   return (
@@ -309,7 +399,7 @@ function DecideButtons({
           type="button"
           className={button}
           data-nav-choice
-          disabled={decide.isPending}
+          disabled={decide.isPending || opening}
           onClick={() =>
             decide.mutate(
               { ids, decision },
@@ -368,7 +458,12 @@ function ConfigChangeGroup({
             : `${group.changes.length} proposed rules. Accept all opens one PR adding every rule.`}
         </span>
       </p>
-      <DecideButtons ids={group.changes.map((c) => c.id)} all onDecided={onDecided} />
+      <DecideButtons
+        ids={group.changes.map((c) => c.id)}
+        all
+        onDecided={onDecided}
+        opening={group.changes.some((c) => prOpeningState(c, new Date()) === "opening")}
+      />
       {group.changes.map((c) => (
         <ConfigChangeCard key={c.id} change={c} onDecided={onDecided} />
       ))}
@@ -434,7 +529,13 @@ function ConfigChangeCard({
           </details>
         </>
       )}
-      <DecideButtons ids={[change.id]} all={false} onDecided={onDecided} />
+      <PrOpeningLine change={change} onDecided={onDecided} />
+      <DecideButtons
+        ids={[change.id]}
+        all={false}
+        onDecided={onDecided}
+        opening={prOpeningState(change, new Date()) === "opening"}
+      />
     </article>
   );
 }

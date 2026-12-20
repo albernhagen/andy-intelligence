@@ -7,15 +7,17 @@ import {
   ConfigScopeRequest,
   type ReviewFindingSource,
 } from "@andy/contracts";
-import { type ConfigProposals, type ProjectReadCache } from "@andy/domain";
+import { DomainError, type ConfigProposals, type ProjectReadCache } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
+import type { ProjectAccess } from "./project-access";
 import type { RouteModule } from "./services";
 
 /**
  * Pending config changes from repeated review findings (ADR-0097), under /api (Firebase sign-in
  * + allow-list), the same rules as the MCP tools and the UI. Andy sweeps a project on demand,
  * lists what is pending, and accepts or rejects, one change or a file's group at once (AI-540).
- * Accepting has the App open a PR adding the text to the file (a kept path: Andy merges it).
+ * Accepting has the App open a PR adding the text to the file (a kept path: Andy merges it); with
+ * the watchdog queue it opens in the background (AI-897) and the inbox reads the change by id.
  */
 
 /**
@@ -54,7 +56,7 @@ const decideRoute = (decision: "accept" | "reject") =>
       200: json(
         ConfigChange,
         decision === "accept"
-          ? "Accepted; the App opened a PR adding the text (`pullRequest`), Andy merges it"
+          ? "Accepted; the App opened a PR adding the text (`pullRequest`), Andy merges it. AI-897: with the queue, still pending with `prOpening` set while the PR opens in the background"
           : "Rejected",
       ),
       403: json(ErrorBody, "Only the owner decides config changes"),
@@ -101,7 +103,7 @@ const routes = {
     responses: {
       200: json(
         ConfigDecisionResult,
-        "Decided; an accept opened one App PR adding every rule (`pullRequest`), Andy merges it",
+        "Decided; an accept opened one App PR adding every rule (`pullRequest`), Andy merges it. AI-897: with the queue, `queued` and the changes still pending with `prOpening` set while it opens",
       ),
       403: json(ErrorBody, "Only the owner decides config changes"),
       409: json(ErrorBody, "One isn't pending, or the PR's branch already exists"),
@@ -130,6 +132,19 @@ const routes = {
       422: json(ErrorBody, "Unknown config change"),
     },
   }),
+  get: createRoute({
+    ...secured,
+    method: "get",
+    path: "/api/config-changes/{changeId}",
+    request: { params: ChangeParams },
+    responses: {
+      200: json(
+        ConfigChange,
+        "One config change (AI-897: the inbox reads it while its PR opens in the background)",
+      ),
+      422: json(ErrorBody, "Unknown config change"),
+    },
+  }),
   accept: decideRoute("accept"),
   reject: decideRoute("reject"),
 };
@@ -137,6 +152,7 @@ const routes = {
 export function registerConfigProposalRoutes(
   app: OpenAPIHono<AuthEnv>,
   proposals: ConfigProposals,
+  access: ProjectAccess,
   readCache: ProjectReadCache | null = null,
 ): void {
   app.openapi(routes.list, async (c) => {
@@ -148,6 +164,16 @@ export function registerConfigProposalRoutes(
     const view = `config-changes:${JSON.stringify([actorOf(c.get("identity")), projectId ?? null, status ?? null])}`;
     const body = readCache ? await readCache.allProjects(view, load) : await load();
     return c.json(body, 200);
+  });
+
+  app.openapi(routes.get, async (c) => {
+    const { changeId } = c.req.valid("param");
+    const change = await proposals.get(changeId);
+    // An unreadable project's change looks the same as an unknown one.
+    if (change.projectId && !(await access.canRead(actorOf(c.get("identity")), change.projectId))) {
+      throw new DomainError("invalid_reference", `config change ${changeId} not found`);
+    }
+    return c.json(change, 200);
   });
 
   app.openapi(routes.scope, async (c) => {
@@ -183,5 +209,6 @@ export function registerConfigProposalRoutes(
 
 /** Listed in `api-routes.ts` (AI-145); absent when the config-change store is not configured. */
 export const apiRoutes: RouteModule = (app, s) => {
-  if (s.configProposals) registerConfigProposalRoutes(app, s.configProposals, s.readCache);
+  if (s.configProposals)
+    registerConfigProposalRoutes(app, s.configProposals, s.deps.projectAccess, s.readCache);
 };

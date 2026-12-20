@@ -293,7 +293,8 @@ export class AutopilotTasks {
           undoneAt: null,
           undoneBy: null,
           restore: {
-            stage: "verifying",
+            // Where the flag was settled from: Verifying, or Ready for review (AI-1012).
+            stage: ticket.stage === "ready_for_review" ? "ready_for_review" : "verifying",
             needsYouReason: flag,
             sentBackReason: ticket.sentBackReason,
           },
@@ -307,7 +308,7 @@ export class AutopilotTasks {
     );
     if (typeof reserved === "string") return { outcome: "skipped", why: reserved };
     try {
-      // A plain Verifying → Done move (no force): the ticket must still be in Verifying.
+      // A plain Verifying (or no-PR Ready for review, AI-1012) → Done move, never forced.
       await this.tickets.move(projectId, ticket.id, "done", AUTOPILOT_ACTOR, {
         reason: reserved.reason,
       });

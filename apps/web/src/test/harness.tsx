@@ -225,12 +225,22 @@ export function renderApp(
     deliverQueued: async (now = new Date()) => {
       const statuses: number[] = [];
       for (const check of opts.watchdogQueue?.takeDue(now) ?? []) {
-        if (check.kind !== "breakdown_approve") continue;
+        // AI-896: a queued plan change approval, too.
+        const path =
+          check.kind === "breakdown_approve"
+            ? `/projects/${check.projectId}/epics/${check.epicId}/approve-finish`
+            : check.kind === "plan_approve"
+              ? `/projects/${check.projectId}/plan-change/approve-finish`
+              : // AI-897: an accepted config change's PR.
+                check.kind === "config_accept"
+                ? `/projects/${check.projectId}/config-changes/${check.changeId}/accept-finish`
+                : null;
+        if (!path) continue;
         const res = await app.fetch(
-          new Request(
-            `http://localhost/projects/${check.projectId}/epics/${check.epicId}/approve-finish`,
-            { method: "POST", headers: { authorization: "Bearer invoker" } },
-          ),
+          new Request(`http://localhost${path}`, {
+            method: "POST",
+            headers: { authorization: "Bearer invoker" },
+          }),
         );
         statuses.push(res.status);
       }

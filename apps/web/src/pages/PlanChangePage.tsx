@@ -15,7 +15,10 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { showsError } from "@/lib/live";
+import { planChangeApprovalRunning } from "@andy/domain";
 import {
+  planApprovalProgress,
+  usePlanApprovalFinished,
   usePlanChange,
   usePlanChangeWrites,
   useWaitingPlanChanges,
@@ -44,6 +47,7 @@ type Writes = ReturnType<typeof usePlanChangeWrites>;
 export function PlanChangeBody({ projectId }: { projectId: string }) {
   const read = usePlanChange(projectId);
   const writes = usePlanChangeWrites(projectId);
+  usePlanApprovalFinished(projectId, read.data?.planChange);
   if (read.isPending) return <ListSkeleton rows={6} />;
   if (showsError(read) || !read.data)
     return (
@@ -120,7 +124,8 @@ function Body({
         </FooterBar>
       </section>
     );
-  if (pc && (pc.status === "approved" || pc.status === "approving")) return <Receipt pc={pc} />;
+  if (pc && (pc.status === "approved" || pc.status === "approving"))
+    return <Receipt pc={pc} writes={writes} />;
   if (pc?.status === "proposed" && pc.proposal)
     return <Proposal view={view} pc={pc} proposal={pc.proposal} writes={writes} />;
   // None yet, or discarded: offer Plan this change while edits wait.
@@ -393,16 +398,32 @@ function TicketList({ proposal }: { proposal: PlanChangeProposal }) {
   );
 }
 
-/** After approval: what was created, with the docs PR's link. */
-function Receipt({ pc }: { pc: PlanChange }) {
+/**
+ * After approval: what was created, with the docs PR's link. AI-896: while an approval runs (in
+ * the background, or another tab's) its progress; one that stopped part way offers Finish
+ * approval, which resumes it.
+ */
+function Receipt({ pc, writes }: { pc: PlanChange; writes: Writes }) {
   const created = pc.created;
   const pr = created?.pullRequest ?? null;
   const href = pr ? safeUrl(pr.url) : null;
+  const approving = pc.status === "approving";
+  const running = approving && planChangeApprovalRunning(pc, new Date());
   return (
     <section aria-label="Approved" className="space-y-2 text-sm">
       <h3 className="heading-section">
-        {pc.status === "approving" ? "Approving…" : "Plan change approved"}
+        {running
+          ? "Approving in the background"
+          : approving
+            ? "Approval stopped part way"
+            : "Plan change approved"}
       </h3>
+      {approving && (
+        <p role="status" className="tabular-nums text-muted-foreground">
+          {planApprovalProgress(pc)}
+          {running ? ". You can leave this page." : "."}
+        </p>
+      )}
       <ul className="space-y-1">
         {pr && (
           <li>
@@ -416,17 +437,33 @@ function Receipt({ pc }: { pc: PlanChange }) {
             )}
           </li>
         )}
-        <li className="tabular-nums">
-          {created?.milestoneIds.length ?? 0}{" "}
-          {plural(created?.milestoneIds.length ?? 0, "milestone")}
-        </li>
-        <li className="tabular-nums">
-          {created?.epicIds.length ?? 0} {plural(created?.epicIds.length ?? 0, "epic")}
-        </li>
-        <li className="tabular-nums">
-          {created?.ticketIds.length ?? 0} {plural(created?.ticketIds.length ?? 0, "ticket")}
-        </li>
+        {!approving && (
+          <>
+            <li className="tabular-nums">
+              {created?.milestoneIds.length ?? 0}{" "}
+              {plural(created?.milestoneIds.length ?? 0, "milestone")}
+            </li>
+            <li className="tabular-nums">
+              {created?.epicIds.length ?? 0} {plural(created?.epicIds.length ?? 0, "epic")}
+            </li>
+            <li className="tabular-nums">
+              {created?.ticketIds.length ?? 0} {plural(created?.ticketIds.length ?? 0, "ticket")}
+            </li>
+          </>
+        )}
       </ul>
+      {approving && !running && (
+        <FooterBar line="Finish approval carries on from the last record created.">
+          <Button
+            type="button"
+            className="ml-auto h-11 sm:h-8"
+            disabled={writes.approve.isPending}
+            onClick={() => writes.approve.mutate()}
+          >
+            Finish approval
+          </Button>
+        </FooterBar>
+      )}
     </section>
   );
 }

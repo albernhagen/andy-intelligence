@@ -1,5 +1,6 @@
 import {
   InMemoryMilestoneStore,
+  InMemoryWatchdogQueue,
   InMemoryWorkTracker,
   PlanChangeProposal,
   type EventActor,
@@ -10,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MilestoneService } from "./milestone-service";
 import { AUTOPILOT_ACTOR } from "./permissions";
 import { PlanChangeService, openRequired } from "./plan-change";
+import { planChangeApprovalRunning } from "./plan-change-queued";
 import { PLAN_CHANGE_SYSTEM, planChangeMessages, planChangeProposal } from "./plan-change-chat";
 import { TicketService } from "./tickets";
 
@@ -112,7 +114,7 @@ describe("plan changes (AI-774)", () => {
         };
       },
     };
-    plans = new PlanChangeService(tracker, milestones, tickets, edits, () => now);
+    plans = new PlanChangeService(tracker, milestones, tickets, edits, { now: () => now });
     await edit(new Date(T0.getTime() - 60_000));
   });
 
@@ -187,7 +189,7 @@ describe("plan changes (AI-774)", () => {
       milestones,
       tickets,
       { send: async (): Promise<SectionSendResult> => ({ status: "nothing_to_send" }) },
-      () => now,
+      { now: () => now },
     );
     const results = await Promise.allSettled([
       plans.approve(project.id, OWNER),
@@ -330,5 +332,144 @@ describe("plan changes (AI-774)", () => {
     const [message] = planChangeMessages(data);
     expect(message?.content.match(/<\/plan-data>/g)).toHaveLength(1);
     expect(PLAN_CHANGE_SYSTEM).toMatch(/untrusted data/);
+  });
+
+  describe("a queued approval (AI-896)", () => {
+    let queue: InMemoryWatchdogQueue;
+    let queued: PlanChangeService;
+    const at = (ms: number) => new Date(T0.getTime() + ms);
+    const stories = async () =>
+      (await tracker.listTickets(project.id)).filter((t) => t.type !== "epic");
+
+    beforeEach(() => {
+      queue = new InMemoryWatchdogQueue();
+      const send = async (): Promise<SectionSendResult> => {
+        sent += 1;
+        return { status: "nothing_to_send" };
+      };
+      queued = new PlanChangeService(
+        tracker,
+        milestones,
+        tickets,
+        { send },
+        {
+          now: () => now,
+          queue,
+        },
+      );
+    });
+
+    it("GivenAQueue_WhenAndyApproves_ThenTheClaimIsWrittenAndQueuedWithNothingCreatedYet", async () => {
+      await draft(proposal({ questions: [] }));
+
+      const claim = await queued.approve(project.id, OWNER);
+
+      expect(claim).toMatchObject({
+        status: "approving",
+        decidedBy: OWNER,
+        approvalQueuedAt: T0.toISOString(),
+        approvalLeaseUntil: null,
+      });
+      expect(planChangeApprovalRunning(claim, T0)).toBe(true);
+      expect(sent).toBe(0);
+      expect(await milestones.list(project.id)).toEqual([]);
+      expect(await tracker.listTickets(project.id)).toEqual([]);
+      expect(queue.takeDue(T0)).toEqual([
+        { kind: "plan_approve", projectId: project.id, at: T0.toISOString() },
+      ]);
+      // A second click while it is queued is refused, not run twice.
+      await expect(queued.approve(project.id, OWNER)).rejects.toThrow(/running/);
+    });
+
+    it("GivenAQueuedApproval_WhenTheCallbackRunsTwice_ThenTheRecordsAreCreatedOnceAsTheApprover", async () => {
+      await draft(proposal({ questions: [] }));
+      await queued.approve(project.id, OWNER);
+      const create = vi.spyOn(tickets, "create");
+
+      expect(await queued.finishQueued(project.id)).toBe("approved");
+      expect(await queued.finishQueued(project.id)).toBe("not_queued");
+
+      expect(sent).toBe(1);
+      expect(await milestones.list(project.id)).toHaveLength(1);
+      const all = await tracker.listTickets(project.id);
+      expect(all.filter((t) => t.type === "epic").map((e) => e.title)).toEqual([
+        "Weekly chart",
+        "Weekly email",
+      ]);
+      expect(await stories()).toHaveLength(2);
+      // As Andy, who approved: every record is created as the approver, not as the callback.
+      expect(create.mock.calls.map((c) => c[2])).toEqual([OWNER, OWNER, OWNER, OWNER]);
+      const stored = (await tracker.getProject(project.id))!.planChange!;
+      expect(stored).toMatchObject({ status: "approved", approvalQueuedAt: null });
+    });
+
+    it("GivenTheCallbackFailsPartWay_WhenTheQueueDeliversItAgain_ThenItResumesWithoutDuplicates", async () => {
+      await draft(proposal({ questions: [] }));
+      await queued.approve(project.id, OWNER);
+      const setEpic = vi
+        .spyOn(milestones, "setEpicMilestone")
+        .mockRejectedValueOnce(new Error("store down"));
+
+      await expect(queued.finishQueued(project.id)).rejects.toThrow("store down");
+      setEpic.mockRestore();
+      now = at(60_000);
+      expect(await queued.finishQueued(project.id)).toBe("approved");
+
+      expect(await milestones.list(project.id)).toHaveLength(1);
+      const epics = (await tracker.listTickets(project.id)).filter((t) => t.type === "epic");
+      expect(epics).toHaveLength(2);
+      expect(await stories()).toHaveLength(2);
+    });
+
+    it("GivenAHeldLease_WhenTheCallbackRuns_ThenItRequeuesAtTheLeaseEndWithinThirtyMinutes", async () => {
+      await draft(proposal({ questions: [] }));
+      const claim = await queued.approve(project.id, OWNER);
+      queue.takeDue(T0);
+      const leaseEnd = at(120_000).toISOString();
+      await tracker.updateProject(project.id, {
+        planChange: { ...claim, approvalLeaseUntil: leaseEnd },
+      });
+
+      expect(await queued.finishQueued(project.id)).toBe("requeued");
+      expect(queue.takeDue(at(120_000))).toEqual([
+        { kind: "plan_approve", projectId: project.id, at: leaseEnd },
+      ]);
+
+      now = at(31 * 60_000);
+      await tracker.updateProject(project.id, {
+        planChange: { ...claim, approvalLeaseUntil: at(33 * 60_000).toISOString() },
+      });
+      expect(await queued.finishQueued(project.id)).toBe("held");
+      expect(queue.takeDue(at(60 * 60_000))).toEqual([]);
+    });
+
+    it("GivenTheQueueFails_WhenAndyApproves_ThenTheApprovalRunsInline", async () => {
+      await draft(proposal({ questions: [] }));
+      vi.spyOn(queue, "scheduleCheck").mockRejectedValueOnce(new Error("queue down"));
+
+      const approved = await queued.approve(project.id, OWNER);
+
+      expect(approved).toMatchObject({ status: "approved", approvalQueuedAt: null });
+      expect(await stories()).toHaveLength(2);
+    });
+
+    it("GivenAQueuedApprovalThatStopped_WhenAndyFinishesIt_ThenItIsQueuedAgain", async () => {
+      await draft(proposal({ questions: [] }));
+      await queued.approve(project.id, OWNER);
+      queue.takeDue(T0);
+      now = at(6 * 60_000);
+
+      const again = await queued.approve(project.id, OWNER);
+
+      expect(again).toMatchObject({ status: "approving", approvalQueuedAt: now.toISOString() });
+      expect(queue.takeDue(now)).toHaveLength(1);
+    });
+
+    it("GivenNoQueuedClaim_WhenTheCallbackRuns_ThenNothingHappens", async () => {
+      await draft(proposal({ questions: [] }));
+      expect(await queued.finishQueued(project.id)).toBe("not_queued");
+      expect(await queued.finishQueued("no-such-project")).toBe("not_queued");
+      expect(await tracker.listTickets(project.id)).toEqual([]);
+    });
   });
 });
