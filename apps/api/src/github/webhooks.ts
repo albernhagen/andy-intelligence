@@ -50,12 +50,8 @@ import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { BaselineSettingsService } from "./baseline-settings";
 import { NewProjectSetup } from "./new-project-setup";
-import {
-  MERGE_DELIVERY_BUDGET_MS,
-  MERGE_FOLLOW_UP_DEADLINE_MS,
-  SettingsRollout,
-  updateBranchSha,
-} from "./settings-rollout";
+import { defaultBranchMergeFollowUps } from "./merge-follow-ups";
+import { MERGE_DELIVERY_BUDGET_MS, SettingsRollout, updateBranchSha } from "./settings-rollout";
 
 /**
  * GitHub App webhook receiver (ADR-0041, ADR-0043: secret read from the connection). Order of checks: body cap → HMAC → rate cap →
@@ -135,6 +131,8 @@ export interface WebhookDeps {
     repo: string;
     number: number;
     headRef: string;
+    /** The PR's head commit when it merged (AI-882: a task eval run counts only if it ran this). */
+    headSha: string;
     mergeSha: string;
     /** What is left of the delivery's time budget (`MERGE_DELIVERY_BUDGET_MS`), never below 0. */
     budgetMs: number;
@@ -412,6 +410,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         repo: record.repo,
         number: pr.number,
         headRef: pr.headRef,
+        headSha: pr.headSha,
         mergeSha: pr.mergeSha,
         budgetMs: Math.max(0, MERGE_DELIVERY_BUDGET_MS - (Date.now() - receivedMs)),
       });
@@ -756,17 +755,7 @@ export const publicRoutes: RouteModule = (app, s) => {
         headRef,
       ),
     onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
-    onDefaultBranchMerge: (pr) => {
-      const rollout = new SettingsRollout(
-        new ConnectedCodeHost(connection),
-        s.tracker,
-        Math.min(MERGE_FOLLOW_UP_DEADLINE_MS, pr.budgetMs),
-        s.baselineConfigs,
-      );
-      return pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()
-        ? rollout.afterSourceMerge(pr)
-        : rollout.afterUpdateMerge(pr);
-    },
+    onDefaultBranchMerge: defaultBranchMergeFollowUps(s, connection),
     onUpdatePrClosed: ({ repo, budgetMs }) => {
       const host = new ConnectedCodeHost(connection);
       const rollout = new SettingsRollout(host, s.tracker, budgetMs, s.baselineConfigs);
