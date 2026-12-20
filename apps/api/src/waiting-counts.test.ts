@@ -17,7 +17,6 @@ const fresh = {
 const sources = (): WaitingSources =>
   ({
     service: { needsYou: () => Promise.resolve({ questions: [question], tickets: [ticket] }) },
-    plans: { waiting: () => Promise.resolve([{ projectId: "ops" }]) },
     breakdowns: { waiting: () => Promise.resolve([{ projectId: "medi", epicKey: "MEDI-2" }]) },
     alertCounts: {
       read: () =>
@@ -49,14 +48,14 @@ describe("readWaiting (AI-539)", () => {
     expect(epicsToBreakDown.map((e) => e.key)).toEqual(["MEDI-1"]);
     expect(counts).toMatchObject({
       tickets: 1,
-      decisions: 2,
+      decisions: 1,
       alerts: 2,
       merges: 1,
       configProposals: 6,
       epicsToBreakDown: 1,
-      total: 13,
+      total: 12,
     });
-    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 8, ops: 2, medi: 2 });
+    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 8, ops: 1, medi: 2 });
   });
 
   it("GivenAPlanChangeWaiting_WhenReadByTheOwner_ThenItIsListedAndCountedUnderDecisions", async () => {
@@ -67,11 +66,11 @@ describe("readWaiting (AI-539)", () => {
     const all = () => Promise.resolve(true);
     const owner = await readWaiting(src, "user:u", all);
     expect(owner.planChanges).toHaveLength(1);
-    expect(owner.counts.decisions).toBe(3);
+    expect(owner.counts.decisions).toBe(2);
     // Owner-only, as on the web: an agent reading the inbox sees none.
     const agent = await readWaiting(src, "agent:run-1", all);
     expect(agent.planChanges).toEqual([]);
-    expect(agent.counts.decisions).toBe(2);
+    expect(agent.counts.decisions).toBe(1);
   });
 
   it("GivenRoadmapsPassedIn_WhenRead_ThenTheyReplaceTheEveryProjectRead", async () => {

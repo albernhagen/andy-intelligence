@@ -357,26 +357,6 @@ export class ArchitectureSeedService {
     return { status: "opened", pullRequest, files: writes.map((w) => w.path) };
   }
 
-  /**
-   * After a plan is approved (AI-494): opens the PR when something is missing. Never throws and
-   * never holds up the approval; a failure is logged.
-   */
-  afterPlanApproved(projectId: string, actor: EventActor): void {
-    void this.propose(projectId, actor).then(
-      (r) => {
-        if (r.status === "nothing_to_do") {
-          log("architecture PR skipped", { projectId, reason: r.reason });
-        }
-      },
-      (err: unknown) =>
-        log(
-          "architecture PR failed",
-          { projectId, error: err instanceof Error ? err.message : String(err) },
-          "WARNING",
-        ),
-    );
-  }
-
   /** At most five code-host reads: the repo, the brief, the overview, the ADR folder, AGENTS.md. */
   private async plan(projectId: string): Promise<Plan> {
     const project = await this.tracker.getProject(projectId);

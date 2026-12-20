@@ -85,7 +85,8 @@ describe("AI-378 screens", () => {
     expect(document.querySelector(".recharts-surface")).toBeNull();
   });
 
-  it("GivenAProjectWithNoMilestones_WhenRoadmapOpens_ThenTheOneActionStartsThePlan", async () => {
+  it("GivenAProjectWithNoMilestones_WhenRoadmapOpens_ThenTheOneActionOpensTheProductPage", async () => {
+    // AI-961: Plan this change on the Product page plans milestones.
     const h = await withProject();
     await h.router.navigate({ href: "/p/ai/board/plan" });
 
@@ -93,31 +94,7 @@ describe("AI-378 screens", () => {
       '[data-slot="empty-state"]',
     ) as HTMLElement;
     expect(
-      within(empty)
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["Plan this project"]);
-  });
-});
-
-describe("AI-378: Plan this project", () => {
-  it("GivenAPlanTaskAlreadyStarted_WhenTheRoadmapReloadsAndPlanIsPressedAgain_ThenTheApiRefusesAndNoSecondTaskStarts", async () => {
-    const h = renderApp("/projects", { githubConnected: true });
-    await h.tracker.createProject({
-      name: "Andy Intelligence",
-      key: "AI",
-      repos: ["albernhagen/andy-intelligence"],
-    });
-    await h.router.navigate({ href: "/p/ai/board/plan" });
-    await h.user.click(await screen.findByRole("button", { name: "Plan this project" }, PAGE_LOAD));
-    expect(await screen.findByRole("link", { name: "Agent task · plan-project" })).toBeTruthy();
-
-    // A reload: the page forgets the started task and the button shows again.
-    await h.router.navigate({ href: "/p/ai/board/list" });
-    await h.router.navigate({ href: "/p/ai/board/plan" });
-    await h.user.click(await screen.findByRole("button", { name: "Plan this project" }, PAGE_LOAD));
-
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(await h.runs.listActive("ai")).toHaveLength(1);
+      within(empty).getByRole("link", { name: "Open the Product page" }).getAttribute("href"),
+    ).toBe("/p/ai/product");
   });
 });

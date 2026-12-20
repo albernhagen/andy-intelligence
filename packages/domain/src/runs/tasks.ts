@@ -18,12 +18,7 @@ import { TIER_ROUTES } from "../tiers";
 import { resolveRoute, skippedText } from "../route-resolver";
 import { DIGEST_SUMMARY_RUN } from "../digest-summary";
 import { VERIFY_RUN } from "../verify-dispatch";
-import {
-  PROJECT_TASK_LIMITS,
-  checkProjectTaskStartable,
-  isProjectTaskStep,
-  projectTaskPrompt,
-} from "../project-tasks";
+import { PROJECT_TASK_LIMITS, isProjectTaskStep, projectTaskPrompt } from "../project-tasks";
 import { countsForDial, EPIC_TASK_LIMITS, routeSkips } from "./shared";
 import type { FirstFillSection } from "../sections";
 import { RunQueuedStarts } from "./queued";
@@ -34,7 +29,7 @@ import { RunQueuedStarts } from "./queued";
  */
 export abstract class RunAgentTasks extends RunQueuedStarts {
   /**
-   * A project-level agent task the owner asks for (AI-134): `plan-project` or `first-fill`. No
+   * A project-level agent task the owner asks for (AI-134): `first-fill`. No
    * ticket; the cloud executor runs it read-only on the project's repo. One of each step per
    * project in flight; it counts against the project's dial and the global cap, and the
    * oldest wins a race, as for `start`. Never retried: a failure ends it (see the run's error).
@@ -61,7 +56,6 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
     if (!project) throw notFound("project", projectId);
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
-    checkProjectTaskStartable(project, step);
     const sameStep = (r: Run) => r.ticketId === null && r.step === step;
     const everywhere = await this.inFlightEverywhere();
     const cap = await this.globalCapFor(projectId);

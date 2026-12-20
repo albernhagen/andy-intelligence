@@ -1,6 +1,5 @@
 import { useContext, useState } from "react";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 import { milestoneReorder } from "@andy/domain";
 import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
@@ -30,7 +29,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
-import { unwrap, useApi } from "@/lib/api";
 import { useProjects, useReorderMilestones } from "@/lib/queries";
 import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { useRoadmap, type Epic, type Milestone, type ProjectRoadmap } from "@/lib/roadmap";
@@ -207,8 +205,14 @@ function ProjectTree({
         <EmptyState
           className="items-start text-left sm:flex-row sm:items-center sm:justify-between"
           title="No milestones yet"
-          description="A plan turns this project's brief into milestones and epics for you to approve."
-          action={<StartPlan projectId={r.projectId} />}
+          description="Edit the Product page, then Plan this change: Claude proposes milestones and epics for you to approve."
+          action={
+            <Button asChild className="h-11 sm:h-9">
+              <Link to="/p/$projectId/product" params={{ projectId: r.projectId }}>
+                Open the Product page
+              </Link>
+            </Button>
+          }
         />
       )}
       {milestones.length > 0 && (
@@ -235,45 +239,6 @@ function ProjectTree({
         </p>
       )}
     </section>
-  );
-}
-
-/**
- * The empty roadmap's one next step: a plan-project agent task (AI-320's route, as MCP
- * `start_plan_project`). Owner only; the API's refusal shows here.
- */
-function StartPlan({ projectId }: { projectId: string }) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const start = useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/plan/agent-task", {
-          params: { path: { projectId } },
-        }),
-      ),
-    onSuccess: () => queryClient.invalidateQueries(),
-  });
-  if (start.data)
-    return (
-      <p className="text-sm">
-        <Link
-          to="/p/$projectId/runs/$runId"
-          params={{ projectId, runId: start.data.id }}
-          className="underline underline-offset-2"
-        >
-          Agent task · plan-project
-        </Link>{" "}
-        started. Its plan waits in your inbox.
-      </p>
-    );
-  return (
-    <div className="space-y-1">
-      <Button className="h-11 sm:h-9" disabled={start.isPending} onClick={() => start.mutate()}>
-        Plan this project
-      </Button>
-      {start.error && <QueryError error={start.error} />}
-    </div>
   );
 }
 

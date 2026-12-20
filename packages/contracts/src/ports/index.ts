@@ -67,8 +67,6 @@ import {
   type WorkflowRun,
   projectDispatchPatch,
   projectNotifyPatch,
-  projectPlanPatch,
-  projectPlanChatPatch,
   projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
@@ -295,8 +293,6 @@ export const ProjectPatch = z.strictObject({
   mergeMode: MergeModeChoice.nullable().optional(),
   ...projectDispatchPatch,
   ...projectNotifyPatch,
-  ...projectPlanPatch,
-  ...projectPlanChatPatch,
   ...projectRefineChatPatch,
   ...projectOnboardingPatch,
   ...projectSectionPatch,

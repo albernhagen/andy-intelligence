@@ -1,9 +1,8 @@
 /**
- * How every planning step titles an epic (AI-641): the plan chat, the project
- * plan (each milestone's title becomes its epic's) and an epic breakdown's Split. The board's
+ * How every planning step titles an epic (AI-641): a plan change's new epics, an epic
+ * breakdown's Split and New's sort. The board's
  * epic headers, the roadmap and Needs-you show the title alone, so it has to read as the outcome
- * at a glance. Its procedure twins (`platform/procedures/plan-project.md`,
- * `plan-epic.md`) say the same.
+ * at a glance. Its procedure twin (`platform/procedures/plan-epic.md`) says the same.
  */
 
 /** The longest epic title the rule asks for; the schemas' own caps stay looser. */

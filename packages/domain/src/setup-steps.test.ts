@@ -4,7 +4,6 @@ import type {
   OnboardingOwner,
   OnboardingStatus,
   OnboardingStepKey,
-  ProjectPlan,
 } from "@andy/contracts";
 import {
   andyStepPosition,
@@ -21,7 +20,6 @@ import {
   type SetupFacts,
 } from "./setup-steps";
 
-const plan = (status: ProjectPlan["status"]) => ({ status }) as ProjectPlan;
 const ONBOARDING_KEYS: OnboardingStepKey[] = [
   "repo_app",
   "baseline_pr",
@@ -50,7 +48,9 @@ function onboardingFixture(
 }
 
 const handDone = onboardingFixture({ proving_refine: "not_yet", builds_on: "not_yet" });
-const fresh: SetupFacts = { briefOnDefaultBranch: false, plan: null, onboarding: handDone };
+const fresh: SetupFacts = { briefOnDefaultBranch: false, onboarding: handDone };
+/** One approved milestone: what approving the first plan change leaves (AI-961). */
+const approved = { total: 1, approved: 1 };
 
 describe("setup steps", () => {
   it("GivenTheRunbookAndTheProductSteps_WhenRead_ThenEveryStepShowsInOneOrder", () => {
@@ -65,30 +65,28 @@ describe("setup steps", () => {
       "model_routing",
       "brief",
       "plan",
-      "approve",
       "proving_refine",
       "builds_on",
     ]);
   });
 
-  it("GivenANewProject_WhenRead_ThenAndyHasFiveCardsAndTheRestAreProgressLines", () => {
-    // AI-566: merge the baseline PR, brief, plan, approve, turn builds on.
+  it("GivenANewProject_WhenRead_ThenAndyHasFourCardsAndTheRestAreProgressLines", () => {
+    // AI-566: merge the baseline PR, brief, plan, turn builds on.
     expect(andySteps(fresh).map((s) => s.key)).toEqual([
       "baseline_pr",
       "brief",
       "plan",
-      "approve",
       "builds_on",
     ]);
     expect(systemSteps(fresh).every((s) => s.state !== "current")).toBe(true);
-    expect(andyStepPosition(fresh, "brief")).toEqual({ n: 2, of: 5 });
+    expect(andyStepPosition(fresh, "brief")).toEqual({ n: 2, of: 4 });
   });
 
   it("GivenASystemStepStillRunning_WhenAndysAreDone_ThenNoCardIsCurrentButSetupIsNotComplete", () => {
     const f = {
       ...fresh,
       briefOnDefaultBranch: true,
-      plan: plan("approved"),
+      milestones: approved,
       onboarding: onboardingFixture({ repo_settings: "not_yet" }),
     };
     expect(nextStep(f)).toBeNull();
@@ -109,20 +107,13 @@ describe("setup steps", () => {
     expect(nextStep({ ...fresh, briefOnDefaultBranch: true })?.key).toBe("plan");
   });
 
-  it("GivenAProposedPlan_WhenRead_ThenApprovalIsNextEvenIfTheBriefCantBeRead", () => {
-    expect(nextStep({ ...fresh, briefOnDefaultBranch: null, plan: plan("proposed") })?.key).toBe(
-      "approve",
-    );
-  });
-
-  it("GivenARejectedPlan_WhenRead_ThenPlanningIsNextAgain", () => {
-    expect(nextStep({ ...fresh, briefOnDefaultBranch: true, plan: plan("rejected") })?.key).toBe(
-      "plan",
-    );
+  it("GivenUnapprovedMilestones_WhenRead_ThenPlanningIsStillNext", () => {
+    const f = { ...fresh, briefOnDefaultBranch: true, milestones: { total: 2, approved: 0 } };
+    expect(nextStep(f)?.key).toBe("plan");
   });
 
   it("GivenAnApprovedPlan_WhenTheRefineRunsOnItsOwn_ThenBuildsOnWaitsForIt", () => {
-    const f = { ...fresh, plan: plan("approved") };
+    const f = { ...fresh, milestones: approved };
     expect(nextStep(f)).toBeNull();
     expect(waitingOn(f)).toMatchObject({
       next: { key: "builds_on" },
@@ -156,11 +147,11 @@ describe("setup steps", () => {
       { proving_refine: "not_yet", builds_on: "not_yet" },
       { proving_refine: "andy" },
     );
-    expect(nextStep({ ...fresh, plan: plan("approved"), onboarding })?.key).toBe("proving_refine");
+    expect(nextStep({ ...fresh, milestones: approved, onboarding })?.key).toBe("proving_refine");
   });
 
   it("GivenEveryStepDone_WhenRead_ThenNoNextStepAndNoBar", () => {
-    const done = { ...fresh, plan: plan("approved"), onboarding: onboardingFixture() };
+    const done = { ...fresh, milestones: approved, onboarding: onboardingFixture() };
     expect(nextStep(done)).toBeNull();
     expect(showsSetupBar(0, done)).toBe(false);
   });
@@ -181,8 +172,8 @@ describe("setup steps", () => {
     expect(canOpen(steps.find((s) => s.key === "agent_environment")!)).toBe(false);
   });
 
-  it("GivenMilestonesOnTheRoadmapAndNoStoredPlan_WhenRead_ThenPlanAndApproveAreDone", () => {
-    // AI-747: a project planned before the brief → plan path has milestones, no stored plan.
+  it("GivenAnApprovedMilestone_WhenRead_ThenBriefAndPlanAreDone", () => {
+    // AI-747: a project planned before this path; AI-961: or an approved plan change.
     const state = (f: SetupFacts, key: string) => setupSteps(f).find((s) => s.key === key)?.state;
     const older = {
       ...fresh,
@@ -191,17 +182,8 @@ describe("setup steps", () => {
     };
     expect(state(older, "brief")).toBe("done");
     expect(state(older, "plan")).toBe("done");
-    expect(state(older, "approve")).toBe("done");
     expect(setupComplete(older)).toBe(true);
-
-    const unapproved = { ...older, milestones: { total: 3, approved: 0 } };
-    expect(state(unapproved, "plan")).toBe("done");
-    expect(state(unapproved, "approve")).not.toBe("done");
-
-    // A stored plan wins: a rejected one isn't overridden by the roadmap.
-    const rejected = { ...older, plan: plan("rejected") };
-    expect(state(rejected, "plan")).not.toBe("done");
-    // Unread milestones count only a stored plan.
+    // Unread milestones: not done.
     expect(state({ ...older, milestones: null }, "plan")).not.toBe("done");
   });
 
@@ -212,7 +194,7 @@ describe("setup steps", () => {
 
   it("GivenStoryTicketsAndAPlan_WhenSetupIsUnfinished_ThenTheBarStaysWithTheStepsLeft", () => {
     // AI-430: the last steps come after the first stories, so stories don't hide the bar.
-    const planned = { ...fresh, plan: plan("approved") };
+    const planned = { ...fresh, milestones: approved };
     expect(showsSetupBar(3, planned)).toBe(true);
     expect(stepsLeft(planned)).toBe(setupSteps(planned).filter((s) => s.state !== "done").length);
     expect(stepsLeft(planned)).toBeGreaterThan(0);
@@ -230,7 +212,6 @@ describe("setupOwners (AI-566)", () => {
       "baseline_pr",
       "brief",
       "plan",
-      "approve",
       "builds_on",
     ]);
   });

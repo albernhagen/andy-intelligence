@@ -25,8 +25,6 @@ export { registerNewWorkTools as newWork } from "./tools-new-work";
 export { registerNextActionsTools as nextActions } from "./tools-next-actions";
 export { registerNotifyTools as notify } from "./tools-notify";
 export { registerPlanChangeTools as planChange } from "./tools-plan-change";
-export { registerProjectPlanTools as projectPlan } from "./tools-project-plan";
-export { registerProjectTaskTools as projectTasks } from "./tools-project-tasks";
 export { registerProjectTools as projects } from "./tools-projects";
 export { registerQuotaTools as quota } from "./tools-quota";
 export { registerRefineChatTools as refineChat } from "./tools-refine-chat";

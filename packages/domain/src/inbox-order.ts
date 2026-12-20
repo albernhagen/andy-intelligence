@@ -45,7 +45,7 @@ type Waiting = readonly { projectId: string | null; epicId?: string }[];
 
 /**
  * The inbox's rows that aren't tickets (AI-539: each has its own action, so each counts).
- * `decisions`: epic breakdowns, project plans and reviews waiting (AI-478);
+ * `decisions`: epic breakdowns, plan changes and reviews waiting (AI-478);
  * a waiting breakdown names its `epicId`, and that epic's own card is folded into it (AI-535);
  * `alerts`: security alert rows, one per repo and package, and repos that couldn't be checked
  * (AI-514); `merges`: PRs waiting for Andy's merge; `configProposals`: pending config changes;

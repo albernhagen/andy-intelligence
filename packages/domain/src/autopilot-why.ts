@@ -46,7 +46,7 @@ export type WhyYouItem =
       requiredOpen: number;
     }
   | { type: "merge"; reasons: readonly MergeWaitReason[]; ticketTitle?: string }
-  /** A project plan or brief: what the project is for. */
+  /** A plan change or brief: what the project is for. */
   | { type: "plan" }
   /** An epic with no tickets yet: drafting it is auto-plan's, not Autopilot's. */
   | { type: "epic_to_break_down" }
