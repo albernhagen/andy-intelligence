@@ -176,6 +176,18 @@ describe("quotaResetSince and nextQuotaReset (AI-869)", () => {
     expect(quotaResetSince(s, failedAt, now)).toBe(false);
   });
 
+  it("GivenALowWeeklyReadingWhileThe5hWindowIsNearTheLimit_WhenChecked_ThenNotReset", () => {
+    const s = status(reading({ usedPct: 79 }), reading({ window: "weekly", usedPct: 5 }));
+    expect(quotaResetSince(s, failedAt, now)).toBe(false);
+  });
+
+  it("GivenAStaleLowReadingTakenAfterTheFailure_WhenChecked_ThenNotReset", () => {
+    const stale = reading({ resetsAt: null, takenAt: "2026-11-08T11:01:00.000Z" });
+    const later = new Date(Date.parse(stale.takenAt) + QUOTA_MAX_AGE_MS + 1);
+    const s = quotaStatus("claude-sub", [stale], later);
+    expect(quotaResetSince(s, failedAt, later)).toBe(false);
+  });
+
   it("GivenOnlyReadingsFromBeforeTheFailure_WhenChecked_ThenNotReset", () => {
     const old = reading({ takenAt: "2026-11-08T10:00:00.000Z" });
     expect(quotaResetSince(status(old), failedAt, now)).toBe(false);
