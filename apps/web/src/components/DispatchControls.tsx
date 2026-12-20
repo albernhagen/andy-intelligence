@@ -138,7 +138,7 @@ function PauseButton({ project }: { project: Project }) {
       onClick={() => update.mutate({ paused: !project.paused })}
       className={cn(
         "min-h-11 min-w-11 rounded-md border border-border px-2 text-xs font-medium disabled:opacity-50 md:hidden",
-        project.paused ? "bg-attention/15 text-attention" : "bg-background text-foreground",
+        project.paused ? "bg-attention/20 text-attention" : "bg-background text-foreground",
         failed && "border-destructive text-destructive",
       )}
     >

@@ -23,7 +23,7 @@ import { formatCostShort, formatCostTotals } from "@/components/TicketCostLine";
 import { WorkerBadges } from "@/components/WorkerControls";
 import { plural, runLabel } from "@/lib/board";
 import { workerStatus } from "@/lib/needs-you";
-import { typeLabel } from "@/lib/tickets";
+import { STAGE_TONES, typeLabel } from "@/lib/tickets";
 import { InlineMarkdown } from "@/components/Markdown";
 
 export const TYPE_ICONS: Record<TicketType, LucideIcon> = {
@@ -125,7 +125,7 @@ export function BoardCard({
         className={`${CARD_CLASS} focus-visible:outline-2 focus-visible:outline-ring ${
           isDragging
             ? "border-dashed border-foreground/30 bg-transparent [&>*]:opacity-0"
-            : cardLook(select)
+            : `${cardLook(select)} ${STAGE_TONES[t.stage].edge}`
         }`}
       >
         <CardBody

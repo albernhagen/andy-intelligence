@@ -51,9 +51,9 @@ The mark (AI-392): an "A" drawn as a summit whose crossbar is a wave. `LogoMark`
 
 ## Surfaces and colour
 
-Cool neutrals tinted toward indigo; three surface levels (sunken `muted`, base `background`, raised `raised`), a selected state (`bg-selected`, never the `primary` fill) and role colours: [table](design-details.md#surfaces-and-colour-roles). `primary` (indigo) is the one main button on a screen.
+Cool neutrals tinted toward indigo; three surface levels (sunken `muted`, base `background`, raised `raised`), a selected state (`bg-selected`, never the `primary` fill) and role colours: [table](design-details.md#surfaces-and-colour-roles). `primary` (indigo) is the one main button on a screen. Each workflow stage has its own colour (`STAGE_TONES` in `src/lib/tickets.ts`): board lanes take its tint, lane headers its text and dot, cards a 3 px left edge, so a ticket's stage reads without the header (AI-936).
 
-- A role colour is text or a 15% tint behind text (`bg-attention/15 text-attention`), never a solid block. Colour never carries meaning alone: a marker always has a word or icon too.
+- A role colour is text or a 20% tint behind text (`bg-attention/20 text-attention`; a `Badge` adds a hairline edge in the same colour), never a solid block. Colour never carries meaning alone: a marker always has a word or icon too.
 
 ## Calls to action
 

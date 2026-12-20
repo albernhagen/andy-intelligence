@@ -376,7 +376,9 @@ function SideLink({
       className={cn(
         "flex items-center justify-between gap-2 rounded-md px-2 text-muted-foreground hover:bg-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
         nested ? "h-7 text-sm" : "h-8 text-sm font-medium",
-        item.current && "bg-raised text-foreground ring-1 ring-border",
+        // The current page in the selected state with its accent edge (AI-936).
+        item.current &&
+          "bg-selected text-selected-foreground shadow-[inset_2px_0_0_var(--selected-edge)] hover:bg-selected hover:text-selected-foreground",
       )}
     >
       <span className="flex min-w-0 items-center gap-2">
@@ -647,7 +649,7 @@ function NeedsYouCount() {
       title={total === null ? undefined : waitingLabel(total)}
       className={cn(
         "inline-flex h-11 items-center gap-1.5 whitespace-nowrap sm:h-7 rounded-md px-2 text-xs font-medium tabular-nums",
-        total ? "bg-attention/15 text-attention" : "text-muted-foreground hover:bg-muted",
+        total ? "bg-attention/20 text-attention" : "text-muted-foreground hover:bg-muted",
       )}
     >
       {/* On a phone only the count shows; the header has no room for the label (AI-775). */}

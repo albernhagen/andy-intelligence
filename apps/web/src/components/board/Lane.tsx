@@ -17,7 +17,7 @@ import {
   MilestoneChipLink,
   MilestonePageLink,
 } from "@/components/MilestoneControls";
-import { STAGE_LABELS } from "@/lib/tickets";
+import { STAGE_LABELS, STAGE_TONES } from "@/lib/tickets";
 import { progressText } from "@/lib/format";
 import type { OpenSizes } from "@/lib/board-groups";
 import { Progress } from "@/components/roadmap/RoadmapParts";
@@ -439,9 +439,11 @@ export function Lane({
 }) {
   const { setNodeRef } = useDroppable({ id: stage });
   const label = STAGE_LABELS[stage];
-  // Sunken lanes under raised cards (design-details.md); the lane under a dragged card takes the
-  // selected state, edge and fill (AI-396).
-  const surface = `border ${highlight ? "border-selected-edge bg-selected" : "border-border bg-muted"}`;
+  const tone = STAGE_TONES[stage];
+  // Lanes tinted in their stage's colour under raised cards (AI-936, design-details.md); the lane
+  // under a dragged card takes the selected state, edge and fill (AI-396).
+  const surface = `border ${highlight ? "border-selected-edge bg-selected" : tone.lane}`;
+  const dot = <span aria-hidden className={`size-2 shrink-0 rounded-full ${tone.dot}`} />;
 
   if (collapsed) {
     return (
@@ -460,7 +462,8 @@ export function Lane({
           className="flex h-full w-full flex-col items-center gap-2 rounded-lg py-3 text-sm hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring"
         >
           <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
-          <span className="font-medium [writing-mode:vertical-rl]">{label}</span>
+          {dot}
+          <span className={`font-medium [writing-mode:vertical-rl] ${tone.text}`}>{label}</span>
           <ChevronsLeftRight className="size-3.5 text-muted-foreground" aria-hidden />
         </button>
       </section>
@@ -476,8 +479,9 @@ export function Lane({
       className={`flex shrink-0 flex-col gap-1.5 rounded-lg p-2 ${fill ? "w-full" : "w-64 xl:w-auto xl:min-w-44 xl:flex-1 xl:shrink"} ${surface}`}
     >
       <h3
-        className={`${fill ? "sr-only" : "flex"} h-6 items-center gap-1.5 px-1 text-sm font-medium`}
+        className={`${fill ? "sr-only" : "flex"} h-6 items-center gap-1.5 px-1 text-sm font-medium ${tone.text}`}
       >
+        {dot}
         {label} <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
         {onToggle && (
           <button

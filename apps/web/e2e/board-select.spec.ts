@@ -42,7 +42,9 @@ test.describe("desktop", () => {
     await expect(page.locator("[data-selected]")).toHaveCount(2);
 
     await bar(page).getByRole("button", { name: "Move to Up next" }).click();
-    await expect(page.getByText("Moved 2 ideas to Up next")).toBeVisible();
+    // Exact: Radix also announces the toast in a live region ("Notifications Moved 2 …") for a
+    // moment, and a partial match finds both.
+    await expect(page.getByText("Moved 2 ideas to Up next", { exact: true })).toBeVisible();
     await expect(bar(page)).toHaveCount(0);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toHaveLength(2);
