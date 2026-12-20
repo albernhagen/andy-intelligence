@@ -104,7 +104,7 @@ const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[]
   // from the new head, publishes: not a platform limit, and not the ticket's fault.
   {
     cause: "result_rejected",
-    pattern: /git push failed[^\n]*(\[?rejected\]?|non-fast-forward|fetch first)/i,
+    pattern: /git push failed[^\n]*(![ ]*[['"[]rejected[\]'"]|non-fast-forward|fetch first)/i,
     trusted: true,
   },
   {
