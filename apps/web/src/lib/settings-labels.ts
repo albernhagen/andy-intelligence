@@ -209,6 +209,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     description: "Epic → epic breakdown (draft child tickets) for your approval",
   },
   "draft-brief": { name: "Draft brief", description: "Your notes → draft brief" },
+  "first-fill": {
+    name: "First fill",
+    description: "The repo → drafts of empty product and architecture sections",
+  },
   "brief-chat": { name: "Brief chat", description: "Chat turn on the brief → updated draft brief" },
   "plan-chat": {
     name: "Plan chat",

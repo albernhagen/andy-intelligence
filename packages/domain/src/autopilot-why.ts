@@ -16,7 +16,8 @@ import {
 import { breakdownChoice } from "./autopilot-drafts";
 import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
 import { interviewChoice } from "./autopilot-interviews";
-import { failedTask, moveChoice } from "./autopilot-tasks";
+import { moveChoice } from "./autopilot-moves";
+import { failedTask } from "./autopilot-tasks";
 import { routineChoice } from "./autopilot-routine";
 
 /**
@@ -79,7 +80,7 @@ export interface WhyContext extends AutopilotContext {
 const DAY_MS = 86_400_000;
 
 /** What the context reads of a logged action (the API's view of the log fits it too). */
-export type LoggedAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt"> & {
+export type LoggedAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt" | "askedBy"> & {
   subject: Pick<AutopilotAction["subject"], "id">;
 };
 
@@ -96,7 +97,8 @@ export function whyContext(
   return {
     enabled,
     undone: ids((a) => a.undoneAt !== null),
-    lastDay: actions.filter((a) => Date.parse(a.at) > since).length,
+    // AI-925: Andy's Do all uses none of Autopilot's daily cap (as `actionsInLastDay`).
+    lastDay: actions.filter((a) => !a.askedBy && Date.parse(a.at) > since).length,
     restartedToday: ids((a) => a.kind === "restart_task" && Date.parse(a.at) > since),
     sentBack: ids((a) => a.kind === "send_back_no_change"),
     retried: ids((a) => a.kind === "retry_start" && Date.parse(a.at) > since),

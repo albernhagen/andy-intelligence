@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { SECTION_MAP_PATH } from "@andy/domain";
+import { SECTION_MAP_PATH, TIER_ROUTES } from "@andy/domain";
 import { renderApp } from "@/test/harness";
 import { PAGE_LOAD } from "@/test/timeouts";
 
@@ -155,5 +155,35 @@ describe("architecture page", () => {
     const decisions = await screen.findByRole("list", { name: "Decisions" }, PAGE_LOAD);
     expect(within(decisions).getAllByRole("link")[0]?.textContent).toBe("0001 d");
     expect(screen.getByText(/Shows the first 500 files by name/)).toBeTruthy();
+  });
+});
+
+describe("first fill (AI-741)", () => {
+  it("GivenEmptySections_WhenDraftIsPressed_ThenTheBarSaysTheTaskIsDrafting", async () => {
+    await open("/p/ai/product", { [SECTION_MAP_PATH]: map, "docs/product/brief.md": brief });
+    const bar = await screen.findByRole("status", { name: "First fill" }, PAGE_LOAD);
+    expect(within(bar).getByText(/sections have no text/)).toBeTruthy();
+    fireEvent.click(within(bar).getByRole("button", { name: "Draft empty sections" }));
+    expect(
+      await within(bar).findByText(/An agent task is drafting the empty sections/, {}, PAGE_LOAD),
+    ).toBeTruthy();
+  });
+
+  it("GivenAFailedFirstFill_WhenThePageOpens_ThenItSaysWhyAndOffersToStartAgain", async () => {
+    const h = await open("/p/ai/architecture", {});
+    const run = await h.runs.create({
+      projectId: "ai",
+      ticketId: null,
+      step: "first-fill",
+      route: TIER_ROUTES.strong,
+      tier: "strong",
+    });
+    await h.runs.update(run.id, { status: "failed", error: "The task timed out." }, ["queued"]);
+    await h.tracker.updateProject("ai", { firstFill: { runId: run.id, at: run.createdAt! } });
+    const bar = await screen.findByRole("status", { name: "First fill" }, PAGE_LOAD);
+    expect(
+      await within(bar).findByText("The first fill failed: The task timed out.", {}, PAGE_LOAD),
+    ).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: "Start again" })).toBeTruthy();
   });
 });

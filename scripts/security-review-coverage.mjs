@@ -72,7 +72,7 @@ const generated = (f) => GENERATED_DIR.test(f) || GENERATED_FILE.test(f);
 export const PROFILES = {
   platform: {
     changed: [
-      /^apps\/(api|local-runner)\/src\/.+\.(ts|mjs|js)$/,
+      /^apps\/api\/src\/.+\.(ts|mjs|js)$/,
       /^packages\/(github|store)\/src\/.+\.ts$/,
       /^infra\/.+\.tf$/,
       WORKFLOW,
@@ -80,7 +80,7 @@ export const PROFILES = {
       /(^|\/)Dockerfile[^/]*$/,
     ],
     terraform: /^infra\/.+\.tf$/,
-    server: /^apps\/(api|local-runner)\/src\/.+\.ts$/,
+    server: /^apps\/api\/src\/.+\.ts$/,
     authFile: /\/(auth|oauth|token)\.ts$/,
     routeFile: null,
   },
