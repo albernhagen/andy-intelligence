@@ -457,8 +457,9 @@ function Lanes({
     (!view || workViews(t, allById).includes(view)) &&
     matchesText(t, query, allById) &&
     matchesReadyFilters(t, { size: filters.size });
-  // Collapsed Ideas groups would hide matches, so any narrowing filter opens them all.
-  const filtering = Boolean(query?.trim()) || Boolean(filters.size);
+  // Collapsed Ideas groups would hide matches, so any narrowing filter (a work view too, AI-986)
+  // opens them all.
+  const filtering = Boolean(query?.trim()) || Boolean(filters.size) || Boolean(view);
   const next = nextUp(
     lanes.ready.filter((t) => t.summary.worker === "agent"),
     byId,

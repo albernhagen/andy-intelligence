@@ -519,3 +519,116 @@ describe("failure causes (AI-653)", () => {
     ).toBe("task_lost");
   });
 });
+
+describe("not_ready points at its held questions (AI-1000)", () => {
+  const heldGap = (id: string, answer: string | null = "Refuse on configured projects") => ({
+    id,
+    text: "Guard: refuse on configured projects.",
+    question: "Should the tool refuse, or read the config?",
+    options: [],
+    cost: "direction" as const,
+    confidence: "unsure" as const,
+    demotedBy: "daily_cap" as const,
+    runId: "r1",
+    status: "assumed" as const,
+    questionId: null,
+    answeredAt: null,
+    settledBy: null,
+    createdAt: AT,
+    context: null,
+    choices: [],
+    recommendation: answer === null ? null : { answer, reason: "No new credential." },
+  });
+  const ready = {
+    type: "feature" as const,
+    body: "Why.",
+    acceptanceCriteria: ["WHEN x the tool shall refuse"],
+    size: "M" as const,
+    sizeReason: "Small guard.",
+  };
+  const notReady = (
+    fields: Partial<typeof ready> | { sizeReason: null },
+    held: ReturnType<typeof heldGap>[],
+  ) =>
+    needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause: "not_ready", note: "n", at: AT },
+      ...ready,
+      ...fields,
+      refineAssumptions: held,
+    })!;
+
+  it("GivenOnlyHeldQuestionsMissing_WhenActed_ThenAcceptTheRecommendationNotTheChat", () => {
+    const advice = notReady({}, [heldGap("a1")]);
+    expect(advice.heldOnly).toBe(true);
+    expect(advice.headline).toBe("A held question keeps it out of Ready");
+    expect(advice.nextStep).toContain("Accept the recommended answer");
+    expect(advice.held).toEqual([
+      {
+        id: "a1",
+        question: "Should the tool refuse, or read the config?",
+        recommendation: "Refuse on configured projects",
+      },
+    ]);
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "accept_assumption",
+      label: "Accept the recommendation",
+      assumptionId: "a1",
+    });
+  });
+
+  it("GivenAHeldQuestionWithNoRecommendation_WhenListed_ThenTheAssumptionIsWhatAcceptKeeps", () => {
+    expect(notReady({}, [heldGap("a1", null)]).held[0]?.recommendation).toBe(
+      "Guard: refuse on configured projects.",
+    );
+  });
+
+  it("GivenOnlyFieldsMissing_WhenActed_ThenRefineWithClaude", () => {
+    const advice = notReady({ sizeReason: null }, []);
+    expect(advice.held).toEqual([]);
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "refine_chat",
+      label: "Refine with Claude",
+    });
+  });
+
+  it("GivenFieldsAndAHeldQuestionMissing_WhenActed_ThenRefineWithClaudeAndTheHeldQuestionListed", () => {
+    const advice = notReady({ acceptanceCriteria: [] }, [heldGap("a1"), heldGap("a2")]);
+    expect(advice.heldOnly).toBe(false);
+    expect(advice.held.map((h) => h.id)).toEqual(["a1", "a2"]);
+    expect(advice.nextStep).toContain("The 2 held questions below also need accepting or asking");
+    expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
+  });
+
+  it("GivenAnAcceptedOrReversibleGap_WhenAdvised_ThenNothingHeld", () => {
+    const advice = notReady({}, [
+      { ...heldGap("a1"), status: "accepted" as never },
+      { ...heldGap("a2"), cost: "reversible" as never },
+    ]);
+    expect(advice.held).toEqual([]);
+    expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
+  });
+
+  it("GivenAnEpicWithOnlyAHeldQuestion_WhenActed_ThenAcceptNotFields", () => {
+    const advice = notReady({ type: "epic" as never }, [heldGap("a1")]);
+    expect(advice.heldOnly).toBe(true);
+    expect(needsYouAction(advice, null)?.kind).toBe("accept_assumption");
+  });
+
+  it("GivenAHeldQuestionAndAnAskedOne_WhenActed_ThenAcceptDoesntLead", () => {
+    const asked = { ...heldGap("a2"), status: "promoted" as never };
+    const advice = notReady({}, [heldGap("a1"), asked]);
+    expect(advice.heldOnly).toBe(false);
+    expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
+  });
+
+  it("GivenTheReadyFieldsWerentRead_WhenAdvised_ThenTheChatStaysTheAction", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause: "not_ready", note: "n", at: AT },
+      refineAssumptions: [heldGap("a1")],
+    })!;
+    expect(advice.held).toHaveLength(1);
+    expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
+  });
+});

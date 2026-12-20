@@ -10,11 +10,13 @@ import {
   type RunFailure,
   type RunStep,
   type SystemNeedsYouReason,
-  type Ticket,
   type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
+import { type AdviceTicket, type HeldAsk, heldAction, withHeld } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
+
+export type { AdviceTicket, HeldAsk } from "./needs-you-held";
 
 /**
  * Why a ticket waits on Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
@@ -52,6 +54,10 @@ export interface NeedsYouAdvice {
   logUrl: string | null;
   /** The ticket is an epic: it has no Refine with Claude chat (AI-656). */
   epic: boolean;
+  /** A not_ready ticket's held questions (AI-1000); empty for any other cause. */
+  held: HeldAsk[];
+  /** They are all the Ready checklist misses: the action accepts the first (AI-1000). */
+  heldOnly: boolean;
 }
 
 const HEADLINE: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
@@ -301,10 +307,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
  * ticket in Verifying with no stored reason (flagged by hand, or before ADR-0189) gets the
  * Verifying next step and Move to Done, without claiming how long it has waited.
  */
-export function needsYouAdvice(
-  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> &
-    Partial<Pick<Ticket, "stage" | "type">>,
-): NeedsYouAdvice | null {
+export function needsYouAdvice(ticket: AdviceTicket): NeedsYouAdvice | null {
   if (!ticket.needsAttention) return null;
   const r = ticket.needsYouReason;
   const epic = ticket.type === "epic";
@@ -315,7 +318,7 @@ export function needsYouAdvice(
       headline: "Flagged for you while in Verifying",
     };
   }
-  if (r.kind === "system") return systemAdvice(r, epic);
+  if (r.kind === "system") return withHeld(systemAdvice(r, epic), ticket);
   const failure = r.failure ?? null;
   const platform = r.kind === "platform_failed" || failure?.platform === true;
   const advice = failure ? FAILURE_ADVICE[failure.cause] : null;
@@ -338,6 +341,8 @@ export function needsYouAdvice(
     runId: r.runId,
     logUrl: r.logUrl,
     epic,
+    held: [],
+    heldOnly: false,
   };
 }
 
@@ -377,6 +382,8 @@ function systemAdvice(
     runId: r.run?.id ?? verifyRun,
     logUrl: null,
     epic,
+    held: [],
+    heldOnly: false,
   };
 }
 
@@ -426,7 +433,9 @@ export function needsYouLinks(
  * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`). `recompute_epic`:
  * recompute the epic's stage from its tickets and clear the flag (AI-865, MCP
  * `recompute_epic_stage`). `platform_fix`: file or reuse a platform fix for the ticket's platform
- * failure and start its build (AI-952, MCP `fix_platform`).
+ * failure and start its build (AI-952, MCP `fix_platform`). `accept_assumption`: accept a held
+ * question's recommendation, when held questions are all a not_ready ticket misses (AI-1000, MCP
+ * `accept_assumption`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
@@ -435,6 +444,7 @@ export type NeedsYouAction =
   | { kind: "task"; label: string; runId: string }
   | { kind: "settings"; label: string; section: "models" }
   | { kind: "refine_chat"; label: string }
+  | { kind: "accept_assumption"; label: string; assumptionId: string }
   | { kind: "fields"; label: string }
   | { kind: "recompute_epic"; label: string }
   | { kind: "platform_fix"; label: string };
@@ -632,8 +642,12 @@ export function needsYouAction(
     case "pr":
       return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
     case "refine_chat":
+      // AI-1000: the chat can't settle a held question; accepting its recommendation does.
       // An epic has no Refine with Claude chat: its fields are edited on its page.
-      return advice.epic ? { kind: "fields", label: "Fill the missing fields" } : rule;
+      return (
+        heldAction(advice) ??
+        (advice.epic ? { kind: "fields", label: "Fill the missing fields" } : rule)
+      );
     default:
       return rule;
   }

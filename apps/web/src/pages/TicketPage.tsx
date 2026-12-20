@@ -3,7 +3,14 @@ import { TicketKey } from "@/components/TicketKey";
 import { TicketWorkflow } from "@/components/TicketWorkflow";
 import { PostDeployCriteria } from "@/components/tickets/PostDeployCriteria";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
+import {
+  Link,
+  useBlocker,
+  useNavigate,
+  useParams,
+  useRouter,
+  type AnyRouter,
+} from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { Size, TicketType, type Ticket, type Worker } from "@andy/contracts";
@@ -15,6 +22,7 @@ import {
   ticketsByRef,
 } from "@andy/domain";
 import { Activity } from "@/components/Activity";
+import { boardViewToReturnTo } from "@/lib/board-scroll";
 import { AskQuestionForm } from "@/components/AskQuestionForm";
 import { CancelArchiveControls } from "@/components/CancelArchiveControls";
 import {
@@ -104,10 +112,14 @@ export function TicketPage() {
     });
   }, [loaded, ticketRef, projectId, navigate, queryClient]);
 
-  const close = useCallback(
-    () => void navigate({ to: "/p/$projectId", params: { projectId }, search: true }),
-    [navigate, projectId],
-  );
+  // AnyRouter: the registered router's type names this page, so inferring it here is circular.
+  const router = useRouter<AnyRouter>();
+  // AI-998: back to the board view it was opened from, at that view's scroll.
+  const close = useCallback(() => {
+    const view = boardViewToReturnTo(router, projectId);
+    if (view) void navigate({ href: view });
+    else void navigate({ to: "/p/$projectId", params: { projectId }, search: true });
+  }, [navigate, router, projectId]);
   useEscapeToClose(close);
   useOutsideClickToClose(panel, close);
   const drafts = useConfirmLeavingDrafts();

@@ -8,6 +8,7 @@ import {
   needsYouAdvice,
   needsYouLinks,
   taskLinkLabel,
+  type HeldAsk,
   type NeedsYouAction,
 } from "@andy/domain";
 import { nextMove } from "@/components/MoveControls";
@@ -24,6 +25,8 @@ import {
   useRuns,
   useStartRun,
   useFixPlatform,
+  useAcceptAssumption,
+  usePromoteAssumption,
 } from "@/lib/queries";
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
 
@@ -35,7 +38,9 @@ import { InlineMarkdown, Markdown } from "@/components/Markdown";
  * stage from its tickets (AI-865). Secondary links lead to where it is settled (AI-505): the PR, the
  * task (for verify_failed, the verify report) and its log. A platform failure offers no restart:
  * its button has the platform fixed instead (AI-952), filing or reusing a fix ticket.
- * A failed task names its cause and evidence line (AI-653).
+ * A failed task names its cause and evidence line (AI-653). A not_ready ticket lists its held
+ * questions with their recommendation, Accept and Ask me instead (AI-1000); when they are all it
+ * misses, Accept the recommendation is the primary, since the refine chat can't settle them.
  * Open questions are their own ask, shown by the question cards. The text renders as safe markdown (AI-543).
  */
 export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
@@ -84,6 +89,7 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
           )}
         </p>
       )}
+      {advice.held.length > 0 && <HeldList ticket={ticket} held={advice.held} action={action} />}
       <p>
         <span className="font-medium">What to do: </span>
         <InlineMarkdown>{advice.nextStep}</InlineMarkdown>
@@ -154,6 +160,67 @@ function FixFiled({ fix, error }: { fix: string | undefined; error: Error | null
   );
 }
 
+/**
+ * The held questions (AI-1000): each with what accepting keeps, Accept and Ask me instead, which
+ * makes it an open question. When they are all the ticket misses, the first one's Accept is the
+ * box's filled primary (`accept_assumption`), placed here beside its question.
+ */
+function HeldList({
+  ticket,
+  held,
+  action,
+}: {
+  ticket: Ticket;
+  held: HeldAsk[];
+  action: NeedsYouAction | null;
+}) {
+  const primary = action?.kind === "accept_assumption" ? action : null;
+  const path = { projectId: ticket.projectId, ticketId: ticket.id };
+  const accept = useAcceptAssumption(path);
+  const promote = usePromoteAssumption(path);
+  const busy = accept.isPending || promote.isPending;
+  return (
+    <>
+      <ul aria-label="Held questions" className="space-y-2">
+        {held.map((h) => (
+          <li key={h.id} className="space-y-1 rounded-md border border-border bg-background p-2">
+            <p className="font-medium">
+              <InlineMarkdown>{h.question}</InlineMarkdown>
+            </p>
+            <p>
+              <span className="text-muted-foreground">Recommended: </span>
+              <InlineMarkdown>{h.recommendation}</InlineMarkdown>
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={h.id === primary?.assumptionId ? "default" : "outline"}
+                className="max-sm:w-full"
+                disabled={busy}
+                onClick={() => accept.mutate(h.id)}
+              >
+                {h.id === primary?.assumptionId ? primary.label : "Accept"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => promote.mutate(h.id)}
+              >
+                Ask me instead
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {accept.error && <QueryError error={accept.error} />}
+      {promote.error && <QueryError error={promote.error} />}
+    </>
+  );
+}
+
 /** The ticket page's fields (description, lists, details): an epic's "Fill the missing fields" (AI-656). */
 export const TICKET_FIELDS_ID = "fields";
 
@@ -187,6 +254,9 @@ function Primary({
           {action.label}
         </Button>
       );
+    case "accept_assumption":
+      // Beside its question, in `HeldList`.
+      return null;
     case "platform_fix":
       return (
         <Button type="button" size="sm" className={cls} disabled={disabled} onClick={onFixPlatform}>
