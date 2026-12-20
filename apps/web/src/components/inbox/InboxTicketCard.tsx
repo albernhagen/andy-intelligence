@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { TicketKey } from "@/components/TicketKey";
-import { useIsMutating } from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Question } from "@andy/contracts";
 import { needsYouAdvice } from "@andy/domain";
@@ -166,7 +166,8 @@ function AcceptAllSuggested(props: {
   onBusy: (busy: boolean) => void;
 }) {
   const { card, questions, label, locked, onBusy } = props;
-  const answer = useAnswerQuestion(card.ticketId);
+  const queryClient = useQueryClient();
+  const answer = useAnswerQuestion(card.ticketId, { refetch: false });
   const [error, setError] = useState<unknown>(null);
   const suggested = questions.filter((q) => q.suggestedAnswer);
   if (suggested.length === 0) return null;
@@ -184,6 +185,8 @@ function AcceptAllSuggested(props: {
       setError(e);
     } finally {
       onBusy(false);
+      // One refetch for the whole batch, not awaited (AI-898).
+      if (done > 0) void queryClient.invalidateQueries();
       // The API can't withdraw an answer, so no Undo (AI-371).
       if (done > 0)
         toast({

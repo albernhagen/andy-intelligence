@@ -440,12 +440,15 @@ export function useNeedsYou() {
 
 /**
  * A mutation that refetches everything on success, so the board, detail and inbox agree.
- * `applied` patches the cache first, so a screen can change before the refetch lands.
+ * `applied` patches the cache first, so a screen can change before the refetch lands. The refetch
+ * is not awaited (AI-898): the button frees when the server answers. `refetch: false` leaves it to
+ * the caller, who batches several writes into one refetch.
  */
 function useWrite<V, R>(
   fn: (vars: V) => Promise<R>,
   applied?: (queryClient: QueryClient, vars: V) => void,
   mutationKey?: readonly unknown[],
+  { refetch = true }: { refetch?: boolean } = {},
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -453,7 +456,7 @@ function useWrite<V, R>(
     mutationFn: fn,
     onSuccess: (_data, vars) => {
       applied?.(queryClient, vars);
-      return queryClient.invalidateQueries();
+      if (refetch) void queryClient.invalidateQueries();
     },
   });
 }
@@ -929,7 +932,7 @@ export function useAskQuestion(path: TicketPath) {
 export const answerKey = (ticketId: string) => ["answer", ticketId] as const;
 
 /** An answered question leaves the inbox (and the header count) as soon as the API confirms it. */
-export function useAnswerQuestion(ticketId?: string) {
+export function useAnswerQuestion(ticketId?: string, opts?: { refetch?: boolean }) {
   const api = useApi();
   return useWrite(
     async ({ questionId, answer }: { questionId: string; answer: string }) =>
@@ -945,6 +948,7 @@ export function useAnswerQuestion(ticketId?: string) {
         (data) => data && withoutQuestion(data, questionId),
       ),
     ticketId ? answerKey(ticketId) : undefined,
+    opts,
   );
 }
 
