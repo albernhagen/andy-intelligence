@@ -42,8 +42,9 @@ export const TOOLING_GLOBS = [
  * executor's sandbox and actions, the baseline engine that writes managed repos' workflows and
  * settings, scripts (workflows run them with deploy, merge or push credentials, or as checks),
  * the review procedures, infrastructure, agent rules and config, data rules, the code host, the
- * API's token and MCP sign-in files, the gate, merge, queue and project settings rules, auth,
- * payment and migration code by their usual names, and package registry config.
+ * API's token and MCP sign-in files and settings tools, the gate, merge, queue and project
+ * settings rules, auth, payment and migration code by their usual names, and package registry
+ * config.
  */
 export const PROTECTED_GLOBS = [
   // CI, deploy, infrastructure and the scripts that hold credentials, push or judge a PR.
@@ -86,6 +87,9 @@ export const PROTECTED_GLOBS = [
   "apps/api/src/mcp/oauth.ts",
   "apps/api/src/mcp/tokens.ts",
   "apps/api/src/mcp/tools-merge.ts",
+  // The MCP settings tools: they pass `onlyTighten`, the opt-in to the merge-mode rule (ADR-0124).
+  "apps/api/src/mcp/tools-settings*",
+  "apps/api/src/mcp/settings-catalog*",
   "packages/domain/src/gate*",
   "packages/domain/src/merge-*",
   "packages/domain/src/dispatch-caps*",
@@ -119,7 +123,7 @@ export const AUTOPILOT_EXEMPT_GLOBS = [
 /**
  * Paths that go to Andy only when the project's Autopilot is off (ADR-0296, ADR-0329): the rest of
  * the platform (evals, other procedures, the baseline's lists), decision and security docs,
- * contracts, the API's route wiring, webhook, GitHub and MCP code (settings tools included), the
+ * contracts, the API's route wiring, webhook, GitHub and MCP code (the Autopilot tools included), the
  * dispatchers, the permission table, the context budget, and the tooling globs. On Autopilot these
  * merge on green checks and both review agents.
  */
