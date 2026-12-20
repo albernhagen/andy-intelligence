@@ -44,7 +44,9 @@ export class FirestoreReviewFindingLog implements ReviewFindingLog {
     if (count <= maxPerProject) return;
     const keep = maxPerProject - verdictPruneRoom(maxPerProject);
     await this.db.runTransaction(async (tx) => {
-      const existing = (await tx.get(ofProject.limit(REVIEW_VERDICT_READ_MAX))).docs.sort((a, b) =>
+      const read = await tx.get(ofProject.limit(REVIEW_VERDICT_READ_MAX));
+      if (read.size >= REVIEW_VERDICT_READ_MAX) guardHit(parsed.projectId, read.size);
+      const existing = read.docs.sort((a, b) =>
         b.data().recordedAt.localeCompare(a.data().recordedAt),
       );
       for (const stale of existing.slice(keep)) tx.delete(stale.ref);
@@ -66,20 +68,23 @@ export class FirestoreReviewFindingLog implements ReviewFindingLog {
       .where("projectId", "==", projectId)
       .limit(REVIEW_VERDICT_READ_MAX)
       .get();
-    if (snap.size >= REVIEW_VERDICT_READ_MAX) {
-      console.error(
-        JSON.stringify({
-          severity: "ERROR",
-          message: "review verdict read hit its guard; some verdicts were not read",
-          component: "review-finding-log",
-          projectId,
-          read: snap.size,
-        }),
-      );
-    }
+    if (snap.size >= REVIEW_VERDICT_READ_MAX) guardHit(projectId, snap.size);
     return recentFindings(
       snap.docs.flatMap((d) => d.data().findings),
       query,
     );
   }
+}
+
+/** A project read reached `REVIEW_VERDICT_READ_MAX`: logged, not hidden (ADR-0028). */
+function guardHit(projectId: string, read: number): void {
+  console.error(
+    JSON.stringify({
+      severity: "ERROR",
+      message: "review verdict read hit its guard; some verdicts were not read",
+      component: "review-finding-log",
+      projectId,
+      read,
+    }),
+  );
 }
