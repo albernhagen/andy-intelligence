@@ -355,16 +355,21 @@ describe("epic breakdowns (AI-383)", () => {
 
     it("GivenAnUpNextApprovalThatFailedWhileMoving_WhenApprovedAgain_ThenEveryTicketIsSentOn", async () => {
       await breakdowns.propose(project.id, epic.key, proposal, OWNER);
-      const move = vi.spyOn(tickets, "move");
-      move.mockImplementationOnce((...args) => TicketService.prototype.move.apply(tickets, args));
-      move.mockRejectedValueOnce(new Error("store down"));
+      // The second move to Ready fails.
+      const update = vi.spyOn(tracker, "updateTicket");
+      let readies = 0;
+      update.mockImplementation((...args) =>
+        args[2].stage?.to === "ready" && ++readies === 2
+          ? Promise.reject(new Error("store down"))
+          : InMemoryWorkTracker.prototype.updateTicket.apply(tracker, args),
+      );
 
       await expect(
         breakdowns.decide(project.id, epic.key, { decision: "approved", upNext: true }, OWNER),
       ).rejects.toThrow("store down");
       expect((await breakdowns.get(project.id, epic.key)).breakdown?.status).toBe("approving");
 
-      move.mockRestore();
+      update.mockRestore();
       await breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER);
       expect((await children()).every((t) => t.stage === "ready")).toBe(true);
     });

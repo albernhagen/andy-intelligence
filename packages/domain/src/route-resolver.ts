@@ -109,6 +109,9 @@ function pinProblem(pin: Route, routing: EffectiveRouting): string | null {
   return allowed ? unusable(pin, routing) : "not a route in this project's routing";
 }
 
+/** How a skipped pinned route's reason starts (AI-868 tells a model pin refusal by it). */
+export const PIN_SKIP_PREFIX = "the ticket's model pin:";
+
 /** A route a step may try, with why it can't run (null: it can) (AI-261: M10.14). */
 export interface RouteCandidate {
   route: Route;
@@ -133,7 +136,7 @@ export function routeCandidates(
   const pinned: RouteCandidate[] = [];
   if (pin && stepTier === "by_size") {
     const problem = pinProblem(pin, routing);
-    pinned.push({ route: pin, problem: problem && `the ticket's model pin: ${problem}` });
+    pinned.push({ route: pin, problem: problem && `${PIN_SKIP_PREFIX} ${problem}` });
   }
   const tierRoutes = routing.tiers[tier].map((route) => ({
     route,

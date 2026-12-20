@@ -8,26 +8,190 @@ import {
   type Deployment,
   VERIFY_LIMITS,
   type Run,
+  type Project,
+  type Ticket,
 } from "@andy/contracts";
 import { isInFlight } from "../dispatch-caps";
 import { PROVIDER_BILLING } from "../provider-billing";
-import { DomainError } from "../errors";
+import { DomainError, GitHubLimited, SlotFull } from "../errors";
 import { WEEKLY_REVIEW_RUN } from "../weekly-reviews";
 import { requireCan } from "../permissions";
 import { TIER_ROUTES } from "../tiers";
 import { resolveRoute, skippedText } from "../route-resolver";
+import { subscriptionQuotaLevels } from "../route-fallback";
 import { DIGEST_SUMMARY_RUN } from "../digest-summary";
 import { VERIFY_RUN } from "../verify-dispatch";
 import { PROJECT_TASK_LIMITS, isProjectTaskStep, projectTaskPrompt } from "../project-tasks";
-import { countsForDial, EPIC_TASK_LIMITS, routeSkips } from "./shared";
+import {
+  countsForDial,
+  EPIC_TASK_LIMITS,
+  INTEGRATE_TASK_LIMITS,
+  log,
+  QUEUED_TEXT,
+  routeSkips,
+} from "./shared";
+import { integratePrompt, isIntegrateCap } from "../integrate";
 import type { FirstFillSection } from "../sections";
 import { RunQueuedStarts } from "./queued";
 
+const isIntegrateOf = (r: Run, epicId: string) => r.ticketId === epicId && r.step === "integrate";
+
+/** What the integrator's start did (AI-857): started, waiting on a cap, or skipped and why. */
+export type IntegrateStart =
+  | { started: Run; waiting: null; skipped: null }
+  | { started: null; waiting: string; skipped: null }
+  | { started: null; waiting: null; skipped: string };
+
 /**
- * Starting agent tasks that aren't a ticket's step: project, epic, weekly, digest
- * and verify tasks.
+ * Starting agent tasks that aren't a ticket's step: project, epic, weekly, digest, verify
+ * and integrate tasks.
  */
 export abstract class RunAgentTasks extends RunQueuedStarts {
+  /**
+   * The integrator (AI-857, ADR-0352): when every ticket of an epic has merged, one read-only
+   * task on the epic runs the project's e2e command on the latest default branch. A cap that
+   * blocks it (`isIntegrateCap`, the quota reserve too) queues it on the epic (`queuedStep: "integrate"`, wait reason
+   * `cap`, one comment), and every scheduler pass tries it again (`startQueued`). Skipped, with
+   * a log line, when the project has no e2e command, builds are off, the epic isn't one or isn't
+   * finished, or an integrator is already in flight for it. Never throws.
+   */
+  async integrateEpic(projectId: string, epicId: string): Promise<IntegrateStart> {
+    let epic: Ticket | null = null;
+    try {
+      epic = await this.tracker.getTicket(projectId, epicId);
+      const run = await this.startIntegration(projectId, epic);
+      if (typeof run === "string") {
+        if (epic?.queuedStep === "integrate") await this.clearQueued(epic);
+        log("INFO", "integrator skipped", { projectId, epicId, why: run });
+        return { started: null, waiting: null, skipped: run };
+      }
+      if (epic?.queuedStep === "integrate") await this.clearQueued(epic);
+      log("INFO", "integrator started", { epic: epic?.key, runId: run.id });
+      return { started: run, waiting: null, skipped: null };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (epic && isIntegrateCap(err)) {
+        if (err instanceof GitHubLimited) await this.retryAfterLimit(err.until);
+        await this.queueStart(
+          projectId,
+          epic.id,
+          "integrate",
+          "system",
+          `${QUEUED_TEXT.integrate} (${message}); the next scheduler pass tries it again`,
+        ).catch((e: unknown) =>
+          log("ERROR", "integrator wait not recorded", { epic: epic?.key, error: String(e) }),
+        );
+        log("INFO", "integrator waits", { epic: epic.key, reason: "cap", error: message });
+        return { started: null, waiting: message, skipped: null };
+      }
+      log("WARNING", "integrator not started", { projectId, epicId, error: message });
+      if (epic?.queuedStep === "integrate") await this.clearQueued(epic);
+      return { started: null, waiting: null, skipped: message };
+    }
+  }
+
+  /** Why the integrator doesn't run for this epic, or the project and repo it runs on. */
+  private async integrationTarget(
+    projectId: string,
+    epic: Ticket | null,
+  ): Promise<{ project: Project; repo: string; epic: Ticket } | string> {
+    if (epic?.type !== "epic") return "not an epic";
+    if (epic.stage !== "done" && epic.stage !== "ready_for_review") {
+      return `${epic.key} has tickets that haven't merged`;
+    }
+    if (!this.executor) return "nowhere to run it: connect GitHub first";
+    const project = await this.tracker.getProject(projectId);
+    if (!project) return `project ${projectId} not found`;
+    if (!project.e2eCommand) return `project ${project.key} has no e2e command`;
+    if (!project.buildEnabled) return `builds are off for project ${project.key}`;
+    const repo = project.repos[0];
+    if (!repo) return `project ${project.key} has no repo`;
+    const active = await this.runs.listActive(projectId);
+    if (active.some((r) => isIntegrateOf(r, epic.id) && isInFlight(r, this.now()))) {
+      return `an integrator for ${epic.key} is in flight`;
+    }
+    return { project, repo, epic };
+  }
+
+  /** Starts the integrate task, or returns why it doesn't run (no throw for those). */
+  private async startIntegration(projectId: string, found: Ticket | null): Promise<Run | string> {
+    const target = await this.integrationTarget(projectId, found);
+    if (typeof target === "string") return target;
+    const { project, repo, epic } = target;
+    const sameStep = (r: Run) => isIntegrateOf(r, epic.id);
+    if (project.paused) throw new DomainError("paused", `auto-build is paused for ${project.key}`);
+    const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
+    const active = everywhere.filter((r) => r.projectId === projectId);
+    if (active.filter(countsForDial).length >= project.runsAtOnce) {
+      throw new SlotFull(`project ${project.key} is at its agent-tasks-at-once dial`, [
+        `limit: ${project.runsAtOnce}`,
+      ]);
+    }
+    if (everywhere.length >= cap) {
+      throw new SlotFull("the cap on agent tasks across all projects is reached", [
+        `limit: ${cap}`,
+      ]);
+    }
+    this.checkGitHubLimit();
+    const resolved = resolveRoute("integrate", "fast", await this.routingOf(projectId));
+    if (!resolved.route || resolved.route.harness !== "claude-code") {
+      const why = resolved.route
+        ? `its route is ${resolved.route.harness}; the integrator runs only on claude-code`
+        : skippedText(resolved.skipped);
+      return `no usable integrator route in the ${resolved.tier} tier: ${why}`;
+    }
+    const route = resolved.route;
+    if (PROVIDER_BILLING[route.provider] === "subscription") {
+      // The quota brake (ADR-0248), as for the other automatic starts: wait at the reserve.
+      const routing = await this.routingOf(projectId);
+      const levels = await subscriptionQuotaLevels(this.quota, routing, this.now());
+      if (levels[route.provider] === "pause") {
+        throw new DomainError("quota_reserve", `${route.provider} is at its quota reserve`);
+      }
+    }
+    const merged = await this.tracker.listTickets(projectId, { parentId: epic.id, stage: "done" });
+    const run = await this.runs.create({
+      projectId,
+      ticketId: epic.id,
+      step: "integrate",
+      route,
+      routeSkips: routeSkips(resolved),
+      tier: resolved.tier,
+      deadline: new Date(
+        this.now().getTime() + INTEGRATE_TASK_LIMITS.timeoutMinutes * 60_000,
+      ).toISOString(),
+      prompt: integratePrompt(project, repo, epic, merged),
+      maxTurns: INTEGRATE_TASK_LIMITS.maxTurns,
+    });
+    const after = await this.inFlightEverywhere();
+    const inProject = after.filter((r) => r.projectId === projectId);
+    const won =
+      after.slice(0, cap).some((r) => r.id === run.id) &&
+      inProject
+        .filter(countsForDial)
+        .slice(0, project.runsAtOnce)
+        .some((r) => r.id === run.id) &&
+      inProject.find(sameStep)?.id === run.id;
+    if (!won) {
+      await this.fail(run.id, "another agent task started at the same time");
+      throw new SlotFull(`project ${project.key} has no free agent task slot`);
+    }
+    const budget = await this.reserveSpend(run);
+    try {
+      return await this.dispatchRun(
+        run,
+        epic,
+        repo,
+        `Started the integrator (${run.route.model})`,
+        budget,
+      );
+    } catch (err) {
+      await this.closeSpend(run);
+      throw err;
+    }
+  }
+
   /**
    * A project-level agent task the owner asks for (AI-134): `first-fill`. No
    * ticket; the cloud executor runs it read-only on the project's repo. One of each step per

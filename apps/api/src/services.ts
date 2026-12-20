@@ -387,11 +387,16 @@ export function createServices(raw: AppDeps): Services {
   const epicSyncFlagged: {
     press: ((projectId: string, epicId: string) => Promise<unknown>) | null;
   } = { press: null };
+  // AI-857 (ADR-0352): an epic whose last ticket merged starts the integrator (set below).
+  const epicMerged: { start: ((epic: Ticket) => Promise<unknown>) | null } = { start: null };
   const synced = {
     ...bumped,
     tracker: syncEpicStages(bumped.tracker, undefined, {
       onFlagged: async (projectId, epicId) => {
         await epicSyncFlagged.press?.(projectId, epicId);
+      },
+      onAllMerged: async (epic) => {
+        await epicMerged.start?.(epic);
       },
     }),
   };
@@ -560,6 +565,7 @@ export function createServices(raw: AppDeps): Services {
     catalogNow,
     weeklyReviews,
   );
+  epicMerged.start = (epic) => runs.integrateEpic(epic.projectId, epic.id);
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
   const builder = new BuildDispatcher(
     deps.tracker,
@@ -818,7 +824,12 @@ export function createServices(raw: AppDeps): Services {
   const projects = new ProjectService(
     deps.tracker,
     projectHost,
-    dispatchNext,
+    // AI-868: a settings save (builds turned on) may clear why a task couldn't start; Autopilot's
+    // pass starts it once. The pass reads the project's own switch and never throws.
+    async (projectId) => {
+      await dispatchNext(projectId);
+      if (autopilotTasks) await autopilotTasks.pass(projectId, null);
+    },
     now,
     deps.configChanges ?? null,
     undefined,
@@ -1185,6 +1196,24 @@ export function createServices(raw: AppDeps): Services {
         now,
       )
     : null;
+  // AI-868: a project's model settings saved may let a task that couldn't start route now.
+  const routingTasks = autopilotTasks;
+  routing?.onProjectSaved(
+    routingTasks
+      ? async (projectId) => {
+          await routingTasks.pass(projectId, null);
+        }
+      : null,
+  );
+  // AI-1024: Andy's accept of a held question also starts the repair refine for the fields the
+  // Ready checklist still misses, as his own Do all, so the ticket leaves Needs-you.
+  const repairRoutine = autopilotRoutine;
+  service.setHeldAccepted(
+    repairRoutine
+      ? async (projectId, ticketId, actor) =>
+          (await repairRoutine.actNow(projectId, ticketId, actor)).outcome === "done"
+      : null,
+  );
   // AI-865: Autopilot presses an `epic_sync` flag's button once, as soon as it is raised.
   const autopilotEpicSync = autopilot
     ? new AutopilotEpicSync(deps.tracker, autopilotLog, service, now)

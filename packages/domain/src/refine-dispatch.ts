@@ -5,6 +5,7 @@ import {
   type Ticket,
   type WorkTracker,
   type NeedsYouCause,
+  type StartFailure,
 } from "@andy/contracts";
 import { wasDispatched } from "./dispatch-caps";
 import { checkDor } from "./dor";
@@ -16,7 +17,7 @@ import {
 } from "./milestone-holds";
 import { MAX_REFINE_RUNS_PER_TICKET, type RunService } from "./runs";
 import { DomainError } from "./tickets";
-import { flagForAndy } from "./needs-you-reason";
+import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "refine-dispatch", ...fields }));
@@ -100,6 +101,7 @@ export class RefineDispatcher {
             ticket,
             `Refine couldn't start: ${err.message}. Start it again from the ticket.`,
             "start_failed",
+            { refusedBy: "dispatch", step: "refine" },
           );
         }
         return null;
@@ -196,7 +198,13 @@ export class RefineDispatcher {
   }
 
   /** Puts the ticket in Needs-you with the reason as a comment; the flag keeps it skipped. */
-  private async flag(ticket: Ticket, reason: string, cause: NeedsYouCause): Promise<void> {
-    await flagForAndy(this.tracker, ticket, cause, reason, this.now());
+  private async flag(
+    ticket: Ticket,
+    reason: string,
+    cause: NeedsYouCause,
+    start?: StartFailure,
+  ): Promise<void> {
+    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), start);
+    else await flagForAndy(this.tracker, ticket, cause, reason, this.now());
   }
 }

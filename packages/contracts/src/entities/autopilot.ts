@@ -172,6 +172,10 @@ export const AutopilotAskReason = z.enum([
   "refined_once",
   /** A task couldn't start for a routing or settings reason a retry repeats (AI-924). */
   "fix_route",
+  /** A build couldn't start because the project's builds are off; turning them on starts it (AI-868). */
+  "builds_off",
+  /** A task couldn't start at a cap; Autopilot starts it again once an hour has passed (AI-868). */
+  "waits_for_cap",
   /** Autopilot or Do all already acted on this flag (AI-925): its task or move is under way. */
   "acted_already",
   /** The project is paused: Autopilot starts nothing there, and Do all neither (AI-925). */
