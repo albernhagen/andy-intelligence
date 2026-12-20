@@ -1629,6 +1629,9 @@ export type CheckRun = z.infer<typeof CheckRun>;
 export const ChangedFile = z.object({
   path: z.string().min(1),
   previousPath: z.string().min(1).nullable(),
+  /** Lines the file adds and removes (AI-825: the PR card's net code lines); absent when not read. */
+  additions: z.number().int().nonnegative().optional(),
+  deletions: z.number().int().nonnegative().optional(),
 });
 export type ChangedFile = z.infer<typeof ChangedFile>;
 

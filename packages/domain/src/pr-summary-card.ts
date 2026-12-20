@@ -1,5 +1,6 @@
 import {
   ACTIVE_RUN_STATUSES,
+  type ChangedFile,
   type CodeHost,
   type CodeHostEvent,
   type Milestone,
@@ -10,16 +11,19 @@ import {
   type Stage,
   type Ticket,
   type WorkTracker,
+  type Listing,
 } from "@andy/contracts";
 import { ticketCost } from "./cost";
 import { ticketKeyFor } from "./pull-requests";
+import { isNonTestSource } from "./release-notes";
 
 /**
  * The summary card on every pull request linked to a ticket (AI-665, ADR-0238): one renderer,
  * written by the control plane into the description of PRs in every registered repo, so build,
  * App and session PRs here and in managed projects show the same facts: the ticket deep-linked
  * to the web UI, its epic and milestone, the model and tier of its agent tasks, what they cost,
- * risk and acceptance criteria. Rewritten when a PR opens, reopens, turns ready or merges, so
+ * net non-test source lines (AI-825), risk and acceptance criteria. Rewritten when a PR opens,
+ * reopens, turns ready or merges, so
  * stage and cost are current at review and final at merge; pushes and edits only restore it.
  *
  * Text from tickets and milestones is untrusted: every piece is escaped (`cell`) so it can't
@@ -82,6 +86,32 @@ export type PrCardTicket = Pick<
   | "confidenceReason"
 >;
 
+/** The PR's non-test source lines (AI-825): what it adds and removes, over how many files. */
+export interface NetCodeLines {
+  added: number;
+  removed: number;
+  files: number;
+  /** False when the PR has more files than the host lists: the counts cover the listed ones. */
+  complete: boolean;
+}
+
+/**
+ * Net code lines from the PR's changed files: source files only, tests and docs left out
+ * (`isNonTestSource`). Null when a source file's line counts weren't read: a partial sum would
+ * read as the whole.
+ */
+export function netCodeLines(listing: Listing<ChangedFile>): NetCodeLines | null {
+  const source = listing.items.filter((f) => isNonTestSource(f.path));
+  let added = 0;
+  let removed = 0;
+  for (const f of source) {
+    if (f.additions === undefined || f.deletions === undefined) return null;
+    added += f.additions;
+    removed += f.deletions;
+  }
+  return { added, removed, files: source.length, complete: listing.complete };
+}
+
 export interface PrCardInput {
   /** The web UI's origin, e.g. https://ai.andybernhagen.com (no trailing slash). */
   appUrl: string;
@@ -94,6 +124,8 @@ export interface PrCardInput {
     Run,
     "step" | "route" | "tier" | "status" | "costUsd" | "costIsEstimate" | "usage"
   >[];
+  /** Absent or null: not read, and the card leaves the row out. */
+  code?: NetCodeLines | null;
 }
 
 /**
@@ -135,6 +167,21 @@ function tokens(n: number): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+const count = (n: number) => n.toLocaleString("en-US");
+
+/** "+120 net non-test source lines · 130 added, 10 removed in 4 files"; informs, never judges. */
+function codeText(code: NetCodeLines): string {
+  const net = code.added - code.removed;
+  const sign = net > 0 ? "+" : net < 0 ? "-" : "";
+  return [
+    `${sign}${count(Math.abs(net))} net non-test source lines`,
+    `${count(code.added)} added, ${count(code.removed)} removed in ${plural(code.files, "file")}`,
+    code.complete ? null : "the PR has more files than were listed: counts cover the listed ones",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 const ticketUrl = (appUrl: string, projectId: string, key: string) =>
   `${appUrl}/p/${encodeURIComponent(projectId)}/t/${encodeURIComponent(key)}`;
 
@@ -142,7 +189,7 @@ const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The card, markers included. Pure: the same input always renders the same text. */
 export function renderPrCard(input: PrCardInput): string {
-  const { appUrl, projectId, ticket, epic, milestone, runs } = input;
+  const { appUrl, projectId, ticket, epic, milestone, runs, code } = input;
   const facts = [
     ticket.type ? TYPE_TEXT[ticket.type] : null,
     ticket.size ? `Size ${ticket.size}` : null,
@@ -199,6 +246,8 @@ export function renderPrCard(input: PrCardInput): string {
         ? costParts.join(" · ")
         : `${costParts.join(" · ")} · agent tasks only: the code was not built by one, so its cost is not tracked`,
   ]);
+
+  if (code) rows.push(["Code", codeText(code)]);
 
   if (ticket.risk || ticket.confidence) {
     const risk = ticket.risk
@@ -337,11 +386,14 @@ export interface PrCardDeps {
   tracker: Pick<WorkTracker, "getTicketByKey" | "getTicket">;
   runs: Pick<RunStore, "listForTicket">;
   milestones: Pick<MilestoneStore, "get"> | null;
-  codeHost: Pick<CodeHost, "editPullRequestBody" | "getPullRequestDetails">;
+  codeHost: Pick<CodeHost, "editPullRequestBody" | "getPullRequestDetails" | "listChangedFiles">;
   appUrl: string;
 }
 
-/** Writes the card on PR events (AI-665). Reads: the ticket, its parents, milestone, runs, body. */
+/**
+ * Writes the card on PR events (AI-665). Reads: the ticket, its parents, milestone, runs, the PR's
+ * changed files (AI-825: line counts), body. Only when the card is written, never while it's there.
+ */
 export class PrSummaryCards {
   constructor(private readonly deps: PrCardDeps) {}
 
@@ -371,9 +423,10 @@ export class PrSummaryCards {
     const ticket = await this.deps.tracker.getTicketByKey(project.id, key);
     if (!ticket) return { result: "ignored", reason: "no_ticket", ticket: key };
 
-    const [chain, runs] = await Promise.all([
+    const [chain, runs, code] = await Promise.all([
       this.parents(project.id, ticket),
       this.deps.runs.listForTicket(project.id, ticket.id),
+      this.codeLines(record.repo, pr.number),
     ]);
     const top = chain.at(-1) ?? ticket;
     const milestoneId = top.type === "epic" ? (top.milestoneId ?? null) : null;
@@ -388,6 +441,7 @@ export class PrSummaryCards {
       epic: chain[0] ?? null,
       milestone,
       runs,
+      code,
     });
     const outcome = await this.deps.codeHost.editPullRequestBody(record.repo, pr.number, (body) =>
       body.length > PR_BODY_MAX ? null : withPrCard(body, card),
@@ -396,6 +450,25 @@ export class PrSummaryCards {
       return { result: "ignored", reason: outcome, ticket: key };
     }
     return { result: outcome, ticket: key };
+  }
+
+  /** The PR's net code lines; null when the file list can't be read, so the card still writes. */
+  private async codeLines(repo: string, number: number): Promise<NetCodeLines | null> {
+    try {
+      return netCodeLines(await this.deps.codeHost.listChangedFiles(repo, number));
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "PR card written without its code row: changed files not read",
+          component: "pr-summary-card",
+          repo,
+          number,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return null;
+    }
   }
 
   /** The ticket's parents, nearest first, at most `MAX_PARENT_HOPS`, stopping at a cycle. */
