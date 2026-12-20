@@ -105,7 +105,8 @@ describe("Promote and rollback API and MCP (AI-199: M6.12)", () => {
     ]);
     expect(body.request).toMatchObject({ status: "dispatched", actor: "user:andy" });
     expect(body.summary).toContain("prod will serve");
-    expect([...queue.queued.values()][0]).toMatchObject({ kind: "release" });
+    // AI-981: the boot also queues the hourly open PR pass.
+    expect([...queue.queued.values()].find((c) => c.kind === "release")).toBeDefined();
   });
 
   it("GivenTheOwner_WhenRollingBackOverMcpWithTheDefault_ThenThePreviousSucceededRevisionIsSent", async () => {

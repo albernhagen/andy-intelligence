@@ -157,6 +157,9 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
   const failed = chat.result && chat.result.kind !== "done" ? chat.result.reason : null;
   const problem = chat.result?.kind === "done" ? chat.result.draftProblem : null;
   const gaps = view.draft?.proposal.gaps ?? [];
+  // AI-950: with nothing left to ask, applying is the next step, so it leads; not after a failed
+  // turn or a refused draft, where the stored proposal may miss Andy's last message.
+  const settled = Boolean(view.draft) && gaps.length === 0 && !chat.sending && !failed && !problem;
   const runId = view.draft?.runId ?? null;
   const edited = edits.runId === runId ? edits.values : [];
   const answers = gaps.map((g, i) => edited[i] ?? g.assumption);
@@ -268,6 +271,12 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
         Each message is one paid Claude turn, within your spend caps. Nothing changes on the ticket
         until you apply the proposal.
       </p>
+      {settled && (
+        <p role="status" className="rounded-md border border-primary bg-background p-2">
+          <span className="font-medium">Nothing left to ask.</span> The ticket hasn&apos;t changed
+          yet: press Apply to the ticket to write this proposal, or send Claude a change first.
+        </p>
+      )}
       {view.draft && (
         <p className="text-xs text-muted-foreground">
           Apply writes the proposed fields over the ticket&apos;s own.
@@ -277,7 +286,13 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className={BUTTON} disabled={!composed || tooLong || busy}>
+        <Button
+          type="submit"
+          size="sm"
+          variant={settled ? "outline" : "default"}
+          className={BUTTON}
+          disabled={!composed || tooLong || busy}
+        >
           {chat.sending
             ? "Claude is answering…"
             : !started
@@ -289,7 +304,7 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
         {view.draft && (
           <Button
             type="button"
-            variant="outline"
+            variant={settled ? "default" : "outline"}
             size="sm"
             className={BUTTON}
             disabled={busy}

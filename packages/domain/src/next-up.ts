@@ -2,6 +2,7 @@ import {
   DIGEST_NEXT_UP_MAX,
   type DigestNextUpItem,
   type DispatchIdleReason,
+  type FileLease,
   type Project,
   type QuotaLevel,
   type QuotaStore,
@@ -23,6 +24,7 @@ import {
 } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
+import { atLeaseCap, blockingLease, leasedPaths } from "./file-leases";
 import { epicOf, withEpicOverrides } from "./overrides";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
@@ -32,7 +34,8 @@ import { isDispatchable } from "./worker";
  * What the build dispatcher would take next (AI-385), as a dry run: the same checks, in the same
  * order, as `BuildDispatcher.dispatch`, over data already read. Pure: it starts, reserves and
  * writes nothing. `readySkip` is the dispatcher's own first filter; the rest reuses the pure
- * rules it calls (`mayDispatch`, `blockingRun`, `checkDor`, `unfinishedBlockers`).
+ * rules it calls (`mayDispatch`, `blockingRun`, `blockingLease`, `atLeaseCap`, `checkDor`,
+ * `unfinishedBlockers`).
  *
  * Not checked here, since it needs a live call: a spend cap (found only when a task starts).
  */
@@ -82,6 +85,8 @@ export interface DispatchFacts {
   globalActive: number;
   /** The worst level of the subscriptions the project's routing dispatches on. */
   quotaLevel: QuotaLevel;
+  /** The project's live file leases (AI-847), oldest first; absent: none read. */
+  leases?: readonly FileLease[];
 }
 
 export interface NextUpInput {
@@ -165,12 +170,14 @@ export function nextUp(input: NextUpInput): NextUp {
   };
   // Build runs in flight, plus the ones this dry run would start (ADR-0080).
   const inFlight = editingRuns(input.activeRuns, now);
+  // AI-1002: the leases dispatch checks, plus one per ticket this dry run would start.
+  const leases = [...(facts.leases ?? [])];
   const wouldStart = new Set<string>();
   let verdict = off ? null : mayDispatch(project, counts);
 
   const items: DigestNextUpItem[] = [];
   for (const ticket of ready.slice(0, DIGEST_NEXT_UP_MAX)) {
-    const why = skipReason(ticket, input, byRef, inFlight, wouldStart);
+    const why = skipReason(ticket, input, byRef, { inFlight, leases, wouldStart });
     if (why !== null) {
       items.push({ ...label(ticket), status: "skipped", reason: why });
       continue;
@@ -183,6 +190,14 @@ export function nextUp(input: NextUpInput): NextUp {
     items.push({ ...label(ticket), status: "starts_now", reason: note });
     wouldStart.add(ticket.id);
     inFlight.push(dryRun(ticket, now));
+    if (!leases.some((l) => l.ticketId === ticket.id)) {
+      leases.push({
+        ticketId: ticket.id,
+        ticketKey: ticket.key,
+        paths: [...ticket.touches],
+        takenAt: now.toISOString(),
+      });
+    }
     counts.projectActive += 1;
     counts.globalActive += 1;
     verdict = mayDispatch(project, counts);
@@ -239,10 +254,16 @@ function skipReason(
   ticket: Ticket,
   input: NextUpInput,
   byRef: ReadonlyMap<string, Ticket>,
-  inFlight: readonly Run[],
-  wouldStart: ReadonlySet<string>,
+  dry: {
+    /** Build runs in flight plus the ones this dry run would start. */
+    inFlight: readonly Run[];
+    /** Held leases plus the ones this dry run's starts would take. */
+    leases: readonly FileLease[];
+    wouldStart: ReadonlySet<string>;
+  },
 ): string | null {
   const { project, tickets } = input;
+  const { inFlight, leases, wouldStart } = dry;
   const first = readySkip(ticket, tickets, project);
   if (first) return readySkipText(first, ticket, project);
 
@@ -255,6 +276,20 @@ function skipReason(
     const who = other ? named(other) : "an agent task";
     const when = other && wouldStart.has(other.id) ? "which would start first" : "building now";
     return `Its files overlap ${who}, ${when}`;
+  }
+
+  // AI-1002: the dispatcher's lease checks, in its order, naming the holder and its paths.
+  const lease = blockingLease(ticket, leases);
+  if (lease) {
+    const other = byRef.get(lease.ticketId) ?? byRef.get(lease.ticketKey);
+    const who = other ? named(other) : lease.ticketKey;
+    const when = wouldStart.has(lease.ticketId)
+      ? "which would start first"
+      : "whose PR is open or build is running";
+    return `Its files overlap the file lease ${who} holds on ${leasedPaths(lease.paths)}, ${when}`;
+  }
+  if (atLeaseCap(ticket.id, leases)) {
+    return `The project holds ${leases.length} file leases, the most it may: waits for a PR to merge or close`;
   }
 
   const dor = checkDor(ticket, input.openQuestions.get(ticket.id) ?? 0);
@@ -342,6 +377,8 @@ export class DispatchFactsReader {
     private readonly runs: {
       readonly canDispatch: boolean;
       routingOf(projectId: string): Promise<EffectiveRouting>;
+      /** AI-847: the project's live file leases; absent: none are kept. */
+      heldLeases?(projectId: string): Promise<FileLease[]>;
     },
     private readonly runStore: Pick<RunStore, "listActive">,
     private readonly quota: Pick<QuotaStore, "latest"> | null,
@@ -350,12 +387,18 @@ export class DispatchFactsReader {
 
   async facts(
     projectId: string,
-    known: { projects: readonly Pick<Project, "id">[]; active: readonly Run[] },
+    known: {
+      projects: readonly Pick<Project, "id">[];
+      active: readonly Run[];
+      /** The leases when the caller already read them (In flight lists them too). */
+      leases?: readonly FileLease[];
+    },
   ): Promise<DispatchFacts> {
     const others = known.projects.filter((p) => p.id !== projectId);
-    const [routing, elsewhere] = await Promise.all([
+    const [routing, elsewhere, leases] = await Promise.all([
       this.runs.routingOf(projectId),
       Promise.all(others.map((p) => this.runStore.listActive(p.id))),
+      known.leases ?? this.runs.heldLeases?.(projectId) ?? [],
     ]);
     const now = this.now();
     const levels = await subscriptionQuotaLevels(this.quota, routing, now);
@@ -363,6 +406,7 @@ export class DispatchFactsReader {
       canDispatch: this.runs.canDispatch,
       globalActive: [...known.active, ...elsewhere.flat()].filter((r) => isInFlight(r, now)).length,
       quotaLevel: dispatchQuotaLevel(levels, routing.providers),
+      leases,
     };
   }
 }

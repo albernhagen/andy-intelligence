@@ -108,15 +108,17 @@ export class WorkReader {
     let needsYou: NeedsYouParts = { tickets: 0, stale: 0, toPickWorker: 0 };
     let running = 0;
     let room = MAX_WORK_TICKETS;
+    // One clock for the New view (AI-986), so a fake one in tests ages tickets out.
+    const now = this.clock().getTime();
     const groups: WorkProject[] = projects.map((project, i) => {
       const tickets = boards[i]!;
       const byId = new Map(tickets.map((t) => [t.id, t]));
-      const projectCounts = workViewCounts(tickets, byId);
+      const projectCounts = workViewCounts(tickets, byId, now);
       for (const v of WORK_VIEWS) counts[v] += projectCounts[v];
       needsYou = addNeedsYouParts(needsYou, needsYouParts(tickets));
       running += tickets.filter((t) => t.summary.run && !t.archived).length;
       const matches = tickets
-        .filter((t) => workViews(t, byId).includes(view))
+        .filter((t) => workViews(t, byId, now).includes(view))
         .sort(
           (a, b) =>
             STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || compareRanks(a.rank, b.rank),

@@ -10,7 +10,7 @@ const WorkInput = {
   view: z
     .enum(WORK_VIEWS)
     .describe(
-      "needs-me (questions, flagged, or a worker to pick), mine (Andy's), agents, blocked (a blocker not Done) or in-review.",
+      "needs-me (questions, flagged, or a worker to pick), can-pick (ideas Andy can move to Up next now: in Ideas, nothing unfinished blocking, not needing him for something else; AI-986), new (created in the last 7 days, AI-986), mine (Andy's), agents, blocked (a blocker not Done) or in-review.",
     ),
   project: z
     .string()

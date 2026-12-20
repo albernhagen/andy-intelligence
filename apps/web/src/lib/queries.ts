@@ -9,7 +9,6 @@ import {
 import type {
   AutoMerge,
   MergeMode,
-  Milestone,
   NewWorkSort,
   MilestoneCase,
   MilestoneStatus,
@@ -26,7 +25,7 @@ import type {
   WeeklyReviewSwitches,
   WeeklyReviewType,
 } from "@andy/contracts";
-import { DEFAULT_SIZE_TIERS, RoutingConfig } from "@andy/contracts";
+import { DEFAULT_SIZE_TIERS, RoutingConfig, type DoAllCluster } from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
@@ -300,62 +299,6 @@ export function useCreateEpicInMilestone(projectId: string) {
 }
 
 export const ticketQueryKey = (projectId: string, ref: string) => ["ticket", projectId, ref];
-
-/** The new milestone was created, but approving it was refused: it waits Not reviewed. */
-export class MilestoneApproveError extends ApiError {
-  constructor(
-    readonly milestone: Milestone,
-    status: number,
-    why: string,
-  ) {
-    super(
-      status,
-      `${milestone.name} was created but is still Not reviewed: ${why}. Approve it on its page.`,
-    );
-    this.name = "MilestoneApproveError";
-  }
-}
-
-/**
- * The New dialog's milestone (AI-682): creates it (`POST …/milestones`, as MCP
- * `create_milestone`), then, when `approve`, approves it with the logged status PATCH (as
- * `set_milestone_status`), which lets auto-plan draft for it. A refused approve leaves the
- * milestone Not reviewed and throws `MilestoneApproveError`, so no retry creates a second one.
- */
-export function useCreateMilestone() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useWrite(
-    async (input: { projectId: string; name: string; outcome: string; approve: boolean }) => {
-      const { projectId, approve, ...body } = input;
-      const created = unwrap(
-        await api.POST("/api/projects/{projectId}/milestones", {
-          params: { path: { projectId } },
-          body,
-        }),
-      );
-      if (!approve) return created;
-      try {
-        return unwrap(
-          await api.PATCH("/api/projects/{projectId}/milestones/{milestoneId}", {
-            params: { path: { projectId, milestoneId: created.id } },
-            body: { status: "approved", reason: "Approved in the New dialog" },
-          }),
-        );
-      } catch (e) {
-        void queryClient.invalidateQueries();
-        throw new MilestoneApproveError(
-          created,
-          e instanceof ApiError ? e.status : 500,
-          e instanceof ApiError ? e.message : "approving it failed",
-        );
-      }
-    },
-    (queryClient, { projectId, approve }) => {
-      if (approve) kickAutoPlan(api, queryClient, projectId);
-    },
-  );
-}
 
 /** A ticket by key (`AI-2`, readable links) or by id (older links). */
 export function useTicketByRef(projectId: string, ref: string) {
@@ -692,6 +635,7 @@ export function useUpdateProject(projectId: string) {
       environments?: EnvironmentPolicy;
       deployKind?: DeployKind;
       checkCommands?: string[];
+      e2eCommand?: string;
     }) =>
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),
@@ -820,6 +764,18 @@ export function useCancelTicket(path: TicketPath) {
   );
 }
 
+/** An `epic_sync` flag's button (AI-865): the epic's stage recomputed from its tickets. */
+export function useRecomputeEpicStage(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/recompute-stage", {
+        params: { path },
+      }),
+    ),
+  );
+}
+
 export function useArchiveTicket(path: TicketPath) {
   const api = useApi();
   return useWrite(async (body: { archived: boolean }) =>
@@ -877,6 +833,19 @@ export function useSetUpNext(projectId: string) {
           body: { upNext, rank: rank ?? null },
         }),
       ),
+  );
+}
+
+/** Moves several Ideas to Up next at once, in this order (AI-999); skips come back with why. */
+export function useSetUpNextMany(projectId: string) {
+  const api = useApi();
+  return useWrite(async (ticketIds: string[]) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/up-next", {
+        params: { path: { projectId } },
+        body: { ticketIds },
+      }),
+    ),
   );
 }
 
@@ -984,22 +953,6 @@ export function useRun(projectId: string, runId: string) {
 }
 
 /**
- * Starts an ideate agent task on an idea (AI-299, the route AI-134 added): owner-only, refused
- * at the agent-task caps or while one is in flight, as MCP is. The result lands in Ideas.
- */
-export function useStartIdeate(projectId: string) {
-  const api = useApi();
-  return useWrite(async (idea: string) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/ideate/agent-task", {
-        params: { path: { projectId } },
-        body: { idea },
-      }),
-    ),
-  );
-}
-
-/**
  * The queued line when a start found no free agent task slot (AI-899, ADR-0298: the API answers
  * 202 and dispatch starts it first when a slot frees); null when it started.
  */
@@ -1018,6 +971,18 @@ export function useStartRun(path: TicketPath) {
       await api.POST("/api/projects/{projectId}/tickets/{ticketId}/runs", {
         params: { path },
         body,
+      }),
+    ),
+  );
+}
+
+/** "Have the platform fix it" (AI-952): files or reuses the platform fix and starts its build. */
+export function useFixPlatform(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/platform-fix", {
+        params: { path },
       }),
     ),
   );
@@ -1149,6 +1114,47 @@ export function useUndoAutopilotAction(projectId: string) {
     unwrap(
       await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
         params: { path: { projectId, actionId } },
+      }),
+    ),
+  );
+}
+
+/**
+ * Do all's rows on a routine Needs-you group (AI-925), read when its dialog opens: nothing runs.
+ * Not polled: the list Andy confirms stays the list he saw.
+ */
+export function useDoAllPreview(cluster: DoAllCluster | null, projectId: string | null) {
+  const api = useApi();
+  return useQuery({
+    enabled: cluster !== null,
+    queryKey: ["do-all", cluster, projectId],
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async () => {
+      if (!cluster) throw new Error("no group picked");
+      return unwrap(
+        await api.POST("/api/needs-you/do-all/preview", { body: { cluster, projectId } }),
+      );
+    },
+  });
+}
+
+/** Runs Do all on the rows the preview showed; one result per row. */
+export function useDoAllRun() {
+  const api = useApi();
+  return useWrite(
+    async (vars: { cluster: DoAllCluster; projectId: string | null; ids: string[] }) =>
+      unwrap(await api.POST("/api/needs-you/do-all/run", { body: vars })),
+  );
+}
+
+/** Undo of one Do all row: its Autopilot log entry, in the row's own project. */
+export function useUndoDoAll() {
+  const api = useApi();
+  return useWrite(async (vars: { projectId: string; actionId: string }) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
+        params: { path: vars },
       }),
     ),
   );

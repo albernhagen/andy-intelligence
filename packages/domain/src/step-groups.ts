@@ -10,7 +10,16 @@ export const STEP_GROUPS: readonly StepGroup[] = StepGroup.options;
 export type { StepGroup };
 
 /** Steps nothing starts any more, kept in `RunStep` only so stored runs and configs read (AI-770). */
-export const RETIRED_STEPS: readonly RunStep[] = ["milestone-review"];
+export const RETIRED_STEPS: readonly RunStep[] = [
+  "milestone-review",
+  "ideate",
+  "ideate-chat",
+  "milestone-chat",
+  "draft-brief",
+  "brief-chat",
+  "plan-project",
+  "plan-chat",
+];
 
 /** The steps that can run, in `RunStep`'s order: what settings and routing screens list (AI-770). */
 export const LIVE_STEPS: readonly RoutedStep[] = RoutedStep.options.filter(

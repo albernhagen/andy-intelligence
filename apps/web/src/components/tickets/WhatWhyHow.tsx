@@ -3,7 +3,7 @@ import { InlineMarkdown } from "@/components/Markdown";
 
 /**
  * A plan at a glance (AI-636, AI-637): what it delivers, why it matters and how the work gets
- * there, read before any ticket. Leads an epic breakdown and a milestone interview's proposal. A
+ * there, read before any ticket. Leads an epic breakdown. A
  * draft written before overviews passes only `fallbackWhat` (the epic's outcome), or nothing.
  * Text is untrusted model output: safe markdown only.
  */

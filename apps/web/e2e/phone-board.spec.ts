@@ -30,11 +30,11 @@ test("GivenAPhone_WhenTheBoardOpens_ThenTheFirstStageThatNeedsYouShowsFullWidth"
   await expect(page.locator("section[data-stage]")).toHaveCount(1);
   const lane = (await page.locator("section[data-stage]").boundingBox())!;
   expect(lane.width).toBeGreaterThan(350);
-  const header = (await page.locator("header").boundingBox())!;
+  const header = (await page.locator("header").first().boundingBox())!;
   const card = (await page.locator("section[data-stage] li a").first().boundingBox())!;
   expect(card.y - (header.y + header.height)).toBeLessThanOrEqual(250);
   await expectTouchTargets(stages(page));
-  await expectTouchTargets(page.locator("main section > div").first());
+  await expectTouchTargets(page.locator("main section > header").first());
   await expectPageFits(page);
   await expect(page).toShowScreen("phone-board.png");
 });
@@ -62,7 +62,7 @@ test("GivenThePhoneBoard_WhenAViewIsPicked_ThenTheUrlKeepsItAndOptionsHoldTheRes
   await expect(page.getByRole("switch", { name: "Group by epic" })).toBeHidden();
   await page.getByRole("button", { name: "Options" }).click();
   await expect(page.getByRole("switch", { name: "Group by epic" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Shape an idea" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Shape an idea" })).toHaveCount(0);
   // A filter on still shows once Options closes: its count on the button.
   await page.getByRole("switch", { name: "Group by epic" }).click();
   await page.getByRole("button", { name: "Options" }).click();

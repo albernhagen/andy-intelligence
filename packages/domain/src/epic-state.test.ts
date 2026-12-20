@@ -8,11 +8,13 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
 import {
-  EPIC_SYNC_ATTEMPTS,
+  EPIC_SYNC_BACKOFF_MS,
   EPIC_SYNC_FAILED,
+  EPIC_SYNC_RETRIES,
   epicStage,
   epicStageFixes,
   epicStateOf,
+  recomputeEpicStage,
   stageCounts,
   syncEpicStage,
   syncEpicStages,
@@ -67,12 +69,23 @@ describe("syncEpicStages (ADR-0164)", () => {
   let raw: InMemoryWorkTracker;
   let tracker: WorkTracker;
   let service: TicketService;
+  let slept: number[];
+  let flagged: string[];
 
   beforeEach(async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     raw = new InMemoryWorkTracker();
     await raw.createProject({ key: "AI", name: "AI", repos: ["o/r"], autonomy: "gated" });
-    tracker = syncEpicStages(raw);
+    slept = [];
+    flagged = [];
+    tracker = syncEpicStages(raw, undefined, {
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+      onFlagged: async (_projectId, epicId) => {
+        flagged.push(epicId);
+      },
+    });
     service = new TicketService(tracker);
   });
 
@@ -282,17 +295,32 @@ describe("syncEpicStages (ADR-0164)", () => {
     expect(counts).toHaveBeenCalledTimes(1);
   });
 
-  it("GivenOtherWritesLandOnTheEpic_WhenItSyncs_ThenItRetriesUpToTheAttemptCap", async () => {
+  it("GivenOtherWritesLandOnTheEpic_WhenItSyncs_ThenItRetriesUpToTheRetryCap", async () => {
     const epic = await newEpic();
     const child = await newTicket(epic.id);
     const update = raw.updateTicket.bind(raw);
-    let conflicts = EPIC_SYNC_ATTEMPTS - 1;
+    let conflicts = EPIC_SYNC_RETRIES;
     vi.spyOn(raw, "updateTicket").mockImplementation(async (p, id, change, actor) => {
       if (id === epic.id && conflicts-- > 0) throw new WorkTrackerError("conflict", "changed");
       return update(p, id, change, actor);
     });
     await moveTo(child, "ready");
     expect((await get(epic)).stage).toBe("in_progress");
+    expect((await get(epic)).needsAttention).toBe(false);
+  });
+
+  it("GivenTheSyncFailsTwice_WhenATicketMoves_ThenItRetriesWithBackoffAndNothingIsFlagged", async () => {
+    const epic = await newEpic();
+    const child = await newTicket(epic.id);
+    slept = [];
+    vi.spyOn(raw, "countChildrenByStage")
+      .mockRejectedValueOnce(new Error("store down"))
+      .mockRejectedValueOnce(new Error("store down"));
+    await moveTo(child, "ready");
+    expect(slept).toEqual([EPIC_SYNC_BACKOFF_MS, EPIC_SYNC_BACKOFF_MS * 2]);
+    expect((await get(epic)).stage).toBe("in_progress");
+    expect((await get(epic)).needsAttention).toBe(false);
+    expect(flagged).toEqual([]);
   });
 
   it("GivenACancelledEpic_WhenItsTicketsChange_ThenItStaysCancelled", async () => {
@@ -316,9 +344,15 @@ describe("syncEpicStages (ADR-0164)", () => {
     const epic = await newEpic();
     const child = await newTicket(epic.id);
     const log = vi.spyOn(console, "log");
-    vi.spyOn(raw, "countChildrenByStage").mockRejectedValueOnce(new Error("store down"));
+    slept = [];
+    const counts = vi.spyOn(raw, "countChildrenByStage").mockRejectedValue(new Error("store down"));
     const moved = await moveTo(child, "ready");
     expect(moved.stage).toBe("ready");
+    // AI-865: three retries with a doubling wait, then the flag, then its hook.
+    expect(counts).toHaveBeenCalledTimes(EPIC_SYNC_RETRIES + 1);
+    expect(slept).toEqual([100, 200, 400]);
+    expect(flagged).toEqual([epic.id]);
+    expect((await get(epic)).needsYouReason).toMatchObject({ kind: "system", cause: "epic_sync" });
     expect(log.mock.calls.some(([line]) => String(line).includes(EPIC_SYNC_FAILED))).toBe(true);
     expect((await get(epic)).needsAttention).toBe(true);
     const comment = (await raw.listEvents("ai", epic.id)).find((e) => e.kind === "comment");
@@ -427,5 +461,70 @@ describe("syncEpicStage and epicStageFixes (the fix-up)", () => {
     );
     expect((await syncEpicStage(tracker, "ai", epic.id))?.stage).toBe("done");
     expect(await syncEpicStage(tracker, "ai", epic.id)).toBeNull();
+  });
+});
+
+describe("recomputeEpicStage (AI-865)", () => {
+  let raw: InMemoryWorkTracker;
+  let tracker: WorkTracker;
+  const noWait = async () => {};
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    raw = new InMemoryWorkTracker();
+    await raw.createProject({ key: "AI", name: "AI", repos: ["o/r"], autonomy: "gated" });
+    tracker = syncEpicStages(raw, undefined, { sleep: noWait });
+  });
+
+  /** An epic whose sync failed: its ticket Done, its stage left behind, flagged `epic_sync`. */
+  const staleEpic = async (cause: "epic_sync" | "todo" = "epic_sync") => {
+    const epic = await raw.createTicket("ai", { type: "epic", title: "E" }, "andy");
+    const child = await raw.createTicket("ai", { title: "C", parentId: epic.id }, "andy");
+    await raw.updateTicket(
+      "ai",
+      child.id,
+      { stage: { to: "ready", forced: true, reason: null } },
+      "andy",
+    );
+    const reason = { kind: "system" as const, cause, note: "x", at: "2026-12-01T00:00:00.000Z" };
+    await raw.updateTicket(
+      "ai",
+      epic.id,
+      { fields: { needsAttention: true, needsYouReason: reason } },
+      "system",
+    );
+    return epic;
+  };
+
+  it("GivenAnEpicSyncFlag_WhenPressed_ThenTheStageFollowsItsTicketsAndTheFlagClears", async () => {
+    const epic = await staleEpic();
+    const after = await recomputeEpicStage(tracker, "ai", epic.id, "andy", noWait);
+    expect(after.stage).toBe("in_progress");
+    expect(after.needsAttention).toBe(false);
+    expect(after.needsYouReason).toBeNull();
+  });
+
+  it("GivenAnotherFlag_WhenPressed_ThenOnlyTheStageChanges", async () => {
+    const epic = await staleEpic("todo");
+    const after = await recomputeEpicStage(tracker, "ai", epic.id, "andy", noWait);
+    expect(after.stage).toBe("in_progress");
+    expect(after.needsAttention).toBe(true);
+  });
+
+  it("GivenTheSyncStillFails_WhenPressed_ThenItThrowsAfterItsRetriesAndTheFlagStays", async () => {
+    const epic = await staleEpic();
+    const counts = vi.spyOn(raw, "countChildrenByStage").mockRejectedValue(new Error("down"));
+    await expect(recomputeEpicStage(tracker, "ai", epic.id, "andy", noWait)).rejects.toThrow(
+      "down",
+    );
+    expect(counts).toHaveBeenCalledTimes(EPIC_SYNC_RETRIES + 1);
+    expect((await raw.getTicket("ai", epic.id))?.needsAttention).toBe(true);
+  });
+
+  it("GivenATicketThatIsNotAnEpic_WhenPressed_ThenRefused", async () => {
+    const t = await raw.createTicket("ai", { title: "T" }, "andy");
+    await expect(recomputeEpicStage(tracker, "ai", t.id, "andy", noWait)).rejects.toBeInstanceOf(
+      DomainError,
+    );
   });
 });

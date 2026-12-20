@@ -1,5 +1,4 @@
 import {
-  AUTOPILOT_LOG_MAX,
   AutopilotAction,
   NeedsYouReason,
   compareRanks,
@@ -9,29 +8,47 @@ import {
   type AutopilotLogState,
   type EventActor,
   isPersonActor,
-  type Run,
+  type QuotaStatus,
   type RunNeedsYouReason,
-  type SystemNeedsYouReason,
   type Ticket,
   type TicketEvent,
+  type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
 import {
   AUTOPILOT_ASK_TEXT,
   AUTOPILOT_LIMITS,
+  actionComment,
+  actedSince,
   actionsInLastDay,
+  askedContext,
+  askedField,
   undoneSubjects,
-  type AutopilotContext,
+  type DoAllOutcome,
+  withAction,
 } from "./autopilot";
+import { moveChoice, moveFlag } from "./autopilot-moves";
 import type { CatchUps } from "./catch-ups";
 import { DomainError } from "./errors";
 import { isHaltingTicket } from "./critical-blockers";
-import { CAUSE_RULES, questionsReason } from "./needs-you-reason";
+import { questionsReason } from "./needs-you-reason";
+import { nextQuotaReset, quotaResetSince } from "./quota";
 import { settleLegacyPlans } from "./legacy-plan-flags";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { rankBetween } from "./ranks";
 import { NO_PULL_REQUEST_ERROR, type RunService } from "./runs";
 import type { TicketService } from "./tickets";
+import {
+  type AutopilotChange,
+  type FailedRun,
+  NO_CHANGE_SENT_BACK,
+  TIMEOUT_SENT_BACK,
+  type TaskContext,
+  failedTask,
+  failedTaskChoice,
+  isNoChangeBuild,
+  isTimedOutTwice,
+} from "./autopilot-task-choice";
 
 /**
  * Autopilot on failed agent tasks (AI-718, ADR-0258). A failed refine, plan or build whose only
@@ -46,65 +63,16 @@ import type { TicketService } from "./tickets";
  * hand, post-deploy checks ended without a verdict) is moved to Done, logged with Undo; a `todo`
  * flag is a step only Andy does by hand, so it stays his. A flag with no stored reason (none can
  * be written since AI-719) is explained as open questions or cleared, unless a person set it.
+ *
+ * AI-869 (ADR-0326): a task that failed on the usage limit (`quota`) is started again once the
+ * quota reading shows the limit reset, not after a deploy; once per ticket per 24 hours. A build
+ * that timed out on both attempts goes back to Up next once, asking refine to narrow or split it.
  */
-
-/** What changed after a task failed. A merged platform fix lands on main and deploys. */
-export type AutopilotChange = "deploy" | "main_commit";
-
-export const AUTOPILOT_CHANGE_TEXT: Record<AutopilotChange, string> = {
-  deploy: "the platform was deployed",
-  main_commit: "a commit landed on the project's main branch",
-};
 
 /** Flagged tickets one pass reads at most (ADR-0191: reads are capped before fan-out). */
 export const AUTOPILOT_TASK_SCAN_MAX = 50;
 
 const DAY_MS = 86_400_000;
-
-/** What Autopilot does with a ticket whose flag's only action is a move to Done (AI-719). */
-export type MoveChoice =
-  { act: true; kind: "move_to_done"; reason: string } | { act: false; why: AutopilotAskReason };
-
-/** Why Autopilot moved the ticket to Done, by the flag's cause; logged and commented. */
-export const MOVE_REASON: Partial<Record<SystemNeedsYouReason["cause"], string>> = {
-  verifying_stuck:
-    "Moved to Done: its PR merged and it sat in Verifying for over 2 hours, so nothing checked it after the deploy.",
-  verifying_moved_by_hand:
-    "Moved to Done: it was moved to Verifying by hand, so no post-deploy check looks at it.",
-  verify_cap:
-    "Moved to Done: its post-deploy checks ended without a verdict, so nothing checked it.",
-};
-
-/**
- * The ticket's system flag, when its only action is a move to Done (`CAUSE_RULES`): a `todo`
- * anywhere open, the others only while the ticket is in Verifying. Null otherwise.
- */
-export function moveFlag(ticket: Ticket): SystemNeedsYouReason | null {
-  if (!ticket.needsAttention || ticket.archived) return null;
-  // AI-901: a halting blocker is never Autopilot's to settle.
-  if (isHaltingTicket(ticket)) return null;
-  if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
-  const r = ticket.needsYouReason;
-  if (r?.kind !== "system" || CAUSE_RULES[r.cause].action.kind !== "move") return null;
-  if (r.cause !== "todo" && ticket.stage !== "verifying") return null;
-  return r;
-}
-
-/**
- * The act-or-ask rule for a move-to-Done flag (null: not one). Ask when Autopilot is off, Andy
- * undid an earlier action on the ticket, it is a step only he does by hand, or the daily cap is
- * used.
- */
-export function moveChoice(ticket: Ticket, ctx: AutopilotContext): MoveChoice | null {
-  const r = moveFlag(ticket);
-  if (!r) return null;
-  if (!ctx.enabled) return { act: false, why: "off" };
-  if (ctx.undone.has(ticket.id)) return { act: false, why: "undone" };
-  const reason = MOVE_REASON[r.cause];
-  if (!reason) return { act: false, why: "hand_step" };
-  if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return { act: false, why: "daily_cap" };
-  return { act: true, kind: "move_to_done", reason };
-}
 
 /** A flag with no stored reason (ADR-0189 forbids it for the system; a person may set one). */
 export function isReasonless(ticket: Ticket): boolean {
@@ -139,99 +107,6 @@ export const REASONLESS_CLEARED = {
     "Cleared a Needs-you flag that had no reason left: a task is working on the ticket now, and it flags the ticket again if it needs you.",
   idle: "Cleared a Needs-you flag that had no reason left: nothing on the ticket waits on you.",
 } as const;
-
-/** What Autopilot does with a failed task's ticket. */
-export type TaskChoice =
-  | { act: true; kind: "restart_task" | "end_no_change" | "send_back_no_change"; reason: string }
-  | { act: false; why: AutopilotAskReason };
-
-export interface TaskContext extends AutopilotContext {
-  /** Tickets Autopilot restarted a task on in the last 24 hours. */
-  restartedToday: ReadonlySet<string>;
-  /** Tickets Autopilot ever sent back to refine for a build with nothing to change. */
-  sentBack: ReadonlySet<string>;
-  /** What changed, and when; null on a pass after a task ended (no-change builds only). */
-  change: { kind: AutopilotChange; at: Date } | null;
-  /** Whether refine picks the ticket up on its own (the project's auto-refine). */
-  autoRefine: boolean;
-}
-
-/** A build that found nothing to change, and whether its manual update is done (null: not one). */
-export interface NoChange {
-  catchUpDone: boolean | null;
-}
-
-/**
- * The ticket's failed task, when restarting it is Autopilot's to do: flagged as a failed task
- * (not lost, not the platform's fault), of a step Andy's box restarts. Null otherwise.
- */
-export function failedTask(ticket: Ticket): RunNeedsYouReason | null {
-  if (!ticket.needsAttention || ticket.archived) return null;
-  // AI-901: a failed fix for a red default branch or a failed deploy stays Andy's.
-  if (isHaltingTicket(ticket)) return null;
-  if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
-  const r = ticket.needsYouReason;
-  if (r?.kind !== "task_failed" || r.failure?.platform) return null;
-  if (r.step !== "refine" && r.step !== "build") return null;
-  return r;
-}
-
-/** Whether the failed build found nothing to change: a valid result, no PR and no branch. */
-export function isNoChangeBuild(run: Pick<Run, "step" | "error" | "branch">): boolean {
-  return run.step === "build" && run.error === NO_PULL_REQUEST_ERROR && !run.branch;
-}
-
-/**
- * The act-or-ask rule for a failed task (null: not Autopilot's item, or nothing changed since it
- * failed). Ask when Autopilot is off, Andy undid an earlier action on the ticket, it already
- * restarted it today, a no-change build was already sent back, or the daily cap is used.
- */
-export function failedTaskChoice(
-  ticket: Ticket,
-  noChange: NoChange | null,
-  ctx: TaskContext,
-): TaskChoice | null {
-  const r = failedTask(ticket);
-  if (!r) return null;
-  const change = ctx.change;
-  if (!noChange && (!change || Date.parse(r.at) >= change.at.getTime())) return null;
-  if (noChange && noChange.catchUpDone !== true && !ctx.autoRefine) return null;
-  if (!ctx.enabled) return { act: false, why: "off" };
-  if (ctx.undone.has(ticket.id)) return { act: false, why: "undone" };
-  if (noChange) {
-    if (noChange.catchUpDone !== true && (ctx.sentBack.has(ticket.id) || ticket.sentBackReason)) {
-      return { act: false, why: "sent_back_once" };
-    }
-  } else if (ctx.restartedToday.has(ticket.id)) {
-    return { act: false, why: "restarted_once" };
-  }
-  if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return { act: false, why: "daily_cap" };
-  if (noChange?.catchUpDone === true) {
-    return {
-      act: true,
-      kind: "end_no_change",
-      reason:
-        "Its build found nothing to change, and the repo already passes the manual update's done check.",
-    };
-  }
-  if (noChange) {
-    return {
-      act: true,
-      kind: "send_back_no_change",
-      reason:
-        "Its build found nothing to change, so refine re-reads it: narrow it, correct it, or say it is already done.",
-    };
-  }
-  return {
-    act: true,
-    kind: "restart_task",
-    reason: `Started the ${r.step} task again: ${AUTOPILOT_CHANGE_TEXT[change?.kind ?? "main_commit"]} after it failed.`,
-  };
-}
-
-/** Refine's `sentBackReason` for a build with nothing to change (≤ 300 characters). */
-export const NO_CHANGE_SENT_BACK =
-  "Its build found nothing to change: say what should change, narrow or correct the criteria, or say it is already done.";
 
 function log(severity: "INFO" | "ERROR", message: string, fields: Record<string, unknown>) {
   console.log(JSON.stringify({ severity, message, component: "autopilot-tasks", ...fields }));
@@ -271,6 +146,44 @@ export class AutopilotTasks {
     this.afterPass = pass;
   }
 
+  /** AI-869: the Claude subscription's quota now, and the queue that wakes a pass at its reset. */
+  private quota: {
+    status: () => Promise<QuotaStatus>;
+    queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
+  } | null = null;
+
+  watchQuota(
+    status: () => Promise<QuotaStatus>,
+    queue: Pick<WatchdogQueue, "scheduleCheck"> | null,
+  ): void {
+    this.quota = { status, queue };
+  }
+
+  /**
+   * The quota now, read once a pass and only when a flagged ticket failed on it; with a reset
+   * still ahead, a pass is queued just after it, so the restart comes even when nothing else
+   * wakes the project. Null: no quota source, or the read failed (the ticket keeps waiting).
+   */
+  private async quotaNow(projectId: string, flagged: readonly Ticket[], at: Date) {
+    if (!this.quota || !flagged.some((t) => failedTask(t)?.failure?.cause === "quota")) return null;
+    try {
+      const status = await this.quota.status();
+      const next = nextQuotaReset(status, at);
+      if (next && this.quota.queue) {
+        const due = new Date(next.getTime() + 60_000).toISOString();
+        await this.quota.queue
+          .scheduleCheck({ kind: "autopilot_retry", projectId, at: due })
+          .catch((err: unknown) =>
+            log("ERROR", "autopilot quota check not queued", { projectId, error: String(err) }),
+          );
+      }
+      return status;
+    } catch (err) {
+      log("ERROR", "autopilot couldn't read the quota", { projectId, error: String(err) });
+      return null;
+    }
+  }
+
   /**
    * After a change (a deploy, a commit on main): restarts the project's failed tasks that failed
    * before it, and ends no-change builds. With `change` null (a task ended): no-change builds
@@ -292,12 +205,14 @@ export class AutopilotTasks {
       const at = this.now();
       if (!change) await this.noteFailedAgain(projectId, at);
       const flagged = all.filter((t) => failedTask(t) !== null).slice(0, AUTOPILOT_TASK_SCAN_MAX);
+      const quota = await this.quotaNow(projectId, flagged, at);
       const taken: AutopilotAction[] = [];
       for (const ticket of flagged) {
         if (taken.length >= AUTOPILOT_LIMITS.perPass) break;
         const ctx = {
           change: change ? { kind: change, at: changedAt ?? at } : null,
           autoRefine: project.autoRefine,
+          quotaReset: (failedAt: Date) => (quota ? quotaResetSince(quota, failedAt, at) : false),
         };
         const action = await this.actOn(projectId, ticket, ctx);
         if (action) taken.push(action);
@@ -305,8 +220,8 @@ export class AutopilotTasks {
       const moves = all.filter((t) => moveFlag(t) !== null).slice(0, AUTOPILOT_TASK_SCAN_MAX);
       for (const ticket of moves) {
         if (taken.length >= AUTOPILOT_LIMITS.perPass) break;
-        const action = await this.moveOn(projectId, ticket);
-        if (action) taken.push(action);
+        const result = await this.moveOn(projectId, ticket, null);
+        if (result.outcome === "done") taken.push(result.action);
       }
       // AI-720: drafts whose grace period ended, within what is left of this pass's cap.
       const left = AUTOPILOT_LIMITS.perPass - taken.length;
@@ -318,49 +233,79 @@ export class AutopilotTasks {
     }
   }
 
-  /** Moves a move-to-Done flag's ticket to Done (AI-719); null when it is left for Andy. */
-  private async moveOn(projectId: string, ticket: Ticket): Promise<AutopilotAction | null> {
+  /**
+   * Andy's Do all on one move-to-Done flag (AI-925): moved by the same rule, as Autopilot, logged
+   * as asked by him with its Undo. Never throws.
+   */
+  async moveNow(projectId: string, ticketId: string, asked: EventActor): Promise<DoAllOutcome> {
+    try {
+      const ticket = await this.tracker.getTicket(projectId, ticketId);
+      if (!ticket) return { outcome: "failed", error: `ticket ${ticketId} not found` };
+      return await this.moveOn(projectId, ticket, asked);
+    } catch (err) {
+      return { outcome: "failed", error: String(err) };
+    }
+  }
+
+  /** Moves a move-to-Done flag's ticket to Done (AI-719), or says why it is left for Andy. */
+  private async moveOn(
+    projectId: string,
+    ticket: Ticket,
+    asked: EventActor | null,
+  ): Promise<DoAllOutcome> {
     const flag = moveFlag(ticket);
-    if (!flag) return null;
+    if (!flag) return { outcome: "skipped", why: "acted_already" };
     const flaggedAt = Date.parse(flag.at);
     const at = this.now();
     const id = this.newId();
-    const reserved = await this.store.update(projectId, (state) => {
-      const current = state ?? { actions: [] };
-      // Once per flag: a concurrent pass that already acted on it leaves it alone.
-      if (actedSince(current, ticket.id, flaggedAt)) return { state: current, result: null };
-      const choice = moveChoice(ticket, {
-        enabled: true,
-        undone: undoneSubjects(current),
-        lastDay: actionsInLastDay(current, at),
-      });
-      if (!choice?.act) return { state: current, result: null };
-      const action = AutopilotAction.parse({
-        id,
-        projectId,
-        kind: choice.kind,
-        subject: {
-          type: "ticket",
-          id: ticket.id,
-          title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
-        },
-        reason: choice.reason,
-        at: at.toISOString(),
-        pullRequest: null,
-        undoneAt: null,
-        undoneBy: null,
-        restore: {
-          stage: "verifying",
-          needsYouReason: flag,
-          sentBackReason: ticket.sentBackReason,
-        },
-      });
-      return {
-        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
-        result: action,
-      };
-    });
-    if (!reserved) return null;
+    const reserved = await this.store.update<AutopilotAction | AutopilotAskReason>(
+      projectId,
+      (state) => {
+        const current = state ?? { actions: [] };
+        // Once per flag: a concurrent pass that already acted on it leaves it alone.
+        if (actedSince(current, ticket.id, flaggedAt, asked !== null)) {
+          return { state: current, result: "acted_already" };
+        }
+        const choice = moveChoice(
+          ticket,
+          asked
+            ? askedContext()
+            : {
+                enabled: true,
+                undone: undoneSubjects(current),
+                lastDay: actionsInLastDay(current, at),
+              },
+        );
+        if (!choice) return { state: current, result: "acted_already" };
+        if (!choice.act) return { state: current, result: choice.why };
+        const action = AutopilotAction.parse({
+          id,
+          projectId,
+          kind: choice.kind,
+          subject: {
+            type: "ticket",
+            id: ticket.id,
+            title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
+          },
+          reason: choice.reason,
+          at: at.toISOString(),
+          pullRequest: null,
+          undoneAt: null,
+          undoneBy: null,
+          restore: {
+            stage: "verifying",
+            needsYouReason: flag,
+            sentBackReason: ticket.sentBackReason,
+          },
+          ...askedField(asked),
+        });
+        return {
+          state: { actions: withAction(current.actions, action) },
+          result: action,
+        };
+      },
+    );
+    if (typeof reserved === "string") return { outcome: "skipped", why: reserved };
     try {
       // A plain Verifying → Done move (no force): the ticket must still be in Verifying.
       await this.tickets.move(projectId, ticket.id, "done", AUTOPILOT_ACTOR, {
@@ -376,11 +321,15 @@ export class AutopilotTasks {
         ticket: ticket.key,
         error: String(err),
       });
-      return null;
+      return { outcome: "failed", error: String(err) };
     }
     await this.after(projectId, ticket, reserved);
-    log("INFO", "autopilot moved a ticket to Done", { projectId, ticket: ticket.key });
-    return reserved;
+    log("INFO", "autopilot moved a ticket to Done", {
+      projectId,
+      ticket: ticket.key,
+      askedBy: asked,
+    });
+    return { outcome: "done", action: reserved };
   }
 
   /**
@@ -434,24 +383,28 @@ export class AutopilotTasks {
     }
   }
 
-  /** Whether the ticket's failed build found nothing to change; null when it isn't one. */
-  private async noChangeOf(projectId: string, ticket: Ticket): Promise<NoChange | null> {
+  /** What the ticket's failed build was: one with nothing to change, or one that timed out twice. */
+  private async failedRunOf(projectId: string, ticket: Ticket): Promise<FailedRun> {
     const r = failedTask(ticket);
-    if (r?.step !== "build" || r.reason !== NO_PULL_REQUEST_ERROR) return null;
+    const none = { noChange: null, timedOutTwice: false };
+    const timeout = r?.failure?.cause === "timeout";
+    if (r?.step !== "build" || (r.reason !== NO_PULL_REQUEST_ERROR && !timeout)) return none;
     const run = await this.runs.get(projectId, r.runId).catch(() => null);
-    if (!run || !isNoChangeBuild(run)) return null;
+    if (!run) return none;
+    if (isTimedOutTwice(run)) return { noChange: null, timedOutTwice: true };
+    if (!isNoChangeBuild(run)) return none;
     const catchUpDone = this.catchUps
       ? await this.catchUps.doneFor(projectId, ticket.id).catch(() => null)
       : null;
-    return { catchUpDone };
+    return { noChange: { catchUpDone }, timedOutTwice: false };
   }
 
   private async actOn(
     projectId: string,
     ticket: Ticket,
-    base: Pick<TaskContext, "change" | "autoRefine">,
+    base: Pick<TaskContext, "change" | "autoRefine" | "quotaReset">,
   ): Promise<AutopilotAction | null> {
-    const noChange = await this.noChangeOf(projectId, ticket);
+    const failedRun = await this.failedRunOf(projectId, ticket);
     const reason = ticket.needsYouReason;
     const failed = failedTask(ticket);
     const step = failed?.step;
@@ -465,13 +418,14 @@ export class AutopilotTasks {
       const current = state ?? { actions: [] };
       // Once per failure: a concurrent pass that already acted on this flag leaves it alone.
       if (actedSince(current, ticket.id, failedAt)) return { state: current, result: null };
-      const choice = failedTaskChoice(ticket, noChange, {
+      const choice = failedTaskChoice(ticket, failedRun, {
         ...base,
         enabled: true,
         undone: undoneSubjects(current),
         lastDay: actionsInLastDay(current, at),
         restartedToday: restartedSince(current, at.getTime() - DAY_MS),
         sentBack: sentBackTickets(current),
+        timeoutSentBack: sentBackTickets(current, "send_back_timeout"),
       });
       if (!choice?.act) return { state: current, result: null };
       const action = AutopilotAction.parse({
@@ -491,7 +445,7 @@ export class AutopilotTasks {
         restore: { stage, needsYouReason: reason, sentBackReason: ticket.sentBackReason },
       });
       return {
-        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
+        state: { actions: withAction(current.actions, action) },
         result: action,
       };
     });
@@ -545,12 +499,7 @@ export class AutopilotTasks {
         .catch(failed("flag cleared"));
     }
     await this.tracker
-      .addComment(
-        projectId,
-        ticket.id,
-        `Autopilot: ${action.reason} Undo it in Settings → Automation.`,
-        AUTOPILOT_ACTOR,
-      )
+      .addComment(projectId, ticket.id, actionComment(action), AUTOPILOT_ACTOR)
       .catch(failed("comment"));
   }
 
@@ -578,6 +527,7 @@ export class AutopilotTasks {
     const ranks = (await this.tracker.listTickets(projectId, { upNext: true }))
       .flatMap((t) => t.upNextRank ?? [])
       .sort(compareRanks);
+    const timedOut = action.kind === "send_back_timeout";
     await this.tracker.updateTicket(
       projectId,
       ticket.id,
@@ -585,11 +535,17 @@ export class AutopilotTasks {
         fields: {
           upNextRank: rankBetween(ranks.at(-1) ?? null, null),
           upNextAt: this.now().toISOString(),
-          sentBackReason: NO_CHANGE_SENT_BACK,
+          sentBackReason: timedOut ? TIMEOUT_SENT_BACK : NO_CHANGE_SENT_BACK,
           needsAttention: false,
           needsYouReason: null,
         },
-        stage: { to: "backlog", forced: false, reason: "Its build found nothing to change" },
+        stage: {
+          to: "backlog",
+          forced: false,
+          reason: timedOut
+            ? "Its build timed out on both attempts"
+            : "Its build found nothing to change",
+        },
         ifUpdatedAt: ticket.updatedAt,
       },
       AUTOPILOT_ACTOR,
@@ -667,7 +623,7 @@ export class AutopilotTasks {
       ticket.stage !== "done"
     ) {
       throw new DomainError("not_acceptable", `${ticket.key} moved since Autopilot ended it`);
-    } else if (action.kind === "send_back_no_change") {
+    } else if (action.kind === "send_back_no_change" || action.kind === "send_back_timeout") {
       if (ticket.stage !== "backlog") {
         throw new DomainError(
           "not_acceptable",
@@ -677,7 +633,7 @@ export class AutopilotTasks {
       // Refine may have started on it meanwhile.
       await this.runs.cancelForTicket(projectId, ticket.id);
     }
-    if (restore && ticket.stage !== restore.stage) {
+    if (restore?.stage && ticket.stage !== restore.stage) {
       await this.tickets.move(projectId, ticket.id, restore.stage, actor, {
         force: true,
         reason: "Undo of an Autopilot action",
@@ -692,7 +648,9 @@ export class AutopilotTasks {
           needsAttention: true,
           needsYouReason: reason.success ? reason.data : null,
           sentBackReason: restore?.sentBackReason ?? null,
-          ...(action.kind === "send_back_no_change" ? { upNextRank: null, upNextAt: null } : {}),
+          ...(action.kind === "send_back_no_change" || action.kind === "send_back_timeout"
+            ? { upNextRank: null, upNextAt: null }
+            : {}),
         },
       },
       actor,
@@ -709,14 +667,10 @@ function restartedSince(state: AutopilotLogState, since: number): Set<string> {
   );
 }
 
-/** Whether any action on the ticket was taken at or after its current failure (`failedAt`). */
-function actedSince(state: AutopilotLogState, ticketId: string, failedAt: number): boolean {
-  return state.actions.some((a) => a.subject.id === ticketId && Date.parse(a.at) >= failedAt);
-}
-
-/** Tickets Autopilot ever sent back to refine for a build with nothing to change. */
-function sentBackTickets(state: AutopilotLogState): Set<string> {
-  return new Set(
-    state.actions.filter((a) => a.kind === "send_back_no_change").map((a) => a.subject.id),
-  );
+/** Tickets Autopilot ever sent back to refine with `kind` (default: nothing to change). */
+function sentBackTickets(
+  state: AutopilotLogState,
+  kind: "send_back_no_change" | "send_back_timeout" = "send_back_no_change",
+): Set<string> {
+  return new Set(state.actions.filter((a) => a.kind === kind).map((a) => a.subject.id));
 }

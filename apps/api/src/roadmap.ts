@@ -121,29 +121,15 @@ const RoadmapMilestone = z.object({
   spec: z
     .string()
     .nullable()
-    .describe("Its spec from an accepted interview (AI-452): untrusted model text; null: none"),
+    .describe(
+      "Its spec from an accepted interview (AI-452; before AI-959): untrusted model text; null: none",
+    ),
   effort: z
     .object({
       tickets: Count,
       sizes: z.object({ S: Count, M: Count, L: Count, unsized: Count }),
     })
     .describe("Derived: its tickets that aren't Cancelled, and how many of each size"),
-  nextStep: z
-    .discriminatedUnion("kind", [
-      z.object({ kind: z.literal("start_interview") }),
-      z.object({
-        kind: z.literal("continue_interview"),
-        proposal: z.boolean(),
-        accepting: z.boolean(),
-      }),
-      z.object({ kind: z.literal("refine_interview") }),
-      z.object({ kind: z.literal("interview_busy"), milestoneId: z.string(), name: z.string() }),
-      z.object({ kind: z.literal("chat_off"), reason: z.string() }),
-    ])
-    .nullable()
-    .describe(
-      "Derived (AI-453): the step that moves an approved milestone on through its interview with Claude. start_interview: no epics yet, chat on. continue_interview: its interview is under way (proposal: epics wait for the accept; accepting: an accept hasn't finished). refine_interview: it has epics, chat on, no interview under way; its interview can still ask questions and propose what's missing (AI-517). interview_busy: another milestone's interview is under way. chat_off: why; add an epic and break it down instead. null: none",
-    ),
   workflow: Workflow.nullable().describe(
     "Derived (AI-536): its workflow strip: steps (approve, plan, breakdown, build, done) with the current one, who acts next (andy, system, nobody), a headline, Andy's one action with its deep link, what runs on its own next, what is running now (drafting turns and tasks, with since when) and open questions (required, optional). null: not read",
   ),

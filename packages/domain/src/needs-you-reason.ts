@@ -10,11 +10,15 @@ import {
   type RunFailure,
   type RunStep,
   type SystemNeedsYouReason,
-  type Ticket,
   type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
+import { type AdviceTicket, heldAction, refusedPath, rejStep, withHeld } from "./needs-you-held";
+import type { HeldAsk } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
+import { CAUSE_ADVICE } from "./needs-you-advice";
+
+export type { AdviceTicket, HeldAsk } from "./needs-you-held";
 
 /**
  * Why a ticket waits on Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
@@ -52,6 +56,10 @@ export interface NeedsYouAdvice {
   logUrl: string | null;
   /** The ticket is an epic: it has no Refine with Claude chat (AI-656). */
   epic: boolean;
+  /** A not_ready ticket's held questions (AI-1000); empty for any other cause. */
+  held: HeldAsk[];
+  /** They are all the Ready checklist misses: the action accepts the first (AI-1000). */
+  heldOnly: boolean;
 }
 
 const HEADLINE: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
@@ -60,10 +68,14 @@ const HEADLINE: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
   task_lost: (step) => `The local ${step} task was lost`,
 };
 
+/** What the platform failure's button does (AI-952), after the words on why a restart won't help. */
+const PLATFORM_FIX_STEP =
+  "Have the platform fix it files a fix ticket that an agent builds; this ticket goes on when the fix is Done.";
+
 const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
   task_failed: (step) => `Check the task's log, then start the ${step} task again.`,
   platform_failed: () =>
-    "Not your ticket's fault: the platform needs a fix. Starting the task again won't help until it is fixed.",
+    `Not your ticket's fault: the platform needs a fix, and starting the task again won't help. ${PLATFORM_FIX_STEP}`,
   task_lost: () =>
     "Start it again once your computer is back, set the ticket's Runs on to GitHub Actions, or take it over.",
 };
@@ -90,7 +102,7 @@ const FAILURE_ADVICE: Record<
   FailureCause,
   {
     headline: (step: string) => string;
-    nextStep: (step: string) => string;
+    nextStep: (step: string, failure?: { evidence: string } | null) => string;
     /** Words when only the agent's report or its checks point to it, not the executor. */
     hint?: { headline: (step: string) => string; nextStep: (step: string) => string };
   } | null
@@ -98,7 +110,7 @@ const FAILURE_ADVICE: Record<
   executor_limit: {
     headline: (step) => `The platform refused the ${step} task's change`,
     nextStep: () =>
-      "Not your ticket's fault: the change hit a platform limit (patch size, protected path or publish). Starting it again repeats the refusal until the platform is fixed.",
+      `Not your ticket's fault: the change hit a platform limit (patch size, protected path or publish), and starting it again repeats the refusal. ${PLATFORM_FIX_STEP}`,
     hint: {
       headline: (step) => `The ${step} task's report points to a platform limit`,
       nextStep: (step) =>
@@ -108,7 +120,7 @@ const FAILURE_ADVICE: Record<
   sandbox_blocked: {
     headline: (step) => `The sandbox blocked the ${step} task`,
     nextStep: () =>
-      "Not your ticket's fault: the sandbox blocked a host, path or permission the task needs. Starting it again hits the same block until the platform is fixed.",
+      `Not your ticket's fault: the sandbox blocked a host, path or permission the task needs, and starting it again hits the same block. ${PLATFORM_FIX_STEP}`,
     hint: {
       headline: (step) => `The ${step} task's report points to a sandbox block`,
       nextStep: (step) =>
@@ -119,7 +131,7 @@ const FAILURE_ADVICE: Record<
     headline: (step) => `The ${step} task couldn't set up`,
     // The platform's line often names no step (AI-713): the log's first red step is the cause.
     nextStep: () =>
-      "Not your ticket's fault: the platform failed before the agent ran. Open the task log: the first red step in the agent job is the cause, and the platform needs a fix. If the task names a package that doesn't exist, fix the ticket and start the build again.",
+      `Not your ticket's fault: the platform failed before the agent ran (the task log's first red step in the agent job is the cause). If the task names a package that doesn't exist, fix the ticket and start the build again. Otherwise: ${PLATFORM_FIX_STEP}`,
     hint: {
       headline: (step) => `The ${step} task couldn't set up`,
       nextStep: (step) =>
@@ -148,147 +160,10 @@ const FAILURE_ADVICE: Record<
   },
   result_rejected: {
     headline: (step) => `The ${step} task's result was rejected`,
-    nextStep: (step) => `Check the task log, then start the ${step} task again.`,
+    nextStep: rejStep,
   },
   runner_lost: null,
   unknown: null,
-};
-
-/** A system flag's headline and next step, by cause (ADR-0189). */
-export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: string }> = {
-  questions: {
-    headline: "Questions wait for your answer",
-    nextStep: "Answer them on the ticket or in the inbox.",
-  },
-  // History only (AI-769: ticket plans were removed): a flag stored before still reads.
-  // AI-899: such flags are cleared and their builds queued on their own (`LEGACY_PLAN_CAUSES`).
-  plan_review: {
-    headline: "Left over from plan approval, which was removed",
-    nextStep:
-      "Nothing to approve. Start build: it plans itself first, and queues if no agent task slot is free.",
-  },
-  not_ready: {
-    headline: "The ticket isn't ready to build",
-    nextStep:
-      "Refine with Claude on the ticket to fill what the Ready checklist misses, then apply it.",
-  },
-  verifying_stuck: {
-    headline: "Stuck in Verifying for over 2 hours",
-    nextStep:
-      "Check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
-  },
-  verifying_moved_by_hand: {
-    headline: "Moved to Verifying by hand, so no post-deploy check checks it",
-    nextStep:
-      "If the change is live, move the ticket to Done; if not, move it back to In progress.",
-  },
-  verify_failed: {
-    headline: "The post-deploy check failed it",
-    nextStep:
-      "Read the post-deploy check's report, then start a fix build (it gets the failed criteria), or move the ticket by hand.",
-  },
-  verify_cap: {
-    headline: "Post-deploy checks ended without a verdict",
-    nextStep: "Check the change by hand, then move the ticket to Done or back to In progress.",
-  },
-  deploy_failed: {
-    headline: "The deploy of its change failed",
-    nextStep:
-      "Check the deploy workflow's run, then start a fix build and merge again, or move the ticket by hand.",
-  },
-  refine_cap: {
-    headline: "Refine gave up on this ticket",
-    nextStep:
-      "Refine with Claude on the ticket to fill what the Ready checklist misses, then apply it.",
-  },
-  build_cap: {
-    headline: "Building gave up on this ticket",
-    nextStep:
-      "Read the last task's reason, then start it again (your own start isn't capped), or move the ticket back to Backlog to refine it.",
-  },
-  start_failed: {
-    headline: "A task couldn't start",
-    nextStep:
-      "Fix what the note names (often the project's model settings or the ticket's model pin), then start the task again from the ticket.",
-  },
-  fix_cap: {
-    headline: "Fix tasks are used up for this PR",
-    nextStep:
-      "Fix the PR's branch by hand, or close the PR. For review findings you judge not real, add the review's override label with your reason.",
-  },
-  sync_cap: {
-    headline: "Update-from-main tasks are used up for today",
-    nextStep: "Merge main into the PR by hand, or wait 24 hours for the next update from main.",
-  },
-  sync_stopped: {
-    headline: "Its PR conflicts with main and the update from main couldn't fix it",
-    nextStep:
-      "Open the PR, merge main into its branch and resolve the files the note names, then push. A new head gets an update from main again on its own.",
-  },
-  pr_closed: {
-    headline: "Its PR was closed without merging",
-    nextStep: "Start a build again, move the ticket back to Backlog, or cancel it.",
-  },
-  merge_hold: {
-    headline: "Its PR is green and only you merge it",
-    nextStep: "Review the PR, then merge it yourself or send it back.",
-  },
-  merge_failed: {
-    headline: "Its PR couldn't merge",
-    nextStep: "Read the note, then merge again once the PR is clean, or merge it yourself.",
-  },
-  // History only (AI-769).
-  plan_rejected: {
-    headline: "You rejected its plan, before plan approval was removed",
-    nextStep:
-      "Start build: it plans itself first, and queues if no agent task slot is free. Or take the ticket over.",
-  },
-  epic_sync: {
-    headline: "The epic's stage couldn't follow its tickets",
-    nextStep: "Its next ticket change retries; or run the fix-up in the runbook.",
-  },
-  night_skipped: {
-    headline: "Left over from a night launch",
-    nextStep: "Build it by hand once what it waits on is done.",
-  },
-  night_report: {
-    headline: "A night launch ended",
-    nextStep: "Read the report on the timeline, then merge or rework its PR.",
-  },
-  todo: {
-    headline: "A step for you",
-    nextStep: "Follow the steps in the ticket's description, then move it to Done.",
-  },
-  main_red_fix: {
-    headline: "Main is red and its fix task didn't start",
-    nextStep:
-      "Open main's failing check from the note, then start the fix build here, or fix main by hand.",
-  },
-  platform_fix: {
-    // AI-669: also a fix grouped from reported blockers, which waits for Andy on purpose.
-    headline: "A platform fix waits for you to start its build",
-    nextStep:
-      "Read the note, then start the fix build here, or cancel the fix to hand its tickets back; the tickets waiting on it restart on their own when it is Done.",
-  },
-  platform_restart: {
-    headline: "Its platform fix is Done; the build didn't restart",
-    nextStep: "Start the build here once the note's reason is settled.",
-  },
-  deploy_fix: {
-    headline: "A deploy failed and its fix task didn't start",
-    nextStep:
-      "Open the failed deploy run from the note, then start the fix build here, or fix the deploy by hand.",
-  },
-  pr_unowned: {
-    headline: "A PR no ticket owns has waited over a day",
-    nextStep:
-      "Open the PR and settle what the note names: merge it, close it, or fix it. Once it merges or closes, this ticket closes itself.",
-  },
-  bot_pr_fix: {
-    headline: "A bot's PR is red and its fix task didn't start",
-    nextStep:
-      "Open the bot's PR from the note, then start the fix build here, or close the PR if the change isn't wanted.",
-  },
 };
 
 /**
@@ -296,10 +171,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
  * ticket in Verifying with no stored reason (flagged by hand, or before ADR-0189) gets the
  * Verifying next step and Move to Done, without claiming how long it has waited.
  */
-export function needsYouAdvice(
-  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> &
-    Partial<Pick<Ticket, "stage" | "type">>,
-): NeedsYouAdvice | null {
+export function needsYouAdvice(ticket: AdviceTicket): NeedsYouAdvice | null {
   if (!ticket.needsAttention) return null;
   const r = ticket.needsYouReason;
   const epic = ticket.type === "epic";
@@ -310,7 +182,7 @@ export function needsYouAdvice(
       headline: "Flagged for you while in Verifying",
     };
   }
-  if (r.kind === "system") return systemAdvice(r, epic);
+  if (r.kind === "system") return withHeld(systemAdvice(r, epic), ticket);
   const failure = r.failure ?? null;
   const platform = r.kind === "platform_failed" || failure?.platform === true;
   const advice = failure ? FAILURE_ADVICE[failure.cause] : null;
@@ -324,7 +196,7 @@ export function needsYouAdvice(
     reason: r.reason,
     // A platform cause never words a restart (AI-653), whatever its kind was stored as.
     nextStep: words
-      ? words.nextStep(r.step)
+      ? words.nextStep(r.step, failure)
       : platform
         ? NEXT_STEP.platform_failed(r.step)
         : NEXT_STEP[r.kind](r.step),
@@ -333,6 +205,8 @@ export function needsYouAdvice(
     runId: r.runId,
     logUrl: r.logUrl,
     epic,
+    held: [],
+    heldOnly: false,
   };
 }
 
@@ -372,6 +246,8 @@ function systemAdvice(
     runId: r.run?.id ?? verifyRun,
     logUrl: null,
     epic,
+    held: [],
+    heldOnly: false,
   };
 }
 
@@ -412,17 +288,18 @@ export function needsYouLinks(
   return links;
 }
 
-/** The fix-up runbook for an epic whose stage didn't follow its tickets. */
-export const EPIC_FIXUP_RUNBOOK =
-  "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/epic-state-fixup.md";
-
 /**
  * The Needs-you box's one primary action (AI-533): it performs or opens the recommended next
  * step. `start`: start that agent task on the ticket. `move`: move the ticket to Done. `link`: an
  * https page (the PR, a task log, a runbook). `task`: the task's page in the app. `settings`: a
  * section of the project's settings. `refine_chat`: the ticket's Refine with Claude chat (MCP
  * `refine_chat`), where Andy fills what the Ready checklist misses (AI-656); `fields`: the
- * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`).
+ * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`). `recompute_epic`:
+ * recompute the epic's stage from its tickets and clear the flag (AI-865, MCP
+ * `recompute_epic_stage`). `platform_fix`: file or reuse a platform fix for the ticket's platform
+ * failure and start its build (AI-952, MCP `fix_platform`). `accept_assumption`: accept a held
+ * question's recommendation, when held questions are all a not_ready ticket misses (AI-1000, MCP
+ * `accept_assumption`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
@@ -431,7 +308,13 @@ export type NeedsYouAction =
   | { kind: "task"; label: string; runId: string }
   | { kind: "settings"; label: string; section: "models" }
   | { kind: "refine_chat"; label: string }
-  | { kind: "fields"; label: string };
+  | { kind: "accept_assumption"; label: string; assumptionId: string }
+  | { kind: "fields"; label: string }
+  | { kind: "recompute_epic"; label: string }
+  | { kind: "platform_fix"; label: string };
+
+/** The platform failure's one action (AI-952): a restart repeats, so the platform gets fixed. */
+export const PLATFORM_FIX_LABEL = "Have the platform fix it";
 
 /**
  * Whether starting the same agent task again can settle a cause (AI-656):
@@ -453,7 +336,9 @@ export interface CauseRule {
     | { kind: "start"; step: "refine" | "build"; label: string }
     | { kind: "settings"; label: string; section: "models" }
     | { kind: "link"; label: string; url: string }
-    | { kind: "refine_chat"; label: string };
+    | { kind: "refine_chat"; label: string }
+    | { kind: "fields"; label: string }
+    | { kind: "recompute_epic"; label: string };
   restart: RestartHelps;
   /**
    * The inbox group it is listed under (AI-683): quick asks first, harder problems after. A
@@ -526,8 +411,9 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "helps",
     group: "act",
   },
+  // AI-865: a web button, no runbook; Autopilot presses it once.
   epic_sync: {
-    action: { kind: "link", label: "Open the fix-up runbook", url: EPIC_FIXUP_RUNBOOK },
+    action: { kind: "recompute_epic", label: "Recompute the epic's stage" },
     restart: "none",
     group: "failed",
   },
@@ -569,6 +455,13 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "helps",
     group: "failed",
   },
+  // AI-848: editing one ticket's Blocked by breaks the cycle; the next build pass that reads
+  // the flagged ticket (a cycle ticket, or one of its epic's, still in Ready) clears the flag.
+  blocker_cycle: {
+    action: { kind: "fields", label: "Open the ticket" },
+    restart: "none",
+    group: "decide",
+  },
 };
 
 /** Whether a failed task's restart can help, by its kind (AI-656; AI-653 classifies further). */
@@ -595,17 +488,19 @@ export function needsYouAction(
     ? ({ kind: "task", label: taskLinkLabel(advice), runId: advice.runId } as const)
     : null;
   if (advice.kind !== "system") {
-    // A platform failure (its kind, or AI-653's cause) leads with its log: a restart repeats.
+    // A platform failure (its kind, or AI-653's cause): a restart repeats, so the platform gets
+    // a fix ticket (AI-952); the task log stays among the links.
     if (advice.platform) {
-      return log ? { kind: "link", label: "Open the task log", url: log } : task;
+      if (advice.runId) return { kind: "platform_fix", label: PLATFORM_FIX_LABEL };
+      return log ? { kind: "link", label: "Open the task log", url: log } : null;
     }
+    // AI-1003: a protected-path refusal repeats on a restart: the task page leads.
+    const again = RUN_RESTART[advice.kind] !== "repeats" && !refusedPath(advice);
     // AI-769: a removed plan task's ticket is settled by its build.
-    if (RUN_RESTART[advice.kind] !== "repeats" && advice.step === "plan") {
+    if (again && advice.step === "plan")
       return { kind: "start", step: "build", label: "Start build task" };
-    }
-    if (RUN_RESTART[advice.kind] !== "repeats" && isStartable(advice.step)) {
+    if (again && isStartable(advice.step))
       return { kind: "start", step: advice.step, label: `Start ${advice.step} task again` };
-    }
     // A task that can't be restarted leads with its page.
     return task ?? (log ? { kind: "link", label: "Open the task log", url: log } : null);
   }
@@ -619,8 +514,12 @@ export function needsYouAction(
     case "pr":
       return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
     case "refine_chat":
+      // AI-1000: the chat can't settle a held question; accepting its recommendation does.
       // An epic has no Refine with Claude chat: its fields are edited on its page.
-      return advice.epic ? { kind: "fields", label: "Fill the missing fields" } : rule;
+      return (
+        heldAction(advice) ??
+        (advice.epic ? { kind: "fields", label: "Fill the missing fields" } : rule)
+      );
     default:
       return rule;
   }

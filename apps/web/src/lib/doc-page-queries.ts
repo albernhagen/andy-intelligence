@@ -78,3 +78,21 @@ export function useSectionChanges(projectId: string) {
   });
   return { save, discard, send };
 }
+
+/**
+ * The first fill (AI-741): Andy starts the agent task that drafts every empty section; MCP
+ * `start_first_fill` reaches the same. Refreshes the pages, which carry the task's state.
+ */
+export function useStartFirstFill(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/first-fill", {
+          params: { path: { projectId } },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sections", projectId] }),
+  });
+}

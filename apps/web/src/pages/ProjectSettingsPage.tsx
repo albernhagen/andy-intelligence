@@ -19,7 +19,6 @@ import { AutopilotActivity } from "@/components/AutopilotActivity";
 import { AutonomySetting } from "@/components/AutonomySetting";
 import { ConfigHistory } from "@/components/ConfigHistory";
 import { DispatchControls } from "@/components/DispatchControls";
-import { ProjectPlanPanel } from "@/components/ProjectPlan";
 import { ArchitectureSeed } from "@/components/ArchitectureSeed";
 import { EmailNotificationsControl } from "@/components/EmailControls";
 import { SetupChecklist } from "@/components/SetupChecklist";
@@ -28,6 +27,7 @@ import { ProjectRouting } from "@/components/routing/ProjectRouting";
 import { Loading, QueryError } from "@/components/Status";
 import { DefaultWorkerSelect } from "@/components/WorkerControls";
 import { CheckCommandsControl } from "@/components/CheckCommandsControl";
+import { E2eCommandControl } from "@/components/E2eCommandControl";
 import {
   PickerRow,
   SaveError,
@@ -181,7 +181,6 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
               </Link>
             </p>
           )}
-          <ProjectPlanPanel projectId={project.id} />
           <SetupChecklist projectId={project.id} />
           <ArchitectureSeed projectId={project.id} />
         </section>
@@ -241,6 +240,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <DeployKindPicker project={project} />
           <EnvironmentsPicker project={project} />
           <CheckCommandsControl key={project.checkCommands.join("\n")} project={project} />
+          <E2eCommandControl key={project.e2eCommand} project={project} />
         </Rows>
       );
     case "models":

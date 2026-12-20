@@ -131,7 +131,7 @@ describe("next actions over API and MCP (AI-445)", () => {
   });
 
   it("GivenStoriesWaitingAndBlocked_WhenRead_ThenNeedsYouAndBlockedAndNoSetup", async () => {
-    // Stories and no plan: a project from before the setup path, so no setup action.
+    // Stories and no approved milestone: a project from before the setup path, so no setup action.
     const epic = await tracker.createTicket("web", { title: "Epic", type: "epic" }, "andy");
     const a = await tracker.createTicket("web", { title: "A", parentId: epic.id }, "andy");
     await tracker.createTicket(
@@ -186,8 +186,6 @@ describe("next actions over API and MCP (AI-445)", () => {
             summary: { worker: "agent", openQuestions: 0 },
           })) as never,
       },
-      // A plan, so the setup path is read even when the project has a story.
-      { get: async () => ({ status: "approved" }) as never },
       {
         status: async () => {
           calls.brief += 1;
@@ -202,7 +200,16 @@ describe("next actions over API and MCP (AI-445)", () => {
       },
       {
         project: async () =>
-          (over.roadmap ?? (() => ({ projectId: "web", milestones: [], epics: [] }) as never))(),
+          // An approved milestone, so the setup path is read even when the project has a story.
+          (
+            over.roadmap ??
+            (() =>
+              ({
+                projectId: "web",
+                milestones: [{ status: "approved", done: false, epicKeys: [] }],
+                epics: [],
+              }) as never)
+          )(),
       },
       { forRepos: async () => over.holds ?? [] },
     );
@@ -247,7 +254,8 @@ describe("next actions over API and MCP (AI-445)", () => {
     await tracker.createTicket("web", { title: "Ask", needsAttention: true }, "andy");
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const read = await stubbed({ roadmap: down }).reader.read("web", "andy");
-    expect(read.actions.map((a) => a.kind)).toEqual(["needs_you", "setup"]);
+    // Unread milestones: the setup path can't tell it is past planning, so it isn't read.
+    expect(read.actions.map((a) => a.kind)).toEqual(["needs_you"]);
     expect(logged).toHaveBeenCalledOnce();
     logged.mockRestore();
   });

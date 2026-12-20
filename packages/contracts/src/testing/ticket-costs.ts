@@ -32,6 +32,20 @@ export function ticketCostStoreContract(
       ]);
     });
 
+    it("GivenPutsOverTime_WhenListedUpdatedSince_ThenOnlyThatProjectsLaterOnesComeBack", async () => {
+      let at = Date.parse("2026-12-01T10:00:00.000Z");
+      const store = await make(() => new Date(at));
+      await store.put("ai", "old", totals(1));
+      at += 60_000;
+      const since = new Date(at).toISOString();
+      await store.put("ai", "new", totals(1));
+      await store.put("medi", "other", totals(1));
+      const read = await store.listUpdatedSince("ai", since, 10);
+      expect(read.complete).toBe(true);
+      expect(read.costs.map((c) => c.ticketId)).toEqual(["new"]);
+      expect((await store.listUpdatedSince("ai", since, 2)).complete).toBe(false);
+    });
+
     it("GivenStoredTotals_WhenAPutCountsAsManyOrMoreTasks_ThenItReplacesThem", async () => {
       const store = await fresh();
       await store.put("ai", "t1", totals(2, 0.5));

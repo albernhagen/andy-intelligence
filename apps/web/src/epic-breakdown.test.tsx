@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import type { EpicBreakdownProposal, MilestoneStatus } from "@andy/contracts";
+import {
+  InMemoryWatchdogQueue,
+  type EpicBreakdownProposal,
+  type MilestoneStatus,
+} from "@andy/contracts";
 import { DEFAULT_ROUTE } from "@andy/domain";
 import { draftBlocker } from "@/components/EpicBreakdown";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
@@ -41,12 +45,23 @@ const proposal: EpicBreakdownProposal = {
 
 /** Set true to make the next reads of the epic's agent tasks fail (AI-438). */
 const runsRead = { fail: false };
+/** AI-894: auto-plan sweeps the page requested. */
+const autoPlanKicks: string[] = [];
 
-async function seeded(status: MilestoneStatus = "approved", path = "/", withRepo = false) {
+async function seeded(
+  status: MilestoneStatus = "approved",
+  path = "/",
+  withRepo = false,
+  queue?: InMemoryWatchdogQueue,
+) {
   runsRead.fail = false;
+  autoPlanKicks.length = 0;
   const h = renderApp(path, {
     ...(withRepo ? { githubConnected: true } : {}),
+    ...(queue ? { watchdogQueue: queue } : {}),
     beforeFetch: async (request: Request) => {
+      if (request.method === "POST" && new URL(request.url).pathname.endsWith("/auto-plan"))
+        autoPlanKicks.push(request.url);
       if (
         runsRead.fail &&
         request.method === "GET" &&
@@ -75,8 +90,12 @@ async function seeded(status: MilestoneStatus = "approved", path = "/", withRepo
   return { h, epic };
 }
 
-async function withWaiting(path = "/", drafted: EpicBreakdownProposal = proposal) {
-  const s = await seeded("approved", path);
+async function withWaiting(
+  path = "/",
+  drafted: EpicBreakdownProposal = proposal,
+  queue?: InMemoryWatchdogQueue,
+) {
+  const s = await seeded("approved", path, false, queue);
   await s.h.epicBreakdowns.put(
     {
       projectId: "ai",
@@ -91,6 +110,7 @@ async function withWaiting(path = "/", drafted: EpicBreakdownProposal = proposal
       ticketIds: [],
       questionIds: [],
       approvalLeaseUntil: null,
+      approvalQueuedAt: null,
       toUpNext: false,
       splitKept: null,
       splitEpicIds: [],
@@ -222,6 +242,7 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
         ticketIds: [],
         questionIds: qs.map((q) => q.id),
         approvalLeaseUntil: null,
+        approvalQueuedAt: null,
         toUpNext: false,
         splitKept: null,
         splitEpicIds: [],
@@ -324,6 +345,7 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
         ticketIds: [],
         questionIds: [],
         approvalLeaseUntil: null,
+        approvalQueuedAt: null,
         toUpNext: false,
         splitKept: null,
         splitEpicIds: [],
@@ -401,6 +423,7 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
         ticketIds: [],
         questionIds: qs.map((q) => q.id),
         approvalLeaseUntil: null,
+        approvalQueuedAt: null,
         toUpNext: false,
         splitKept: null,
         splitEpicIds: [],
@@ -515,6 +538,32 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
       ]),
     );
     expect(await within(section).findByText("Approved: 2 tickets created in Ideas.")).toBeTruthy();
+  });
+
+  it("GivenAQueue_WhenAndyApproves_ThenProgressShowsUntilThePollSeesItFinishThenAutoPlanIsKicked", async () => {
+    // AI-894: the approval returns at once; the tickets are created by the queued callback.
+    const { h, epic } = await withWaiting("/", proposal, new InMemoryWatchdogQueue());
+    const section = await openPanel(h, epic.key);
+    await h.user.click(
+      await within(section).findByRole("button", { name: "Approve: create 2 tickets" }),
+    );
+
+    expect(
+      await within(section).findByText(/Creating tickets in the background: 0 of 2/),
+    ).toBeTruthy();
+    expect(within(section).queryByRole("button", { name: /Approve/ })).toBeNull();
+    expect(within(section).queryByRole("button", { name: "Send back" })).toBeNull();
+    expect(autoPlanKicks).toEqual([]);
+    expect((await h.tracker.listTickets("ai")).filter((t) => t.parentId === epic.id)).toEqual([]);
+
+    expect(await h.deliverQueued(new Date(Date.now() + 60_000))).toEqual([200]);
+    // The next poll sees it finish.
+    await h.queryClient.invalidateQueries({ queryKey: ["epic-breakdown"] });
+
+    expect(
+      await within(section).findByText("Approved: 2 tickets created in Ideas.", {}, PAGE_LOAD),
+    ).toBeTruthy();
+    await waitFor(() => expect(autoPlanKicks).toHaveLength(1));
   });
 
   it("GivenADraftProposingSplitEpics_WhenAndyUnticksOneAndApproves_ThenOnlyTheKeptEpicIsCreatedOnTheMilestone", async () => {
@@ -658,6 +707,7 @@ describe("epic breakdowns in the inbox (AI-383, AI-535)", () => {
         ticketIds: [],
         questionIds: [q!.id],
         approvalLeaseUntil: null,
+        approvalQueuedAt: null,
         toUpNext: false,
         splitKept: null,
         splitEpicIds: [],
@@ -711,6 +761,23 @@ describe("epic breakdowns in the inbox (AI-383, AI-535)", () => {
     await waitFor(async () =>
       expect((await h.epicBreakdowns.get("ai", epic.id))?.status).toBe("approved"),
     );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: `${epic.key}: Backups` })).toBeNull(),
+    );
+    expect(h.router.state.location.pathname).toBe("/p/ai/inbox");
+  });
+
+  it("GivenAQueue_WhenAndyApprovesItInTheInbox_ThenTheRowShowsProgressUntilTheTicketsExist", async () => {
+    const { h, epic } = await withWaiting("/p/ai/inbox", proposal, new InMemoryWatchdogQueue());
+    const detail = await screen.findByRole("article", { name: `${epic.key}: Backups` }, PAGE_LOAD);
+    await h.user.click(await within(detail).findByRole("button", { name: /^Approve/ }, PAGE_LOAD));
+
+    expect(
+      await within(detail).findByText(/Creating tickets in the background: 0 of 2/),
+    ).toBeTruthy();
+
+    await h.deliverQueued(new Date(Date.now() + 60_000));
+    await h.queryClient.invalidateQueries({ queryKey: ["epic-breakdown"] });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: `${epic.key}: Backups` })).toBeNull(),
     );

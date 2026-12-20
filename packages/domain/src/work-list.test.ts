@@ -22,20 +22,41 @@ const card = (projectId: string, n: number, { summary, ...over }: Over = {}): Bo
     summary: { openQuestions: 0, run: null, pullRequest: null, worker: "agent", ...summary },
   }) as BoardTicket;
 
-async function reader(boards: Record<string, BoardTicket[]>) {
+async function reader(boards: Record<string, BoardTicket[]>, clock?: () => Date) {
   const tracker = new InMemoryWorkTracker();
   for (const key of Object.keys(boards)) await tracker.createProject({ name: key, key });
   const read: string[] = [];
-  const work = new WorkReader(tracker, {
-    tickets: async (projectId) => {
-      read.push(projectId);
-      return boards[projectId.toUpperCase()] ?? [];
+  const work = new WorkReader(
+    tracker,
+    {
+      tickets: async (projectId) => {
+        read.push(projectId);
+        return boards[projectId.toUpperCase()] ?? [];
+      },
     },
-  });
+    clock,
+  );
   return { work, read };
 }
 
 describe("WorkReader", () => {
+  it("GivenTheReadersClock_WhenNewIsListed_ThenTicketsAgeOutAfterSevenDaysAndEpicsNeverShow", async () => {
+    // AI-986: New follows the injected clock, not the wall clock.
+    const boards = {
+      AI: [
+        card("ai", 1, { createdAt: "2026-12-18T00:00:00Z" }),
+        card("ai", 2, { createdAt: "2026-12-18T00:00:00Z", type: "epic" }),
+      ],
+    };
+    const fresh = await reader(boards, () => new Date("2026-12-20T00:00:00Z"));
+    const later = await reader(boards, () => new Date("2026-12-30T00:00:00Z"));
+
+    const now = await fresh.work.list("new");
+    expect(now.projects[0]!.tickets.map((t) => t.key)).toEqual(["AI-1"]);
+    expect(now.counts.new).toBe(1);
+    expect((await later.work.list("new")).counts.new).toBe(0);
+  });
+
   it("GivenTwoProjects_WhenListed_ThenTicketsInTheViewAreGroupedByProjectKey", async () => {
     const { work } = await reader({
       OPS: [card("ops", 1, { needsAttention: true })],
@@ -50,6 +71,8 @@ describe("WorkReader", () => {
     ]);
     expect(list.counts).toEqual({
       "needs-me": 2,
+      "can-pick": 1,
+      new: 0,
       mine: 0,
       agents: 3,
       blocked: 0,

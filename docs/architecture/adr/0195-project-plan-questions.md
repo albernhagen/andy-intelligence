@@ -1,6 +1,6 @@
 ---
 title: "A project plan asks its open decisions as questions stored on the plan; the last required answer redrafts it"
-status: proposed
+status: "superseded by 0344 (project plan questions removed, AI-961); was proposed"
 date: 2026-12-03
 amends: 0191 (its question model, extended to the project plan), 0179 (a plan chat turn may run on an answer)
 ---

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { InFlightPr, InFlightView } from "@andy/contracts";
+import type { InFlightLease, InFlightPr, InFlightView } from "@andy/contracts";
 import { runLabel } from "@andy/domain";
 import { PR_WAIT_VARIANT } from "@/components/board/BoardCard";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
@@ -36,17 +36,15 @@ function useInFlightView(projectId: string) {
  * Board → In flight (AI-902): everything moving in the project that isn't waiting on Andy, so he
  * can see what is being built or fixed. Three lists: agent tasks queued or running (each opens its
  * task page), each in-review PR with its state (opens the PR; a fix or update from main running on
- * it opens that task), and the Ready tickets in the order auto-build takes them with why each
- * waits. MCP `list_in_flight` returns the same.
+ * it opens that task), the Ready tickets in the order auto-build takes them with why each
+ * waits, and the file leases open PRs hold (AI-1002). MCP `list_in_flight` returns the same.
  */
 export function InFlightPage() {
   const { projectId = "" }: { projectId?: string } = useParams({ strict: false });
   const view = useInFlightView(projectId);
   return (
     <section>
-      <PageHeader title="Board">
-        <ViewTabs under="board" />
-      </PageHeader>
+      <PageHeader title="Board" tabs={<ViewTabs under="board" />} />
       {view.isPending && <Loading />}
       {showsError(view) && (
         <QueryError
@@ -129,8 +127,35 @@ function Lists({ projectId, view }: { projectId: string; view: InFlightView }) {
           </li>
         )}
       </List>
+
+      <List
+        title="File leases"
+        count={view.leases.length}
+        empty="No ticket holds a file lease."
+        note="A build holds its files until its PR merges or closes. Ready tickets whose files overlap wait."
+      >
+        {view.leases.map((l) => (
+          <Row
+            key={l.ticketKey}
+            ticket={{ key: l.ticketKey, title: l.ticketTitle || null }}
+            projectId={projectId}
+          >
+            <span className="min-w-0 break-all">{leaseText(l)}</span>
+          </Row>
+        ))}
+      </List>
     </div>
   );
+}
+
+/** A lease's paths as plain text (agent-written), or why it holds nothing back. */
+function leaseText(l: InFlightLease): string {
+  if (!l.blocks) {
+    return l.paths.length === 0
+      ? "No files named: holds nothing back"
+      : `${l.paths.join(", ")} (not file paths: holds nothing back)`;
+  }
+  return l.paths.join(", ");
 }
 
 const QUEUE_WORDS = { starts_now: "Starts now", next: "Next", skipped: "Skipped" } as const;

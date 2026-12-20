@@ -80,13 +80,11 @@ function withToolNames(server: McpServer): McpServer {
   return server;
 }
 
-/** MCP tools that run a whole chat turn when called with a message (AI-421, AI-432, AI-433, AI-434). */
+/** MCP tools that run a whole chat turn when called with a message (AI-436, AI-742). */
 const CHAT_TURN_TOOLS: readonly unknown[] = [
-  "brief_chat",
-  "plan_chat",
-  "ideate_chat",
-  "milestone_interview",
   "refine_chat",
+  // AI-742: Ask for changes.
+  "ask_for_changes",
 ];
 
 /** Tools that may run a direct epic draft turn whatever their arguments (AI-527). */
@@ -97,17 +95,14 @@ const EPIC_DRAFT_TOOLS: readonly unknown[] = [
 ];
 
 /**
- * Whether a JSON-RPC body (one message or a batch) calls a chat tool with a message, or answers a
- * milestone interview's question (which may redraft), or drafts an epic's tickets (AI-527: a direct
- * turn when chat is on; an answer may redraft one too).
+ * Whether a JSON-RPC body (one message or a batch) calls a chat tool with a message, or drafts an
+ * epic's tickets (AI-527: a direct turn when chat is on; an answer may redraft one too).
  */
 export function runsChatTurn(body: unknown): boolean {
   return (Array.isArray(body) ? body : [body]).some((m) => {
     const call = m as { method?: unknown; params?: { name?: unknown; arguments?: unknown } } | null;
     const args = call?.params?.arguments as { message?: unknown } | null | undefined;
     if (call?.method !== "tools/call") return false;
-    // AI-485: an answer may start the interview's redraft turn, so it gets the deadline too.
-    if (call.params?.name === "milestone_interview_answer") return true;
     if (EPIC_DRAFT_TOOLS.includes(call.params?.name)) return true;
     return CHAT_TURN_TOOLS.includes(call.params?.name) && typeof args?.message === "string";
   });

@@ -57,9 +57,9 @@ export function renderApp(
     tracker?: InMemoryWorkTracker;
     /** A component to render alone, against the same API, instead of the router. */
     ui?: React.ReactElement;
-    /** AI-421: a chat model (with a spend ledger) for the brief chat; absent: chat is off. */
+    /** AI-421: a chat model (with a spend ledger) for the chats; absent: chat is off. */
     chatModel?: InMemoryChatModel;
-    /** AI-893: a task queue, so decided work is queued; `deliver` runs what it holds. */
+    /** AI-894: a task queue, so decided work is queued; `deliverQueued` runs what it holds. */
     watchdogQueue?: InMemoryWatchdogQueue;
   } = {},
 ) {
@@ -218,18 +218,23 @@ export function renderApp(
     releaseRequests,
     routing,
     service: new TicketService(tracker),
-    /** AI-893: delivers each queued milestone accept to its callback, as Cloud Tasks would. */
-    deliverQueuedAccepts: async () => {
-      const queue = opts.watchdogQueue;
-      if (!queue) return;
-      for (const [key, check] of [...queue.queued]) {
-        if (check.kind !== "interview_accept") continue;
-        queue.queued.delete(key);
-        await app.request(
-          `/projects/${check.projectId}/milestones/${check.milestoneId}/accept-finish`,
-          { method: "POST", headers: { authorization: "Bearer invoker" } },
+    /**
+     * AI-894: delivers the queue's due queued approvals to their callback with the invoker's
+     * token, as Cloud Tasks does; returns each delivery's HTTP status.
+     */
+    deliverQueued: async (now = new Date()) => {
+      const statuses: number[] = [];
+      for (const check of opts.watchdogQueue?.takeDue(now) ?? []) {
+        if (check.kind !== "breakdown_approve") continue;
+        const res = await app.fetch(
+          new Request(
+            `http://localhost/projects/${check.projectId}/epics/${check.epicId}/approve-finish`,
+            { method: "POST", headers: { authorization: "Bearer invoker" } },
+          ),
         );
+        statuses.push(res.status);
       }
+      return statuses;
     },
   };
 }

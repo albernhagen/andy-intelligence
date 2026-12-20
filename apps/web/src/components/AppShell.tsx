@@ -44,7 +44,6 @@ import {
   type Scope,
   type Section,
 } from "@/lib/scope";
-import type { NewStart } from "@/lib/shortcuts";
 import { destinations, settingsLinks, type NavItem } from "@/lib/shell-routes";
 import {
   PROJECT_SETTINGS_SECTIONS,
@@ -93,16 +92,14 @@ function ShellLayout() {
   const phone = useIsPhone();
   const headerEnd = useContext(HeaderEndContext);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  // The New dialog (AI-632, AI-682): open, and which kind it starts on.
+  // The New dialog (AI-632).
   const [newOpen, setNewOpen] = useState(false);
-  const [newKind, setNewKind] = useState<NewStart>("any");
-  const openNew = (what: NewStart = "any") => {
+  const openNew = () => {
     // A shortcut pressed while it is open must not restart it mid-flow (PR 693 review).
     if (newOpen) return;
-    setNewKind(what);
     setNewOpen(true);
   };
-  const openNewTicket = () => openNew("any");
+  const openNewTicket = openNew;
   const links = destinations(scope, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
@@ -115,7 +112,7 @@ function ShellLayout() {
         setPaletteOpen={setPaletteOpen}
         openNew={openNew}
       />
-      <NewDialog open={newOpen} onOpenChange={setNewOpen} scope={scope} initialKind={newKind} />
+      <NewDialog open={newOpen} onOpenChange={setNewOpen} scope={scope} />
     </>
   );
 
@@ -376,7 +373,9 @@ function SideLink({
       className={cn(
         "flex items-center justify-between gap-2 rounded-md px-2 text-muted-foreground hover:bg-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
         nested ? "h-7 text-sm" : "h-8 text-sm font-medium",
-        item.current && "bg-raised text-foreground ring-1 ring-border",
+        // The current page in the selected state with its accent edge (AI-936).
+        item.current &&
+          "bg-selected text-selected-foreground shadow-[inset_2px_0_0_var(--selected-edge)] hover:bg-selected hover:text-selected-foreground",
       )}
     >
       <span className="flex min-w-0 items-center gap-2">
@@ -647,7 +646,7 @@ function NeedsYouCount() {
       title={total === null ? undefined : waitingLabel(total)}
       className={cn(
         "inline-flex h-11 items-center gap-1.5 whitespace-nowrap sm:h-7 rounded-md px-2 text-xs font-medium tabular-nums",
-        total ? "bg-attention/15 text-attention" : "text-muted-foreground hover:bg-muted",
+        total ? "bg-attention/20 text-attention" : "text-muted-foreground hover:bg-muted",
       )}
     >
       {/* On a phone only the count shows; the header has no room for the label (AI-775). */}

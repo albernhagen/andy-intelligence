@@ -660,6 +660,26 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       expect(await tracker.listStageChanges(project.id, "nope")).toEqual([]);
     });
 
+    it("GivenQuestionsAskedOverTime_WhenListedCreatedSince_ThenOnlyThoseFromThenOnMatchingTheRest", async () => {
+      const { tracker, project, ticket } = await setup();
+      const first = await tracker.askQuestion(project.id, ticket.id, { text: "One?" }, "system");
+      const second = await tracker.askQuestion(project.id, ticket.id, { text: "Two?" }, "system");
+      await tracker.answerQuestion(first.id, "yes", "ui", "andy");
+      const ids = async (filter: Parameters<typeof tracker.listQuestions>[0]) =>
+        (await tracker.listQuestions(filter)).map((q) => q.id);
+      expect(await ids({ projectId: project.id, createdSince: first.createdAt })).toEqual([
+        first.id,
+        second.id,
+      ]);
+      expect(
+        await ids({ projectId: project.id, createdSince: "2999-01-01T00:00:00.000Z" }),
+      ).toEqual([]);
+      expect(
+        await ids({ projectId: project.id, createdSince: first.createdAt, status: "open" }),
+      ).toEqual([second.id]);
+      expect(await ids({ projectId: "other", createdSince: first.createdAt })).toEqual([]);
+    });
+
     it("GivenTicketsChangedBeforeAndAfterACutoff_WhenListedChangedSince_ThenOnlyTheLaterOnesComeBackByRank", async () => {
       const { tracker, project, ticket } = await setup();
       const old = await tracker.createTicket(project.id, { type: "chore", title: "Old" }, "andy");
@@ -1473,6 +1493,15 @@ export function runStoreContract(
       await store.create(newRun(p, "b"));
       const ids = (await store.listForTicket(p, "a")).map((r) => r.id);
       expect(ids).toEqual([second.id, first.id]);
+    });
+
+    it("GivenRunsOfTwoSteps_WhenListedForOneStep_ThenOnlyThatStepsRuns", async () => {
+      const store = await make();
+      const p = project();
+      const refine = await store.create(newRun(p, "a"));
+      await store.create({ ...newRun(p, "a"), step: "build" });
+      expect((await store.listForTicket(p, "a", "refine")).map((r) => r.id)).toEqual([refine.id]);
+      expect(await store.listForTicket(p, "b", "refine")).toEqual([]);
     });
 
     it("GivenQueuedAndFinishedRuns_WhenListingActive_ThenOnlyQueuedOrRunning", async () => {

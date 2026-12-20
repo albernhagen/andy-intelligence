@@ -134,7 +134,7 @@ export const SCREENS: Screen[] = [
     route: "/p/$projectId/setup",
     name: "setup",
     url: "/p/ai/setup",
-    ready: "Start from your notes",
+    ready: "Write the brief on the Product page",
     dark: true,
   },
   // AI-189: M6.10: listings served (coverage.spec.ts) as the fake has no GitHub; the newest prod

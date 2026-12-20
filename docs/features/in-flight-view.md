@@ -12,4 +12,6 @@ A PR's state is what its merge check recorded (a build agent's PR) or `merge_pr`
 
 The page refreshes every minute and when you come back to the tab. One rule (`InFlightViewReader` in `packages/domain/src/in-flight-view.ts`) serves the web and MCP, for every project, managed ones included. Under All projects it asks for a project.
 
+**Count on the tab (AI-958):** while agent tasks run in the project, the In flight tab shows how many beside its label, on every Board view (Stages, Plan, List, In flight), so the board says work is being built without a click. It reads the running count the inbox's Now strip already gets (`GET /api/now`), at the slow pace and from the same cache. No count at zero, while loading or when the read fails; All projects shows none (In flight asks for a project).
+
 **How to use:** Board → In flight (`/p/<project>/board/in-flight`). MCP `list_in_flight` with a project key returns the same lists (`runs`, `prs`, `queue`, `idle`); `GET /api/projects/<project>/in-flight/view`.

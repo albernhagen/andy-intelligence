@@ -8,7 +8,6 @@ import {
   executorContract,
   quotaStoreContract,
   runStoreContract,
-  runnerStoreContract,
   watchdogQueueContract,
   workTrackerContract,
   projectVersionsContract,
@@ -22,7 +21,6 @@ import {
   InMemoryCodeHost,
   InMemoryEvaluator,
   InMemoryExecutor,
-  InMemoryRunnerStore,
   InMemoryQuotaStore,
   InMemoryRunStore,
   InMemoryWatchdogQueue,
@@ -87,8 +85,6 @@ evaluatorContract("in-memory", async (script) => {
     ),
   );
 });
-
-runnerStoreContract("in-memory", async (now) => new InMemoryRunnerStore(now));
 
 configChangeStoreContract("in-memory", async () => new InMemoryConfigChangeStore());
 

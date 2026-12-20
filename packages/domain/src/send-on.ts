@@ -6,8 +6,8 @@ import type { TicketService } from "./tickets";
  * AI-639: an approved plan's stories go on to build without another click. Each one still in
  * Ideas, in draft order: Definition of Ready met → Ready (auto-build takes it); otherwise →
  * Up next (auto-refine readies it). Epics never move (their state follows their stories), and a
- * story moved since it was created is left where it is. Shared by milestone interview accept and
- * epic breakdown approval, so both paths behave the same in every project.
+ * story moved since it was created is left where it is. Used by epic breakdown
+ * approval (the milestone interview accept used it too, until AI-959).
  */
 export async function sendOn(
   tracker: Pick<WorkTracker, "getTicket">,

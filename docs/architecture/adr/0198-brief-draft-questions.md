@@ -1,6 +1,6 @@
 ---
 title: "A brief draft asks its open decisions as questions stored on the draft; the last required answer redrafts it"
-status: proposed
+status: "superseded by 0343 (brief draft questions removed, AI-960); was proposed"
 date: 2026-12-03
 amends: 0191 (its question model, extended to the brief draft), 0167 (draft-brief questions change shape), 0174 (a brief chat turn may run on an answer)
 ---

@@ -26,8 +26,7 @@ import {
   type RefineChatContext,
   type RefineChats,
 } from "@andy/domain";
-import type { ChatService } from "./chat-service";
-import { OFF_NO_GATEWAY } from "./milestone-interview-service";
+import { OFF_NO_GATEWAY, type ChatService } from "./chat-service";
 import { storedChatTurn } from "./stored-chat";
 
 /**

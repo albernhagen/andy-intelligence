@@ -5,12 +5,13 @@ How every agent writes anything a person reads: PR descriptions, commit messages
 ## The rules
 
 1. **Lead with the point.** First sentence: what changed, what is wrong, or what you need. Background after, only if it changes what the reader does.
-2. **Plain words.** Use the word you would say out loud to a colleague. "Use", not "leverage"; "fix", not "remediate"; "check", not "validate the correctness of".
-3. **Explain each internal term once.** The first time a sentence uses a project term (a glossary word, a component, a setting, an ADR or ticket ID), add a few plain words: "the platform files (the workflow and config files the platform copies into every managed repo)". If a plain phrase says it as well, use the phrase instead of the term.
-4. **Say it once.** No summary of what you just said, no "In summary", no restating the title in the first line, no list that repeats the paragraph above it.
-5. **Specific over general.** Numbers, names, file paths and the actual error, not "various improvements", "several issues" or "enhanced robustness".
-6. **Short sentences, normal punctuation.** One idea per sentence. Commas and full stops; no em-dash chains, no arrow chains ("A → B → C") in prose, no semicolon stacks.
-7. **No performance.** Don't praise the change, the reader or yourself; don't announce what you are about to say; don't hedge every claim.
+2. **Big picture before detail.** A ticket, a question or a request for the owner's attention opens with one or two plain sentences for someone who didn't write the code: what part of the product it is about and what a user would notice, then what it changes in the architecture (which component, stored data or flow, or "no architecture change"). Files, functions, fields and error text come after (AI-951).
+3. **Plain words.** Use the word you would say out loud to a colleague. "Use", not "leverage"; "fix", not "remediate"; "check", not "validate the correctness of".
+4. **Explain each internal term once.** The first time a sentence uses a project term (a glossary word, a component, a setting, an ADR or ticket ID), add a few plain words: "the platform files (the workflow and config files the platform copies into every managed repo)". If a plain phrase says it as well, use the phrase instead of the term.
+5. **Say it once.** No summary of what you just said, no "In summary", no restating the title in the first line, no list that repeats the paragraph above it.
+6. **Specific over general.** Numbers, names, file paths and the actual error, not "various improvements", "several issues" or "enhanced robustness".
+7. **Short sentences, normal punctuation.** One idea per sentence. Commas and full stops; no em-dash chains, no arrow chains ("A → B → C") in prose, no semicolon stacks.
+8. **No performance.** Don't praise the change, the reader or yourself; don't announce what you are about to say; don't hedge every claim.
 
 ## Banned
 
@@ -35,5 +36,6 @@ How every agent writes anything a person reads: PR descriptions, commit messages
 
 - Would a staff engineer outside this project understand every noun? If not, explain it or replace it.
 - Is the first sentence the point?
+- Does a ticket, question or ask say what it changes for the product and the architecture before any file or function name?
 - Did you delete every sentence that only restates another?
 - Any word from the Banned table? Replace it.
