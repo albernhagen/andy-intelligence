@@ -99,6 +99,21 @@ describe("set_up_next with tickets (AI-999)", () => {
     expect(body.skipped).toEqual([{ ticketId: a.id, key: a.key, reason: "already_up_next" }]);
   });
 
+  it("GivenAnUnknownKey_WhenMovedWithOthers_ThenItIsSkippedAsNotFoundAndTheRestMove", async () => {
+    const ctx = await withProject();
+    const a = await ctx.service.create("ai", { title: "A" }, "andy");
+    expect(
+      await ctx.call("set_up_next", { tickets: [a.key, "AI-9999"], upNext: true }),
+    ).toMatchObject({
+      isError: false,
+      data: { moved: [{ key: a.key }], skipped: [{ key: "AI-9999", reason: "not_found" }] },
+    });
+    expect(await ctx.call("set_up_next", { tickets: ["AI-9998"], upNext: true })).toMatchObject({
+      isError: false,
+      data: { moved: [], skipped: [{ key: "AI-9998", reason: "not_found" }] },
+    });
+  });
+
   it("GivenTicketsWithUpNextFalseOrAlsoATicket_WhenCalled_ThenAToolError", async () => {
     const ctx = await withProject();
     const a = await ctx.service.create("ai", { title: "A" }, "andy");

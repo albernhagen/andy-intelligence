@@ -357,23 +357,36 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
               "`tickets` moves Ideas to Up next only: give `upNext: true` and no `ticket`",
             );
           }
-          const found = await Promise.all([...new Set(tickets)].map((k) => service.findByKey(k)));
-          const projectId = found[0]?.projectId ?? "";
-          if (found.some((t) => t.projectId !== projectId)) {
+          const keys = [...new Set(tickets)];
+          // One project only: an unknown key is skipped as not_found, the rest still move.
+          const projects = new Set(keys.map((k) => k.slice(0, k.lastIndexOf("-")).toLowerCase()));
+          const [projectId = ""] = projects;
+          if (projects.size !== 1) {
             throw new DomainError("invalid_transition", "`tickets` must all be in one project");
           }
           requireCan(deps.actor, "set_up_next", projectId);
-          const result = await service.setUpNextMany(
-            projectId,
-            found.map((t) => t.id),
-            deps.actor,
+          const found = await Promise.all(
+            keys.map(async (key) => ({
+              key,
+              ticket: await tracker.getTicketByKey(projectId, key),
+            })),
           );
+          const ids = found.flatMap(({ ticket }) => (ticket ? [ticket.id] : []));
+          const result =
+            ids.length > 0
+              ? await service.setUpNextMany(projectId, ids, deps.actor)
+              : { moved: [], skipped: [] };
           return {
             moved: result.moved.map(summary),
-            skipped: result.skipped.map(({ key, ticketId, reason }) => ({
-              key: key ?? ticketId,
-              reason,
-            })),
+            skipped: [
+              ...found
+                .filter((f) => !f.ticket)
+                .map(({ key }) => ({ key, reason: "not_found" as const })),
+              ...result.skipped.map(({ key, ticketId, reason }) => ({
+                key: key ?? ticketId,
+                reason,
+              })),
+            ],
           };
         }
         if (!ticket) throw new DomainError("invalid_transition", "Give `ticket` or `tickets`");
