@@ -103,15 +103,18 @@ export function DashboardsPage() {
 
   return (
     <section className="space-y-4">
-      <PageHeader title="Insights">
-        <ViewTabs under="insights" />
-        <Segmented
-          label="Weeks"
-          value={weeks}
-          options={WINDOWS.map((w) => ({ value: w, label: `${w} weeks` }))}
-          onChange={setWeeks}
-        />
-      </PageHeader>
+      <PageHeader
+        title="Insights"
+        tabs={<ViewTabs under="insights" />}
+        toolbar={
+          <Segmented
+            label="Weeks"
+            value={weeks}
+            options={WINDOWS.map((w) => ({ value: w, label: `${w} weeks` }))}
+            onChange={setWeeks}
+          />
+        }
+      />
       {dashboard.isPending ? (
         <CardsSkeleton />
       ) : dashboard.isError ? (

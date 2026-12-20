@@ -41,4 +41,34 @@ describe("PageHeader", () => {
     const heading = within(bar).getByRole("heading", { level: 2, name: "Refine" });
     expect(nav.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it("GivenTabsAndAToolbar_WhenRendered_ThenTabsFollowTheTitleAndTheToolbarIsARowBelow", () => {
+    render(
+      <PageHeader
+        title="Board"
+        tabs={<nav aria-label="Board views">Stages</nav>}
+        actions={<span>Building</span>}
+        toolbar={<button type="button">Shape an idea</button>}
+      />,
+    );
+
+    const bar = screen.getByRole("banner");
+    const heading = within(bar).getByRole("heading", { level: 2, name: "Board" });
+    // AI-975: the tabs come straight after the title, in the same row, on every view.
+    expect(heading.nextElementSibling).toBe(
+      within(bar).getByRole("navigation", { name: "Board views" }),
+    );
+    const toolbar = within(bar).getByRole("button", { name: "Shape an idea" }).parentElement!;
+    expect(toolbar.dataset.slot).toBe("page-toolbar");
+    expect(heading.parentElement!.nextElementSibling).toBe(toolbar);
+    expect(toolbar.className).toContain("w-full");
+  });
+
+  it("GivenTabsWithoutAToolbar_WhenRendered_ThenOneRowTitleThenTabs", () => {
+    render(<PageHeader title="Insights" tabs={<nav aria-label="Insights views">State</nav>} />);
+
+    const bar = screen.getByRole("banner");
+    expect(bar.children).toHaveLength(2);
+    expect(bar.children[1]!.getAttribute("aria-label")).toBe("Insights views");
+  });
 });

@@ -68,12 +68,11 @@ export function RoadmapPage() {
     <section>
       <PageHeader
         title="Board"
-        actions={
+        tabs={<ViewTabs under="board" />}
+        toolbar={
           <Segmented label="Show milestones" value={show} options={SHOW} onChange={setShow} />
         }
-      >
-        <ViewTabs under="board" />
-      </PageHeader>
+      />
       <div className="space-y-6">
         {roadmap.isPending && <ListSkeleton />}
         {showsError(roadmap) && (
