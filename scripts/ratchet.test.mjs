@@ -160,14 +160,30 @@ describe("ratchetProblems", () => {
 describe("ratchetProblems and coverage-gate.json", () => {
   const head = { "coverage-gate.json": '{ "otherSuites": [{ "pattern": "a/**" }] }' };
 
-  it("GivenNoRatchetOnTheBase_WhenTheGateFileIsSeeded_ThenItPasses", () => {
+  const added = ['coverage-gate.json: added otherSuites pattern "a/**" (left out of the gate)'];
+
+  it("GivenThePrThatBringsTheRatchet_WhenTheGateFileIsSeeded_ThenItPasses", () => {
+    const files = ["coverage-gate.json", "scripts/ratchet.mjs"];
+    expect(
+      ratchetProblems(
+        files,
+        (p) => head[p] ?? "",
+        () => null,
+      ),
+    ).toEqual([]);
+  });
+
+  it("GivenAManagedRepoWithNoRatchetScript_WhenAPatternIsAdded_ThenItFails", () => {
+    const base = { "coverage-gate.json": '{ "otherSuites": [] }' };
+    const read = (p) => base[p] ?? null;
+    expect(ratchetProblems(["coverage-gate.json"], (p) => head[p], read)).toEqual(added);
     expect(
       ratchetProblems(
         ["coverage-gate.json"],
         (p) => head[p],
         () => null,
       ),
-    ).toEqual([]);
+    ).toEqual(added);
   });
 
   it("GivenTheRatchetOnTheBase_WhenTheGateFileIsAdded_ThenEachPatternFails", () => {

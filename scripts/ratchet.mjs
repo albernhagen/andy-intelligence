@@ -233,9 +233,10 @@ export function ratchetProblems(files, readHead, readBase) {
     if (tracked.has(path)) problems.push(...knipProblems(...pair(path), path));
   }
   problems.push(...vitestFloorProblems(files, readHead, readBase));
-  // The PR that brings the gate seeds its file: with no ratchet on the base there is nothing to
-  // tighten against yet. Once the ratchet is on the base, a deleted then re-added file still fails.
-  if (readBase(RATCHET_SCRIPT) !== null) {
+  // Only the PR that brings the ratchet into this repo (on the head, not the base) seeds the gate
+  // file. Managed repos run the platform's copy and have no ratchet script, so they're checked.
+  const seeding = readBase(RATCHET_SCRIPT) === null && tracked.has(RATCHET_SCRIPT);
+  if (!seeding) {
     problems.push(...coverageGateProblems(...pair(COVERAGE_GATE_FILE)));
   }
   return problems;
