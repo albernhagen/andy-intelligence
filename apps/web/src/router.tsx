@@ -8,6 +8,7 @@ import {
 import { parseWorkView, type WorkView } from "@andy/domain";
 import { AppShell } from "@/components/AppShell";
 import { NotFound } from "@/components/NotFound";
+import { boardScrollKey, watchBoardViews } from "@/lib/board-scroll";
 import { loadScope, scopePath, type Section } from "@/lib/scope";
 import { BoardPage } from "@/pages/BoardPage";
 import { DashboardsPage } from "@/pages/DashboardsPage";
@@ -321,7 +322,15 @@ const routeTree = rootRoute.addChildren([
 
 /** Code-based routes (no router codegen plugin). Tests pass a memory history. */
 export function makeRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, ...(history ? { history } : {}) });
+  return watchBoardViews(
+    createRouter({
+      routeTree,
+      ...(history ? { history } : {}),
+      // AI-998: a ticket panel opens and closes without moving the board under it.
+      scrollRestoration: true,
+      getScrollRestorationKey: boardScrollKey,
+    }),
+  );
 }
 
 declare module "@tanstack/react-router" {
