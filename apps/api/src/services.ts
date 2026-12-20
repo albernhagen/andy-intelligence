@@ -387,11 +387,16 @@ export function createServices(raw: AppDeps): Services {
   const epicSyncFlagged: {
     press: ((projectId: string, epicId: string) => Promise<unknown>) | null;
   } = { press: null };
+  // AI-857 (ADR-0352): an epic whose last ticket merged starts the integrator (set below).
+  const epicMerged: { start: ((epic: Ticket) => Promise<unknown>) | null } = { start: null };
   const synced = {
     ...bumped,
     tracker: syncEpicStages(bumped.tracker, undefined, {
       onFlagged: async (projectId, epicId) => {
         await epicSyncFlagged.press?.(projectId, epicId);
+      },
+      onAllMerged: async (epic) => {
+        await epicMerged.start?.(epic);
       },
     }),
   };
@@ -560,6 +565,7 @@ export function createServices(raw: AppDeps): Services {
     catalogNow,
     weeklyReviews,
   );
+  epicMerged.start = (epic) => runs.integrateEpic(epic.projectId, epic.id);
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
   const builder = new BuildDispatcher(
     deps.tracker,

@@ -1,4 +1,5 @@
 // Part of the run service (AI-727: split from runs.ts).
+import { integrateResult } from "../integrate";
 import {
   ACTIVE_RUN_STATUSES,
   resultBlockers,
@@ -138,6 +139,18 @@ export abstract class RunReports extends RunWatchdog {
         log("WARNING", "verify result rejected", { runId: run.id, error });
       } else {
         summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
+      }
+    }
+    // AI-857: the integrator's verdict becomes the summary (the epic's comment), or the rejected
+    // result fails the run.
+    if (run.step === "integrate" && status === "succeeded") {
+      const checked = integrateResult(result.output);
+      if ("error" in checked) {
+        status = "failed";
+        error = checked.error;
+        log("WARNING", "integrate result rejected", { runId: run.id, error });
+      } else {
+        summary = checked.summary.slice(0, RUN_SUMMARY_MAX);
       }
     }
     if (run.step === "build") {
