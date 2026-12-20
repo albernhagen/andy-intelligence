@@ -64,6 +64,8 @@ export type VerifyingCheckOutcome =
   | "flagged"
   /** In Ready for review with an open PR: the PR's merge moves it on (AI-1012). */
   | "has_pr"
+  /** In Ready for review with an agent task in flight and no PR yet: checked again later. */
+  | "task_running"
   /** Still in Verifying and already flagged: nothing to do. */
   | "already_flagged"
   /** It left Verifying (verified, sent back, moved by hand, cancelled). */
@@ -91,6 +93,9 @@ export class VerifyingChecks {
     private readonly now: () => Date = () => new Date(),
     /** AI-719: after it flags a ticket, so Autopilot can settle the flag now. Never throws. */
     private readonly afterFlag: ((projectId: string) => Promise<unknown>) | null = null,
+    /** AI-1012: the ticket's agent tasks in flight; a running task may still open its PR. */
+    private readonly activeRuns:
+      ((projectId: string, ticketId: string) => Promise<readonly unknown[]>) | null = null,
   ) {}
 
   /** Queues the ticket's check 2 hours from now. Logs and swallows a queue failure. */
@@ -156,7 +161,8 @@ export class VerifyingChecks {
   /**
    * AI-1012: a ticket in Ready for review an hour after its last move in, with no open PR, is
    * flagged `review_no_pr` (its button moves it to Done; Autopilot takes it). An open PR, a flag
-   * already up, or a newer entry leaves it alone.
+   * already up, or a newer entry leaves it alone; an agent task in flight puts the check off an
+   * hour.
    */
   private async checkReview(ticket: Ticket): Promise<VerifyingCheckOutcome> {
     const events = await this.tracker.listEvents(ticket.projectId, ticket.id);
@@ -168,6 +174,13 @@ export class VerifyingChecks {
     if (ticket.needsAttention) return "already_flagged";
     const pr = await this.tracker.getLatestPullRequest(ticket.projectId, ticket.id);
     if (pr?.state === "open") return "has_pr";
+    // A task in flight may still open its PR: look again in an hour, so nothing closes it under
+    // the task and nothing waits unflagged once it ends.
+    const active = (await this.activeRuns?.(ticket.projectId, ticket.id)) ?? [];
+    if (active.length > 0) {
+      await this.schedule(ticket, REVIEW_NO_PR_MS);
+      return "task_running";
+    }
     await flagForAndy(this.tracker, ticket, "review_no_pr", REVIEW_NO_PR_NOTE, this.now());
     await this.settle(ticket);
     return "flagged";

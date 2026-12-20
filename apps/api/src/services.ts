@@ -709,6 +709,8 @@ export function createServices(raw: AppDeps): Services {
     async (projectId) => {
       if (autopilotTasks) await autopilotTasks.pass(projectId, null);
     },
+    // AI-1012: a no-PR ticket in review with a task in flight is looked at again, not flagged.
+    (projectId, ticketId) => runs.activeForTicket(projectId, ticketId),
   );
   const service = (ticketService = new TicketService(
     deps.tracker,

@@ -134,6 +134,21 @@ describe("the no-PR check on Ready for review (AI-1012)", () => {
     expect((await reload(t)).needsAttention).toBe(false);
   });
 
+  it("GivenAnAgentTaskInFlight_WhenChecked_ThenNotFlaggedAndCheckedAgainAnHourLater", async () => {
+    const active = vi.fn(async () => [{ id: "run-1" }]);
+    checks = new VerifyingChecks(tracker, queue, now, null, active);
+    const t = await at("ready_for_review");
+    clock += REVIEW_NO_PR_MS + 1000;
+    expect(await checks.check(project.id, t.id)).toBe("task_running");
+    expect((await reload(t)).needsAttention).toBe(false);
+    expect([...queue.queued.values()].map((c) => c.at)).toContain(
+      new Date(clock + REVIEW_NO_PR_MS).toISOString(),
+    );
+    active.mockResolvedValue([]);
+    clock += REVIEW_NO_PR_MS;
+    expect(await checks.check(project.id, t.id)).toBe("flagged");
+  });
+
   it("GivenAnEarlyDelivery_WhenChecked_ThenEarlySoTheQueueRetries", async () => {
     const t = await at("ready_for_review");
     clock += REVIEW_NO_PR_MS - 60_000;

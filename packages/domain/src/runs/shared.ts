@@ -192,6 +192,8 @@ export const TASK_REPLACED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYou
   "plan_review",
   "plan_rejected",
   "not_ready",
+  // AI-1012: a task now works on a ticket that waited in Ready for review with no PR.
+  "review_no_pr",
 ]);
 
 /** Andy's start waiting for a free agent task slot (AI-899, ADR-0298). */
