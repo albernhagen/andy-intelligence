@@ -296,6 +296,20 @@ describe("needsYouAction (AI-533)", () => {
     expect(flagged("verify_failed", "Sent back from Verifying.").runId).toBeNull();
   });
 
+  it("AI-1003: a protected-path refusal leads with the task page, not a restart", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({
+        failure: {
+          cause: "result_rejected",
+          evidence: ".github/workflows/ci.yml: protected (.github/**)",
+          platform: false,
+        },
+      }),
+    })!;
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "task", runId: "run-1" });
+  });
+
   it("GivenAFailedTask_WhenActed_ThenARestartAndAPlatformFailureFixesThePlatform", () => {
     const failed = needsYouAdvice({ needsAttention: true, needsYouReason: reason() })!;
     expect(needsYouAction(failed, null)).toEqual({

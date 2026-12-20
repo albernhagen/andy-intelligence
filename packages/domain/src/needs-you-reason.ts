@@ -13,7 +13,8 @@ import {
   type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
-import { type AdviceTicket, type HeldAsk, heldAction, rejStep, withHeld } from "./needs-you-held";
+import { type AdviceTicket, heldAction, refusedPath, rejStep, withHeld } from "./needs-you-held";
+import type { HeldAsk } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
 
 export type { AdviceTicket, HeldAsk } from "./needs-you-held";
@@ -622,13 +623,13 @@ export function needsYouAction(
       if (advice.runId) return { kind: "platform_fix", label: PLATFORM_FIX_LABEL };
       return log ? { kind: "link", label: "Open the task log", url: log } : null;
     }
+    // AI-1003: a protected-path refusal repeats on a restart: the task page leads.
+    const again = RUN_RESTART[advice.kind] !== "repeats" && !refusedPath(advice);
     // AI-769: a removed plan task's ticket is settled by its build.
-    if (RUN_RESTART[advice.kind] !== "repeats" && advice.step === "plan") {
+    if (again && advice.step === "plan")
       return { kind: "start", step: "build", label: "Start build task" };
-    }
-    if (RUN_RESTART[advice.kind] !== "repeats" && isStartable(advice.step)) {
+    if (again && isStartable(advice.step))
       return { kind: "start", step: advice.step, label: `Start ${advice.step} task again` };
-    }
     // A task that can't be restarted leads with its page.
     return task ?? (log ? { kind: "link", label: "Open the task log", url: log } : null);
   }
