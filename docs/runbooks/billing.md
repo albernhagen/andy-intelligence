@@ -108,7 +108,7 @@ Cloud Monitoring emails `alert_email` within minutes when usage spikes. Budgets 
 2. GitHub → Settings → Secrets and variables → Actions → **New repository secret** `TF_VAR_ALERT_EMAIL`, value the same address without quotes. CI plans fail without it.
 3. `terraform plan -out=cp.tfplan`, review, `terraform apply cp.tfplan`.
 
-The Firestore reads alert is 200,000 an hour (AI-1039). With the read fixes of Dec 9–20, busy hours (merges, deploys, many ticket edits) still reach 50,000–70,000 reads with no loop, and reads are cheap: 2.3 million over 14 days cost about $0.70 (us-central1, $0.03 per 100,000), so a 50,000 hour is about 1.5 cents. 200,000 (about 6 cents) stays above every real busy hour and still catches a runaway loop within the hour. Managed projects keep 20,000 (`infra/modules/project-env`).
+The Firestore reads alert is 200,000 an hour (AI-1039). With the read fixes of Dec 9–20, busy hours (merges, deploys, many ticket edits) still reach 50,000–70,000 reads with no loop, and reads are cheap: 2.3 million over 14 days cost about $0.70 (us-central1, $0.03 per 100,000), so a 50,000 hour is about 1.5 cents. 200,000 (about 6 cents) stays above every busy hour since AI-949 (peak about 71,000) and catches a runaway loop, which reads thousands a minute. An hour like Dec 19 23:00 (162,726 reads, real waste fixed by AI-949, about 5 cents) would not fire it; the daily total on the billing dashboard still shows one. Managed projects keep 20,000 (`infra/modules/project-env`).
 
 | Alert (Monitoring → Alerting)     | Fires when                         | Variable key                |
 | --------------------------------- | ---------------------------------- | --------------------------- |
