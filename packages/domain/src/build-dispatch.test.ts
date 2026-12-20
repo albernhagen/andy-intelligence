@@ -616,6 +616,61 @@ describe("BuildDispatcher", () => {
     expect(await decision()).toBe("quota_reserve");
   });
 
+  it("GivenQuotaAt92AndAPauseLevelOf99_WhenNext_ThenNothingStartsAndCapIsLoggedAsQuotaReserve", async () => {
+    const quota = new InMemoryQuotaStore();
+    await quota.save([
+      {
+        provider: "claude-sub",
+        window: "5h",
+        usedPct: 92,
+        resetsAt: new Date(ms + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: new Date(ms).toISOString(),
+        confidence: "high",
+      },
+    ]);
+    const { runs } = wire();
+    const real = runs.routingOf.bind(runs);
+    vi.spyOn(runs, "routingOf").mockImplementation(async (id: string) => {
+      const routing = await real(id);
+      return {
+        ...routing,
+        providers: {
+          ...routing.providers,
+          "claude-sub": { ...routing.providers["claude-sub"], warnPct: 95, pausePct: 99 },
+        },
+      };
+    });
+    const dispatcher = new BuildDispatcher(tracker, runStore, runs, now, quota);
+    const ticket = await inReady("A");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await dispatcher.next(projectId)).toBeNull();
+    const logged = log.mock.calls.join("\n");
+    log.mockRestore();
+    expect(logged).toContain("cap");
+    expect(await builds(ticket.id)).toHaveLength(0);
+    expect(await decision()).toBe("quota_reserve");
+  });
+
+  it("GivenTheBrakeReadFails_WhenNext_ThenNothingStartsAndTheErrorIsLogged", async () => {
+    const quota = new InMemoryQuotaStore();
+    const latest = quota.latest.bind(quota);
+    let calls = 0;
+    quota.latest = async (provider) => {
+      // The level read before the brake succeeds; only the brake's own read fails.
+      if (++calls > 1) throw new Error("quota read failed");
+      return latest(provider);
+    };
+    const { runs } = wire();
+    const dispatcher = new BuildDispatcher(tracker, runStore, runs, now, quota);
+    const ticket = await inReady("A");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await dispatcher.next(projectId)).toBeNull();
+    expect(log.mock.calls.join("\n")).toContain("quota read failed");
+    log.mockRestore();
+    expect(await builds(ticket.id)).toHaveLength(0);
+  });
+
   it("GivenAWarnLevelReading_WhenNext_ThenOneBuildStartsAndTheSecondWaitsOnQuotaWarn", async () => {
     const quota = new InMemoryQuotaStore();
     await quota.save([

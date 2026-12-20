@@ -23,7 +23,7 @@ import {
   type BuildWait,
 } from "./epic-schedule";
 import { atLeaseCap, blockingLease } from "./file-leases";
-import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
+import { dispatchQuotaLevel, quotaBrakeReached, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
 import { readySkip } from "./next-up";
@@ -119,6 +119,9 @@ export class BuildDispatcher {
     const routing = await this.runs.routingOf(projectId);
     const fallback: RouteFallback = { levels: await this.quotaLevels(routing) };
     const quotaLevel = dispatchQuotaLevel(fallback.levels, routing.providers);
+    // AI-849: at 90% of a quota cap nothing new starts. A failed reading starts nothing and is
+    // logged; the error is rethrown to `next`, which logs it.
+    const capBrake = await quotaBrakeReached(this.quota, routing, this.now());
     const check = async (): Promise<"start" | DispatchIdleReason> => {
       const active = await this.runs.activeCounts(projectId);
       return mayDispatch(project, {
@@ -149,6 +152,7 @@ export class BuildDispatcher {
     const limit = epicLimit(project);
     const epicActive = epicBuildsInFlight(inFlight, tickets);
     let epicHeld = false;
+    let capHeld = false;
     const cycle = blockerCycleMembers(tickets.filter((t) => t.type !== "epic"));
     await this.settleCycleFlags(tickets, cycle);
     let verdict = await check();
@@ -219,6 +223,11 @@ export class BuildDispatcher {
         });
         continue;
       }
+      if (capBrake) {
+        capHeld = true;
+        waits(ticket, "cap");
+        continue;
+      }
       const wait = await this.waitReason(ticket);
       if (wait) {
         waits(ticket, wait);
@@ -272,13 +281,15 @@ export class BuildDispatcher {
           ? "started"
           : overlapSkipped
             ? "touches_overlap"
-            : epicHeld
-              ? "epic_cap"
-              : milestoneHeld
-                ? "milestone_held"
-                : sizeHeld
-                  ? "size_held"
-                  : "nothing_ready";
+            : capHeld
+              ? "quota_reserve"
+              : epicHeld
+                ? "epic_cap"
+                : milestoneHeld
+                  ? "milestone_held"
+                  : sizeHeld
+                    ? "size_held"
+                    : "nothing_ready";
     await this.record(project, decision, first !== null);
     return first;
   }

@@ -7,7 +7,7 @@ import {
   type QuotaWindow,
   type Route,
 } from "@andy/contracts";
-import { quotaStatus, readingsForDispatch, type QuotaThresholds } from "./quota";
+import { quotaFreshness, quotaStatus, readingsForDispatch, type QuotaThresholds } from "./quota";
 import type { EffectiveRouting, RouteCandidate, SkippedRoute } from "./route-resolver";
 import { PROVIDER_BILLING } from "./provider-billing";
 
@@ -137,6 +137,32 @@ export async function subscriptionQuotaLevels(
     }),
   );
   return Object.fromEntries(levels);
+}
+
+/** Quota use (percent of the cap) at which no new build starts (AI-849). */
+export const QUOTA_BRAKE_PCT = 90;
+
+/**
+ * Whether any enabled subscription has a fresh reading at or above `QUOTA_BRAKE_PCT` of its cap
+ * (AI-849). No store or no fresh reading is not a brake: stale quota already reads unknown.
+ * Throws when a reading fails; the caller starts nothing and logs.
+ */
+export async function quotaBrakeReached(
+  store: Pick<QuotaStore, "latest"> | null,
+  routing: EffectiveRouting,
+  now: Date,
+): Promise<boolean> {
+  if (!store) return false;
+  const subscriptions = ProviderKey.options.filter(
+    (p) => routing.providers[p].enabled && PROVIDER_BILLING[p] === "subscription",
+  );
+  for (const p of subscriptions) {
+    const fresh = readingsForDispatch(await store.latest(p), now).filter(
+      (r) => quotaFreshness(r, now) === "fresh",
+    );
+    if (fresh.some((r) => r.usedPct >= QUOTA_BRAKE_PCT)) return true;
+  }
+  return false;
 }
 
 /**

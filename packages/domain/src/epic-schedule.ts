@@ -12,6 +12,7 @@ import type { Project, Run, Ticket } from "@andy/contracts";
  * `blockedBy` ticket isn't Done. `blocker_cycle`: it is in a `blockedBy` cycle. `epic_cap`: its
  * epic has its runs at once in flight. `touches_overlap`, `file_lease_cap`: ADR-0080, ADR-0307.
  * `not_ready`: the Definition of Ready isn't met. `build_cap`: its automatic builds are used up.
+ * `cap`: quota use is at 90% of its cap, so nothing new starts (AI-849).
  */
 export type BuildWait =
   | "blocker"
@@ -20,7 +21,8 @@ export type BuildWait =
   | "touches_overlap"
   | "file_lease_cap"
   | "not_ready"
-  | "build_cap";
+  | "build_cap"
+  | "cap";
 
 /** Builds of one epic in flight at once: the lower of the epic limit and the project's dial. */
 export function epicLimit(project: Pick<Project, "epicRunsAtOnce" | "runsAtOnce">): number {
