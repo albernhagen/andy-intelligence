@@ -1,5 +1,12 @@
 import { NewTicket, Project, QuestionId, Stage, TicketKey } from "@andy/contracts";
-import { requireCan, ticketCost, type RunService, type TicketService } from "@andy/domain";
+import {
+  DomainError,
+  MAX_UP_NEXT_BATCH,
+  requireCan,
+  ticketCost,
+  type RunService,
+  type TicketService,
+} from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { summary, type Run, type ToolDeps } from "./tools";
@@ -93,7 +100,17 @@ const MoveInput = {
 };
 
 const UpNextInput = {
-  ticket: TicketKey.describe('Ticket key, e.g. "AI-42". Must be in Backlog.'),
+  ticket: TicketKey.optional().describe(
+    'Ticket key, e.g. "AI-42". Must be in Backlog. Give this or `tickets`.',
+  ),
+  tickets: z
+    .array(TicketKey)
+    .min(1)
+    .max(MAX_UP_NEXT_BATCH)
+    .optional()
+    .describe(
+      `Several ticket keys from one project, moved to Up next in this order, as the board's "Move to Up next" on selected Ideas (AI-999). At most ${MAX_UP_NEXT_BATCH}; \`upNext\` must be true.`,
+    ),
   upNext: z.boolean().describe("true: Ideas to Up next. false: Up next back to Ideas."),
 };
 
@@ -327,12 +344,39 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     "set_up_next",
     {
       description:
-        "Moves a Backlog ticket from Ideas to Up next (`upNext: true`), or back to Ideas (`upNext: false`), as the web's Up next action does. Entering Up next starts refine on its own if the project's auto-refine is on. Leaving withdraws the ticket's open questions. Andy only. Refused when the ticket isn't in Backlog. To reorder within Up next use `reorder_ticket`.",
+        "Moves a Backlog ticket from Ideas to Up next (`upNext: true`), or back to Ideas (`upNext: false`), as the web's Up next action does. Entering Up next starts refine on its own if the project's auto-refine is on. Leaving withdraws the ticket's open questions. Andy only. Refused when the ticket isn't in Backlog. With `tickets` (one project, `upNext: true`), moves them all in that order and returns `moved` (ticket summaries) and `skipped` (`key` and `reason`: not_in_backlog, already_up_next, not_found or changed); the rest still move. To reorder within Up next use `reorder_ticket`.",
       inputSchema: UpNextInput,
       annotations: { destructiveHint: false, idempotentHint: true },
     },
-    ({ ticket, upNext }) =>
+    ({ ticket, tickets, upNext }) =>
       run(async () => {
+        if (tickets) {
+          if (ticket || !upNext) {
+            throw new DomainError(
+              "invalid_transition",
+              "`tickets` moves Ideas to Up next only: give `upNext: true` and no `ticket`",
+            );
+          }
+          const found = await Promise.all([...new Set(tickets)].map((k) => service.findByKey(k)));
+          const projectId = found[0]?.projectId ?? "";
+          if (found.some((t) => t.projectId !== projectId)) {
+            throw new DomainError("invalid_transition", "`tickets` must all be in one project");
+          }
+          requireCan(deps.actor, "set_up_next", projectId);
+          const result = await service.setUpNextMany(
+            projectId,
+            found.map((t) => t.id),
+            deps.actor,
+          );
+          return {
+            moved: result.moved.map(summary),
+            skipped: result.skipped.map(({ key, ticketId, reason }) => ({
+              key: key ?? ticketId,
+              reason,
+            })),
+          };
+        }
+        if (!ticket) throw new DomainError("invalid_transition", "Give `ticket` or `tickets`");
         const found = await service.findByKey(ticket);
         requireCan(deps.actor, "set_up_next", found.projectId);
         return {

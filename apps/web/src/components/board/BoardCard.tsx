@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useSortable } from "@dnd-kit/sortable";
 import {
@@ -13,6 +14,7 @@ import type { BoardTicket, PrWait, Stage, Ticket, TicketType, Worker } from "@an
 import { scoreMarkers, startScore } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
 import { DRAG_PREVIEW_CLASS, MOVE_TRANSITION } from "@/components/DragPreview";
 import { QueryError } from "@/components/Status";
@@ -60,6 +62,17 @@ export interface CardProps {
   error: Error | null;
   /** What its open PR waits on in Ready for review (AI-549); null: unknown or none. */
   prWait?: PrWait | null;
+  /** Ideas cards only (AI-999): picking it to move to Up next with others. */
+  select?: CardSelect;
+}
+
+/** An Ideas card's part in a multi-select (AI-999). */
+export interface CardSelect {
+  selected: boolean;
+  /** Selecting is on (something picked, or Select pressed): a click picks instead of opening. */
+  active: boolean;
+  /** `range`: Shift was held, so every card from the last pick joins. */
+  onToggle: (range: boolean) => void;
 }
 
 /**
@@ -76,6 +89,7 @@ export function BoardCard({
   now,
   error,
   prWait = null,
+  select,
 }: CardProps) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: t.id,
@@ -87,7 +101,7 @@ export function BoardCard({
   };
 
   return (
-    <li className="space-y-1">
+    <li className="group/card relative space-y-1">
       <Link
         ref={setNodeRef}
         {...listeners}
@@ -100,14 +114,17 @@ export function BoardCard({
         search={true}
         style={style}
         data-ticket={t.key}
+        data-ticket-id={t.id}
         data-nav-item
         data-dragging={isDragging || undefined}
+        data-selected={select?.selected ? true : undefined}
+        onClick={select ? (e) => pickOnClick(e, select) : undefined}
         // While dragged, the card stays as a placeholder of its size: a dashed outline with its
         // text hidden but still read out; the copy under the pointer is BoardCardPreview.
         className={`${CARD_CLASS} focus-visible:outline-2 focus-visible:outline-ring ${
           isDragging
             ? "border-dashed border-foreground/30 bg-transparent [&>*]:opacity-0"
-            : "border-border bg-raised hover:border-foreground/30"
+            : cardLook(select)
         }`}
       >
         <CardBody
@@ -119,10 +136,52 @@ export function BoardCard({
           prWait={prWait}
         />
         <span className="sr-only">{typeLabel(t.type)}</span>
+        {select?.selected && <span className="sr-only">Selected</span>}
       </Link>
+      {select && !isDragging && <SelectBox ticketKey={t.key} select={select} />}
       {prWait?.kind === "your_merge" && <MergeLink projectId={projectId} wait={prWait} />}
       {error && <QueryError error={error} />}
     </li>
+  );
+}
+
+/** A card's border and fill: picked (AI-999), or the plain card with room for its checkbox. */
+function cardLook(select: CardSelect | undefined): string {
+  if (select?.selected) return "border-primary bg-selected ring-1 ring-primary pr-8";
+  return `border-border bg-raised hover:border-foreground/30 ${select ? "pr-8" : ""}`;
+}
+
+/**
+ * While selecting (AI-999), a click picks the card and Shift-click a range, even before
+ * selecting starts; ⌘/Ctrl-click still opens a new tab.
+ */
+function pickOnClick(e: MouseEvent, select: CardSelect) {
+  if (e.metaKey || e.ctrlKey) return;
+  if (!select.active && !e.shiftKey) return;
+  e.preventDefault();
+  select.onToggle(e.shiftKey);
+}
+
+/**
+ * An Ideas card's checkbox (AI-999). Off a phone it shows on hover; a keyboard picks with `x`,
+ * so it is no tab stop until selecting is on.
+ */
+function SelectBox({ ticketKey, select }: { ticketKey: string; select: CardSelect }) {
+  const shown = select.active || select.selected;
+  return (
+    <Checkbox
+      aria-label={`Select ${ticketKey}`}
+      checked={select.selected}
+      tabIndex={select.active ? 0 : -1}
+      data-select-ticket={ticketKey}
+      onClick={(e) => {
+        e.preventDefault();
+        select.onToggle(e.shiftKey);
+      }}
+      className={`absolute top-2 right-2 size-5 sm:size-4 ${
+        shown ? "" : "opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100"
+      }`}
+    />
   );
 }
 

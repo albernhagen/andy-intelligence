@@ -42,6 +42,7 @@ import {
   ShowAllIdeas,
 } from "@/components/board/Lane";
 import { BoardFilter } from "@/components/board/BoardFilter";
+import { useIdeaSelection } from "@/components/board/use-idea-selection";
 import { readySearch } from "@/lib/ready";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
@@ -438,6 +439,13 @@ function Lanes({
     (!view || workViews(t, allById).includes(view)) &&
     matchesText(t, query, allById) &&
     matchesReadyFilters(t, { size: filters.size });
+  // AI-999: the Ideas the filters show can be picked and moved to Up next together.
+  const selection = useIdeaSelection(
+    projectId,
+    splitBacklog(lanes.backlog)
+      .ideas.filter((t) => inEpic(t, epicId) && inView(t))
+      .map((t) => t.id),
+  );
   // Collapsed Ideas groups would hide matches, so any narrowing filter opens them all.
   const filtering = Boolean(query?.trim()) || Boolean(filters.size);
   const next = nextUp(
@@ -552,7 +560,13 @@ function Lanes({
     const toggle = () =>
       setExpanded((e) => (e.includes(stage) ? e.filter((s) => s !== stage) : [...e, stage]));
     const card = (t: BoardTicket) => (
-      <BoardCard key={t.id} {...cardFacts(t)} projectId={projectId} error={errors[t.id] ?? null} />
+      <BoardCard
+        key={t.id}
+        {...cardFacts(t)}
+        projectId={projectId}
+        error={errors[t.id] ?? null}
+        select={selection.selectFor(t.id)}
+      />
     );
     // Backlog shows two parts (Up next, then Ideas); each is grouped on its own.
     const split = stage === "backlog" ? splitBacklog(lanes.backlog) : null;
@@ -578,6 +592,9 @@ function Lanes({
       ...parts.flat().flatMap((g) => g.cards),
       ...ideaList.flatMap((r) => (r.kind === "card" ? [r.card] : [])),
     ];
+    if (split) {
+      selection.setShownOrder(ideaList.flatMap((r) => (r.kind === "card" ? [r.card.id] : [])));
+    }
     const total = parts.flat().reduce((n, g) => n + g.cards.length, 0) + ideas.length;
     const list = (groups: EpicGroup<BoardTicket>[]) =>
       groups.map(({ epic, cards }) => (
@@ -689,7 +706,12 @@ function Lanes({
               hint="Drag a ticket here to start refine."
             />
             {list(parts[0]!)}
-            <LaneZone id={IDEAS_ZONE} label="Ideas" count={ideas.length} />
+            <LaneZone
+              id={IDEAS_ZONE}
+              label="Ideas"
+              count={ideas.length}
+              action={selection.zoneAction}
+            />
             {ideaGroups}
           </>
         )}
@@ -735,6 +757,7 @@ function Lanes({
         {lanesByStage.filter(({ stage }) => !phone || stage === shownStage).map((l) => l.lane)}
       </div>
       <DragPreview>{dragged ? <BoardCardPreview {...cardFacts(dragged)} /> : null}</DragPreview>
+      {selection.bar}
     </DndContext>
   );
 }
