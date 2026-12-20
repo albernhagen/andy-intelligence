@@ -58,3 +58,15 @@ Code and architecture docs disagree? Ask which is wrong; fix neither silently. A
 - Authz: check the caller's access on every project read or written, lists and counts too.
 - Built a guardrail (check, hook, scan, cap, alert, repo setting)? Make it carryable (ADR-0038, BUILD-PROMPT §5); say how managed projects get it in ARCHITECTURE §8.1 and the PR's `Managed projects` (ADR-0031).
 - Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
+
+## Review lesson: unbounded
+
+PR reviews flagged `unbounded` findings on 3 recent PRs (albernhagen/andy-intelligence#869, albernhagen/andy-intelligence#804, albernhagen/andy-intelligence#847). Cap every read before fanning out: a request or job that reads every source, project or row needs a limit, a cache or a cap check first, and text built from stored data must stay under its maximum.
+
+## Agent task lesson: build tasks that had a review check fail
+
+3 of the project's recent build agent tasks had a review check fail (AI-882, AI-869, AI-825). Before opening a PR, review the change yourself against the security and adversarial review procedures and fix what they would flag.
+
+## Review lesson: edge-case
+
+PR reviews flagged `edge-case` findings on 3 recent PRs (albernhagen/andy-intelligence#870, albernhagen/andy-intelligence#869, albernhagen/andy-intelligence#867). Before opening a PR, check the change for this kind of problem and fix it first.
