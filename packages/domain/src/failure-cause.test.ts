@@ -36,6 +36,15 @@ describe("classifyFailure (AI-653)", () => {
     expect(f).toMatchObject({ cause: "quota", platform: false });
   });
 
+  it("AI-1001: a push rejected because the branch moved is a retryable rejection, not a platform limit", () => {
+    const f = classifyFailure({
+      step: "sync",
+      error:
+        "The publish job failure: the change was not pushed or no PR was opened (git push failed (exit 1): To https://github.com/o/r.git ! [rejected] HEAD -> branch (fetch first))",
+    });
+    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+  });
+
   it("a protected path refused at publish is an executor limit", () => {
     expect(
       classifyFailure({ ...build, error: ".github/workflows/ci.yml: protected (.github/**)" })
