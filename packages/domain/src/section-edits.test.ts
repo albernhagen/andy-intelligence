@@ -235,6 +235,22 @@ describe("SectionEditService", () => {
     expect(paths).not.toContain("docs/product/brief.md");
   });
 
+  it("GivenNoBriefAndAnOpenDocsPr_WhenTheOnlyChangeFeedingItIsDiscarded_ThenThePrDeletesTheBrief", async () => {
+    // The PR had created the brief from the discarded section; leaving it would merge that text.
+    const t = await setup();
+    t.host.files.delete("docs/product/brief.md");
+    await t.edits.edit("trl", "product.overview", "A trail log.", OWNER);
+    await t.edits.edit("trl", "architecture.data", "Firestore.", OWNER);
+    const sent = await t.edits.send("trl", OWNER);
+    if (sent.status !== "opened") throw new Error(sent.status);
+    t.setPr(sent.pullRequest.number, "open");
+    await t.edits.discard("trl", "product.overview", OWNER);
+    expect(t.host.docsCommits.at(-1)!.commit.files).toContainEqual({
+      path: "docs/product/brief.md",
+      content: null,
+    });
+  });
+
   it("GivenPendingChangesAndNoPr_WhenSent_ThenOnePrHoldsThemAll", async () => {
     const t = await setup();
     await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);

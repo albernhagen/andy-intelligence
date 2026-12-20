@@ -522,9 +522,12 @@ export class SectionEditService {
         const mine = changes.filter((c) => fileOf(c) === path);
         // The brief follows the sections it draws on (AI-744). A repo with no brief gets one from
         // them (AI-960: the Product page is the only way to write it), under the template's
-        // heading; none while no change feeds it.
+        // heading. While no change feeds it, it stays absent: deleted on an open PR that had one,
+        // so a discarded section's text can't merge through the brief.
         const fed = changes.some((c) => feedsBrief(c.sectionId));
-        if (path === BRIEF_PATH && base === null && mine.length === 0 && !fed) return null;
+        if (path === BRIEF_PATH && base === null && mine.length === 0 && !fed) {
+          return { path, content: null };
+        }
         if (mine.length === 0 && path !== BRIEF_PATH) return { path, content: base };
         const start = path === BRIEF_PATH && base === null ? NEW_BRIEF : base;
         let content = mine.length > 0 ? renderDocsFile(start, mine) : (start ?? "");
@@ -538,7 +541,7 @@ export class SectionEditService {
         return { path, content };
       }),
     );
-    return rendered.filter((f) => f !== null);
+    return rendered;
   }
 
   /**
