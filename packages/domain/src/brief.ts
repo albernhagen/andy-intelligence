@@ -77,7 +77,15 @@ const SECTION_BODIES: Record<BriefSectionTitle, (a: BriefAnswers) => string> = {
       `- **Design:** ${a.design ? plainAnswer(a.design) : DESIGN_NOT_STATED}`,
     ].join("\n"),
   "Open questions": (a) => (a.openQuestions.length === 0 ? "None yet." : bullets(a.openQuestions)),
+  "Future ideas": (a) => `${FUTURE_IDEAS_NOTE}\n\n${bullets(a.futureIdeas ?? [])}`,
 };
+
+/** The Future ideas section's first line (AI-937): agents read the brief, so say what it is not. */
+export const FUTURE_IDEAS_NOTE = "Not in scope until moved into Goals or a ticket.";
+
+/** Whether a section is written: Future ideas only when it has items (AI-937). */
+const written = (title: BriefSectionTitle, a: BriefAnswers) =>
+  title !== "Future ideas" || (a.futureIdeas?.length ?? 0) > 0;
 
 /** Each section's words and cap, as `renderBrief` counts them: the form shows them live (AI-419). */
 export function briefSectionWords(
@@ -85,7 +93,7 @@ export function briefSectionWords(
 ): { title: BriefSectionTitle; words: number; maxWords: number; fields: readonly string[] }[] {
   return BRIEF_SECTIONS.map(({ title, maxWords, fields }) => ({
     title,
-    words: countWords(SECTION_BODIES[title](answers)),
+    words: written(title, answers) ? countWords(SECTION_BODIES[title](answers)) : 0,
     maxWords,
     fields,
   }));
@@ -97,6 +105,7 @@ export function renderBrief(answers: BriefAnswers): BriefRender {
     "The product and domain context agents read (ADR-0053: Project brief). Written by the onboarding interview (`platform/procedures/onboard.md`); change it through a PR.",
   ];
   for (const { title, maxWords } of BRIEF_SECTIONS) {
+    if (!written(title, answers)) continue;
     const body = SECTION_BODIES[title](answers);
     const words = countWords(body);
     if (words > maxWords) return { ok: false, section: title, words, maxWords };

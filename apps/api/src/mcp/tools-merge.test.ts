@@ -317,13 +317,14 @@ describe("merge_pr (AI-220)", () => {
     };
 
     const [a, b] = await Promise.all([t.mergePr(), t.mergePr({ number: 8 })]);
-    // Exactly one merges; which one depends on which call takes the queue's lease first.
-    const [won, lost] = a.data.merged ? [a, b] : [b, a];
-    expect(won.data.merged).toBe(true);
+    // Exactly one merges. Which one, and which call's queue pass merges it, depends on the
+    // queue's order (AI-851: board rank) and on which call takes the lease first.
+    expect(t.host.merges).toHaveLength(1);
+    const first = t.host.merges[0]!.number;
+    const next = first === 7 ? 8 : 7;
+    const lost = a.data.number === next ? a : b;
     expect(lost.data).toMatchObject({ merged: false, queued: true });
-    const [first, next] = [won.data.number as number, lost.data.number as number];
     const firstHead = t.host.pullRequests.get(first)!.pullRequest.headSha;
-    expect(t.host.merges.map((m) => m.number)).toEqual([first]);
     // Judged again on the new main, the other one conflicts: it waits for its sync.
     expect(
       t.host.conflictsWithDefault.has(t.host.pullRequests.get(next)!.pullRequest.headSha),

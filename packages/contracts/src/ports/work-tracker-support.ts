@@ -8,7 +8,7 @@ import type {
   Ticket,
   TicketEvent,
 } from "../entities";
-import { QuestionId, RUNS_AT_ONCE_DEFAULT } from "../entities";
+import { EPIC_RUNS_AT_ONCE_DEFAULT, QuestionId, RUNS_AT_ONCE_DEFAULT } from "../entities";
 import { milestoneTargetProblem } from "../entities/milestone";
 import { DEFAULT_PROJECT_SYSTEM_REVIEWS } from "../entities/system-review";
 import {
@@ -59,6 +59,8 @@ export function buildProject(input: NewProject): Project {
     // AI-776 (ADR-0277): new projects start on Autopilot, so PRs merge when green.
     mergeMode: "all-clean",
     runsAtOnce: RUNS_AT_ONCE_DEFAULT,
+    parallelBuilds: false,
+    epicRunsAtOnce: EPIC_RUNS_AT_ONCE_DEFAULT,
     paused: false,
     milestonesInOrder: false,
     autoBuildMaxSize: null,
@@ -77,7 +79,10 @@ export function buildProject(input: NewProject): Project {
     sectionConfirmations: {},
     pendingSectionChanges: [],
     docsPullRequest: null,
+    firstFill: null,
     planChange: null,
+    sectionChat: null,
+    sectionChatProposals: [],
     logoUpdatedAt: null,
   };
 }

@@ -1,7 +1,10 @@
+import type { MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useSortable } from "@dnd-kit/sortable";
+import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import {
   Bug,
+  Check,
   CircleDashed,
   FlaskConical,
   Lightbulb,
@@ -10,7 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { BoardTicket, PrWait, Stage, Ticket, TicketType, Worker } from "@andy/contracts";
-import { scoreMarkers, startScore } from "@andy/domain";
+import { isNewTicket, isOpenTicket, scoreMarkers, startScore } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
@@ -60,6 +63,17 @@ export interface CardProps {
   error: Error | null;
   /** What its open PR waits on in Ready for review (AI-549); null: unknown or none. */
   prWait?: PrWait | null;
+  /** Ideas cards only (AI-999): picking it to move to Up next with others. */
+  select?: CardSelect;
+}
+
+/** An Ideas card's part in a multi-select (AI-999). */
+export interface CardSelect {
+  selected: boolean;
+  /** Selecting is on (something picked, or Select pressed): a click picks instead of opening. */
+  active: boolean;
+  /** `range`: Shift was held, so every card from the last pick joins. */
+  onToggle: (range: boolean) => void;
 }
 
 /**
@@ -76,6 +90,7 @@ export function BoardCard({
   now,
   error,
   prWait = null,
+  select,
 }: CardProps) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: t.id,
@@ -87,7 +102,7 @@ export function BoardCard({
   };
 
   return (
-    <li className="space-y-1">
+    <li className="group/card relative space-y-1">
       <Link
         ref={setNodeRef}
         {...listeners}
@@ -100,14 +115,17 @@ export function BoardCard({
         search={true}
         style={style}
         data-ticket={t.key}
+        data-ticket-id={t.id}
         data-nav-item
         data-dragging={isDragging || undefined}
+        data-selected={select?.selected ? true : undefined}
+        onClick={select ? (e) => pickOnClick(e, select) : undefined}
         // While dragged, the card stays as a placeholder of its size: a dashed outline with its
         // text hidden but still read out; the copy under the pointer is BoardCardPreview.
         className={`${CARD_CLASS} focus-visible:outline-2 focus-visible:outline-ring ${
           isDragging
             ? "border-dashed border-foreground/30 bg-transparent [&>*]:opacity-0"
-            : `border-border bg-raised hover:border-foreground/30 ${STAGE_TONES[t.stage].edge}`
+            : `${cardLook(select)} ${STAGE_TONES[t.stage].edge}`
         }`}
       >
         <CardBody
@@ -119,10 +137,59 @@ export function BoardCard({
           prWait={prWait}
         />
         <span className="sr-only">{typeLabel(t.type)}</span>
+        {select?.selected && <span className="sr-only">Selected</span>}
       </Link>
+      {select && !isDragging && <SelectBox ticketKey={t.key} select={select} />}
       {prWait?.kind === "your_merge" && <MergeLink projectId={projectId} wait={prWait} />}
       {error && <QueryError error={error} />}
     </li>
+  );
+}
+
+/** A card's border and fill: picked (AI-999), or the plain card with room for its checkbox. */
+function cardLook(select: CardSelect | undefined): string {
+  if (select?.selected) return "border-primary bg-selected ring-1 ring-primary pr-11 sm:pr-8";
+  return `border-border bg-raised hover:border-foreground/30 ${select ? "pr-11 sm:pr-8" : ""}`;
+}
+
+/**
+ * While selecting (AI-999), a click picks the card and Shift-click a range, even before
+ * selecting starts; ⌘/Ctrl-click still opens a new tab.
+ */
+function pickOnClick(e: MouseEvent, select: CardSelect) {
+  if (e.metaKey || e.ctrlKey) return;
+  if (!select.active && !e.shiftKey) return;
+  e.preventDefault();
+  select.onToggle(e.shiftKey);
+}
+
+/**
+ * An Ideas card's checkbox (AI-999). Off a phone it shows on hover; a keyboard picks with `x`,
+ * so it is no tab stop until selecting is on.
+ */
+function SelectBox({ ticketKey, select }: { ticketKey: string; select: CardSelect }) {
+  const shown = select.active || select.selected;
+  // The target is 44 px on a phone (design.md "Phone"); the box drawn inside it stays small.
+  return (
+    <CheckboxPrimitive.Root
+      aria-label={`Select ${ticketKey}`}
+      checked={select.selected}
+      tabIndex={select.active ? 0 : -1}
+      data-select-ticket={ticketKey}
+      onClick={(e) => {
+        e.preventDefault();
+        select.onToggle(e.shiftKey);
+      }}
+      className={`group/box absolute top-0 right-0 flex size-11 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-ring sm:top-1 sm:right-1 sm:size-7 ${
+        shown ? "" : "opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100"
+      }`}
+    >
+      <span className="flex size-5 items-center justify-center rounded-sm border border-border bg-raised text-primary-foreground group-data-[state=checked]/box:border-primary group-data-[state=checked]/box:bg-primary sm:size-4">
+        <CheckboxPrimitive.Indicator>
+          <Check className="size-3" aria-hidden />
+        </CheckboxPrimitive.Indicator>
+      </span>
+    </CheckboxPrimitive.Root>
   );
 }
 
@@ -301,6 +368,24 @@ export function Markers({
         {run}
       </Badge>
     ),
+    // AI-986: a Backlog card with nothing else to say says whether refine has finished with it:
+    // questions or a flag show above, a refine task as the run marker.
+    stage === "backlog" && type !== "epic" && openQuestions === 0 && !needsAttention && !run && (
+      <Badge
+        key="refine"
+        variant={ticket.dorStatus === "met" ? "success" : "default"}
+        data-refine={ticket.dorStatus === "met" ? "refined" : "not-refined"}
+        title={
+          ticket.dorStatus === "met"
+            ? "Refined: its Ready checklist is met"
+            : ticket.upNextRank === null
+              ? "Not refined: refine starts when it moves to Up next"
+              : "Not refined yet: refine runs in Up next"
+        }
+      >
+        {ticket.dorStatus === "met" ? "Refined" : "Not refined"}
+      </Badge>
+    ),
     pullRequest && (
       <Badge
         key="pr"
@@ -326,6 +411,12 @@ export function Markers({
       </Badge>
     ),
     archived && <Badge key="archived">Archived</Badge>,
+    // AI-986: fresh arrivals stand out among old ideas (the New chip lists them).
+    isOpenTicket(ticket) && isNewTicket(ticket) && (
+      <Badge key="new" title="Created in the last 7 days" data-new>
+        New
+      </Badge>
+    ),
     sentBack && (
       <Badge key="sent-back" variant="attention" title={sentBack}>
         Sent back

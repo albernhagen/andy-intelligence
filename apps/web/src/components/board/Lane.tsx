@@ -31,11 +31,14 @@ export function LaneZone({
   label,
   count,
   hint,
+  action,
 }: {
   id: string;
   label: string;
   count: number;
   hint?: string;
+  /** A small control at the right of the label, e.g. Ideas' Select (AI-999). */
+  action?: ReactNode;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id });
   return (
@@ -48,6 +51,7 @@ export function LaneZone({
         <span>{label}</span>
         <span aria-hidden>·</span>
         <span className="tabular-nums">{count}</span>
+        {action && <span className="ml-auto">{action}</span>}
       </span>
       {hint && count === 0 && (
         <span className="pb-1 text-xs text-muted-foreground max-sm:hidden">{hint}</span>

@@ -8,7 +8,7 @@ import {
   type IdeateChat,
 } from "@andy/contracts";
 import { EPIC_TITLE_RULE } from "./epic-title";
-import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
  * The ideate chat's rules (AI-433, ADR-0180): the fixed prompt, the conversation as the model
@@ -50,6 +50,7 @@ export const IDEATE_CHAT_SYSTEM = [
   "- spec.path: specs/<slug>.md, the slug lowercase words joined by -. Keep the path between rounds unless Andy asks for another. spec.markdown, within 600 words, has these sections, short: Problem, Who it is for, Proposal, Fits the brief, Acceptance criteria (the epic's), Out of scope, Open questions (with the default you assumed).",
   "- summary: markdown, at most 300 words: the idea's shape in two sentences, the brief goal it serves, anything you left out and why.",
   `- ${PLAIN_WRITING_RULE}`,
+  `- ${BIG_PICTURE_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

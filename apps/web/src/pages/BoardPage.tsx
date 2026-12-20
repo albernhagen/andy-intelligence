@@ -27,8 +27,9 @@ import {
 } from "@andy/domain";
 import { BoardCard, BoardCardPreview } from "@/components/board/BoardCard";
 import { DragPreview } from "@/components/DragPreview";
-import { BoardDispatchStatus } from "@/components/DispatchControls";
+import { useBoardDispatchStatus } from "@/components/DispatchControls";
 import { IdeateForm } from "@/components/IdeateForm";
+import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
 import { EpicControls } from "@/components/board/EpicControls";
 import { WorkViewChips, WorkViewMenu } from "@/components/board/WorkViewChips";
@@ -42,6 +43,7 @@ import {
   ShowAllIdeas,
 } from "@/components/board/Lane";
 import { BoardFilter } from "@/components/board/BoardFilter";
+import { useIdeaSelection } from "@/components/board/use-idea-selection";
 import { readySearch } from "@/lib/ready";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
@@ -113,10 +115,12 @@ import { Segmented } from "@/components/ui/segmented";
  * View menu and the other controls fold under Options; moving between stages is the panel's Move.
  */
 export function BoardPage() {
-  const { projectId } = useParams({ from: "/p/$projectId" });
+  // Typed here, as WorkPage does: params read `from` this route are inferred through the router,
+  // which names this component, and come out `any` to the linter.
+  const { projectId = "" }: { projectId?: string } = useParams({ strict: false });
   const board = useBoard(projectId);
   const [showArchived, setShowArchived] = useState(false);
-  const search = useSearch({ from: "/p/$projectId" });
+  const search: BoardSearch = useSearch({ strict: false });
   const { sort, q } = search;
   const filters = readySearch(search);
   // Parsed again here: the router keeps unknown values in the URL, and they mean all tickets.
@@ -126,6 +130,7 @@ export function BoardPage() {
   const [chosenEpic, setChosenEpic] = useState<string | null>(null);
   const [ideating, setIdeating] = useState(false);
   const isPhone = useIsPhone();
+  const dispatchStatus = useBoardDispatchStatus(projectId);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const epics = useMemo(() => boardEpics(board.data ?? []), [board.data]);
   // An epic that left the board (another project's data, or deleted) stops filtering.
@@ -173,81 +178,96 @@ export function BoardPage() {
     />
   );
 
+  const phoneControls = (
+    <div className="flex items-center gap-2">
+      {board.data && (
+        <WorkViewMenu
+          view={view}
+          counts={counts}
+          needsYou={needsYou}
+          total={inScope.length}
+          onChange={pickView}
+        />
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-11 min-w-11 gap-1 px-2"
+        aria-label={optionsOn ? `Options, ${optionsOn} on` : "Options"}
+        aria-expanded={optionsOpen}
+        onClick={() => setOptionsOpen((open) => !open)}
+      >
+        <SlidersHorizontal className="size-4" aria-hidden />
+        {optionsOn > 0 && <span className="tabular-nums">{optionsOn}</span>}
+      </Button>
+    </div>
+  );
+
+  const filterRow = (
+    <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${isPhone ? "w-full" : ""}`}>
+      {/* On a phone under Options with the rest, counted on its button while it has text. */}
+      {board.data && <BoardFilter value={q ?? ""} onChange={filterBy} className="max-sm:w-full" />}
+      {board.data && <SizeFilter value={size ?? null} onChange={pickSize} />}
+      <EpicControls
+        projectId={projectId}
+        epics={epics}
+        grouped={grouped}
+        onGroupedChange={(on) => {
+          setGrouped(on);
+          saveGroupByEpic(on);
+        }}
+        epicId={epicId}
+        onEpicChange={setChosenEpic}
+      />
+      <Switch
+        label="Show cancelled and archived"
+        checked={showArchived}
+        onCheckedChange={setShowArchived}
+      />
+      {/* AI-299: an idea into an epic in Ideas, as MCP `ideate`; outline, not the primary. */}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-11 sm:h-8"
+        aria-expanded={ideating}
+        onClick={() => setIdeating((open) => !open)}
+      >
+        Shape an idea
+      </Button>
+    </div>
+  );
+
   return (
     <section className="flex flex-col gap-4 max-sm:gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 max-sm:gap-x-2">
-        {/* Title and work views share one row, as in the approved board mockup (AI-374). */}
-        {/* On a phone this row shrinks beside View and Options, its view tabs scrolling (AI-902). */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:flex-nowrap max-sm:gap-x-1">
-          {/* On a phone the bottom bar names the page, so the views take the title's place and
-              the first ticket stays near the top. */}
-          <h2 className="text-lg font-semibold max-sm:sr-only">Board</h2>
-          <BoardDispatchStatus projectId={projectId} />
-          <ViewTabs under="board" />
-          {chips}
-        </div>
-        {isPhone && (
-          <div className="flex items-center gap-2">
-            {board.data && (
-              <WorkViewMenu
-                view={view}
-                counts={counts}
-                needsYou={needsYou}
-                total={inScope.length}
-                onChange={pickView}
-              />
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-11 min-w-11 gap-1 px-2"
-              aria-label={optionsOn ? `Options, ${optionsOn} on` : "Options"}
-              aria-expanded={optionsOpen}
-              onClick={() => setOptionsOpen((open) => !open)}
-            >
-              <SlidersHorizontal className="size-4" aria-hidden />
-              {optionsOn > 0 && <span className="tabular-nums">{optionsOn}</span>}
-            </Button>
-          </div>
-        )}
-        <div
-          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${isPhone ? (optionsOpen ? "w-full" : "hidden") : ""}`}
-        >
-          {/* On a phone under Options with the rest, counted on its button while it has text. */}
-          {board.data && (
-            <BoardFilter value={q ?? ""} onChange={filterBy} className="max-sm:w-full" />
-          )}
-          {board.data && <SizeFilter value={size ?? null} onChange={pickSize} />}
-          <EpicControls
-            projectId={projectId}
-            epics={epics}
-            grouped={grouped}
-            onGroupedChange={(on) => {
-              setGrouped(on);
-              saveGroupByEpic(on);
-            }}
-            epicId={epicId}
-            onEpicChange={setChosenEpic}
-          />
-          <Switch
-            label="Show cancelled and archived"
-            checked={showArchived}
-            onCheckedChange={setShowArchived}
-          />
-          {/* AI-299: an idea into an epic in Ideas, as MCP `ideate`; outline, not the primary. */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-11 sm:h-8"
-            aria-expanded={ideating}
-            onClick={() => setIdeating((open) => !open)}
-          >
-            Shape an idea
-          </Button>
-        </div>
-      </div>
+      {/* The view tabs sit straight after the title on every Board view; this view's filters sit
+          on the row below (AI-975). On a phone the bottom bar names the page, so the title gives
+          way and View and Options sit beside the tabs, keeping the first ticket near the top
+          (AI-337, AI-902); Options opens the filters on the row below. */}
+      <PageHeader
+        title="Board"
+        hideTitleOnPhone
+        className="mb-0"
+        tabs={<ViewTabs under="board" />}
+        actions={isPhone ? phoneControls : dispatchStatus}
+        toolbar={
+          isPhone ? (
+            // The dispatch status stays in sight on a phone, on the row the filters open into.
+            (dispatchStatus !== null || optionsOpen) && (
+              <>
+                {dispatchStatus}
+                {optionsOpen && filterRow}
+              </>
+            )
+          ) : (
+            <>
+              {chips}
+              {filterRow}
+            </>
+          )
+        }
+      />
 
       {ideating && <IdeateForm projectId={projectId} onClose={() => setIdeating(false)} />}
       {board.isPending && <BoardSkeleton />}
@@ -438,8 +458,16 @@ function Lanes({
     (!view || workViews(t, allById).includes(view)) &&
     matchesText(t, query, allById) &&
     matchesReadyFilters(t, { size: filters.size });
-  // Collapsed Ideas groups would hide matches, so any narrowing filter opens them all.
-  const filtering = Boolean(query?.trim()) || Boolean(filters.size);
+  // AI-999: the Ideas the filters show can be picked and moved to Up next together.
+  const selection = useIdeaSelection(
+    projectId,
+    splitBacklog(lanes.backlog)
+      .ideas.filter((t) => inEpic(t, epicId) && inView(t))
+      .map((t) => t.id),
+  );
+  // Collapsed Ideas groups would hide matches, so any narrowing filter (a work view too, AI-986)
+  // opens them all.
+  const filtering = Boolean(query?.trim()) || Boolean(filters.size) || Boolean(view);
   const next = nextUp(
     lanes.ready.filter((t) => t.summary.worker === "agent"),
     byId,
@@ -552,7 +580,13 @@ function Lanes({
     const toggle = () =>
       setExpanded((e) => (e.includes(stage) ? e.filter((s) => s !== stage) : [...e, stage]));
     const card = (t: BoardTicket) => (
-      <BoardCard key={t.id} {...cardFacts(t)} projectId={projectId} error={errors[t.id] ?? null} />
+      <BoardCard
+        key={t.id}
+        {...cardFacts(t)}
+        projectId={projectId}
+        error={errors[t.id] ?? null}
+        select={selection.selectFor(t.id)}
+      />
     );
     // Backlog shows two parts (Up next, then Ideas); each is grouped on its own.
     const split = stage === "backlog" ? splitBacklog(lanes.backlog) : null;
@@ -578,6 +612,9 @@ function Lanes({
       ...parts.flat().flatMap((g) => g.cards),
       ...ideaList.flatMap((r) => (r.kind === "card" ? [r.card] : [])),
     ];
+    if (split) {
+      selection.setShownOrder(ideaList.flatMap((r) => (r.kind === "card" ? [r.card.id] : [])));
+    }
     const total = parts.flat().reduce((n, g) => n + g.cards.length, 0) + ideas.length;
     const list = (groups: EpicGroup<BoardTicket>[]) =>
       groups.map(({ epic, cards }) => (
@@ -689,7 +726,12 @@ function Lanes({
               hint="Drag a ticket here to start refine."
             />
             {list(parts[0]!)}
-            <LaneZone id={IDEAS_ZONE} label="Ideas" count={ideas.length} />
+            <LaneZone
+              id={IDEAS_ZONE}
+              label="Ideas"
+              count={ideas.length}
+              action={selection.zoneAction}
+            />
             {ideaGroups}
           </>
         )}
@@ -735,6 +777,7 @@ function Lanes({
         {lanesByStage.filter(({ stage }) => !phone || stage === shownStage).map((l) => l.lane)}
       </div>
       <DragPreview>{dragged ? <BoardCardPreview {...cardFacts(dragged)} /> : null}</DragPreview>
+      {selection.bar}
     </DndContext>
   );
 }

@@ -283,8 +283,10 @@ export class ProjectTickets {
  * (run reports, deploy checks, next actions, night launches, epic and plan checks...) listed every
  * ticket of a project straight from Firestore, about 780 documents for AI, many times an hour.
  * A full list (no filter, or only `archived: false`) now costs one version read plus the changes.
- * A list filtered by stage, Up next, parent, milestone or attention stays a narrow Firestore
- * query: those are the dispatch and sweep reads, cheap already, and they keep reading the store.
+ * A list filtered only by attention comes from the snapshot too (AI-949): the store has no index
+ * for it and read every ticket to filter in memory, about 930 documents per Autopilot pass.
+ * A list filtered by stage, Up next, parent or milestone stays a narrow Firestore query: those
+ * are the dispatch and sweep reads, cheap already, and they keep reading the store.
  * Every caller gets its own array (the tickets are shared, read-only by contract). Other calls
  * pass through.
  */
@@ -295,7 +297,7 @@ export function listFromSnapshots<T extends WorkTracker>(
   const listTickets = async (projectId: string, filter: TicketFilter = {}): Promise<Ticket[]> => {
     if (!isFullList(filter)) return tracker.listTickets(projectId, filter);
     const all = await tickets.list(projectId);
-    return filter.archived === false ? all.filter((t) => !t.archived) : [...all];
+    return all.filter((t) => matchesTicketFilter(t, filter));
   };
   return new Proxy(tracker, {
     get(t, prop, receiver) {
@@ -306,9 +308,15 @@ export function listFromSnapshots<T extends WorkTracker>(
   });
 }
 
-/** No filter but `archived: false` (a key set to undefined is no filter: callers spread fields). */
+/**
+ * No filter but `archived: false` and `needsAttention` (AI-949), the filters the store applies in
+ * memory after reading every ticket. A key set to undefined is no filter: callers spread fields.
+ */
 export function isFullList(filter: TicketFilter): boolean {
   return Object.entries(filter as Record<string, unknown>).every(
-    ([key, value]) => value === undefined || (key === "archived" && value === false),
+    ([key, value]) =>
+      value === undefined ||
+      (key === "archived" && value === false) ||
+      (key === "needsAttention" && typeof value === "boolean"),
   );
 }

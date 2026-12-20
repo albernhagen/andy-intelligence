@@ -167,14 +167,10 @@ describe("why a failed task needs you", () => {
     const advice = needsYouAdvice((await ctx.tracker.getTicket("ai", t.id))!);
     expect(advice).toMatchObject({ platform: true, runId: "run-1" });
     // AI-505: where it is settled rides along; no PR is linked, so only the task's log.
-    // AI-533: so does the web box's primary action: a platform failure opens the log.
+    // AI-533: so does the web box's primary action; AI-952: a platform failure gets it fixed.
     const withLinks = {
       ...advice,
-      action: {
-        kind: "link",
-        label: "Open the task log",
-        url: "https://github.com/o/r/actions/runs/1",
-      },
+      action: { kind: "platform_fix", label: "Have the platform fix it" },
       links: [{ label: "Task log", url: "https://github.com/o/r/actions/runs/1" }],
     };
 
@@ -188,6 +184,11 @@ describe("why a failed task needs you", () => {
     // AI-683: the platform's fault is listed under Platform problems, below Andy's quick asks.
     expect(listed.data.cards[0].group).toBe("platform");
     expect(listed.data.counts.byGroup.platform).toBe(1);
+
+    // AI-952: fix_platform files a fix in AI and takes the ticket out of Needs-you.
+    const fixed = await ctx.call("fix_platform", { ticket: "AI-1" });
+    expect(fixed.data.fix).toMatch(/^AI-\d+$/);
+    expect((await ctx.call("status", { ticket: "AI-1" })).data.needsYou).toBeNull();
 
     // A caller can't set the reason: the PATCH route and edit_ticket leave the field out.
     const patched = await ctx.rest(`/api/projects/ai/tickets/${t.id}`, {
@@ -225,6 +226,56 @@ describe("the Needs-you action over MCP", () => {
     );
     const status = await ctx.call("status", { ticket: "MRG-1" });
     expect(status.data.needsYou.action).toEqual({ kind: "link", label: "Open PR #7", url });
+  });
+
+  // AI-1000: a held question the refine chat can't settle; accept_assumption settles it.
+  it("GivenOnlyAHeldQuestionKeepsItFromReady_WhenStatusIsRead_ThenTheActionAcceptsIt", async () => {
+    const ctx = await setup();
+    const t = await ctx.service.create("ai", story("Board"), "andy");
+    const at = "2026-12-20T00:00:00.000Z";
+    await ctx.tracker.updateTicket(
+      "ai",
+      t.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: { kind: "system", cause: "not_ready", note: "n", at },
+          dorStatus: "not_met",
+          refineAssumptions: [
+            {
+              id: "r1-a1",
+              text: "Guard: refuse.",
+              question: "Refuse, or read the config?",
+              options: [],
+              cost: "direction",
+              confidence: "unsure",
+              demotedBy: "daily_cap",
+              runId: "r1",
+              status: "assumed",
+              questionId: null,
+              answeredAt: null,
+              settledBy: null,
+              createdAt: at,
+              context: null,
+              choices: [],
+              recommendation: { answer: "Refuse", reason: "No credential." },
+            },
+          ],
+        },
+      },
+      "system",
+    );
+    const status = await ctx.call("status", { ticket: "AI-1" });
+    expect(status.data.needsYou.action).toEqual({
+      kind: "accept_assumption",
+      label: "Accept the recommendation",
+      assumptionId: "r1-a1",
+    });
+    expect(status.data.needsYou.held).toEqual([
+      { id: "r1-a1", question: "Refuse, or read the config?", recommendation: "Refuse" },
+    ]);
+    await ctx.call("accept_assumption", { ticket: "AI-1", assumptionId: "r1-a1" });
+    expect((await ctx.call("status", { ticket: "AI-1" })).data.needsYou).toBeNull();
   });
 });
 

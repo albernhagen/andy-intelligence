@@ -134,6 +134,13 @@ describe("roadmap", () => {
     expect(within(section).getByRole("link", { name: new RegExp(loose.key) })).toBeTruthy();
   });
 
+  it("GivenAnEpicWithNoMilestone_WhenShown_ThenTheGroupSaysWhatItIs", async () => {
+    await seeded("/p/ai/board/plan");
+
+    const section = await screen.findByRole("region", { name: "No milestone" });
+    expect(within(section).getByText(/Their tickets still build by stage/)).toBeTruthy();
+  });
+
   it("GivenAllProjects_WhenRoadmapOpens_ThenEachProjectHasItsHeading", async () => {
     await seeded("/all/board/plan");
 

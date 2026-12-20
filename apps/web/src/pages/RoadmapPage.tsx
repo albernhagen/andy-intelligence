@@ -68,12 +68,11 @@ export function RoadmapPage() {
     <section>
       <PageHeader
         title="Board"
-        actions={
+        tabs={<ViewTabs under="board" />}
+        toolbar={
           <Segmented label="Show milestones" value={show} options={SHOW} onChange={setShow} />
         }
-      >
-        <ViewTabs under="board" />
-      </PageHeader>
+      />
       <div className="space-y-6">
         {roadmap.isPending && <ListSkeleton />}
         {showsError(roadmap) && (
@@ -222,6 +221,12 @@ function ProjectTree({
       {loose.length > 0 && show === "all" && (
         <section aria-label="No milestone" className="space-y-2">
           <h4 className="heading-group">No milestone</h4>
+          {/* AI-985: say what the group is, so it doesn't read as milestones waiting on Andy. */}
+          <p className="text-sm text-muted-foreground">
+            Epics no milestone owns, mostly platform fixes, follow-ups and one-offs. Their tickets
+            still build by stage; a milestone only groups epics here. To move one, open it and set
+            its Milestone.
+          </p>
           <EpicTree epics={loose} projectId={r.projectId} />
         </section>
       )}

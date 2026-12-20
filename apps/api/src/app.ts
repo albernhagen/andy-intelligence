@@ -10,6 +10,7 @@ import {
   type ConfigChangeStore,
   type ReviewFindingLog,
   type MergeQueueStore,
+  type FileLeaseStore,
   type CodeHostConnectionStore,
   type OAuthGrantStore,
   type RunStore,
@@ -107,6 +108,11 @@ export interface AppDeps {
    * which serialises merges within one process only.
    */
   mergeQueues?: MergeQueueStore;
+  /**
+   * File leases per project (AI-847, ADR-0307). Unset (local dev, tests): an in-memory store,
+   * which keeps leases atomic within one process only.
+   */
+  fileLeases?: FileLeaseStore;
   /** Stored review findings (ADR-0097 PR B); until then none, so sweeps propose nothing. */
   reviewFindings?: ReviewFindingLog;
   /**

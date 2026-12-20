@@ -93,6 +93,20 @@ const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[]
     trusted: true,
   },
   { cause: "timeout", pattern: TIMEOUT, trusted: true },
+  // GitHub's own API limit (AI-915): it clears by itself, so a restart helps. Before the publish
+  // rule below, which would call "publish job failure ... API rate limit exceeded" the platform's.
+  {
+    cause: "quota",
+    pattern: /API rate limit exceeded|secondary rate limit/i,
+    trusted: true,
+  },
+  // AI-1001: the branch moved while the task ran, so git refused the push. A fresh task, started
+  // from the new head, publishes: not a platform limit, and not the ticket's fault.
+  {
+    cause: "result_rejected",
+    pattern: /git push failed[^\n]*(![ ]*[['"[]rejected[\]'"]|non-fast-forward|fetch first)/i,
+    trusted: true,
+  },
   {
     cause: "executor_limit",
     pattern:

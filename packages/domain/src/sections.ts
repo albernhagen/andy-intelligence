@@ -1,11 +1,13 @@
 import {
+  DocsFilePath,
   SectionId,
   SectionMapFile,
+  SectionPage,
   WorkTrackerError,
   type CodeHost,
   type EventActor,
+  type FirstFillView,
   type Project,
-  type SectionPage,
   type SectionView,
   type SectionsView,
   type WorkTracker,
@@ -64,6 +66,12 @@ export const SECTIONS: Readonly<Record<SectionId, SectionSpec>> = {
     title: "Open questions",
     defaultPath: "docs/product/open-questions.md",
   },
+  // AI-937: ideas for after version one; the brief keeps a short copy, marked out of scope.
+  "product.future": {
+    page: "product",
+    title: "Future ideas",
+    defaultPath: "docs/product/future-ideas.md",
+  },
   "architecture.overview": {
     page: "architecture",
     title: "Overview",
@@ -104,6 +112,26 @@ export const SECTIONS: Readonly<Record<SectionId, SectionSpec>> = {
 /** The sections of one page, in order. */
 export function sectionsOf(page: SectionPage): SectionId[] {
   return SectionId.options.filter((id) => SECTIONS[id].page === page);
+}
+
+/** AI-778: a section not confirmed for this many days is listed on the State page. */
+export const SECTION_STALE_DAYS = 30;
+
+/**
+ * Sections that are written but not confirmed in the last SECTION_STALE_DAYS (never confirmed
+ * counts), oldest first: the State page's "not confirmed" list. Missing and folder sections are
+ * left out: they have no text to confirm.
+ */
+export function staleSections(
+  views: readonly Pick<SectionView, "id" | "state" | "kind" | "lastConfirmed">[],
+  now: Date,
+): { id: SectionId; confirmedAt: string | null }[] {
+  const cutoff = now.getTime() - SECTION_STALE_DAYS * 86_400_000;
+  return views
+    .filter((v) => v.state === "present" && v.kind !== "folder")
+    .map((v) => ({ id: v.id, confirmedAt: v.lastConfirmed?.at ?? null }))
+    .filter((v) => v.confirmedAt === null || Date.parse(v.confirmedAt) < cutoff)
+    .sort((a, b) => (a.confirmedAt ?? "").localeCompare(b.confirmedAt ?? ""));
 }
 
 /** How a project's sections map to paths: the default layout overlaid with `docs/sections.json`. */
@@ -239,7 +267,29 @@ export class SectionService {
     private readonly now: () => Date,
     /** AI-740: notices a merged or closed docs PR before each read. */
     private readonly edits: { refresh(projectId: string): Promise<void> } | null = null,
+    /** AI-741: the project's last first-fill task, shown on both pages; absent: none shown. */
+    private readonly firstFill: {
+      view(project: Project): Promise<FirstFillView | null>;
+    } | null = null,
   ) {}
+
+  /**
+   * The sections a first fill may draft (AI-741): on either page, backed by a markdown file or a
+   * heading in one under `docs/`, with no text on the default branch (missing, or only blank
+   * lines). Folder sections are never drafted. Read fresh, never from the cache, so a section
+   * written a moment ago counts as written. Null when the repo can't be read.
+   */
+  async emptySections(project: Project): Promise<FirstFillSection[] | null> {
+    const out: FirstFillSection[] = [];
+    for (const page of SectionPage.options) {
+      const view = await this.readPage(project, page);
+      if (!view.readable) return null;
+      for (const sec of view.sections) {
+        if (isEmptySection(sec)) out.push({ id: sec.id, title: sec.title, path: sec.path });
+      }
+    }
+    return out;
+  }
 
   /**
    * Unsent text (`pending`) shows only to a caller who may edit sections: until it passes a docs
@@ -273,8 +323,22 @@ export class SectionService {
       lastConfirmed: project.sectionConfirmations[sec.id] ?? null,
       pending: pending.get(sec.id) ?? null,
     }));
+    const firstFill = (await this.firstFill?.view(project)) ?? null;
+    // The same rule the first fill applies (`emptySections`, less pending changes), so the page
+    // never offers a draft the server would refuse.
+    const allPending = new Set(project.pendingSectionChanges.map((c) => c.sectionId));
+    const draftable = editor
+      ? view.sections.filter((s) => isEmptySection(s) && !allPending.has(s.id)).length
+      : 0;
     const briefTrimmed = editor ? briefTrimmedOf(project.pendingSectionChanges) : [];
-    return { ...view, sections, pullRequest: project.docsPullRequest, briefTrimmed };
+    return {
+      ...view,
+      sections,
+      pullRequest: project.docsPullRequest,
+      firstFill,
+      draftable,
+      briefTrimmed,
+    };
   }
 
   private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {
@@ -341,6 +405,8 @@ export class SectionService {
         mapProblem: layout.mapProblem,
         sections,
         pullRequest: null,
+        firstFill: null,
+        draftable: 0,
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -357,6 +423,29 @@ export class SectionService {
       return { readable: false, problem: `couldn't read ${repoName}: ${message.slice(0, 200)}` };
     }
   }
+}
+
+/** A section a first fill may draft (AI-741): where it lives and what it is called. */
+export interface FirstFillSection {
+  id: SectionId;
+  title: string;
+  path: string;
+}
+
+/** Sections only Andy writes (AI-937): his future ideas are never drafted from the repo. */
+const OWNER_ONLY: ReadonlySet<SectionId> = new Set(["product.future"]);
+
+/**
+ * True for a file or heading section under `docs/` with no text: missing, or blank. A section
+ * with any text, a folder, one mapped outside a markdown file or one only Andy writes is never
+ * empty here.
+ */
+export function isEmptySection(
+  sec: Pick<SectionView, "id" | "kind" | "state" | "markdown" | "path">,
+) {
+  if (sec.kind === "folder" || OWNER_ONLY.has(sec.id)) return false;
+  if (!DocsFilePath.safeParse(pathParts(sec.path).file).success) return false;
+  return sec.state === "missing" || (sec.markdown ?? "").trim() === "";
 }
 
 async function readAll<T>(

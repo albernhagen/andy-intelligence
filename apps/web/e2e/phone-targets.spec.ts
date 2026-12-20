@@ -36,7 +36,7 @@ test("phone targets: the board's title row", async ({ page }) => {
   const title = page.getByRole("heading", { name: /^Board/ });
   await page.getByRole("button", { name: "Options" }).click();
   await expect(page.getByRole("switch", { name: "Group by epic" })).toBeVisible();
-  const row = page.locator("main section > div").first();
+  const row = page.locator("main section > header").first();
   await expectTouchTargets(row);
   // The title is one line, and the controls under Options sit below it; the View menu sits
   // beside it (AI-337).

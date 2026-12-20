@@ -167,7 +167,7 @@ describe("needsYouLine", () => {
       },
     };
     expect(needsYouLine([], ticket)).toBe(
-      "The platform failed before the build agent ran: The sandbox check failed. Not your ticket's fault: the platform needs a fix. Starting the task again won't help until it is fixed.",
+      "The platform failed before the build agent ran: The sandbox check failed. Not your ticket's fault: the platform needs a fix, and starting the task again won't help. Have the platform fix it files a fix ticket that an agent builds; this ticket goes on when the fix is Done.",
     );
     expect(needsYouLine([q("Which board?")], ticket)).toBe("Question: Which board?");
   });

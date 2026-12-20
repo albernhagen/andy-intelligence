@@ -35,6 +35,7 @@ import { runVerifyFields } from "./verify";
 import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
 import { projectBriefChatFields } from "./brief-chat";
 import { projectSectionFields } from "./sections";
+import { projectSectionChatFields } from "./section-chat";
 import { projectPlanChangeFields } from "./plan-change";
 import { projectPlanChatFields } from "./plan-chat";
 import { projectIdeateChatFields } from "./ideate-chat";
@@ -165,6 +166,8 @@ export const Project = z.object({
   ...projectSectionFields,
   /** The plan change drafted from pending section edits (AI-774, ADR-0311). */
   ...projectPlanChangeFields,
+  /** Ask for changes: the conversation and its proposed edits (AI-742, ADR-0318). */
+  ...projectSectionChatFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
   // `executor` (ADR-0089, removed by AI-767): stored projects may still carry it; reads drop it.

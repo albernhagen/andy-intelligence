@@ -1,5 +1,4 @@
 import {
-  AUTOPILOT_LOG_MAX,
   AutopilotAction,
   configChangeId,
   type AutopilotAskReason,
@@ -17,6 +16,7 @@ import {
   actionsInLastDay,
   undoneSubjects,
   type AutopilotContext,
+  withAction,
 } from "./autopilot";
 import type { EpicBreakdownService } from "./epic-breakdown";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
@@ -220,7 +220,7 @@ export class AutopilotDrafts {
         undoneBy: null,
       });
       return {
-        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
+        state: { actions: withAction(current.actions, action) },
         result: action,
       };
     });

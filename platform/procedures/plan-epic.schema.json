@@ -69,7 +69,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000,
-            "description": "Markdown: why, what, and how it is verified."
+            "description": "Markdown. First one or two plain sentences on the big picture: what part of the product it is about, what a user would notice, what it changes in the architecture (or none). Then why, what, and how it is verified."
           },
           "acceptanceCriteria": {
             "type": "array",
@@ -137,7 +137,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 800,
-            "description": "Two to four sentences: what the decision is about, what the epic and repo say today, which tickets it changes."
+            "description": "Two to four sentences. First the big picture: what part of the product the decision is about and how each answer changes the product or the architecture. Then what the epic and repo say today and which tickets it changes."
           },
           "options": {
             "type": "array",

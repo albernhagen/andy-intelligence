@@ -41,6 +41,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "Enter", does: "Open the focused ticket; on a focused answer, choose it" },
   { keys: "a", does: "Focus the answer field of the picked ticket" },
   { keys: "1–9", does: "Focus the answer with that key (Enter chooses it)" },
+  { keys: "x", does: "Select the focused idea on the board, to move several to Up next" },
   { keys: "c", does: "New: describe it, Claude sorts it", command: { kind: "new", what: "any" } },
   { keys: "m", does: "New milestone", command: { kind: "new", what: "milestone" } },
   { keys: "e", does: "New epic", command: { kind: "new", what: "epic" } },
@@ -49,7 +50,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "g r", does: "Go to the Plan view", command: { kind: "go", target: "plan" } },
   { keys: "⌘K", does: "Search tickets and run a command (Ctrl+K off a Mac)" },
   { keys: "?", does: "Show these shortcuts", command: { kind: "help" } },
-  { keys: "Esc", does: "Close this list or the ticket panel" },
+  { keys: "Esc", does: "Close this list or the ticket panel; clear the board's selection" },
 ];
 
 /** Cmd+K on a Mac, Ctrl+K elsewhere: opens the command palette, even from a field. */

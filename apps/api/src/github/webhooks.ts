@@ -28,6 +28,7 @@ import {
   type PrOutcomes,
   type DeployFixes,
   type UnownedPullRequests,
+  type FileLeases,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -42,19 +43,15 @@ import {
 import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
 import { asCaller, noteCaller } from "../read-meter";
-import type { RouteModule, Services } from "../services";
+import type { RouteModule } from "../services";
 import { gitHubQuotaLow } from "./call-meter";
-import { bounded, bumpCheck } from "./webhook-bounded";
+import { autoOffer, bounded, bumpCheck, hourlySweeps } from "./webhook-bounded";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { BaselineSettingsService } from "./baseline-settings";
 import { NewProjectSetup } from "./new-project-setup";
-import {
-  MERGE_DELIVERY_BUDGET_MS,
-  MERGE_FOLLOW_UP_DEADLINE_MS,
-  SettingsRollout,
-  updateBranchSha,
-} from "./settings-rollout";
+import { defaultBranchMergeFollowUps } from "./merge-follow-ups";
+import { MERGE_DELIVERY_BUDGET_MS, SettingsRollout, updateBranchSha } from "./settings-rollout";
 
 /**
  * GitHub App webhook receiver (ADR-0041, ADR-0043: secret read from the connection). Order of checks: body cap → HMAC → rate cap →
@@ -105,6 +102,8 @@ export interface WebhookDeps {
     check: { headSha: string; pullRequestNumbers: readonly number[]; headBranch?: string | null },
     checksRunning: ChecksRunning | null,
   ) => Promise<void>;
+  /** AI-974: the hourly fix sweep (`CiFixRuns.maybeSweep`) for missed check deliveries. */
+  onFixSweep?: ((project: Project) => Promise<unknown>) | null;
   /** Release notes (AI-159): a PR merged into the default branch stores one. Off when unset. */
   releaseNotes?: ReleaseNoteStore;
   /**
@@ -132,6 +131,8 @@ export interface WebhookDeps {
     repo: string;
     number: number;
     headRef: string;
+    /** The PR's head commit when it merged (AI-882: a task eval run counts only if it ran this). */
+    headSha: string;
     mergeSha: string;
     /** What is left of the delivery's time budget (`MERGE_DELIVERY_BUDGET_MS`), never below 0. */
     budgetMs: number;
@@ -180,6 +181,8 @@ export interface WebhookDeps {
    * naming no ticket cancels its owner ticket. Never throws. Off when unset.
    */
   unownedPrs?: Pick<UnownedPullRequests, "maybeSweep" | "closed"> | null;
+  /** AI-847 (ADR-0307): file leases a merged or closed PR releases. Off when unset. */
+  fileLeases?: Pick<FileLeases, "release"> | null;
   now?: () => Date;
 }
 
@@ -215,7 +218,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   const limiter = new FixedWindowLimiter(WEBHOOK_RATE_LIMIT, 60_000, () => now().getTime());
   const repos = new RepoIndex(deps.tracker, () => now().getTime());
   // AI-181: the Verifying switch is `VERIFYING_SWITCH` (off); files only read once it's on.
-  const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, { files: deps.codeHost });
+  const prTicketOptions = { files: deps.codeHost, leases: deps.fileLeases ?? null };
+  const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, prTicketOptions);
   // AI-537: tickets whose merge or close delivery was missed catch up, hourly per project.
   const sweep = new PullRequestSweep(deps.tracker, deps.codeHost, prTickets, now);
   const gate = new PullRequestGate(
@@ -406,6 +410,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         repo: record.repo,
         number: pr.number,
         headRef: pr.headRef,
+        headSha: pr.headSha,
         mergeSha: pr.mergeSha,
         budgetMs: Math.max(0, MERGE_DELIVERY_BUDGET_MS - (Date.now() - receivedMs)),
       });
@@ -643,21 +648,9 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         const isSource = record.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase();
         if (result === "recorded" || isSource) await afterMerge(record, receivedMs);
         if (result === "recorded") await afterUpdateClosed(record, receivedMs);
-        // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
+        // AI-537: any delivery from the project may start its hourly sweeps, each waited on ≤ 3 s.
         if (result === "recorded" && !(deps.gitHubQuotaLow?.() ?? false)) {
-          await bounded(
-            "pull request sweep",
-            step("pr sweep", () => sweep.maybeSweep(project)),
-            project.id,
-          );
-          const unowned = deps.unownedPrs;
-          if (unowned) {
-            await bounded(
-              "unowned PR sweep",
-              step("unowned sweep", () => unowned.maybeSweep(project)),
-              project.id,
-            );
-          }
+          await hourlySweeps(project, step, sweep, deps.onFixSweep, deps.unownedPrs);
         }
         if (!synced) {
           return c.json({ error: "update-from-main queueing failed; redeliver to retry" }, 500);
@@ -738,12 +731,15 @@ export const publicRoutes: RouteModule = (app, s) => {
               projectId,
             )
           : null,
+        // AI-741: once per project, a first fill drafts the sections with no text.
+        s.firstFill ? bounded("first fill", s.firstFill.auto(projectId), projectId) : null,
       ]);
       return synced;
     },
     onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
     onCheckCompleted: (project, check, checksRunning) =>
       s.fixer.checkCompleted(project, check, checksRunning),
+    onFixSweep: (project) => s.fixer.maybeSweep(project),
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>
       new SettingsRollout(
@@ -759,17 +755,7 @@ export const publicRoutes: RouteModule = (app, s) => {
         headRef,
       ),
     onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
-    onDefaultBranchMerge: (pr) => {
-      const rollout = new SettingsRollout(
-        new ConnectedCodeHost(connection),
-        s.tracker,
-        Math.min(MERGE_FOLLOW_UP_DEADLINE_MS, pr.budgetMs),
-        s.baselineConfigs,
-      );
-      return pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()
-        ? rollout.afterSourceMerge(pr)
-        : rollout.afterUpdateMerge(pr);
-    },
+    onDefaultBranchMerge: defaultBranchMergeFollowUps(s, connection),
     onUpdatePrClosed: ({ repo, budgetMs }) => {
       const host = new ConnectedCodeHost(connection);
       const rollout = new SettingsRollout(host, s.tracker, budgetMs, s.baselineConfigs);
@@ -782,6 +768,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     prOutcomes: s.prOutcomes,
     deployFixes: s.deployFixes,
     unownedPrs: s.unownedPrs,
+    fileLeases: s.fileLeases,
     prCards: new PrSummaryCards({
       tracker: s.tracker,
       runs: s.deps.runs,
@@ -793,9 +780,3 @@ export const publicRoutes: RouteModule = (app, s) => {
     now: s.now,
   });
 };
-
-/** ADR-0223: the automatic merge queue offer, when `merge_pr`'s service exists. */
-function autoOffer(merges: Services["merges"]): Pick<WebhookDeps, "autoOfferSessionPr"> {
-  if (!merges) return {};
-  return { autoOfferSessionPr: (project, repo, n) => merges.autoOffer(project, repo, n) };
-}

@@ -339,6 +339,109 @@ describe("weekly system reviews (AI-588)", () => {
       expect(stored!.summary).toBe("Not applicable: no architecture docs: add docs/architecture/");
     });
 
+    it("GivenFindingsNamingSections_WhenItLands_ThenOneProposalPerOwnPageSectionWorstFirst", async () => {
+      const propose = vi.fn(() => Promise.resolve(true));
+      weekly = make({ sections: { propose } });
+      service = new RunService(
+        tracker,
+        runs,
+        new WorkflowExecutor(new InMemoryCodeHost([REPO])),
+        () => now,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        undefined,
+        weekly,
+      );
+      await weekly.pass();
+      await land((await activeRun()).id, {
+        ...output,
+        findings: [
+          {
+            title: "a",
+            severity: "low",
+            evidence: "e",
+            section: "architecture.data",
+            proposedEdit: "Low text",
+          },
+          {
+            title: "b",
+            severity: "high",
+            evidence: "e",
+            section: "architecture.data",
+            proposedEdit: "High text",
+          },
+          {
+            title: "c",
+            severity: "high",
+            evidence: "e",
+            section: "product.users",
+            proposedEdit: "Wrong page",
+          },
+          { title: "d", severity: "medium", evidence: "e", section: "architecture.services" },
+        ],
+      });
+      expect(propose.mock.calls).toEqual([[project.id, "architecture.data", "High text"]]);
+    });
+
+    it("GivenAProposalThatThrows_WhenItLands_ThenTheRunStillSucceeds", async () => {
+      weekly = make({ sections: { propose: () => Promise.reject(new Error("host down")) } });
+      service = new RunService(
+        tracker,
+        runs,
+        new WorkflowExecutor(new InMemoryCodeHost([REPO])),
+        () => now,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        undefined,
+        weekly,
+      );
+      await weekly.pass();
+      const run = await land((await activeRun()).id, {
+        ...output,
+        findings: [
+          {
+            title: "a",
+            severity: "low",
+            evidence: "e",
+            section: "architecture.data",
+            proposedEdit: "T",
+          },
+        ],
+      });
+      expect(run.status).toBe("succeeded");
+    });
+
+    it("GivenAProposedEditOverTheCap_WhenItLands_ThenTheResultIsRejected", async () => {
+      await weekly.pass();
+      const run = await land((await activeRun()).id, {
+        ...output,
+        findings: [
+          {
+            title: "a",
+            severity: "low",
+            evidence: "e",
+            section: "architecture.data",
+            proposedEdit: "x".repeat(20_001),
+          },
+        ],
+      });
+      expect(run.status).toBe("failed");
+    });
+
     it("GivenAResultOffTheContract_WhenItLands_ThenTheRunFailsAndNothingIsStored", async () => {
       await weekly.pass();
       const run = await land((await activeRun()).id, {
