@@ -143,6 +143,7 @@ import { chatSortTurn } from "./new-work";
 import { EpicDraftService } from "./epic-draft-service";
 import { PlanChangeDraftService } from "./plan-change-draft-service";
 import { RefineChatService } from "./refine-chat-service";
+import { baselineDeviationsAudience } from "./github/baseline-deviations";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
 import { measureReads, meterReads } from "./read-meter";
@@ -187,6 +188,11 @@ export interface Services extends Required<ToolServices> {
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
+  /**
+   * The same verifier for `GET /github/baseline-deviations` (AI-627), with that route's own
+   * audience, so its token can't get a repo token at `/github/token` nor the reverse.
+   */
+  verifyBaselineDeviationsToken: ActionsTokenVerifier | null;
   /** Unchanged board and ticket-list polls served per project version (AI-222); null without versions. */
   readCache: ProjectReadCache | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
@@ -1327,6 +1333,11 @@ export function createServices(raw: AppDeps): Services {
     verifyActionsToken:
       github && connection
         ? (github.verifyActionsToken ?? actionsTokenVerifier(github.publicUrl))
+        : null,
+    verifyBaselineDeviationsToken:
+      github && connection
+        ? (github.verifyBaselineDeviationsToken ??
+          actionsTokenVerifier(baselineDeviationsAudience(github.publicUrl)))
         : null,
     tracker: deps.tracker,
     service,
