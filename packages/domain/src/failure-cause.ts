@@ -78,7 +78,16 @@ const TIMEOUT = /passed its deadline|exceeded the maximum execution time/i;
  * report or check output, where ordinary words ("quota", "timed out") would misread a ticket's
  * own failure.
  */
-const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[] = [
+/** AI-1003: a publish refusal of a protected path (`path: protected (glob)`). */
+export const PROTECTED_PATH = /: protected \(/i;
+
+const RULES: readonly {
+  cause: FailureCause;
+  pattern: RegExp;
+  trusted?: true;
+  /** The ticket's to fix: never the platform's, even when the executor wrote the report. */
+  ticket?: true;
+}[] = [
   // The control plane's own rejections first: their parentheses hold agent-chosen names (a
   // needed package, a result's issues) that any rule below could match ("permission denied").
   {
@@ -107,10 +116,18 @@ const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[]
     pattern: /git push failed[^\n]*(![ ]*[['"[]rejected[\]'"]|non-fast-forward|fetch first)/i,
     trusted: true,
   },
+  // AI-1003: a protected path (the kept paths in CODEOWNERS, `.github/`, `infra/`, ...) is the
+  // ticket's to fix, not the platform's: no agent build may change it, so a fix ticket can't help.
+  {
+    cause: "result_rejected",
+    pattern: PROTECTED_PATH,
+    trusted: true,
+    ticket: true,
+  },
   {
     cause: "executor_limit",
     pattern:
-      /the cap is \d+|change is \d+ bytes|publish job (failure|cancelled)|change was not pushed|: protected \(|conflict markers left|publish refused|refused the change|more than \d+ (changed |deleted )?(files|paths)/i,
+      /the cap is \d+|change is \d+ bytes|publish job (failure|cancelled)|change was not pushed|conflict markers left|publish refused|refused the change|more than \d+ (changed |deleted )?(files|paths)/i,
   },
   // The provider's own phrases, wherever they show.
   {
@@ -160,7 +177,7 @@ function matchRules(lines: readonly string[], trusted: boolean) {
   for (const rule of RULES) {
     if (rule.trusted && !trusted) continue;
     const hit = lines.find((l) => rule.pattern.test(l));
-    if (hit) return { cause: rule.cause, hit };
+    if (hit) return { cause: rule.cause, hit, ticket: rule.ticket === true };
   }
   return null;
 }
@@ -194,7 +211,10 @@ export function classifyFailure(input: FailureInput): RunFailure {
     return result("timeout", trusted.find((l) => TIMEOUT.test(l)) ?? "passed its deadline");
   }
   const own = matchRules(trusted, true);
-  if (own) return result(own.cause, own.hit, before || PLATFORM_CAUSES.has(own.cause));
+  if (own) {
+    const platform = !own.ticket && (before || PLATFORM_CAUSES.has(own.cause));
+    return result(own.cause, own.hit, platform);
+  }
   for (const blocker of input.blockers ?? []) {
     const cause = BLOCKER_CAUSE[blocker.kind];
     if (cause) return { ...result(cause, blockerLine(blocker), before), blocker };

@@ -107,7 +107,11 @@ export function checkChange(entries, globs) {
     if (e.dstMode === "120000" || e.srcMode === "120000") reasons.push(`${e.path}: a symlink`);
     if (e.dstMode === "160000" || e.srcMode === "160000") reasons.push(`${e.path}: a submodule`);
     const hit = patterns.find(([, re]) => re.test(e.path));
-    if (hit) reasons.push(`${e.path}: protected (${hit[0]})`);
+    if (hit) {
+      reasons.push(
+        `${e.path}: protected (${hit[0]}); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand`,
+      );
+    }
   }
   return reasons;
 }
