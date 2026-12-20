@@ -951,15 +951,6 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
     },
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 13
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
     "complexity": {
       "count": 2
     },
@@ -1328,7 +1319,7 @@
   },
   "packages/domain/src/autopilot-tasks.ts": {
     "complexity": {
-      "count": 3
+      "count": 2
     },
     "max-params": {
       "count": 1

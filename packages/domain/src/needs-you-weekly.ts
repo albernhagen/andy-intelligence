@@ -151,6 +151,7 @@ const TICKET_ACTIONS: ReadonlySet<AutopilotAction["kind"]> = new Set([
   "restart_task",
   "end_no_change",
   "send_back_no_change",
+  "send_back_timeout",
   "move_to_done",
 ]);
 

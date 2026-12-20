@@ -5,6 +5,7 @@ import { Markers, MOVE_TRANSITION } from "@/components/board/BoardCard";
 import { WorkViewMenu } from "@/components/board/WorkViewChips";
 import { BoardSkeleton, KeyHints } from "@/pages/BoardPage";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
+import { emulateWidth } from "@/test/phone";
 
 /** AI-374: Board and cards on the new design (direction A, ADR-0151). Behaviour: board.test.tsx. */
 
@@ -169,5 +170,47 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     const card = document.querySelector<HTMLElement>('[data-ticket="AI-1"]')!;
     expect(card.querySelector('[title="Bug"] svg')).not.toBeNull();
     expect(within(card).getAllByText("Bug").length).toBeGreaterThan(0);
+  });
+});
+
+/** AI-975: the view tabs sit straight after the title on every Board view; filters on a row below. */
+describe("board header", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const header = () => screen.getByRole("heading", { level: 2, name: "Board" }).closest("header")!;
+  const toolbar = () => header().querySelector<HTMLElement>('[data-slot="page-toolbar"]');
+
+  it("GivenTheDesktopBoard_WhenItShows_ThenTabsFollowTheTitleAndFiltersSitOnTheRowBelow", async () => {
+    await boardWith(["One"]);
+
+    const heading = screen.getByRole("heading", { level: 2, name: "Board" });
+    expect(heading.nextElementSibling).toBe(
+      screen.getByRole("navigation", { name: "Board views" }),
+    );
+    const row = within(toolbar()!);
+    expect(row.getByRole("searchbox", { name: "Filter tickets" })).toBeTruthy();
+    expect(row.getByRole("switch", { name: "Group by epic" })).toBeTruthy();
+    expect(row.getByRole("button", { name: "Shape an idea" })).toBeTruthy();
+    expect(within(heading.parentElement!).queryByRole("searchbox")).toBeNull();
+  });
+
+  it("GivenThePhoneBoard_WhenOptionsIsTapped_ThenTheFiltersOpenOnTheRowBelowTheTabs", async () => {
+    emulateWidth(true);
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    await harness.service.create("ai", { title: "One" }, "andy");
+    await harness.router.navigate({ to: "/p/ai" });
+    await screen.findByRole("button", { name: "Options" }, PAGE_LOAD);
+
+    // Tabs, View and Options share the title row; with Options closed there is no filter row.
+    const titleRow = screen.getByRole("heading", { level: 2, name: "Board" }).parentElement!;
+    expect(within(titleRow).getByRole("navigation", { name: "Board views" })).toBeTruthy();
+    const options = within(titleRow).getByRole("button", { name: "Options" });
+    expect(toolbar()).toBeNull();
+    expect(screen.queryByRole("searchbox", { name: "Filter tickets" })).toBeNull();
+
+    await harness.user.click(options);
+    expect(within(toolbar()!).getByRole("searchbox", { name: "Filter tickets" })).toBeTruthy();
+    expect(within(toolbar()!).getByRole("button", { name: "Shape an idea" })).toBeTruthy();
   });
 });
