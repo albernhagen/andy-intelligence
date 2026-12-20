@@ -442,13 +442,14 @@ export function useNeedsYou() {
  * A mutation that refetches everything on success, so the board, detail and inbox agree.
  * `applied` patches the cache first, so a screen can change before the refetch lands. The refetch
  * is not awaited (AI-898): the button frees when the server answers. `refetch: false` leaves it to
- * the caller, who batches several writes into one refetch.
+ * the caller, who batches several writes into one refetch. `awaitRefetch` keeps the wait for
+ * callers that drop an optimistic overlay when the write resolves (board drag).
  */
-function useWrite<V, R>(
+export function useWrite<V, R>(
   fn: (vars: V) => Promise<R>,
   applied?: (queryClient: QueryClient, vars: V) => void,
   mutationKey?: readonly unknown[],
-  { refetch = true }: { refetch?: boolean } = {},
+  { refetch = true, awaitRefetch = false }: { refetch?: boolean; awaitRefetch?: boolean } = {},
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -456,7 +457,10 @@ function useWrite<V, R>(
     mutationFn: fn,
     onSuccess: (_data, vars) => {
       applied?.(queryClient, vars);
-      if (refetch) void queryClient.invalidateQueries();
+      if (!refetch) return;
+      const refetched = queryClient.invalidateQueries();
+      // Board drags drop their optimistic card when the write resolves, so they wait (AI-898).
+      return awaitRefetch ? refetched : void refetched;
     },
   });
 }
@@ -806,26 +810,34 @@ export function useArchiveTicket(path: TicketPath) {
 /** Board drag-and-drop: one mutation for every card, so the ticket id comes with each call. */
 export function useBoardMove(projectId: string) {
   const api = useApi();
-  return useWrite(async ({ ticketId, ...body }: { ticketId: string; to: Stage; force: boolean }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
-        params: { path: { projectId, ticketId } },
-        body: { ...body, reason: null },
-      }),
-    ),
+  return useWrite(
+    async ({ ticketId, ...body }: { ticketId: string; to: Stage; force: boolean }) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
+          params: { path: { projectId, ticketId } },
+          body: { ...body, reason: null },
+        }),
+      ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
   );
 }
 
 /** Sets a ticket's place in its lane (ADR-0058: order is priority); `rank` from `planDrop`. */
 export function useRankTicket(projectId: string) {
   const api = useApi();
-  return useWrite(async ({ ticketId, rank }: { ticketId: string; rank: string }) =>
-    unwrap(
-      await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", {
-        params: { path: { projectId, ticketId } },
-        body: { rank },
-      }),
-    ),
+  return useWrite(
+    async ({ ticketId, rank }: { ticketId: string; rank: string }) =>
+      unwrap(
+        await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", {
+          params: { path: { projectId, ticketId } },
+          body: { rank },
+        }),
+      ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
   );
 }
 
@@ -848,6 +860,9 @@ export function useSetUpNext(projectId: string) {
           body: { upNext, rank: rank ?? null },
         }),
       ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
   );
 }
 
