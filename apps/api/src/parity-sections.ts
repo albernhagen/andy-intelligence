@@ -9,9 +9,9 @@ const P = "/api/projects/:projectId";
 
 export const SECTION_PARITY: readonly ParityEntry[] = [
   {
-    action: "Product and architecture sections: read a page (AI-738)",
-    routes: [`GET ${P}/sections/:page`],
-    tools: ["read_sections"],
+    action: "Product and architecture sections: read a page (AI-738), first fill (AI-741)",
+    routes: [`GET ${P}/sections/:page`, `POST ${P}/first-fill`],
+    tools: ["read_sections", "start_first_fill"],
   },
   {
     action:

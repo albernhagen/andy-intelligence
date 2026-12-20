@@ -269,6 +269,11 @@ export const QuestionFilter = z.object({
   projectId: Id.optional(),
   ticketId: Id.optional(),
   status: QuestionStatus.optional(),
+  /**
+   * Only questions asked at or after this time (AI-949): the daily question cap counts a day's
+   * questions without reading every question the project ever had.
+   */
+  createdSince: Timestamp.optional(),
 });
 export type QuestionFilter = z.infer<typeof QuestionFilter>;
 
@@ -329,6 +334,8 @@ export const ProjectSettings = ProjectPatch.pick({
   autoMerge: true,
   mergeMode: true,
   runsAtOnce: true,
+  parallelBuilds: true,
+  epicRunsAtOnce: true,
   paused: true,
   milestonesInOrder: true,
   autoBuildMaxSize: true,
@@ -610,8 +617,8 @@ export interface RunStore {
   /** A new run in `queued`, with a generated id and `createdAt`. */
   create(input: NewRun): Promise<Run>;
   get(runId: string): Promise<Run | null>;
-  /** Newest first. */
-  listForTicket(projectId: string, ticketId: string): Promise<Run[]>;
+  /** Newest first; with `step`, only that step's runs (AI-949: refine dispatch reads refines only). */
+  listForTicket(projectId: string, ticketId: string, step?: RunStep): Promise<Run[]>;
   /** Runs in `queued` or `running` for the project. */
   listActive(projectId: string): Promise<Run[]>;
   /**

@@ -1,5 +1,7 @@
 import {
+  FILE_LEASES_MAX,
   InMemoryCodeHost,
+  InMemoryFileLeaseStore,
   InMemoryQuotaStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
@@ -14,6 +16,7 @@ import { BuildDispatcher } from "./build-dispatch";
 import { MAX_BUILD_RUNS_PER_TICKET, branchFor } from "./builds";
 import { MAX_ACTIVE_RUNS_QUOTA_UNKNOWN, MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
 import { wakeAfterRunEnd } from "./dispatch-order";
+import { FileLeases } from "./file-leases";
 import { ProjectService } from "./projects";
 import { RunService, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -384,6 +387,56 @@ describe("BuildDispatcher", () => {
       expect(await builds(b.id)).toEqual([]);
       expect(await builds(c.id)).toHaveLength(1);
       expect((await builds(a.id))[0]!.touches).toEqual(["packages/domain/**"]);
+    });
+
+    it("GivenAFileLeaseOnAppsWebBoard_WhenNext_ThenATicketTouchingAppsWebWaitsAndTheNextDisjointOneStarts", async () => {
+      // AI-847 (ADR-0307): a lease outlives its build until the ticket's PR merges or closes.
+      const { dispatcher, runs } = wire();
+      const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
+      runs.setFileLeases(leases);
+      await leases.acquire(projectId, {
+        ticketId: "other",
+        ticketKey: "AI-9",
+        paths: ["apps/web/board"],
+      });
+      const web = await inReady("Web", { touches: ["apps/web"] });
+      const api = await inReady("Api", { touches: ["apps/api"] });
+      await dispatcher.next(projectId);
+      expect(await builds(web.id)).toEqual([]);
+      expect(await builds(api.id)).toHaveLength(1);
+      expect((await leases.held(projectId)).map((l) => l.ticketKey)).toEqual(["AI-9", api.key]);
+
+      await leases.release(projectId, "other");
+      await dispatcher.next(projectId);
+      expect(await builds(web.id)).toHaveLength(1);
+    });
+
+    it("GivenTheProjectAtTheFileLeaseCap_WhenNext_ThenNoBuildRunIsCreatedAndTheTicketWaits", async () => {
+      const { dispatcher, runs } = wire();
+      const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
+      runs.setFileLeases(leases);
+      for (let i = 0; i < FILE_LEASES_MAX; i++) {
+        await leases.acquire(projectId, {
+          ticketId: `other-${i}`,
+          ticketKey: `AI-${1000 + i}`,
+          paths: [`libs/lib-${i}`],
+        });
+      }
+      const web = await inReady("Web", { touches: ["apps/web"] });
+      expect(await dispatcher.next(projectId)).toBeNull();
+      // A refused lease would fail a build run that counts toward the ticket's build cap.
+      expect(await builds(web.id)).toEqual([]);
+      expect(await decision()).toBe("touches_overlap");
+    });
+
+    it("GivenOnlyTicketsOverlappingAFileLeaseWait_WhenNext_ThenTheDecisionIsTouchesOverlap", async () => {
+      const { dispatcher, runs } = wire();
+      const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
+      runs.setFileLeases(leases);
+      await leases.acquire(projectId, { ticketId: "other", ticketKey: "AI-9", paths: [] });
+      await inReady("Web", { touches: ["apps/web"] });
+      expect(await dispatcher.next(projectId)).toBeNull();
+      expect(await decision()).toBe("touches_overlap");
     });
 
     it("GivenOnlyOverlappingTicketsWait_WhenNext_ThenTheDecisionIsTouchesOverlap", async () => {

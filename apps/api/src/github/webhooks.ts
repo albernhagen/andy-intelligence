@@ -28,6 +28,7 @@ import {
   type PrOutcomes,
   type DeployFixes,
   type UnownedPullRequests,
+  type FileLeases,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -42,9 +43,9 @@ import {
 import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
 import { asCaller, noteCaller } from "../read-meter";
-import type { RouteModule, Services } from "../services";
+import type { RouteModule } from "../services";
 import { gitHubQuotaLow } from "./call-meter";
-import { bounded, bumpCheck } from "./webhook-bounded";
+import { autoOffer, bounded, bumpCheck } from "./webhook-bounded";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { BaselineSettingsService } from "./baseline-settings";
@@ -180,6 +181,8 @@ export interface WebhookDeps {
    * naming no ticket cancels its owner ticket. Never throws. Off when unset.
    */
   unownedPrs?: Pick<UnownedPullRequests, "maybeSweep" | "closed"> | null;
+  /** AI-847 (ADR-0307): file leases a merged or closed PR releases. Off when unset. */
+  fileLeases?: Pick<FileLeases, "release"> | null;
   now?: () => Date;
 }
 
@@ -215,7 +218,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   const limiter = new FixedWindowLimiter(WEBHOOK_RATE_LIMIT, 60_000, () => now().getTime());
   const repos = new RepoIndex(deps.tracker, () => now().getTime());
   // AI-181: the Verifying switch is `VERIFYING_SWITCH` (off); files only read once it's on.
-  const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, { files: deps.codeHost });
+  const prTicketOptions = { files: deps.codeHost, leases: deps.fileLeases ?? null };
+  const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, prTicketOptions);
   // AI-537: tickets whose merge or close delivery was missed catch up, hourly per project.
   const sweep = new PullRequestSweep(deps.tracker, deps.codeHost, prTickets, now);
   const gate = new PullRequestGate(
@@ -738,6 +742,8 @@ export const publicRoutes: RouteModule = (app, s) => {
               projectId,
             )
           : null,
+        // AI-741: once per project, a first fill drafts the sections with no text.
+        s.firstFill ? bounded("first fill", s.firstFill.auto(projectId), projectId) : null,
       ]);
       return synced;
     },
@@ -782,6 +788,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     prOutcomes: s.prOutcomes,
     deployFixes: s.deployFixes,
     unownedPrs: s.unownedPrs,
+    fileLeases: s.fileLeases,
     prCards: new PrSummaryCards({
       tracker: s.tracker,
       runs: s.deps.runs,
@@ -793,9 +800,3 @@ export const publicRoutes: RouteModule = (app, s) => {
     now: s.now,
   });
 };
-
-/** ADR-0223: the automatic merge queue offer, when `merge_pr`'s service exists. */
-function autoOffer(merges: Services["merges"]): Pick<WebhookDeps, "autoOfferSessionPr"> {
-  if (!merges) return {};
-  return { autoOfferSessionPr: (project, repo, n) => merges.autoOffer(project, repo, n) };
-}

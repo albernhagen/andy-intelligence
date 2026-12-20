@@ -2,6 +2,7 @@ import type { CriticalBlockersReader } from "../critical-blockers";
 import { WorkTrackerError, type EventActor, type Ticket, type WorkTracker } from "@andy/contracts";
 import {
   type MilestoneReader,
+  type NeedsYouBatch,
   type MilestoneService,
   DomainError,
   type DigestReader,
@@ -11,6 +12,7 @@ import {
   type QuotaClearer,
   type ArchitectureSeedService,
   type SectionEditService,
+  type FirstFillService,
   type SectionService,
   type BriefService,
   type IdeateService,
@@ -119,6 +121,8 @@ export interface ToolDeps {
   sectionEdits?: SectionEditService;
   /** Ask for changes (AI-742); the app always passes it, unit tests may not. */
   sectionChat?: SectionChatService;
+  /** The first fill (AI-741); null without GitHub, absent in unit tests. */
+  firstFill?: FirstFillService | null;
   /** A brief draft's questions and redraft (AI-502); the app always passes it, unit tests may not. */
   briefQuestions?: BriefQuestions;
   /** Ideation (AI-114); the app always passes it, unit tests may not. */
@@ -158,6 +162,8 @@ export interface ToolDeps {
   configProposals?: ConfigProposals | null;
   /** Autopilot (AI-717): its log and Undo; absent or null: no autopilot tools. */
   autopilot?: Autopilot | null;
+  /** Do all on routine Needs-you groups (AI-925): `act_on_group`; absent or null: no such tool. */
+  doAll?: NeedsYouBatch | null;
   /** The settings change log and revert (M4.12); absent or null: no change-log tools. */
   configRevert?: ConfigRevert | null;
   /** Model routing settings (AI-239); absent or null: no routing tools. */

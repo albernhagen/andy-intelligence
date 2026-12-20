@@ -96,4 +96,35 @@ describe("RunService.startSync and merge_hold (AI-891)", () => {
       cause: "fix_cap",
     });
   });
+
+  it("GivenAnUpdateFromMainThePlatformRefused_WhenReported_ThenItWaitsOnAPlatformFix (AI-952)", async () => {
+    const failed = vi.fn(async () => "AI-900");
+    service.setPlatformFixer({ failed, closed: async () => {}, requested: async () => "AI-900" });
+    const t = await flaggedTicket("fix_cap", "Fix tasks are used up for PR #7.");
+    const run = await service.startSync(projectId, t.id, TARGET);
+    await service.context(run.id, run.executor!);
+    const why = "The change's added and edited files are 23178325 bytes; the cap is 5242880.";
+    await service.report(run.id, run.executor!, {
+      status: "failed",
+      summary: why,
+      executorError: why,
+      tokensIn: 1,
+      tokensOut: 1,
+      costUsd: 0,
+    });
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ id: run.id, step: "sync" }));
+  });
+
+  it("GivenACallerWhoCantStartTasks_WhenItAsksForAPlatformFix_ThenItIsRefusedAndNothingIsFiled (AI-952)", async () => {
+    const requested = vi.fn(async () => "AI-900");
+    service.setPlatformFixer({ failed: async () => null, closed: async () => {}, requested });
+    const t = await flaggedTicket("fix_cap", "Fix tasks are used up for PR #7.");
+    await expect(service.requestPlatformFix(projectId, t.id, "agent")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(requested).not.toHaveBeenCalled();
+    await expect(service.requestPlatformFix(projectId, t.id, "andy")).resolves.toEqual({
+      fix: "AI-900",
+    });
+  });
 });

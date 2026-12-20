@@ -26,6 +26,7 @@ import {
   AutopilotInterviews,
   AutopilotTasks,
   AutopilotRoutine,
+  NeedsYouBatch,
   isRoutineKind,
   ConfigRevert,
   DigestReader,
@@ -39,6 +40,7 @@ import {
   ArchitectureSeedService,
   SectionEditService,
   SectionService,
+  FirstFillService,
   BriefService,
   IdeateService,
   ProjectPlanService,
@@ -104,6 +106,7 @@ import {
   PrOutcomes,
   TicketCosts,
   AdrNumbers,
+  FileLeases,
   BaselineConfigService,
   autopilotDigest,
   needsYouWeekOnMonday,
@@ -114,6 +117,7 @@ import {
   InMemoryBaselineConfigStore,
   InMemoryAutopilotLog,
   InMemoryMergeQueueStore,
+  InMemoryFileLeaseStore,
   type BaselineConfigStore,
   type AutopilotLog,
   InMemoryTicketCostStore,
@@ -184,6 +188,8 @@ export interface Services extends Required<ToolServices> {
   unownedPrs: UnownedPullRequests | null;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
+  /** File leases (AI-847, ADR-0307): released when a ticket's PR merges or closes. */
+  fileLeases: FileLeases;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
   baselineConfigs: BaselineConfigStore;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
@@ -294,6 +300,7 @@ export const METERED_READS = {
   autopilotLog: ["get"],
   projectVersions: ["get"],
   mergeQueues: ["get"],
+  fileLeases: ["get"],
 } satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
 
 /**
@@ -449,10 +456,18 @@ export function createServices(raw: AppDeps): Services {
   const draftsLater: Pick<BriefService, "recordDraftFromRun"> = {
     recordDraftFromRun: (run, output) => brief.recordDraftFromRun(run, output),
   };
+  // AI-741: first-fill results are stored by the first-fill service, built below.
+  const fillsLater: Pick<FirstFillService, "applyRun"> = {
+    applyRun: (run, output) => {
+      if (!firstFill) throw new Error("first fills need GitHub");
+      return firstFill.applyRun(run, output);
+    },
+  };
   const projectTasks: ProjectTaskResults = new ProjectTaskResults(
     plansLater,
     ideasLater,
     draftsLater,
+    fillsLater,
   );
   // AI-383: plan-epic tasks are checked, prompted and stored by the breakdown service, built
   // below with the ticket and milestone services; null without a breakdown or milestone store.
@@ -761,6 +776,9 @@ export function createServices(raw: AppDeps): Services {
   runs.setPlatformFixer(platformFixes);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
+  // AI-847 (ADR-0307): builds take file leases on their touches; merged or closed PRs release them.
+  const fileLeases = new FileLeases(deps.fileLeases ?? new InMemoryFileLeaseStore(), now);
+  runs.setFileLeases(fileLeases);
   // AI-917: starts wait (Andy's queue) while GitHub's API limit for the App is used up.
   runs.setGitHubLimit(() => gitHubLimit.limitedUntil());
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
@@ -899,9 +917,21 @@ export function createServices(raw: AppDeps): Services {
     connection ? new ConnectedCodeHost(connection) : null,
     now,
     sectionEdits,
+    { view: (project) => firstFill?.view(project) ?? Promise.resolve(null) },
   );
   // AI-742: Ask for changes, the one chat box; proposals become section edits (source chat).
   const sectionChat = new SectionChatService(deps.tracker, sections, sectionEdits, chat, now);
+  // AI-741 (ADR-0297): the first fill drafts every empty section; needs GitHub.
+  const firstFill: FirstFillService | null = connection
+    ? new FirstFillService({
+        tracker: deps.tracker,
+        sections,
+        edits: sectionEdits,
+        runs: deps.runs,
+        start: runs,
+        now,
+      })
+    : null;
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
   // AI-494: and opens the architecture PR, without waiting for it.
   const plans = new ProjectPlanService(
@@ -1312,6 +1342,7 @@ export function createServices(raw: AppDeps): Services {
     deployFixes,
     unownedPrs,
     mergeQueue,
+    fileLeases,
     dispatchNext,
     verifyActionsToken:
       github && connection
@@ -1334,6 +1365,7 @@ export function createServices(raw: AppDeps): Services {
     sections,
     sectionEdits,
     sectionChat,
+    firstFill,
     ideate,
     plans,
     planChat,
@@ -1362,6 +1394,16 @@ export function createServices(raw: AppDeps): Services {
     taskEvals,
     configProposals,
     autopilot,
+    // AI-925 (ADR-0317): Do all on routine Needs-you groups, through Autopilot's own rules.
+    doAll: autopilot
+      ? new NeedsYouBatch(
+          deps.tracker,
+          autopilotLog,
+          configProposals,
+          { routine: autopilotRoutine, tasks: autopilotTasks, autopilot },
+          now,
+        )
+      : null,
     autopilotTasks,
     autopilotDrafts,
     autopilotInterviews,

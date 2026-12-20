@@ -146,6 +146,18 @@
       ],
       "appliesIf": [{ "path": "AGENTS.md" }],
       "doneIf": [{ "path": "AGENTS.md", "contains": "One in, one out" }]
+    },
+    {
+      "id": "eslint-function-limits",
+      "title": "Turn on the function limits in lint",
+      "source": "AI-822",
+      "body": "Lint now limits function size (AI-822): the shared ESLint preset (eslint.preset.js, which the baseline update copies) can fail a non-test function with cyclomatic complexity over 15, more than 100 code lines (blank lines and comments not counted) or more than 5 parameters. It is off until a repo opts in, so the baseline update never fails on old code. Opt in once that update has merged: add `functionLimits: true` to the `strictPreset({ ... })` options in eslint.config.js, then record today's findings as suppressions with `node scripts/eslint-split.mjs --suppress-rule complexity --suppress-rule max-lines-per-function --suppress-rule max-params` (a repo without scripts/eslint-split.mjs: `pnpm exec eslint . --suppress-rule complexity --suppress-rule max-lines-per-function --suppress-rule max-params`) and commit the updated eslint-suppressions.json. Don't refactor the old functions here; a new or grown function over a limit then fails lint. Tests get no limits.",
+      "acceptanceCriteria": [
+        "eslint.config.js shall pass `functionLimits: true` to strictPreset",
+        "eslint-suppressions.json shall hold the repo's existing complexity, max-lines-per-function and max-params findings, and pnpm lint shall pass"
+      ],
+      "appliesIf": [{ "path": "eslint.config.js", "contains": "strictPreset(" }],
+      "doneIf": [{ "path": "eslint.config.js", "contains": "functionLimits" }]
     }
   ]
 }

@@ -26,7 +26,7 @@ import type {
   WeeklyReviewSwitches,
   WeeklyReviewType,
 } from "@andy/contracts";
-import { DEFAULT_SIZE_TIERS, RoutingConfig } from "@andy/contracts";
+import { DEFAULT_SIZE_TIERS, RoutingConfig, type DoAllCluster } from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
@@ -682,6 +682,8 @@ export function useUpdateProject(projectId: string) {
       autoMerge?: AutoMerge;
       mergeMode?: MergeMode;
       runsAtOnce?: number;
+      parallelBuilds?: boolean;
+      epicRunsAtOnce?: number;
       paused?: boolean;
       milestonesInOrder?: boolean;
       autoBuildMaxSize?: Size | null;
@@ -1021,6 +1023,18 @@ export function useStartRun(path: TicketPath) {
   );
 }
 
+/** "Have the platform fix it" (AI-952): files or reuses the platform fix and starts its build. */
+export function useFixPlatform(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/platform-fix", {
+        params: { path },
+      }),
+    ),
+  );
+}
+
 /** GitHub App connection and installed repos (ADR-0043). Errors when GitHub isn't configured. */
 export function useGitHub() {
   const api = useApi();
@@ -1147,6 +1161,47 @@ export function useUndoAutopilotAction(projectId: string) {
     unwrap(
       await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
         params: { path: { projectId, actionId } },
+      }),
+    ),
+  );
+}
+
+/**
+ * Do all's rows on a routine Needs-you group (AI-925), read when its dialog opens: nothing runs.
+ * Not polled: the list Andy confirms stays the list he saw.
+ */
+export function useDoAllPreview(cluster: DoAllCluster | null, projectId: string | null) {
+  const api = useApi();
+  return useQuery({
+    enabled: cluster !== null,
+    queryKey: ["do-all", cluster, projectId],
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async () => {
+      if (!cluster) throw new Error("no group picked");
+      return unwrap(
+        await api.POST("/api/needs-you/do-all/preview", { body: { cluster, projectId } }),
+      );
+    },
+  });
+}
+
+/** Runs Do all on the rows the preview showed; one result per row. */
+export function useDoAllRun() {
+  const api = useApi();
+  return useWrite(
+    async (vars: { cluster: DoAllCluster; projectId: string | null; ids: string[] }) =>
+      unwrap(await api.POST("/api/needs-you/do-all/run", { body: vars })),
+  );
+}
+
+/** Undo of one Do all row: its Autopilot log entry, in the row's own project. */
+export function useUndoDoAll() {
+  const api = useApi();
+  return useWrite(async (vars: { projectId: string; actionId: string }) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
+        params: { path: vars },
       }),
     ),
   );
