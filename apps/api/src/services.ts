@@ -305,6 +305,7 @@ export const ALL_PROJECTS_WRITES = {
     "decide",
     "appendReason",
     "refreshDiff",
+    "setPrOpening",
     "setScope",
     "route",
     "attachTicket",
@@ -1055,6 +1056,8 @@ export function createServices(raw: AppDeps): Services {
         },
       )
     : null;
+  // AI-897 (ADR-0300): Andy's accept opens its PR in the background; no queue: inline.
+  configProposals?.queueAcceptsOn(deps.watchdog?.queue ?? null);
   // AI-717 (ADR-0247): Autopilot decides what each sweep leaves pending, by its recommendation.
   // One log for both, so the daily cap and Undo see every action (`autopilotLog`, above).
   const autopilot =

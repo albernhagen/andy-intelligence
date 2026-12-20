@@ -183,6 +183,19 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     return this.transition(id, "pending", (c) => ({ ...c, diff }));
   }
 
+  async setPrOpening(
+    id: string,
+    prOpening: ConfigChange["prOpening"],
+    expectedAt: string | null,
+  ): Promise<ConfigChange> {
+    return this.transition(
+      id,
+      "pending",
+      (c) => ({ ...c, prOpening }),
+      (c) => (c.prOpening?.at ?? null) === expectedAt,
+    );
+  }
+
   async setScope(
     id: string,
     scope: ConfigChangeScope,

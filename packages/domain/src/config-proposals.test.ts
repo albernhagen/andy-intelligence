@@ -969,6 +969,7 @@ describe("ConfigProposals", () => {
         scopeReason: null,
         scopeLocked: false,
         platformTicket: null,
+        prOpening: null,
       },
       10,
     );
