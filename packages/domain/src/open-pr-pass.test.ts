@@ -1,0 +1,249 @@
+import {
+  InMemoryWorkTracker,
+  type HeadCheck,
+  type NewTicket,
+  type Project,
+  type PullRequest,
+  type QueuedCheck,
+  type RequiredCheck,
+  type Run,
+} from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  OPEN_PR_PASS_MAX_PRS,
+  OpenPrPass,
+  nextOpenPrPassAt,
+  openPrKind,
+  type OpenPrPassDeps,
+} from "./open-pr-pass";
+import { TicketService } from "./tickets";
+
+const REPO = "albernhagen/andy-intelligence";
+
+const story: NewTicket = {
+  type: "feature",
+  title: "Board",
+  body: "Andy can't see tickets.",
+  acceptanceCriteria: ["WHEN Andy opens the board THE SYSTEM SHALL list tickets"],
+  size: "S",
+  sizeReason: "one screen",
+};
+
+const pr = (number: number, headRef: string, extra: Partial<PullRequest> = {}): PullRequest => ({
+  number,
+  state: "open",
+  draft: false,
+  title: "something",
+  bodyFirstLine: "",
+  fromFork: false,
+  intoDefaultBranch: true,
+  headRef,
+  headSha: `sha${number}`,
+  baseRef: "main",
+  url: `https://github.com/${REPO}/pull/${number}`,
+  ...extra,
+});
+
+const run = (id: string) => ({ id }) as Run;
+
+describe("openPrKind", () => {
+  it("GivenBranches_WhenClassified_ThenAgentAndSessionPrsOnly", () => {
+    expect(openPrKind(pr(1, "agent/AI-1/abc"))).toBe("agent");
+    expect(openPrKind(pr(1, "claude/project-thread-x"))).toBe("session");
+    expect(openPrKind(pr(1, "AI-1/fix-it"))).toBe("session");
+    expect(openPrKind(pr(1, "dependabot/npm/x"))).toBeNull();
+    expect(openPrKind(pr(1, "claude/x", { draft: true }))).toBeNull();
+    expect(openPrKind(pr(1, "claude/x", { fromFork: true }))).toBeNull();
+    expect(openPrKind(pr(1, "claude/x", { intoDefaultBranch: false }))).toBeNull();
+    expect(openPrKind(pr(1, "claude/x", { state: "merged" }))).toBeNull();
+  });
+});
+
+describe("nextOpenPrPassAt", () => {
+  it("GivenATime_WhenNextPassAsked_ThenTheNextWholeHour", () => {
+    expect(nextOpenPrPassAt(new Date("2026-12-20T01:59:00Z"))).toBe("2026-12-20T02:00:00.000Z");
+    expect(nextOpenPrPassAt(new Date("2026-12-20T02:00:00Z"))).toBe("2026-12-20T03:00:00.000Z");
+  });
+});
+
+describe("OpenPrPass", () => {
+  let clock: number;
+  let tracker: InMemoryWorkTracker;
+  let service: TicketService;
+  let project: Project;
+  let github: Map<number, PullRequest>;
+  let mainChecks: HeadCheck[];
+  let limited: boolean;
+  let gateResult: string;
+  let offerResult: string;
+  let deps: OpenPrPassDeps;
+  let pass: OpenPrPass;
+  let scheduled: QueuedCheck[];
+
+  const required: RequiredCheck[] = [{ name: "ci" } as RequiredCheck];
+
+  beforeEach(async () => {
+    clock = Date.parse("2026-12-20T01:00:00.000Z");
+    tracker = new InMemoryWorkTracker(() => new Date((clock += 1000)));
+    service = new TicketService(tracker);
+    project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+    project = await tracker.updateProject(project.id, { buildEnabled: true });
+    github = new Map();
+    mainChecks = [{ name: "ci", status: "completed", conclusion: "success" } as HeadCheck];
+    limited = false;
+    gateResult = "queued";
+    offerResult = "queued";
+    scheduled = [];
+    deps = {
+      tracker,
+      host: {
+        getPullRequest: vi.fn(async (_r: string, n: number) => github.get(n) ?? null),
+        branchSha: vi.fn(async () => "mainsha"),
+        listRequiredChecks: vi.fn(async () => required),
+        listHeadChecks: vi.fn(async () => ({ items: mainChecks, complete: true })),
+      },
+      gate: { recheck: vi.fn(async () => ({ result: gateResult })) },
+      offerSessionPr: vi.fn(async () => offerResult),
+      fixer: { sweep: vi.fn(async () => null) },
+      syncer: { next: vi.fn(async () => null) },
+      gitHubLimited: () => limited,
+      queue: {
+        scheduleCheck: vi.fn(async (c: QueuedCheck) => {
+          scheduled.push(c);
+          return "scheduled" as const;
+        }),
+      },
+      now: () => new Date(clock),
+    };
+    pass = new OpenPrPass(deps);
+  });
+
+  /** A ticket in review whose latest link is an open PR on `headRef`. */
+  async function linked(number: number, headRef: (key: string) => string, extra = {}) {
+    let t = await service.create(project.id, story, "andy");
+    t = await service.move(project.id, t.id, "ready_for_review", "andy", {
+      force: true,
+      reason: "setup",
+    });
+    const p = pr(number, headRef(t.key), extra);
+    await tracker.linkPullRequest(project.id, t.id, { ...p, mergeSha: null }, "system");
+    github.set(number, p);
+    return t;
+  }
+
+  it("GivenAGreenAgentPrNoEventWoke_WhenPassed_ThenTheGateOffersItToTheQueue", async () => {
+    const t = await linked(836, (k) => `agent/${k}/abc`);
+    const [result] = await pass.pass();
+    expect(deps.gate.recheck).toHaveBeenCalledWith(
+      REPO,
+      836,
+      expect.objectContaining({ id: project.id }),
+    );
+    expect(result).toMatchObject({
+      skipped: null,
+      prs: [{ pr: 836, ticket: t.key, kind: "agent", actions: ["offered"] }],
+    });
+    expect(deps.fixer.sweep).toHaveBeenCalledOnce();
+  });
+
+  it("GivenACleanSessionPr_WhenPassed_ThenTheAutoOfferTakesIt", async () => {
+    await linked(828, () => "claude/project-thread-abc");
+    const [result] = await pass.pass();
+    expect(deps.offerSessionPr).toHaveBeenCalledWith(expect.anything(), REPO, 828);
+    expect(deps.gate.recheck).not.toHaveBeenCalled();
+    expect(result!.prs[0]).toMatchObject({ kind: "session", actions: ["offered"] });
+    // No agent PR: the fix sweep has nothing to look at.
+    expect(deps.fixer.sweep).not.toHaveBeenCalled();
+  });
+
+  it("GivenARedAgentPr_WhenPassed_ThenTheFixSweepStartsAFix", async () => {
+    gateResult = "assessed";
+    deps.fixer.sweep = vi.fn(async () => run("fix-1"));
+    await linked(900, (k) => `agent/${k}/abc`);
+    const [result] = await pass.pass();
+    expect(result).toMatchObject({ fixStarted: "fix-1", prs: [{ actions: ["judged"] }] });
+  });
+
+  it("GivenAConflictingPr_WhenPassed_ThenOneSyncTickRuns", async () => {
+    deps.syncer.next = vi.fn(async () => run("sync-1"));
+    gateResult = "assessed";
+    await linked(901, (k) => `agent/${k}/abc`, { conflicts: true });
+    await linked(902, () => "claude/thread-y", { conflicts: true });
+    const [result] = await pass.pass();
+    expect(deps.syncer.next).toHaveBeenCalledOnce();
+    expect(result!.syncStarted).toBe("sync-1");
+    expect(result!.prs.every((r) => r.actions.includes("conflict"))).toBe(true);
+  });
+
+  it("GivenNoConflict_WhenPassed_ThenNoSyncTick", async () => {
+    await linked(903, (k) => `agent/${k}/abc`, { conflicts: false });
+    await pass.pass();
+    expect(deps.syncer.next).not.toHaveBeenCalled();
+  });
+
+  it("GivenARedDefaultBranch_WhenPassed_ThenNothingStarts", async () => {
+    mainChecks = [{ name: "ci", status: "completed", conclusion: "failure" } as HeadCheck];
+    await linked(904, (k) => `agent/${k}/abc`, { conflicts: true });
+    const [result] = await pass.pass();
+    expect(result!.skipped).toBe("main_red");
+    expect(deps.gate.recheck).not.toHaveBeenCalled();
+    expect(deps.fixer.sweep).not.toHaveBeenCalled();
+    expect(deps.syncer.next).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheGitHubLimitGuard_WhenPassed_ThenNothingIsReadOrStarted", async () => {
+    limited = true;
+    await linked(905, (k) => `agent/${k}/abc`);
+    const [result] = await pass.pass();
+    expect(result!.skipped).toBe("github_limit");
+    expect(deps.host.getPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("GivenPausedOrBuildsOff_WhenPassed_ThenSkipped", async () => {
+    await linked(906, (k) => `agent/${k}/abc`);
+    await tracker.updateProject(project.id, { buildEnabled: false });
+    expect((await pass.pass())[0]!.skipped).toBe("builds_off");
+    expect(deps.host.getPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("GivenDraftsAndOtherBranches_WhenPassed_ThenSkippedWithNoAction", async () => {
+    await linked(907, () => "claude/draft", { draft: true });
+    await linked(908, () => "dependabot/npm/x");
+    const [result] = await pass.pass();
+    expect(result!.prs).toEqual([]);
+    // No open PR to act on: main's checks aren't read either.
+    expect(deps.host.branchSha).not.toHaveBeenCalled();
+  });
+
+  it("GivenMorePrsThanTheCap_WhenPassed_ThenAtMostTheCapIsRead", async () => {
+    for (let i = 0; i < OPEN_PR_PASS_MAX_PRS + 3; i++) {
+      await linked(1000 + i, (k) => `agent/${k}/abc`);
+    }
+    const [result] = await pass.pass();
+    expect(deps.host.getPullRequest).toHaveBeenCalledTimes(OPEN_PR_PASS_MAX_PRS);
+    expect(result!.prs).toHaveLength(OPEN_PR_PASS_MAX_PRS);
+    // Least recently updated first: the oldest tickets' PRs.
+    expect(result!.prs[0]!.pr).toBe(1000);
+  });
+
+  it("GivenOnePrFails_WhenPassed_ThenItIsRecordedAndTheRestGoOn", async () => {
+    deps.gate.recheck = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue({ result: "queued" });
+    await linked(910, (k) => `agent/${k}/abc`);
+    await linked(911, (k) => `agent/${k}/abc`);
+    const [result] = await pass.pass();
+    expect(result!.prs.map((r) => r.actions)).toEqual([["failed"], ["offered"]]);
+  });
+
+  it("GivenTheQueue_WhenScheduled_ThenTheNextHourIsQueuedOnce", async () => {
+    expect(await pass.scheduleNext()).toBe("2026-12-20T02:00:00.000Z");
+    expect(scheduled).toEqual([{ kind: "open_pr_pass", at: "2026-12-20T02:00:00.000Z" }]);
+  });
+
+  it("GivenNoQueue_WhenScheduled_ThenNothing", async () => {
+    pass = new OpenPrPass({ ...deps, queue: null });
+    expect(await pass.scheduleNext()).toBeNull();
+  });
+});
