@@ -15,8 +15,6 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EpicBreakdownService } from "./epic-breakdown";
 import { keptSplit } from "./epic-breakdown-approval";
-import { MilestoneInterviews } from "./milestone-interview";
-import { MilestoneInterviewAccepts } from "./milestone-interview-accept";
 import { MilestoneService } from "./milestone-service";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
@@ -870,73 +868,13 @@ describe("epic breakdowns (AI-383)", () => {
   describe("milestone interview answers (AI-576)", () => {
     const asked = async () => tracker.listQuestions({ ticketId: epic.id });
     const answer = (id: string, text: string) => tickets.answer(id, text, "ui", OWNER);
-    const interviewQuestion = (q: string) => ({
-      question: q,
-      required: true,
-      context: "The milestone logs runs.",
-      options: [
-        { label: "Yes", consequence: "More work." },
-        { label: "No", consequence: "Less work." },
-      ],
-      recommendation: { answer: "No", reason: "Smaller first." },
-    });
-    const interviewProposal = (questions: ReturnType<typeof interviewQuestion>[]) => ({
-      summary: "One epic.",
-      spec: "## Goal\n\nLog runs.",
-      questions,
-      epics: [
-        {
-          title: "Import runs",
-          outcome: "Andy imports runs.",
-          body: "Import from a file.",
-          acceptanceCriteria: ["An imported run shows in the list"],
-          stories: [drafted({ title: "Import a file" })],
-        },
-      ],
-    });
-    const chatAt = (rev: string) => ({
-      messages: [],
-      spentMicroUsd: 0,
-      startedAt: NOW.toISOString(),
-      updatedAt: NOW.toISOString(),
-      rev,
-    });
-
-    it("GivenAnswersFromTwoInterviewRounds_WhenAcceptedAndAnEpicIsBrokenDown_ThenThePromptCarriesBoth", async () => {
-      const interviews = new MilestoneInterviews(tracker, () => NOW);
-      const accepts = new MilestoneInterviewAccepts(tracker, tickets, milestones, () => NOW);
-      // Round 1 asks a question; Andy answers it; the redraft turn sends it and asks another.
-      await interviews.recordTurn(project.id, milestoneId, null, chatAt("a"), {
-        proposal: interviewProposal([interviewQuestion("Import from Garmin?")]),
-        runId: "run-1",
-      });
-      await interviews.recordAnswer(project.id, milestoneId, OWNER, {
-        index: 0,
-        answer: "Yes, FIT files",
-        via: "ui",
-      });
-      await interviews.recordTurn(
-        project.id,
-        milestoneId,
-        "a",
-        chatAt("b"),
-        { proposal: interviewProposal([interviewQuestion("Keep raw files?")]), runId: "run-2" },
-        "My answers:\n\n1. Import from Garmin?\nAnswer: Yes, FIT files",
-      );
-      await interviews.recordAnswer(project.id, milestoneId, OWNER, {
-        index: 0,
-        answer: "No",
-        via: "ui",
-      });
-
-      const accepted = await accepts.accept(project.id, milestoneId, OWNER);
-
+    it("GivenAMilestoneWithSettledAnswers_WhenAnEpicIsBrokenDown_ThenThePromptCarriesThem", async () => {
+      // Stored by an accepted milestone interview before AI-959 removed it; still read.
       const settled = [
         { question: "Import from Garmin?", answer: "Yes, FIT files" },
         { question: "Keep raw files?", answer: "No" },
       ];
-      expect((await milestones.list(project.id))[0]!.settled).toEqual(settled);
-      epic = (await tracker.getTicket(project.id, accepted.epics[0]!.id))!;
+      await milestones.update(project.id, milestoneId, { settled }, OWNER);
       const run = await service.requestEpicTask(project.id, epic.key, OWNER);
       expect(run.prompt).toContain(`"answers":${JSON.stringify(settled)}`);
     });

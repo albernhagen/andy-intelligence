@@ -71,7 +71,6 @@ import {
   projectBriefDraftPatch,
   projectBriefChatPatch,
   projectPlanChatPatch,
-  projectMilestoneInterviewPatch,
   projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
@@ -302,7 +301,6 @@ export const ProjectPatch = z.strictObject({
   ...projectBriefDraftPatch,
   ...projectBriefChatPatch,
   ...projectPlanChatPatch,
-  ...projectMilestoneInterviewPatch,
   ...projectRefineChatPatch,
   ...projectOnboardingPatch,
   ...projectSectionPatch,
@@ -682,22 +680,8 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     epicId: CheckSubject,
     at: Timestamp,
   }),
-  // AI-893: an accepted milestone interview's tickets, created after the accept returned.
-  z.object({
-    kind: z.literal("interview_accept"),
-    projectId: CheckSubject,
-    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    at: Timestamp,
-  }),
   // AI-917: every project dispatched again just after GitHub's API limit for the App resets.
   z.object({ kind: z.literal("github_limit"), at: Timestamp }),
-  z.object({
-    kind: z.literal("autopilot_interview"),
-    projectId: CheckSubject,
-    // A milestone id may hold `_` (MilestoneId); task names allow it too.
-    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    at: Timestamp,
-  }),
   // AI-924: an Autopilot pass after an agent task couldn't be dispatched, once its limit resets.
   z.object({ kind: z.literal("autopilot_retry"), projectId: CheckSubject, at: Timestamp }),
   // AI-981: the hourly pass over open agent and session PRs, which queues the next one.
@@ -735,10 +719,6 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `weekly-reviews-${Math.ceil(ms / 1000)}`;
     case "autopilot_draft":
       return `autopilot-draft-${check.epicId}-${Math.ceil(ms / 1000)}`;
-    case "autopilot_interview":
-      return `autopilot-interview-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
-    case "interview_accept":
-      return `interview-accept-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
     case "autopilot_retry":
       // One per project and minute: a burst of failed dispatches queues one pass.
       return `autopilot-retry-${check.projectId}-${Math.floor(ms / 60_000)}`;

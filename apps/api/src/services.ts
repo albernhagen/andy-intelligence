@@ -1,8 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
-  MilestoneInterviewAccepts,
-  MilestoneInterviews,
   RefineChats,
   MilestoneService,
   BuildDispatcher,
@@ -23,7 +21,6 @@ import {
   ConfigProposals,
   Autopilot,
   AutopilotDrafts,
-  AutopilotInterviews,
   AutopilotTasks,
   AutopilotRoutine,
   AutopilotEpicSync,
@@ -146,7 +143,6 @@ import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
 import { chatSortTurn } from "./new-work";
-import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
 import { PlanChangeDraftService } from "./plan-change-draft-service";
 import { RefineChatService } from "./refine-chat-service";
@@ -227,10 +223,6 @@ export interface Services extends Required<ToolServices> {
   autopilotTasks: AutopilotTasks | null;
   /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
   autopilotDrafts: AutopilotDrafts | null;
-  /** AI-758 (ADR-0269): Autopilot on waiting milestone interviews; null without Autopilot. */
-  autopilotInterviews: AutopilotInterviews | null;
-  /** AI-893: milestone interview accepts, whose queued callback creates the tickets. */
-  interviewAccepts: MilestoneInterviewAccepts | null;
   /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
   autopilotLog: AutopilotLog;
   /** Task evals (AI-700, ADR-0245); null without their store. */
@@ -951,33 +943,6 @@ export function createServices(raw: AppDeps): Services {
     tracker: deps.tracker,
     turn: chat ? chatSortTurn(chat) : null,
   });
-  // AI-434: a milestone's interview, the same way; absent without a milestone store.
-  // AI-758: built below with Autopilot; a new interview draft queues its grace-end check.
-  let autopilotInterviews: AutopilotInterviews | null = null;
-  const interviewAccepts = milestoneService
-    ? new MilestoneInterviewAccepts(
-        deps.tracker,
-        service,
-        milestoneService,
-        now,
-        // AI-893: Andy's accept queues its ticket creation and returns; inline without a queue.
-        deps.watchdog?.queue ?? null,
-      )
-    : null;
-  const milestoneInterview =
-    milestoneService && interviewAccepts
-      ? new MilestoneInterviewService(
-          deps.tracker,
-          milestoneService,
-          new MilestoneInterviews(deps.tracker, now, async (projectId, milestoneId) => {
-            await autopilotInterviews?.schedule(projectId, milestoneId);
-          }),
-          interviewAccepts,
-          brief,
-          chat,
-          now,
-        )
-      : null;
   // AI-436: a ticket's refine chat, the same way; applying goes through the refine gate.
   const refineChat = new RefineChatService(
     deps.tracker,
@@ -1015,10 +980,10 @@ export function createServices(raw: AppDeps): Services {
     ? new PlanChangeService(deps.tracker, milestoneService, service, sectionEdits, now)
     : null;
   const planChangeDrafts = planChanges ? new PlanChangeDraftService(planChanges, chat) : null;
-  // AI-546: auto-plan drafts the current milestones' epics and breakdowns on its own, as
+  // AI-546: auto-plan drafts the current milestones' epics' breakdowns on its own, as
   // `system`, capped per project per day; the web and MCP `run_auto_plan` start a sweep.
   const autoPlan =
-    breakdowns && milestoneService && milestoneInterview
+    breakdowns && milestoneService
       ? new AutoPlan({
           tracker: deps.tracker,
           milestones: milestoneService,
@@ -1033,8 +998,6 @@ export function createServices(raw: AppDeps): Services {
               throw err;
             }
           },
-          startInterview: (projectId, milestoneId) =>
-            milestoneInterview.autoDraft(projectId, milestoneId),
           now,
         })
       : null;
@@ -1183,15 +1146,12 @@ export function createServices(raw: AppDeps): Services {
     routing,
     deps.agentTokenSync?.ledger ?? null,
   );
-  // AI-453: the roadmap says whether a milestone's interview can start, as the interview itself would.
   // AI-457: what unfinished tickets are likely to cost, from each project's cached board.
   const estimates = new CostEstimates(board, deps.tracker);
   const roadmap = new RoadmapReader(
     deps.tracker,
     board,
     deps.milestones ?? null,
-    async (id) =>
-      chat ? chat.status(id, "milestone-chat") : { on: false, reason: OFF_NO_GATEWAY },
     estimates,
     // AI-536: runs in flight, waiting breakdowns and open questions for the workflow strips.
     { runs: deps.runs, breakdowns: deps.epicBreakdowns ?? null, tracker: deps.tracker },
@@ -1282,33 +1242,12 @@ export function createServices(raw: AppDeps): Services {
       drafts.putBack(projectId, action, actor),
     );
   }
-  // AI-758 (ADR-0269): Autopilot accepts milestone interviews the same way; Undo puts the
-  // interview back from the copy the accept kept.
-  autopilotInterviews =
-    autopilot && milestoneService && interviewAccepts
-      ? new AutopilotInterviews(
-          deps.tracker,
-          autopilotLog,
-          milestoneService,
-          interviewAccepts,
-          service,
-          deps.watchdog?.queue ?? null,
-          now,
-        )
-      : null;
-  if (autopilot && autopilotInterviews) {
-    const interviews = autopilotInterviews;
-    autopilot.onInterviewUndo((projectId, action, actor) =>
-      interviews.putBack(projectId, action, actor),
-    );
-  }
   // Each pass ends with the drafts whose grace period ended, within what is left of its cap.
-  // AI-924: routine flags first, then the drafts and interviews, within what is left.
+  // AI-924: routine flags first, then the drafts, within what is left.
   const passRoutine = autopilotRoutine;
   const passDrafts = autopilotDrafts;
-  const passInterviews = autopilotInterviews;
   const passEpicSync = autopilotEpicSync;
-  if (passRoutine || passDrafts || passInterviews || passEpicSync) {
+  if (passRoutine || passDrafts || passEpicSync) {
     autopilotTasks?.onPass(async (projectId, budget) => {
       const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
       // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
@@ -1317,9 +1256,6 @@ export function createServices(raw: AppDeps): Services {
       }
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
-      }
-      if (passInterviews && budget - taken.length > 0) {
-        taken.push(...(await passInterviews.pass(projectId, budget - taken.length)));
       }
       return taken;
     });
@@ -1386,7 +1322,6 @@ export function createServices(raw: AppDeps): Services {
     planQuestions,
     briefQuestions,
     newWork,
-    milestoneInterview,
     refineChat,
     breakdowns,
     epicDrafts,
@@ -1419,8 +1354,6 @@ export function createServices(raw: AppDeps): Services {
       : null,
     autopilotTasks,
     autopilotDrafts,
-    autopilotInterviews,
-    interviewAccepts,
     autopilotLog,
     configRevert,
     routing,
@@ -1488,7 +1421,6 @@ export function createServices(raw: AppDeps): Services {
         service,
         plans,
         breakdowns,
-        milestoneInterview,
         planChanges,
         alertCounts: alertsReader,
         waitingMerges,
@@ -1637,7 +1569,6 @@ function digestSources(s: Services, now: () => Date = s.now): DigestSources {
     needsYou: () => s.service.needsYou(),
     plans: () => s.plans.waiting(),
     breakdowns: async () => (s.breakdowns ? s.breakdowns.waiting() : []),
-    interviews: async () => (s.milestoneInterview ? s.milestoneInterview.waiting("andy") : []),
     merges: async () => (s.waitingMerges ? s.waitingMerges.read() : { merges: [] }),
     alerts: () => s.dependencyAlertsReadOnly.read(),
     // AI-901: the owner's digest: every project's blockers.

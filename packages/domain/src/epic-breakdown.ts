@@ -630,7 +630,7 @@ export class EpicBreakdownService {
   }
 
   /**
-   * For the next draft's prompt (AI-559): the milestone interview's answers (AI-576) and every
+   * For the next draft's prompt (AI-559): the milestone's settled answers (AI-576; from interviews before AI-959) and every
    * question Andy answered on the epic, from every earlier draft and refine, not only the last
    * draft's (settled: fold them in, never ask again),
    * and the ones the last waiting or sent-back draft asked that he left (the recommendation stands).
@@ -644,7 +644,7 @@ export class EpicBreakdownService {
     answers?: { question: string; answer: string }[];
     unanswered?: { question: string; used: string }[];
   }> {
-    // AI-576: the milestone interview's answers first, so the epic's own answer to the same
+    // AI-576: the milestone's settled answers first, so the epic's own answer to the same
     // question wins.
     const answered = mergeSettled(
       milestone.settled,

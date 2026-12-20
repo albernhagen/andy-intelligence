@@ -308,16 +308,6 @@
       "count": 2
     }
   },
-  "apps/api/src/milestone-interview-service.ts": {
-    "max-params": {
-      "count": 2
-    }
-  },
-  "apps/api/src/milestone-interview.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/model-refresh.ts": {
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
@@ -433,11 +423,6 @@
       "count": 1
     }
   },
-  "apps/api/src/waiting-counts.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "apps/api/src/watchdog.ts": {
     "max-lines-per-function": {
       "count": 1
@@ -542,17 +527,6 @@
   },
   "apps/web/src/components/MilestoneCase.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/MilestoneInterview.tsx": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -989,12 +963,9 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 8
+      "count": 6
     },
     "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -1050,9 +1021,6 @@
   },
   "apps/web/src/pages/RoadmapPage.tsx": {
     "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -1274,11 +1242,6 @@
     }
   },
   "packages/domain/src/autopilot-drafts.ts": {
-    "max-params": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/autopilot-interviews.ts": {
     "max-params": {
       "count": 1
     }
@@ -1622,34 +1585,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/milestone-interview-accept.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/milestone-interview.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 1
-    }
-  },
   "packages/domain/src/milestone-map.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
@@ -1877,16 +1812,13 @@
   },
   "packages/domain/src/roadmap.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 2
     },
     "@typescript-eslint/require-await": {
       "count": 1
     },
     "max-params": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/domain/src/route-fallback.dispatch.test.ts": {
@@ -2132,10 +2064,10 @@
   },
   "packages/domain/src/workflow-milestone.ts": {
     "complexity": {
-      "count": 2
+      "count": 1
     },
     "max-lines-per-function": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/domain/src/workflow-ticket.ts": {

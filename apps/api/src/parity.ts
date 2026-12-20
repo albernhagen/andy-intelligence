@@ -180,26 +180,6 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Milestone: interview with Claude that drafts its epics and their tickets, read it, start over (AI-434), accept it to create them (AI-452), answer its questions, list the waiting ones (AI-485)",
-    routes: [
-      `POST ${P}/milestones/:milestoneId/interview`,
-      `GET ${P}/milestones/:milestoneId/interview`,
-      `DELETE ${P}/milestones/:milestoneId/interview`,
-      `POST ${P}/milestones/:milestoneId/interview/accept`,
-      `POST ${P}/milestones/:milestoneId/interview/answers`,
-      "GET /api/milestone-interviews/waiting",
-    ],
-    tools: [
-      "milestone_interview",
-      "milestone_interview_reset",
-      "milestone_interview_accept",
-      "milestone_interview_answer",
-      "list_needs_me",
-    ],
-    note: "The web streams the reply as it is written (server-sent events); milestone_interview returns it whole.",
-  },
-  {
-    action:
       "Reviews page (AI-584): every review type's latest run per project and across projects, and earlier milestone-end reviews (AI-770); turn a finding into a ticket or dismiss it; Run now a weekly type (AI-591)",
     routes: [
       "GET /api/system-reviews",

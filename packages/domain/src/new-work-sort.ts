@@ -13,7 +13,7 @@ import { requireCan } from "./permissions";
 import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
- * Sorting new work (AI-916): one capped chat turn decides ticket, epic or milestone from Andy's
+ * Sorting new work (AI-916): one capped chat turn decides ticket or epic from Andy's
  * description and drafts the fields that kind's form starts from. It creates nothing. Chat off or
  * failed, or output that doesn't fit: the fallback ticket, with the reason, so New never blocks.
  */
@@ -24,13 +24,13 @@ const L = NEW_WORK_LIMITS;
 export const SORT_NEW_WORK_TOOL: ChatOutputTool = {
   name: "sort_new_work",
   description:
-    "Hand back what kind of work Andy described (ticket, epic or milestone), its title, its description or outcome, and one line on why that kind. Call it once.",
+    "Hand back what kind of work Andy described (ticket or epic), its title, its description or outcome, and one line on why that kind. Call it once.",
   inputSchema: {
     type: "object",
     additionalProperties: false,
     required: ["kind", "title", "body", "outcome", "reason"],
     properties: {
-      kind: { type: "string", enum: ["ticket", "epic", "milestone"] },
+      kind: { type: "string", enum: ["ticket", "epic"] },
       title: { type: "string", maxLength: L.title },
       body: { type: "string", maxLength: L.body },
       outcome: { type: "string", maxLength: L.outcome },
@@ -48,12 +48,11 @@ export const SORT_NEW_WORK_SYSTEM = [
   "Kinds:",
   "- ticket: one change one agent can build and review in a single pull request (a bug, a small feature, a chore). Most requests are tickets: pick ticket when in doubt.",
   "- epic: one outcome that needs several tickets, about 3 to 15, in one area of the product.",
-  "- milestone: a larger goal that spans several epics or areas, such as a release or a new product capability end to end.",
   "",
   "Fields:",
-  `- title: ticket: what changes, imperative, at most 80 characters. epic: ${EPIC_TITLE_RULE}. milestone: a short name for the goal, at most 80 characters, without an "M<n>:" prefix.`,
-  "- body: ticket only: Andy's request restated clearly in markdown, keeping every detail he gave; no acceptance criteria (a later step writes them). Empty for epic and milestone.",
-  "- outcome: epic and milestone only: one sentence on what is true when it's done. Empty for a ticket.",
+  `- title: ticket: what changes, imperative, at most 80 characters. epic: ${EPIC_TITLE_RULE}.`,
+  "- body: ticket only: Andy's request restated clearly in markdown, keeping every detail he gave; no acceptance criteria (a later step writes them). Empty for an epic.",
+  "- outcome: epic only: one sentence on what is true when it's done. Empty for a ticket.",
   "- reason: one short line on why this kind, citing what in the request decided it.",
   `- ${PLAIN_WRITING_RULE}`,
   `- ${BIG_PICTURE_RULE}`,
@@ -96,8 +95,8 @@ export function fallbackSort(text: string, why: string, runId: string | null = n
 }
 
 /**
- * The tool's input checked and tidied: a ticket keeps no outcome, an epic or milestone no body,
- * and an epic or milestone with no outcome takes its title. Null when it doesn't fit. Pure.
+ * The tool's input checked and tidied: a ticket keeps no outcome, an epic no body,
+ * and an epic with no outcome takes its title. Null when it doesn't fit. Pure.
  */
 export function parseNewWorkDraft(input: unknown): NewWorkDraft | null {
   const parsed = NewWorkDraft.safeParse(input);

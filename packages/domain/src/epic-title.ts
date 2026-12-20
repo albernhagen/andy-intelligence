@@ -1,5 +1,5 @@
 /**
- * How every planning step titles an epic (AI-641): the milestone interview, the project
+ * How every planning step titles an epic (AI-641): the plan chat, the project
  * plan (each milestone's title becomes its epic's) and an epic breakdown's Split. The board's
  * epic headers, the roadmap and Needs-you show the title alone, so it has to read as the outcome
  * at a glance. Its procedure twins (`platform/procedures/plan-project.md`,

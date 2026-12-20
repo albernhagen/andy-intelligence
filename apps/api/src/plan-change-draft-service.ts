@@ -7,8 +7,7 @@ import {
   planChangeProposal,
   type PlanChangeService,
 } from "@andy/domain";
-import type { ChatService } from "./chat-service";
-import { OFF_NO_GATEWAY } from "./milestone-interview-service";
+import { OFF_NO_GATEWAY, type ChatService } from "./chat-service";
 
 /**
  * Plan this change (AI-774, ADR-0311): one direct model turn through the chat gateway

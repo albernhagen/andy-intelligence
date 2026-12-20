@@ -1,13 +1,13 @@
 # New: describe it, Claude sorts it
 
-One dialog to add work from any screen (AI-632, AI-682, AI-916). Describe what you want once; Claude decides whether it is a ticket, an epic or a milestone, then the dialog shows only that kind's steps, each going into the planning step it already has, in place.
+One dialog to add work from any screen (AI-632, AI-682, AI-916). Describe what you want once; Claude decides whether it is a ticket or an epic, then the dialog shows only that kind's steps, each going into the planning step it already has, in place.
 
-Open it with the **New** button (top of the desktop sidebar; the + in the phone header) or the command palette. Outside a field: `c` opens it on the description; `m` and `e` skip it and open on a milestone or an epic.
+Open it with the **New** button (top of the desktop sidebar; the + in the phone header) or the command palette. Outside a field: `c` opens it on the description; `e` skips it and opens on an epic. New milestone was removed with the milestone interview (AI-959, ADR-0338): milestones come from Plan this change on Product.
 
-| Step        | What happens                                                                                                                                                                                                                                                                                                                                                     |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Describe | Project and one box, **What do you want done?** **Continue** sorts it with one capped chat turn on the project's chat route (`sort_new_work`): the kind, a title, a description or outcome, and why. Nothing is created yet.                                                                                                                                     |
-| 2. Confirm  | "Claude sorted this as an epic: why", the **Ticket / Epic / Milestone** switch to override in one click, and that kind's form, prefilled. Chat off, failed, or the call fails on the network or server: it starts as a ticket from your whole text and says why, so New never waits on Claude. A refusal (no access, no project) stays on step 1 with the error. |
+| Step        | What happens                                                                                                                                                                                                                                                                                                                                         |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Describe | Project and one box, **What do you want done?** **Continue** sorts it with one capped chat turn on the project's chat route (`sort_new_work`): the kind, a title, a description or outcome, and why. Nothing is created yet.                                                                                                                         |
+| 2. Confirm  | "Claude sorted this as an epic: why", the **Ticket / Epic** switch to override in one click, and that kind's form, prefilled. Chat off, failed, or the call fails on the network or server: it starts as a ticket from your whole text and says why, so New never waits on Claude. A refusal (no access, no project) stays on step 1 with the error. |
 
 Then each kind goes on as below.
 
@@ -22,15 +22,6 @@ Then each kind goes on as below.
 Every close toasts `Created KEY: title` with **Open**. A failed write keeps the step, the error and what you typed. Each step is a call MCP also makes: `sort_new_work`, `create_ticket`, `refine_chat`, `refine_chat_apply`, `promote`, `build`.
 
 **How to use:** press `c`, describe it, **Continue**, **Next: refine**, **Refine with Claude**, **Apply to the ticket**, **Next: start**, **Finish**.
-
-## Milestone
-
-| Step         | What happens                                                                                                                                                                                                                                                                          |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2. Confirm   | Name (the next `M<n>: ` and the drafted name), outcome (required) and **Approve it now** (on). Only an approved milestone is interviewed and built. Off: **Create** makes it Not reviewed and closes. On: **Next: interview** creates it, approves it (logged) and runs auto-plan.    |
-| 3. Interview | The milestone's interview with Claude ([milestone-page.md](milestone-page.md)), as on its page: Claude asks, then proposes its epics and tickets; **Accept** creates them, and auto-plan drafts breakdowns for any epic left empty. **Done** closes; the interview stays on the page. |
-
-Calls, as MCP: `create_milestone`, `set_milestone_status`, `milestone_interview`, `milestone_interview_answer`, `milestone_interview_accept`.
 
 ## Epic
 
