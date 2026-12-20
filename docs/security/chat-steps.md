@@ -51,11 +51,11 @@ As the shared rules, except:
 - **Output tool:** `write_summary`: checked with `SystemReviewSummaryOutput`; risks are refs resolved to stored findings and linked by the system. A failing or cut-off answer stores `failed` with why.
 - **Automatic spend:** one per project a week, 2 tries, 1 per pass, $0.50 and 2,000 output tokens per turn, under the spend caps.
 
-## New work sort (AI-916, R-AI-916)
+## New work draft (AI-916, R-AI-916)
 
 As the shared rules, except:
 
 - **Entry points:** `POST /api/projects/:id/new/sort`; MCP `sort_new_work`. Owner only (`start_run`). Description ≤ 8,000 characters.
 - **Sent:** Andy's description only, escaped as untrusted data. No brief, no repo access, no fetch. Runs on the project's `chat` route.
-- **Output tool:** `sort_new_work`: checked with `NewWorkDraft` (kind, title, body, outcome, reason, each capped) and returned, never stored. It creates nothing: Andy confirms or switches the kind and submits the kind's own form, which makes the same create calls as before.
+- **Output tool:** `sort_new_work`: checked with `NewWorkDraft` (title and body, each capped) and returned, never stored. It creates nothing: Andy checks the drafted ticket and submits the ticket form, which makes the same create call as before. Tickets only since AI-1005.
 - **Caps:** one turn, 1,024 output tokens, $0.10, under the spend caps. Chat off, failed or an answer that doesn't fit: a fallback ticket from Andy's own text, with why.

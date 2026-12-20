@@ -127,8 +127,7 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["read_brief"],
   },
   {
-    action:
-      "New: sort a description into ticket, epic or milestone with drafted fields, before creating it (AI-916)",
+    action: "New: draft a ticket from a description, before creating it (AI-916, AI-1005)",
     routes: [`POST ${P}/new/sort`],
     tools: ["sort_new_work"],
   },
