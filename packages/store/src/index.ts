@@ -44,6 +44,7 @@ import {
   upgrade,
   type Upgrader,
 } from "./upgrade";
+import { LIVE_SIGNAL_READERS_PATH, LIVE_SIGNALS_PATH } from "./live-signals";
 
 /**
  * Firestore persistence (ADR-0017). Documents are validated with the same Zod schemas
@@ -128,6 +129,13 @@ export const collections = {
   codeHostEvents: { path: () => "codeHostEvents", schema: CodeHostEvent },
   /** Per-project change counters (AI-222), server-only; read by `FirestoreProjectVersions`. */
   projectVersions: { path: () => "projectVersions" },
+  /**
+   * Per-project change signals (AI-841, ADR-0363): `{ version, readers }` only. The one
+   * collection a browser may read (its uid in `readers`); written only by `FirestoreLiveSignals`.
+   */
+  liveSignals: { path: () => LIVE_SIGNALS_PATH },
+  /** Who may read the signals: `all` holds `{ readers: { uid: email } }`. Server-only. */
+  liveSignalReaders: { path: () => LIVE_SIGNAL_READERS_PATH },
   /** Web Push (M7.7), server-only; subscriptions keyed by SHA-256 of the endpoint, the rest by uid. */
   pushSubscriptions: { path: () => "pushSubscriptions", schema: PushSubscription },
   pushSettings: { path: () => "pushSettings", schema: PushSettings },
