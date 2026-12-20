@@ -168,6 +168,14 @@ describe("quotaResetSince and nextQuotaReset (AI-869)", () => {
     expect(quotaResetSince(status(reading()), failedAt, now)).toBe(true);
   });
 
+  it("GivenAFreshReadingJustUnderThePauseLevelTakenAfterTheFailure_WhenChecked_ThenNotReset", () => {
+    const s = status(
+      reading({ usedPct: 79 }),
+      reading({ window: "weekly", usedPct: 5, takenAt: "2026-11-08T10:00:00.000Z" }),
+    );
+    expect(quotaResetSince(s, failedAt, now)).toBe(false);
+  });
+
   it("GivenOnlyReadingsFromBeforeTheFailure_WhenChecked_ThenNotReset", () => {
     const old = reading({ takenAt: "2026-11-08T10:00:00.000Z" });
     expect(quotaResetSince(status(old), failedAt, now)).toBe(false);

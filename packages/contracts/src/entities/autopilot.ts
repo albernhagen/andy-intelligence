@@ -170,6 +170,8 @@ export const AutopilotAskReason = z.enum([
   "paused",
   /** A task that failed on the usage limit waits until the quota reading shows it reset (AI-869). */
   "waits_for_quota",
+  /** A build that timed out on both attempts where auto-refine is off: refine it by hand (AI-869). */
+  "timed_out",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

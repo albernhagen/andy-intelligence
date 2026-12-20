@@ -460,7 +460,7 @@ async function whyYouReader(deps: ToolDeps) {
       projects.map(async (p) => {
         try {
           const view = await autopilot.view(p.id);
-          if (view.enabled) contexts.set(p.id, whyContext(true, view, now));
+          if (view.enabled) contexts.set(p.id, whyContext(true, view, now, p.autoRefine));
         } catch {
           // Left out: the item shows no "Why you" rather than a wrong one.
         }

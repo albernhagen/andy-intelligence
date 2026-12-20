@@ -70,6 +70,10 @@ export interface WhyContext extends AutopilotContext {
   restartedToday: ReadonlySet<string>;
   /** Tickets Autopilot ever sent back to refine for a build with nothing to change. */
   sentBack: ReadonlySet<string>;
+  /** Tickets Autopilot ever sent back to refine for a build that timed out twice (AI-869). */
+  timeoutSentBack: ReadonlySet<string>;
+  /** Whether refine picks a sent-back ticket up on its own (the project's auto-refine). */
+  autoRefine: boolean;
   /** Tickets Autopilot started again after a failed start in the last 24 hours (AI-924). */
   retried: ReadonlySet<string>;
   /** Tickets Autopilot ever refined again for the Ready checklist (AI-924). */
@@ -89,6 +93,8 @@ export function whyContext(
   enabled: boolean,
   state: { actions: readonly LoggedAction[] } | null,
   now: Date,
+  /** The project's auto-refine; a project without the field has it on (its default). */
+  autoRefine = true,
 ): WhyContext {
   const actions = state?.actions ?? [];
   const since = now.getTime() - DAY_MS;
@@ -100,7 +106,9 @@ export function whyContext(
     // AI-925: Andy's Do all uses none of Autopilot's daily cap (as `actionsInLastDay`).
     lastDay: actions.filter((a) => !a.askedBy && Date.parse(a.at) > since).length,
     restartedToday: ids((a) => a.kind === "restart_task" && Date.parse(a.at) > since),
-    sentBack: ids((a) => a.kind === "send_back_no_change" || a.kind === "send_back_timeout"),
+    sentBack: ids((a) => a.kind === "send_back_no_change"),
+    timeoutSentBack: ids((a) => a.kind === "send_back_timeout"),
+    autoRefine,
     retried: ids((a) => a.kind === "retry_start" && Date.parse(a.at) > since),
     refined: ids((a) => a.kind === "refine_again"),
     now,
@@ -168,6 +176,12 @@ function ticketReason(
     // AI-869: a usage-limit failure waits for the quota reading, not a deploy.
     if (failed.failure?.cause === "quota") {
       return ctx.lastDay >= AUTOPILOT_LIMITS.perDay ? "daily_cap" : "waits_for_quota";
+    }
+    // AI-869: a build that timed out on both attempts goes back to refine once, never restarted.
+    if (failed.step === "build" && failed.failure?.cause === "timeout") {
+      if (ctx.timeoutSentBack.has(ticket.id)) return "sent_back_once";
+      if (!ctx.autoRefine) return "timed_out";
+      return ctx.lastDay >= AUTOPILOT_LIMITS.perDay ? "daily_cap" : "next_pass";
     }
     if (ctx.sentBack.has(ticket.id)) return "sent_back_once";
     if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return "daily_cap";
