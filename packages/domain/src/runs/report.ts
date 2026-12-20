@@ -1,5 +1,5 @@
 // Part of the run service (AI-727: split from runs.ts).
-import { integrateResult } from "../integrate";
+import { applyIntegrateVerdict, integrateResult } from "../integrate";
 import {
   ACTIVE_RUN_STATUSES,
   resultBlockers,
@@ -150,7 +150,20 @@ export abstract class RunReports extends RunWatchdog {
         error = checked.error;
         log("WARNING", "integrate result rejected", { runId: run.id, error });
       } else {
-        summary = checked.summary.slice(0, RUN_SUMMARY_MAX);
+        // AI-858: a pass closes the epic; a fail opens its bug tickets and holds it open.
+        try {
+          const { note } = await applyIntegrateVerdict(
+            this.tracker,
+            run,
+            checked.output,
+            this.now(),
+          );
+          summary = `${checked.summary.slice(0, RUN_SUMMARY_MAX - note.length)}${note}`;
+        } catch (err) {
+          status = "failed";
+          error = `couldn't record the e2e verdict on the epic: ${String(err).slice(0, 300)}`;
+          log("ERROR", "integrate verdict not applied", { runId: run.id, error });
+        }
       }
     }
     if (run.step === "build") {

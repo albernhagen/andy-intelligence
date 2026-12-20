@@ -26,6 +26,7 @@ import {
 } from "@andy/contracts";
 import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
 import { recomputeEpicStage } from "./epic-state";
+import { e2eCloseRefusal } from "./integrate";
 import { DomainError } from "./errors";
 import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
 import { requireCan } from "./permissions";
@@ -65,7 +66,10 @@ export { DomainError } from "./errors";
 /** Fields callers may edit; `dorStatus` is always computed here. */
 /** ADR-0131: a milestone is attached only through `MilestoneService` (owner, logged). */
 /** ADR-0239: `verification` is written only by a verify verdict's move (`MoveOptions`). */
-export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId" | "verification">;
+export type EditableFields = Omit<
+  TicketFields,
+  "dorStatus" | "milestoneId" | "verification" | "e2e"
+>;
 
 /** Most tickets one Up next batch moves (AI-999): a cap on the reads and writes it fans out to. */
 export const MAX_UP_NEXT_BATCH = 50;
@@ -1453,10 +1457,13 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
 /**
  * ADR-0164: an epic's stage follows its tickets, so nobody moves it, forced or not. Two moves
  * stay: reopening a Cancelled epic, and the owner closing one that waits for his check
- * (`needsCheck`, Ready for review → Done).
+ * (`needsCheck`, Ready for review → Done), unless its last e2e run failed (AI-858).
  */
 function checkEpicMove(epic: Ticket, to: Stage, actor: EventActor): void {
   if (epic.stage === "cancelled" && to === "backlog") return;
+  // AI-858: an epic whose last e2e run failed closes only when a later run passes.
+  const refused = to === "done" ? e2eCloseRefusal(epic) : null;
+  if (refused) throw new DomainError("invalid_transition", refused);
   if (epic.needsCheck && epic.stage === "ready_for_review" && to === "done") {
     requireCan(actor, "epic_check", epic.projectId);
     return;
