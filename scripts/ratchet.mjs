@@ -19,6 +19,7 @@ export const ACCEPT_LABEL = "ratchet-accepted";
 export const SUPPRESSIONS_FILE = "eslint-suppressions.json";
 export const KNIP_FILES = ["knip.json", "knip.jsonc", ".knip.json", ".knip.jsonc"];
 export const COVERAGE_GATE_FILE = "coverage-gate.json";
+const RATCHET_SCRIPT = "scripts/ratchet.mjs";
 const VITEST_CONFIG = /(^|\/)vitest\.config\.(ts|mts|cts|js|mjs|cjs)$/;
 const METRICS = ["lines", "statements", "functions", "branches"];
 
@@ -232,7 +233,11 @@ export function ratchetProblems(files, readHead, readBase) {
     if (tracked.has(path)) problems.push(...knipProblems(...pair(path), path));
   }
   problems.push(...vitestFloorProblems(files, readHead, readBase));
-  problems.push(...coverageGateProblems(...pair(COVERAGE_GATE_FILE)));
+  // The PR that brings the gate seeds its file: with no ratchet on the base there is nothing to
+  // tighten against yet. Once the ratchet is on the base, a deleted then re-added file still fails.
+  if (readBase(RATCHET_SCRIPT) !== null) {
+    problems.push(...coverageGateProblems(...pair(COVERAGE_GATE_FILE)));
+  }
   return problems;
 }
 

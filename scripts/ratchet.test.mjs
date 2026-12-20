@@ -157,6 +157,31 @@ describe("ratchetProblems", () => {
   });
 });
 
+describe("ratchetProblems and coverage-gate.json", () => {
+  const head = { "coverage-gate.json": '{ "otherSuites": [{ "pattern": "a/**" }] }' };
+
+  it("GivenNoRatchetOnTheBase_WhenTheGateFileIsSeeded_ThenItPasses", () => {
+    expect(
+      ratchetProblems(
+        ["coverage-gate.json"],
+        (p) => head[p],
+        () => null,
+      ),
+    ).toEqual([]);
+  });
+
+  it("GivenTheRatchetOnTheBase_WhenTheGateFileIsAdded_ThenEachPatternFails", () => {
+    const base = { "scripts/ratchet.mjs": "// ratchet" };
+    expect(
+      ratchetProblems(
+        ["coverage-gate.json"],
+        (p) => head[p],
+        (p) => base[p] ?? null,
+      ),
+    ).toEqual(['coverage-gate.json: added otherSuites pattern "a/**" (left out of the gate)']);
+  });
+});
+
 describe("vitestFloorProblems", () => {
   const base = { "pkg/vitest.config.ts": "t = { x: { lines: 80 } }", "pkg/package.json": "{}" };
   const check = (files, head) =>

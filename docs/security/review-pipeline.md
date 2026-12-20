@@ -42,7 +42,7 @@ The weekly review (`system-security-review.yml`) must prove what it read. `scrip
 ## Ratchet and changed-line coverage gate (AI-823)
 
 - **What it trusts.** The base's and the head's `eslint-suppressions.json`, knip config, `vitest.config.*` and `coverage-gate.json`, read as data (JSON, or numbers matched in the vitest config's text; never run). The `ratchet-accepted` label, read from the PR event file, turns both checks into a pass; the merge verdict then holds the PR for Andy (`ACCEPTED_LABELS`).
-- **Who can bypass it.** Anyone who can label the PR (triage or write access, or a token that can). The merge verdict does not yet hold a labelled PR for Andy's merge. In this repo a PR can also edit `scripts/ratchet.mjs` itself, since `ci.yml` runs the checked-out scripts; managed repos run them from the pinned platform commit. Residual: [R-AI-823](risks/R-AI-823.md).
+- **Who can bypass it.** Anyone who can label the PR (triage or write access, or a token that can). A labelled PR waits for Andy's merge (`ACCEPTED_LABELS`). In this repo a PR can also edit `scripts/ratchet.mjs` itself, since `ci.yml` runs the checked-out scripts; managed repos run them from the pinned platform commit. Residual: [R-AI-823](risks/R-AI-823.md).
 
 ## Which PRs the review agents skip (AI-394)
 
