@@ -111,9 +111,9 @@ export function InboxQuestion({
           {choices.map((choice, i) => (
             <li key={choice} className="flex flex-wrap items-center gap-2">
               {choiceButton(choice, i)}
-              <span className="text-sm text-muted-foreground">
-                {consequenceOf(question, choice)}
-              </span>
+              <InlineMarkdown className="text-sm text-muted-foreground">
+                {consequenceOf(question, choice) ?? ""}
+              </InlineMarkdown>
             </li>
           ))}
         </ul>
