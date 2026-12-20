@@ -14,15 +14,20 @@ import {
 import { SlidersHorizontal } from "lucide-react";
 import { Size, Stage, type BoardTicket, type ReadyFilters } from "@andy/contracts";
 import {
-  boardStages,
-  showsVerifyingLane,
+  SHOWN_STAGES,
+  SHOWN_STAGE_LABELS,
+  WORKING_STEPS,
+  isRefining,
   matchesReadyFilters,
   milestoneOf,
   parseWorkView,
   sortByStartScore,
   needsYouParts,
   workViewCounts,
+  shownStage,
   workViews,
+  workingStep,
+  type ShownStage,
   type WorkView,
 } from "@andy/domain";
 import { BoardCard, BoardCardPreview } from "@/components/board/BoardCard";
@@ -36,7 +41,6 @@ import {
   EpicGroupHeader,
   IdeaGroupHeader,
   Lane,
-  LaneZone,
   ReadyFilterMenu,
   ReadySortToggle,
   ShowAllIdeas,
@@ -85,24 +89,25 @@ import {
 } from "@/lib/idea-groups";
 import {
   useBoard,
-  useBoardMove,
   useMilestones,
-  useProjects,
   useQuickAdd,
   useRankTicket,
   useSetUpNext,
   usePrWaits,
 } from "@/lib/queries";
-import { STAGE_LABELS, dropMove, groupByStage, visibleTickets } from "@/lib/tickets";
+import { groupByStage, visibleTickets } from "@/lib/tickets";
 import { showsError } from "@/lib/live";
 import { useIsPhone } from "@/lib/use-phone";
 import { Segmented } from "@/components/ui/segmented";
 
 /**
- * Board v2 (AI-28; ADR-0059 row "Board"): one swim lane per stage, cards with status markers,
- * Ready as a numbered queue with the next card marked. Drag within a lane to reorder (the order
- * is the priority, ADR-0058), across lanes to move: an allowed transition is a normal move, any
- * other a forced one (ADR-0057). Backlog has two parts (ADR-0075): a drop into Up next starts refine, Ideas costs nothing. Moves and reorders show at once and roll back with the API's
+ * Board v2 (AI-28; ADR-0059 row "Board"): four columns, the stages Andy sees (AI-910, ADR-0361):
+ * Ideas, Up next, Working, Done. Working holds Ready, In progress, Ready for review and
+ * Verifying tickets, and Up next ones while refine runs; each card names its sub-step, and Ready
+ * cards stay a numbered queue with the next one marked. Drag within a column to reorder (the
+ * order is the priority, ADR-0058; in Working, among cards of the same sub-step). Andy's one move
+ * is Ideas to Up next (a drop there starts refine, ADR-0075) and back; every other stage move is
+ * Force move on the ticket page (ADR-0057). Moves and reorders show at once and roll back with the API's
  * message on the card. Group by epic (AI-86) puts a header per epic inside each lane; the epic
  * filter shows one epic's tickets. Work view chips (AI-187) narrow it to one fixed view, kept in
  * the URL (`?view=`); both filters combine. Ideas are always grouped by milestone, then epic,
@@ -110,7 +115,7 @@ import { Segmented } from "@/components/ui/segmented";
  * or epic title, and the size filter (`?size=`, AI-640) does the same by S, M or L. Epics get no card (AI-403): they are the group headers, each a link to the
  * epic's panel, and the epic filter's Open link reaches one with no tickets on the board.
  * Child routes (the ticket panel) render in the Outlet.
- * On a phone (AI-337) the board shows one stage at a time under stage tabs, the chips become one
+ * On a phone (AI-337) the board shows one column at a time under stage tabs, the chips become one
  * View menu and the other controls fold under Options; moving between stages is the panel's Move.
  */
 export function BoardPage() {
@@ -383,7 +388,6 @@ function Lanes({
   phone: boolean;
 }) {
   const navigate = useNavigate({ from: "/p/$projectId" });
-  const move = useBoardMove(projectId);
   const rank = useRankTicket(projectId);
   const setUpNext = useSetUpNext(projectId);
   // AI-549: what each in-review card's PR waits on, read apart from the board's own read.
@@ -406,25 +410,22 @@ function Lanes({
   >({});
   // One error per card, so a quick second drop can't hide the first one's failure.
   const [errors, setErrors] = useState<Record<string, Error>>({});
-  const [expanded, setExpanded] = useState<Stage[]>([]);
-  const [overLane, setOverLane] = useState<Stage | null>(null);
+  const [expanded, setExpanded] = useState<ShownStage[]>([]);
+  const [overLane, setOverLane] = useState<ShownStage | null>(null);
   // The card being dragged, drawn under the pointer (AI-396).
   const [activeId, setActiveId] = useState<string | null>(null);
-  // AI-181: the Verifying lane for projects that deploy, or while a ticket is in it.
-  const project = useProjects().data?.find((p) => p.id === projectId);
-  const deploys = (project?.deployKind ?? "none") !== "none";
-  const stages = boardStages(showCancelled, showsVerifyingLane(project, tickets));
+  const stages: ShownStage[] = showCancelled ? [...SHOWN_STAGES, "cancelled"] : [...SHOWN_STAGES];
   // Picked once, when the board first loads, from the tickets the filters show; a tab click
   // changes it after that.
-  const [phoneStage, setPhoneStage] = useState<Stage>(() => {
+  const [phoneStage, setPhoneStage] = useState<ShownStage>(() => {
     const byId = new Map(all.map((a) => [a.id, a]));
-    return openingStage(stages, tickets, (t) => {
+    return openingStage(stages, tickets, columnOf, (t) => {
       const views = workViews(t, byId);
       return views.includes("needs-me") && inEpic(t, epicId) && (!view || views.includes(view));
     });
   });
   // Cancelled can be hidden again while picked.
-  const shownStage = stages.includes(phoneStage) ? phoneStage : "in_progress";
+  const phoneColumn = stages.includes(phoneStage) ? phoneStage : "working";
   const suppressDropClick = useDropClickSuppression();
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
@@ -460,16 +461,22 @@ function Lanes({
   );
   // A view only: `lanes.ready` stays the queue, for drops, card numbers and the Next marker.
   const readyShown = sortedByScore ? sortByStartScore(lanes.ready) : lanes.ready;
-  const shownIn = (stage: Stage) => (stage === "ready" ? readyShown : lanes[stage]);
+  // Up next and Ideas leave out tickets refine runs on now: those show in Working (AI-910).
+  const backlog = splitBacklog(lanes.backlog.filter((t) => columnOf(t) !== "working"));
+  const working = workingCards(lanes, readyShown);
   const now = Date.now();
   // Ungrouped is one group with no header.
   const groupCards = (cards: BoardTicket[]): EpicGroup<BoardTicket>[] =>
     grouped ? groupByEpic(cards, allById) : [{ epic: null, cards }];
 
-  function laneOf(id: string | number | undefined): Stage | null {
-    if (typeof id === "string" && isBacklogZone(id)) return "backlog";
-    const stage = Stage.safeParse(id);
-    return stage.success ? stage.data : (byId.get(String(id))?.stage ?? null);
+  /** The column a drop target sits in: a column's own id, or a card's column. */
+  function laneOf(id: string | number | undefined): ShownStage | null {
+    if (id === IDEAS_ZONE) return "ideas";
+    if (id === UP_NEXT_ZONE) return "up_next";
+    const column = stages.find((c) => c === id);
+    if (column) return column;
+    const card = byId.get(String(id));
+    return card ? columnOf(card) : null;
   }
 
   async function onDragEnd({ active, over }: DragEndEvent) {
@@ -500,7 +507,9 @@ function Lanes({
       return;
     // Sorted by score, a card's place isn't its queue place: a drop on Ready means the lane (the
     // end of the queue, or nothing for a card already there) and never reorders it.
-    const overId = sortedByScore && laneOf(over.id) === "ready" ? "ready" : String(over.id);
+    const overReady = overCard?.stage === "ready";
+    if (sortedByScore && overReady) return;
+    const overId = String(over.id);
     const upNextPlan = planUpNextDrop(lanes.backlog, ticket, overId);
     // Ideas keep their own order: Up-next cards never count as neighbours.
     const ideas = splitBacklog(lanes.backlog).ideas;
@@ -514,9 +523,10 @@ function Lanes({
     if (!lanePlan && !upNextPlan) return;
     // Up next has its own order; the lane rank is left alone by a drop there.
     const plan = upNextPlan ? { to: "backlog" as const, rank: null } : lanePlan!;
-    if (plan.to === ticket.stage && !plan.rank && !upNextPlan) return;
-    const stageMove = plan.to === ticket.stage ? null : dropMove(ticket.stage, plan.to, deploys);
-    if (plan.to !== ticket.stage && !stageMove) return;
+    // AI-910: a drag never changes the stored stage. Ideas to Up next (and back) is Andy's one
+    // move; the rest is reordering within a column. Other moves are Force move on the ticket.
+    if (plan.to !== ticket.stage) return;
+    if (!plan.rank && !upNextPlan) return;
 
     const id = ticket.id;
     setErrors(({ [id]: _, ...rest }) => rest);
@@ -538,7 +548,6 @@ function Lanes({
     // write refetches the board before it resolves, so dropping the pending entry shows the
     // API's state: the new place, or the old one after a refusal.
     try {
-      if (stageMove) await move.mutateAsync({ ticketId: id, ...stageMove });
       if (plan.rank) await rank.mutateAsync({ ticketId: id, rank: plan.rank });
       if (upNextPlan) await setUpNext.mutateAsync({ ticketId: id, ...upNextPlan });
     } catch (error) {
@@ -574,18 +583,24 @@ function Lanes({
         select={selection.selectFor(t.id)}
       />
     );
-    // Backlog shows two parts (Up next, then Ideas); each is grouped on its own.
-    const split = stage === "backlog" ? splitBacklog(lanes.backlog) : null;
-    const keep = (cards: BoardTicket[]) =>
+    const keep = (cards: readonly BoardTicket[]) =>
       cards.filter(
         (t) =>
-          inEpic(t, epicId) && inView(t) && (stage !== "ready" || matchesReadyFilters(t, filters)),
+          inEpic(t, epicId) &&
+          inView(t) &&
+          (t.stage !== "ready" || matchesReadyFilters(t, filters)),
       );
-    const parts = (split ? [split.upNext] : [shownIn(stage)]).map((cards) =>
-      groupCards(keep(cards)),
-    );
-    const ideas = split ? keep(split.ideas) : [];
-    const ideaList = split
+    const isIdeas = stage === "ideas";
+    const cardsOf: Record<ShownStage, readonly BoardTicket[]> = {
+      ideas: [],
+      up_next: backlog.upNext,
+      working,
+      done: lanes.done,
+      cancelled: lanes.cancelled,
+    };
+    const groups = groupCards(keep(cardsOf[stage]));
+    const ideas = isIdeas ? keep(backlog.ideas) : [];
+    const ideaList = isIdeas
       ? ideaRows(groupIdeas(ideas, all, milestoneList), {
           isCollapsed: (key, byDefault) => ideaChoices[key] ?? byDefault,
           shownInFull,
@@ -594,32 +609,26 @@ function Lanes({
       : [];
     // `ids` follows the order shown, so dnd-kit sorts what you see; cards in collapsed Ideas
     // groups aren't shown, so they aren't sortable (a drop on Ideas still lands there).
-    const ordered = [
-      ...parts.flat().flatMap((g) => g.cards),
-      ...ideaList.flatMap((r) => (r.kind === "card" ? [r.card] : [])),
-    ];
-    if (split) {
-      selection.setShownOrder(ideaList.flatMap((r) => (r.kind === "card" ? [r.card.id] : [])));
-    }
-    const total = parts.flat().reduce((n, g) => n + g.cards.length, 0) + ideas.length;
-    const list = (groups: EpicGroup<BoardTicket>[]) =>
-      groups.map(({ epic, cards }) => (
-        <Fragment key={epic?.id ?? "none"}>
-          {grouped && (
-            <EpicGroupHeader
-              projectId={projectId}
-              epic={epic}
-              parent={epic ? epicOf(epic, allById) : null}
-              progress={epic ? epicProgress(epic.id, all) : null}
-              sizes={epic ? epicOpenSizes(epic.id, all) : null}
-              milestone={epic ? milestones?.find((m) => m.id === milestoneOf(epic, all)) : null}
-            />
-          )}
-          {cards.map(card)}
-        </Fragment>
-      ));
-    const count = (groups: EpicGroup<BoardTicket>[]) =>
-      groups.reduce((n, g) => n + g.cards.length, 0);
+    const ordered = isIdeas
+      ? ideaList.flatMap((r) => (r.kind === "card" ? [r.card] : []))
+      : groups.flatMap((g) => g.cards);
+    if (isIdeas) selection.setShownOrder(ordered.map((t) => t.id));
+    const total = isIdeas ? ideas.length : groups.reduce((n, g) => n + g.cards.length, 0);
+    const list = groups.map(({ epic, cards }) => (
+      <Fragment key={epic?.id ?? "none"}>
+        {grouped && (
+          <EpicGroupHeader
+            projectId={projectId}
+            epic={epic}
+            parent={epic ? epicOf(epic, allById) : null}
+            progress={epic ? epicProgress(epic.id, all) : null}
+            sizes={epic ? epicOpenSizes(epic.id, all) : null}
+            milestone={epic ? milestones?.find((m) => m.id === milestoneOf(epic, all)) : null}
+          />
+        )}
+        {cards.map(card)}
+      </Fragment>
+    ));
     const ideaGroups = ideaList.map((row) => {
       if (row.kind === "card") return card(row.card);
       if (row.kind === "more")
@@ -660,7 +669,8 @@ function Lanes({
     const lane = (
       <Lane
         key={stage}
-        stage={stage}
+        column={stage}
+        id={COLUMN_DROP_IDS[stage]}
         ids={ordered.map((t) => t.id)}
         count={total}
         collapsed={collapsed}
@@ -668,9 +678,16 @@ function Lanes({
         highlight={overLane === stage}
         fill={phone}
         top={
-          stage === "backlog" ? (
-            <QuickAdd projectId={projectId} />
-          ) : stage === "ready" ? (
+          isIdeas ? (
+            <>
+              <QuickAdd projectId={projectId} />
+              {selection.zoneAction && <div className="flex justify-end">{selection.zoneAction}</div>}
+            </>
+          ) : stage === "up_next" && total === 0 ? (
+            <span className="px-1 text-xs text-muted-foreground max-sm:hidden">
+              Drag a ticket here to start refine.
+            </span>
+          ) : stage === "working" ? (
             <div className="flex flex-wrap items-center gap-2">
               <ReadySortToggle
                 sorted={sortedByScore}
@@ -703,25 +720,7 @@ function Lanes({
           ) : undefined
         }
       >
-        {!collapsed && split && (
-          <>
-            <LaneZone
-              id={UP_NEXT_ZONE}
-              label="Up next"
-              count={count(parts[0]!)}
-              hint="Drag a ticket here to start refine."
-            />
-            {list(parts[0]!)}
-            <LaneZone
-              id={IDEAS_ZONE}
-              label="Ideas"
-              count={ideas.length}
-              action={selection.zoneAction}
-            />
-            {ideaGroups}
-          </>
-        )}
-        {!collapsed && !split && list(parts[0]!)}
+        {!collapsed && (isIdeas ? ideaGroups : list)}
       </Lane>
     );
     return { stage, count: total, lane };
@@ -745,13 +744,13 @@ function Lanes({
       {phone && (
         <Segmented
           label="Stages"
-          value={shownStage}
+          value={phoneColumn}
           className="relative flex-nowrap overflow-x-auto [scrollbar-width:none]"
           options={lanesByStage.map(({ stage, count }) => ({
             value: stage,
             label: (
               <>
-                {STAGE_LABELS[stage]} <span className="tabular-nums">{count}</span>
+                {SHOWN_STAGE_LABELS[stage]} <span className="tabular-nums">{count}</span>
               </>
             ),
           }))}
@@ -760,12 +759,49 @@ function Lanes({
       )}
       {/* relative: keeps the lanes' sr-only text inside this scroller (AI-325) */}
       <div className="relative flex items-stretch gap-3 overflow-x-auto pb-2">
-        {lanesByStage.filter(({ stage }) => !phone || stage === shownStage).map((l) => l.lane)}
+        {lanesByStage.filter(({ stage }) => !phone || stage === phoneColumn).map((l) => l.lane)}
       </div>
       <DragPreview>{dragged ? <BoardCardPreview {...cardFacts(dragged)} /> : null}</DragPreview>
       {selection.bar}
     </DndContext>
   );
+}
+
+/** Each column's drop target: Ideas and Up next keep their Backlog zones (ADR-0075). */
+const COLUMN_DROP_IDS: Record<ShownStage, string> = {
+  ideas: IDEAS_ZONE,
+  up_next: UP_NEXT_ZONE,
+  working: "working",
+  done: "done",
+  cancelled: "cancelled",
+};
+
+/** The column a card shows in (AI-910): a Backlog ticket refine runs on now is Working. */
+function columnOf(t: BoardTicket): ShownStage {
+  return shownStage({
+    stage: t.stage,
+    upNextRank: t.upNextRank,
+    refining: t.stage === "backlog" && isRefining(t.summary.run),
+  });
+}
+
+/**
+ * Working's cards (AI-910): furthest along first (post-deploy check, review, building, Ready,
+ * refining), each sub-step in its own order; Ready keeps the queue's order (or the score sort).
+ */
+function workingCards(
+  lanes: Record<Stage, BoardTicket[]>,
+  ready: readonly BoardTicket[],
+): BoardTicket[] {
+  const refining = lanes.backlog.filter((t) => columnOf(t) === "working");
+  const bySubStep: Record<(typeof WORKING_STEPS)[number], readonly BoardTicket[]> = {
+    refining,
+    ready,
+    building: lanes.in_progress,
+    in_review: lanes.ready_for_review,
+    post_deploy_check: lanes.verifying,
+  };
+  return [...WORKING_STEPS].reverse().flatMap((step) => bySubStep[step]);
 }
 
 /** Type a title, press Enter: the ticket lands in Ideas; nothing runs until it moves to Up next. */

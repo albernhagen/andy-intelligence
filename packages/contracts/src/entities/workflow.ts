@@ -16,6 +16,11 @@ export const WorkflowStep = z.object({
   key: z.string(),
   label: z.string(),
   state: WorkflowStepState,
+  /**
+   * The sub-step shown under it (AI-910, ADR-0361): a ticket's Working step names where it is,
+   * e.g. "Building" or "In review". Absent on every other step.
+   */
+  detail: z.string().optional(),
 });
 export type WorkflowStep = z.infer<typeof WorkflowStep>;
 

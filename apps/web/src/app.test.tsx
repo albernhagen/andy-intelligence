@@ -131,20 +131,18 @@ describe("tickets UI", () => {
     expect((await harness.tracker.getTicket("ai", ticket.id))?.stage).toBe("backlog");
   });
 
-  it("GivenAReadyTicket_WhenMovedForward_ThenTheStageChangesAndHistoryRecordsIt", async () => {
+  // AI-910: Andy's one move is Ideas to Up next; Ready and later are steps, only Force move reaches them.
+  it("GivenATicketMeetingTheReadyChecklist_WhenMoveIsOpened_ThenOnlyUpNextAndForceMoveAreOffered", async () => {
     const harness = renderApp();
     await harness.tracker.createProject({ name: "AI", key: "AI" });
     const ticket = await harness.service.create("ai", readyStory, "andy");
     await harness.router.navigate({ to: `/p/ai/t/${ticket.id}` });
 
     await harness.user.click(await screen.findByRole("button", { name: "Move…" }));
-    await harness.user.click(screen.getByRole("button", { name: "Move to Ready" }));
-
-    // From Ready, In progress and back to Backlog are both under "Move…".
-    expect(await screen.findByRole("button", { name: "Move to In progress" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Move to Backlog" })).toBeTruthy();
-    const history = screen.getByRole("region", { name: "Activity" });
-    expect(await within(history).findByText(/moved Backlog → Ready/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Move to Up next" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Force move…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Move to Ready" })).toBeNull();
+    expect((await harness.tracker.getTicket("ai", ticket.id))?.stage).toBe("backlog");
   });
 
   it("GivenATicket_WhenAndyForcesAMoveWithAReason_ThenHistoryRecordsTheReason", async () => {

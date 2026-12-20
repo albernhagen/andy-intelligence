@@ -347,7 +347,7 @@ describe("ticketWorkflow", () => {
       ticket({ stage: "verifying", deploys: true, postDeployChecks: 2 }),
       NOW,
     );
-    expect(checked.headline).toBe("Verifying the deployed change.");
+    expect(checked.headline).toBe("Post-deploy check: looking at the deployed change.");
     expect(checked.next).toContain("looks at 2 criteria on the live app");
     const none = ticketWorkflow(ticket({ stage: "verifying", deploys: true }), NOW);
     expect(none.headline).toBe("Waiting for its deploy.");
@@ -369,8 +369,27 @@ describe("ticketWorkflow", () => {
 
   it("GivenIdeas_WhenDerived_ThenAndyMovesItToUpNext", () => {
     const w = ticketWorkflow(ticket(), NOW);
-    expect(w).toMatchObject({ current: "refine", actor: "andy" });
-    expect(w.steps.map((s) => s.key)).not.toContain("verify");
+    expect(w).toMatchObject({ current: "ideas", actor: "andy" });
+  });
+
+  // AI-910: Andy sees four stages; the Working step names the sub-step.
+  it("GivenAnyTicket_WhenDerived_ThenTheStripShowsTheFourStages", () => {
+    const w = ticketWorkflow(ticket({ upNext: true }), NOW);
+    expect(w.steps.map((s) => s.label)).toEqual(["Ideas", "Up next", "Working", "Done"]);
+    expect(w.current).toBe("up_next");
+    expect(w.steps.find((s) => s.key === "working")?.detail).toBeUndefined();
+  });
+
+  it("GivenARefineRunOnAnUpNextTicket_WhenDerived_ThenWorkingNamesRefining", () => {
+    const w = ticketWorkflow(
+      ticket({ upNext: true, run: { runId: "r1", since: SINCE, step: "refine" } }),
+      NOW,
+    );
+    expect(w.current).toBe("working");
+    expect(w.steps.find((s) => s.key === "working")).toMatchObject({
+      state: "current",
+      detail: "Refining",
+    });
   });
 
   // AI-909: the button takes the step in place, so it never links back to the page it sits on.
@@ -406,9 +425,16 @@ describe("ticketWorkflow", () => {
     expect(w.action).toEqual({ label: "Review PR #7", href: "https://github.com/a/b/pull/7" });
   });
 
-  it("GivenAProjectThatDeploys_WhenDerived_ThenVerifyIsAStep", () => {
-    const w = ticketWorkflow(ticket({ stage: "verifying", deploys: true }), NOW);
-    expect(w.current).toBe("verify");
+  it("GivenEachWorkingStage_WhenDerived_ThenWorkingIsCurrentWithItsSubStep", () => {
+    const detail = (stage: "ready" | "in_progress" | "ready_for_review" | "verifying") => {
+      const w = ticketWorkflow(ticket({ stage, deploys: true }), NOW);
+      expect(w.current).toBe("working");
+      return w.steps.find((s) => s.key === "working")?.detail;
+    };
+    expect(detail("ready")).toBe("Ready");
+    expect(detail("in_progress")).toBe("Building");
+    expect(detail("ready_for_review")).toBe("In review");
+    expect(detail("verifying")).toBe("Post-deploy check");
   });
 });
 

@@ -1,5 +1,11 @@
 import { Stage, type Run, type Ticket, type TicketEvent, type TicketType } from "@andy/contracts";
-import { ARCHIVABLE_STAGES, TRANSITIONS, boardLanes, onBoard } from "@andy/domain";
+import {
+  ARCHIVABLE_STAGES,
+  TRANSITIONS,
+  boardLanes,
+  onBoard,
+  type ShownStage,
+} from "@andy/domain";
 
 export { sortQuestions } from "@andy/domain";
 
@@ -70,6 +76,18 @@ export const STAGE_TONES: Record<Stage, StageTone> = {
     dot: "bg-stage-backlog",
     edge: "shadow-[inset_3px_0_0_var(--stage-backlog)]",
   },
+};
+
+/**
+ * Each board column's colour (AI-910): the four stages Andy sees borrow the stored stages' tones,
+ * so Working reads as work in flight and Done as finished.
+ */
+export const COLUMN_TONES: Record<ShownStage, StageTone> = {
+  ideas: STAGE_TONES.backlog,
+  up_next: STAGE_TONES.ready,
+  working: STAGE_TONES.in_progress,
+  done: STAGE_TONES.done,
+  cancelled: STAGE_TONES.cancelled,
 };
 
 /** Ticket types (ADR-0058: Ticket model). */

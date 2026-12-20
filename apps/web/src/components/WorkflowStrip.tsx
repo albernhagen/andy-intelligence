@@ -60,6 +60,12 @@ export function WorkflowStrip({
             >
               {s.state === "done" ? "✓ " : ""}
               {s.label}
+              {/* AI-910: Working names its sub-step under it (Refining, Building, In review…). */}
+              {s.detail && (
+                <span data-slot="step-detail" className="block text-[11px] font-normal">
+                  {s.detail}
+                </span>
+              )}
             </span>
           </li>
         ))}

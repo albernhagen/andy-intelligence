@@ -1,5 +1,5 @@
 import { Stage, compareRanks, type Ticket } from "@andy/contracts";
-import { openBlockers, rankBetween } from "@andy/domain";
+import { openBlockers, rankBetween, type ShownStage } from "@andy/domain";
 
 export { openBlockers, runLabel } from "@andy/domain";
 
@@ -8,8 +8,8 @@ export { openBlockers, runLabel } from "@andy/domain";
  * on a card's markers (apps/web/design.md "Status markers").
  */
 
-/** Lanes that start as a narrow strip with a count; a click expands them. */
-export const COLLAPSED_STAGES: readonly Stage[] = ["done"];
+/** Columns that start as a narrow strip with a count; a click expands them. */
+export const COLLAPSED_STAGES: readonly ShownStage[] = ["done"];
 
 /** Where a dragged card lands and the rank that puts it there; `rank` null keeps its rank. */
 export interface DropPlan {
@@ -119,13 +119,14 @@ export function nextUp(ready: readonly Ticket[], byId: ReadonlyMap<string, Ticke
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
- * The stage a phone board opens on (AI-337): the first, in board order, holding a ticket that
- * needs you; else In progress.
+ * The column a phone board opens on (AI-337): the first, in board order, holding a ticket that
+ * needs you; else Working.
  */
-export function openingStage<T extends Pick<Ticket, "stage">>(
-  stages: readonly Stage[],
+export function openingStage<T>(
+  columns: readonly ShownStage[],
   tickets: readonly T[],
+  columnOf: (ticket: T) => ShownStage,
   needsYou: (ticket: T) => boolean,
-): Stage {
-  return stages.find((s) => tickets.some((t) => t.stage === s && needsYou(t))) ?? "in_progress";
+): ShownStage {
+  return columns.find((c) => tickets.some((t) => columnOf(t) === c && needsYou(t))) ?? "working";
 }

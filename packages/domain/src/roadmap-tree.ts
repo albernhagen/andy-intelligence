@@ -85,10 +85,7 @@ function treeOf(
         title: t.title,
         stage: t.stage,
         size: t.size ?? null,
-        step: {
-          key: w.current,
-          label: w.steps.find((s) => s.key === w.current)?.label ?? w.current,
-        },
+        step: { key: w.current, label: stepLabel(w) },
         actor: w.actor,
         headline: w.headline,
         needsYou: workViews(t, byId).includes("needs-me"),
@@ -110,4 +107,11 @@ function treeOf(
         )
       : null,
   };
+}
+
+/** The current step's words; Working names its sub-step (AI-910): "Working: Building". */
+function stepLabel(w: Workflow): string {
+  const step = w.steps.find((s) => s.key === w.current);
+  if (!step) return w.current;
+  return step.detail ? `${step.label}: ${step.detail}` : step.label;
 }
