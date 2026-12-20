@@ -28,7 +28,8 @@ describe("board on direction A", () => {
       await harness.user.click(toggle);
       expect(toggle.getAttribute("aria-checked")).toBe("true");
     }
-    expect(screen.queryByRole("checkbox")).toBeNull();
+    // Only Ideas cards carry checkboxes (AI-999), to pick several.
+    expect(screen.queryByRole("checkbox", { name: /Group by epic|Show cancelled/ })).toBeNull();
   });
 
   it("GivenTheBoardIsLoading_WhenItRenders_ThenLaneShapedSkeletonsShowInsteadOfASpinner", () => {

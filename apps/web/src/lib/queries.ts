@@ -892,6 +892,19 @@ export function useSetUpNext(projectId: string) {
   );
 }
 
+/** Moves several Ideas to Up next at once, in this order (AI-999); skips come back with why. */
+export function useSetUpNextMany(projectId: string) {
+  const api = useApi();
+  return useWrite(async (ticketIds: string[]) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/up-next", {
+        params: { path: { projectId } },
+        body: { ticketIds },
+      }),
+    ),
+  );
+}
+
 /** Turns one of refine's assumptions into an open question (ADR-0075). */
 export function usePromoteAssumption(path: TicketPath) {
   const api = useApi();

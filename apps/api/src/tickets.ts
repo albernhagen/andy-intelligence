@@ -33,6 +33,7 @@ import {
   type DependencyAlertsReader,
   type SystemReviewAlertsReader,
   NO_DEPENDENCY_ALERTS,
+  MAX_UP_NEXT_BATCH,
   sectionProposalRow,
 } from "@andy/domain";
 import type { WorkTracker } from "@andy/contracts";
@@ -105,6 +106,20 @@ const UpNext = z.object({
     .regex(/^\d{10}(\.\d*[1-9])?$/)
     .nullable()
     .default(null),
+});
+/** AI-999: several Ideas to Up next at once, in this order. */
+const UpNextMany = z.object({
+  ticketIds: z.array(z.uuid()).min(1).max(MAX_UP_NEXT_BATCH),
+});
+const UpNextManyResult = z.object({
+  moved: z.array(Ticket),
+  skipped: z.array(
+    z.object({
+      ticketId: z.string(),
+      key: z.string().nullable(),
+      reason: z.enum(["not_found", "not_in_backlog", "already_up_next", "changed"]),
+    }),
+  ),
 });
 const AssumptionParams = TicketParams.extend({
   assumptionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
@@ -233,6 +248,16 @@ const routes = {
     path: "/api/projects/{projectId}/tickets/{ticketId}/up-next",
     request: { params: TicketParams, ...body(UpNext) },
     responses: { 200: ok(Ticket, "Moved between Ideas and Up next, or reordered"), ...errors },
+  }),
+  setUpNextMany: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/up-next",
+    request: { params: ProjectParams, ...body(UpNextMany) },
+    responses: {
+      200: ok(UpNextManyResult, "Moved what could move to Up next; the rest, with why"),
+      ...errors,
+    },
   }),
   promoteAssumption: createRoute({
     ...secured,
@@ -443,6 +468,15 @@ export function registerTicketRoutes(
     const { projectId, ticketId } = c.req.valid("param");
     return c.json(
       await service.setUpNext(projectId, ticketId, c.req.valid("json"), actorOf(c.get("identity"))),
+      200,
+    );
+  });
+
+  app.openapi(routes.setUpNextMany, async (c) => {
+    const { projectId } = c.req.valid("param");
+    const { ticketIds } = c.req.valid("json");
+    return c.json(
+      await service.setUpNextMany(projectId, ticketIds, actorOf(c.get("identity"))),
       200,
     );
   });

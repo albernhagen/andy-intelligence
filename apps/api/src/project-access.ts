@@ -121,6 +121,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   list_work: "Without `project`, every project's open tickets: keep readable projects.",
   now: "Without `project`, the Now strip over every project's board (AI-545): keep readable projects.",
   reject_config_change: "Check the change's project.",
+  set_up_next:
+    "Names its projects through `ticket` or `tickets` (AI-999), both checked; with neither it refuses before any read.",
   set_config_change_scope:
     "Check the change's project (AI-567); a platform route files into project AI as the owner.",
   revert_routing_change:
@@ -172,6 +174,7 @@ export const TICKET_KEY_FIELDS = [
   "parent",
   "parentId",
   "blockedBy",
+  "tickets",
   "above",
   "below",
   "epic",
