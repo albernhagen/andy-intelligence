@@ -1,0 +1,9 @@
+# Epic scheduling
+
+Auto-build starts an epic's Ready tickets in board order (AI-848). A ticket of an epic starts only when every ticket in its `blockedBy` is Done (merged), its touches are free of file leases and builds in flight, and the epic has fewer builds in flight than its limit. The limit is the lower of the project's runs at once per epic (`epicRunsAtOnce`, default 3) and its agent tasks at once (`runsAtOnce`); the global cap still applies on top. With three Ready tickets and a limit of 2, the top two start and the third waits for one of them to end. A ticket of another epic, or with no epic, still starts while one epic is at its limit.
+
+Each Ready ticket that doesn't start is logged as `build waits` with its reason: `blocker`, `blocker_cycle`, `epic_cap`, `touches_overlap`, `file_lease_cap`, `not_ready` or `build_cap` (component `build-dispatch`). When nothing started only because epics are at their limit, the board's dispatch line reads "Ready tickets wait for their epic's runs at once" (decision `epic_cap`).
+
+**Cycles.** When Ready, In progress or Ready for review tickets block each other through `blockedBy` in a cycle, none of the tickets on the cycle starts, and their epic is flagged Needs-you (`blocker_cycle`) with a note naming them. Tickets waiting behind the cycle wait as `blocker`. The flag is raised once and cleared by the next build check that finds the cycle gone. An epic already flagged for another reason keeps that flag. Tickets in Backlog aren't read, so a cycle through one is flagged once it reaches Ready.
+
+**How to use:** set Runs at once per epic in the project's settings (MCP `set_setting` `epicRunsAtOnce`). To settle a `blocker_cycle` flag, open one of the named tickets and remove the other from its Blocked by. The Parallel builds switch (`parallelBuilds`) is still stored only: the epic limit applies with it on or off.
