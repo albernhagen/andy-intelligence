@@ -52,6 +52,27 @@ export class SlotFull extends DomainError {
   }
 }
 
+/** A build refused because the project's builds are off (AI-868 tells it from other refusals). */
+export class BuildsOff extends DomainError {
+  constructor(projectKey: string, details: string[] = []) {
+    super("not_buildable", `builds are off for project ${projectKey}`, details);
+  }
+}
+
+/**
+ * A start refused because no route of its tier is usable (AI-868): `modelPin` when the ticket's
+ * model pin is among the unusable routes, so its fix is on the ticket, not in the settings.
+ */
+export class NoRoute extends DomainError {
+  constructor(
+    code: "not_refinable" | "not_buildable",
+    message: string,
+    readonly modelPin: boolean,
+  ) {
+    super(code, message);
+  }
+}
+
 /**
  * A start refused because GitHub's API limit for the App is used up (AI-917): every call to
  * GitHub fails until `until`. Andy's start queues instead and starts after the reset, as at a

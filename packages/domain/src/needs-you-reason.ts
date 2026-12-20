@@ -8,6 +8,7 @@ import {
   type RunNeedsYouReason,
   type RunFailure,
   type RunStep,
+  type StartFailure,
   type SystemNeedsYouReason,
   type WorkTracker,
 } from "@andy/contracts";
@@ -16,6 +17,7 @@ import type { HeldAsk } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
 import { FIX_CAP_SPENT_STEP, FRESH_BUILD_ACTION, spentFixCap } from "./fresh-build-marks";
 import { CAUSE_ADVICE } from "./needs-you-advice";
+import { START_REFUSAL_RULES, startFailureOf } from "./start-refusal";
 
 export type { AdviceTicket, HeldAsk } from "./needs-you-held";
 
@@ -57,6 +59,11 @@ export interface NeedsYouAdvice {
   epic: boolean;
   /** A not_ready ticket's held questions (AI-1000); empty for any other cause. */
   held: HeldAsk[];
+  /**
+   * A `start_failed` flag's refusal and step (AI-868), stored or read from an older note; absent
+   * or null for any other cause.
+   */
+  start?: StartFailure | null;
   /** They are all the Ready checklist misses: the action accepts the first (AI-1000). */
   heldOnly: boolean;
 }
@@ -231,6 +238,7 @@ function systemAdvice(
   const words = CAUSE_ADVICE[r.cause];
   // verify_failed: its report is the post-deploy check's page (AI-533).
   const verifyRun = r.cause === "verify_failed" ? (VERIFY_RUN.exec(r.note)?.[1] ?? null) : null;
+  const start = startFailureOf(r);
   return {
     kind: "system",
     cause: r.cause,
@@ -239,7 +247,11 @@ function systemAdvice(
     headline: words.headline,
     // AI-899: the stored note of a removed step repeats its old ask ("A plan waits…").
     reason: LEGACY_PLAN_CAUSES.has(r.cause) ? "" : r.note,
-    nextStep: spentFixCap(r.cause, r.note) ? FIX_CAP_SPENT_STEP : words.nextStep,
+    nextStep: start
+      ? START_REFUSAL_RULES[start.refusedBy].nextStep
+      : spentFixCap(r.cause, r.note)
+        ? FIX_CAP_SPENT_STEP
+        : words.nextStep,
     move: CAUSE_RULES[r.cause].action.kind === "move" ? "done" : null,
     step: r.run?.step ?? null,
     runId: r.run?.id ?? verifyRun,
@@ -247,6 +259,7 @@ function systemAdvice(
     epic,
     held: [],
     heldOnly: false,
+    start,
   };
 }
 
@@ -306,7 +319,7 @@ export type NeedsYouAction =
   | { kind: "move"; to: "done"; label: string }
   | { kind: "link"; label: string; url: string }
   | { kind: "task"; label: string; runId: string }
-  | { kind: "settings"; label: string; section: "models" }
+  | { kind: "settings"; label: string; section: "models" | "automation" }
   | { kind: "refine_chat"; label: string }
   | { kind: "accept_assumption"; label: string; assumptionId: string }
   | { kind: "fields"; label: string }
@@ -392,7 +405,8 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "may_repeat",
     group: "failed",
   },
-  // A broken route fails every start until the routing or the ticket's pin changes.
+  // A broken route fails every start until the routing or the ticket's pin changes. AI-868: a
+  // flag's stored refusal picks its own action (`START_REFUSAL_RULES`); this is the fallback.
   start_failed: {
     action: { kind: "settings", label: "Open model settings", section: "models" },
     restart: "repeats",
@@ -508,6 +522,8 @@ export function needsYouAction(
     return task ?? (log ? { kind: "link", label: "Open the task log", url: log } : null);
   }
   if (!advice.cause) return null;
+  // AI-868: what refused the start decides what settles it.
+  if (advice.start) return START_REFUSAL_RULES[advice.start.refusedBy].action(advice.start.step);
   // AI-866: a spent fresh build leaves the PR to Andy.
   const spent = spentFixCap(advice.cause, advice.reason);
   const rule = spent ? ({ kind: "pr" } as const) : CAUSE_RULES[advice.cause].action;
@@ -602,6 +618,7 @@ export function systemReasonOf(
   note: string,
   at: Date,
   run?: FlagWhy["run"],
+  start?: StartFailure,
 ): SystemNeedsYouReason {
   const text = note.replace(/^Needs you:\s*/i, "").trim() || CAUSE_ADVICE[cause].headline;
   return {
@@ -610,6 +627,7 @@ export function systemReasonOf(
     note: text.length > NEEDS_YOU_NOTE_MAX ? `${text.slice(0, NEEDS_YOU_NOTE_MAX - 1)}…` : text,
     at: at.toISOString(),
     ...(run ? { run: { id: run.id, step: run.step } } : {}),
+    ...(start ? { start: { refusedBy: start.refusedBy, step: start.step } } : {}),
   };
 }
 
@@ -624,11 +642,39 @@ export async function flagForAndy(
   note: string,
   at: Date = new Date(),
 ): Promise<void> {
+  await writeFlag(tracker, ticket, note, systemReasonOf(cause, note, at));
+}
+
+/**
+ * Flags a ticket `start_failed` (AI-868) with what refused the start; `start` left out when it
+ * is none of the five refusals.
+ */
+export async function flagStartFailed(
+  tracker: Pick<WorkTracker, "updateTicket" | "addComment">,
+  ticket: { projectId: string; id: string },
+  note: string,
+  at: Date,
+  start?: StartFailure,
+): Promise<void> {
+  await writeFlag(
+    tracker,
+    ticket,
+    note,
+    systemReasonOf("start_failed", note, at, undefined, start),
+  );
+}
+
+async function writeFlag(
+  tracker: Pick<WorkTracker, "updateTicket" | "addComment">,
+  ticket: { projectId: string; id: string },
+  note: string,
+  reason: SystemNeedsYouReason,
+): Promise<void> {
   await tracker.addComment(ticket.projectId, ticket.id, note, "system");
   await tracker.updateTicket(
     ticket.projectId,
     ticket.id,
-    { fields: { needsAttention: true, needsYouReason: systemReasonOf(cause, note, at) } },
+    { fields: { needsAttention: true, needsYouReason: reason } },
     "system",
   );
 }

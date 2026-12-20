@@ -83,7 +83,11 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   held_questions:
     "Its held questions wait to be asked when the question caps allow; answer or accept them to finish it sooner.",
   fix_route:
-    "No model route could start its task; fix the project's model settings or the ticket's model pin, then start it.",
+    "No model route could start its task; once you fix the project's model settings or the ticket's model pin, Autopilot starts it once on its next pass, unless you do first.",
+  builds_off:
+    "Its build couldn't start because the project's builds are off; once you turn them on, Autopilot starts it once on its next pass, unless you do first.",
+  waits_for_cap:
+    "Its task couldn't start at a cap (a full agent task slot, the spend cap or the quota reserve); Autopilot starts it again once an hour has passed, unless you do first.",
   refined_once:
     "Autopilot already refined it once for what the Ready checklist misses, and it is still not ready: refine it with Claude.",
   answers_pending:
