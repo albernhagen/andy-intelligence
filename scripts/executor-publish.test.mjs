@@ -301,8 +301,10 @@ describe("build PR release note (AI-663)", () => {
       expect(text.replace("## Summary", "").trim()).not.toBe("");
     }
     expect(demoteHeadings("## A ##\ntext\n###")).toBe("**A**\ntext\n");
-    const fenced = "```bash\n# install deps\n## Risks\n```\n# After";
-    expect(demoteHeadings(fenced)).toBe("```bash\n# install deps\n## Risks\n```\n**After**");
+    const fenced = "Done.\n```bash\n# install deps\n## Risks\n```\n# After";
+    const { body } = pr({ status: "succeeded", output: { ...output, summary: fenced } });
+    expect(body).not.toMatch(/^#+ (install deps|After)/m);
+    expect(body.match(/^## Risks$/gm)).toHaveLength(1);
   });
 
   it("GivenLabelLinesInTheAgentsSummary_WhenThePrIsWritten_ThenOnlyTheBlockIsRead", () => {

@@ -378,20 +378,15 @@ export const MAX_SUMMARY = 8000;
  * release-note check). Also covers a `## Risks` line that would repeat a required section.
  */
 export function demoteHeadings(text) {
-  // Lines inside code fences stay as written: the section parser ignores headings there too.
-  let fenced = false;
+  // No fence tracking: `neutralize` runs first and breaks every fence marker, so the pasted
+  // text has no real code fences. A `#` line inside a fenced block is demoted too (accepted).
   return text
     .split("\n")
-    .map((line) => {
-      if (/^\s*(```|~~~)/.test(line)) {
-        fenced = !fenced;
-        return line;
-      }
-      if (fenced) return line;
-      return line.replace(/^[ \t]{0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/, (_m, t) =>
+    .map((line) =>
+      line.replace(/^[ \t]{0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/, (_m, t) =>
         t ? `**${t.replace(/\*\*/g, "")}**` : "",
-      );
-    })
+      ),
+    )
     .join("\n");
 }
 
