@@ -366,6 +366,19 @@ describe("runSmoke: the smoke command (AI-889)", () => {
     expect(outputs[0].result).toBe("failed");
   });
 
+  it("GivenAMalformedSmokeList_WhenRun_ThenOutputsFailedNamingItAndThrows", async () => {
+    const outputs = [];
+    await expect(
+      runSmoke({ URL: url, SMOKE_CHECKS: "health" }, options(200), (o) => outputs.push(o)),
+    ).rejects.toThrow("smoke-checks:");
+    expect(outputs).toEqual([
+      {
+        result: "failed",
+        detail: 'smoke-checks: expected "<path> <status>[,<status>…]", got "health"',
+      },
+    ]);
+  });
+
   it("GivenPublicUrlInEnv_WhenRun_ThenUsesTheOtherHostChecks", async () => {
     const smoke = await runSmoke(
       {

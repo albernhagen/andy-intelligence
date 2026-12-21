@@ -191,16 +191,23 @@ function setOutputs(outputs) {
  */
 export async function runSmoke(env, options = {}, output = setOutputs) {
   // The token never reaches a log: runChecks logs URLs only, never headers.
-  const smoke = await smokePreview(
-    {
-      url: env.URL,
-      publicUrl: env.PUBLIC_URL,
-      publicHost: env.SMOKE_CHECKS,
-      otherHosts: env.SMOKE_CHECKS_OTHER_HOSTS,
-      idToken: env.ID_TOKEN,
-    },
-    options,
-  );
+  let smoke;
+  try {
+    smoke = await smokePreview(
+      {
+        url: env.URL,
+        publicUrl: env.PUBLIC_URL,
+        publicHost: env.SMOKE_CHECKS,
+        otherHosts: env.SMOKE_CHECKS_OTHER_HOSTS,
+        idToken: env.ID_TOKEN,
+      },
+      options,
+    );
+  } catch (error) {
+    // Couldn't run at all (a malformed smoke list, no URL): the comment still says why.
+    output({ result: "failed", detail: oneLine(error.message) });
+    throw error;
+  }
   output(smoke);
   if (env.GITHUB_STEP_SUMMARY) {
     appendFileSync(env.GITHUB_STEP_SUMMARY, `Preview smoke: ${smoke.result}, ${smoke.detail}\n`);

@@ -188,9 +188,9 @@ runs:
         REGION: ${{ inputs.region }}
         PROJECT: ${{ inputs.project-id }}
         SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        # No result but a failed token step: the smoke test couldn't run, which fails too.
-        SMOKE: ${{ steps.smoke.outputs.result || (steps.id-token.outcome == 'failure' && 'failed' || '') }}
-        SMOKE_DETAIL: ${{ steps.smoke.outputs.detail || (steps.id-token.outcome == 'failure' && 'no identity token for the preview' || '') }}
+        # No result but a failed token or smoke step: the smoke test couldn't run, which fails too.
+        SMOKE: ${{ steps.smoke.outputs.result || ((steps.id-token.outcome == 'failure' || steps.smoke.outcome == 'failure') && 'failed' || '') }}
+        SMOKE_DETAIL: ${{ steps.smoke.outputs.detail || (steps.id-token.outcome == 'failure' && 'no identity token for the preview' || (steps.smoke.outcome == 'failure' && 'the smoke test could not run (see the job log)' || '')) }}
       run: |
         node "$GITHUB_ACTION_PATH/../../../scripts/cloud-run-preview.mjs" comment
         echo "Preview: $URL (tag pr-$PR on $SERVICE)" >> "$GITHUB_STEP_SUMMARY"
