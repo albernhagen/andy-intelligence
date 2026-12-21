@@ -1,14 +1,17 @@
 name: Baseline — screenshot report
 description: >-
-  Screenshot report (AI-464, ADR-0176; project baseline ADR-0031/ADR-0038). Finds a PR's finished
-  UI screenshots run (from `run-id`, or the newest on the head of `pr`) and the `screenshot-changes`
-  artifact it uploaded (platform/actions/ui-screenshots), then runs scripts/screenshot-report.mjs:
-  only safely named PNG files within the caps are taken, stored on the storage branch under
-  `pr-<number>/before|after/` with a plain push, and shown in a before-and-after table in the PR
-  description. With no changed screen, an old table is removed. A fork, a closed PR, or a PR that
-  moved on gets nothing written and the run passes. The job holds a write token and runs none of
-  the PR's code: call it from `workflow_run` or `workflow_dispatch`, check out the default branch,
-  never the PR, and give the job `contents: write`, `pull-requests: write` and `actions: read`.
+  Screenshot report (AI-464, ADR-0176; AI-970, ADR-0398; project baseline ADR-0031/ADR-0038).
+  Finds a PR's finished UI screenshots run (from `run-id`, or the newest on the head of `pr`) and
+  the `screenshot-changes` artifact it uploaded (platform/actions/ui-screenshots), then runs
+  scripts/screenshot-report.mjs: only safely named PNG files within the caps are taken and
+  published as the PR's `before-and-after` pull request artifact (GitHub preview), tied to the
+  rendered commit, with the images uploaded to GitHub's attachment storage by the pinned
+  `gh pr-artifact` extension. The PR description keeps one line pointing to it. With no changed
+  screen, the artifact and the line are removed. A fork, a closed PR, or a PR that moved on gets
+  nothing written, and a publish GitHub refuses is a warning: the run passes. The job holds a
+  write token and runs none of the PR's code: call it from `workflow_run` or `workflow_dispatch`,
+  check out the default branch, never the PR, and give the job `contents: write` (image uploads
+  need it), `pull-requests: write` and `actions: read`.
 
 inputs:
   run-id:
@@ -23,9 +26,6 @@ inputs:
   screenshots-workflow:
     description: File name of the workflow whose run uploads the `screenshot-changes` artifact.
     default: ui-screenshots.yml
-  storage-branch:
-    description: The branch that holds the images. Never the default branch or a protected one.
-    default: screenshots
 
 runs:
   using: composite
@@ -47,7 +47,26 @@ runs:
         path: ${{ runner.temp }}/screenshot-changes
         run-id: ${{ steps.find.outputs.run_id }}
         github-token: ${{ inputs.github-token }}
-    - name: Store the images and write the table
+    - name: Install the pull request artifact extension
+      if: steps.find.outputs.run_id != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        # github/gh-pr-artifact v0.5.1 linux-amd64, hashed in the AI-970 probe. A new version is
+        # a reviewed change to both lines.
+        VERSION: v0.5.1
+        SHA256: 36d2307fb991d3752eb6c87ccfde1911288eb20faa1062cfdc5dc1a62990e126
+      run: |
+        # A network error at install is tried again; a checksum mismatch below always fails.
+        for try in 1 2 3; do
+          gh extension install github/gh-pr-artifact --pin "$VERSION" && break
+          [ "$try" = 3 ] && exit 1
+          sleep $((try * 10))
+        done
+        # A binary that is not the one probed stops the report before it runs with the write token.
+        dir="${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-pr-artifact"
+        echo "$SHA256  $dir/gh-pr-artifact" | sha256sum --check --strict
+    - name: Publish the before-and-after artifact
       if: steps.find.outputs.pr != ''
       shell: bash
       env:
@@ -56,5 +75,5 @@ runs:
         PR: ${{ steps.find.outputs.pr }}
         RENDERED_SHA: ${{ steps.find.outputs.head_sha }}
         IMAGES_DIR: ${{ steps.find.outputs.run_id != '' && format('{0}/screenshot-changes', runner.temp) || '' }}
-        STORAGE_BRANCH: ${{ inputs.storage-branch }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: node "$GITHUB_ACTION_PATH/../../../scripts/screenshot-report.mjs"
