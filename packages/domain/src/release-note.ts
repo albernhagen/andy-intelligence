@@ -7,7 +7,9 @@
  *   How it works: <at most 45 words: the mechanism>
  *   Needs you: <optional, at most 25 words: a step only Andy can take>
  *
- * A field's text runs from its label to the next blank line, label or heading. Labels may be
+ * A field's text runs from its label to the next blank line, label, other field line (such as
+ * `Catch-up:`) or heading. The two required lines carry no code identifiers (plain-writing rule).
+ * Labels may be
  * bold (`**What changed:**`) or list items. HTML comments and lines inside code fences are
  * skipped, so the template's hints and examples in a description never count. PR text is untrusted: this only extracts and measures it.
  */
@@ -44,6 +46,41 @@ const FIELD_BY_LABEL: Record<string, Field> = {
   "how it works": "howItWorks",
   "needs you": "needsYou",
 };
+
+/** Field lines that follow the block in a description and are never note text (AI-1006). */
+const OTHER_FIELDS = ["catch-up", "managed projects"];
+
+/** True for a line that starts another field, like `Catch-up: none` or `- **Catch-up:** none`. */
+function isOtherFieldLine(line: string): boolean {
+  let s = line.trimStart();
+  if ((s.startsWith("- ") || s.startsWith("* ")) && !s.startsWith("**")) s = s.slice(2).trimStart();
+  s = dropBold(s).trimStart().toLowerCase();
+  const name = OTHER_FIELDS.find((n) => s.startsWith(n));
+  return (
+    name !== undefined && dropBold(s.slice(name.length).trimStart()).trimStart().startsWith(":")
+  );
+}
+
+/**
+ * A stored "How it works" without a `Catch-up:` tail that older parsers took in (AI-1006). Text
+ * is already one line, so the tail runs to the end.
+ */
+export function withoutOtherFields(text: string): string {
+  const lower = text.toLowerCase();
+  let cut = text.length;
+  for (const name of OTHER_FIELDS) {
+    let i = lower.indexOf(`${name}:`);
+    while (i >= 0 && i > 0 && !/\s/.test(text.charAt(i - 1))) i = lower.indexOf(`${name}:`, i + 1);
+    if (i >= 0 && i < cut) cut = i;
+  }
+  return text.slice(0, cut).trimEnd();
+}
+
+/** Code identifiers in text: camelCase and snake_case words, each once. */
+export function codeIdentifiers(text: string): string[] {
+  const found = text.match(/\b[a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9]*|(?:_[a-z0-9]+)+)\b/g) ?? [];
+  return [...new Set(found)];
+}
 
 const dropBold = (s: string) => (s.startsWith("**") || s.startsWith("__") ? s.slice(2) : s);
 
@@ -111,7 +148,7 @@ function extract(body: string): Partial<Record<Field, string>> {
       continue;
     }
     if (!current) continue;
-    if (line.trim() === "" || /^\s*(#|<!--)/.test(line)) close();
+    if (line.trim() === "" || isOtherFieldLine(line) || /^\s*(#|<!--)/.test(line)) close();
     else parts.push(line);
   }
   close();
@@ -133,6 +170,13 @@ export function parseReleaseNote(body: string | null | undefined): ReleaseNotePa
     if (words > cap) {
       problems.push(
         `"${LABELS[field]}:" is ${words} words; the cap is ${cap} (${words - cap} over).`,
+      );
+    }
+  }
+  for (const field of ["whatChanged", "howItWorks"] as const) {
+    for (const word of codeIdentifiers(found[field] ?? "")) {
+      problems.push(
+        `"${LABELS[field]}:" has the code name "${word}"; say what it does in plain words.`,
       );
     }
   }
