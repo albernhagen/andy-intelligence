@@ -248,7 +248,7 @@ describe("refine gate flow", () => {
     expect((await t.ticket(created.id)).sentBackReason).toBeNull();
   });
 
-  it("GivenASplitReport_WhenReported_ThenChildrenTakeItsPlaceInUpNextAndTheParentLinksThem", async () => {
+  it("GivenASplitReport_WhenReported_ThenChildrenTakeItsPlaceInUpNextAndTheParentClosesWithLinks", async () => {
     const t = await setup();
     const epic = await t.create({ type: "epic", title: "Boards" });
     const created = await t.create({ parentId: epic.id, upNext: true });
@@ -270,7 +270,11 @@ describe("refine gate flow", () => {
       expect(kid).toMatchObject({ stage: "backlog", parentId: epic.id });
       expect(kid.upNextRank).not.toBeNull();
     }
-    expect((await t.ticket(created.id)).upNextRank).toBeNull();
+    expect(await t.ticket(created.id)).toMatchObject({
+      stage: "cancelled",
+      upNextRank: null,
+      sentBackReason: null,
+    });
     const links = (await t.comments(created.id)).join();
     for (const kid of kids) expect(links).toContain(kid.key);
     // AI-1080: the split's end wakes refine, which takes the first piece.
