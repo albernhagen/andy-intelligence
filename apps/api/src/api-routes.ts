@@ -18,6 +18,7 @@ export { apiRoutes as digest } from "./digest";
 export { apiRoutes as doAll } from "./do-all";
 export { apiRoutes as dora } from "./dora";
 export { apiRoutes as epicBreakdown } from "./epic-breakdown";
+export { apiRoutes as epicWaits } from "./epic-waits";
 export { apiRoutes as epics } from "./epics";
 export { apiRoutes as baselineDrift } from "./github/baseline-drift";
 export { apiRoutes as baselineSettings } from "./github/baseline-settings";
