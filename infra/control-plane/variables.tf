@@ -45,7 +45,7 @@ variable "usage_alert_thresholds" {
   type = object({
     run_requests_per_5m       = optional(number, 3000)
     run_sent_bytes_per_hour   = optional(number, 1073741824) # 1 GiB
-    firestore_reads_per_hour  = optional(number, 50000)      # AI-890: stopgap until new servers start warm; back to 20000 then
+    firestore_reads_per_hour  = optional(number, 200000)     # AI-1039: busy hours reach 50-70k (~2 cents); 200k still catches a loop
     firestore_writes_per_hour = optional(number, 10000)      # applies to writes and to deletes
     log_bytes_per_hour        = optional(number, 524288000)  # 500 MiB
   })
