@@ -66,6 +66,12 @@ export async function queueSettingsRetry(
 
 type Failure = { repo: string; error: string; limited?: boolean };
 
+/** A limited repo's row on the Needs-you ticket once no retry is left: the limit and the try. */
+export const limitedRow = <F extends Failure>(f: F, attempt: number): F => ({
+  ...f,
+  error: `GitHub's API limit for the App, try ${attempt}: ${f.error}`,
+});
+
 /**
  * Failed repos to their next step. One GitHub's API limit stopped is retried (one queued retry
  * per project) with no ticket; the rest, and a limited one out of tries or with no queue, go to
@@ -89,13 +95,7 @@ export async function retryOrFlag<F extends Failure>(
     if (at) retryAt.set(f.repo, at);
   }
   const tickets = await needsYou(
-    failed
-      .filter((f) => !retryAt.has(f.repo))
-      .map((f) =>
-        f.limited
-          ? { ...f, error: `GitHub's API limit for the App, try ${attempt}: ${f.error}` }
-          : f,
-      ),
+    failed.filter((f) => !retryAt.has(f.repo)).map((f) => (f.limited ? limitedRow(f, attempt) : f)),
   );
   return failed.map((f) => {
     const at = retryAt.get(f.repo);

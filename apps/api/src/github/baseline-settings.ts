@@ -16,6 +16,9 @@ import { limitedError } from "./settings-retry";
 import { liveRequiredChecks } from "./settings-checks";
 import { MAX_ROLLOUT_REPOS, type RepoRollout, type SettingsRollout } from "./settings-rollout";
 
+/** A repo GitHub's API limit kept unread during a queued retry (AI-966). */
+type Limited = { limitedRepo: string; error: string };
+
 function retryLog(severity: "INFO" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "settings-rollout", ...fields }));
 }
@@ -40,7 +43,7 @@ export class BaselineSettingsService {
    * (but the source, at most `MAX_ROLLOUT_REPOS`, side by side, none with an open update PR) gets
    * Apply settings again, as try `attempt`. A repo still limited queues the next try; success
    * closes the project's Needs-you ticket. A repo GitHub's limit keeps unread queues the next try
-   * too. Never throws.
+   * too, or goes on the Needs-you ticket when no try is left. Never throws.
    */
   async retry(projectId: string, attempt: number): Promise<RepoRollout[]> {
     const rollout = this.rollout;
@@ -53,7 +56,7 @@ export class BaselineSettingsService {
         .filter((r) => r.toLowerCase() !== BASELINE_SOURCE.toLowerCase())
         .slice(0, MAX_ROLLOUT_REPOS);
       const results = await Promise.all(
-        repos.map(async (repo): Promise<RepoRollout | "limited" | null> => {
+        repos.map(async (repo): Promise<RepoRollout | Limited | null> => {
           try {
             const target = await codeHost.getRepo(repo);
             if (!target) return null;
@@ -64,12 +67,20 @@ export class BaselineSettingsService {
             return await rollout.applyRecorded(target.fullName, target.defaultBranch, attempt);
           } catch (err) {
             retryLog("ERROR", "settings retry: repo not read", { repo, error: String(err) });
-            return limitedError(err) ? "limited" : null;
+            const error = err instanceof Error ? err.message : String(err);
+            return limitedError(err) ? { limitedRepo: repo, error } : null;
           }
         }),
       );
-      if (results.includes("limited")) await rollout.retryLater(projectId, attempt);
-      return results.filter((r): r is RepoRollout => r !== null && r !== "limited");
+      const limited = results.filter((r): r is Limited => r !== null && "limitedRepo" in r);
+      // With no try left (or the queue refusing it), the limited repos go to Andy's Needs-you.
+      if (limited.length > 0)
+        await rollout.retryLater(
+          projectId,
+          attempt,
+          limited.map((l) => ({ repo: l.limitedRepo, error: l.error })),
+        );
+      return results.filter((r): r is RepoRollout => r !== null && !("limitedRepo" in r));
     } catch (err) {
       retryLog("ERROR", "settings retry failed", { projectId, error: String(err) });
       return [];

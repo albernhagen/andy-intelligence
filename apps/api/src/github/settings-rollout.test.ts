@@ -938,4 +938,33 @@ describe("SettingsRollout after GitHub's rate limit (AI-966)", () => {
       { kind: "settings_retry", projectId: "web", attempt: 3, at: "2026-12-13T17:02:00.000Z" },
     ]);
   });
+
+  const unreadable = {
+    getRepo: () => Promise.reject(new Error("API rate limit exceeded")),
+    listOpenPullRequests: () => Promise.resolve([]),
+  };
+
+  it("GivenTheRepoUnreadableForTheLimitOnTheLastTry_WhenTheRetryArrives_ThenAndyGetsTheTicket", async () => {
+    const rollout = new SettingsRollout(host, tracker, undefined, null, retry());
+    const service = new BaselineSettingsService(tracker, unreadable, rollout);
+    expect(await service.retry("web", SETTINGS_RETRY_ATTEMPTS_MAX)).toEqual([]);
+    expect(queue.queued.size).toBe(0);
+    const [ticket] = await tracker.listTickets("web");
+    expect(ticket?.title).toBe(NEEDS_YOU_TITLE);
+    expect(ticket?.needsAttention).toBe(true);
+    expect(ticket?.body).toContain(WEB);
+  });
+
+  it("GivenTheQueueRefusesTheRetry_WhenTheRepoIsUnreadableForTheLimit_ThenAndyGetsTheTicket", async () => {
+    const refusing = {
+      ...retry(),
+      queue: { scheduleCheck: () => Promise.reject(new Error("queue down")) },
+    };
+    const rollout = new SettingsRollout(host, tracker, undefined, null, refusing);
+    expect(await new BaselineSettingsService(tracker, unreadable, rollout).retry("web", 2)).toEqual(
+      [],
+    );
+    const [ticket] = await tracker.listTickets("web");
+    expect(ticket?.title).toBe(NEEDS_YOU_TITLE);
+  });
 });

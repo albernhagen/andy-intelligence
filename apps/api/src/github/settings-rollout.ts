@@ -30,6 +30,7 @@ import { requiredChecks, withPinnedChecks, type Ruleset } from "./settings-check
 import {
   limitedAnswer,
   limitedError,
+  limitedRow,
   queueSettingsRetry,
   retryOrFlag,
   settingsNeedsYouNote,
@@ -413,9 +414,20 @@ export class SettingsRollout {
     );
   }
 
-  /** AI-966: queues the project's next settings try after GitHub's API limit (`settings-retry.ts`). */
-  retryLater(projectId: string, attempt: number): Promise<string | null> {
-    return queueSettingsRetry(this.retry, projectId, attempt);
+  /**
+   * AI-966: queues the project's next settings try after GitHub's API limit (`settings-retry.ts`).
+   * When none is left or the queue refuses it, the `limited` repos go on the project's Needs-you
+   * ticket instead, so a limit that outlasts every try still reaches Andy. Never throws.
+   */
+  async retryLater(projectId: string, attempt: number, limited: Unfinished[]) {
+    const at = await queueSettingsRetry(this.retry, projectId, attempt);
+    if (at) return at;
+    const project = (await this.tracker.listProjects().catch(() => [])).filter(
+      (p) => p.id === projectId,
+    );
+    const rows = limited.map((f) => limitedRow({ ...f, limited: true }, attempt));
+    await this.needsYou(project, "recorded platform files version", rows);
+    return null;
   }
 
   /**
