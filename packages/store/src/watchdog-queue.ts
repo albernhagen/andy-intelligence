@@ -31,6 +31,10 @@ export const releaseCheckUrl = (publicUrl: string, projectId: string, requestId:
 /** The weekly system reviews' pass (apps/api `WEEKLY_REVIEWS_PASS_PATH`, AI-588). */
 export const weeklyReviewsUrl = (publicUrl: string) => `${publicUrl}/system-reviews/weekly-pass`;
 
+/** A project's build-queue tick after a user's change answered (apps/api `DISPATCH_CHECK_PATH`, AI-1082). */
+export const dispatchCheckUrl = (publicUrl: string, projectId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/dispatch`;
+
 /** Every project's dispatch just after GitHub's API limit resets (apps/api `GITHUB_LIMIT_PATH`, AI-917). */
 export const gitHubLimitUrl = (publicUrl: string) => `${publicUrl}/github/limit-reset`;
 
@@ -128,6 +132,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return autopilotDraftUrl(base, check.projectId, check.epicId);
       case "autopilot_retry":
         return autopilotRetryUrl(base, check.projectId);
+      case "dispatch":
+        return dispatchCheckUrl(base, check.projectId);
       case "github_limit":
         return gitHubLimitUrl(base);
       case "open_pr_pass":

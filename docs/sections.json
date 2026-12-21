@@ -4,7 +4,7 @@
     "product.users": "docs/product/brief.md#users-and-business",
     "product.goals": "docs/product/brief.md#goals-and-non-goals",
     "product.features": "docs/features/",
-    "product.glossary": "docs/architecture/glossary/README.md",
+    "product.glossary": "docs/architecture/glossary/",
     "product.questions": "docs/product/brief.md#open-questions",
     "architecture.overview": "docs/architecture/ARCHITECTURE.md#3-system-overview-v1x",
     "architecture.components": "docs/architecture/ARCHITECTURE.md#7-components",

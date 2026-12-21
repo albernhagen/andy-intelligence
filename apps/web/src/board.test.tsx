@@ -889,15 +889,15 @@ describe("Ideas grouped by milestone and epic, and the filter box", () => {
     expect(keysIn("Working")).toEqual([]);
   });
 
-  it("GivenCanPick_WhenPicked_ThenOnlyIdeasShowAndTheParkedGroupOpens", async () => {
+  it("GivenTheNewView_WhenPicked_ThenTheParkedIdeasGroupOpens", async () => {
     // AI-986: a work view opens collapsed Ideas groups, so the chip shows every idea it counts.
+    // (Can pick, the view this used, became Board → Ideas: AI-1081.)
     const harness = await seeded();
     expect(keysIn("Ideas")).toEqual(["AI-3", "AI-5"]);
 
-    await harness.user.click(screen.getByRole("button", { name: /^Can pick 3/ }));
+    await harness.user.click(screen.getByRole("button", { name: /^New \d/ }));
 
     await waitFor(() => expect(keysIn("Ideas")).toEqual(["AI-3", "AI-4", "AI-5"]));
-    expect(keysIn("Working")).toEqual([]);
   });
 
   it("GivenAFilter_WhenEscapeIsPressedInTheBox_ThenItClearsAndEveryTicketShowsAgain", async () => {

@@ -60,11 +60,12 @@ async function setup(
 ) {
   let now = T0;
   const queue = new InMemoryNotifyFlushQueue();
+  const watchdogQueue = new InMemoryWatchdogQueue();
   const t = githubApp(
     { verifyActionsToken: verifyActions },
     {
       watchdog: {
-        queue: new InMemoryWatchdogQueue(),
+        queue: watchdogQueue,
         publicUrl: PUBLIC_URL,
         invokerEmail: "invoker@p.iam.gserviceaccount.com",
         verifyInvokerToken: async (jwt) => {
@@ -100,6 +101,14 @@ async function setup(
   /** A ticket that a refine run's question flags as Needs-you. */
   async function flagged(title: string, question: string): Promise<Ticket> {
     const ticket = await json<Ticket>(post(`${base}/tickets`, { title, upNext: true }));
+    // AI-1082: entering Up next queues the project's dispatch tick; the queue delivers it.
+    for (const check of watchdogQueue.takeDue(new Date(Date.now() + 60_000))) {
+      if (check.kind !== "dispatch") continue;
+      await t.app.request(`/projects/${check.projectId}/dispatch`, {
+        method: "POST",
+        headers: { authorization: "Bearer invoker" },
+      });
+    }
     const runs = await json<{ id: string; step: string; executor: { externalId: string } }[]>(
       t.call(`${base}/tickets/${ticket.id}/runs`),
     );
