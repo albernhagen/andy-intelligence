@@ -147,6 +147,11 @@ export const RunEvalCase = z.object({
   criteria: z.array(Text(TASK_EVAL_LIMITS.criterion)).max(TASK_EVAL_LIMITS.criteria).default([]),
   /** The judge's model: the project's cheap tier on the subscription; null: no judge. */
   judgeModel: z.string().regex(JUDGE_MODEL_ID).nullable().default(null),
+  /**
+   * AI-883 (ADR-0389): the platform commit whose step procedure and result schema the task reads,
+   * a branch run's branch tip; null: the control plane's own (AI-729), as on a main run.
+   */
+  procedureSha: Sha.nullable().default(null),
 });
 export type RunEvalCase = z.infer<typeof RunEvalCase>;
 
@@ -271,15 +276,39 @@ export const TaskEvalRun = z.object({
    * a failed run never does. Null on main runs and on PR runs not merged.
    */
   mergedAt: Timestamp.nullable().default(null),
+  /**
+   * AI-883 (ADR-0389): a branch run's branch on the platform repo, whose procedures its cases ran
+   * with (`harnessSha` is that branch's tip when it started). Null: a main or PR run. A branch run
+   * is never main's baseline.
+   */
+  branch: z.string().max(200).nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   endedAt: Timestamp.nullable(),
 });
 export type TaskEvalRun = z.infer<typeof TaskEvalRun>;
 
-/** `POST /api/task-evals`: start a run; `cases` picks some by id (empty: all, up to the cap). */
+/**
+ * AI-883: a branch name on the platform repo itself. No `owner:branch` (a fork's), no `refs/`
+ * prefix, no `..`, `//`, trailing `/` or `.lock`: git's own rules, narrowed.
+ */
+export const TaskEvalBranch = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, "a branch name: letters, digits, . _ / -")
+  .refine(
+    (b) => !b.startsWith("refs/") && !/\.\.|\/\/|\/$|\.lock$|\/\./.test(b),
+    "not a branch name git accepts",
+  );
+
+/**
+ * `POST /api/task-evals`: start a run; `cases` picks some by id (empty: all, up to the cap).
+ * AI-883: `branch` names a branch of the platform repo whose procedures the cases run with; the
+ * cases still come from the default branch. Absent: main's procedures.
+ */
 export const StartTaskEvalsRequest = z.strictObject({
   cases: z.array(TaskEvalCaseId).max(TASK_EVAL_LIMITS.casesPerRun).default([]),
+  branch: TaskEvalBranch.optional(),
 });
 export type StartTaskEvalsRequest = z.infer<typeof StartTaskEvalsRequest>;
 

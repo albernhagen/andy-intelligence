@@ -50,6 +50,7 @@ const prRun = (pullRequest: number, state: "passed" | "failed"): TaskEvalRun => 
   harnessSha: "c".repeat(40),
   pullRequest,
   mergedAt: null,
+  branch: null,
   createdAt: AT,
   updatedAt: AT,
   endedAt: AT,
