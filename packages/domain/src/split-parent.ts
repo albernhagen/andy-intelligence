@@ -7,17 +7,15 @@ import { WorkTrackerError, type Ticket, type WorkTracker } from "@andy/contracts
  * label: nothing is left for Andy to act on.
  */
 export async function closeSplitParent(
-  tracker: Pick<WorkTracker, "updateTicket" | "listQuestions" | "withdrawQuestion">,
+  tracker: Pick<WorkTracker, "getTicket" | "updateTicket" | "listQuestions" | "withdrawQuestion">,
   ticket: Ticket,
   all: readonly Ticket[],
   keys: readonly string[],
   reason: string | null,
 ): Promise<void> {
-  for (const t of all) {
-    if (t.id === ticket.id || !t.blockedBy.includes(ticket.key)) continue;
-    if (t.archived || t.stage === "done" || t.stage === "cancelled") continue;
-    const blockedBy = [...new Set(t.blockedBy.flatMap((k) => (k === ticket.key ? keys : [k])))];
-    await tracker.updateTicket(t.projectId, t.id, { fields: { blockedBy } }, "system");
+  for (const seen of all) {
+    if (seen.id === ticket.id || !seen.blockedBy.includes(ticket.key)) continue;
+    await repoint(tracker, seen, ticket.key, keys);
   }
   for (const q of await tracker.listQuestions({ ticketId: ticket.id, status: "open" })) {
     await tracker.withdrawQuestion(q.id, "system").catch((err: unknown) => {
@@ -34,4 +32,34 @@ export async function closeSplitParent(
     },
     "system",
   );
+}
+
+/**
+ * Swaps `from` for `to` in one dependent's `blockedBy`. Re-reads first (`all` predates the
+ * children) and writes with `ifUpdatedAt`, so an edit Andy made meanwhile is never overwritten;
+ * a write that loses that race reads again and retries once.
+ */
+async function repoint(
+  tracker: Pick<WorkTracker, "getTicket" | "updateTicket">,
+  seen: Ticket,
+  from: string,
+  to: readonly string[],
+): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    const t = await tracker.getTicket(seen.projectId, seen.id);
+    if (!t || !t.blockedBy.includes(from)) return;
+    if (t.archived || t.stage === "done" || t.stage === "cancelled") return;
+    const blockedBy = [...new Set(t.blockedBy.flatMap((k) => (k === from ? to : [k])))];
+    try {
+      await tracker.updateTicket(
+        t.projectId,
+        t.id,
+        { fields: { blockedBy }, ifUpdatedAt: t.updatedAt },
+        "system",
+      );
+      return;
+    } catch (err) {
+      if (attempt > 0 || !(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
+    }
+  }
 }
