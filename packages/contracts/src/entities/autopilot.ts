@@ -25,7 +25,9 @@ export const AUTOPILOT_LOG_MAX = 100;
  * epic's stage recomputed from its tickets, the flag cleared. AI-869 (ADR-0326): `send_back_timeout`
  * sent a build that timed out on both attempts back to refine to narrow or split it. AI-866:
  * `fresh_build` pressed a `fix_cap` flag's button once per ticket: its PR closed and one build
- * started from main with the failed checks' log ends.
+ * started from main with the failed checks' log ends. AI-867: `deploy_fix_build` started one fix
+ * build once per ticket on a `deploy_failed` flag, its prompt carrying the failed deploy's jobs and
+ * log end.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -41,6 +43,7 @@ export const AutopilotActionKind = z.enum([
   "recompute_epic_stage",
   "send_back_timeout",
   "fresh_build",
+  "deploy_fix_build",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -188,6 +191,8 @@ export const AutopilotAskReason = z.enum([
   "timed_out",
   /** This ticket already had its one fresh build, and its PR's fix tasks ran out again (AI-866). */
   "fresh_build_once",
+  /** Autopilot already started one fix build for this ticket's failed deploy (AI-867). */
+  "deploy_fix_once",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

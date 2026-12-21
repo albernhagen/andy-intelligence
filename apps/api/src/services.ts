@@ -8,6 +8,7 @@ import {
   CiFixRuns,
   FreshBuilds,
   AutopilotFreshBuild,
+  AutopilotDeployFix,
   MergeHoldReader,
   CriticalNotices,
   criticalNotices,
@@ -1257,6 +1258,10 @@ export function createServices(raw: AppDeps): Services {
   fixer.onCapFlagged = autopilotFreshBuild
     ? (projectId, ticketId) => autopilotFreshBuild.onFlagged(projectId, ticketId)
     : null;
+  // AI-867: Autopilot starts one fix build per ticket on a `deploy_failed` flag, on its pass.
+  const autopilotDeployFix = autopilot
+    ? new AutopilotDeployFix(deps.tracker, autopilotLog, runs, now, deps.watchdog?.queue ?? null)
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
     const routine = autopilotRoutine;
@@ -1266,6 +1271,9 @@ export function createServices(raw: AppDeps): Services {
       }
       if (autopilotFreshBuild && action.kind === "fresh_build") {
         return autopilotFreshBuild.putBack(projectId, action, actor);
+      }
+      if (autopilotDeployFix && action.kind === "deploy_fix_build") {
+        return autopilotDeployFix.putBack(projectId, action, actor);
       }
       return routine && isRoutineKind(action.kind)
         ? routine.putBack(projectId, action, actor)
@@ -1297,7 +1305,8 @@ export function createServices(raw: AppDeps): Services {
   const passDrafts = autopilotDrafts;
   const passEpicSync = autopilotEpicSync;
   const passFreshBuild = autopilotFreshBuild;
-  if (passRoutine || passDrafts || passEpicSync || passFreshBuild) {
+  const passDeployFix = autopilotDeployFix;
+  if (passRoutine || passDrafts || passEpicSync || passFreshBuild || passDeployFix) {
     autopilotTasks?.onPass(async (projectId, budget) => {
       const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
       // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
@@ -1307,6 +1316,10 @@ export function createServices(raw: AppDeps): Services {
       // AI-866: a `fix_cap` flag Autopilot didn't press when it was raised.
       if (passFreshBuild && budget - taken.length > 0) {
         taken.push(...(await passFreshBuild.pass(projectId, budget - taken.length)));
+      }
+      // AI-867: a `deploy_failed` flag's one fix build.
+      if (passDeployFix && budget - taken.length > 0) {
+        taken.push(...(await passDeployFix.pass(projectId, budget - taken.length)));
       }
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
