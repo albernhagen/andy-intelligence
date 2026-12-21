@@ -57,7 +57,12 @@ runs:
         VERSION: v0.5.1
         SHA256: 36d2307fb991d3752eb6c87ccfde1911288eb20faa1062cfdc5dc1a62990e126
       run: |
-        gh extension install github/gh-pr-artifact --pin "$VERSION"
+        # A network error at install is tried again; a checksum mismatch below always fails.
+        for try in 1 2 3; do
+          gh extension install github/gh-pr-artifact --pin "$VERSION" && break
+          [ "$try" = 3 ] && exit 1
+          sleep $((try * 10))
+        done
         # A binary that is not the one probed stops the report before it runs with the write token.
         dir="${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-pr-artifact"
         echo "$SHA256  $dir/gh-pr-artifact" | sha256sum --check --strict

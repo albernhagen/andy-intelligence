@@ -164,13 +164,14 @@ describe("checkPull", () => {
 
 describe("report", () => {
   /** A fake GitHub API over the PR; records the PATCH. */
-  function api({ pull = pullOf(), moveAfter = Infinity } = {}) {
+  function api({ pull = pullOf(), moveAfter = Infinity, patchFails = 0 } = {}) {
     const calls = [];
     let reads = 0;
     const gh = (args, input) => {
       calls.push(args.join(" "));
       const path = args.find((a) => a.startsWith("repos/"));
       if (args.includes("PATCH")) {
+        if (patchFails-- > 0) throw new Error("HTTP 503");
         gh.patched = JSON.parse(input).body;
         return {};
       }
@@ -320,6 +321,22 @@ describe("report", () => {
     report({ env: envOf(changed()), gh, artifacts: artifactsFake({ publishFails: "HTTP 503" }) });
     expect(gh.patched).toContain("could not be published");
     expect(gh.patched).toContain("<!-- before-after:artifact 9 -->");
+  });
+
+  it("GivenTheDescriptionEditFailsOnce_ThenItIsTriedAgain", () => {
+    const gh = api({ patchFails: 1 });
+    const artifacts = artifactsFake();
+    expect(report({ env: envOf(changed()), gh, artifacts })).toMatchObject({ link: "updated" });
+    expect(artifacts.removed).toEqual([]);
+  });
+
+  it("GivenTheDescriptionEditKeepsFailing_ThenTheNewArtifactIsDeletedAndAWarning", () => {
+    const gh = api({ patchFails: 3 });
+    const artifacts = artifactsFake({ number: 12 });
+    const out = report({ env: envOf(changed()), gh, artifacts });
+    expect(out).toMatchObject({ link: "skipped", artifact: 12 });
+    expect(out.warning).toMatch(/could not be edited.*artifact 12 deleted/);
+    expect(artifacts.removed).toEqual([{ repo: "o/r", pr: 7, number: 12 }]);
   });
 
   it("GivenADeleteGitHubRefuses_WhenReported_ThenAWarningAndTheLineKeptForTheNextTry", () => {

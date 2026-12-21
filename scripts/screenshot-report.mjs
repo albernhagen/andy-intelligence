@@ -61,6 +61,8 @@ const MAX_BODY_CHARS = 65536;
  * changed screen (AI-970 probe). Past it, the first ones by name are shown with a note.
  */
 export const MAX_SCREENS = 25;
+/** The description edit is tried this often (GitHub answers 503 at times). */
+const MAX_EDIT_TRIES = 3;
 /** The pull request artifact's name. */
 export const REPORT_NAME = "before-and-after";
 
@@ -279,6 +281,8 @@ export function stageImages({ imagesDir, screens, dir }) {
  * that number is not a `before-and-after` artifact the job's own bot made: the description, which
  * holds the number, is the PR author's to edit). Both throw when GitHub refuses; that is a warning
  * in the result, never a failed run.
+ * The description edit is retried; if it still fails, the artifact just published is deleted,
+ * since no line would name it.
  * @returns {{ screens: number, artifact: number | null, link: "updated" | "unchanged" | "removed" | "skipped", warning?: string, note?: string }}
  */
 export function report({ env, gh, artifacts }) {
@@ -347,8 +351,33 @@ export function report({ env, gh, artifacts }) {
   if (body.length > MAX_BODY_CHARS) {
     return { ...result, link: "skipped", note: "the PR description would pass GitHub's limit" };
   }
-  gh(["api", "-X", "PATCH", `repos/${repo}/pulls/${pr}`, "--input", "-"], JSON.stringify({ body }));
-  return { ...result, link: next ? "updated" : "removed" };
+  for (let attempt = 1; ; attempt++) {
+    try {
+      gh(
+        ["api", "-X", "PATCH", `repos/${repo}/pulls/${pr}`, "--input", "-"],
+        JSON.stringify({ body }),
+      );
+      return { ...result, link: next ? "updated" : "removed" };
+    } catch (err) {
+      if (attempt < MAX_EDIT_TRIES) continue;
+      // The number lives only in the description: an artifact it can't name would be orphaned.
+      let undone = "";
+      if (artifact !== null) {
+        try {
+          artifacts.remove({ repo, pr: pull.number, number: artifact });
+          undone = `; artifact ${artifact} deleted so none is left that no line names`;
+        } catch {
+          undone = `; artifact ${artifact} could not be deleted either`;
+        }
+      }
+      const why = String(err?.message ?? err).slice(0, 200);
+      return {
+        ...result,
+        link: "skipped",
+        warning: `the PR description could not be edited (${why})${undone}`,
+      };
+    }
+  }
 }
 
 function ghCli(args, input) {
