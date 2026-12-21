@@ -54,6 +54,28 @@ describe("classifyFailure (AI-653)", () => {
     expect(f).toMatchObject({ cause: "result_rejected", platform: false });
   });
 
+  it("AI-971: a fix whose PR moved or closed while it ran is retryable, not a platform limit", () => {
+    for (const why of [
+      "the PR was pushed to while the fix ran",
+      "the PR was closed or merged while the fix ran",
+    ]) {
+      const f = classifyFailure({
+        step: "fix",
+        error: `The publish job failure: the change was not pushed or no PR was opened (${why}).`,
+      });
+      expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+    }
+  });
+
+  it("AI-971: a persistent PR lookup problem is not classed as the retryable moved-PR case", () => {
+    const f = classifyFailure({
+      step: "fix",
+      error:
+        "The publish job failure: the change was not pushed or no PR was opened (more than one open PR has this branch as its head; close the extra PRs).",
+    });
+    expect(f).not.toMatchObject({ cause: "result_rejected" });
+  });
+
   it.each([
     "! [remote rejected] HEAD -> branch (refusing to allow a GitHub App to create or update workflow without `workflows` permission)",
     "! [remote rejected] HEAD -> branch (protected branch hook declined)",

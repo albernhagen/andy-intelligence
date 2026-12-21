@@ -116,6 +116,13 @@ const RULES: readonly {
     pattern: /git push failed[^\n]*(![ ]*[['"[]rejected[\]'"]|non-fast-forward|fetch first)/i,
     trusted: true,
   },
+  // AI-971: the PR was closed, merged or pushed to while a fix task ran. A fresh task, started
+  // from the PR's new head, answers there (or finds the PR gone): not a platform limit.
+  {
+    cause: "result_rejected",
+    pattern: /PR was (closed or merged|pushed to) while the fix ran/i,
+    trusted: true,
+  },
   // AI-1003: a protected path (the kept paths in CODEOWNERS, `.github/`, `infra/`, ...) is the
   // ticket's to fix, not the platform's: no agent build may change it, so a fix ticket can't help.
   {
