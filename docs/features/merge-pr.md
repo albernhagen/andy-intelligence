@@ -7,3 +7,5 @@ Coordinator sessions merge session PRs only through MCP `merge_pr` (AI-220, ADR-
 **How to use:** MCP `merge_pr` with `project`, `repo` and `number`; runbook [`coordinating-sessions.md`](../runbooks/coordinating-sessions.md) §5
 
 **GitHub does not back it up** (AI-380): `.github/CODEOWNERS` lists the kept paths and `protect-main` asks for a code owner's review, but GitHub let PR #409 (a kept path, no approval) merge. Every PR here is authored by `albernhagen`, the only code owner, and required approvals are 0. Kept paths are refused by code only: `mergeVerdict` checks `KEPT_PATHS` in `merge_pr` and the gate (R23). Andy merges them himself (runbook [`onboard-a-repo.md`](../runbooks/onboard-a-repo.md) §1b).
+
+**Kept PRs, every caller (AI-733, ADR-0388):** `merge_pr` refuses a PR that changes a kept path for every caller, in every merge mode, and its answer names the files (`keptFiles`). Coordinator and cloud sessions call `merge_pr` through Andy's own MCP sign-in, so the server can't tell his call from a session's; the web app's Merge button, behind the `/api` sign-in that no session holds, stays his only way to merge one.

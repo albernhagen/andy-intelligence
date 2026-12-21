@@ -56,6 +56,7 @@ const merge = (projectId: string, ticketKey: string): WaitingMerge => ({
   note: { whatChanged: "Lanes show.", howItWorks: "One read.", needsYou: null },
   queue: null,
   evidence: null,
+  protectedFiles: [],
 });
 const alert = (projectId: string, number: number): DependencyAlert => ({
   projectId,
@@ -320,6 +321,32 @@ describe("InboxPage", () => {
     // The other merge stays under Ready to merge.
     const merging = screen.getByRole("region", { name: "Ready to merge" });
     expect(within(merging).getByRole("button", { name: "AI-9: AI-9 title" })).toBeTruthy();
+  });
+
+  // AI-733: the protected files list replaces the generic kept-path text on the merge card.
+  it("GivenAKeptPrWithProtectedFiles_WhenPicked_ThenTheCardListsThemByKindWithWhyItWaits", () => {
+    const merges = data.waitingMerges.merges;
+    const files = [
+      ".github/workflows/ci.yml",
+      "AGENTS.md",
+      "AGENTS.md",
+      ...Array.from({ length: 52 }, (_, i) => `infra/f${i}.tf`),
+    ];
+    data.waitingMerges.merges = [
+      { ...merge("ai", "AI-9"), reasons: ["kept_path"], protectedFiles: files },
+    ];
+    try {
+      render(<InboxPage />);
+    } finally {
+      data.waitingMerges.merges = merges;
+    }
+    const detail = screen.getByRole("article", { name: "AI-9: AI-9 title" });
+    const list = within(detail).getByRole("region", { name: "Protected files: Andy reviews" });
+    expect(list.textContent).toContain("it changes files only you merge");
+    expect(list.textContent).toContain("Workflow.github/workflows/ci.yml");
+    expect(list.textContent).toContain("Agent rulesAGENTS.md");
+    expect(list.textContent).toContain("and 4 more");
+    expect(detail.textContent).not.toContain("touches an owner-merge file");
   });
 
   it("GivenWeeklyReviewProposals_WhenRendered_ThenOneRowForThisProjectOnly", () => {

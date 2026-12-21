@@ -112,6 +112,7 @@ describe("waiting merges", () => {
         },
         queue: null,
         evidence: null,
+        protectedFiles: [],
       },
     ]);
     expect(details).toHaveBeenCalledWith("albernhagen/andy-intelligence", 1);
