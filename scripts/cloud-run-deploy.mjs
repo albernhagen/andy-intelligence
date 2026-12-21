@@ -103,7 +103,7 @@ export function publicChecks({ publicUrl, runUrl }, checks) {
 
 /**
  * Runs each check (`status`: one code or a list of accepted ones), retrying within a fixed cap: a
- * new revision starts cold (ADR-0028).
+ * new revision starts cold (ADR-0028). `headers` go on every request (a preview's identity token).
  */
 export async function runChecks(
   checks,
@@ -111,6 +111,7 @@ export async function runChecks(
     fetchImpl = fetch,
     attempts = 12,
     delayMs = 5000,
+    headers = {},
     log = (line) => process.stdout.write(`${line}\n`),
   } = {},
 ) {
@@ -121,6 +122,7 @@ export async function runChecks(
       try {
         const response = await fetchImpl(url, {
           redirect: "manual",
+          headers,
           signal: AbortSignal.timeout(10_000),
         });
         last = `HTTP ${response.status}`;
