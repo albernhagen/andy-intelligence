@@ -12,6 +12,8 @@ Each milestone has its own page and URL, `/p/<project>/m/<milestone id>` (milest
 
 An unknown id, or another project's, shows "Page not found."
 
+**How it works:** the web app reads the milestone and its epics from the API and writes each change (status, order, move, new epic) through the same API calls the MCP tools use.
+
 **How to use:** open a milestone from its roadmap row (the arrow beside it), the milestone chip on an epic's panel or the board's epic groups, or the arrow on a milestone group in Ideas. Over MCP: `roadmap` reads it; `set_milestone_status`, `edit_milestone`; New epic is `create_ticket` (type `epic`) then `set_epic_milestone`; `reorder_ticket` moves a top-level epic among its milestone's epics, whatever their stages.
 
 ## Planning its epics

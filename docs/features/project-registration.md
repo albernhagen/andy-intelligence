@@ -2,6 +2,8 @@
 
 A repo needs the GitHub App and belongs to one project; project #1 is this repo (`AI`)
 
+**How it works:** the web app's Add project form reads the repos the GitHub App installation can see, live, from `GET /api/github/repos`. The API creates the project, with a key and name from `suggestProject` unless Andy changes them.
+
 **How to use:** UI picker → Add project (`/projects/new`; `/projects` opens the current project's settings) → pick the repo → Create project; or MCP `list_installed_repos`, then `create_project` (repos; key and name optional with a repo; AI-297, AI-562)
 
 **Add project (AI-562):** one form, no terminal commands before it.

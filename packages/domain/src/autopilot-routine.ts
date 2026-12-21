@@ -23,6 +23,8 @@ import {
   actionsInLastDay,
   askedContext,
   askedField,
+  repairsInLastDay,
+  repairsSpent,
   undoneSubjects,
   type AutopilotContext,
   type DoAllOutcome,
@@ -110,8 +112,13 @@ export function routineFlag(ticket: RoutineTicket): RoutineFlag | null {
 export interface RoutineContext extends AutopilotContext {
   /** Tickets Autopilot started again after a failed start in the last 24 hours. */
   retried: ReadonlySet<string>;
-  /** Tickets Autopilot ever refined again for the Ready checklist. */
+  /** Tickets with every repair refine for the Ready checklist spent (AI-1045: `repairTries`). */
   refined: ReadonlySet<string>;
+  /**
+   * Autopilot's repair refines in the last 24 hours (AI-1045): they have their own cap,
+   * `repairsPerDay`, apart from the shared `perDay`. Absent: none.
+   */
+  repairsLastDay?: number;
   now: Date;
   /**
    * Tickets whose start refusal waiting on Andy's change (routing, model pin, builds off) has
@@ -177,12 +184,16 @@ export function routineChoice(ticket: RoutineTicket, ctx: RoutineContext): Routi
   if (start) {
     const why = startAsk(ticket.id, start, flag.reason.at, ctx);
     if (why) return { act: false, why };
+    if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return { act: false, why: "daily_cap" };
   } else {
     // A held question is Andy's to answer or accept; refine would hold it again.
     if (heldGaps(ticket).length > 0) return { act: false, why: "held_questions" };
     if (ctx.refined.has(ticket.id)) return { act: false, why: "refined_once" };
+    // AI-1045: a repair refine has its own cap, so the shared one never holds it back.
+    if ((ctx.repairsLastDay ?? 0) >= AUTOPILOT_LIMITS.repairsPerDay) {
+      return { act: false, why: "daily_cap" };
+    }
   }
-  if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return { act: false, why: "daily_cap" };
   return start
     ? {
         act: true,
@@ -212,15 +223,16 @@ export function routineContext(state: AutopilotLogState | null, now: Date): Rout
         .filter((a) => a.kind === "retry_start" && Date.parse(a.at) > since)
         .map((a) => a.subject.id),
     ),
-    refined: new Set(actions.filter((a) => a.kind === "refine_again").map((a) => a.subject.id)),
+    refined: repairsSpent(actions),
+    repairsLastDay: repairsInLastDay(actions, now),
     now,
   };
 }
 
 /**
  * The rule for a routine flag when Andy asks with Do all (AI-925): his click is the switch and
- * Autopilot's daily cap isn't his, but every other check holds (the hour after a refused start,
- * once a day, held questions, once per ticket). Null: not one.
+ * Autopilot's daily caps aren't his, nor the repair tries per ticket (AI-1045), but every other
+ * check holds (the hour after a refused start, once a day, held questions). Null: not one.
  */
 export function routineAskedChoice(
   ticket: RoutineTicket,
@@ -234,7 +246,14 @@ export function routineAskedChoice(
   if (actedSince(current, ticket.id, Date.parse(flag.reason.at), true)) {
     return { act: false, why: "acted_already" };
   }
-  return routineChoice(ticket, { ...routineContext(current, now), ...askedContext(), cleared });
+  // AI-1045: his click also skips the repair tries per ticket and their daily cap.
+  return routineChoice(ticket, {
+    ...routineContext(current, now),
+    ...askedContext(),
+    refined: new Set(),
+    repairsLastDay: 0,
+    cleared,
+  });
 }
 
 /** A system reason without its stored start refusal. */

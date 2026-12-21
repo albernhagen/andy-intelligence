@@ -12,6 +12,8 @@ import {
   AUTOPILOT_ASK_TEXT,
   AUTOPILOT_LIMITS,
   configChangeChoice,
+  repairsInLastDay,
+  repairsSpent,
   type AutopilotContext,
 } from "./autopilot";
 import { breakdownChoice } from "./autopilot-drafts";
@@ -66,8 +68,10 @@ export interface WhyContext extends AutopilotContext {
   autoRefine: boolean;
   /** Tickets Autopilot started again after a failed start in the last 24 hours (AI-924). */
   retried: ReadonlySet<string>;
-  /** Tickets Autopilot ever refined again for the Ready checklist (AI-924). */
+  /** Tickets with every repair refine spent (AI-924; AI-1045: `repairTries`). */
   refined: ReadonlySet<string>;
+  /** Autopilot's repair refines in the last 24 hours (AI-1045: `repairsPerDay`). */
+  repairsLastDay?: number;
   /** Epics Autopilot recomputed the stage of in the last 24 hours (AI-865). */
   recomputedToday: ReadonlySet<string>;
   /** Tickets Autopilot ever built fresh after their fix tasks ran out (AI-866). */
@@ -98,13 +102,16 @@ export function whyContext(
     enabled,
     undone: ids((a) => a.undoneAt !== null),
     // AI-925: Andy's Do all uses none of Autopilot's daily cap (as `actionsInLastDay`).
-    lastDay: actions.filter((a) => !a.askedBy && Date.parse(a.at) > since).length,
+    lastDay: actions.filter(
+      (a) => !a.askedBy && a.kind !== "refine_again" && Date.parse(a.at) > since,
+    ).length,
+    repairsLastDay: repairsInLastDay(actions, now),
     restartedToday: ids((a) => a.kind === "restart_task" && Date.parse(a.at) > since),
     sentBack: ids((a) => a.kind === "send_back_no_change"),
     timeoutSentBack: ids((a) => a.kind === "send_back_timeout"),
     autoRefine,
     retried: ids((a) => a.kind === "retry_start" && Date.parse(a.at) > since),
-    refined: ids((a) => a.kind === "refine_again"),
+    refined: repairsSpent(actions),
     recomputedToday: ids((a) => a.kind === "recompute_epic_stage" && Date.parse(a.at) > since),
     freshBuilt: ids((a) => a.kind === "fresh_build"),
     now,

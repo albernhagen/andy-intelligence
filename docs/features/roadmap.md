@@ -6,6 +6,8 @@ A project's milestones in order, each with status (not reviewed, approved, parke
 
 **Case** (ADR-0149): who a milestone serves, the expected return, the cheapest test. An open not-reviewed row shows it, with effort (its non-Cancelled tickets by size, derived), or "No case written yet" (approving still works). Write, edit or remove it there or over MCP; logged. Plan change approval stores each new milestone's case.
 
+**How it works:** the API computes the roadmap on each read from the project's milestones, epics and board; nothing is stored. Changes to milestones from the web or MCP are logged and can be reverted.
+
 **How to use:** MCP `list_milestones`, `create_milestone`, `edit_milestone` (both take `case`; `null` removes), `set_milestone_status`, `set_epic_milestone`, `roadmap`; or `/api/projects/ai/milestones`, `PATCH …/milestones/:id`, `PUT …/tickets/:id/milestone`, `GET /api/projects/ai/roadmap`, `GET /api/roadmap`. Screen: header link Roadmap; reorder by dragging or Move up/down (AI-324) (AI-396: the row follows the pointer).
 
 Each row leads with its [workflow strip](workflow-strip.md) (AI-536): what runs now, open questions and Andy's one next move; the lines below show only where the roadmap has no strip. An approved milestone with no epics leads to **Plan this change** on Product (the interview with Claude that drafted its epics was removed, AI-959). A milestone whose epics have drafted tickets waiting shows a **Next step** line naming each such epic, and the epic's row a "N tickets drafted: review and approve" chip; both open the epic's panel, where Approve is (AI-478). A milestone may hold any number of epics; each is drafted and approved on its own.

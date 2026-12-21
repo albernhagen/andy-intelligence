@@ -11,4 +11,6 @@ Every screen that lists many tickets shows them the same way, one scannable row 
 
 Drafted rows open in place; **Open all** / **Close all** opens every row. Created-ticket rows don't open: the title links to the ticket. A row with a ticket that needs Andy (an open required question or a Needs-you flag) has an accent edge.
 
+**How it works:** the web app draws every many-ticket list with the shared `TicketRows` component in `apps/web/src/components/tickets/`. It reads the tickets the screen already loaded and adds the totals line above them.
+
 **How to use:** nothing to set. Code: `apps/web/src/components/tickets/` (`TicketRows`, `draftedTicketRow`, `WhatWhyHow`); a new many-ticket screen uses `TicketRows`. MCP returns `proposal.overview` with epic breakdowns.

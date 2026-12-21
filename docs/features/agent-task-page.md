@@ -8,6 +8,6 @@ One agent task at `/p/<project>/runs/<id>`, rebuilt as a timeline (AI-377; first
 - **Side panel** (below the sentence on a phone): model with tier, harness and provider; quota used; cost (unknown once it ends with none reported, never $0); PR; ticket.
 - Below: the full error when it says more, report, plan, verification, **Details** (attempts, times, outcome, the merge gate's verdict, branch) and **Usage** (tokens, cache, turns).
 
-Live: the task polls while in flight and the elapsed time ticks each second, so nothing needs a reload; the ticket's questions are read only while it runs.
+**How it works:** the web app reads the task from the API and polls it while in flight; the elapsed time ticks each second, so nothing needs a reload. The ticket's questions are read only while it runs.
 
-**How to use:** open an agent task from a ticket's Activity; MCP `get_run` reads the same task
+**How to use:** open an agent task from a ticket's Activity; MCP `get_run` reads the same task.
