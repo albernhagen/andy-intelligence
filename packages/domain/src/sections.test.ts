@@ -12,6 +12,7 @@ import {
   SECTION_MAP_PATH,
   SECTION_MAX_CHARS,
   SECTIONS_CACHE_MS,
+  SECTION_DOCS_CACHE_MS,
   SectionService,
   headingSlug,
   pathParts,
@@ -320,6 +321,58 @@ describe("SectionService.read", () => {
     expect(await u.service.read(u.project.id, "product", "user:andy-uid")).toMatchObject({
       readable: false,
       problem: expect.stringContaining("boom"),
+    });
+  });
+
+  it("GivenFeaturesAndGlossaryFolders_WhenProductIsRead_ThenRowsAndTermsAndTheDocsAreCachedLonger", async () => {
+    const t = await setup();
+    t.host.files.set(
+      SECTION_MAP_PATH,
+      JSON.stringify({
+        sections: { "product.features": "docs/features/", "product.glossary": "docs/glossary/" },
+      }),
+    );
+    t.host.files.set("docs/features/board.md", "# Board\n\nLanes.\n\n**How to use:** open it.");
+    t.host.files.set("docs/glossary/README.md", "# Glossary\n\nLint notes.");
+    t.host.files.set("docs/glossary/work/README.md", "---\norder: 1\n---\n# Work");
+    t.host.files.set("docs/glossary/work/ticket.md", "---\nterm: Ticket\n---\nOne unit of work.");
+    const read = vi.spyOn(t.host, "readFile");
+    const view = await t.service.read(t.project.id, "product", "user:andy-uid");
+    if (!view.readable) throw new Error(view.problem);
+    const by = Object.fromEntries(view.sections.map((s) => [s.id, s]));
+    expect(by["product.features"]).toMatchObject({
+      state: "present",
+      skipped: [],
+      truncated: false,
+      features: [{ title: "Board", howItWorks: "Lanes.", howToUse: "open it.", wellFormed: true }],
+    });
+    expect(by["product.glossary"]).toMatchObject({
+      skipped: [],
+      glossary: [{ title: "Work", terms: [{ term: "Ticket", meaning: "One unit of work." }] }],
+    });
+    expect(read.mock.calls.some((c) => c[1] === "docs/glossary/README.md")).toBe(false);
+    const docReads = () => read.mock.calls.filter((c) => c[1] === "docs/features/board.md").length;
+    t.tick(SECTIONS_CACHE_MS);
+    await t.service.read(t.project.id, "product", "user:andy-uid");
+    expect(docReads()).toBe(1);
+    t.tick(SECTION_DOCS_CACHE_MS);
+    await t.service.read(t.project.id, "product", "user:andy-uid");
+    expect(docReads()).toBe(2);
+  });
+
+  it("GivenTheRepoTreeCantBeRead_WhenProductIsRead_ThenTheGlossaryNamesTheFolderSkippedAndThePageShows", async () => {
+    const t = await setup();
+    t.host.files.set(
+      SECTION_MAP_PATH,
+      JSON.stringify({ sections: { "product.glossary": "docs/glossary/" } }),
+    );
+    t.host.files.set("docs/glossary/README.md", "# Glossary");
+    vi.spyOn(t.host, "listTree").mockRejectedValue(new Error("boom"));
+    const view = await t.service.read(t.project.id, "product", "user:andy-uid");
+    if (!view.readable) throw new Error(view.problem);
+    expect(view.sections.find((s) => s.id === "product.glossary")).toMatchObject({
+      glossary: [],
+      skipped: ["docs/glossary/"],
     });
   });
 

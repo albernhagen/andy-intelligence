@@ -16,6 +16,7 @@ import { ADR_DIR } from "./adr-numbers";
 import { briefTrimmed as briefTrimmedOf } from "./brief-trim";
 import { can } from "./permissions";
 import { OVERVIEW_PATH } from "./architecture-seed";
+import { readFeatureDocs, readGlossary } from "./section-docs";
 
 /**
  * Product and architecture sections (AI-738, ADR-0272): the fixed sections of each project's
@@ -252,6 +253,15 @@ function capText(text: string): { text: string; truncated: boolean } {
 export const SECTIONS_CACHE_MS = 60_000;
 /** Pages cached per instance; past it the cache starts over. */
 const SECTIONS_CACHE_MAX = 200;
+/**
+ * AI-1010: how long a Features or Glossary folder's parsed docs are reused. Each read costs one
+ * code-host call per doc (up to 200), so it is kept longer than the page: a doc edit shows within
+ * ten minutes. A read that skipped a file isn't kept.
+ */
+export const SECTION_DOCS_CACHE_MS = 10 * 60_000;
+
+/** The parsed docs a folder section shows (AI-1010). */
+type FolderDocs = Pick<SectionView, "features" | "glossary" | "skipped" | "truncated">;
 
 /**
  * Reads a project's Product or Architecture page (AI-738): each section's text or folder listing
@@ -260,6 +270,7 @@ const SECTIONS_CACHE_MAX = 200;
  */
 export class SectionService {
   private readonly cache = new Map<string, { at: number; view: SectionsView }>();
+  private readonly docsCache = new Map<string, { at: number; docs: FolderDocs }>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject">,
@@ -361,6 +372,14 @@ export class SectionService {
         readAll([...files], (f) => host.readFile(repo.fullName, f, ref)),
         readAll([...folders], (f) => host.listFiles(repo.fullName, f, ref)),
       ]);
+      const docs = new Map<SectionId, FolderDocs>();
+      for (const id of ids) {
+        const p = parts.get(id);
+        const names = p?.kind === "folder" ? (folderNames.get(p.file) ?? null) : null;
+        if (!p || names === null) continue;
+        const read = await this.folderDocs(host, { repo: repo.fullName, ref }, id, p.file, names);
+        if (read) docs.set(id, read);
+      }
       const sections = ids.map((id): SectionView => {
         const p = parts.get(id) ?? pathParts(layout.paths[id]);
         const base = {
@@ -380,7 +399,8 @@ export class SectionService {
             .slice(0, SECTION_MAX_ENTRIES)
             .map((name) => ({ name, path: `${p.file}/${name}` }));
           const truncated = names.length > SECTION_MAX_ENTRIES;
-          return { ...base, state: "present", markdown: null, entries, truncated };
+          const read = docs.get(id);
+          return { ...base, state: "present", markdown: null, entries, truncated, ...read };
         }
         const text = fileTexts.get(p.file) ?? null;
         const body = text === null || p.anchor === null ? text : sliceHeading(text, p.anchor);
@@ -422,6 +442,40 @@ export class SectionService {
       );
       return { readable: false, problem: `couldn't read ${repoName}: ${message.slice(0, 200)}` };
     }
+  }
+
+  /**
+   * AI-1010: a Features folder's feature docs, or the glossary folder's groups and terms; null for
+   * any other folder section. A glossary folder whose file list can't be read is named skipped.
+   */
+  private async folderDocs(
+    host: CodeHost,
+    { repo, ref }: { repo: string; ref: string },
+    id: SectionId,
+    folder: string,
+    names: readonly string[],
+  ): Promise<FolderDocs | null> {
+    if (id !== "product.features" && id !== "product.glossary") return null;
+    const key = `${repo}:${ref}:${id}:${folder}`;
+    const nowMs = this.now().getTime();
+    const cached = this.docsCache.get(key);
+    if (cached && nowMs - cached.at < SECTION_DOCS_CACHE_MS) return cached.docs;
+    const read = (path: string) => host.readFile(repo, path, ref);
+    let docs: FolderDocs;
+    if (id === "product.features") {
+      const r = await readFeatureDocs(folder, names, read);
+      docs = { features: r.features, skipped: r.skipped, truncated: r.truncated };
+    } else {
+      const tree = await host.listTree(repo, ref).catch(() => null);
+      if (!tree) return { glossary: [], skipped: [`${folder}/`], truncated: false };
+      const r = await readGlossary(folder, tree.paths, read);
+      docs = { glossary: r.glossary, skipped: r.skipped, truncated: r.truncated || tree.truncated };
+    }
+    if (docs.skipped?.length === 0) {
+      if (this.docsCache.size >= SECTIONS_CACHE_MAX) this.docsCache.clear();
+      this.docsCache.set(key, { at: nowMs, docs });
+    }
+    return docs;
   }
 }
 
