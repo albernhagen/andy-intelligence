@@ -21,6 +21,8 @@ Where Andy sees the state of each project's architecture, security, design and p
 
 **Start actions today:** security opens the repo's `system-security-review.yml` workflow page (Run workflow) when it is stale or never ran. Architecture, design and product show **Run now** (AI-591) while their weekly switch is on and this week's run hasn't landed: it starts this week's review at once, past the weekly cap of 2 (Andy's press, not an automatic start); it is refused when the week's run already landed, one is running, or the project is paused. MCP `run_system_review` (`project`, `type`) does the same.
 
+**How it works:** the web app reads the stored review runs from the system review record; trends and Needs-you rows are computed on read. A decision on a finding goes through the API, the same as MCP `decide_system_review_finding`.
+
 **How to use:** open a finding, press **Create ticket** (a ticket in Ideas with the finding in its body; its key links from the finding) or **Dismiss…** with a reason. Every finding is decided on its run, an earlier milestone-end review's included. A security finding is decided on its run, and the decision carries to the same risk id in the repo's next merged review. Managed projects get the page with no step.
 
 **Trends (AI-592):** computed on read from the stored runs (`reviewTrend`, domain `system-review-trends.ts`; MCP `system_reviews` returns the same `trend` and `runCount`). Until a type has two runs the card says "Trends start after the second run." Weeks start Monday (UTC); the current week runs to now.

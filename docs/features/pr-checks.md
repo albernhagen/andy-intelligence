@@ -1,8 +1,10 @@
 # PR checks
 
-Lint, typecheck, tests, build, secret/CodeQL/dependency/Terraform scans, security-review and adversarial-review agents (skipped, passing with the reason, for docs-only PRs and Dependabot minor or patch bumps that change only manifests and lockfiles); weekly system review PRs too
+Lint, typecheck, tests, build, secret/CodeQL/dependency/Terraform scans, security-review and adversarial-review agents (skipped, passing with the reason, for docs-only PRs and Dependabot minor or patch bumps that change only manifests and lockfiles); weekly system review PRs too.
 
-**How to use:** Automatic; override: labels `security-accepted` / `review-accepted`
+**How it works:** GitHub Actions workflows run on every PR and push to `main`; the review agents read the diff and post their findings as checks. Managed repos get the same workflows from the platform files.
+
+**How to use:** nothing to do: they run on their own when a PR opens or is pushed. To accept a finding Andy agrees to, he adds the label `security-accepted` or `review-accepted`.
 
 ## Fast checks (AI-513)
 

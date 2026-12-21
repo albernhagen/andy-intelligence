@@ -28,6 +28,11 @@ export interface FailureInput {
   timedOut?: boolean;
   /** The blockers the task's result listed (AI-669): read before any pattern on its own words. */
   blockers?: readonly RunBlocker[];
+  /**
+   * AI-965: checkout paths the task runner's permission profile refused an edit on: its own
+   * record (the result's permission denials), not the agent's words.
+   */
+  deniedEdits?: readonly string[];
 }
 
 /**
@@ -85,6 +90,8 @@ const RULES: readonly {
   trusted?: true;
   /** The ticket's to fix: never the platform's, even when the executor wrote the report. */
   ticket?: true;
+  /** AI-965: no PR, or a refused path: a refused edit, when there was one, is the real cause. */
+  refusal?: true;
 }[] = [
   // The control plane's own rejections first: their parentheses hold agent-chosen names (a
   // needed package, a result's issues) that any rule below could match ("permission denied").
@@ -93,10 +100,18 @@ const RULES: readonly {
     pattern: /it needs packages its plan didn't name/i,
     trusted: true,
   },
+  // AI-965: only "no PR" can be a refused edit's doing; a rejected result, a missing plan, an
+  // unpushed fix or unwired tools are their own causes, whatever edit was refused on the way.
+  {
+    cause: "result_rejected",
+    pattern: /finished without opening a pull request/i,
+    trusted: true,
+    refusal: true,
+  },
   {
     cause: "result_rejected",
     pattern:
-      /its result was rejected|no plan was recorded|finished without (opening a pull request|pushing)|aren't wired on this instance/i,
+      /its result was rejected|no plan was recorded|finished without pushing|aren't wired on this instance/i,
     trusted: true,
   },
   { cause: "timeout", pattern: TIMEOUT, trusted: true },
@@ -114,6 +129,13 @@ const RULES: readonly {
     pattern: /git push failed[^\n]*(![ ]*[['"[]rejected[\]'"]|non-fast-forward|fetch first)/i,
     trusted: true,
   },
+  // AI-971: the PR was closed, merged or pushed to while a fix task ran. A fresh task, started
+  // from the PR's new head, answers there (or finds the PR gone): not a platform limit.
+  {
+    cause: "result_rejected",
+    pattern: /PR was (closed or merged|pushed to) while the fix ran/i,
+    trusted: true,
+  },
   // AI-1003: a protected path (the kept paths in CODEOWNERS, `.github/`, `infra/`, ...) is the
   // ticket's to fix, not the platform's: no agent build may change it, so a fix ticket can't help.
   {
@@ -121,6 +143,7 @@ const RULES: readonly {
     pattern: PROTECTED_PATH,
     trusted: true,
     ticket: true,
+    refusal: true,
   },
   {
     cause: "executor_limit",
@@ -166,6 +189,21 @@ function linesOf(text: string | null | undefined): string[] {
     .filter((l) => l !== "");
 }
 
+/** Paths a refused-edit evidence line names; the rest are counted. */
+const DENIED_NAMED = 3;
+
+/**
+ * AI-965: the evidence for refused edits, sorted so the same paths on another ticket give the
+ * same line (and so the same platform fix signature): "Sandbox path: the sandbox refused edits
+ * to AGENTS.md". The task runner's permission profile refused them; "sandbox" is the shown term.
+ */
+function deniedLine(paths: readonly string[]): string {
+  const sorted = [...new Set(paths)].sort();
+  const named = sorted.slice(0, DENIED_NAMED).join(", ");
+  const more = sorted.length - DENIED_NAMED;
+  return `Sandbox path: the sandbox refused edits to ${named}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
 function result(cause: FailureCause, evidence: string, platform = false): RunFailure {
   return { cause, evidence: evidenceLine(evidence), platform };
 }
@@ -175,7 +213,14 @@ function matchRules(lines: readonly string[], trusted: boolean) {
   for (const rule of RULES) {
     if (rule.trusted && !trusted) continue;
     const hit = lines.find((l) => rule.pattern.test(l));
-    if (hit) return { cause: rule.cause, hit, ticket: rule.ticket === true };
+    if (hit) {
+      return {
+        cause: rule.cause,
+        hit,
+        ticket: rule.ticket === true,
+        refusal: rule.refusal === true,
+      };
+    }
   }
   return null;
 }
@@ -193,6 +238,9 @@ function matchRules(lines: readonly string[], trusted: boolean) {
  * before any pattern on the agent's words; the first blocker whose kind names a cause decides it
  * and is kept on the failure. A blocker is the agent's word too: it never makes the cause the
  * platform's on its own.
+ *
+ * AI-965: edits the task runner refused (`deniedEdits`) come right after the executor's reason,
+ * and outrank its "no PR" and protected-path rejections: `sandbox_blocked`, the platform's.
  */
 export function classifyFailure(input: FailureInput): RunFailure {
   const before = input.platformFailure === true;
@@ -207,6 +255,14 @@ export function classifyFailure(input: FailureInput): RunFailure {
     return result("timeout", trusted.find((l) => TIMEOUT.test(l)) ?? "passed its deadline");
   }
   const own = matchRules(trusted, true);
+  // AI-965: a build that opened no PR (or whose refused path stopped publishing) after the task
+  // runner refused an edit failed on the sandbox's deny list: the platform's, since a restart is
+  // refused the same way. Only with the executor's own no-PR or protected-path line, and the
+  // runner's own record, never the agent's words (ADR-0241).
+  const denied = input.deniedEdits ?? [];
+  if (input.step === "build" && denied.length > 0 && own?.refusal) {
+    return result("sandbox_blocked", deniedLine(denied), true);
+  }
   if (own) {
     const platform = !own.ticket && (before || PLATFORM_CAUSES.has(own.cause));
     return result(own.cause, own.hit, platform);

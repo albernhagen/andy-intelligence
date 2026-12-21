@@ -14,6 +14,8 @@ Once a week every project with the switch on gets a read-only review of its repo
 | Not applicable | The repo has nothing to review against (e.g. no architecture docs); the run says what to add, spends nothing |
 | Screens        | Design only: the UI check's cached renders of the default branch, else committed snapshots, else the code    |
 
+**Model (AI-1046, ADR-0384):** the project's Weekly reviews group on Models, Frontier (Fable) unless the project changes it; the system security review and the [weekly summary](weekly-summary.md) use the same group. PR reviews and post-deploy checks stay in Reviewing.
+
 **When:** a check every 6 hours starts each due review. **Caps:** 2 tries per project and type a week, 5 starts per check across projects, 80 turns per task, plus the project's agent-tasks-at-once dial and spend caps.
 
 **Summary (AI-593):** once the week's reviews land, a [weekly summary](weekly-summary.md) is written from them.
@@ -21,6 +23,8 @@ Once a week every project with the switch on gets a read-only review of its repo
 **Finished milestones (AI-770, ADR-0271):** each review's input names the approved milestones whose epics all reached Done since that type's last run (or the last 7 days), at most 5, with their outcome and epics. The review checks what they shipped first and its summary opens "Covers milestone …". There is no separate milestone-end review.
 
 **Design without a UI:** the agent's first check; that week is `not_applicable`, and the next 4 weeks are carried forward without a task before it looks again.
+
+**How it works:** the API checks every 6 hours which weekly reviews are due and starts a read-only agent task for each, within the caps. It stores each result as that week's run in the system review record.
 
 **How to use:** nothing to do. To turn one off: project Settings → Automation → **Weekly architecture review** / **Weekly design review** / **Weekly product review**; MCP `set_setting` `systemReviews` (`project`, `value` e.g. `{"design": false}`). Runs are read on the Reviews page (AI-584); **Run now** there or on its Needs-you row starts this week's review by hand (AI-591, MCP `run_system_review`). A failed or stale type shows in Needs-you ([reviews page](reviews-page.md#in-needs-you)). By hand: follow `platform/procedures/architecture-review.md`, `design-review.md` or `product-review.md`.
 

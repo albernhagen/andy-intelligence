@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BLOCKER_LIMITS, BlockerKind, blockersOf, resultBlockers } from "./blockers";
+import {
+  BLOCKER_LIMITS,
+  BlockerKind,
+  DENIED_EDIT_LIMITS,
+  blockersOf,
+  deniedEditsOf,
+  resultBlockers,
+} from "./blockers";
+import { RunReportRequest } from "./run-callbacks";
 import { BuildOutput, RefineOutput } from "./index";
 import { FixOutput } from "./ci-fix";
 import { SyncOutput } from "./sync";
@@ -92,5 +100,39 @@ describe("blockers (AI-669)", () => {
     for (const schema of [BuildOutput, RefineOutput, VerifyVerdict, SyncOutput]) {
       expect(Object.keys(schema.shape)).toContain("blockers");
     }
+  });
+});
+
+describe("deniedEditsOf (AI-965)", () => {
+  it("GivenARawList_WhenRead_ThenOnlySafeRepoPathsAreKeptOnceAndCapped", () => {
+    expect(
+      deniedEditsOf([
+        "AGENTS.md",
+        "AGENTS.md",
+        7,
+        "",
+        "/etc/passwd",
+        "a/../../b",
+        "x\ny",
+        "d/e.md",
+      ]),
+    ).toEqual(["AGENTS.md", "d/e.md"]);
+    expect(deniedEditsOf("AGENTS.md")).toEqual([]);
+    const many = Array.from({ length: 30 }, (_, i) => `f${i}`);
+    expect(deniedEditsOf(many)).toHaveLength(DENIED_EDIT_LIMITS.max);
+  });
+
+  it("GivenABadValue_WhenAReportIsParsed_ThenItIsDroppedNotRejected", () => {
+    const base = {
+      status: "failed",
+      summary: null,
+      tokensIn: null,
+      tokensOut: null,
+      costUsd: null,
+    };
+    const ok = RunReportRequest.safeParse({ ...base, deniedEdits: { not: "a list" } });
+    expect(ok.success && ok.data.deniedEdits).toEqual([]);
+    const listed = RunReportRequest.safeParse({ ...base, deniedEdits: ["AGENTS.md"] });
+    expect(listed.success && listed.data.deniedEdits).toEqual(["AGENTS.md"]);
   });
 });

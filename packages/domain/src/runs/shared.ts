@@ -125,6 +125,8 @@ export interface RunResult {
   platformFailure?: boolean;
   /** A failed run: the executor's own reason, when it failed the run after the agent (AI-652). */
   executorError?: string | null;
+  /** AI-965: checkout paths the task runner refused an edit on (its record, not the agent's). */
+  deniedEdits?: string[];
   /** AI-701: an eval task's grades from the executor (`TaskEvalGrade`); unchecked JSON. */
   evalGrade?: unknown;
 }

@@ -4,6 +4,7 @@ import { Effort, RunStep } from "./common";
 import { CheckCommands } from "./check-commands";
 import { JUDGE_MODEL_ID } from "./task-evals";
 import { VerifyTarget } from "./verify";
+import { deniedEditsOf } from "./blockers";
 
 /**
  * The run callbacks an agent task's executor makes (ADR-0063): it fetches its instructions,
@@ -110,6 +111,12 @@ export const RunReportRequest = z.object({
    * stores it as the run's error, so the ticket shows it rather than the agent's summary.
    */
   executorError: z.string().max(1000).nullable().optional(),
+  /**
+   * AI-965: checkout paths the task runner's permission profile refused an edit on (its own
+   * record, not the agent's words). Read leniently (`deniedEditsOf`): a bad value is dropped,
+   * never a rejected report.
+   */
+  deniedEdits: z.unknown().transform(deniedEditsOf).optional(),
   /** Sync: the merge commit the publish step pushed. */
   headSha: z
     .string()

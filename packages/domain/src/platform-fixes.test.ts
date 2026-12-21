@@ -10,6 +10,8 @@ import {
   platformSignature,
 } from "./platform-fixes";
 import { BUILDABLE_STAGES } from "./builds";
+import { classifyFailure } from "./failure-cause";
+import { NO_PULL_REQUEST_ERROR } from "./runs/shared";
 import { needsYouReasonOf } from "./needs-you-reason";
 import { readySkip } from "./next-up";
 import { DomainError, TicketService } from "./tickets";
@@ -620,6 +622,31 @@ describe("PlatformFixes", () => {
       expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
         `Platform fix ${key} is Done: its build started again.`,
       );
+    });
+
+    it("AI-965: GivenTwoBuildsWhoseOnlyEditWasRefused_WhenTheFixIsDone_ThenBothWaitedOnOneFixAndRestart", async () => {
+      const refused = (id: string) =>
+        failedRun(medi, id, {
+          failure: classifyFailure({
+            step: "build",
+            error: NO_PULL_REQUEST_ERROR,
+            deniedEdits: ["AGENTS.md"],
+          }),
+        });
+      const other = await tracker.createTicket(medi, { title: "Other" }, "system");
+      const key = await fixes.failed(refused(failed.id));
+      expect(await fixes.failed({ ...refused(other.id), id: "run-2" })).toBe(key);
+      expect(await fixTickets()).toHaveLength(1);
+      for (const t of [failed, other]) {
+        expect((await reload(t)).blockedBy).toEqual([key]);
+        // Held, not flagged: nothing tells Andy to start a build that would be refused again.
+        expect((await reload(t)).needsAttention).toBe(false);
+      }
+      const fix = await doneFix();
+      history = [refused(failed.id)];
+      start.mockClear();
+      await fixes.closed(fix);
+      expect(start).toHaveBeenCalledWith(medi, failed.id, "build");
     });
 
     it("GivenABlockedTicketWhoseLastBuildWasntThePlatforms_WhenDone_ThenNothingStarts", async () => {

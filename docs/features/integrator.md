@@ -9,6 +9,8 @@ When every ticket of an epic has merged, the system starts one integrator task o
 - **On pass:** the epic is marked Done, even one waiting for your check.
 - **Limits:** read-only, 30 turns, 45 minutes, never retried. A failed task flags the epic Needs-you with its reason.
 
+**How it works:** when an epic's last ticket reaches Done, the API starts one read-only integrator agent task. It runs the project's `e2eCommand` on the default branch and comments the result on the epic.
+
 **How to use:** set the project's E2E command (Project settings → Defaults, or MCP `set_setting` `e2eCommand`); nothing else to do.
 
 **Not yet:** the executor gives the `integrate` step no shell until its profile and workflow list it (kept paths, Andy's change), so for now each task reports "didn't run" with a `missing_tool` blocker.

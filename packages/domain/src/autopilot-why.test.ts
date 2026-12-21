@@ -339,7 +339,7 @@ describe("whyContext", () => {
     expect(whyContext(true, null, NOW).autoRefine).toBe(true);
   });
 
-  it("GivenRoutineActions_WhenRead_ThenRetriesCountForADayAndRefinesForever", () => {
+  it("GivenRoutineActions_WhenRead_ThenRetriesCountForADayAndOneRefineLeavesATry", () => {
     const c = whyContext(
       true,
       {
@@ -360,7 +360,22 @@ describe("whyContext", () => {
       NOW,
     );
     expect([...c.retried]).toEqual(["t1"]);
+    // AI-1045: one repair refine of `repairTries` is spent; it counts against the repair cap only.
+    expect([...c.refined]).toEqual([]);
+    expect(c.repairsLastDay).toBe(0);
+  });
+
+  it("GivenTwoRepairRefinesOfATicket_WhenRead_ThenItsTriesAreSpentAndTheSharedCapIsUntouched", () => {
+    const repair = (at: string) =>
+      action({ kind: "refine_again", subject: { type: "ticket", id: "t3", title: "AI-3: z" }, at });
+    const c = whyContext(
+      true,
+      { actions: [repair("2026-12-01T00:00:00.000Z"), repair(NOW.toISOString())] },
+      NOW,
+    );
     expect([...c.refined]).toEqual(["t3"]);
+    expect(c.repairsLastDay).toBe(1);
+    expect(c.lastDay).toBe(0);
   });
 });
 

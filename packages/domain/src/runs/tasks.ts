@@ -373,8 +373,8 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
   /**
    * A weekly system review's agent task (AI-588, ADR-0221), started only by the control plane's
    * weekly pass (`WeeklyReviewService`), which checks the week's caps first: read-only on the
-   * project's first repo, strong tier, WEEKLY_REVIEW_RUN's turns and deadline, never retried.
-   * Refused while paused, with one of its type in flight, at the project's dial or the global cap;
+   * project's first repo, its Weekly reviews tier (AI-1046), WEEKLY_REVIEW_RUN's turns and deadline,
+   * never retried. Refused with no usable route, while paused, with one of its type in flight, at the project's dial or the global cap;
    * the spend caps apply.
    */
   async requestWeeklyReview(
@@ -391,6 +391,9 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const step = WEEKLY_REVIEW_STEPS[type];
+    // AI-1046: the project's Weekly reviews tier (frontier by default); a review has no ticket, so
+    // `by_size` reads as strong.
+    const resolved = await this.agentRoute(projectId, step, "strong");
     const everywhere = await this.inFlightEverywhere();
     const cap = await this.globalCapFor(projectId);
     const active = everywhere.filter((r) => r.projectId === projectId);
@@ -413,8 +416,9 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       projectId,
       ticketId: null,
       step,
-      route: TIER_ROUTES.strong,
-      tier: "strong",
+      route: resolved.route,
+      tier: resolved.tier,
+      routeSkips: resolved.skips,
       deadline: new Date(
         this.now().getTime() + WEEKLY_REVIEW_RUN.timeoutMinutes * 60_000,
       ).toISOString(),
@@ -471,16 +475,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     if (project.paused) throw new DomainError("paused", `auto-build is paused for ${project.key}`);
-    const resolved = resolveRoute("summarize", "fast", await this.routingOf(projectId));
-    if (!resolved.route || resolved.route.harness === "direct") {
-      const why = resolved.route
-        ? "its route is direct, which isn't wired here"
-        : skippedText(resolved.skipped);
-      throw new DomainError(
-        "no_route",
-        `no usable summarize route in the ${resolved.tier} tier: ${why}`,
-      );
-    }
+    const resolved = await this.agentRoute(projectId, "summarize", "fast");
     const route = resolved.route;
     if (PROVIDER_BILLING[route.provider] === "subscription" && quota[route.provider] === "pause") {
       throw new DomainError("quota_reserve", `${route.provider} is at its quota reserve`);
@@ -509,7 +504,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
       ticketId: null,
       step: "summarize",
       route,
-      routeSkips: routeSkips(resolved),
+      routeSkips: resolved.skips,
       tier: resolved.tier,
       deadline: new Date(
         this.now().getTime() + DIGEST_SUMMARY_RUN.timeoutMinutes * 60_000,

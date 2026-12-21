@@ -12,7 +12,7 @@ The one chat box, in a bar at the bottom of the Product and Architecture pages (
 | Caps (per conversation)   | 20 asks, 200,000 characters, $5; then the turn is refused (409) naming the cap. At most 6 sections per reply. A section over 8,000 characters, cut, or a folder (Decisions) can't be changed by chat                             |
 | Chat off or a failed turn | The bar says why ("Chat is off: …", "The reply failed: …"); nothing is stored but the turn's spend                                                                                                                               |
 
-It never writes tickets or the default branch: edits reach the repo when Andy sends them as a docs PR or plans them, except that with a docs PR already open each proposal is committed to that PR's branch at once, as a typed edit is ([`product-and-architecture-sections.md`](product-and-architecture-sections.md)). Each turn is one model call through the chat gateway on the `chat` step, so the model is the one routing picks for the chat group (Autonomy and Models settings). The copy names no model provider.
+**How it works:** each turn is one model call from the API through the chat gateway on the `chat` step, so the model is the one routing picks for the chat group (Autonomy and Models settings). It never writes tickets or the default branch: edits reach the repo when Andy sends them as a docs PR or plans them, except that with a docs PR already open each proposal is committed to that PR's branch at once, as a typed edit is ([`product-and-architecture-sections.md`](product-and-architecture-sections.md)). The copy names no model provider.
 
 **How to use:** open Product or Architecture, type in the bar and press Enter or Send.
 

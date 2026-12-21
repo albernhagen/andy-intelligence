@@ -32,10 +32,16 @@ test("project routing: AI's routing section with the Claude API locked on", asyn
   const section = page.getByRole("region", { name: "Models" });
   await expect(section.getByText("Runs now").first()).toBeVisible();
   await expect(section.getByRole("switch", { name: "Claude API on" })).toBeDisabled();
-  // AI-777: four step groups, each with one tier; Building runs by ticket size.
+  // AI-777: five step groups, each with one tier; Building runs by ticket size.
   const steps = section.getByRole("region", { name: "Steps" });
   const building = steps.getByRole("group", { name: "Building tier" });
   await expect(building.getByRole("button", { name: "By size" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // AI-1046: the weekly reviews run on Frontier unless the project moves them.
+  const weekly = steps.getByRole("group", { name: "Weekly reviews tier" });
+  await expect(weekly.getByRole("button", { name: "Frontier" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );

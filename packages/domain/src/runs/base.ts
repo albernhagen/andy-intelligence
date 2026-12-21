@@ -17,6 +17,10 @@ import {
   type ModelCatalog,
   type FileLease,
   type EventActor,
+  type Route,
+  type RoutedStep,
+  type TierKey,
+  type RouteSkip,
 } from "@andy/contracts";
 import type { FileLeases } from "../file-leases";
 import type { PlatformFixer } from "../platform-fixes";
@@ -29,7 +33,12 @@ import { RefineGate } from "../refine-gate";
 import { DomainError, GitHubLimited } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
 import type { WeeklyReviewService } from "../weekly-reviews";
-import { effectiveRouting, type EffectiveRouting } from "../route-resolver";
+import {
+  effectiveRouting,
+  resolveRoute,
+  skippedText,
+  type EffectiveRouting,
+} from "../route-resolver";
 import type { DigestSummaryResults } from "../digest-summary";
 import type { VerifyResults } from "../verify-dispatch";
 import type { ProjectTaskResults } from "../project-tasks";
@@ -42,6 +51,7 @@ import {
   type RunCaller,
   log,
   type StartOutcome,
+  routeSkips,
 } from "./shared";
 
 /**
@@ -66,7 +76,11 @@ export abstract class RunServiceBase {
      * Lists the repo's ADR folder to reserve build runs' ADR numbers (ADR-0080) and reads the
      * project brief for the prompt (AI-112); null: neither.
      */
-    protected readonly codeHost: Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> | null = null,
+    protected readonly codeHost:
+      | (Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> &
+          // AI-867: a fix build after a failed deploy reads the deploy run's failed jobs and log.
+          Partial<Pick<CodeHost, "listHeadChecks" | "checkLog">>)
+      | null = null,
     /** Model routing (AI-238: M9.6), read once per start; null: `DEFAULT_ROUTING`. */
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
     /** AI-248: reserves pay_per_use tasks' spend; without it every pay_per_use start is refused. */
@@ -188,6 +202,28 @@ export abstract class RunServiceBase {
     const run = await this.runs.get(runId);
     if (!run || run.projectId !== projectId) throw notFound("agent task", runId);
     return run;
+  }
+
+  /**
+   * A ticketless step's agent-task route under the project's routing, with the routes passed over
+   * (`Run.routeSkips`), or `no_route` with why (AI-1046).
+   */
+  protected async agentRoute(
+    projectId: string,
+    step: RoutedStep,
+    ticketTier: TierKey,
+  ): Promise<{ route: Route; tier: TierKey; skips: RouteSkip[] }> {
+    const resolved = resolveRoute(step, ticketTier, await this.routingOf(projectId));
+    if (resolved.route && resolved.route.harness !== "direct") {
+      return { route: resolved.route, tier: resolved.tier, skips: routeSkips(resolved) };
+    }
+    const why = resolved.route
+      ? "its route is direct, which isn't wired here"
+      : skippedText(resolved.skipped);
+    throw new DomainError(
+      "no_route",
+      `no usable ${step} route in the ${resolved.tier} tier: ${why}`,
+    );
   }
 
   /** The project's routing (AI-435): its own config, else global's defaults. */

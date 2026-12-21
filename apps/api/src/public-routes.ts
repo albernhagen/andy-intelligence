@@ -4,6 +4,7 @@
 export { publicRoutes as deployments } from "./deployments";
 export { publicRoutes as agentTokenSync } from "./github/agent-token-sync";
 export { publicRoutes as baselineDeviations } from "./github/baseline-deviations";
+export { publicRoutes as systemReviewModel } from "./github/system-review-model";
 export { publicRoutes as githubToken } from "./github/token";
 export { publicRoutes as githubWebhooks } from "./github/webhooks";
 export { publicRoutes as modelRefresh } from "./model-refresh";

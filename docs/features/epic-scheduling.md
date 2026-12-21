@@ -6,6 +6,8 @@ Each Ready ticket that doesn't start is logged as `build waits` with its reason:
 
 **Cycles.** When Ready, In progress or Ready for review tickets block each other through `blockedBy` in a cycle, none of the tickets on the cycle starts, and their epic is flagged Needs-you (`blocker_cycle`) with a note naming them. A Ready ticket on a cycle with no epic is flagged itself. Tickets waiting behind the cycle wait as `blocker`. The flag is raised once. A build check clears it once the cycle is gone, but only while it still reads the flagged ticket: an epic is read only while one of its tickets is in Ready, so if every ticket of the cycle has left Ready, clear the flag by hand. An epic already flagged for another reason keeps that flag; the cycle flag is raised on the first build check after that one clears. Tickets in Backlog aren't read, so a cycle through one is flagged once it reaches Ready.
 
+**How it works:** the dispatcher checks each epic's Ready tickets in board order on every build pass. It starts a ticket only when its blockers are Done, its touches are free and the epic is under its limit, and logs why each other ticket waits.
+
 **How to use:** set Runs at once per epic in the project's settings (MCP `set_setting` `epicRunsAtOnce`). To settle a `blocker_cycle` flag, open one of the named tickets and remove the other from its Blocked by. The Parallel builds switch (`parallelBuilds`) is still stored only: the epic limit applies with it on or off.
 
 ## Waits and queue place in `status` (AI-860)

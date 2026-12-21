@@ -858,7 +858,11 @@ export class InMemoryCodeHost implements CodeHost {
     if (pr) return structuredClone(pr.commits);
     const all = [...this.proposals, ...this.baselineProposals];
     if (!all.some((p) => p.opened.number === number)) return { items: [], complete: true };
-    const own = { sha: number.toString(16).padStart(40, "0"), author: InMemoryCodeHost.APP_LOGIN };
+    const own = {
+      sha: number.toString(16).padStart(40, "0"),
+      author: InMemoryCodeHost.APP_LOGIN,
+      verified: true,
+    };
     const pushed = structuredClone(this.pushedCommits.get(number) ?? []);
     return { items: [own, ...pushed], complete: true };
   }

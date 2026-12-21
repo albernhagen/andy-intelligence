@@ -14,6 +14,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
+import { failedDeployRun } from "./deploy-failure-context";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService } from "./tickets";
@@ -575,6 +576,42 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
     });
     expect(await runs.listActive(project.id)).toHaveLength(0);
     expect((await deployments.get(d.id))?.verification?.status).toBe("failed");
+  });
+
+  it("GivenAFailedDeployWithItsRun_WhenFinished_ThenEachSentBackTicketNamesTheRunForItsFixBuild", async () => {
+    const a = await verifyingTicket("Runs", sha("1"));
+    contains = new Set([sha("1")]);
+
+    const d = await deploy({}, "failed");
+    const run = { repo: REPO.fullName, runId: "555" };
+    expect(await verification.deploymentFinished(d, project, run)).toBe("sent_back");
+
+    const events = await tracker.listEvents(project.id, a.id);
+    expect(failedDeployRun(events)).toEqual({ repo: REPO.fullName, sha: DEPLOYED, runId: "555" });
+  });
+
+  it("GivenTheRunMarkCantBeWritten_WhenAFailedDeployFinishes_ThenEachTicketIsStillFlagged", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const a = await verifyingTicket("Runs", sha("1"));
+    const b = await verifyingTicket("Map", sha("2"));
+    contains = new Set([sha("1"), sha("2")]);
+    const addComment = tracker.addComment.bind(tracker);
+    vi.spyOn(tracker, "addComment").mockImplementation(async (...args) => {
+      if (args[2].includes("Failed deploy run")) throw new Error("store down");
+      return addComment(...args);
+    });
+
+    const d = await deploy({}, "failed");
+    const run = { repo: REPO.fullName, runId: "555" };
+    expect(await verification.deploymentFinished(d, project, run)).toBe("sent_back");
+
+    for (const t of [a, b]) {
+      expect(await tracker.getTicket(project.id, t.id)).toMatchObject({
+        stage: "in_progress",
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "deploy_failed" },
+      });
+    }
   });
 
   it("GivenTicketsAFailedDeploySentBack_WhenALaterDeploySucceeds_ThenTheMergedOnesAreVerifiedAgain", async () => {
