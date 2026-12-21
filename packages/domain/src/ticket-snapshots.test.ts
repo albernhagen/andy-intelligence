@@ -270,8 +270,6 @@ describe("listFromSnapshots (AI-813)", () => {
     await s.tracker.listTickets("ai");
     const narrow = [
       { stage: "ready" as const },
-      { upNext: true as const },
-      { needsAttention: true },
       { parentId: s.made[2]!.id },
       { archived: true },
       { stage: "ready" as const, archived: false },
@@ -282,6 +280,29 @@ describe("listFromSnapshots (AI-813)", () => {
         await s.raw.listTickets("ai", filter),
       );
       expect(s.counted.reads(), JSON.stringify(filter)).toBeGreaterThan(0);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAnAttentionFilter_WhenListedWarm_ThenItComesFromTheSnapshotWithNoRead", async () => {
+    // AI-949: the store reads every ticket for this filter (no index), about 930 per Autopilot
+    // pass; the snapshot answers it, fresh as of the project's last change.
+    const s = await served();
+    await s.raw.updateTicket("ai", s.made[3]!.id, { fields: { needsAttention: true } }, "andy");
+    await s.raw.updateTicket("ai", s.made[4]!.id, { fields: { upNextRank: "0001" } }, "andy");
+    await s.tracker.listTickets("ai");
+    expect(await s.raw.listTickets("ai", { needsAttention: true })).toHaveLength(1);
+    for (const filter of [
+      { needsAttention: true },
+      { needsAttention: false, archived: false as const },
+      // AI-957: the refine dispatcher lists Up next after every agent task.
+      { upNext: true as const },
+    ]) {
+      s.counted.reset();
+      expect(await s.tracker.listTickets("ai", filter)).toEqual(
+        await s.raw.listTickets("ai", filter),
+      );
+      expect(s.counted.reads(), JSON.stringify(filter)).toBe(0);
     }
     vi.restoreAllMocks();
   });
@@ -302,6 +323,8 @@ describe("listFromSnapshots (AI-813)", () => {
     expect(isFullList({ archived: true })).toBe(false);
     expect(isFullList({ stage: "done" })).toBe(false);
     expect(isFullList({ milestoneId: "m1" })).toBe(false);
+    expect(isFullList({ upNext: true })).toBe(false);
+    expect(isFullList({ queued: true })).toBe(false);
   });
 });
 
@@ -385,6 +408,59 @@ describe("stored ticket snapshots (AI-903)", () => {
     // Eleven changes over eleven minutes: stored once, ten minutes after the full read.
     expect(put).toHaveBeenCalledTimes(1);
     expect((await s.store.get("ai"))?.tickets).toHaveLength(31);
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAColdInstanceWithAStoredSnapshot_WhenUpNextIsListed_ThenItReadsNoUpNextTicket", async () => {
+    // AI-1040: every ticket change dispatches, and dispatch listed Up next (about 180 documents
+    // for AI) on each instance that hadn't loaded the project yet.
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await stored();
+    for (const t of (await s.raw.listTickets("ai")).slice(0, 15)) {
+      await s.raw.updateTicket("ai", t.id, { fields: { upNextRank: t.rank } }, "andy");
+    }
+    s.tick(2 * 60_000);
+    await s.raw.createTicket("ai", { title: "Newest", type: "chore" }, "andy");
+    await s.instance().tickets("ai", 1);
+    s.tick(60_000);
+    const versions = { get: vi.fn().mockResolvedValue(2) };
+    const tracker = listFromSnapshots(
+      s.counted.store,
+      new ProjectTickets(s.counted.store, versions, s.instance()),
+    );
+    s.counted.reset();
+
+    const upNext = await tracker.listTickets("ai", { upNext: true });
+
+    expect(upNext).toEqual(await s.raw.listTickets("ai", { upNext: true }));
+    expect(upNext).toHaveLength(15);
+    // The changes since the stored copy (less the overlap): "Newest" only, then nothing.
+    expect(s.counted.reads()).toBe(1);
+    s.counted.reset();
+    await tracker.listTickets("ai", { upNext: true });
+    expect(s.counted.reads()).toBe(0);
+    vi.restoreAllMocks();
+  });
+
+  it("GivenNothingStored_WhenUpNextIsListedCold_ThenItIsTheNarrowQueryAndTheMissIsRemembered", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await stored();
+    const t = (await s.raw.listTickets("ai"))[0]!;
+    await s.raw.updateTicket("ai", t.id, { fields: { upNextRank: t.rank } }, "andy");
+    const get = vi.spyOn(s.store, "get");
+    const snapshots = s.instance();
+    const tracker = listFromSnapshots(
+      s.counted.store,
+      new ProjectTickets(s.counted.store, { get: vi.fn().mockResolvedValue(1) }, snapshots),
+    );
+
+    expect(await tracker.listTickets("ai", { upNext: true })).toHaveLength(1);
+    expect(await tracker.listTickets("ai", { upNext: true })).toHaveLength(1);
+
+    // One look at the store per window, and no full read of the project.
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(snapshots.has("ai")).toBe(false);
+    expect(s.counted.reads()).toBe(2);
     vi.restoreAllMocks();
   });
 });

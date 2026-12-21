@@ -8,6 +8,7 @@ import {
   needsYouAdvice,
   needsYouLinks,
   taskLinkLabel,
+  type HeldAsk,
   type NeedsYouAction,
 } from "@andy/domain";
 import { nextMove } from "@/components/MoveControls";
@@ -20,8 +21,13 @@ import {
   useMoveTicket,
   queuedMessage,
   useProjects,
+  useRecomputeEpicStage,
+  useFreshBuild,
   useRuns,
   useStartRun,
+  useFixPlatform,
+  useAcceptAssumption,
+  usePromoteAssumption,
 } from "@/lib/queries";
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
 
@@ -29,9 +35,13 @@ import { InlineMarkdown, Markdown } from "@/components/Markdown";
  * Why the ticket needs Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
  * flag (AI-473, ADR-0189). One filled primary button performs or opens the recommended next step
  * (`needsYouAction`, AI-533): start the task again, move to Done, open the PR, the task, its log,
- * the settings section, or the ticket's Refine with Claude chat (AI-656). Secondary links lead to where it is settled (AI-505): the PR, the
- * task (for verify_failed, the verify report) and its log. A platform failure offers no restart.
- * A failed task names its cause and evidence line (AI-653).
+ * the settings section, the ticket's Refine with Claude chat (AI-656), or recompute an epic's
+ * stage from its tickets (AI-865). Secondary links lead to where it is settled (AI-505): the PR, the
+ * task (for verify_failed, the verify report) and its log. A platform failure offers no restart:
+ * its button has the platform fixed instead (AI-952), filing or reusing a fix ticket.
+ * A failed task names its cause and evidence line (AI-653). A not_ready ticket lists its held
+ * questions with their recommendation, Accept and Ask me instead (AI-1000); when they are all it
+ * misses, Accept the recommendation is the primary, since the refine chat can't settle them.
  * Open questions are their own ask, shown by the question cards. The text renders as safe markdown (AI-543).
  */
 export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
@@ -39,6 +49,7 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   const runs = useRuns(path).data;
   const start = useStartRun(path);
   const move = useMoveTicket(path);
+  const fixPlatform = useFixPlatform(path);
   const events = useEvents(path).data ?? [];
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const advice = needsYouAdvice(ticket);
@@ -56,7 +67,7 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   return (
     <section
       aria-label="Why it needs you"
-      className="space-y-2 rounded-md border border-attention/60 bg-attention/15 p-3 text-sm"
+      className="space-y-2 rounded-md border border-attention/60 bg-attention/20 p-3 text-sm"
     >
       <p className="font-medium">
         <InlineMarkdown>{advice.headline}</InlineMarkdown>
@@ -79,6 +90,7 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
           )}
         </p>
       )}
+      {advice.held.length > 0 && <HeldList ticket={ticket} held={advice.held} action={action} />}
       <p>
         <span className="font-medium">What to do: </span>
         <InlineMarkdown>{advice.nextStep}</InlineMarkdown>
@@ -90,17 +102,12 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
             action={action}
             disabled={
               (action.kind === "start" && (start.isPending || inFlight)) ||
-              (action.kind === "move" && move.isPending)
+              (action.kind === "move" && move.isPending) ||
+              (action.kind === "platform_fix" && (fixPlatform.isPending || fixPlatform.isSuccess))
             }
             onStart={(step) => start.mutate({ step })}
-            onMove={() => {
-              const forward = nextMove(ticket.stage, deploys) === "done";
-              move.mutate({
-                to: "done",
-                force: !forward,
-                reason: "Moved to Done from the Needs-you box",
-              });
-            }}
+            onFixPlatform={() => fixPlatform.mutate()}
+            onMove={() => move.mutate(doneMove(ticket, deploys))}
           />
         )}
         {taskId && (
@@ -130,9 +137,88 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
           {queuedMessage(start.data)}.
         </p>
       )}
+      <FixFiled fix={fixPlatform.data?.fix} error={fixPlatform.error} />
       {start.error && <QueryError error={start.error} />}
       {move.error && <QueryError error={move.error} />}
     </section>
+  );
+}
+
+/** The box's Move to Done: forced when Done isn't the ticket's next stage. */
+function doneMove(ticket: Ticket, deploys: boolean) {
+  const forward = nextMove(ticket.stage, deploys) === "done";
+  return { to: "done" as const, force: !forward, reason: "Moved to Done from the Needs-you box" };
+}
+
+/** What Have the platform fix it did (AI-952): the fix it filed, or why it was refused. */
+function FixFiled({ fix, error }: { fix: string | undefined; error: Error | null }) {
+  if (error) return <QueryError error={error} />;
+  if (!fix) return null;
+  return (
+    <p role="status" className="text-muted-foreground">
+      Platform fix {fix} is filed and its build started; this ticket goes on when it is Done.
+    </p>
+  );
+}
+
+/**
+ * The held questions (AI-1000): each with what accepting keeps, Accept and Ask me instead, which
+ * makes it an open question. When they are all the ticket misses, the first one's Accept is the
+ * box's filled primary (`accept_assumption`), placed here beside its question.
+ */
+function HeldList({
+  ticket,
+  held,
+  action,
+}: {
+  ticket: Ticket;
+  held: HeldAsk[];
+  action: NeedsYouAction | null;
+}) {
+  const primary = action?.kind === "accept_assumption" ? action : null;
+  const path = { projectId: ticket.projectId, ticketId: ticket.id };
+  const accept = useAcceptAssumption(path);
+  const promote = usePromoteAssumption(path);
+  const busy = accept.isPending || promote.isPending;
+  return (
+    <>
+      <ul aria-label="Held questions" className="space-y-2">
+        {held.map((h) => (
+          <li key={h.id} className="space-y-1 rounded-md border border-border bg-background p-2">
+            <p className="font-medium">
+              <InlineMarkdown>{h.question}</InlineMarkdown>
+            </p>
+            <p>
+              <span className="text-muted-foreground">Recommended: </span>
+              <InlineMarkdown>{h.recommendation}</InlineMarkdown>
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={h.id === primary?.assumptionId ? "default" : "outline"}
+                className="max-sm:w-full"
+                disabled={busy}
+                onClick={() => accept.mutate(h.id)}
+              >
+                {h.id === primary?.assumptionId ? primary.label : "Accept"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => promote.mutate(h.id)}
+              >
+                Ask me instead
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {accept.error && <QueryError error={accept.error} />}
+      {promote.error && <QueryError error={promote.error} />}
+    </>
   );
 }
 
@@ -146,12 +232,14 @@ function Primary({
   disabled,
   onStart,
   onMove,
+  onFixPlatform,
 }: {
   ticket: Ticket;
   action: NeedsYouAction;
   disabled: boolean;
   onStart: (step: "refine" | "build") => void;
   onMove: () => void;
+  onFixPlatform: () => void;
 }) {
   const cls = "max-sm:w-full";
   switch (action.kind) {
@@ -167,6 +255,15 @@ function Primary({
           {action.label}
         </Button>
       );
+    case "accept_assumption":
+      // Beside its question, in `HeldList`.
+      return null;
+    case "platform_fix":
+      return (
+        <Button type="button" size="sm" className={cls} disabled={disabled} onClick={onFixPlatform}>
+          {action.label}
+        </Button>
+      );
     case "move":
       // A Done or Cancelled ticket has nothing left to move.
       if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
@@ -175,6 +272,10 @@ function Primary({
           {action.label}
         </Button>
       );
+    case "recompute_epic":
+      return <RecomputeButton ticket={ticket} label={action.label} className={cls} />;
+    case "fresh_build":
+      return <FreshBuildButton ticket={ticket} label={action.label} className={cls} />;
     case "link":
       return (
         <Button asChild size="sm" className={cls}>
@@ -223,4 +324,58 @@ function Primary({
         </Button>
       );
   }
+}
+
+/** A `fix_cap` flag's button (AI-866): closes the PR and starts one fresh build from main. */
+function FreshBuildButton({
+  ticket,
+  label,
+  className,
+}: {
+  ticket: Ticket;
+  label: string;
+  className: string;
+}) {
+  const fresh = useFreshBuild({ projectId: ticket.projectId, ticketId: ticket.id });
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        className={className}
+        disabled={fresh.isPending}
+        onClick={() => fresh.mutate()}
+      >
+        {label}
+      </Button>
+      {fresh.error && <QueryError error={fresh.error} />}
+    </>
+  );
+}
+
+/** An `epic_sync` flag's button (AI-865): recomputes the epic's stage from its tickets. */
+function RecomputeButton({
+  ticket,
+  label,
+  className,
+}: {
+  ticket: Ticket;
+  label: string;
+  className: string;
+}) {
+  const recompute = useRecomputeEpicStage({ projectId: ticket.projectId, ticketId: ticket.id });
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        className={className}
+        disabled={recompute.isPending}
+        onClick={() => recompute.mutate()}
+      >
+        {label}
+      </Button>
+      {recompute.error && <QueryError error={recompute.error} />}
+    </>
+  );
 }

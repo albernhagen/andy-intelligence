@@ -1,5 +1,6 @@
 import type { EventActor, Ticket, TicketChange, WorkTracker } from "@andy/contracts";
-import { Stage as StageSchema, WorkTrackerError, type Stage } from "@andy/contracts";
+import { Stage as StageSchema, type Stage } from "@andy/contracts";
+import { DomainError } from "./errors";
 import { flagForAndy } from "./needs-you-reason";
 
 const STAGES = StageSchema.options;
@@ -12,8 +13,13 @@ const STAGES = StageSchema.options;
 
 /** How far up a chain of epics one write syncs (ADR-0131 nests one level; this bounds a cycle). */
 export const EPIC_SYNC_MAX_DEPTH = 5;
-/** Tries per epic when another write lands between its read and its write. */
-export const EPIC_SYNC_ATTEMPTS = 3;
+/**
+ * Retries per epic after a failed sync (AI-865): another write landed between its read and its
+ * write, or the store failed. Only once they are used up is the epic flagged `epic_sync`.
+ */
+export const EPIC_SYNC_RETRIES = 3;
+/** The wait before the first retry; each later retry waits twice as long (100, 200, 400 ms). */
+export const EPIC_SYNC_BACKOFF_MS = 100;
 /**
  * The ERROR line a sync that still failed logs; an alert can match it. Reworded only with the
  * alert, if one is added.
@@ -45,14 +51,20 @@ export function epicStageReason(counts: StageCounts): string {
  * The stage an epic's children give it, from their counts per stage. Cancelled children don't
  * count; archived ones do (only Done or Cancelled tickets are archived). None left → Backlog (not
  * started); all Done → Done, or Ready for review ("Waiting for your check") when `needsCheck` is on
- * and the owner hasn't closed it yet; any past Backlog → In progress; else Backlog. A child epic
+ * and the owner hasn't closed it yet, or while its last e2e run failed (AI-858: the integrator's pass
+ * closes it); any past Backlog → In progress; else Backlog. A child epic
  * counts by its own stage, so nesting rolls up one level at a time.
  */
-export function epicStage(epic: Pick<Ticket, "stage" | "needsCheck">, counts: StageCounts): Stage {
+export function epicStage(
+  epic: Pick<Ticket, "stage" | "needsCheck" | "e2e">,
+  counts: StageCounts,
+): Stage {
   const counted = total(counts) - counts.cancelled;
   if (counted === 0) return "backlog";
   if (counts.done === counted) {
-    if (!epic.needsCheck || epic.stage === "done") return "done";
+    // AI-858: after a failed e2e run the epic waits for a later run to pass, as for the check.
+    const holds = epic.needsCheck || epic.e2e?.verdict === "fail";
+    if (!holds || epic.stage === "done") return "done";
     return "ready_for_review";
   }
   return counts.backlog < counted ? "in_progress" : "backlog";
@@ -102,15 +114,16 @@ export async function syncEpicStage(
 }
 
 /**
- * A sync that still failed: the ERROR line, then the epic flagged Needs-you with a comment, so it
- * reaches Andy's inbox (and Needs-you email). Both writes are best effort: never thrown.
+ * A sync that still failed after its retries: the ERROR line, then the epic flagged Needs-you with
+ * a comment, so it reaches Andy's inbox (and Needs-you email), then `onFlagged`. All best effort:
+ * never thrown.
  */
 async function reportFailedSync(
   tracker: WorkTracker,
+  hooks: EpicSyncHooks,
   projectId: string,
   epicId: string,
-  key: string,
-  err: unknown,
+  { key, err }: { key: string; err: unknown },
 ): Promise<void> {
   log("ERROR", EPIC_SYNC_FAILED, { ticket: key, epicId, projectId, error: String(err) });
   try {
@@ -118,21 +131,41 @@ async function reportFailedSync(
       tracker,
       { projectId, id: epicId },
       "epic_sync",
-      `Couldn't put this epic's stage in step with its tickets after ${key} changed (${String(err).slice(0, 200)}). Its next ticket change retries; or run the fix-up (runbook epic-state-fixup.md).`,
+      `Couldn't put this epic's stage in step with its tickets after ${key} changed, after ${EPIC_SYNC_RETRIES} retries (${String(err).slice(0, 200)}). Its next ticket change retries; or recompute its stage here.`,
     );
   } catch (flagErr) {
     log("ERROR", "epic stage sync failure not flagged", { epicId, error: String(flagErr) });
+    return;
   }
+  // AI-865: Autopilot may press the flag's button once; the hook's errors are its own.
+  await hooks
+    .onFlagged?.(projectId, epicId)
+    .catch((hookErr: unknown) =>
+      log("ERROR", "epic sync flag hook failed", { epicId, error: String(hookErr) }),
+    );
 }
 
-/** Syncs one epic, re-reading it when another write lands first (`EPIC_SYNC_ATTEMPTS`). */
-async function syncWithRetries(tracker: WorkTracker, projectId: string, epicId: string) {
-  for (let attempt = 1; ; attempt++) {
+/** Waits `ms` milliseconds: the backoff between retries. */
+export type Sleep = (ms: number) => Promise<void>;
+
+const wait: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Syncs one epic, retrying any failure up to `EPIC_SYNC_RETRIES` times with a doubling wait
+ * (AI-865): each try re-reads the epic, so a write that landed first is counted.
+ */
+async function syncWithRetries(
+  tracker: WorkTracker,
+  projectId: string,
+  epicId: string,
+  sleep: Sleep,
+): Promise<Ticket | null> {
+  for (let retry = 0; ; retry++) {
     try {
       return await syncEpicStage(tracker, projectId, epicId);
     } catch (err) {
-      const conflict = err instanceof WorkTrackerError && err.code === "conflict";
-      if (!conflict || attempt >= EPIC_SYNC_ATTEMPTS) throw err;
+      if (retry >= EPIC_SYNC_RETRIES) throw err;
+      await sleep(EPIC_SYNC_BACKOFF_MS * 2 ** retry);
     }
   }
 }
@@ -140,17 +173,37 @@ async function syncWithRetries(tracker: WorkTracker, projectId: string, epicId: 
 /** Called with an epic that just reached Done (AI-483); its errors are its own to handle. */
 export type EpicDoneHook = (epic: Ticket) => Promise<void>;
 
+/** What `syncEpicStages` calls besides the tracker, and its wait between retries. */
+export interface EpicSyncHooks {
+  /** An epic was just flagged `epic_sync` (AI-865): Autopilot may press its button once. */
+  onFlagged?: (projectId: string, epicId: string) => Promise<void>;
+  /** The wait between retries; tests pass one that doesn't wait. */
+  sleep?: Sleep;
+  /**
+   * AI-857 (ADR-0352): an epic's last ticket just reached Done (merged), so the sync moved the
+   * epic to Done or to Waiting for your check: the integrator starts. Once per such move; Andy
+   * closing an epic that waited for his check doesn't call it again. Its errors are its own.
+   */
+  onAllMerged?: (epic: Ticket) => Promise<void>;
+}
+
+/** Whether a sync's write means every counted ticket of the epic is Done (AI-857). */
+const allMerged = (epic: Ticket) => epic.stage === "done" || epic.stage === "ready_for_review";
+
 /** Syncs an epic, then each epic above it whose child just changed stage. */
 async function syncUp(
   tracker: WorkTracker,
   projectId: string,
   epicId: string,
-  done: Ticket[],
+  /** Epics the sync moved to Done, and those whose last ticket merged (AI-857). */
+  found: { done: Ticket[]; merged: Ticket[] },
+  sleep: Sleep,
 ): Promise<void> {
   let next: string | null = epicId;
   for (let depth = 0; next && depth < EPIC_SYNC_MAX_DEPTH; depth++) {
-    const synced = await syncWithRetries(tracker, projectId, next);
-    if (synced?.stage === "done") done.push(synced);
+    const synced = await syncWithRetries(tracker, projectId, next, sleep);
+    if (synced?.stage === "done") found.done.push(synced);
+    if (synced && allMerged(synced)) found.merged.push(synced);
     next = synced?.parentId ?? null;
   }
 }
@@ -166,24 +219,44 @@ function touchesSync(change: TicketChange): boolean {
  * archived flag, type or `needsCheck` syncs its parent epic (and its old parent on a reparent,
  * read before the write), the ticket itself when it is an epic (so a stray stage write, e.g. a
  * reopen, is put back in step at once), and up the chain. The sync's own writes go to the inner
- * tracker, so they never loop. A sync that still fails never fails the write: it is logged and the
- * epic is flagged Needs-you (`reportFailedSync`); the next write or the fix-up heals it.
+ * tracker, so they never loop. A failed sync is retried with backoff (`EPIC_SYNC_RETRIES`); one
+ * that still fails never fails the write: it is logged and the epic is flagged Needs-you
+ * (`reportFailedSync`); the next write, the flag's button (`recomputeEpicStage`) or the fix-up
+ * heals it.
  */
-export function syncEpicStages(tracker: WorkTracker, onEpicDone?: EpicDoneHook): WorkTracker {
+export function syncEpicStages(
+  tracker: WorkTracker,
+  onEpicDone?: EpicDoneHook,
+  hooks: EpicSyncHooks = {},
+): WorkTracker {
+  const sleep = hooks.sleep ?? wait;
   const sync = async (
     projectId: string,
     epicIds: readonly (string | null)[],
     key: string,
     done: Ticket[] = [],
   ) => {
+    const merged: Ticket[] = [];
     for (const id of new Set(epicIds.filter((x): x is string => x !== null))) {
       try {
-        await syncUp(tracker, projectId, id, done);
+        await syncUp(tracker, projectId, id, { done, merged }, sleep);
       } catch (err) {
-        await reportFailedSync(tracker, projectId, id, key, err);
+        await reportFailedSync(tracker, hooks, projectId, id, { key, err });
       }
     }
     await reportDone(done);
+    await reportMerged(merged);
+  };
+  // AI-857: each epic whose last ticket merged on this write, once; never fails the write.
+  const reportMerged = async (merged: readonly Ticket[]) => {
+    if (!hooks.onAllMerged) return;
+    for (const epic of new Map(merged.map((e) => [e.id, e])).values()) {
+      await hooks
+        .onAllMerged(epic)
+        .catch((err: unknown) =>
+          log("ERROR", "epic merged hook failed", { epic: epic.key, error: String(err) }),
+        );
+    }
   };
   // AI-483: each epic that reached Done on this write, once; a hook error never fails the write.
   const reportDone = async (done: readonly Ticket[]) => {
@@ -231,6 +304,37 @@ export function syncEpicStages(tracker: WorkTracker, onEpicDone?: EpicDoneHook):
   });
 }
 
+/**
+ * The `epic_sync` flag's button (AI-865): recomputes the epic's stage from its tickets, with the
+ * sync's retries, then clears the flag when it was `epic_sync`. Pass the syncing tracker
+ * (`syncEpicStages`), so the stage write syncs the epics above it too. Throws when the epic isn't
+ * one, or the sync still fails: the flag then stays.
+ */
+export async function recomputeEpicStage(
+  tracker: WorkTracker,
+  projectId: string,
+  epicId: string,
+  actor: EventActor,
+  sleep: Sleep = wait,
+): Promise<Ticket> {
+  const epic = await tracker.getTicket(projectId, epicId);
+  if (!epic) throw new DomainError("invalid_reference", `ticket ${epicId} not found`);
+  if (epic.type !== "epic") {
+    throw new DomainError("invalid_transition", `${epic.key} is not an epic: its stage is its own`);
+  }
+  const synced = await syncWithRetries(tracker, projectId, epicId, sleep);
+  const now = synced ?? (await tracker.getTicket(projectId, epicId)) ?? epic;
+  const r = now.needsYouReason;
+  if (!now.needsAttention || r?.kind !== "system" || r.cause !== "epic_sync") return now;
+  log("INFO", "epic stage recomputed", { epic: now.key, stage: now.stage, actor });
+  return tracker.updateTicket(
+    projectId,
+    epicId,
+    { fields: { needsAttention: false, needsYouReason: null } },
+    actor,
+  );
+}
+
 /** One epic the fix-up would move: from its stored stage to the one its tickets give it. */
 export interface EpicStageFix {
   id: string;
@@ -259,7 +363,10 @@ export function epicStageFixes(tickets: readonly Ticket[]): EpicStageFix[] {
     let changed = false;
     for (const epic of epics) {
       const now = stages.get(epic.id)!;
-      const to = epicStage({ stage: now, needsCheck: epic.needsCheck }, children(epic.id));
+      const to = epicStage(
+        { stage: now, needsCheck: epic.needsCheck, e2e: epic.e2e },
+        children(epic.id),
+      );
       if (to === now) continue;
       stages.set(epic.id, to);
       // Moved again in a later pass: it goes after the child epics that moved it.

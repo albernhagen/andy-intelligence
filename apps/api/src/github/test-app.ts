@@ -67,6 +67,7 @@ export function githubApp(
     | "platformSha"
     | "taskEvals"
     | "modelCatalogStore"
+    | "baselineConfigs"
   > &
     Partial<Pick<AppDeps, "projectAccess">> = {},
 ) {

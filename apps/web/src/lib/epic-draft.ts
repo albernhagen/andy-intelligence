@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { EpicDraftStreamEvent, type EpicDraftResult } from "@andy/contracts";
 import { unwrap, useApi } from "@/lib/api";
-import { readSse } from "@/lib/brief-chat";
+import { readSse } from "@/lib/sse";
 
 /**
  * Drafting an epic's tickets (AI-527, ADR-0205): one request that drafts directly on Claude when

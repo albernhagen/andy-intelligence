@@ -3,7 +3,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { InlineMarkdown, Markdown, safeUrl } from "./Markdown";
 import { MarkdownTextarea } from "./MarkdownTextarea";
 import { Field } from "./ui/input";
-import { Bubble, LONG } from "./setup/BriefChat";
 
 /**
  * Untrusted markdown (ADR-0059: UX foundation, row "Markdown"): agent-written text must never
@@ -198,15 +197,5 @@ describe("markdown call-site rules (AI-543 review)", () => {
       </Field>,
     );
     expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
-  });
-
-  it("GivenALongChatMessage_WhenExpanded_ThenItsTextShowsOnce", () => {
-    const text = `${"word ".repeat(LONG / 5)}TAIL`;
-    const { container } = render(<Bubble role="assistant" text={text} fetched={[]} />);
-    const details = container.querySelector("details")!;
-    details.open = true;
-    fireEvent(details, new Event("toggle"));
-    expect(container.textContent.split("TAIL")).toHaveLength(2);
-    expect(container.textContent).toContain("Show less");
   });
 });

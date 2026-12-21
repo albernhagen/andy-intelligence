@@ -70,6 +70,53 @@ export class TicketSnapshots {
     private readonly stored: TicketSnapshotStore | null = null,
   ) {}
 
+  /** Whether the project's snapshot is loaded on this instance. */
+  has(projectId: string): boolean {
+    return this.projects.has(projectId);
+  }
+
+  /**
+   * Whether the project's snapshot is here, loading the stored copy when it isn't (AI-1040): a
+   * few reads, then the changes since it was stored. False when none is stored (or it is past
+   * its full read), so the caller can take a narrower read than every ticket; that miss is
+   * remembered for `SNAPSHOT_SAVE_MS` so it costs one read per window, not one per call.
+   */
+  async hold(projectId: string): Promise<boolean> {
+    if (this.projects.has(projectId)) return true;
+    const loading = this.loading.get(projectId);
+    if (loading)
+      return loading.then(
+        () => true,
+        () => false,
+      );
+    if (!this.stored) return false;
+    const missedAt = this.storedMissedAt.get(projectId);
+    if (missedAt !== undefined && this.now() - missedAt < SNAPSHOT_SAVE_MS) return false;
+    const holding = this.holding.get(projectId) ?? this.loadStored(projectId);
+    this.holding.set(projectId, holding);
+    try {
+      return await holding;
+    } finally {
+      this.holding.delete(projectId);
+    }
+  }
+
+  private readonly holding = new Map<string, Promise<boolean>>();
+  private readonly storedMissedAt = new Map<string, number>();
+
+  private async loadStored(projectId: string): Promise<boolean> {
+    const snap = await this.readStored(projectId);
+    if (this.projects.has(projectId)) return true;
+    if (!snap) {
+      this.storedMissedAt.set(projectId, this.now());
+      if (this.storedMissedAt.size > SNAPSHOT_MAX_PROJECTS) this.storedMissedAt.clear();
+      return false;
+    }
+    this.storedMissedAt.delete(projectId);
+    this.keep(projectId, snap);
+    return true;
+  }
+
   /** The project's tickets (archived too) at `version`, sorted by rank. */
   async tickets(projectId: string, version: number): Promise<Ticket[]> {
     const snap = this.projects.get(projectId);
@@ -256,6 +303,15 @@ export class ProjectTickets {
     private readonly snapshots: TicketSnapshots | null = null,
   ) {}
 
+  /**
+   * Whether a list costs no full read (AI-1040): the snapshot is held here already, or the
+   * stored one was loaded now. False without versions and snapshots, or with none stored.
+   */
+  async held(projectId: string): Promise<boolean> {
+    if (!this.versions || !this.snapshots) return false;
+    return this.snapshots.hold(projectId);
+  }
+
   /** Every ticket of the project (archived too), sorted by rank, as `listTickets` returns them. */
   async list(projectId: string): Promise<Ticket[]> {
     if (!this.versions || !this.snapshots) return this.tracker.listTickets(projectId);
@@ -283,19 +339,28 @@ export class ProjectTickets {
  * (run reports, deploy checks, next actions, night launches, epic and plan checks...) listed every
  * ticket of a project straight from Firestore, about 780 documents for AI, many times an hour.
  * A full list (no filter, or only `archived: false`) now costs one version read plus the changes.
- * A list filtered by stage, Up next, parent, milestone or attention stays a narrow Firestore
- * query: those are the dispatch and sweep reads, cheap already, and they keep reading the store.
+ * A list filtered only by attention comes from the snapshot too (AI-949): the store has no index
+ * for it and read every ticket to filter in memory, about 930 documents per Autopilot pass.
+ * An Up next list comes from the snapshot when it is already loaded here (AI-957) or a stored one
+ * loads (AI-1040): the refine dispatcher listed Up next (about 180 documents for AI) on every
+ * dispatch event; with no stored snapshot the narrow query is cheaper than reading every ticket.
+ * A list filtered by stage, parent, milestone or a queued start stays a narrow Firestore query.
  * Every caller gets its own array (the tickets are shared, read-only by contract). Other calls
  * pass through.
  */
 export function listFromSnapshots<T extends WorkTracker>(
   tracker: T,
-  tickets: Pick<ProjectTickets, "list">,
+  tickets: Pick<ProjectTickets, "list"> & Partial<Pick<ProjectTickets, "held">>,
 ): T {
   const listTickets = async (projectId: string, filter: TicketFilter = {}): Promise<Ticket[]> => {
-    if (!isFullList(filter)) return tracker.listTickets(projectId, filter);
+    const fromSnapshot =
+      isFullList(filter) ||
+      (filter.upNext === true &&
+        isFullList({ ...filter, upNext: undefined }) &&
+        (await tickets.held?.(projectId)) === true);
+    if (!fromSnapshot) return tracker.listTickets(projectId, filter);
     const all = await tickets.list(projectId);
-    return filter.archived === false ? all.filter((t) => !t.archived) : [...all];
+    return all.filter((t) => matchesTicketFilter(t, filter));
   };
   return new Proxy(tracker, {
     get(t, prop, receiver) {
@@ -306,9 +371,15 @@ export function listFromSnapshots<T extends WorkTracker>(
   });
 }
 
-/** No filter but `archived: false` (a key set to undefined is no filter: callers spread fields). */
+/**
+ * No filter but `archived: false` and `needsAttention` (AI-949), the filters the store applies in
+ * memory after reading every ticket. A key set to undefined is no filter: callers spread fields.
+ */
 export function isFullList(filter: TicketFilter): boolean {
   return Object.entries(filter as Record<string, unknown>).every(
-    ([key, value]) => value === undefined || (key === "archived" && value === false),
+    ([key, value]) =>
+      value === undefined ||
+      (key === "archived" && value === false) ||
+      (key === "needsAttention" && typeof value === "boolean"),
   );
 }

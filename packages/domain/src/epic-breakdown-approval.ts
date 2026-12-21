@@ -63,6 +63,8 @@ export interface EpicBreakdownDecided {
   tickets: Ticket[];
   /** The split epics created (or found on the milestone), in kept order. */
   epics: Ticket[];
+  /** AI-894: the approval was queued; its tickets are created in the background. */
+  queued?: true;
 }
 
 const sameTitle = (a: string, b: string) =>
@@ -98,7 +100,9 @@ export async function createDraftedTickets(
   const orphans: Ticket[] = [];
   if (resuming && made.length < drafted.length && start.decidedAt && start.decidedBy) {
     const since = start.decidedAt;
-    const candidates = (await deps.tracker.listTickets(epic.projectId)).filter(
+    // AI-895: only the epic's children, not the whole project.
+    const children = await deps.tracker.listTickets(epic.projectId, { parentId: epic.id });
+    const candidates = children.filter(
       (t) => t.parentId === epic.id && t.createdAt >= since && !start.ticketIds.includes(t.id),
     );
     for (const t of candidates) {
@@ -272,6 +276,7 @@ export async function undoApproval(
     decidedAt: null,
     ticketIds: [],
     approvalLeaseUntil: null,
+    approvalQueuedAt: null,
     splitKept: null,
     splitEpicIds: [],
     questionIds: await reaskWithdrawn(deps, epic, stored, actor),

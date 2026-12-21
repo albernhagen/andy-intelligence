@@ -51,7 +51,7 @@ export interface ViewItem extends NavItem {
 }
 
 /**
- * The views under Board (Stages, Plan, List) and Insights (State first, Metrics, Releases),
+ * The views under Board (Stages, Plan, List, In flight; AI-902) and Insights (State first, Metrics, Releases),
  * AI-775. Releases are per project, so All projects has no Releases view.
  */
 export function viewLinks(
@@ -65,6 +65,7 @@ export function viewLinks(
           ["board", "Stages"],
           ["plan", "Plan"],
           ["list", "List"],
+          ["in-flight", "In flight"],
         ]
       : [
           ["insights", "State"],
@@ -137,14 +138,15 @@ export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
   "/p/$projectId/whats-new": "redirects to Insights, State",
   "/p/$projectId/releases": "redirects to Insights, Releases",
   "/p/$projectId/brief": "redirects to the Product page",
-  "/p/$projectId/product/brief":
-    "the brief's whole-file edit form, for old links; Product edits its sections in place",
+  "/p/$projectId/product/brief": "redirects to the Product page",
   "/p/$projectId/settings/$section": "redirects to the settings section's hash",
   "/p/$projectId/t/$ticketRef":
     "a ticket: the palette finds it by key or title, or a card opens it",
   "/p/$projectId/runs/$runId": "an agent task: opened from its ticket's Activity",
   "/p/$projectId/m/$milestoneId":
     "a milestone: its Plan view row, an epic panel's milestone chip, or the board's milestone groups",
+  "/p/$projectId/plan":
+    "the plan change: Plan this change on the Product or Architecture page, or its inbox row",
   "/p/$projectId/setup": "a new project's setup: Add project opens it, and the palette's Setup",
   "/settings/github/callback": "GitHub's return address after connecting",
 };

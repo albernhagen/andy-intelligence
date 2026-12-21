@@ -11,11 +11,12 @@ import {
   chooseRoute,
   dispatchQuotaLevel,
   lowestThresholds,
+  quotaBrakeReached,
   routeAvailability,
   subscriptionLevel,
   type RouteAvailability,
 } from "./route-fallback";
-import type { RouteCandidate } from "./route-resolver";
+import type { EffectiveRouting, RouteCandidate } from "./route-resolver";
 
 /** AI-261: M10.14: Quota-aware route fallback (pure parts). */
 
@@ -235,5 +236,40 @@ describe("lowestThresholds", () => {
 
   it("GivenNoProjects_WhenAsked_ThenTheDefaults", () => {
     expect(lowestThresholds("claude-sub", [], FALLBACK)).toEqual(FALLBACK);
+  });
+});
+
+describe("quotaBrakeReached", () => {
+  const routing = { providers: providers({}) } as EffectiveRouting;
+  const reading = (usedPct: number): QuotaReading => ({
+    provider: "claude-sub",
+    window: "5h",
+    usedPct,
+    resetsAt: new Date(NOW.getTime() + 3_600_000).toISOString(),
+    source: "test",
+    takenAt: NOW.toISOString(),
+    confidence: "high",
+  });
+  const store = (usedPct: number) => ({ latest: async () => [reading(usedPct)] });
+
+  it("GivenUseAt90Percent_WhenChecked_ThenTheBrakeIsOn", async () => {
+    expect(await quotaBrakeReached(store(90), routing, NOW)).toBe(true);
+  });
+
+  it("GivenUseBelow90Percent_WhenChecked_ThenTheBrakeIsOff", async () => {
+    expect(await quotaBrakeReached(store(89), routing, NOW)).toBe(false);
+  });
+
+  it("GivenNoQuotaStore_WhenChecked_ThenTheBrakeIsOff", async () => {
+    expect(await quotaBrakeReached(null, routing, NOW)).toBe(false);
+  });
+
+  it("GivenAFailingRead_WhenChecked_ThenItThrows", async () => {
+    const failing = {
+      latest: async (): Promise<QuotaReading[]> => {
+        throw new Error("read failed");
+      },
+    };
+    await expect(quotaBrakeReached(failing, routing, NOW)).rejects.toThrow("read failed");
   });
 });

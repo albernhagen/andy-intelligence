@@ -3,6 +3,7 @@
 // managed), so change it here only. Its rules' tests live in albernhagen/andy-intelligence,
 // scripts/eslint-preset.test.mjs; managed repos don't get them. Existing violations live in eslint-suppressions.json (ESLint
 // bulk suppressions), not in rule exceptions: a new violation fails, an old one waits for its fix.
+// No rule's suppressed count may rise (scripts/ratchet.mjs, AI-823).
 //
 // What it checks, beyond js + typescript-eslint recommended:
 // - type-aware rules (typescript-eslint recommendedTypeChecked + a few strict ones);
@@ -10,6 +11,9 @@
 //   may not use; every layer a file matches applies, so overlapping layers add up;
 // - import cycles (import-x/no-cycle, resolved through tsconfig paths and workspace packages);
 // - file size: max-lines for source files, a higher one for tests;
+// - function size (`functionLimits`, AI-822): complexity, max-lines-per-function and max-params
+//   in non-test files; off unless the repo's eslint.config.js turns it on, so a repo whose old code
+//   breaks a limit takes the preset without going red, then baselines those findings and opts in;
 // - one domain language (glossary/terms): `glossary` bans synonyms of the project's glossary terms
 //   in user-facing strings (string literals, template text, JSX text) of the files it lists.
 import { posix, relative, sep } from "node:path";
@@ -38,6 +42,20 @@ const TEST_FILES = [
 ];
 
 const toPosix = (p) => p.split(sep).join("/");
+
+// Function limits (AI-822): cyclomatic complexity, code lines (blank lines and comments skipped)
+// and parameters per function. A function over one is easier to read split up.
+const FUNCTION_LIMITS = { complexity: 15, lines: 100, params: 5 };
+
+/** The rules for `functionLimits`: `true` takes the defaults, an object overrides some. */
+export function functionLimitRules(limits) {
+  const { complexity, lines, params } = { ...FUNCTION_LIMITS, ...(limits === true ? {} : limits) };
+  return {
+    complexity: ["error", { max: complexity }],
+    "max-lines-per-function": ["error", { max: lines, skipBlankLines: true, skipComments: true }],
+    "max-params": ["error", { max: params }],
+  };
+}
 
 /**
  * layers/boundaries: reports an import (static, re-export or dynamic) that a layer the file belongs
@@ -199,6 +217,9 @@ export const glossaryTerms = {
  *   Layer boundaries: files matching `files` (minus `ignores`) may not import a module matching any
  *   `forbid` glob. A file in several layers gets every one's restrictions.
  * @param {{ source?: number, test?: number }} [options.maxLines] Default 600 and 1000.
+ * @param {boolean | { complexity?: number, lines?: number, params?: number }} [options.functionLimits]
+ *   Off by default. `true`: a non-test function may have cyclomatic complexity 15, 100 code lines
+ *   and 5 parameters at most; an object changes some of those. Tests get no function limits.
  * @param {{ files: string[], ignores?: string[], terms: { banned: string, use: string }[] }} [options.glossary]
  *   One domain language: in `files` (minus `ignores` and tests), a user-facing string may not use a
  *   `banned` word; the message names the glossary term to `use` instead.
@@ -210,6 +231,7 @@ export function strictPreset({
   layers = [],
   maxLines = {},
   glossary = null,
+  functionLimits = false,
 }) {
   const { source = 600, test = 1000 } = maxLines;
   return tseslint.config(
@@ -244,12 +266,17 @@ export function strictPreset({
         "import-x/no-cycle": ["error", { ignoreExternal: true }],
         "import-x/no-self-import": "error",
         "max-lines": ["error", { max: source, skipBlankLines: true, skipComments: true }],
+        ...(functionLimits ? functionLimitRules(functionLimits) : {}),
       },
     },
     {
       files: TEST_FILES,
       rules: {
         "max-lines": ["error", { max: test, skipBlankLines: true, skipComments: true }],
+        // A describe block is one long function by design; tests get no function limits.
+        complexity: "off",
+        "max-lines-per-function": "off",
+        "max-params": "off",
         // Tests poke at loose shapes (parsed JSON, mocks) and fakes implement async ports
         // synchronously; these rules cost more than they catch there.
         "@typescript-eslint/no-non-null-assertion": "off",

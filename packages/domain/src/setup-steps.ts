@@ -1,21 +1,22 @@
-import type { Onboarding, OnboardingOwner, OnboardingStepKey, ProjectPlan } from "@andy/contracts";
+import type { Onboarding, OnboardingOwner, OnboardingStepKey } from "@andy/contracts";
 
 /**
  * A new project's setup path (AI-373, AI-381, AI-566): every step of runbook `managed-project.md`
- * plus the brief, plan and approve steps, in one order, shown until the last is done. Pure, so the
+ * plus the brief and plan steps, in one order, shown until the last is done. Pure, so the
  * setup page, the board's next-step bar and their tests read the same answer.
  *
  * Each step has an owner (AI-566): the system's steps (the App, the token sync, agent tasks) show
- * as progress lines; Andy's as cards, in order, the first not done current. Brief, plan and approve
- * are always Andy's; an onboarding step's owner comes from `stepOwner`.
+ * as progress lines; Andy's as cards, in order, the first not done current. Brief and plan are
+ * always Andy's; an onboarding step's owner comes from `stepOwner`.
  *
  * Order: the GitHub steps come first because the brief is a PR on the repo (its checks need the
- * baseline workflows and the reviewer token); model routing before the brief, whose chat is the
- * first step to use it (AI-439); the proving refine needs a ticket from the approved plan; Builds
- * on comes last, as in the runbook.
+ * baseline workflows and the reviewer token); model routing before the brief, whose Product page
+ * chat is the first step to use it (AI-439); the proving refine needs a ticket from the first plan
+ * change; Builds on comes last, as in the runbook. The plan step is one approved plan change
+ * (AI-961: it replaced the project plan and its separate approve step).
  */
 
-export type ProductStepKey = "brief" | "plan" | "approve";
+export type ProductStepKey = "brief" | "plan";
 export type SetupStepKey = OnboardingStepKey | ProductStepKey;
 export type SetupStepState = "done" | "current" | "todo";
 
@@ -29,8 +30,7 @@ export interface SetupStep {
 
 const PRODUCT_LABELS: Record<ProductStepKey, string> = {
   brief: "Write the brief",
-  plan: "Plan milestones",
-  approve: "Approve the plan",
+  plan: "Plan the first change",
 };
 
 const ORDER: readonly SetupStepKey[] = [
@@ -44,7 +44,6 @@ const ORDER: readonly SetupStepKey[] = [
   "model_routing",
   "brief",
   "plan",
-  "approve",
   "proving_refine",
   "builds_on",
 ];
@@ -63,12 +62,11 @@ const HAND_STEPS: ReadonlySet<SetupStepKey> = new Set<SetupStepKey>([
 export interface SetupFacts {
   /** `docs/product/brief.md` is on the default branch; null when it couldn't be read. */
   briefOnDefaultBranch: boolean | null;
-  plan: ProjectPlan | null;
   onboarding: Onboarding;
   /**
-   * The roadmap's milestones (AI-747): how many, and how many approved. A project planned before
-   * the brief → plan path (or by hand) has milestones and no stored plan; its plan and approve
-   * steps read done from these. Absent or null: not read, so they count only a stored plan.
+   * The roadmap's milestones (AI-747): how many, and how many approved. An approved one means
+   * planned: approving a plan change creates approved milestones (AI-961), and a project planned
+   * before (or by hand) has them too. Absent or null: not read, so the plan step isn't done.
    */
   milestones?: { total: number; approved: number } | null;
 }
@@ -83,15 +81,9 @@ export function onboardingStep(f: SetupFacts, key: OnboardingStepKey) {
   return f.onboarding.steps.find((s) => s.key === key)!;
 }
 
-/**
- * Which steps are done. A plan implies a brief: plans are proposed from it. With no stored plan,
- * milestones already on the roadmap stand in for one (AI-747): any milestone means planned, an
- * approved one means approved.
- */
+/** Which steps are done. A plan implies a brief: plan changes are drafted from it. */
 export function doneSteps(f: SetupFacts): Record<SetupStepKey, boolean> {
-  const onRoadmap = f.plan === null ? (f.milestones ?? null) : null;
-  const planned = (f.plan !== null && f.plan.status !== "rejected") || (onRoadmap?.total ?? 0) > 0;
-  const approved = f.plan?.status === "approved" || (onRoadmap?.approved ?? 0) > 0;
+  const planned = (f.milestones?.approved ?? 0) > 0;
   const done = Object.fromEntries(
     f.onboarding.steps.map((s) => [s.key, s.status === "done"]),
   ) as Record<OnboardingStepKey, boolean>;
@@ -99,7 +91,6 @@ export function doneSteps(f: SetupFacts): Record<SetupStepKey, boolean> {
     ...done,
     brief: f.briefOnDefaultBranch === true || planned,
     plan: planned,
-    approve: approved,
   };
 }
 
@@ -112,12 +103,7 @@ function ownerOf(key: SetupStepKey, f: SetupFacts): OnboardingOwner {
  * brief's PR needs the baseline workflows and the reviewer token; Builds on comes after the
  * proving refine. His GitHub cards open in any order, so they never wait.
  */
-const GATED: ReadonlySet<SetupStepKey> = new Set<SetupStepKey>([
-  "brief",
-  "plan",
-  "approve",
-  "builds_on",
-]);
+const GATED: ReadonlySet<SetupStepKey> = new Set<SetupStepKey>(["brief", "plan", "builds_on"]);
 
 /** Andy's first step not done, and the earlier system step it waits on (null: none). */
 function andyNext(f: SetupFacts, done: Record<SetupStepKey, boolean>) {
@@ -184,11 +170,11 @@ export function setupComplete(f: SetupFacts): boolean {
 /**
  * Whether the board shows the setup bar: a project still being set up, until its last step is
  * done (AI-430: the last steps come after the first stories exist, so stories don't hide it).
- * A project with stories and no plan was made before this path and never shows it; the setup
- * page itself is always reachable (the palette's "Setup").
+ * A project with stories and no approved milestone was made before this path and never shows
+ * it; the setup page itself is always reachable (the palette's "Setup").
  */
 export function showsSetupBar(storyCount: number, f: SetupFacts): boolean {
-  return (storyCount === 0 || f.plan !== null) && !setupComplete(f);
+  return (storyCount === 0 || doneSteps(f).plan) && !setupComplete(f);
 }
 
 /** How many steps are not done yet, Andy's and the system's. */
@@ -204,7 +190,7 @@ export function andyStepPosition(f: SetupFacts, key: SetupStepKey): { n: number;
 
 /**
  * Every setup step's owner in order, from the onboarding read alone (MCP `project_setup`,
- * AI-566): brief, plan and approve are always Andy's.
+ * AI-566): brief and plan are always Andy's.
  */
 export function setupOwners(o: Onboarding): { step: SetupStepKey; owner: OnboardingOwner }[] {
   return ORDER.map((step) => ({

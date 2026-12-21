@@ -215,7 +215,12 @@ describe("build run flow", () => {
      */
     async function builtPr(
       mode: "manual" | "low-risk" | "all-clean" | "unset",
-      opts: { files?: string[]; verificationOutput?: string; type?: "feature" | "spike" } = {},
+      opts: {
+        files?: string[];
+        verificationOutput?: string;
+        type?: "feature" | "spike";
+        autopilot?: boolean;
+      } = {},
     ) {
       const findings = new InMemoryReviewFindingSource();
       const t = githubApp({ verifyActionsToken: verify }, { reviewFindings: findings });
@@ -227,7 +232,11 @@ describe("build run flow", () => {
         send("/api/projects", "POST", { name: "AI", key: "AI", repos: [REPO] }),
       );
       const projectPath = `/api/projects/${project.id}`;
-      await send(projectPath, "PATCH", { autoRefine: false, buildEnabled: true });
+      await send(projectPath, "PATCH", {
+        autoRefine: false,
+        buildEnabled: true,
+        ...(opts.autopilot === undefined ? {} : { autopilot: opts.autopilot }),
+      });
       const patched = await json<{ mergeMode: string | null }>(
         send(projectPath, "PATCH", { mergeMode: mode === "unset" ? null : mode }),
       );
@@ -526,8 +535,13 @@ describe("build run flow", () => {
       expect((await f.latestRun()).gateReasons).toEqual(["protected_path"]);
     });
 
-    it("GivenAToolingFile_WhenChecksPass_ThenNotMerged", async () => {
-      const f = await builtPr("all-clean", { files: ["apps/web/package.json"] });
+    it("GivenAToolingFileOffAutopilot_WhenChecksPass_ThenNotMerged", async () => {
+      const f = await builtPr("all-clean", { files: ["apps/web/package.json"], autopilot: false });
+      expect(f.t.host.merges).toEqual([]);
+    });
+
+    it("GivenACoreScriptOnAutopilot_WhenChecksPass_ThenNotMerged", async () => {
+      const f = await builtPr("all-clean", { files: ["scripts/executor-publish.mjs"] });
       expect(f.t.host.merges).toEqual([]);
     });
 

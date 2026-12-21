@@ -291,25 +291,4 @@ describe("ArchitectureSeedService", () => {
     await service.status(project.id, OWNER);
     expect(read.mock.calls.length).toBeGreaterThan(calls);
   });
-
-  it("GivenAPlanApproval_WhenProposingFails_ThenItNeverThrows", async () => {
-    const { host, project, service } = await setup();
-    host.files.set(BRIEF_PATH, brief());
-    host.failPropose = new Error("boom");
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    expect(() => service.afterPlanApproved(project.id, OWNER)).not.toThrow();
-    await vi.waitFor(() =>
-      expect(log.mock.calls.some((c) => String(c[0]).includes("architecture PR failed"))).toBe(
-        true,
-      ),
-    );
-    log.mockRestore();
-  });
-
-  it("GivenAPlanApproval_WhenSomethingIsMissing_ThenThePrOpens", async () => {
-    const { host, project, service } = await setup();
-    host.files.set(BRIEF_PATH, brief());
-    service.afterPlanApproved(project.id, OWNER);
-    await vi.waitFor(() => expect(host.proposals).toHaveLength(1));
-  });
 });

@@ -1,0 +1,9 @@
+{
+  "$comment": "Changed-line coverage gate (AI-823, scripts/coverage-report.mjs): files another test suite covers, listed apart in the report and left out of the 80% share. The ratchet (scripts/ratchet.mjs) fails a PR that adds a pattern; only Andy's ratchet-accepted label allows one.",
+  "otherSuites": [
+    {
+      "pattern": "packages/store/src/**",
+      "suite": "the Firestore emulator suite (`pnpm test:firestore`, the firestore-suite workflow)"
+    }
+  ]
+}

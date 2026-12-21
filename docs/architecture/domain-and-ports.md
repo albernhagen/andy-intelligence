@@ -21,7 +21,7 @@ All records carry `project_id` where applicable. Zod schemas in `packages/contra
 | **QuotaReading** | provider, window (5h / weekly / daily-tasks), used_pct, resets_at, source, taken_at, confidence |
 | **ConfigChange** | entity, diff, actor (andy/ui/agent/scout: the model refresh), reason, status (pending/accepted/applied/reverted/rejected), project, dedupe key, decided by/at, timestamps; project-settings writes log, revert (built, M4.11-12) |
 | **Release** | project, artifact (image digest for `cloud-run`), tickets included, notes, status |
-| **ReleaseNote** | merged PR's untrusted note, ticket, doc links (ADR-0121) |
+| **ReleaseNote** | merged PR's untrusted note, ticket, doc links (ADR-0121); AI-784: section and infra file links and a `drift` flag, read as What changed (product, tech) |
 | **CodeHostEvent** | delivery ID (document ID), project, repo, kind (pull_request / check_run / workflow_run), action, normalized PR / check / workflow fields, received_at; TTL 30 days (ADR-0041) |
 | **NightLaunch** | epic, project, budget (agent tasks, tokens, USD), stop time (≤ 16 h away), status (planned to ended), started/ended, end reason, child ticket keys, epic branch, start sha (ADR-0049) |
 
@@ -40,6 +40,7 @@ Contracts live in `packages/contracts` (Zod schemas, TypeScript interfaces; Open
 | `CodeHostConnectionStore` | CodeHostConnection (our App: IDs + private key + webhook secret; one per control plane) | **Firestore + Secret Manager** (ADR-0043) | Local store (ADR-0032) |
 | `Executor` | RunRequest, RunStatus, RunResult, CompletionSignal, Artifact links | **Claude Code via Actions** (Jules, OpenCode removed: ADR-0273: Remove unused agent tools and providers) | Cloud Run Jobs, Agent SDK, Replicas |
 | `RunStore` | Run (status changes conditional on the current one: a late callback can't undo an ended run) | **Firestore** (M1.6a) | Local store (ADR-0032) |
+| `FileLeaseStore` | FileLeaseState (one per project: each ticket's leased paths; compare-and-set on `version`, ADR-0307) | **Firestore** (AI-847) | Local store (ADR-0032) |
 | `ModelGateway` | Completion, Usage, Cost | None (OpenRouter removed: ADR-0273) | LiteLLM, direct providers |
 | `ChatModel` | Chat turn, streamed text, page fetch, Usage | **Claude API** (AI-423: streamed, web fetch on given hosts, an output tool nothing runs (AI-421, AI-432, AI-433, AI-434); behind the spend gate, ADR-0171). Shared contract suite `chatModelContract` | Other chat providers |
 | `QuotaSource` (`QuotaStore` adds `save`) | QuotaReading | Claude `rate_limit_event` capture from run reports (§10.5) | Official APIs when available |
@@ -48,6 +49,6 @@ Contracts live in `packages/contracts` (Zod schemas, TypeScript interfaces; Open
 | `Evaluator` | Suite, Case, Score, per-case result | Agent evals (M1.17: Agent evals v1, ADR-0086) | Claude Code runner (`scripts/evals/evaluator.mjs`) |
 | `Telemetry` | Trace, Span, CostEvent | OTel → Cloud Trace / Cloud Logging | BigQuery sink |
 
-Store and ledger ports (`OAuthGrantStore`, `RunnerStore`, `ConfigChangeStore`, `NightLaunchStore`, `DeploymentStore`, `ProjectVersions`, `RoutingConfigStore`, `SpendLedger`, `SpendCapsStore`, with their related stores): [`ports-stores.md`](ports-stores.md).
+Store and ledger ports (`OAuthGrantStore`, `ConfigChangeStore`, `NightLaunchStore`, `DeploymentStore`, `ProjectVersions`, `RoutingConfigStore`, `SpendLedger`, `SpendCapsStore`, with their related stores): [`ports-stores.md`](ports-stores.md).
 
 **Rule:** freeze the `Executor` contract only after **two real adapters** work; today there is one (Claude Code). Vendor terms map to domain terms (a vendor's session is a `Run`; its activities are run events).

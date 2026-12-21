@@ -67,17 +67,13 @@ import {
   type WorkflowRun,
   projectDispatchPatch,
   projectNotifyPatch,
-  projectPlanPatch,
-  projectBriefDraftPatch,
-  projectBriefChatPatch,
-  projectPlanChatPatch,
-  projectIdeateChatPatch,
-  projectMilestoneInterviewPatch,
   projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
 import { projectSectionPatch, type DocsCommit } from "../entities/sections";
+import { projectSectionChatPatch } from "../entities/section-chat";
+import { projectPlanChangePatch } from "../entities/plan-change";
 import { projectSystemReviewPatch } from "../entities/system-review";
 import { projectCheckCommandPatch } from "../entities/check-commands";
 
@@ -165,6 +161,7 @@ export const TicketFields = Ticket.pick({
   needsCheck: true,
   verification: true,
   postDeployCriteria: true,
+  e2e: true,
 })
   .partial()
   // Zod 4 applies defaults inside `.partial()`, which would turn "not given" into "reset":
@@ -178,7 +175,7 @@ export const TicketFields = Ticket.pick({
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
     /** Set only by the system (AI-899): Andy's start waiting for a slot. */
-    queuedStep: z.enum(["refine", "build"]).nullable().optional(),
+    queuedStep: z.enum(["refine", "build", "integrate"]).nullable().optional(),
     queuedAt: Timestamp.nullable().optional(),
     sentBackReason: z.string().max(300).nullable().optional(),
     /** Set only by the system (ADR-0177, ADR-0188); the edit paths leave it out. */
@@ -267,6 +264,11 @@ export const QuestionFilter = z.object({
   projectId: Id.optional(),
   ticketId: Id.optional(),
   status: QuestionStatus.optional(),
+  /**
+   * Only questions asked at or after this time (AI-949): the daily question cap counts a day's
+   * questions without reading every question the project ever had.
+   */
+  createdSince: Timestamp.optional(),
 });
 export type QuestionFilter = z.infer<typeof QuestionFilter>;
 
@@ -292,15 +294,11 @@ export const ProjectPatch = z.strictObject({
   mergeMode: MergeModeChoice.nullable().optional(),
   ...projectDispatchPatch,
   ...projectNotifyPatch,
-  ...projectPlanPatch,
-  ...projectBriefDraftPatch,
-  ...projectBriefChatPatch,
-  ...projectPlanChatPatch,
-  ...projectIdeateChatPatch,
-  ...projectMilestoneInterviewPatch,
   ...projectRefineChatPatch,
   ...projectOnboardingPatch,
   ...projectSectionPatch,
+  ...projectPlanChangePatch,
+  ...projectSectionChatPatch,
   defaultWorker: Worker.optional(),
   environments: EnvironmentPolicy.optional(),
   deployKind: DeployKind.optional(),
@@ -325,6 +323,8 @@ export const ProjectSettings = ProjectPatch.pick({
   autoMerge: true,
   mergeMode: true,
   runsAtOnce: true,
+  parallelBuilds: true,
+  epicRunsAtOnce: true,
   paused: true,
   milestonesInOrder: true,
   autoBuildMaxSize: true,
@@ -333,6 +333,7 @@ export const ProjectSettings = ProjectPatch.pick({
   environments: true,
   deployKind: true,
   checkCommands: true,
+  e2eCommand: true,
   spendCaps: true,
 });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;
@@ -585,6 +586,8 @@ export const RunPatch = Run.pick({
   protectedFiles: true,
   outsideDocs: true,
   gateFlaggedAt: true,
+  touchesCheck: true,
+  touchesOutside: true,
   mergeAttemptedSha: true,
   mergeError: true,
   mergeMode: true,
@@ -593,6 +596,7 @@ export const RunPatch = Run.pick({
   metrics: true,
   syncRun: true,
   prSync: true,
+  queueUpdates: true,
   fixRun: true,
   prFix: true,
   localRun: true,
@@ -606,8 +610,8 @@ export interface RunStore {
   /** A new run in `queued`, with a generated id and `createdAt`. */
   create(input: NewRun): Promise<Run>;
   get(runId: string): Promise<Run | null>;
-  /** Newest first. */
-  listForTicket(projectId: string, ticketId: string): Promise<Run[]>;
+  /** Newest first; with `step`, only that step's runs (AI-949: refine dispatch reads refines only). */
+  listForTicket(projectId: string, ticketId: string, step?: RunStep): Promise<Run[]>;
   /** Runs in `queued` or `running` for the project. */
   listActive(projectId: string): Promise<Run[]>;
   /**
@@ -647,10 +651,14 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
  * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
  * AI-720: whether Autopilot approves an epic breakdown once its grace period ends. AI-758: the
- * same for a milestone interview's draft. AI-893: an accepted interview's tickets, created in the
- * background after Andy's accept returned (ADR on decided work).
+ * same for a milestone interview's draft (removed, ADR-0338). AI-894: an approved epic breakdown's
+ * tickets, created in the background after Andy's approval returned (ADR-0300). AI-896: the same
+ * for an approved plan change's milestones, epics and first tickets. AI-897: an accepted config
+ * change's PR, opened after Andy's accept returned.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
+/** AI-966: the most tries a settings apply gets after GitHub's API limit, the first included. */
+export const SETTINGS_RETRY_ATTEMPTS_MAX = 5;
 export const QueuedCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("lease"), runId: CheckSubject, at: Timestamp }),
   z.object({ kind: z.literal("runner_away"), runnerId: CheckSubject, at: Timestamp }),
@@ -673,18 +681,35 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     epicId: CheckSubject,
     at: Timestamp,
   }),
-  // AI-893: an accepted milestone interview's tickets, created after the accept returned.
+  // AI-917: every project dispatched again just after GitHub's API limit for the App resets.
+  z.object({ kind: z.literal("github_limit"), at: Timestamp }),
+  // AI-924: an Autopilot pass after an agent task couldn't be dispatched, once its limit resets.
+  z.object({ kind: z.literal("autopilot_retry"), projectId: CheckSubject, at: Timestamp }),
+  // AI-981: the hourly pass over open agent and session PRs, which queues the next one.
+  z.object({ kind: z.literal("open_pr_pass"), at: Timestamp }),
+  // AI-894 (ADR-0300): an approved epic breakdown's tickets, created after Andy's approval returned.
   z.object({
-    kind: z.literal("interview_accept"),
+    kind: z.literal("breakdown_approve"),
     projectId: CheckSubject,
-    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    epicId: CheckSubject,
     at: Timestamp,
   }),
+  // AI-896 (ADR-0300): an approved plan change's milestones, epics and first tickets, created
+  // after Andy's approval returned.
+  z.object({ kind: z.literal("plan_approve"), projectId: CheckSubject, at: Timestamp }),
+  // AI-897 (ADR-0300): an accepted config change's PR, opened after Andy's accept returned.
   z.object({
-    kind: z.literal("autopilot_interview"),
+    kind: z.literal("config_accept"),
     projectId: CheckSubject,
-    // A milestone id may hold `_` (MilestoneId); task names allow it too.
-    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    changeId: CheckSubject,
+    at: Timestamp,
+  }),
+  // AI-966: a project's platform GitHub settings applied again after GitHub's API limit resets;
+  // `attempt` is the try this delivery makes (the first apply is 1), so the wait can grow.
+  z.object({
+    kind: z.literal("settings_retry"),
+    projectId: CheckSubject,
+    attempt: z.number().int().min(2).max(SETTINGS_RETRY_ATTEMPTS_MAX),
     at: Timestamp,
   }),
 ]);
@@ -720,10 +745,22 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `weekly-reviews-${Math.ceil(ms / 1000)}`;
     case "autopilot_draft":
       return `autopilot-draft-${check.epicId}-${Math.ceil(ms / 1000)}`;
-    case "autopilot_interview":
-      return `autopilot-interview-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
-    case "interview_accept":
-      return `interview-accept-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
+    case "autopilot_retry":
+      // One per project and minute: a burst of failed dispatches queues one pass.
+      return `autopilot-retry-${check.projectId}-${Math.floor(ms / 60_000)}`;
+    case "github_limit":
+      return `github-limit-${Math.floor(ms / 60_000)}`;
+    case "open_pr_pass":
+      return `open-pr-pass-${Math.ceil(ms / 1000)}`;
+    case "breakdown_approve":
+      return `breakdown-approve-${check.epicId}-${Math.ceil(ms / 1000)}`;
+    case "plan_approve":
+      return `plan-approve-${check.projectId}-${Math.ceil(ms / 1000)}`;
+    case "config_accept":
+      return `config-accept-${check.changeId}-${Math.ceil(ms / 1000)}`;
+    case "settings_retry":
+      // One per project, try and minute: repos limited in one apply queue one retry.
+      return `settings-retry-${check.projectId}-${check.attempt}-${Math.floor(ms / 60_000)}`;
   }
 }
 

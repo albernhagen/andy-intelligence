@@ -85,7 +85,7 @@ export function ModelCatalogSection() {
                 </span>
               )}
               {model?.provisional && (
-                <span className="rounded bg-attention/15 px-1.5 text-xs">price to confirm</span>
+                <span className="rounded bg-attention/20 px-1.5 text-xs">price to confirm</span>
               )}
             </li>
           );

@@ -9,7 +9,7 @@ export const ALL: Scope = { kind: "all" };
 
 /**
  * The screens the sidebar links to and their views (AI-775): Inbox, Product, Architecture, Board
- * (Stages, Plan, List) and Insights (State, Metrics, Releases). Settings is global, so it is not a
+ * (Stages, Plan, List, In flight) and Insights (State, Metrics, Releases). Settings is global, so it is not a
  * scoped section. Switching scope keeps the screen.
  */
 export type Section =
@@ -19,6 +19,7 @@ export type Section =
   | "board"
   | "plan"
   | "list"
+  | "in-flight"
   | "insights"
   | "metrics"
   | "releases";
@@ -28,7 +29,7 @@ export type Destination = "inbox" | "product" | "architecture" | "board" | "insi
 
 /** The link a section sits under: Plan and List under Board, Metrics and Releases under Insights. */
 export function destinationOf(section: Section): Destination {
-  if (section === "plan" || section === "list") return "board";
+  if (section === "plan" || section === "list" || section === "in-flight") return "board";
   if (section === "metrics" || section === "releases") return "insights";
   return section;
 }
@@ -41,6 +42,7 @@ const SECTION_PATHS: Readonly<Record<Section, string>> = {
   board: "board",
   plan: "board/plan",
   list: "board/list",
+  "in-flight": "board/in-flight",
   insights: "insights",
   metrics: "insights/metrics",
   releases: "insights/releases",
@@ -76,8 +78,10 @@ export function sectionFromPath(pathname: string): Section | null {
   const doc = /^\/(product|architecture)(\/|$)/.exec(rest)?.[1];
   if (doc) return doc as Section;
   if (rest === "/inbox") return "inbox";
+  if (rest === "/plan") return "product"; // The plan change (AI-1009), reached from Product.
   if (rest === "/board/plan") return "plan";
   if (rest === "/board/list") return "list";
+  if (rest === "/board/in-flight") return "in-flight";
   if (rest === "/insights") return "insights";
   if (rest === "/insights/metrics") return "metrics";
   if (pathname.startsWith("/p/") && rest === "/insights/releases") return "releases";

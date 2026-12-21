@@ -288,6 +288,7 @@ describe("milestone page (AI-405)", () => {
         ticketIds: [],
         questionIds: [question.id],
         approvalLeaseUntil: null,
+        approvalQueuedAt: null,
         toUpNext: false,
         splitKept: null,
         splitEpicIds: [],

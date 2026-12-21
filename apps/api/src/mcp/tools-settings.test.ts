@@ -127,6 +127,8 @@ describe("get_project_settings", () => {
       mergeMode: "low-risk",
       suggestedMergeMode: null,
       runsAtOnce: 3,
+      parallelBuilds: false,
+      epicRunsAtOnce: 3,
       paused: true,
       milestonesInOrder: true,
       autoBuildMaxSize: "S",
@@ -136,6 +138,8 @@ describe("get_project_settings", () => {
       deployKind: "cloud-run",
       checkCommands: [],
       checksRun: [...DEFAULT_CHECK_COMMANDS],
+      e2eCommand: "",
+      e2eWarning: "e2e command missing",
       logoUpdatedAt: null,
       lastDispatch: { decision: "paused", at: "2026-11-09T12:00:00.000Z" },
     });
@@ -187,6 +191,41 @@ describe("set_setting milestonesInOrder (AI-482)", () => {
     expect(logged.map((c) => c.diff)).toContainEqual({
       milestonesInOrder: { from: false, to: true },
     });
+  });
+});
+
+describe("set_setting parallelBuilds and epicRunsAtOnce (AI-846)", () => {
+  it("GivenTheSwitchOff_WhenSetOnAndTheLimitSet_ThenSavedAndLogged", async () => {
+    const ctx = await setup();
+    const on = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "parallelBuilds",
+      value: true,
+    });
+    expect(on.isError).toBe(false);
+    const two = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "epicRunsAtOnce",
+      value: 2,
+    });
+    expect(two.isError).toBe(false);
+    const project = await ctx.tracker.getProject("ai");
+    expect(project?.parallelBuilds).toBe(true);
+    expect(project?.epicRunsAtOnce).toBe(2);
+    const logged = await ctx.configChanges.listForProject("ai");
+    expect(logged.map((c) => c.diff)).toContainEqual({ epicRunsAtOnce: { from: 3, to: 2 } });
+  });
+
+  it("GivenALimitOfZero_WhenSetOverMcp_ThenRefusedNamingTheLimitAndNotSaved", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "epicRunsAtOnce",
+      value: 0,
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("epicRunsAtOnce");
+    expect((await ctx.tracker.getProject("ai"))?.epicRunsAtOnce).toBe(3);
   });
 });
 
@@ -722,5 +761,30 @@ describe("set_setting: one tool for every setting (AI-780)", () => {
     await ctx.call("set_setting", { project: "OPS", setting: "runsAtOnce", value: 4 });
     expect((await ctx.tracker.getProject("ops"))?.runsAtOnce).toBe(4);
     expect((await ctx.tracker.getProject("ai"))?.runsAtOnce).toBe(2);
+  });
+});
+
+describe("set_setting e2eCommand (AI-856)", () => {
+  it("GivenAnE2eCommand_WhenSet_ThenSavedWithAnAuditEntryAndTheWarningClears", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "e2eCommand",
+      value: "pnpm run test:e2e",
+    });
+    expect(res.isError).toBe(false);
+    expect((await ctx.tracker.getProject("ai"))?.e2eCommand).toBe("pnpm run test:e2e");
+    expect(await ctx.configChanges.listForProject("ai")).toContainEqual(
+      expect.objectContaining({ diff: { e2eCommand: { from: "", to: "pnpm run test:e2e" } } }),
+    );
+    expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
+      e2eWarning: null,
+    });
+    const bad = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "e2eCommand",
+      value: "x; id",
+    });
+    expect(bad.isError).toBe(true);
   });
 });

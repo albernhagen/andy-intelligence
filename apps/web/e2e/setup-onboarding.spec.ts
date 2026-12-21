@@ -4,7 +4,7 @@ import { expect } from "./screen-expect";
 import { onboardingFixture } from "../src/lib/onboarding-fixture";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
-import { PROPOSED_PLAN, mockApproveStep, mockBriefStep, mockOnboarding } from "./setup-fixtures";
+import { mockBriefStep, mockOnboarding, mockPlanStep } from "./setup-fixtures";
 
 /**
  * AI-381: the setup path's GitHub and terminal steps at 1280 px (light and dark) and 390 px: a
@@ -89,8 +89,8 @@ const AT_MODEL_ROUTING = onboardingFixture(
 test("setup: confirm model routing at desktop", async ({ page }) => {
   await openStep(page, AT_MODEL_ROUTING, "Model routing");
   const card = page.locator('section[aria-labelledby="step-model_routing-title"]');
-  // AI-777: the four step groups.
-  for (const name of ["Chat", "Planning", "Building", "Reviewing"]) {
+  // AI-777, AI-1046: the five step groups.
+  for (const name of ["Chat", "Planning", "Building", "Reviewing", "Weekly reviews"]) {
     await expect(card.getByRole("group", { name, exact: true })).toBeVisible();
   }
   await expect(card.getByRole("button", { name: /Save this routing/ })).toBeEnabled();
@@ -143,7 +143,7 @@ test("setup: the system's steps are progress lines, Andy's the cards", async ({ 
 });
 
 test("setup: every step done links to the roadmap", async ({ page }) => {
-  await mockApproveStep(page, { ...PROPOSED_PLAN, status: "approved" });
+  await mockPlanStep(page, true);
   await mockOnboarding(page, onboardingFixture());
   await page.goto("/p/ai/setup");
   await expect(page.getByRole("heading", { name: /is set up$/ })).toBeVisible();

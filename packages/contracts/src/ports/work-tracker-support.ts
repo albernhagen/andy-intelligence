@@ -8,7 +8,7 @@ import type {
   Ticket,
   TicketEvent,
 } from "../entities";
-import { QuestionId, RUNS_AT_ONCE_DEFAULT } from "../entities";
+import { EPIC_RUNS_AT_ONCE_DEFAULT, QuestionId, RUNS_AT_ONCE_DEFAULT } from "../entities";
 import { milestoneTargetProblem } from "../entities/milestone";
 import { DEFAULT_PROJECT_SYSTEM_REVIEWS } from "../entities/system-review";
 import {
@@ -54,29 +54,28 @@ export function buildProject(input: NewProject): Project {
     environments: "prod-only",
     deployKind: "none",
     checkCommands: [],
+    e2eCommand: "",
     spendCaps: {},
     autoMerge: "s-and-m",
     // AI-776 (ADR-0277): new projects start on Autopilot, so PRs merge when green.
     mergeMode: "all-clean",
     runsAtOnce: RUNS_AT_ONCE_DEFAULT,
+    parallelBuilds: false,
+    epicRunsAtOnce: EPIC_RUNS_AT_ONCE_DEFAULT,
     paused: false,
     milestonesInOrder: false,
     autoBuildMaxSize: null,
     lastDispatch: null,
     emailNotifications: true,
-    projectPlan: null,
-    briefDraft: null,
-    briefChat: null,
-    planChat: null,
-    ideateChat: null,
-    ideateDraft: null,
-    milestoneInterview: null,
-    autopilotInterview: null,
     refineChat: null,
     setupMarks: {},
     sectionConfirmations: {},
     pendingSectionChanges: [],
     docsPullRequest: null,
+    firstFill: null,
+    planChange: null,
+    sectionChat: null,
+    sectionChatProposals: [],
     logoUpdatedAt: null,
   };
 }
@@ -197,8 +196,10 @@ export function applyTicketChange(
   if (change.stage && change.stage.to !== current.stage) {
     if (change.stage.to !== "backlog") Object.assign(fields, { upNextRank: null, upNextAt: null });
     if (change.stage.to === "done") fields.needsAttention = false;
-    // AI-899: a finished ticket has nothing left to start.
-    if (change.stage.to === "done" || change.stage.to === "cancelled") {
+    // AI-899: a finished ticket has nothing left to start. AI-857: the integrator's waiting start
+    // on an epic is for after Done, so closing the epic keeps it.
+    const integrates = current.queuedStep === "integrate" && change.stage.to === "done";
+    if ((change.stage.to === "done" && !integrates) || change.stage.to === "cancelled") {
       Object.assign(fields, { queuedStep: null, queuedAt: null });
     }
     // ADR-0239: how a verify verdict moved it belongs to that move only.

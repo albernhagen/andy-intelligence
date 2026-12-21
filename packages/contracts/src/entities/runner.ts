@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { BRIEF_DRAFT_LIMITS, FetchHost } from "./brief-draft";
+import { FETCH_HOSTS_MAX, FetchHost } from "./fetch-host";
 import { Effort, Id, RunStep, Timestamp } from "./common";
 import { CheckCommands } from "./check-commands";
 import { JUDGE_MODEL_ID } from "./task-evals";
 import { VerifyTarget } from "./verify";
+import { deniedEditsOf } from "./blockers";
 
 /**
  * The local executor (ADR-0089): a runner program on Andy's Mac polls the control plane over plain
@@ -193,8 +194,8 @@ export const RunContextResponse = z.object({
   maxBudgetUsd: z.number().positive().nullable().optional(),
   /** A verify task's deployed URL and commit (AI-188: M6.7); null or absent for other steps. */
   verify: VerifyTarget.nullable().optional(),
-  /** A draft-brief task's fetchable hosts (AI-412, ADR-0167); absent or empty otherwise. */
-  fetchHosts: z.array(FetchHost).max(BRIEF_DRAFT_LIMITS.fetchHosts).optional(),
+  /** Hosts the task may fetch (AI-412, ADR-0167); absent or empty for every step that runs now. */
+  fetchHosts: z.array(FetchHost).max(FETCH_HOSTS_MAX).optional(),
   /**
    * AI-670 (ADR-0240): a build, sync or fix task's check commands, the project's own or the
    * default; the executor runs them itself before it pushes a sync or fix. Absent for other steps.
@@ -273,6 +274,12 @@ export const RunReportRequest = z.object({
    * stores it as the run's error, so the ticket shows it rather than the agent's summary.
    */
   executorError: z.string().max(1000).nullable().optional(),
+  /**
+   * AI-965: checkout paths the task runner's permission profile refused an edit on (its own
+   * record, not the agent's words). Read leniently (`deniedEditsOf`): a bad value is dropped,
+   * never a rejected report.
+   */
+  deniedEdits: z.unknown().transform(deniedEditsOf).optional(),
   /** Sync: the merge commit the publish step pushed. */
   headSha: z
     .string()

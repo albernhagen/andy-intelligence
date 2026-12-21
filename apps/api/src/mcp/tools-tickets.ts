@@ -33,6 +33,7 @@ import {
   type InboxCard,
   type TicketStatus,
   requiredOpenOf,
+  summaryIn,
   whyContext,
   whyYou,
   type WhyContext,
@@ -41,6 +42,7 @@ import {
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { countsView, readWaiting } from "../waiting-counts";
+import { childrenWithWaits } from "./epic-waits";
 import { run, summary, type ToolDeps } from "./tools";
 
 /**
@@ -180,7 +182,14 @@ export async function statusLineOf<S extends TicketStatus>(
     prWait,
     // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
     needsYou: await adviceWithLinks(deps, ticket, reposReader(deps)),
-    ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
+    ...(epic && {
+      epic: {
+        ...epic,
+        state: epicStateOf(ticket.stage),
+        // AI-860: each child's state, what it waits on and its place in the merge queue.
+        children: await childrenWithWaits(deps, project, tickets, epic.children),
+      },
+    }),
   };
 }
 
@@ -320,7 +329,7 @@ export async function listNeedsMe(deps: ToolDeps) {
     (id) => deps.projectAccess.canRead(deps.actor, id),
     { startBumps: true },
   );
-  const { inbox, projectPlans, milestoneInterviews } = waiting;
+  const { inbox } = waiting;
   const why = await whyYouReader(deps);
   const { active, stale } = inboxCards(inbox);
   const ordered = [...active, ...stale];
@@ -388,21 +397,21 @@ export async function listNeedsMe(deps: ToolDeps) {
     // The same numbers as the header, side nav, inbox heading and What's next: one per inbox row
     // with an action (AI-347, AI-478, AI-539).
     counts: countsView(waiting.counts),
+    // AI-923: the inbox's and the digest's summary: judgement versus routine clusters.
+    summary: summaryIn(waiting.counts),
     cards: linkedCards,
     // Every open question, a waiting breakdown's included.
     questions: allCards.flatMap((c) => c.questions),
     tickets: await withWorkers(deps, inbox.tickets),
     // AI-721: every item below carries `whyYou` while its project's Autopilot is on.
-    projectPlans: projectPlans.map((p) => ({ ...p, ...why(p.projectId, { type: "plan" }) })),
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.
     epicBreakdowns,
-    // AI-485: milestone interviews whose questions wait; answer with milestone_interview_answer.
-    milestoneInterviews: milestoneInterviews.map((m) => ({
-      ...m,
-      ...why(m.projectId, { type: "interview", interview: m }),
-    })),
+    // AI-774: plan changes waiting for Andy, one per project; owner-only.
+    planChanges: waiting.planChanges,
     // AI-901: halting blockers with no row of their own, pinned first ("Blocking all work").
     criticalBlockers: waiting.criticalBlockers,
+    // AI-778: one row per project with weekly-review section proposals (`list_section_changes`).
+    sectionProposals: waiting.sectionProposals,
     // AI-218: the same list as the inbox's "Waiting for your merge".
     waitingMerges: {
       ...waiting.waitingMerges,
@@ -455,7 +464,7 @@ async function whyYouReader(deps: ToolDeps) {
       projects.map(async (p) => {
         try {
           const view = await autopilot.view(p.id);
-          if (view.enabled) contexts.set(p.id, whyContext(true, view, now));
+          if (view.enabled) contexts.set(p.id, whyContext(true, view, now, p.autoRefine));
         } catch {
           // Left out: the item shows no "Why you" rather than a wrong one.
         }

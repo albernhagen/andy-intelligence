@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
 import type {
   CriticalBlocker,
+  DoAllCluster,
   DependencyAlert,
   DependencyAlertGroup,
   DependencyAlertProblem,
@@ -18,6 +19,7 @@ import {
   type WhyYouItem,
 } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
+import { SectionProposalsWaiting } from "@/components/inbox/SectionProposals";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import {
   AlertGroupDetail,
@@ -27,14 +29,16 @@ import {
 } from "@/components/inbox/DependencyAlerts";
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
+import { DoAllDialog } from "@/components/inbox/DoAllDialog";
+import { OpenAtTop } from "@/components/inbox/OpenAtTop";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
+import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
+import { PlanChangesWaiting } from "@/pages/PlanChangePage";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
-import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
-import { ProjectPlansWaiting } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
 import { AutoPlanHolds, EpicsToBreakDown, useAutoPlanHolds } from "@/components/setup/FirstStories";
 import { useAutoPlanOnMount } from "@/lib/auto-plan";
@@ -46,6 +50,7 @@ import {
   groupCountIn,
   inboxCards,
   NEEDS_YOU_GROUPS,
+  summaryIn,
   type InboxCard,
   type NeedsYouGroup,
 } from "@/lib/needs-you";
@@ -118,6 +123,9 @@ export function InboxPage() {
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(
     item ? { id: item, index: 0 } : null,
   );
+  // AI-925: the routine group whose Do all dialog is open.
+  const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   if (needsYou.isPending) return <Loading />;
   if (needsYou.data === undefined || showsError(needsYou))
     return (
@@ -140,6 +148,9 @@ export function InboxPage() {
   const reviews = needsYou.data.systemReviewAlerts.filter(
     (r) => !projectId || r.projectId === projectId,
   );
+  const sectionProposals = needsYou.data.sectionProposals.filter(
+    (r) => !projectId || r.projectId === projectId,
+  );
   // AI-901: a global blocker (quota) shows in every project's inbox too.
   const blockers = needsYou.data.criticalBlockers.filter(
     (b) => !projectId || b.projectId === null || b.projectId === projectId,
@@ -156,6 +167,16 @@ export function InboxPage() {
   // Every row with an action, as the header, side nav and What's next count them (AI-539); the
   // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
   const count = counts ? countIn(counts, projectId) : 0;
+  // AI-923: judgement versus routine, above the list; on a phone (a queue, no group sections)
+  // the parts are plain text.
+  const summary = counts ? (
+    <>
+      <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} onDoAll={setDoAll} />
+      {doAll && (
+        <DoAllDialog cluster={doAll} projectId={projectId ?? null} onClose={() => setDoAll(null)} />
+      )}
+    </>
+  ) : null;
   // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
   const breakdownsFailed = breakdowns.error ? (
     <QueryError
@@ -187,15 +208,15 @@ export function InboxPage() {
       n: entries.filter((e) => e.group === "stale").length,
     },
   ].map((s) => ({ ...s, n: Math.max(s.n, s.rows.length) }));
-  // Plans, interviews, epics to break down and config proposals are decisions:
+  // Plan changes, epics to break down and config proposals are decisions:
   // listed under "Answer and approve" with the breakdown and question rows.
   const decideBlocks = (
     <>
-      <ProjectPlansWaiting projectId={projectId} />
-      <MilestoneInterviewsWaiting projectId={projectId} />
+      <PlanChangesWaiting projectId={projectId} />
       <AutoPlanHolds projectId={projectId} />
       <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
       <ConfigChanges projectId={projectId} />
+      <SectionProposalsWaiting rows={sectionProposals} showProject={!projectId} />
     </>
   );
 
@@ -210,6 +231,7 @@ export function InboxPage() {
       <section className="space-y-4">
         <NowStrip projectId={projectId} />
         {heading}
+        {summary}
         {breakdownsFailed}
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {nothing && <InboxAllClear projectId={projectId} />}
@@ -232,17 +254,25 @@ export function InboxPage() {
   return (
     <div className="space-y-3">
       <NowStrip projectId={projectId} />
-      <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-hidden rounded-lg border border-border">
+      {summary}
+      {/* overflow-clip, not hidden: hidden makes the section a scroll box, so the detail's
+          sticky would stick to it instead of to the window. */}
+      <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-clip rounded-lg border border-border">
         <div className="space-y-4 border-r border-border p-3">
           {heading}
           {breakdownsFailed}
           {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
           {sections.map(({ group, title, note, n, rows }) =>
-            // "Answer and approve" always renders: its plan, interview and proposal blocks keep
+            // "Answer and approve" always renders: its plan and proposal blocks keep
             // their own state, so they never remount when its count reaches 0. With nothing
             // counted it has no heading and no name.
             n === 0 && group !== "decide" ? null : (
-              <section key={group} aria-label={n > 0 ? title : undefined} className="space-y-1">
+              <section
+                key={group}
+                id={groupSectionId(group)}
+                aria-label={n > 0 ? title : undefined}
+                className="space-y-1"
+              >
                 {n > 0 && (
                   <h3 className="px-2 heading-group">
                     {title} <span className="tabular-nums">{n}</span>
@@ -277,20 +307,31 @@ export function InboxPage() {
           )}
           <ModelPricesToConfirm />
         </div>
-        <div id={DETAIL_ID} data-nav-detail-root className="space-y-3 bg-raised px-6 py-4">
-          {current ? (
-            <>
-              <QueuePlace index={index} count={entries.length} />
-              {/* Keyed: the next item never inherits the settled one's typed answer. */}
-              <Detail key={current.id} entry={current} />
-            </>
-          ) : nothing ? (
-            <InboxAllClear projectId={projectId} />
-          ) : (
-            <p className="text-muted-foreground">
-              The items on the left open their own page: j / k to move, Enter to open.
-            </p>
-          )}
+        {/* AI-1045: the detail stays in view however far the list is scrolled, and opens at its
+            top on every pick. */}
+        <div className="bg-raised">
+          <div
+            id={DETAIL_ID}
+            ref={detailRef}
+            data-nav-detail-root
+            data-testid="inbox-detail-pane"
+            className="sticky top-0 max-h-dvh space-y-3 overflow-y-auto px-6 py-4"
+          >
+            {current ? (
+              <>
+                <OpenAtTop key={current.id} pane={detailRef} />
+                <QueuePlace index={index} count={entries.length} />
+                {/* Keyed: the next item never inherits the settled one's typed answer. */}
+                <Detail key={current.id} entry={current} />
+              </>
+            ) : nothing ? (
+              <InboxAllClear projectId={projectId} />
+            ) : (
+              <p className="text-muted-foreground">
+                The items on the left open their own page: j / k to move, Enter to open.
+              </p>
+            )}
+          </div>
         </div>
       </section>
     </div>

@@ -30,6 +30,11 @@ const ctx: WhyContext = {
   lastDay: 0,
   restartedToday: new Set(),
   sentBack: new Set(),
+  timeoutSentBack: new Set(),
+  autoRefine: true,
+  retried: new Set(),
+  refined: new Set(),
+  recomputedToday: new Set(),
   now: NOW,
 };
 
@@ -56,6 +61,12 @@ const ticket = (over: Partial<Ticket> = {}) =>
     sentBackReason: null,
     ...over,
   }) as Ticket;
+
+const timedOut = ticket({
+  needsYouReason: failed({
+    failure: { cause: "timeout", evidence: "Timed out after 60 minutes.", platform: false },
+  }),
+});
 
 const card = (t: Ticket, openQuestions = 0) =>
   ({ type: "ticket", ticket: t, openQuestions }) as const;
@@ -138,6 +149,12 @@ describe("whyYouReason", () => {
     ["restarted_once", card(ticket()), { ...ctx, restartedToday: new Set(["t1"]) }],
     ["sent_back_once", card(ticket()), { ...ctx, sentBack: new Set(["t1"]) }],
     ["daily_cap", card(ticket()), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+    // AI-869: a build that timed out twice goes back to refine, never waits for a change.
+    ["next_pass", card(timedOut), ctx],
+    ["sent_back_once", card(timedOut), { ...ctx, timeoutSentBack: new Set(["t1"]) }],
+    ["timed_out", card(timedOut), { ...ctx, autoRefine: false }],
+    ["daily_cap", card(timedOut), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+    ["waits_for_change", card(ticket()), { ...ctx, timeoutSentBack: new Set(["t1"]) }],
     ["undone", card(ticket()), { ...ctx, undone: new Set(["t1"]) }],
     [
       "platform_fault",
@@ -161,6 +178,43 @@ describe("whyYouReason", () => {
         }),
       ),
       ctx,
+    ],
+    // AI-924: a dispatch that failed two hours ago is retried; a not-ready Up next ticket refined.
+    [
+      "next_pass",
+      card(
+        ticket({
+          stage: "ready",
+          needsYouReason: systemReasonOf(
+            "start_failed",
+            "Build couldn't start: couldn't start the agent task: API rate limit exceeded.",
+            new Date("2026-12-10T10:00:00.000Z"),
+          ),
+        }),
+      ),
+      ctx,
+    ],
+    [
+      "next_pass",
+      card(
+        ticket({
+          stage: "backlog",
+          upNextRank: "m",
+          needsYouReason: systemReasonOf("not_ready", "Misses size justification.", NOW),
+        }),
+      ),
+      ctx,
+    ],
+    [
+      "refined_once",
+      card(
+        ticket({
+          stage: "backlog",
+          upNextRank: "m",
+          needsYouReason: systemReasonOf("not_ready", "Misses size justification.", NOW),
+        }),
+      ),
+      { ...ctx, refined: new Set(["t1"]) },
     ],
     ["no_rule", card(ticket({ needsYouReason: failed({ kind: "task_lost" }) })), ctx],
     ["no_rule", card(ticket({ needsYouReason: null })), ctx],
@@ -238,6 +292,15 @@ describe("whyContext", () => {
       ...over,
     }) as AutopilotAction;
 
+  it("GivenDoAllActions_WhenRead_ThenTheyUseNoneOfTheDailyCap", () => {
+    const c = whyContext(
+      true,
+      { actions: [action({}), action({ askedBy: "user:u1" }), action({ askedBy: "user:u1" })] },
+      new Date("2026-12-10T12:00:00.000Z"),
+    );
+    expect(c.lastDay).toBe(1);
+  });
+
   it("GivenALog_WhenRead_ThenItCountsTheDayAndNamesUndoneRestartedAndSentBackItems", () => {
     const c = whyContext(
       true,
@@ -265,6 +328,54 @@ describe("whyContext", () => {
     expect([...c.restartedToday]).toEqual(["t1"]);
     expect([...c.sentBack]).toEqual(["t3"]);
     expect([...c.undone]).toEqual(["t4"]);
+    expect([...c.retried]).toEqual([]);
+  });
+
+  it("GivenATimeoutSendBack_WhenRead_ThenItIsKeptApartFromNoChangeSendBacks", () => {
+    const c = whyContext(true, { actions: [action({ kind: "send_back_timeout" })] }, NOW, false);
+    expect([...c.timeoutSentBack]).toEqual(["t1"]);
+    expect([...c.sentBack]).toEqual([]);
+    expect(c.autoRefine).toBe(false);
+    expect(whyContext(true, null, NOW).autoRefine).toBe(true);
+  });
+
+  it("GivenRoutineActions_WhenRead_ThenRetriesCountForADayAndOneRefineLeavesATry", () => {
+    const c = whyContext(
+      true,
+      {
+        actions: [
+          action({ kind: "retry_start" }),
+          action({
+            kind: "retry_start",
+            subject: { type: "ticket", id: "t2", title: "AI-2: y" },
+            at: "2026-12-08T00:00:00.000Z",
+          }),
+          action({
+            kind: "refine_again",
+            subject: { type: "ticket", id: "t3", title: "AI-3: z" },
+            at: "2026-12-01T00:00:00.000Z",
+          }),
+        ],
+      },
+      NOW,
+    );
+    expect([...c.retried]).toEqual(["t1"]);
+    // AI-1045: one repair refine of `repairTries` is spent; it counts against the repair cap only.
+    expect([...c.refined]).toEqual([]);
+    expect(c.repairsLastDay).toBe(0);
+  });
+
+  it("GivenTwoRepairRefinesOfATicket_WhenRead_ThenItsTriesAreSpentAndTheSharedCapIsUntouched", () => {
+    const repair = (at: string) =>
+      action({ kind: "refine_again", subject: { type: "ticket", id: "t3", title: "AI-3: z" }, at });
+    const c = whyContext(
+      true,
+      { actions: [repair("2026-12-01T00:00:00.000Z"), repair(NOW.toISOString())] },
+      NOW,
+    );
+    expect([...c.refined]).toEqual(["t3"]);
+    expect(c.repairsLastDay).toBe(1);
+    expect(c.lastDay).toBe(0);
   });
 });
 

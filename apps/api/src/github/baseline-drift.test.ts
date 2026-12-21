@@ -175,6 +175,48 @@ describe("BaselineDriftService", () => {
     expect(pr.files).toEqual([".andy/baseline.json"]);
   });
 
+  describe("who merges, in the PR body (AI-978)", () => {
+    const recordOnly = async () => {
+      await service.openUpdate(project.id, TARGET, OWNER);
+      merge();
+      target.delete(".andy/baseline.json");
+      host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    };
+    const body = () => host.baselineProposals.at(-1)!.proposal.body;
+
+    it("GivenAnUpdateOutsideOwnerPathsUnderMergeWhenGreen_WhenOpened_ThenTheBodySaysItMergesOnItsOwn", async () => {
+      await recordOnly();
+      project = await tracker.updateProject(project.id, { mergeMode: "all-clean" });
+      await service.openUpdate(project.id, TARGET, OWNER);
+      expect(body()).toContain("It merges on its own once its checks and reviews pass");
+      expect(body()).not.toContain("Andy merges it");
+    });
+
+    it("GivenAnUpdateOutsideOwnerPathsUnderAStricterMode_WhenOpened_ThenTheBodySaysTheModeLeavesItToAndy", async () => {
+      await recordOnly();
+      project = await tracker.updateProject(project.id, { mergeMode: "low-risk" });
+      await service.openUpdate(project.id, TARGET, OWNER);
+      expect(body()).toContain("the project's merge mode leaves merges to him");
+    });
+
+    it("GivenAnUpdateOnACodeOwnerPath_WhenOpened_ThenTheBodySaysAndyMergesItAndNamesThePath", async () => {
+      await recordOnly();
+      target.set("CODEOWNERS", "/.andy/ @albernhagen\n");
+      project = await tracker.updateProject(project.id, { mergeMode: "all-clean" });
+      await service.openUpdate(project.id, TARGET, OWNER);
+      expect(body()).toContain(
+        "Andy merges it, because it changes workflows or other files only he merges (`.andy/baseline.json`)",
+      );
+    });
+
+    it("GivenAnUpdateThatWritesWorkflows_WhenOpened_ThenTheBodySaysAndyMergesIt", async () => {
+      project = await tracker.updateProject(project.id, { mergeMode: "all-clean" });
+      await service.openUpdate(project.id, TARGET, OWNER);
+      expect(body()).toContain("Andy merges it, because it changes workflows");
+      expect(body()).toMatch(/`\.github\/workflows\/[^`]+`.* and \d+ more\)/);
+    });
+  });
+
   it("GivenARecordOfAnOlderCommit_WhenFilesMatch_ThenItIsBehindButNotDrift", async () => {
     await service.openUpdate(project.id, TARGET, OWNER);
     merge();

@@ -13,14 +13,16 @@ import type {
 } from "@andy/contracts";
 import { systemFindingAnchor } from "@andy/contracts";
 import { staleSystemFindingClaim } from "@andy/domain";
+import { StaleSections } from "@/components/StaleSections";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { RunReviewNow } from "@/components/inbox/ReviewAlerts";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
+import { WhatChangedPanel } from "@/components/WhatChangedPanel";
 import { OpenSparkline, ReviewTrendPanel, openTotal } from "@/components/ReviewTrends";
 import { HealthBadge, SUMMARY_ANCHOR, WeeklySummary } from "@/components/ReviewSummary";
 import { ListSkeleton } from "@/components/PageSkeleton";
-import { RejectControls } from "@/components/ProjectPlan";
+import { RejectControls } from "@/components/RejectControls";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { Badge } from "@/components/ui/badge";
@@ -75,9 +77,7 @@ export function ReviewsPage() {
   const { projectId }: { projectId?: string } = useParams({ strict: false });
   return (
     <section>
-      <PageHeader title="Insights">
-        <ViewTabs under="insights" />
-      </PageHeader>
+      <PageHeader title="Insights" tabs={<ViewTabs under="insights" />} />
       {projectId ? <ProjectReviews projectId={projectId} /> : <AllReviews />}
     </section>
   );
@@ -97,7 +97,17 @@ function useProjectReviews(projectId: string) {
   });
 }
 
+/** The State view (AI-775): What changed first (AI-784), then the reviews. */
 function ProjectReviews({ projectId }: { projectId: string }) {
+  return (
+    <div className="space-y-4">
+      <WhatChangedPanel projectId={projectId} />
+      <ProjectReviewCards projectId={projectId} />
+    </div>
+  );
+}
+
+function ProjectReviewCards({ projectId }: { projectId: string }) {
   const reviews = useProjectReviews(projectId);
   if (reviews.isPending) return <ListSkeleton />;
   if (showsError(reviews) || !reviews.data)
@@ -112,6 +122,7 @@ function ProjectReviews({ projectId }: { projectId: string }) {
         a ticket, or dismiss it with a reason.
       </p>
       <WeeklySummary projectId={projectId} summaries={summaries} />
+      <StaleSections projectId={projectId} />
       {types.map((t) => (
         <TypeCard key={t.type} projectId={projectId} state={t} />
       ))}

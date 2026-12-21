@@ -74,3 +74,25 @@ export function resultBlockers(output: unknown): RunBlocker[] {
   if (typeof output !== "object" || output === null) return [];
   return blockersOf((output as { blockers?: unknown }).blockers);
 }
+
+/** Caps (ADR-0028) on the refused edit paths a report carries (AI-965). */
+export const DENIED_EDIT_LIMITS = { path: 300, max: 10 } as const;
+
+/**
+ * AI-965: the refused edit paths of a report's `deniedEdits` value, read leniently: non-strings,
+ * empty, over-long, absolute or `..` paths are dropped, repeats kept once, at most
+ * `DENIED_EDIT_LIMITS.max`. Unlike a blocker, these come from the task runner's own record.
+ */
+export function deniedEditsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value.slice(0, 50)) {
+    if (out.length >= DENIED_EDIT_LIMITS.max) break;
+    if (typeof item !== "string") continue;
+    const path = item.trim();
+    if (path === "" || path.length > DENIED_EDIT_LIMITS.path || /[\n\r]/.test(path)) continue;
+    if (path.startsWith("/") || path.split("/").includes("..")) continue;
+    if (!out.includes(path)) out.push(path);
+  }
+  return out;
+}

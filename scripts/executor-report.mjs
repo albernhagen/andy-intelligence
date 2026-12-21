@@ -6,10 +6,12 @@
 // send the agent's `structured_output` as `output`; the control plane checks it.
 //
 // Env: OUTCOME (the action step's outcome: success | failure | cancelled | skipped), EXECUTION_FILE
-// (path), REASON (optional one-line reason, used when the agent left no answer).
+// (path), REASON (optional one-line reason, used when the agent left no answer), GITHUB_WORKSPACE
+// (the checkout: refused edits are sent relative to it, AI-965).
 // Prints the report JSON on one line to stdout.
 import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MAX_SUMMARY = 20000;
@@ -57,6 +59,40 @@ export function rateLimits(messages) {
   return { unifiedWindows, rateLimitType, utilization, resetsAt };
 }
 
+/** Refused edit paths sent at most (AI-965); each path at most `MAX_DENIED_PATH` characters. */
+export const MAX_DENIED_EDITS = 10;
+const MAX_DENIED_PATH = 300;
+/** The file-editing tools: a refusal of one means the change itself was kept out. */
+const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+/** One denial's checkout-relative path, or null: another tool, no path, or outside `root`. */
+function deniedEditPath(denial, root) {
+  if (!EDIT_TOOLS.has(denial?.tool_name)) return null;
+  const raw = denial.tool_input?.file_path ?? denial.tool_input?.notebook_path;
+  if (typeof raw !== "string" || raw === "") return null;
+  const rel = relative(root, resolve(root, raw)).split(sep).join("/");
+  const outside = rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel);
+  return outside || rel.length > MAX_DENIED_PATH ? null : rel;
+}
+
+/**
+ * AI-965: the checkout paths Claude Code's permission profile refused an edit tool on, from the
+ * result's `permission_denials` (written by the task runner, not the agent). Repo-relative, once
+ * each, in order; paths outside `workspace` and other tools are left out. Empty when none.
+ */
+export function deniedEdits(result, workspace) {
+  const denials = Array.isArray(result?.permission_denials) ? result.permission_denials : [];
+  if (!workspace) return [];
+  const root = resolve(workspace);
+  const out = [];
+  for (const d of denials.slice(0, 200)) {
+    const rel = deniedEditPath(d, root);
+    if (rel !== null && !out.includes(rel)) out.push(rel);
+    if (out.length >= MAX_DENIED_EDITS) break;
+  }
+  return out;
+}
+
 const intOrNull = (n) => (Number.isFinite(n) ? Math.trunc(n) : null);
 
 /** What the run consumed, or null without input and output counts (its cost is then unknown). */
@@ -76,7 +112,7 @@ export function runUsage(result) {
 }
 
 /** Builds { status, summary, tokensIn, tokensOut, costUsd, usage?, output?, rateLimits? } for the control plane. */
-export function buildReport({ outcome, messages, reason }) {
+export function buildReport({ outcome, messages, reason, workspace }) {
   const result = Array.isArray(messages)
     ? messages.findLast((m) => m && typeof m === "object" && m.type === "result")
     : undefined;
@@ -108,8 +144,10 @@ export function buildReport({ outcome, messages, reason }) {
   };
   const limits = rateLimits(messages);
   const consumed = runUsage(result);
+  const denied = deniedEdits(result, workspace);
   return {
     ...report,
+    ...(denied.length === 0 ? {} : { deniedEdits: denied }),
     ...(consumed === null ? {} : { usage: consumed }),
     ...(output === null ? {} : { output }),
     ...(limits === null ? {} : { rateLimits: limits }),
@@ -121,6 +159,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     outcome: process.env.OUTCOME ?? "",
     messages: readMessages(process.env.EXECUTION_FILE),
     reason: process.env.REASON ?? "",
+    workspace: process.env.GITHUB_WORKSPACE ?? "",
   });
   process.stdout.write(`${JSON.stringify(report)}\n`);
 }

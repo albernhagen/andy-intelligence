@@ -9,6 +9,7 @@ import {
   type SyncRunRecord,
 } from "@andy/contracts";
 import type { RunResult } from "./shared";
+import { mergedPrSentence } from "../conflict-source";
 
 /** Up to five schema issues, one line. */
 export function issuesOf(error: {
@@ -181,7 +182,7 @@ export function syncComment(
       return `${pr} already contained main; the update-from-main task did nothing.`;
     case "conflict_unresolved":
     case "checks_failed":
-      return `Needs you: the update-from-main task couldn't bring ${pr} up to date with main (${synced.outcome === "conflict_unresolved" ? "a conflict it couldn't resolve" : "the project's checks failed after the merge"})${files ? `. Files: ${files}${more}` : ""}.${synced.reason ? ` ${synced.reason}` : ""} Nothing was pushed. A stopped head gets one more update from main after 24 hours if it still conflicts, and never more. Merge main into the branch by hand (runbook agent-runs.md).${detail}`;
+      return `Needs you: the update-from-main task couldn't bring ${pr} up to date with main (${synced.outcome === "conflict_unresolved" ? "a conflict it couldn't resolve" : "the project's checks failed after the merge"})${files ? `. Files: ${files}${more}` : ""}.${mergedPrSentence(synced.mergedPr)}${synced.reason ? ` ${synced.reason}` : ""} Nothing was pushed. A stopped head gets one more update from main after 24 hours if it still conflicts, and never more. Merge main into the branch by hand (runbook agent-runs.md).${detail}`;
     default:
       return `The update-from-main task of ${pr} failed.${error ? ` ${error}` : ""} Nothing was pushed (${run.id}).${detail}`;
   }

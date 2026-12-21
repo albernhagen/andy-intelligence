@@ -6,6 +6,9 @@ import {
   CatchUpId,
   CheckCommands,
   checkCommandsOf,
+  E2E_COMMAND_MISSING,
+  E2eCommand,
+  e2eCommandWarning,
   DEFAULT_CHECK_COMMANDS,
   DeployKind,
   EnvironmentPolicy,
@@ -221,6 +224,21 @@ export const SETTINGS = {
     Project.shape.runsAtOnce.unwrap().describe(`1 to ${RUNS_AT_ONCE_MAX}.`),
     "Agent tasks the project may have in flight at once (default 2); the global cap still applies.",
   ),
+  parallelBuilds: field(
+    "parallelBuilds",
+    onOff("tickets of one epic may build at once, up to epicRunsAtOnce."),
+    "Parallel builds (default off).",
+  ),
+  epicRunsAtOnce: field(
+    "epicRunsAtOnce",
+    z
+      .number()
+      .int()
+      .describe(
+        "1 up to runsAtOnce, the project's dial; refused outside it (the default 3 is always allowed).",
+      ),
+    "Runs at once per epic (default 3); refused above the project's agent tasks at once.",
+  ),
   milestonesInOrder: field(
     "milestonesInOrder",
     onOff("only the first approved milestone not done (and tickets with none) start."),
@@ -278,6 +296,14 @@ export const SETTINGS = {
     ),
     "The commands build, fix and update-from-main tasks run as the project's checks.",
     (p) => ({ checksRun: checkCommandsOf(p) }),
+  ),
+  e2eCommand: field(
+    "e2eCommand",
+    E2eCommand.describe(
+      `One command of up to ${CHECK_COMMAND_LIMITS.chars} characters (no ; | & $ quotes, brackets or redirects). "": none set; the project shows "${E2E_COMMAND_MISSING}".`,
+    ),
+    "The end-to-end test command the integrator runs.",
+    (p) => ({ warning: e2eCommandWarning(p) }),
   ),
   systemReviews: def({
     scope: "project",
@@ -400,9 +426,9 @@ export const SETTINGS = {
     value: z
       .strictObject({ group: StepGroup, tier: StepTier })
       .describe(
-        "{group, tier}: group chat, planning, building or reviewing; tier frontier, strong, fast, cheap or by_size.",
+        "{group, tier}: group chat, planning, building, reviewing or weekly-reviews; tier frontier, strong, fast, cheap or by_size.",
       ),
-    text: `Which tier a step group uses, for every step in it (AI-777): chat (the chat box, refining a new ticket), planning (plans, briefs, epics, refine), building (build, fix, update from main), reviewing (PR review, post-deploy checks, the weekly reviews and summaries). by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
+    text: `Which tier a step group uses, for every step in it (AI-777): chat (the chat box, refining a new ticket), planning (plans, briefs, epics, refine), building (build, fix, update from main), reviewing (PR review, post-deploy checks, the integrator, the daily digest summary), weekly-reviews (the weekly architecture, design, product and system security reviews and their summary; frontier by default, AI-1046). by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
     available: hasRouting,
     apply: async ({ deps, projectId, reason }, { group, tier }) =>
       routingView(await routing(deps).setGroupTier(projectId, group, tier, deps.actor, reason)),

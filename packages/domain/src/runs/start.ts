@@ -12,7 +12,7 @@ import {
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
 import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
-import { DomainError, SlotFull } from "../errors";
+import { BuildsOff, DomainError, SlotFull } from "../errors";
 import { requireCan } from "../permissions";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
 import {
@@ -34,11 +34,48 @@ import {
   skippedNote,
   type RouteFallback,
   routeSkips,
+  log,
+  type StartOutcome,
 } from "./shared";
 import { RunTicketChecks } from "./ticket-checks";
 
 /** Starting refine, build, sync and fix runs on a ticket. */
 export abstract class RunStarts extends RunTicketChecks {
+  /**
+   * Andy's "Have the platform fix it" on a ticket flagged for a platform failure (AI-952): files
+   * or reuses its platform fix and starts that fix's build. Checks `start_run` on the ticket's
+   * project only; the fix is filed in the platform's project as `system` (one owner today). The
+   * fix ticket's key.
+   */
+  async requestPlatformFix(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<{ fix: string }> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.platformFixer) {
+      throw new DomainError("not_acceptable", "platform fixes aren't available on this server");
+    }
+    return { fix: await this.platformFixer.requested(projectId, ticketId) };
+  }
+
+  /**
+   * Andy's "Close the PR and build fresh" on a ticket flagged `fix_cap` (AI-866): closes its PR
+   * and starts (or queues) one build from main with the failed checks' log ends. Checks
+   * `start_run`; refused when the ticket isn't waiting on used-up fix tasks or had its one already.
+   */
+  async requestFreshBuild(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<StartOutcome> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.freshBuilder) {
+      throw new DomainError("not_acceptable", "fresh builds aren't available on this server");
+    }
+    return this.freshBuilder.request(projectId, ticketId, actor);
+  }
+
   /**
    * A run the owner asks for (UI, API, MCP): owner-only (`start_run`, AI-19), then `start`. The
    * dispatchers and the watchdog's retry call `start` directly: those are the
@@ -94,7 +131,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (startable === "refine") await this.checkRefinable(ticket, capped);
     else {
       if (!project.buildEnabled) {
-        throw new DomainError("not_buildable", `builds are off for project ${project.key}`, [
+        throw new BuildsOff(project.key, [
           "Andy turns them on in /projects after the live sandbox proof (runbook agent-runs.md §9)",
         ]);
       }
@@ -119,6 +156,8 @@ export abstract class RunStarts extends RunTicketChecks {
         `limit: ${cap}`,
       ]);
     }
+    // AI-917: before the run exists, so no failed task is left behind; Andy's start queues.
+    this.checkGitHubLimit();
 
     const limits = STEP_LIMITS[startable];
     // AI-238: the step's route under the project's routing.
@@ -197,15 +236,36 @@ export abstract class RunStarts extends RunTicketChecks {
         `global cap: ${cap}`,
       ]);
     }
+    // AI-847 (ADR-0307): a build holds a file lease on its touches until its PR merges or closes.
+    const leased = startable === "build" ? await this.takeLease(run, ticket.key, opts) : null;
     const started = retryOf
       ? `Retrying the ${startable} task (attempt ${run.attempt} of ${MAX_RUN_ATTEMPTS})`
       : `Started a ${startable} task (${run.route.model})${skippedNote(resolved)}`;
-    const budget = await this.reserveSpend(run);
+    // A start that fails from here on gives back the lease it took, never one it only renewed:
+    // a rework build's ticket still needs the lease its open PR holds.
+    const dropLease = async () => {
+      if (leased?.taken && !leased.renewed)
+        await this.fileLeases?.release(projectId, ticketId).catch(() => false);
+    };
+    let budget: number | null;
+    try {
+      budget = await this.reserveSpend(run);
+    } catch (err) {
+      await dropLease();
+      throw err;
+    }
     let dispatched: Run;
     try {
-      dispatched = await this.dispatchRun(run, ticket, repo, started, budget);
+      dispatched = await this.dispatchRun(
+        run,
+        ticket,
+        repo,
+        leased?.refused ? `${started}. No file lease: ${leased.refused}` : started,
+        budget,
+      );
     } catch (err) {
       await this.closeSpend(run);
+      await dropLease();
       throw err;
     }
     if (startable === "build") await this.markInProgress(ticket);
@@ -214,6 +274,42 @@ export abstract class RunStarts extends RunTicketChecks {
       if (ticket.queuedStep) await this.clearQueued(ticket);
     }
     return dispatched;
+  }
+
+  /**
+   * AI-847 (ADR-0307): takes the build's file lease on its touches. A lease another ticket holds
+   * on an overlapping path refuses it: a dispatcher's start (`avoidOverlap`) then fails like a
+   * lost race; Andy's start and a retry run without one (ADR-0080: overlap is Andy's call), and
+   * the start comment says why. Null when no leases are kept.
+   */
+  private async takeLease(
+    run: Run,
+    ticketKey: string,
+    opts: { avoidOverlap?: boolean },
+  ): Promise<{ taken: boolean; renewed: boolean; refused: string | null } | null> {
+    if (!this.fileLeases || !run.ticketId) return null;
+    let outcome;
+    try {
+      outcome = await this.fileLeases.acquire(run.projectId, {
+        ticketId: run.ticketId,
+        ticketKey,
+        paths: run.touches,
+      });
+    } catch (err) {
+      await this.fail(run.id, `its file lease couldn't be taken: ${String(err)}`);
+      throw err;
+    }
+    if (outcome.taken) return { taken: true, renewed: outcome.renewed, refused: null };
+    log("WARNING", "file lease refused", {
+      runId: run.id,
+      ticket: ticketKey,
+      reason: outcome.reason,
+    });
+    if (opts.avoidOverlap === true) {
+      await this.fail(run.id, `file lease refused: ${outcome.reason}`);
+      throw new DomainError("run_limit", `${ticketKey} can't start: ${outcome.reason}`);
+    }
+    return { taken: false, renewed: false, refused: outcome.reason };
   }
 
   /**
@@ -228,7 +324,7 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     if (c.step !== "refine" && !project.buildEnabled) {
-      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+      throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
@@ -351,7 +447,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (!project) throw notFound("project", projectId);
     const ticket = await this.requireTicket(projectId, ticketId);
     if (!project.buildEnabled) {
-      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+      throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
@@ -471,7 +567,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (!project) throw notFound("project", projectId);
     const ticket = await this.requireTicket(projectId, ticketId);
     if (!project.buildEnabled) {
-      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+      throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);

@@ -1,5 +1,6 @@
 import type { CodeHost, MainFixTicket, NewTicket, Ticket, WorkTracker } from "@andy/contracts";
-import { linkedPullRequest, flagForAndy } from "./needs-you-reason";
+import { flagForAndy } from "./needs-you-reason";
+import { linkedPullRequest } from "./linked-pull-request";
 import type { RunService } from "./runs";
 import type { TicketService } from "./tickets";
 
@@ -48,11 +49,13 @@ const PASSED = new Set(["success", "neutral", "skipped"]);
 /** The line in the body that names the repo: how a project with several repos tells them apart. */
 export const repoLine = (repo: string) => `Repo: ${repo.toLowerCase()}`;
 
+/** A plain check or job name: what may reach a ticket or a prompt (AI-867 reuses it). */
+export const isPlainCheckName = (name: string): boolean =>
+  name.length <= MAX_CHECK_CHARS && SAFE_CHECK.test(name);
+
 /** The checks a ticket may name: plain names only, at most 5. */
 export function safeChecks(checks: readonly string[]): string[] {
-  const safe = [...new Set(checks)]
-    .filter((c) => c.length <= MAX_CHECK_CHARS && SAFE_CHECK.test(c))
-    .slice(0, 5);
+  const safe = [...new Set(checks)].filter(isPlainCheckName).slice(0, 5);
   return safe.length > 0 ? safe : ["a required check"];
 }
 

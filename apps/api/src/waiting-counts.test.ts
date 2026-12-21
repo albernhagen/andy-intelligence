@@ -17,9 +17,7 @@ const fresh = {
 const sources = (): WaitingSources =>
   ({
     service: { needsYou: () => Promise.resolve({ questions: [question], tickets: [ticket] }) },
-    plans: { waiting: () => Promise.resolve([{ projectId: "ops" }]) },
     breakdowns: { waiting: () => Promise.resolve([{ projectId: "medi", epicKey: "MEDI-2" }]) },
-    milestoneInterview: { waiting: () => Promise.resolve([]) },
     alertCounts: {
       read: () =>
         Promise.resolve({
@@ -50,14 +48,29 @@ describe("readWaiting (AI-539)", () => {
     expect(epicsToBreakDown.map((e) => e.key)).toEqual(["MEDI-1"]);
     expect(counts).toMatchObject({
       tickets: 1,
-      decisions: 2,
+      decisions: 1,
       alerts: 2,
       merges: 1,
       configProposals: 6,
       epicsToBreakDown: 1,
-      total: 13,
+      total: 12,
     });
-    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 8, ops: 2, medi: 2 });
+    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 8, ops: 1, medi: 2 });
+  });
+
+  it("GivenAPlanChangeWaiting_WhenReadByTheOwner_ThenItIsListedAndCountedUnderDecisions", async () => {
+    const planChanges = {
+      waiting: () => Promise.resolve([{ projectId: "ops", status: "proposed" }]),
+    } as unknown as WaitingSources["planChanges"];
+    const src = { ...sources(), planChanges };
+    const all = () => Promise.resolve(true);
+    const owner = await readWaiting(src, "user:u", all);
+    expect(owner.planChanges).toHaveLength(1);
+    expect(owner.counts.decisions).toBe(2);
+    // Owner-only, as on the web: an agent reading the inbox sees none.
+    const agent = await readWaiting(src, "agent:run-1", all);
+    expect(agent.planChanges).toEqual([]);
+    expect(agent.counts.decisions).toBe(1);
   });
 
   it("GivenRoadmapsPassedIn_WhenRead_ThenTheyReplaceTheEveryProjectRead", async () => {
@@ -69,7 +82,8 @@ describe("readWaiting (AI-539)", () => {
 
   it("GivenAutoPlanOnAndNotHeld_WhenRead_ThenItsEpicsToBreakDownAreNotCounted", async () => {
     const tracker = {
-      listProjects: () => Promise.resolve([{ id: "medi", autoPlan: true }]),
+      listProjects: () =>
+        Promise.resolve([{ id: "medi", autoPlan: true, pendingSectionChanges: [] }]),
     } as unknown as WaitingSources["tracker"];
     const { counts } = await readWaiting({ ...sources(), tracker }, "user:u", () =>
       Promise.resolve(true),
@@ -103,6 +117,27 @@ describe("readWaiting (AI-539)", () => {
     expect(merges).toHaveBeenCalledWith("ai");
     expect(alerts).toHaveBeenCalledWith("ai");
     expect(proposals).toHaveBeenCalledWith("ai");
+  });
+
+  // AI-778: one row per readable project; a scoped count keeps only its own project.
+  it("GivenReviewProposalsInTwoProjects_WhenRead_ThenUnreadableAndOutOfScopeOnesAreLeftOut", async () => {
+    const project = (id: string) => ({
+      id,
+      key: id.toUpperCase(),
+      name: id,
+      pendingSectionChanges: [{ sectionId: "product.users", source: "review" }],
+    });
+    const tracker = {
+      listProjects: () => Promise.resolve([project("ai"), project("secret"), project("ops")]),
+    } as unknown as WaitingSources["tracker"];
+    const src = { ...sources(), tracker };
+    const canRead = (id: string) => Promise.resolve(id !== "secret");
+    const all = await readWaiting(src, "user:u", canRead);
+    expect(all.sectionProposals.map((r) => r.projectId)).toEqual(["ai", "ops"]);
+    expect(all.counts.sectionProposals).toBe(2);
+    const scoped = await readWaiting(src, "user:u", canRead, { projectId: "ops" });
+    expect(scoped.sectionProposals.map((r) => r.projectId)).toEqual(["ops"]);
+    expect(scoped.counts.sectionProposals).toBe(1);
   });
 
   it("GivenOnlyTheTicketService_WhenRead_ThenOnlyTicketsCount", async () => {

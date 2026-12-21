@@ -3,6 +3,7 @@ import {
   InMemoryWorkTracker,
   SectionMapFile,
   SectionPath,
+  type SectionId,
 } from "@andy/contracts";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
@@ -17,6 +18,7 @@ import {
   resolveLayout,
   sectionsOf,
   sliceHeading,
+  staleSections,
 } from "./sections";
 import { KEPT_PATHS } from "./merge-paths";
 import { globToRegExp } from "./gate";
@@ -243,6 +245,28 @@ describe("SectionService.read", () => {
     expect(view.sections.find((s) => s.id === "product.users")?.lastConfirmed).toEqual(confirmed);
   });
 
+  it("GivenAnOverCapSectionPending_WhenRead_ThenAnEditorSeesTheTrimmedBriefSectionAndOthersNone", async () => {
+    const t = await setup();
+    const long = Array.from({ length: 400 }, (_, i) => `w${i}`).join(" ");
+    await t.tracker.updateProject(t.project.id, {
+      pendingSectionChanges: [
+        {
+          sectionId: "product.goals",
+          path: "docs/product/goals.md",
+          markdown: long,
+          source: "owner",
+          at: T0.toISOString(),
+        },
+      ],
+    });
+    const editor = await t.service.read(t.project.id, "product", "user:andy-uid");
+    if (!editor.readable) throw new Error(editor.problem);
+    expect(editor.briefTrimmed).toEqual(["Goals and non-goals"]);
+    const other = await t.service.read(t.project.id, "product", "agent:run-1");
+    if (!other.readable) throw new Error(other.problem);
+    expect(other.briefTrimmed ?? []).toEqual([]);
+  });
+
   it("GivenACachedRead_WhenASectionIsConfirmed_ThenTheNextReadShowsItAtOnce", async () => {
     const t = await setup();
     await t.service.read(t.project.id, "product", "user:andy-uid");
@@ -302,5 +326,32 @@ describe("SectionService.read", () => {
   it("GivenAnUnknownProject_WhenRead_ThenNotFound", async () => {
     const t = await setup();
     await expect(t.service.read("nope", "product", "user:andy-uid")).rejects.toThrow("not found");
+  });
+});
+
+describe("staleSections (AI-778)", () => {
+  const now = new Date("2026-12-14T00:00:00.000Z");
+  const view = (id: SectionId, at: string | null, over = {}) => ({
+    id,
+    state: "present" as const,
+    kind: "file" as const,
+    lastConfirmed: at ? { at, by: { kind: "owner" as const } } : null,
+    ...over,
+  });
+  it("GivenMixedSections_WhenListed_ThenOnlyUnconfirmedOrOlderThan30DaysOldestFirst", () => {
+    const out = staleSections(
+      [
+        view("product.users", "2026-12-10T00:00:00.000Z"),
+        view("product.goals", "2026-11-01T00:00:00.000Z"),
+        view("product.glossary", null),
+        view("product.features", null, { state: "missing" }),
+        view("architecture.decisions", null, { kind: "folder" }),
+      ],
+      now,
+    );
+    expect(out).toEqual([
+      { id: "product.glossary", confirmedAt: null },
+      { id: "product.goals", confirmedAt: "2026-11-01T00:00:00.000Z" },
+    ]);
   });
 });

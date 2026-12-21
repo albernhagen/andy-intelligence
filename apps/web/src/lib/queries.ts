@@ -9,7 +9,6 @@ import {
 import type {
   AutoMerge,
   MergeMode,
-  Milestone,
   NewWorkSort,
   MilestoneCase,
   MilestoneStatus,
@@ -26,7 +25,12 @@ import type {
   WeeklyReviewSwitches,
   WeeklyReviewType,
 } from "@andy/contracts";
-import { DEFAULT_SIZE_TIERS, RoutingConfig } from "@andy/contracts";
+import {
+  DEFAULT_SIZE_TIERS,
+  RoutingConfig,
+  prOpeningState,
+  type DoAllCluster,
+} from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
@@ -47,22 +51,21 @@ export function useQuota() {
   });
 }
 
-/** A project's digest for the last `hours` (AI-70); computed on read, refetched on focus. */
-/** What's new (AI-159): the last `days` days, optionally one milestone epic's changes. */
-export function useWhatsNew(projectId: string, days: number, epic: string | null) {
+/**
+ * What changed since `since` (AI-784): the What's new read (AI-159), whose `changes` hold the
+ * product and tech groups. `since` must be stable across renders (it is the query key).
+ */
+export function useWhatChanged(projectId: string, since: string) {
   const api = useApi();
   return useQuery({
-    queryKey: ["whats-new", projectId, days, epic],
-    queryFn: async () => {
-      // Both ends from the browser clock, so the window is exactly `days` long.
-      const until = new Date(Date.now()).toISOString();
-      const since = new Date(Date.now() - days * 86_400_000).toISOString();
-      return unwrap(
+    ...useLivePoll("slow"),
+    queryKey: ["whats-new", projectId, since],
+    queryFn: async () =>
+      unwrap(
         await api.GET("/api/projects/{projectId}/whats-new", {
-          params: { path: { projectId }, query: { since, until, ...(epic ? { epic } : {}) } },
+          params: { path: { projectId }, query: { since } },
         }),
-      );
-    },
+      ),
   });
 }
 
@@ -302,62 +305,6 @@ export function useCreateEpicInMilestone(projectId: string) {
 
 export const ticketQueryKey = (projectId: string, ref: string) => ["ticket", projectId, ref];
 
-/** The new milestone was created, but approving it was refused: it waits Not reviewed. */
-export class MilestoneApproveError extends ApiError {
-  constructor(
-    readonly milestone: Milestone,
-    status: number,
-    why: string,
-  ) {
-    super(
-      status,
-      `${milestone.name} was created but is still Not reviewed: ${why}. Approve it on its page.`,
-    );
-    this.name = "MilestoneApproveError";
-  }
-}
-
-/**
- * The New dialog's milestone (AI-682): creates it (`POST …/milestones`, as MCP
- * `create_milestone`), then, when `approve`, approves it with the logged status PATCH (as
- * `set_milestone_status`), which lets auto-plan draft for it. A refused approve leaves the
- * milestone Not reviewed and throws `MilestoneApproveError`, so no retry creates a second one.
- */
-export function useCreateMilestone() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useWrite(
-    async (input: { projectId: string; name: string; outcome: string; approve: boolean }) => {
-      const { projectId, approve, ...body } = input;
-      const created = unwrap(
-        await api.POST("/api/projects/{projectId}/milestones", {
-          params: { path: { projectId } },
-          body,
-        }),
-      );
-      if (!approve) return created;
-      try {
-        return unwrap(
-          await api.PATCH("/api/projects/{projectId}/milestones/{milestoneId}", {
-            params: { path: { projectId, milestoneId: created.id } },
-            body: { status: "approved", reason: "Approved in the New dialog" },
-          }),
-        );
-      } catch (e) {
-        void queryClient.invalidateQueries();
-        throw new MilestoneApproveError(
-          created,
-          e instanceof ApiError ? e.status : 500,
-          e instanceof ApiError ? e.message : "approving it failed",
-        );
-      }
-    },
-    (queryClient, { projectId, approve }) => {
-      if (approve) kickAutoPlan(api, queryClient, projectId);
-    },
-  );
-}
-
 /** A ticket by key (`AI-2`, readable links) or by id (older links). */
 export function useTicketByRef(projectId: string, ref: string) {
   const api = useApi();
@@ -498,12 +445,16 @@ export function useNeedsYou() {
 
 /**
  * A mutation that refetches everything on success, so the board, detail and inbox agree.
- * `applied` patches the cache first, so a screen can change before the refetch lands.
+ * `applied` patches the cache first, so a screen can change before the refetch lands. The refetch
+ * is not awaited (AI-898): the button frees when the server answers. `refetch: false` leaves it to
+ * the caller, who batches several writes into one refetch. `awaitRefetch` keeps the wait for
+ * callers that drop an optimistic overlay when the write resolves (board drag).
  */
-function useWrite<V, R>(
+export function useWrite<V, R>(
   fn: (vars: V) => Promise<R>,
   applied?: (queryClient: QueryClient, vars: V) => void,
   mutationKey?: readonly unknown[],
+  { refetch = true, awaitRefetch = false }: { refetch?: boolean; awaitRefetch?: boolean } = {},
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -511,7 +462,10 @@ function useWrite<V, R>(
     mutationFn: fn,
     onSuccess: (_data, vars) => {
       applied?.(queryClient, vars);
-      return queryClient.invalidateQueries();
+      if (!refetch) return;
+      const refetched = queryClient.invalidateQueries();
+      // Board drags drop their optimistic card when the write resolves, so they wait (AI-898).
+      return awaitRefetch ? refetched : void refetched;
     },
   });
 }
@@ -683,6 +637,8 @@ export function useUpdateProject(projectId: string) {
       autoMerge?: AutoMerge;
       mergeMode?: MergeMode;
       runsAtOnce?: number;
+      parallelBuilds?: boolean;
+      epicRunsAtOnce?: number;
       paused?: boolean;
       milestonesInOrder?: boolean;
       autoBuildMaxSize?: Size | null;
@@ -691,6 +647,7 @@ export function useUpdateProject(projectId: string) {
       environments?: EnvironmentPolicy;
       deployKind?: DeployKind;
       checkCommands?: string[];
+      e2eCommand?: string;
     }) =>
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),
@@ -819,6 +776,30 @@ export function useCancelTicket(path: TicketPath) {
   );
 }
 
+/** An `epic_sync` flag's button (AI-865): the epic's stage recomputed from its tickets. */
+export function useRecomputeEpicStage(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/recompute-stage", {
+        params: { path },
+      }),
+    ),
+  );
+}
+
+/** A `fix_cap` flag's button (AI-866): closes the PR and starts one fresh build from main. */
+export function useFreshBuild(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/fresh-build", {
+        params: { path },
+      }),
+    ),
+  );
+}
+
 export function useArchiveTicket(path: TicketPath) {
   const api = useApi();
   return useWrite(async (body: { archived: boolean }) =>
@@ -834,26 +815,34 @@ export function useArchiveTicket(path: TicketPath) {
 /** Board drag-and-drop: one mutation for every card, so the ticket id comes with each call. */
 export function useBoardMove(projectId: string) {
   const api = useApi();
-  return useWrite(async ({ ticketId, ...body }: { ticketId: string; to: Stage; force: boolean }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
-        params: { path: { projectId, ticketId } },
-        body: { ...body, reason: null },
-      }),
-    ),
+  return useWrite(
+    async ({ ticketId, ...body }: { ticketId: string; to: Stage; force: boolean }) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
+          params: { path: { projectId, ticketId } },
+          body: { ...body, reason: null },
+        }),
+      ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
   );
 }
 
 /** Sets a ticket's place in its lane (ADR-0058: order is priority); `rank` from `planDrop`. */
 export function useRankTicket(projectId: string) {
   const api = useApi();
-  return useWrite(async ({ ticketId, rank }: { ticketId: string; rank: string }) =>
-    unwrap(
-      await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", {
-        params: { path: { projectId, ticketId } },
-        body: { rank },
-      }),
-    ),
+  return useWrite(
+    async ({ ticketId, rank }: { ticketId: string; rank: string }) =>
+      unwrap(
+        await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", {
+          params: { path: { projectId, ticketId } },
+          body: { rank },
+        }),
+      ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
   );
 }
 
@@ -876,6 +865,22 @@ export function useSetUpNext(projectId: string) {
           body: { upNext, rank: rank ?? null },
         }),
       ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
+  );
+}
+
+/** Moves several Ideas to Up next at once, in this order (AI-999); skips come back with why. */
+export function useSetUpNextMany(projectId: string) {
+  const api = useApi();
+  return useWrite(async (ticketIds: string[]) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/up-next", {
+        params: { path: { projectId } },
+        body: { ticketIds },
+      }),
+    ),
   );
 }
 
@@ -947,7 +952,7 @@ export function useAskQuestion(path: TicketPath) {
 export const answerKey = (ticketId: string) => ["answer", ticketId] as const;
 
 /** An answered question leaves the inbox (and the header count) as soon as the API confirms it. */
-export function useAnswerQuestion(ticketId?: string) {
+export function useAnswerQuestion(ticketId?: string, opts?: { refetch?: boolean }) {
   const api = useApi();
   return useWrite(
     async ({ questionId, answer }: { questionId: string; answer: string }) =>
@@ -963,6 +968,7 @@ export function useAnswerQuestion(ticketId?: string) {
         (data) => data && withoutQuestion(data, questionId),
       ),
     ticketId ? answerKey(ticketId) : undefined,
+    opts,
   );
 }
 
@@ -980,22 +986,6 @@ export function useRun(projectId: string, runId: string) {
       ),
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 3,
   });
-}
-
-/**
- * Starts an ideate agent task on an idea (AI-299, the route AI-134 added): owner-only, refused
- * at the agent-task caps or while one is in flight, as MCP is. The result lands in Ideas.
- */
-export function useStartIdeate(projectId: string) {
-  const api = useApi();
-  return useWrite(async (idea: string) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/ideate/agent-task", {
-        params: { path: { projectId } },
-        body: { idea },
-      }),
-    ),
-  );
 }
 
 /**
@@ -1017,6 +1007,18 @@ export function useStartRun(path: TicketPath) {
       await api.POST("/api/projects/{projectId}/tickets/{ticketId}/runs", {
         params: { path },
         body,
+      }),
+    ),
+  );
+}
+
+/** "Have the platform fix it" (AI-952): files or reuses the platform fix and starts its build. */
+export function useFixPlatform(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/platform-fix", {
+        params: { path },
       }),
     ),
   );
@@ -1056,10 +1058,32 @@ export function useConnectGitHub() {
 export function useConfigChanges(projectId?: string) {
   const api = useApi();
   return useQuery({
-    ...useLivePoll("slow"),
+    // AI-897: polled at 5 s while an accepted change's PR opens in the background.
+    ...useLivePoll("slow", (data: { status: string; prOpening: ConfigPrOpening }[]) =>
+      data.some((c) => prOpeningState(c, new Date()) === "opening"),
+    ),
     queryKey: ["config-changes", projectId ?? null],
     queryFn: async () =>
       unwrap(await api.GET("/api/config-changes", { params: { query: { projectId } } })),
+  });
+}
+
+type ConfigPrOpening = Parameters<typeof prOpeningState>[0]["prOpening"];
+
+/** One config change (AI-897): after an accept, until its background PR opened or failed. */
+export function useConfigChange(id: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll(
+      "slow",
+      (c: { status: string; prOpening: ConfigPrOpening }) =>
+        prOpeningState(c, new Date()) === "opening",
+    ),
+    queryKey: ["config-changes", "one", id],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/config-changes/{changeId}", { params: { path: { changeId: id } } }),
+      ),
   });
 }
 
@@ -1148,6 +1172,47 @@ export function useUndoAutopilotAction(projectId: string) {
     unwrap(
       await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
         params: { path: { projectId, actionId } },
+      }),
+    ),
+  );
+}
+
+/**
+ * Do all's rows on a routine Needs-you group (AI-925), read when its dialog opens: nothing runs.
+ * Not polled: the list Andy confirms stays the list he saw.
+ */
+export function useDoAllPreview(cluster: DoAllCluster | null, projectId: string | null) {
+  const api = useApi();
+  return useQuery({
+    enabled: cluster !== null,
+    queryKey: ["do-all", cluster, projectId],
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async () => {
+      if (!cluster) throw new Error("no group picked");
+      return unwrap(
+        await api.POST("/api/needs-you/do-all/preview", { body: { cluster, projectId } }),
+      );
+    },
+  });
+}
+
+/** Runs Do all on the rows the preview showed; one result per row. */
+export function useDoAllRun() {
+  const api = useApi();
+  return useWrite(
+    async (vars: { cluster: DoAllCluster; projectId: string | null; ids: string[] }) =>
+      unwrap(await api.POST("/api/needs-you/do-all/run", { body: vars })),
+  );
+}
+
+/** Undo of one Do all row: its Autopilot log entry, in the row's own project. */
+export function useUndoDoAll() {
+  const api = useApi();
+  return useWrite(async (vars: { projectId: string; actionId: string }) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
+        params: { path: vars },
       }),
     ),
   );

@@ -1,6 +1,6 @@
 ---
 title: Autopilot accepts complete milestone interviews, keeping a copy for Undo
-status: proposed
+status: superseded by 0338 (milestone interview removed, AI-959); was proposed
 date: 2026-12-10
 amends: 0247 (Autopilot may also accept milestone interviews, through a new owner action `accept_interview`)
 ---

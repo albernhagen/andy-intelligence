@@ -107,7 +107,11 @@ export function checkChange(entries, globs) {
     if (e.dstMode === "120000" || e.srcMode === "120000") reasons.push(`${e.path}: a symlink`);
     if (e.dstMode === "160000" || e.srcMode === "160000") reasons.push(`${e.path}: a submodule`);
     const hit = patterns.find(([, re]) => re.test(e.path));
-    if (hit) reasons.push(`${e.path}: protected (${hit[0]})`);
+    if (hit) {
+      reasons.push(
+        `${e.path}: protected (${hit[0]}); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand`,
+      );
+    }
   }
   return reasons;
 }
@@ -906,8 +910,19 @@ async function postAnswers({ env, fetchImpl, token, headSha, body }) {
     "finding the pull request",
   );
   const open = Array.isArray(prs) ? prs : [];
-  if (open.length !== 1 || open[0]?.head?.sha !== headSha || !Number.isInteger(open[0]?.number)) {
-    throw new PublishRefused(["the PR isn't open at the head the run started from"]);
+  if (open.length === 0) {
+    throw new PublishRefused(["the PR was closed or merged while the fix ran"]);
+  }
+  if (open.length > 1) {
+    throw new PublishRefused([
+      "more than one open PR has this branch as its head; close the extra PRs",
+    ]);
+  }
+  if (!Number.isInteger(open[0]?.number)) {
+    throw new PublishRefused(["the pull request lookup returned no usable PR number"]);
+  }
+  if (open[0]?.head?.sha !== headSha) {
+    throw new PublishRefused(["the PR was pushed to while the fix ran"]);
   }
   await json(
     await fetchImpl(`https://api.github.com/repos/${env.REPO}/issues/${open[0].number}/comments`, {

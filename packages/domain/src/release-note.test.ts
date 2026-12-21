@@ -12,6 +12,7 @@ import {
   prSectionProblems,
   renderPrSections,
   stripComments,
+  withoutOtherFields,
 } from "./release-note";
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
@@ -110,6 +111,51 @@ describe("parseReleaseNote", () => {
   it("GivenAHeadingRightAfterAField_WhenParsed_ThenTheFieldStopsThere", () => {
     const body = "What changed: a\n## Summary\nmore\nHow it works: b";
     expect(parseReleaseNote(body).note?.whatChanged).toBe("a");
+  });
+});
+
+describe("Catch-up and code names (AI-1006)", () => {
+  it("GivenACatchUpLineRightAfterTheNote_WhenParsed_ThenHowItWorksStopsBeforeIt", () => {
+    const body = "What changed: A page.\nHow it works: A route.\nCatch-up: none\n\n## Summary";
+    expect(parseReleaseNote(body).note?.howItWorks).toBe("A route.");
+    const bold = "What changed: A page.\n- **How it works:** A route.\n- **Catch-up:** none";
+    expect(parseReleaseNote(bold).note?.howItWorks).toBe("A route.");
+  });
+
+  it("GivenCodeNames_WhenParsed_ThenEachProblemNamesTheWord", () => {
+    const body = "What changed: Sets epicRunsAtOnce.\nHow it works: Stops on blocker_cycle.";
+    expect(parseReleaseNote(body).problems).toEqual([
+      '"What changed:" has the code name "epicRunsAtOnce"; say what it does in plain words.',
+      '"How it works:" has the code name "blocker_cycle"; say what it does in plain words.',
+    ]);
+  });
+
+  it("GivenPlainWordsWithCapitals_WhenParsed_ThenNoCodeNameProblem", () => {
+    const body = "What changed: GitHub shows a PR-12 page.\nHow it works: Uses Cloud Run.";
+    expect(parseReleaseNote(body).problems).toEqual([]);
+  });
+
+  it("GivenBrandWordsAndStyleNames_WhenParsed_ThenNoCodeNameProblem", () => {
+    const body =
+      "What changed: Andy sees the page on iOS, macOS and iPhone.\nHow it works: Words in camelCase or snake_case are rejected.";
+    expect(parseReleaseNote(body).problems).toEqual([]);
+  });
+
+  it("GivenManagedProjectsLine_WhenParsed_ThenHowItWorksStopsBeforeIt", () => {
+    const body = "What changed: A page.\nHow it works: A route.\nManaged projects: none";
+    expect(parseReleaseNote(body).note?.howItWorks).toBe("A route.");
+    const bold =
+      "What changed: A page.\n- **How it works:** A route.\n- **Managed projects:** none";
+    expect(parseReleaseNote(bold).note?.howItWorks).toBe("A route.");
+  });
+
+  it("GivenAStoredNoteEndingInCatchUp_WhenCleaned_ThenTheTailIsDropped", () => {
+    expect(withoutOtherFields("A route. Catch-up: none")).toBe("A route.");
+    expect(withoutOtherFields("A route.")).toBe("A route.");
+    expect(withoutOtherFields("A route for the catch-up page.")).toBe(
+      "A route for the catch-up page.",
+    );
+    expect(withoutOtherFields("A route. Managed projects: none")).toBe("A route.");
   });
 });
 

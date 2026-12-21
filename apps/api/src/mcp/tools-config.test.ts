@@ -16,7 +16,7 @@ import { createApp } from "../app";
 import { parseAllowList, type TokenVerifier } from "../auth";
 import { ClientMetadataResolver } from "./client-metadata";
 import { hashToken, newToken } from "./tokens";
-import { ownerOnlyAccess } from "../project-access";
+import { ownerOnlyAccess, type ProjectAccess } from "../project-access";
 
 const PUBLIC_URL = "https://control-plane.example.run.app";
 const RESOURCE = `${PUBLIC_URL}/mcp`;
@@ -28,7 +28,7 @@ const verifier: TokenVerifier = {
   },
 };
 
-async function setup() {
+async function setup(projectAccess: ProjectAccess = ownerOnlyAccess()) {
   const tracker = new InMemoryWorkTracker();
   const findings = new InMemoryReviewFindingSource();
   const grants = new InMemoryOAuthGrantStore();
@@ -49,7 +49,7 @@ async function setup() {
     connectedAt: "2026-11-03T00:00:00.000Z",
   });
   const app = createApp({
-    projectAccess: ownerOnlyAccess(),
+    projectAccess,
     verifier,
     allowedEmails: parseAllowList("andy@example.com"),
     version: "test",
@@ -150,6 +150,24 @@ describe("config change tools", () => {
     expect((await ctx.call("list_config_changes")).data.changes).toEqual([]);
   });
 
+  it("GivenACallerWhoCantReadItsProject_WhenAChangeIsReadById_ThenItReadsAsUnknown", async () => {
+    let readable = true;
+    const ctx = await setup({ canRead: () => Promise.resolve(readable) });
+    ctx.findings.add(finding(1), finding(2), finding(3));
+    const { data } = await ctx.call("sweep_config_proposals", { project: "ai" });
+    const id = data.created[0] as string;
+    const allowed = await ctx.call("list_config_changes", { id });
+
+    readable = false;
+    const refused = await ctx.call("list_config_changes", { id });
+    const unknown = await ctx.call("list_config_changes", { id: "no-such-change" });
+
+    expect(allowed.data.changes).toMatchObject([{ id }]);
+    expect(refused.isError).toBe(true);
+    expect(refused.text).not.toContain("AGENTS.md");
+    expect(refused.text).toBe(unknown.text.replace("no-such-change", id));
+  });
+
   it("GivenAPendingChange_WhenRejected_ThenRejected", async () => {
     const ctx = await setup();
     ctx.findings.add(finding(1), finding(2), finding(3));
@@ -235,6 +253,33 @@ describe("config change tools", () => {
       },
     ]);
     expect(digest.text).toContain("Autopilot (1)");
+  });
+
+  it("GivenAutopilotOff_WhenActOnGroupPreviewsThenRuns_ThenOnlyThePreviewedRowsRunAsAndys", async () => {
+    const ctx = await setup();
+    const generic = (n: number) => ReviewFinding.parse({ ...finding(n), kind: "edge-case" });
+    ctx.findings.add(generic(1), generic(2), generic(3));
+    await ctx.call("sweep_config_proposals", { project: "ai" });
+
+    const preview = await ctx.call("act_on_group", { group: "config_proposals" });
+    expect(preview.data).toMatchObject({ label: "Take recommendations", more: 0 });
+    expect(preview.data.rows).toHaveLength(1);
+    const id = preview.data.rows[0].subject.id;
+    expect((await ctx.call("list_autopilot_actions", { project: "AI" })).data.actions).toEqual([]);
+
+    const ran = await ctx.call("act_on_group", {
+      group: "config_proposals",
+      project: "ai",
+      ids: [id],
+    });
+    expect(ran.data.results).toMatchObject([{ outcome: "done", subject: { id } }]);
+    const listed = await ctx.call("list_autopilot_actions", { project: "AI" });
+    expect(listed.data).toMatchObject({
+      enabled: false,
+      lastDay: 0,
+      actions: [{ kind: "reject_config_change", askedBy: "user:andy" }],
+    });
+    expect((await ctx.call("act_on_group", { group: "merge_failed" })).isError).toBe(true);
   });
 
   it("GivenAutopilotOff_WhenNeedsYouIsListed_ThenNoItemCarriesAWhyYou", async () => {

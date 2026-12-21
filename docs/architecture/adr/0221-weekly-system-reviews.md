@@ -1,6 +1,6 @@
 ---
 title: "Weekly system reviews: one read-only agent task per project, type and week, started by the control plane"
-status: proposed
+status: proposed, amended by 0384
 date: 2026-12-06
 ---
 

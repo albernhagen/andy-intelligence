@@ -7,22 +7,28 @@ import type {
   Ticket,
   WhyYou,
 } from "@andy/contracts";
+import { freshBuildChoice } from "./autopilot-fresh-build";
+import { deployFixChoice } from "./autopilot-deploy-fix";
 import {
   AUTOPILOT_ASK_TEXT,
   AUTOPILOT_LIMITS,
   configChangeChoice,
+  repairsInLastDay,
+  repairsSpent,
   type AutopilotContext,
 } from "./autopilot";
 import { breakdownChoice } from "./autopilot-drafts";
 import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
-import { interviewChoice } from "./autopilot-interviews";
-import { failedTask, moveChoice } from "./autopilot-tasks";
+import { epicSyncChoice } from "./autopilot-epic-sync";
+import { moveChoice } from "./autopilot-moves";
+import { failedTask } from "./autopilot-task-choice";
+import { routineChoice } from "./autopilot-routine";
 
 /**
  * "Why you" (AI-721): on every Needs-you item of a project whose Autopilot is on, one line from
  * the act/ask rule saying why the item waits for Andy, or that Autopilot takes it on its next
- * pass. The same rules Autopilot acts by (`configChangeChoice`, `moveChoice`, `failedTask`,
- * `breakdownChoice`, `interviewChoice`); items no rule covers say so. Pure: the inbox, MCP `list_needs_me` and the
+ * pass. The same rules Autopilot acts by (`configChangeChoice`, `moveChoice`, `failedTask`, `routineChoice`,
+ * `breakdownChoice`); items no rule covers say so. Pure: the inbox, MCP `list_needs_me` and the
  * web all call it with the project's log.
  */
 
@@ -34,7 +40,7 @@ export type WhyYouItem =
         Ticket,
         "id" | "stage" | "archived" | "needsAttention" | "needsYouReason" | "sentBackReason"
       > &
-        Partial<Pick<Ticket, "title">>;
+        Partial<Pick<Ticket, "title" | "upNextRank" | "refineAssumptions">>;
       openQuestions: number;
     }
   | { type: "config_change"; change: ConfigChange }
@@ -44,19 +50,8 @@ export type WhyYouItem =
       requiredOpen: number;
     }
   | { type: "merge"; reasons: readonly MergeWaitReason[]; ticketTitle?: string }
-  /** A project plan or brief: what the project is for. */
+  /** A plan change or brief: what the project is for. */
   | { type: "plan" }
-  /** A milestone interview's waiting draft (AI-758), as the inbox row gives it. */
-  | {
-      type: "interview";
-      interview: {
-        milestoneId: string;
-        draftedAt: string;
-        epics: number;
-        requiredOpen: number;
-        answered: number;
-      };
-    }
   /** An epic with no tickets yet: drafting it is auto-plan's, not Autopilot's. */
   | { type: "epic_to_break_down" }
   /** A security alert or review row. */
@@ -68,13 +63,29 @@ export interface WhyContext extends AutopilotContext {
   restartedToday: ReadonlySet<string>;
   /** Tickets Autopilot ever sent back to refine for a build with nothing to change. */
   sentBack: ReadonlySet<string>;
+  /** Tickets Autopilot ever sent back to refine for a build that timed out twice (AI-869). */
+  timeoutSentBack: ReadonlySet<string>;
+  /** Whether refine picks a sent-back ticket up on its own (the project's auto-refine). */
+  autoRefine: boolean;
+  /** Tickets Autopilot started again after a failed start in the last 24 hours (AI-924). */
+  retried: ReadonlySet<string>;
+  /** Tickets with every repair refine spent (AI-924; AI-1045: `repairTries`). */
+  refined: ReadonlySet<string>;
+  /** Autopilot's repair refines in the last 24 hours (AI-1045: `repairsPerDay`). */
+  repairsLastDay?: number;
+  /** Epics Autopilot recomputed the stage of in the last 24 hours (AI-865). */
+  recomputedToday: ReadonlySet<string>;
+  /** Tickets Autopilot ever built fresh after their fix tasks ran out (AI-866). */
+  freshBuilt?: ReadonlySet<string>;
+  /** Tickets Autopilot ever started a fix build on after a failed deploy (AI-867). */
+  deployFixed?: ReadonlySet<string>;
   now: Date;
 }
 
 const DAY_MS = 86_400_000;
 
 /** What the context reads of a logged action (the API's view of the log fits it too). */
-export type LoggedAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt"> & {
+export type LoggedAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt" | "askedBy"> & {
   subject: Pick<AutopilotAction["subject"], "id">;
 };
 
@@ -83,6 +94,8 @@ export function whyContext(
   enabled: boolean,
   state: { actions: readonly LoggedAction[] } | null,
   now: Date,
+  /** The project's auto-refine; a project without the field has it on (its default). */
+  autoRefine = true,
 ): WhyContext {
   const actions = state?.actions ?? [];
   const since = now.getTime() - DAY_MS;
@@ -91,9 +104,20 @@ export function whyContext(
   return {
     enabled,
     undone: ids((a) => a.undoneAt !== null),
-    lastDay: actions.filter((a) => Date.parse(a.at) > since).length,
+    // AI-925: Andy's Do all uses none of Autopilot's daily cap (as `actionsInLastDay`).
+    lastDay: actions.filter(
+      (a) => !a.askedBy && a.kind !== "refine_again" && Date.parse(a.at) > since,
+    ).length,
+    repairsLastDay: repairsInLastDay(actions, now),
     restartedToday: ids((a) => a.kind === "restart_task" && Date.parse(a.at) > since),
     sentBack: ids((a) => a.kind === "send_back_no_change"),
+    timeoutSentBack: ids((a) => a.kind === "send_back_timeout"),
+    autoRefine,
+    retried: ids((a) => a.kind === "retry_start" && Date.parse(a.at) > since),
+    refined: repairsSpent(actions),
+    recomputedToday: ids((a) => a.kind === "recompute_epic_stage" && Date.parse(a.at) > since),
+    freshBuilt: ids((a) => a.kind === "fresh_build"),
+    deployFixed: ids((a) => a.kind === "deploy_fix_build"),
     now,
   };
 }
@@ -115,13 +139,6 @@ export function whyYouReason(item: WhyYouItem, ctx: WhyContext): AutopilotAskRea
         ctx,
       );
       if (!choice) return item.breakdown.status === "proposed" ? "in_grace" : "no_rule";
-      return choice.act ? "next_pass" : choice.why;
-    }
-    case "interview": {
-      const i = item.interview;
-      // The row has no proposal: a draft with epics is taken as acceptable (the accept checks).
-      const choice = interviewChoice({ ...i, problem: null, optionalOpen: [] }, ctx);
-      if (!choice) return "in_grace";
       return choice.act ? "next_pass" : choice.why;
     }
     case "merge":
@@ -149,16 +166,39 @@ function ticketReason(
   if (ctx.undone.has(ticket.id)) return "undone";
   const move = moveChoice(ticket as Ticket, ctx);
   if (move) return move.act ? "next_pass" : move.why;
+  // AI-865: an epic whose stage sync failed.
+  const sync = epicSyncChoice(ticket, ctx);
+  if (sync) return sync.act ? "next_pass" : sync.why;
+  // AI-866: a PR whose fix tasks ran out gets one fresh build.
+  const fresh = freshBuildChoice(ticket, { ...ctx, freshBuilt: ctx.freshBuilt ?? new Set() });
+  if (fresh) return fresh.act ? "next_pass" : fresh.why;
+  // AI-867: a failed deploy gets one fix build that is told why it failed.
+  const deployFix = deployFixChoice(ticket, { ...ctx, deployFixed: ctx.deployFixed ?? new Set() });
+  if (deployFix) return deployFix.act ? "next_pass" : deployFix.why;
   const r = ticket.needsYouReason;
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";
   }
-  if (failedTask(ticket as Ticket)) {
+  const failed = failedTask(ticket as Ticket);
+  if (failed) {
     if (ctx.restartedToday.has(ticket.id)) return "restarted_once";
+    // AI-869: a usage-limit failure waits for the quota reading, not a deploy.
+    if (failed.failure?.cause === "quota") {
+      return ctx.lastDay >= AUTOPILOT_LIMITS.perDay ? "daily_cap" : "waits_for_quota";
+    }
+    // AI-869: a build that timed out on both attempts goes back to refine once, never restarted.
+    if (failed.step === "build" && failed.failure?.cause === "timeout") {
+      if (ctx.timeoutSentBack.has(ticket.id)) return "sent_back_once";
+      if (!ctx.autoRefine) return "timed_out";
+      return ctx.lastDay >= AUTOPILOT_LIMITS.perDay ? "daily_cap" : "next_pass";
+    }
     if (ctx.sentBack.has(ticket.id)) return "sent_back_once";
     if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return "daily_cap";
     return "waits_for_change";
   }
+  // AI-924: a task that couldn't start, and a not-ready ticket in Up next.
+  const routine = routineChoice(ticket, ctx);
+  if (routine) return routine.act ? "next_pass" : routine.why;
   return "no_rule";
 }
 

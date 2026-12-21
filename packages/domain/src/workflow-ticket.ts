@@ -16,7 +16,7 @@ import {
 } from "@andy/contracts";
 import { currentMilestones } from "./auto-plan";
 import { isInFlight } from "./dispatch-caps";
-import { needsYouAdvice } from "./needs-you-reason";
+import { needsYouAdvice, type NeedsYouAdvice } from "./needs-you-reason";
 import { openBlockerKeys } from "./status-line";
 import {
   EPIC_DRAFT_STEPS,
@@ -49,8 +49,13 @@ export interface TicketWorkflowInput {
   /** In Up next (a Backlog ticket with an Up next place). */
   upNext: boolean;
   needsAttention: boolean;
-  /** The Needs-you headline and next step, when flagged (`needsYouAdvice`). */
-  advice: { headline: string; nextStep: string } | null;
+  /**
+   * The Needs-you headline and next step, when flagged (`needsYouAdvice`); `held` and `heldOnly`
+   * name a not_ready ticket's held questions (AI-1000).
+   */
+  advice:
+    | ({ headline: string; nextStep: string } & Partial<Pick<NeedsYouAdvice, "held" | "heldOnly">>)
+    | null;
   openQuestions: number;
   /** The run in flight, if any. */
   run: (RunningFact & { step: string }) | null;
@@ -137,6 +142,16 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
     });
   }
   if (t.needsAttention) {
+    // AI-1000: a held question is all it misses: name it and what Accept keeps.
+    const advice = t.advice;
+    const held = advice?.heldOnly ? advice.held?.[0] : undefined;
+    if (advice && held) {
+      return w({
+        actor: "andy",
+        headline: `${advice.headline}: ${held.question}`,
+        action: { label: `Accept the recommendation: ${held.recommendation}`, href: here },
+      });
+    }
     return w({
       actor: "andy",
       headline: t.advice?.headline ?? "Flagged for you.",
@@ -211,10 +226,12 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
               next: `It merges on its own when clean (${s.mergeMode}); a finding comes back to you.`,
             });
       }
+      // AI-1012: no open PR, so no merge moves it on: the move to Done is Andy's (or Autopilot's).
       return w({
-        actor: "system",
-        headline: "In review.",
-        next: "Moves to Done when its PR merges.",
+        actor: "andy",
+        headline: "In review with no PR, so no merge will move it on.",
+        action: { label: "Move to Done", href: here, do: "done" },
+        next: "If the work isn't finished, move it back to In progress. An hour in, it shows in Needs-you, and Autopilot moves it to Done.",
       });
     case "verifying":
       return (t.postDeployChecks ?? 0) > 0

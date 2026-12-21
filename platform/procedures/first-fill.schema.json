@@ -1,0 +1,50 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "sections"],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "What you read, which sections you drafted and which you left out and why. Plain words, at most 200 words."
+    },
+    "sections": {
+      "type": "array",
+      "maxItems": 14,
+      "description": "One draft per empty section you could write from the repo; each sectionId at most once, and only ids listed in <empty-sections>.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sectionId", "markdown"],
+        "properties": {
+          "sectionId": {
+            "type": "string",
+            "enum": [
+              "product.overview",
+              "product.users",
+              "product.goals",
+              "product.features",
+              "product.glossary",
+              "product.questions",
+              "product.future",
+              "architecture.overview",
+              "architecture.components",
+              "architecture.data",
+              "architecture.services",
+              "architecture.decisions",
+              "architecture.constraints",
+              "architecture.questions"
+            ]
+          },
+          "markdown": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "description": "The section's body in markdown, without the section's own heading."
+          }
+        }
+      }
+    }
+  }
+}

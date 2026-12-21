@@ -5,6 +5,7 @@ import {
   type Route,
   type RoutingConfig,
   type RoutedStep,
+  type StepGroup,
   stepTierOf,
 } from "@andy/contracts";
 import { routeProblem } from "./routing-rules";
@@ -109,6 +110,9 @@ function pinProblem(pin: Route, routing: EffectiveRouting): string | null {
   return allowed ? unusable(pin, routing) : "not a route in this project's routing";
 }
 
+/** How a skipped pinned route's reason starts (AI-868 tells a model pin refusal by it). */
+export const PIN_SKIP_PREFIX = "the ticket's model pin:";
+
 /** A route a step may try, with why it can't run (null: it can) (AI-261: M10.14). */
 export interface RouteCandidate {
   route: Route;
@@ -133,7 +137,7 @@ export function routeCandidates(
   const pinned: RouteCandidate[] = [];
   if (pin && stepTier === "by_size") {
     const problem = pinProblem(pin, routing);
-    pinned.push({ route: pin, problem: problem && `the ticket's model pin: ${problem}` });
+    pinned.push({ route: pin, problem: problem && `${PIN_SKIP_PREFIX} ${problem}` });
   }
   const tierRoutes = routing.tiers[tier].map((route) => ({
     route,
@@ -164,4 +168,25 @@ export function resolveRoute(
 /** One line for a ticket comment or a refusal: each skipped route and its reason. */
 export function skippedText(skipped: SkippedRoute[]): string {
   return skipped.map((s) => `${label(s.route)} skipped: ${s.reason}`).join("; ");
+}
+
+/**
+ * The subscription route a GitHub workflow of `group` runs on (AI-1046): the system security
+ * review runs in the repo's own workflow on its subscription token, so only a usable
+ * `claude-code` / `claude-sub` route of the group's tier can serve it. `by_size` reads as strong
+ * (no ticket). `route: null` when the tier has none; the workflow then keeps its own default.
+ */
+export function resolveWorkflowRoute(group: StepGroup, routing: EffectiveRouting): ResolvedRoute {
+  const groupTier = routing.groups[group];
+  const tier: TierKey = groupTier === "by_size" ? "strong" : groupTier;
+  const skipped: SkippedRoute[] = [];
+  for (const route of routing.tiers[tier]) {
+    const problem =
+      route.harness !== "claude-code" || route.provider !== "claude-sub"
+        ? "the workflow runs Claude Code on the repo's subscription token"
+        : unusable(route, routing);
+    if (problem === null) return { route, tier, skipped };
+    skipped.push({ route, reason: problem });
+  }
+  return { route: null, tier, skipped };
 }

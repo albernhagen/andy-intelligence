@@ -19,17 +19,14 @@ const usage = {
   fetches: 0,
 };
 const SORT = "/api/projects/web/new/sort";
-const epic = {
-  kind: "epic",
+const draft = {
   title: "Email weekly run totals",
-  body: "",
-  outcome: "Andy gets Monday's totals without opening the app.",
-  reason: "A new email, its schedule and settings: several tickets.",
+  body: "Email Andy the run totals every Monday.",
 };
 
 async function setup(opts: { on?: boolean } = {}) {
   const routing = new InMemoryRoutingConfigStore();
-  const model = new InMemoryChatModel({ chunks: [], usage, toolInput: epic }, true);
+  const model = new InMemoryChatModel({ chunks: [], usage, toolInput: draft }, true);
   if (opts.on ?? true) {
     await routing.put(
       {
@@ -72,10 +69,10 @@ describe("new work sort", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("GivenChatOn_WhenAndyDescribesWork_ThenOneChatTurnSortsItAndNothingIsCreated", async () => {
+  it("GivenChatOn_WhenAndyDescribesWork_ThenOneChatTurnDraftsATicketAndNothingIsCreated", async () => {
     const s = await setup();
     const res = await s.sort("Email me weekly run totals every Monday");
-    expect(res).toMatchObject({ status: 200, body: { ...epic, by: "claude" } });
+    expect(res).toMatchObject({ status: 200, body: { ...draft, reason: null, by: "claude" } });
     const sent = s.model.calls[0]!;
     expect(sent).toMatchObject({ fetchHosts: [], outputTool: { name: "sort_new_work" } });
     expect(sent.messages[0]!.content).toContain("<request>\nEmail me weekly run totals");
@@ -89,9 +86,9 @@ describe("new work sort", () => {
     const res = await s.sort("Fix the Safari export button");
     expect(res).toMatchObject({
       status: 200,
-      body: { kind: "ticket", title: "Fix the Safari export button", by: "fallback" },
+      body: { title: "Fix the Safari export button", by: "fallback" },
     });
-    expect(res.body.reason).toMatch(/^Started as a ticket: chat is off/);
+    expect(res.body.reason).toMatch(/^Started from your text: chat is off/);
     expect(s.model.calls).toEqual([]);
   });
 

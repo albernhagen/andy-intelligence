@@ -1,6 +1,6 @@
 ---
 title: Models sets one tier per step group (chat, planning, building, reviewing); the per-step tiers and the inline-or-agent choice go
-status: proposed (accepted when Andy merges AI-777's PR)
+status: accepted, amended by 0384
 date: 2026-12-11
 supersedes: 0207 (inline or agent per step)
 amends: 0050 (step to tier mapping), 0175 (what a project's routing holds)

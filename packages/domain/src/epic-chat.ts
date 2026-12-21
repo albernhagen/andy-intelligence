@@ -10,7 +10,7 @@ import { TICKET_REFERENCES } from "./epic-breakdown";
 import { EPIC_TITLE_RULE } from "./epic-title";
 import { SETTLED_ANSWERS_RULE } from "./settled-answers";
 import { ONE_IN_ONE_OUT_RULE } from "./one-in-one-out";
-import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE, TICKET_KEY_RULE } from "./plain-writing";
 
 /**
  * Direct epic drafting (AI-527, ADR-0205): the fixed prompt, the output tool and the one message a
@@ -53,6 +53,8 @@ export const EPIC_CHAT_SYSTEM = [
   "- overview: the epic at a glance, which Andy reads before any ticket. what: what is true for the user or the system when every ticket has merged. why: why it matters now (who gains, what it unblocks, the risk it retires). how: the approach and build order, from the thinnest end-to-end ticket on. Each two or three plain sentences, no lists. Always fill it.",
   "- summary: markdown, at most 200 words, the detail under overview: how the tickets cover the doneWhen lines, the build order, what you left out and why, how you answered any note or answers. Further epics go in split, not here.",
   `- ${PLAIN_WRITING_RULE}`,
+  `- ${BIG_PICTURE_RULE}`,
+  `- ${TICKET_KEY_RULE}`,
   "- Every line is plain text. The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

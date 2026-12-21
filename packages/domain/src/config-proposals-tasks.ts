@@ -8,6 +8,7 @@ import {
   type TaskImpact,
 } from "@andy/contracts";
 import { CHAT_STEPS } from "./chat-route";
+import { RETIRED_STEPS } from "./step-groups";
 import { taskImpact } from "./config-proposals-impact";
 
 /**
@@ -33,7 +34,7 @@ export const TASK_PROPOSAL_LIMITS = {
    * Decisions looked up per sweep (one read each). At least steps × causes, so every repeated
    * kind is looked up each sweep and none waits behind a page (a test checks the product).
    */
-  maxDecisionLookups: 102,
+  maxDecisionLookups: 108,
   /** Model calls per sweep: none, causes and rule text are fixed. */
   maxModelCalls: 0,
   /** A task costs "well above the norm" at this many times its step and size's median. */
@@ -56,11 +57,14 @@ export interface TaskProposal {
   reason: string;
 }
 
-const CHAT: ReadonlySet<RunStep> = new Set<RunStep>(CHAT_STEPS);
+const NOT_COUNTED: ReadonlySet<RunStep> = new Set<RunStep>([...CHAT_STEPS, ...RETIRED_STEPS]);
 
-/** Chat turns (`CHAT_STEPS`) are direct model calls, not agent tasks (ADR-0171): never counted. */
+/**
+ * Chat turns (`CHAT_STEPS`) are direct model calls, not agent tasks (ADR-0171), and retired steps
+ * (`RETIRED_STEPS`, e.g. Shape an idea, AI-779) start nothing new: neither is counted.
+ */
 export function isAgentTask(run: Run): boolean {
-  return !CHAT.has(run.step);
+  return !NOT_COUNTED.has(run.step);
 }
 
 /** `<step>-<cause>`: the group a task falls in, and the proposal's `kind`. */

@@ -1,6 +1,6 @@
 ---
 title: Task evals are graded by the project's checks with hidden tests and a cheap-tier criteria judge, against the last run on the same routes
-status: proposed
+status: proposed; amended by 0327 (the baseline is the newest main run on the same routes)
 date: 2026-12-10
 amends: 0245 (a case passes when its task finished with no failure, cap or blocker)
 ---

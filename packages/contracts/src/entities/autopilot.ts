@@ -18,7 +18,16 @@ export const AUTOPILOT_LOG_MAX = 100;
  * ticket whose flag's only action was moving it to Done (Verifying stuck, moved by hand, checks
  * ended without a verdict). AI-720: `approve_breakdown` approved an epic breakdown that waited the
  * grace period with no open required question. AI-758: `accept_interview` accepted a milestone
- * interview's draft the same way, its epics and stories created on the milestone.
+ * interview's draft the same way, its epics and stories created on the milestone. AI-924:
+ * `retry_start` started a task again that couldn't be dispatched (the GitHub App limit) once the
+ * hour passed; `refine_again` refined a not-ready Up next ticket once, aimed at what the Ready
+ * checklist misses. AI-865: `recompute_epic_stage` pressed an `epic_sync` flag's button once: the
+ * epic's stage recomputed from its tickets, the flag cleared. AI-869 (ADR-0326): `send_back_timeout`
+ * sent a build that timed out on both attempts back to refine to narrow or split it. AI-866:
+ * `fresh_build` pressed a `fix_cap` flag's button once per ticket: its PR closed and one build
+ * started from main with the failed checks' log ends. AI-867: `deploy_fix_build` started one fix
+ * build once per ticket on a `deploy_failed` flag, its prompt carrying the failed deploy's jobs and
+ * log end.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -29,6 +38,12 @@ export const AutopilotActionKind = z.enum([
   "move_to_done",
   "approve_breakdown",
   "accept_interview",
+  "retry_start",
+  "refine_again",
+  "recompute_epic_stage",
+  "send_back_timeout",
+  "fresh_build",
+  "deploy_fix_build",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -62,14 +77,30 @@ export const AutopilotAction = z.strictObject({
   /** What Undo puts back on a ticket action (AI-718): its stage and flag before the action. */
   restore: z
     .strictObject({
-      stage: z.enum(["backlog", "ready", "in_progress", "verifying"]),
+      /** Absent (AI-865): an epic's stage follows its tickets, so Undo leaves it. */
+      stage: z
+        .enum(["backlog", "ready", "in_progress", "ready_for_review", "verifying"])
+        .optional(),
       /** The ticket's Needs-you reason as stored; checked against `NeedsYouReason` before use. */
       needsYouReason: z.unknown(),
       sentBackReason: z.string().max(300).nullable(),
+      /** AI-924: the fields a `refine_again` may rewrite, as they were before it. */
+      fields: z
+        .strictObject({
+          acceptanceCriteria: z.array(z.string()),
+          size: z.enum(["S", "M", "L"]).nullable(),
+          sizeReason: z.string().nullable(),
+        })
+        .nullish(),
     })
     .nullish(),
   /** When the restarted task failed again and the ticket was told why Andy is needed (AI-718). */
   failedAgainAt: Timestamp.nullish(),
+  /**
+   * AI-925: who asked for it with Do all on a Needs-you group; absent or null: Autopilot's own
+   * pass. Taken by Autopilot's rule and logged with its Undo, but not counted in its daily cap.
+   */
+  askedBy: z.string().max(200).nullish(),
 });
 export type AutopilotAction = z.infer<typeof AutopilotAction>;
 
@@ -136,6 +167,32 @@ export const AutopilotAskReason = z.enum([
   "cant_accept",
   /** It stops all work (AI-901, ADR-0299): Autopilot never settles a halting blocker. */
   "halts_all_work",
+  /** A task that couldn't start waits for the GitHub limit window to pass (AI-924). */
+  "waits_for_reset",
+  /** A not-ready ticket's held questions wait to be asked, answered or accepted (AI-924). */
+  "held_questions",
+  /** Autopilot already refined this not-ready ticket once (AI-924). */
+  "refined_once",
+  /** A task couldn't start for a routing or settings reason a retry repeats (AI-924). */
+  "fix_route",
+  /** A build couldn't start because the project's builds are off; turning them on starts it (AI-868). */
+  "builds_off",
+  /** A task couldn't start at a cap; Autopilot starts it again once an hour has passed (AI-868). */
+  "waits_for_cap",
+  /** Autopilot or Do all already acted on this flag (AI-925): its task or move is under way. */
+  "acted_already",
+  /** The project is paused: Autopilot starts nothing there, and Do all neither (AI-925). */
+  "paused",
+  /** Autopilot recomputed this epic's stage once in the last 24 hours (AI-865). */
+  "recomputed_once",
+  /** A task that failed on the usage limit waits until the quota reading shows it reset (AI-869). */
+  "waits_for_quota",
+  /** A build that timed out on both attempts where auto-refine is off: refine it by hand (AI-869). */
+  "timed_out",
+  /** This ticket already had its one fresh build, and its PR's fix tasks ran out again (AI-866). */
+  "fresh_build_once",
+  /** Autopilot already started one fix build for this ticket's failed deploy (AI-867). */
+  "deploy_fix_once",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

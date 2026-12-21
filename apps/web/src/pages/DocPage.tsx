@@ -1,12 +1,15 @@
 import { useState } from "react";
-import { useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import {
   SECTION_EDIT_MAX_CHARS,
   type DocsPullRequest,
+  type FirstFillView,
   type SectionConfirmation,
   type SectionEntry,
+  type SectionId,
   type SectionView,
 } from "@andy/contracts";
+import { AskForChanges } from "@/components/AskForChanges";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { PageHeader } from "@/components/PageHeader";
@@ -23,9 +26,27 @@ import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { fileUrl, sectionUrl, useSectionChanges, useSections } from "@/lib/doc-page-queries";
+import {
+  fileUrl,
+  sectionUrl,
+  useSectionChanges,
+  useSections,
+  useStartFirstFill,
+} from "@/lib/doc-page-queries";
 import { dateOnly } from "@/lib/format";
 import { showsError } from "@/lib/live";
+import { useWhatChanged } from "@/lib/queries";
+import {
+  LOOK_BACK_MAX_DAYS,
+  after,
+  changedSections,
+  defaultSince,
+  lastLooked,
+  markSectionSeen,
+  sectionSeen,
+  unreadLine,
+} from "@/lib/what-changed";
+import { WHAT_CHANGED_ANCHOR } from "@/components/WhatChangedPanel";
 import { DOC_COPY, DOC_PAGES, EMPTY_PROMPT, type DocPageKey } from "@/lib/product-pages";
 
 /**
@@ -36,8 +57,9 @@ import { DOC_COPY, DOC_PAGES, EMPTY_PROMPT, type DocPageKey } from "@/lib/produc
  * and says when it was last confirmed; an empty one says what will fill it; a folder lists its
  * files. AI-740: a file or heading section is edited in place; the saved text shows marked
  * pending, with Discard, until its docs PR merges; the page bar sends the pending changes as one
- * PR or links the open one. Section text is repo content: rendered through the shared safe
- * markdown renderer.
+ * PR or links the open one. AI-741: the first-fill bar offers the agent task that drafts every
+ * empty section, says while it runs, and why it failed with Start again. Section text is repo
+ * content: rendered through the shared safe markdown renderer.
  */
 export function ProductPage() {
   return <DocPage page="product" />;
@@ -65,6 +87,12 @@ function DocPage({ page }: { page: DocPageKey }) {
 
 function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
   const read = useSections(projectId, page);
+  // AI-784: sections changed since Andy last opened them, from the last 30 days' merges.
+  const [now] = useState(() => Date.now());
+  const [since] = useState(() => defaultSince(now, LOOK_BACK_MAX_DAYS));
+  const [looked] = useState(() => lastLooked(projectId, now));
+  const [seen, setSeen] = useState<Partial<Record<SectionId, string>>>({});
+  const changes = useWhatChanged(projectId, since);
   const label = DOC_PAGES[page].label;
   if (read.isPending) return <ListSkeleton rows={6} />;
   if (showsError(read) || !read.data)
@@ -94,17 +122,44 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
     },
   ].filter((g) => g.items.length > 0);
   const fileHref = (path: string) => fileUrl(repo, defaultBranch, path);
+  const marks = changes.data
+    ? changedSections(
+        changes.data.changes,
+        sections,
+        (id) => seen[id] ?? sectionSeen(projectId, id),
+        looked,
+      )
+    : new Map<SectionId, string>();
+  const unread = changes.data
+    ? {
+        product: after(changes.data.changes.product, looked).length,
+        tech: after(changes.data.changes.tech, looked).length,
+      }
+    : null;
+  const open = (id: SectionId) => {
+    const at = new Date().toISOString();
+    markSectionSeen(projectId, id, at);
+    setSeen((m) => ({ ...m, [id]: at }));
+  };
   return (
     <ReadingLayout outline={outline}>
       {mapProblem && (
-        <p className="rounded-md bg-attention/15 px-3 py-2 text-sm text-attention">
+        <p className="rounded-md bg-attention/20 px-3 py-2 text-sm text-attention">
           {DOC_COPY.mapIgnored(mapProblem)}
         </p>
       )}
+      <UnreadStrip projectId={projectId} changes={unread} />
+      <FirstFillBar
+        projectId={projectId}
+        firstFill={read.data.firstFill}
+        empty={read.data.draftable}
+      />
+
       <ChangesBar
         projectId={projectId}
         pending={read.data.sections.filter((s) => s.pending).length}
         pullRequest={read.data.pullRequest}
+        briefTrimmed={read.data.briefTrimmed ?? []}
       />
       {sections.map((s) => (
         <EditableSection
@@ -119,9 +174,62 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
             />
           }
           fileHref={fileHref}
+          changedAt={marks.get(s.id) ?? null}
+          onOpen={() => open(s.id)}
         />
       ))}
+      <AskForChanges projectId={projectId} />
     </ReadingLayout>
+  );
+}
+
+/**
+ * The first fill (AI-741): while its task runs, says so; failed, says why with Start again; with
+ * empty sections and none running, offers to draft them. Nothing once every section has text.
+ */
+function FirstFillBar({
+  projectId,
+  firstFill,
+  empty,
+}: {
+  projectId: string;
+  firstFill: FirstFillView | null;
+  empty: number;
+}) {
+  const start = useStartFirstFill(projectId);
+  const running = firstFill?.status === "running";
+  const failed = firstFill?.status === "failed";
+  if (!running && !failed && empty === 0) return null;
+  return (
+    <div
+      role="status"
+      aria-label={DOC_COPY.fillLabel}
+      className="space-y-2 rounded-md bg-muted px-3 py-2 text-sm"
+    >
+      {running ? (
+        <p>{DOC_COPY.fillRunning}</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>
+            {failed
+              ? DOC_COPY.fillFailed(firstFill.message ?? "no reason was recorded.")
+              : DOC_COPY.fillEmpty(empty)}
+          </p>
+          {empty > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              className="ml-auto h-11 sm:h-8"
+              disabled={start.isPending}
+              onClick={() => start.mutate()}
+            >
+              {failed ? DOC_COPY.fillAgain : DOC_COPY.fillStart}
+            </Button>
+          )}
+        </div>
+      )}
+      {start.error && <QueryError error={start.error} />}
+    </div>
   );
 }
 
@@ -133,10 +241,12 @@ function ChangesBar({
   projectId,
   pending,
   pullRequest,
+  briefTrimmed,
 }: {
   projectId: string;
   pending: number;
   pullRequest: DocsPullRequest | null;
+  briefTrimmed: readonly string[];
 }) {
   const { send } = useSectionChanges(projectId);
   if (pending === 0 && !pullRequest) return null;
@@ -145,7 +255,7 @@ function ChangesBar({
     <div
       role="status"
       aria-label={DOC_COPY.changesLabel}
-      className="space-y-2 rounded-md bg-attention/15 px-3 py-2 text-sm text-attention"
+      className="space-y-2 rounded-md bg-attention/20 px-3 py-2 text-sm text-attention"
     >
       {pullRequest ? (
         <p>
@@ -170,10 +280,16 @@ function ChangesBar({
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <p>{DOC_COPY.notSent(pending)}</p>
+          {/* AI-774: Send stays the bar's one filled button. */}
+          <Button asChild type="button" size="sm" variant="outline" className="ml-auto h-11 sm:h-8">
+            <Link to="/p/$projectId/plan" params={{ projectId }}>
+              Plan this change
+            </Link>
+          </Button>
           <Button
             type="button"
             size="sm"
-            className="ml-auto h-11 sm:h-8"
+            className="h-11 sm:h-8"
             disabled={send.isPending}
             onClick={() => send.mutate()}
           >
@@ -181,8 +297,40 @@ function ChangesBar({
           </Button>
         </div>
       )}
+      {briefTrimmed.length > 0 && <p>{DOC_COPY.briefTrimmed(briefTrimmed)}</p>}
       {send.error && <QueryError error={send.error} />}
     </div>
+  );
+}
+
+/**
+ * The one-line unread strip (AI-784): how many product and tech changes merged since Andy last
+ * opened What changed, and the link to it. Hidden when there are none.
+ */
+function UnreadStrip({
+  projectId,
+  changes,
+}: {
+  projectId: string;
+  changes: { product: number; tech: number } | null;
+}) {
+  if (!changes || changes.product + changes.tech === 0) return null;
+  return (
+    <p
+      role="status"
+      aria-label={DOC_COPY.unreadLabel}
+      className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm"
+    >
+      {unreadLine(changes.product, changes.tech)}
+      <Link
+        to="/p/$projectId/insights"
+        params={{ projectId }}
+        hash={WHAT_CHANGED_ANCHOR}
+        className="ml-auto underline underline-offset-2"
+      >
+        {DOC_COPY.seeWhatChanged}
+      </Link>
+    </p>
   );
 }
 
@@ -192,11 +340,17 @@ function EditableSection({
   section: s,
   meta,
   fileHref,
+  changedAt,
+  onOpen,
 }: {
   projectId: string;
   section: SectionView;
   meta: React.ReactNode;
   fileHref: (path: string) => string;
+  /** AI-784: the newest merge that changed it since Andy last opened it; null when none. */
+  changedAt: string | null;
+  /** Andy opened the section: its mark clears. */
+  onOpen: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const { discard } = useSectionChanges(projectId);
@@ -209,6 +363,18 @@ function EditableSection({
       meta={meta}
       actions={
         <>
+          {changedAt && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 sm:h-8"
+              title={DOC_COPY.changedHint}
+              onClick={onOpen}
+            >
+              {DOC_COPY.changedMark(dateOnly(changedAt))}
+            </Button>
+          )}
           {s.pending && <Badge variant="attention">{DOC_COPY.pendingMark}</Badge>}
           {s.pending && !editing && (
             <Button

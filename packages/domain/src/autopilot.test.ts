@@ -1,5 +1,7 @@
 import {
+  AUTOPILOT_LOG_MAX,
   InMemoryAutopilotLog,
+  type AutopilotAction,
   InMemoryConfigChangeStore,
   buildProject,
   type ConfigChange,
@@ -14,6 +16,7 @@ import {
   AUTOPILOT_LIMITS,
   Autopilot,
   configChangeChoice,
+  withAction,
   type AutopilotCodeHost,
 } from "./autopilot";
 
@@ -162,6 +165,44 @@ describe("Autopilot", () => {
       number: 9,
       url: "https://x.test/pull/9",
     });
+  });
+
+  it("GivenAutopilotOff_WhenAndyAsksWithDoAll_ThenItDecidesByTheRuleLoggedAsHis", async () => {
+    const { autopilot, changes } = setup({ autopilot: false });
+    const reject = proposal("reject");
+    await changes.createPending(reject, 10);
+    const result = await autopilot.decideNow("ai", reject.id, "user:u1");
+    expect(result).toMatchObject({
+      outcome: "done",
+      action: { kind: "reject_config_change", askedBy: "user:u1" },
+    });
+    expect((await changes.get(reject.id))?.status).toBe("rejected");
+    // Andy's click uses none of Autopilot's daily cap.
+    expect((await autopilot.view("ai")).lastDay).toBe(0);
+  });
+
+  it("GivenNoRecommendation_WhenAndyAsksWithDoAll_ThenItIsSkippedWithWhy", async () => {
+    const { autopilot, changes, decideMany } = setup();
+    const none = proposal(null);
+    await changes.createPending(none, 10);
+    expect(await autopilot.decideNow("ai", none.id, "user:u1")).toEqual({
+      outcome: "skipped",
+      why: "no_recommendation",
+    });
+    expect(decideMany).not.toHaveBeenCalled();
+  });
+
+  it("GivenADecisionThatFails_WhenAndyAsksWithDoAll_ThenTheRowSaysWhy", async () => {
+    const { autopilot, changes, decideMany } = setup();
+    const accept = proposal("accept");
+    await changes.createPending(accept, 10);
+    decideMany.mockRejectedValueOnce(new Error("branch exists"));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await autopilot.decideNow("ai", accept.id, "user:u1")).toEqual({
+      outcome: "failed",
+      error: "Error: branch exists",
+    });
+    log.mockRestore();
   });
 
   it("GivenAutopilotOff_WhenAPassRuns_ThenNothingIsDecided", async () => {
@@ -326,5 +367,44 @@ describe("Autopilot", () => {
       code: "forbidden",
     });
     log.mockRestore();
+  });
+});
+
+describe("withAction", () => {
+  const entry = (i: number, over: Partial<AutopilotAction> = {}): AutopilotAction => ({
+    id: `a${i}`,
+    projectId: "ai",
+    kind: "move_to_done",
+    subject: { type: "ticket", id: `t${i}`, title: `AI-${i}: x` },
+    reason: "r",
+    at: NOW.toISOString(),
+    pullRequest: null,
+    undoneAt: null,
+    undoneBy: null,
+    ...over,
+  });
+
+  it("GivenAFullLog_WhenAnActionIsAdded_ThenTheOldestPlainOneGoesAndUndoneAndOnceOnlyOnesStay", () => {
+    const undone = entry(0, { undoneAt: NOW.toISOString(), undoneBy: "user:u1" });
+    const refined = entry(1, { kind: "refine_again" });
+    const full = [
+      undone,
+      refined,
+      ...Array.from({ length: AUTOPILOT_LOG_MAX - 2 }, (_, i) => entry(i + 2)),
+    ];
+    const next = withAction(full, entry(999));
+    expect(next).toHaveLength(AUTOPILOT_LOG_MAX);
+    expect(next.map((a) => a.id)).toEqual(expect.arrayContaining(["a0", "a1", "a999"]));
+    expect(next.some((a) => a.id === "a2")).toBe(false);
+  });
+
+  it("GivenOnlyRememberedEntries_WhenFull_ThenTheOldestGoesAndTheNewOneStays", () => {
+    const full = Array.from({ length: AUTOPILOT_LOG_MAX }, (_, i) =>
+      entry(i, { kind: "refine_again" }),
+    );
+    const next = withAction(full, entry(999));
+    expect(next).toHaveLength(AUTOPILOT_LOG_MAX);
+    expect(next[0]?.id).toBe("a1");
+    expect(next.at(-1)?.id).toBe("a999");
   });
 });

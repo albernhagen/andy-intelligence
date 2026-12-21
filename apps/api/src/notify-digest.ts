@@ -11,7 +11,7 @@ import {
   type SystemReviewSummary,
   type WaitingEpicBreakdown,
   type WaitingMerge,
-  type WaitingMilestoneInterview,
+  type WhatChanged,
 } from "@andy/contracts";
 import {
   inboxCards,
@@ -20,12 +20,15 @@ import {
   needsYouWeekCauseLines,
   needsYouWeekCounts,
   needsYouWeekHeadline,
+  renderWhatChangedLines,
+  routineClusterOf,
   requireCan,
+  blockerRoutine,
   type DailyDigest,
   type DigestItem,
   type NeedsYou,
   type NeedsYouWeek,
-  type WaitingPlan,
+  type RoutineCluster,
 } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
@@ -44,17 +47,11 @@ export interface DigestSources {
         id: string;
         key: string;
         archived?: boolean;
-        briefDraft?: {
-          output: { questions?: readonly { required: boolean }[] };
-          answers: readonly { question: number }[];
-        } | null;
       }[]
     >;
   };
   needsYou: () => Promise<NeedsYou>;
-  plans: () => Promise<readonly WaitingPlan[]>;
   breakdowns: () => Promise<readonly WaitingEpicBreakdown[]>;
-  interviews: () => Promise<readonly WaitingMilestoneInterview[]>;
   merges: () => Promise<{ merges: readonly WaitingMerge[] }>;
   /** Read only: never the bump-starting read (AI-518). */
   alerts: () => Promise<Pick<DependencyAlerts, "groups">>;
@@ -64,6 +61,8 @@ export interface DigestSources {
   summaries?: () => Promise<
     readonly { projectId: string; projectKey: string; summary: SystemReviewSummary }[]
   >;
+  /** A project's product and tech changes over the last 7 days (AI-784); absent: none. */
+  weekChanges?: (projectId: string) => Promise<WhatChanged>;
   /** Halting blockers with no row of their own (AI-901), given the merges read; absent: none. */
   blockers?: (merges: readonly WaitingMerge[]) => Promise<readonly CriticalBlocker[]>;
   /** A project's Autopilot choices in the last 24 hours (AI-721); absent: none. */
@@ -71,6 +70,11 @@ export interface DigestSources {
   /** A project's weekly Needs-you report on the report day, else null (AI-864); absent: none. */
   needsYouWeek?: (projectId: string) => Promise<NeedsYouWeek | null>;
 }
+
+const withRoutine = (routine: RoutineCluster | null) => (routine ? { routine } : {});
+
+/** Product and tech entries the weekly summary names; the rest are counted (AI-784). */
+const WEEK_CHANGES_SHOWN = 3;
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -103,45 +107,35 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
 
   const autopilotOf = s.autopilot;
   const weekOf = s.needsYouWeek;
-  const [
-    inbox,
-    plans,
-    breakdowns,
-    interviews,
-    merges,
-    alerts,
-    systemReviews,
-    summaries,
-    choices,
-    weeks,
-  ] = await Promise.all([
-    settle("needs-you", s.needsYou, null),
-    settle("plans", s.plans, []),
-    settle("breakdowns", s.breakdowns, []),
-    settle("interviews", s.interviews, []),
-    settle("merges", s.merges, { merges: [] }),
-    settle("alerts", s.alerts, { groups: [] }),
-    settle(
-      "system-reviews",
-      s.systemReviews ?? (() => Promise.resolve([])),
-      [] as readonly SystemReviewAlert[],
-    ),
-    settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
-    // AI-721: one log read per project; a project whose log fails is left out.
-    Promise.all(
-      projects.map(async (p) => ({
-        p,
-        entries: autopilotOf ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), []) : [],
-      })),
-    ),
-    // AI-864: one report per project on the report day; a project whose read fails is left out.
-    Promise.all(
-      projects.map(async (p) => ({
-        p,
-        week: weekOf ? await settle(`needs-you-week ${p.id}`, () => weekOf(p.id), null) : null,
-      })),
-    ),
-  ]);
+  const [inbox, breakdowns, merges, alerts, systemReviews, summaries, choices, weeks] =
+    await Promise.all([
+      settle("needs-you", s.needsYou, null),
+      settle("breakdowns", s.breakdowns, []),
+      settle("merges", s.merges, { merges: [] }),
+      settle("alerts", s.alerts, { groups: [] }),
+      settle(
+        "system-reviews",
+        s.systemReviews ?? (() => Promise.resolve([])),
+        [] as readonly SystemReviewAlert[],
+      ),
+      settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
+      // AI-721: one log read per project; a project whose log fails is left out.
+      Promise.all(
+        projects.map(async (p) => ({
+          p,
+          entries: autopilotOf
+            ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), [])
+            : [],
+        })),
+      ),
+      // AI-864: one report per project on the report day; a project whose read fails is left out.
+      Promise.all(
+        projects.map(async (p) => ({
+          p,
+          week: weekOf ? await settle(`needs-you-week ${p.id}`, () => weekOf(p.id), null) : null,
+        })),
+      ),
+    ]);
 
   const items: DigestItem[] = [];
   // AI-901: blockers that stop all work, listed first (their section leads the digest).
@@ -151,46 +145,16 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     : [];
   for (const b of blockers) {
     const project = b.projectId ? key(b.projectId) : "All";
+    // AI-917: GitHub's limit clears itself: routine, not judgement.
+    const routine = blockerRoutine(b.cause);
     items.push({
       kind: "blocker",
+      ...(routine ? { routine } : {}),
       project,
       label: b.title,
       line: `${b.why}${b.detail ? ` ${b.detail}` : ""}`,
       // A blocker's own row in the inbox, where its link or button is.
       link: `${appUrl}/all/inbox?item=${encodeURIComponent(b.id)}`,
-    });
-  }
-  // Brief drafts' open questions (AI-502): not in the inbox yet, read off each project.
-  for (const p of projects) {
-    const questions = p.briefDraft?.output.questions ?? [];
-    const answered = new Set((p.briefDraft?.answers ?? []).map((a) => a.question));
-    const open = questions.filter((_, i) => !answered.has(i));
-    if (open.length === 0) continue;
-    const required = open.filter((q) => q.required).length;
-    items.push({
-      kind: "brief",
-      project: p.key,
-      label: "Brief draft",
-      line: `${plural(open.length, "open question")}${required ? ` (${required} required)` : ""} to answer`,
-      link: at(p.id, "/brief"),
-    });
-  }
-  for (const plan of plans) {
-    items.push({
-      kind: "plan",
-      project: plan.key,
-      label: "Project plan",
-      line: "Plan waiting: approve it, answer its questions or send it back",
-      link: at(plan.projectId, "/settings"),
-    });
-  }
-  for (const w of interviews) {
-    items.push({
-      kind: "interview",
-      project: w.projectKey,
-      label: `Milestone ${w.milestoneName}`,
-      line: `${plural(w.open, "open question")}${w.requiredOpen ? ` (${w.requiredOpen} required)` : ""} in its interview`,
-      link: at(w.projectId, `/m/${encodeURIComponent(w.milestoneId)}`),
     });
   }
   for (const w of breakdowns) {
@@ -214,6 +178,8 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         label: `${t.key}: ${t.title}`,
         line: needsYouLine(card.questions, t),
         group: card.group,
+        // AI-923: the summary at the top counts it as routine or as needing judgement.
+        ...withRoutine(routineClusterOf(t, card.questions.length)),
         link: at(card.projectId, `/t/${encodeURIComponent(t.key)}`),
       });
     }
@@ -228,7 +194,17 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       link: `${appUrl}${a.href}`,
     });
   }
-  for (const { projectId, projectKey, summary } of summaries) {
+  // AI-784: each summary carries its week's product and tech changes, three of each.
+  const weekChangesOf = s.weekChanges;
+  const changes = await Promise.all(
+    summaries.map(async ({ projectId }) =>
+      weekChangesOf
+        ? settle(`week changes ${projectId}`, () => weekChangesOf(projectId), null)
+        : null,
+    ),
+  );
+  for (const [i, { projectId, projectKey, summary }] of summaries.entries()) {
+    const week = changes[i];
     items.push({
       kind: "summary",
       project: projectKey,
@@ -236,6 +212,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: summary.headline ?? "This week's state of the system is written",
       link: at(projectId, "/reviews#summary"),
       summary: { projectId, week: summary.week },
+      ...(week ? { extra: renderWhatChangedLines(week, WEEK_CHANGES_SHOWN) } : {}),
     });
   }
   for (const { p, entries } of choices) {
