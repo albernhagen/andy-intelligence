@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 import {
   CLI,
   CONFIG_SECTIONS,
+  NOT_COMPARED,
+  applyCommand,
+  checkCommand,
   cliTag,
   configFor,
   configGuard,
@@ -914,13 +917,58 @@ describe("baseline config guard (AI-603)", () => {
   it("says why and where to apply instead", () => {
     expect(skippedNote([], { configured: true, why: "w" })).toBeNull();
     const note = skippedNote(["ruleset", "files"], { configured: true, why: "because" });
-    expect(note).toContain("ruleset, files: skipped (because)");
+    expect(note).toContain("ruleset: skipped (because)\nfiles: skipped (because)");
     expect(note).toContain("Apply settings");
     expect(note).toContain("/settings#baseline");
   });
 
-  it("adds a next step to onboard when it skipped", () => {
-    const text = nextSteps({ outcome: "pr", token: "set", checked: 0, configured: true }, "a/b");
+  it("sends onboard to Apply settings when check skipped, not to fix drift", () => {
+    const text = nextSteps({ outcome: "pr", token: "set", checked: NOT_COMPARED }, "a/b");
     expect(text).toContain("Apply settings");
+    expect(text).not.toContain("Fix the drift");
+  });
+
+  const configured = { configured: true, why: "records 1 item" };
+  const refused = () => {
+    const calls = [];
+    const gh = (method, apiPath) => {
+      calls.push(`${method} ${apiPath}`);
+      return { status: 403, data: null };
+    };
+    return { calls, gh };
+  };
+
+  it("check of only skipped sections reads nothing and exits not compared, never 0", async () => {
+    const { calls, gh } = refused();
+    const out = [];
+    const code = await checkCommand("a/managed", ["ruleset"], configured, gh, (l) => out.push(l));
+    expect(code).toBe(NOT_COMPARED);
+    expect(code).not.toBe(0);
+    expect(calls).toEqual([]);
+    expect(out.join("\n")).toMatch(/^ruleset: skipped \(records 1 item\)$/m);
+  });
+
+  it("check still reports the sections it ran, and drift wins over not compared", async () => {
+    const out = [];
+    const gh = (method, apiPath) =>
+      apiPath.includes("/labels/") ? { status: 404, data: null } : { status: 403, data: null };
+    const code = await checkCommand("a/managed", ["labels", "ruleset"], configured, gh, (l) =>
+      out.push(l),
+    );
+    expect(out.join("\n")).toMatch(/^labels: drift/m);
+    expect(code).toBe(1);
+  });
+
+  it("apply writes nothing to skipped sections and says so", async () => {
+    const { calls, gh } = refused();
+    const out = [];
+    expect(await applyCommand("a/managed", true, configured, gh, (l) => out.push(l))).toBe(0);
+    expect(calls.some((c) => /rulesets|contents/.test(c))).toBe(false);
+    expect(out.join("\n")).toContain("tag-create: skipped");
+    expect(out.join("\n")).toContain("dry run: nothing changed");
+    const wet = refused();
+    expect(await applyCommand("a/managed", false, configured, wet.gh, () => {})).toBe(1);
+    expect(wet.calls.some((c) => /rulesets|contents/.test(c))).toBe(false);
+    expect(wet.calls.every((c) => c.startsWith("GET "))).toBe(true);
   });
 });

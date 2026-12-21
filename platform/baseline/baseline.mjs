@@ -18,7 +18,8 @@
 //                        [--environments prod-only|dev-and-prod] for `cloud-run`: which
 //                        template Terraform root to seed in infra/ (AI-109). Default prod-only
 //   baseline.mjs apply   [owner/repo] [--dry-run]              GitHub config
-//   baseline.mjs check   [owner/repo] [--only a,b]             drift report; exit 1 on drift
+//   baseline.mjs check   [owner/repo] [--only a,b]             drift report; exit 1 on drift,
+//                        3 when it skipped a section and found none
 //                        apply and check skip rulesets and files on a repo whose
 //                        .andy/baseline.json records deviations (AI-603): the web applies those
 //   baseline.mjs token   [owner/repo]                          CLAUDE_CODE_OAUTH_TOKEN: repo secret and
@@ -416,11 +417,11 @@ function finishCommand(repo, ref, branch, kindFlag) {
   console.log(`${repo}: pushed ${added.length} files to ${branch}:\n  ${added.join("\n  ")}`);
 }
 
-function printSections(results) {
+function printSections(results, log = console.log) {
   for (const r of results) {
-    console.log(`${r.section}: ${r.status}${r.error ? ` (${r.error})` : ""}`);
+    log(`${r.section}: ${r.status}${r.error ? ` (${r.error})` : ""}`);
     for (const d of r.diffs) {
-      console.log(
+      log(
         `  ${d.setting || "(whole)"}: want ${JSON.stringify(d.want)}, have ${JSON.stringify(d.have)}`,
       );
     }
@@ -493,17 +494,27 @@ export function guardSections(names, guard) {
   };
 }
 
-/** What `apply`, `check` and `onboard` print for the sections they skipped; null when none. */
+/** `check`'s exit code when it skipped a section and found no drift: not compared, not ok. */
+export const NOT_COMPARED = 3;
+
+/** What `apply` and `check` print for the sections they skipped; null when none. */
 export function skippedNote(skipped, guard) {
   if (skipped.length === 0) return null;
   return [
-    `${skipped.join(", ")}: skipped (${guard.why}).`,
+    ...skipped.map((n) => `${n}: skipped (${guard.why})`),
     "  This CLI can't read the project's baseline config, so it would undo those items or report them as drift (AI-603).",
     "  Use Apply settings and the status on the project's Settings → Platform files page instead: https://ai.andybernhagen.com/p/<project>/settings#baseline",
   ].join("\n");
 }
 
-async function applyCommand(repo, dryRun, guard = repoGuard(repo)) {
+/** `apply`; `gh` and `log` are for tests. */
+export async function applyCommand(
+  repo,
+  dryRun,
+  guard = repoGuard(repo),
+  gh = ghApi,
+  log = console.log,
+) {
   const { run: names, skipped } = guardSections(
     SECTIONS.map((s) => s.name),
     guard,
@@ -511,25 +522,35 @@ async function applyCommand(repo, dryRun, guard = repoGuard(repo)) {
   const config = repoConfig(repo);
   const note = skippedNote(skipped, guard);
   if (dryRun) {
-    const results = await checkSections(ghApi, repo, config, names);
-    printSections(results);
-    if (note) console.log(note);
-    console.log("dry run: nothing changed");
+    const results = await checkSections(gh, repo, config, names);
+    printSections(results, log);
+    if (note) log(note);
+    log("dry run: nothing changed");
     return 0;
   }
-  const results = await applySections(ghApi, repo, config, names);
-  printSections(results);
-  if (note) console.log(note);
+  const results = await applySections(gh, repo, config, names);
+  printSections(results, log);
+  if (note) log(note);
   return results.some((r) => r.status !== "ok") ? 1 : 0;
 }
 
-async function checkCommand(repo, only, guard = repoGuard(repo)) {
+/**
+ * `check`: exit 1 on drift, else `NOT_COMPARED` when it skipped a section (AI-603), else 0. `gh`
+ * and `log` are for tests.
+ */
+export async function checkCommand(
+  repo,
+  only,
+  guard = repoGuard(repo),
+  gh = ghApi,
+  log = console.log,
+) {
   const { run: names, skipped } = guardSections(only ?? ALL, guard);
   let failed = false;
   const settings = names.filter((n) => n !== "files");
   if (settings.length > 0) {
-    const results = await checkSections(ghApi, repo, repoConfig(repo), settings);
-    printSections(results);
+    const results = await checkSections(gh, repo, repoConfig(repo), settings);
+    printSections(results, log);
     failed = results.some((r) => r.status === "drift");
   }
   if (names.includes("files")) {
@@ -562,8 +583,9 @@ async function checkCommand(repo, only, guard = repoGuard(repo)) {
     }
   }
   const note = skippedNote(skipped, guard);
-  if (note) console.log(note);
-  return failed ? 1 : 0;
+  if (note) log(note);
+  if (failed) return 1;
+  return skipped.length > 0 ? NOT_COMPARED : 0;
 }
 
 /** Parses argv into { command, repo, ref, branch, dryRun, only, deployKind, environments }. */
@@ -611,12 +633,8 @@ export function parseArgs(argv) {
  * `checked` check's exit code, `outcome` what `files` did ("pushed": a new repo, whose checks
  * haven't run on a PR yet).
  */
-export function nextSteps({ outcome, token, agent, checked, configured = false }, repo) {
+export function nextSteps({ outcome, token, agent, checked }, repo) {
   const steps = [];
-  if (configured)
-    steps.push(
-      "Settings the project's baseline config covers were skipped: press Apply settings on its Settings → Platform files page.",
-    );
   if (token === "missing" || agent === "missing")
     steps.push(
       `Set the reviewer token: \`${CLI} token ${repo}\` (asks for it hidden, or reads $${TOKEN_SECRET}).`,
@@ -625,7 +643,11 @@ export function nextSteps({ outcome, token, agent, checked, configured = false }
     steps.push(
       `GitHub gave ${repo} no environments, so agent runs read the repo secret, which any branch's run can read: make the repo public or use GitHub Pro, then \`${CLI} token ${repo}\`.`,
     );
-  if (checked !== 0) steps.push(`Fix the drift above, then \`${CLI} check ${repo}\` exits 0.`);
+  if (checked === NOT_COMPARED)
+    steps.push(
+      "The project's baseline config covers the skipped settings: press Apply settings on its Settings → Platform files page.",
+    );
+  else if (checked !== 0) steps.push(`Fix the drift above, then \`${CLI} check ${repo}\` exits 0.`);
   if (outcome === "pushed") steps.push("Open a first PR so every check runs once.");
   if (steps.length === 0) return null;
   return ["Next:", ...steps.map((s, i) => `  ${i + 1}. ${s}`)].join("\n");
@@ -640,12 +662,10 @@ async function onboardCommand(o, repo, ref) {
   const agent = await ensureAgentEnvironment(ghApi, repo, io, source);
   const { outcome, pr } = filesCommand(repo, ref, o.deployKind, o.environments);
   if (outcome === "pr" && !(await landPr(ghApi, repo, pr, io, CLI))) return 1;
-  // Read after `files`, whose PR may have just merged.
-  const guard = repoGuard(repo);
-  const applied = await applyCommand(repo, false, guard);
+  const applied = await applyCommand(repo, false);
   console.log("\nChecking...");
-  const checked = await checkCommand(repo, undefined, guard);
-  const next = nextSteps({ outcome, token, agent, checked, configured: guard.configured }, repo);
+  const checked = await checkCommand(repo);
+  const next = nextSteps({ outcome, token, agent, checked }, repo);
   console.log(next ?? `\n${repo} is onboarded: settings applied, check passes.`);
   return onboardExit({ applied, checked, token, agent });
 }
