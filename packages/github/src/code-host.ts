@@ -774,6 +774,9 @@ export class GitHubCodeHost implements CodeHost {
             sha: c.sha,
             // Commits by the publish job's git identity have no linked account: the name says it.
             author: c.author?.login ?? c.commit.author?.name ?? null,
+            // AI-978: GitHub checked the signature (the App's API commits and its update-branch
+            // merges are signed by GitHub) and the author is a linked account, not a typed name.
+            verified: c.commit.verification?.verified === true && Boolean(c.author?.login),
           }),
         ),
       );

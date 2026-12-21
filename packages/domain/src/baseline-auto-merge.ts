@@ -30,7 +30,8 @@ export function baselineOwnerFiles(
 /**
  * Whether PR `number` on `headRef` is a baseline update PR the App opened and alone wrote: an
  * update branch, listed as opened by the App (not from a fork), and every commit on it by that
- * same login. A listing cut short, or a PR not in it, is not (fail closed).
+ * same login with a signature the code host verified. An unverified commit (a git author name
+ * typed to match the App's), a listing cut short, or a PR not in it, is not (fail closed).
  */
 export function isAppBaselineUpdate(
   pr: { number: number; headRef: string },
@@ -42,7 +43,7 @@ export function isAppBaselineUpdate(
   if (!listed || listed.authorKind !== "app" || listed.fromFork) return false;
   if (listed.headRef !== pr.headRef) return false;
   if (!commits.complete || commits.items.length === 0) return false;
-  return commits.items.every((c) => c.author === listed.author);
+  return commits.items.every((c) => c.verified === true && c.author === listed.author);
 }
 
 /**

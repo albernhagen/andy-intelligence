@@ -744,7 +744,7 @@ describe("baseline update PRs merge on their own (AI-978)", () => {
     t.pr.pullRequest.title = "Platform files update main (abcdef1)";
     t.pr.pullRequest.bodyFirstLine = "_Release note_";
     t.pr.files = { items: paths.map((path) => ({ path, previousPath: null })), complete: true };
-    t.pr.commits = { items: [{ sha: HEAD, author: APP }], complete: true };
+    t.pr.commits = { items: [{ sha: HEAD, author: APP, verified: true }], complete: true };
     fakeOpenPrs(t.host).set(REPO, {
       items: [
         {
@@ -794,6 +794,26 @@ describe("baseline update PRs merge on their own (AI-978)", () => {
     const t = await baselinePr([".andy/baseline.json"]);
     t.pr.commits.items.push({ sha: "b".repeat(40), author: "someone" });
     await t.checkHook(7, HEAD, "base-pushed");
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenAnAppBaselinePrTheQueueSynced_WhenItsLastCheckPasses_ThenTheQueueStillMergesIt", async () => {
+    const t = await baselinePr([".andy/baseline.json"]);
+    // The queue's update-branch runs on the App's token: GitHub lists the merge commit it adds
+    // as the App's, signed by GitHub.
+    const synced = "d".repeat(40);
+    t.pr.commits.items.push({ sha: synced, author: APP, verified: true });
+    t.pr.pullRequest.headSha = synced;
+    fakeOpenPrs(t.host).get(REPO)!.items[0]!.headSha = synced;
+    expect((await t.checkHook(7, synced, "base-synced")).status).toBe(200);
+    expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: synced }]);
+  });
+
+  it("GivenABaselinePrWithACommitTypedAsTheApp_WhenItsLastCheckPasses_ThenItIsLeftAsBefore", async () => {
+    const t = await baselinePr([".andy/baseline.json"]);
+    // A git author name equal to the App's login, with no linked account or GitHub signature.
+    t.pr.commits.items.push({ sha: "b".repeat(40), author: APP });
+    await t.checkHook(7, HEAD, "base-typed");
     expect(t.host.merges).toEqual([]);
   });
 

@@ -1666,10 +1666,15 @@ export const RequiredCheck = z.object({
 });
 export type RequiredCheck = z.infer<typeof RequiredCheck>;
 
-/** A commit on a pull request; `author` is the host login, else the git author name. */
+/**
+ * A commit on a pull request; `author` is the host login, else the git author name. `verified`
+ * (AI-978): the code host checked the commit's signature and linked its author to an account, so
+ * `author` is not a free-text name anyone can write; absent means no.
+ */
 export const PullRequestCommit = z.object({
   sha: z.string().min(1),
   author: z.string().nullable(),
+  verified: z.boolean().optional(),
 });
 export type PullRequestCommit = z.infer<typeof PullRequestCommit>;
 

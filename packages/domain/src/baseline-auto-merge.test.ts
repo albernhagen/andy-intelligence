@@ -30,7 +30,10 @@ const listed = (over: Partial<OpenPullRequest> = {}): Listing<OpenPullRequest> =
   ],
   complete: true,
 });
-const byApp: Listing<PullRequestCommit> = { items: [{ sha: "a", author: APP }], complete: true };
+const byApp: Listing<PullRequestCommit> = {
+  items: [{ sha: "a", author: APP, verified: true }],
+  complete: true,
+};
 
 describe("baselineOwnerFiles (AI-978)", () => {
   it("GivenOnlyTheRecordAndADoc_WhenChecked_ThenNoneKeepsItForAndy", () => {
@@ -77,6 +80,15 @@ describe("isAppBaselineUpdate (AI-978)", () => {
     expect(isAppBaselineUpdate(pr, listed(), { ...byApp, complete: false })).toBe(false);
     const pushed = { items: [...byApp.items, { sha: "b", author: "someone" }], complete: true };
     expect(isAppBaselineUpdate(pr, listed(), pushed)).toBe(false);
+  });
+
+  it("GivenACommitNamedAsTheAppButNotVerified_WhenChecked_ThenItIsNot", () => {
+    // A git author name typed to match the App's login: no linked account, no GitHub signature.
+    const typed = { sha: "b", author: APP };
+    const spoofed = { items: [...byApp.items, typed], complete: true };
+    expect(isAppBaselineUpdate(pr, listed(), spoofed)).toBe(false);
+    const unsigned = { items: [{ ...typed, verified: false }], complete: true };
+    expect(isAppBaselineUpdate(pr, listed(), unsigned)).toBe(false);
   });
 });
 
