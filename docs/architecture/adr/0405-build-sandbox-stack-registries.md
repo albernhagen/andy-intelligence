@@ -23,5 +23,6 @@ AI-964. Build agents handed work back because the sandbox's network allowed only
 ## Consequences
 
 - Go, Python and container repos can run linters fetched at a version and pin base images by digest without Andy.
-- A sandboxed command can now send data to these hosts. They accept only reads for anonymous callers and no secret is in the sandbox, but a prompt-injected agent could put checkout content in a request URL to a registry's logs. The checkout is the public repo, so nothing private leaks (R-AI-964).
+- A sandboxed command can now send data to these hosts. They accept only reads for anonymous callers and no secret is in the sandbox, but a prompt-injected agent could put checkout content in a request URL to a registry's logs. Managed projects get this through the shared workflow and their repos may be private, so private source can leak this way. The risk stays open until a per-project opt-out is built or Andy accepts it (R-AI-964).
+- The Go override and the digest recipe in the build prompt are unverified: this change could not reach the hosts from its own sandbox, so no live `go run ...@<version>` or manifest `HEAD` has run. gcr.io and mcr.microsoft.com may need a different token flow or `Accept` header than Docker Hub. The first sandboxed build that uses them, or a sandbox-lab probe, settles it.
 - The profile's `steps.build` comment ("no Go host joins allowedDomains") is out of date; it sits in a protected path and needs Andy's edit.
