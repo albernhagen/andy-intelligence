@@ -11,11 +11,17 @@ import { Segmented } from "@/components/ui/segmented";
 
 type Chip = { id: WorkView | null; label: string; count: number };
 
+/**
+ * The views the web offers as chips: Can pick is Board → Ideas now (AI-1081), where ideas are
+ * decided one by one or in batches. MCP `list_work` still takes `can-pick`.
+ */
+export const WEB_WORK_VIEWS: readonly WorkView[] = WORK_VIEWS.filter((v) => v !== "can-pick");
+
 function chipList(
   counts: Record<WorkView, number>,
   needsYou: NeedsYouParts,
   total: number | null,
-  views: readonly WorkView[] = WORK_VIEWS,
+  views: readonly WorkView[] = WEB_WORK_VIEWS,
   labels: Partial<Record<WorkView, string>> = {},
 ): Chip[] {
   return [

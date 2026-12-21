@@ -20,7 +20,7 @@ interface Place {
 
 const PANEL = /^(\/p\/[^/]+)\/t\/[^/]+\/?$/;
 const STAGES = /^\/p\/[^/]+\/?$/;
-const OTHER_VIEW = /^\/(?:p\/([^/]+)|all)\/board\/(?:list|plan|in-flight)\/?$/;
+const OTHER_VIEW = /^\/(?:p\/([^/]+)|all)\/board\/(?:list|plan|in-flight|ideas)\/?$/;
 
 /** The scroll restoration key: one per board page, with its ticket panels folded in. */
 export function boardScrollKey(location: Place): string {
@@ -46,7 +46,7 @@ export function watchBoardViews<TRouter extends AnyRouter>(router: TRouter): TRo
 }
 
 /**
- * Where the panel's close goes: the List, Plan or In flight view it was opened from (this
+ * Where the panel's close goes: the Ideas, List, Plan or In flight view it was opened from (this
  * project's or All projects'), else null for the Stages board.
  */
 // `unknown`: the panel's route params come back untyped (TicketPage's router type is circular).
