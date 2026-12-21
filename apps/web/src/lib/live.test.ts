@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "./api";
 import {
@@ -6,6 +6,7 @@ import {
   IDLE_POLL_MS,
   isUnreachable,
   LIVE_POLL_MS,
+  type LiveSignalSource,
   LiveUpdates,
   pollInterval,
 } from "./live";
@@ -38,15 +39,22 @@ describe("pollInterval (AI-9)", () => {
     ]);
   });
 
+  it("GivenTheSignalListenerConnected_WhenComputed_ThenEveryViewPollsEverySixtySeconds", () => {
+    expect(at({ pushed: true })).toBe(60_000);
+    expect(at({ pushed: true, inFlight: true })).toBe(60_000);
+    expect(at({ pushed: true, failures: 1 })).toBe(60_000);
+  });
+
   it("GivenAnyInput_WhenComputed_ThenTheIntervalStaysBetweenTheFloorAndTheCap", () => {
     for (const pace of ["live", "slow"] as const)
       for (const idle of [true, false])
         for (const inFlight of [true, false])
-          for (const failures of [-5, 0, 1, 7, Number.MAX_SAFE_INTEGER]) {
-            const ms = pollInterval({ pace, idle, inFlight, failures });
-            expect(ms).toBeGreaterThanOrEqual(LIVE_POLL_MS);
-            expect(ms).toBeLessThanOrEqual(IDLE_POLL_MS);
-          }
+          for (const failures of [-5, 0, 1, 7, Number.MAX_SAFE_INTEGER])
+            for (const pushed of [true, false]) {
+              const ms = pollInterval({ pace, idle, inFlight, failures, pushed });
+              expect(ms).toBeGreaterThanOrEqual(LIVE_POLL_MS);
+              expect(ms).toBeLessThanOrEqual(IDLE_POLL_MS);
+            }
   });
 });
 
@@ -132,5 +140,133 @@ describe("LiveUpdates", () => {
     expect(live.delayed()).toBe(false);
     expect(live.interval("live")).toBe(LIVE_POLL_MS);
     expect(changes).toHaveBeenCalledTimes(3);
+  });
+
+  it("GivenTheSignalListenerConnected_WhenAndyComesBackFromIdle_ThenNoExtraRefetch", () => {
+    const { live, refetch, advance } = setup();
+    const stop = live.watchSignals(
+      { listen: (_scope, h) => (h.versions(new Map([["ai", 1]])), () => {}) },
+      { kind: "all" },
+    );
+    refetch.mockClear();
+    advance(IDLE_AFTER_MS);
+    live.noteInput();
+    expect(refetch).not.toHaveBeenCalled();
+    stop();
+  });
+});
+
+describe("LiveUpdates.watchSignals (AI-842)", () => {
+  type Handlers = Parameters<LiveSignalSource["listen"]>[1];
+  type Listening = { scope: unknown; handlers: Handlers; stop: () => void };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  function setup() {
+    const queryClient = new QueryClient();
+    const refetch = vi.spyOn(queryClient, "refetchQueries").mockResolvedValue();
+    const live = new LiveUpdates(queryClient);
+    const listening: Listening[] = [];
+    const source: LiveSignalSource = {
+      listen: (scope, handlers) => {
+        const stop = vi.fn();
+        listening.push({ scope, handlers, stop });
+        return stop;
+      },
+    };
+    const last = () => listening[listening.length - 1]!;
+    const send = (entries: [string, number][]) => last().handlers.versions(new Map(entries));
+    return { live, refetch, source, listening, last, send };
+  }
+
+  function setVisibility(state: DocumentVisibilityState) {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  it("GivenAVisibleTab_WhenTheFirstSnapshotArrives_ThenPollsEverySixtySecondsAndRefetchesOnce", () => {
+    const { live, refetch, source, listening, send } = setup();
+    const stop = live.watchSignals(source, { kind: "project", projectId: "ai" });
+    expect(listening).toHaveLength(1);
+    expect(listening[0]!.scope).toEqual({ kind: "project", projectId: "ai" });
+    expect(live.interval("live")).toBe(LIVE_POLL_MS);
+
+    send([["ai", 3]]);
+    expect(live.isPushed()).toBe(true);
+    expect(live.interval("live", true)).toBe(IDLE_POLL_MS);
+    expect(refetch).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("GivenAConnectedListener_WhenAVersionMovesOrAProjectAppears_ThenTheLiveViewsRefetch", () => {
+    const { live, refetch, source, send } = setup();
+    const stop = live.watchSignals(source, { kind: "all" });
+    send([["ai", 3]]);
+    refetch.mockClear();
+
+    send([["ai", 3]]);
+    expect(refetch).not.toHaveBeenCalled();
+    send([["ai", 4]]);
+    expect(refetch).toHaveBeenCalledTimes(1);
+    send([
+      ["ai", 4],
+      ["web", 1],
+    ]);
+    expect(refetch).toHaveBeenCalledTimes(2);
+    const [filters, options] = refetch.mock.calls[0]!;
+    expect(filters?.type).toBe("active");
+    expect(options).toEqual({ cancelRefetch: false });
+    expect(filters?.predicate?.({ meta: { live: true } } as never)).toBe(true);
+    expect(filters?.predicate?.({ meta: undefined } as never)).toBe(false);
+    stop();
+  });
+
+  it("GivenAConnectedListener_WhenItIsLost_ThenFallsBackToFiveSecondsAtOnce", () => {
+    const { live, refetch, source, last, send } = setup();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const stop = live.watchSignals(source, { kind: "project", projectId: "ai" });
+    send([["ai", 1]]);
+    refetch.mockClear();
+
+    last().handlers.lost(new Error("permission-denied"));
+    expect(live.isPushed()).toBe(false);
+    expect(live.interval("live")).toBe(LIVE_POLL_MS);
+    expect(refetch).toHaveBeenCalledTimes(1);
+    // A lost listener is not an unreachable API: no "Updates delayed".
+    expect(live.delayed()).toBe(false);
+
+    // Back online: a snapshot reconnects and refetches.
+    send([["ai", 2]]);
+    expect(live.isPushed()).toBe(true);
+    expect(refetch).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("GivenAListener_WhenTheTabHidesAndShows_ThenItStopsAndListensAgain", () => {
+    const { live, refetch, source, listening, send } = setup();
+    const stop = live.watchSignals(source, { kind: "project", projectId: "ai" });
+    send([["ai", 1]]);
+    refetch.mockClear();
+
+    setVisibility("hidden");
+    expect(listening[0]!.stop).toHaveBeenCalledTimes(1);
+    expect(live.isPushed()).toBe(false);
+    // A late snapshot from the stopped listener changes nothing.
+    listening[0]!.handlers.versions(new Map([["ai", 2]]));
+    expect(live.isPushed()).toBe(false);
+    expect(refetch).not.toHaveBeenCalled();
+
+    setVisibility("visible");
+    expect(listening).toHaveLength(2);
+    stop();
+    expect(listening[1]!.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenAHiddenTab_WhenWatchStarts_ThenNoListenerIsOpened", () => {
+    const { live, source, listening } = setup();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const stop = live.watchSignals(source, { kind: "all" });
+    expect(listening).toHaveLength(0);
+    stop();
   });
 });

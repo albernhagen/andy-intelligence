@@ -6,6 +6,8 @@ import { HeaderEndContext } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { ApiContext, createApi } from "@/lib/api";
 import { apiFetch, getIdToken, signIn, signOutUser, watchUser } from "@/lib/auth";
+import { LiveSignalSourceContext } from "@/lib/live";
+import { firestoreSignals } from "@/lib/live-signals";
 import { Brand } from "@/components/Logo";
 import { makeRouter } from "./router";
 
@@ -70,9 +72,11 @@ export function App() {
   if (me.data?.me)
     return (
       <ApiContext.Provider value={api}>
-        <HeaderEndContext.Provider value={signOut}>
-          <RouterProvider router={router} />
-        </HeaderEndContext.Provider>
+        <LiveSignalSourceContext.Provider value={firestoreSignals}>
+          <HeaderEndContext.Provider value={signOut}>
+            <RouterProvider router={router} />
+          </HeaderEndContext.Provider>
+        </LiveSignalSourceContext.Provider>
       </ApiContext.Provider>
     );
   return (
