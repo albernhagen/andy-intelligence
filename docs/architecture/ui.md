@@ -41,8 +41,9 @@ v1.x screens:
 **Built in AI-28: Board v2 (M3, ADR-0059 row "Board"):**
 - One read, `GET /api/projects/:id/board`: tickets with questions, run in flight, latest PR (≤ 50 history reads, ADR-0028).
 - Cards: type icon, key, title, markers (size, worker (ADR-0082), questions, run step and minutes, PR, "Blocked by"). Ready is numbered; the first unblocked agent card says "Next".
-- Drag (mouse, touch, keyboard; card under pointer, AI-396) within a lane sets `rank`; across lanes moves (forced if not allowed, not onto Cancelled), then ranks. Optimistic; refusals roll back with the reason. A drop never opens the ticket (AI-25).
-- Quick add atop Backlog. Up next above Ideas (ADR-0075). Done: a counted strip; Cancelled, archived behind a toggle.
+- Four columns, the stages Andy sees (AI-910, ADR-0361): Ideas, Up next, Working, Done, derived on read by `shownStage`; each Working card names its step (Refining, Ready, Building, In review, Post-deploy check).
+- Drag (mouse, touch, keyboard; card under pointer, AI-396) within a column sets `rank` (in Working, among cards at the same step); Ideas to Up next and back is the only move a drag makes, any other drop rolls back (Force move is on the ticket page). Optimistic; refusals roll back with the reason. A drop never opens the ticket (AI-25).
+- Quick add atop Ideas (ADR-0075). Done: a counted strip; Cancelled, archived behind a toggle.
 - Epics get no card (AI-403): lanes, lane counts and chips leave them out. Group by epic (AI-86, remembered): per lane, a header per epic (key and title linking to its panel, done of total; a child epic names its parent), No epic last; rank stays per lane. Epic filter, with Open for the picked epic.
 - Work view chips (AI-187): All plus seven views (Can pick and New added by AI-986), counted; one at a time, `?view=`, with the epic filter.
 - Ideas (AI-400): by milestone, then epic (header links to the epic, with progress); parked collapsed; 10 per group. Filter box (`?q=`).
