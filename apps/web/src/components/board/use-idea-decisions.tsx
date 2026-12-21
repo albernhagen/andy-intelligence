@@ -35,15 +35,27 @@ function useFocusAfterRender() {
 }
 
 /** A whole milestone can hold more than one up-next call takes: send it in parts, in order. */
-async function inParts(
+export async function inParts(
   ids: readonly string[],
   send: (part: string[]) => Promise<{ moved: { id: string }[]; skipped: UpNextSkip[] }>,
 ) {
-  const result = { moved: [] as { id: string }[], skipped: [] as UpNextSkip[] };
+  const result = {
+    moved: [] as string[],
+    skipped: [] as UpNextSkip[],
+    /** The part that failed and every part after it, unsent: none of these moved. */
+    failed: [] as string[],
+    error: null as string | null,
+  };
   for (let i = 0; i < ids.length; i += IDEA_BATCH_MAX) {
-    const part = await send(ids.slice(i, i + IDEA_BATCH_MAX));
-    result.moved.push(...part.moved);
-    result.skipped.push(...part.skipped);
+    try {
+      const part = await send(ids.slice(i, i + IDEA_BATCH_MAX));
+      result.moved.push(...part.moved.map((m) => m.id));
+      result.skipped.push(...part.skipped);
+    } catch (error) {
+      result.failed = ids.slice(i);
+      result.error = String(error);
+      break;
+    }
   }
   return result;
 }
@@ -119,25 +131,23 @@ export function useIdeaDecisions(projectId: string, tickets: readonly BoardTicke
     if (ids.length === 0 || busy) return;
     setBusy(true);
     leave(ids);
-    try {
-      const result = await inParts(ids, (part) => upNext.mutateAsync(part));
-      hide(
-        result.skipped.map((s) => s.ticketId),
-        false,
-      );
-      const moved = result.moved.map((m) => m.id);
-      const undo = async () => {
-        const failed = await writes.leaveUpNext(moved);
-        hide(moved, false);
-        undoFailed(failed);
-      };
+    const result = await inParts(ids, (part) => upNext.mutateAsync(part));
+    hide([...result.skipped.map((x) => x.ticketId), ...result.failed], false);
+    setBusy(false);
+    const moved = result.moved;
+    const undo = async () => {
+      const failed = await writes.leaveUpNext(moved);
+      hide(moved, false);
+      undoFailed(failed);
+    };
+    if (moved.length > 0 || result.failed.length === 0)
       toast({ ...batchResultText(moved.length, result.skipped), ...(moved.length && { undo }) });
-    } catch (error) {
-      hide(ids, false);
-      toast({ title: "Couldn't move to Up next", description: String(error), tone: "destructive" });
-    } finally {
-      setBusy(false);
-    }
+    if (result.failed.length > 0)
+      toast({
+        title: `Couldn't move ${named(result.failed)} to Up next`,
+        description: result.error ?? undefined,
+        tone: "destructive",
+      });
   }
 
   async function drop(ids: readonly string[]) {

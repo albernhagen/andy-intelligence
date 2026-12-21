@@ -151,4 +151,17 @@ describe("Board → Ideas (AI-1081)", () => {
     const backlog = await harness.tracker.listTickets("ai", { stage: "backlog" });
     expect(backlog.filter((t) => t.upNextRank === null)).toHaveLength(0);
   });
+
+  it("GivenMoreThanOneBatch_WhenAllAreDropped_ThenEveryOneIsCancelled", async () => {
+    const { harness } = await ideasView(Array.from({ length: 51 }, (_, i) => `Idea ${i}`));
+    await harness.router.navigate({ to: "/p/ai/board/ideas", search: { sort: "epic" } });
+    await harness.user.click(
+      await screen.findByRole("checkbox", { name: "Select all 51 in No milestone" }),
+    );
+    const bar = screen.getByRole("toolbar", { name: "Selected ideas" });
+    await harness.user.click(within(bar).getByRole("button", { name: "Drop" }));
+    await screen.findByText("Dropped 51 ideas", undefined, PAGE_LOAD);
+    const cancelled = await harness.tracker.listTickets("ai", { stage: "cancelled" });
+    expect(cancelled).toHaveLength(51);
+  });
 });
