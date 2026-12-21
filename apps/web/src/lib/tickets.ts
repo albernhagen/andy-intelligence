@@ -133,20 +133,6 @@ export function moveOptions(stage: Stage, deploys = true): { allowed: Stage[]; f
   };
 }
 
-/**
- * What a board drop sends: a normal move when the domain allows `from → to`, else a forced one
- * (Andy only; ADR-0057). `null` when dropped back on its own column, or on Cancelled: cancelling
- * stops runs first, so it is done from the ticket page.
- */
-export function dropMove(
-  from: Stage,
-  to: Stage,
-  deploys = true,
-): { to: Stage; force: boolean } | null {
-  if (from === to || to === "cancelled") return null;
-  return { to, force: !moveOptions(from, deploys).allowed.includes(to) };
-}
-
 /** Textarea ↔ list: one item per non-blank line. */
 export function linesToList(text: string): string[] {
   return text

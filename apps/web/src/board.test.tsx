@@ -95,6 +95,31 @@ describe("board drag-and-drop", () => {
     expect(after.map((t) => t.key)).toEqual(["AI-1", "AI-2"]);
   });
 
+  it("GivenAReadyCard_WhenDroppedOnABuildingCardInWorking_ThenNoStageOrRankChanges", async () => {
+    // AI-910: Working reorders only among cards at the same step; Building lists above Ready.
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    const ready = await harness.service.create("ai", { ...readyStory, title: "Queued" }, "andy");
+    await harness.service.move("ai", ready.id, "ready", "andy");
+    const building = await harness.service.create("ai", { title: "Building" }, "andy");
+    await harness.tracker.updateTicket(
+      "ai",
+      building.id,
+      { stage: { to: "in_progress", reason: null } },
+      "andy",
+    );
+    await harness.router.navigate({ to: "/p/ai" });
+    await screen.findByText(building.key);
+    const before = await harness.tracker.listTickets("ai");
+
+    await drag(harness.user, ready.key, 0, -1);
+
+    const after = await harness.tracker.listTickets("ai");
+    expect(after.map((t) => [t.key, t.stage, t.rank])).toEqual(
+      before.map((t) => [t.key, t.stage, t.rank]),
+    );
+  });
+
   it("GivenAnIdea_WhenDraggedToWorkingOrDone_ThenItStaysAnIdeaAndNoStageChanges", async () => {
     // AI-910: Andy's one move is Ideas to Up next; the pipeline moves the rest.
     const { harness, ticket } = await boardWith(readyStory);

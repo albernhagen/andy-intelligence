@@ -812,23 +812,6 @@ export function useArchiveTicket(path: TicketPath) {
   );
 }
 
-/** Board drag-and-drop: one mutation for every card, so the ticket id comes with each call. */
-export function useBoardMove(projectId: string) {
-  const api = useApi();
-  return useWrite(
-    async ({ ticketId, ...body }: { ticketId: string; to: Stage; force: boolean }) =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
-          params: { path: { projectId, ticketId } },
-          body: { ...body, reason: null },
-        }),
-      ),
-    undefined,
-    undefined,
-    { awaitRefetch: true },
-  );
-}
-
 /** Sets a ticket's place in its lane (ADR-0058: order is priority); `rank` from `planDrop`. */
 export function useRankTicket(projectId: string) {
   const api = useApi();

@@ -318,7 +318,6 @@ function ticket(over: Partial<TicketWorkflowInput> = {}): TicketWorkflowInput {
     run: null,
     pr: null,
     blockedBy: [],
-    deploys: false,
     settings: SETTINGS,
     ...over,
   };
@@ -343,22 +342,16 @@ describe("ticketWorkflow", () => {
   });
 
   it("GivenVerifyingWithAndWithoutCriteriaToCheck_WhenComputed_ThenTheNextLineSaysWhatHappens", () => {
-    const checked = ticketWorkflow(
-      ticket({ stage: "verifying", deploys: true, postDeployChecks: 2 }),
-      NOW,
-    );
+    const checked = ticketWorkflow(ticket({ stage: "verifying", postDeployChecks: 2 }), NOW);
     expect(checked.headline).toBe("Post-deploy check: looking at the deployed change.");
     expect(checked.next).toContain("looks at 2 criteria on the live app");
-    const none = ticketWorkflow(ticket({ stage: "verifying", deploys: true }), NOW);
+    const none = ticketWorkflow(ticket({ stage: "verifying" }), NOW);
     expect(none.headline).toBe("Waiting for its deploy.");
     expect(none.next).toContain("deployed, not verified");
   });
 
   it("GivenDoneButNotVerified_WhenComputed_ThenTheHeadlineSaysSoAndNamesTheNextStep", () => {
-    const w = ticketWorkflow(
-      ticket({ stage: "done", deploys: true, verification: "not_verified" }),
-      NOW,
-    );
+    const w = ticketWorkflow(ticket({ stage: "done", verification: "not_verified" }), NOW);
     expect(w.headline).toBe("Done: deployed, not verified.");
     expect(w.next).toContain("Check it yourself if it matters");
     expect(w.actor).toBe("nobody");
@@ -435,9 +428,18 @@ describe("ticketWorkflow", () => {
     expect(w.next).not.toContain("PR merges");
   });
 
+  it("GivenAnUpNextTicketWhoseRefineEnded_WhenDerived_ThenItIsUpNextNotWorking", () => {
+    // As on the board (isRefining): only a queued or running refine makes it Working.
+    const run = { runId: "r1", since: SINCE, step: "refine" };
+    const ended = ticketWorkflow(ticket({ upNext: true, run: { ...run, status: "failed" } }), NOW);
+    expect(ended.current).toBe("up_next");
+    const live = ticketWorkflow(ticket({ upNext: true, run: { ...run, status: "running" } }), NOW);
+    expect(live.current).toBe("working");
+  });
+
   it("GivenEachWorkingStage_WhenDerived_ThenWorkingIsCurrentWithItsSubStep", () => {
     const detail = (stage: "ready" | "in_progress" | "ready_for_review" | "verifying") => {
-      const w = ticketWorkflow(ticket({ stage, deploys: true }), NOW);
+      const w = ticketWorkflow(ticket({ stage }), NOW);
       expect(w.current).toBe("working");
       return w.steps.find((s) => s.key === "working")?.detail;
     };

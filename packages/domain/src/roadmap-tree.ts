@@ -53,7 +53,6 @@ export interface TreeContext {
   projectId: string;
   milestones: readonly Milestone[];
   project: Pick<Project, "id"> & Partial<Pick<Project, "milestonesInOrder">>;
-  deploys: boolean;
   settings: WorkflowSettings;
   facts: RoadmapWorkflowFacts | null;
   now: Date;
@@ -77,7 +76,7 @@ function treeOf(
     tickets: own.slice(0, MAX_ROADMAP_EPIC_TICKETS).map((t) => {
       const w = boardTicketWorkflow(
         t,
-        { projectId: c.projectId, tickets, deploys: c.deploys, settings: c.settings },
+        { projectId: c.projectId, tickets, settings: c.settings },
         c.now,
       );
       return {

@@ -18,7 +18,13 @@ import { currentMilestones } from "./auto-plan";
 import { isInFlight } from "./dispatch-caps";
 import { needsYouAdvice, type NeedsYouAdvice } from "./needs-you-reason";
 import { openBlockerKeys } from "./status-line";
-import { WORKING_STEP_LABELS, shownStage, workingStep, type WorkingStep } from "./shown-stage";
+import {
+  WORKING_STEP_LABELS,
+  isRefining,
+  shownStage,
+  workingStep,
+  type WorkingStep,
+} from "./shown-stage";
 import {
   EPIC_DRAFT_STEPS,
   WORKFLOW_ANCHORS,
@@ -58,14 +64,15 @@ export interface TicketWorkflowInput {
     | ({ headline: string; nextStep: string } & Partial<Pick<NeedsYouAdvice, "held" | "heldOnly">>)
     | null;
   openQuestions: number;
-  /** The run in flight, if any. */
-  run: (RunningFact & { step: string }) | null;
+  /**
+   * The run in flight, if any. `status` when known (the board's latest run may have ended): only a
+   * queued or running refine makes the ticket Working (Refining), as on the board.
+   */
+  run: (RunningFact & { step: string; status?: string }) | null;
   /** The latest linked PR. */
   pr: { number: number; url: string; state: string } | null;
   /** Open blockers' keys. */
   blockedBy: readonly string[];
-  /** The project deploys (a post-deploy check follows review); kept for callers' input shape. */
-  deploys: boolean;
   /** How a verify verdict moved it to Done (ADR-0239); null or absent: not through one. */
   verification?: TicketVerification | null;
   /** ADR-0270: criteria the post-deploy check looks at; 0 or absent: the health check alone. */
@@ -94,13 +101,19 @@ const RUN_WORDS: Record<string, string> = {
   fix: "Fixing failed checks",
 };
 
+/** A refine run that is queued or running; a run with no status is in flight by its caller. */
+function refineInFlight(run: TicketWorkflowInput["run"]): boolean {
+  if (run?.step !== "refine") return false;
+  return run.status === undefined || isRefining({ step: run.step, status: run.status });
+}
+
 /** The workflow of one (non-epic) ticket. Pure. */
 export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
   const here = ticketHref(t.projectId, t.key);
   const shown = {
     stage: t.stage,
     upNextRank: t.upNext ? "up" : null,
-    refining: t.run?.step === "refine",
+    refining: refineInFlight(t.run),
   };
   const stage = shownStage(shown);
   const current = stage === "cancelled" ? "done" : stage;
@@ -342,7 +355,6 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
         : null,
       pr: s.pr,
       blockedBy: openBlockerKeys(t, s.tickets),
-      deploys: project.deployKind !== "none",
       verification: t.verification,
       postDeployChecks: postDeployCriteriaOf(t).length,
       settings,
@@ -420,7 +432,6 @@ export function boardTicketWorkflow(
   c: {
     projectId: string;
     tickets: readonly Ticket[];
-    deploys: boolean;
     settings: WorkflowSettings;
   },
   now: Date,
@@ -438,11 +449,15 @@ export function boardTicketWorkflow(
       advice: needsYouAdvice(t),
       openQuestions: t.summary.openQuestions,
       run: run
-        ? { runId: run.id, since: run.startedAt ?? run.createdAt ?? null, step: run.step }
+        ? {
+            runId: run.id,
+            since: run.startedAt ?? run.createdAt ?? null,
+            step: run.step,
+            status: run.status,
+          }
         : null,
       pr: pr ? { number: pr.number, url: pr.url, state: pr.state } : null,
       blockedBy: openBlockerKeys(t, c.tickets),
-      deploys: c.deploys,
       verification: t.verification,
       postDeployChecks: postDeployCriteriaOf(t).length,
       settings: c.settings,

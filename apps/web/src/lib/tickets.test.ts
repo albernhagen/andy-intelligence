@@ -4,7 +4,6 @@ import {
   canArchive,
   firstSentence,
   describeEvent,
-  dropMove,
   groupByStage,
   linesToList,
   moveOptions,
@@ -55,10 +54,6 @@ describe("moveOptions", () => {
     const { allowed, forced } = moveOptions("ready_for_review", false);
     expect(allowed).toEqual(["done", "in_progress"]);
     expect(forced).toContain("verifying");
-    expect(dropMove("ready_for_review", "verifying", false)).toEqual({
-      to: "verifying",
-      force: true,
-    });
   });
 
   it("GivenVerifying_WhenListingMoves_ThenOnlyDoneAndInProgressAreAllowed", () => {
@@ -138,24 +133,6 @@ describe("sortQuestions", () => {
       question({ id: "urgent", urgency: "high", createdAt: "2026-11-03T00:00:00.000Z" }),
     ]);
     expect(sorted.map((q) => q.id)).toEqual(["urgent", "early", "late", "low"]);
-  });
-});
-
-describe("dropMove", () => {
-  it("GivenBacklog_WhenDroppedOnReady_ThenANormalMove", () => {
-    expect(dropMove("backlog", "ready")).toEqual({ to: "ready", force: false });
-  });
-
-  it("GivenBacklog_WhenDroppedOnDone_ThenAForcedMove", () => {
-    expect(dropMove("backlog", "done")).toEqual({ to: "done", force: true });
-  });
-
-  it("GivenATicket_WhenDroppedOnCancelled_ThenNoMove", () => {
-    expect(dropMove("in_progress", "cancelled")).toBeNull();
-  });
-
-  it("GivenATicket_WhenDroppedOnItsOwnColumn_ThenNoMove", () => {
-    expect(dropMove("ready", "ready")).toBeNull();
   });
 });
 
