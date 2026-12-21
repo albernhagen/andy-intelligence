@@ -25,5 +25,5 @@ AI-883. To compare two prompt versions, Andy needs to run the eval set on a proc
 
 - Good: a procedure change can be scored against main before it merges, with no new tool and no workflow change.
 - Bad: only the step's own procedure and schema come from the branch. Other procedure files the step points to are read from the case's checkout, as before. A change to the eval graders or `platform/evals/**` still needs a merge to test.
-- Bad: a failed download falls back to main's procedure with only a workflow warning; the run still records the branch. Moving the read into the executor's checkout, failing closed, is a workflow change for a later ticket.
+- Bad: an eval task whose procedure download fails stops before the agent runs and is reported as a setup failure, so a flaky download costs a re-run. It never falls back to main's procedure under the branch's name.
 - Risk: the step procedure is the task's leading instruction, and it now can be text nobody reviewed (any branch the owner names, including one an agent pushed). The sandbox, read-only refine tools, credential scrubbing, no push token and main's callback checks bound what it can do; see [R-AI-700](../../security/risks/R-AI-700.md).
