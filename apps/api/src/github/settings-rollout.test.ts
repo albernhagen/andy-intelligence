@@ -3,15 +3,16 @@ import {
   BaselineConfig,
   InMemoryBaselineConfigStore,
   InMemoryCodeHost,
+  InMemoryWatchdogQueue,
   InMemoryWorkTracker,
+  SETTINGS_RETRY_ATTEMPTS_MAX,
 } from "@andy/contracts";
 import { systemReasonOf } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CONFIG_FILES, type Gh } from "../../../../platform/baseline/github.mjs";
+import { BaselineSettingsService } from "./baseline-settings";
 import { BASELINE_SOURCE } from "./registration";
 import {
-  describeWrite,
-  liveRequiredChecks,
   MAX_ROLLOUT_REPOS,
   LEGACY_NEEDS_YOU_TITLE,
   NEEDS_YOU_TITLE,
@@ -19,8 +20,9 @@ import {
   SettingsRollout,
   rolloutRepos,
   updateBranchSha,
-  withPinnedChecks,
+  describeWrite,
 } from "./settings-rollout";
+import { liveRequiredChecks, withPinnedChecks } from "./settings-checks";
 
 const ROOT = new URL("../../../../", import.meta.url);
 const SHA = "d".repeat(40);
@@ -811,5 +813,129 @@ describe("describeWrite (AI-705)", () => {
 
   it("GivenNoRulesetSection_WhenRequiredChecksRead_ThenNull", () => {
     expect(liveRequiredChecks([{ section: "labels", status: "ok", diffs: [] }])).toBeNull();
+  });
+});
+
+describe("SettingsRollout after GitHub's rate limit (AI-966)", () => {
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  let queue: InMemoryWatchdogQueue;
+  const NOW = new Date("2026-12-13T16:10:00.000Z");
+  const RESET = new Date("2026-12-13T17:00:00.000Z");
+  const record = (version: string) => JSON.stringify({ version, updated: "2026-12-09" });
+  const retry = (limitedUntil: Date | null = RESET) => ({
+    queue,
+    limitedUntil: () => limitedUntil,
+    now: () => NOW,
+  });
+  const limited = {
+    status: 403,
+    data: { message: "API rate limit exceeded for installation ID 1" },
+  };
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB)]);
+    const own = new Map<string, string>();
+    for (const f of CONFIG_FILES) {
+      const p = `platform/baseline/github/${f}`;
+      own.set(p, readFileSync(new URL(p, ROOT), "utf8"));
+    }
+    host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), own);
+    host.repoFiles.set(WEB.toLowerCase(), new Map([[".andy/baseline.json", record(SHA)]]));
+    host.commitRanges.set(`${SHA}...main`, {
+      status: "ahead",
+      commits: { items: [], complete: true },
+    });
+    tracker = new InMemoryWorkTracker();
+    queue = new InMemoryWatchdogQueue();
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+  });
+
+  it("GivenEveryReadRateLimited_WhenRolledOut_ThenARetryIsQueuedAfterTheResetAndNoTicket", async () => {
+    seedReads(host, WEB);
+    for (const key of [...host.settings.keys()]) host.settings.set(key, limited);
+    const rollout = new SettingsRollout(host, tracker, undefined, null, retry());
+    const [result] = await rollout.rollOut(SHA, "v1.4.0");
+    expect(result).toMatchObject({ repo: WEB, ticket: null, retryAt: "2026-12-13T17:01:00.000Z" });
+    expect(await tracker.listTickets("web")).toEqual([]);
+    expect([...queue.queued.values()]).toEqual([
+      { kind: "settings_retry", projectId: "web", attempt: 2, at: "2026-12-13T17:01:00.000Z" },
+    ]);
+  });
+
+  it("GivenAThrownRateLimit_WhenAppliedOnALaterTry_ThenTheRetryWaitsLonger", async () => {
+    const rollout = new SettingsRollout(host, tracker, undefined, null, retry());
+    vi.spyOn(rollout, "applyTo").mockRejectedValue(
+      new Error("API rate limit exceeded: GitHub's limit for the App is used up until 17:00"),
+    );
+    const result = await rollout.applyRecorded(WEB, "main", 3);
+    expect(result).toMatchObject({ result: "failed", ticket: null });
+    // Backoff: 1 minute after the reset on the first try, 4 minutes on the third.
+    expect([...queue.queued.values()]).toEqual([
+      { kind: "settings_retry", projectId: "web", attempt: 4, at: "2026-12-13T17:04:00.000Z" },
+    ]);
+    expect(await tracker.listTickets("web")).toEqual([]);
+  });
+
+  it("GivenNoResetTimeKnown_WhenRateLimited_ThenTheRetryIsAQuarterHourOut", async () => {
+    const rollout = new SettingsRollout(host, tracker, undefined, null, retry(null));
+    vi.spyOn(rollout, "applyTo").mockRejectedValue(new Error("secondary rate limit"));
+    await rollout.applyRecorded(WEB, "main");
+    expect([...queue.queued.values()][0]?.at).toBe("2026-12-13T16:26:00.000Z");
+  });
+
+  it("GivenTheLastTryRateLimited_WhenApplied_ThenAndyGetsTheTicket", async () => {
+    const rollout = new SettingsRollout(host, tracker, undefined, null, retry());
+    vi.spyOn(rollout, "applyTo").mockRejectedValue(new Error("API rate limit exceeded"));
+    const result = await rollout.applyRecorded(WEB, "main", SETTINGS_RETRY_ATTEMPTS_MAX);
+    expect(queue.queued.size).toBe(0);
+    const [ticket] = await tracker.listTickets("web");
+    expect(ticket?.title).toBe(NEEDS_YOU_TITLE);
+    expect(result && "ticket" in result ? result.ticket : null).toBe(ticket?.key);
+  });
+
+  it("GivenAMissingPermission403_WhenApplied_ThenAndyIsFlaggedWithThePermissionAndInstallLink", async () => {
+    seedReads(host, WEB);
+    host.settings.set(`${WEB.toLowerCase()}#rulesets?includes_parents=false`, {
+      status: 403,
+      data: { message: "Resource not accessible by integration" },
+    });
+    const rollout = new SettingsRollout(host, tracker, undefined, null, retry());
+    await rollout.applyRecorded(WEB, "main");
+    expect(queue.queued.size).toBe(0);
+    const [ticket] = await tracker.listTickets("web");
+    expect(ticket?.needsAttention).toBe(true);
+    const note = ticket?.needsYouReason?.kind === "system" ? ticket.needsYouReason.note : "";
+    expect(note).toContain("Administration");
+    expect(note).toContain("https://github.com/settings/installations");
+  });
+
+  it("GivenAQueuedRetry_WhenItSucceeds_ThenTheOpenTicketClosesOnItsOwn", async () => {
+    // MEDI-37: an earlier failure left the project's ticket open.
+    await new SettingsRollout(host, tracker, 0).applyRecorded(WEB, "main");
+    const [flagged] = await tracker.listTickets("web");
+    expect(flagged?.needsAttention).toBe(true);
+    const rollout = new SettingsRollout(host, tracker, undefined, null, retry());
+    vi.spyOn(rollout, "applyTo").mockResolvedValue([]);
+    const results = await new BaselineSettingsService(tracker, host, rollout).retry("web", 2);
+    expect(results).toMatchObject([{ repo: WEB, result: "applied", closedTicket: flagged?.key }]);
+    const [after] = await tracker.listTickets("web");
+    expect(after?.stage).toBe("done");
+    expect(after?.needsAttention).toBe(false);
+  });
+
+  it("GivenTheRepoUnreadableForTheLimit_WhenTheRetryArrives_ThenAnotherRetryIsQueued", async () => {
+    const rollout = new SettingsRollout(host, tracker, undefined, null, retry());
+    const limitedHost = {
+      getRepo: () => Promise.reject(new Error("API rate limit exceeded")),
+      listOpenPullRequests: () => Promise.resolve([]),
+    };
+    expect(
+      await new BaselineSettingsService(tracker, limitedHost, rollout).retry("web", 2),
+    ).toEqual([]);
+    expect([...queue.queued.values()]).toEqual([
+      { kind: "settings_retry", projectId: "web", attempt: 3, at: "2026-12-13T17:02:00.000Z" },
+    ]);
   });
 });
