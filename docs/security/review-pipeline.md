@@ -1,6 +1,6 @@
 # Threat model: Review pipeline
 
-How PR review findings reach the control plane (ADR-0097: review findings become config proposals). Risks: [R5](risks/R5.md), [R-AI-627](risks/R-AI-627.md), [R-AI-1046](risks/R-AI-1046.md), [R-AI-394](risks/R-AI-394.md), [R-AI-406](risks/R-AI-406.md), [R-AI-548](risks/R-AI-548.md), [R-AI-831](risks/R-AI-831.md). PRs that change this area update this file.
+How PR review findings reach the control plane (ADR-0097: review findings become config proposals). Risks: [R5](risks/R5.md), [R-AI-627](risks/R-AI-627.md), [R-AI-1046](risks/R-AI-1046.md), [R-AI-394](risks/R-AI-394.md), [R-AI-406](risks/R-AI-406.md), [R-AI-548](risks/R-AI-548.md), [R-AI-831](risks/R-AI-831.md), [R-AI-970](risks/R-AI-970.md). PRs that change this area update this file.
 
 ## Trust boundaries and entry points
 
@@ -57,13 +57,13 @@ The security and adversarial review agents skip, and their checks pass with the 
 - **No new permission or credential.** The step reads git and the event payload only.
 - **Residual (R-AI-394).** No agent reads a skipped bump: a minor or patch release that is itself malicious is caught only by the 7-day cooldown, dependency review and CodeQL.
 
-## Screenshot report (AI-464, ADR-0176)
+## Screenshot report (AI-464, ADR-0176; AI-970, ADR-0398)
 
-`screenshot-report.yml` (`workflow_run` of UI screenshots, or `workflow_dispatch` on `main` with input `pr`). Risk: [R-AI-464](risks/R-AI-464.md).
+`screenshot-report.yml` (`workflow_run` of UI screenshots, or `workflow_dispatch` on `main` with input `pr`). Risks: [R-AI-464](risks/R-AI-464.md), [R-AI-970](risks/R-AI-970.md).
 
 - **Untrusted input.** The images, the run's branch name, the PR description. The PR's code never runs here: its own `ui-screenshots` run (`pull_request`, read-only token, PR cache scope) renders the images and uploads them; a run on `main` that ran PR code could poison `main`'s Actions caches.
-- **Write token.** The job's own `GITHUB_TOKEN` (`contents: write`, `pull-requests: write`, `actions: read`), on the default branch's checkout and script only. Runs of forks get no job. The script finds the PR from the run's head commit and branch as GitHub reports them, takes only `before/` and `after/` folders of safely named regular PNG files within caps, writes them as blobs (nothing checked out, no hooks) under `pr-<n>/` on the `screenshots` branch with a plain push, refuses the default branch and protected branches, and replaces only the text between the table's markers in that PR's description, after reading the PR again.
-- **Residual.** A PR author chooses the PNGs stored for their PR and shown in its description; the `screenshots` branch grows until deleted. Anyone with write access can start it for any open same-repo PR.
+- **Write token.** The job's own `GITHUB_TOKEN` (`contents: write`, `pull-requests: write`, `actions: read`), on the default branch's checkout and script only. Runs of forks get no job. The script finds the PR from the run's head commit and branch as GitHub reports them, takes only `before/` and `after/` folders of safely named regular PNG files within caps, copies at most 25 screens to a temp folder and publishes them as that PR's `before-and-after` pull request artifact through `gh pr-artifact` (v0.5.1, its binary checked against a pinned SHA-256 before it runs), and replaces only the text between the markers in that PR's description, after reading the PR again. It pushes nothing. `contents: write` stays only because GitHub's image upload refuses without it (AI-970 probe).
+- **Residual.** A PR author chooses the PNGs uploaded for their PR and shown in its artifact; uploaded attachments are as public as the repo and are not deleted with the artifact. The `screenshots` branch keeps what earlier reports stored until deleted. Anyone with write access can start it for any open same-repo PR.
 
 ## Slow-check warning (AI-513, ADR-0203, ADR-0210)
 

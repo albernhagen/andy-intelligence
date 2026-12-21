@@ -379,7 +379,7 @@ describe("classifyFailure (AI-653)", () => {
     ).toBe("sandbox_blocked");
   });
 
-  it("the watchdog's deadline is a timeout; a lost runner is runner_lost", () => {
+  it("the watchdog's deadline is a timeout", () => {
     expect(
       classifyFailure({ ...build, error: "the agent task passed its deadline", timedOut: true }),
     ).toEqual({
@@ -388,9 +388,6 @@ describe("classifyFailure (AI-653)", () => {
       platform: false,
     });
     expect(classifyFailure({ ...build, timedOut: true }).evidence).toBe("passed its deadline");
-    expect(classifyFailure({ ...build, error: "lease_lost: gone", lost: true }).cause).toBe(
-      "runner_lost",
-    );
   });
 
   it("nothing matched is unknown, quoting the first line or saying there was none", () => {

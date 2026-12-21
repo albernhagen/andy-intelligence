@@ -545,7 +545,6 @@ export const NewRun = Run.pick({
   reservedAdr: true,
   syncRun: true,
   fixRun: true,
-  localRun: true,
   idea: true,
   routeSkips: true,
   deploymentId: true,
@@ -599,7 +598,6 @@ export const RunPatch = Run.pick({
   queueUpdates: true,
   fixRun: true,
   prFix: true,
-  localRun: true,
   evalGrade: true,
 }).partial();
 export type RunPatch = z.input<typeof RunPatch>;
@@ -646,9 +644,7 @@ export const WatchdogCheck = z.object({
 export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
 
 /**
- * Other delayed checks on the same queue (ADR-0089): a local run's lease expiry, and whether a
- * runner is still away 2 minutes after its last claim. AI-181: whether a ticket is still in
- * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
+ * Other delayed checks on the same queue. AI-181: whether a ticket is still in Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
  * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
  * AI-720: whether Autopilot approves an epic breakdown once its grace period ends. AI-758: the
  * same for a milestone interview's draft (removed, ADR-0338). AI-894: an approved epic breakdown's
@@ -660,8 +656,6 @@ const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 /** AI-966: the most tries a settings apply gets after GitHub's API limit, the first included. */
 export const SETTINGS_RETRY_ATTEMPTS_MAX = 5;
 export const QueuedCheck = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("lease"), runId: CheckSubject, at: Timestamp }),
-  z.object({ kind: z.literal("runner_away"), runnerId: CheckSubject, at: Timestamp }),
   z.object({
     kind: z.literal("verifying"),
     projectId: CheckSubject,
@@ -685,6 +679,12 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("github_limit"), at: Timestamp }),
   // AI-924: an Autopilot pass after an agent task couldn't be dispatched, once its limit resets.
   z.object({ kind: z.literal("autopilot_retry"), projectId: CheckSubject, at: Timestamp }),
+  // AI-1082: a project's build-queue tick, run after the user's change answered. One per project
+  // and second of `at`, so a burst of moves queues one tick.
+  z.object({ kind: z.literal("dispatch"), projectId: CheckSubject, at: Timestamp }),
+  // AI-1083: a project's Autopilot pass, run after a user's settings save answered. One per
+  // project and second of `at`, like `dispatch`.
+  z.object({ kind: z.literal("autopilot_pass"), projectId: CheckSubject, at: Timestamp }),
   // AI-981: the hourly pass over open agent and session PRs, which queues the next one.
   z.object({ kind: z.literal("open_pr_pass"), at: Timestamp }),
   // AI-894 (ADR-0300): an approved epic breakdown's tickets, created after Andy's approval returned.
@@ -722,46 +722,46 @@ export interface WatchdogQueue {
    */
   schedule(check: WatchdogCheck): Promise<"scheduled" | "duplicate">;
   /**
-   * Queues a lease, runner-away or Verifying check for delivery at `at`. Idempotent per subject
-   * and time: a lease per run and second of `at`, a runner-away check per runner and minute of
-   * `at`, a Verifying check per ticket and second of `at`.
+   * Queues one of the other checks for delivery at `at`. Idempotent per subject and time, as
+   * `queuedCheckKey` names it: e.g. a Verifying check per ticket and second of `at`.
    */
   scheduleCheck(check: QueuedCheck): Promise<"scheduled" | "duplicate">;
 }
 
+/** Builds one kind's key from the check, its `at` second (rounded up) and its `at` minute. */
+type CheckKeys = {
+  [K in QueuedCheck["kind"]]: (
+    check: Extract<QueuedCheck, { kind: K }>,
+    second: number,
+    minute: number,
+  ) => string;
+};
+
+// A table, not a switch, so a new kind keeps one line here (AI-1083: the switch hit the
+// complexity cap).
+const CHECK_KEYS: CheckKeys = {
+  verifying: (c, second) => `verifying-${c.ticketId}-${second}`,
+  release: (c, second) => `release-${c.requestId}-${second}`,
+  weekly_reviews: (_c, second) => `weekly-reviews-${second}`,
+  autopilot_draft: (c, second) => `autopilot-draft-${c.epicId}-${second}`,
+  // One per project and minute: a burst of failed dispatches queues one pass.
+  autopilot_retry: (c, _second, minute) => `autopilot-retry-${c.projectId}-${minute}`,
+  dispatch: (c, second) => `dispatch-${c.projectId}-${second}`,
+  autopilot_pass: (c, second) => `autopilot-pass-${c.projectId}-${second}`,
+  github_limit: (_c, _second, minute) => `github-limit-${minute}`,
+  open_pr_pass: (_c, second) => `open-pr-pass-${second}`,
+  breakdown_approve: (c, second) => `breakdown-approve-${c.epicId}-${second}`,
+  plan_approve: (c, second) => `plan-approve-${c.projectId}-${second}`,
+  config_accept: (c, second) => `config-accept-${c.changeId}-${second}`,
+  // One per project, try and minute: repos limited in one apply queue one retry.
+  settings_retry: (c, _second, minute) => `settings-retry-${c.projectId}-${c.attempt}-${minute}`,
+};
+
 /** The idempotency key of a queued check (also its task name on the queue). */
 export function queuedCheckKey(check: QueuedCheck): string {
   const ms = Date.parse(check.at);
-  switch (check.kind) {
-    case "lease":
-      return `lease-${check.runId}-${Math.ceil(ms / 1000)}`;
-    case "runner_away":
-      return `runner-away-${check.runnerId}-${Math.floor(ms / 60_000)}`;
-    case "verifying":
-      return `verifying-${check.ticketId}-${Math.ceil(ms / 1000)}`;
-    case "release":
-      return `release-${check.requestId}-${Math.ceil(ms / 1000)}`;
-    case "weekly_reviews":
-      return `weekly-reviews-${Math.ceil(ms / 1000)}`;
-    case "autopilot_draft":
-      return `autopilot-draft-${check.epicId}-${Math.ceil(ms / 1000)}`;
-    case "autopilot_retry":
-      // One per project and minute: a burst of failed dispatches queues one pass.
-      return `autopilot-retry-${check.projectId}-${Math.floor(ms / 60_000)}`;
-    case "github_limit":
-      return `github-limit-${Math.floor(ms / 60_000)}`;
-    case "open_pr_pass":
-      return `open-pr-pass-${Math.ceil(ms / 1000)}`;
-    case "breakdown_approve":
-      return `breakdown-approve-${check.epicId}-${Math.ceil(ms / 1000)}`;
-    case "plan_approve":
-      return `plan-approve-${check.projectId}-${Math.ceil(ms / 1000)}`;
-    case "config_accept":
-      return `config-accept-${check.changeId}-${Math.ceil(ms / 1000)}`;
-    case "settings_retry":
-      // One per project, try and minute: repos limited in one apply queue one retry.
-      return `settings-retry-${check.projectId}-${check.attempt}-${Math.floor(ms / 60_000)}`;
-  }
+  const key = CHECK_KEYS[check.kind] as (c: QueuedCheck, second: number, minute: number) => string;
+  return key(check, Math.ceil(ms / 1000), Math.floor(ms / 60_000));
 }
 
 // ── QuotaSource ──────────────────────────────────────────────────────────────

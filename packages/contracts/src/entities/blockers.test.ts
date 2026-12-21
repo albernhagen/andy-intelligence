@@ -8,7 +8,7 @@ import {
   deniedEditsOf,
   resultBlockers,
 } from "./blockers";
-import { RunReportRequest } from "./runner";
+import { RunReportRequest } from "./run-callbacks";
 import { BuildOutput, RefineOutput } from "./index";
 import { FixOutput } from "./ci-fix";
 import { SyncOutput } from "./sync";

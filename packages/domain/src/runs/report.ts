@@ -394,7 +394,7 @@ export abstract class RunReports extends RunWatchdog {
   }
 
   /**
-   * A run its executor stopped on its own (the local runner after a cancel): ended `cancelled`,
+   * A run its executor stopped on its own: ended `cancelled`,
    * never retried or flagged. Usually the cancel already ended it and the report is a duplicate.
    */
   protected async recordCancelled(run: Run): Promise<"recorded" | "duplicate"> {

@@ -48,6 +48,8 @@ export default [
     },
     // AI-822: complexity 15, 100 code lines, 5 parameters per non-test function.
     functionLimits: true,
+    // AI-824: every Firestore collection or query read is capped (ADR-0191).
+    boundedReads: { files: ["packages/store/src/**/*.ts"] },
   }),
   {
     // AI-693: web copy never cites a bare ADR or ticket number; link a ticket key instead.
@@ -115,6 +117,29 @@ export default [
           selector: "CallExpression[callee.property.name='animate'][arguments.length>=2]",
           message: "Use animateGently from @/lib/motion: it honours reduced motion (AI-598).",
         },
+      ],
+    },
+  },
+  {
+    // AI-1083 (ADR-0300): a user's request never waits on the build queue. Wire a service with
+    // dispatchSoon (packages/domain/src/dispatch-soon.ts), which queues the tick. The watchdog
+    // queue's own callbacks (watchdog.ts) are background work already and may run it.
+    files: ["apps/api/src/**/*.ts"],
+    ignores: ["apps/api/src/**/*.test.ts", "apps/api/src/watchdog.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...[
+          "AwaitExpression > CallExpression[callee.name='dispatchNext']",
+          "AwaitExpression > CallExpression[callee.property.name='dispatchNext']",
+          "AwaitExpression > CallExpression > MemberExpression.callee > CallExpression.object[callee.name='dispatchNext']",
+          "AwaitExpression > CallExpression > MemberExpression.callee > CallExpression.object[callee.property.name='dispatchNext']",
+          "NewExpression > Identifier.arguments[name='dispatchNext']",
+        ].map((selector) => ({
+          selector,
+          message:
+            "Don't make a request wait on the build queue: use dispatchSoon, which queues the tick (AI-1083, ADR-0300).",
+        })),
       ],
     },
   },

@@ -8,6 +8,7 @@ import {
   NOT_COMPARED,
   applyCommand,
   checkCommand,
+  cliFreshness,
   cliTag,
   configFor,
   configGuard,
@@ -962,13 +963,78 @@ describe("baseline config guard (AI-603)", () => {
   it("apply writes nothing to skipped sections and says so", async () => {
     const { calls, gh } = refused();
     const out = [];
-    expect(await applyCommand("a/managed", true, configured, gh, (l) => out.push(l))).toBe(0);
+    expect(
+      await applyCommand("a/managed", true, { guard: configured, gh, log: (l) => out.push(l) }),
+    ).toBe(0);
     expect(calls.some((c) => /rulesets|contents/.test(c))).toBe(false);
     expect(out.join("\n")).toContain("tag-create: skipped");
     expect(out.join("\n")).toContain("dry run: nothing changed");
     const wet = refused();
-    expect(await applyCommand("a/managed", false, configured, wet.gh, () => {})).toBe(1);
+    expect(
+      await applyCommand("a/managed", false, { guard: configured, gh: wet.gh, log: () => {} }),
+    ).toBe(1);
     expect(wet.calls.some((c) => /rulesets|contents/.test(c))).toBe(false);
     expect(wet.calls.every((c) => c.startsWith("GET "))).toBe(true);
+  });
+});
+
+describe("cliFreshness (AI-973)", () => {
+  const sha = "a".repeat(40);
+  const record = JSON.stringify({ version: sha, ref: "main" });
+  const base = { source: "o/src", repo: "o/app", tag: "v1.4.0", readRecord: () => record };
+  const compare = (status, httpStatus = 200) => {
+    const calls = [];
+    const api = (method, url) => {
+      calls.push(`${method} ${url}`);
+      return { status: httpStatus, data: { status } };
+    };
+    return { api, calls };
+  };
+
+  it.each(["ahead", "diverged"])(
+    "GivenARecordThatIs%sOfTheCliTag_WhenApplying_ThenItRefusesNamingBoth",
+    (status) => {
+      const { api, calls } = compare(status);
+      const out = cliFreshness({ ...base, api });
+      expect(calls).toEqual([`GET repos/o/src/compare/v1.4.0...${sha}`]);
+      expect(out.refuse).toContain("v1.4.0");
+      expect(out.refuse).toContain("aaaaaaa");
+    },
+  );
+
+  it.each(["behind", "identical"])("GivenARecord%sTheCliTag_WhenApplying_ThenItRuns", (status) => {
+    expect(cliFreshness({ ...base, ...compare(status) })).toEqual({});
+  });
+
+  it("GivenNoRecord_WhenApplying_ThenItRunsWithoutComparing", () => {
+    const { api, calls } = compare("ahead");
+    expect(cliFreshness({ ...base, api, readRecord: () => null })).toEqual({});
+    expect(calls).toEqual([]);
+  });
+
+  it("GivenTheSourceRepo_WhenApplying_ThenItRunsWithoutComparing", () => {
+    const { api, calls } = compare("ahead");
+    expect(cliFreshness({ ...base, api, repo: "O/Src" })).toEqual({});
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["the compare fails", { ...compare("ahead", 404) }],
+    ["the CLI pins no tag", { ...compare("ahead"), tag: null }],
+    ["the record isn't JSON", { ...compare("ahead"), readRecord: () => "{" }],
+    ["the record names no commit", { ...compare("ahead"), readRecord: () => "{}" }],
+    [
+      "reading the record fails",
+      {
+        ...compare("ahead"),
+        readRecord: () => {
+          throw new Error("HTTP 500");
+        },
+      },
+    ],
+  ])("GivenThat%s_WhenApplying_ThenItWarnsAndRuns", (_, over) => {
+    const out = cliFreshness({ ...base, ...over });
+    expect(out.refuse).toBeUndefined();
+    expect(out.warn).toBeTruthy();
   });
 });

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,8 @@ import {
   generationOf,
   prNumber,
   previewTags,
+  runSmoke,
+  smokePreview,
   taggedPreview,
   tagsToRemove,
   upsertComment,
@@ -31,7 +34,11 @@ const entry = (n, generation) => ({
 });
 /** A preview service with the placeholder revision serving and one tag per [pr, generation]. */
 const service = (tags) => ({
+  spec: {
+    template: { spec: { containers: [{ env: [{ name: "PUBLIC_URL", value: "https://p/" }] }] } },
+  },
   status: {
+    url: "https://app-preview-abc-uc.a.run.app",
     traffic: [
       { revisionName: "app-preview-00001-aaa", percent: 100, latestRevision: true },
       ...tags.map(([n, g]) => entry(n, g)),
@@ -118,6 +125,8 @@ describe("taggedPreview", () => {
     expect(taggedPreview(service([[7, 12]]), "pr-7")).toEqual({
       url: "https://pr-7---app-preview-abc-uc.a.run.app",
       revision: "app-preview-00012-x7",
+      run_url: "https://app-preview-abc-uc.a.run.app",
+      public_url: "https://p",
     });
   });
 
@@ -144,6 +153,35 @@ describe("the PR comment", () => {
     expect(body).toContain(
       "gcloud run services proxy app-preview --tag pr-7 --region us-central1 --project app-prod",
     );
+  });
+
+  it("GivenNoSmokeResult_WhenRendered_ThenNoSmokeLine", () => {
+    expect(commentBody(live)).not.toContain("Smoke");
+  });
+
+  it("GivenSmokePassed_WhenRendered_ThenSaysSo", () => {
+    expect(commentBody({ ...live, smoke: "passed", detail: "2 of 2 checks" })).toContain(
+      "Smoke checks passed (2 of 2 checks).",
+    );
+  });
+
+  it("GivenSmokeFailed_WhenRendered_ThenNamesThePathAndStatusOnOneLine", () => {
+    const body = commentBody({
+      ...live,
+      smoke: "failed",
+      detail: "/health: expected 200, got HTTP 500\n`x`",
+    });
+    expect(body).toContain("**Smoke checks failed:** `/health: expected 200, got HTTP 500 x`");
+  });
+
+  it("GivenNoSmokeList_WhenRendered_ThenSaysTheProjectSetsNone", () => {
+    expect(commentBody({ ...live, smoke: "skipped" })).toContain(
+      "No smoke checks: the project sets no `DEPLOY_SMOKE_CHECKS`.",
+    );
+  });
+
+  it("GivenAnUnknownSmokeResult_WhenRendered_ThenThrows", () => {
+    expect(() => commentBody({ ...live, smoke: "maybe" })).toThrow("passed, failed or skipped");
   });
 
   it("GivenARemovedPreview_WhenRendered_ThenSaysSoUnderTheMarker", () => {
@@ -200,6 +238,162 @@ describe("the PR comment", () => {
   });
 });
 
+describe("smokePreview: the deploy smoke checks against the pr-<n> URL (AI-889)", () => {
+  const url = "https://pr-7---app-preview-abc-uc.a.run.app";
+  const quiet = { delayMs: 0, log: () => {} };
+  const recording = (status) => {
+    const calls = [];
+    const fetchImpl = async (target, init) => {
+      calls.push({ target, init });
+      return { status: typeof status === "function" ? status(target) : status };
+    };
+    return { calls, fetchImpl };
+  };
+
+  it("GivenHealthyChecks_WhenRun_ThenPassesAgainstTheTaggedUrlWithTheToken", async () => {
+    const { calls, fetchImpl } = recording(200);
+    const smoke = await smokePreview(
+      { url: `${url}/`, publicHost: "/health 200\n/ 200", idToken: "tok" },
+      { ...quiet, fetchImpl },
+    );
+    expect(smoke).toEqual({ result: "passed", detail: "2 of 2 checks" });
+    expect(calls.map((c) => c.target)).toEqual([`${url}/health`, `${url}/`]);
+    expect(calls[0].init.headers).toEqual({ authorization: "Bearer tok" });
+  });
+
+  it("GivenATokenAndCloudRunIamRefusesIt_WhenTheListExpects401_ThenFailsNotPasses", async () => {
+    const fetchImpl = async () => ({
+      status: 401,
+      headers: new Map([["www-authenticate", 'Bearer error="invalid_token"']]),
+    });
+    const smoke = await smokePreview(
+      { url, publicHost: "/api 401", idToken: "tok" },
+      { ...quiet, fetchImpl, attempts: 1 },
+    );
+    expect(smoke).toEqual({
+      result: "failed",
+      detail:
+        "/api: expected 401, got HTTP 401 (Cloud Run IAM refused the identity token) (attempt 1/1)",
+    });
+  });
+
+  it("GivenOtherHostChecksAndAPublicUrl_WhenRun_ThenTheTaggedUrlUsesTheOtherHostOnes", async () => {
+    const { calls, fetchImpl } = recording(401);
+    const smoke = await smokePreview(
+      { url, publicUrl: "https://app.example.com", publicHost: "/ 200", otherHosts: "/ 401" },
+      { ...quiet, fetchImpl },
+    );
+    expect(smoke.result).toBe("passed");
+    expect(calls[0].init.headers).toEqual({});
+  });
+
+  it("GivenOtherHostChecksButNoPublicUrl_WhenRun_ThenUsesThePublicHostOnesLikeDeployYml", async () => {
+    const { fetchImpl } = recording(401);
+    const smoke = await smokePreview(
+      { url, publicHost: "/ 200", otherHosts: "/ 401" },
+      { ...quiet, fetchImpl, attempts: 1 },
+    );
+    expect(smoke).toEqual({
+      result: "failed",
+      detail: "/: expected 200, got HTTP 401 (attempt 1/1)",
+    });
+  });
+
+  it("GivenAFailingPath_WhenRetriedToTheCap_ThenFailsNamingThePathAndStatus", async () => {
+    const { calls, fetchImpl } = recording((target) => (target.endsWith("/health") ? 500 : 200));
+    const smoke = await smokePreview(
+      { url, publicHost: "/ 200\n/health 200" },
+      { ...quiet, fetchImpl, attempts: 3 },
+    );
+    expect(smoke).toEqual({
+      result: "failed",
+      detail: "/health: expected 200, got HTTP 500 (attempt 3/3)",
+    });
+    expect(calls).toHaveLength(4);
+  });
+
+  it.each([undefined, "", "# none yet\n"])(
+    "GivenNoSmokeList_%j_WhenRun_ThenSkipsWithoutAnyRequest",
+    async (publicHost) => {
+      const { calls, fetchImpl } = recording(200);
+      const smoke = await smokePreview({ url, publicHost }, { ...quiet, fetchImpl });
+      expect(smoke.result).toBe("skipped");
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("GivenChecksButNoUrl_WhenRun_ThenThrows", async () => {
+    await expect(smokePreview({ url: "", publicHost: "/ 200" }, quiet)).rejects.toThrow(
+      "no preview URL to smoke test",
+    );
+  });
+
+  it("GivenAMalformedSmokeList_WhenRun_ThenThrowsNamingIt", async () => {
+    await expect(smokePreview({ url, publicHost: "health" }, quiet)).rejects.toThrow(
+      'smoke-checks: expected "<path> <status>',
+    );
+  });
+});
+
+describe("runSmoke: the smoke command (AI-889)", () => {
+  const url = "https://pr-7---app-preview-abc-uc.a.run.app";
+  const options = (status) => ({
+    delayMs: 0,
+    attempts: 2,
+    log: () => {},
+    fetchImpl: async () => ({ status }),
+  });
+  const summaryFile = () => join(mkdtempSync(join(tmpdir(), "preview-smoke-")), "summary.md");
+
+  it("GivenHealthyChecks_WhenRun_ThenWritesOutputsAndTheStepSummary", async () => {
+    const summary = summaryFile();
+    const outputs = [];
+    const smoke = await runSmoke(
+      { URL: url, SMOKE_CHECKS: "/health 200", GITHUB_STEP_SUMMARY: summary },
+      options(200),
+      (o) => outputs.push(o),
+    );
+    expect(smoke).toEqual({ result: "passed", detail: "1 of 1 checks" });
+    expect(outputs).toEqual([smoke]);
+    expect(readFileSync(summary, "utf8")).toBe("Preview smoke: passed, 1 of 1 checks\n");
+  });
+
+  it("GivenAFailingPath_WhenRun_ThenThrowsNamingThePathAndStatus", async () => {
+    const outputs = [];
+    await expect(
+      runSmoke({ URL: url, SMOKE_CHECKS: "/health 200" }, options(503), (o) => outputs.push(o)),
+    ).rejects.toThrow("preview smoke check failed: /health: expected 200, got HTTP 503");
+    expect(outputs[0].result).toBe("failed");
+  });
+
+  it("GivenAMalformedSmokeList_WhenRun_ThenOutputsFailedNamingItAndThrows", async () => {
+    const outputs = [];
+    await expect(
+      runSmoke({ URL: url, SMOKE_CHECKS: "health" }, options(200), (o) => outputs.push(o)),
+    ).rejects.toThrow("smoke-checks:");
+    expect(outputs).toEqual([
+      {
+        result: "failed",
+        detail: 'smoke-checks: expected "<path> <status>[,<status>…]", got "health"',
+      },
+    ]);
+  });
+
+  it("GivenPublicUrlInEnv_WhenRun_ThenUsesTheOtherHostChecks", async () => {
+    const smoke = await runSmoke(
+      {
+        URL: url,
+        PUBLIC_URL: "https://app.example.com",
+        SMOKE_CHECKS: "/ 200",
+        SMOKE_CHECKS_OTHER_HOSTS: "/ 401",
+      },
+      options(401),
+      () => {},
+    );
+    expect(smoke.result).toBe("passed");
+  });
+});
+
 describe("the script", () => {
   const run = (command, input, extra) =>
     spawnSync(process.execPath, [SCRIPT, command], {
@@ -218,6 +412,18 @@ describe("the script", () => {
     const r = run("trim", service([]), { PR: "7 --all", MAX_PREVIEWS: "10" });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("::error::PR number must be a positive integer");
+  });
+
+  it("GivenNoSmokeList_WhenSmokeRuns_ThenOutputsSkippedAndExitsZero", () => {
+    const r = run("smoke", {}, { PR: "7", URL: "https://pr-7---x.a.run.app", SMOKE_CHECKS: "" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("result=skipped\ndetail=the project declares no smoke checks\n");
+  });
+
+  it("GivenAMalformedSmokeList_WhenSmokeRuns_ThenFailsNamingIt", () => {
+    const r = run("smoke", {}, { PR: "7", URL: "https://pr-7---x.a.run.app", SMOKE_CHECKS: "x" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('::error::smoke-checks: expected "<path> <status>');
   });
 
   it("GivenTheTag_WhenHasTagRuns_ThenPresentTrue", () => {
@@ -241,7 +447,7 @@ describe("template preview.yml", () => {
     expect(PREVIEW).toMatch(/^permissions: \{\}$/m);
   });
 
-  it.each(["deploy", "remove"])(
+  it.each(["preview", "remove"])(
     "GivenThe%sJob_WhenRead_ThenForksAndDependabotGetNoJobAndSoNoCredential",
     (name) => {
       const text = job(name);
@@ -253,8 +459,8 @@ describe("template preview.yml", () => {
     },
   );
 
-  it("GivenTheDeployJob_WhenRead_ThenConfigFirstThenBuildToThePreviewRegistryThenDeploy", () => {
-    const steps = job("deploy");
+  it("GivenThePreviewJob_WhenRead_ThenConfigFirstThenBuildToThePreviewRegistryThenDeploy", () => {
+    const steps = job("preview");
     const at = (s) => steps.indexOf(s);
     expect(at("cloud-run-caller-config")).toBeGreaterThan(0);
     expect(at("cloud-run-caller-config")).toBeLessThan(at("actions/checkout@"));
@@ -266,7 +472,7 @@ describe("template preview.yml", () => {
     expect(steps).not.toContain("outputs.deployer-sa }}");
   });
 
-  it.each(["deploy", "remove"])(
+  it.each(["preview", "remove"])(
     "GivenNoPreviewServiceVariable_WhenThe%sJobIsEvaluated_ThenItSkipsRatherThanFails",
     (name) => {
       expect(job(name)).toContain(
@@ -280,7 +486,19 @@ describe("template preview.yml", () => {
     expect(text).toContain("github.event.action == 'closed'");
     expect(text).toContain("mode: remove");
     expect(text).not.toContain("actions/checkout@");
-    expect(job("deploy")).toContain("github.event.action != 'closed'");
+    expect(job("preview")).toContain("github.event.action != 'closed'");
+  });
+
+  it("GivenThePreviewJob_WhenRead_ThenItIsThePreviewCheckAndPassesDeployYmlsSmokeLists", () => {
+    // AI-889: the job id is the PR's check name; the smoke lists are deploy.yml's own variables.
+    expect(PREVIEW).not.toMatch(/^ {2}deploy:$/m);
+    const steps = job("preview");
+    expect(steps).toContain("wif-provider: ${{ steps.config.outputs.wif-provider }}");
+    expect(steps).toContain("service-account: ${{ steps.config.outputs.preview-deployer-sa }}");
+    expect(steps).toContain("smoke-checks: ${{ vars.DEPLOY_SMOKE_CHECKS }}");
+    expect(steps).toContain(
+      "smoke-checks-other-hosts: ${{ vars.DEPLOY_SMOKE_CHECKS_OTHER_HOSTS }}",
+    );
   });
 
   it("GivenTheWorkflow_WhenRead_ThenEveryThirdPartyActionIsPinnedToASha", () => {
@@ -291,10 +509,31 @@ describe("template preview.yml", () => {
 
 describe("cloud-run-preview action", () => {
   it("GivenTheAction_WhenRead_ThenInputsReachShellOnlyThroughEnv", () => {
-    // An expression may sit only in an env value, an `if:` or an output's `value:`, never in `run:`.
-    const lines = ACTION.split("\n").filter((l) => l.includes("${{"));
+    // An expression may sit only in an env value, an `if:`, an output's `value:` or the `with:` of
+    // the one pinned auth step, never in `run:`.
+    const auth = ACTION.slice(ACTION.indexOf("uses: google-github-actions/auth@"));
+    const withBlock = auth.slice(0, auth.indexOf("\n\n"));
+    const lines = ACTION.split("\n").filter((l) => l.includes("${{") && !withBlock.includes(l));
     expect(lines.length).toBeGreaterThan(0);
     for (const l of lines) expect(l).toMatch(/^\s+(if|value|[A-Z_]+): /);
+    expect(withBlock).not.toMatch(/^\s+run:/m);
+  });
+
+  it("GivenTheAction_WhenRead_ThenTheSmokeTestFollowsTheTaggedUrlAndTheCommentAlwaysSaysTheResult", () => {
+    const at = (s) => ACTION.indexOf(s);
+    expect(at("id: tagged")).toBeLessThan(at("id: id-token"));
+    expect(at("id: id-token")).toBeLessThan(at("id: smoke"));
+    expect(at("id: smoke")).toBeLessThan(at("Comment the preview URL"));
+    expect(ACTION).toContain(
+      "if: always() && inputs.mode == 'deploy' && steps.tagged.outcome == 'success'",
+    );
+    expect(ACTION).toContain("SMOKE: ${{ steps.smoke.outputs.result");
+    // The token: preview deployer, run.app audience, no credentials file or env for later steps.
+    expect(ACTION).toContain("token_format: id_token");
+    expect(ACTION).toContain("id_token_audience: ${{ steps.tagged.outputs.run_url }}");
+    expect(ACTION).toContain("create_credentials_file: false");
+    expect(ACTION).toContain("export_environment_variables: false");
+    expect(ACTION).toMatch(/uses: google-github-actions\/auth@[0-9a-f]{40} /);
   });
 
   it("GivenARedeployOfTheSameImage_WhenDeployed_ThenTheLabelForcesANewRevisionForTheCapOrder", () => {

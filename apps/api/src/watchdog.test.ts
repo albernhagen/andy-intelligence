@@ -189,7 +189,10 @@ describe("Verifying check endpoint (AI-181)", () => {
     const { queue, project, ticket } = await setup();
     // AI-981: the boot also queues the hourly open PR pass. AI-1012: the hand move into Ready
     // for review queued its one-hour no-PR check on the same kind and route.
-    expect([...queue.queued.values()].filter((c) => c.kind !== "open_pr_pass")).toEqual([
+    // AI-1082: each move also queued its project's dispatch tick.
+    expect(
+      [...queue.queued.values()].filter((c) => c.kind !== "open_pr_pass" && c.kind !== "dispatch"),
+    ).toEqual([
       {
         kind: "verifying",
         projectId: project.id,
@@ -333,6 +336,44 @@ describe("Autopilot retry check route (AI-924)", () => {
     expect((await call("andy")).status).toBe(401);
     expect((await call("invoker", "a.b")).status).toBe(404);
     expect(pass).not.toHaveBeenCalled();
+  });
+});
+
+describe("dispatch check route (AI-1082)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  function setup() {
+    const app = new Hono<AuthEnv>();
+    const dispatch = vi.fn(async () => null);
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      dispatch,
+    });
+    const call = (token: string | null = "invoker", project = "ai") =>
+      app.request(`/projects/${project}/dispatch`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+    return { call, dispatch };
+  }
+
+  it("GivenTheInvokersToken_WhenTheCheckArrives_ThenTheProjectsTickRuns", async () => {
+    const { call, dispatch } = setup();
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ dispatched: true });
+    expect(dispatch).toHaveBeenCalledWith("ai");
+  });
+
+  it("GivenNoOrAWrongTokenOrABadProject_WhenCalled_ThenNothingRuns", async () => {
+    const { call, dispatch } = setup();
+    expect((await call(null)).status).toBe(401);
+    expect((await call("andy")).status).toBe(401);
+    expect((await call("invoker", "a.b")).status).toBe(404);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });
 

@@ -17,6 +17,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import { harnessOf } from "./task-eval-harness";
 import { requireCan } from "./permissions";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
@@ -185,7 +186,7 @@ export class TaskEvalService {
         `no usable eval case in ${TASK_EVAL_CASES_DIR}${why ? ` (${why})` : ""}`,
       );
     }
-    const harnessSha = await this.harnessCommit(this.codeHost);
+    const harness = await harnessOf(this.codeHost, this.casesRepo, request.branch ?? null);
     const at = this.now().toISOString();
     const run = await this.store.put(
       {
@@ -216,7 +217,7 @@ export class TaskEvalService {
         stopReason: null,
         routeKey: null,
         verdict: null,
-        harnessSha,
+        ...harness, // harnessSha, and branch (AI-883)
         pullRequest: null,
         mergedAt: null,
         createdAt: at,
@@ -363,7 +364,9 @@ export class TaskEvalService {
       let patch: Partial<TaskEvalCaseResult>;
       try {
         const { evalCase, project } = await this.caseToStart(next.caseId, next.project);
-        const task = await this.runs.startEvalCase(current.id, evalCase, project);
+        // AI-883: a branch run's cases read their procedure at the branch tip it started with.
+        const procedureSha = current.branch ? current.harnessSha : null;
+        const task = await this.runs.startEvalCase(current.id, evalCase, project, procedureSha);
         patch = {
           state: "running",
           runId: task.id,
@@ -405,20 +408,6 @@ export class TaskEvalService {
     const project = listed ? await this.tracker.getProject(listed.id) : null;
     if (!project) throw new DomainError("invalid_reference", `there is no project ${projectKey}`);
     return { evalCase: loaded.case, project };
-  }
-
-  /**
-   * AI-882: the harness commit a run starts with: the platform repo's default-branch tip, the ref
-   * the executor workflow runs from. Null when the code host can't say; the run still starts.
-   */
-  private async harnessCommit(codeHost: CaseReader): Promise<string | null> {
-    try {
-      const info = await codeHost.getRepo(this.casesRepo);
-      const tip = info ? await codeHost.branchSha(this.casesRepo, info.defaultBranch) : null;
-      return tip && SHA.test(tip) ? tip : null;
-    } catch {
-      return null;
-    }
   }
 
   /**
@@ -555,14 +544,15 @@ export function routeKeyOf(cases: readonly TaskEvalCaseResult[]): string {
     .slice(0, 2000);
 }
 
-const SHA = /^[0-9a-f]{40}$/;
-
 /**
- * AI-882: when a run counts as main's: a main run (no PR) from when it ended, or a PR run from
- * when its PR merged at the run's commit and its run passed. Null: not a main run. Runs from
+ * AI-882: when a run counts as main's: a main run (no PR, no branch) from when it ended, or a PR
+ * run from when its PR merged at the run's commit and its run passed. Null: not a main run (a
+ * branch run, AI-883, never is). Runs from
  * before AI-882 have no PR, so they count: the executor only ever ran main's harness.
  */
 function onMainSince(r: TaskEvalRun): string | null {
+  // AI-883: a branch run ran a branch's procedures, never main's.
+  if (r.branch && r.pullRequest === null) return null;
   if (r.pullRequest === null) return r.endedAt ?? r.createdAt;
   return r.verdict?.state === "passed" ? r.mergedAt : null;
 }

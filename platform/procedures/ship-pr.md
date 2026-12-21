@@ -26,7 +26,7 @@ Procedure for any session with a change ready in this repo (ADR-0032, AI-440). A
 
 ## Screenshots
 
-Nothing to run. `ui-screenshots` fails only on what a spec asserts about behaviour; how a screen looks never fails it. CI shows each screen your PR changes, before and after, in the PR description, between the `before-after` markers: leave that section in place when you edit the description. Read it: a row you did not intend is a visual change to fix. Commit no PNGs. Detail: [`screenshot-report.md`](../../docs/features/screenshot-report.md).
+Nothing to run. `ui-screenshots` fails only on what a spec asserts about behaviour; how a screen looks never fails it. CI shows each screen your PR changes, before and after, on the PR's Artifacts tab, linked by one line between the `before-after` markers: keep it when editing. Read it: a row you did not intend is a visual change to fix. Commit no PNGs. Detail: [`screenshot-report.md`](../../docs/features/screenshot-report.md).
 
 Andy's Mac is only for `actionlint` when a workflow changed and it isn't installed where you work: in the approved `andy-intelligence` folder, in a fresh `git worktree`, never Andy's own checkout. Never use Andy's login there to label, merge, approve, or touch secrets or settings.
 

@@ -1,4 +1,4 @@
-import { TASK_EVAL_LIMITS, TaskEvalCaseId } from "@andy/contracts";
+import { TASK_EVAL_LIMITS, TaskEvalBranch, TaskEvalCaseId } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Run, ToolDeps } from "./tools";
@@ -30,16 +30,20 @@ export function registerTaskEvalTools(
     "start_task_evals",
     {
       description:
-        "Owner only, and only when Andy asks. Starts a task eval run (AI-700), as the web's Start button: the named cases (ids from `platform/evals/tasks/`), or all of them up to 5. Each case runs as an agent task on its project's subscription route, one at a time; at the 80% quota reserve the rest are skipped. Spends subscription quota, never money. Refused while a run is in flight, for an unknown case id, or when no case file is usable. Returns the run with its first case running.",
+        "Owner only, and only when Andy asks. Starts a task eval run (AI-700), as the web's Start button: the named cases (ids from `platform/evals/tasks/`), or all of them up to 5. Each case runs as an agent task on its project's subscription route, one at a time; at the 80% quota reserve the rest are skipped. Spends subscription quota, never money. With `branch` (AI-883), each case runs with that platform-repo branch's procedure and result schema, read at its tip when the run starts; the cases still come from main, and the agent tool's workflow, profile and callback checks stay main's. Refused while a run is in flight, for an unknown case id, for a branch the platform repo doesn't have (a fork's included), or when no case file is usable. Returns the run with its first case running.",
       inputSchema: {
         cases: z
           .array(TaskEvalCaseId)
           .max(TASK_EVAL_LIMITS.casesPerRun)
           .optional()
           .describe('Case ids, e.g. ["build-ai-cost"]. Omit for every case, up to 5.'),
+        branch: TaskEvalBranch.optional().describe(
+          "A branch of the platform repo whose procedures to run, e.g. AI-883/procedures. Omit for main's.",
+        ),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    ({ cases }) => run(() => evals.start(deps.actor, { cases: cases ?? [] })),
+    ({ cases, branch }) =>
+      run(() => evals.start(deps.actor, { cases: cases ?? [], ...(branch ? { branch } : {}) })),
   );
 }

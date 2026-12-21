@@ -16,6 +16,8 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isEars } from "./dor";
+import { sessionRoute } from "./protected-route";
+import { closeSplitParent } from "./split-parent";
 import { splitToUpNext, takeParentsPlace } from "./split-up-next";
 import { linkSiblingBlockers } from "./sibling-links";
 import { questionsReason, questionsFlag, systemReasonOf } from "./needs-you-reason";
@@ -389,9 +391,10 @@ export class RefineGate {
 
   /**
    * Too big: children land under the same epic, in Up next in the parent's place (AI-1080) or in
-   * Ideas when an agent made the parent; the parent goes back to Ideas with the links.
+   * Ideas when an agent made the parent. A split epic goes back to Ideas with the links; any other
+   * parent closes as Cancelled with them (AI-1085).
    * An epic's children land under the epic itself, with `touches` and with `blockedBy` naming
-   * the sibling keys its indexes point at (AI-115); a non-epic's ignore both fields.
+   * the sibling keys its indexes point at (AI-115); a non-epic's ignore both and take the parent's `blockedBy`.
    */
   private async split(run: Run, ticket: Ticket, output: RefineOutput): Promise<RefineApplied> {
     const epic = ticket.type === "epic";
@@ -431,7 +434,8 @@ export class RefineGate {
               title: child.title,
               body: child.body,
               parentId,
-              ...(epic ? { touches: child.touches } : {}),
+              // A split non-epic's pieces wait on what it waited on (AI-1085).
+              ...(epic ? { touches: child.touches } : { blockedBy: ticket.blockedBy }),
             },
             actor,
           )),
@@ -444,7 +448,8 @@ export class RefineGate {
       const fresh = made.filter((t) => !kept.has(t.id));
       await takeParentsPlace(this.tracker, ticket, all, fresh, this.now());
     }
-    await this.toIdeas(ticket, epic ? null : output.reason);
+    if (epic) await this.toIdeas(ticket, null);
+    else await closeSplitParent(this.tracker, ticket, all, keys, output.reason);
     log("INFO", "refine split a ticket", {
       ticket: ticket.key,
       children: keys,
@@ -457,11 +462,28 @@ export class RefineGate {
     return {
       summary: output.summary,
       asked: 0,
-      notice: `Split into ${keys.join(", ")} (${where}); ${ticket.key} back to Ideas: ${output.reason}${
+      notice: `Split into ${keys.join(", ")} (${where}); ${ticket.key} ${epic ? "back to Ideas" : "cancelled"}: ${output.reason}${
         already.length > 0
           ? ` (${already.join(", ")} already existed and were kept as they are)`
           : ""
       }`,
+    };
+  }
+
+  /**
+   * Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
+   * ADR-0189: open questions are the ask; with none, the missing fields are.
+   */
+  private readinessFlag(readyNow: boolean, open: number, missing: readonly string[]) {
+    if (readyNow) return { needsAttention: false as const };
+    if (open > 0) return questionsFlag(true, this.now());
+    return {
+      needsAttention: true as const,
+      needsYouReason: systemReasonOf(
+        "not_ready",
+        `Refine has nothing more to ask, but the Ready checklist still misses: ${missing.join(", ")}.`,
+        this.now(),
+      ),
     };
   }
 
@@ -535,28 +557,20 @@ export class RefineGate {
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
     const dor = checkDor({ ...ticket, ...fills, refineAssumptions }, open);
     const readyNow = open === 0 && dor.met;
+    const epic = ticket.parentId
+      ? await this.tracker.getTicket(ticket.projectId, ticket.parentId)
+      : null;
+    const session = refocus ? null : sessionRoute(ticket, fills, epic, readyNow, this.now());
     // ADR-0164: an epic's stage follows its tickets, so refine never moves it.
     const toReady = readyNow && ticket.type !== "epic";
-    // Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
-    // ADR-0189: open questions are the ask; with none, the missing fields are.
-    const flag = readyNow
-      ? { needsAttention: false as const }
-      : open > 0
-        ? questionsFlag(true, this.now())
-        : {
-            needsAttention: true as const,
-            needsYouReason: systemReasonOf(
-              "not_ready",
-              `Refine has nothing more to ask, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
-              this.now(),
-            ),
-          };
+    const flag = session?.flag ?? this.readinessFlag(readyNow, open, dor.missing);
     await this.tracker.updateTicket(
       ticket.projectId,
       ticket.id,
       {
         fields: {
           ...fills,
+          ...session?.fields,
           refineAssumptions,
           ...flag,
           dorStatus: dor.met ? "met" : "not_met",

@@ -34,6 +34,7 @@ import {
   SANDBOX_PLACEHOLDERS,
   globToRegExp,
   neutralize,
+  demoteHeadings,
   parseRaw,
   protectedGlobs,
   pullRequest,
@@ -289,6 +290,21 @@ describe("build PR release note (AI-663)", () => {
     expect(parsed.note?.whatChanged.endsWith("w24…")).toBe(true);
     expect(parsed.note?.needsYou).toBe("Run terraform apply in infra.");
     expect(block.join("\n")).not.toMatch(/@someone/);
+  });
+
+  it("GivenASummaryOpeningWithAHeading_WhenThePrIsWritten_ThenSummaryHasText", () => {
+    for (const summary of ["## What changed\n\nFixed it.", "# AI-3: Build run\n## Risks\nNone"]) {
+      const { body } = pr({ status: "succeeded", output: { ...output, summary } });
+      expect(body).not.toMatch(/^#+ (What changed|AI-3)/m);
+      expect(body.match(/^## Risks$/gm)).toHaveLength(1);
+      const text = body.slice(body.indexOf("## Summary"), body.indexOf("## Risks"));
+      expect(text.replace("## Summary", "").trim()).not.toBe("");
+    }
+    expect(demoteHeadings("## A ##\ntext\n###")).toBe("**A**\ntext\n");
+    const fenced = "Done.\n```bash\n# install deps\n## Risks\n```\n# After";
+    const { body } = pr({ status: "succeeded", output: { ...output, summary: fenced } });
+    expect(body).not.toMatch(/^#+ (install deps|After)/m);
+    expect(body.match(/^## Risks$/gm)).toHaveLength(1);
   });
 
   it("GivenLabelLinesInTheAgentsSummary_WhenThePrIsWritten_ThenOnlyTheBlockIsRead", () => {

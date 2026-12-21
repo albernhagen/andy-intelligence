@@ -6,7 +6,7 @@ name: UI screenshots
 # Playwright workers sharing the runner's cores, against a prebuilt copy of the app.
 # - a push to main renders every screen and caches the renders by commit;
 # - a PR runs once, against main's cached renders, and uploads the screens that differ;
-#   screenshot-report.yml shows them, before and after, in the PR description. A PR never
+#   screenshot-report.yml shows them, before and after, as a PR artifact. A PR never
 #   checks out or builds its base, and no images are read from the repo.
 # It passes without running the suite when the PR is docs-only (AI-358) or can't affect the web
 # app (AI-406). Steps: platform/actions/ui-screenshots.

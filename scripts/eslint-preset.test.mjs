@@ -1,7 +1,8 @@
 // The shared preset's own rules: layers/boundaries (AI-497): a file gets every layer it matches;
 // glossary/terms (AI-635): user-facing strings use the glossary's term, not a synonym;
-// functionLimits (AI-822): complexity, code lines and parameters per non-test function.
-import { mkdtempSync, writeFileSync } from "node:fs";
+// functionLimits (AI-822): complexity, code lines and parameters per non-test function;
+// reads/bounded (AI-824): a Firestore collection or query read needs a limit or a bounded-by reason.
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ESLint, RuleTester } from "eslint";
@@ -10,6 +11,7 @@ import {
   functionLimitRules,
   glossaryTerms,
   layerBoundaries,
+  readsBounded,
   strictPreset,
 } from "../eslint.preset.js";
 
@@ -189,5 +191,136 @@ describe("functionLimits", () => {
     expect(await lint(old, "src/old.js", undefined, suppressed)).toEqual([]);
     const added = old + fn("added", 7, []);
     expect(await lint(added, "src/old.js", undefined, suppressed)).toHaveLength(2);
+  });
+});
+
+describe("reads/bounded", () => {
+  // Without type information (plain JS): any `.get()` not on `.doc()`, `.count()` or
+  // `.aggregate()` reads a query.
+  tester.run("bounded", readsBounded, {
+    valid: [
+      "await db.collection('t').doc(id).get();",
+      "await db.collection('t').where('a', '==', 1).count().get();",
+      "await q.aggregate({ n: count() }).get();",
+      "await db.collection('t').where('a', '==', 1).limit(10).get();",
+      "await db.collection('t').orderBy('at').limitToLast(5).get();",
+      "await db.collection('t').limit(n).where('a', '==', 1).get();",
+      // A get with arguments is a field or a transaction read, not a query.
+      "snap.get('version'); map.get(key); await tx.get(ref);",
+      // A bounded-by reason on the line above the statement, or inside a multi-line one.
+      "// bounded-by: one document per member, at most 20 (MEMBERS_MAX)\nconst s = await q.get();",
+      "const s = await db\n  .collection('t')\n  // bounded-by: one per day\n  .get();",
+    ],
+    invalid: [
+      {
+        code: "const s = await db.collection('t').where('a', '==', 1).get();",
+        errors: [{ messageId: "unbounded" }],
+      },
+      {
+        // A limit on an earlier statement is not in the chain: say why it is bounded instead.
+        code: "let q = db.collection('t').limit(5);\nq = q.where('a', '==', 1);\nawait q.get();",
+        errors: [{ messageId: "unbounded" }],
+      },
+      {
+        // A comment must give a reason, and sit right above or inside the read's statement.
+        code: "// bounded-by:\nawait q.get();\n// bounded-by: one per day\n\nawait r.get();",
+        errors: [{ messageId: "unbounded" }, { messageId: "unbounded" }],
+      },
+      {
+        // A trailing comment covers its own line's read, not the next statement's.
+        code: "const a = await q1.get(); // bounded-by: one per day\nconst b = await q2.get();",
+        errors: [{ messageId: "unbounded", line: 2 }],
+      },
+      {
+        code: "await Promise.all(ids.map((id) => db.collection(id).get()));",
+        errors: [
+          {
+            message:
+              "Unbounded read: add .limit(n) to this query, or a `// bounded-by: <why>` comment saying why it can't grow (ADR-0191).",
+          },
+        ],
+      },
+    ],
+  });
+
+  // With type information (typed TS files): the receiver's type decides.
+  const root = mkdtempSync(join(tmpdir(), "preset-reads-"));
+  mkdirSync(join(root, "src/store"), { recursive: true });
+  writeFileSync(
+    join(root, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: { strict: true, target: "ES2022", module: "ESNext", noEmit: true },
+      include: ["src/**/*.ts"],
+    }),
+  );
+  writeFileSync(
+    join(root, "src/store/firestore.d.ts"),
+    [
+      "export declare class Query<T> {",
+      "  where(f: string, op: string, v: unknown): Query<T>;",
+      "  limit(n: number): Query<T>;",
+      "  count(): AggregateQuery;",
+      "  get(): Promise<T[]>;",
+      "}",
+      "export declare class CollectionReference<T> extends Query<T> {",
+      "  doc(id?: string): DocumentReference<T>;",
+      "}",
+      "export declare class DocumentReference<T> { get(): Promise<T>; }",
+      "export declare class AggregateQuery { get(): Promise<number>; }",
+    ].join("\n"),
+  );
+  const store = [
+    'import type { CollectionReference, DocumentReference, Query } from "./firestore";',
+    "export class Store {",
+    "  constructor(private readonly coll: CollectionReference<string>) {}",
+    "  private settings(): DocumentReference<string> { return this.coll.doc(); }",
+    "  private mine(): Query<string> { return this.coll.where('a', '==', 1); }",
+    "  async reads(): Promise<unknown[]> {",
+    "    return [",
+    "      await this.settings().get(),",
+    "      await this.coll.count().get(),",
+    "      await this.mine().limit(5).get(),",
+    "      await this.mine().get(),",
+    "      await this.coll.get(),",
+    "      new Map<string, string>().size,",
+    "    ];",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+  const lint = async (file, options, eslintOptions = {}) => {
+    writeFileSync(join(root, file), store);
+    const eslint = new ESLint({
+      cwd: root,
+      overrideConfigFile: true,
+      overrideConfig: strictPreset({ rootDir: root, ...options }),
+      ...eslintOptions,
+    });
+    const [result] = await eslint.lintFiles([join(root, file)]);
+    return result.messages.filter((m) => m.ruleId === "reads/bounded").map((m) => m.line);
+  };
+  const on = { boundedReads: { files: ["src/store/**/*.ts"] } };
+
+  it("fails only the unlimited query reads: a document read by its type passes", async () => {
+    expect(await lint("src/store/a.ts", on)).toEqual([11, 12]);
+  });
+
+  it("is off without files, and in tests and ignored files", async () => {
+    expect(await lint("src/store/b.ts", {})).toEqual([]);
+    expect(await lint("src/store/c.ts", { boundedReads: { files: [] } })).toEqual([]);
+    expect(await lint("src/store/d.test.ts", on)).toEqual([]);
+    const ignored = { boundedReads: { files: ["src/**/*.ts"], ignores: ["src/store/**"] } };
+    expect(await lint("src/store/e.ts", ignored)).toEqual([]);
+  });
+
+  it("passes a suppressed old read and fails a new one in the same file", async () => {
+    const location = join(root, "eslint-suppressions.json");
+    const suppress = (count) =>
+      writeFileSync(location, JSON.stringify({ "src/store/f.ts": { "reads/bounded": { count } } }));
+    const suppressed = { applySuppressions: true, suppressionsLocation: location };
+    suppress(2);
+    expect(await lint("src/store/f.ts", on, suppressed)).toEqual([]);
+    suppress(1);
+    expect(await lint("src/store/f.ts", on, suppressed)).toHaveLength(2);
   });
 });

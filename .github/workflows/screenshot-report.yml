@@ -1,19 +1,19 @@
 name: Screenshot report
 run-name: "Screenshot report for ${{ github.event.workflow_run.head_branch || format('PR #{0}', inputs.pr) }}"
 
-# Shows a PR's changed screens, before and after, in its description (AI-464, ADR-0176).
-# Screenshots inform; they never fail a check. When a PR's UI screenshots check finishes, this
-# takes the screens that check rendered differently from the base (its `screenshot-changes`
-# artifact), stores them on the `screenshots` branch and writes the table. No changed screen: a
-# table left by an earlier push is removed. To write a PR's table again by hand:
+# Shows a PR's changed screens, before and after, as its `before-and-after` pull request artifact
+# (AI-464, ADR-0176; AI-970, ADR-0398). Screenshots inform; they never fail a check. When a PR's
+# UI screenshots check finishes, this takes the screens that check rendered differently from the
+# base (its `screenshot-changes` Actions artifact), publishes them on the PR's Artifacts tab and
+# writes one line pointing there in the description. No changed screen: the artifact and line
+# left by an earlier push are removed. To publish a PR's report again by hand:
 # Actions → Screenshot report → Run workflow on the default branch, with the PR's number.
 #
 # This workflow holds a write token, so it runs none of the PR's code (.github/AGENTS.md):
 # `workflow_run` and `workflow_dispatch` run the default branch's copy of this file, the job checks
 # out the default branch, and only that branch's script reads the images the PR's own run
 # uploaded, as data. The PR's code ran in its `pull_request` run, with that run's read-only token
-# and cache scope. A fork's run gets no job. The token is the job's own: a push made with it
-# starts no workflow, and it goes only to the unprotected `screenshots` branch.
+# and cache scope. A fork's run gets no job. The token is the job's own; nothing is pushed.
 
 on:
   workflow_run:
@@ -47,8 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10 # cap (ADR-0028)
     permissions:
-      contents: write # pushes images to the `screenshots` branch only
-      pull-requests: write # the table in the PR description
+      contents: write # image uploads to GitHub's attachment storage need it (AI-970 probe); no push
+      pull-requests: write # the pull request artifact and the line in the PR description
       actions: read # the PR's UI screenshots run and its artifact
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

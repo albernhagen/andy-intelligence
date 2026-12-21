@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TaskEvalCaseResult, TaskEvalRun, TaskEvalVerdict } from "@andy/contracts";
@@ -12,6 +13,7 @@ import { useLivePoll } from "@/lib/live";
  * run stops at the 80% quota reserve. MCP: `task_evals`, `start_task_evals`. AI-701: each case
  * shows its grades (the check that failed, criteria met), and a finished run its verdict against
  * main's last run on the same models and effort levels (AI-882), and the platform commit it ran.
+ * AI-883: an optional branch of the platform repo runs the cases with that branch's procedures.
  */
 
 export function useTaskEvals() {
@@ -44,6 +46,9 @@ const RUN_LABEL: Record<TaskEvalRun["status"], string> = {
   finished: "Finished",
   stopped: "Stopped",
 };
+
+const input =
+  "h-7 w-56 rounded-md border border-border bg-background px-2 text-sm disabled:opacity-50 max-sm:h-11 max-sm:text-base";
 
 const button =
   "rounded-md border border-border bg-background px-3 py-1 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11";
@@ -87,13 +92,16 @@ export function verdictLine(v: TaskEvalVerdict): string {
 
 /**
  * AI-882: the platform commit the run's agent tool and procedures ran with, and whether it ran on
- * main or on a pull request (merged or not). Null on runs from before AI-882.
+ * main, on a pull request (merged or not), or with a branch's procedures (AI-883). Null on runs
+ * from before AI-882.
  */
 export function commitLine(
-  run: Pick<TaskEvalRun, "harnessSha" | "pullRequest" | "mergedAt">,
+  run: Pick<TaskEvalRun, "harnessSha" | "pullRequest" | "mergedAt" | "branch">,
 ): string | null {
   if (!run.harnessSha) return null;
   const at = `Platform commit ${run.harnessSha.slice(0, 7)}`;
+  if (run.pullRequest === null && run.branch)
+    return `${at} on branch ${run.branch} (procedures only)`;
   if (run.pullRequest === null) return `${at} on main`;
   return `${at} on PR #${run.pullRequest}${run.mergedAt ? ", merged" : ""}`;
 }
@@ -145,8 +153,13 @@ export function TaskEvalsSection() {
   const api = useApi();
   const queryClient = useQueryClient();
   const evals = useTaskEvals();
+  const [branch, setBranch] = useState("");
   const start = useMutation({
-    mutationFn: async () => unwrap(await api.POST("/api/task-evals", { body: { cases: [] } })),
+    mutationFn: async () => {
+      const name = branch.trim();
+      const body = name ? { cases: [], branch: name } : { cases: [] };
+      return unwrap(await api.POST("/api/task-evals", { body }));
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["task-evals"] }),
   });
   if (evals.error)
@@ -163,9 +176,18 @@ export function TaskEvalsSection() {
         Replays up to 5 past tickets as real build, refine and fix tasks at the commit each started
         from, one at a time, to compare models, effort and procedures. Subscription only: no money,
         and it stops at the 80% quota reserve. No pull request is opened. Cases live in{" "}
-        <code>platform/evals/tasks/</code>.
+        <code>platform/evals/tasks/</code>. Name a branch of this repo to run the cases with that
+        branch&apos;s procedures; the cases themselves still come from main.
       </p>
       <div className="flex flex-wrap items-center gap-2">
+        <input
+          aria-label="Branch whose procedures to run (empty: main)"
+          placeholder="Branch (optional)"
+          className={input}
+          value={branch}
+          disabled={inFlight || start.isPending}
+          onChange={(e) => setBranch(e.target.value)}
+        />
         <button
           type="button"
           className={button}
