@@ -719,7 +719,48 @@ describe("RefineGate split of an epic (AI-115)", () => {
     for (const kid of kids) {
       expect(kid).toMatchObject({ parentId: t.grand.id, blockedBy: [], touches: [] });
     }
-    expect((await t.ticket()).sentBackReason).toBe("Three slices");
+  });
+
+  it("GivenANonEpicSplit_WhenApplied_ThenTheParentIsCancelledWithTheLinksAndNoSentBackLabel", async () => {
+    const t = await setup("feature");
+    const applied = await t.gate.apply(t.run, result(slices));
+    const parent = await t.ticket();
+    expect(parent).toMatchObject({ stage: "cancelled", sentBackReason: null, upNextRank: null });
+    const keys = (await t.children()).map((k) => k.key).join(", ");
+    const events = await t.tracker.listEvents(parent.projectId, parent.id);
+    const stage = events.find((e) => e.kind === "stage_changed");
+    expect(stage?.body).toBe(`Split into ${keys}: Three slices`);
+    expect("notice" in applied && applied.notice).toContain(`${parent.key} cancelled`);
+  });
+
+  it("GivenASplitTicketInAChainOfBlockers_WhenSplit_ThenItsPiecesTakeItsPlaceInTheChain", async () => {
+    const t = await setup("feature");
+    const first = await t.ticket();
+    const parent = await t.tracker.updateTicket(
+      first.projectId,
+      first.id,
+      { fields: { blockedBy: ["AI-50"] } },
+      "andy",
+    );
+    const other = await t.tracker.createTicket(
+      parent.projectId,
+      { title: "Later", blockedBy: ["AI-99", parent.key] },
+      "andy",
+    );
+    await t.gate.apply(t.run, result(slices));
+    const keys = (await t.children()).filter((k) => k.id !== other.id).map((k) => k.key);
+    const after = (await t.tracker.getTicket(other.projectId, other.id))!;
+    expect(after.blockedBy).toEqual(["AI-99", ...keys]);
+    // The pieces wait on what the parent waited on.
+    for (const kid of await t.children()) {
+      if (kid.id !== other.id) expect(kid.blockedBy).toEqual(["AI-50"]);
+    }
+  });
+
+  it("GivenAnEpicSplit_WhenApplied_ThenTheEpicStaysInIdeasWithoutASentBackLabel", async () => {
+    const t = await setup("epic");
+    await t.gate.apply(t.run, result(slices));
+    expect(await t.ticket()).toMatchObject({ stage: "backlog", sentBackReason: null });
   });
 });
 
