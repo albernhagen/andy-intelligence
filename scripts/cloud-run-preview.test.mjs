@@ -34,7 +34,11 @@ const entry = (n, generation) => ({
 });
 /** A preview service with the placeholder revision serving and one tag per [pr, generation]. */
 const service = (tags) => ({
+  spec: {
+    template: { spec: { containers: [{ env: [{ name: "PUBLIC_URL", value: "https://p/" }] }] } },
+  },
   status: {
+    url: "https://app-preview-abc-uc.a.run.app",
     traffic: [
       { revisionName: "app-preview-00001-aaa", percent: 100, latestRevision: true },
       ...tags.map(([n, g]) => entry(n, g)),
@@ -121,6 +125,8 @@ describe("taggedPreview", () => {
     expect(taggedPreview(service([[7, 12]]), "pr-7")).toEqual({
       url: "https://pr-7---app-preview-abc-uc.a.run.app",
       revision: "app-preview-00012-x7",
+      run_url: "https://app-preview-abc-uc.a.run.app",
+      public_url: "https://p",
     });
   });
 
@@ -253,6 +259,22 @@ describe("smokePreview: the deploy smoke checks against the pr-<n> URL (AI-889)"
     expect(smoke).toEqual({ result: "passed", detail: "2 of 2 checks" });
     expect(calls.map((c) => c.target)).toEqual([`${url}/health`, `${url}/`]);
     expect(calls[0].init.headers).toEqual({ authorization: "Bearer tok" });
+  });
+
+  it("GivenATokenAndCloudRunIamRefusesIt_WhenTheListExpects401_ThenFailsNotPasses", async () => {
+    const fetchImpl = async () => ({
+      status: 401,
+      headers: new Map([["www-authenticate", 'Bearer error="invalid_token"']]),
+    });
+    const smoke = await smokePreview(
+      { url, publicHost: "/api 401", idToken: "tok" },
+      { ...quiet, fetchImpl, attempts: 1 },
+    );
+    expect(smoke).toEqual({
+      result: "failed",
+      detail:
+        "/api: expected 401, got HTTP 401 (Cloud Run IAM refused the identity token) (attempt 1/1)",
+    });
   });
 
   it("GivenOtherHostChecksAndAPublicUrl_WhenRun_ThenTheTaggedUrlUsesTheOtherHostOnes", async () => {
@@ -412,7 +434,7 @@ describe("template preview.yml", () => {
     expect(PREVIEW).toMatch(/^permissions: \{\}$/m);
   });
 
-  it.each(["deploy", "remove"])(
+  it.each(["preview", "remove"])(
     "GivenThe%sJob_WhenRead_ThenForksAndDependabotGetNoJobAndSoNoCredential",
     (name) => {
       const text = job(name);
@@ -424,8 +446,8 @@ describe("template preview.yml", () => {
     },
   );
 
-  it("GivenTheDeployJob_WhenRead_ThenConfigFirstThenBuildToThePreviewRegistryThenDeploy", () => {
-    const steps = job("deploy");
+  it("GivenThePreviewJob_WhenRead_ThenConfigFirstThenBuildToThePreviewRegistryThenDeploy", () => {
+    const steps = job("preview");
     const at = (s) => steps.indexOf(s);
     expect(at("cloud-run-caller-config")).toBeGreaterThan(0);
     expect(at("cloud-run-caller-config")).toBeLessThan(at("actions/checkout@"));
@@ -437,7 +459,7 @@ describe("template preview.yml", () => {
     expect(steps).not.toContain("outputs.deployer-sa }}");
   });
 
-  it.each(["deploy", "remove"])(
+  it.each(["preview", "remove"])(
     "GivenNoPreviewServiceVariable_WhenThe%sJobIsEvaluated_ThenItSkipsRatherThanFails",
     (name) => {
       expect(job(name)).toContain(
@@ -451,7 +473,19 @@ describe("template preview.yml", () => {
     expect(text).toContain("github.event.action == 'closed'");
     expect(text).toContain("mode: remove");
     expect(text).not.toContain("actions/checkout@");
-    expect(job("deploy")).toContain("github.event.action != 'closed'");
+    expect(job("preview")).toContain("github.event.action != 'closed'");
+  });
+
+  it("GivenThePreviewJob_WhenRead_ThenItIsThePreviewCheckAndPassesDeployYmlsSmokeLists", () => {
+    // AI-889: the job id is the PR's check name; the smoke lists are deploy.yml's own variables.
+    expect(PREVIEW).not.toMatch(/^ {2}deploy:$/m);
+    const steps = job("preview");
+    expect(steps).toContain("wif-provider: ${{ steps.config.outputs.wif-provider }}");
+    expect(steps).toContain("service-account: ${{ steps.config.outputs.preview-deployer-sa }}");
+    expect(steps).toContain("smoke-checks: ${{ vars.DEPLOY_SMOKE_CHECKS }}");
+    expect(steps).toContain(
+      "smoke-checks-other-hosts: ${{ vars.DEPLOY_SMOKE_CHECKS_OTHER_HOSTS }}",
+    );
   });
 
   it("GivenTheWorkflow_WhenRead_ThenEveryThirdPartyActionIsPinnedToASha", () => {
@@ -462,10 +496,31 @@ describe("template preview.yml", () => {
 
 describe("cloud-run-preview action", () => {
   it("GivenTheAction_WhenRead_ThenInputsReachShellOnlyThroughEnv", () => {
-    // An expression may sit only in an env value, an `if:` or an output's `value:`, never in `run:`.
-    const lines = ACTION.split("\n").filter((l) => l.includes("${{"));
+    // An expression may sit only in an env value, an `if:`, an output's `value:` or the `with:` of
+    // the one pinned auth step, never in `run:`.
+    const auth = ACTION.slice(ACTION.indexOf("uses: google-github-actions/auth@"));
+    const withBlock = auth.slice(0, auth.indexOf("\n\n"));
+    const lines = ACTION.split("\n").filter((l) => l.includes("${{") && !withBlock.includes(l));
     expect(lines.length).toBeGreaterThan(0);
     for (const l of lines) expect(l).toMatch(/^\s+(if|value|[A-Z_]+): /);
+    expect(withBlock).not.toMatch(/^\s+run:/m);
+  });
+
+  it("GivenTheAction_WhenRead_ThenTheSmokeTestFollowsTheTaggedUrlAndTheCommentAlwaysSaysTheResult", () => {
+    const at = (s) => ACTION.indexOf(s);
+    expect(at("id: tagged")).toBeLessThan(at("id: id-token"));
+    expect(at("id: id-token")).toBeLessThan(at("id: smoke"));
+    expect(at("id: smoke")).toBeLessThan(at("Comment the preview URL"));
+    expect(ACTION).toContain(
+      "if: always() && inputs.mode == 'deploy' && steps.tagged.outcome == 'success'",
+    );
+    expect(ACTION).toContain("SMOKE: ${{ steps.smoke.outputs.result");
+    // The token: preview deployer, run.app audience, no credentials file or env for later steps.
+    expect(ACTION).toContain("token_format: id_token");
+    expect(ACTION).toContain("id_token_audience: ${{ steps.tagged.outputs.run_url }}");
+    expect(ACTION).toContain("create_credentials_file: false");
+    expect(ACTION).toContain("export_environment_variables: false");
+    expect(ACTION).toMatch(/uses: google-github-actions\/auth@[0-9a-f]{40} /);
   });
 
   it("GivenARedeployOfTheSameImage_WhenDeployed_ThenTheLabelForcesANewRevisionForTheCapOrder", () => {

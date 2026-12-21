@@ -17,7 +17,8 @@ export function servingRevisions(service) {
     .join(",");
 }
 
-function publicUrlOf(service) {
+/** The service's PUBLIC_URL env, without a trailing slash; "" when it sets none. */
+export function publicUrlOf(service) {
   const env = service.spec?.template?.spec?.containers?.[0]?.env ?? [];
   return env.find((e) => e.name === "PUBLIC_URL")?.value?.replace(/\/+$/, "") ?? "";
 }
@@ -102,8 +103,42 @@ export function publicChecks({ publicUrl, runUrl }, checks) {
 }
 
 /**
+ * Cloud Run's own IAM refusal, not the app's answer (AI-889): a 401 whose `www-authenticate` says
+ * the token is invalid, or a 403 with Google's "Your client does not have permission" page. A smoke
+ * list that expects 401 or 403 from the app must never pass on it. Returns a reason, or "".
+ */
+export async function iamRefusal(response) {
+  if (response.status === 401) {
+    const challenge = response.headers?.get?.("www-authenticate") ?? "";
+    return /invalid_token/i.test(challenge) ? "Cloud Run IAM refused the identity token" : "";
+  }
+  if (response.status !== 403) return "";
+  const body = await response.text?.().catch(() => "");
+  return /does not have permission to get URL/i.test(body ?? "")
+    ? "Cloud Run IAM refused the caller"
+    : "";
+}
+
+/** One request of a check: `passed`, or `last`, what it got (a status or the network error). */
+async function tryCheck(fetchImpl, url, { headers, iamGuard, expected }) {
+  try {
+    const response = await fetchImpl(url, {
+      redirect: "manual",
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+    const refused = iamGuard ? await iamRefusal(response) : "";
+    if (refused) return { passed: false, last: `HTTP ${response.status} (${refused})` };
+    return { passed: expected.includes(response.status), last: `HTTP ${response.status}` };
+  } catch (error) {
+    return { passed: false, last: error.message };
+  }
+}
+
+/**
  * Runs each check (`status`: one code or a list of accepted ones), retrying within a fixed cap: a
- * new revision starts cold (ADR-0028). `headers` go on every request (a preview's identity token).
+ * new revision starts cold (ADR-0028). `headers` go on every request (a preview's identity token);
+ * `iamGuard` fails a response that is Cloud Run IAM's refusal even when its status is expected.
  */
 export async function runChecks(
   checks,
@@ -112,27 +147,19 @@ export async function runChecks(
     attempts = 12,
     delayMs = 5000,
     headers = {},
+    iamGuard = false,
     log = (line) => process.stdout.write(`${line}\n`),
   } = {},
 ) {
   for (const { url, status } of checks) {
     const expected = [status].flat();
-    let last;
     for (let attempt = 1; attempt <= attempts; attempt++) {
-      try {
-        const response = await fetchImpl(url, {
-          redirect: "manual",
-          headers,
-          signal: AbortSignal.timeout(10_000),
-        });
-        last = `HTTP ${response.status}`;
-        if (expected.includes(response.status)) break;
-      } catch (error) {
-        last = error.message;
+      const answer = await tryCheck(fetchImpl, url, { headers, iamGuard, expected });
+      if (answer.passed) break;
+      if (attempt === attempts) {
+        const got = `${answer.last} (attempt ${attempt}/${attempts})`;
+        throw new Error(`${url}: expected ${expected.join(" or ")}, got ${got}`);
       }
-      last = `${last} (attempt ${attempt}/${attempts})`;
-      if (attempt === attempts)
-        throw new Error(`${url}: expected ${expected.join(" or ")}, got ${last}`);
       await sleep(delayMs);
     }
     log(`ok ${expected.join(",")} ${url}`);

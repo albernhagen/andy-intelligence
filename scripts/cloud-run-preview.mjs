@@ -8,7 +8,13 @@ import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
-import { candidateChecks, parseSmokeChecks, runChecks, smokeChecks } from "./cloud-run-deploy.mjs";
+import {
+  candidateChecks,
+  parseSmokeChecks,
+  publicUrlOf,
+  runChecks,
+  smokeChecks,
+} from "./cloud-run-deploy.mjs";
 
 export const MAX_PREVIEWS = 10;
 export const COMMENT_MARKER = "<!-- andy-intelligence:cloud-run-preview -->";
@@ -60,11 +66,20 @@ export function tagsToRemove(service, { keep, max = MAX_PREVIEWS }) {
   return excess > 0 ? others.slice(0, excess).map((t) => t.tag) : [];
 }
 
-/** The tagged URL and revision the deploy made for this PR; throws if the tag is missing. */
+/**
+ * The tagged URL and revision the deploy made for this PR; throws if the tag is missing. Also the
+ * service's run.app URL (`run_url`, the identity token's audience: Cloud Run always accepts it) and
+ * its PUBLIC_URL (`public_url`, which picks the smoke list as deploy.yml does).
+ */
 export function taggedPreview(service, tag) {
   const entry = previewTags(service).find((t) => t.tag === tag);
   if (!entry?.url) throw new Error(`no revision tagged ${tag} on the preview service`);
-  return { url: entry.url, revision: entry.revision };
+  return {
+    url: entry.url,
+    revision: entry.revision,
+    run_url: service.status?.url ?? "",
+    public_url: publicUrlOf(service),
+  };
 }
 
 /**
@@ -90,7 +105,7 @@ export async function smokePreview(
   );
   const headers = idToken ? { authorization: `Bearer ${idToken}` } : {};
   try {
-    await runChecks(checks, { ...options, headers });
+    await runChecks(checks, { ...options, headers, iamGuard: Boolean(idToken) });
     return { result: "passed", detail: `${checks.length} of ${checks.length} checks` };
   } catch (error) {
     // runChecks names the full URL; the path is what the project's smoke list says.
