@@ -1,6 +1,6 @@
 # Before and after screenshots in UI PRs
 
-A PR that changes how a screen looks shows each changed screen before and after in its description (AI-353, ADR-0153). It informs and never fails a check. Detail: [screenshot-report.md](screenshot-report.md).
+A PR that changes how a screen looks shows each changed screen before and after as a pull request artifact linked from its description (AI-353, ADR-0153; AI-970, ADR-0398). It informs and never fails a check. Detail: [screenshot-report.md](screenshot-report.md).
 
 **How it works:** CI writes the table itself (AI-464, ADR-0176). The `ui-screenshots` job renders the PR and compares it with main's cached renders (AI-509), and the Screenshot report workflow puts the screens that differ between `<!-- before-after:start -->` and `<!-- before-after:end -->`.
 

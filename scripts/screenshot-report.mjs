@@ -1,30 +1,33 @@
 #!/usr/bin/env node
-// Screenshot report (AI-464, ADR-0176): shows a PR's changed screens, before and after, in its
-// description. Screenshots inform; they never fail a check. A PR's code never runs here. Its UI
-// screenshots check (a pull_request run with a read-only token) renders the base and the PR and
-// uploads the screens that differ as the `screenshot-changes` artifact (scripts/screenshot-diff.mjs).
-// This script runs in screenshot-report.yml, from the default branch's checkout, when that check
-// finishes:
+// Screenshot report (AI-464, ADR-0176; AI-970, ADR-0398): shows a PR's changed screens, before and
+// after, as a pull request artifact named `before-and-after`. Screenshots inform; they never fail
+// a check. A PR's code never runs here. Its UI screenshots check (a pull_request run with a
+// read-only token) renders the base and the PR and uploads the screens that differ as the
+// `screenshot-changes` Actions artifact (scripts/screenshot-diff.mjs). This script runs in
+// screenshot-report.yml, from the default branch's checkout, when that check finishes:
 //   `find`     names the PR and the run (from RUN_ID, or the newest run on PR's head); the action
-//              downloads the artifact.
-//   (default)  checks the files, stores them on the storage branch under `pr-<n>/before|after/`
-//              (a plain push, never forced) and writes the before-and-after table between the
-//              markers in the PR description (scripts/screenshot-table.mjs). With no artifact from
-//              a passed check, it removes a table left by an earlier push.
+//              downloads the Actions artifact.
+//   (default)  checks the files, publishes the before-and-after table as a pull request artifact
+//              tied to the rendered commit (`gh pr-artifact publish --attach` uploads the images to
+//              GitHub's attachment storage) and writes one line pointing to it between the markers
+//              in the PR description (scripts/screenshot-table.mjs). With no Actions artifact from
+//              a passed check, it deletes the pull request artifact the line names and the line.
+//              A publish or delete GitHub refuses is a warning: the run passes.
 //
 // Everything from the PR is untrusted: the images, the branch name, the description. Only regular
-// `*.png` files with a safe name and a PNG signature are taken, within the caps below; they are
-// stored as blobs and never checked out; nothing from the PR reaches a shell. The PR is found from
-// the run's own head commit and branch as GitHub reports them, never from the artifact.
+// `*.png` files with a safe name and a PNG signature are taken, within the caps below; nothing from
+// the PR reaches a shell. The PR is found from the run's own head commit and branch as GitHub
+// reports them, never from the artifact.
 //
 // Env: GH_TOKEN, GH_REPO (owner/repo); `find`: RUN_ID or PR, SCREENSHOTS_WORKFLOW (file name);
 // default: PR, RENDERED_SHA (the head `find` saw), IMAGES_DIR (the downloaded artifact; empty:
-// remove the table), STORAGE_BRANCH (default `screenshots`), REMOTE_URL (tests only).
+// delete the report), RUN_URL (this run, linked when a publish fails).
 import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   closeSync,
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdtempSync,
@@ -32,21 +35,34 @@ import {
   readSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanGitEnv } from "./git-env.mjs";
-import { SAFE_NAME, buildTable, replaceSection } from "./screenshot-table.mjs";
+import {
+  SAFE_NAME,
+  artifactNumberIn,
+  buildFailure,
+  buildLink,
+  buildReport,
+  replaceSection,
+  stagedName,
+} from "./screenshot-table.mjs";
 
-/** Caps (ADR-0028): one report stores at most this much. */
+/** Caps (ADR-0028): one report reads at most this much. */
 export const MAX_IMAGES = 60;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 /** GitHub's limit on a PR description. */
 const MAX_BODY_CHARS = 65536;
-/** A push to the storage branch is tried this often when another report got there first. */
-const MAX_PUSH_TRIES = 3;
+/**
+ * Screens one artifact shows: `gh pr-artifact publish` takes at most 50 attachments, two per
+ * changed screen (AI-970 probe). Past it, the first ones by name are shown with a note.
+ */
+export const MAX_SCREENS = 25;
+/** The pull request artifact's name. */
+export const REPORT_NAME = "before-and-after";
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SHA = /^[0-9a-f]{40}$/;
@@ -56,14 +72,10 @@ const RUN = /^[1-9][0-9]{0,18}$/;
 const WORKFLOW_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/;
 /** The artifact platform/actions/ui-screenshots uploads when screens changed on a PR. */
 export const ARTIFACT = "screenshot-changes";
-const BOT = {
-  name: "github-actions[bot]",
-  email: "41898282+github-actions[bot]@users.noreply.github.com",
-};
 
 /** A problem that fails the run with a message for the job log; nothing was written. */
 export class ReportError extends Error {}
-/** A normal reason to do nothing (the PR moved on, a fork, a private repo): the run passes. */
+/** A normal reason to do nothing (the PR moved on, a fork): the run passes. */
 export class Skip extends Error {}
 
 /** A branch name git accepts and that is safe in a refspec: no `..`, `@{`, spaces or controls. */
@@ -173,8 +185,6 @@ export function checkPull(pull, { repo, renderedSha }) {
   return {
     number: pull.number,
     headSha: pull.head.sha,
-    isPrivate: pull.base?.repo?.private !== false,
-    defaultBranch: String(pull.base?.repo?.default_branch ?? ""),
     body: typeof pull.body === "string" ? pull.body : "",
   };
 }
@@ -249,138 +259,90 @@ export function findRun({ env, gh }) {
   throw new Skip("the screenshot check did not pass and compared no screens");
 }
 
-/**
- * Stores the screens on the storage branch as `<folder>/before|after/<name>`, replacing what the
- * folder held. Blobs are written straight into a new tree on top of the branch's head (fetched
- * without blobs, nothing checked out); a missing branch starts with no parent. A push that loses
- * to another report is tried again on the new head.
- * @returns {string} the storage commit that holds the images
- */
-export function storeImages({ remoteUrl, branch, folder, imagesDir, screens, message }) {
-  const work = mkdtempSync(join(tmpdir(), "screenshot-report-"));
-  // No hooks, no credential helper, no prompts: only the URL's token is used.
-  const git = (...args) =>
-    execFileSync(
-      "git",
-      ["-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-C", work, ...args],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        env: {
-          ...cleanGitEnv(),
-          GIT_TERMINAL_PROMPT: "0",
-          GIT_AUTHOR_NAME: BOT.name,
-          GIT_AUTHOR_EMAIL: BOT.email,
-          GIT_COMMITTER_NAME: BOT.name,
-          GIT_COMMITTER_EMAIL: BOT.email,
-        },
-      },
-    ).trim();
-  const ref = `refs/heads/${branch}`;
-  try {
-    git("init", "-q");
-    git("remote", "add", "origin", remoteUrl);
-    const blobs = [];
-    for (const { name, isNew } of screens) {
-      for (const side of isNew ? ["after"] : ["before", "after"]) {
-        const sha = git("hash-object", "-w", "--", join(imagesDir, side, name));
-        blobs.push(`100644,${sha},${folder}/${side}/${name}`);
-      }
+/** Copies the screens' images flat into `dir` under their staged names; returns those names. */
+export function stageImages({ imagesDir, screens, dir }) {
+  const staged = [];
+  for (const { name, isNew } of screens) {
+    for (const side of isNew ? ["after"] : ["before", "after"]) {
+      copyFileSync(join(imagesDir, side, name), join(dir, stagedName(side, name)));
+      staged.push(stagedName(side, name));
     }
-    for (let attempt = 1; ; attempt++) {
-      let parent = null;
-      let listed;
-      try {
-        listed = git("ls-remote", "--heads", "origin", ref);
-      } catch {
-        throw new ReportError("could not read the storage branch");
-      }
-      if (listed) {
-        git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", ref);
-        parent = git("rev-parse", "FETCH_HEAD");
-        git("read-tree", parent);
-      } else git("read-tree", "--empty");
-      git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", folder);
-      for (const blob of blobs) git("update-index", "--add", "--cacheinfo", blob);
-      const tree = git("write-tree", "--missing-ok");
-      if (parent && tree === git("rev-parse", `${parent}^{tree}`)) return parent;
-      const commit = git("commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message);
-      try {
-        git("push", "-q", "origin", `${commit}:${ref}`);
-        return commit;
-      } catch {
-        if (attempt >= MAX_PUSH_TRIES) {
-          throw new ReportError("the push to the storage branch was refused");
-        }
-      }
-    }
-  } finally {
-    rmSync(work, { recursive: true, force: true });
   }
-}
-
-/** Refuses the default branch and any protected branch as the storage branch. */
-function checkStorage({ gh, repo, branch, defaultBranch }) {
-  if (!isSafeBranch(branch)) throw new ReportError("STORAGE_BRANCH is not a safe branch name");
-  if (!defaultBranch || branch === defaultBranch) {
-    throw new ReportError("the storage branch must not be the default branch");
-  }
-  const guarded = gh(["api", `repos/${repo}/branches?protected=true&per_page=100`]);
-  if (!Array.isArray(guarded) || guarded.some((b) => b?.name === branch)) {
-    throw new ReportError("the storage branch is protected; a report pushes only where it may");
-  }
+  return staged;
 }
 
 /**
  * The whole publish step. `gh(args, input?)` calls the GitHub API and returns parsed JSON.
- * @returns {{ screens: number, sha: string | null, table: "updated" | "unchanged" | "removed" | "skipped", note?: string }}
+ * `artifacts.publish({ repo, pr, dir, file, commit, attach })` publishes `dir/file` as the
+ * `before-and-after` artifact with the staged images and returns its number;
+ * `artifacts.remove({ repo, pr, number })` deletes one ("deleted" or "missing"). Both throw when
+ * GitHub refuses; that is a warning in the result, never a failed run.
+ * @returns {{ screens: number, artifact: number | null, link: "updated" | "unchanged" | "removed" | "skipped", warning?: string, note?: string }}
  */
-export function report({ env, gh }) {
+export function report({ env, gh, artifacts }) {
   const repo = String(env.GH_REPO ?? "");
   const pr = String(env.PR ?? "");
   const renderedSha = String(env.RENDERED_SHA ?? "");
-  const branch = String(env.STORAGE_BRANCH || "screenshots");
   if (!REPO.test(repo)) throw new ReportError("GH_REPO must be owner/repo");
   if (!NUMBER.test(pr)) throw new ReportError("PR must be a number");
   if (!SHA.test(renderedSha)) throw new ReportError("RENDERED_SHA must be a full commit SHA");
 
   const screens = env.IMAGES_DIR ? pickScreens(String(env.IMAGES_DIR)) : [];
   const pull = checkPull(gh(["api", `repos/${repo}/pulls/${pr}`]), { repo, renderedSha });
-  if (pull.isPrivate) throw new Skip("raw image URLs need a public repo");
+  const [owner, name] = repo.split("/");
+  const previous = artifactNumberIn(pull.body);
 
-  let sha = null;
-  let table = null;
+  let artifact = null;
+  let next = null;
+  let warning;
   if (screens.length > 0) {
-    checkStorage({ gh, repo, branch, defaultBranch: pull.defaultBranch });
-    const folder = `pr-${pull.number}`;
-    sha = storeImages({
-      remoteUrl: env.REMOTE_URL || `https://x-access-token:${env.GH_TOKEN}@github.com/${repo}.git`,
-      branch,
-      folder,
-      imagesDir: String(env.IMAGES_DIR),
-      screens,
-      message: `Screenshots of PR #${pull.number} at ${renderedSha.slice(0, 7)}`,
-    });
-    const [owner, name] = repo.split("/");
-    table = buildTable({
-      owner,
-      repo: name,
-      sha,
-      folder,
-      screens,
-      note: `CI rendered these screens differently on this PR (${renderedSha.slice(0, 7)}) than on its base. Information only: it fails no check.${screens.length >= MAX_IMAGES ? ` Only the first ${MAX_IMAGES} are shown.` : ""}`,
-    });
+    const shown = screens.slice(0, MAX_SCREENS);
+    const more = screens.length - shown.length;
+    const dir = mkdtempSync(join(tmpdir(), "screenshot-report-"));
+    try {
+      const attach = stageImages({ imagesDir: String(env.IMAGES_DIR), screens: shown, dir });
+      const note = `CI rendered these screens differently on PR #${pull.number} (${renderedSha.slice(0, 7)}) than on its base. Information only: it fails no check.${more > 0 ? ` ${more} more changed screen(s) are not shown: one report holds at most ${MAX_SCREENS}.` : ""}`;
+      writeFileSync(join(dir, "report.md"), buildReport({ screens: shown, note }));
+      artifact = artifacts.publish({
+        repo,
+        pr: pull.number,
+        dir,
+        file: "report.md",
+        commit: renderedSha,
+        attach,
+      });
+      next = buildLink({
+        owner,
+        repo: name,
+        pr: pull.number,
+        sha: renderedSha,
+        number: artifact,
+        count: screens.length,
+      });
+    } catch (err) {
+      if (err instanceof ReportError || err instanceof Skip) throw err;
+      warning = `the before-and-after artifact was not published: ${String(err?.message ?? err).slice(0, 300)}`;
+      next = buildFailure({ sha: renderedSha, runUrl: env.RUN_URL });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } else if (previous !== null) {
+    try {
+      artifacts.remove({ repo, pr: pull.number, number: previous });
+    } catch (err) {
+      warning = `artifact ${previous} was not deleted: ${String(err?.message ?? err).slice(0, 300)}`;
+    }
   }
-  // The PR is read again: the description may have been edited while the images were stored.
+  // The PR is read again: the description may have been edited while the images were published.
   const now = checkPull(gh(["api", `repos/${repo}/pulls/${pr}`]), { repo, renderedSha });
-  const body = replaceSection(now.body, table);
-  const result = { screens: screens.length, sha };
-  if (body === now.body) return { ...result, table: "unchanged" };
+  const body = replaceSection(now.body, next);
+  const result = { screens: screens.length, artifact, ...(warning ? { warning } : {}) };
+  if (body === now.body) return { ...result, link: "unchanged" };
   if (body.length > MAX_BODY_CHARS) {
-    return { ...result, table: "skipped", note: "the PR description would pass GitHub's limit" };
+    return { ...result, link: "skipped", note: "the PR description would pass GitHub's limit" };
   }
   gh(["api", "-X", "PATCH", `repos/${repo}/pulls/${pr}`, "--input", "-"], JSON.stringify({ body }));
-  return { ...result, table: table ? "updated" : "removed" };
+  return { ...result, link: next ? "updated" : "removed" };
 }
 
 function ghCli(args, input) {
@@ -391,6 +353,44 @@ function ghCli(args, input) {
   });
   return out.trim() ? JSON.parse(out) : null;
 }
+
+/** The pull request artifact calls, through the pinned `gh pr-artifact` extension and the API. */
+const ghArtifacts = {
+  publish({ repo, pr, dir, file, commit, attach }) {
+    const out = execFileSync(
+      "gh",
+      [
+        "pr-artifact",
+        "publish",
+        String(pr),
+        `${file}#${REPORT_NAME}`,
+        "--repo",
+        repo,
+        "--commit",
+        commit,
+        ...attach.flatMap((f) => ["--attach", f]),
+      ],
+      { cwd: dir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+    );
+    // One line per artifact: "created|updated <TAB> number <TAB> name <TAB> file <TAB> error".
+    const match = /^(?:created|updated)\t(\d{1,9})\t/m.exec(out);
+    if (!match) throw new Error(`unexpected publish output: ${out.slice(0, 200)}`);
+    return Number(match[1]);
+  },
+  remove({ repo, pr, number }) {
+    try {
+      execFileSync("gh", ["api", "-X", "DELETE", `repos/${repo}/pulls/${pr}/artifacts/${number}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      return "deleted";
+    } catch (err) {
+      // Deleting by number was probed live (AI-970): 204, and 404 once it is gone.
+      if (/HTTP 404/.test(String(err?.stderr ?? ""))) return "missing";
+      throw new Error(String(err?.stderr ?? err?.message ?? err).trim(), { cause: err });
+    }
+  },
+};
 
 const say = (line) => {
   process.stdout.write(`${line}\n`);
@@ -429,11 +429,15 @@ function main() {
     if (process.env.IMAGES_DIR && !existsSync(process.env.IMAGES_DIR)) {
       throw new ReportError("the screenshot run's artifact was not downloaded");
     }
-    const r = report({ env: process.env, gh: ghCli });
+    const r = report({ env: process.env, gh: ghCli, artifacts: ghArtifacts });
+    if (r.warning) {
+      process.stdout.write(`::warning title=screenshot-report::${r.warning}\n`);
+      say(`Screenshot report: ${r.warning}.`);
+    }
     say(
       r.screens === 0
-        ? `Screenshot report: no screen changed; before-and-after table ${r.table}.`
-        : `Screenshot report: ${r.screens} changed screen(s) stored in ${r.sha}; before-and-after table ${r.table}${r.note ? ` (${r.note})` : ""}.`,
+        ? `Screenshot report: no screen changed; description link ${r.link}.`
+        : `Screenshot report: ${r.screens} changed screen(s)${r.artifact ? ` in artifact ${r.artifact}` : ""}; description link ${r.link}${r.note ? ` (${r.note})` : ""}.`,
     );
   });
 }
