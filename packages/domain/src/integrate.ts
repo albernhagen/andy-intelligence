@@ -142,6 +142,9 @@ export function groupFailures(output: IntegrateOutput): IntegrateFailure[] {
   return [...groups.values()];
 }
 
+/** The bug ticket's cause line; an open ticket is reused only when its body holds the same one. */
+const e2eCauseLine = (cause: string) => `Cause, as the integrator read it: ${cause}`;
+
 /** The bug ticket's title: the prefix and the failing tests, cut to fit. */
 export function e2eBugTitle(tests: readonly string[]): string {
   let names = tests.join(", ");
@@ -176,7 +179,7 @@ export function e2eBugTicket(
     body: [
       `The e2e command failed on the default branch after every ticket of ${epic.key} merged. Integrator run: ${runHref(epic.projectId, runId)}`,
       ["Failing tests:", ...failure.tests.map((t) => `- \`${t}\``)].join("\n"),
-      `Cause, as the integrator read it: ${failure.cause}`,
+      e2eCauseLine(failure.cause),
       ...(log ? [`Log:\n\n~~~text\n${log}\n~~~`] : []),
       "Find the cause on the default branch and fix it with the smallest change. Don't skip, quarantine or retry the tests. Once this ticket and the epic's other bug tickets merge, the integrator runs the e2e command again; the epic closes when it passes.",
     ].join("\n\n"),
@@ -193,7 +196,7 @@ const OPEN = (t: Ticket) => !t.archived && t.stage !== "done" && t.stage !== "ca
 /**
  * What the integrator's verdict does to its epic (AI-858, ADR-0367). Pass or fail is stored on the
  * epic (`e2e`). A pass closes an epic whose tickets are all Done. A fail opens one bug ticket per
- * cause inside the epic (an open one with the same title is reused), so the epic is in progress
+ * cause inside the epic (an open one with the same title and cause is reused), so the epic is in progress
  * again; it can't close until a later run passes, which starts when those tickets merge.
  * `not_run` changes nothing. Idempotent per run: a replayed report writes nothing new.
  */
@@ -206,15 +209,16 @@ export async function applyIntegrateVerdict(
   if (output.verdict === "not_run" || !run.ticketId) return { note: "" };
   const epic = await tracker.getTicket(run.projectId, run.ticketId);
   if (epic?.type !== "epic") return { note: "" };
-  if (epic.e2e?.runId !== run.id) {
-    await tracker.updateTicket(
+  const verdict = output.verdict;
+  const record = () =>
+    tracker.updateTicket(
       run.projectId,
       epic.id,
-      { fields: { e2e: { verdict: output.verdict, runId: run.id, at: at.toISOString() } } },
+      { fields: { e2e: { verdict, runId: run.id, at: at.toISOString() } } },
       "system",
     );
-  }
   if (output.verdict === "pass") {
+    if (epic.e2e?.runId !== run.id) await record();
     if (epic.stage !== "ready_for_review") return { note: "" };
     await tracker.updateTicket(
       run.projectId,
@@ -224,15 +228,21 @@ export async function applyIntegrateVerdict(
     );
     return { note: `\n\nThe e2e command passed, so ${epic.key} is done.` };
   }
+  // A replayed fail was applied already (its verdict is recorded last): its tickets may be Done.
+  if (epic.e2e?.runId === run.id) return { note: "" };
   const open = (await tracker.listTickets(run.projectId, { parentId: epic.id })).filter(OPEN);
   const keys: string[] = [];
   for (const failure of groupFailures(output)) {
     const ticket = e2eBugTicket(epic, run.id, failure);
-    const same = open.find((t) => t.title === ticket.title);
+    // Same title and same cause: tests can share a title (cut names) yet fail for other causes.
+    const same = open.find(
+      (t) => t.title === ticket.title && t.body.includes(e2eCauseLine(failure.cause)),
+    );
     const made = same ?? (await tracker.createTicket(run.projectId, ticket, "system"));
     if (!same) open.push(made);
     keys.push(made.key);
   }
+  await record();
   return {
     note: `\n\nBug tickets for the failures: ${keys.join(", ")}. ${epic.key} can't close until a later e2e run passes; it runs again when they merge.`,
   };
@@ -244,5 +254,5 @@ export async function applyIntegrateVerdict(
  */
 export function e2eCloseRefusal(epic: Pick<Ticket, "key" | "projectId" | "e2e">): string | null {
   if (epic.e2e?.verdict !== "fail") return null;
-  return `${epic.key} can't close: its last e2e run failed (${runHref(epic.projectId, epic.e2e.runId)}). It closes when a later run passes.`;
+  return `${epic.key} can't close: its last e2e run failed (${runHref(epic.projectId, epic.e2e.runId)}). It closes when a later run passes, or when the owner forces the move.`;
 }

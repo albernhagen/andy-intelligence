@@ -143,6 +143,62 @@ describe("applyIntegrateVerdict", () => {
     expect(await bugs(epic)).toHaveLength(1);
   });
 
+  it("GivenAFailedRunAndNoLaterRun_WhenAndyForcesTheClose_ThenTheEpicIsDone", async () => {
+    const epic = await mergedEpic();
+    await applyIntegrateVerdict(tracker, run(epic), result({ failures: SAME_CAUSE }), AT);
+    const [bug] = await bugs(epic);
+    await moveTo(bug!, "done");
+    // A later run that doesn't run (no e2e command, builds off) leaves the hold in place.
+    await applyIntegrateVerdict(tracker, run(epic, "run-2"), result({ verdict: "not_run" }), AT);
+    expect((await get(epic)).stage).toBe("ready_for_review");
+
+    await expect(service.move("ai", epic.id, "done", "andy")).rejects.toMatchObject({
+      code: "invalid_transition",
+    });
+    const closed = await service.move("ai", epic.id, "done", "andy", {
+      force: true,
+      reason: "e2e can't run here",
+    });
+
+    expect(closed.stage).toBe("done");
+  });
+
+  it("GivenAnEpicStillInProgress_WhenAndyForcesItDone_ThenItIsRefused", async () => {
+    const epic = await mergedEpic();
+    await applyIntegrateVerdict(tracker, run(epic), result({ failures: SAME_CAUSE }), AT);
+    expect((await get(epic)).stage).toBe("in_progress");
+
+    await expect(
+      service.move("ai", epic.id, "done", "andy", { force: true }),
+    ).rejects.toMatchObject({ code: "invalid_transition" });
+  });
+
+  it("GivenTheBugTicketIsDone_WhenTheFailedRunIsReplayed_ThenNoNewTicketOpens", async () => {
+    const epic = await mergedEpic();
+    await applyIntegrateVerdict(tracker, run(epic), result({ failures: SAME_CAUSE }), AT);
+    const [bug] = await bugs(epic);
+    await moveTo(bug!, "done");
+
+    await applyIntegrateVerdict(tracker, run(epic), result({ failures: SAME_CAUSE }), AT);
+
+    expect(await bugs(epic)).toHaveLength(1);
+    expect((await get(epic)).stage).toBe("ready_for_review");
+  });
+
+  it("GivenTwoCausesWithTheSameTests_WhenApplied_ThenEachCauseGetsATicket", async () => {
+    const epic = await mergedEpic();
+    const failures = [
+      { tests: ["login works"], cause: "The API returns 500.", log: "" },
+      { tests: ["login works"], cause: "The page times out.", log: "" },
+    ];
+
+    await applyIntegrateVerdict(tracker, run(epic), result({ failures }), AT);
+
+    const opened = await bugs(epic);
+    expect(opened).toHaveLength(2);
+    expect(opened[1]!.body).toContain("The page times out.");
+  });
+
   it("GivenARunThatDidntRun_WhenApplied_ThenTheEpicIsLeftAlone", async () => {
     const epic = await mergedEpic();
     const { note } = await applyIntegrateVerdict(

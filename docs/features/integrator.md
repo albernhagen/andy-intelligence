@@ -5,7 +5,7 @@ When every ticket of an epic has merged, the system starts one integrator task o
 - **When:** the move that puts the epic in Done, or in Waiting for your check, because its last ticket reached Done. Closing an epic that waited for your check doesn't start a second one.
 - **Caps:** the usual task caps, quota reserve and pause. One that holds it shows "Integrator waits: cap" on the epic, with a comment naming it; the next scheduler pass tries again.
 - **Skipped:** no e2e command set, builds off, or one already running for the epic. Logged as `integrator skipped` (component `runs`).
-- **On fail** (AI-858, ADR-0367): one bug ticket per cause in the epic's Backlog, "E2E fails: <tests>", with the log and the run's link; at most 10. The epic can't close until a later run passes (moving it to Done is refused with the run's link); that run starts when the bug tickets merge.
+- **On fail** (AI-858, ADR-0367): one bug ticket per cause in the epic's Backlog, "E2E fails: <tests>", with the log and the run's link; at most 10. The epic can't close until a later run passes (moving it to Done is refused with the run's link; you can force it once its tickets are Done); that run starts when the bug tickets merge.
 - **On pass:** the epic is marked Done, even one waiting for your check.
 - **Limits:** read-only, 30 turns, 45 minutes, never retried. A failed task flags the epic Needs-you with its reason.
 
