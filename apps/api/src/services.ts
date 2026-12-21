@@ -2,6 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
   RefineChats,
+  dispatchSoon,
   MilestoneService,
   BuildDispatcher,
   SyncRuns,
@@ -741,7 +742,8 @@ export function createServices(raw: AppDeps): Services {
   const service = (ticketService = new TicketService(
     deps.tracker,
     runs,
-    dispatchNext,
+    // AI-1082: a ticket change answers once saved; its build-queue tick runs on the queue.
+    dispatchSoon(deps.watchdog?.queue ?? null, dispatchNext, now),
     now,
     deps.routing ?? null,
     tickets,

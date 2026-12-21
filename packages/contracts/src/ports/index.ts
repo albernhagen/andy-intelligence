@@ -685,6 +685,9 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("github_limit"), at: Timestamp }),
   // AI-924: an Autopilot pass after an agent task couldn't be dispatched, once its limit resets.
   z.object({ kind: z.literal("autopilot_retry"), projectId: CheckSubject, at: Timestamp }),
+  // AI-1082: a project's build-queue tick, run after the user's change answered. One per project
+  // and second of `at`, so a burst of moves queues one tick.
+  z.object({ kind: z.literal("dispatch"), projectId: CheckSubject, at: Timestamp }),
   // AI-981: the hourly pass over open agent and session PRs, which queues the next one.
   z.object({ kind: z.literal("open_pr_pass"), at: Timestamp }),
   // AI-894 (ADR-0300): an approved epic breakdown's tickets, created after Andy's approval returned.
@@ -748,6 +751,8 @@ export function queuedCheckKey(check: QueuedCheck): string {
     case "autopilot_retry":
       // One per project and minute: a burst of failed dispatches queues one pass.
       return `autopilot-retry-${check.projectId}-${Math.floor(ms / 60_000)}`;
+    case "dispatch":
+      return `dispatch-${check.projectId}-${Math.ceil(ms / 1000)}`;
     case "github_limit":
       return `github-limit-${Math.floor(ms / 60_000)}`;
     case "open_pr_pass":
