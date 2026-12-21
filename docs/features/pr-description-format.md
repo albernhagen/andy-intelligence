@@ -24,4 +24,6 @@ Who writes them:
 
 The live summary card (ticket, model, cost: AI-665) is written into the description by the control plane and is separate from these sections.
 
-**How to use:** fill the template's sections. The `release-note` check (`platform/actions/release-note-check`) fails a PR missing one or leaving it empty and names it; edit the description to re-run. Locally: `pnpm ready --body <file>`. Dependabot PRs are skipped.
+**How it works:** the `release-note` check, a GitHub Actions step (`platform/actions/release-note-check`), runs on each PR and on each description edit. It parses the description with the shared rules in `packages/domain/src/release-note.ts` and fails, naming the missing or empty part.
+
+**How to use:** fill the template's sections when you open a PR; if the check fails, edit the description to re-run it. Locally: `pnpm ready --body <file>`. Dependabot PRs are skipped.

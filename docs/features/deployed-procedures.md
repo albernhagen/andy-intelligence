@@ -8,4 +8,6 @@ Every agent task reads its step's procedure and result schema at the commit the 
 - **Fallback:** no commit named, or the download failed: the executor's own commit, with a warning in the task log.
 - **Managed projects:** the same, through the shared executor and control plane.
 
+**How it works:** the deploy builds the control plane image with `PLATFORM_SHA`, and each agent task's context names that commit as `procedureSha`. The executor downloads the step's procedure and result schema at that commit, else falls back to its own.
+
 **How to use:** Automatic. A procedure change reaches tasks once its deploy finishes.

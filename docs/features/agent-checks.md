@@ -1,6 +1,8 @@
 # Agent checks
 
-Each project names the commands its agent tasks run as its checks (AI-670, ADR-0240). Build, fix and sync tasks are told to run them, in order; before a sync or fix is pushed, the executor runs them itself in the build sandbox and pushes only if they pass. None set: the default pnpm checks (`pnpm run --if-present lint`, `typecheck`, `test`, `build`).
+Each project names the commands its agent tasks run as its checks (AI-670, ADR-0240). None set: the default pnpm checks (`pnpm run --if-present lint`, `typecheck`, `test`, `build`).
+
+**How it works:** the list is a project setting stored in the control plane. Build, fix and sync tasks are told to run the commands in order; before a sync or fix is pushed, the executor runs them itself in the build sandbox and pushes only if they pass.
 
 **How to use:** Project settings → Defaults → **Agent checks**: one command per line (e.g. `go vet ./...`, `go test ./...`), **Save checks**; **Use the default checks** clears them. MCP: `set_setting` `checkCommands` (`value: []` for the default); `get_project_settings` shows `checkCommands` and `checksRun`. Owner only; each change is in Settings changes.
 

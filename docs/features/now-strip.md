@@ -16,4 +16,6 @@ The Running group links to Board → In flight ([in-flight-view.md](in-flight-vi
 
 Related (same ticket): Work has no Needs-you chip ([work-across-projects.md](work-across-projects.md)); the board's What's next leaves inbox items out ([whats-next.md](whats-next.md)).
 
+**How it works:** the API runs the domain rule `nowStrip` (`packages/domain/src/now.ts`) over the cached boards on each read. The web inbox and MCP `now` both call it, so it costs no extra reads.
+
 **How to use:** open the inbox (`/all/inbox` or `/p/<project>/inbox`). MCP `now` with an optional `project` and `since` (default 24 hours ago, at most a week); `GET /api/now?since=<ISO>&project=<id>`.

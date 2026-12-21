@@ -6,4 +6,6 @@ Ready for review waits on a PR: its merge moves the ticket to Done. A ticket fin
 - **Hand moves (web, forced):** a move into Ready for review queues a check an hour later on the watchdog queue (the Verifying check's kind and route). Still there with no open PR and no other flag: flagged Needs-you, cause `review_no_pr`, with a comment and a Move to Done button; the ticket strip says "In review with no PR" with the same button instead of promising a merge.
 - **Autopilot:** settles the flag by moving the ticket to Done (`move_to_done`, logged with Undo back to Ready for review), right after the flag or on the next pass; Do all on "tickets to move to Done" does the same.
 
-**How to use:** nothing to set: every project gets it, managed ones included. Finish a no-PR ticket with MCP `move_ticket` to `done`; press Move to Done on a flagged one. Code: `packages/domain/src/verifying.ts` (`checkReview`), `tickets.ts` (`finishWithoutPr`), `autopilot-moves.ts`, `workflow-ticket.ts`.
+**How it works:** ticket rules in the domain package run on every move and on the watchdog queue's check: `packages/domain/src/verifying.ts` (`checkReview`), `tickets.ts` (`finishWithoutPr`), `autopilot-moves.ts`, `workflow-ticket.ts`.
+
+**How to use:** nothing to set: every project gets it, managed ones included. Finish a no-PR ticket with MCP `move_ticket` to `done`; press Move to Done on a flagged one.

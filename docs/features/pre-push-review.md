@@ -1,6 +1,8 @@
 # Pre-push review
 
-Before a change's first push, its author reviews its own diff the way the PR's adversarial and security reviews will, and fixes every blocker and should-fix first (AI-724). Sessions do it in [`ship-pr.md`](../../platform/procedures/ship-pr.md) step 6 with a fresh reader (a subagent that sees the diff, not the author's reasoning); build tasks in [`build.md`](../../platform/procedures/build.md) step 5, reporting `selfReview`, which the build PR's How verified shows. Managed repos get the guide as `docs/pre-push-review.md` and an AGENTS.md line (catch-up `agent-rules-pre-push-review`). The PR's reviews still judge. Its simplicity check (AI-825) flags one-caller abstractions, settings nothing sets, logic an existing helper already does, and changes a smaller one could replace.
+Before a change's first push, its author reviews its own diff the way the PR's adversarial and security reviews will, and fixes every blocker and should-fix first (AI-724). Its simplicity check (AI-825) flags one-caller abstractions, settings nothing sets, logic an existing helper already does, and changes a smaller one could replace. The PR's reviews still judge.
+
+**How it works:** it is a procedure the agent follows, not a CI check. Sessions run it in [`ship-pr.md`](../../platform/procedures/ship-pr.md) step 6 with a fresh reader (a subagent that sees the diff, not the author's reasoning); build tasks on the executor run it in [`build.md`](../../platform/procedures/build.md) step 5 and report `selfReview`, which the build PR's How verified shows. Managed repos get the guide as `docs/pre-push-review.md` and an AGENTS.md line (catch-up `agent-rules-pre-push-review`).
 
 **How to use:** follow [`pre-push-review.md`](../../platform/procedures/pre-push-review.md). To measure it, count PRs whose first adversarial review failed (Dec 7 to 10: 41 of 72, 57%; failed at least once: 47 of 72, 65%), for a window under 1,000 runs:
 

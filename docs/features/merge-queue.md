@@ -18,4 +18,6 @@ Every control-plane merge into a default branch (the gate, MCP `merge_pr`, Andy'
 
 **Merge button** (AI-388, ADR-0157): in Needs-you and the ticket panel (Ready for review). Andy's click waives only what the mode keeps for him (kept and high-risk paths, the mode, his accepted label), pinned to the PR's diff: a new change drops it ("click Merge again"). `merge_pr` follows the mode.
 
+**How it works:** the control plane keeps one stored queue record per repo, held by a lease. GitHub events and an hourly pass on Cloud Tasks wake it; it sorts entries, judges the head, updates or merges it with the App's identity and files fix tickets.
+
 **How to use:** the Merge button; it and `merge_pr` answer `merged`, queued with its place and note, or what holds it. Logs: `merge queue …` (component `merge-queue`).

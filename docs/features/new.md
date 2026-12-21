@@ -13,4 +13,6 @@ Open it with the **New** button (top of the desktop sidebar; the + in the phone 
 
 Every close toasts `Created KEY: title` with **Open**. A failed write keeps the step, the error and what you typed. Each step is a call MCP also makes: `sort_new_work`, `create_ticket`, `refine_chat`, `refine_chat_apply`, `promote`, `build`.
 
+**How it works:** the web app's dialog calls the same API steps MCP uses, one per step: `sort_new_work` drafts with one capped chat turn, then `create_ticket`, the refine chat and the start. Nothing is created until step 2.
+
 **How to use:** press `c`, describe it, **Continue**, **Next: refine**, **Refine with Claude**, **Apply to the ticket**, **Next: start**, **Finish**.

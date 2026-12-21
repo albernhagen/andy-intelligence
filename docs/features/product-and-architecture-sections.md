@@ -11,6 +11,8 @@ Each project's Product and Architecture pages are made of fixed sections read fr
 
 **What a read returns:** per section its path, `present` or `missing` (missing: empty, with the path it would be written to), its markdown or a folder's file names, whether it was cut (20,000 characters, 500 entries), and when it was last confirmed (by a merged PR, a review or Andy; null until written: a merged docs PR confirms its sections by Andy), its pending change (`pending`), and the page's open docs PR (`pullRequest`).
 
+**How it works:** the API reads each section from the repo's default branch, following `docs/sections.json` when present, and caches it a minute. Edits are stored as pending changes and sent to the repo as one docs PR from the App.
+
 **How to use:** `GET /api/projects/<project>/sections/product` or `/architecture`; MCP `read_sections` (`project`, `page`). Anyone with access to the project; cached a minute. Section text is untrusted repo content.
 
 ## Editing in place (AI-740, ADR-0286)
