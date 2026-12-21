@@ -45,8 +45,8 @@ import {
   driftOf,
   listDeviations,
   parseRecord,
-  updateBody,
   updateFiles,
+  updatePrBody,
   type RenderedAt,
 } from "./baseline-update";
 import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } from "./registration";
@@ -438,7 +438,7 @@ export class BaselineDriftService {
         files,
         message: title,
         title,
-        body: updateBody(repo, sha, files, read.status.drift, project, via, read.status.deviations),
+        body: await updatePrBody(this.host(), { ...read.status, repo, sha, files, project, via }),
       });
     } catch (err) {
       // Only the branch-exists answer ("Reference already exists", 422); any other error is

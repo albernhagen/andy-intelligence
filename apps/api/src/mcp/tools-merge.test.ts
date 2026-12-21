@@ -6,6 +6,7 @@ import {
   InMemoryOAuthGrantStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  fakeOpenPrs,
   type HeadCheck,
   type MergeMode,
   type PullRequest,
@@ -729,6 +730,77 @@ describe("automatic merge queue offer (AI-614, ADR-0223)", () => {
       expect(await merger.autoOffer(project, REPO, 7)).toBe("skipped");
     }
     expect(await merger.autoOffer(project, REPO, 7)).toBe("capped");
+  });
+});
+
+describe("baseline update PRs merge on their own (AI-978)", () => {
+  const BRANCH = "baseline/update-abcdef1";
+  const APP = InMemoryCodeHost.APP_LOGIN;
+
+  /** PR #7 as the App's ticketless baseline update PR, writing `paths`. */
+  async function baselinePr(paths: string[], mode: MergeMode | null = "all-clean") {
+    const t = await setup({ mode });
+    t.pr.pullRequest.headRef = BRANCH;
+    t.pr.pullRequest.title = "Platform files update main (abcdef1)";
+    t.pr.pullRequest.bodyFirstLine = "_Release note_";
+    t.pr.files = { items: paths.map((path) => ({ path, previousPath: null })), complete: true };
+    t.pr.commits = { items: [{ sha: HEAD, author: APP }], complete: true };
+    fakeOpenPrs(t.host).set(REPO, {
+      items: [
+        {
+          number: 7,
+          url: t.pr.pullRequest.url,
+          draft: false,
+          fromFork: false,
+          headRef: BRANCH,
+          headSha: HEAD,
+          bodyFirstLine: "_Release note_",
+          author: APP,
+          authorKind: "app",
+          createdAt: "2026-12-20T00:00:00.000Z",
+        },
+      ],
+      complete: true,
+    });
+    return t;
+  }
+
+  it("GivenAnAppBaselinePrOutsideOwnerPaths_WhenItsLastCheckPasses_ThenTheQueueMergesIt", async () => {
+    const t = await baselinePr([".andy/baseline.json", "docs/plain-writing.md"]);
+    expect((await t.checkHook(7, HEAD, "base-1")).status).toBe(200);
+    expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+  });
+
+  it.each([".github/workflows/ci.yml", "lefthook.yml", "AGENTS.md"])(
+    "GivenAnAppBaselinePrChanging %s_WhenItsLastCheckPasses_ThenItWaitsForAndy",
+    async (path) => {
+      const t = await baselinePr([".andy/baseline.json", path]);
+      await t.checkHook(7, HEAD, `base-${path}`);
+      expect(t.host.merges).toEqual([]);
+      const merger = new PullRequestMerger(t.tracker, t.host, null);
+      const judged = await merger.judge("ai", REPO, 7);
+      expect(judged?.reasons).toContain("kept_path");
+    },
+  );
+
+  it("GivenAnAppBaselinePrOnACodeOwnerPathOfTheRepo_WhenItsLastCheckPasses_ThenItWaitsForAndy", async () => {
+    const t = await baselinePr([".andy/baseline.json", "docs/plain-writing.md"]);
+    t.host.files.set(".github/CODEOWNERS", "/docs/ @albernhagen\n");
+    await t.checkHook(7, HEAD, "base-owners");
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenABaselinePrWithSomeoneElsesCommit_WhenItsLastCheckPasses_ThenItIsLeftAsBefore", async () => {
+    const t = await baselinePr([".andy/baseline.json"]);
+    t.pr.commits.items.push({ sha: "b".repeat(40), author: "someone" });
+    await t.checkHook(7, HEAD, "base-pushed");
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenAnAppBaselinePrUnderAStricterMode_WhenItsLastCheckPasses_ThenItWaitsForAndy", async () => {
+    const t = await baselinePr([".andy/baseline.json"], "low-risk");
+    await t.checkHook(7, HEAD, "base-mode");
+    expect(t.host.merges).toEqual([]);
   });
 });
 

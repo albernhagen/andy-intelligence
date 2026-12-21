@@ -1,9 +1,11 @@
 import {
   InMemoryMergeQueueStore,
   notFound,
+  type ChangedFile,
   type CodeHost,
   type EventActor,
   type GateReason,
+  type Listing,
   type MergeMode,
   type MergeQueueEntry,
   type MergeWaitReason,
@@ -14,8 +16,14 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import {
+  CODEOWNERS_PATHS,
   DomainError,
   MergeQueue,
+  baselineBranch,
+  baselineOwnerFiles,
+  codeownersGlobs,
+  isAppBaselineUpdate,
+  withOwnerFiles,
   effectiveMergeMode,
   assessChecks,
   queueStateOf,
@@ -206,7 +214,10 @@ export class PullRequestMerger {
       if (AGENT_BRANCH.test(pr.headRef)) return "skipped";
       const judged = await this.evaluate(project, own, pr);
       // The ticket's own mode: an epic or ticket override stricter than all-clean keeps it out.
-      if (!judged.ticket || judged.result.mode !== "all-clean") return "skipped";
+      // AI-978: an App baseline update PR has no ticket; the project's mode is its mode.
+      if (!(judged.ticket || judged.baseline) || judged.result.mode !== "all-clean") {
+        return "skipped";
+      }
       if (judged.state !== "merge" && judged.state !== "behind" && judged.state !== "held") {
         return "not_clean";
       }
@@ -401,20 +412,25 @@ export class PullRequestMerger {
     ];
     const fork = pr.fromFork ? ["from_fork"] : [];
     const mode = ticket ? await ticketMergeMode(this.tracker, project, ticket) : project.mergeMode;
-    const verdict = mergeVerdict(
+    // AI-978 (ADR-0372): a ticketless baseline update PR the App alone wrote; null otherwise.
+    const baseline = ticket ? null : await this.baselineHold(host, project, repo, pr, files);
+    const judgedVerdict = mergeVerdict(
       {
         gateClean: gateReasons.length === 0 && fork.length === 0,
         files,
         ...prFacts(pr), // labels and conflicts (AI-607: only a conflict waits, not being behind)
         upToDate: await upToDateFor(host, repo, pr, baseSha, "merge-pr"),
         openFindings: await openFindingsFor(this.findings, project.id, repo, pr, "merge-pr"),
-        readyForReview: ticket?.stage === "ready_for_review",
+        readyForReview: ticket?.stage === "ready_for_review" || baseline !== null,
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(host, repo, pr, baseSha, { required, checks }, "merge-pr")),
       },
       mode,
       { ownerApproval },
     );
+    const verdict = baseline
+      ? withOwnerFiles(judgedVerdict, baseline, ownerApproval)
+      : judgedVerdict;
     const allGateReasons = [...gateReasons, ...fork];
     const result: MergePrResult = {
       repo,
@@ -434,7 +450,40 @@ export class PullRequestMerger {
       queuePosition: null,
       queueNote: null,
     };
-    return { result, verdict, baseSha, state: queueStateOf(verdict, allGateReasons), ticket };
+    return {
+      result,
+      verdict,
+      baseSha,
+      state: queueStateOf(verdict, allGateReasons),
+      ticket,
+      baseline: baseline !== null,
+    };
+  }
+
+  /**
+   * AI-978 (ADR-0372): for a baseline update PR the App opened and alone wrote, the changed paths
+   * that keep it for Andy (empty: it may merge under the mode); null for any other PR. CODEOWNERS
+   * is read from the base branch, so the PR can't unprotect a path by editing it. Reads only for
+   * an update branch: one open PR page, the PR's commits, three CODEOWNERS paths.
+   */
+  private async baselineHold(
+    host: CodeHost,
+    project: Project,
+    repo: string,
+    pr: PullRequest,
+    files: Listing<ChangedFile>,
+  ): Promise<string[] | null> {
+    if (pr.fromFork || baselineBranch(pr.headRef)?.kind !== "update") return null;
+    const [open, commits] = await Promise.all([
+      host.listOpenPullRequestSummaries(repo),
+      host.listPullRequestCommits(repo, pr.number),
+    ]);
+    if (!isAppBaselineUpdate(pr, open, commits)) return null;
+    const codeowners = await Promise.all(
+      CODEOWNERS_PATHS.map((p) => host.readFile(repo, p, pr.baseRef)),
+    );
+    const globs = codeowners.flatMap((text) => (text === null ? [] : codeownersGlobs(text)));
+    return baselineOwnerFiles(files.items, globs, project.autopilot);
   }
 
   /** The queue's judge for a session PR: the same verdict as a call. */
@@ -508,7 +557,10 @@ export class PullRequestMerger {
     // automatic entry (ADR-0223) has no caller: its authority is the all-clean mode, checked again.
     try {
       if (isAuto(entry)) {
-        if (!ticket || mode !== "all-clean") throw new Error(NOT_ALL_CLEAN);
+        // AI-978: a ticketless entry is a baseline update PR; the judge just found it the App's
+        // alone at this head, and the merge is pinned to it.
+        const baseline = baselineBranch(pr.headRef)?.kind === "update";
+        if (!(ticket || baseline) || mode !== "all-clean") throw new Error(NOT_ALL_CLEAN);
       } else {
         requireCan(actor, "merge_pr", project.id);
       }
