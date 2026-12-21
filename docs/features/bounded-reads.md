@@ -2,6 +2,8 @@
 
 Lint fails a new Firestore read with no cap (AI-824, ADR-0191: caps on reads). The shared ESLint preset's rule `reads/bounded` checks the files a repo lists in `boundedReads`: a `.get()` on a collection or query fails unless its chain has `.limit(n)` or `.limitToLast(n)`, or a comment says why it is bounded. Document reads (`.doc(id).get()`), `count()` and other aggregates, a `.get()` with arguments, and test files always pass. In typed TypeScript the receiver's type decides (`Query`, `CollectionReference`, `CollectionGroup`); without types, any `.get()` not on `.doc()`, `.count()` or `.aggregate()` counts.
 
+**How it works:** ESLint runs the rule in `pnpm lint` and in the PR's `check` job; a read it flags fails the check until it has a limit or a reason.
+
 **How to use:** add a limit in the chain. A limit set on an earlier statement (`query = query.limit(5)`) is not seen. When the read can't grow, say why on the line above its statement or inside it:
 
 ```ts
