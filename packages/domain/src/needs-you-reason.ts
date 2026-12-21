@@ -82,8 +82,8 @@ const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
   task_failed: (step) => `Check the task's log, then start the ${step} task again.`,
   platform_failed: () =>
     `Not your ticket's fault: the platform needs a fix, and starting the task again won't help. ${PLATFORM_FIX_STEP}`,
-  task_lost: () =>
-    "Start it again once your computer is back, set the ticket's Runs on to GitHub Actions, or take it over.",
+  // History only (ADR-0376): the local runner is gone, so a restart runs on GitHub Actions.
+  task_lost: () => "Start it again: it runs on GitHub Actions now. Or take it over.",
 };
 
 /** A failure cause in plain words (AI-653): the label MCP and the web show beside it. */

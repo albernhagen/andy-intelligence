@@ -26,7 +26,6 @@ const failedRun = (projectId: string, ticketId: string, over: Partial<Run> = {})
     ticketId,
     step: "build",
     attempt: 1,
-    localRun: null,
     links: { executorRun: "https://github.com/albernhagen/medi/actions/runs/1" },
     failure: { cause: "executor_limit", evidence: CAP_LINE, platform: true },
     ...over,

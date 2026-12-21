@@ -26,8 +26,6 @@ export interface FailureInput {
   outcome?: string | null;
   /** The watchdog ended it at its deadline. */
   timedOut?: boolean;
-  /** A local task's runner went away. */
-  lost?: boolean;
   /** The blockers the task's result listed (AI-669): read before any pattern on its own words. */
   blockers?: readonly RunBlocker[];
   /**
@@ -229,7 +227,7 @@ function matchRules(lines: readonly string[], trusted: boolean) {
 
 /**
  * The cause of a failed agent task, by fixed rules (AI-653, ADR-0236): no model call. The order:
- * a lost runner, the watchdog's deadline, then the executor's or control plane's reason
+ * the watchdog's deadline, then the executor's or control plane's reason
  * (`error`, and the report when the executor wrote it: `platformFailure`; its own rejections before the looser words, since their parentheses can hold agent-chosen names), the agent's report
  * (`summary`) and the build's failed checks' output, each source in turn against the rules; a
  * failed check with no rule matching is `checks_failed`. Only the executor's own words, or its
@@ -246,8 +244,6 @@ function matchRules(lines: readonly string[], trusted: boolean) {
  */
 export function classifyFailure(input: FailureInput): RunFailure {
   const before = input.platformFailure === true;
-  if (input.lost)
-    return result("runner_lost", input.error ?? "your computer (local runner) went away");
   const failed = (input.verification ?? []).filter((c) => !c.passed);
   const checkLines = failed.flatMap((c) => linesOf(c.output).map((l) => `${c.command}: ${l}`));
   // The executor writes the report itself when it failed before the agent ran.

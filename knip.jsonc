@@ -67,7 +67,6 @@
     "packages/contracts/src/entities/refine-chat.ts": ["exports"],
     "packages/contracts/src/entities/release-request.ts": ["exports"],
     "packages/contracts/src/entities/route-layers.ts": ["exports"],
-    "packages/contracts/src/entities/runner.ts": ["exports"],
     "packages/contracts/src/entities/scores.ts": ["exports"],
     "packages/contracts/src/entities/spend-caps.ts": ["types"],
     "packages/contracts/src/entities/spend.ts": ["exports"],
