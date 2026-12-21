@@ -18,13 +18,13 @@ import { RunService, STEP_LIMITS } from "./runs";
 import {
   TASK_EVAL_CASES_DIR,
   TaskEvalService,
-  aliasEvalView,
   mainBaselineOf,
   parseCase,
   resultOf,
   routeKeyOf,
   verdictOf,
 } from "./task-evals";
+import { aliasEvalView } from "./task-eval-alias-view";
 import { refineReadyProblem } from "./task-eval-runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 

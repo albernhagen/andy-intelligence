@@ -77,6 +77,7 @@ function finishedEvalRun(id: string) {
     pullRequest: null,
     mergedAt: null,
     branch: null,
+    waitingPullRequests: [],
     createdAt: AT,
     updatedAt: AT,
     endedAt: AT,

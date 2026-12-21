@@ -29,6 +29,8 @@ export const TASK_EVAL_LIMITS = {
   checkLog: 8000,
   summary: 2000,
   reason: 500,
+  /** AI-884: PRs one run holds to start after it ends, at most. */
+  waitingPullRequests: 5,
 } as const;
 
 /** The steps a case can replay: the editing build and fix, and refine (ADR-0245). */
@@ -282,6 +284,15 @@ export const TaskEvalRun = z.object({
    * is never main's baseline.
    */
   branch: z.string().max(200).nullable().default(null),
+  /**
+   * AI-884: platform PRs that changed harness files while this run was in flight, oldest first.
+   * When it ends, the first still open, ready and changing harness files starts a run on its
+   * newest head; the rest move to that run.
+   */
+  waitingPullRequests: z
+    .array(z.number().int().positive())
+    .max(TASK_EVAL_LIMITS.waitingPullRequests)
+    .default([]),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   endedAt: Timestamp.nullable(),
