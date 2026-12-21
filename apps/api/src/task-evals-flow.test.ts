@@ -91,6 +91,15 @@ describe("Task evals over MCP and REST (AI-700)", () => {
     expect(t.host.workflowRuns.size).toBe(0);
   });
 
+  it("GivenABranchThePlatformRepoHasNotOverMcp_WhenStarted_ThenRefusedSayingWhyAndNothingRuns", async () => {
+    const { t, mcp, store } = await setup();
+    const out = await mcp("start_task_evals", { branch: "someone/fork-branch" });
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/no branch someone\/fork-branch on .*never one from a fork/);
+    expect(await store.listRecent(5)).toEqual([]);
+    expect(t.host.workflowRuns.size).toBe(0);
+  });
+
   it("GivenAMovedVersionWithItsEvalRun_WhenTheCatalogIsReadOverMcp_ThenItsItemCarriesTheWebsComparison", async () => {
     const { t, mcp, modelCatalogStore } = await setup();
     const res = await t.call("/api/task-evals", {

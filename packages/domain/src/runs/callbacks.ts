@@ -110,7 +110,9 @@ export abstract class RunCallbacks extends RunAgentTasks {
       verify: null,
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
       effort: run.route.effort ?? null,
-      procedureSha: this.procedureSha,
+      // AI-883 (ADR-0389): a branch run's task reads its step's procedure and result schema at
+      // the branch tip; the executor's profile, scripts and checks stay at its own commit.
+      procedureSha: c.procedureSha ?? this.procedureSha,
       eval: {
         baseSha: c.baseSha,
         knownGoodSha: c.knownGoodSha,

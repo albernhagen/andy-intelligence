@@ -36,6 +36,7 @@ export const taskEvalRun = (over: Partial<TaskEvalRun> = {}): TaskEvalRun => ({
   harnessSha: null,
   pullRequest: null,
   mergedAt: null,
+  branch: null,
   createdAt: "2026-12-10T01:00:00.000Z",
   updatedAt: "2026-12-10T01:00:00.000Z",
   endedAt: null,
