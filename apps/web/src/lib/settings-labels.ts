@@ -266,7 +266,7 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
   },
 };
 
-/** The four step groups (AI-777): what each covers. Each has one tier on Models. */
+/** The step groups (AI-777, AI-1046): what each covers. Each has one tier on Models. */
 export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   chat: {
     name: "Chat",
@@ -284,7 +284,12 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   },
   reviewing: {
     name: "Reviewing",
-    description: "PR review, post-deploy checks, the weekly reviews and their summary.",
+    description: "PR review, post-deploy checks, the integrator and the daily digest summary.",
+  },
+  "weekly-reviews": {
+    name: "Weekly reviews",
+    description:
+      "The weekly architecture, design, product and system security reviews, and their summary. Frontier by default: they run once a week and look across the whole system.",
   },
 };
 

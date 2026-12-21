@@ -91,7 +91,13 @@ describe("frontierSizes", () => {
   it("GivenLOnFrontierButOnlyChatBySize_WhenChecked_ThenNoNote", () => {
     const f = base();
     f.sizeTiers.L = "frontier";
-    f.groups = { chat: "by_size", planning: "fast", building: "fast", reviewing: "fast" };
+    f.groups = {
+      chat: "by_size",
+      planning: "fast",
+      building: "fast",
+      reviewing: "fast",
+      "weekly-reviews": "fast",
+    };
     expect(frontierSizes(f.sizeTiers, f.groups).sizes).toEqual([]);
   });
 });

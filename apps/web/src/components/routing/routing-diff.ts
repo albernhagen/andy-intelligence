@@ -26,16 +26,21 @@ export type RoutingPart =
 export const routingPartName = (part: string) =>
   part === "sizeTiers" ? "tiers by size" : part === "groups" ? "step groups" : part;
 
+/** Groups whose steps have no ticket, so `by_size` there reads as Strong, never a size. */
+const NO_TICKET_GROUPS: readonly StepGroup[] = ["chat", "weekly-reviews"];
+
 /**
  * The sizes on Frontier and the step groups that run by size (AI-634, AI-777): together, every
- * automatic run of those sizes in those groups uses Frontier. Chat has no ticket, so it never
- * counts. Empty when either is empty.
+ * automatic run of those sizes in those groups uses Frontier. Chat and the weekly reviews have no
+ * ticket (by size reads as Strong there), so they never count. Empty when either is empty.
  */
 export function frontierSizes(
   sizeTiers: RoutingConfig["sizeTiers"],
   groups: RoutingConfig["groups"],
 ): { sizes: Size[]; groups: string[] } {
-  const bySize = StepGroup.options.filter((g) => g !== "chat" && groups[g] === "by_size");
+  const bySize = StepGroup.options.filter(
+    (g) => !NO_TICKET_GROUPS.includes(g) && groups[g] === "by_size",
+  );
   const sizes = Size.options.filter((z) => sizeTiers[z] === "frontier");
   return bySize.length === 0 || sizes.length === 0
     ? { sizes: [], groups: [] }

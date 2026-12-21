@@ -11,6 +11,7 @@ name: System security review run
 #
 # Caps (ADR-0028, ADR-0191): at most one run at a time per repo (the caller's concurrency group),
 # weekly only when something merged, 400 agent turns, 60 minutes, the repo's subscription token.
+# Model: the project's Weekly reviews group from Settings → Models (AI-1046), Fable by default.
 
 on:
   workflow_call:
@@ -45,10 +46,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      id-token: write # only to read this workflow's own commit (job_workflow_sha); no agent here
+      id-token: write # this workflow's own commit (job_workflow_sha) and its model (AI-1046); no agent here
     outputs:
       run: ${{ steps.check.outputs.run }}
       platform_sha: ${{ steps.sha.outputs.platform_sha }}
+      model: ${{ steps.model.outputs.model }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +83,26 @@ jobs:
           fi
           echo "platform commit: $sha"
           echo "platform_sha=$sha" >> "$GITHUB_OUTPUT"
+      # AI-1046: the model of the project's Weekly reviews group (Settings → Models, frontier by
+      # default). Own audience: this token can't get a repo token at /github/token. No agent here.
+      # Any failure falls back to Fable, the group's default; the answer is checked as an alias.
+      - id: model
+        env:
+          AUDIENCE: https://ai.andybernhagen.com/github/system-review-model
+          FALLBACK: fable
+        run: |
+          oidc=$(curl -sS --fail-with-body -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r .value) || oidc=""
+          echo "::add-mask::$oidc"
+          body=$(curl -sS --fail-with-body --max-time 30 -H "Authorization: Bearer $oidc" "$AUDIENCE") || body=""
+          model=$(jq -r '.model // empty' <<<"$body" 2>/dev/null) || model=""
+          if [[ ! "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+            reason=$(jq -r '.reason // .error // empty' <<<"$body" 2>/dev/null | tr -cd '[:alnum:] .,:;()_-' | cut -c1-200) || reason=""
+            echo "::warning title=system-security-review::No Weekly reviews model from the control plane (${reason:-no answer}); using $FALLBACK."
+            model=$FALLBACK
+          fi
+          echo "model: $model"
+          echo "model=$model" >> "$GITHUB_OUTPUT"
 
   review:
     needs: changes
@@ -193,6 +215,7 @@ jobs:
             --allowedTools "Read,Glob,Grep,Edit(docs/security/*.md),Edit(docs/security/risks/*.md),Write(docs/security/risks/*.md)"
             --disallowedTools "Bash,MultiEdit,NotebookEdit,WebFetch,WebSearch"
             --max-turns 400
+            --model ${{ needs.changes.outputs.model || 'fable' }}
             --json-schema '{"type":"object","properties":{"summary":{"type":"string"},"open_high_or_critical":{"type":"integer"},"new_findings":{"type":"integer"}},"required":["summary","open_high_or_critical","new_findings"]}'
 
       # Coverage from the agent's own tool calls, not its claims (AI-493). Fails a shallow run,

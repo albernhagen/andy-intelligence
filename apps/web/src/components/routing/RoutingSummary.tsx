@@ -27,7 +27,7 @@ function groupNote(config: RoutingConfig, group: StepGroup): string | null {
 }
 
 /**
- * A routing config read-only, in the four step groups (AI-777): each group's tier and the first
+ * A routing config read-only, in the step groups (AI-777, AI-1046): each group's tier and the first
  * route of that tier, then the steps it covers. The setup path's Model routing step shows it before Andy
  * confirms; the editor in project settings → Models changes it.
  */
