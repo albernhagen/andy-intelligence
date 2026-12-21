@@ -48,6 +48,8 @@ export default [
     },
     // AI-822: complexity 15, 100 code lines, 5 parameters per non-test function.
     functionLimits: true,
+    // AI-824: every Firestore collection or query read is capped (ADR-0191).
+    boundedReads: { files: ["packages/store/src/**/*.ts"] },
   }),
   {
     // AI-693: web copy never cites a bare ADR or ticket number; link a ticket key instead.

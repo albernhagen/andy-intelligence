@@ -32,6 +32,7 @@ export class FirestoreQuotaStore implements QuotaStore {
   }
 
   async latest(provider: ProviderKey): Promise<QuotaReading[]> {
+    // bounded-by: one document per provider and window (`${provider}_${window}` ids)
     const snap = await this.collection().where("provider", "==", provider).get();
     return snap.docs.map((d) => d.data());
   }

@@ -15,7 +15,9 @@
 //   in non-test files; off unless the repo's eslint.config.js turns it on, so a repo whose old code
 //   breaks a limit takes the preset without going red, then baselines those findings and opts in;
 // - one domain language (glossary/terms): `glossary` bans synonyms of the project's glossary terms
-//   in user-facing strings (string literals, template text, JSX text) of the files it lists.
+//   in user-facing strings (string literals, template text, JSX text) of the files it lists;
+// - capped reads (reads/bounded, AI-824): `boundedReads` lists the data-layer files where a
+//   Firestore collection or query `.get()` needs a `.limit()` or a `bounded-by:` comment.
 import { posix, relative, sep } from "node:path";
 import js from "@eslint/js";
 import { createTypeScriptImportResolver } from "eslint-import-resolver-typescript";
@@ -207,6 +209,107 @@ export const glossaryTerms = {
   },
 };
 
+// Firestore's types by name (Admin SDK, @google-cloud/firestore). A query or collection read
+// lists every match; a document read or an aggregate returns one result, and a vector query
+// carries its own required limit.
+const QUERY_TYPES = new Set(["Query", "CollectionReference", "CollectionGroup"]);
+const SINGLE_TYPES = new Set(["DocumentReference", "AggregateQuery", "VectorQuery"]);
+const SINGLE_CALLS = new Set(["doc", "count", "aggregate"]);
+const LIMIT_CALLS = new Set(["limit", "limitToLast"]);
+const BOUNDED_BY = /\bbounded-by:\s*\S/;
+
+const memberName = (node) =>
+  node.type === "MemberExpression" && !node.computed ? node.property.name : undefined;
+
+/** "query", "single" or "other" from the receiver's TypeScript type; null without type information. */
+function readKind(context, receiver) {
+  const services = context.sourceCode.parserServices;
+  if (!services?.program || !services.esTreeNodeToTSNodeMap) return null;
+  const checker = services.program.getTypeChecker();
+  const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(receiver));
+  const names = (type.isUnion() ? type.types : [type]).flatMap((t) => [
+    t.getSymbol()?.getName() ?? "",
+    t.aliasSymbol?.getName() ?? "",
+  ]);
+  if (names.some((n) => QUERY_TYPES.has(n))) return "query";
+  if (names.some((n) => SINGLE_TYPES.has(n))) return "single";
+  // `any` or an unresolved import: fall back to reading the code.
+  return names.every((n) => n === "") ? null : "other";
+}
+
+/** True when a `.limit()` or `.limitToLast()` call sits anywhere in the receiver's chain. */
+function hasLimit(receiver) {
+  for (let node = receiver; node;) {
+    if (node.type === "CallExpression") node = node.callee;
+    else if (node.type === "MemberExpression") {
+      if (LIMIT_CALLS.has(memberName(node))) return true;
+      node = node.object;
+    } else if (node.type === "ChainExpression") node = node.expression;
+    else return false;
+  }
+  return false;
+}
+
+/** The statement (or class field) a node sits in: a `bounded-by:` comment above it covers it. */
+function enclosingStatement(node) {
+  let up = node;
+  while (up.parent && !/(Statement|Declaration|PropertyDefinition)$/.test(up.type)) up = up.parent;
+  return up;
+}
+
+/**
+ * reads/bounded: reports a zero-argument `.get()` on a Firestore collection or query with no
+ * `.limit()` or `.limitToLast()` in its chain (AI-824, ADR-0191: caps on reads). A document read,
+ * `count()` and other aggregates pass. So does a read with a `bounded-by: <why>` comment on the
+ * line above its statement or anywhere in it. With type information (typed TS files) the
+ * receiver's type decides what is a query; without it, any `.get()` whose receiver is not a
+ * `.doc()`, `.count()` or `.aggregate()` call counts as one.
+ */
+export const readsBounded = {
+  meta: {
+    type: "problem",
+    docs: { description: "Cap every Firestore collection or query read with a limit" },
+    schema: false,
+    messages: {
+      unbounded:
+        "Unbounded read: add .limit(n) to this query, or a `// bounded-by: <why>` comment saying why it can't grow (ADR-0191).",
+    },
+  },
+  create(context) {
+    const source = context.sourceCode;
+    // A comment on the line above counts only when it stands alone there: a trailing comment
+    // belongs to the code before it on its own line, not to the next statement.
+    const excuses = source
+      .getAllComments()
+      .filter((c) => BOUNDED_BY.test(c.value))
+      .map((c) => {
+        const before = source.getTokenBefore(c, { includeComments: false });
+        return { line: c.loc.end.line, alone: before?.loc.end.line !== c.loc.start.line };
+      });
+    const excused = (node) => {
+      const start = enclosingStatement(node).loc.start.line;
+      return excuses.some(
+        ({ line, alone }) =>
+          (line === start - 1 && alone) || (line >= start && line <= node.loc.end.line),
+      );
+    };
+    return {
+      CallExpression(node) {
+        const callee = node.callee;
+        if (memberName(callee) !== "get" || node.arguments.length > 0) return;
+        const receiver = callee.object;
+        const kind = readKind(context, receiver);
+        if (kind === "single" || kind === "other") return;
+        if (kind === null && receiver.type === "CallExpression") {
+          if (SINGLE_CALLS.has(memberName(receiver.callee))) return;
+        }
+        if (hasLimit(receiver) || excused(node)) return;
+        context.report({ node: callee.property, messageId: "unbounded" });
+      },
+    };
+  },
+};
+
 /**
  * @param {object} options
  * @param {string} options.rootDir The repo root (`import.meta.dirname` in eslint.config.js).
@@ -223,6 +326,9 @@ export const glossaryTerms = {
  * @param {{ files: string[], ignores?: string[], terms: { banned: string, use: string }[] }} [options.glossary]
  *   One domain language: in `files` (minus `ignores` and tests), a user-facing string may not use a
  *   `banned` word; the message names the glossary term to `use` instead.
+ * @param {{ files: string[], ignores?: string[] }} [options.boundedReads] Off by default. In
+ *   `files` (minus `ignores` and tests), a Firestore collection or query `.get()` needs a
+ *   `.limit()` in its chain or a `bounded-by: <why>` comment (reads/bounded, AI-824).
  */
 export function strictPreset({
   rootDir,
@@ -232,6 +338,7 @@ export function strictPreset({
   maxLines = {},
   glossary = null,
   functionLimits = false,
+  boundedReads = null,
 }) {
   const { source = 600, test = 1000 } = maxLines;
   return tseslint.config(
@@ -312,5 +419,19 @@ export function strictPreset({
           },
         ]
       : []),
+    ...boundedReadsConfigs(boundedReads),
   );
+}
+
+/** reads/bounded on `files` (minus `ignores` and tests); nothing when no files are listed. */
+function boundedReadsConfigs(options) {
+  if (!options?.files?.length) return [];
+  return [
+    {
+      files: options.files,
+      ignores: [...(options.ignores ?? []), ...TEST_FILES],
+      plugins: { reads: { rules: { bounded: readsBounded } } },
+      rules: { "reads/bounded": "error" },
+    },
+  ];
 }

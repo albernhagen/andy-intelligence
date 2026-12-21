@@ -109,6 +109,7 @@ export class FirestoreWorkTracker implements WorkTracker {
   }
 
   async listProjects(): Promise<Project[]> {
+    // bounded-by: one document per project; projects are added by hand
     return (await this.projects().get()).docs.map((d) => d.data());
   }
 
