@@ -22,6 +22,7 @@ import {
   useFold,
   type OutlineGroup,
 } from "@/components/ReadingLayout";
+import { FeatureList, GlossaryList } from "@/components/SectionDocs";
 import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -487,6 +488,8 @@ function SectionBody({
         <Markdown>{s.pending.markdown}</Markdown>
       </FoldableText>
     );
+  const docs = folderDocs(s, foldId, fileHref);
+  if (docs) return docs;
   if (s.state === "missing" || (s.markdown === null && !s.entries?.length))
     return (
       <p className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
@@ -513,6 +516,36 @@ function SectionBody({
       {cut}
     </>
   );
+}
+
+/**
+ * AI-1010: a Features or Glossary folder read as docs: its rows or terms, a note when the read
+ * was cut, and the files it left out. Null for any other section, or one with nothing read.
+ */
+function folderDocs(s: SectionView, foldId: string, fileHref: (path: string) => string) {
+  const skippedCount = s.skipped?.length ?? 0;
+  const skipped = skippedCount > 0 && (
+    <p className="text-xs text-muted-foreground">{DOC_COPY.skipped(s.skipped ?? [])}</p>
+  );
+  if (s.features && s.features.length + skippedCount > 0)
+    return (
+      <>
+        <FeatureList id={foldId} features={s.features} fileHref={fileHref} />
+        {s.truncated && (
+          <p className="text-xs text-muted-foreground">{DOC_COPY.cutDocs(s.features.length)}</p>
+        )}
+        {skipped}
+      </>
+    );
+  if (s.glossary && s.glossary.length + skippedCount > 0)
+    return (
+      <>
+        <GlossaryList id={foldId} groups={s.glossary} />
+        {s.truncated && <p className="text-xs text-muted-foreground">{DOC_COPY.cutGlossary}</p>}
+        {skipped}
+      </>
+    );
+  return null;
 }
 
 /** `0272-product-and-architecture-sections.md` → "0272 product and architecture sections". */

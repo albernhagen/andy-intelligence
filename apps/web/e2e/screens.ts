@@ -43,6 +43,13 @@ export const SCREENS: Screen[] = [
   },
   { route: "/all/board/list", name: "all-work", url: "/all/board/list", ready: "Story side panel" },
   { route: "/all/board/plan", name: "all-roadmap", url: "/all/board/plan", ready: "M2: Backups" },
+  // AI-1081: Ideas shows one project, so under All projects it asks which.
+  {
+    route: "/all/board/ideas",
+    name: "all-ideas",
+    url: "/all/board/ideas",
+    ready: "Ideas shows one project",
+  },
   // AI-902: In flight shows one project, so under All projects it asks which.
   {
     route: "/all/board/in-flight",
@@ -98,6 +105,13 @@ export const SCREENS: Screen[] = [
     name: "roadmap",
     url: "/p/ops/board/plan",
     ready: "M2: Backups",
+  },
+  // AI-1081: every idea in one list, with Up next, Keep and Drop per row.
+  {
+    route: "/p/$projectId/board/ideas",
+    name: "ideas",
+    url: "/p/ai/board/ideas",
+    ready: "to review",
   },
   // AI-902: tasks, in-review PRs and the Ready queue.
   {
