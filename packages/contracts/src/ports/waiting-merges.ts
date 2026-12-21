@@ -109,6 +109,11 @@ export const WaitingMerge = z.object({
   queue: WaitingMergeQueue.nullable().default(null),
   /** The quality evidence for the merge (AI-548); null when no code host is connected. */
   evidence: MergeEvidence.nullable().default(null),
+  /**
+   * AI-733 (ADR-0388): the changed files the gate found protected, as it recorded them on the
+   * build's agent task, capped. The card groups them with `protectedFileList`.
+   */
+  protectedFiles: z.array(z.string().max(300)).max(50).default([]),
 });
 export type WaitingMerge = z.infer<typeof WaitingMerge>;
 

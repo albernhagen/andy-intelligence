@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+import { protectedFileList, type ProtectedFileKind } from "@andy/domain";
 import { TicketKey } from "@/components/TicketKey";
 import type { MergeWaitReason, WaitingMerge } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +20,44 @@ export const MERGE_REASON_TEXT: Partial<Record<MergeWaitReason, string>> = {
 /** "touches a owner-merge file, manual mode": every reason the PR is Andy's. */
 export const mergeWhy = (m: WaitingMerge) =>
   m.reasons.map((r) => MERGE_REASON_TEXT[r] ?? r).join(", ");
+
+/** The heading for each kind of protected file (AI-733). */
+const PROTECTED_FILE_KIND_LABEL: Record<ProtectedFileKind, string> = {
+  workflow: "Workflow",
+  agent_rules: "Agent rules",
+  git_hooks: "Git hooks",
+  other: "Other",
+};
+
+/** Why a PR with protected files waits (AI-733, ADR-0388): one line on the card. */
+export const PROTECTED_WAIT_TEXT =
+  "Waits for you: it changes files only you merge, so no merge mode or session merges it.";
+
+/**
+ * "Protected files: Andy reviews" (AI-733): the shared builder's groups, and how many are left out.
+ * The files are the ones the gate recorded, which can miss a kept file, so the badge keeps the
+ * kept-path reason; the "only you merge" line shows only when a kept path holds the PR.
+ */
+function ProtectedFiles({ files, kept }: { files: string[]; kept: boolean }) {
+  const list = protectedFileList(files);
+  return (
+    <section aria-label="Protected files: Andy reviews" className="space-y-1">
+      <h4 className="heading-group">Protected files: Andy reviews</h4>
+      {kept && <p>{PROTECTED_WAIT_TEXT}</p>}
+      <dl className="grid max-w-2xl grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        {list.groups.map((g) => (
+          <Fragment key={g.kind}>
+            <dt className="text-xs text-muted-foreground">{PROTECTED_FILE_KIND_LABEL[g.kind]}</dt>
+            <dd className="font-mono text-xs break-all">{g.files.join(", ")}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {list.more > 0 && (
+        <p className="text-xs text-muted-foreground tabular-nums">and {list.more} more</p>
+      )}
+    </section>
+  );
+}
 
 /**
  * A clean PR the merge mode leaves for Andy (AI-218), picked in the inbox (AI-371): its ticket,
@@ -48,8 +88,11 @@ export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
         >
           PR #{m.prNumber}
         </a>
-        <Badge variant="attention">Yours: {mergeWhy(m)}</Badge>
+        {mergeWhy(m) && <Badge variant="attention">Yours: {mergeWhy(m)}</Badge>}
       </p>
+      {m.protectedFiles.length > 0 && (
+        <ProtectedFiles files={m.protectedFiles} kept={m.reasons.includes("kept_path")} />
+      )}
       {m.evidence && <MergeEvidence evidence={m.evidence} prUrl={m.prUrl} />}
       {m.note ? (
         <dl className="grid max-w-2xl grid-cols-[auto_1fr] gap-x-3 gap-y-1">
