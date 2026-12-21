@@ -16,6 +16,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isEars } from "./dor";
+import { protectedFiles } from "./gate";
 import { linkSiblingBlockers } from "./sibling-links";
 import { questionsReason, questionsFlag, systemReasonOf } from "./needs-you-reason";
 
@@ -224,6 +225,21 @@ export type RefineApplied =
     }
   | { error: string };
 
+/** Why a ticket goes to a session instead of a build (AI-832). */
+export const PROTECTED_ONLY_NOTE =
+  "Every file it changes is on a protected path (workflows, infra, scripts, agent rules) that a build can't edit: a session must do it.";
+
+/**
+ * Whether every path in `touches` is on the strict protected list (the one Autopilot also holds):
+ * an agent build can't change any of them, so building the ticket wastes the run (AI-832). False
+ * for no touches; one ordinary path makes a build worth trying.
+ */
+export function touchesOnlyProtected(touches: readonly string[]): boolean {
+  if (touches.length === 0) return false;
+  const files = touches.map((path) => ({ path, previousPath: null }));
+  return protectedFiles(files, [], true).length === new Set(touches).size;
+}
+
 /** The question line, context, choices and recommendation (AI-73); old readers keep `options`. */
 const formatOf = (gap: RefineGap) => ({
   context: gap.context,
@@ -395,6 +411,39 @@ export class RefineGate {
     };
   }
 
+  /**
+   * AI-832: a change only on protected paths can't be built, so a session does it: worker `me` and
+   * a Needs-you flag saying why. Andy's own pick and an epic (it never builds) are left alone.
+   */
+  private sessionRoute(ticket: Ticket, fills: TicketFields) {
+    if (ticket.type === "epic" || ticket.overrides.assignee) return null;
+    if (!touchesOnlyProtected(fills.touches ?? ticket.touches)) return null;
+    return {
+      fields: { overrides: { ...ticket.overrides, assignee: "me" as const } },
+      flag: {
+        needsAttention: true as const,
+        needsYouReason: systemReasonOf("todo", PROTECTED_ONLY_NOTE, this.now()),
+      },
+    };
+  }
+
+  /**
+   * Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
+   * ADR-0189: open questions are the ask; with none, the missing fields are.
+   */
+  private readinessFlag(readyNow: boolean, open: number, missing: readonly string[]) {
+    if (readyNow) return { needsAttention: false as const };
+    if (open > 0) return questionsFlag(true, this.now());
+    return {
+      needsAttention: true as const,
+      needsYouReason: systemReasonOf(
+        "not_ready",
+        `Refine has nothing more to ask, but the Ready checklist still misses: ${missing.join(", ")}.`,
+        this.now(),
+      ),
+    };
+  }
+
   private async toIdeas(ticket: Ticket, sentBackReason: string | null): Promise<void> {
     await this.write(ticket, {
       upNextRank: null,
@@ -464,29 +513,18 @@ export class RefineGate {
           };
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
     const dor = checkDor({ ...ticket, ...fills, refineAssumptions }, open);
+    const session = refocus ? null : this.sessionRoute(ticket, fills);
     const readyNow = open === 0 && dor.met;
     // ADR-0164: an epic's stage follows its tickets, so refine never moves it.
     const toReady = readyNow && ticket.type !== "epic";
-    // Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
-    // ADR-0189: open questions are the ask; with none, the missing fields are.
-    const flag = readyNow
-      ? { needsAttention: false as const }
-      : open > 0
-        ? questionsFlag(true, this.now())
-        : {
-            needsAttention: true as const,
-            needsYouReason: systemReasonOf(
-              "not_ready",
-              `Refine has nothing more to ask, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
-              this.now(),
-            ),
-          };
+    const flag = session?.flag ?? this.readinessFlag(readyNow, open, dor.missing);
     await this.tracker.updateTicket(
       ticket.projectId,
       ticket.id,
       {
         fields: {
           ...fills,
+          ...session?.fields,
           refineAssumptions,
           ...flag,
           dorStatus: dor.met ? "met" : "not_met",

@@ -29,6 +29,7 @@ import { epicOf, withEpicOverrides } from "./overrides";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import { isDispatchable } from "./worker";
+import { touchesOnlyProtected } from "./refine-gate";
 
 /**
  * What the build dispatcher would take next (AI-385), as a dry run: the same checks, in the same
@@ -41,7 +42,8 @@ import { isDispatchable } from "./worker";
  */
 
 /** Why the dispatcher passes over a Ready ticket before any read (`BuildDispatcher.dispatch`). */
-export type ReadySkip = "epic" | "andys_work" | "not_agent" | "archived" | "needs_you" | "size";
+export type ReadySkip =
+  "epic" | "andys_work" | "not_agent" | "archived" | "needs_you" | "size" | "protected_only";
 
 /** The fields of a project the dispatcher's selection reads. */
 export type DispatchProject = Pick<
@@ -74,6 +76,10 @@ export function readySkip(
   if (ticket.archived) return "archived";
   if (ticket.needsAttention) return "needs_you";
   if (autoBuildSizeHold(ticket, project.autoBuildMaxSize)) return "size";
+  // AI-832: refine routes these to a session; a ticket moved straight to Ready is caught here.
+  // Andy's own pick of the agent still builds.
+  if (!effective.overrides.assignee && touchesOnlyProtected(ticket.touches))
+    return "protected_only";
   return null;
 }
 
@@ -333,6 +339,8 @@ function readySkipText(
       return "Archived";
     case "needs_you":
       return "Waits on Andy (Needs-you)";
+    case "protected_only":
+      return "Every file it changes is protected: a session must do it";
     case "size": {
       const text = sizeHoldText(ticket, project.autoBuildMaxSize) ?? "auto-build skips it";
       return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
