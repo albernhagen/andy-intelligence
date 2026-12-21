@@ -120,7 +120,7 @@ const RULES: readonly {
   // from the PR's new head, answers there (or finds the PR gone): not a platform limit.
   {
     cause: "result_rejected",
-    pattern: /PR (is no longer|isn't) open at the head the (run|fix) started from/i,
+    pattern: /PR was (closed or merged|pushed to) while the fix ran/i,
     trusted: true,
   },
   // AI-1003: a protected path (the kept paths in CODEOWNERS, `.github/`, `infra/`, ...) is the

@@ -910,10 +910,19 @@ async function postAnswers({ env, fetchImpl, token, headSha, body }) {
     "finding the pull request",
   );
   const open = Array.isArray(prs) ? prs : [];
-  if (open.length !== 1 || open[0]?.head?.sha !== headSha || !Number.isInteger(open[0]?.number)) {
+  if (open.length === 0) {
+    throw new PublishRefused(["the PR was closed or merged while the fix ran"]);
+  }
+  if (open.length > 1) {
     throw new PublishRefused([
-      "the PR isn't open at the head the run started from (it was closed, merged or pushed to while the fix ran); a new fix task starts from its current head",
+      "more than one open PR has this branch as its head; close the extra PRs",
     ]);
+  }
+  if (!Number.isInteger(open[0]?.number)) {
+    throw new PublishRefused(["the pull request lookup returned no usable PR number"]);
+  }
+  if (open[0]?.head?.sha !== headSha) {
+    throw new PublishRefused(["the PR was pushed to while the fix ran"]);
   }
   await json(
     await fetchImpl(`https://api.github.com/repos/${env.REPO}/issues/${open[0].number}/comments`, {

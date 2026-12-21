@@ -55,12 +55,25 @@ describe("classifyFailure (AI-653)", () => {
   });
 
   it("AI-971: a fix whose PR moved or closed while it ran is retryable, not a platform limit", () => {
+    for (const why of [
+      "the PR was pushed to while the fix ran",
+      "the PR was closed or merged while the fix ran",
+    ]) {
+      const f = classifyFailure({
+        step: "fix",
+        error: `The publish job failure: the change was not pushed or no PR was opened (${why}).`,
+      });
+      expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+    }
+  });
+
+  it("AI-971: a persistent PR lookup problem is not classed as the retryable moved-PR case", () => {
     const f = classifyFailure({
       step: "fix",
       error:
-        "The publish job failure: the change was not pushed or no PR was opened (the PR isn't open at the head the run started from).",
+        "The publish job failure: the change was not pushed or no PR was opened (more than one open PR has this branch as its head; close the extra PRs).",
     });
-    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+    expect(f).not.toMatchObject({ cause: "result_rejected" });
   });
 
   it.each([
