@@ -35,32 +35,18 @@ jobs:
             echo "PUT $1 ($2, $(stat -c %s "$3") bytes) -> $code $(head -c 300 /tmp/res.json)"
           }
           echo '# probe generic' > /tmp/g.md
-          put probe-generic generic /tmp/g.md
-          printf '<!doctype html><html><body><p id="s">script did not run</p><script>document.getElementById("s").textContent="script ran"</script></body></html>' > /tmp/s.html
-          put probe-script embedded_html /tmp/s.html
-          gh api "$api?per_page=100" --jq ".[]|select(.name==\"probe-script\").body" 2>&1 | head -c 400; echo
-          png=$(printf '\x89PNG\r\n\x1a\n' | base64 -w0)
-          # 1x1 red PNG
-          png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
-          printf '<!doctype html><html><body><p>data image below</p><img alt="red" width="80" height="80" src="data:image/png;base64,%s"></body></html>' "$png" > /tmp/d.html
-          put probe-data-img embedded_html /tmp/d.html
-          for mb in 1 3 6 12 25 50; do
-            head -c $((mb*1024*1024)) /dev/zero | tr '\0' 'a' > /tmp/big.md
-            put probe-size generic /tmp/big.md
-          done
-          gh api "$api" --jq '.[]|[.number,.name,.type,(.body|length)]|@tsv' 2>&1
           echo "--- extension"
           gh extension install github/gh-pr-artifact 2>&1 | tail -3
-          gh pr-artifact --help 2>&1 | head -40
-          gh pr-artifact publish --help 2>&1 | head -60
           d=$(gh extension list 2>/dev/null | awk '/pr-artifact/{print $0}'); echo "$d"
           ls -la ~/.local/share/gh/extensions/gh-pr-artifact 2>&1
-          base64 -d <<<"$png" > /tmp/red.png
           printf '# probe attach\n\n![red](red.png)\n' > /tmp/a.md
-          (cd /tmp && gh pr-artifact publish --help >/dev/null 2>&1; gh pr-artifact publish "$PR" --name probe-attach --file a.md --attach red.png 2>&1 | tail -20) || true
+          png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
+          base64 -d <<<"$png" > /tmp/red.png
+          (cd /tmp && GH_DEBUG=api gh pr-artifact publish "$PR" 'a.md#probe-attach' --attach 'red.png#red pixel' 2>&1 | grep -vi 'authorization' | cut -c1-300 | tail -60)
+          for n in $(seq 2 55); do cp /tmp/red.png /tmp/r$n.png; done
+          (cd /tmp && gh pr-artifact publish "$PR" 'a.md#probe-attach-55' $(for n in $(seq 2 55); do printf -- '--attach r%s.png ' $n; done) 2>&1 | tail -5)
           gh api "$api?per_page=100" --jq ".[]|select(.name==\"probe-attach\").body" 2>&1 | head -c 600; echo
           echo "--- extension source (upload)"
           f=$(ls ~/.local/share/gh/extensions/gh-pr-artifact/* 2>/dev/null | head -5); echo "$f"
           for x in $f; do file "$x"; done
-          grep -rhoE 'https?://[a-zA-Z0-9./_{}-]*(upload|attach|asset)[a-zA-Z0-9./_{}?=&-]*' ~/.local/share/gh/extensions/gh-pr-artifact 2>/dev/null | sort -u | head -20
-          grep -rhoaE '/repos/[a-zA-Z0-9./_{}%-]*' ~/.local/share/gh/extensions/gh-pr-artifact 2>/dev/null | sort -u | head -30
+          strings ~/.local/share/gh/extensions/gh-pr-artifact/gh-pr-artifact | grep -iE 'upload|attachment|policies|asset' | grep -iE 'http|/repos|/upload|%s' | sort -u | head -40
