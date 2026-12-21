@@ -1,6 +1,6 @@
 import { InMemoryWatchdogQueue, type QueuedCheck } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { dispatchCheckAt, dispatchSoon } from "./dispatch-soon";
+import { autopilotPassSoon, dispatchCheckAt, dispatchSoon } from "./dispatch-soon";
 
 describe("dispatchCheckAt", () => {
   it("is the start of the second after next, so it follows every write in the window", () => {
@@ -51,5 +51,27 @@ describe("dispatchSoon", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     await dispatchSoon(queue, dispatch, () => at)("p1");
     expect(dispatch).toHaveBeenCalledWith("p1");
+  });
+});
+
+describe("autopilotPassSoon (AI-1083)", () => {
+  const at = new Date("2026-12-21T10:00:00.200Z");
+
+  it("queues the pass and doesn't run it inline", async () => {
+    const queue = new InMemoryWatchdogQueue();
+    const pass = vi.fn(async () => []);
+    const soon = autopilotPassSoon(queue, pass, () => at);
+    await soon("p1");
+    await soon("p1");
+    expect(pass).not.toHaveBeenCalled();
+    expect([...queue.queued.values()]).toEqual([
+      { kind: "autopilot_pass", projectId: "p1", at: "2026-12-21T10:00:02.000Z" },
+    ]);
+  });
+
+  it("runs inline with no queue", async () => {
+    const pass = vi.fn(async () => []);
+    await autopilotPassSoon(null, pass)("p1");
+    expect(pass).toHaveBeenCalledWith("p1");
   });
 });

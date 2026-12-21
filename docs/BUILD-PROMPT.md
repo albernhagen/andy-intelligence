@@ -67,7 +67,7 @@ If a verified fact contradicts the architecture, stop and ask how to proceed.
 ### 5. Engineering standards
 
 - Contract-first: define Zod schemas/interfaces in `packages/contracts` before adapters. Every port gets a tested in-memory fake in the ticket that first uses it, and each adapter its own tests; a shared contract suite from the second real adapter (ADR-0023, AI-360). CI runs suites on the fakes; the Firestore emulator suites run in CI (`firestore-suite`) when the adapters, shared suites or dependencies change, and locally with `pnpm test:firestore` (ADR-0034, ADR-0048). Do not freeze the `Executor` contract until two real adapters pass; today only Claude Code exists (ADR-0273: Remove unused agent tools and providers).
-- **Background (ADR-0300):** once my part is done (approve, accept, decide), queue the rest, return at once, show progress.
+- **Background (ADR-0300):** once my part is done (approve, accept, decide), queue the rest, return at once, show progress. Never await follow-on work in a request; queue it (`dispatchSoon`, AI-1083).
 - No vendor concepts in the domain layer.
 - Tests for domain logic (stage transitions, DoR, routing, quota policy, config narrowing/compatibility, override precedence) are required.
 - Small commits on ticket branches; open PRs to `main` with a summary (what, why, risks, how verified, assumptions made). The merge queue merges by the project's merge mode: under all-clean, any clean non-draft PR, so keep unfinished PRs draft (ADR-0223); I merge kept paths, the files that judge or merge a PR (ADR-0124, ADR-0224, ADR-0296).

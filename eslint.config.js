@@ -119,6 +119,29 @@ export default [
     },
   },
   {
+    // AI-1083 (ADR-0300): a user's request never waits on the build queue. Wire a service with
+    // dispatchSoon (packages/domain/src/dispatch-soon.ts), which queues the tick. The watchdog
+    // queue's own callbacks (watchdog.ts) are background work already and may run it.
+    files: ["apps/api/src/**/*.ts"],
+    ignores: ["apps/api/src/**/*.test.ts", "apps/api/src/watchdog.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...[
+          "AwaitExpression > CallExpression[callee.name='dispatchNext']",
+          "AwaitExpression > CallExpression[callee.property.name='dispatchNext']",
+          "AwaitExpression > CallExpression > MemberExpression.callee > CallExpression.object[callee.name='dispatchNext']",
+          "AwaitExpression > CallExpression > MemberExpression.callee > CallExpression.object[callee.property.name='dispatchNext']",
+          "NewExpression > Identifier.arguments[name='dispatchNext']",
+        ].map((selector) => ({
+          selector,
+          message:
+            "Don't make a request wait on the build queue: use dispatchSoon, which queues the tick (AI-1083, ADR-0300).",
+        })),
+      ],
+    },
+  },
+  {
     files: ["scripts/**/*.mjs"],
     languageOptions: { globals: { process: "readonly" } },
   },

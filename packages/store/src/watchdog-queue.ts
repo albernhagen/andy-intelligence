@@ -94,6 +94,28 @@ export interface CloudTasksWatchdogQueueOptions {
  * "duplicate". Each delivery is a POST to the watchdog endpoint with an OIDC token for the
  * invoker service account. The queue's rate, concurrency and retries are capped in Terraform.
  */
+/** Each queued check kind's callback URL (a table, so a new kind is one line; AI-1083). */
+const CHECK_URLS: {
+  [K in QueuedCheck["kind"]]: (base: string, check: Extract<QueuedCheck, { kind: K }>) => string;
+} = {
+  lease: (base, c) => leaseUrl(base, c.runId),
+  runner_away: (base, c) => runnerAwayUrl(base, c.runnerId),
+  verifying: (base, c) => verifyingUrl(base, c.projectId, c.ticketId),
+  release: (base, c) => releaseCheckUrl(base, c.projectId, c.requestId),
+  weekly_reviews: (base) => weeklyReviewsUrl(base),
+  autopilot_draft: (base, c) => autopilotDraftUrl(base, c.projectId, c.epicId),
+  autopilot_retry: (base, c) => autopilotRetryUrl(base, c.projectId),
+  // AI-1083: a pass after a settings save runs the same route: one Autopilot pass.
+  autopilot_pass: (base, c) => autopilotRetryUrl(base, c.projectId),
+  dispatch: (base, c) => dispatchCheckUrl(base, c.projectId),
+  github_limit: (base) => gitHubLimitUrl(base),
+  open_pr_pass: (base) => openPrPassUrl(base),
+  breakdown_approve: (base, c) => breakdownApproveUrl(base, c.projectId, c.epicId),
+  plan_approve: (base, c) => planApproveUrl(base, c.projectId),
+  config_accept: (base, c) => configAcceptUrl(base, c.projectId, c.changeId),
+  settings_retry: (base, c) => settingsRetryUrl(base, c.projectId, c.attempt),
+};
+
 export class CloudTasksWatchdogQueue implements WatchdogQueue {
   private readonly client: TaskCreator;
 
@@ -116,37 +138,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
   }
 
   private checkUrl(check: QueuedCheck): string {
-    const base = this.options.publicUrl;
-    switch (check.kind) {
-      case "lease":
-        return leaseUrl(base, check.runId);
-      case "runner_away":
-        return runnerAwayUrl(base, check.runnerId);
-      case "verifying":
-        return verifyingUrl(base, check.projectId, check.ticketId);
-      case "release":
-        return releaseCheckUrl(base, check.projectId, check.requestId);
-      case "weekly_reviews":
-        return weeklyReviewsUrl(base);
-      case "autopilot_draft":
-        return autopilotDraftUrl(base, check.projectId, check.epicId);
-      case "autopilot_retry":
-        return autopilotRetryUrl(base, check.projectId);
-      case "dispatch":
-        return dispatchCheckUrl(base, check.projectId);
-      case "github_limit":
-        return gitHubLimitUrl(base);
-      case "open_pr_pass":
-        return openPrPassUrl(base);
-      case "breakdown_approve":
-        return breakdownApproveUrl(base, check.projectId, check.epicId);
-      case "plan_approve":
-        return planApproveUrl(base, check.projectId);
-      case "config_accept":
-        return configAcceptUrl(base, check.projectId, check.changeId);
-      case "settings_retry":
-        return settingsRetryUrl(base, check.projectId, check.attempt);
-    }
+    const url = CHECK_URLS[check.kind] as (base: string, c: QueuedCheck) => string;
+    return url(this.options.publicUrl, check);
   }
 
   private async create(

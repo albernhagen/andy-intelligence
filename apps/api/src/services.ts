@@ -2,6 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
   RefineChats,
+  autopilotPassSoon,
   dispatchSoon,
   MilestoneService,
   BuildDispatcher,
@@ -696,8 +697,17 @@ export function createServices(raw: AppDeps): Services {
     );
     return value;
   };
+  // AI-1082, AI-1083: what a user's change uses to wake the build queue: queued, never inline.
+  const wakeSoon = dispatchSoon(deps.watchdog?.queue ?? null, dispatchNext, now);
   // Built below, once Autopilot and the manual updates exist (AI-718).
   let autopilotTasks: AutopilotTasks | null = null;
+  // AI-1083: Autopilot's pass after a user's save, queued; the inline fallback (no queue) reads
+  // `autopilotTasks` when it runs.
+  const autopilotPass = autopilotPassSoon(
+    deps.watchdog?.queue ?? null,
+    async (projectId) => autopilotTasks?.pass(projectId, null),
+    now,
+  );
   const runEnded = async (projectId: string) => {
     // AI-188: a freed slot may let a waiting verification start; it never throws.
     if (verification) await verification.retryWaiting();
@@ -743,7 +753,7 @@ export function createServices(raw: AppDeps): Services {
     deps.tracker,
     runs,
     // AI-1082: a ticket change answers once saved; its build-queue tick runs on the queue.
-    dispatchSoon(deps.watchdog?.queue ?? null, dispatchNext, now),
+    wakeSoon,
     now,
     deps.routing ?? null,
     tickets,
@@ -845,10 +855,11 @@ export function createServices(raw: AppDeps): Services {
     deps.tracker,
     projectHost,
     // AI-868: a settings save (builds turned on) may clear why a task couldn't start; Autopilot's
-    // pass starts it once. The pass reads the project's own switch and never throws.
+    // pass starts it once. The pass reads the project's own switch and never throws. AI-1083:
+    // both run on the background queue, so the save answers once it is written.
     async (projectId) => {
-      await dispatchNext(projectId);
-      if (autopilotTasks) await autopilotTasks.pass(projectId, null);
+      await wakeSoon(projectId);
+      if (autopilotTasks) await autopilotPass(projectId);
     },
     now,
     deps.configChanges ?? null,
@@ -859,12 +870,13 @@ export function createServices(raw: AppDeps): Services {
     routing ? (project) => routing.saveDefaults(project.id, "created") : null,
   );
   // AI-74: a clear wakes every project, as a settings change wakes one. AI-261: it clears at
-  // the lowest claude-sub pause level any project's routing dispatches under.
+  // the lowest claude-sub pause level any project's routing dispatches under. AI-1083: each
+  // project's tick is queued, so the clear answers without waiting on every project's dispatch.
   const quota = new QuotaClearer(
     deps.quota ?? null,
     now,
     async () => {
-      for (const p of await deps.tracker.listProjects()) await dispatchNext(p.id);
+      for (const p of await deps.tracker.listProjects()) await wakeSoon(p.id);
     },
     async () => {
       const projects = await deps.tracker.listProjects();
@@ -1232,14 +1244,8 @@ export function createServices(raw: AppDeps): Services {
       )
     : null;
   // AI-868: a project's model settings saved may let a task that couldn't start route now.
-  const routingTasks = autopilotTasks;
-  routing?.onProjectSaved(
-    routingTasks
-      ? async (projectId) => {
-          await routingTasks.pass(projectId, null);
-        }
-      : null,
-  );
+  // AI-1083: the pass runs on the background queue, so the save answers once it is written.
+  routing?.onProjectSaved(autopilotTasks ? autopilotPass : null);
   // AI-1024: Andy's accept of a held question also starts the repair refine for the fields the
   // Ready checklist still misses, as his own Do all, so the ticket leaves Needs-you.
   const repairRoutine = autopilotRoutine;
