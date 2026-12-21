@@ -376,6 +376,62 @@ describe("SectionService.read", () => {
     });
   });
 
+  it("GivenAMalformedGlossaryFile_WhenReadTwiceWithinTheDocsCache_ThenTheDocsAreNotReadAgain", async () => {
+    const t = await setup();
+    t.host.files.set(
+      SECTION_MAP_PATH,
+      JSON.stringify({ sections: { "product.glossary": "docs/glossary/" } }),
+    );
+    t.host.files.set("docs/glossary/README.md", "# Glossary");
+    t.host.files.set("docs/glossary/work/README.md", "# Work");
+    t.host.files.set("docs/glossary/work/ticket.md", "---\nterm: Ticket\n---\nOne unit.");
+    t.host.files.set("docs/glossary/work/broken.md", "No term line.");
+    t.host.files.set("docs/glossary/other/lonely.md", "---\nterm: Lonely\n---\nNo group.");
+    const read = vi.spyOn(t.host, "readFile");
+    const first = await t.service.read(t.project.id, "product", "user:andy-uid");
+    if (!first.readable) throw new Error(first.problem);
+    expect(first.sections.find((s) => s.id === "product.glossary")?.skipped).toEqual([
+      "docs/glossary/other/README.md",
+      "docs/glossary/other/lonely.md",
+      "docs/glossary/work/broken.md",
+    ]);
+    const docReads = () => read.mock.calls.filter((c) => c[1].startsWith("docs/glossary/")).length;
+    const calls = docReads();
+    t.tick(SECTIONS_CACHE_MS);
+    await t.service.read(t.project.id, "product", "user:andy-uid");
+    expect(docReads()).toBe(calls);
+  });
+
+  it("GivenAFailedFeatureDocRead_WhenReadAgain_ThenTheDocsAreReadAgain", async () => {
+    const t = await setup();
+    t.host.files.set(
+      SECTION_MAP_PATH,
+      JSON.stringify({ sections: { "product.features": "docs/features/" } }),
+    );
+    t.host.files.set("docs/features/board.md", "# Board\n\nLanes.\n\n**How to use:** open it.");
+    const real = t.host.readFile.bind(t.host);
+    const read = vi
+      .spyOn(t.host, "readFile")
+      .mockImplementation((repo: string, path: string) =>
+        path === "docs/features/board.md"
+          ? Promise.reject(new Error("rate limited"))
+          : real(repo, path),
+      );
+    const first = await t.service.read(t.project.id, "product", "user:andy-uid");
+    if (!first.readable) throw new Error(first.problem);
+    expect(first.sections.find((s) => s.id === "product.features")?.skipped).toEqual([
+      "docs/features/board.md",
+    ]);
+    read.mockRestore();
+    t.tick(SECTIONS_CACHE_MS);
+    const second = await t.service.read(t.project.id, "product", "user:andy-uid");
+    if (!second.readable) throw new Error(second.problem);
+    expect(second.sections.find((s) => s.id === "product.features")).toMatchObject({
+      skipped: [],
+      features: [{ title: "Board" }],
+    });
+  });
+
   it("GivenAnUnknownProject_WhenRead_ThenNotFound", async () => {
     const t = await setup();
     await expect(t.service.read("nope", "product", "user:andy-uid")).rejects.toThrow("not found");

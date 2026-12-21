@@ -256,7 +256,7 @@ const SECTIONS_CACHE_MAX = 200;
 /**
  * AI-1010: how long a Features or Glossary folder's parsed docs are reused. Each read costs one
  * code-host call per doc (up to 200), so it is kept longer than the page: a doc edit shows within
- * ten minutes. A read that skipped a file isn't kept.
+ * ten minutes. A read that failed (threw or came back empty) isn't kept; a file that won't parse is.
  */
 export const SECTION_DOCS_CACHE_MS = 10 * 60_000;
 
@@ -462,16 +462,20 @@ export class SectionService {
     if (cached && nowMs - cached.at < SECTION_DOCS_CACHE_MS) return cached.docs;
     const read = (path: string) => host.readFile(repo, path, ref);
     let docs: FolderDocs;
+    let failed: string[];
     if (id === "product.features") {
       const r = await readFeatureDocs(folder, names, read);
       docs = { features: r.features, skipped: r.skipped, truncated: r.truncated };
+      failed = r.failed;
     } else {
       const tree = await host.listTree(repo, ref).catch(() => null);
       if (!tree) return { glossary: [], skipped: [`${folder}/`], truncated: false };
       const r = await readGlossary(folder, tree.paths, read);
       docs = { glossary: r.glossary, skipped: r.skipped, truncated: r.truncated || tree.truncated };
+      failed = r.failed;
     }
-    if (docs.skipped?.length === 0) {
+    // A file that won't parse stays broken until it changes, so it is cached; a failed read isn't.
+    if (failed.length === 0) {
       if (this.docsCache.size >= SECTIONS_CACHE_MAX) this.docsCache.clear();
       this.docsCache.set(key, { at: nowMs, docs });
     }

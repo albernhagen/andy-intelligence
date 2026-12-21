@@ -80,6 +80,7 @@ describe("readFeatureDocs", () => {
     const r = await readFeatureDocs("docs/features", ["a.md", "b.md"], read);
     expect(r.features.map((f) => f.name)).toEqual(["b.md"]);
     expect(r.skipped).toEqual(["docs/features/a.md"]);
+    expect(r.failed).toEqual(["docs/features/a.md"]);
   });
 
   it("GivenMoreDocsThanTheReadCap_WhenRead_ThenTheFirstByFileNameAndTruncated", async () => {
@@ -161,6 +162,7 @@ describe("readGlossary", () => {
     ]);
     expect(JSON.stringify(r.glossary)).not.toContain("Banned synonyms");
     expect(r.skipped).toEqual([`${G}/chat/broken.md`, `${G}/nohead/README.md`, `${G}/nohead/x.md`]);
+    expect(r.failed).toEqual([]);
     expect(r.truncated).toBe(false);
   });
 });

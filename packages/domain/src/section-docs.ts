@@ -124,6 +124,8 @@ async function readEach(paths: readonly string[], read: Read): Promise<Map<strin
 export interface FeatureDocsRead {
   features: FeatureDoc[];
   skipped: string[];
+  /** Reads that threw or came back empty: may pass next time, unlike a file that won't parse. */
+  failed: string[];
   /** More docs than `SECTION_MAX_DOC_READS`: the first ones by file name were read. */
   truncated: boolean;
 }
@@ -147,12 +149,14 @@ export async function readFeatureDocs(
     if (text === null) skipped.push(path);
     else features.push(parseFeatureDoc(path, text));
   }
-  return { features, skipped, truncated: all.length > paths.length };
+  return { features, skipped, failed: [...skipped], truncated: all.length > paths.length };
 }
 
 export interface GlossaryRead {
   glossary: GlossaryGroup[];
   skipped: string[];
+  /** Reads that threw or came back empty: may pass next time, unlike a file that won't parse. */
+  failed: string[];
   truncated: boolean;
 }
 
@@ -179,10 +183,12 @@ export async function readGlossary(
   const paths = all.slice(0, SECTION_MAX_DOC_READS);
   const texts = await readEach(paths, read);
   const skipped: string[] = [];
+  const failed: string[] = [];
   const parse = <T>(path: string, fn: (text: string) => T): T | null => {
     const text = texts.get(path) ?? null;
     if (text === null) {
       skipped.push(path);
+      failed.push(path);
       return null;
     }
     try {
@@ -214,5 +220,10 @@ export async function readGlossary(
   const glossary = groups
     .sort(byOrder("title"))
     .map(({ title, intro, path, terms }) => ({ title, intro, path, terms }));
-  return { glossary, skipped: [...new Set(skipped)].sort(), truncated: all.length > paths.length };
+  return {
+    glossary,
+    skipped: [...new Set(skipped)].sort(),
+    failed: [...new Set(failed)].sort(),
+    truncated: all.length > paths.length,
+  };
 }
