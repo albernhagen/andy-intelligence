@@ -1,12 +1,14 @@
 // Logic for platform/actions/cloud-run-preview (AI-207: M6.18; ADR-0114 "PR previews"). gcloud
 // stays in the action; this reads `gcloud run services describe --format=json` from stdin, picks
 // the preview tags to remove (at most MAX_PREVIEWS per service, oldest first: ADR-0028) and keeps
-// one comment per PR with the preview's URL.
+// one comment per PR with the preview's URL. AI-889: smoke tests the tagged URL with the checks
+// deploy.yml uses, and the comment says whether they passed.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
+import { parseSmokeChecks, runChecks, smokeChecks } from "./cloud-run-deploy.mjs";
 
 export const MAX_PREVIEWS = 10;
 export const COMMENT_MARKER = "<!-- andy-intelligence:cloud-run-preview -->";
@@ -65,8 +67,49 @@ export function taggedPreview(service, tag) {
   return { url: entry.url, revision: entry.revision };
 }
 
+/**
+ * Smoke tests a preview's tagged URL with the project's deploy checks (`DEPLOY_SMOKE_CHECKS`, and
+ * `DEPLOY_SMOKE_CHECKS_OTHER_HOSTS` when set: a tagged URL is never the public host), retrying
+ * within runChecks' cap, the same as deploy.yml. No checks declared: `skipped`, not a failure.
+ * `idToken` (optional) goes as a bearer token, for a preview service behind Cloud Run IAM.
+ * Returns `{ result: "passed" | "failed" | "skipped", detail }`; `detail` names the failing path.
+ */
+export async function smokePreview({ url, publicHost, otherHosts, idToken }, options = {}) {
+  if (parseSmokeChecks(publicHost, "smoke-checks").length === 0) {
+    return { result: "skipped", detail: "the project declares no smoke checks" };
+  }
+  if (!url) throw new Error("no preview URL to smoke test");
+  const base = url.replace(/\/+$/, "");
+  const checks = smokeChecks({ publicHost, otherHosts }).otherHosts.map(({ path, status }) => ({
+    url: `${base}${path}`,
+    status,
+  }));
+  const headers = idToken ? { authorization: `Bearer ${idToken}` } : {};
+  try {
+    await runChecks(checks, { ...options, headers });
+    return { result: "passed", detail: `${checks.length} of ${checks.length} checks` };
+  } catch (error) {
+    // runChecks names the full URL; the path is what the project's smoke list says.
+    return { result: "failed", detail: oneLine(error.message.split(base).join("")) };
+  }
+}
+
+const oneLine = (value) =>
+  String(value)
+    .replace(/[\r\n`]+/g, " ")
+    .trim();
+
+function smokeLine(smoke, detail) {
+  if (!smoke) return [];
+  if (smoke === "passed") return [`Smoke checks passed (${oneLine(detail)}).`, ""];
+  if (smoke === "skipped")
+    return ["No smoke checks: the project sets no `DEPLOY_SMOKE_CHECKS`.", ""];
+  if (smoke === "failed") return [`**Smoke checks failed:** \`${oneLine(detail)}\``, ""];
+  throw new Error("smoke must be passed, failed or skipped");
+}
+
 /** The one comment per PR (found again by COMMENT_MARKER), for a live or a removed preview. */
-export function commentBody({ state, tag, url, service, region, project, sha }) {
+export function commentBody({ state, tag, url, service, region, project, sha, smoke, detail }) {
   if (state === "removed") {
     return `${COMMENT_MARKER}\n**Preview removed.** Tag \`${tag}\` is gone from \`${service}\`.\n`;
   }
@@ -75,6 +118,7 @@ export function commentBody({ state, tag, url, service, region, project, sha }) 
     COMMENT_MARKER,
     `**Preview** of ${sha.slice(0, 7)}: ${url}`,
     "",
+    ...smokeLine(smoke, detail),
     `A no-traffic revision of \`${service}\` tagged \`${tag}\`, with no access to prod data. Cloud Run IAM is on unless the project turned it off, so open it through a local proxy:`,
     "",
     "```bash",
@@ -150,9 +194,29 @@ async function main([command]) {
         region: env.REGION,
         project: env.PROJECT,
         sha: env.SHA ?? "",
+        smoke: env.SMOKE || undefined,
+        detail: env.SMOKE_DETAIL ?? "",
       });
       const done = upsertComment({ repo: env.REPO, pr: prNumber(env.PR), body });
       return process.stderr.write(`Preview comment ${done}.\n`);
+    }
+    case "smoke": {
+      // The token never reaches a log: runChecks logs URLs only, never headers.
+      const smoke = await smokePreview({
+        url: env.URL,
+        publicHost: env.SMOKE_CHECKS,
+        otherHosts: env.SMOKE_CHECKS_OTHER_HOSTS,
+        idToken: env.ID_TOKEN,
+      });
+      setOutputs(smoke);
+      if (env.GITHUB_STEP_SUMMARY) {
+        appendFileSync(
+          env.GITHUB_STEP_SUMMARY,
+          `Preview smoke: ${smoke.result}, ${smoke.detail}\n`,
+        );
+      }
+      if (smoke.result === "failed") throw new Error(`preview smoke check failed: ${smoke.detail}`);
+      return;
     }
     default:
       throw new Error(`unknown command ${command}`);

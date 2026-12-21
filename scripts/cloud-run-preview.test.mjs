@@ -10,6 +10,7 @@ import {
   generationOf,
   prNumber,
   previewTags,
+  smokePreview,
   taggedPreview,
   tagsToRemove,
   upsertComment,
@@ -146,6 +147,35 @@ describe("the PR comment", () => {
     );
   });
 
+  it("GivenNoSmokeResult_WhenRendered_ThenNoSmokeLine", () => {
+    expect(commentBody(live)).not.toContain("Smoke");
+  });
+
+  it("GivenSmokePassed_WhenRendered_ThenSaysSo", () => {
+    expect(commentBody({ ...live, smoke: "passed", detail: "2 of 2 checks" })).toContain(
+      "Smoke checks passed (2 of 2 checks).",
+    );
+  });
+
+  it("GivenSmokeFailed_WhenRendered_ThenNamesThePathAndStatusOnOneLine", () => {
+    const body = commentBody({
+      ...live,
+      smoke: "failed",
+      detail: "/health: expected 200, got HTTP 500\n`x`",
+    });
+    expect(body).toContain("**Smoke checks failed:** `/health: expected 200, got HTTP 500 x`");
+  });
+
+  it("GivenNoSmokeList_WhenRendered_ThenSaysTheProjectSetsNone", () => {
+    expect(commentBody({ ...live, smoke: "skipped" })).toContain(
+      "No smoke checks: the project sets no `DEPLOY_SMOKE_CHECKS`.",
+    );
+  });
+
+  it("GivenAnUnknownSmokeResult_WhenRendered_ThenThrows", () => {
+    expect(() => commentBody({ ...live, smoke: "maybe" })).toThrow("passed, failed or skipped");
+  });
+
   it("GivenARemovedPreview_WhenRendered_ThenSaysSoUnderTheMarker", () => {
     const body = commentBody({ state: "removed", tag: "pr-7", service: "app-preview" });
     expect(body).toBe(
@@ -200,6 +230,69 @@ describe("the PR comment", () => {
   });
 });
 
+describe("smokePreview: the deploy smoke checks against the pr-<n> URL (AI-889)", () => {
+  const url = "https://pr-7---app-preview-abc-uc.a.run.app";
+  const quiet = { delayMs: 0, log: () => {} };
+  const recording = (status) => {
+    const calls = [];
+    const fetchImpl = async (target, init) => {
+      calls.push({ target, init });
+      return { status: typeof status === "function" ? status(target) : status };
+    };
+    return { calls, fetchImpl };
+  };
+
+  it("GivenHealthyChecks_WhenRun_ThenPassesAgainstTheTaggedUrlWithTheToken", async () => {
+    const { calls, fetchImpl } = recording(200);
+    const smoke = await smokePreview(
+      { url: `${url}/`, publicHost: "/health 200\n/ 200", idToken: "tok" },
+      { ...quiet, fetchImpl },
+    );
+    expect(smoke).toEqual({ result: "passed", detail: "2 of 2 checks" });
+    expect(calls.map((c) => c.target)).toEqual([`${url}/health`, `${url}/`]);
+    expect(calls[0].init.headers).toEqual({ authorization: "Bearer tok" });
+  });
+
+  it("GivenOtherHostChecks_WhenRun_ThenTheTaggedUrlUsesThemNotThePublicHostOnes", async () => {
+    const { calls, fetchImpl } = recording(401);
+    const smoke = await smokePreview(
+      { url, publicHost: "/ 200", otherHosts: "/ 401" },
+      { ...quiet, fetchImpl },
+    );
+    expect(smoke.result).toBe("passed");
+    expect(calls[0].init.headers).toEqual({});
+  });
+
+  it("GivenAFailingPath_WhenRetriedToTheCap_ThenFailsNamingThePathAndStatus", async () => {
+    const { calls, fetchImpl } = recording((target) => (target.endsWith("/health") ? 500 : 200));
+    const smoke = await smokePreview(
+      { url, publicHost: "/ 200\n/health 200" },
+      { ...quiet, fetchImpl, attempts: 3 },
+    );
+    expect(smoke).toEqual({
+      result: "failed",
+      detail: "/health: expected 200, got HTTP 500 (attempt 3/3)",
+    });
+    expect(calls).toHaveLength(4);
+  });
+
+  it.each([undefined, "", "# none yet\n"])(
+    "GivenNoSmokeList_%j_WhenRun_ThenSkipsWithoutAnyRequest",
+    async (publicHost) => {
+      const { calls, fetchImpl } = recording(200);
+      const smoke = await smokePreview({ url, publicHost }, { ...quiet, fetchImpl });
+      expect(smoke.result).toBe("skipped");
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("GivenAMalformedSmokeList_WhenRun_ThenThrowsNamingIt", async () => {
+    await expect(smokePreview({ url, publicHost: "health" }, quiet)).rejects.toThrow(
+      'smoke-checks: expected "<path> <status>',
+    );
+  });
+});
+
 describe("the script", () => {
   const run = (command, input, extra) =>
     spawnSync(process.execPath, [SCRIPT, command], {
@@ -218,6 +311,18 @@ describe("the script", () => {
     const r = run("trim", service([]), { PR: "7 --all", MAX_PREVIEWS: "10" });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("::error::PR number must be a positive integer");
+  });
+
+  it("GivenNoSmokeList_WhenSmokeRuns_ThenOutputsSkippedAndExitsZero", () => {
+    const r = run("smoke", {}, { PR: "7", URL: "https://pr-7---x.a.run.app", SMOKE_CHECKS: "" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("result=skipped\ndetail=the project declares no smoke checks\n");
+  });
+
+  it("GivenAMalformedSmokeList_WhenSmokeRuns_ThenFailsNamingIt", () => {
+    const r = run("smoke", {}, { PR: "7", URL: "https://pr-7---x.a.run.app", SMOKE_CHECKS: "x" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('::error::smoke-checks: expected "<path> <status>');
   });
 
   it("GivenTheTag_WhenHasTagRuns_ThenPresentTrue", () => {
