@@ -11,6 +11,7 @@ import {
   Skip,
   checkPull,
   findRun,
+  ghArtifacts,
   isOurReport,
   isSafeBranch,
   pickImages,
@@ -408,6 +409,95 @@ describe("report", () => {
       /commit SHA/,
     );
     expect(gh.calls).toEqual([]);
+  });
+});
+
+describe("ghArtifacts", () => {
+  /** A fake `gh`: answers by the first matching rule; records each call. */
+  const runner = (answer) => {
+    const calls = [];
+    const run = (cmd, args, opts) => {
+      calls.push({ cmd, args, cwd: opts?.cwd });
+      return answer(args);
+    };
+    run.calls = calls;
+    return run;
+  };
+  const ours = JSON.stringify({
+    name: "before-and-after",
+    creator: { login: "github-actions[bot]" },
+  });
+  const failure = (stderr) => Object.assign(new Error("exit 1"), { stderr });
+
+  it("GivenAPublish_ThenTheExtensionGetsTheFileNameCommitAndImagesAndItsNumberIsRead", () => {
+    const run = runner(() => "created\t12\tbefore-and-after\treport.md\t\n");
+    const number = ghArtifacts(run).publish({
+      repo: "o/r",
+      pr: 7,
+      dir: "/tmp/x",
+      file: "report.md",
+      commit: HEAD,
+      attach: ["before-a.png", "after-a.png"],
+    });
+    expect(number).toBe(12);
+    expect(run.calls[0]).toEqual({
+      cmd: "gh",
+      args: [
+        "pr-artifact",
+        "publish",
+        "7",
+        "report.md#before-and-after",
+        "--repo",
+        "o/r",
+        "--commit",
+        HEAD,
+        "--attach",
+        "before-a.png",
+        "--attach",
+        "after-a.png",
+      ],
+      cwd: "/tmp/x",
+    });
+  });
+
+  it("GivenAFailedPublishLine_ThenItThrows", () => {
+    const run = runner(() => "failed\t\tbefore-and-after\treport.md\tHTTP 503\n");
+    const call = () =>
+      ghArtifacts(run).publish({
+        repo: "o/r",
+        pr: 7,
+        dir: "/",
+        file: "r.md",
+        commit: HEAD,
+        attach: [],
+      });
+    expect(call).toThrow(/unexpected publish output/);
+  });
+
+  it("GivenOurArtifact_WhenRemoved_ThenReadThenDeletedByNumber", () => {
+    const run = runner((args) => (args.includes("DELETE") ? "" : ours));
+    expect(ghArtifacts(run).remove({ repo: "o/r", pr: 7, number: 9 })).toBe("deleted");
+    expect(run.calls.map((c) => c.args.join(" "))).toEqual([
+      "api repos/o/r/pulls/7/artifacts/9",
+      "api -X DELETE repos/o/r/pulls/7/artifacts/9",
+    ]);
+  });
+
+  it("GivenSomeoneElsesArtifact_WhenRemoved_ThenNotDeleted", () => {
+    const run = runner(() => JSON.stringify({ name: "coverage", creator: { login: "x" } }));
+    expect(ghArtifacts(run).remove({ repo: "o/r", pr: 7, number: 9 })).toBe("not ours");
+    expect(run.calls).toHaveLength(1);
+  });
+
+  it("GivenAGoneArtifactOrAnotherError_WhenRemoved_ThenMissingOrItThrows", () => {
+    const gone = runner(() => {
+      throw failure("gh: Not Found (HTTP 404)");
+    });
+    expect(ghArtifacts(gone).remove({ repo: "o/r", pr: 7, number: 9 })).toBe("missing");
+    const down = runner(() => {
+      throw failure("gh: unavailable (HTTP 503)");
+    });
+    expect(() => ghArtifacts(down).remove({ repo: "o/r", pr: 7, number: 9 })).toThrow(/HTTP 503/);
   });
 });
 

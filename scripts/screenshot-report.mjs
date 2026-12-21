@@ -395,9 +395,9 @@ export function isOurReport(found) {
 }
 
 /** The pull request artifact calls, through the pinned `gh pr-artifact` extension and the API. */
-const ghArtifacts = {
+export const ghArtifacts = (run = execFileSync) => ({
   publish({ repo, pr, dir, file, commit, attach }) {
-    const out = execFileSync(
+    const out = run(
       "gh",
       [
         "pr-artifact",
@@ -421,10 +421,10 @@ const ghArtifacts = {
     const path = `repos/${repo}/pulls/${pr}/artifacts/${number}`;
     try {
       const found = JSON.parse(
-        execFileSync("gh", ["api", path], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }),
+        run("gh", ["api", path], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }),
       );
       if (!isOurReport(found)) return "not ours";
-      execFileSync("gh", ["api", "-X", "DELETE", path], {
+      run("gh", ["api", "-X", "DELETE", path], {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -435,7 +435,7 @@ const ghArtifacts = {
       throw new Error(String(err?.stderr ?? err?.message ?? err).trim(), { cause: err });
     }
   },
-};
+});
 
 const say = (line) => {
   process.stdout.write(`${line}\n`);
@@ -474,7 +474,7 @@ function main() {
     if (process.env.IMAGES_DIR && !existsSync(process.env.IMAGES_DIR)) {
       throw new ReportError("the screenshot run's artifact was not downloaded");
     }
-    const r = report({ env: process.env, gh: ghCli, artifacts: ghArtifacts });
+    const r = report({ env: process.env, gh: ghCli, artifacts: ghArtifacts() });
     if (r.warning) {
       process.stdout.write(`::warning title=screenshot-report::${r.warning}\n`);
       say(`Screenshot report: ${r.warning}.`);
