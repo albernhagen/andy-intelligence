@@ -1,11 +1,9 @@
 import {
   InMemoryMergeQueueStore,
   notFound,
-  type ChangedFile,
   type CodeHost,
   type EventActor,
   type GateReason,
-  type Listing,
   type MergeMode,
   type MergeQueueEntry,
   type MergeWaitReason,
@@ -16,13 +14,9 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import {
-  CODEOWNERS_PATHS,
   DomainError,
   MergeQueue,
   baselineBranch,
-  baselineOwnerFiles,
-  codeownersGlobs,
-  isAppBaselineUpdate,
   withOwnerFiles,
   effectiveMergeMode,
   assessChecks,
@@ -42,6 +36,7 @@ import {
   queueTicketFacts,
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
+import { baselineHold } from "./merge-baseline";
 
 /**
  * MCP `merge_pr` (AI-220, ADR-0124): a coordinator session asks the control plane to merge one
@@ -80,6 +75,23 @@ const AUTO_ACTOR = "system";
 
 /** Build agents' branches: the gate merges those PRs (ADR-0124), never `merge_pr`. */
 const AGENT_BRANCH = /^agent\//;
+
+/** AI-853: the sync tasks' side of a queued conflict (`SyncRuns.resolveQueuedConflict`). */
+export interface ConflictResolver {
+  /** `since`: when the PR joined the queue; a task already run since then isn't tried again. */
+  resolveQueuedConflict(
+    project: Project,
+    ticket: Ticket,
+    pr: PullRequest,
+    since: string,
+  ): Promise<boolean>;
+  /** True while the PR's update-from-main task still runs (its report flags Andy if it stops). */
+  conflictTaskRunning(project: Project, ticket: Ticket, pr: PullRequest): Promise<boolean>;
+}
+
+/** AI-853: the drop note's addition while the PR's update-from-main task still runs. */
+const STILL_RESOLVING =
+  "an update-from-main task is still resolving its conflict, and if it stops the ticket moves to Needs you with the conflicting files";
 
 /** How a merge was asked for. */
 export interface MergeOptions {
@@ -142,6 +154,11 @@ export class PullRequestMerger {
   private readonly limiters = new Map<string, FixedWindowLimiter>();
   private readonly autoLimiters = new Map<string, FixedWindowLimiter>();
   private readonly queue: MergeQueue | null;
+  /**
+   * AI-853: starts the update-from-main task for a queued PR's conflict (the sync tasks). Null
+   * until wired: a conflict drops the PR to Andy at once, as before.
+   */
+  private conflicts: ConflictResolver | null = null;
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -163,6 +180,12 @@ export class PullRequestMerger {
       needsYou: (repo, entry, reason, flag, note) =>
         this.queueNeedsYou(repo, entry, reason, flag, note),
     });
+  }
+
+  /** AI-853: wires the sync tasks in, once at startup; returns this merger. */
+  resolveConflictsWith(resolver: ConflictResolver): this {
+    this.conflicts = resolver;
+    return this;
   }
 
   /**
@@ -351,7 +374,38 @@ export class PullRequestMerger {
       headSha,
       result,
     });
-    if (result === "conflict") return "conflict";
+    if (result !== "conflict") return;
+    // AI-853: one agent task resolves the conflict on the PR's branch first; the PR stays queued
+    // (parked on that update) and merges once the resolved head is clean. Andy gets it only when
+    // no task can run, or when the task stops (its report flags the ticket with the files).
+    return (await this.resolveByAgent(repo, entry, headSha)) ? undefined : "conflict";
+  }
+
+  /** True when an update-from-main task runs for the queued PR's conflict (AI-853). */
+  private async resolveByAgent(
+    repo: string,
+    entry: MergeQueueEntry,
+    headSha: string,
+  ): Promise<boolean> {
+    if (!this.conflicts) return false;
+    const found = await this.queuedPr(repo, entry);
+    if ("gone" in found || found.pr.headSha !== headSha) return false;
+    const ticket = await this.ticketOf(found.project, found.pr);
+    if (!ticket) return false;
+    const resolving = await this.conflicts.resolveQueuedConflict(
+      found.project,
+      ticket,
+      found.pr,
+      entry.enqueuedAt,
+    );
+    log(resolving ? "INFO" : "WARNING", "merge_pr conflict to agent task", {
+      repo,
+      pr: entry.number,
+      headSha,
+      ticket: ticket.key,
+      resolving,
+    });
+    return resolving;
   }
 
   /** ADR-0028: refuses past the hourly cap; every call counts, waits included. */
@@ -413,7 +467,7 @@ export class PullRequestMerger {
     const fork = pr.fromFork ? ["from_fork"] : [];
     const mode = ticket ? await ticketMergeMode(this.tracker, project, ticket) : project.mergeMode;
     // AI-978 (ADR-0372): a ticketless baseline update PR the App alone wrote; null otherwise.
-    const baseline = ticket ? null : await this.baselineHold(host, project, repo, pr, files);
+    const baseline = ticket ? null : await baselineHold(host, project, repo, pr, files);
     const judgedVerdict = mergeVerdict(
       {
         gateClean: gateReasons.length === 0 && fork.length === 0,
@@ -458,32 +512,6 @@ export class PullRequestMerger {
       ticket,
       baseline: baseline !== null,
     };
-  }
-
-  /**
-   * AI-978 (ADR-0372): for a baseline update PR the App opened and alone wrote, the changed paths
-   * that keep it for Andy (empty: it may merge under the mode); null for any other PR. CODEOWNERS
-   * is read from the base branch, so the PR can't unprotect a path by editing it. Reads only for
-   * an update branch: one open PR page, the PR's commits, three CODEOWNERS paths.
-   */
-  private async baselineHold(
-    host: CodeHost,
-    project: Project,
-    repo: string,
-    pr: PullRequest,
-    files: Listing<ChangedFile>,
-  ): Promise<string[] | null> {
-    if (pr.fromFork || baselineBranch(pr.headRef)?.kind !== "update") return null;
-    const [open, commits] = await Promise.all([
-      host.listOpenPullRequestSummaries(repo),
-      host.listPullRequestCommits(repo, pr.number),
-    ]);
-    if (!isAppBaselineUpdate(pr, open, commits)) return null;
-    const codeowners = await Promise.all(
-      CODEOWNERS_PATHS.map((p) => host.readFile(repo, p, pr.baseRef)),
-    );
-    const globs = codeowners.flatMap((text) => (text === null ? [] : codeownersGlobs(text)));
-    return baselineOwnerFiles(files.items, globs, project.autopilot);
   }
 
   /** The queue's judge for a session PR: the same verdict as a call. */
@@ -611,6 +639,7 @@ export class PullRequestMerger {
       });
       return;
     }
+    const { flagNow, why } = await this.unlessResolving(found, ticket, entry, flag, reason);
     const by = isAuto(entry) ? "Merge when green mode" : askedBy(entry.enqueuedBy);
     const again = isAuto(entry)
       ? "It rejoins the queue on its own once it is clean again"
@@ -619,9 +648,13 @@ export class PullRequestMerger {
         : "Call merge_pr again once it is clean on the latest default branch";
     const text =
       note === "held"
-        ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${by}): ${reason}. It stays queued and merges once the default branch is green, with no second call.`
-        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${by}): ${reason}. ${again}, or merge it yourself.`;
-    if (flag) {
+        ? `${flagNow ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${by}): ${why}. It stays queued and merges once the default branch is green, with no second call.`
+        : `${flagNow ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${by}): ${why}. ${again}, or merge it yourself.`;
+    // AI-853: a stopped update-from-main task already flagged it with the conflicting files and
+    // merged PR; the queue's later drop of the parked PR adds a comment, not a vaguer reason.
+    const current = ticket.needsAttention ? ticket.needsYouReason : null;
+    const syncStopped = current?.kind === "system" && current.cause === "sync_stopped";
+    if (flagNow && !syncStopped) {
       await this.tracker.updateTicket(
         ticket.projectId,
         ticket.id,
@@ -635,6 +668,28 @@ export class PullRequestMerger {
       );
     }
     await this.record(ticket, "system", text);
+  }
+
+  /**
+   * AI-853: the queue's hold cap can drop a PR parked on its update-from-main task while that
+   * task still runs (its limit is longer). For an automatic entry Andy isn't flagged yet: the
+   * task pushes a resolved head that rejoins the queue on its own, or its report flags the
+   * ticket with the conflicting files. A caller's entry doesn't rejoin, so Andy is flagged now
+   * to merge it again (a later stop of the task replaces the reason). The drop's flag and reason.
+   */
+  private async unlessResolving(
+    found: { gone: string } | { project: Project; pr: PullRequest },
+    ticket: Ticket,
+    entry: MergeQueueEntry,
+    flag: boolean,
+    reason: string,
+  ): Promise<{ flagNow: boolean; why: string }> {
+    if (!flag || !isAuto(entry) || !this.conflicts || "gone" in found) {
+      return { flagNow: flag, why: reason };
+    }
+    return (await this.conflicts.conflictTaskRunning(found.project, ticket, found.pr))
+      ? { flagNow: false, why: `${reason}; ${STILL_RESOLVING}` }
+      : { flagNow: true, why: reason };
   }
 
   private async queuedPr(

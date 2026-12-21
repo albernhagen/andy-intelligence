@@ -22,6 +22,6 @@ A new project opens on its setup path, `/p/<project>/setup` (AI-373, AI-381, AI-
 - **First stories (AI-430):** approving milestones makes epics, not stories. The board's What's next card names the first epic with no stories and links to it; Needs-you lists those epics under "Epics to break down" (the first approved, unfinished milestone's) until the project has its first story. On the epic, **Draft tickets** drafts them for approval.
 - **Prove one refine** is certain for a project with 20 or fewer tickets: each ticket's own tasks are read when the 50-task window is full. "Can't tell" shows only past both.
 
-Routes (owner only): `GET …/brief`, `GET …/onboarding` (`?refresh=true`: Check again), `POST …/onboarding/marks`. MCP `project_setup` returns `onboarding` (each step with its `owner`), `owners` (every step in order, brief to plan included) and takes `mark`. Model routing by hand: `POST …/routing/confirm`, MCP `confirm_routing`.
+**How it works:** the API reads each step's state live through the GitHub App when the page loads, and `stepOwner` decides whose step it is. Routes (owner only): `GET …/brief`, `GET …/onboarding` (`?refresh=true`: Check again), `POST …/onboarding/marks`. MCP `project_setup` returns `onboarding` (each step with its `owner`), `owners` (every step in order, brief to plan included) and takes `mark`. Model routing by hand: `POST …/routing/confirm`, MCP `confirm_routing`.
 
 **How to use:** picker → Add project, which opens `/p/<project>/setup`. Come back from the board's What's next card, or the palette (Cmd/Ctrl-K) → Setup.

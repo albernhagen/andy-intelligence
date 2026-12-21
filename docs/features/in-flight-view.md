@@ -10,8 +10,8 @@ Board → **In flight** (AI-902) shows everything moving in a project that isn't
 
 A PR's state is what its merge check recorded (a build agent's PR) or `merge_pr`'s verdict judged on read (a session's PR, at most 10 per read, cached 2 minutes), the same words as the board card ([in-review-waits.md](in-review-waits.md)). While a fix or an update from main runs on the PR's ticket, the row says so and links that task. The queue is the dry run the digest's handover uses: nothing starts from this page.
 
-The page refreshes every minute and when you come back to the tab. One rule (`InFlightViewReader` in `packages/domain/src/in-flight-view.ts`) serves the web and MCP, for every project, managed ones included. Under All projects it asks for a project.
-
 **Count on the tab (AI-958):** while agent tasks run in the project, the In flight tab shows how many beside its label, on every Board view (Stages, Plan, List, In flight), so the board says work is being built without a click. It reads the running count the inbox's Now strip already gets (`GET /api/now`), at the slow pace and from the same cache. No count at zero, while loading or when the read fails; All projects shows none (In flight asks for a project).
+
+**How it works:** one rule (`InFlightViewReader` in `packages/domain/src/in-flight-view.ts`) builds the lists from the project's runs, tickets and PR checks for the web and MCP, managed projects included. The page reads it every minute and when you come back to the tab; under All projects it asks for a project.
 
 **How to use:** Board → In flight (`/p/<project>/board/in-flight`). MCP `list_in_flight` with a project key returns the same lists (`runs`, `prs`, `queue`, `idle`); `GET /api/projects/<project>/in-flight/view`.

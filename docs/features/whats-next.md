@@ -13,4 +13,6 @@ Each project's board opens with a **What's next** card (AI-445): what Andy does 
 
 One rule (`nextActions` in `packages/domain`) and one reader serve the card and MCP, so they can't differ. It replaces the board's setup bar and its "No stories yet" card. The reader uses cached reads only: the board's tickets (one document read while the project is unchanged), the roadmap built from them, the plan and, while setup is open, the onboarding steps and brief status (owner only: other readers get no setup action). The Needs-you number reads what the inbox reads (`readWaiting` in `apps/api`), with this project's roadmap. A failed roadmap or setup read drops only its own actions.
 
+**How it works:** the API builds the list with the `nextActions` rule in `packages/domain` from cached reads of the board, roadmap, plan and setup steps. The board card, MCP `next_actions` and the REST route all read the same list.
+
 **How to use:** open a project's board; MCP `next_actions` with `project`; `GET /api/projects/<id>/next-actions`.

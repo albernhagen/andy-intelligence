@@ -10,5 +10,7 @@ Shipped on `main`, one file per feature, added or changed in its PR (ADR-0022). 
 
 <What it does, one short paragraph>
 
+**How it works:** <the mechanism: what runs, where, what it reads or stores, what starts it>
+
 **How to use:** <where to click, command or MCP tool; links relative to this folder>
 ```

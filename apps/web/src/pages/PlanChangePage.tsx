@@ -60,7 +60,7 @@ export function PlanChangeBody({ projectId }: { projectId: string }) {
     .filter(Boolean);
   return (
     <div className="max-w-3xl space-y-4 pt-4">
-      <Body view={view} pc={pc} writes={writes} />
+      <Body projectId={projectId} view={view} pc={pc} writes={writes} />
       {errors.map((e, i) => (
         <QueryError key={i} error={e} />
       ))}
@@ -69,10 +69,12 @@ export function PlanChangeBody({ projectId }: { projectId: string }) {
 }
 
 function Body({
+  projectId,
   view,
   pc,
   writes,
 }: {
+  projectId: string;
   view: PlanChangeView;
   pc: PlanChange | null;
   writes: Writes;
@@ -129,13 +131,7 @@ function Body({
   if (pc?.status === "proposed" && pc.proposal)
     return <Proposal view={view} pc={pc} proposal={pc.proposal} writes={writes} />;
   // None yet, or discarded: offer Plan this change while edits wait.
-  if (view.pendingEdits === 0)
-    return (
-      <EmptyState
-        title="No edits to plan."
-        description="Edit a section on the Product or Architecture page; it waits here to be planned."
-      />
-    );
+  if (view.pendingEdits === 0) return <NoEdits projectId={projectId} />;
   return (
     <EmptyState
       title={`${view.pendingEdits} ${view.pendingEdits === 1 ? "edit" : "edits"} not planned yet.`}
@@ -149,6 +145,32 @@ function Body({
         >
           Plan this change
         </Button>
+      }
+    />
+  );
+}
+
+/** Nothing to plan (AI-1009): the empty state's main button is the page where edits start. */
+function NoEdits({ projectId }: { projectId: string }) {
+  return (
+    <EmptyState
+      title="No edits to plan."
+      description="Edit a section on the Product or Architecture page; it waits here to be planned."
+      action={
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button asChild className="h-11 sm:h-9">
+            <Link to="/p/$projectId/product" params={{ projectId }}>
+              Open the Product page
+            </Link>
+          </Button>
+          <Link
+            to="/p/$projectId/architecture"
+            params={{ projectId }}
+            className="text-sm underline"
+          >
+            Architecture
+          </Link>
+        </div>
       }
     />
   );

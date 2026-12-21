@@ -25,6 +25,7 @@ Procedure for the integrate step (AI-857, ADR-0352). When every ticket of an epi
 1. **Read** `<integrate-data>` and, only if the command needs it, the repo's `AGENTS.md` (or `CLAUDE.md`).
 2. **Run** `git rev-parse HEAD`, then `e2eCommand`.
 3. **Decide:** exit code 0 is `pass`; any other is `fail`; it could not start (no shell, a sandbox refusal, a missing tool) is `not_run`, with a blocker.
+   On `fail`, group the failing tests by cause (AI-858): tests that fail for the same reason (the same error, the same broken page or service) are one entry. The control plane opens one bug ticket per entry inside the epic, so two entries for one cause mean two tickets for one fix.
 4. **Write** the result.
 
 ## Result
@@ -36,4 +37,5 @@ End with the structured output (`integrate.schema.json`, next to this file):
 - `command`: as run; empty when it didn't run.
 - `commit`: the commit from step 2, or null.
 - `output`: the last lines that show the result.
+- `failures`: on `fail`, one entry per cause: `tests` (their names, as the output shows them), `cause` (one line) and `log` (the lines that show it, secrets redacted); at most 10. Empty otherwise.
 - `blockers`: environment blocks only; never secrets or file contents.

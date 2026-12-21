@@ -467,6 +467,36 @@ describe("RefineDispatcher", () => {
       expect([a.id, b.id]).toContain(open[0]!.ticketId);
     });
 
+    it("GivenTheDailyCapIsUsedAndAClaimIsOpen_WhenAskHeldRuns_ThenNoTicketsQuestionsAreRead", async () => {
+      // AI-1040: every dispatch event read each Up next ticket's questions and the day's.
+      const { dispatcher } = wire();
+      await tracker.updateProject(projectId, { dailyQuestionCap: 1 });
+      const asked = await heldTicket();
+      expect(await dispatcher.askHeld(projectId)).toBe(1);
+      for (let i = 0; i < 5; i++) await heldTicket();
+      await tracker.createTicket(projectId, { title: "Plain" }, "andy");
+      const list = vi.spyOn(tracker, "listQuestions");
+
+      expect(await dispatcher.askHeld(projectId)).toBe(0);
+
+      // The day's questions once, the project's open ones once: none per ticket.
+      expect(list.mock.calls.map(([f]) => f?.ticketId)).toEqual([undefined, undefined]);
+      expect(await tracker.listQuestions({ ticketId: asked.id, status: "open" })).toHaveLength(1);
+    });
+
+    it("GivenAClaimWhoseQuestionWasLost_WhenAskHeldRuns_ThenItIsAskedAgain", async () => {
+      const { dispatcher } = wire();
+      const t = await heldTicket();
+      expect(await dispatcher.askHeld(projectId)).toBe(1);
+      const [q] = await tracker.listQuestions({ ticketId: t.id, status: "open" });
+      // As if the ask after the claim never landed: the claim stands, no open question.
+      vi.spyOn(tracker, "listQuestions").mockResolvedValue([]);
+      const ask = vi.spyOn(tracker, "askQuestions");
+
+      expect(await dispatcher.askHeld(projectId)).toBe(1);
+      expect(ask.mock.calls[0]?.[4]).toBe(q!.runId);
+    });
+
     it("GivenAPausedProject_WhenAskHeldRuns_ThenNothingIsAsked", async () => {
       const { dispatcher } = wire();
       const t = await heldTicket();
