@@ -25,7 +25,7 @@ jobs:
       - name: Probe
         shell: bash
         run: |
-          set -u
+          set -u +e +o pipefail
           api="repos/$GH_REPO/pulls/$PR/artifacts"
           put() { # name type bodyfile
             jq -n --arg t "$2" --arg c "$SHA" --rawfile b "$3" '{type:$t, commit_oid:$c, body:$b}' > /tmp/req.json
@@ -38,7 +38,7 @@ jobs:
           put probe-generic generic /tmp/g.md
           printf '<!doctype html><html><body><p id="s">script did not run</p><script>document.getElementById("s").textContent="script ran"</script></body></html>' > /tmp/s.html
           put probe-script embedded_html /tmp/s.html
-          gh api "$api/probe-script" --jq '.body' 2>&1 | head -c 400; echo
+          gh api "$api?per_page=100" --jq ".[]|select(.name==\"probe-script\").body" 2>&1 | head -c 400; echo
           png=$(printf '\x89PNG\r\n\x1a\n' | base64 -w0)
           # 1x1 red PNG
           png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
@@ -58,7 +58,7 @@ jobs:
           base64 -d <<<"$png" > /tmp/red.png
           printf '# probe attach\n\n![red](red.png)\n' > /tmp/a.md
           (cd /tmp && gh pr-artifact publish --help >/dev/null 2>&1; gh pr-artifact publish "$PR" --name probe-attach --file a.md --attach red.png 2>&1 | tail -20) || true
-          gh api "$api/probe-attach" --jq '.body' 2>&1 | head -c 600; echo
+          gh api "$api?per_page=100" --jq ".[]|select(.name==\"probe-attach\").body" 2>&1 | head -c 600; echo
           echo "--- extension source (upload)"
           f=$(ls ~/.local/share/gh/extensions/gh-pr-artifact/* 2>/dev/null | head -5); echo "$f"
           for x in $f; do file "$x"; done
