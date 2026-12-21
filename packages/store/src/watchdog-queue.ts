@@ -4,6 +4,10 @@ import { QueuedCheck, WatchdogCheck, queuedCheckKey, type WatchdogQueue } from "
 /** gRPC ALREADY_EXISTS: a task with this name was created before (or recently deleted). */
 const ALREADY_EXISTS = 6;
 
+/** A project's platform settings applied again after GitHub's limit (apps/api `SETTINGS_RETRY_PATH`, AI-966). */
+export const settingsRetryUrl = (publicUrl: string, projectId: string, attempt: number) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/settings-retry/${attempt}`;
+
 /** The control plane's watchdog endpoint for a run (apps/api `RUN_WATCHDOG_PATH`). */
 export const watchdogUrl = (publicUrl: string, runId: string) =>
   `${publicUrl}/runs/${encodeURIComponent(runId)}/watchdog`;
@@ -134,6 +138,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return planApproveUrl(base, check.projectId);
       case "config_accept":
         return configAcceptUrl(base, check.projectId, check.changeId);
+      case "settings_retry":
+        return settingsRetryUrl(base, check.projectId, check.attempt);
     }
   }
 

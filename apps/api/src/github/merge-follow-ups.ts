@@ -20,7 +20,7 @@ interface MergedPr {
  * Both run; the webhook logs a failure of either.
  */
 export function defaultBranchMergeFollowUps(
-  s: Pick<Services, "tracker" | "baselineConfigs" | "taskEvals" | "now">,
+  s: Pick<Services, "tracker" | "baselineConfigs" | "settingsRetry" | "taskEvals" | "now">,
   connection: GitHubConnection,
 ) {
   return (pr: MergedPr) => {
@@ -35,6 +35,7 @@ export function defaultBranchMergeFollowUps(
       s.tracker,
       Math.min(MERGE_FOLLOW_UP_DEADLINE_MS, pr.budgetMs),
       s.baselineConfigs,
+      s.settingsRetry,
     );
     return Promise.all([
       evals,

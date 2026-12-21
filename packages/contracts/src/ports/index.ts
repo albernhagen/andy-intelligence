@@ -656,6 +656,8 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * change's PR, opened after Andy's accept returned.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
+/** AI-966: the most tries a settings apply gets after GitHub's API limit, the first included. */
+export const SETTINGS_RETRY_ATTEMPTS_MAX = 5;
 export const QueuedCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("lease"), runId: CheckSubject, at: Timestamp }),
   z.object({ kind: z.literal("runner_away"), runnerId: CheckSubject, at: Timestamp }),
@@ -699,6 +701,14 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     kind: z.literal("config_accept"),
     projectId: CheckSubject,
     changeId: CheckSubject,
+    at: Timestamp,
+  }),
+  // AI-966: a project's platform GitHub settings applied again after GitHub's API limit resets;
+  // `attempt` is the try this delivery makes (the first apply is 1), so the wait can grow.
+  z.object({
+    kind: z.literal("settings_retry"),
+    projectId: CheckSubject,
+    attempt: z.number().int().min(2).max(SETTINGS_RETRY_ATTEMPTS_MAX),
     at: Timestamp,
   }),
 ]);
@@ -747,6 +757,9 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `plan-approve-${check.projectId}-${Math.ceil(ms / 1000)}`;
     case "config_accept":
       return `config-accept-${check.changeId}-${Math.ceil(ms / 1000)}`;
+    case "settings_retry":
+      // One per project, try and minute: repos limited in one apply queue one retry.
+      return `settings-retry-${check.projectId}-${check.attempt}-${Math.floor(ms / 60_000)}`;
   }
 }
 
