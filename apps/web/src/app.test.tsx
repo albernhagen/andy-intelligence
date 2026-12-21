@@ -19,7 +19,7 @@ describe("tickets UI", () => {
 
     await user.type(await screen.findByLabelText("Add a ticket"), "Ticket board{Enter}");
 
-    const backlog = await screen.findByRole("region", { name: "Backlog" });
+    const backlog = await screen.findByRole("region", { name: "Ideas" });
     expect(await within(backlog).findByText("Ticket board")).toBeTruthy();
     expect(within(backlog).getByText("AI-1")).toBeTruthy();
   });
@@ -209,7 +209,7 @@ describe("cancel and archive", () => {
     expect((await harness.tracker.getTicket("ai", ticket.id))?.archived).toBe(true);
 
     await harness.router.navigate({ to: "/p/ai" });
-    await screen.findByRole("region", { name: "Backlog" });
+    await screen.findByRole("region", { name: "Ideas" });
     expect(screen.queryByRole("region", { name: "Cancelled" })).toBeNull();
     await user.click(screen.getByLabelText("Show cancelled and archived"));
     const cancelled = screen.getByRole("region", { name: "Cancelled" });

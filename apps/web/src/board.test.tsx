@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { WorkTrackerError } from "@andy/contracts";
-import { STAGES } from "@/lib/tickets";
+import { SHOWN_STAGES } from "@andy/domain";
 import { DROP_ANIMATION } from "@/components/DragPreview";
 import { dragCopySource } from "@/test/drag-layout";
 import { readyStory, renderApp } from "@/test/harness";
@@ -16,8 +16,8 @@ import { pick } from "@/test/pick";
 const COLUMN_WIDTH = 200;
 const CARD_STEP = 60;
 
-/** The lanes a project that doesn't deploy shows: no Verifying lane (AI-181). */
-const LANES = STAGES.filter((s) => s !== "verifying");
+/** The board's columns in order (AI-910), then Cancelled when archived tickets show. */
+const LANES = [...SHOWN_STAGES, "cancelled"];
 
 function fakeRect(el: Element): DOMRect {
   const source = dragCopySource(el);
@@ -62,19 +62,13 @@ async function drag(
   await user.keyboard(" ");
 }
 
-/** Done starts as a strip; this expands it and returns its lane. */
-async function expand(user: ReturnType<typeof renderApp>["user"], name: string) {
-  await user.click(screen.getByRole("button", { name: new RegExp(`^Show ${name}`) }));
-  return screen.getByRole("region", { name });
-}
-
 async function boardWith(fields: Parameters<ReturnType<typeof renderApp>["service"]["create"]>[1]) {
   const harness = renderApp();
   await harness.tracker.createProject({ name: "AI", key: "AI" });
   const ticket = await harness.service.create("ai", fields, "andy");
   await harness.router.navigate({ to: "/p/ai" });
-  const backlog = await screen.findByRole("region", { name: "Backlog" });
-  await within(backlog).findByText(ticket.key);
+  const ideas = await screen.findByRole("region", { name: "Ideas" });
+  await within(ideas).findByText(ticket.key);
   return { harness, ticket };
 }
 
@@ -101,61 +95,21 @@ describe("board drag-and-drop", () => {
     expect(after.map((t) => t.key)).toEqual(["AI-1", "AI-2"]);
   });
 
-  it("GivenAReadyStoryInBacklog_WhenDraggedToReady_ThenItMovesWithoutForce", async () => {
+  it("GivenAnIdea_WhenDraggedToWorkingOrDone_ThenItStaysAnIdeaAndNoStageChanges", async () => {
+    // AI-910: Andy's one move is Ideas to Up next; the pipeline moves the rest.
     const { harness, ticket } = await boardWith(readyStory);
 
-    await drag(harness.user, ticket.key, 1);
+    await drag(harness.user, ticket.key, 2);
+    await drag(harness.user, ticket.key, 3);
 
-    const ready = screen.getByRole("region", { name: "Ready" });
-    expect(await within(ready).findByText(ticket.key)).toBeTruthy();
-    expect((await harness.service.history("ai", ticket.id)).at(-1)).toMatchObject({
-      kind: "stage_changed",
-      data: { from: "backlog", to: "ready", forced: false },
+    const ideas = screen.getByRole("region", { name: "Ideas" });
+    expect(within(ideas).getByText(ticket.key)).toBeTruthy();
+    expect(await harness.tracker.getTicket("ai", ticket.id)).toMatchObject({
+      stage: "backlog",
+      upNextRank: null,
     });
-  });
-
-  it("GivenABacklogTicket_WhenDraggedToDone_ThenAForcedMoveWithNoReasonIsRecorded", async () => {
-    const { harness, ticket } = await boardWith({ type: "chore", title: "Spike" });
-
-    await drag(harness.user, ticket.key, 4);
-
-    const done = await expand(harness.user, "Done");
-    expect(await within(done).findByText(ticket.key)).toBeTruthy();
-    expect((await harness.service.history("ai", ticket.id)).at(-1)).toMatchObject({
-      kind: "stage_changed",
-      body: null,
-      data: { from: "backlog", to: "done", forced: true },
-    });
-  });
-
-  it("GivenATicketMissingDoR_WhenDraggedToReady_ThenTheErrorShowsAndTheCardStaysInBacklog", async () => {
-    const { harness, ticket } = await boardWith({ type: "feature", title: "Board" });
-
-    await drag(harness.user, ticket.key, 1);
-
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Ready checklist/);
-    const backlog = screen.getByRole("region", { name: "Backlog" });
-    expect(within(backlog).getByText(ticket.key)).toBeTruthy();
-    await waitFor(async () =>
-      expect((await harness.tracker.getTicket("ai", ticket.id))?.stage).toBe("backlog"),
-    );
-  });
-
-  it("GivenTwoTicketsMissingDoR_WhenBothDroppedOnReadyInARow_ThenEachCardShowsItsError", async () => {
-    const harness = renderApp();
-    await harness.tracker.createProject({ name: "AI", key: "AI" });
-    const first = await harness.service.create("ai", { type: "feature", title: "One" }, "andy");
-    const second = await harness.service.create("ai", { type: "feature", title: "Two" }, "andy");
-    await harness.router.navigate({ to: "/p/ai" });
-    const backlog = await screen.findByRole("region", { name: "Backlog" });
-    await within(backlog).findByText(second.key);
-
-    await drag(harness.user, first.key, 1);
-    await drag(harness.user, second.key, 1);
-
-    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
-    expect(within(backlog).getByText(first.key)).toBeTruthy();
-    expect(within(backlog).getByText(second.key)).toBeTruthy();
+    const history = await harness.service.history("ai", ticket.id);
+    expect(history.some((e) => e.kind === "stage_changed")).toBe(false);
   });
 });
 
@@ -181,21 +135,21 @@ async function mouseDrag(key: string, columns: number, { click = true } = {}) {
 const dndKitClickWindow = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 describe("board drop keeps the board in view (AI-25)", () => {
-  it("GivenABacklogTicket_WhenMouseDroppedOnReadyForReview_ThenItMovesAndTheLinkIsNotFollowed", async () => {
+  it("GivenAnIdea_WhenMouseDroppedOnUpNext_ThenItMovesAndTheLinkIsNotFollowed", async () => {
     const { harness, ticket } = await boardWith({ type: "chore", title: "Spike" });
 
-    const followed = await mouseDrag(ticket.key, 3);
+    const followed = await mouseDrag(ticket.key, 1);
 
     expect(followed).toBe(false);
-    const lane = screen.getByRole("region", { name: "Ready for review" });
+    const lane = screen.getByRole("region", { name: "Up next" });
     expect(await within(lane).findByText(ticket.key)).toBeTruthy();
     expect(harness.router.state.location.pathname).toBe("/p/ai");
   });
 
   it("GivenACardWasJustDropped_WhenItIsClicked_ThenTheTicketOpens", async () => {
     const { harness, ticket } = await boardWith({ type: "chore", title: "Spike" });
-    await mouseDrag(ticket.key, 3);
-    const lane = screen.getByRole("region", { name: "Ready for review" });
+    await mouseDrag(ticket.key, 1);
+    const lane = screen.getByRole("region", { name: "Up next" });
     await within(lane).findByText(ticket.key);
     await dndKitClickWindow();
 
@@ -209,8 +163,8 @@ describe("board drop keeps the board in view (AI-25)", () => {
   it("GivenADropWithNoTrailingClick_WhenEnterIsPressedOnTheCard_ThenTheTicketOpens", async () => {
     const { harness, ticket } = await boardWith({ type: "chore", title: "Spike" });
     // Like a touch drop: no click follows it, so the suppression is still armed.
-    await mouseDrag(ticket.key, 3, { click: false });
-    const lane = screen.getByRole("region", { name: "Ready for review" });
+    await mouseDrag(ticket.key, 1, { click: false });
+    const lane = screen.getByRole("region", { name: "Up next" });
     await within(lane).findByText(ticket.key);
     await dndKitClickWindow();
 
@@ -222,13 +176,13 @@ describe("board drop keeps the board in view (AI-25)", () => {
     );
   });
 
-  it("GivenABacklogTicket_WhenKeyboardDroppedOnDone_ThenTheBoardStaysInView", async () => {
+  it("GivenAnIdea_WhenKeyboardDroppedOnUpNext_ThenTheBoardStaysInView", async () => {
     const { harness, ticket } = await boardWith({ type: "chore", title: "Spike" });
 
-    await drag(harness.user, ticket.key, 4);
+    await drag(harness.user, ticket.key, 1);
 
-    const done = await expand(harness.user, "Done");
-    expect(await within(done).findByText(ticket.key)).toBeTruthy();
+    const upNext = screen.getByRole("region", { name: "Up next" });
+    expect(await within(upNext).findByText(ticket.key)).toBeTruthy();
     expect(harness.router.state.location.pathname).toBe("/p/ai");
   });
 });
@@ -264,14 +218,14 @@ describe("board drag preview", () => {
     await pickUp(harness.user, ticket.key);
     await harness.user.keyboard("{ArrowRight}".repeat(COLUMN_WIDTH / 25));
 
-    const backlog = screen.getByRole("region", { name: "Backlog" });
-    const placeholder = backlog.querySelector(`[data-ticket="${ticket.key}"]`)!;
+    const ideas = screen.getByRole("region", { name: "Ideas" });
+    const placeholder = ideas.querySelector(`[data-ticket="${ticket.key}"]`)!;
     expect(placeholder.hasAttribute("data-dragging")).toBe(true);
     expect(placeholder.className).toContain("border-dashed");
-    const ready = screen.getByRole("region", { name: "Ready" });
-    await waitFor(() => expect(ready.hasAttribute("data-drop-over")).toBe(true));
-    expect(ready.className).toContain("bg-selected");
-    expect(backlog.hasAttribute("data-drop-over")).toBe(false);
+    const upNext = screen.getByRole("region", { name: "Up next" });
+    await waitFor(() => expect(upNext.hasAttribute("data-drop-over")).toBe(true));
+    expect(upNext.className).toContain("bg-selected");
+    expect(ideas.hasAttribute("data-drop-over")).toBe(false);
   });
 
   it("GivenACardIsDragged_WhenItIsDroppedOrTheDragIsCancelled_ThenTheCopyIsGoneWithin200ms", async () => {
@@ -441,7 +395,7 @@ describe("board v2", () => {
 
     await drag(harness.user, "AI-3", 0, -2);
 
-    await waitFor(() => expect(titlesIn("Backlog")).toEqual(["AI-3", "AI-1", "AI-2"]));
+    await waitFor(() => expect(titlesIn("Up next")).toEqual(["AI-3", "AI-1", "AI-2"]));
     // A reload reads the stored order.
     await waitFor(async () => {
       const stored = (await harness.tracker.listTickets("ai")).sort((a, b) =>
@@ -451,34 +405,34 @@ describe("board v2", () => {
     });
   });
 
-  it("GivenAnInProgressCard_WhenDroppedOnUpNext_ThenItLandsInIdeasWithNoUpNextRank", async () => {
+  it("GivenABuildingCard_WhenDroppedOnUpNext_ThenItsStageStays", async () => {
+    // AI-910: a drag never changes the stored stage; moving back is Force move on the ticket.
     const harness = await project();
     await harness.service.create("ai", { title: "Queued" }, "andy", { upNext: true });
-    const stale = await harness.service.create("ai", { title: "Stale" }, "andy");
+    const building = await harness.service.create("ai", { title: "Building" }, "andy");
     await harness.tracker.updateTicket(
       "ai",
-      stale.id,
+      building.id,
       { stage: { to: "in_progress", reason: null } },
       "andy",
     );
     await openBoard(harness, "AI-2");
 
-    // In progress is two columns right of Backlog; row 0 lands on Up next's first card.
-    await drag(harness.user, "AI-2", -2);
+    // Working is one column right of Up next; row 0 lands on Up next's first card.
+    await drag(harness.user, "AI-2", -1);
 
-    await waitFor(async () =>
-      expect(await harness.tracker.getTicket("ai", stale.id)).toMatchObject({
-        stage: "backlog",
-        upNextRank: null,
-      }),
-    );
+    expect(titlesIn("Working")).toEqual(["AI-2"]);
+    expect(await harness.tracker.getTicket("ai", building.id)).toMatchObject({
+      stage: "in_progress",
+      upNextRank: null,
+    });
   });
 
   it("GivenAnIdea_WhenMovedToUpNext_ThenTheBoardSplitsAndItEntersUpNext", async () => {
     const harness = await project();
     await harness.service.create("ai", { title: "A" }, "andy");
     await openBoard(harness, "AI-1");
-    expect(screen.getByText("Ideas")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Ideas" })).toBeTruthy();
 
     await harness.router.navigate({ to: "/p/ai/t/AI-1" });
     await harness.user.click(await screen.findByRole("button", { name: "Move…" }));
@@ -502,7 +456,7 @@ describe("board v2", () => {
     expect((await within(card("AI-2").parentElement!).findByRole("alert")).textContent).toMatch(
       /changed since it was read/,
     );
-    expect(titlesIn("Backlog")).toEqual(["AI-1", "AI-2"]);
+    expect(titlesIn("Ideas")).toEqual(["AI-1", "AI-2"]);
   });
 
   it("GivenReadyTickets_WhenTheBoardLoads_ThenTheyAreNumberedAndTheFirstUnblockedIsNext", async () => {
@@ -523,7 +477,7 @@ describe("board v2", () => {
 
     await openBoard(harness, "AI-4");
 
-    const ready = screen.getByRole("region", { name: "Ready" });
+    const ready = screen.getByRole("region", { name: "Working" });
     expect(
       within(ready)
         .getAllByLabelText(/^Position/)
@@ -533,14 +487,14 @@ describe("board v2", () => {
     expect(within(ready).getAllByText("Next")).toHaveLength(1);
   });
 
-  it("GivenATitle_WhenTypedInQuickAddAndEnterPressed_ThenItIsInBacklogAndTheBoardStays", async () => {
+  it("GivenATitle_WhenTypedInQuickAddAndEnterPressed_ThenItIsInIdeasAndTheBoardStays", async () => {
     const harness = await project();
     await harness.router.navigate({ to: "/p/ai" });
 
     await harness.user.type(await screen.findByLabelText("Add a ticket"), "Quick one{Enter}");
 
-    const backlog = screen.getByRole("region", { name: "Backlog" });
-    expect(await within(backlog).findByText("Quick one")).toBeTruthy();
+    const ideas = screen.getByRole("region", { name: "Ideas" });
+    expect(await within(ideas).findByText("Quick one")).toBeTruthy();
     expect((await harness.tracker.listTickets("ai"))[0]).toMatchObject({
       title: "Quick one",
       type: null,
@@ -575,7 +529,7 @@ describe("board v2", () => {
   it("GivenTheBoard_WhenItRenders_ThenThereIsNoMonitoringLaneOrStrip", async () => {
     const harness = await project();
     await harness.router.navigate({ to: "/p/ai" });
-    await screen.findByRole("region", { name: "Ready for review" });
+    await screen.findByRole("region", { name: "Working" });
     expect(screen.queryByRole("region", { name: "Monitoring" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Monitoring/ })).toBeNull();
     expect(screen.queryByText("Monitoring")).toBeNull();
@@ -586,7 +540,7 @@ describe("board v2", () => {
     const t = await harness.service.create("ai", { title: "Dropped" }, "andy");
     await harness.service.cancel("ai", t.id, "andy");
     await harness.router.navigate({ to: "/p/ai" });
-    await screen.findByRole("region", { name: "Backlog" });
+    await screen.findByRole("region", { name: "Ideas" });
 
     expect(screen.queryByRole("region", { name: "Cancelled" })).toBeNull();
     await harness.user.click(screen.getByLabelText("Show cancelled and archived"));
@@ -641,13 +595,13 @@ describe("board grouped by epic", () => {
 
   it("GivenGroupByEpicOn_WhenTheBoardShows_ThenEachLaneHasAHeaderPerEpicAndNoEpicLast", async () => {
     const harness = await seeded();
-    expect(rowsIn("Ready")).toEqual(["AI-2", "AI-3", "AI-4"]);
+    expect(rowsIn("Working")).toEqual(["AI-2", "AI-3", "AI-4"]);
 
     await harness.user.click(groupToggle());
 
     // The epic has no card (AI-403); Ideas has its own groups (AI-400), grouped or not.
-    expect(rowsIn("Backlog")).toEqual([]);
-    expect(rowsIn("Ready")).toEqual(["epic:AI-1", "AI-2", "AI-4", "epic:none", "AI-3"]);
+    expect(rowsIn("Ideas")).toEqual([]);
+    expect(rowsIn("Working")).toEqual(["epic:AI-1", "AI-2", "AI-4", "epic:none", "AI-3"]);
     const header = document.querySelector('[data-epic="AI-1"]')!;
     expect(header.textContent).toContain("Epics on the board");
     expect(header.textContent).toContain("1 of 3 done");
@@ -658,11 +612,11 @@ describe("board grouped by epic", () => {
 
     await pickEpic(harness.user, "AI-1: Epics on the board");
 
-    expect(rowsIn("Ready")).toEqual(["AI-2", "AI-4"]);
-    expect(rowsIn("Backlog")).toEqual([]);
+    expect(rowsIn("Working")).toEqual(["AI-2", "AI-4"]);
+    expect(rowsIn("Ideas")).toEqual([]);
     expect(screen.getByRole("button", { name: "Show Done, 1" })).toBeTruthy();
     await pickEpic(harness.user, "All tickets");
-    expect(rowsIn("Ready")).toEqual(["AI-2", "AI-3", "AI-4"]);
+    expect(rowsIn("Working")).toEqual(["AI-2", "AI-3", "AI-4"]);
   });
 
   it("GivenAGroupedLane_WhenACardIsDraggedWithinItsGroup_ThenItsLaneRankIsStored", async () => {
@@ -672,7 +626,7 @@ describe("board grouped by epic", () => {
     await drag(harness.user, "AI-4", 0, -1);
 
     await waitFor(() =>
-      expect(rowsIn("Ready")).toEqual(["epic:AI-1", "AI-4", "AI-2", "epic:none", "AI-3"]),
+      expect(rowsIn("Working")).toEqual(["epic:AI-1", "AI-4", "AI-2", "epic:none", "AI-3"]),
     );
     const stored = (await harness.tracker.listTickets("ai", { stage: "ready" })).sort((a, b) =>
       a.rank < b.rank ? -1 : 1,
@@ -693,7 +647,7 @@ describe("board grouped by epic", () => {
       document.querySelector('[data-ticket="AI-4"]')!.parentElement!,
     ).findByRole("alert");
     expect(alert.textContent).toMatch(/changed since it was read/);
-    expect(rowsIn("Ready")).toEqual(["epic:AI-1", "AI-2", "AI-4", "epic:none", "AI-3"]);
+    expect(rowsIn("Working")).toEqual(["epic:AI-1", "AI-2", "AI-4", "epic:none", "AI-3"]);
   });
 
   it("GivenAGroupedLane_WhenACardIsDroppedOnAnotherEpicsCard_ThenNothingChanges", async () => {
@@ -704,7 +658,7 @@ describe("board grouped by epic", () => {
     await drag(harness.user, "AI-3", 0, -1);
 
     expect((await harness.tracker.listTickets("ai")).map((t) => t.rank)).toEqual(before);
-    expect(rowsIn("Ready")).toEqual(["epic:AI-1", "AI-2", "AI-4", "epic:none", "AI-3"]);
+    expect(rowsIn("Working")).toEqual(["epic:AI-1", "AI-2", "AI-4", "epic:none", "AI-3"]);
   });
 
   it("GivenGroupByEpicTurnedOn_WhenTheBoardIsOpenedAgain_ThenItIsStillGrouped", async () => {
@@ -713,12 +667,12 @@ describe("board grouped by epic", () => {
     expect(window.localStorage.getItem("andy.board.groupByEpic")).toBe("1");
 
     await harness.router.navigate({ to: "/p/ai/inbox" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Backlog" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Ideas" })).toBeNull());
     await harness.router.navigate({ to: "/p/ai" });
 
     await screen.findByText("AI-4");
     expect(groupToggle().getAttribute("aria-checked")).toBe("true");
-    expect(rowsIn("Ready")[0]).toBe("epic:AI-1");
+    expect(rowsIn("Working")[0]).toBe("epic:AI-1");
   });
 
   it("GivenTheChoiceStoredBeforeLoad_WhenTheBoardLoads_ThenItStartsGrouped", async () => {
@@ -726,28 +680,30 @@ describe("board grouped by epic", () => {
     await seeded();
 
     expect(groupToggle().getAttribute("aria-checked")).toBe("true");
-    expect(rowsIn("Ready")).toContain("epic:none");
+    expect(rowsIn("Working")).toContain("epic:none");
   });
 });
 
-describe("Verifying lane (AI-181)", () => {
-  it("GivenAProjectThatDoesNotDeploy_WhenTheBoardOpens_ThenNoVerifyingLane", async () => {
-    await boardWith({ type: "chore", title: "Spike" });
-
-    expect(screen.queryByRole("region", { name: "Verifying" })).toBeNull();
-  });
-
-  it("GivenAProjectThatDeploys_WhenTheBoardOpens_ThenTheVerifyingLaneShowsWithItsTicket", async () => {
+describe("Working column (AI-910)", () => {
+  it("GivenTicketsAtEachStep_WhenTheBoardOpens_ThenWorkingHoldsThemFurthestAlongFirstWithTheirStep", async () => {
     const harness = renderApp();
     await harness.tracker.createProject({ name: "AI", key: "AI" });
     await harness.tracker.updateProject("ai", { deployKind: "cloud-run" });
-    const t = await harness.service.create("ai", { type: "chore", title: "Ship" }, "andy");
-    await harness.service.move("ai", t.id, "ready_for_review", "andy", { force: true });
-    await harness.service.move("ai", t.id, "verifying", "andy");
+    const ready = await harness.service.create("ai", { ...readyStory, title: "Queued" }, "andy");
+    await harness.service.move("ai", ready.id, "ready", "andy");
+    const ship = await harness.service.create("ai", { type: "chore", title: "Ship" }, "andy");
+    await harness.service.move("ai", ship.id, "ready_for_review", "andy", { force: true });
+    await harness.service.move("ai", ship.id, "verifying", "andy");
     await harness.router.navigate({ to: "/p/ai" });
 
-    const lane = await screen.findByRole("region", { name: "Verifying" });
-    expect(await within(lane).findByText(t.key)).toBeTruthy();
+    const lane = await screen.findByRole("region", { name: "Working" });
+    await within(lane).findByText(ship.key);
+    const keys = [...lane.querySelectorAll("[data-ticket]")].map((el) =>
+      el.getAttribute("data-ticket"),
+    );
+    expect(keys).toEqual([ship.key, ready.key]);
+    expect(screen.queryByRole("region", { name: "Verifying" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Ready" })).toBeNull();
   });
 });
 
@@ -802,7 +758,7 @@ describe("Ideas grouped by milestone and epic, and the filter box", () => {
   const ideaRowsShown = () =>
     [
       ...screen
-        .getByRole("region", { name: "Backlog" })
+        .getByRole("region", { name: "Ideas" })
         .querySelectorAll("[data-idea-group], [data-ticket]"),
     ].map((el) =>
       el.hasAttribute("data-idea-group")
@@ -834,8 +790,8 @@ describe("Ideas grouped by milestone and epic, and the filter box", () => {
     expect(header("M6: Releases")!.textContent).toMatch(/1$/);
     expect(header("AI-1")!.textContent).toContain("Board polish");
     // The lane counts every idea, collapsed ones too, and no epic (AI-403).
-    expect(screen.getByRole("region", { name: "Backlog" }).querySelector("h3")!.textContent).toBe(
-      "Backlog 3",
+    expect(screen.getByRole("region", { name: "Ideas" }).querySelector("h3")!.textContent).toBe(
+      "Ideas 3",
     );
   });
 
@@ -857,7 +813,7 @@ describe("Ideas grouped by milestone and epic, and the filter box", () => {
     await harness.user.click(toggle("M6: Releases"));
 
     await harness.router.navigate({ to: "/p/ai/inbox" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Backlog" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Ideas" })).toBeNull());
     await harness.router.navigate({ to: "/p/ai" });
     await screen.findByText("AI-5");
 
@@ -922,36 +878,36 @@ describe("Ideas grouped by milestone and epic, and the filter box", () => {
     // "polish": AI-3 by its epic's title, AI-6's own title (in Ready); AI-1 is an epic, no card.
     await harness.user.type(filterBox(), "polish");
 
-    await waitFor(() => expect(keysIn("Backlog")).toEqual(["AI-3"]));
-    expect(keysIn("Ready")).toEqual(["AI-6"]);
+    await waitFor(() => expect(keysIn("Ideas")).toEqual(["AI-3"]));
+    expect(keysIn("Working")).toEqual(["AI-6"]);
     expect(harness.router.state.location.search).toMatchObject({ q: "polish" });
 
     await harness.user.clear(filterBox());
     await harness.user.type(filterBox(), "ai-4");
     // The parked group opens while the filter shows one of its tickets.
-    await waitFor(() => expect(keysIn("Backlog")).toEqual(["AI-4"]));
-    expect(keysIn("Ready")).toEqual([]);
+    await waitFor(() => expect(keysIn("Ideas")).toEqual(["AI-4"]));
+    expect(keysIn("Working")).toEqual([]);
   });
 
   it("GivenCanPick_WhenPicked_ThenOnlyIdeasShowAndTheParkedGroupOpens", async () => {
     // AI-986: a work view opens collapsed Ideas groups, so the chip shows every idea it counts.
     const harness = await seeded();
-    expect(keysIn("Backlog")).toEqual(["AI-3", "AI-5"]);
+    expect(keysIn("Ideas")).toEqual(["AI-3", "AI-5"]);
 
     await harness.user.click(screen.getByRole("button", { name: /^Can pick 3/ }));
 
-    await waitFor(() => expect(keysIn("Backlog")).toEqual(["AI-3", "AI-4", "AI-5"]));
-    expect(keysIn("Ready")).toEqual([]);
+    await waitFor(() => expect(keysIn("Ideas")).toEqual(["AI-3", "AI-4", "AI-5"]));
+    expect(keysIn("Working")).toEqual([]);
   });
 
   it("GivenAFilter_WhenEscapeIsPressedInTheBox_ThenItClearsAndEveryTicketShowsAgain", async () => {
     const harness = await seeded();
     await harness.user.type(filterBox(), "loose");
-    await waitFor(() => expect(keysIn("Backlog")).toEqual(["AI-5"]));
+    await waitFor(() => expect(keysIn("Ideas")).toEqual(["AI-5"]));
 
     await harness.user.keyboard("{Escape}");
 
-    await waitFor(() => expect(keysIn("Backlog")).toEqual(["AI-3", "AI-5"]));
+    await waitFor(() => expect(keysIn("Ideas")).toEqual(["AI-3", "AI-5"]));
     expect((filterBox() as HTMLInputElement).value).toBe("");
     expect(harness.router.state.location.search).not.toHaveProperty("q");
   });
@@ -976,10 +932,11 @@ describe("Ideas grouped by milestone and epic, and the filter box", () => {
     const harness = await seeded(async ({ service }) => {
       await service.create("ai", { title: "Queued" }, "andy", { upNext: true });
     });
-    // Rows: AI-7 (Up next), then AI-3 (M4), AI-5; AI-4 sits in M6, collapsed.
-    expect(keysIn("Backlog")).toEqual(["AI-7", "AI-3", "AI-5"]);
+    // Up next holds AI-7; Ideas shows AI-3 (M4), AI-5; AI-4 sits in M6, collapsed.
+    expect(keysIn("Up next")).toEqual(["AI-7"]);
+    expect(keysIn("Ideas")).toEqual(["AI-3", "AI-5"]);
 
-    await drag(harness.user, "AI-3", 0, -1);
+    await drag(harness.user, "AI-3", 1);
 
     await waitFor(async () =>
       expect((await harness.tracker.listTickets("ai")).find((t) => t.key === "AI-3")).toMatchObject(
@@ -993,7 +950,8 @@ describe("Ideas grouped by milestone and epic, and the filter box", () => {
       await service.create("ai", { title: "Queued" }, "andy", { upNext: true });
     });
 
-    await drag(harness.user, "AI-7", 0, 2);
+    // Up next is one column right of Ideas; row 0 lands on Ideas' first card.
+    await drag(harness.user, "AI-7", -1);
 
     await waitFor(async () =>
       expect((await harness.tracker.listTickets("ai")).find((t) => t.key === "AI-7")).toMatchObject(
@@ -1055,10 +1013,10 @@ describe("epics as group headers, not cards", () => {
   it("GivenEpicsInLanes_WhenTheBoardShows_ThenNoLaneHasAnEpicCardAndCountsLeaveThemOut", async () => {
     await seeded();
 
-    expect(keysIn("Ready")).toEqual(["AI-2", "AI-5", "AI-7"]);
-    expect(keysIn("Backlog")).toEqual([]);
-    expect(laneCount("Ready")).toBe("Ready 3");
-    expect(laneCount("Backlog")).toBe("Backlog 0");
+    expect(keysIn("Working")).toEqual(["AI-2", "AI-5", "AI-7"]);
+    expect(keysIn("Ideas")).toEqual([]);
+    expect(laneCount("Working")).toBe("Working 3");
+    expect(laneCount("Ideas")).toBe("Ideas 0");
     // The All chip counts tickets that get a card: three in Ready, one Done.
     expect(screen.getByRole("button", { name: /^All/ }).textContent).toMatch(/4$/);
   });
@@ -1122,12 +1080,12 @@ describe("epics as group headers, not cards", () => {
   it("GivenANewTicket_WhenItsTypeIsSetToEpicInItsPanel_ThenThePanelStaysOpenAndItsCardLeaves", async () => {
     const harness = await seeded();
     await harness.user.type(screen.getByLabelText("Add a ticket"), "New epic{Enter}");
-    await waitFor(() => expect(keysIn("Backlog")).toEqual(["AI-8"]));
+    await waitFor(() => expect(keysIn("Ideas")).toEqual(["AI-8"]));
     await harness.router.navigate({ to: "/p/ai/t/$ticketRef", params: { ticketRef: "AI-8" } });
 
     await pick(harness.user, await screen.findByRole("combobox", { name: "Type" }), "Epic");
 
-    await waitFor(() => expect(keysIn("Backlog")).toEqual([]));
+    await waitFor(() => expect(keysIn("Ideas")).toEqual([]));
     expect(pathname(harness)).toBe("/p/ai/t/AI-8");
     expect(screen.getByRole("combobox", { name: "Type" }).textContent).toContain("Epic");
   });

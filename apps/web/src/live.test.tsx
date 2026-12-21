@@ -11,7 +11,7 @@ async function openBoard(opts: Parameters<typeof renderApp>[1] = {}) {
   await harness.tracker.createProject({ name: "AI", key: "AI" });
   const first = await harness.service.create("ai", { type: "feature", title: "First" }, "andy");
   await harness.router.navigate({ to: "/p/ai" });
-  const backlog = await screen.findByRole("region", { name: "Backlog" });
+  const backlog = await screen.findByRole("region", { name: "Ideas" });
   await within(backlog).findByText(first.key);
   return { ...harness, backlog, first };
 }

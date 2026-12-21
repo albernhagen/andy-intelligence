@@ -12,7 +12,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { SlidersHorizontal } from "lucide-react";
-import { Size, Stage, type BoardTicket, type ReadyFilters } from "@andy/contracts";
+import { Size, type Stage, type BoardTicket, type ReadyFilters } from "@andy/contracts";
 import {
   SHOWN_STAGES,
   SHOWN_STAGE_LABELS,
@@ -26,7 +26,6 @@ import {
   workViewCounts,
   shownStage,
   workViews,
-  workingStep,
   type ShownStage,
   type WorkView,
 } from "@andy/domain";
@@ -484,31 +483,12 @@ function Lanes({
     setActiveId(null);
     const ticket = byId.get(String(active.id));
     if (!ticket || !over) return;
-    // Grouped, a drop on a card under another epic's header in the same lane part would reorder
-    // the lane but leave the card where it is: nothing happens. Moving between epics isn't a drag.
     const overCard = byId.get(String(over.id));
     if (
-      grouped &&
       overCard &&
-      overCard.stage === ticket.stage &&
-      (overCard.upNextRank === null) === (ticket.upNextRank === null) &&
-      !sameGroup(ticket, overCard, allById)
+      dropIsRefused(ticket, overCard, { grouped, sortedByScore, all, allById, milestoneList })
     )
       return;
-    // Ideas are always grouped (AI-400): the same holds between its milestone and epic groups.
-    if (
-      overCard &&
-      ticket.stage === "backlog" &&
-      overCard.stage === "backlog" &&
-      ticket.upNextRank === null &&
-      overCard.upNextRank === null &&
-      ideaGroupKey(ticket, all, milestoneList) !== ideaGroupKey(overCard, all, milestoneList)
-    )
-      return;
-    // Sorted by score, a card's place isn't its queue place: a drop on Ready means the lane (the
-    // end of the queue, or nothing for a card already there) and never reorders it.
-    const overReady = overCard?.stage === "ready";
-    if (sortedByScore && overReady) return;
     const overId = String(over.id);
     const upNextPlan = planUpNextDrop(lanes.backlog, ticket, overId);
     // Ideas keep their own order: Up-next cards never count as neighbours.
@@ -535,13 +515,7 @@ function Lanes({
       [id]: {
         stage: plan.to,
         rank: plan.rank ?? ticket.rank,
-        upNextRank: upNextPlan
-          ? upNextPlan.upNext
-            ? (upNextPlan.rank ?? "9999999999")
-            : null
-          : plan.to === "backlog"
-            ? ticket.upNextRank
-            : null,
+        upNextRank: pendingUpNextRank(ticket, plan.to, upNextPlan),
       },
     }));
     // mutateAsync, not mutate's per-call callbacks: those only fire for the latest call. Each
@@ -569,6 +543,53 @@ function Lanes({
   });
   const dragged = activeId ? byId.get(activeId) : undefined;
 
+  /** Whether the epic filter, work view and (for Ready cards) Ready filters keep a card. */
+  const shows = (t: BoardTicket) =>
+    inEpic(t, epicId) && inView(t) && (t.stage !== "ready" || matchesReadyFilters(t, filters));
+
+  /** What sits above a column's cards: quick add, the empty Up next hint, Working's Ready controls. */
+  const laneTop = (stage: ShownStage, total: number) =>
+    stage === "ideas" ? (
+      <>
+        <QuickAdd projectId={projectId} />
+        {selection.zoneAction && <div className="flex justify-end">{selection.zoneAction}</div>}
+      </>
+    ) : stage === "up_next" && total === 0 ? (
+      <span className="px-1 text-xs text-muted-foreground max-sm:hidden">
+        Drag a ticket here to start refine.
+      </span>
+    ) : stage === "working" ? (
+      <div className="flex flex-wrap items-center gap-2">
+        <ReadySortToggle
+          sorted={sortedByScore}
+          onToggle={() =>
+            void navigate({
+              search: {
+                ...filters,
+                q: query,
+                view: view ?? undefined,
+                sort: sortedByScore ? undefined : "score",
+              },
+            })
+          }
+        />
+        {/* The same filters as MCP list_ready (AI-343: the Ready page's, moved here). */}
+        <ReadyFilterMenu
+          filters={filters}
+          onChange={(next) =>
+            void navigate({
+              search: {
+                sort: sortedByScore ? "score" : undefined,
+                view: view ?? undefined,
+                q: query,
+                ...next,
+              },
+            })
+          }
+        />
+      </div>
+    ) : undefined;
+
   const lanesByStage = stages.map((stage) => {
     const collapsible = !phone && COLLAPSED_STAGES.includes(stage);
     const collapsed = collapsible && !expanded.includes(stage);
@@ -583,13 +604,7 @@ function Lanes({
         select={selection.selectFor(t.id)}
       />
     );
-    const keep = (cards: readonly BoardTicket[]) =>
-      cards.filter(
-        (t) =>
-          inEpic(t, epicId) &&
-          inView(t) &&
-          (t.stage !== "ready" || matchesReadyFilters(t, filters)),
-      );
+    const keep = (cards: readonly BoardTicket[]) => cards.filter(shows);
     const isIdeas = stage === "ideas";
     const cardsOf: Record<ShownStage, readonly BoardTicket[]> = {
       ideas: [],
@@ -677,48 +692,7 @@ function Lanes({
         onToggle={collapsible ? toggle : undefined}
         highlight={overLane === stage}
         fill={phone}
-        top={
-          isIdeas ? (
-            <>
-              <QuickAdd projectId={projectId} />
-              {selection.zoneAction && <div className="flex justify-end">{selection.zoneAction}</div>}
-            </>
-          ) : stage === "up_next" && total === 0 ? (
-            <span className="px-1 text-xs text-muted-foreground max-sm:hidden">
-              Drag a ticket here to start refine.
-            </span>
-          ) : stage === "working" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <ReadySortToggle
-                sorted={sortedByScore}
-                onToggle={() =>
-                  void navigate({
-                    search: {
-                      ...filters,
-                      q: query,
-                      view: view ?? undefined,
-                      sort: sortedByScore ? undefined : "score",
-                    },
-                  })
-                }
-              />
-              {/* The same filters as MCP list_ready (AI-343: the Ready page's, moved here). */}
-              <ReadyFilterMenu
-                filters={filters}
-                onChange={(next) =>
-                  void navigate({
-                    search: {
-                      sort: sortedByScore ? "score" : undefined,
-                      view: view ?? undefined,
-                      q: query,
-                      ...next,
-                    },
-                  })
-                }
-              />
-            </div>
-          ) : undefined
-        }
+        top={laneTop(stage, total)}
       >
         {!collapsed && (isIdeas ? ideaGroups : list)}
       </Lane>
@@ -765,6 +739,45 @@ function Lanes({
       {selection.bar}
     </DndContext>
   );
+}
+
+/** The Up next place a dropped card shows until the API answers ("9999999999": the end). */
+function pendingUpNextRank(
+  ticket: BoardTicket,
+  to: Stage,
+  plan: { upNext: boolean; rank: string | null } | null,
+): string | null {
+  if (plan) return plan.upNext ? (plan.rank ?? "9999999999") : null;
+  return to === "backlog" ? ticket.upNextRank : null;
+}
+
+/**
+ * Drops that change nothing (AI-86, AI-400): grouped, a card dropped on a card under another
+ * epic's header in the same column; in Ideas, on a card in another milestone or epic group; and
+ * sorted by score, on a Ready card, whose place isn't its queue place. Moving between epics isn't
+ * a drag.
+ */
+function dropIsRefused(
+  ticket: BoardTicket,
+  overCard: BoardTicket,
+  ctx: {
+    grouped: boolean;
+    sortedByScore: boolean;
+    all: readonly BoardTicket[];
+    allById: Parameters<typeof sameGroup>[2];
+    milestoneList: Parameters<typeof ideaGroupKey>[2];
+  },
+): boolean {
+  const sameColumn = columnOf(overCard) === columnOf(ticket);
+  if (ctx.grouped && sameColumn && !sameGroup(ticket, overCard, ctx.allById)) return true;
+  const bothIdeas = columnOf(ticket) === "ideas" && columnOf(overCard) === "ideas";
+  if (
+    bothIdeas &&
+    ideaGroupKey(ticket, ctx.all, ctx.milestoneList) !==
+      ideaGroupKey(overCard, ctx.all, ctx.milestoneList)
+  )
+    return true;
+  return ctx.sortedByScore && overCard.stage === "ready";
 }
 
 /** Each column's drop target: Ideas and Up next keep their Backlog zones (ADR-0075). */
