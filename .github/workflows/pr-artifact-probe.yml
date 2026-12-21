@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10 # cap (ADR-0028)
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -28,13 +28,11 @@ jobs:
           api="repos/$GH_REPO/pulls/$PR/artifacts"
           h=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
           gh extension install github/gh-pr-artifact --pin v0.5.1 2>&1 | tail -2
+          sha256sum ~/.local/share/gh/extensions/gh-pr-artifact/gh-pr-artifact
+          cat ~/.local/share/gh/extensions/gh-pr-artifact/manifest.yml | grep -v -i token
           png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
-          base64 -d <<<"$png" > /tmp/blue.png
-          printf '# probe attach, contents: read\n\n![x](blue.png)\n' > /tmp/b.md
-          (cd /tmp && gh pr-artifact publish "$PR" 'b.md#probe-attach-read' --attach 'blue.png#pixel' 2>&1 | tail -5)
-          gh api "$api?per_page=100" --jq '.[]|select(.name=="probe-attach-read").body' 2>&1 | head -c 400; echo
-          gh pr-artifact delete --help 2>&1 | head -30
-          curl -sS -o /tmp/d.json -w "DELETE missing name -> %{http_code}\n" -X DELETE "${h[@]}" "https://api.github.com/$api/no-such-artifact"; cat /tmp/d.json; echo
-          curl -sS -o /tmp/d.json -w "DELETE probe-generic by name -> %{http_code}\n" -X DELETE "${h[@]}" "https://api.github.com/$api/probe-generic"; cat /tmp/d.json; echo
-          echo "--- list (head commit)"
-          gh api "$api?per_page=100" --jq '.[]|[.number,.name,.commit_oid[0:7],.creator.login]|@tsv'
+          mkdir -p /tmp/r && cd /tmp/r && base64 -d <<<"$png" > before-a.png && cp before-a.png after-a.png
+          printf '| Screen | Before | After |\n| --- | --- | --- |\n| `a.png` | ![before](before-a.png) | ![after](after-a.png) |\n' > report.md
+          gh pr-artifact publish "$PR" 'report.md#probe-before-and-after' --commit "$(gh api repos/$GH_REPO/pulls/$PR --jq .head.sha)" --attach 'before-a.png#before' --attach 'after-a.png#after'; echo "exit $?"
+          gh pr-artifact publish "$PR" 'report.md#probe-before-and-after' --attach before-a.png --attach after-a.png; echo "exit $?"
+          gh api "$api?per_page=100" --jq '.[]|[.number,.name,.body]|@tsv'
