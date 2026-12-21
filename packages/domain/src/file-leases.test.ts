@@ -163,6 +163,18 @@ describe("blockingLease and leasedPaths", () => {
     expect(blockingLease({ id: "1", touches: ["apps/web"] }, [lease])).toBeNull();
   });
 
+  it("GivenALeaseOverlappingOnlyOnSharedDocs_WhenChecked_ThenItDoesntBlock", () => {
+    // AI-1089: the lease check and the running-build check share one list.
+    const docs = {
+      ...holder("3", "scripts/x.mjs", "docs/features/pr.md", "docs/security/**"),
+      takenAt: NOW.toISOString(),
+    };
+    expect(
+      blockingLease({ id: "2", touches: ["apps/api/y.ts", "docs/features/**"] }, [docs]),
+    ).toBeNull();
+    expect(blockingLease({ id: "2", touches: ["scripts/x.mjs"] }, [docs])).toBe(docs);
+  });
+
   it("GivenUnknownTouchesOnEitherSide_WhenChecked_ThenNoLeaseBlocks", () => {
     // AI-1002: the Dec 20 stall: prose touches overlapped every open PR's lease.
     expect(blockingLease({ id: "2", touches: [] }, [lease])).toBeNull();
