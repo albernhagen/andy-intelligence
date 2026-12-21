@@ -36,7 +36,12 @@ import {
 } from "./config-proposals-tasks";
 import { EXAMPLES_HEADING } from "./config-proposals-pr";
 import { findingImpact, findingRule } from "./config-proposals-impact";
-import { CATCH_ALL_KIND, openRulesPr, type RulesCodeHost } from "./config-proposals-open-pr";
+import {
+  CATCH_ALL_KIND,
+  openRulesPr,
+  type RulesCodeHost,
+  type RulesPrResult,
+} from "./config-proposals-open-pr";
 import { claimAccept, finishAccept, type QueuedAcceptOutcome } from "./config-proposals-queued";
 import { DomainError } from "./errors";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
@@ -94,6 +99,9 @@ export type ConfigProposalLimits = { [K in keyof typeof CONFIG_PROPOSAL_LIMITS]:
 
 /** The file proposals target in the project's repo (v1: always the agent rules). */
 export const PROPOSAL_TARGET_FILE = "AGENTS.md";
+
+/** A reject's PR step: none. */
+const NO_PR: RulesPrResult = { pullRequest: null, links: new Map() };
 
 // What accepting needs of the code host (AI-540): the App opens the rules PR.
 export type { RulesCodeHost } from "./config-proposals-open-pr";
@@ -630,8 +638,9 @@ export class ConfigProposals {
    * Andy's decision on pending changes of one project and one file (AI-540: Accept all, Reject
    * all). Accept: the App appends each change's rule to the file on a new `agent-rules/` branch
    * (named from the batch's ids) and opens one PR (a kept path: Andy merges it), then marks each accepted with the PR. The PR
-   * opens first, so a failure leaves every change pending. Rules already in the file are not
-   * added twice; when all are, no PR opens. Nothing is applied here (`appliedAt` stays null).
+   * opens first, so a failure leaves every change pending. Rules already in the file, or added by
+   * an open `agent-rules/` PR (AI-1043: that PR is linked instead), are not added twice; when all
+   * are, no PR opens. Nothing is applied here (`appliedAt` stays null).
    */
   async decideMany(
     ids: readonly string[],
@@ -681,7 +690,7 @@ export class ConfigProposals {
       const queued = await claimAccept(this.changes, this.queue, changes, actor, at);
       if (queued) return queued;
     }
-    const pullRequest =
+    const opened =
       decision === "accepted"
         ? await openRulesPr(
             this.tracker,
@@ -689,16 +698,19 @@ export class ConfigProposals {
             changes,
             actor === AUTOPILOT_ACTOR ? "Autopilot" : "Andy",
           )
-        : null;
-    return this.mark(changes, decision, actor, pullRequest);
+        : NO_PR;
+    return this.mark(changes, decision, actor, opened);
   }
 
-  /** Marks each change decided, with the PR an accept opened. */
+  /**
+   * Marks each change decided, with the PR an accept opened, or the open PR that already adds its
+   * rule (AI-1043).
+   */
   private async mark(
     changes: readonly ConfigChange[],
     decision: ConfigChangeDecision,
     actor: EventActor,
-    pullRequest: ConfigChange["pullRequest"],
+    { pullRequest, links }: RulesPrResult,
   ): Promise<ConfigDecisionResult> {
     const at = this.now().toISOString();
     // Each change on its own: once the PR is open, one failed mark (decided meanwhile, a store
@@ -707,7 +719,8 @@ export class ConfigProposals {
     const failed: string[] = [];
     for (const change of changes) {
       try {
-        decided.push(await this.changes.decide(change.id, decision, actor, at, pullRequest));
+        const link = links.get(change.id) ?? pullRequest;
+        decided.push(await this.changes.decide(change.id, decision, actor, at, link));
       } catch (err) {
         // Only once a PR is open: before that (a reject, or nothing new) a failure fails the call.
         if (pullRequest === null) throw err;
