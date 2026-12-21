@@ -1,0 +1,66 @@
+name: PR artifact probe (AI-970, temporary)
+
+# Temporary: probes GitHub's pull request artifact API with the job token, then this file is
+# removed before the PR leaves draft. Runs only on this PR's own branch.
+on:
+  pull_request:
+    paths: [.github/workflows/pr-artifact-probe.yml]
+
+permissions: {}
+
+jobs:
+  probe:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # cap (ADR-0028)
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Probe
+        shell: bash
+        run: |
+          set -u
+          api="repos/$GH_REPO/pulls/$PR/artifacts"
+          put() { # name type bodyfile
+            jq -n --arg t "$2" --arg c "$SHA" --rawfile b "$3" '{type:$t, commit_oid:$c, body:$b}' > /tmp/req.json
+            code=$(curl -sS -o /tmp/res.json -w '%{http_code}' -X PUT \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              --data-binary @/tmp/req.json "https://api.github.com/$api/$1")
+            echo "PUT $1 ($2, $(stat -c %s "$3") bytes) -> $code $(head -c 300 /tmp/res.json)"
+          }
+          echo '# probe generic' > /tmp/g.md
+          put probe-generic generic /tmp/g.md
+          printf '<!doctype html><html><body><p id="s">script did not run</p><script>document.getElementById("s").textContent="script ran"</script></body></html>' > /tmp/s.html
+          put probe-script embedded_html /tmp/s.html
+          gh api "$api/probe-script" --jq '.body' 2>&1 | head -c 400; echo
+          png=$(printf '\x89PNG\r\n\x1a\n' | base64 -w0)
+          # 1x1 red PNG
+          png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
+          printf '<!doctype html><html><body><p>data image below</p><img alt="red" width="80" height="80" src="data:image/png;base64,%s"></body></html>' "$png" > /tmp/d.html
+          put probe-data-img embedded_html /tmp/d.html
+          for mb in 1 3 6 12 25 50; do
+            head -c $((mb*1024*1024)) /dev/zero | tr '\0' 'a' > /tmp/big.md
+            put probe-size generic /tmp/big.md
+          done
+          gh api "$api" --jq '.[]|[.number,.name,.type,(.body|length)]|@tsv' 2>&1
+          echo "--- extension"
+          gh extension install github/gh-pr-artifact 2>&1 | tail -3
+          gh pr-artifact --help 2>&1 | head -40
+          gh pr-artifact publish --help 2>&1 | head -60
+          d=$(gh extension list 2>/dev/null | awk '/pr-artifact/{print $0}'); echo "$d"
+          ls -la ~/.local/share/gh/extensions/gh-pr-artifact 2>&1
+          base64 -d <<<"$png" > /tmp/red.png
+          printf '# probe attach\n\n![red](red.png)\n' > /tmp/a.md
+          (cd /tmp && gh pr-artifact publish --help >/dev/null 2>&1; gh pr-artifact publish "$PR" --name probe-attach --file a.md --attach red.png 2>&1 | tail -20) || true
+          gh api "$api/probe-attach" --jq '.body' 2>&1 | head -c 600; echo
+          echo "--- extension source (upload)"
+          f=$(ls ~/.local/share/gh/extensions/gh-pr-artifact/* 2>/dev/null | head -5); echo "$f"
+          for x in $f; do file "$x"; done
+          grep -rhoE 'https?://[a-zA-Z0-9./_{}-]*(upload|attach|asset)[a-zA-Z0-9./_{}?=&-]*' ~/.local/share/gh/extensions/gh-pr-artifact 2>/dev/null | sort -u | head -20
+          grep -rhoaE '/repos/[a-zA-Z0-9./_{}%-]*' ~/.local/share/gh/extensions/gh-pr-artifact 2>/dev/null | sort -u | head -30
