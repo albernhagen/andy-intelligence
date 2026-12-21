@@ -12,7 +12,9 @@ import {
   AutopilotRoutine,
   ROUTINE_ACTIONS,
   isRoutineKind,
+  routineAskedChoice,
   routineChoice,
+  routineContext,
   type RoutineContext,
 } from "./autopilot-routine";
 import { BuildsOff, DomainError } from "./errors";
@@ -50,6 +52,19 @@ const notReady = (over: Partial<Ticket> = {}) =>
     needsYouReason: systemReasonOf("not_ready", "Misses size justification.", FLAGGED_AT),
     ...over,
   });
+
+/** A logged repair refine of t1 (AI-1045). */
+const repairEntry = () => ({
+  id: "a1",
+  projectId: "ai",
+  kind: "refine_again" as const,
+  subject: { type: "ticket" as const, id: "t1", title: "AI-1: Thing" },
+  reason: "Refined it again.",
+  at: NOW.toISOString(),
+  pullRequest: null,
+  undoneAt: null,
+  undoneBy: null,
+});
 
 const ctx: RoutineContext = {
   enabled: true,
@@ -187,10 +202,33 @@ describe("routineChoice", () => {
     ["undone", flagged(), { ...ctx, undone: new Set(["t1"]) }],
     ["restarted_once", flagged(), { ...ctx, retried: new Set(["t1"]) }],
     ["refined_once", notReady(), { ...ctx, refined: new Set(["t1"]) }],
-    ["daily_cap", notReady(), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+    ["daily_cap", notReady(), { ...ctx, repairsLastDay: AUTOPILOT_LIMITS.repairsPerDay }],
   ] as const)("GivenAutopilotMustLeaveIt_WhenChosen_ThenItAsksWith%s", (why, ticket, c) => {
     expect(routineChoice(ticket, c)).toEqual({ act: false, why });
     expect(AUTOPILOT_ASK_TEXT[why]).toMatch(/\.$/);
+  });
+
+  it("GivenOneRepairRefineSpent_WhenANewNotReadyFlagIsChosen_ThenItIsRefinedOnceMore", () => {
+    const earlier = { ...repairEntry(), at: new Date(NOW.getTime() - DAY * 2).toISOString() };
+    const c = routineContext({ actions: [earlier] }, NOW);
+    expect(routineChoice(notReady(), c)).toMatchObject({ act: true, kind: "refine_again" });
+    const spent = routineContext({ actions: [earlier, { ...earlier, id: "a2" }] }, NOW);
+    expect(routineChoice(notReady(), spent)).toEqual({ act: false, why: "refined_once" });
+  });
+
+  it("GivenEveryRepairSpent_WhenAndyAsksWithDoAll_ThenItIsRefinedAgain", () => {
+    const earlier = { ...repairEntry(), at: new Date(NOW.getTime() - DAY * 2).toISOString() };
+    const state = { actions: [earlier, { ...earlier, id: "a2" }] };
+    expect(routineAskedChoice(notReady(), state, NOW)).toMatchObject({
+      act: true,
+      kind: "refine_again",
+    });
+  });
+
+  // AI-1045: repair refines have their own cap, so a used-up shared cap doesn't hold one back.
+  it("GivenTheSharedDailyCapUsedUp_WhenANotReadyTicketIsChosen_ThenItIsStillRefined", () => {
+    const c = { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay };
+    expect(routineChoice(notReady(), c)).toMatchObject({ act: true, kind: "refine_again" });
   });
 
   it.each([

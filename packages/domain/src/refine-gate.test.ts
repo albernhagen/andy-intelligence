@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_OPEN_QUESTIONS_PER_TICKET,
   RefineGate,
+  earsFills,
   isReadyRepair,
   planGaps,
   readyRepairFills,
@@ -658,5 +659,80 @@ describe("RefineGate split of an epic (AI-115)", () => {
       expect(kid).toMatchObject({ parentId: t.grand.id, blockedBy: [], touches: [] });
     }
     expect((await t.ticket()).sentBackReason).toBe("Three slices");
+  });
+});
+
+describe("mechanical gaps refine fills itself (AI-1045)", () => {
+  const ticket = (over: Partial<Ticket>) =>
+    ({
+      type: "feature",
+      size: "M",
+      sizeReason: null,
+      acceptanceCriteria: ["WHEN used, the app shall log it", "The runner refuses it."],
+      postDeployCriteria: null,
+      risk: "low",
+      confidence: "high",
+      outOfScope: ["x"],
+      touches: ["y"],
+      body: "b",
+      outcome: null,
+      ...over,
+    }) as unknown as Ticket;
+  const output = (over: Partial<RefineOutput> = {}) =>
+    ({
+      size: "M",
+      sizeReason: "Two modules and their tests.",
+      acceptanceCriteria: [
+        "WHEN used, the app shall log every call",
+        "WHEN a preview-check step arrives, the runner shall refuse it.",
+      ],
+      postDeployCriteria: null,
+      ...over,
+    }) as RefineOutput;
+
+  it("GivenOneNonEarsCriterionAndASameCountProposal_WhenFilled_ThenOnlyThatOneIsRewritten", () => {
+    const proposal = output({
+      acceptanceCriteria: [
+        "Logs it",
+        "WHEN a preview-check step arrives, the runner shall refuse it.",
+      ],
+    });
+    expect(earsFills(ticket({}), proposal).acceptanceCriteria).toEqual([
+      "WHEN used, the app shall log it",
+      "WHEN a preview-check step arrives, the runner shall refuse it.",
+    ]);
+  });
+
+  it("GivenNoEarsProposalForTheGap_WhenFilled_ThenNothingChanges", () => {
+    const proposal = output({
+      acceptanceCriteria: ["WHEN used, the app shall log it", "Refuses."],
+    });
+    expect(earsFills(ticket({}), proposal)).toEqual({});
+  });
+
+  it("GivenAllCriteriaInEars_WhenFilled_ThenNothingChanges", () => {
+    const ready = ticket({ acceptanceCriteria: ["WHEN x, it shall y"] });
+    expect(earsFills(ready, output())).toEqual({});
+  });
+
+  it("GivenABug_WhenFilled_ThenItsCriteriaStayInAnyWording", () => {
+    expect(earsFills(ticket({ type: "bug" }), output())).toEqual({});
+  });
+
+  it("GivenASizeWithNoReasonAndTheSameSizeProposed_WhenFilled_ThenOnlyTheReasonIsFilled", () => {
+    const fills = refineFills(ticket({ acceptanceCriteria: ["x"] }), output());
+    expect(fills).toMatchObject({ sizeReason: "Two modules and their tests." });
+    expect(fills).not.toHaveProperty("size");
+  });
+
+  it("GivenASizeWithNoReasonAndADifferentSizeProposed_WhenFilled_ThenNeitherChanges", () => {
+    const fills = refineFills(ticket({ acceptanceCriteria: ["x"] }), output({ size: "L" }));
+    expect(fills).not.toHaveProperty("size");
+    expect(fills).not.toHaveProperty("sizeReason");
+  });
+
+  it("GivenASizeWithItsReason_WhenFilled_ThenTheReasonStays", () => {
+    const fills = refineFills(ticket({ sizeReason: "Mine.", acceptanceCriteria: ["x"] }), output());
+    expect(fills).not.toHaveProperty("sizeReason");
   });
 });

@@ -80,6 +80,14 @@ export function refineFills(ticket: Ticket, output: RefineOutput): TicketFields 
   return {
     ...(ticket.type === null ? { type: output.type } : {}),
     ...(ticket.size === null ? { size: output.size, sizeReason: output.sizeReason } : {}),
+    // AI-1045: a size with no reason is a gap refine fills itself when it judges the same size;
+    // the size stays as set.
+    ...(ticket.size !== null &&
+    !ticket.sizeReason?.trim() &&
+    output.size === ticket.size &&
+    output.sizeReason.trim()
+      ? { sizeReason: output.sizeReason }
+      : {}),
     ...(ticket.risk === null ? { risk: output.risk, riskReason: output.riskReason } : {}),
     ...(ticket.confidence === null
       ? { confidence: output.confidence, confidenceReason: output.confidenceReason }
@@ -168,26 +176,34 @@ export function readyRepairFills(ticket: Ticket, output: RefineOutput): TicketFi
 
 /**
  * A feature's criteria rewritten into EARS form (AI-818): refine owns that wording, so when some
- * criteria aren't in EARS form and every proposed one is, the proposed ones replace them. A proposal
- * with a criterion still not in EARS form, or with fewer criteria than the ticket has, changes
- * nothing; refine then asks (see refine.md). The old wording stays in the ticket's history (the
- * `fields_changed` event keeps `from`).
+ * criteria aren't in EARS form and every proposed one is, the proposed ones replace them. With the
+ * same count but some proposals still not in EARS form, each non-EARS criterion takes its EARS
+ * proposal one for one (AI-1045). A shorter proposal changes nothing; refine then asks (see
+ * refine.md). The old wording stays in the ticket's history (the `fields_changed` event keeps
+ * `from`).
  */
 export function earsFills(ticket: Ticket, output: RefineOutput): TicketFields {
   const proposed = output.acceptanceCriteria.filter((c) => c.trim() !== "");
   const current = ticket.acceptanceCriteria.filter((c) => c.trim() !== "");
+  if (ticket.type !== "feature" || current.every(isEars)) return {};
   // A proposal with fewer criteria than the ticket has would drop some: refine asks instead.
-  const rewrite =
-    ticket.type === "feature" &&
-    current.some((c) => !isEars(c)) &&
-    proposed.length >= current.length &&
-    proposed.every(isEars);
-  if (!rewrite) return {};
+  const whole = proposed.length >= current.length && proposed.every(isEars);
+  // AI-1045: the same count, one for one: each non-EARS criterion takes its EARS proposal and the
+  // rest stay as written, so one proposal still not in EARS form no longer blocks the others.
+  const merged =
+    !whole && proposed.length === current.length
+      ? current.map((c, i) => {
+          const p = proposed[i] ?? c;
+          return isEars(c) || !isEars(p) ? c : p;
+        })
+      : null;
+  const next = whole ? proposed : merged;
+  if (!next || next.every((c, i) => c === current[i])) return {};
   return {
-    acceptanceCriteria: proposed,
+    acceptanceCriteria: next,
     // The marks refineFills matched against the old criteria, matched against the new ones.
     ...(ticket.postDeployCriteria === null && output.postDeployCriteria !== null
-      ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, proposed) }
+      ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, next) }
       : {}),
   };
 }
