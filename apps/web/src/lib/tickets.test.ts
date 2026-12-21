@@ -50,10 +50,11 @@ describe("moveOptions", () => {
     });
   });
 
-  it("GivenAProjectThatDoesNotDeploy_WhenListingMovesFromReview_ThenVerifyingIsForcedOnly", () => {
+  it("GivenAProjectThatDoesNotDeploy_WhenListingMovesFromReview_ThenVerifyingIsNeitherAllowedNorForced", () => {
     const { allowed, forced } = moveOptions("ready_for_review", false);
     expect(allowed).toEqual(["done", "in_progress"]);
-    expect(forced).toContain("verifying");
+    expect(forced).not.toContain("verifying");
+    expect(moveOptions("ready_for_review", true).forced).toContain("verifying");
   });
 
   it("GivenVerifying_WhenListingMoves_ThenOnlyDoneAndInProgressAreAllowed", () => {

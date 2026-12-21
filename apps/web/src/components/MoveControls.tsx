@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { PanelSelect } from "@/components/PanelSelect";
 import { QueryError } from "@/components/Status";
-import { useMoveTicket, useSetUpNext } from "@/lib/queries";
+import { useMoveTicket, useProjects, useSetUpNext } from "@/lib/queries";
 import { STAGE_LABELS, moveOptions } from "@/lib/tickets";
 
 /**
@@ -69,7 +69,10 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
   const move = useMoveTicket({ projectId: ticket.projectId, ticketId: ticket.id });
   const upNext = useSetUpNext(ticket.projectId);
   const inUpNext = ticket.upNextRank !== null;
-  const { allowed, forced } = moveOptions(ticket.stage);
+  // AI-181: Verifying (a post-deploy check) is offered only where the project deploys.
+  const project = useProjects().data?.find((p) => p.id === ticket.projectId);
+  const deploys = (project?.deployKind ?? "none") !== "none";
+  const { allowed, forced } = moveOptions(ticket.stage, deploys);
   // Reopening a cancelled ticket stays a plain move: it returns to Ideas, where nothing runs.
   const reopen = ticket.stage === "cancelled" ? allowed : [];
   const [more, setMore] = useState(false);

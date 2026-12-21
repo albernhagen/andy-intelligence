@@ -123,13 +123,15 @@ export function groupByStage<T extends Ticket>(tickets: readonly T[]): Record<St
 /**
  * Moves the domain allows from `stage`, and every stage Andy can force to. Forced
  * includes the allowed ones too, so Andy can e.g. force Backlog → Ready past an unmet DoR.
- * Cancelled is never a move: it has its own action, which stops runs first. Verifying is an
- * allowed move only in a project that deploys (AI-181); elsewhere only a forced one.
+ * Cancelled is never a move: it has its own action, which stops runs first. Verifying exists only
+ * in a project that deploys (AI-181): elsewhere it is neither allowed nor forced.
  */
 export function moveOptions(stage: Stage, deploys = true): { allowed: Stage[]; forced: Stage[] } {
   return {
     allowed: TRANSITIONS[stage].filter((s) => deploys || s !== "verifying"),
-    forced: STAGES.filter((s) => s !== stage && s !== "cancelled"),
+    forced: STAGES.filter(
+      (s) => s !== stage && s !== "cancelled" && (deploys || s !== "verifying"),
+    ),
   };
 }
 
