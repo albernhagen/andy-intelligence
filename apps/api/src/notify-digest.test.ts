@@ -135,6 +135,7 @@ describe("readDigestItems", () => {
               note: null,
               queue: null,
               evidence: null,
+              protectedFiles: [],
             },
           ],
         }),

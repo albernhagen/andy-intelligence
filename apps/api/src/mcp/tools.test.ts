@@ -245,6 +245,7 @@ describe("list_needs_me", () => {
           note: null,
           queue: null,
           evidence: null,
+          protectedFiles: [],
         },
       ],
       truncated: false,
