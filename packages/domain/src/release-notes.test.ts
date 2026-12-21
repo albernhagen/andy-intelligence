@@ -108,6 +108,11 @@ describe("buildReleaseNote", () => {
     });
   });
 
+  it("GivenACatchUpLineAfterTheNote_WhenBuilt_ThenHowItWorksOmitsIt", () => {
+    const body = "What changed: Andy sees a page.\nHow it works: A route.\nCatch-up: none";
+    expect(buildReleaseNote(input(body)).howItWorks).toBe("A route.");
+  });
+
   it("GivenNoBlock_WhenBuilt_ThenNoNoteWithTheTitleKept", () => {
     expect(buildReleaseNote(input("## Summary\nStuff."))).toMatchObject({
       source: "no_note",
@@ -462,6 +467,11 @@ describe("whatChangedOf (AI-784)", () => {
       detail: "A route.",
       paths: ["docs/features/a.md"],
     });
+  });
+
+  it("GivenAStoredNoteEndingInCatchUp_WhenGrouped_ThenTheDetailOmitsIt", () => {
+    const stored = { ...note(1, ["docs/features/a.md"]), howItWorks: "A route. Catch-up: none" };
+    expect(whatChangedOf([stored]).product[0]?.detail).toBe("A route.");
   });
 
   it("GivenManyEntries_WhenRenderedForTheEmail_ThenThreeEachAndACount", () => {
