@@ -1455,10 +1455,11 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
 }
 
 /**
- * ADR-0164: an epic's stage follows its tickets, so nobody moves it, forced or not. Two moves
- * stay: reopening a Cancelled epic, and the owner closing one that waits for his check
- * (`needsCheck`, Ready for review → Done), unless its last e2e run failed (AI-858). The owner
- * can still force that close (logged as forced), so an epic whose e2e can't run again isn't stuck.
+ * ADR-0164: an epic's stage follows its tickets, so nobody moves it, forced or not. Three moves
+ * stay: reopening a Cancelled epic; the owner closing one that waits for his check
+ * (`needsCheck`, Ready for review → Done), unless its last e2e run failed (AI-858); and the
+ * owner forcing an epic held in Ready for review by a failed e2e run to Done (logged as forced),
+ * so an epic whose e2e can't run again isn't stuck.
  */
 function checkEpicMove(epic: Ticket, to: Stage, actor: EventActor, force = false): void {
   if (epic.stage === "cancelled" && to === "backlog") return;
