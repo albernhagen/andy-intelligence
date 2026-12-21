@@ -136,12 +136,40 @@ export function pathsOutsideTouches(
 
 /**
  * Whether two `touches` lists can edit the same file: any glob of one matches or contains any
- * glob of the other. An unknown list (empty, or outside the safe subset) overlaps everything.
+ * glob of the other, leaving out shared doc folders (`SHARED_DOC_DIRS`). An unknown list (empty,
+ * or outside the safe subset) overlaps everything.
  */
 export function overlaps(a: readonly string[], b: readonly string[]): boolean {
   const [sa, sb] = [safeList(a), safeList(b)];
   if (!sa || !sb) return true;
-  return sa.some((x) => sb.some((y) => pairOverlaps(x, y)));
+  const [ca, cb] = [sa.filter((x) => !isSharedDoc(x)), sb.filter((y) => !isSharedDoc(y))];
+  return ca.some((x) => cb.some((y) => pairOverlaps(x, y)));
+}
+
+/**
+ * AI-1089: doc folders many tickets edit, which never need a lease. Each build writes its ADR
+ * under its own reserved number, and security, feature and build-log notes are small text edits
+ * an update from main merges (AI-715). `overlaps` ignores entries inside these, for file leases
+ * and running builds alike, so only code and config paths conflict. Lower case, as `normalize`.
+ */
+export const SHARED_DOC_DIRS = [
+  "docs/architecture/adr",
+  "docs/security",
+  "docs/features",
+  "docs/build-log",
+] as const;
+
+/** Whether a normalized `touches` entry names only paths inside a shared doc folder. */
+export function isSharedDoc(entry: string): boolean {
+  const fixed = staticPrefix(entry);
+  const glob = entry.includes("*");
+  return SHARED_DOC_DIRS.some(
+    (dir) =>
+      fixed.startsWith(`${dir}/`) ||
+      (!glob && (entry === dir || entry === `${dir}.md`)) ||
+      // `docs/build-log*` names the log file and its folder.
+      (glob && dir === "docs/build-log" && fixed === dir),
+  );
 }
 
 /**
