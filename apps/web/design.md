@@ -104,4 +104,4 @@ Toast with Undo (reversible writes), Dialog, Sheet, Tooltip, Skeleton, EmptyStat
 
 ## Checks
 
-Playwright runs every screen (`apps/web/e2e/`: 1280×800 and 390×844, four in dark). CI fails on what a spec asserts about behaviour, never on how a screen looks; it shows each screen a PR changes, before and after, in the PR description (ADR-0176). Nothing to run and no PNGs to commit.
+Playwright runs every screen (`apps/web/e2e/`: 1280×800 and 390×844, four in dark). CI fails on what a spec asserts about behaviour, never on how a screen looks; it shows each screen a PR changes, before and after, in a pull request artifact linked from the PR description (ADR-0176, ADR-0391). Nothing to run and no PNGs to commit.

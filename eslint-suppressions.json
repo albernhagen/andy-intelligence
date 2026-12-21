@@ -2283,7 +2283,7 @@
   },
   "scripts/screenshot-report.mjs": {
     "complexity": {
-      "count": 3
+      "count": 1
     }
   },
   "scripts/security-review-coverage.mjs": {

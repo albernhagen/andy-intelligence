@@ -57,9 +57,11 @@ The security and adversarial review agents skip, and their checks pass with the 
 - **No new permission or credential.** The step reads git and the event payload only.
 - **Residual (R-AI-394).** No agent reads a skipped bump: a minor or patch release that is itself malicious is caught only by the 7-day cooldown, dependency review and CodeQL.
 
-## Screenshot report (AI-464, ADR-0176)
+## Screenshot report (AI-464, ADR-0176; AI-970, ADR-0391)
 
-`screenshot-report.yml` (`workflow_run` of UI screenshots, or `workflow_dispatch` on `main` with input `pr`). Risk: [R-AI-464](risks/R-AI-464.md).
+`screenshot-report.yml` (`workflow_run` of UI screenshots, or `workflow_dispatch` on `main` with input `pr`). Risks: [R-AI-464](risks/R-AI-464.md), [R-AI-970](risks/R-AI-970.md).
+
+Since AI-970 the script no longer pushes: it publishes the images inline (`data:` URLs, every name HTML-escaped, no script) in the PR's `before-and-after` pull request artifact tied to the PR's head commit, deletes it when no screen changed, and the description's marked section holds one link line to a `https://github.com/<repo>/pull/<n>/` URL. The bullets below still describe the trigger, the input checks and the token; the `screenshots` branch push they mention is gone, and the job still holds `contents: write` until Andy narrows the kept workflow.
 
 - **Untrusted input.** The images, the run's branch name, the PR description. The PR's code never runs here: its own `ui-screenshots` run (`pull_request`, read-only token, PR cache scope) renders the images and uploads them; a run on `main` that ran PR code could poison `main`'s Actions caches.
 - **Write token.** The job's own `GITHUB_TOKEN` (`contents: write`, `pull-requests: write`, `actions: read`), on the default branch's checkout and script only. Runs of forks get no job. The script finds the PR from the run's head commit and branch as GitHub reports them, takes only `before/` and `after/` folders of safely named regular PNG files within caps, writes them as blobs (nothing checked out, no hooks) under `pr-<n>/` on the `screenshots` branch with a plain push, refuses the default branch and protected branches, and replaces only the text between the table's markers in that PR's description, after reading the PR again.

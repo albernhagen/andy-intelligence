@@ -1,65 +1,86 @@
+import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vitest";
-import { END, START, buildTable, rawUrl, replaceSection } from "./screenshot-table.mjs";
+import { END, START, buildLink, buildPage, replaceSection } from "./screenshot-table.mjs";
 
-const SHA = "c".repeat(40);
-const table = (screens, over = {}) =>
-  buildTable({ owner: "o", repo: "r", sha: SHA, folder: "pr-7", screens, ...over });
+const OLD = Buffer.from("old");
+const NEW = Buffer.from("new");
+const b64 = (buf) => `data:image/png;base64,${buf.toString("base64")}`;
+const URL = "https://github.com/o/r/pull/7/artifacts";
 
-describe("buildTable", () => {
-  it("GivenAChangedScreen_WhenBuilt_ThenARowWithBothStoredImagesPinnedToTheStorageCommit", () => {
-    const out = table([{ name: "board.png", isNew: false }]);
-    expect(out.startsWith(START)).toBe(true);
-    expect(out.endsWith(END)).toBe(true);
-    expect(out).toContain(
-      `| \`board.png\` | ![before](https://raw.githubusercontent.com/o/r/${SHA}/pr-7/before/board.png) | ![after](https://raw.githubusercontent.com/o/r/${SHA}/pr-7/after/board.png) |`,
-    );
+describe("buildPage", () => {
+  it("GivenAChangedScreen_WhenBuilt_ThenARowWithBothImagesInline", () => {
+    const out = buildPage({ screens: [{ name: "board.png", before: OLD, after: NEW }] });
+    expect(out).toContain("<code>board.png</code>");
+    expect(out).toContain(`alt="before: board.png" src="${b64(OLD)}"`);
+    expect(out).toContain(`alt="after: board.png" src="${b64(NEW)}"`);
   });
 
   it("GivenANewScreen_WhenBuilt_ThenBeforeSaysNew", () => {
-    expect(table([{ name: "inbox.png", isNew: true }])).toContain(
-      `| \`inbox.png\` | new | ![after](${rawUrl({ owner: "o", repo: "r" }, SHA, "pr-7/after/inbox.png")}) |`,
-    );
+    const out = buildPage({ screens: [{ name: "inbox.png", before: null, after: NEW }] });
+    expect(out).toContain("<td><code>inbox.png</code></td><td>new</td>");
   });
 
-  it("GivenSeveralScreensAndANote_WhenBuilt_ThenSortedRowsUnderTheNote", () => {
-    const out = table(
-      [
-        { name: "b.png", isNew: false },
-        { name: "a.png", isNew: false },
+  it("GivenSeveralScreensAndANote_WhenBuilt_ThenSortedRowsUnderTheEscapedNote", () => {
+    const out = buildPage({
+      screens: [
+        { name: "b.png", before: OLD, after: NEW },
+        { name: "a.png", before: OLD, after: NEW },
       ],
-      { note: "Information only." },
-    );
-    expect(out.indexOf("Information only.")).toBeLessThan(out.indexOf("| Screen |"));
-    expect(out.indexOf("`a.png`")).toBeLessThan(out.indexOf("`b.png`"));
+      note: "Information only <b>&</b>.",
+    });
+    expect(out).toContain("<p>Information only &lt;b&gt;&amp;&lt;/b&gt;.</p>");
+    expect(out.indexOf("<p>")).toBeLessThan(out.indexOf("<table>"));
+    expect(out.indexOf("a.png")).toBeLessThan(out.indexOf("b.png"));
+  });
+
+  it("GivenAnyScreen_WhenBuilt_ThenNoScriptAndNoOutsideUrl", () => {
+    const out = buildPage({ screens: [{ name: "a.png", before: OLD, after: NEW }] });
+    expect(out).not.toMatch(/<script|https?:/i);
   });
 
   it("GivenNoScreenOrOnlyUnsafeNames_WhenBuilt_ThenNull", () => {
-    expect(table([])).toBeNull();
-    expect(table([{ name: "a|b.png", isNew: false }])).toBeNull();
-    expect(table([{ name: "../x.png", isNew: true }])).toBeNull();
+    expect(buildPage({ screens: [] })).toBeNull();
+    expect(buildPage({ screens: [{ name: "a<b.png", before: null, after: NEW }] })).toBeNull();
+    expect(buildPage({ screens: [{ name: "../x.png", before: null, after: NEW }] })).toBeNull();
+  });
+});
+
+describe("buildLink", () => {
+  it("GivenChangedScreens_WhenBuilt_ThenOneLineBetweenTheMarkersLinkingTheTab", () => {
+    const out = buildLink({ url: URL, screens: 3, shortSha: "bbbbbbb" });
+    const lines = out.split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe(START);
+    expect(lines[2]).toBe(END);
+    expect(lines[1]).toContain(
+      `3 changed screens at bbbbbbb, on this PR's [Artifacts tab](${URL})`,
+    );
+    expect(lines[1]).toContain("fails no check");
+    expect(buildLink({ url: URL, screens: 1, shortSha: "bbbbbbb" })).toContain("1 changed screen ");
   });
 
-  it("GivenABadRepoShaOrFolder_WhenBuilt_ThenItThrows", () => {
-    const one = [{ name: "a.png", isNew: false }];
-    expect(() => table(one, { owner: "o/x" })).toThrow(/bad repo/);
-    expect(() => table(one, { sha: "abc" })).toThrow(/full SHA/);
-    expect(() => table(one, { folder: "../pr-7" })).toThrow(/bad folder/);
+  it("GivenALinkOffGithubOrBadCounts_WhenBuilt_ThenItThrows", () => {
+    expect(() =>
+      buildLink({ url: "https://evil.example/o/r/pull/7/", screens: 1, shortSha: "bbbbbbb" }),
+    ).toThrow(/github/);
+    expect(() => buildLink({ url: URL, screens: 0, shortSha: "bbbbbbb" })).toThrow(/screen/);
+    expect(() => buildLink({ url: URL, screens: 1, shortSha: "x)" })).toThrow(/commit/);
   });
 });
 
 describe("replaceSection", () => {
-  const section = `${START}\n## Before and after\n${END}`;
+  const section = `${START}\nline\n${END}`;
 
-  it("GivenNoTable_WhenReplaced_ThenAppended", () => {
+  it("GivenNoSection_WhenReplaced_ThenAppended", () => {
     expect(replaceSection("Note\n", section)).toBe(`Note\n\n${section}`);
   });
 
-  it("GivenATable_WhenReplaced_ThenSwappedInPlace", () => {
-    const body = `Top\n\n${START}\nold\n${END}\n\nBottom`;
+  it("GivenAnOldTable_WhenReplaced_ThenSwappedInPlace", () => {
+    const body = `Top\n\n${START}\n## Before and after\n| a | b |\n${END}\n\nBottom`;
     expect(replaceSection(body, section)).toBe(`Top\n\n${section}\n\nBottom`);
   });
 
-  it("GivenATableAndNoNewOne_WhenReplaced_ThenRemoved", () => {
+  it("GivenASectionAndNoNewOne_WhenReplaced_ThenRemoved", () => {
     expect(replaceSection(`Top\n\n${START}\nold\n${END}\n\nBottom`, null)).toBe("Top\n\nBottom");
     expect(replaceSection("Top", null)).toBe("Top");
     expect(replaceSection(null, null)).toBe("");
