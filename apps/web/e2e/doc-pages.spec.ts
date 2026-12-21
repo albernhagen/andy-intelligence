@@ -7,7 +7,8 @@ import { SCREENS } from "./screens";
 /**
  * AI-739: the Product and Architecture pages on the reading layout, with the sections read served
  * (doc-page-fixtures.ts): the brief leads, the outline jumps to a section, long content folds,
- * folders are rows, an empty section says what fills it.
+ * folders are rows, an empty section says what fills it. AI-1010: feature docs as rows with a
+ * filter, the glossary as its terms.
  */
 
 const product = SCREENS.find((s) => s.name === "product")!;
@@ -47,12 +48,33 @@ test.describe("desktop", () => {
     const showAll = features.getByRole("button", { name: "Show all (10 rows)" });
     await expect(showAll).toHaveAttribute("aria-expanded", "false");
     await showAll.click();
-    await expect(features.getByRole("link", { name: "weekly reviews" })).toBeVisible();
+    await expect(features.getByRole("link", { name: "Weekly reviews" })).toBeVisible();
+    await expect(features).toContainText("How it works: A weekly look at drift in the docs.");
+    await expect(features).toContainText("How to use: Runs on its own.");
+    // A doc without a title line is listed by file name, marked.
+    const notes = features.getByRole("listitem").filter({ hasText: "notes.md" });
+    await expect(notes).toContainText("Not in the expected format");
+    await expect(features).toContainText(
+      "Left out, couldn't be read or parsed: docs/features/new.md.",
+    );
     // The choice is remembered in this browser.
     await page.reload();
     await expect(
       page.getByRole("region", { name: "Features" }).getByRole("button", { name: "Show less" }),
     ).toBeVisible();
+
+    const filter = page.getByRole("searchbox", { name: "Filter features" });
+    await filter.fill("drift");
+    await expect(page.getByRole("list", { name: "Features" }).getByRole("listitem")).toHaveCount(1);
+    await filter.fill("nothing like this");
+    await expect(page.getByRole("region", { name: "Features" })).toContainText(
+      'No feature mentions "nothing like this".',
+    );
+
+    const glossary = page.getByRole("region", { name: "Glossary" });
+    await expect(glossary.getByRole("heading", { level: 4 })).toHaveText(["Planning", "Merging"]);
+    await expect(glossary.locator("dt")).toHaveText(["Ticket", "Epic", "Merge queue"]);
+    await expect(glossary).toContainText("One unit of work: a feature, chore or bug.");
 
     await expect(page.getByRole("region", { name: "Open questions" })).toContainText(
       "What is still undecided about the product?",

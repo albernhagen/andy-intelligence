@@ -212,6 +212,36 @@ export const projectSectionPatch = {
 export const SectionEntry = z.object({ name: z.string(), path: z.string() });
 export type SectionEntry = z.infer<typeof SectionEntry>;
 
+/**
+ * One feature doc in a Features section backed by a folder (AI-1010): its `# title`, its
+ * what-it-does paragraph (shown as How it works) and its `**How to use:**` line. A doc without a
+ * title or a How to use line is still listed, by file name, with `wellFormed` false.
+ */
+export const FeatureDoc = z.object({
+  path: z.string(),
+  /** The file name, shown when the doc has no title. */
+  name: z.string(),
+  title: z.string().nullable(),
+  howItWorks: z.string(),
+  howToUse: z.string(),
+  wellFormed: z.boolean(),
+});
+export type FeatureDoc = z.infer<typeof FeatureDoc>;
+
+/** One glossary term and its meaning (AI-1010), from its file in the glossary folder. */
+export const GlossaryTerm = z.object({ term: z.string(), meaning: z.string(), path: z.string() });
+export type GlossaryTerm = z.infer<typeof GlossaryTerm>;
+
+/** One glossary group: a subfolder's title, its intro and its terms, in the glossary's own order. */
+export const GlossaryGroup = z.object({
+  title: z.string(),
+  /** The text under the group's title in its README; may be empty. */
+  intro: z.string(),
+  path: z.string(),
+  terms: z.array(GlossaryTerm),
+});
+export type GlossaryGroup = z.infer<typeof GlossaryGroup>;
+
 export const SectionView = z.object({
   id: SectionId,
   title: z.string(),
@@ -229,6 +259,12 @@ export const SectionView = z.object({
   lastConfirmed: SectionConfirmation.nullable(),
   /** The saved edit waiting for its docs PR to merge (AI-740); null when none. */
   pending: PendingSectionChange.nullable(),
+  /** AI-1010: the Features section backed by a folder, one row per feature doc, by file name. */
+  features: z.array(FeatureDoc).optional(),
+  /** AI-1010: the Glossary section backed by the glossary folder, its groups and terms. */
+  glossary: z.array(GlossaryGroup).optional(),
+  /** AI-1010: files left out of `features` or `glossary`: unreadable, or a glossary file that failed to parse. */
+  skipped: z.array(z.string()).optional(),
 });
 export type SectionView = z.infer<typeof SectionView>;
 
