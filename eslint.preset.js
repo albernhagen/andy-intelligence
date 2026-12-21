@@ -276,13 +276,22 @@ export const readsBounded = {
     },
   },
   create(context) {
-    const excuses = context.sourceCode
+    const source = context.sourceCode;
+    // A comment on the line above counts only when it stands alone there: a trailing comment
+    // belongs to the code before it on its own line, not to the next statement.
+    const excuses = source
       .getAllComments()
       .filter((c) => BOUNDED_BY.test(c.value))
-      .map((c) => c.loc.end.line);
+      .map((c) => {
+        const before = source.getTokenBefore(c, { includeComments: false });
+        return { line: c.loc.end.line, alone: before?.loc.end.line !== c.loc.start.line };
+      });
     const excused = (node) => {
-      const from = enclosingStatement(node).loc.start.line - 1;
-      return excuses.some((line) => line >= from && line <= node.loc.end.line);
+      const start = enclosingStatement(node).loc.start.line;
+      return excuses.some(
+        ({ line, alone }) =>
+          (line === start - 1 && alone) || (line >= start && line <= node.loc.end.line),
+      );
     };
     return {
       CallExpression(node) {

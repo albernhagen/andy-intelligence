@@ -9,6 +9,6 @@ Lint fails a new Firestore read with no cap (AI-824, ADR-0191: caps on reads). T
 const snap = await this.days(projectId).get();
 ```
 
-**This repo:** on for `packages/store/src/**/*.ts`. The 18 reads that predate the rule are in `eslint-suppressions.json`, so they pass while their file's count holds. After capping one, `pnpm exec eslint <file> --prune-suppressions` drops it.
+**This repo:** on for `packages/store/src/**/*.ts`. Reads capped by a helper's limit carry a `bounded-by:` comment; the 12 truly unbounded reads that predate the rule are in `eslint-suppressions.json`, so they pass while their file's count holds. After capping one, `pnpm exec eslint <file> --prune-suppressions` drops it.
 
 **Managed projects:** off until a repo lists files, so the baseline update never fails. The starter turns it on for `src/store/**/*.ts`. An existing repo adds `boundedReads: { files: ["<store glob>"] }` to `strictPreset({ ... })` in `eslint.config.js`, runs `pnpm exec eslint . --suppress-rule reads/bounded` and commits `eslint-suppressions.json`; that PR needs Andy's `ratchet-accepted` label ([lint-ratchet.md](lint-ratchet.md)).

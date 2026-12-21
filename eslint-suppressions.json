@@ -2044,9 +2044,6 @@
   "packages/store/src/membership-store.ts": {
     "import-x/no-cycle": {
       "count": 1
-    },
-    "reads/bounded": {
-      "count": 2
     }
   },
   "packages/store/src/merge-queue-store.ts": {
@@ -2092,16 +2089,10 @@
   "packages/store/src/push-subscription-store.ts": {
     "import-x/no-cycle": {
       "count": 1
-    },
-    "reads/bounded": {
-      "count": 2
     }
   },
   "packages/store/src/quota-store.ts": {
     "import-x/no-cycle": {
-      "count": 1
-    },
-    "reads/bounded": {
       "count": 1
     }
   },
@@ -2182,7 +2173,7 @@
       "count": 1
     },
     "reads/bounded": {
-      "count": 10
+      "count": 9
     }
   },
   "platform/actions/image-scan/compare.mjs": {

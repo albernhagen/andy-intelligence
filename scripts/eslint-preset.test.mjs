@@ -227,6 +227,11 @@ describe("reads/bounded", () => {
         errors: [{ messageId: "unbounded" }, { messageId: "unbounded" }],
       },
       {
+        // A trailing comment covers its own line's read, not the next statement's.
+        code: "const a = await q1.get(); // bounded-by: one per day\nconst b = await q2.get();",
+        errors: [{ messageId: "unbounded", line: 2 }],
+      },
+      {
         code: "await Promise.all(ids.map((id) => db.collection(id).get()));",
         errors: [
           {
