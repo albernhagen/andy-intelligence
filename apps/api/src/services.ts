@@ -656,7 +656,7 @@ export function createServices(raw: AppDeps): Services {
     deps.reviewFindings ?? null,
     now,
     mergeQueue,
-  );
+  ).resolveConflictsWith(syncer); // AI-853: a queued conflict goes to one agent task before Andy.
   // AI-382: repos held while their default branch is red, for the digest and MCP `status`.
   const mergeHolds = new MergeHoldReader(mergeQueues);
   const dispatchOnce = async (projectId: string, wakeWaiters: boolean) => {

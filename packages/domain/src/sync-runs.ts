@@ -16,7 +16,9 @@ import {
   type Ticket,
   type WorkTracker,
   type Stage,
+  type MergedPrRef,
 } from "@andy/contracts";
+import { latestMergedPr } from "./conflict-source";
 import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
@@ -181,6 +183,8 @@ export interface SyncTarget {
   number: number;
   branch: string;
   headSha: string;
+  /** AI-853: the merged PR the conflict likely came from; null or absent when unknown. */
+  mergedPr?: MergedPrRef | null;
 }
 
 /**
@@ -229,7 +233,10 @@ export class SyncRuns {
     private readonly runStore: RunStore,
     private readonly runs: RunService,
     /** Null when GitHub isn't connected: nothing syncs. */
-    private readonly host: Pick<CodeHost, "getPullRequest" | "headContains"> | null,
+    private readonly host: Pick<
+      CodeHost,
+      "getPullRequest" | "headContains" | "listCommitsBetween"
+    > | null,
     private readonly now: () => Date = () => new Date(),
     private readonly quota: QuotaStore | null = null,
   ) {
@@ -350,6 +357,7 @@ export class SyncRuns {
           number: pr.number,
           branch: pr.headRef,
           headSha: pr.headSha,
+          mergedPr: await latestMergedPr(this.host, repo, pr.headSha, pr.baseRef),
         });
         await this.setState(run, { pendingSince: null, waiting: null, ...checked });
         log("INFO", "sync started", { ticket: ticket.key, pr: pr.number, runId: started.id });
@@ -412,6 +420,9 @@ export class SyncRuns {
         number: pr.number,
         branch: pr.headRef,
         headSha: pr.headSha,
+        mergedPr: this.host
+          ? await latestMergedPr(this.host, project.repos[0] ?? "", pr.headSha, pr.baseRef)
+          : null,
       });
       log("INFO", "session PR sync started", {
         ticket: ticket.key,
@@ -438,6 +449,44 @@ export class SyncRuns {
     if (pr.headRef.startsWith("agent/") || !isSyncBranch(pr.headRef)) return null;
     if (!project.buildEnabled || project.paused) return null;
     return this.startSessionSync(project, ticket, pr, await this.quotaLevel());
+  }
+
+  /**
+   * AI-853: the merge queue found a conflict on a session PR that GitHub's own update can't merge.
+   * True when an update-from-main task (an agent task that resolves it on the PR's branch) is
+   * running for this PR or starts now, so the queue keeps the PR and merges the resolved head once
+   * its checks pass. False (the queue hands it to Andy) when none can run: not a session branch,
+   * builds off or paused, the caps, a head whose task already stopped (ADR-0280), or a task for
+   * this PR that already ran since `since` (the PR joined the queue): one try, then Andy. Never
+   * throws.
+   */
+  async resolveQueuedConflict(
+    project: Project,
+    ticket: Ticket,
+    pr: PullRequest,
+    since: string,
+  ): Promise<boolean> {
+    try {
+      const now = this.now();
+      const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
+      const ofPr = ticketRuns.filter((r) => r.step === "sync" && r.syncRun?.pullRequest === pr.url);
+      if (ofPr.some((r) => isInFlight(r, now))) return true;
+      if (ofPr.some((r) => (r.createdAt ?? "") >= since)) {
+        log("INFO", "queued conflict already had its agent task", {
+          ticket: ticket.key,
+          pr: pr.number,
+        });
+        return false;
+      }
+      return (await this.updateOwnedPr(project, ticket, pr)) !== null;
+    } catch (err) {
+      log("WARNING", "queued conflict not sent to an agent task", {
+        ticket: ticket.key,
+        pr: pr.number,
+        error: String(err),
+      });
+      return false;
+    }
   }
 
   /** The daily cap flags a session PR's ticket once (it isn't flagged already). */

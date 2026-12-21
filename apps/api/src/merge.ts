@@ -73,6 +73,17 @@ const AUTO_ACTOR = "system";
 /** Build agents' branches: the gate merges those PRs (ADR-0124), never `merge_pr`. */
 const AGENT_BRANCH = /^agent\//;
 
+/** AI-853: the sync tasks' side of a queued conflict (`SyncRuns.resolveQueuedConflict`). */
+export interface ConflictResolver {
+  /** `since`: when the PR joined the queue; a task already run since then isn't tried again. */
+  resolveQueuedConflict(
+    project: Project,
+    ticket: Ticket,
+    pr: PullRequest,
+    since: string,
+  ): Promise<boolean>;
+}
+
 /** How a merge was asked for. */
 export interface MergeOptions {
   /** AI-388: Andy's click in the web app; set only by the owner route, never over MCP. */
@@ -134,6 +145,11 @@ export class PullRequestMerger {
   private readonly limiters = new Map<string, FixedWindowLimiter>();
   private readonly autoLimiters = new Map<string, FixedWindowLimiter>();
   private readonly queue: MergeQueue | null;
+  /**
+   * AI-853: starts the update-from-main task for a queued PR's conflict (the sync tasks). Null
+   * until wired: a conflict drops the PR to Andy at once, as before.
+   */
+  private conflicts: ConflictResolver | null = null;
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -155,6 +171,12 @@ export class PullRequestMerger {
       needsYou: (repo, entry, reason, flag, note) =>
         this.queueNeedsYou(repo, entry, reason, flag, note),
     });
+  }
+
+  /** AI-853: wires the sync tasks in, once at startup; returns this merger. */
+  resolveConflictsWith(resolver: ConflictResolver): this {
+    this.conflicts = resolver;
+    return this;
   }
 
   /**
@@ -340,7 +362,38 @@ export class PullRequestMerger {
       headSha,
       result,
     });
-    if (result === "conflict") return "conflict";
+    if (result !== "conflict") return;
+    // AI-853: one agent task resolves the conflict on the PR's branch first; the PR stays queued
+    // (parked on that update) and merges once the resolved head is clean. Andy gets it only when
+    // no task can run, or when the task stops (its report flags the ticket with the files).
+    return (await this.resolveByAgent(repo, entry, headSha)) ? undefined : "conflict";
+  }
+
+  /** True when an update-from-main task runs for the queued PR's conflict (AI-853). */
+  private async resolveByAgent(
+    repo: string,
+    entry: MergeQueueEntry,
+    headSha: string,
+  ): Promise<boolean> {
+    if (!this.conflicts) return false;
+    const found = await this.queuedPr(repo, entry);
+    if ("gone" in found || found.pr.headSha !== headSha) return false;
+    const ticket = await this.ticketOf(found.project, found.pr);
+    if (!ticket) return false;
+    const resolving = await this.conflicts.resolveQueuedConflict(
+      found.project,
+      ticket,
+      found.pr,
+      entry.enqueuedAt,
+    );
+    log(resolving ? "INFO" : "WARNING", "merge_pr conflict to agent task", {
+      repo,
+      pr: entry.number,
+      headSha,
+      ticket: ticket.key,
+      resolving,
+    });
+    return resolving;
   }
 
   /** ADR-0028: refuses past the hourly cap; every call counts, waits included. */
@@ -569,7 +622,11 @@ export class PullRequestMerger {
       note === "held"
         ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${by}): ${reason}. It stays queued and merges once the default branch is green, with no second call.`
         : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${by}): ${reason}. ${again}, or merge it yourself.`;
-    if (flag) {
+    // AI-853: a stopped update-from-main task already flagged it with the conflicting files and
+    // merged PR; the queue's later drop of the parked PR adds a comment, not a vaguer reason.
+    const current = ticket.needsAttention ? ticket.needsYouReason : null;
+    const syncStopped = current?.kind === "system" && current.cause === "sync_stopped";
+    if (flag && !syncStopped) {
       await this.tracker.updateTicket(
         ticket.projectId,
         ticket.id,
