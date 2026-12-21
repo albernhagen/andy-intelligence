@@ -1,6 +1,6 @@
 ---
 title: Remove the Runs on setting, Your computers and the local runner routes
-status: accepted
+status: accepted, amended by 0376 (local-run fields and lease check removed)
 date: 2026-12-11
 supersedes: 0089 (local executor), 0094 (local executor build choices), 0098 (runner Seatbelt), 0101 (runner network and lock), 0122 (local build and publish), 0135 (list runners over MCP), 0143 (revoke runners over MCP)
 amends: 0278 (`set_setting` and `get_project_settings` lose `executor`)

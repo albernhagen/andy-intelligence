@@ -29,8 +29,6 @@ import { openPrPass } from "./open-pr-pass";
  */
 
 export const RUN_WATCHDOG_PATH = "/runs/:runId/watchdog";
-/** A local run's lease check, queued at the lease's end (ADR-0089). */
-export const RUN_LEASE_PATH = "/runs/:runId/lease";
 /** A ticket's 2-hour check, queued when it enters Verifying (AI-181, ADR-0114). */
 export const VERIFYING_CHECK_PATH = "/projects/:projectId/tickets/:ticketId/verifying-check";
 /** A release request's run check, queued after its dispatch (AI-199, ADR-0160). */
@@ -148,18 +146,6 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     const outcome = await deps.runs.checkDeadline(runId.data);
     log("INFO", "watchdog check done", { runId: runId.data, outcome });
     // Early: a non-2xx makes the queue deliver it again later (its retry policy).
-    return c.json({ outcome }, outcome === "early" ? 503 : 200);
-  });
-
-  app.post(RUN_LEASE_PATH, async (c) => {
-    const runId = RunId.safeParse(c.req.param("runId"));
-    if (!runId.success) return c.json({ error: "not found" }, 404);
-    if (!(await verified(c.req.header("authorization"), runId.data))) {
-      return c.json({ error: "unauthenticated" }, 401);
-    }
-    if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
-    const outcome = await deps.runs.checkLease(runId.data);
-    log("INFO", "lease check done", { runId: runId.data, outcome });
     return c.json({ outcome }, outcome === "early" ? 503 : 200);
   });
 

@@ -77,13 +77,13 @@ describe("needsYouAdvice", () => {
     expect(advice.nextStep).toMatch(/Have the platform fix it files a fix ticket/);
   });
 
-  it("GivenALostLocalTask_WhenAdvised_ThenTheRunnerChoices", () => {
+  it("GivenALostLocalTaskFromBefore_WhenAdvised_ThenARestartOnActions", () => {
     const advice = needsYouAdvice({
       needsAttention: true,
       needsYouReason: reason({ kind: "task_lost", reason: "" }),
     })!;
     expect(adviceLine(advice)).toBe("The local build task was lost");
-    expect(advice.nextStep).toMatch(/once your computer is back/);
+    expect(advice.nextStep).toMatch(/runs on GitHub Actions now/);
   });
 
   it("GivenASystemFlag_WhenAdvised_ThenItsHeadlineNoteAndNextStep", () => {

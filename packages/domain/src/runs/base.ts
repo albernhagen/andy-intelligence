@@ -1,7 +1,6 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   DEFAULT_ROUTING,
-  RUNNER_LIMITS,
   notFound,
   type CodeHost,
   type InFlightRun,
@@ -50,7 +49,6 @@ import {
   helperAllowance,
   countsForDial,
   type RunCaller,
-  isLocalCaller,
   log,
   type StartOutcome,
   routeSkips,
@@ -58,7 +56,7 @@ import {
 
 /**
  * The run service's state and the helpers every step shares: its ports and settings, run and
- * ticket reads, spend, failing a run, and queueing its watchdog and lease checks.
+ * ticket reads, spend, failing a run, and queueing its watchdog check.
  */
 export abstract class RunServiceBase {
   constructor(
@@ -238,11 +236,6 @@ export abstract class RunServiceBase {
     return effectiveRouting(global, project, projectId);
   }
 
-  /** When a lease taken or renewed now runs out. */
-  protected leaseEnd(): string {
-    return new Date(this.now().getTime() + RUNNER_LIMITS.leaseSeconds * 1000).toISOString();
-  }
-
   /** AI-847 (ADR-0307): file leases, taken when a build starts; null: none are kept. */
   protected fileLeases: FileLeases | null = null;
 
@@ -331,26 +324,6 @@ export abstract class RunServiceBase {
         repo,
         error: String(err),
       });
-      return null;
-    }
-  }
-
-  /** Queues the run's next lease check at its lease's end; logs (doesn't throw) on failure. */
-  protected async scheduleLease(run: Run): Promise<"scheduled" | "duplicate" | null> {
-    if (!run.localRun) return null;
-    if (!this.watchdog) {
-      log("WARNING", "no watchdog queue: the local run's lease is unwatched", { runId: run.id });
-      return null;
-    }
-    try {
-      return await this.watchdog.scheduleCheck({
-        kind: "lease",
-        runId: run.id,
-        at: run.localRun.leaseExpiresAt,
-      });
-    } catch (err) {
-      // The deadline check still ends the run; only an early end of a lost run is missed.
-      log("ERROR", "lease check not queued", { runId: run.id, error: String(err) });
       return null;
     }
   }
@@ -466,13 +439,6 @@ export abstract class RunServiceBase {
       if (!this.spendGate) {
         throw new DomainError("spend_cap", "no paid agent task: no spend ledger is configured");
       }
-      // The local runner has no harness that enforces a budget yet: no paid task runs there.
-      if (run.localRun) {
-        throw new DomainError(
-          "spend_cap",
-          "no paid agent task: the local runner can't enforce a budget",
-        );
-      }
       return (await this.spendGate.reserve(run)).budgetMicroUsd;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -514,17 +480,11 @@ export abstract class RunServiceBase {
   }
 
   /**
-   * The run, if `caller` is the executor run it was dispatched as, or the local runner that
-   * claimed it; `forbidden` otherwise (a cloud caller never matches a local run, nor the reverse).
+   * The run, if `caller` is the executor run it was dispatched as; `forbidden` otherwise.
    */
   protected async requireCaller(runId: string, caller: RunCaller): Promise<Run> {
     const run = await this.runs.get(runId);
     if (!run) throw notFound("run", runId);
-    if (isLocalCaller(caller)) {
-      if (run.localRun?.runnerId === caller.runnerId) return run;
-      log("WARNING", "run callback from the wrong runner", { runId, runnerId: caller.runnerId });
-      throw new DomainError("forbidden", "this run was not claimed by the caller");
-    }
     const expected = run.executor;
     const matches =
       expected !== null &&

@@ -26,16 +26,37 @@ export function dispatchSoon(
   dispatch: (projectId: string) => Promise<unknown>,
   now: () => Date = () => new Date(),
 ): (projectId: string) => Promise<void> {
+  return runSoon(queue, "dispatch", dispatch, now);
+}
+
+/**
+ * AI-1083: a project's Autopilot pass (which may restart agent tasks through GitHub) without making
+ * the caller wait for it, as `dispatchSoon` does for the build queue. Same fallback: inline.
+ */
+export function autopilotPassSoon(
+  queue: WatchdogQueue | null,
+  pass: (projectId: string) => Promise<unknown>,
+  now: () => Date = () => new Date(),
+): (projectId: string) => Promise<void> {
+  return runSoon(queue, "autopilot_pass", pass, now);
+}
+
+function runSoon(
+  queue: WatchdogQueue | null,
+  kind: "dispatch" | "autopilot_pass",
+  run: (projectId: string) => Promise<unknown>,
+  now: () => Date,
+): (projectId: string) => Promise<void> {
   return async (projectId) => {
     if (queue) {
       try {
-        // "duplicate" is fine: a tick for this project already runs after this change.
-        await queue.scheduleCheck({ kind: "dispatch", projectId, at: dispatchCheckAt(now()) });
+        // "duplicate" is fine: one for this project already runs after this change.
+        await queue.scheduleCheck({ kind, projectId, at: dispatchCheckAt(now()) });
         return;
       } catch (err) {
-        log("WARNING", "dispatch not queued; running it now", { projectId, error: String(err) });
+        log("WARNING", `${kind} not queued; running it now`, { projectId, error: String(err) });
       }
     }
-    await dispatch(projectId);
+    await run(projectId);
   };
 }

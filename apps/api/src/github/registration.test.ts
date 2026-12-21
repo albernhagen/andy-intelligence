@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { InMemoryCodeHost, InMemoryWorkTracker, type Project } from "@andy/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
+import { BASELINE_CLI } from "../../../../platform/baseline/files.mjs";
 import { BASELINE_SOURCE, BaselineProposer, DATA_NOTE, MAX_BASELINE_REPOS } from "./registration";
 
 const ROOT = new URL("../../../../", import.meta.url);
@@ -224,9 +225,7 @@ describe("BaselineProposer", () => {
     expect(body).toContain('`enforcement`: want `"active"`, have `"disabled"`');
     expect(body).toContain("- actions: couldn't read (the App has no administration permission)");
     expect(body).toContain('- repo: couldn\'t read: `"repo: HTTP 500 {\\"message\\":\\"boom\\"}"`');
-    expect(body).toContain(
-      `npx -y github:albernhagen/andy-intelligence#v1.3.0 apply ${TARGET} --dry-run`,
-    );
+    expect(body).toContain(`${BASELINE_CLI} apply ${TARGET} --dry-run`);
     expect(host.settingReads.every((r) => r.startsWith(`${TARGET}#`))).toBe(true);
   });
 
@@ -245,9 +244,7 @@ describe("BaselineProposer", () => {
     const [ticket] = await needsYou();
     expect(ticket?.title).toBe(`Platform files PR for ${TARGET} failed`);
     expect(ticket?.body).toContain("422 Reference already exists");
-    expect(ticket?.body).toContain(
-      `andy-intelligence#v1.3.0 onboard ${TARGET} --ref ${SOURCE_TIP}`,
-    );
+    expect(ticket?.body).toContain(`${BASELINE_CLI} onboard ${TARGET} --ref ${SOURCE_TIP}`);
   });
 
   it("GivenACloudRunProjectWhoseOpenFails_WhenProposed_ThenTheOnboardCommandCarriesItsDeployFlags", async () => {
@@ -258,7 +255,7 @@ describe("BaselineProposer", () => {
     );
     const [ticket] = await needsYou();
     expect(ticket?.body).toContain(
-      `andy-intelligence#v1.3.0 onboard ${TARGET} --ref ${SOURCE_TIP} --deploy-kind cloud-run --environments dev-and-prod`,
+      `${BASELINE_CLI} onboard ${TARGET} --ref ${SOURCE_TIP} --deploy-kind cloud-run --environments dev-and-prod`,
     );
   });
 
@@ -276,9 +273,7 @@ describe("BaselineProposer", () => {
     expect(outcome.kind).toBe("empty_repo");
     const [ticket] = await needsYou();
     expect(ticket?.title).toBe(`Platform files for ${TARGET}: the repo is empty`);
-    expect(ticket?.body).toContain(
-      `npx -y github:albernhagen/andy-intelligence#v1.3.0 onboard ${TARGET}`,
-    );
+    expect(ticket?.body).toContain(`${BASELINE_CLI} onboard ${TARGET}`);
   });
 
   it("GivenEveryFileAlreadyThere_WhenProposed_ThenNoPrAndTheReportIsANeedsYouTicket", async () => {
@@ -318,8 +313,8 @@ describe("BaselineProposer", () => {
     expect(outcomes.get("albernhagen/r5")?.kind).toBe("over_cap");
     const tickets = (await tracker.listTickets(many.id)).filter((t) => t.needsAttention);
     expect(tickets).toHaveLength(1);
-    expect(tickets[0]?.body).toContain("andy-intelligence#v1.3.0 onboard albernhagen/r4");
-    expect(tickets[0]?.body).toContain("andy-intelligence#v1.3.0 onboard albernhagen/r5");
+    expect(tickets[0]?.body).toContain(`${BASELINE_CLI} onboard albernhagen/r4`);
+    expect(tickets[0]?.body).toContain(`${BASELINE_CLI} onboard albernhagen/r5`);
   });
 
   it("GivenAProposalPastTheDeadline_WhenTheProjectIsRegistered_ThenItStopsWaitingAndNeedsYouSaysSo", async () => {

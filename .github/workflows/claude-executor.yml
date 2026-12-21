@@ -721,6 +721,7 @@ jobs:
           RUN_PROMPT: ${{ needs.context.outputs.prompt }}
           PLATFORM_SHA: ${{ needs.context.outputs.platform_sha }}
           PROCEDURE_SHA: ${{ needs.context.outputs.procedure_sha }}
+          EVAL_SHA: ${{ needs.context.outputs.eval_sha }}
           SYNC_CONFLICTS_FILE: ${{ runner.temp }}/sync-conflicts
         run: |
           dir="$RUNNER_TEMP/platform/platform/procedures"
@@ -742,6 +743,11 @@ jobs:
             fi
             if [ "$ok" = true ]; then
               dir="$deployed" used="$PROCEDURE_SHA"
+            elif [ -n "$EVAL_SHA" ]; then
+              # AI-883: an eval run scores the procedures at PROCEDURE_SHA (maybe a branch's); main's
+              # text in their place would record a verdict for procedures it never ran. Fail closed.
+              echo "::error title=claude-executor::Couldn't read the procedures at $PROCEDURE_SHA for this eval task; it fails rather than score $used's."
+              exit 1
             else
               echo "::warning title=claude-executor::Couldn't read the deployed procedures at $PROCEDURE_SHA; using $used's, which the control plane may not accept."
             fi

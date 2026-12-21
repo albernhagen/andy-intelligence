@@ -16,6 +16,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isEars } from "./dor";
+import { sessionRoute } from "./protected-route";
 import { closeSplitParent } from "./split-parent";
 import { splitToUpNext, takeParentsPlace } from "./split-up-next";
 import { linkSiblingBlockers } from "./sibling-links";
@@ -469,6 +470,23 @@ export class RefineGate {
     };
   }
 
+  /**
+   * Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
+   * ADR-0189: open questions are the ask; with none, the missing fields are.
+   */
+  private readinessFlag(readyNow: boolean, open: number, missing: readonly string[]) {
+    if (readyNow) return { needsAttention: false as const };
+    if (open > 0) return questionsFlag(true, this.now());
+    return {
+      needsAttention: true as const,
+      needsYouReason: systemReasonOf(
+        "not_ready",
+        `Refine has nothing more to ask, but the Ready checklist still misses: ${missing.join(", ")}.`,
+        this.now(),
+      ),
+    };
+  }
+
   private async toIdeas(ticket: Ticket, sentBackReason: string | null): Promise<void> {
     await this.write(ticket, {
       upNextRank: null,
@@ -539,28 +557,20 @@ export class RefineGate {
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
     const dor = checkDor({ ...ticket, ...fills, refineAssumptions }, open);
     const readyNow = open === 0 && dor.met;
+    const epic = ticket.parentId
+      ? await this.tracker.getTicket(ticket.projectId, ticket.parentId)
+      : null;
+    const session = refocus ? null : sessionRoute(ticket, fills, epic, readyNow, this.now());
     // ADR-0164: an epic's stage follows its tickets, so refine never moves it.
     const toReady = readyNow && ticket.type !== "epic";
-    // Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
-    // ADR-0189: open questions are the ask; with none, the missing fields are.
-    const flag = readyNow
-      ? { needsAttention: false as const }
-      : open > 0
-        ? questionsFlag(true, this.now())
-        : {
-            needsAttention: true as const,
-            needsYouReason: systemReasonOf(
-              "not_ready",
-              `Refine has nothing more to ask, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
-              this.now(),
-            ),
-          };
+    const flag = session?.flag ?? this.readinessFlag(readyNow, open, dor.missing);
     await this.tracker.updateTicket(
       ticket.projectId,
       ticket.id,
       {
         fields: {
           ...fills,
+          ...session?.fields,
           refineAssumptions,
           ...flag,
           dorStatus: dor.met ? "met" : "not_met",

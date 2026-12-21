@@ -76,6 +76,7 @@ function finishedEvalRun(id: string) {
     harnessSha: null,
     pullRequest: null,
     mergedAt: null,
+    branch: null,
     createdAt: AT,
     updatedAt: AT,
     endedAt: AT,

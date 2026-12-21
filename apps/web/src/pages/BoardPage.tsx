@@ -92,6 +92,7 @@ import {
   useQuickAdd,
   useRankTicket,
   useSetUpNext,
+  useEpicWaits,
   usePrWaits,
 } from "@/lib/queries";
 import { groupByStage, visibleTickets } from "@/lib/tickets";
@@ -355,6 +356,11 @@ export function KeyHints() {
 /** Space picks a card up and drops it; Enter stays free to open the ticket link. */
 const KEYBOARD_CODES = { start: ["Space"], cancel: ["Escape"], end: ["Space"] };
 
+/** A read's rows by ticket key; nothing read yet is an empty map. */
+function byTicketKey<T extends { ticketKey: string }>(rows: readonly T[] | undefined) {
+  return new Map((rows ?? []).map((r) => [r.ticketKey, r]));
+}
+
 function Lanes({
   tickets,
   showCancelled,
@@ -391,6 +397,8 @@ function Lanes({
   const setUpNext = useSetUpNext(projectId);
   // AI-549: what each in-review card's PR waits on, read apart from the board's own read.
   const prWaits = usePrWaits(projectId);
+  // AI-861: what each ticket of an epic waits on and its merge queue place.
+  const epicWaits = useEpicWaits(projectId);
   // Group headers show each epic's milestone (AI-311); Ideas group by it (AI-400).
   const milestones = useMilestones(projectId).data;
   const milestoneList = useMemo(() => milestones ?? [], [milestones]);
@@ -532,6 +540,7 @@ function Lanes({
   }
 
   const waitByKey = new Map((prWaits.data?.waits ?? []).map((w) => [w.ticketKey, w]));
+  const epicWaitByKey = byTicketKey(epicWaits.data?.waits);
   /** What a card shows, the same on the board and in its dragged copy. */
   const cardFacts = (t: BoardTicket) => ({
     ticket: t,
@@ -540,6 +549,7 @@ function Lanes({
     next: t.id === next?.id,
     now,
     prWait: t.stage === "ready_for_review" ? (waitByKey.get(t.key) ?? null) : null,
+    epicWait: epicWaitByKey.get(t.key),
   });
   const dragged = activeId ? byId.get(activeId) : undefined;
 

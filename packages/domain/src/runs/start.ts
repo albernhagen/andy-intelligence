@@ -198,7 +198,6 @@ export abstract class RunStarts extends RunTicketChecks {
       retryOf: retryOf?.id ?? null,
       touches,
       reservedAdr,
-      localRun: null,
     });
 
     // Check again now that this run exists: two concurrent starts both pass the first check,
@@ -319,7 +318,13 @@ export abstract class RunStarts extends RunTicketChecks {
    * routes on the cloud executor only: no money is spent (Andy, Dec 9). Inside the global cap and,
    * for build and refine, the project's dial; never retried.
    */
-  async startEvalCase(evalRunId: string, c: TaskEvalCase, project: Project): Promise<Run> {
+  async startEvalCase(
+    evalRunId: string,
+    c: TaskEvalCase,
+    project: Project,
+    /** AI-883: a branch run's branch tip, whose procedure the task reads; null: main's. */
+    procedureSha: string | null = null,
+  ): Promise<Run> {
     if (!this.executor) {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
@@ -393,17 +398,8 @@ export abstract class RunStarts extends RunTicketChecks {
         ticketTitle: c.ticket.title,
         pullRequest: fix?.pullRequest ?? null,
         branch: fix?.branch ?? null,
-        // AI-701: the graders' inputs. The judge runs on the project's cheap tier, on the
-        // subscription and Claude Code only; with none, the case can't pass its judged criteria.
-        knownGoodSha: c.step === "refine" ? null : c.knownGoodSha,
-        hiddenTests: c.step === "refine" ? [] : c.hiddenTests,
-        criteria:
-          c.step === "build"
-            ? c.ticket.acceptanceCriteria
-            : c.step === "refine"
-              ? (c.expect?.acceptanceCriteria ?? [])
-              : [],
-        judgeModel: c.step === "fix" ? null : await this.judgeModelFor(project.id),
+        ...(await this.evalGraderInputs(c, project.id)),
+        procedureSha,
       },
     });
     const after = await this.inFlightEverywhere();
@@ -420,6 +416,24 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     return this.dispatchRun(run, null, repo, `Started an eval task (${run.route.model})`);
+  }
+
+  /**
+   * AI-701: an eval case's graders' inputs. The judge runs on the project's cheap tier, on the
+   * subscription and Claude Code only; with none, the case can't pass its judged criteria.
+   */
+  private async evalGraderInputs(c: TaskEvalCase, projectId: string) {
+    return {
+      knownGoodSha: c.step === "refine" ? null : c.knownGoodSha,
+      hiddenTests: c.step === "refine" ? [] : c.hiddenTests,
+      criteria:
+        c.step === "build"
+          ? c.ticket.acceptanceCriteria
+          : c.step === "refine"
+            ? (c.expect?.acceptanceCriteria ?? [])
+            : [],
+      judgeModel: c.step === "fix" ? null : await this.judgeModelFor(projectId),
+    };
   }
 
   /** AI-701: the eval judge's model, the project's first cheap-tier subscription route on Claude Code. */

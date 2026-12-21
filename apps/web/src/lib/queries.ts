@@ -126,6 +126,19 @@ export function usePrWaits(projectId: string, enabled = true) {
   });
 }
 
+/** What each ticket of an epic waits on and its merge queue place (AI-861), for the cards. */
+export function useEpicWaits(projectId: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll("slow"),
+    queryKey: ["epic-waits", projectId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/epic-waits", { params: { path: { projectId } } }),
+      ),
+  });
+}
+
 export function useTickets(projectId: string) {
   const api = useApi();
   return useQuery({

@@ -309,6 +309,18 @@ describe("readySkip", () => {
     expect(readySkip(child, [epic, child], project)).toBe("andys_work");
   });
 
+  it("GivenTouchesOnlyOnProtectedPaths_WhenAsked_ThenProtectedOnlyUnlessAndyPickedTheAgent", () => {
+    const t = ticket(1, { touches: [".github/workflows/ci.yml"] });
+    expect(readySkip(t, [t], project)).toBe("protected_only");
+    const picked = ticket(2, {
+      touches: [".github/workflows/ci.yml"],
+      overrides: { assignee: "agent" },
+    });
+    expect(readySkip(picked, [picked], project)).toBeNull();
+    const mixed = ticket(3, { touches: [".github/workflows/ci.yml", "README.md"] });
+    expect(readySkip(mixed, [mixed], project)).toBeNull();
+  });
+
   it("GivenAPlainReadyTicket_WhenAsked_ThenNoSkip", () => {
     const t = ticket(1);
     expect(readySkip(t, [t], project)).toBeNull();
