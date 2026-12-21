@@ -39,6 +39,8 @@ export const WEEKLY_REVIEWS_PASS_PATH = "/system-reviews/weekly-pass";
 export const AUTOPILOT_DRAFT_CHECK_PATH = "/projects/:projectId/epics/:epicId/autopilot-check";
 /** An Autopilot pass an hour after an agent task couldn't be dispatched (AI-924, ADR-0312). */
 export const AUTOPILOT_RETRY_CHECK_PATH = "/projects/:projectId/autopilot-retry";
+/** A project's build-queue tick, queued after a user's change answered (AI-1082). */
+export const DISPATCH_CHECK_PATH = "/projects/:projectId/dispatch";
 /** Every project dispatched again just after GitHub's API limit resets (AI-917). */
 export const GITHUB_LIMIT_PATH = "/github/limit-reset";
 /** The hourly pass over open agent and session PRs, which queues the next one (AI-981). */
@@ -99,6 +101,8 @@ export interface RunWatchdogDeps {
    * resets; its route is absent when unset.
    */
   dispatchAll?: () => Promise<number>;
+  /** AI-1082: one project's build-queue tick (never throws); its route is absent when unset. */
+  dispatch?: (projectId: string) => Promise<unknown>;
   /** A queued epic breakdown approval's finish (AI-894); its route is absent when unset. */
   breakdowns?: Pick<EpicBreakdownService, "finishQueued">;
   /** A queued plan change approval's finish (AI-896); its route is absent when unset. */
@@ -239,6 +243,21 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       const projects = await dispatchAll();
       log("INFO", "dispatch after GitHub's limit reset", { projects });
       return c.json({ projects }, 200);
+    });
+  }
+
+  const dispatch = deps.dispatch;
+  if (dispatch) {
+    app.post(DISPATCH_CHECK_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      if (!projectId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), projectId.data))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      // A 429 makes the queue deliver it again later; the tick reads the project's own state.
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      await dispatch(projectId.data);
+      return c.json({ dispatched: true }, 200);
     });
   }
 
@@ -390,6 +409,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.autopilotTasks ? { autopilotTasks: s.autopilotTasks } : {}),
     settingsRetry: s.baselineSettings,
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
+    dispatch: (projectId) => s.dispatchNext(projectId),
     // AI-917: one project's failure doesn't stop the others; dispatch never throws by design.
     dispatchAll: async () => {
       const projects = await s.tracker.listProjects();

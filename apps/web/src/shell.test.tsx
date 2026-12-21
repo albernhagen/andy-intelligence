@@ -207,6 +207,7 @@ describe("app shell", () => {
         .map((l) => [l.textContent, l.getAttribute("href")]),
     ).toEqual([
       ["Stages", "/p/ai"],
+      ["Ideas", "/p/ai/board/ideas"],
       ["Plan", "/p/ai/board/plan"],
       ["List", "/p/ai/board/list"],
       ["In flight", "/p/ai/board/in-flight"],

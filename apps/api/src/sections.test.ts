@@ -57,6 +57,27 @@ describe("sections routes and tools", () => {
     });
   });
 
+  it("GivenAFeaturesFolder_WhenReadOverRestAndMcp_ThenRestHasTheRowsAndMcpOnlyTheFileList", async () => {
+    const s = await setup();
+    s.host.files.set(
+      SECTION_MAP_PATH,
+      JSON.stringify({ sections: { "product.features": "docs/features/" } }),
+    );
+    s.host.files.set("docs/features/board.md", "# Board\n\nLanes.\n\n**How to use:** open it.\n");
+    const viaRest = SectionsView.parse(
+      await (await s.call("/api/projects/ai/sections/product")).json(),
+    );
+    if (!viaRest.readable) throw new Error(viaRest.problem);
+    const rest = viaRest.sections.find((x) => x.id === "product.features");
+    expect(rest?.features?.map((f) => f.title)).toEqual(["Board"]);
+    const viaMcp = await s.mcp("read_sections", { project: "AI", page: "product" });
+    const mcp = (viaMcp.data as { sections: Record<string, unknown>[] }).sections.find(
+      (x) => x.id === "product.features",
+    );
+    expect(mcp?.features).toBeUndefined();
+    expect(mcp?.entries).toEqual([{ name: "board.md", path: "docs/features/board.md" }]);
+  });
+
   it("GivenNotAPage_WhenRead_Then400", async () => {
     const s = await setup();
     expect((await s.call("/api/projects/ai/sections/state")).status).toBe(400);
