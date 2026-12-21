@@ -718,6 +718,25 @@ describe("mechanical gaps refine fills itself (AI-1045)", () => {
     expect(earsFills(ticket({}), mixed)).toEqual({});
   });
 
+  it("GivenARewriteInOtherTenses_WhenFilled_ThenItStillReplacesItsCriterion", () => {
+    const board = ticket({
+      acceptanceCriteria: ["WHEN the user opens the board, the app shall show it", "Cards drag"],
+    });
+    const proposal = output({
+      acceptanceCriteria: ["Shows it", "WHEN a user drags a card, the app shall move the card"],
+    });
+    expect(earsFills(board, proposal).acceptanceCriteria).toEqual([
+      "WHEN the user opens the board, the app shall show it",
+      "WHEN a user drags a card, the app shall move the card",
+    ]);
+  });
+
+  it("GivenAProposalSharingOnlyEarsWords_WhenFilled_ThenItReplacesNothing", () => {
+    const board = ticket({ acceptanceCriteria: ["WHEN x, the app shall y", "The app exports"] });
+    const proposal = output({ acceptanceCriteria: ["y", "WHEN asked, the app shall import"] });
+    expect(earsFills(board, proposal)).toEqual({});
+  });
+
   it("GivenNoEarsProposalForTheGap_WhenFilled_ThenNothingChanges", () => {
     const proposal = output({
       acceptanceCriteria: ["WHEN used, the app shall log it", "Refuses."],

@@ -208,9 +208,27 @@ export function earsFills(ticket: Ticket, output: RefineOutput): TicketFields {
   };
 }
 
-/** A criterion's words, for matching a rewrite to the criterion it rewrites. */
+/** EARS template words, which every rewrite shares, so they never count as a match. */
+const EARS_WORDS = new Set([
+  "when",
+  "while",
+  "where",
+  "then",
+  "shall",
+  "the",
+  "and",
+  "app",
+  "system",
+]);
+
+/** A word's rough stem ("drags", "dragged", "dragging" → "drag"), so a rewrite's tense still matches. */
+const stem = (word: string): string => word.replace(/(ing|ed|es|s)$/, "").replace(/(.)\1$/, "$1");
+
+/** A criterion's content words, stemmed, for matching a rewrite to the criterion it rewrites. */
 const wordsOf = (text: string): Set<string> =>
-  new Set(text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+  new Set(
+    (text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !EARS_WORDS.has(w)).map(stem),
+  );
 
 /** Shared words over the shorter text's words (0 when either has none). */
 function overlap(a: Set<string>, b: Set<string>): number {
