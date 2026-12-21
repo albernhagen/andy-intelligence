@@ -56,7 +56,7 @@ const FAILED = new Set(["failure", "timed_out"]);
 const JOB_FAILED = new Set(["failure", "timed_out", "cancelled"]);
 /** Closed for a streak: a fix that merged (Verifying) and failed again needs a new fix. */
 const STREAK_OVER = new Set(["done", "cancelled", "verifying"]);
-const SAFE_RUN_ID = /^[0-9]{1,20}$/;
+export const SAFE_RUN_ID = /^[0-9]{1,20}$/;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "deploy-fixes", ...fields }));
@@ -85,10 +85,34 @@ export function deployOutcome(
 export const runUrl = (repo: string, runId: string) =>
   `https://github.com/${repo}/actions/runs/${runId}`;
 
-/** One failed job of the run and its page. */
+/** One failed job of the run, its page and (when the host says) its check run id. */
 export interface FailedJob {
   name: string;
   url: string;
+  id?: number | null;
+}
+
+/**
+ * The failed jobs (at most 5) of deploy run `runId` at `sha`: the commit's check runs whose page
+ * is one of that run's jobs. Throws when the host can't be read.
+ */
+export async function failedRunJobs(
+  host: Pick<CodeHost, "listHeadChecks">,
+  repo: string,
+  runId: string,
+  sha: string,
+): Promise<FailedJob[]> {
+  const prefix = `${runUrl(repo, runId)}/job/`.toLowerCase();
+  const checks = (await host.listHeadChecks(repo, sha)).items;
+  return checks
+    .flatMap((c) =>
+      c.url?.toLowerCase().startsWith(prefix) &&
+      c.conclusion !== null &&
+      JOB_FAILED.has(c.conclusion)
+        ? [{ name: c.name, url: c.url, id: c.id ?? null }]
+        : [],
+    )
+    .slice(0, 5);
 }
 
 export const deployFixTitle = (jobs: readonly string[]) => {
@@ -314,18 +338,8 @@ export class DeployFixes {
 
   /** The run's failed jobs and their pages; empty when the host can't say. */
   private async failedJobs(repo: string, run: WorkflowRun): Promise<FailedJob[]> {
-    const prefix = `${runUrl(repo, run.id)}/job/`.toLowerCase();
     try {
-      const checks = (await this.host.listHeadChecks(repo, run.headSha)).items;
-      return checks
-        .flatMap((c) =>
-          c.url?.toLowerCase().startsWith(prefix) &&
-          c.conclusion !== null &&
-          JOB_FAILED.has(c.conclusion)
-            ? [{ name: c.name, url: c.url }]
-            : [],
-        )
-        .slice(0, 5);
+      return await failedRunJobs(this.host, repo, run.id, run.headSha);
     } catch (err) {
       log("WARNING", "deploy fix: checks read failed", { repo, error: errorText(err) });
       return [];

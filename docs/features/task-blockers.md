@@ -13,6 +13,7 @@ An agent task (build, fix, sync, verify, refine) can list what in its environmen
 - **Where:** the agent task page's "Blockers the task reported" section; MCP `get_run` (`blockers`).
 - **Cause:** a failed task's cause comes from its blockers before any pattern on its words; the executor's own reason still wins. A blocker alone never says the platform is at fault.
 - **Grouping:** when builds of two different tickets in a project fail on the same sandbox or missing-tool blocker, one "Fix platform: …" ticket is filed and both tickets wait on it (at most 1 such fix per project per day), instead of one Needs-you row each. The fix ticket shows in Needs-you with **Start fix build**: start it if the platform really blocks the work, or cancel it to hand the tickets back.
+- **Refused edits (AI-965):** separate from blockers, a build's report lists the checkout paths the task runner's permission profile refused an edit on (`deniedEdits`, from the runner's own record, never the agent's words). A build that opened no PR after such a refusal fails as Sandbox blocked, the platform's fault ("Sandbox path: the sandbox refused edits to AGENTS.md"): it isn't retried, it waits on a "Fix platform: …" ticket (the same one for every ticket refused on the same paths), and its build restarts when that fix is Done.
 
 **How it works:** an agent task lists its blockers in its result. The API stores them on the task, picks the failure cause from them, and files one platform fix ticket when two tickets fail on the same blocker.
 

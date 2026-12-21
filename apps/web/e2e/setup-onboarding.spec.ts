@@ -89,8 +89,8 @@ const AT_MODEL_ROUTING = onboardingFixture(
 test("setup: confirm model routing at desktop", async ({ page }) => {
   await openStep(page, AT_MODEL_ROUTING, "Model routing");
   const card = page.locator('section[aria-labelledby="step-model_routing-title"]');
-  // AI-777: the four step groups.
-  for (const name of ["Chat", "Planning", "Building", "Reviewing"]) {
+  // AI-777, AI-1046: the five step groups.
+  for (const name of ["Chat", "Planning", "Building", "Reviewing", "Weekly reviews"]) {
     await expect(card.getByRole("group", { name, exact: true })).toBeVisible();
   }
   await expect(card.getByRole("button", { name: /Save this routing/ })).toBeEnabled();

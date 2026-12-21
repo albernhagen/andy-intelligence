@@ -31,6 +31,12 @@ import {
 } from "./shared";
 import { refinePrompt } from "./refine-prompt";
 import { freshBuildContext } from "../fresh-build-marks";
+import {
+  deployFailureContext,
+  failedDeployRun,
+  type FailedDeployContext,
+  type FailedDeployRun,
+} from "../deploy-failure-context";
 import { RunDispatch } from "./dispatch";
 
 /**
@@ -90,18 +96,49 @@ export abstract class RunTicketChecks extends RunDispatch {
 
   /**
    * AI-458: the failed verdict a build after a failed verification should fix, if any; AI-866:
-   * the fresh-build note after a PR's fix tasks ran out, if any. One timeline read.
+   * the fresh-build note after a PR's fix tasks ran out, if any; AI-867: the failed deploy run
+   * after a `deploy_failed` flag, if any. One timeline read.
    */
-  protected async findingsFor(
-    ticket: Ticket,
-  ): Promise<{ verify: string | null; fresh: string | null }> {
+  protected async findingsFor(ticket: Ticket): Promise<{
+    verify: string | null;
+    fresh: string | null;
+    deploy: FailedDeployRun | null;
+  }> {
     try {
       const events = await this.tracker.listEvents(ticket.projectId, ticket.id);
-      return { verify: verifyFindings(events), fresh: freshBuildContext(events) };
+      return {
+        verify: verifyFindings(events),
+        fresh: freshBuildContext(events),
+        deploy: failedDeployRun(events),
+      };
     } catch (err) {
       // Optional context: a build still starts without it.
       log("WARNING", "verify findings unreadable", { ticket: ticket.key, error: String(err) });
-      return { verify: null, fresh: null };
+      return { verify: null, fresh: null, deploy: null };
+    }
+  }
+
+  /**
+   * AI-867: the failed deploy run's jobs and log end, read from the code host of the build's own
+   * repo. Null when there is no such run, it is another repo's, or the host can't be read.
+   */
+  protected async deployContextFor(
+    ticket: Ticket,
+    repo: string,
+    run: FailedDeployRun | null,
+  ): Promise<FailedDeployContext | null> {
+    const host = this.codeHost;
+    if (!run || !host?.listHeadChecks || !host.checkLog) return null;
+    if (run.repo.toLowerCase() !== repo.toLowerCase()) return null;
+    try {
+      return await deployFailureContext(
+        { listHeadChecks: host.listHeadChecks.bind(host), checkLog: host.checkLog.bind(host) },
+        run,
+      );
+    } catch (err) {
+      // Optional context: the fix build still starts without it.
+      log("WARNING", "failed deploy unreadable", { ticket: ticket.key, error: String(err) });
+      return null;
     }
   }
 
@@ -125,6 +162,7 @@ export abstract class RunTicketChecks extends RunDispatch {
         previousAttempt(previousRun),
         checks,
         findings.fresh,
+        await this.deployContextFor(ticket, repo, findings.deploy),
       );
     }
     // AI-559: the epic's settled decisions apply to its children; refine must not re-ask them.

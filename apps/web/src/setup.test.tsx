@@ -205,13 +205,16 @@ describe("setup path", () => {
 
     const card = within(await screen.findByRole("region", { name: "Model routing" }));
     expect(card.getByText("Step 5 of 8", { exact: false })).toBeTruthy();
-    // AI-777: the four groups, each with its tier and first route, then the steps it covers.
+    // AI-777: the groups, each with its tier and first route, then the steps it covers.
     const chat = within(await card.findByRole("group", { name: "Chat" }));
     expect(chat.getByText("Refine chat")).toBeTruthy();
     expect(chat.getByText(/chat is off until it is on/)).toBeTruthy();
     const building = within(card.getByRole("group", { name: /^Building/ }));
     expect(building.getByText("Build")).toBeTruthy();
     expect(building.getByText("By ticket size")).toBeTruthy();
+    // AI-1046: the weekly reviews on Frontier (Fable).
+    const weekly = within(card.getByRole("group", { name: /^Weekly reviews/ }));
+    expect(weekly.getByText("Frontier: Fable, Claude subscription")).toBeTruthy();
     expect(card.getByRole("link", { name: "Change the routing" }).getAttribute("href")).toBe(
       "/p/trl/settings#models",
     );
