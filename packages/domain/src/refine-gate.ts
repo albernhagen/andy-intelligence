@@ -527,17 +527,11 @@ export class RefineGate {
     const mine = await this.tracker.listQuestions({ ticketId: ticket.id });
     const exists = new Set(mine.map((q) => q.id));
     // Claimed earlier, never asked: re-ask with the claimed id, no new slot.
-    const lost = ticket.refineAssumptions.filter(
-      (a) =>
-        a.status === "promoted" &&
-        a.questionId !== null &&
-        a.questionId.startsWith(`${a.id}-h`) &&
-        !exists.has(a.questionId),
-    );
+    const lost = heldClaims(ticket).filter((a) => !exists.has(a.questionId));
     const claims = await this.claimHeld(ticket, mine, lost.length);
     const asking = [...lost, ...claims];
     for (const a of asking) {
-      const runId = a.questionId!.replace(/-q1$/, "");
+      const runId = (a.questionId ?? "").replace(/-q1$/, "");
       await this.tracker.askQuestions(
         ticket.projectId,
         ticket.id,
@@ -580,9 +574,10 @@ export class RefineGate {
       const tries = mine.filter((q) => q.runId?.startsWith(`${a.id}-h`)).length;
       claimed.set(a.id, runQuestionId(`${a.id}-h${tries + 1}`, 0));
     }
-    const refineAssumptions = ticket.refineAssumptions.map((a) =>
-      claimed.has(a.id) ? { ...a, status: "promoted" as const, questionId: claimed.get(a.id)! } : a,
-    );
+    const refineAssumptions = ticket.refineAssumptions.map((a) => {
+      const questionId = claimed.get(a.id);
+      return questionId ? { ...a, status: "promoted" as const, questionId } : a;
+    });
     try {
       await this.tracker.updateTicket(
         ticket.projectId,
@@ -608,6 +603,20 @@ export class RefineGate {
   }
 
   /** How much room the caps leave, not counting this run's own questions (a replay). */
+  /**
+   * Refine's questions the project may still ask today (AI-1040): the daily cap less those asked
+   * in the window, read once per dispatch event instead of once per Up next ticket.
+   */
+  async dailyRoom(projectId: string): Promise<number> {
+    const since = new Date(this.now().getTime() - QUESTION_CAP_WINDOW_MS).toISOString();
+    const [project, today] = await Promise.all([
+      this.tracker.getProject(projectId),
+      this.tracker.listQuestions({ projectId, createdSince: since }),
+    ]);
+    const asked = today.filter((q) => q.runId !== null).length;
+    return (project?.dailyQuestionCap ?? 0) - asked;
+  }
+
   private async room(ticket: Ticket, runId: string | null): Promise<CapRoom> {
     const since = new Date(this.now().getTime() - QUESTION_CAP_WINDOW_MS).toISOString();
     // AI-949: the ticket's open questions and the project's last day of questions, not every
@@ -636,6 +645,16 @@ export class RefineGate {
 }
 
 const isOpen = (q: { status: string }) => q.status === "open";
+
+/** Held gaps already claimed as questions (`<assumption id>-h<try>`, ADR-0087). */
+export function heldClaims(
+  ticket: Pick<Ticket, "refineAssumptions">,
+): (Assumption & { questionId: string })[] {
+  return ticket.refineAssumptions.filter(
+    (a): a is Assumption & { questionId: string } =>
+      a.status === "promoted" && a.questionId?.startsWith(`${a.id}-h`) === true,
+  );
+}
 
 /** An assumption as a question, in the words refine wrote for it (ADR-0075, AI-73). */
 export function assumptionQuestion(a: Assumption): NewQuestion {
