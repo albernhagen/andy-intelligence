@@ -248,7 +248,7 @@ describe("refine gate flow", () => {
     expect((await t.ticket(created.id)).sentBackReason).toBeNull();
   });
 
-  it("GivenASplitReport_WhenReported_ThenChildrenAreIdeasUnderTheEpicAndTheParentLinksThem", async () => {
+  it("GivenASplitReport_WhenReported_ThenChildrenTakeItsPlaceInUpNextAndTheParentLinksThem", async () => {
     const t = await setup();
     const epic = await t.create({ type: "epic", title: "Boards" });
     const created = await t.create({ parentId: epic.id, upNext: true });
@@ -267,13 +267,14 @@ describe("refine gate flow", () => {
     const kids = all.filter((x) => ["Lanes", "Drag"].includes(x.title));
     expect(kids).toHaveLength(2);
     for (const kid of kids) {
-      expect(kid).toMatchObject({ stage: "backlog", upNextRank: null, parentId: epic.id });
+      expect(kid).toMatchObject({ stage: "backlog", parentId: epic.id });
+      expect(kid.upNextRank).not.toBeNull();
     }
     expect((await t.ticket(created.id)).upNextRank).toBeNull();
     const links = (await t.comments(created.id)).join();
     for (const kid of kids) expect(links).toContain(kid.key);
-    // Children cost nothing: no refine ran on them.
-    expect(await t.runs(kids[0]!.id)).toEqual([]);
+    // AI-1080: the split's end wakes refine, which takes the first piece.
+    expect(await t.runs(kids[0]!.id)).toHaveLength(1);
   });
 
   /** A project with a daily cap of 1 already spent, and a ticket whose costly gap it held. */
@@ -851,7 +852,7 @@ describe("refine gate flow", () => {
     expect(await t.runs(epic.id)).toHaveLength(1);
   });
 
-  it("GivenAnEpicSplitReport_WhenReported_ThenChildrenAreIdeasUnderTheEpicBlockedBySiblingKeys", async () => {
+  it("GivenAnEpicSplitReport_WhenReported_ThenChildrenAreInUpNextUnderTheEpicBlockedBySiblingKeys", async () => {
     const t = await setup();
     const epic = await t.create({ type: "epic", title: "Boards", upNext: true });
     await t.report(
@@ -869,7 +870,8 @@ describe("refine gate flow", () => {
     const all = await t.json<Ticket[]>(t.call(`${t.base}/tickets`));
     const lanes = all.find((x) => x.title === "Lanes")!;
     const drag = all.find((x) => x.title === "Drag")!;
-    expect(lanes).toMatchObject({ parentId: epic.id, upNextRank: null, touches: ["apps/web/**"] });
+    expect(lanes).toMatchObject({ parentId: epic.id, touches: ["apps/web/**"] });
+    expect(lanes.upNextRank).not.toBeNull();
     expect(drag).toMatchObject({ parentId: epic.id, blockedBy: [lanes.key] });
     expect(await t.ticket(epic.id)).toMatchObject({ stage: "backlog", upNextRank: null });
     expect((await t.comments(epic.id)).join()).toContain(drag.key);
