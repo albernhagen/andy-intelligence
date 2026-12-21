@@ -66,8 +66,11 @@ export function buildLink({ owner, repo, pr, sha, number, count }) {
   ].join("\n");
 }
 
-/** The section saying the report could not be published, linking the run that tried. */
-export function buildFailure({ sha, runUrl }) {
+/**
+ * The section saying the report could not be published, linking the run that tried. `number`,
+ * the artifact an earlier run published, stays hidden in it so a later run can still delete it.
+ */
+export function buildFailure({ sha, runUrl, number = null }) {
   if (!SHA.test(sha)) throw new Error("the rendered commit must be a full SHA");
   const run = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+$/.test(runUrl ?? "")
     ? `; see [the report run](${runUrl})`
@@ -75,6 +78,7 @@ export function buildFailure({ sha, runUrl }) {
   return [
     START,
     `**Before and after:** the changed screens at ${sha.slice(0, 7)} could not be published${run}. Information only: it fails no check.`,
+    ...(Number.isInteger(number) && number > 0 ? [`<!-- before-after:artifact ${number} -->`] : []),
     END,
   ].join("\n");
 }

@@ -275,8 +275,10 @@ export function stageImages({ imagesDir, screens, dir }) {
  * The whole publish step. `gh(args, input?)` calls the GitHub API and returns parsed JSON.
  * `artifacts.publish({ repo, pr, dir, file, commit, attach })` publishes `dir/file` as the
  * `before-and-after` artifact with the staged images and returns its number;
- * `artifacts.remove({ repo, pr, number })` deletes one ("deleted" or "missing"). Both throw when
- * GitHub refuses; that is a warning in the result, never a failed run.
+ * `artifacts.remove({ repo, pr, number })` deletes one ("deleted", "missing", or "not ours" when
+ * that number is not a `before-and-after` artifact the job's own bot made: the description, which
+ * holds the number, is the PR author's to edit). Both throw when GitHub refuses; that is a warning
+ * in the result, never a failed run.
  * @returns {{ screens: number, artifact: number | null, link: "updated" | "unchanged" | "removed" | "skipped", warning?: string, note?: string }}
  */
 export function report({ env, gh, artifacts }) {
@@ -322,20 +324,24 @@ export function report({ env, gh, artifacts }) {
     } catch (err) {
       if (err instanceof ReportError || err instanceof Skip) throw err;
       warning = `the before-and-after artifact was not published: ${String(err?.message ?? err).slice(0, 300)}`;
-      next = buildFailure({ sha: renderedSha, runUrl: env.RUN_URL });
+      next = buildFailure({ sha: renderedSha, runUrl: env.RUN_URL, number: previous });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   } else if (previous !== null) {
     try {
-      artifacts.remove({ repo, pr: pull.number, number: previous });
+      if (artifacts.remove({ repo, pr: pull.number, number: previous }) === "not ours") {
+        warning = `artifact ${previous} is not this report's before-and-after; left in place`;
+      }
     } catch (err) {
       warning = `artifact ${previous} was not deleted: ${String(err?.message ?? err).slice(0, 300)}`;
+      // The line keeps its number, so the next run can try the delete again.
+      next = undefined;
     }
   }
   // The PR is read again: the description may have been edited while the images were published.
   const now = checkPull(gh(["api", `repos/${repo}/pulls/${pr}`]), { repo, renderedSha });
-  const body = replaceSection(now.body, next);
+  const body = next === undefined ? now.body : replaceSection(now.body, next);
   const result = { screens: screens.length, artifact, ...(warning ? { warning } : {}) };
   if (body === now.body) return { ...result, link: "unchanged" };
   if (body.length > MAX_BODY_CHARS) {
@@ -352,6 +358,11 @@ function ghCli(args, input) {
     ...(input === undefined ? {} : { input }),
   });
   return out.trim() ? JSON.parse(out) : null;
+}
+
+/** Whether a pull request artifact is one this report published. */
+export function isOurReport(found) {
+  return found?.name === REPORT_NAME && found?.creator?.login === "github-actions[bot]";
 }
 
 /** The pull request artifact calls, through the pinned `gh pr-artifact` extension and the API. */
@@ -378,8 +389,13 @@ const ghArtifacts = {
     return Number(match[1]);
   },
   remove({ repo, pr, number }) {
+    const path = `repos/${repo}/pulls/${pr}/artifacts/${number}`;
     try {
-      execFileSync("gh", ["api", "-X", "DELETE", `repos/${repo}/pulls/${pr}/artifacts/${number}`], {
+      const found = JSON.parse(
+        execFileSync("gh", ["api", path], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }),
+      );
+      if (!isOurReport(found)) return "not ours";
+      execFileSync("gh", ["api", "-X", "DELETE", path], {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
       });

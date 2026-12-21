@@ -11,6 +11,7 @@ import {
   Skip,
   checkPull,
   findRun,
+  isOurReport,
   isSafeBranch,
   pickImages,
   pickScreens,
@@ -184,7 +185,7 @@ describe("report", () => {
   }
 
   /** A fake artifacts client; records what was published (with the staged files) and deleted. */
-  function artifactsFake({ number = 12, publishFails, removeFails } = {}) {
+  function artifactsFake({ number = 12, publishFails, removeFails, removed = "deleted" } = {}) {
     const fake = {
       published: [],
       removed: [],
@@ -203,7 +204,7 @@ describe("report", () => {
       remove({ repo, pr, number: n }) {
         if (removeFails) throw new Error(removeFails);
         fake.removed.push({ repo, pr, number: n });
-        return "deleted";
+        return removed;
       },
     };
     return fake;
@@ -305,14 +306,34 @@ describe("report", () => {
     expect(gh.patched).toBe("What changed: x");
   });
 
-  it("GivenADeleteGitHubRefuses_WhenReported_ThenAWarningAndTheLineStillRemoved", () => {
+  it("GivenTheDescriptionNamesAnArtifactThatIsNotTheReport_ThenAWarningAndTheLineRemoved", () => {
+    const gh = api({ pull: withLink(9) });
+    const out = report({ env: envOf(""), gh, artifacts: artifactsFake({ removed: "not ours" }) });
+    expect(out).toMatchObject({
+      link: "removed",
+      warning: expect.stringMatching(/not this report/),
+    });
+  });
+
+  it("GivenAFailedPublishAfterAnEarlierOne_ThenTheEarlierNumberIsKeptForALaterDelete", () => {
+    const gh = api({ pull: withLink(9) });
+    report({ env: envOf(changed()), gh, artifacts: artifactsFake({ publishFails: "HTTP 503" }) });
+    expect(gh.patched).toContain("could not be published");
+    expect(gh.patched).toContain("<!-- before-after:artifact 9 -->");
+  });
+
+  it("GivenADeleteGitHubRefuses_WhenReported_ThenAWarningAndTheLineKeptForTheNextTry", () => {
     const gh = api({ pull: withLink(9) });
     const out = report({
       env: envOf(""),
       gh,
       artifacts: artifactsFake({ removeFails: "HTTP 503" }),
     });
-    expect(out).toMatchObject({ link: "removed", warning: "artifact 9 was not deleted: HTTP 503" });
+    expect(out).toMatchObject({
+      link: "unchanged",
+      warning: "artifact 9 was not deleted: HTTP 503",
+    });
+    expect(gh.patched).toBeUndefined();
   });
 
   it("GivenNoChangedScreenAndNoLink_WhenReported_ThenNothingIsCalledOrEdited", () => {
@@ -370,6 +391,16 @@ describe("report", () => {
       /commit SHA/,
     );
     expect(gh.calls).toEqual([]);
+  });
+});
+
+describe("isOurReport", () => {
+  it("GivenTheReportsNameAndTheActionsBot_ThenOurs", () => {
+    const creator = { login: "github-actions[bot]" };
+    expect(isOurReport({ name: "before-and-after", creator })).toBe(true);
+    expect(isOurReport({ name: "coverage", creator })).toBe(false);
+    expect(isOurReport({ name: "before-and-after", creator: { login: "someone" } })).toBe(false);
+    expect(isOurReport(null)).toBe(false);
   });
 });
 
