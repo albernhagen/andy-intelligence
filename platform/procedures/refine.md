@@ -46,8 +46,8 @@ Each reason names the concrete file, path or doubt.
 Pick one:
 
 - `ready`: buildable. List its gaps (zero is valid).
-- `send_back`: too vague to build; `reason` says what's missing. Nothing else is applied.
-- `split`: too big or over 200 files (publish cap); `children` (at most 5) join Up next (Ideas if agent-made); `reason` says why.
+- `send_back`: too vague to build; `reason` says what's missing; nothing else applies.
+- `split`: too big or over 200 files (publish cap); `children` (≤5) join Up next (Ideas if agent-made); `reason` says why.
 
 ## Splitting an epic
 
