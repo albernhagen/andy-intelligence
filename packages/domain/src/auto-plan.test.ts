@@ -170,6 +170,31 @@ describe("auto-plan (AI-546)", () => {
     ]);
   });
 
+  it("GivenAShortLineInsideALongerDifferentOne_WhenSwept_ThenTheEpicIsStillDrafted", async () => {
+    // A short line whose words all sit in an unrelated, longer line is not covered.
+    const { auto, started } = setup({
+      milestones: [milestone("1", 1)],
+      tickets: [
+        ticket({
+          id: "20",
+          type: "epic",
+          milestoneId: "1",
+          acceptanceCriteria: ["Runs show failures in red on the settings page"],
+        }),
+        ticket({ id: "21", parentId: "20" }),
+        ticket({ id: "10", type: "epic", milestoneId: "1", acceptanceCriteria: ["Settings page"] }),
+        ticket({
+          id: "11",
+          type: "epic",
+          milestoneId: "1",
+          acceptanceCriteria: ["Runs show"],
+        }),
+      ],
+    });
+    expect((await auto.sweep("ai")).covered).toEqual([]);
+    expect(started).toEqual(["breakdown:10", "breakdown:11"]);
+  });
+
   it("GivenOnlyAnEpicWithNoTicketsOrADoneOneMatches_WhenSwept_ThenItIsStillDrafted", async () => {
     // An epic covers another only once it has tickets, and only while it is open.
     const line = ["Runs show on a page"];

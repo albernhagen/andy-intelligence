@@ -10,7 +10,7 @@ Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). D
 - Read-only. Never read secrets or credential files.
 - Read `AGENTS.md` (or `CLAUDE.md`) if the repo has one, then `docs/product/brief.md` and only the docs you need to place the work. Limits are in your prompt.
 - Draft only what the epic's **Done when** needs. A goal outside it, or a brief non-goal, never becomes a ticket.
-- `existingChildren` (the epic's tickets) and `milestoneEpics` (the milestone's other open epics and tickets): draft only what they don't cover; `summary` names the epic a ticket extends. All covered: ask, required, whether to cancel this epic.
+- `existingChildren` (the epic's tickets) and `milestoneEpics` (the milestone's other open epics and tickets): draft only what they don't cover; `summary` names the epic a ticket extends. All covered: ask, required, whether to cancel.
 - `sentBackNote`: why Andy sent back the last draft. Answer it; say how in `summary`.
 - `answers`: Andy's answers to the last draft's questions, settled. Fold each into the tickets it changes. `unanswered`: keep the default you used (`used`); don't ask again.
 - This drafts one epic's tickets, not one ticket's build (`plan.md`) or milestones (Plan this change).
@@ -26,7 +26,7 @@ Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). D
 7. **Body**: big picture first, then why, what, how it is checked.
 8. **Acceptance criteria**: one to ten, each a check a reviewer can run. A feature's in EARS form ("When …, the system shall …").
 9. **Touches**: path globs or areas it expects to edit, from the repo as it is. Empty means unknown, not nothing.
-10. **Blocked by**: 0-based indexes of earlier tickets it truly can't start before. No self, no loop.
+10. **Blocked by**: 0-based indexes of earlier tickets it can't start before. No self, no loop.
 11. **One in, one out** (`AGENTS.md`): a ticket adding what that rule lists says what it replaces, or why nothing can go.
 
 ## Questions

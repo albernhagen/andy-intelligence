@@ -60,15 +60,23 @@ export function milestoneEpicsData(
 /** The words of a line: lower case, letters and digits only. */
 const words = (line: string) => new Set(line.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 
-/** Whether `line` says no more than `existing`: each of its words is in it. */
-const saysNoMoreThan = (line: Set<string>, existing: Set<string>) =>
+/** A line shorter than this is never covered: "Settings page" fits inside too many lines. */
+const MIN_COVERED_WORDS = 3;
+
+/**
+ * Whether `line` says the same as `existing`: each of its words is in it, and it holds at least
+ * two thirds of `existing`'s words, so a short line inside a longer, different one doesn't count.
+ */
+const saysTheSame = (line: Set<string>, existing: Set<string>) =>
+  line.size >= MIN_COVERED_WORDS &&
+  line.size * 3 >= existing.size * 2 &&
   [...line].every((w) => existing.has(w));
 
 /**
  * The keys of the open epics in the epic's milestone that already cover every Done-when line of
  * it, or null when any line is new (or it has none, or no milestone). A line is covered when one
  * Done-when line of an open epic that has tickets, or an acceptance criterion of one of its
- * tickets, holds each of its words. An epic with no tickets yet covers nothing: its own draft may
+ * tickets, says the same (`saysTheSame`). An epic with no tickets yet covers nothing: its own draft may
  * still change.
  */
 export function coveringEpics(epic: EpicTicket, tickets: readonly EpicTicket[]): string[] | null {
@@ -82,7 +90,7 @@ export function coveringEpics(epic: EpicTicket, tickets: readonly EpicTicket[]):
   const by = new Set<string>();
   for (const line of epic.acceptanceCriteria.map(words)) {
     if (line.size === 0) continue;
-    const source = sources.find((s) => s.lines.some((l) => saysNoMoreThan(line, l)));
+    const source = sources.find((s) => s.lines.some((l) => saysTheSame(line, l)));
     if (!source) return null;
     by.add(source.key);
   }
