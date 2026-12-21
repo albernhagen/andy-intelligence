@@ -178,7 +178,7 @@ export function readyRepairFills(ticket: Ticket, output: RefineOutput): TicketFi
  * A feature's criteria rewritten into EARS form (AI-818): refine owns that wording, so when some
  * criteria aren't in EARS form and every proposed one is, the proposed ones replace them. With the
  * same count but some proposals still not in EARS form, each non-EARS criterion takes its EARS
- * proposal one for one (AI-1045). A shorter proposal changes nothing; refine then asks (see
+ * proposal one for one, only where the proposal shares its wording (AI-1045). A shorter proposal changes nothing; refine then asks (see
  * refine.md). The old wording stays in the ticket's history (the `fields_changed` event keeps
  * `from`).
  */
@@ -194,7 +194,7 @@ export function earsFills(ticket: Ticket, output: RefineOutput): TicketFields {
     !whole && proposed.length === current.length
       ? current.map((c, i) => {
           const p = proposed[i] ?? c;
-          return isEars(c) || !isEars(p) ? c : p;
+          return isEars(c) || !isEars(p) || !rewrites(p, i, current) ? c : p;
         })
       : null;
   const next = whole ? proposed : merged;
@@ -206,6 +206,33 @@ export function earsFills(ticket: Ticket, output: RefineOutput): TicketFields {
       ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, next) }
       : {}),
   };
+}
+
+/** A criterion's words, for matching a rewrite to the criterion it rewrites. */
+const wordsOf = (text: string): Set<string> =>
+  new Set(text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+
+/** Shared words over the shorter text's words (0 when either has none). */
+function overlap(a: Set<string>, b: Set<string>): number {
+  const small = a.size <= b.size ? a : b;
+  const large = small === a ? b : a;
+  if (small.size === 0) return 0;
+  return [...small].filter((w) => large.has(w)).length / small.size;
+}
+
+/** How much of a criterion's wording its rewrite must keep. */
+const REWRITE_OVERLAP = 0.3;
+
+/**
+ * Whether `proposal` rewrites the criterion at `index` (AI-1045 review): it shares enough words
+ * with it, and with no other criterion more, so a reordered proposal never replaces one criterion
+ * with another's rewrite.
+ */
+function rewrites(proposal: string, index: number, current: readonly string[]): boolean {
+  const words = wordsOf(proposal);
+  const scores = current.map((c) => overlap(words, wordsOf(c)));
+  const own = scores[index] ?? 0;
+  return own >= REWRITE_OVERLAP && scores.every((s, j) => j === index || s < own);
 }
 
 /**

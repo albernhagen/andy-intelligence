@@ -703,6 +703,21 @@ describe("mechanical gaps refine fills itself (AI-1045)", () => {
     ]);
   });
 
+  it("GivenAReorderedProposal_WhenFilled_ThenNoCriterionIsReplacedByAnothersRewrite", () => {
+    const proposal = output({
+      acceptanceCriteria: [
+        "WHEN a preview-check step arrives, the runner shall refuse it.",
+        "WHEN used, the app shall log every call",
+      ],
+    });
+    // Same count, all EARS: the whole list is taken, both criteria kept.
+    expect(earsFills(ticket({}), proposal).acceptanceCriteria).toEqual(proposal.acceptanceCriteria);
+    const mixed = output({
+      acceptanceCriteria: ["Refuses it.", "WHEN used, the app shall log every call"],
+    });
+    expect(earsFills(ticket({}), mixed)).toEqual({});
+  });
+
   it("GivenNoEarsProposalForTheGap_WhenFilled_ThenNothingChanges", () => {
     const proposal = output({
       acceptanceCriteria: ["WHEN used, the app shall log it", "Refuses."],
