@@ -112,6 +112,7 @@ export class WaitingMergesReader {
       note: await this.noteFor(url, ref),
       queue: await this.queuedAt(ref, queues),
       evidence: await this.evidenceFor(ticket, url, ref),
+      protectedFiles: run.protectedFiles,
     };
   }
 

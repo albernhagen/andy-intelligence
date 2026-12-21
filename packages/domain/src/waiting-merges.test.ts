@@ -112,9 +112,19 @@ describe("waiting merges", () => {
         },
         queue: null,
         evidence: null,
+        protectedFiles: [],
       },
     ]);
     expect(details).toHaveBeenCalledWith("albernhagen/andy-intelligence", 1);
+  });
+
+  // AI-733: the card lists the files the gate recorded on the build's agent task.
+  it("GivenARunWithProtectedFiles_WhenRead_ThenTheMergeCarriesThem", async () => {
+    await inReview("Infra", ["kept_path"], { protectedFiles: ["infra/a.tf", ".github/x.yml"] });
+
+    const { merges } = await reader.read();
+
+    expect(merges.map((m) => m.protectedFiles)).toEqual([["infra/a.tf", ".github/x.yml"]]);
   });
 
   it("GivenAPrInItsRepoMergeQueue_WhenRead_ThenItShowsItsPlaceAndWhatTheQueueWaitsFor", async () => {

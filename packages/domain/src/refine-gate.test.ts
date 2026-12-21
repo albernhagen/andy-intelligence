@@ -1,6 +1,7 @@
 import {
   Assumption,
   InMemoryWorkTracker,
+  compareRanks,
   type RefineGap,
   type RefineOutput,
   type Run,
@@ -579,14 +580,15 @@ describe("RefineGate split of an epic (AI-115)", () => {
 
   beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}));
 
-  it("GivenAnEpicSplit_WhenApplied_ThenChildrenAreIdeasUnderTheEpicWithSiblingKeysAndTouches", async () => {
+  it("GivenAnEpicSplit_WhenApplied_ThenChildrenAreInUpNextUnderTheEpicWithSiblingKeysAndTouches", async () => {
     const t = await setup("epic");
     const applied = await t.gate.apply(t.run, result(slices));
     const epic = await t.ticket();
     const [schema, api, ui] = await t.children();
     expect([schema?.title, api?.title, ui?.title]).toEqual(["Schema", "API", "UI"]);
     for (const kid of [schema, api, ui]) {
-      expect(kid).toMatchObject({ parentId: epic.id, stage: "backlog", upNextRank: null });
+      expect(kid).toMatchObject({ parentId: epic.id, stage: "backlog", sentBackReason: null });
+      expect(kid?.upNextRank).not.toBeNull();
     }
     expect(api?.blockedBy).toEqual([schema!.key, ui!.key]);
     expect(schema?.blockedBy).toEqual([]);
@@ -649,6 +651,65 @@ describe("RefineGate split of an epic (AI-115)", () => {
     const schema = kids.find((k) => k.title === "Schema")!;
     expect(kids.find((k) => k.title === "Docs")!.blockedBy).toEqual([schema.key]);
     expect("notice" in applied && applied.notice).toContain("already existed");
+  });
+
+  it("GivenAnUpNextTicketBeforeAnother_WhenSplit_ThenChildrenTakeItsPlaceInOrderBeforeTheNext", async () => {
+    const t = await setup("feature");
+    const next = await t.tracker.createTicket(t.grand.projectId, { title: "Next" }, "andy");
+    await t.tracker.updateTicket(
+      next.projectId,
+      next.id,
+      { fields: { upNextRank: "0000000002", upNextAt: at } },
+      "andy",
+    );
+    const applied = await t.gate.apply(t.run, result(slices));
+    const lane = (await t.tracker.listTickets(t.grand.projectId))
+      .filter((k) => k.upNextRank !== null)
+      .sort((a, b) => compareRanks(a.upNextRank!, b.upNextRank!))
+      .map((k) => k.title);
+    expect(lane).toEqual(["Schema", "API", "UI", "Next"]);
+    expect("notice" in applied && applied.notice).toContain("in Up next");
+  });
+
+  it("GivenATicketAnAgentCreated_WhenSplit_ThenChildrenStayInIdeas", async () => {
+    const t = await setup("feature");
+    const made = await t.tracker.createTicket(
+      t.grand.projectId,
+      { title: "Piece", parentId: t.grand.id },
+      "agent:run-0",
+    );
+    await t.tracker.updateTicket(
+      made.projectId,
+      made.id,
+      { fields: { upNextRank: "0000000001", upNextAt: at } },
+      "system",
+    );
+    const run = { ...t.run, ticketId: made.id } as Run;
+    const applied = await t.gate.apply(run, result(slices));
+    const kids = (await t.tracker.listTickets(t.grand.projectId)).filter((k) =>
+      ["Schema", "API", "UI"].includes(k.title),
+    );
+    expect(kids).toHaveLength(3);
+    for (const kid of kids) expect(kid.upNextRank).toBeNull();
+    expect("notice" in applied && applied.notice).toContain("in Ideas");
+  });
+
+  it("GivenAnEpicResplitKeepingAStoryAndyMovedToIdeas_WhenApplied_ThenThatStoryStaysInIdeas", async () => {
+    const t = await setup("epic");
+    await t.gate.apply(t.run, result(slices));
+    const ui = (await t.children()).find((k) => k.title === "UI")!;
+    await t.tracker.updateTicket(
+      ui.projectId,
+      ui.id,
+      { fields: { upNextRank: null, upNextAt: null } },
+      "andy",
+    );
+    await t.enterUpNext();
+    const second = { ...t.run, id: "run-2", createdAt: new Date().toISOString() } as Run;
+    await t.gate.apply(second, result([...slices, child("Docs")]));
+    const kids = await t.children();
+    expect(kids.find((k) => k.id === ui.id)!.upNextRank).toBeNull();
+    expect(kids.find((k) => k.title === "Docs")!.upNextRank).not.toBeNull();
   });
 
   it("GivenANonEpicSplit_WhenApplied_ThenChildrenGoUnderItsEpicAndIgnoreSiblingLinksAndTouches", async () => {

@@ -17,6 +17,7 @@ import {
 } from "@andy/contracts";
 import { checkDor, heldGaps, isEars } from "./dor";
 import { sessionRoute } from "./protected-route";
+import { splitToUpNext, takeParentsPlace } from "./split-up-next";
 import { linkSiblingBlockers } from "./sibling-links";
 import { questionsReason, questionsFlag, systemReasonOf } from "./needs-you-reason";
 
@@ -388,7 +389,8 @@ export class RefineGate {
   }
 
   /**
-   * Too big: children land in Ideas under the same epic; the parent goes back with the links.
+   * Too big: children land under the same epic, in Up next in the parent's place (AI-1080) or in
+   * Ideas when an agent made the parent; the parent goes back to Ideas with the links.
    * An epic's children land under the epic itself, with `touches` and with `blockedBy` naming
    * the sibling keys its indexes point at (AI-115); a non-epic's ignore both fields.
    */
@@ -438,18 +440,25 @@ export class RefineGate {
     }
     const keys = made.map((t) => t.key);
     if (epic) await linkSiblingBlockers(this.tracker, output.children, made, kept, actor);
+    const upNext = await splitToUpNext(this.tracker, ticket);
+    if (upNext) {
+      const fresh = made.filter((t) => !kept.has(t.id));
+      await takeParentsPlace(this.tracker, ticket, all, fresh, this.now());
+    }
     await this.toIdeas(ticket, epic ? null : output.reason);
     log("INFO", "refine split a ticket", {
       ticket: ticket.key,
       children: keys,
       epic,
       kept: kept.size,
+      upNext,
     });
     const already = made.filter((t) => kept.has(t.id)).map((t) => t.key);
+    const where = upNext ? "in Up next" : "in Ideas";
     return {
       summary: output.summary,
       asked: 0,
-      notice: `Split into ${keys.join(", ")}; back to Ideas: ${output.reason}${
+      notice: `Split into ${keys.join(", ")} (${where}); ${ticket.key} back to Ideas: ${output.reason}${
         already.length > 0
           ? ` (${already.join(", ")} already existed and were kept as they are)`
           : ""
