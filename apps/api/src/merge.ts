@@ -618,7 +618,7 @@ export class PullRequestMerger {
       });
       return;
     }
-    const { flagNow, why } = await this.unlessResolving(found, ticket, flag, reason);
+    const { flagNow, why } = await this.unlessResolving(found, ticket, entry, flag, reason);
     const by = isAuto(entry) ? "Merge when green mode" : askedBy(entry.enqueuedBy);
     const again = isAuto(entry)
       ? "It rejoins the queue on its own once it is clean again"
@@ -651,16 +651,21 @@ export class PullRequestMerger {
 
   /**
    * AI-853: the queue's hold cap can drop a PR parked on its update-from-main task while that
-   * task still runs (its limit is longer). Andy isn't flagged yet: the task pushes a resolved
-   * head, or its report flags the ticket with the conflicting files. The drop's flag and reason.
+   * task still runs (its limit is longer). For an automatic entry Andy isn't flagged yet: the
+   * task pushes a resolved head that rejoins the queue on its own, or its report flags the
+   * ticket with the conflicting files. A caller's entry doesn't rejoin, so Andy is flagged now
+   * to merge it again (a later stop of the task replaces the reason). The drop's flag and reason.
    */
   private async unlessResolving(
     found: { gone: string } | { project: Project; pr: PullRequest },
     ticket: Ticket,
+    entry: MergeQueueEntry,
     flag: boolean,
     reason: string,
   ): Promise<{ flagNow: boolean; why: string }> {
-    if (!flag || !this.conflicts || "gone" in found) return { flagNow: flag, why: reason };
+    if (!flag || !isAuto(entry) || !this.conflicts || "gone" in found) {
+      return { flagNow: flag, why: reason };
+    }
     return (await this.conflicts.conflictTaskRunning(found.project, ticket, found.pr))
       ? { flagNow: false, why: `${reason}; ${STILL_RESOLVING}` }
       : { flagNow: true, why: reason };

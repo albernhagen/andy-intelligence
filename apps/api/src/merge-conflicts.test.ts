@@ -5,7 +5,7 @@ import {
   type HeadCheck,
   type PullRequest,
 } from "@andy/contracts";
-import { MergeQueue, systemReasonOf } from "@andy/domain";
+import { MergeQueue, queueTicketFacts, systemReasonOf } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
 import { PullRequestMerger, type ConflictResolver } from "./merge";
 
@@ -105,8 +105,20 @@ async function setup(resolves: boolean | null, running = false) {
     checks.set(RESOLVED, headChecks);
   };
   const merge = () => merger.merge({ projectId: "ai", repo: REPO, number: 7 }, "user:andy");
+  /** Merge when green mode queues the PR on its own (ADR-0223), then the queue reads it. */
+  const autoQueue = async () => {
+    await queue.offer(REPO, {
+      projectId: "ai",
+      number: 7,
+      kind: "merge_pr",
+      actor: "system",
+      headSha: HEAD,
+      ticket: queueTicketFacts(ticket),
+    });
+    return queue.advance(REPO, [7]);
+  };
   const flagged = async () => (await tracker.getTicket("ai", ticket.id))!;
-  return { tracker, host, ticket, queue, merge, resolved, flagged, asked, later };
+  return { tracker, host, ticket, queue, merge, autoQueue, resolved, flagged, asked, later };
 }
 
 describe("PullRequestMerger: a queued conflict goes to an agent task first (AI-853)", () => {
@@ -134,10 +146,12 @@ describe("PullRequestMerger: a queued conflict goes to an agent task first (AI-8
     expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: RESOLVED }]);
   });
 
-  it("GivenTheTaskStillRuns_WhenTheHoldCapDropsTheParkedPr_ThenAndyIsNotFlaggedYet", async () => {
-    // The queue's 60-minute hold cap is shorter than the task's limit (105 minutes).
+  it("GivenAnAutomaticEntryAndTheTaskStillRuns_WhenTheHoldCapDropsTheParkedPr_ThenAndyIsNotFlaggedYet", async () => {
+    // The queue's 60-minute hold cap is shorter than the task's limit (105 minutes). The
+    // automatic entry rejoins the queue on its own once the task pushes a resolved head.
     const t = await setup(true, true);
-    await t.merge();
+    await t.autoQueue();
+    expect(t.asked).toEqual([7]);
     t.later(61);
     const outcomes = await t.queue.advance(REPO, [7]);
     expect(outcomes).toContainEqual(expect.objectContaining({ number: 7, outcome: "dropped" }));
@@ -147,6 +161,19 @@ describe("PullRequestMerger: a queued conflict goes to an agent task first (AI-8
     const note = events.find((e) => e.kind === "comment" && e.body?.includes("dropped PR #7"));
     expect(note?.body).toContain("still resolving its conflict");
     expect(note?.body).not.toContain("Needs you:");
+  });
+
+  it("GivenACallersEntryAndTheTaskStillRuns_WhenTheHoldCapDropsTheParkedPr_ThenItsTicketNeedsAndy", async () => {
+    // A merge_pr entry doesn't rejoin on its own: if the task then succeeds, only this flag
+    // tells Andy to merge the resolved head again.
+    const t = await setup(true, true);
+    await t.merge();
+    t.later(61);
+    const outcomes = await t.queue.advance(REPO, [7]);
+    expect(outcomes).toContainEqual(expect.objectContaining({ number: 7, outcome: "dropped" }));
+    const ticket = await t.flagged();
+    expect(ticket.needsAttention).toBe(true);
+    expect(ticket.needsYouReason).toMatchObject({ kind: "system", cause: "merge_failed" });
   });
 
   it("GivenTheTaskEnded_WhenTheHoldCapDropsTheParkedPr_ThenItsTicketNeedsAndy", async () => {
