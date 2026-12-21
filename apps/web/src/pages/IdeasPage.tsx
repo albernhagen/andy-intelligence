@@ -19,13 +19,15 @@ import {
   IDEA_SORTS,
   IDEA_SORT_LABELS,
   ageText,
+  ideaGroups,
   ideaRows,
   parseIdeaSort,
+  type IdeaGroup,
   type IdeaRow,
   type IdeaSort,
 } from "@/lib/ideas-review";
 import { showsError } from "@/lib/live";
-import { IDEA_BATCH_MAX, useBoard } from "@/lib/queries";
+import { useBoard, useMilestones } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /**
@@ -43,12 +45,14 @@ export function IdeasPage() {
   const [showKept, setShowKept] = useState(false);
   const board = useBoard(projectId);
   const tickets = useMemo(() => board.data ?? [], [board.data]);
+  const milestones = useMilestones(projectId).data;
   const d = useIdeaDecisions(projectId, tickets);
   const rows = useMemo(
-    () => ideaRows(tickets, { kept: d.kept, hidden: d.hidden, sort, q }),
-    [tickets, d.kept, d.hidden, sort, q],
+    () => ideaRows(tickets, { kept: d.kept, hidden: d.hidden, sort, q, milestones }),
+    [tickets, d.kept, d.hidden, sort, q, milestones],
   );
   const shown = showKept ? [...rows.toReview, ...rows.kept] : rows.toReview;
+  const headers = sort === "epic" ? ideaGroups(shown) : new Map<string, IdeaGroup[]>();
   const order = shown.map((r) => r.ticket.id);
   d.setOrder(order);
   const selected = d.picked.filter((id) => order.includes(id));
@@ -72,19 +76,10 @@ export function IdeasPage() {
           />
         }
         actions={
-          board.data && (
-            <span className="text-sm text-muted-foreground" aria-live="polite">
-              <span className="tabular-nums text-foreground">{rows.toReview.length}</span> to review
-              · <span className="tabular-nums">{rows.kept.length}</span> kept
-            </span>
-          )
+          board.data && <ReviewCount toReview={rows.toReview.length} kept={rows.kept.length} />
         }
       />
-      <p className="mb-3 text-sm text-muted-foreground max-sm:hidden">
-        <Kbd>j</Kbd>/<Kbd>k</Kbd> move · <Kbd>u</Kbd> Up next (refine starts) · <Kbd>s</Kbd> keep in
-        Ideas · <Kbd>d</Kbd> drop (cancels) · <Kbd>x</Kbd> select · <Kbd>Enter</Kbd> open. Each
-        offers Undo.
-      </p>
+      <KeyHint />
       {board.isPending && <ListSkeleton />}
       {showsError(board) && (
         <QueryError error={board.error} what="the ideas" onRetry={() => void board.refetch()} />
@@ -102,7 +97,15 @@ export function IdeasPage() {
           aria-label="Ideas"
           className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-raised"
         >
-          {shown.map((row) => (
+          {shown.map((row) => [
+            ...(headers.get(row.ticket.id) ?? []).map((g) => (
+              <GroupHeader
+                key={g.key}
+                group={g}
+                selected={selected}
+                onPick={(on) => d.pickMany(g.ids, on)}
+              />
+            )),
             <IdeaItem
               key={row.ticket.id}
               row={row}
@@ -114,8 +117,8 @@ export function IdeasPage() {
               onUpNext={() => void d.toUpNext([row.ticket.id])}
               onKeep={() => keep([row.ticket.id], !d.kept.has(row.ticket.id))}
               onDrop={() => void d.drop([row.ticket.id])}
-            />
-          ))}
+            />,
+          ])}
         </ul>
       )}
       {selected.length > 0 && (
@@ -129,6 +132,25 @@ export function IdeasPage() {
         />
       )}
     </section>
+  );
+}
+
+function ReviewCount({ toReview, kept }: { toReview: number; kept: number }) {
+  return (
+    <span className="text-sm text-muted-foreground" aria-live="polite">
+      <span className="tabular-nums text-foreground">{toReview}</span> to review ·{" "}
+      <span className="tabular-nums">{kept}</span> kept
+    </span>
+  );
+}
+
+function KeyHint() {
+  return (
+    <p className="mb-3 text-sm text-muted-foreground max-sm:hidden">
+      <Kbd>j</Kbd>/<Kbd>k</Kbd> move · <Kbd>u</Kbd> Up next (refine starts) · <Kbd>s</Kbd> keep in
+      Ideas · <Kbd>d</Kbd> drop (cancels) · <Kbd>x</Kbd> select · <Kbd>Enter</Kbd> open. Each offers
+      Undo.
+    </p>
   );
 }
 
@@ -249,11 +271,47 @@ function IdeasBar({
       <Button size="sm" variant="outline" disabled={busy} onClick={onDrop}>
         Drop
       </Button>
-      <Button size="sm" disabled={busy || count > IDEA_BATCH_MAX} onClick={onUpNext}>
+      <Button size="sm" disabled={busy} onClick={onUpNext}>
         <ArrowUpToLine className="size-4" aria-hidden />
         Move to Up next
       </Button>
     </div>
+  );
+}
+
+const NO_GROUP = { milestone: "No milestone", epic: "No epic" } as const;
+
+/** A milestone's or epic's header (AI-1081): its tick picks or drops every idea under it. */
+function GroupHeader({
+  group,
+  selected,
+  onPick,
+}: {
+  group: IdeaGroup;
+  selected: readonly string[];
+  onPick: (on: boolean) => void;
+}) {
+  const label = group.label ?? NO_GROUP[group.level];
+  const picked = group.ids.filter((id) => selected.includes(id)).length;
+  const state = picked === 0 ? false : picked === group.ids.length ? true : "indeterminate";
+  return (
+    <li
+      data-idea-group={group.level}
+      className={cn(
+        "flex items-center gap-3 bg-muted/60 px-3 py-1.5",
+        group.level === "milestone" ? "font-semibold" : "pl-6 text-sm font-medium",
+      )}
+    >
+      <Checkbox
+        checked={state}
+        onCheckedChange={() => onPick(state !== true)}
+        aria-label={`Select all ${group.ids.length} in ${label}`}
+      />
+      <span className="min-w-0 truncate">{label}</span>
+      <span className="text-xs tabular-nums text-muted-foreground">
+        {group.ids.length} {group.ids.length === 1 ? "idea" : "ideas"}
+      </span>
+    </li>
   );
 }
 

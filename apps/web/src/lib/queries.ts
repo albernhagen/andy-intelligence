@@ -1522,7 +1522,7 @@ export function useSetCatchUpSkip(projectId: string) {
   );
 }
 
-/** Most ideas one Ideas-view batch writes (AI-1081), as `POST …/up-next` takes. */
+/** Most ideas one `POST …/up-next` call takes; Board → Ideas sends bigger picks in parts. */
 export const IDEA_BATCH_MAX = 50;
 
 /**
@@ -1535,7 +1535,7 @@ export function useIdeaStageWrites(projectId: string) {
   const queryClient = useQueryClient();
   const each = async (ids: readonly string[], write: (ticketId: string) => Promise<unknown>) => {
     const failed: string[] = [];
-    for (const ticketId of ids.slice(0, IDEA_BATCH_MAX)) {
+    for (const ticketId of ids) {
       try {
         await write(ticketId);
       } catch {

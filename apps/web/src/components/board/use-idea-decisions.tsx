@@ -3,8 +3,10 @@ import type { BoardTicket } from "@andy/contracts";
 import { toast } from "@/components/ui/toast";
 import { batchResultText } from "@/lib/idea-selection";
 import { isIdea, loadKept, nextAfter, saveKept } from "@/lib/ideas-review";
-import { useIdeaStageWrites, useSetUpNextMany } from "@/lib/queries";
+import { IDEA_BATCH_MAX, useIdeaStageWrites, useSetUpNextMany } from "@/lib/queries";
 import { isTyping } from "@/lib/shortcuts";
+
+type UpNextSkip = { ticketId: string; key: string | null; reason: string };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -32,6 +34,32 @@ function useFocusAfterRender() {
   return next;
 }
 
+/** A whole milestone can hold more than one up-next call takes: send it in parts, in order. */
+async function inParts(
+  ids: readonly string[],
+  send: (part: string[]) => Promise<{ moved: { id: string }[]; skipped: UpNextSkip[] }>,
+) {
+  const result = { moved: [] as { id: string }[], skipped: [] as UpNextSkip[] };
+  for (let i = 0; i < ids.length; i += IDEA_BATCH_MAX) {
+    const part = await send(ids.slice(i, i + IDEA_BATCH_MAX));
+    result.moved.push(...part.moved);
+    result.skipped.push(...part.skipped);
+  }
+  return result;
+}
+
+/** Picking rows: one, a milestone's or epic's ideas at once (its tick), or dropping some. */
+function pickOps(setPicked: (update: (p: string[]) => string[]) => void) {
+  const unpick = (ids: readonly string[]) => setPicked((p) => p.filter((id) => !ids.includes(id)));
+  return {
+    unpick,
+    toggle: (id: string) =>
+      setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])),
+    pickMany: (ids: readonly string[], on: boolean) =>
+      on ? setPicked((p) => [...p, ...ids.filter((id) => !p.includes(id))]) : unpick(ids),
+  };
+}
+
 /** "AI-3" for one idea, "4 ideas" for several, in a message. */
 function namedIdeas(tickets: readonly BoardTicket[], ids: readonly string[]): string {
   if (ids.length !== 1) return plural(ids.length, "idea");
@@ -56,7 +84,7 @@ export function useIdeaDecisions(projectId: string, tickets: readonly BoardTicke
 
   const hide = (ids: readonly string[], on: boolean) => setHidden((h) => withIds(h, ids, on));
   const named = (ids: readonly string[]) => namedIdeas(tickets, ids);
-  const unpick = (ids: readonly string[]) => setPicked((p) => p.filter((id) => !ids.includes(id)));
+  const { unpick } = pickOps(setPicked);
   const saveKeptIds = (next: Set<string>) => {
     setKept(next);
     saveKept(projectId, next, new Set(tickets.filter(isIdea).map((t) => t.id)));
@@ -75,7 +103,7 @@ export function useIdeaDecisions(projectId: string, tickets: readonly BoardTicke
     setBusy(true);
     leave(ids);
     try {
-      const result = await upNext.mutateAsync([...ids]);
+      const result = await inParts(ids, (part) => upNext.mutateAsync(part));
       hide(
         result.skipped.map((s) => s.ticketId),
         false,
@@ -140,8 +168,7 @@ export function useIdeaDecisions(projectId: string, tickets: readonly BoardTicke
     toUpNext,
     drop,
     keep,
-    toggle: (id: string) =>
-      setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])),
+    ...pickOps(setPicked),
     clearPicks: () => setPicked([]),
     reviewAgain: () => saveKeptIds(new Set()),
     setOrder: (ids: string[]) => {

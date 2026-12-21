@@ -1,4 +1,4 @@
-import type { BoardTicket } from "@andy/contracts";
+import type { BoardTicket, Milestone } from "@andy/contracts";
 
 /**
  * Board → Ideas (AI-1081): every idea in one dense list, to work through and choose what goes
@@ -11,7 +11,7 @@ export type IdeaSort = (typeof IDEA_SORTS)[number];
 export const IDEA_SORT_LABELS: Record<IdeaSort, string> = {
   newest: "Newest",
   oldest: "Oldest",
-  epic: "By epic",
+  epic: "By milestone and epic",
 };
 
 export function parseIdeaSort(value: unknown): IdeaSort {
@@ -26,7 +26,11 @@ export type IdeaRow = {
   gist: string;
   /** The parent epic's key and title, when the idea sits under an epic. */
   epic: { key: string; title: string } | null;
+  /** The epic's milestone (a child epic's: its parent epic's), with its roadmap order. */
+  milestone: { id: string; name: string; order: number } | null;
 };
+
+type MilestoneRef = Pick<Milestone, "id" | "name" | "order">;
 
 /** An idea: Backlog, not in Up next, not archived, not an epic (epics get no card, AI-403). */
 export const isIdea = (t: BoardTicket) =>
@@ -55,9 +59,22 @@ export function ideaRows(
     hidden,
     sort,
     q,
-  }: { kept: ReadonlySet<string>; hidden: ReadonlySet<string>; sort: IdeaSort; q: string },
+    milestones = [],
+  }: {
+    kept: ReadonlySet<string>;
+    hidden: ReadonlySet<string>;
+    sort: IdeaSort;
+    q: string;
+    milestones?: readonly MilestoneRef[];
+  },
 ): { toReview: IdeaRow[]; kept: IdeaRow[]; total: number } {
   const byId = new Map(tickets.map((t) => [t.id, t]));
+  const milestoneById = new Map(milestones.map((m) => [m.id, m]));
+  const milestoneOf = (epic: BoardTicket | undefined): IdeaRow["milestone"] => {
+    const id = epic?.milestoneId ?? (epic?.parentId ? byId.get(epic.parentId)?.milestoneId : null);
+    const m = id ? milestoneById.get(id) : undefined;
+    return m ? { id: m.id, name: m.name, order: m.order } : null;
+  };
   const needle = q.trim().toLowerCase();
   const all = tickets.filter((t) => isIdea(t) && !hidden.has(t.id));
   const rows = all
@@ -67,6 +84,7 @@ export function ideaRows(
         ticket,
         gist: gistOf(ticket.body),
         epic: parent ? { key: parent.key, title: parent.title } : null,
+        milestone: milestoneOf(parent),
       };
     })
     .filter(
@@ -86,7 +104,10 @@ export function ideaRows(
 
 function compare(a: IdeaRow, b: IdeaRow, sort: IdeaSort): number {
   if (sort === "epic") {
-    // Ideas under an epic first, grouped by epic title; then the ones with none; newest first.
+    // By milestone in roadmap order (none last), then epic title (none last); newest first.
+    const ma = a.milestone?.order ?? Number.MAX_SAFE_INTEGER;
+    const mb = b.milestone?.order ?? Number.MAX_SAFE_INTEGER;
+    if (ma !== mb) return ma - mb;
     const ea = a.epic?.title ?? "\uffff";
     const eb = b.epic?.title ?? "\uffff";
     if (ea !== eb) return ea.localeCompare(eb);
@@ -143,4 +164,49 @@ export function saveKept(
   } catch {
     // Kept for this visit only.
   }
+}
+
+export type IdeaGroup = {
+  /** Stable key for the header: `m:<id>`, `e:<key>`, or `none`. */
+  key: string;
+  /** "M2: Backups" or "AI-9: Speed"; null for ideas with no milestone or no epic. */
+  label: string | null;
+  level: "milestone" | "epic";
+  ids: string[];
+};
+
+/**
+ * Headers for the By milestone and epic sort (AI-1081): each milestone, then each epic under it,
+ * with every idea id it holds, so one tick picks all of them. `rows` must be in that sort's order.
+ */
+export function ideaGroups(rows: readonly IdeaRow[]): Map<string, IdeaGroup[]> {
+  const groups: IdeaGroup[] = [];
+  const before = new Map<string, IdeaGroup[]>();
+  let milestone = null as IdeaGroup | null;
+  let epic = null as IdeaGroup | null;
+  for (const r of rows) {
+    const mKey = r.milestone ? `m:${r.milestone.id}` : "m:none";
+    const eKey = `${mKey}/${r.epic ? `e:${r.epic.key}` : "e:none"}`;
+    const starts: IdeaGroup[] = [];
+    if (milestone?.key !== mKey) {
+      milestone = { key: mKey, label: r.milestone?.name ?? null, level: "milestone", ids: [] };
+      groups.push(milestone);
+      starts.push(milestone);
+      epic = null;
+    }
+    if (epic?.key !== eKey) {
+      epic = {
+        key: eKey,
+        label: r.epic ? `${r.epic.key}: ${r.epic.title}` : null,
+        level: "epic",
+        ids: [],
+      };
+      groups.push(epic);
+      starts.push(epic);
+    }
+    milestone.ids.push(r.ticket.id);
+    epic.ids.push(r.ticket.id);
+    if (starts.length > 0) before.set(r.ticket.id, starts);
+  }
+  return before;
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BoardTicket } from "@andy/contracts";
 import {
   ageText,
+  ideaGroups,
   gistOf,
   ideaRows,
   loadKept,
@@ -121,5 +122,30 @@ describe("ideas review (AI-1081)", () => {
         throw new Error("full");
       },
     });
+  });
+
+  it("GivenMilestonesAndEpics_WhenGrouped_ThenMilestoneOrderAndEachHeaderHoldsItsIdeas", () => {
+    const tickets = [
+      t({ id: "e1", key: "AI-8", type: "epic", title: "Zed", milestoneId: "m1" }),
+      t({ id: "e2", key: "AI-9", type: "epic", title: "Abe", milestoneId: "m2" }),
+      t({ id: "a", key: "AI-1", parentId: "e2" }),
+      t({ id: "b", key: "AI-2", parentId: "e1" }),
+      t({ id: "c", key: "AI-3", parentId: "e1" }),
+      t({ id: "n", key: "AI-4" }),
+    ];
+    const milestones = [
+      { id: "m2", name: "M2", order: 2 },
+      { id: "m1", name: "M1", order: 1 },
+    ];
+    const rows = ideaRows(tickets, { kept: none, hidden: none, sort: "epic", q: "", milestones });
+    expect(rows.toReview.map((r) => r.ticket.key)).toEqual(["AI-2", "AI-3", "AI-1", "AI-4"]);
+    const headers = ideaGroups(rows.toReview);
+    const first = headers.get("b")!;
+    expect(first.map((g) => [g.label, g.ids])).toEqual([
+      ["M1", ["b", "c"]],
+      ["AI-8: Zed", ["b", "c"]],
+    ]);
+    expect(headers.has("c")).toBe(false);
+    expect(headers.get("n")!.map((g) => g.label)).toEqual([null, null]);
   });
 });

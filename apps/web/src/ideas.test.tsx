@@ -92,4 +92,42 @@ describe("Board → Ideas (AI-1081)", () => {
     await waitFor(() => expect(screen.queryByText("Why Alpha thing")).toBeNull());
     expect(row(ideas[1]!.key)).toBeTruthy();
   });
+
+  it("GivenIdeasUnderAMilestoneAndEpic_WhenTheMilestoneIsTicked_ThenAllItsIdeasMoveTogether", async () => {
+    const harness = renderApp();
+    const { tracker, milestones, service } = harness;
+    await tracker.createProject({ name: "AI", key: "AI" });
+    const at = "2026-12-01T00:00:00.000Z";
+    await milestones.create({
+      id: "m4",
+      projectId: "ai",
+      name: "M4: Epics",
+      outcome: "M4 works",
+      order: 4,
+      status: "approved",
+      createdAt: at,
+      updatedAt: at,
+    });
+    const polish = await service.create("ai", { type: "epic", title: "Board polish" }, "andy");
+    await tracker.updateTicket("ai", polish.id, { fields: { milestoneId: "m4" } }, "andy");
+    const a = await service.create("ai", { title: "Group ideas", parentId: polish.id }, "andy");
+    const b = await service.create("ai", { title: "Tidy cards", parentId: polish.id }, "andy");
+    const loose = await service.create("ai", { title: "Loose idea" }, "andy");
+    render(<Toaster />);
+    await harness.router.navigate({ to: "/p/ai/board/ideas", search: { sort: "epic" } });
+    await screen.findByRole("list", { name: "Ideas" }, PAGE_LOAD);
+
+    const epicTick = await screen.findByRole("checkbox", {
+      name: `Select all 2 in ${polish.key}: Board polish`,
+    });
+    expect(epicTick).toBeTruthy();
+    await harness.user.click(screen.getByRole("checkbox", { name: "Select all 2 in M4: Epics" }));
+    const bar = screen.getByRole("toolbar", { name: "Selected ideas" });
+    expect(within(bar).getByText("2 selected")).toBeTruthy();
+    await harness.user.click(within(bar).getByRole("button", { name: /Move to Up next/ }));
+    await screen.findByText("Moved 2 ideas to Up next");
+    expect((await ticketIn(harness, a.key)).upNextRank).not.toBeNull();
+    expect((await ticketIn(harness, b.key)).upNextRank).not.toBeNull();
+    expect((await ticketIn(harness, loose.key)).upNextRank).toBeNull();
+  });
 });
