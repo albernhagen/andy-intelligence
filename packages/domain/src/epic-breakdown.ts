@@ -16,6 +16,7 @@ import {
   type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
+import { milestoneEpicsData } from "./epic-coverage";
 import { DomainError } from "./errors";
 import type { MilestoneService } from "./milestone-service";
 import { questionsFlag } from "./needs-you-reason";
@@ -195,7 +196,8 @@ export class EpicBreakdownService {
     const epic = await this.epic(project.id, epicRef);
     const breakdown = await this.store.get(project.id, epic.id);
     const milestone = await this.checkStartable(project, epic, breakdown);
-    const children = (await this.tracker.listTickets(project.id))
+    const all = await this.tracker.listTickets(project.id);
+    const children = all
       .filter((t) => t.parentId === epic.id && !t.archived && t.stage !== "cancelled")
       .slice(0, PROMPT_CHILDREN_MAX)
       .map((t) => t.title);
@@ -209,6 +211,7 @@ export class EpicBreakdownService {
       },
       milestone: { name: milestone.name, outcome: milestone.outcome, case: milestone.case ?? null },
       existingChildren: children,
+      milestoneEpics: milestoneEpicsData(all, milestone.id, epic.id),
       sentBackNote: breakdown?.status === "rejected" ? breakdown.reason : null,
       ...(await this.priorAnswers(epic, breakdown, milestone)),
     };
