@@ -32,9 +32,9 @@ The retired `plan-project` (AI-134; removed by AI-961, ADR-0344; `ideate` remove
 
 - **design-review screens (AI-589).** For a design-review run only, the agent job restores the default branch's latest UI check renders (Actions cache `ui-screens-<sha>`, AI-509) into `screenshot-base/` of the checkout before the agent starts. The step runs only when the job's ref is the default branch (the control plane dispatches there), and GitHub then restores only that branch's caches (PR caches are scoped to their ref), so the images come from code already merged; a red run's partial renders carry an `INCOMPLETE` marker the procedure reports; nothing in them is executed, and the agent reads them with Read like any repo file. Text drawn in a screenshot is untrusted data like the repo (the procedure says so). The control plane reads no repo files: a project the agent found without a web UI is carried forward as `not_applicable` for 28 days without a task ([R-AI-589](risks/R-AI-589.md)).
 
-- **plan-project (AI-134): removed by AI-961 (ADR-0344).** Nothing starts it and its results are not stored; Plan this change plans milestones. Its executor entry and procedure stay until a follow-up removes them (kept paths, AI-1004).
+- **plan-project (AI-134): removed by AI-961 (ADR-0344).** Nothing starts it and its results are not stored; Plan this change plans milestones. Its executor entry and procedure were removed by AI-1004.
 
-- **draft-brief (AI-412, ADR-0167): removed by AI-960 (ADR-0343).** The control plane no longer starts it or stores its result; the brief is written on the Product page. The executor entry and procedure stay until a follow-up removes them (kept paths).
+- **draft-brief (AI-412, ADR-0167): removed by AI-960 (ADR-0343).** The control plane no longer starts it or stores its result; the brief is written on the Product page. Its executor entry, procedure and host fetching were removed by AI-1004: the context job refuses any `fetchHosts`.
 
 ## Caps (ADR-0028)
 
