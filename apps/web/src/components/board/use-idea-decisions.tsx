@@ -60,6 +60,24 @@ function pickOps(setPicked: (update: (p: string[]) => string[]) => void) {
   };
 }
 
+/**
+ * Ideas just decided, hidden before the board's refetch. An id stays hidden until the board shows
+ * it left Ideas, then drops out, so a ticket that comes back later (another tab, MCP, the ticket
+ * panel) shows again. `hide(ids, false)` shows them again (Undo, a failed write).
+ */
+function useHiddenIdeas(tickets: readonly BoardTicket[]) {
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const ideas = new Set(tickets.filter(isIdea).map((t) => t.id));
+    setHidden((h) => {
+      const still = [...h].filter((id) => ideas.has(id));
+      return still.length === h.size ? h : new Set(still);
+    });
+  }, [tickets]);
+  const hide = (ids: readonly string[], on: boolean) => setHidden((h) => withIds(h, ids, on));
+  return [hidden, hide] as const;
+}
+
 /** "AI-3" for one idea, "4 ideas" for several, in a message. */
 function namedIdeas(tickets: readonly BoardTicket[], ids: readonly string[]): string {
   if (ids.length !== 1) return plural(ids.length, "idea");
@@ -76,13 +94,12 @@ export function useIdeaDecisions(projectId: string, tickets: readonly BoardTicke
   const upNext = useSetUpNextMany(projectId);
   const writes = useIdeaStageWrites(projectId);
   const [kept, setKept] = useState(() => loadKept(projectId));
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [hidden, hide] = useHiddenIdeas(tickets);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const order = useRef<string[]>([]);
   const focusNext = useFocusAfterRender();
 
-  const hide = (ids: readonly string[], on: boolean) => setHidden((h) => withIds(h, ids, on));
   const named = (ids: readonly string[]) => namedIdeas(tickets, ids);
   const { unpick } = pickOps(setPicked);
   const saveKeptIds = (next: Set<string>) => {
@@ -194,12 +211,19 @@ const KEY_ACTIONS: Record<string, (a: IdeaKeyActions, targets: string[], row?: s
   x: (a, _targets, row) => row && a.toggle(row),
 };
 
-function focusedRow(): string | undefined {
+/** Where focus is: on a row (its id), elsewhere in the list or selection bar, or outside both. */
+function focusAt(): { row?: string; inIdeas: boolean } {
   const el = document.activeElement as HTMLElement | null;
-  return el?.closest<HTMLElement>("[data-idea-row]")?.dataset.ideaRow;
+  return {
+    row: el?.closest<HTMLElement>("[data-idea-row]")?.dataset.ideaRow,
+    inIdeas: Boolean(el?.closest("[data-ideas-list], [data-ideas-bar]")),
+  };
 }
 
-/** The Ideas view's keys (AI-1081); never while typing or with a dialog or the ticket panel open. */
+/**
+ * The Ideas view's keys (AI-1081): only with focus in the list or the selection bar, never while
+ * typing or with a dialog or the ticket panel open.
+ */
 export function useIdeaKeys(actions: IdeaKeyActions) {
   const latest = useRef(actions);
   latest.current = actions;
@@ -215,7 +239,9 @@ export function useIdeaKeys(actions: IdeaKeyActions) {
       }
       const act = KEY_ACTIONS[e.key.toLowerCase()];
       if (!act) return;
-      const row = focusedRow();
+      // A stray key with focus outside the list and bar (a link, the page) writes nothing.
+      const { row, inIdeas } = focusAt();
+      if (!inIdeas) return;
       const targets = a.selected.length > 0 ? [...a.selected] : row ? [row] : [];
       e.preventDefault();
       act(a, targets, row);

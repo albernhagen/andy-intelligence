@@ -130,4 +130,25 @@ describe("Board → Ideas (AI-1081)", () => {
     expect((await ticketIn(harness, b.key)).upNextRank).not.toBeNull();
     expect((await ticketIn(harness, loose.key)).upNextRank).toBeNull();
   });
+
+  it("GivenAStrayKeyOutsideTheList_WhenDIsPressed_ThenNothingIsDropped", async () => {
+    const { harness, ideas } = await ideasView(["One"]);
+    screen.getByRole("link", { name: "Ideas" }).focus();
+    await harness.user.keyboard("d");
+    expect((await ticketIn(harness, ideas[0]!.key)).stage).toBe("backlog");
+    expect(row(ideas[0]!.key)).toBeTruthy();
+  });
+
+  it("GivenMoreThanOneBatch_WhenAllAreMovedToUpNext_ThenEveryOneMovesInParts", async () => {
+    const { harness } = await ideasView(Array.from({ length: 51 }, (_, i) => `Idea ${i}`));
+    await harness.router.navigate({ to: "/p/ai/board/ideas", search: { sort: "epic" } });
+    await harness.user.click(
+      await screen.findByRole("checkbox", { name: "Select all 51 in No milestone" }),
+    );
+    const bar = screen.getByRole("toolbar", { name: "Selected ideas" });
+    await harness.user.click(within(bar).getByRole("button", { name: /Move to Up next/ }));
+    await screen.findByText("Moved 51 ideas to Up next", undefined, PAGE_LOAD);
+    const backlog = await harness.tracker.listTickets("ai", { stage: "backlog" });
+    expect(backlog.filter((t) => t.upNextRank === null)).toHaveLength(0);
+  });
 });

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { ArrowUpToLine, Check, Trash2, X } from "lucide-react";
+import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
+import { ArrowUpToLine, Check, Minus, Trash2, X } from "lucide-react";
 import type { BoardTicket } from "@andy/contracts";
 import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
@@ -95,6 +96,7 @@ export function IdeasPage() {
       {shown.length > 0 && (
         <ul
           aria-label="Ideas"
+          data-ideas-list
           className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-raised"
         >
           {shown.map((row) => [
@@ -256,6 +258,7 @@ function IdeasBar({
     <div
       role="toolbar"
       aria-label="Selected ideas"
+      data-ideas-bar
       className="fixed inset-x-3 z-20 mx-auto flex max-w-lg flex-wrap items-center gap-2 rounded-xl border border-border bg-raised p-2 shadow-lg max-sm:bottom-[calc(env(safe-area-inset-bottom)+4rem)] sm:bottom-6"
     >
       <span className="pl-2 text-sm font-medium tabular-nums" aria-live="polite">
@@ -276,6 +279,42 @@ function IdeasBar({
         Move to Up next
       </Button>
     </div>
+  );
+}
+
+/**
+ * A row's or group's tick: a 44 px target on a phone (design.md "Phone"), 28 px elsewhere, with
+ * the small box drawn inside it, like the board cards' select box (AI-999).
+ */
+function RowTick({
+  checked,
+  onChange,
+  label,
+  tabIndex,
+}: {
+  checked: boolean | "indeterminate";
+  onChange: () => void;
+  label: string;
+  tabIndex?: number;
+}) {
+  return (
+    <CheckboxPrimitive.Root
+      aria-label={label}
+      checked={checked}
+      onCheckedChange={onChange}
+      tabIndex={tabIndex}
+      className="group/box -my-2 -ml-2 flex size-11 shrink-0 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-ring sm:-my-1 sm:-ml-1.5 sm:size-7"
+    >
+      <span className="flex size-5 items-center justify-center rounded-sm border border-border bg-raised text-primary-foreground group-data-[state=checked]/box:border-primary group-data-[state=checked]/box:bg-primary group-data-[state=indeterminate]/box:border-primary group-data-[state=indeterminate]/box:bg-primary sm:size-4">
+        <CheckboxPrimitive.Indicator>
+          {checked === "indeterminate" ? (
+            <Minus className="size-3" aria-hidden />
+          ) : (
+            <Check className="size-3" aria-hidden />
+          )}
+        </CheckboxPrimitive.Indicator>
+      </span>
+    </CheckboxPrimitive.Root>
   );
 }
 
@@ -302,10 +341,10 @@ function GroupHeader({
         group.level === "milestone" ? "font-semibold" : "pl-6 text-sm font-medium",
       )}
     >
-      <Checkbox
+      <RowTick
         checked={state}
-        onCheckedChange={() => onPick(state !== true)}
-        aria-label={`Select all ${group.ids.length} in ${label}`}
+        onChange={() => onPick(state !== true)}
+        label={`Select all ${group.ids.length} in ${label}`}
       />
       <span className="min-w-0 truncate">{label}</span>
       <span className="text-xs tabular-nums text-muted-foreground">
@@ -349,13 +388,7 @@ function IdeaItem({
         kept && "opacity-70",
       )}
     >
-      <Checkbox
-        className="mt-1"
-        checked={selected}
-        onCheckedChange={onToggle}
-        aria-label={`Select ${t.key}`}
-        tabIndex={-1}
-      />
+      <RowTick checked={selected} onChange={onToggle} label={`Select ${t.key}`} tabIndex={-1} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <TicketKey
