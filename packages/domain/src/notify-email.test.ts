@@ -431,7 +431,8 @@ describe("EmailNotifications", () => {
       },
       "system",
     );
-    expect(sent).toHaveLength(1);
+    // AI-1083: the overdue send doesn't hold up the write; with the queue down, a timer sends it.
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.title).toBe("andy-intelligence: 2 items need you");
     spy.mockRestore();
   });

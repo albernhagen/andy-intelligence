@@ -251,7 +251,9 @@ export class EmailNotifications {
       const outcome = await this.deps.ledger.update((s) => addPending(s, item, now));
       log("INFO", "needs-you item queued for email", { key: ticket.key, outcome: outcome.kind });
       if (outcome.kind === "opened") await this.scheduleFlushOrTimer(outcome.flushAt);
-      if (outcome.kind === "overdue") await this.flush();
+      // AI-1083: the send must not hold up the ticket write that called this (often a user's
+      // move), as for epics below: an overdue batch goes to the flush queue to send now.
+      if (outcome.kind === "overdue") await this.scheduleFlushOrTimer(now.toISOString());
     } catch (err) {
       log("ERROR", "email notification failed", { key: ticket.key, error: String(err) });
     }
