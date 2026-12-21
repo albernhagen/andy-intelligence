@@ -29,7 +29,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { ticketKeyFor } from "./pull-requests";
-import { parseReleaseNote } from "./release-note";
+import { parseReleaseNote, withoutOtherFields } from "./release-note";
 import { ProjectTickets } from "./ticket-snapshots";
 import { SECTIONS, sectionsOf } from "./sections";
 
@@ -305,7 +305,7 @@ function entryOf(
     page,
     sectionId: sectionForLink(first.kind, first.path),
     text: note.whatChanged ?? note.prTitle,
-    detail: note.howItWorks,
+    detail: note.howItWorks === null ? null : withoutOtherFields(note.howItWorks),
     paths: links.map((l) => l.path),
     prNumber: note.prNumber,
     prUrl: note.prUrl,

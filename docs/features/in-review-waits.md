@@ -7,4 +7,6 @@ Each Ready-for-review card's PR marker says what its open PR waits on, most urge
 - Waiting for Andy's merge: the card shows **Needs you** and a **Merge PR #N in the inbox** button that opens its merge card (`/p/<project>/inbox?item=<PR URL>`); a session PR he must merge (a kept path) links the PR on GitHub.
 - The ticket panel's status line ("Ready for review · PR #12 · checks running") and MCP `status` (`prWait`) use the same words. Read: `GET /api/projects/<project>/pr-waits`.
 
+**How it works:** the API reads each open PR's wait from what the merge gate recorded on its agent task. A session's PR is judged on read with `merge_pr`'s verdict and cached for 2 minutes.
+
 **How to use:** Board → Ready for review; or MCP `status` with a ticket key

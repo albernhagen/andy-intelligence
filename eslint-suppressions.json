@@ -1639,15 +1639,7 @@
       "count": 1
     }
   },
-  "packages/domain/src/refine-dispatch.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
   "packages/domain/src/refine-gate.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
     "complexity": {
       "count": 3
     }

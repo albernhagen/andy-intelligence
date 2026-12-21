@@ -12,4 +12,6 @@ A stage between Ready for review and Done for every project whose deploy kind is
 - **2 hours:** a ticket still in Verifying 2 hours after it entered is flagged Needs-you, with a comment. One check per entry, on the run watchdog's Cloud Tasks queue.
 - **Board:** a Verifying lane before Done, only for projects that deploy (or while a ticket is in it). Dashboards, roadmap and What's new count Verifying as "in review".
 
+**How it works:** the API moves a merged ticket to Verifying, sends one health check after the first-environment deploy, then starts the post-deploy check for tickets with a ticked criterion. A watchdog task flags tickets still there after 2 hours.
+
 **How to use:** nothing to set. Andy can drag a ticket into or out of Verifying; MCP `move_ticket` steps Ready for review → Verifying → Done.

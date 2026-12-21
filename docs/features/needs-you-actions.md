@@ -10,4 +10,6 @@ Every Needs-you box leads with one action that can settle what flagged the ticke
 
 Audit of every cause and the follow-ups: [2026-12-08 audit](../build-log/2026-12-08-needs-you-actions-audit.md).
 
+**How it works:** the domain rule `CAUSE_RULES` maps each Needs-you cause to the action that settles it. The web app and MCP `status` read that action from the API, so both offer the same button or call.
+
 **How to use:** the Needs-you box on a ticket or in the inbox; MCP `status` / `list_needs_me` return the same `needsYou.action` (`refine_chat` → MCP `refine_chat`). Adding a cause: give it a `CAUSE_RULES` entry.

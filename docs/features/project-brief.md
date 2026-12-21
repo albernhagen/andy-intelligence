@@ -8,4 +8,6 @@ Each project's product context in `docs/product/brief.md` (ADR-0053): written on
 
 **Future ideas (AI-937):** things Andy wants after version one, written down but not planned. On the Product page, the **Future ideas** section (`docs/product/future-ideas.md`) holds the full list; the brief keeps its first 60 words as its last section, under the fixed note "Not in scope until moved into Goals or a ticket.", so refine reads them as later, never as scope. The section appears in the brief only when it has items, so older briefs are unchanged. MCP: `futureIdeas` on `read_brief`; `edit_section` with `product.future`.
 
+**How it works:** the brief is a file in the project's repo, written by a PR from the Product page's sections. At dispatch the control plane puts it in the task's prompt as untrusted, escaped, capped data.
+
 **How to use:** write the sections on the Product page and send the changes, then merge the PR. MCP `brief_status` says whether the brief is on the default branch yet, as the setup path (AI-373) shows it; `read_brief` reads it.

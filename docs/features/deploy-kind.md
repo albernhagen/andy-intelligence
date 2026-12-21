@@ -4,4 +4,6 @@ Each project says how it ships (ADR-0114): `none` (default; the project does not
 
 `cloud-run` turns on: the [Verifying stage](verifying-stage.md) with a verify run after each deploy to the first environment, promote and rollback from the UI and MCP, and the setup checklist's Deploy proven. Project AI is `cloud-run`, prod-only since 2026-12-01 (Andy; AI-427): its own `deploy.yml` and `release.yml` meet the same release contract, so it ships like a managed project. The baseline never rewrites them (it skips its own source repo).
 
+**How it works:** the API stores `deployKind` in the project's settings and logs each change in the config change log. The baseline PR, the Verifying stage, promote and rollback, and the setup checklist read it.
+
 **How to use:** Project settings → Defaults → Deploy kind; MCP `set_setting` `deployKind`, read by `get_project_settings`

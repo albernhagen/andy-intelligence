@@ -16,7 +16,9 @@ import {
   DeployFixes,
   UnownedPullRequests,
   PlatformFixes,
-  MergeQueue,
+  type MergeQueue,
+  MergeQueueWithUpdateFixes,
+  QueueUpdateFixes,
   ProjectService,
   RefineDispatcher,
   RunService,
@@ -135,6 +137,7 @@ import {
   ROLLOUT_DEADLINE_MS,
   SettingsRollout,
 } from "./github/settings-rollout";
+import type { SettingsRetry } from "./github/settings-retry";
 import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/registration";
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
@@ -185,6 +188,8 @@ export interface Services extends Required<ToolServices> {
   fileLeases: FileLeases;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
   baselineConfigs: BaselineConfigStore;
+  /** AI-966: where a settings apply GitHub's API limit stopped queues its retry. */
+  settingsRetry: SettingsRetry;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
@@ -606,7 +611,9 @@ export function createServices(raw: AppDeps): Services {
   // AI-615: the ticket service is built below; the fixer reads it when a fix is due.
   let ticketService: TicketService | null = null;
   const mergeQueue = connection
-    ? new MergeQueue(
+    ? // AI-852: a PR whose checks fail after a queue update goes back to its agent (the fixer).
+      new MergeQueueWithUpdateFixes(
+        new QueueUpdateFixes(deps.tracker, deps.runs, new ConnectedCodeHost(connection), fixer),
         mergeQueues,
         new ConnectedCodeHost(connection),
         now,
@@ -652,7 +659,7 @@ export function createServices(raw: AppDeps): Services {
     deps.reviewFindings ?? null,
     now,
     mergeQueue,
-  );
+  ).resolveConflictsWith(syncer); // AI-853: a queued conflict goes to one agent task before Andy.
   // AI-382: repos held while their default branch is red, for the digest and MCP `status`.
   const mergeHolds = new MergeHoldReader(mergeQueues);
   const dispatchOnce = async (projectId: string, wakeWaiters: boolean) => {
@@ -1122,6 +1129,12 @@ export function createServices(raw: AppDeps): Services {
   // milestone change through the milestone service.
   // AI-586: the baseline settings screen and MCP; its changes revert from Settings changes.
   const baselineConfigs = deps.baselineConfigs ?? new InMemoryBaselineConfigStore();
+  // AI-966: a settings apply GitHub's API limit stopped is retried after the reset, not flagged.
+  const settingsRetry: SettingsRetry = {
+    queue: deps.watchdog?.queue ?? null,
+    limitedUntil: () => gitHubLimit.limitedUntil(),
+    now,
+  };
   const baselineConfig = new BaselineConfigService(
     deps.tracker,
     baselineConfigs,
@@ -1442,10 +1455,12 @@ export function createServices(raw: AppDeps): Services {
             deps.tracker,
             ROLLOUT_DEADLINE_MS,
             baselineConfigs,
+            settingsRetry,
           )
         : null,
     ),
     baselineConfigs,
+    settingsRetry,
     catchUps,
     baselineConfig,
     // AI-445: the What's next card and MCP `next_actions` share this reader.

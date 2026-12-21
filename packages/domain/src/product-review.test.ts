@@ -158,8 +158,34 @@ describe("prepareProductReview (AI-590)", () => {
     expect(out.data.stuckTotal).toBe(2);
   });
 
+  it("GivenAWeekWithDrift_WhenPrepared_ThenDriftListsEachNoteWithPrTicketAndMergeTime", () => {
+    const drifted = { ...note(9, "AI-10"), drift: true, mergedAt: daysAgo(1) };
+    // Flagged as drift but it also changed a Product section: the What changed page lists it as
+    // a product entry, so the review doesn't call it drift either.
+    const withSection: ReleaseNote = {
+      ...note(12, "AI-30"),
+      drift: true,
+      links: [
+        { kind: "product", path: "docs/product/brief.md", url: "https://github.com/o/r/blob/x" },
+      ],
+    };
+    const out = prepareProductReview(inputs({ notes: [drifted, withSection, note(7, "AI-10")] }));
+    if (!out.applicable) throw new Error("expected applicable");
+    expect(out.data.drift).toEqual([
+      { pr: 9, prTitle: "PR 9", ticketKey: "AI-10", mergedAt: daysAgo(1) },
+    ]);
+    expect(out.data.driftTotal).toBe(1);
+  });
+
+  it("GivenAWeekWithoutDrift_WhenPrepared_ThenDriftIsEmptyWithTotalZero", () => {
+    const out = prepareProductReview(inputs());
+    if (!out.applicable) throw new Error("expected applicable");
+    expect(out.data.drift).toEqual([]);
+    expect(out.data.driftTotal).toBe(0);
+  });
+
   it("GivenOversizedInputs_WhenPrepared_ThenListsAndTextAreCapped", () => {
-    const many = Array.from({ length: 100 }, (_, i) => note(100 + i, null));
+    const many = Array.from({ length: 100 }, (_, i) => ({ ...note(100 + i, null), drift: true }));
     // Stored milestones are schema-capped; a hand-written document isn't, so the prompt cuts again.
     const huge = "y".repeat(5_000);
     const out = prepareProductReview(
@@ -178,6 +204,8 @@ describe("prepareProductReview (AI-590)", () => {
     expect(out.data.brief).toHaveLength(PRODUCT_REVIEW_LIMITS.brief);
     expect(out.data.shipped).toHaveLength(PRODUCT_REVIEW_LIMITS.notes);
     expect(out.data.shippedTotal).toBe(100);
+    expect(out.data.drift).toHaveLength(PRODUCT_REVIEW_LIMITS.drift);
+    expect(out.data.driftTotal).toBe(100);
     const [m] = out.data.milestones;
     expect(m?.outcome).toHaveLength(PRODUCT_REVIEW_LIMITS.milestoneText);
     expect(Object.values(m?.case ?? {}).map((v) => v.length)).toEqual(

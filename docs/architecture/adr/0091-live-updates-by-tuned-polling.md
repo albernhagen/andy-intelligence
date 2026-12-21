@@ -1,6 +1,6 @@
 ---
 title: Live UI updates by tuned polling
-status: accepted
+status: accepted; amended by 0363 (per-project live signals a browser may read)
 date: 2026-11-11
 ---
 
