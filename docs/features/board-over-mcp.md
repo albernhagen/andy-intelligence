@@ -1,6 +1,6 @@
 # Board over MCP
 
-Claude reads a project's board as the web shows it: every stage's lane in workflow order, each lane's tickets by rank, with what each card shows (epic, worker, open questions, blockers, the agent task in flight, the latest PR) (AI-296).
+Claude reads a project's board as the web shows it: every stage's lane in workflow order, each lane's tickets by rank, with what each card shows (epic, worker, open questions, blockers, the agent task in flight, the latest PR) (AI-296). Each ticket also carries `shownStage` (Ideas, Up next, Working or Done: the web board's column) and `workingStep` (Refining, Ready, Building, In review or Post-deploy check; null outside Working) ([board stages](board-stages.md), AI-910).
 
 **How it works:** the MCP `board` tool calls the same API read as the web board, so the two always agree. Ticket moves go through the same rules as the web, in `packages/domain`.
 
