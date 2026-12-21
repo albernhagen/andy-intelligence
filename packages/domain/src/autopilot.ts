@@ -38,6 +38,14 @@ export const AUTOPILOT_LIMITS = {
   perDay: 10,
   /** Actions one pass takes at most. */
   perPass: 5,
+  /**
+   * AI-1045: repair refines (`refine_again`) for gaps refine fills itself (EARS wording, a size
+   * reason) per project per rolling 24 hours, apart from `perDay`, so a batch of not-ready
+   * tickets never reaches Andy for want of the shared cap. One refine costs cents.
+   */
+  repairsPerDay: 40,
+  /** AI-1045: repair refines one ticket gets before it waits for Andy. */
+  repairTries: 2,
 } as const;
 
 /** Why Autopilot left an item for Andy, as one sentence for the item (AI-721: "Why you"). */
@@ -163,7 +171,33 @@ const DAY_MS = 86_400_000;
  */
 export function actionsInLastDay(state: AutopilotLogState | null, now: Date): number {
   const since = now.getTime() - DAY_MS;
-  return (state?.actions ?? []).filter((a) => !a.askedBy && Date.parse(a.at) > since).length;
+  return (state?.actions ?? []).filter(
+    (a) => !a.askedBy && a.kind !== "refine_again" && Date.parse(a.at) > since,
+  ).length;
+}
+
+/** What the repair caps read of a logged action. */
+type RepairEntry = Pick<AutopilotAction, "kind" | "at" | "askedBy"> & {
+  subject: Pick<AutopilotAction["subject"], "id">;
+};
+
+/**
+ * Autopilot's own repair refines in the 24 hours before `now` (AI-1045): their cap is
+ * `repairsPerDay`, apart from `perDay`. Andy's Do all uses none of it.
+ */
+export function repairsInLastDay(actions: readonly RepairEntry[], now: Date): number {
+  const since = now.getTime() - DAY_MS;
+  return actions.filter((a) => a.kind === "refine_again" && !a.askedBy && Date.parse(a.at) > since)
+    .length;
+}
+
+/** Tickets with all `repairTries` repair refines spent, undone and asked ones included. */
+export function repairsSpent(actions: readonly RepairEntry[]): Set<string> {
+  const tries = new Map<string, number>();
+  for (const a of actions) {
+    if (a.kind === "refine_again") tries.set(a.subject.id, (tries.get(a.subject.id) ?? 0) + 1);
+  }
+  return new Set([...tries].filter(([, n]) => n >= AUTOPILOT_LIMITS.repairTries).map(([id]) => id));
 }
 
 /**
