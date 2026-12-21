@@ -11,6 +11,8 @@ AI-207: M6.18, ADR-0114 "PR previews". A `cloud-run` project gets `preview.yml` 
 
 The preview has Cloud Run IAM on by default: open it with the `gcloud run services proxy … --tag pr-<n>` command in the comment. It runs as `<service>-pr-run` (logs and traces only, no prod data). Untagged old revisions serve nothing and cost nothing.
 
+**How it works:** `preview.yml`, a GitHub Actions workflow in the project's repo, runs on each PR event above. It signs in to GCP through workload identity federation, then builds the image and deploys or untags the Cloud Run revision (`scripts/cloud-run-preview.mjs`).
+
 **How to use:** set the first environment's `PROJECT_ID`, `REGION`, `WIF_PROVIDER`, plus `PREVIEW_SERVICE`, `PREVIEW_DEPLOYER_SA`, `PREVIEW_IMAGE_REPO` (prefix `GCP_` or `GCP_DEV_`; [runbook](../runbooks/project-env.md) "After"), run the baseline with `--deploy-kind cloud-run`, open a PR. A missing one fails the run before any build, naming it.
 
 **Code:** `template/.github/workflows/preview.yml`, `platform/actions/cloud-run-preview`, `scripts/cloud-run-preview.mjs`. Security: [`deploy-caller.md`](../security/deploy-caller.md), R-AI-207.

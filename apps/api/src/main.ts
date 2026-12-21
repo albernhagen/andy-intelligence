@@ -32,6 +32,7 @@ import {
   FirestoreTicketSnapshotStore,
   FirestorePrOutcomeStore,
   FirestoreProjectVersions,
+  FirestoreLiveSignals,
   FirestoreRunStore,
   FirestoreSpendLedger,
   FirestoreSpendNoticeLedger,
@@ -45,6 +46,7 @@ import {
   countFirestoreReads,
   createFirestore,
 } from "@andy/store";
+import { withLiveSignals } from "@andy/domain";
 import { HttpHealthProbe } from "./health-probe";
 import { createApp } from "./app";
 import { CLAUDE_API_KEY_SECRET, ClaudeChatModel } from "./claude-chat";
@@ -115,6 +117,7 @@ async function main() {
 
   // One Secret Manager client for chat turns (AI-423), shared across reads of the key.
   const chatSecrets = new SecretManagerVersions(projectId);
+  const liveSignals = new FirestoreLiveSignals(db);
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     email,
@@ -133,7 +136,9 @@ async function main() {
     tracker: new FirestoreWorkTracker(db),
     runs: new FirestoreRunStore(db),
     quota: new FirestoreQuotaStore(db),
-    projectVersions: new FirestoreProjectVersions(db),
+    // AI-841 (ADR-0363): each project bump also publishes the signal a browser may listen to.
+    projectVersions: withLiveSignals(new FirestoreProjectVersions(db), liveSignals),
+    liveSignals,
     deployments: new FirestoreDeploymentStore(db),
     // ADR-0270: one health check of each deploy to a project's first environment.
     healthProbe: new HttpHealthProbe(),

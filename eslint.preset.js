@@ -3,6 +3,7 @@
 // managed), so change it here only. Its rules' tests live in albernhagen/andy-intelligence,
 // scripts/eslint-preset.test.mjs; managed repos don't get them. Existing violations live in eslint-suppressions.json (ESLint
 // bulk suppressions), not in rule exceptions: a new violation fails, an old one waits for its fix.
+// No rule's suppressed count may rise (scripts/ratchet.mjs, AI-823).
 //
 // What it checks, beyond js + typescript-eslint recommended:
 // - type-aware rules (typescript-eslint recommendedTypeChecked + a few strict ones);

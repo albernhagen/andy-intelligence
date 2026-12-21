@@ -70,6 +70,17 @@ export const SyncOutput = z.strictObject({
 });
 export type SyncOutput = z.infer<typeof SyncOutput>;
 
+/**
+ * AI-853: the newest PR merged into the default branch that the synced PR lacked when its sync
+ * started, read from the squash commit's title (`... (#123)`): the likely source of the conflict.
+ * The title is a person's PR title: untrusted text, shown only.
+ */
+export const MergedPrRef = z.object({
+  number: z.number().int().positive(),
+  title: z.string().max(256),
+});
+export type MergedPrRef = z.infer<typeof MergedPrRef>;
+
 /** On a sync run: the PR it syncs and how it ended. */
 export const SyncRunRecord = z.object({
   /** The build run that opened the PR; null for a session's PR, which no build run opened (AI-715). */
@@ -88,6 +99,8 @@ export const SyncRunRecord = z.object({
   pushedSha: Sha.nullable(),
   conflictFiles: z.array(Path).max(SYNC_LIMITS.files),
   reason: z.string().max(SYNC_LIMITS.reason).nullable(),
+  /** AI-853: the merged PR the conflict likely came from; absent or null when unknown. */
+  mergedPr: MergedPrRef.nullable().optional(),
 });
 export type SyncRunRecord = z.infer<typeof SyncRunRecord>;
 
@@ -125,4 +138,9 @@ export const runSyncFields = {
   syncRun: SyncRunRecord.nullable().default(null),
   /** A build run's PR sync state; null until main first moves under its PR. */
   prSync: PrSyncState.nullable().default(null),
+  /**
+   * AI-852: how many times the merge queue asked for its PR to be updated from the default
+   * branch (the queue entry's `syncs`); 0 until the first one.
+   */
+  queueUpdates: z.number().int().nonnegative().max(1000).default(0),
 };

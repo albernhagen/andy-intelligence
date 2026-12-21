@@ -41,6 +41,11 @@ The weekly review (`system-security-review.yml`) must prove what it read. `scrip
 - **Forged coverage.** Coverage comes only from a check whose reporter is the one the branch rules trust; a PR's code can still print the notice inside that job, so the card labels it CI-reported. Residual: [R-AI-548](risks/R-AI-548.md).
 - **Caps (ADR-0028).** At most 20 PRs per read; about 4 calls per PR plus 2 annotation reads, cached a minute per PR with concurrent reads sharing one fetch.
 
+## Ratchet and changed-line coverage gate (AI-823)
+
+- **What it trusts.** The base's and the head's `eslint-suppressions.json`, knip config, `vitest.config.*` and `coverage-gate.json`, read as data (JSON, or numbers matched in the vitest config's text; never run). The `ratchet-accepted` label, read from the PR event file, turns both checks into a pass; the merge verdict then holds the PR for Andy (`ACCEPTED_LABELS`).
+- **Who can bypass it.** Anyone who can label the PR (triage or write access, or a token that can). A labelled PR waits for Andy's merge (`ACCEPTED_LABELS`). In this repo a PR can also edit `scripts/ratchet.mjs` itself, since `ci.yml` runs the checked-out scripts; managed repos run them from the pinned platform commit. Residual: [R-AI-823](risks/R-AI-823.md).
+
 ## Which PRs the review agents skip (AI-394)
 
 The security and adversarial review agents skip, and their checks pass with the reason, for: drafts, forks, runs Dependabot starts (no secrets), docs-only changes (ADR-0030), and Dependabot minor or patch bumps. Rule: `scripts/review-scope.mjs`, called by `platform/actions/agent-review-prepare`.

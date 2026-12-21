@@ -231,6 +231,11 @@ describe("mergeVerdict", () => {
     ]);
   });
 
+  it("GivenTheRatchetAcceptedLabel_WhenJudged_ThenItWaitsForAndy (AI-823)", () => {
+    const v = mergeVerdict(clean({ labels: ["ratchet-accepted"] }), "all-clean");
+    expect(v.reasons).toEqual(["accepted_label"]);
+  });
+
   it("GivenACleanPrBehindMain_WhenJudged_ThenItMergesWithoutASync", () => {
     // AI-607 (ADR-0222): being behind main is not a reason; neither is an unknown up-to-date read.
     expect(mergeVerdict(clean({ upToDate: false }), "all-clean").verdict).toBe("merge");

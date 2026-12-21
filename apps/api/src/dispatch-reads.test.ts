@@ -193,4 +193,75 @@ describe("dispatch reads (AI-315)", () => {
     expect(logged).toMatchObject({ route: "/api/projects/:projectId/tickets", status: 200 });
     expect(logged!.reads).toBeGreaterThan(0);
   });
+
+  it("GivenUpNextGrows_WhenATicketChangeDispatchesOnAWarmInstance_ThenReadsStayFlat", async () => {
+    // AI-1040: each ticket change dispatched and read every Up next ticket, each one's refine
+    // tasks and their questions: about 470 documents for AI, growing with Up next.
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // A clock that moves: the ticket change lands minutes after the seeded tickets, past the
+    // snapshot's changed-since overlap, as in production.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let ms = Date.parse("2026-12-20T19:00:00.000Z");
+    vi.setSystemTime(ms);
+    const counts: number[] = [];
+    for (const upNext of [10, 80]) {
+      const s = await setup(20);
+      for (let i = 0; i < upNext; i++) {
+        // Refined since it entered Up next and Ready by the checklist: refine has nothing to do.
+        const t = await s.raw.createTicket(
+          "ai",
+          {
+            title: `Up next ${i}`,
+            type: "chore",
+            body: "x",
+            acceptanceCriteria: ["Done when it works."],
+            size: "S",
+            sizeReason: "Small.",
+          },
+          "andy",
+        );
+        await s.raw.updateTicket(
+          "ai",
+          t.id,
+          { fields: { upNextRank: t.rank, upNextAt: "2026-12-01T00:00:00.000Z" } },
+          "andy",
+        );
+        const run = await s.runs.store.create({
+          ...{ projectId: "ai", ticketId: t.id, step: "refine", tier: "strong" },
+          route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
+        });
+        const at = new Date().toISOString();
+        await s.runs.store.update(run.id, { status: "succeeded", startedAt: at, endedAt: at }, [
+          "queued",
+        ]);
+      }
+      // The instance is warm: it has listed the project and dispatched once. The project's
+      // newest change is one ticket, minutes after the rest.
+      vi.setSystemTime((ms += 10 * 60_000));
+      await s.raw.updateTicket("ai", s.touched.id, { fields: { title: "Touched first" } }, "andy");
+      await s.services.tracker.listTickets("ai");
+      await s.services.dispatchNext("ai");
+      vi.setSystemTime((ms += 10 * 60_000));
+      await s.services.tracker.updateTicket(
+        "ai",
+        s.touched.id,
+        { fields: { title: "Touched again" } },
+        "andy",
+      );
+      s.tracker.reset();
+      s.runs.reset();
+      await s.services.dispatchNext("ai");
+      counts.push(s.tracker.reads() + s.runs.reads());
+      const upNextRead = s.tracker
+        .returned()
+        .filter((d) => typeof d === "object" && d !== null && "upNextRank" in d)
+        .filter((t) => (t as { upNextRank: string | null }).upNextRank !== null);
+      expect(upNextRead).toEqual([]);
+      expect(await s.runs.store.listActive("ai")).toEqual([]);
+    }
+    expect(counts[1]).toBe(counts[0]);
+    expect(counts[1]).toBeLessThan(60);
+    vi.useRealTimers();
+  });
 });

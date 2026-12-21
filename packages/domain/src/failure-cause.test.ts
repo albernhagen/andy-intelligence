@@ -177,6 +177,17 @@ describe("classifyFailure (AI-653)", () => {
     ).toBe("result_rejected");
   });
 
+  it("AI-932: the gate file's refusal (one path, closing full stop) is the ticket's, with or without the executor's flag", () => {
+    const error =
+      "The publish job failure: the change was not pushed or no PR was opened (packages/domain/src/gate.ts: protected (packages/domain/src/gate*)).";
+    for (const platformFailure of [true, false]) {
+      expect(classifyFailure({ ...build, platformFailure, error })).toMatchObject({
+        cause: "result_rejected",
+        platform: false,
+      });
+    }
+  });
+
   it.each([
     "Error: EACCES: permission denied, open '/home/runner/work/_temp/_runner_file_commands/step_summary'",
     "EROFS: read-only file system, open '.idea/workspace.xml'",

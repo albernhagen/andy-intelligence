@@ -9,4 +9,6 @@ How the verify agent checks a deployed release against its tickets (AI-182: M6.6
 - **Only ticked criteria** (ADR-0270, replacing ADR-0239's skip after 3 empty verdicts): the task gets only tickets with a criterion refine or Andy ticked as visible without sign-in (`postDeployCriteria`), and only those criteria. Tickets with none go to Done after the deploy's health check as deployed, not verified. Applies to every managed project: the procedure, schema and rule come from the platform, with no per-repo step.
 - **Limits:** no write tools, no credentials, read-only on prod. The prompt states its turn cap and the 20-minute step timeout (AI-674); with no clock, verify checks key criteria first and writes the verdict at three-quarters of its turns. Deployed content is untrusted (R-AI-182).
 
+**How it works:** the verify agent follows `platform/procedures/verify.md` against the deployed URL, read-only. It writes a verdict per criterion, and the control plane checks it with `VerifyVerdict` and moves each ticket.
+
 **How to use:** AI-188: M6.7: Verification run starts it after each first-environment deploy (no shell there: tests are skipped, pages are read with WebFetch of the deployed host; ADR-0159). By hand: "follow platform/procedures/verify.md for this URL and these tickets".

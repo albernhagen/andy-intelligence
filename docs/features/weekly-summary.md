@@ -9,4 +9,6 @@ Once a project's weekly reviews of the week have landed, one Claude turn writes 
 | Off          | Chat off for the project (no Claude API route), or every weekly review off: no summary                                                                            |
 | Daily digest | The next sent digest names it once ("Weekly state of the system"), linking to it; a missed day carries it over                                                    |
 
+**How it works:** the API's 6-hour weekly review check runs one Claude turn once a project's weekly reviews have landed. It reads the stored runs, trends and open findings and writes the summary to the store.
+
 **How to use:** nothing to do. Read it at the top of the project's Reviews page (`/p/<project>/reviews#summary`), earlier weeks under **Earlier summaries**; the all-projects grid shows each project's latest health. MCP `system_reviews` returns `summaries` (newest first). Turn the recommended tickets into tickets yourself.

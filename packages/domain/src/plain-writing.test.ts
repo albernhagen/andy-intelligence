@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EPIC_CHAT_SYSTEM } from "./epic-chat";
-import { BIG_PICTURE_RULE, PLAIN_WRITING_BANNED, PLAIN_WRITING_RULE } from "./plain-writing";
+import {
+  BIG_PICTURE_RULE,
+  PLAIN_WRITING_BANNED,
+  PLAIN_WRITING_RULE,
+  TICKET_KEY_RULE,
+} from "./plain-writing";
 import { SORT_NEW_WORK_SYSTEM } from "./new-work-sort";
 import { PLAN_CHANGE_SYSTEM } from "./plan-change-chat";
 import { REFINE_CHAT_SYSTEM } from "./refine-chat";
@@ -61,14 +66,17 @@ describe("plain writing (AI-686)", () => {
       REFINE_CHAT_SYSTEM,
     ]) {
       expect(system).toContain(BIG_PICTURE_RULE);
+      // AI-1037: a named ticket says what it is.
+      expect(system).toContain(TICKET_KEY_RULE);
     }
     for (const file of ["runs/refine-prompt.ts", "epic-breakdown.ts", "digest-summary.ts"]) {
       expect(read(`packages/domain/src/${file}`), file).toMatch(
-        /\n\s*PLAIN_WRITING_RULE,\n\s*BIG_PICTURE_RULE,/,
+        /\n\s*PLAIN_WRITING_RULE,\n\s*BIG_PICTURE_RULE,\n\s*TICKET_KEY_RULE,/,
       );
     }
     expect(read("platform/procedures/plain-writing.md")).toContain(
       "**Big picture before detail.**",
     );
+    expect(read("platform/procedures/plain-writing.md")).toContain("never a bare key");
   });
 });

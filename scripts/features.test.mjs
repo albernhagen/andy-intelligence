@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FEATURES_DIR, loadFeatures, parseFeature, renderIndex } from "./features.mjs";
 
-const feature = (name, what, how) => `# ${name}\n\n${what}\n\n**How to use:** ${how}\n`;
+const feature = (name, what, how) =>
+  `# ${name}\n\n${what}\n\n**How it works:** w\n\n**How to use:** ${how}\n`;
+const WORKS = "\n\n**How it works:** w";
 
 /** A temp repo whose docs/features/ holds `files`. */
 const repo = (files) => {
@@ -27,7 +29,7 @@ describe("parseFeature", () => {
   });
 
   it("GivenMultiLineSections_WhenParsed_ThenKeepsEveryLine", () => {
-    const text = "# A\n\nline one\nline two\n\n**How to use:** first\nsecond\n";
+    const text = `# A\n\nline one\nline two${WORKS}\n\n**How to use:** first\nsecond\n`;
     expect(parseFeature(text)).toEqual({
       name: "A",
       what: "line one\nline two",
@@ -36,10 +38,17 @@ describe("parseFeature", () => {
   });
 
   it.each([
-    ["no title", "Sign-in\n\nwhat\n\n**How to use:** how\n", "first line"],
-    ["no how line", "# A\n\nwhat\n", "How to use"],
-    ["empty what", "# A\n\n**How to use:** how\n", "what-it-does"],
-    ["empty how", "# A\n\nwhat\n\n**How to use:**\n", "empty"],
+    ["no title", `Sign-in\n\nwhat${WORKS}\n\n**How to use:** how\n`, "first line"],
+    ["no how line", `# A\n\nwhat${WORKS}\n`, "How to use"],
+    ["no how-it-works line", "# A\n\nwhat\n\n**How to use:** how\n", "How it works"],
+    [
+      "how-it-works after how to use",
+      "# A\n\nwhat\n\n**How to use:** how\n\n**How it works:** w\n",
+      "How it works",
+    ],
+    ["empty how-it-works", "# A\n\nwhat\n\n**How it works:**\n\n**How to use:** how\n", "empty"],
+    ["empty what", `# A${WORKS}\n\n**How to use:** how\n`, "what-it-does"],
+    ["empty how", `# A\n\nwhat${WORKS}\n\n**How to use:**\n`, "empty"],
   ])("GivenFileWith%s_WhenParsed_ThenThrows", (_, text, message) => {
     expect(() => parseFeature(text)).toThrow(message);
   });

@@ -764,6 +764,7 @@ export const publicRoutes: RouteModule = (app, s) => {
         s.tracker,
         undefined,
         s.baselineConfigs,
+        s.settingsRetry,
       ).rollOut(sha, tag),
     onBaselinePrMerged: (project, repo, headRef) =>
       new NewProjectSetup(new ConnectedCodeHost(connection), s.tracker).baselineMerged(
@@ -775,7 +776,13 @@ export const publicRoutes: RouteModule = (app, s) => {
     onDefaultBranchMerge: defaultBranchMergeFollowUps(s, connection),
     onUpdatePrClosed: ({ repo, budgetMs }) => {
       const host = new ConnectedCodeHost(connection);
-      const rollout = new SettingsRollout(host, s.tracker, budgetMs, s.baselineConfigs);
+      const rollout = new SettingsRollout(
+        host,
+        s.tracker,
+        budgetMs,
+        s.baselineConfigs,
+        s.settingsRetry,
+      );
       return new BaselineSettingsService(s.tracker, host, rollout).afterUpdateClosed(repo);
     },
     reviewFindings: s.deps.reviewFindings,

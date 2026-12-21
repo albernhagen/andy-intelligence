@@ -8,4 +8,6 @@ A route can name an effort level: `low`, `medium`, `high`, `xhigh` or `max` (AI-
 
 **Why no levels are set yet:** the harness audit (AI-667) asked for effort per route, picked against an eval set. That set (AI-700 to AI-703) isn't built, so this ships the setting only. Pick levels once it can show the before and after.
 
+**How it works:** a route's effort is saved with the model settings. Agent tasks pass it to Claude Code as `--effort`, on Actions and on the local runner; chat steps send it to the Claude API as `output_config.effort`.
+
 **How to use:** Settings → Default models (or a project's Models), open a Claude route, pick Effort; the route line then shows "· high effort". MCP `set_setting` `tierRoutes` takes `effort` on each route.
