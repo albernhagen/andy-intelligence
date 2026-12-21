@@ -78,6 +78,7 @@ export function sectionFromPath(pathname: string): Section | null {
   const doc = /^\/(product|architecture)(\/|$)/.exec(rest)?.[1];
   if (doc) return doc as Section;
   if (rest === "/inbox") return "inbox";
+  if (rest === "/plan") return "product"; // The plan change (AI-1009), reached from Product.
   if (rest === "/board/plan") return "plan";
   if (rest === "/board/list") return "list";
   if (rest === "/board/in-flight") return "in-flight";

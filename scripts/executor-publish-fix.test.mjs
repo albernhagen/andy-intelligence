@@ -230,14 +230,29 @@ describe("fix publish", () => {
 
   it("GivenAPrThatMovedOrIsMissing_WhenAnswersArePublished_ThenNothingIsPostedOrPushed", async () => {
     const { root, head } = repo();
-    for (const prs of [[], [{ number: 12, head: { sha: "f".repeat(40) } }]]) {
+    const sha = "f".repeat(40);
+    const cases = [
+      [[], /closed or merged/],
+      [[{ number: 12, head: { sha } }], /pushed to while/],
+      [
+        [
+          { number: 12, head: { sha: head } },
+          { number: 13, head: { sha: head } },
+        ],
+        /more than one open PR/,
+      ],
+      [[{ head: { sha: head } }], /no usable PR number/],
+    ];
+    for (const [prs, message] of cases) {
       const h = harness(root, {
         PATCH: "",
         HEAD_SHA: head,
         REPORT: reportWith("answered", REPLIES),
       });
       h.setPrs(prs);
-      await expect(h.run()).rejects.toBeInstanceOf(PublishRefused);
+      const error = await h.run().catch((e) => e);
+      expect(error).toBeInstanceOf(PublishRefused);
+      expect(error.message).toMatch(message);
       expect(h.requests.some((r) => r.url.includes("/comments"))).toBe(false);
       expect(h.pushes).toEqual([]);
     }

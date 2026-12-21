@@ -555,7 +555,12 @@ export class GitHubCodeHost implements CodeHost {
       );
       items.push(
         ...res.data.map((f) =>
-          ChangedFile.parse({ path: f.filename, previousPath: f.previous_filename ?? null }),
+          ChangedFile.parse({
+            path: f.filename,
+            previousPath: f.previous_filename ?? null,
+            additions: f.additions,
+            deletions: f.deletions,
+          }),
         ),
       );
       if (res.data.length < PER_PAGE) return { items, complete: true };
@@ -769,6 +774,9 @@ export class GitHubCodeHost implements CodeHost {
             sha: c.sha,
             // Commits by the publish job's git identity have no linked account: the name says it.
             author: c.author?.login ?? c.commit.author?.name ?? null,
+            // AI-978: GitHub checked the signature (the App's API commits and its update-branch
+            // merges are signed by GitHub) and the author is a linked account, not a typed name.
+            verified: c.commit.verification?.verified === true && Boolean(c.author?.login),
           }),
         ),
       );

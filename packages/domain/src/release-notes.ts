@@ -29,7 +29,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { ticketKeyFor } from "./pull-requests";
-import { parseReleaseNote } from "./release-note";
+import { parseReleaseNote, withoutOtherFields } from "./release-note";
 import { ProjectTickets } from "./ticket-snapshots";
 import { SECTIONS, sectionsOf } from "./sections";
 
@@ -62,6 +62,11 @@ const SECTION_KINDS = new Set<ReleaseNoteLinkKind>(["feature", "adr", "product",
 const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|go|py|rs|java|kt|rb|cs|swift|tf)$/;
 const TEST_FILE = /(\.(test|spec)\.[a-z]+$)|(^|\/)(__tests__|e2e|test|tests)\//;
 
+/** Source code by extension, not a test and not under `docs/` (AI-825: also the PR card's lines). */
+export function isNonTestSource(path: string): boolean {
+  return CODE_FILE.test(path) && !TEST_FILE.test(path) && !path.startsWith("docs/");
+}
+
 /**
  * AI-784: a feature ticket's PR that changed code but no Product or Architecture section file.
  * Only feature tickets count: a bug fix or chore changes code without changing what the product
@@ -76,9 +81,7 @@ export function isDrift(
     LINK_PATTERNS.some(([kind, pattern]) => SECTION_KINDS.has(kind) && pattern.test(path)),
   );
   if (sectionChanged) return false;
-  return files.some(
-    ({ path }) => CODE_FILE.test(path) && !TEST_FILE.test(path) && !path.startsWith("docs/"),
-  );
+  return files.some(({ path }) => isNonTestSource(path));
 }
 
 /** `https://host/owner/repo` from a PR's URL (`…/pull/<n>`); null when it isn't one. */
@@ -302,7 +305,7 @@ function entryOf(
     page,
     sectionId: sectionForLink(first.kind, first.path),
     text: note.whatChanged ?? note.prTitle,
-    detail: note.howItWorks,
+    detail: note.howItWorks === null ? null : withoutOtherFields(note.howItWorks),
     paths: links.map((l) => l.path),
     prNumber: note.prNumber,
     prUrl: note.prUrl,

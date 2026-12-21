@@ -30,6 +30,7 @@ import {
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
 import { DoAllDialog } from "@/components/inbox/DoAllDialog";
+import { OpenAtTop } from "@/components/inbox/OpenAtTop";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
 import { PlanChangesWaiting } from "@/pages/PlanChangePage";
@@ -124,6 +125,7 @@ export function InboxPage() {
   );
   // AI-925: the routine group whose Do all dialog is open.
   const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   if (needsYou.isPending) return <Loading />;
   if (needsYou.data === undefined || showsError(needsYou))
     return (
@@ -253,7 +255,9 @@ export function InboxPage() {
     <div className="space-y-3">
       <NowStrip projectId={projectId} />
       {summary}
-      <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-hidden rounded-lg border border-border">
+      {/* overflow-clip, not hidden: hidden makes the section a scroll box, so the detail's
+          sticky would stick to it instead of to the window. */}
+      <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-clip rounded-lg border border-border">
         <div className="space-y-4 border-r border-border p-3">
           {heading}
           {breakdownsFailed}
@@ -303,20 +307,31 @@ export function InboxPage() {
           )}
           <ModelPricesToConfirm />
         </div>
-        <div id={DETAIL_ID} data-nav-detail-root className="space-y-3 bg-raised px-6 py-4">
-          {current ? (
-            <>
-              <QueuePlace index={index} count={entries.length} />
-              {/* Keyed: the next item never inherits the settled one's typed answer. */}
-              <Detail key={current.id} entry={current} />
-            </>
-          ) : nothing ? (
-            <InboxAllClear projectId={projectId} />
-          ) : (
-            <p className="text-muted-foreground">
-              The items on the left open their own page: j / k to move, Enter to open.
-            </p>
-          )}
+        {/* AI-1045: the detail stays in view however far the list is scrolled, and opens at its
+            top on every pick. */}
+        <div className="bg-raised">
+          <div
+            id={DETAIL_ID}
+            ref={detailRef}
+            data-nav-detail-root
+            data-testid="inbox-detail-pane"
+            className="sticky top-0 max-h-dvh space-y-3 overflow-y-auto px-6 py-4"
+          >
+            {current ? (
+              <>
+                <OpenAtTop key={current.id} pane={detailRef} />
+                <QueuePlace index={index} count={entries.length} />
+                {/* Keyed: the next item never inherits the settled one's typed answer. */}
+                <Detail key={current.id} entry={current} />
+              </>
+            ) : nothing ? (
+              <InboxAllClear projectId={projectId} />
+            ) : (
+              <p className="text-muted-foreground">
+                The items on the left open their own page: j / k to move, Enter to open.
+              </p>
+            )}
+          </div>
         </div>
       </section>
     </div>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InlineMarkdown } from "@/components/Markdown";
 import type { AutopilotSubject, DoAllCluster, DoAllPreview, DoAllResult } from "@andy/contracts";
 import { DO_ALL_LABELS } from "@andy/domain";
 import { QueryError } from "@/components/Status";
@@ -48,7 +49,9 @@ function PreviewList({ preview, label }: { preview: DoAllPreview; label: string 
                 <span className="mr-1 text-xs font-medium">{r.act ? label : "Left for you"}</span>
                 <Subject projectId={r.projectId} subject={r.subject} />
               </p>
-              <p className="text-xs text-muted-foreground">{r.text}</p>
+              <p className="text-xs text-muted-foreground">
+                <InlineMarkdown>{r.text}</InlineMarkdown>
+              </p>
             </li>
           ))}
         </ul>
@@ -88,7 +91,9 @@ function ResultRow({
           </span>
           <Subject projectId={r.projectId} subject={r.subject} />
         </p>
-        <p className="text-xs text-muted-foreground">{r.text}</p>
+        <p className="text-xs text-muted-foreground">
+          <InlineMarkdown>{r.text}</InlineMarkdown>
+        </p>
       </div>
       {r.actionId && !undone && (
         <Button

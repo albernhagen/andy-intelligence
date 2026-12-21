@@ -25,7 +25,12 @@ import type {
   WeeklyReviewSwitches,
   WeeklyReviewType,
 } from "@andy/contracts";
-import { DEFAULT_SIZE_TIERS, RoutingConfig, type DoAllCluster } from "@andy/contracts";
+import {
+  DEFAULT_SIZE_TIERS,
+  RoutingConfig,
+  prOpeningState,
+  type DoAllCluster,
+} from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
@@ -440,12 +445,16 @@ export function useNeedsYou() {
 
 /**
  * A mutation that refetches everything on success, so the board, detail and inbox agree.
- * `applied` patches the cache first, so a screen can change before the refetch lands.
+ * `applied` patches the cache first, so a screen can change before the refetch lands. The refetch
+ * is not awaited (AI-898): the button frees when the server answers. `refetch: false` leaves it to
+ * the caller, who batches several writes into one refetch. `awaitRefetch` keeps the wait for
+ * callers that drop an optimistic overlay when the write resolves (board drag).
  */
-function useWrite<V, R>(
+export function useWrite<V, R>(
   fn: (vars: V) => Promise<R>,
   applied?: (queryClient: QueryClient, vars: V) => void,
   mutationKey?: readonly unknown[],
+  { refetch = true, awaitRefetch = false }: { refetch?: boolean; awaitRefetch?: boolean } = {},
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -453,7 +462,10 @@ function useWrite<V, R>(
     mutationFn: fn,
     onSuccess: (_data, vars) => {
       applied?.(queryClient, vars);
-      return queryClient.invalidateQueries();
+      if (!refetch) return;
+      const refetched = queryClient.invalidateQueries();
+      // Board drags drop their optimistic card when the write resolves, so they wait (AI-898).
+      return awaitRefetch ? refetched : void refetched;
     },
   });
 }
@@ -803,26 +815,34 @@ export function useArchiveTicket(path: TicketPath) {
 /** Board drag-and-drop: one mutation for every card, so the ticket id comes with each call. */
 export function useBoardMove(projectId: string) {
   const api = useApi();
-  return useWrite(async ({ ticketId, ...body }: { ticketId: string; to: Stage; force: boolean }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
-        params: { path: { projectId, ticketId } },
-        body: { ...body, reason: null },
-      }),
-    ),
+  return useWrite(
+    async ({ ticketId, ...body }: { ticketId: string; to: Stage; force: boolean }) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
+          params: { path: { projectId, ticketId } },
+          body: { ...body, reason: null },
+        }),
+      ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
   );
 }
 
 /** Sets a ticket's place in its lane (ADR-0058: order is priority); `rank` from `planDrop`. */
 export function useRankTicket(projectId: string) {
   const api = useApi();
-  return useWrite(async ({ ticketId, rank }: { ticketId: string; rank: string }) =>
-    unwrap(
-      await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", {
-        params: { path: { projectId, ticketId } },
-        body: { rank },
-      }),
-    ),
+  return useWrite(
+    async ({ ticketId, rank }: { ticketId: string; rank: string }) =>
+      unwrap(
+        await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", {
+          params: { path: { projectId, ticketId } },
+          body: { rank },
+        }),
+      ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
   );
 }
 
@@ -845,6 +865,9 @@ export function useSetUpNext(projectId: string) {
           body: { upNext, rank: rank ?? null },
         }),
       ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
   );
 }
 
@@ -929,7 +952,7 @@ export function useAskQuestion(path: TicketPath) {
 export const answerKey = (ticketId: string) => ["answer", ticketId] as const;
 
 /** An answered question leaves the inbox (and the header count) as soon as the API confirms it. */
-export function useAnswerQuestion(ticketId?: string) {
+export function useAnswerQuestion(ticketId?: string, opts?: { refetch?: boolean }) {
   const api = useApi();
   return useWrite(
     async ({ questionId, answer }: { questionId: string; answer: string }) =>
@@ -945,6 +968,7 @@ export function useAnswerQuestion(ticketId?: string) {
         (data) => data && withoutQuestion(data, questionId),
       ),
     ticketId ? answerKey(ticketId) : undefined,
+    opts,
   );
 }
 
@@ -1034,10 +1058,32 @@ export function useConnectGitHub() {
 export function useConfigChanges(projectId?: string) {
   const api = useApi();
   return useQuery({
-    ...useLivePoll("slow"),
+    // AI-897: polled at 5 s while an accepted change's PR opens in the background.
+    ...useLivePoll("slow", (data: { status: string; prOpening: ConfigPrOpening }[]) =>
+      data.some((c) => prOpeningState(c, new Date()) === "opening"),
+    ),
     queryKey: ["config-changes", projectId ?? null],
     queryFn: async () =>
       unwrap(await api.GET("/api/config-changes", { params: { query: { projectId } } })),
+  });
+}
+
+type ConfigPrOpening = Parameters<typeof prOpeningState>[0]["prOpening"];
+
+/** One config change (AI-897): after an accept, until its background PR opened or failed. */
+export function useConfigChange(id: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll(
+      "slow",
+      (c: { status: string; prOpening: ConfigPrOpening }) =>
+        prOpeningState(c, new Date()) === "opening",
+    ),
+    queryKey: ["config-changes", "one", id],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/config-changes/{changeId}", { params: { path: { changeId: id } } }),
+      ),
   });
 }
 

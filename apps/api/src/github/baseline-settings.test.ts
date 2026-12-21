@@ -16,7 +16,8 @@ describe("BaselineSettingsService (AI-694)", () => {
   let tracker: InMemoryWorkTracker;
   let host: InMemoryCodeHost;
   const applyRecorded = vi.fn();
-  const service = () => new BaselineSettingsService(tracker, host, { applyRecorded });
+  const retryLater = vi.fn();
+  const service = () => new BaselineSettingsService(tracker, host, { applyRecorded, retryLater });
 
   beforeEach(async () => {
     applyRecorded.mockReset();
@@ -105,7 +106,10 @@ describe("BaselineSettingsService (AI-694)", () => {
     it("GivenNoOtherUpdatePrOpen_WhenClosed_ThenTheRecordedSettingsAreRestored", async () => {
       applyRecorded.mockResolvedValue({ repo: WEB, result: "applied", sections: [] });
       const host = stub([]);
-      await new BaselineSettingsService(tracker, host, { applyRecorded }).afterUpdateClosed(WEB);
+      await new BaselineSettingsService(tracker, host, {
+        applyRecorded,
+        retryLater,
+      }).afterUpdateClosed(WEB);
       expect(host.listOpenPullRequests).toHaveBeenCalledWith(WEB, "baseline/update-");
       expect(applyRecorded).toHaveBeenCalledWith(WEB, "trunk");
     });
@@ -113,7 +117,7 @@ describe("BaselineSettingsService (AI-694)", () => {
     it("GivenANewerUpdatePrOpenOrAnUnreadableList_WhenClosed_ThenNothingIsWritten", async () => {
       const newer = [{ number: 8, branch: "baseline/update-abc1234" }];
       for (const open of [newer, null]) {
-        const svc = new BaselineSettingsService(tracker, stub(open), { applyRecorded });
+        const svc = new BaselineSettingsService(tracker, stub(open), { applyRecorded, retryLater });
         expect(await svc.afterUpdateClosed(WEB)).toBeNull();
       }
       expect(applyRecorded).not.toHaveBeenCalled();
@@ -121,7 +125,7 @@ describe("BaselineSettingsService (AI-694)", () => {
 
     it("GivenTheRestoreThrows_WhenClosed_ThenItIsLoggedNotThrown", async () => {
       applyRecorded.mockRejectedValue(new Error("boom"));
-      const svc = new BaselineSettingsService(tracker, stub([]), { applyRecorded });
+      const svc = new BaselineSettingsService(tracker, stub([]), { applyRecorded, retryLater });
       expect(await svc.afterUpdateClosed(WEB)).toBeNull();
     });
   });

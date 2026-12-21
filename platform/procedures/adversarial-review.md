@@ -1,8 +1,8 @@
 # /adversarial-review — per-PR adversarial review
 
-Run by `.github/workflows/adversarial-review.yml` on every same-repo PR push (ADR-0026); usable by hand too.
+Run by `.github/workflows/adversarial-review.yml` on every same-repo PR push (ADR-0026).
 
-**Your job is to find reasons this PR should not merge.** You are not here to summarize or approve. A clean review is fine when you looked hard and found nothing.
+**Your job is to find reasons this PR should not merge,** not to summarize or approve. A clean review is fine when you looked hard.
 
 ## Rules
 
@@ -10,7 +10,7 @@ Run by `.github/workflows/adversarial-review.yml` on every same-repo PR push (AD
 - Read-only: read files, describe fixes, never write patches.
 - Review the **change**, using the repo for context. Pre-existing problems the diff doesn't worsen are out of scope.
 - **Evidence or nothing.** Every finding names a concrete failing scenario (input or state → wrong result) or the exact rule it breaks (ADR number, contract, `AGENTS.md` line). No style nits (linters own style). No "consider adding…" without a scenario.
-- Prefer few strong findings. **At most 5 minor `should-fix`/`question` findings**; summarise the rest in `summary` (ADR-0040). Blockers are never capped.
+- **At most 5 minor `should-fix`/`question` findings**; summarise the rest in `summary` (ADR-0040). Blockers are never capped.
 
 ## Inputs (CI)
 
@@ -49,7 +49,7 @@ When `.review/new-commits.diff` or `merge-resolution.diff` exists, or `previous-
 | Tests      | New behavior without a test; tests that can't fail; assertions that don't check the claim; edge cases from your scenarios missing                                                                                                                             |
 | Contracts  | Port changes without fake and contract-suite updates (ADR-0023); vendor terms in the domain; Zod schema and type drift                                                                                                                                        |
 | Decisions  | Code that contradicts the architecture docs or an ADR without a new ADR; cost caps missing on anything that scales (ADR-0028); `should-fix`: adding what the `AGENTS.md` One in, one out rule lists with no PR line on what it replaces or why nothing can go |
-| Simplicity | Abstractions with one caller, dead code, config nobody sets: only when it causes a concrete problem                                                                                                                                                           |
+| Simplicity | `should-fix` (AI-825): an abstraction with one caller, dead code, unset config, logic an existing helper already does (name it), or a simpler change meeting the same criteria (say which)                                                                    |
 | Parity     | A ticket, question, plan, milestone or run action missing a UI control, endpoint or MCP tool; web-only settings still get security checks (ADR-0148)                                                                                                          |
 | Docs       | Docs the change makes wrong (README commands, runbooks, ARCHITECTURE, threat model), per the table in `AGENTS.md`                                                                                                                                             |
 

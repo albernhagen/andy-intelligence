@@ -1,10 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { DraftedTicket, PlanChange, PlanChangeView } from "@andy/contracts";
 import { ApiContext, createApi } from "@/lib/api";
 import { makeQueryClient } from "@/lib/query-client";
 import { PlanChangeBody } from "@/pages/PlanChangePage";
+import { renderApp } from "@/test/harness";
 
 /** AI-774: the plan change page, against a fetch that answers the plan change read. */
 
@@ -161,5 +162,33 @@ describe("PlanChangePage", () => {
         ),
       ).toBe(true),
     );
+  });
+});
+
+describe("PlanChangePage in the app (AI-1009)", () => {
+  async function open() {
+    const harness = renderApp("/");
+    await harness.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    await harness.router.navigate({ href: "/p/ai/plan" });
+    return harness;
+  }
+
+  it("GivenNoEdits_WhenOpened_ThenBoardIsNotHighlighted", async () => {
+    await open();
+    await screen.findByText("No edits to plan.");
+    const main = screen.getAllByRole("navigation", { name: "Main" })[0]!;
+    const selected = Array.from(main.querySelectorAll("a"))
+      .filter((a) => a.className.includes("bg-selected"))
+      .map((a) => a.textContent.trim());
+    expect(selected).toEqual(["Product"]);
+  });
+
+  it("GivenNoEdits_WhenOpened_ThenEmptyStateLinksToProductAndArchitecture", async () => {
+    await open();
+    const empty = (await screen.findByText("No edits to plan.")).parentElement!;
+    const product = within(empty).getByRole("link", { name: "Open the Product page" });
+    expect(product.getAttribute("href")).toBe("/p/ai/product");
+    const architecture = within(empty).getByRole("link", { name: "Architecture" });
+    expect(architecture.getAttribute("href")).toBe("/p/ai/architecture");
   });
 });

@@ -545,7 +545,7 @@ function Lanes({
       },
     }));
     // mutateAsync, not mutate's per-call callbacks: those only fire for the latest call. Each
-    // write refetches the board before it resolves, so dropping the pending entry shows the
+    // write refetches the board before it resolves (awaitRefetch, AI-898), so dropping the pending entry shows the
     // API's state: the new place, or the old one after a refusal.
     try {
       if (plan.rank) await rank.mutateAsync({ ticketId: id, rank: plan.rank });

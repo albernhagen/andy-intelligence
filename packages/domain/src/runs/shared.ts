@@ -142,6 +142,8 @@ export interface RunResult {
   platformFailure?: boolean;
   /** A failed run: the executor's own reason, when it failed the run after the agent (AI-652). */
   executorError?: string | null;
+  /** AI-965: checkout paths the task runner refused an edit on (its record, not the agent's). */
+  deniedEdits?: string[];
   /** AI-701: an eval task's grades from the executor (`TaskEvalGrade`); unchecked JSON. */
   evalGrade?: unknown;
 }
@@ -198,6 +200,8 @@ export const TASK_REPLACED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYou
   "plan_review",
   "plan_rejected",
   "not_ready",
+  // AI-1012: a task now works on a ticket that waited in Ready for review with no PR.
+  "review_no_pr",
 ]);
 
 /** Andy's start waiting for a free agent task slot (AI-899, ADR-0298). */

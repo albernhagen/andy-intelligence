@@ -774,6 +774,65 @@ describe("ConfigProposals", () => {
     expect(decided).toMatchObject({ status: "accepted", pullRequest: null });
   });
 
+  it("GivenAgentsMdAtItsWordBudget_WhenAccepted_ThenRefusedUpFrontWithTheReasonAndNoPr", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.files.set(
+      "context-budget.json",
+      JSON.stringify({ budgets: [{ pattern: "AGENTS.md", maxLines: 100, maxWords: 900 }] }),
+    );
+    host.files.set("AGENTS.md", `# Agent rules\n\n${"word ".repeat(894).trim()}\n`);
+
+    const refused = service.decide("cc-1", "accepted", "user:uid-1");
+
+    await expect(refused).rejects.toMatchObject({ code: "not_acceptable" });
+    await expect(refused).rejects.toThrow(
+      /context budget check \(AGENTS\.md would grow 33 words, from 897 to 930 of its 900.*Trim AGENTS\.md/,
+    );
+    expect(host.proposals).toEqual([]);
+    expect((await changes.get("cc-1"))?.status).toBe("pending");
+  });
+
+  it("GivenNoBudgetFileAndAgentsMdNear200Lines_WhenAccepted_ThenTheDefaultBudgetRefusesIt", async () => {
+    const { service, findings, host, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.files.set("AGENTS.md", `${"- rule\n".repeat(195)}`);
+
+    await expect(service.decide("cc-1", "accepted", "user:uid-1")).rejects.toThrow(
+      /from 195 to 199 of its 200;.*at most half the room left, 2 lines/,
+    );
+    expect(host.proposals).toEqual([]);
+  });
+
+  it("GivenAnUnreadableBudgetFile_WhenAccepted_ThenRefusedAndPending", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.files.set("context-budget.json", "{ not json");
+
+    await expect(service.decide("cc-1", "accepted", "user:uid-1")).rejects.toThrow(
+      /context-budget\.json can't be read/,
+    );
+    expect(host.proposals).toEqual([]);
+    expect((await changes.get("cc-1"))?.status).toBe("pending");
+  });
+
+  it("GivenAManagedProjectWithRoom_WhenAccepted_ThenThePrOpensWithinItsBudget", async () => {
+    const { service, findings, host, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.files.set(
+      "context-budget.json",
+      JSON.stringify({ budgets: [{ pattern: "AGENTS.md", maxLines: 100, maxWords: 900 }] }),
+    );
+
+    await service.decide("cc-1", "accepted", "user:uid-1");
+
+    expect(host.proposals).toHaveLength(1);
+  });
+
   it("GivenThePrCannotOpen_WhenAccepted_ThenTheChangeStaysPending", async () => {
     const { service, findings, host, changes, projectId, repeated } = await setup();
     findings.add(...repeated("missing-test"));
@@ -910,6 +969,7 @@ describe("ConfigProposals", () => {
         scopeReason: null,
         scopeLocked: false,
         platformTicket: null,
+        prOpening: null,
       },
       10,
     );

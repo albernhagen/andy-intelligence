@@ -161,6 +161,7 @@ export const TicketFields = Ticket.pick({
   needsCheck: true,
   verification: true,
   postDeployCriteria: true,
+  e2e: true,
 })
   .partial()
   // Zod 4 applies defaults inside `.partial()`, which would turn "not given" into "reset":
@@ -595,6 +596,7 @@ export const RunPatch = Run.pick({
   metrics: true,
   syncRun: true,
   prSync: true,
+  queueUpdates: true,
   fixRun: true,
   prFix: true,
   localRun: true,
@@ -651,9 +653,12 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * AI-720: whether Autopilot approves an epic breakdown once its grace period ends. AI-758: the
  * same for a milestone interview's draft (removed, ADR-0338). AI-894: an approved epic breakdown's
  * tickets, created in the background after Andy's approval returned (ADR-0300). AI-896: the same
- * for an approved plan change's milestones, epics and first tickets.
+ * for an approved plan change's milestones, epics and first tickets. AI-897: an accepted config
+ * change's PR, opened after Andy's accept returned.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
+/** AI-966: the most tries a settings apply gets after GitHub's API limit, the first included. */
+export const SETTINGS_RETRY_ATTEMPTS_MAX = 5;
 export const QueuedCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("lease"), runId: CheckSubject, at: Timestamp }),
   z.object({ kind: z.literal("runner_away"), runnerId: CheckSubject, at: Timestamp }),
@@ -692,6 +697,21 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // AI-896 (ADR-0300): an approved plan change's milestones, epics and first tickets, created
   // after Andy's approval returned.
   z.object({ kind: z.literal("plan_approve"), projectId: CheckSubject, at: Timestamp }),
+  // AI-897 (ADR-0300): an accepted config change's PR, opened after Andy's accept returned.
+  z.object({
+    kind: z.literal("config_accept"),
+    projectId: CheckSubject,
+    changeId: CheckSubject,
+    at: Timestamp,
+  }),
+  // AI-966: a project's platform GitHub settings applied again after GitHub's API limit resets;
+  // `attempt` is the try this delivery makes (the first apply is 1), so the wait can grow.
+  z.object({
+    kind: z.literal("settings_retry"),
+    projectId: CheckSubject,
+    attempt: z.number().int().min(2).max(SETTINGS_RETRY_ATTEMPTS_MAX),
+    at: Timestamp,
+  }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -736,6 +756,11 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `breakdown-approve-${check.epicId}-${Math.ceil(ms / 1000)}`;
     case "plan_approve":
       return `plan-approve-${check.projectId}-${Math.ceil(ms / 1000)}`;
+    case "config_accept":
+      return `config-accept-${check.changeId}-${Math.ceil(ms / 1000)}`;
+    case "settings_retry":
+      // One per project, try and minute: repos limited in one apply queue one retry.
+      return `settings-retry-${check.projectId}-${check.attempt}-${Math.floor(ms / 60_000)}`;
   }
 }
 

@@ -643,6 +643,18 @@ describe("inbox v2", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it("GivenAcceptAll_WhenItAnswersTwoQuestions_ThenTheCacheRefetchesOnceNotPerAnswer", async () => {
+    const h = await twoTickets();
+    const invalidate = vi.spyOn(h.queryClient, "invalidateQueries");
+    await h.user.click(
+      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole("article", { name: "AI-1: Board" })).toBeNull());
+    // AI-898: one refetch for the batch.
+    expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+
   it("GivenThePickedItemIsSettled_WhenItLeaves_ThenTheNextIsPickedAndFocusedSoKeysCarryOn", async () => {
     const h = await twoTickets();
     await h.user.click(
@@ -741,6 +753,34 @@ describe("inbox v2", () => {
       await waitFor(() => expect(question(formatted.text)).toBeNull());
       const [answered] = await h.tracker.listQuestions({ ticketId: t.id });
       expect(answered?.answer).toBe("API key");
+    });
+
+    it("GivenARecommendationNamingATicket_WhenTheInboxShowsIt_ThenTheKeyIsATicketLink", async () => {
+      // AI-1037: keys in recommendations and option consequences link, with the hover card.
+      const h = renderApp("/all/board");
+      await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+      const t = await h.service.create("ai", readyStory, "andy", { upNext: true });
+      await askAsRun(h, t.id, "run1", [
+        {
+          ...formatted,
+          choices: [
+            { label: "API key", consequence: "Waits for AI-1 (the board) to land." },
+            { label: "Subscription", consequence: "No new spend; shares the weekly quota." },
+          ],
+          recommendation: { answer: "Leave billing to AI-1 (the board)", reason: "Smaller." },
+        },
+      ]);
+      await open(h, "/p/ai/inbox");
+
+      const item = within(await card("AI-1: Board")).getByRole("listitem", {
+        name: `Question: ${formatted.text}`,
+      });
+      const recommendation = within(item).getByLabelText("Recommendation");
+      expect(within(recommendation).getByRole("link", { name: "AI-1" }).getAttribute("href")).toBe(
+        "/p/ai/t/AI-1",
+      );
+      const answers = within(item).getByRole("list", { name: "Answers" });
+      expect(within(answers).getByRole("link", { name: "AI-1" })).toBeTruthy();
     });
 
     it("GivenAFormattedQuestion_WhenTheTicketPageShowsIt_ThenContextOptionsWithConsequencesAndRecommendation", async () => {

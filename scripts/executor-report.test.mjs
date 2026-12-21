@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  MAX_DENIED_EDITS,
   MAX_OUTPUT_BYTES,
   MAX_SUMMARY,
   MAX_SUMMARY_WITH_OUTPUT,
@@ -173,6 +174,51 @@ describe("buildReport", () => {
       messages: [resultMessage({ structured_output: { summary: "s", questions: [] } })],
     });
     expect(report).not.toHaveProperty("output");
+  });
+
+  it("GivenRefusedEdits_WhenBuilt_ThenTheirCheckoutPathsAreSentOnceEach", () => {
+    const denial = (tool_name, tool_input) => ({ tool_name, tool_use_id: "t", tool_input });
+    const report = buildReport({
+      outcome: "success",
+      workspace: "/w/repo",
+      messages: messages({
+        permission_denials: [
+          denial("Edit", { file_path: "/w/repo/AGENTS.md" }),
+          denial("Write", { file_path: "/w/repo/AGENTS.md" }),
+          denial("MultiEdit", { file_path: "docs/x.md" }),
+          denial("NotebookEdit", { notebook_path: "/w/repo/n.ipynb" }),
+          denial("Read", { file_path: "/w/repo/.env" }),
+          denial("Bash", { command: "cat AGENTS.md" }),
+          denial("Edit", { file_path: "/etc/passwd" }),
+          denial("Edit", { file_path: "/w/repo/../other/x" }),
+          denial("Edit", { file_path: 7 }),
+        ],
+      }),
+    });
+    expect(report.deniedEdits).toEqual(["AGENTS.md", "docs/x.md", "n.ipynb"]);
+  });
+
+  it("GivenNoRefusedEdit_WhenBuilt_ThenTheFieldIsAbsent", () => {
+    const report = buildReport({
+      outcome: "success",
+      workspace: "/w/repo",
+      messages: messages({ permission_denials: [{ tool_name: "Read", tool_input: {} }] }),
+    });
+    expect(report).not.toHaveProperty("deniedEdits");
+  });
+
+  it("GivenManyRefusedEdits_WhenBuilt_ThenTheListIsCapped", () => {
+    const report = buildReport({
+      outcome: "failure",
+      workspace: "/w/repo",
+      messages: messages({
+        permission_denials: Array.from({ length: 40 }, (_, i) => ({
+          tool_name: "Edit",
+          tool_input: { file_path: `f${i}.md` },
+        })),
+      }),
+    });
+    expect(report.deniedEdits).toHaveLength(MAX_DENIED_EDITS);
   });
 
   it("GivenShortText_WhenTruncated_ThenUnchanged", () => {

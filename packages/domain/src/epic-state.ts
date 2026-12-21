@@ -51,14 +51,20 @@ export function epicStageReason(counts: StageCounts): string {
  * The stage an epic's children give it, from their counts per stage. Cancelled children don't
  * count; archived ones do (only Done or Cancelled tickets are archived). None left → Backlog (not
  * started); all Done → Done, or Ready for review ("Waiting for your check") when `needsCheck` is on
- * and the owner hasn't closed it yet; any past Backlog → In progress; else Backlog. A child epic
+ * and the owner hasn't closed it yet, or while its last e2e run failed (AI-858: the integrator's pass
+ * closes it); any past Backlog → In progress; else Backlog. A child epic
  * counts by its own stage, so nesting rolls up one level at a time.
  */
-export function epicStage(epic: Pick<Ticket, "stage" | "needsCheck">, counts: StageCounts): Stage {
+export function epicStage(
+  epic: Pick<Ticket, "stage" | "needsCheck" | "e2e">,
+  counts: StageCounts,
+): Stage {
   const counted = total(counts) - counts.cancelled;
   if (counted === 0) return "backlog";
   if (counts.done === counted) {
-    if (!epic.needsCheck || epic.stage === "done") return "done";
+    // AI-858: after a failed e2e run the epic waits for a later run to pass, as for the check.
+    const holds = epic.needsCheck || epic.e2e?.verdict === "fail";
+    if (!holds || epic.stage === "done") return "done";
     return "ready_for_review";
   }
   return counts.backlog < counted ? "in_progress" : "backlog";
@@ -357,7 +363,10 @@ export function epicStageFixes(tickets: readonly Ticket[]): EpicStageFix[] {
     let changed = false;
     for (const epic of epics) {
       const now = stages.get(epic.id)!;
-      const to = epicStage({ stage: now, needsCheck: epic.needsCheck }, children(epic.id));
+      const to = epicStage(
+        { stage: now, needsCheck: epic.needsCheck, e2e: epic.e2e },
+        children(epic.id),
+      );
       if (to === now) continue;
       stages.set(epic.id, to);
       // Moved again in a later pass: it goes after the child epics that moved it.

@@ -425,6 +425,16 @@ describe("ticketWorkflow", () => {
     expect(w.action).toEqual({ label: "Review PR #7", href: "https://github.com/a/b/pull/7" });
   });
 
+  it("GivenNoPr_WhenInReview_ThenAndyMovesItToDoneInPlace", () => {
+    // AI-1012: no merge will move it, so the strip never promises one.
+    const w = ticketWorkflow(ticket({ stage: "ready_for_review", pr: null }), NOW);
+    expect(w).toMatchObject({
+      actor: "andy",
+      action: { label: "Move to Done", href: "/p/medi/t/MEDI-10", do: "done" },
+    });
+    expect(w.next).not.toContain("PR merges");
+  });
+
   it("GivenEachWorkingStage_WhenDerived_ThenWorkingIsCurrentWithItsSubStep", () => {
     const detail = (stage: "ready" | "in_progress" | "ready_for_review" | "verifying") => {
       const w = ticketWorkflow(ticket({ stage, deploys: true }), NOW);

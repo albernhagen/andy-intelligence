@@ -28,6 +28,7 @@ import {
   type DigestSummaryStore,
   type RoutingConfigStore,
   type ProjectVersions,
+  type LiveSignals,
   type SpendLedger,
   type ReleaseNoteStore,
   type ProjectLogoStore,
@@ -44,9 +45,16 @@ import {
   type AutopilotLog,
 } from "@andy/contracts";
 import type { CreatedApp } from "@andy/github";
-import { ALL_PROJECTS, DomainError, bumpLogged, type EmailNotificationsDeps } from "@andy/domain";
+import {
+  ALL_PROJECTS,
+  DomainError,
+  LiveSignalReaderLog,
+  bumpLogged,
+  type EmailNotificationsDeps,
+} from "@andy/domain";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
+import type { MiddlewareHandler } from "hono";
 import * as apiRoutes from "./api-routes";
 import { requireAllowedUser, type AuthEnv, type TokenVerifier } from "./auth";
 import type { CodeHostFactory } from "./github/connection";
@@ -228,6 +236,11 @@ export interface AppDeps {
    */
   projectVersions?: ProjectVersions;
   /**
+   * Live signals (AI-841, ADR-0363): with them, each allow-listed user's first request to this
+   * instance records them as a signal reader. `main.ts` also publishes on every project bump.
+   */
+  liveSignals?: LiveSignals;
+  /**
    * Who may read which project (AI-252: M8.3), for `/api` and MCP alike. Required, with no
    * default, so a wiring omission can't turn the check off: `main.ts` passes `ownerOnlyAccess()`.
    */
@@ -305,6 +318,8 @@ export interface AppDeps {
     codeHostFor?: CodeHostFactory;
     exchangeCode?: (code: string) => Promise<CreatedApp>;
     verifyActionsToken?: ActionsTokenVerifier;
+    verifyBaselineDeviationsToken?: ActionsTokenVerifier;
+    verifySystemReviewModelToken?: ActionsTokenVerifier;
     now?: () => Date;
   };
 }
@@ -452,6 +467,8 @@ export function createApp(input: AppDeps) {
 
   // Middleware runs in registration order: everything registered below is behind it on /api/*.
   app.use("/api/*", requireAllowedUser(deps.verifier, deps.allowedEmails));
+  if (deps.liveSignals)
+    app.use("/api/*", recordSignalReaders(deps.liveSignals, deps.allowedEmails));
   app.use(
     "/api/*",
     bodyLimit({
@@ -490,6 +507,24 @@ export function createApp(input: AppDeps) {
   });
 
   return app;
+}
+
+/**
+ * Records each allow-listed user as a live signal reader on their first request to this instance
+ * (AI-841, ADR-0363). Runs after sign-in, so only allow-listed users get here.
+ */
+function recordSignalReaders(
+  signals: LiveSignals,
+  allowedEmails: ReadonlySet<string>,
+): MiddlewareHandler<AuthEnv> {
+  const readers = new LiveSignalReaderLog(signals, (email) =>
+    allowedEmails.has(email.toLowerCase()),
+  );
+  return async (c, next) => {
+    const { uid, email } = c.get("identity");
+    await readers.record(uid, email);
+    await next();
+  };
 }
 
 /** Registers each listed module's routes (a module namespace: its exports in name order). */

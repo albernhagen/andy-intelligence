@@ -80,6 +80,14 @@ export function refineFills(ticket: Ticket, output: RefineOutput): TicketFields 
   return {
     ...(ticket.type === null ? { type: output.type } : {}),
     ...(ticket.size === null ? { size: output.size, sizeReason: output.sizeReason } : {}),
+    // AI-1045: a size with no reason is a gap refine fills itself when it judges the same size;
+    // the size stays as set.
+    ...(ticket.size !== null &&
+    !ticket.sizeReason?.trim() &&
+    output.size === ticket.size &&
+    output.sizeReason.trim()
+      ? { sizeReason: output.sizeReason }
+      : {}),
     ...(ticket.risk === null ? { risk: output.risk, riskReason: output.riskReason } : {}),
     ...(ticket.confidence === null
       ? { confidence: output.confidence, confidenceReason: output.confidenceReason }
@@ -168,28 +176,81 @@ export function readyRepairFills(ticket: Ticket, output: RefineOutput): TicketFi
 
 /**
  * A feature's criteria rewritten into EARS form (AI-818): refine owns that wording, so when some
- * criteria aren't in EARS form and every proposed one is, the proposed ones replace them. A proposal
- * with a criterion still not in EARS form, or with fewer criteria than the ticket has, changes
- * nothing; refine then asks (see refine.md). The old wording stays in the ticket's history (the
- * `fields_changed` event keeps `from`).
+ * criteria aren't in EARS form and every proposed one is, the proposed ones replace them. With the
+ * same count but some proposals still not in EARS form, each non-EARS criterion takes its EARS
+ * proposal one for one, only where the proposal shares its wording (AI-1045). A shorter proposal changes nothing; refine then asks (see
+ * refine.md). The old wording stays in the ticket's history (the `fields_changed` event keeps
+ * `from`).
  */
 export function earsFills(ticket: Ticket, output: RefineOutput): TicketFields {
   const proposed = output.acceptanceCriteria.filter((c) => c.trim() !== "");
   const current = ticket.acceptanceCriteria.filter((c) => c.trim() !== "");
+  if (ticket.type !== "feature" || current.every(isEars)) return {};
   // A proposal with fewer criteria than the ticket has would drop some: refine asks instead.
-  const rewrite =
-    ticket.type === "feature" &&
-    current.some((c) => !isEars(c)) &&
-    proposed.length >= current.length &&
-    proposed.every(isEars);
-  if (!rewrite) return {};
+  const whole = proposed.length >= current.length && proposed.every(isEars);
+  // AI-1045: the same count, one for one: each non-EARS criterion takes its EARS proposal and the
+  // rest stay as written, so one proposal still not in EARS form no longer blocks the others.
+  const merged =
+    !whole && proposed.length === current.length
+      ? current.map((c, i) => {
+          const p = proposed[i] ?? c;
+          return isEars(c) || !isEars(p) || !rewrites(p, i, current) ? c : p;
+        })
+      : null;
+  const next = whole ? proposed : merged;
+  if (!next || next.every((c, i) => c === current[i])) return {};
   return {
-    acceptanceCriteria: proposed,
+    acceptanceCriteria: next,
     // The marks refineFills matched against the old criteria, matched against the new ones.
     ...(ticket.postDeployCriteria === null && output.postDeployCriteria !== null
-      ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, proposed) }
+      ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, next) }
       : {}),
   };
+}
+
+/** EARS template words, which every rewrite shares, so they never count as a match. */
+const EARS_WORDS = new Set([
+  "when",
+  "while",
+  "where",
+  "then",
+  "shall",
+  "the",
+  "and",
+  "app",
+  "system",
+]);
+
+/** A word's rough stem ("drags", "dragged", "dragging" → "drag"), so a rewrite's tense still matches. */
+const stem = (word: string): string => word.replace(/(ing|ed|es|s)$/, "").replace(/(.)\1$/, "$1");
+
+/** A criterion's content words, stemmed, for matching a rewrite to the criterion it rewrites. */
+const wordsOf = (text: string): Set<string> =>
+  new Set(
+    (text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !EARS_WORDS.has(w)).map(stem),
+  );
+
+/** Shared words over the shorter text's words (0 when either has none). */
+function overlap(a: Set<string>, b: Set<string>): number {
+  const small = a.size <= b.size ? a : b;
+  const large = small === a ? b : a;
+  if (small.size === 0) return 0;
+  return [...small].filter((w) => large.has(w)).length / small.size;
+}
+
+/** How much of a criterion's wording its rewrite must keep. */
+const REWRITE_OVERLAP = 0.3;
+
+/**
+ * Whether `proposal` rewrites the criterion at `index` (AI-1045 review): it shares enough words
+ * with it, and with no other criterion more, so a reordered proposal never replaces one criterion
+ * with another's rewrite.
+ */
+function rewrites(proposal: string, index: number, current: readonly string[]): boolean {
+  const words = wordsOf(proposal);
+  const scores = current.map((c) => overlap(words, wordsOf(c)));
+  const own = scores[index] ?? 0;
+  return own >= REWRITE_OVERLAP && scores.every((s, j) => j === index || s < own);
 }
 
 /**
@@ -527,17 +588,11 @@ export class RefineGate {
     const mine = await this.tracker.listQuestions({ ticketId: ticket.id });
     const exists = new Set(mine.map((q) => q.id));
     // Claimed earlier, never asked: re-ask with the claimed id, no new slot.
-    const lost = ticket.refineAssumptions.filter(
-      (a) =>
-        a.status === "promoted" &&
-        a.questionId !== null &&
-        a.questionId.startsWith(`${a.id}-h`) &&
-        !exists.has(a.questionId),
-    );
+    const lost = heldClaims(ticket).filter((a) => !exists.has(a.questionId));
     const claims = await this.claimHeld(ticket, mine, lost.length);
     const asking = [...lost, ...claims];
     for (const a of asking) {
-      const runId = a.questionId!.replace(/-q1$/, "");
+      const runId = (a.questionId ?? "").replace(/-q1$/, "");
       await this.tracker.askQuestions(
         ticket.projectId,
         ticket.id,
@@ -580,9 +635,10 @@ export class RefineGate {
       const tries = mine.filter((q) => q.runId?.startsWith(`${a.id}-h`)).length;
       claimed.set(a.id, runQuestionId(`${a.id}-h${tries + 1}`, 0));
     }
-    const refineAssumptions = ticket.refineAssumptions.map((a) =>
-      claimed.has(a.id) ? { ...a, status: "promoted" as const, questionId: claimed.get(a.id)! } : a,
-    );
+    const refineAssumptions = ticket.refineAssumptions.map((a) => {
+      const questionId = claimed.get(a.id);
+      return questionId ? { ...a, status: "promoted" as const, questionId } : a;
+    });
     try {
       await this.tracker.updateTicket(
         ticket.projectId,
@@ -605,6 +661,20 @@ export class RefineGate {
       return [];
     }
     return refineAssumptions.filter((a) => claimed.has(a.id));
+  }
+
+  /**
+   * Refine's questions the project may still ask today (AI-1040): the daily cap less those asked
+   * in the window, read once per dispatch event instead of once per Up next ticket.
+   */
+  async dailyRoom(projectId: string): Promise<number> {
+    const since = new Date(this.now().getTime() - QUESTION_CAP_WINDOW_MS).toISOString();
+    const [project, today] = await Promise.all([
+      this.tracker.getProject(projectId),
+      this.tracker.listQuestions({ projectId, createdSince: since }),
+    ]);
+    const asked = today.filter((q) => q.runId !== null).length;
+    return (project?.dailyQuestionCap ?? 0) - asked;
   }
 
   /** How much room the caps leave, not counting this run's own questions (a replay). */
@@ -636,6 +706,16 @@ export class RefineGate {
 }
 
 const isOpen = (q: { status: string }) => q.status === "open";
+
+/** Held gaps already claimed as questions (`<assumption id>-h<try>`, ADR-0087). */
+export function heldClaims(
+  ticket: Pick<Ticket, "refineAssumptions">,
+): (Assumption & { questionId: string })[] {
+  return ticket.refineAssumptions.filter(
+    (a): a is Assumption & { questionId: string } =>
+      a.status === "promoted" && a.questionId?.startsWith(`${a.id}-h`) === true,
+  );
+}
 
 /** An assumption as a question, in the words refine wrote for it (ADR-0075, AI-73). */
 export function assumptionQuestion(a: Assumption): NewQuestion {

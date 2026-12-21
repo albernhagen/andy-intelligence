@@ -235,7 +235,7 @@ describe("routing settings (AI-239)", () => {
     expect((await request("POST", "/api/projects/nope/routing/confirm")).status).toBe(404);
   });
 
-  it("GivenConfirmRoutingOverMcp_WhenCalled_ThenSavedAndTheStepsComeInFourGroups", async () => {
+  it("GivenConfirmRoutingOverMcp_WhenCalled_ThenSavedAndTheStepsComeInFiveGroups", async () => {
     const { call, changes } = await setup();
     const before = await call("get_routing", { project: "ai" });
     expect(before.data.project.config).toBeNull();
@@ -244,8 +244,10 @@ describe("routing settings (AI-239)", () => {
       "planning",
       "building",
       "reviewing",
+      "weekly-reviews",
     ]);
     expect(before.data.project.stepGroups.chat.steps).toContain("refine-chat");
+    expect(before.data.project.stepGroups["weekly-reviews"].tier).toBe("frontier");
     expect(before.data.project.stepGroups.building).toEqual({
       tier: DEFAULT_ROUTING.groups.building,
       steps: ["build", "sync", "fix"],
@@ -260,6 +262,7 @@ describe("routing settings (AI-239)", () => {
       "planning",
       "building",
       "reviewing",
+      "weekly-reviews",
     ]);
     expect((await call("get_routing", { project: "ai" })).data.project.config).not.toBeNull();
     expect(await changes.listForProject("ai")).toHaveLength(1);
@@ -312,6 +315,16 @@ describe("routing settings (AI-239)", () => {
     });
     expect(group.isError).toBe(false);
     expect(group.data.groups.reviewing).toBe("cheap");
+    // AI-1046: the weekly reviews have their own group, per project too.
+    const weekly = await call("set_setting", {
+      project: "ai",
+      setting: "groupTier",
+      value: { group: "weekly-reviews", tier: "strong" },
+    });
+    expect(weekly.isError).toBe(false);
+    expect(weekly.data.groups["weekly-reviews"]).toBe("strong");
+    const read = await call("get_routing", { project: "ai" });
+    expect(read.data.project.stepGroups["weekly-reviews"].tier).toBe("strong");
   });
 
   it("GivenTheRemovedStepSettingsOverMcp_WhenCalled_ThenRefused", async () => {

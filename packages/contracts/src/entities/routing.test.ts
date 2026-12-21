@@ -58,6 +58,8 @@ describe("routing config", () => {
       planning: "strong",
       building: "frontier",
       reviewing: "fast",
+      // AI-1046: a group added after the per-step tiers reads at its default, not its steps' tiers.
+      "weekly-reviews": "frontier",
     });
     expect("steps" in read).toBe(false);
     expect("modes" in read).toBe(false);
@@ -95,7 +97,7 @@ describe("routing config", () => {
   it("GivenAGroupTier_WhenAStepIsRouted_ThenItRunsOnItsGroupsTier", () => {
     const config = { groups: { ...DEFAULT_ROUTING.groups, reviewing: "cheap" as const } };
     expect(stepTierOf(config, "review")).toBe("cheap");
-    expect(stepTierOf(config, "design-review")).toBe("cheap");
+    expect(stepTierOf(config, "design-review")).toBe("frontier");
     expect(stepTierOf(config, "build")).toBe("by_size");
     expect(STEP_GROUP_OF["refine-chat"]).toBe("chat");
   });
@@ -124,13 +126,29 @@ describe("routing config", () => {
     expect(DEFAULT_ROUTING).toMatchObject({ scope: "global", projectId: null, updatedAt: null });
   });
 
-  it("GivenTheDefault_WhenGroupsRead_ThenBuildingFollowsSizeAndTheRestAreStrong", () => {
+  it("GivenTheDefault_WhenGroupsRead_ThenBuildingBySizeWeeklyReviewsFrontierTheRestStrong", () => {
     expect(DEFAULT_ROUTING.groups).toEqual({
       chat: "strong",
       planning: "strong",
       building: "by_size",
       reviewing: "strong",
+      "weekly-reviews": "frontier",
     });
+  });
+
+  it("GivenAConfigStoredBeforeWeeklyReviews_WhenRead_ThenTheGroupIsFrontier", () => {
+    const { "weekly-reviews": _w, ...groups } = DEFAULT_ROUTING.groups;
+    const stored = {
+      ...structuredClone(DEFAULT_ROUTING),
+      groups: { ...groups, reviewing: "fast" },
+    };
+    expect(RoutingConfig.parse(stored).groups).toMatchObject({
+      reviewing: "fast",
+      "weekly-reviews": "frontier",
+    });
+    for (const step of ["architecture-review", "design-review", "product-review", "summary-chat"]) {
+      expect(STEP_GROUP_OF[step as keyof typeof STEP_GROUP_OF]).toBe("weekly-reviews");
+    }
   });
 
   it("GivenATierAtTheCap_WhenParsed_ThenAcceptedButOneMoreIsRefused", () => {
