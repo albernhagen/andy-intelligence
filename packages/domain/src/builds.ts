@@ -267,6 +267,13 @@ export const VERIFY_FINDINGS_MAX = 6_000;
  * for every build, so the cached prompt prefix stays the same (ADR-0046); the repo is checked out,
  * so the agent reads the file itself.
  */
+/**
+ * AI-964 (ADR-0405): how to use the registries the sandbox adds for a repo's stack
+ * (scripts/executor-profile.mjs, STACK_REGISTRIES). Go stays offline by default (ADR-0235).
+ */
+export const SANDBOX_REGISTRIES_LINE =
+  "Bash's sandbox reaches npm, and also the public registries the repo's files call for: the Go module proxy (go.mod), PyPI (a Python project file), and Docker Hub, gcr.io, ghcr.io and mcr.microsoft.com (a Dockerfile or compose file). Go reads a read-only, offline module cache; to fetch a module it lacks, prefix the command with GOPROXY=https://proxy.golang.org GOMODCACHE=$TMPDIR/go-mod. There is no Docker daemon: get a base image digest from the registry's HTTP API with curl (a HEAD on /v2/<image>/manifests/<tag>, with Docker Hub's anonymous pull token from auth.docker.io) and pin it; never leave a placeholder digest.";
+
 export const DESIGN_FILE_LINE =
   "If the ticket changes a user interface, follow the project's design file: `design.md` at the repo root, or the path the project brief's Design line or AGENTS.md names. Where the ticket contradicts it, don't guess: this build is unattended, so keep to the design file, record the conflict in deviations and carry on (an interactive session would ask instead).";
 
@@ -302,6 +309,7 @@ export function buildPrompt(
         ]
       : []),
     DESIGN_FILE_LINE,
+    SANDBOX_REGISTRIES_LINE,
     "",
     `Repository: ${repo}`,
     ...checkCommandLines(checks),

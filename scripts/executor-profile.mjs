@@ -22,6 +22,9 @@
 // (`Read(//**/x)`, `Edit(//**/x/**)`) hold the Read and Edit tools but not sandboxed Bash. For a
 // step with a sandbox, each such rule is also anchored at every match in the checkout (scanned
 // before the agent), and an Edit rule with no glob at the checkout root even when absent.
+//
+// AI-964 (ADR-0405): the same scan adds the public registries the checkout's stack needs (Go,
+// PyPI, container images) to the sandbox's network allowlist; see STACK_REGISTRIES.
 import {
   existsSync,
   lstatSync,
@@ -260,6 +263,48 @@ export function anchoredRules(deny, root, entries, tracked = new Set()) {
   return rules;
 }
 
+/**
+ * AI-964 (ADR-0405): the public, read-only registries a stack needs, added to a sandboxed step's
+ * network allowlist when a file of that stack is in the checkout. npm is always on (profile.json).
+ * No credential goes with them: the sandbox unsets every token, and Docker Hub's and ghcr.io's
+ * pull tokens are anonymous. Docker Hub's image layers (its CDN) are left off: a digest needs the
+ * manifest only, and pulling images is out of scope.
+ */
+export const STACK_REGISTRIES = [
+  {
+    stack: "go",
+    file: /^go\.mod$/,
+    hosts: ["proxy.golang.org", "sum.golang.org"],
+  },
+  {
+    stack: "python",
+    file: /^(pyproject\.toml|requirements[^/]*\.txt|setup\.py|setup\.cfg|Pipfile|Pipfile\.lock|poetry\.lock|uv\.lock)$/,
+    hosts: ["pypi.org", "files.pythonhosted.org"],
+  },
+  {
+    stack: "containers",
+    file: /^(Dockerfile|Containerfile|[^/]+\.(Dockerfile|dockerfile)|(Dockerfile|Containerfile)\.[^/]+|(docker-)?compose(\.[^/]+)?\.ya?ml)$/,
+    hosts: ["registry-1.docker.io", "auth.docker.io", "gcr.io", "ghcr.io", "mcr.microsoft.com"],
+  },
+];
+
+/** The registry hosts the checkout's files call for (STACK_REGISTRIES), in table order. */
+export function stackRegistryHosts(entries) {
+  const names = new Set(entries.filter((e) => !e.dir).map((e) => e.path.split("/").pop()));
+  const hosts = [];
+  for (const { file, hosts: stackHosts } of STACK_REGISTRIES) {
+    if ([...names].some((name) => file.test(name))) hosts.push(...stackHosts);
+  }
+  return hosts;
+}
+
+/** Adds the checkout's stack registries to a sandbox's network allowlist, each host once. */
+function withStackRegistries(sandbox, entries) {
+  if (!sandbox.network) return;
+  const allowed = sandbox.network.allowedDomains ?? [];
+  sandbox.network.allowedDomains = [...new Set([...allowed, ...stackRegistryHosts(entries)])];
+}
+
 export function buildProfile({
   profile,
   step,
@@ -279,6 +324,7 @@ export function buildProfile({
   if (stepRules.sandbox) {
     settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());
     const { entries, tracked } = scan();
+    withStackRegistries(settings.sandbox, entries);
     anchored.push(
       ...anchoredRules(settings.permissions.deny ?? [], root ?? process.cwd(), entries, tracked),
     );
