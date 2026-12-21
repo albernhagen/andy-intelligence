@@ -3,7 +3,10 @@ description: >-
   PR previews for the `cloud-run` deploy kind (AI-207: M6.18; ADR-0114). `deploy`: makes room
   (at most `max-previews` `pr-<n>` tags on the preview service, oldest removed first), deploys an
   already-pushed image as a no-traffic revision tagged `pr-<n>`, trims again, and creates or
-  updates one PR comment with the tagged URL. `remove`: removes the PR's tag and updates the
+  updates one PR comment with the tagged URL. With `wif-provider` given, `deploy` also smoke tests
+  the tagged URL with the project's deploy smoke checks (AI-889), sending an identity token for the
+  preview service, says the result in the comment, and fails the step on a failed check, so the
+  caller's job (the PR's `preview` check) fails. `remove`: removes the PR's tag and updates the
   comment. The caller authenticates first with the preview deployer, on same-repo PRs only, and
   gives the job `pull-requests: write`.
 
@@ -34,6 +37,26 @@ inputs:
   github-token:
     description: "Token for the PR comment: `github.token` with `pull-requests: write`."
     required: true
+  wif-provider:
+    description: >-
+      `deploy`: the Workload Identity provider the caller signed in with. Given, the deploy is smoke
+      tested; empty (older callers), no smoke test and no smoke line in the comment.
+    required: false
+    default: ""
+  service-account:
+    description: "`deploy` with `wif-provider`: the preview deployer, whose identity token opens the preview."
+    required: false
+    default: ""
+  smoke-checks:
+    description: >-
+      `deploy`: deploy.yml's `DEPLOY_SMOKE_CHECKS` (`<path> <status>[,<status>…]` per line). Empty:
+      the smoke test is `skipped` and the step passes.
+    required: false
+    default: ""
+  smoke-checks-other-hosts:
+    description: "`deploy`: deploy.yml's `DEPLOY_SMOKE_CHECKS_OTHER_HOSTS`, used when the preview sets PUBLIC_URL."
+    required: false
+    default: ""
 
 outputs:
   url:
@@ -42,6 +65,9 @@ outputs:
   revision:
     description: "`deploy`: the revision tagged `pr-<n>`."
     value: ${{ steps.tagged.outputs.revision }}
+  smoke:
+    description: "`deploy`: `passed`, `failed` or `skipped`; empty when not smoke tested."
+    value: ${{ steps.smoke.outputs.result }}
 
 runs:
   using: composite
@@ -118,8 +144,39 @@ runs:
         gcloud run services describe "$SERVICE" --region "$REGION" --format=json |
           node "$GITHUB_ACTION_PATH/../../../scripts/cloud-run-preview.mjs" tagged
 
+    # The preview has Cloud Run IAM on: the deployer (run.developer on the preview service only, so
+    # run.routes.invoke) mints a short-lived identity token for it. Audience: the service's run.app
+    # URL, which Cloud Run always accepts as an audience. The auth action masks the token;
+    # no credentials file or env is written, so later steps keep the deploy sign-in.
+    - name: Get an identity token for the preview
+      id: id-token
+      if: inputs.mode == 'deploy' && inputs.wif-provider != '' && inputs.smoke-checks != ''
+      uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      with:
+        workload_identity_provider: ${{ inputs.wif-provider }}
+        service_account: ${{ inputs.service-account }}
+        token_format: id_token
+        id_token_audience: ${{ steps.tagged.outputs.run_url }}
+        create_credentials_file: false
+        export_environment_variables: false
+
+    # deploy.yml's checks and retry cap, against the pr-<n> URL. A failed check fails this step (and
+    # the job); the comment below still runs and says which path failed.
+    - name: Smoke test the preview
+      id: smoke
+      if: inputs.mode == 'deploy' && inputs.wif-provider != ''
+      shell: bash
+      env:
+        URL: ${{ steps.tagged.outputs.url }}
+        PUBLIC_URL: ${{ steps.tagged.outputs.public_url }}
+        SMOKE_CHECKS: ${{ inputs.smoke-checks }}
+        SMOKE_CHECKS_OTHER_HOSTS: ${{ inputs.smoke-checks-other-hosts }}
+        ID_TOKEN: ${{ steps.id-token.outputs.id_token }}
+        PR: ${{ inputs.pr }}
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/cloud-run-preview.mjs" smoke
+
     - name: Comment the preview URL
-      if: inputs.mode == 'deploy'
+      if: always() && inputs.mode == 'deploy' && steps.tagged.outcome == 'success'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
@@ -131,6 +188,9 @@ runs:
         REGION: ${{ inputs.region }}
         PROJECT: ${{ inputs.project-id }}
         SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        # No result but a failed token or smoke step: the smoke test couldn't run, which fails too.
+        SMOKE: ${{ steps.smoke.outputs.result || ((steps.id-token.outcome == 'failure' || steps.smoke.outcome == 'failure') && 'failed' || '') }}
+        SMOKE_DETAIL: ${{ steps.smoke.outputs.detail || (steps.id-token.outcome == 'failure' && 'no identity token for the preview' || (steps.smoke.outcome == 'failure' && 'the smoke test could not run (see the job log)' || '')) }}
       run: |
         node "$GITHUB_ACTION_PATH/../../../scripts/cloud-run-preview.mjs" comment
         echo "Preview: $URL (tag pr-$PR on $SERVICE)" >> "$GITHUB_STEP_SUMMARY"

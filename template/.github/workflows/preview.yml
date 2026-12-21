@@ -4,8 +4,9 @@ name: Preview
 # "PR previews"). Managed: the baseline rewrites this file, so change it there. On a same-repo PR:
 # build the PR's image, push it to the preview registry, deploy it to `<service>-preview` as a
 # no-traffic revision tagged `pr-<n>` (at most 10 per service, oldest removed first) and comment its
-# URL. On close: remove the tag. Forks and Dependabot PRs never run a job, so they never get a GCP
-# credential. Repo variables: docs/features/deploy-caller.md in andy-intelligence.
+# URL. Then smoke test it with deploy.yml's checks: the `preview` job fails on a failed check and the
+# comment names the path (AI-889). On close: remove the tag. Forks and Dependabot PRs never run a
+# job, so they never get a GCP credential. Repo variables: docs/features/deploy-caller.md in andy-intelligence.
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
@@ -22,7 +23,8 @@ concurrency:
 permissions: {}
 
 jobs:
-  deploy:
+  # The job id is the PR's check name: `preview` fails when the deploy or its smoke test does (AI-889).
+  preview:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -90,6 +92,11 @@ jobs:
           pr: ${{ github.event.pull_request.number }}
           image: ${{ steps.config.outputs.preview-image }}@${{ steps.build.outputs.digest }}
           github-token: ${{ github.token }}
+          # Smoke test with deploy.yml's checks (AI-889); no list set: `skipped`, the check passes.
+          wif-provider: ${{ steps.config.outputs.wif-provider }}
+          service-account: ${{ steps.config.outputs.preview-deployer-sa }}
+          smoke-checks: ${{ vars.DEPLOY_SMOKE_CHECKS }}
+          smoke-checks-other-hosts: ${{ vars.DEPLOY_SMOKE_CHECKS_OTHER_HOSTS }}
 
   remove:
     runs-on: ubuntu-latest
