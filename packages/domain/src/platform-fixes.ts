@@ -582,13 +582,14 @@ export class PlatformFixes implements PlatformFixer {
     const fixKey = fix.key;
     const findsUnknown = fixKind(fix) === "unknown";
     // Newest first: the ticket's last task the platform failed, so a later run of another step
-    // doesn't hide it. AI-952: an update from main or a fix task runs again on its own trigger; a
-    // refine or a build starts again here.
-    const last = (await this.runStore.listForTicket(t.projectId, t.id)).find((r) => {
-      const kind = AUTO_FIX_STEPS.has(r.step) ? failureKind(r.failure) : null;
-      return kind !== null && findsUnknown === (kind === "unknown");
-    });
-    if (!last || !RESTARTABLE.has(last.step)) return;
+    // doesn't hide it. Only that newest failure counts: an older failure of the matching kind was
+    // overtaken by a cause this fix doesn't settle. AI-952: an update from main or a fix task runs
+    // again on its own trigger; a refine or a build starts again here.
+    const last = (await this.runStore.listForTicket(t.projectId, t.id)).find(
+      (r) => AUTO_FIX_STEPS.has(r.step) && failureKind(r.failure) !== null,
+    );
+    if (!last || findsUnknown !== (failureKind(last.failure) === "unknown")) return;
+    if (!RESTARTABLE.has(last.step)) return;
     if ((await this.runs.activeForTicket(t.projectId, t.id)).length > 0) return;
     try {
       await this.runs.start(t.projectId, t.id, last.step);

@@ -762,6 +762,23 @@ describe("PlatformFixes", () => {
       expect(start).not.toHaveBeenCalled();
     });
 
+    it("GivenANewerPlatformFailureOverAnOlderUnknownOne_WhenTheFindTheCauseTicketIsDone_ThenNothingStarts", async () => {
+      await fixes.failed(unknownRun(failed.id));
+      // Newest first: the platform failure came after the unknown one.
+      history = [failedRun(medi, failed.id, { id: "run-2" }), unknownRun(failed.id)];
+      start.mockClear();
+      const fix = (await fixTickets())[0]!;
+      await fixes.closed(
+        await tracker.updateTicket(
+          ai,
+          fix.id,
+          { fields: {}, stage: { to: "done", forced: true, reason: null } },
+          "system",
+        ),
+      );
+      expect(start).not.toHaveBeenCalled();
+    });
+
     it("GivenAFailedRefine_WhenItsFindTheCauseTicketIsBuilt_ThenItIsAPlatformFixWithTheLogLink", () => {
       const { links, failure } = unknownRun("t");
       const t = findCauseTicket({ key: "MEDI-3" }, "medi", {
