@@ -82,7 +82,13 @@ export interface ConflictResolver {
     pr: PullRequest,
     since: string,
   ): Promise<boolean>;
+  /** True while the PR's update-from-main task still runs (its report flags Andy if it stops). */
+  conflictTaskRunning(project: Project, ticket: Ticket, pr: PullRequest): Promise<boolean>;
 }
+
+/** AI-853: the drop note's addition while the PR's update-from-main task still runs. */
+const STILL_RESOLVING =
+  "an update-from-main task is still resolving its conflict, and if it stops the ticket moves to Needs you with the conflicting files";
 
 /** How a merge was asked for. */
 export interface MergeOptions {
@@ -612,6 +618,7 @@ export class PullRequestMerger {
       });
       return;
     }
+    const { flagNow, why } = await this.unlessResolving(found, ticket, flag, reason);
     const by = isAuto(entry) ? "Merge when green mode" : askedBy(entry.enqueuedBy);
     const again = isAuto(entry)
       ? "It rejoins the queue on its own once it is clean again"
@@ -620,13 +627,13 @@ export class PullRequestMerger {
         : "Call merge_pr again once it is clean on the latest default branch";
     const text =
       note === "held"
-        ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${by}): ${reason}. It stays queued and merges once the default branch is green, with no second call.`
-        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${by}): ${reason}. ${again}, or merge it yourself.`;
+        ? `${flagNow ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${by}): ${why}. It stays queued and merges once the default branch is green, with no second call.`
+        : `${flagNow ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${by}): ${why}. ${again}, or merge it yourself.`;
     // AI-853: a stopped update-from-main task already flagged it with the conflicting files and
     // merged PR; the queue's later drop of the parked PR adds a comment, not a vaguer reason.
     const current = ticket.needsAttention ? ticket.needsYouReason : null;
     const syncStopped = current?.kind === "system" && current.cause === "sync_stopped";
-    if (flag && !syncStopped) {
+    if (flagNow && !syncStopped) {
       await this.tracker.updateTicket(
         ticket.projectId,
         ticket.id,
@@ -640,6 +647,23 @@ export class PullRequestMerger {
       );
     }
     await this.record(ticket, "system", text);
+  }
+
+  /**
+   * AI-853: the queue's hold cap can drop a PR parked on its update-from-main task while that
+   * task still runs (its limit is longer). Andy isn't flagged yet: the task pushes a resolved
+   * head, or its report flags the ticket with the conflicting files. The drop's flag and reason.
+   */
+  private async unlessResolving(
+    found: { gone: string } | { project: Project; pr: PullRequest },
+    ticket: Ticket,
+    flag: boolean,
+    reason: string,
+  ): Promise<{ flagNow: boolean; why: string }> {
+    if (!flag || !this.conflicts || "gone" in found) return { flagNow: flag, why: reason };
+    return (await this.conflicts.conflictTaskRunning(found.project, ticket, found.pr))
+      ? { flagNow: false, why: `${reason}; ${STILL_RESOLVING}` }
+      : { flagNow: true, why: reason };
   }
 
   private async queuedPr(

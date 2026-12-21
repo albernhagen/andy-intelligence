@@ -598,6 +598,32 @@ describe("SyncRuns", () => {
       expect(await sync.resolveQueuedConflict(project, ticket, again, later)).toBe(true);
     });
 
+    it("GivenAQueuedConflictInTheProjectsSecondRepo_WhenTheQueueAsks_ThenNoTaskStartsAndAndyGetsIt", async () => {
+      // The task runs on the first repo only: a PR elsewhere never reads the wrong repo's merges.
+      const { ticket } = await sessionPr(64, sha("a"));
+      const project = { ...(await tracker.getProject(projectId))!, repos: [REPO.fullName, "o/b"] };
+      const read = (await host.getPullRequest(REPO.fullName, 64))!;
+      const elsewhere = { ...read, url: "https://github.com/o/b/pull/64" };
+      const listed = vi.spyOn(host, "listCommitsBetween");
+      expect(await sync.resolveQueuedConflict(project, ticket, elsewhere, now.toISOString())).toBe(
+        false,
+      );
+      expect(await syncRunsOf(ticket.id)).toHaveLength(0);
+      expect(listed).not.toHaveBeenCalled();
+    });
+
+    it("GivenAQueuedConflictsTask_WhenItRunsThenEnds_ThenConflictTaskRunningFollowsIt", async () => {
+      const { ticket } = await sessionPr(65, sha("a"));
+      const project = (await tracker.getProject(projectId))!;
+      const read = (await host.getPullRequest(REPO.fullName, 65))!;
+      expect(await sync.conflictTaskRunning(project, ticket, read)).toBe(false);
+      expect(await sync.resolveQueuedConflict(project, ticket, read, now.toISOString())).toBe(true);
+      expect(await sync.conflictTaskRunning(project, ticket, read)).toBe(true);
+      const [run] = await syncRunsOf(ticket.id);
+      await reportSync(run!, { output: syncOutput("conflict_unresolved") });
+      expect(await sync.conflictTaskRunning(project, ticket, read)).toBe(false);
+    });
+
     it("GivenAKeyBranchSessionPrInProgress_WhenMainMoves_ThenItSyncsToo", async () => {
       const pr = await sessionPr(51, sha("a"), { branch: "AI-9/fix-it", stage: "in_progress" });
       host.conflictsWithDefault.add(sha("a"));

@@ -399,6 +399,16 @@ export class SyncRuns {
     pr: PullRequest,
     quotaLevel: QuotaLevel,
   ): Promise<Run | null> {
+    // AI-853: the task runs on the project's first repo only (`RunService.startSync`); a PR in
+    // another repo gets none, so the merged-PR lookup below always reads the PR's own repo.
+    const repo = project.repos[0] ?? "";
+    if (repoOfPullRequestUrl(pr.url)?.toLowerCase() !== repo.toLowerCase()) {
+      log("INFO", "session PR sync skipped: not the project's first repo", {
+        ticket: ticket.key,
+        pr: pr.number,
+      });
+      return null;
+    }
     const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
     const now = this.now();
     if (syncsStoppedOn(ticketRuns, ofSessionPr(pr.url), pr.headSha, now)) return null;
@@ -420,9 +430,7 @@ export class SyncRuns {
         number: pr.number,
         branch: pr.headRef,
         headSha: pr.headSha,
-        mergedPr: this.host
-          ? await latestMergedPr(this.host, project.repos[0] ?? "", pr.headSha, pr.baseRef)
-          : null,
+        mergedPr: this.host ? await latestMergedPr(this.host, repo, pr.headSha, pr.baseRef) : null,
       });
       log("INFO", "session PR sync started", {
         ticket: ticket.key,
@@ -485,6 +493,24 @@ export class SyncRuns {
         pr: pr.number,
         error: String(err),
       });
+      return false;
+    }
+  }
+
+  /**
+   * AI-853: true while an update-from-main task for this PR still runs. The merge queue's hold
+   * cap (60 minutes) is shorter than the task's limit, so a drop that finds one running leaves
+   * Andy's flag to the task's own report. False on any error, so the drop flags as before.
+   */
+  async conflictTaskRunning(project: Project, ticket: Ticket, pr: PullRequest): Promise<boolean> {
+    try {
+      const now = this.now();
+      const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
+      return ticketRuns.some(
+        (r) => r.step === "sync" && r.syncRun?.pullRequest === pr.url && isInFlight(r, now),
+      );
+    } catch (err) {
+      log("WARNING", "queued conflict task not read", { ticket: ticket.key, error: String(err) });
       return false;
     }
   }

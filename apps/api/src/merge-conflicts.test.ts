@@ -28,7 +28,7 @@ const passed: HeadCheck[] = REQUIRED.map((name) => ({
   sourceId: REVIEWER,
 }));
 
-async function setup(resolves: boolean | null) {
+async function setup(resolves: boolean | null, running = false) {
   vi.spyOn(console, "log").mockImplementation(() => {});
   const tracker = new InMemoryWorkTracker();
   const host = new InMemoryCodeHost([
@@ -86,9 +86,18 @@ async function setup(resolves: boolean | null) {
       asked.push(pr.number);
       return resolves === true;
     },
+    async conflictTaskRunning() {
+      return running;
+    },
   };
-  const queue = new MergeQueue(new InMemoryMergeQueueStore(), host);
-  const merger = new PullRequestMerger(tracker, host, null, () => new Date(), queue);
+  let now = new Date();
+  const clock = () => now;
+  /** Moves the clock on by `minutes`. */
+  const later = (minutes: number) => {
+    now = new Date(now.getTime() + minutes * 60_000);
+  };
+  const queue = new MergeQueue(new InMemoryMergeQueueStore(), host, clock);
+  const merger = new PullRequestMerger(tracker, host, null, clock, queue);
   if (resolves !== null) merger.resolveConflictsWith(resolver);
   /** The agent task pushed the resolved head; its checks as given. */
   const resolved = (headChecks: HeadCheck[] = passed) => {
@@ -97,7 +106,7 @@ async function setup(resolves: boolean | null) {
   };
   const merge = () => merger.merge({ projectId: "ai", repo: REPO, number: 7 }, "user:andy");
   const flagged = async () => (await tracker.getTicket("ai", ticket.id))!;
-  return { tracker, host, ticket, queue, merge, resolved, flagged, asked };
+  return { tracker, host, ticket, queue, merge, resolved, flagged, asked, later };
 }
 
 describe("PullRequestMerger: a queued conflict goes to an agent task first (AI-853)", () => {
@@ -123,6 +132,31 @@ describe("PullRequestMerger: a queued conflict goes to an agent task first (AI-8
     t.resolved();
     await t.queue.advance(REPO, [7]);
     expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: RESOLVED }]);
+  });
+
+  it("GivenTheTaskStillRuns_WhenTheHoldCapDropsTheParkedPr_ThenAndyIsNotFlaggedYet", async () => {
+    // The queue's 60-minute hold cap is shorter than the task's limit (105 minutes).
+    const t = await setup(true, true);
+    await t.merge();
+    t.later(61);
+    const outcomes = await t.queue.advance(REPO, [7]);
+    expect(outcomes).toContainEqual(expect.objectContaining({ number: 7, outcome: "dropped" }));
+    const ticket = await t.flagged();
+    expect(ticket.needsAttention).toBe(false);
+    const events = await t.tracker.listEvents("ai", t.ticket.id);
+    const note = events.find((e) => e.kind === "comment" && e.body?.includes("dropped PR #7"));
+    expect(note?.body).toContain("still resolving its conflict");
+    expect(note?.body).not.toContain("Needs you:");
+  });
+
+  it("GivenTheTaskEnded_WhenTheHoldCapDropsTheParkedPr_ThenItsTicketNeedsAndy", async () => {
+    const t = await setup(true, false);
+    await t.merge();
+    t.later(61);
+    await t.queue.advance(REPO, [7]);
+    const ticket = await t.flagged();
+    expect(ticket.needsAttention).toBe(true);
+    expect(ticket.needsYouReason).toMatchObject({ kind: "system", cause: "merge_failed" });
   });
 
   it("GivenNoAgentTaskCanRun_WhenTheQueueFindsTheConflict_ThenThePrIsDroppedAndItsTicketNeedsAndy", async () => {
