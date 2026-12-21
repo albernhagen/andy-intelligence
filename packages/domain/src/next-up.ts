@@ -29,7 +29,7 @@ import { epicOf, withEpicOverrides } from "./overrides";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import { isDispatchable } from "./worker";
-import { touchesOnlyProtected } from "./refine-gate";
+import { touchesOnlyProtected } from "./protected-route";
 
 /**
  * What the build dispatcher would take next (AI-385), as a dry run: the same checks, in the same

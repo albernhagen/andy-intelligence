@@ -18,8 +18,8 @@ import {
   refineChatFills,
   refineFills,
   shouldAsk,
-  touchesOnlyProtected,
 } from "./refine-gate";
+import { touchesOnlyProtected } from "./protected-route";
 
 const gap = (question: string, over: Partial<RefineGap> = {}): RefineGap => ({
   question,
@@ -745,6 +745,33 @@ describe("RefineGate protected-path routing (AI-832)", () => {
     );
     await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
     expect((await t.ticket()).overrides.assignee).toBe("agent");
+  });
+
+  it("GivenAnOpenQuestion_WhenTouchesAreProtected_ThenTheQuestionsFlagStays", async () => {
+    const t = await setup();
+    const own = await t.ticket();
+    await t.tracker.askQuestions(own.projectId, own.id, [{ text: "Which job?" }], "agent:r0", "r0");
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBeUndefined();
+    expect(ticket.needsYouReason).toMatchObject({ cause: "questions" });
+  });
+
+  it("GivenItsEpicPicksTheAgent_WhenTouchesAreProtected_ThenTheEpicsPickStays", async () => {
+    const t = await setup();
+    const own = await t.ticket();
+    const epic = await t.tracker.createTicket(own.projectId, { title: "CI", type: "epic" }, "andy");
+    await t.tracker.updateTicket(
+      own.projectId,
+      epic.id,
+      { fields: { overrides: { assignee: "agent" } } },
+      "andy",
+    );
+    await t.tracker.updateTicket(own.projectId, own.id, { fields: { parentId: epic.id } }, "andy");
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBeUndefined();
+    expect(ticket.needsAttention).toBe(false);
   });
 
   it("GivenAnEpicWithProtectedTouches_WhenRefineEnds_ThenItsWorkerIsNotChanged", async () => {

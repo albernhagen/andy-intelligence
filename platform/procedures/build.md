@@ -17,7 +17,7 @@ Procedure for the build step (ADR-0050, ADR-0063: Build run protocol), run headl
 
 ## Steps
 
-1. **Plan, read-only.** Before your first edit, read `AGENTS.md`, the ticket, and only the code you need. Write the plan: the files you will change, the order of work, the tests you will add, the riskiest step, and the alternatives you rejected with the reason. It goes in the PR as written: don't rewrite it afterwards; record changes in `deviations`.
+1. **Plan, read-only.** Before your first edit, read `AGENTS.md`, the ticket, and only the code you need. Write the plan: the files you will change (at most 200, the publish cap; more: stop, say so in `blockers`), the order of work, the tests you will add, the riskiest step, and the alternatives you rejected with the reason. It goes in the PR as written: don't rewrite it afterwards; record changes in `deviations`.
 2. **Bug tickets: a failing test first.** Write the test that shows the bug and run it to see it fail, before you touch the fix. List its files in `failingTestFiles`: the executor commits them first, alone.
 3. **Implement** the plan in small steps, running the relevant tests as you go. Update the docs the repo's rules ask for in the same change.
 4. **Verify.** Don't run an installer. Run the project's checks: the commands the prompt lists, in order (the project's own, or its default), plus any check the project's AGENTS.md names for the files you changed. Fix failures. Record each check you ran last, after your final edit, in `verification`: the exact command, pass or fail, and its last output lines. Never report a check you didn't run.

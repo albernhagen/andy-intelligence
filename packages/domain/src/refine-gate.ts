@@ -16,7 +16,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isEars } from "./dor";
-import { protectedFiles } from "./gate";
+import { sessionRoute } from "./protected-route";
 import { linkSiblingBlockers } from "./sibling-links";
 import { questionsReason, questionsFlag, systemReasonOf } from "./needs-you-reason";
 
@@ -286,20 +286,6 @@ export type RefineApplied =
     }
   | { error: string };
 
-/** Why a ticket goes to a session instead of a build (AI-832). */
-export const PROTECTED_ONLY_NOTE =
-  "Every file it changes is on a protected path (workflows, infra, scripts, agent rules) that a build can't edit: a session must do it.";
-
-/**
- * Whether every path in `touches` is on the strict protected list (the one Autopilot also holds):
- * an agent build can't change any of them, so building the ticket wastes the run (AI-832). False
- * for no touches; one ordinary path makes a build worth trying.
- */
-export function touchesOnlyProtected(touches: readonly string[]): boolean {
-  const files = [...new Set(touches)].map((path) => ({ path, previousPath: null }));
-  return files.length > 0 && protectedFiles(files, [], true).length === files.length;
-}
-
 /** The question line, context, choices and recommendation (AI-73); old readers keep `options`. */
 const formatOf = (gap: RefineGap) => ({
   context: gap.context,
@@ -472,22 +458,6 @@ export class RefineGate {
   }
 
   /**
-   * AI-832: a change only on protected paths can't be built, so a session does it: worker `me` and
-   * a Needs-you flag saying why. Andy's own pick and an epic (it never builds) are left alone.
-   */
-  private sessionRoute(ticket: Ticket, fills: TicketFields) {
-    const skip = ticket.type === "epic" || ticket.overrides.assignee;
-    if (skip || !touchesOnlyProtected(fills.touches ?? ticket.touches)) return null;
-    return {
-      fields: { overrides: { ...ticket.overrides, assignee: "me" as const } },
-      flag: {
-        needsAttention: true as const,
-        needsYouReason: systemReasonOf("todo", PROTECTED_ONLY_NOTE, this.now()),
-      },
-    };
-  }
-
-  /**
    * Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
    * ADR-0189: open questions are the ask; with none, the missing fields are.
    */
@@ -573,8 +543,11 @@ export class RefineGate {
           };
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
     const dor = checkDor({ ...ticket, ...fills, refineAssumptions }, open);
-    const session = refocus ? null : this.sessionRoute(ticket, fills);
     const readyNow = open === 0 && dor.met;
+    const epic = ticket.parentId
+      ? await this.tracker.getTicket(ticket.projectId, ticket.parentId)
+      : null;
+    const session = refocus ? null : sessionRoute(ticket, fills, epic, readyNow, this.now());
     // ADR-0164: an epic's stage follows its tickets, so refine never moves it.
     const toReady = readyNow && ticket.type !== "epic";
     const flag = session?.flag ?? this.readinessFlag(readyNow, open, dor.missing);
