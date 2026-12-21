@@ -76,10 +76,26 @@ export function withoutOtherFields(text: string): string {
   return text.slice(0, cut).trimEnd();
 }
 
+/** Brand words and style names that look like identifiers but are plain English (lowercase). */
+const PLAIN_WORDS = new Set([
+  "ios",
+  "ipados",
+  "macos",
+  "watchos",
+  "tvos",
+  "iphone",
+  "ipad",
+  "imac",
+  "icloud",
+  "ebay",
+  "camelcase",
+  "snake_case",
+]);
+
 /** Code identifiers in text: camelCase and snake_case words, each once. */
 export function codeIdentifiers(text: string): string[] {
   const found = text.match(/\b[a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9]*|(?:_[a-z0-9]+)+)\b/g) ?? [];
-  return [...new Set(found)];
+  return [...new Set(found)].filter((w) => !PLAIN_WORDS.has(w.toLowerCase()));
 }
 
 const dropBold = (s: string) => (s.startsWith("**") || s.startsWith("__") ? s.slice(2) : s);
