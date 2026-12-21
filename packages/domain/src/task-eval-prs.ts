@@ -101,7 +101,7 @@ export async function prUpdated(deps: PrRunDeps, pr: EvalPullRequest): Promise<s
     if (capped) return `no run: ${capped}`;
     const running = recent.find((r) => r.status === "running");
     const outcome = running
-      ? await waitOn(deps, running, [pr.number])
+      ? (await waitOn(deps, running, [pr.number]))?.outcome
       : await startNow(deps, pr, checked.testsChange);
     if (outcome) return outcome;
   }
@@ -126,30 +126,33 @@ async function startNow(
 }
 
 /**
- * Adds the PRs to the running run's waiting list, in order, as far as its cap allows; null on a
- * write conflict (the caller retries).
+ * Adds the PRs to the running run's waiting list, in order, as far as its cap allows; `dropped`
+ * lists the PRs that didn't fit. Null on a write conflict (the caller retries).
  */
 async function waitOn(
   deps: PrRunDeps,
   running: TaskEvalRun,
   prs: readonly number[],
-): Promise<string | null> {
+): Promise<{ outcome: string; dropped: number[] } | null> {
   const waiting = [...running.waitingPullRequests];
   for (const pr of prs) {
     if (!waiting.includes(pr) && waiting.length < TASK_EVAL_LIMITS.waitingPullRequests) {
       waiting.push(pr);
     }
   }
-  if (!prs.some((pr) => waiting.includes(pr))) {
-    return `no run: ${TASK_EVAL_LIMITS.waitingPullRequests} PRs already wait on ${running.id}`;
+  const dropped = prs.filter((pr) => !waiting.includes(pr));
+  if (dropped.length === prs.length) {
+    const outcome = `no run: ${TASK_EVAL_LIMITS.waitingPullRequests} PRs already wait on ${running.id}`;
+    return { outcome, dropped };
   }
-  if (waiting.length === running.waitingPullRequests.length) return `waiting on ${running.id}`;
+  const outcome = `waiting on ${running.id}`;
+  if (waiting.length === running.waitingPullRequests.length) return { outcome, dropped };
   try {
     await deps.store.put(
       { ...running, waitingPullRequests: waiting, updatedAt: deps.stamp(running) },
       running.updatedAt,
     );
-    return `waiting on ${running.id}`;
+    return { outcome, dropped };
   } catch (err) {
     if (!(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
     return null;
@@ -191,14 +194,23 @@ export async function startWaitingPr(deps: PrRunDeps, ended: TaskEvalRun): Promi
   }
 }
 
-/** Another run started first: the PRs wait on it instead. One retry on a write conflict. */
+/**
+ * Another run started first: the PRs wait on it instead. One retry on a write conflict. Throws,
+ * so the caller logs a warning, when any PR didn't fit on its waiting list.
+ */
 async function handOff(deps: PrRunDeps, prs: readonly number[]): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const running = (await deps.store.listRecent(TASK_EVAL_LIMITS.listed)).find(
       (r) => r.status === "running",
     );
     if (!running) throw new Error("the run that started first ended before the PRs could wait");
-    if ((await waitOn(deps, running, prs)) !== null) return;
+    const waited = await waitOn(deps, running, prs);
+    if (!waited) continue;
+    if (waited.dropped.length > 0) {
+      const dropped = waited.dropped.map((pr) => `#${pr}`).join(", ");
+      throw new Error(`no room on ${running.id}'s waiting list for PR ${dropped}`);
+    }
+    return;
   }
   throw new Error("the runs kept changing; the PRs' next push tries again");
 }

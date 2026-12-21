@@ -3,6 +3,7 @@ import {
   BuildOutput,
   FixOutput,
   RefineOutput,
+  TaskEvalStep,
   type ChangedFile,
   type Listing,
   type Project,
@@ -145,13 +146,23 @@ export function changesHarness(files: Listing<ChangedFile>): boolean {
 }
 
 /**
- * AI-884: whether a PR run would test the PR's change. A run reads only the step procedure and
- * result schema from the PR head (`procedureSha`, under `platform/procedures/`); everything else
- * stays main's. False also for a listing cut short: the change can't be shown to be read.
+ * AI-884: the files a PR run reads from the PR head (`procedureSha`): the procedure and result
+ * schema of each step a case replays (`TaskEvalStep`). Everything else stays main's.
+ */
+const READ_FROM_HEAD: ReadonlySet<string> = new Set(
+  TaskEvalStep.options.flatMap((step) => [
+    `platform/procedures/${step}.md`,
+    `platform/procedures/${step}.schema.json`,
+  ]),
+);
+
+/**
+ * AI-884: whether a PR run would test the PR's change: it changed a file in `READ_FROM_HEAD`.
+ * False also for a listing cut short: the change can't be shown to be read.
  */
 export function changeReadFromHead(files: Listing<ChangedFile>): boolean {
   if (!files.complete) return false;
-  const read = (path: string | null) => path !== null && path.startsWith("platform/procedures/");
+  const read = (path: string | null) => path !== null && READ_FROM_HEAD.has(path);
   return files.items.some((f) => read(f.path) || read(f.previousPath));
 }
 

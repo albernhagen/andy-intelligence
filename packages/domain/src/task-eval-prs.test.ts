@@ -305,6 +305,8 @@ describe("a platform PR that changes the harness (AI-884)", () => {
   it.each([
     [["platform/procedures/build.md"], true],
     [["scripts/executor-prompt.mjs", "platform/evals/tasks/a-build.json"], false],
+    [["platform/procedures/ship-pr.md", "platform/procedures/eval-judge.md"], false],
+    [["platform/procedures/fix.schema.json"], true],
   ])(
     "GivenAPrChanging%s_WhenItsPassedRunMerges_ThenItIsMainsBaselineOnlyIfItReadTheChange",
     async (paths, tested) => {
@@ -400,4 +402,27 @@ describe("handing waiting PRs on when their follow-up start loses (AI-884)", () 
       expect((await store.get(other.id))!.waitingPullRequests).toEqual([21, 16, 17]);
     },
   );
+
+  it("GivenTheRunInFlightHasRoomForOnlyOne_WhenTwoPrsAreHandedOn_ThenTheOneLeftOutIsLogged", async () => {
+    const ended = await store.put(
+      taskEvalRun({ id: "ended", status: "finished", waitingPullRequests: [16, 17] }),
+      null,
+    );
+    const full = [21, 22, 23, 24];
+    const other = await store.put(
+      taskEvalRun({ id: "other", status: "running", waitingPullRequests: full }),
+      null,
+    );
+
+    await startWaitingPr(
+      deps(async () => {
+        throw new DomainError("run_limit", "an eval run is already in flight");
+      }),
+      ended,
+    );
+
+    expect((await store.get(other.id))!.waitingPullRequests).toEqual([...full, 16]);
+    const logged = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
+    expect(logged.some((l) => l.includes('"WARNING"') && l.includes("PR #17"))).toBe(true);
+  });
 });
