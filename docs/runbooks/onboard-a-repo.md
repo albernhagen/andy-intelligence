@@ -1,6 +1,6 @@
 # Onboard a repo to the project baseline — runbook (Andy)
 
-The **project baseline** is the set of guardrails every repo Andy manages gets: CI and security checks, review agents, local hooks, repo files, and GitHub settings (ADR-0031: Project baseline, ADR-0038: Baseline carried by composite actions; inventory in ARCHITECTURE §8.1). One CLI applies and checks it: `platform/baseline/baseline.mjs`. Run it anywhere with `npx -y github:albernhagen/andy-intelligence#v1.4.0 <command>` (no checkout: it reads the baseline files at the ref through the GitHub API, AI-409); it uses your `gh` login (admin on your repos). Never run it in CI. `<owner/repo>` defaults to the current folder's `origin`; `--ref` defaults to the tag the CLI is pinned to (so code and files come from the same tag).
+The **project baseline** is the set of guardrails every repo Andy manages gets: CI and security checks, review agents, local hooks, repo files, and GitHub settings (ADR-0031: Project baseline, ADR-0038: Baseline carried by composite actions; inventory in ARCHITECTURE §8.1). One CLI applies and checks it: `platform/baseline/baseline.mjs`. Run it anywhere with `npx -y github:albernhagen/andy-intelligence#v1.5.0 <command>` (no checkout: it reads the baseline files at the ref through the GitHub API, AI-409); it uses your `gh` login (admin on your repos). Never run it in CI. `<owner/repo>` defaults to the current folder's `origin`; `--ref` defaults to the tag the CLI is pinned to (so code and files come from the same tag).
 
 | Term                  | Meaning                                                                                                                                                                                                                        |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -13,7 +13,7 @@ The **project baseline** is the set of guardrails every repo Andy manages gets: 
 
 | Command                                                                                 | Does                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npx -y github:albernhagen/andy-intelligence#v1.4.0 onboard [owner/repo] [--ref <ref>]` | End to end (§3, AI-410): reviewer token, `files`, the PR's checks and one merge prompt (existing repo), `apply`, `check`. Run again to resume                                                                                                                                                                                                                                                                   |
+| `npx -y github:albernhagen/andy-intelligence#v1.5.0 onboard [owner/repo] [--ref <ref>]` | End to end (§3, AI-410): reviewer token, `files`, the PR's checks and one merge prompt (existing repo), `apply`, `check`. Run again to resume                                                                                                                                                                                                                                                                   |
 | `… files <owner/repo> [--ref <ref>]`                                                    | Clones the repo, writes the files, runs `pnpm install` (lockfile + hooks). Empty repo: pushes to `main`. Otherwise: opens a PR from `baseline/<sha>`                                                                                                                                                                                                                                                            |
 | `… apply <owner/repo> [--dry-run]`                                                      | Sets repo, security, Actions, labels and `protect-main` ruleset (without `github/source-only.json` checks); `--dry-run` only prints the diff. It can't read the project's baseline config: when the repo's `.andy/baseline.json` records deviations, it skips the rulesets (and `check` skips them and the files, exiting 3: not compared) and says to use Apply settings on Settings → Platform files (AI-603) |
 | `… check <owner/repo> [--only repo,security,actions,labels,ruleset,tags,files]`         | Prints drift; exit 1 on drift, 2 on error, 3 when it skipped sections (AI-603)                                                                                                                                                                                                                                                                                                                                  |
@@ -47,7 +47,7 @@ npx -y github:albernhagen/andy-intelligence#$SHA check albernhagen/andy-intellig
 Release tags are automatic. Every command runs the CLI pinned to a tag (`BASELINE_CLI` in `platform/baseline/files.mjs` and `packages/domain/src/onboarding.ts`, R-AI-409). For a new tag, bump both in a PR and merge it: the control plane App creates the tag at the merge commit within seconds (AI-416, ADR-0168). A change to what the CLI ships (`platform/baseline/**` less tests, and the two `scripts/` files in `package.json` `files`) must bump both in the same PR, and every live doc showing the command must name the new tag: `scripts/cli-pin.test.mjs` fails the PR otherwise (AI-973). Without it, the old tag keeps applying old rulesets: v1.3.0 put back the retired per-tool required checks and still said `ruleset: ok`. `apply` now refuses when the repo's `.andy/baseline.json` records a commit newer than the CLI's tag; run the newest tag. The `apply` above sets `protect-release-tags` (`tags`: only admins move or delete tags) and `create-release-tags` (`tag-create`: admins and, here only, the App create them); check both say `ok`. The App is named by its numeric id, `release_tag_app_id` in `platform/baseline/github/source-only.json` (the App is private, so the CLI can't look it up by slug: AI-463); if the App is ever re-created, put the new App ID there. If the tag doesn't appear, Cloud Logging `jsonPayload.message="webhook release tag failed"` says why. An `ERROR` "webhook release tag" with `result: "off-main"` means the tag already existed on a commit `main` lacks: delete it (admin), then redeliver that merge's `pull_request` delivery (GitHub App settings → Advanced → Recent Deliveries) (R-AI-416). Then check the pinned CLI runs:
 
 ```sh
-npx -y github:albernhagen/andy-intelligence#v1.4.0 check albernhagen/andy-intelligence --only files   # files: skipped (source repo)
+npx -y github:albernhagen/andy-intelligence#v1.5.0 check albernhagen/andy-intelligence --only files   # files: skipped (source repo)
 ```
 
 ### 1a. After a PR changes `github/ruleset-main.json` merges
@@ -82,7 +82,7 @@ A managed repo gets the new jobs with its next baseline update PR (`baseline/upd
 | Touches a kept path        | You, by hand. The gate and `merge_pr` refuse it; GitHub asks for no review when you authored the PR |
 
 ```sh
-npx -y github:albernhagen/andy-intelligence#v1.4.0 apply albernhagen/andy-intelligence --dry-run
+npx -y github:albernhagen/andy-intelligence#v1.5.0 apply albernhagen/andy-intelligence --dry-run
 ```
 
 Expected: every section `ok` but the ruleset, then:
@@ -97,8 +97,8 @@ dry run: nothing changed
 Anything else in the diff: stop, ask. Then:
 
 ```sh
-npx -y github:albernhagen/andy-intelligence#v1.4.0 apply albernhagen/andy-intelligence
-npx -y github:albernhagen/andy-intelligence#v1.4.0 check albernhagen/andy-intelligence --only ruleset   # ruleset: ok, exit 0
+npx -y github:albernhagen/andy-intelligence#v1.5.0 apply albernhagen/andy-intelligence
+npx -y github:albernhagen/andy-intelligence#v1.5.0 check albernhagen/andy-intelligence --only ruleset   # ruleset: ok, exit 0
 gh api repos/albernhagen/andy-intelligence/rulesets/26001673 --jq '{bypass_actors, codeowners: (.rules[] | select(.type=="pull_request") | .parameters.require_code_owner_review), strict: (.rules[] | select(.type=="required_status_checks") | .parameters.strict_required_status_checks_policy)}'
 ```
 
@@ -124,7 +124,7 @@ An empty repo, or a PR the App couldn't open, shows in Needs-you as a ticket `Ba
 
 ```sh
 gh repo create albernhagen/<name> --public    # a new repo only
-npx -y github:albernhagen/andy-intelligence#v1.4.0 onboard albernhagen/<name>
+npx -y github:albernhagen/andy-intelligence#v1.5.0 onboard albernhagen/<name>
 ```
 
 It uses the CLI's own baseline tag, tells new from existing by itself, and needs nothing by hand but one merge answer (AI-410):
@@ -147,7 +147,7 @@ Use a **public** repo: on a free GitHub plan, rulesets and code scanning only wo
 Dependabot bumps the action pins monthly. `check` then reports `pins …, but .andy/baseline.json says …`: run `files` at the new tag to update every managed file and the record in one PR.
 
 ```sh
-npx -y github:albernhagen/andy-intelligence#v1.4.0 files albernhagen/<name> --ref v1.4.0
+npx -y github:albernhagen/andy-intelligence#v1.5.0 files albernhagen/<name> --ref v1.5.0
 ```
 
 ### 4a. A project that deploys (`deployKind` `cloud-run`, AI-206: M6.17)
@@ -155,7 +155,7 @@ npx -y github:albernhagen/andy-intelligence#v1.4.0 files albernhagen/<name> --re
 `files`, `onboard` and `finish` take `--deploy-kind none|cloud-run`; without it they use what the repo's `.andy/baseline.json` records, else `none`. `cloud-run` adds `deploy.yml` and `release.yml`; `check` reads the kind from the record. `files` and `onboard` also take `--environments prod-only|dev-and-prod` (default `prod-only`): `cloud-run` seeds the template Terraform root for it in `infra/`, plus `.terraform-version` (AI-109: M6.22; seed files, never overwritten). The App's baseline PR does the same from the project's settings. After setting the project to `cloud-run` (Settings or MCP `set_setting` `deployKind`), once per repo:
 
 ```sh
-npx -y github:albernhagen/andy-intelligence#v1.4.0 files albernhagen/<name> --deploy-kind cloud-run --environments prod-only
+npx -y github:albernhagen/andy-intelligence#v1.5.0 files albernhagen/<name> --deploy-kind cloud-run --environments prod-only
 ```
 
 Then apply `infra/` and set its repo variables (`project-env.md`): until they are, every push to `main` fails `deploy.yml` at its first step, naming what is missing. Back to `none` leaves both workflows in the repo: delete them by hand. `check` renders from the recorded kind, so it can't see a setting changed since; the App's baseline PR report flags that mismatch on `.andy/baseline.json` with the command to run.
@@ -179,7 +179,7 @@ gh pr create --fill && gh pr checks --watch
 ```
 
 1. **Same checks as andy-intelligence:** `check`, `codeql`, `scans`, `security-review`, `adversarial-review`, `release-note`, `e2e` all pass (the Terraform pieces with a "no infra/" note; reviews "not reviewed", passing on the two labels).
-2. **No drift:** `npx -y github:albernhagen/andy-intelligence#v1.4.0 check albernhagen/baseline-scratch` → every line `ok`, exit 0.
+2. **No drift:** `npx -y github:albernhagen/andy-intelligence#v1.5.0 check albernhagen/baseline-scratch` → every line `ok`, exit 0.
 3. **Hand change shows as drift:** Settings → Actions → General → Workflow permissions → **Read and write** → Save. `check` again → `actions: drift`, `workflow.default_workflow_permissions: want "read", have "write"`, exit 1. `apply` puts it back.
 4. Clean up: `gh auth refresh -s delete_repo` (once), then `gh repo delete albernhagen/baseline-scratch --yes`.
 

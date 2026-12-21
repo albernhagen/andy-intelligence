@@ -19,6 +19,6 @@ AI-109: M6.22, ADR-0114. When a repo is registered, its baseline PR carries what
 
 **How it works:** when a repo is registered, the API renders the baseline PR from `platform/baseline/manifest.json` and the files under `template/`, picked by the project's deploy kind and environments. It applies nothing.
 
-**How to use:** set the deploy kind and environments before registering the repo (Settings or MCP `set_setting` (`deployKind`, `environments`)). Then runbook [`project-env.md`](../runbooks/project-env.md). For a repo onboarded by the CLI: `npx -y github:albernhagen/andy-intelligence#v1.4.0 files <repo> --deploy-kind cloud-run --environments <policy>`.
+**How to use:** set the deploy kind and environments before registering the repo (Settings or MCP `set_setting` (`deployKind`, `environments`)). Then runbook [`project-env.md`](../runbooks/project-env.md). For a repo onboarded by the CLI: `npx -y github:albernhagen/andy-intelligence#v1.5.0 files <repo> --deploy-kind cloud-run --environments <policy>`.
 
 **Code:** `template/infra/cloud-run/`, `template/docker/`, `platform/baseline/manifest.json` (seed entries), `platform/baseline/files.mjs` (`renderFiles`, `pinModules`), `apps/api/src/github/registration.ts`, `packages/domain/src/onboarding.ts` (`deploy_env`).
