@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Timestamp } from "../entities/common";
 import { MergeMode } from "../entities/merge-mode";
 import { ReleaseNote } from "../entities/release-notes";
+import { SectionId, SectionPage } from "../entities/sections";
 
 // ── ReleaseNoteStore ─────────────────────────────────────────────────────────
 // One release note per PR merged into a project's default branch (AI-159, ADR-0121).
@@ -57,6 +58,52 @@ export const WhatsNewNote = ReleaseNote.extend({
 });
 export type WhatsNewNote = z.infer<typeof WhatsNewNote>;
 
+// ── What changed (AI-784) ───────────────────────────────────────────────────
+// Since Andy last looked, in two groups: product (features, the Product page) and tech
+// (architecture, decisions, infra). Built on read from the window's release notes and the section
+// files each PR changed: no model call.
+
+/** What an entry is about: a feature, another Product section, a decision, Architecture, infra. */
+export const WhatChangedKind = z.enum(["feature", "product", "decision", "architecture", "infra"]);
+export type WhatChangedKind = z.infer<typeof WhatChangedKind>;
+
+export const WhatChangedEntry = z.object({
+  kind: WhatChangedKind,
+  /** The page whose section it links to. */
+  page: SectionPage,
+  /** The section it links to, by the default layout; the page maps `paths` by its own layout. */
+  sectionId: SectionId,
+  /** The note's "What changed", else the PR title. Untrusted PR text: shown as text. */
+  text: z.string(),
+  /** The note's "How it works": how to use it or what it affects; null when none. */
+  detail: z.string().nullable(),
+  /** The section files (and infra files) in this group the PR changed. */
+  paths: z.array(z.string()),
+  prNumber: z.number().int().positive(),
+  prUrl: z.url(),
+  ticketKey: z.string().nullable(),
+  mergedAt: Timestamp,
+});
+export type WhatChangedEntry = z.infer<typeof WhatChangedEntry>;
+
+/** A merge that changed code but no section: its page may be out of date. */
+export const WhatChangedDrift = z.object({
+  prNumber: z.number().int().positive(),
+  prUrl: z.url(),
+  prTitle: z.string(),
+  ticketKey: z.string().nullable(),
+  mergedAt: Timestamp,
+});
+export type WhatChangedDrift = z.infer<typeof WhatChangedDrift>;
+
+export const WhatChanged = z.object({
+  /** Newest merge first. */
+  product: z.array(WhatChangedEntry),
+  tech: z.array(WhatChangedEntry),
+  drift: z.array(WhatChangedDrift),
+});
+export type WhatChanged = z.infer<typeof WhatChanged>;
+
 export const WhatsNew = z.object({
   projectKey: z.string(),
   /** The project's saved merge mode now (AI-218); null: none saved, so nothing merges. */
@@ -70,6 +117,8 @@ export const WhatsNew = z.object({
   }),
   /** Newest merge first; only the filtered epic's when `epic` was given. */
   notes: z.array(WhatsNewNote),
+  /** AI-784: the same notes as What changed, product and tech, for Insights' State view. */
+  changes: WhatChanged,
   /** The note read cap was reached: older notes in the window are missing. */
   truncated: z.boolean(),
 });

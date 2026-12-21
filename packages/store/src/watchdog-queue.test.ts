@@ -102,6 +102,17 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
+  it("GivenTheOpenPrPass_WhenScheduled_ThenANamedTaskPostsToThePassOncePerHour", async () => {
+    const client = new FakeCloudTasks();
+    const queue = make(client);
+    const check = { kind: "open_pr_pass" as const, at: "2026-12-20T02:00:00.000Z" };
+    await queue.scheduleCheck(check);
+    const seconds = Date.parse(check.at) / 1000;
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [`${QUEUE}/tasks/open-pr-pass-${seconds}`, `${PUBLIC_URL}/merge-queue/open-pr-pass`],
+    ]);
+  });
+
   it("GivenAnAutopilotDraftCheck_WhenScheduled_ThenANamedTaskPostsToTheEpicsCheck", async () => {
     const client = new FakeCloudTasks();
     await make(client).scheduleCheck({
@@ -119,19 +130,35 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
-  it("GivenAnAutopilotInterviewCheck_WhenScheduled_ThenANamedTaskPostsToTheMilestonesCheck", async () => {
+  it("GivenAQueuedBreakdownApproval_WhenScheduled_ThenANamedTaskPostsToTheEpicsApproveFinish", async () => {
     const client = new FakeCloudTasks();
     await make(client).scheduleCheck({
-      kind: "autopilot_interview",
+      kind: "breakdown_approve",
       projectId: "ai",
-      milestoneId: "m_1",
-      at: "2026-11-04T18:00:00.000Z",
+      epicId: "e1",
+      at: "2026-12-20T10:00:00.000Z",
     });
-    const seconds = Date.parse("2026-11-04T18:00:00.000Z") / 1000;
+    const seconds = Date.parse("2026-12-20T10:00:00.000Z") / 1000;
     expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
       [
-        `${QUEUE}/tasks/autopilot-interview-m_1-${seconds}`,
-        `${PUBLIC_URL}/projects/ai/milestones/m_1/autopilot-check`,
+        `${QUEUE}/tasks/breakdown-approve-e1-${seconds}`,
+        `${PUBLIC_URL}/projects/ai/epics/e1/approve-finish`,
+      ],
+    ]);
+  });
+
+  it("GivenAQueuedPlanChangeApproval_WhenScheduled_ThenANamedTaskPostsToTheProjectsApproveFinish", async () => {
+    const client = new FakeCloudTasks();
+    await make(client).scheduleCheck({
+      kind: "plan_approve",
+      projectId: "ai",
+      at: "2026-12-20T10:00:00.000Z",
+    });
+    const seconds = Date.parse("2026-12-20T10:00:00.000Z") / 1000;
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [
+        `${QUEUE}/tasks/plan-approve-ai-${seconds}`,
+        `${PUBLIC_URL}/projects/ai/plan-change/approve-finish`,
       ],
     ]);
   });

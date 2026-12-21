@@ -1,5 +1,6 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
+  Run,
   SectionChanges,
   SectionEditRequest,
   SectionId,
@@ -7,7 +8,7 @@ import {
   SectionSendResult,
   SectionsView,
 } from "@andy/contracts";
-import type { SectionEditService, SectionService } from "@andy/domain";
+import type { FirstFillService, SectionEditService, SectionService } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 
@@ -17,6 +18,8 @@ import type { RouteModule } from "./services";
  * project is checked by the `/api` project-access middleware (AI-252) before this runs.
  * AI-740 (ADR-0286): owner-only edits held as pending changes, sent as one docs PR; MCP
  * `edit_section`, `list_section_changes`, `discard_section_change` and `send_section_changes`.
+ * AI-741 (ADR-0297): the owner starts a first fill (drafts every empty section); MCP
+ * `start_first_fill`.
  */
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
@@ -96,10 +99,26 @@ const sendRoute = createRoute({
   },
 });
 
+const firstFillRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "post",
+  path: "/api/projects/{projectId}/first-fill",
+  request: { params: z.object({ projectId: ProjectId }) },
+  responses: {
+    201: json(Run, "The first-fill task started; its drafts land as pending changes"),
+    403: json(ErrorBody, "Only the owner starts it"),
+    404: json(ErrorBody, "No such project, or no access to it"),
+    409: json(ErrorBody, "One is in flight, or the dial or a cap is reached"),
+    422: json(ErrorBody, "No empty section, no repo, or the sections can't be read"),
+    503: json(ErrorBody, "GitHub is not connected"),
+  },
+});
+
 export function registerSectionRoutes(
   app: OpenAPIHono<AuthEnv>,
   sections: SectionService,
   edits: SectionEditService,
+  firstFill: FirstFillService | null = null,
 ): void {
   app.openapi(readRoute, async (c) => {
     const { projectId, page } = c.req.valid("param");
@@ -123,8 +142,14 @@ export function registerSectionRoutes(
     const { projectId } = c.req.valid("param");
     return c.json(await edits.send(projectId, actorOf(c.get("identity"))), 200);
   });
+  if (firstFill) {
+    app.openapi(firstFillRoute, async (c) => {
+      const { projectId } = c.req.valid("param");
+      return c.json(await firstFill.start(projectId, actorOf(c.get("identity"))), 201);
+    });
+  }
 }
 
 /** Listed in `api-routes.ts` (AI-145). */
 export const apiRoutes: RouteModule = (app, s) =>
-  registerSectionRoutes(app, s.sections, s.sectionEdits);
+  registerSectionRoutes(app, s.sections, s.sectionEdits, s.firstFill);

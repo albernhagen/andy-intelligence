@@ -204,6 +204,18 @@ describe("RoutingSettings", () => {
     expect((await settings.project("web")).effective.providers["claude-sub"].reservePct).toBe(5);
   });
 
+  // AI-868: a save may clear why a task couldn't start; Autopilot's pass runs after it.
+  it("GivenAHookAfterProjectSaves_WhenAProjectIsSaved_ThenItRunsAndItsFailureNeverFailsTheSave", async () => {
+    const { settings } = await setup();
+    const hook = vi.fn(async (_projectId: string) => {
+      throw new Error("pass failed");
+    });
+    settings.onProjectSaved(hook);
+    const saved = await settings.putProject("web", fields(), null, OWNER);
+    expect(saved.projectId).toBe("web");
+    expect(hook).toHaveBeenCalledWith("web");
+  });
+
   it("GivenProjectAITurningClaudeApiOff_WhenSaved_ThenRefusedAndNothingStored", async () => {
     const { settings, store } = await setup();
     const off = fields();

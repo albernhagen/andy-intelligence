@@ -177,12 +177,46 @@ describe("composeDigest", () => {
     link: `${APP}/p/ai/reviews#summary`,
   };
 
+  // AI-923: the email opens with what needs Andy's judgement and what is routine.
+  it("GivenRoutineAndJudgementAsks_WhenComposed_ThenTheSummaryLeadsBeforeTheSections", () => {
+    const notReady = (n: number): DigestItem => ({
+      ...ticket(n),
+      group: "decide",
+      routine: "not_ready",
+    });
+    const merge: DigestItem = {
+      kind: "merge",
+      project: "AI",
+      label: "AI-9: Ship it",
+      line: "PR #9 is clean and waits for your merge",
+      link: `${APP}/p/ai/t/AI-9`,
+    };
+    const notice = composeDigest([notReady(1), notReady(2), merge, summaryItem], APP)!;
+    const body = notice.body;
+    expect(body).toContain(
+      "1 needs your judgement; 2 are routine.\nNeeds your judgement: 1 PR ready to merge.\nRoutine: 2 tickets not ready to build.",
+    );
+    expect(body.indexOf("Routine:")).toBeLessThan(body.indexOf("Ready to merge (1)"));
+  });
+
   it("GivenOnlyAWeeklySummary_WhenComposed_ThenSentAsNewsNotAsAThingWaiting", () => {
     const notice = composeDigest([summaryItem], APP)!;
     expect(notice.title).toBe("andy-intelligence: this week's state of the system");
     expect(notice.body).toContain("Nothing waits on you.");
     expect(notice.body).toContain("Weekly state of the system (1)");
     expect(notice.body).toContain(`${APP}/p/ai/reviews#summary`);
+  });
+
+  it("GivenASummaryWithTheWeeksChanges_WhenComposed_ThenEachLinePrintedPlainUnderIt", () => {
+    const notice = composeDigest(
+      [{ ...summaryItem, extra: ["Product changes (1)", "- Feature: New\u0007 page · PR #9"] }],
+      APP,
+    )!;
+    const lines = notice.body.split("\n");
+    const at = lines.indexOf(`  ${APP}/p/ai/reviews#summary`);
+    expect(lines[at + 1]).toBe("  Product changes (1)");
+    expect(lines[at + 2]).toMatch(/^ {2}- Feature: New ?page · PR #9$/);
+    expect(notice.body).not.toContain("\u0007");
   });
 
   // AI-721: Autopilot's choices are news with their Undo, never a thing waiting.
@@ -282,11 +316,11 @@ describe("composeDigest", () => {
           link: `${APP}/p/ai/t/AI-9`,
         },
         {
-          kind: "brief",
+          kind: "breakdown",
           project: "MEDI",
-          label: "Brief",
-          line: "2 open questions (1 required)",
-          link: `${APP}/p/medi/brief`,
+          label: "MEDI-3: Sign in",
+          line: "Breakdown waiting: 2 drafted tickets to approve or send back",
+          link: `${APP}/p/medi/t/MEDI-3`,
         },
       ],
       APP,
@@ -298,7 +332,7 @@ describe("composeDigest", () => {
     expect(at("Ready to merge")).toBeGreaterThan(-1);
     expect(at("Ready to merge")).toBeLessThan(at("Answer and approve"));
     expect(at("Answer and approve")).toBeLessThan(at("Platform problems"));
-    expect(body).toContain(`${APP}/p/medi/brief`);
+    expect(body).toContain(`${APP}/p/medi/t/MEDI-3`);
     expect(body).toContain(`${APP}/p/ai/t/AI-1`);
     expect(body).toContain(`${APP}/settings/email`);
   });

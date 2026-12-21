@@ -1,8 +1,17 @@
 // The shared preset's own rules: layers/boundaries (AI-497): a file gets every layer it matches;
-// glossary/terms (AI-635): user-facing strings use the glossary's term, not a synonym.
-import { RuleTester } from "eslint";
-import { describe, it } from "vitest";
-import { glossaryTerms, layerBoundaries } from "../eslint.preset.js";
+// glossary/terms (AI-635): user-facing strings use the glossary's term, not a synonym;
+// functionLimits (AI-822): complexity, code lines and parameters per non-test function.
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ESLint, RuleTester } from "eslint";
+import { describe, expect, it } from "vitest";
+import {
+  functionLimitRules,
+  glossaryTerms,
+  layerBoundaries,
+  strictPreset,
+} from "../eslint.preset.js";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -115,5 +124,70 @@ describe("glossary/terms", () => {
         errors: [{ messageId: "synonym", data: { word: "story", use: "ticket" } }],
       },
     ],
+  });
+});
+
+describe("functionLimits", () => {
+  const root = mkdtempSync(join(tmpdir(), "preset-limits-"));
+  const lint = async (code, file, options = { functionLimits: true }, eslintOptions = {}) => {
+    const eslint = new ESLint({
+      cwd: root,
+      overrideConfigFile: true,
+      overrideConfig: strictPreset({ rootDir: root, ...options }),
+      ...eslintOptions,
+    });
+    const [result] = await eslint.lintText(code, { filePath: join(root, file) });
+    return result.messages.map((m) => `${m.ruleId}: ${m.message}`);
+  };
+  // `_`-named parameters: unused ones would add no-unused-vars findings.
+  const params = (n) => Array.from({ length: n }, (_, i) => `_p${i}`).join(", ");
+  const branches = (n) => Array.from({ length: n }, (_, i) => `  if (_p0 === ${i}) return ${i};`);
+  const lines = (n) => Array.from({ length: n }, (_, i) => `  const v${i} = ${i}; void v${i};`);
+  const fn = (name, n, body) => `export function ${name}(${params(n)}) {\n${body.join("\n")}\n}\n`;
+
+  it("passes a function at every limit", async () => {
+    expect(await lint(fn("ok", 5, branches(14)), "src/a.js")).toEqual([]);
+    expect(await lint(fn("ok", 1, lines(98)), "src/a.js")).toEqual([]);
+  });
+
+  it("fails a non-test function over a limit, naming it and the limit", async () => {
+    expect(await lint(fn("tangled", 1, branches(15)), "src/a.js")).toEqual([
+      "complexity: Function 'tangled' has a complexity of 16. Maximum allowed is 15.",
+    ]);
+    expect(await lint(fn("wide", 6, []), "src/a.js")).toEqual([
+      "max-params: Function 'wide' has too many parameters (6). Maximum allowed is 5.",
+    ]);
+    expect(await lint(fn("long", 1, lines(100)), "src/a.js")).toEqual([
+      "max-lines-per-function: Function 'long' has too many lines (102). Maximum allowed is 100.",
+    ]);
+  });
+
+  it("skips blank lines and comments when counting lines", async () => {
+    const padded = lines(98).flatMap((l) => [l, "", "  // note"]);
+    expect(await lint(fn("ok", 1, padded), "src/a.js")).toEqual([]);
+  });
+
+  it("takes other limits from an object", async () => {
+    expect(await lint(fn("f", 3, []), "src/a.js", { functionLimits: { params: 2 } })).toHaveLength(
+      1,
+    );
+    expect(functionLimitRules({ lines: 50 })["max-lines-per-function"][1].max).toBe(50);
+    expect(functionLimitRules(true).complexity[1].max).toBe(15);
+  });
+
+  it("leaves tests, and repos that haven't opted in, without limits", async () => {
+    const big = fn("big", 6, [...branches(20), ...lines(110)]);
+    expect(await lint(big, "src/a.test.js")).toEqual([]);
+    expect(await lint(big, "src/a.js", {})).toEqual([]);
+  });
+
+  it("passes a suppressed old finding and fails a new one in the same file", async () => {
+    const location = join(root, "eslint-suppressions.json");
+    writeFileSync(location, JSON.stringify({ "src/old.js": { "max-params": { count: 1 } } }));
+    const suppressed = { applySuppressions: true, suppressionsLocation: location };
+    const old = fn("old", 6, []);
+    expect(await lint(old, "src/old.js", undefined, suppressed)).toEqual([]);
+    const added = old + fn("added", 7, []);
+    expect(await lint(added, "src/old.js", undefined, suppressed)).toHaveLength(2);
   });
 });

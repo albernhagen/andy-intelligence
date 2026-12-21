@@ -11,6 +11,12 @@ import {
   type NotifyLedger,
 } from "@andy/contracts";
 import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
+import {
+  emptyRoutine,
+  needsYouSummary,
+  summaryText,
+  type RoutineCluster,
+} from "./needs-you-summary";
 import { EMAIL_DAILY_CAP, plainLine } from "./notify-email";
 import { requireCan } from "./permissions";
 
@@ -44,9 +50,6 @@ export const DIGEST_SECTION_MAX = 25;
 
 export type DigestItemKind =
   | "ticket"
-  | "brief"
-  | "plan"
-  | "interview"
   | "breakdown"
   | "system-review"
   | "summary"
@@ -76,17 +79,18 @@ export interface DigestItem {
    * item's group overrides its kind's: a merge that fixes a red main is `critical` (AI-901).
    */
   group?: NeedsYouGroup;
+  /** A ticket's routine cluster (AI-923, `routineClusterOf`); missing: it needs judgement. */
+  routine?: RoutineCluster;
   /** An Autopilot choice's Undo (AI-721): Settings → Automation. */
   undo?: string;
+  /** A weekly summary's week of product and tech changes (AI-784), one plain line each. */
+  extra?: readonly string[];
   /** Further lines under the item (AI-864: the weekly report's counts per cause). */
   details?: readonly string[];
 }
 
 /** The group a non-ticket item is listed under (AI-683): the inbox's own. */
 const KIND_GROUP: Record<Exclude<DigestItemKind, NewsKind | "ticket">, NeedsYouGroup> = {
-  brief: "decide",
-  plan: "decide",
-  interview: "decide",
   breakdown: "decide",
   "system-review": "security",
   merge: "merge",
@@ -126,6 +130,26 @@ const SECTIONS: readonly { id: NeedsYouGroup | NewsKind; title: string }[] = [
   // AI-864: Needs-you rows of the last 7 days per project, by cause and by who settles them.
   { id: "needs-you-week", title: "Needs-you this week" },
 ];
+
+/**
+ * The summary the digest opens with (AI-923): the asks split into judgement and routine clusters,
+ * as the inbox's summary splits its rows.
+ */
+export function digestSummary(asks: readonly DigestItem[]) {
+  const byGroup = Object.fromEntries(NEEDS_YOU_GROUPS.map((g) => [g.id, 0])) as Record<
+    NeedsYouGroup,
+    number
+  >;
+  const byRoutine = emptyRoutine();
+  for (const item of asks) {
+    const section = sectionOf(item);
+    if (section !== "summary" && section !== "autopilot" && section !== "needs-you-week") {
+      byGroup[section]++;
+    }
+    if (item.routine) byRoutine[item.routine]++;
+  }
+  return needsYouSummary({ total: asks.length, byGroup, byRoutine });
+}
 
 /** The digest's settings, with the defaults for a record stored before AI-558. */
 export function digestOf(state: EmailNotifyState | null): DigestSettings {
@@ -345,6 +369,7 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
               : "Nothing waits on you. This week's Needs-you report is below.",
           "",
         ];
+  if (asks.length > 0) lines.push(...summaryText(digestSummary(asks)), "");
   for (const section of SECTIONS) {
     const inSection = items.filter((i) => sectionOf(i) === section.id);
     if (inSection.length === 0) continue;
@@ -354,6 +379,7 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
         `${plainLine(item.project, 20)} · ${plainLine(item.label)}`,
         `  ${plainLine(item.line, 300)}`,
         `  ${safeLink(item.link)}`,
+        ...(item.extra ?? []).map((line) => `  ${plainLine(line, 300)}`),
         ...(item.details ?? []).map((d) => `  ${plainLine(d, 300)}`),
         ...(item.undo ? [`  Undo: ${safeLink(item.undo)}`] : []),
         "",

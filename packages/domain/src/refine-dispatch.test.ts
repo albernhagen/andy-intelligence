@@ -5,6 +5,7 @@ import {
   InMemoryWorkTracker,
   type Executor,
   type Run,
+  type Ticket,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectService } from "./projects";
@@ -206,6 +207,37 @@ describe("RefineDispatcher", () => {
     expect((await refines(first.id)).length).toBe(1);
   });
 
+  it("GivenManyTicketsInUpNext_WhenDispatched_ThenOpenQuestionsAreReadOnceAndOnlyRefineRunsPerTicket", async () => {
+    const { tickets, projects } = wire();
+    await projects.update(projectId, { autoRefine: false }, OWNER);
+    const created: Ticket[] = [];
+    for (let i = 0; i < 6; i++) {
+      created.push(
+        await tickets.create(projectId, { type: "feature", title: `Waiting ${i}` }, "andy", {
+          upNext: true,
+        }),
+      );
+    }
+    // The oldest five already asked Andy something, so the dispatcher walks past them.
+    for (const t of created.slice(0, 5)) {
+      await tracker.askQuestion(projectId, t.id, { text: "Which?" }, "system");
+    }
+    const questions = vi.spyOn(tracker, "listQuestions");
+    const forTicket = vi.spyOn(runStore, "listForTicket");
+
+    await projects.update(projectId, { autoRefine: true }, OWNER);
+
+    // AI-949: one project-wide read of open questions, not one per waiting ticket.
+    const projectWide = questions.mock.calls.filter(([f]) => f?.ticketId === undefined);
+    expect(projectWide).toEqual([[{ projectId, status: "open" }]]);
+    // The tickets already asked are skipped with no per-ticket read; only the started one reads.
+    const started = created[5]!.id;
+    expect(questions.mock.calls.filter(([f]) => f?.ticketId && f.ticketId !== started)).toEqual([]);
+    expect(forTicket.mock.calls.filter(([, t]) => t !== started)).toEqual([]);
+    expect(forTicket.mock.calls).toContainEqual([projectId, started, "refine"]);
+    expect(await refines(created[5]!.id)).toHaveLength(1);
+  });
+
   it("GivenRefineAskedQuestions_WhenAndyAnswersAllAndTheDorIsMet_ThenTheTicketIsReadyAndNoRunStarts", async () => {
     const { tickets, runs } = wire();
     const ticket = await tickets.create(projectId, clear, "andy", { upNext: true });
@@ -358,7 +390,11 @@ describe("RefineDispatcher", () => {
     const ticket = await tickets.create(projectId, { type: "feature", title: "Board" }, "andy", {
       upNext: true,
     });
-    expect(await tracker.getTicket(projectId, ticket.id)).toMatchObject({ needsAttention: true });
+    expect(await tracker.getTicket(projectId, ticket.id)).toMatchObject({
+      needsAttention: true,
+      // AI-868: a dispatch refusal, so its action is a start again.
+      needsYouReason: { cause: "start_failed", start: { refusedBy: "dispatch", step: "refine" } },
+    });
     const last = (await tracker.listEvents(projectId, ticket.id)).findLast(
       (e) => e.kind === "comment",
     );
@@ -429,6 +465,36 @@ describe("RefineDispatcher", () => {
       const open = await tracker.listQuestions({ projectId, status: "open" });
       expect(open).toHaveLength(1);
       expect([a.id, b.id]).toContain(open[0]!.ticketId);
+    });
+
+    it("GivenTheDailyCapIsUsedAndAClaimIsOpen_WhenAskHeldRuns_ThenNoTicketsQuestionsAreRead", async () => {
+      // AI-1040: every dispatch event read each Up next ticket's questions and the day's.
+      const { dispatcher } = wire();
+      await tracker.updateProject(projectId, { dailyQuestionCap: 1 });
+      const asked = await heldTicket();
+      expect(await dispatcher.askHeld(projectId)).toBe(1);
+      for (let i = 0; i < 5; i++) await heldTicket();
+      await tracker.createTicket(projectId, { title: "Plain" }, "andy");
+      const list = vi.spyOn(tracker, "listQuestions");
+
+      expect(await dispatcher.askHeld(projectId)).toBe(0);
+
+      // The day's questions once, the project's open ones once: none per ticket.
+      expect(list.mock.calls.map(([f]) => f?.ticketId)).toEqual([undefined, undefined]);
+      expect(await tracker.listQuestions({ ticketId: asked.id, status: "open" })).toHaveLength(1);
+    });
+
+    it("GivenAClaimWhoseQuestionWasLost_WhenAskHeldRuns_ThenItIsAskedAgain", async () => {
+      const { dispatcher } = wire();
+      const t = await heldTicket();
+      expect(await dispatcher.askHeld(projectId)).toBe(1);
+      const [q] = await tracker.listQuestions({ ticketId: t.id, status: "open" });
+      // As if the ask after the claim never landed: the claim stands, no open question.
+      vi.spyOn(tracker, "listQuestions").mockResolvedValue([]);
+      const ask = vi.spyOn(tracker, "askQuestions");
+
+      expect(await dispatcher.askHeld(projectId)).toBe(1);
+      expect(ask.mock.calls[0]?.[4]).toBe(q!.runId);
     });
 
     it("GivenAPausedProject_WhenAskHeldRuns_ThenNothingIsAsked", async () => {

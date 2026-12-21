@@ -83,7 +83,10 @@ const ticket = { projectId: "ai", risk: "medium" as const, riskReason: "Touches 
 
 describe("merge evidence", () => {
   it("GivenACleanPr_WhenRead_ThenChecksReviewsDiffRiskAndCoverageEachLinkToTheirSource", async () => {
-    const findings = { recent: vi.fn(async () => [finding({ reviewer: "adversarial" })]) };
+    const findings = {
+      recent: vi.fn(async () => []),
+      forPull: vi.fn(async () => [finding({ reviewer: "adversarial" })]),
+    };
     const e = await new MergeEvidenceReader(host(), findings).read(ticket, {
       repo: REPO,
       number: 9,
@@ -136,7 +139,10 @@ describe("merge evidence", () => {
       listHeadChecks: vi.fn(async () => Promise.reject(new Error("rate limited"))),
       getPullRequest: vi.fn(async () => ({ ...pr, size: null })),
     });
-    const findings = { recent: vi.fn(async () => Promise.reject(new Error("down"))) };
+    const findings = {
+      recent: vi.fn(async () => []),
+      forPull: vi.fn(async () => Promise.reject(new Error("down"))),
+    };
     const e = await new MergeEvidenceReader(h, findings).read(
       { projectId: "ai", risk: null, riskReason: null },
       { repo: REPO, number: 9, url: URL },

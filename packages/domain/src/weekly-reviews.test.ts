@@ -1,6 +1,8 @@
 import {
+  DEFAULT_ROUTING,
   LIVE_WEEKLY_REVIEW_TYPES,
   InMemoryCodeHost,
+  InMemoryRoutingConfigStore,
   InMemoryRunStore,
   InMemorySystemReviewStore,
   InMemoryWatchdogQueue,
@@ -66,6 +68,7 @@ describe("weekly system reviews (AI-588)", () => {
   let service: RunService;
   let weekly: WeeklyReviewService;
   let project: Project;
+  let routing: InMemoryRoutingConfigStore;
 
   const make = (over: Partial<ConstructorParameters<typeof WeeklyReviewService>[0]> = {}) =>
     new WeeklyReviewService({
@@ -102,6 +105,7 @@ describe("weekly system reviews (AI-588)", () => {
     });
     project = await tracker.updateProject(project.id, { runsAtOnce: 4 });
     weekly = make();
+    routing = new InMemoryRoutingConfigStore(() => now);
     service = new RunService(
       tracker,
       runs,
@@ -110,7 +114,7 @@ describe("weekly system reviews (AI-588)", () => {
       null,
       null,
       null,
-      null, // routing
+      routing,
       null, // spend gate
       null, // project tasks
       null, // digest summaries
@@ -161,11 +165,48 @@ describe("weekly system reviews (AI-588)", () => {
       expect(run).toMatchObject({
         step: "architecture-review",
         ticketId: null,
-        tier: "strong",
+        tier: "frontier",
+        route: { harness: "claude-code", provider: "claude-sub", model: "fable" },
         maxTurns: 80,
       });
       expect(run.prompt).toContain("Follow the architecture-review procedure");
       expect(run.prompt!.match(/<\/review-data>/g)).toHaveLength(1);
+    });
+
+    it("GivenTheProjectsWeeklyReviewsOnStrong_WhenThePassRuns_ThenTheTaskRunsOnOpus", async () => {
+      await routing.put(
+        {
+          ...DEFAULT_ROUTING,
+          scope: "project",
+          projectId: project.id,
+          groups: { ...DEFAULT_ROUTING.groups, "weekly-reviews": "strong" },
+        },
+        null,
+      );
+
+      await weekly.pass();
+
+      expect(await activeRun()).toMatchObject({
+        tier: "strong",
+        route: { provider: "claude-sub", model: "opus" },
+      });
+      expect((await activeRun()).routeSkips).toEqual([]);
+    });
+
+    it("GivenTheProjectsWeeklyReviewsByTicketSize_WhenThePassRuns_ThenStrongAsNoTicketHasASize", async () => {
+      await routing.put(
+        {
+          ...DEFAULT_ROUTING,
+          scope: "project",
+          projectId: project.id,
+          groups: { ...DEFAULT_ROUTING.groups, "weekly-reviews": "by_size" },
+        },
+        null,
+      );
+
+      await weekly.pass();
+
+      expect(await activeRun()).toMatchObject({ tier: "strong" });
     });
 
     it("GivenATaskInFlight_WhenThePassRunsAgain_ThenNoSecondStarts", async () => {
@@ -337,6 +378,109 @@ describe("weekly system reviews (AI-588)", () => {
       const stored = await store.get(project.id, "weekly-architecture-2026-12-07");
       expect(stored).toMatchObject({ verdict: "not_applicable", findings: [], findingsTotal: 0 });
       expect(stored!.summary).toBe("Not applicable: no architecture docs: add docs/architecture/");
+    });
+
+    it("GivenFindingsNamingSections_WhenItLands_ThenOneProposalPerOwnPageSectionWorstFirst", async () => {
+      const propose = vi.fn(() => Promise.resolve(true));
+      weekly = make({ sections: { propose } });
+      service = new RunService(
+        tracker,
+        runs,
+        new WorkflowExecutor(new InMemoryCodeHost([REPO])),
+        () => now,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        undefined,
+        weekly,
+      );
+      await weekly.pass();
+      await land((await activeRun()).id, {
+        ...output,
+        findings: [
+          {
+            title: "a",
+            severity: "low",
+            evidence: "e",
+            section: "architecture.data",
+            proposedEdit: "Low text",
+          },
+          {
+            title: "b",
+            severity: "high",
+            evidence: "e",
+            section: "architecture.data",
+            proposedEdit: "High text",
+          },
+          {
+            title: "c",
+            severity: "high",
+            evidence: "e",
+            section: "product.users",
+            proposedEdit: "Wrong page",
+          },
+          { title: "d", severity: "medium", evidence: "e", section: "architecture.services" },
+        ],
+      });
+      expect(propose.mock.calls).toEqual([[project.id, "architecture.data", "High text"]]);
+    });
+
+    it("GivenAProposalThatThrows_WhenItLands_ThenTheRunStillSucceeds", async () => {
+      weekly = make({ sections: { propose: () => Promise.reject(new Error("host down")) } });
+      service = new RunService(
+        tracker,
+        runs,
+        new WorkflowExecutor(new InMemoryCodeHost([REPO])),
+        () => now,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        undefined,
+        weekly,
+      );
+      await weekly.pass();
+      const run = await land((await activeRun()).id, {
+        ...output,
+        findings: [
+          {
+            title: "a",
+            severity: "low",
+            evidence: "e",
+            section: "architecture.data",
+            proposedEdit: "T",
+          },
+        ],
+      });
+      expect(run.status).toBe("succeeded");
+    });
+
+    it("GivenAProposedEditOverTheCap_WhenItLands_ThenTheResultIsRejected", async () => {
+      await weekly.pass();
+      const run = await land((await activeRun()).id, {
+        ...output,
+        findings: [
+          {
+            title: "a",
+            severity: "low",
+            evidence: "e",
+            section: "architecture.data",
+            proposedEdit: "x".repeat(20_001),
+          },
+        ],
+      });
+      expect(run.status).toBe("failed");
     });
 
     it("GivenAResultOffTheContract_WhenItLands_ThenTheRunFailsAndNothingIsStored", async () => {

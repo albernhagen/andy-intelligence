@@ -30,7 +30,10 @@ export type QuestionRecommendation = z.infer<typeof QuestionRecommendation>;
 
 /** Spread into the stored Question (and refine's Assumption, which can become one). */
 export const questionFormatFields = {
-  /** Two to four sentences: what the feature is, what happens today, why the answer is needed now. */
+  /**
+   * Two to four sentences, big picture first (AI-951): what part of the product it is about and how
+   * the answer changes the product or architecture; then what happens today, why it's needed now.
+   */
   context: z.string().nullable().default(null),
   /** Each option with its consequence; `options` keeps the labels for older readers. */
   choices: z.array(QuestionChoice).default([]),

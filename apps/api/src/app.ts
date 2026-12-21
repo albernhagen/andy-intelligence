@@ -10,6 +10,7 @@ import {
   type ConfigChangeStore,
   type ReviewFindingLog,
   type MergeQueueStore,
+  type FileLeaseStore,
   type CodeHostConnectionStore,
   type OAuthGrantStore,
   type RunStore,
@@ -27,6 +28,7 @@ import {
   type DigestSummaryStore,
   type RoutingConfigStore,
   type ProjectVersions,
+  type LiveSignals,
   type SpendLedger,
   type ReleaseNoteStore,
   type ProjectLogoStore,
@@ -43,9 +45,16 @@ import {
   type AutopilotLog,
 } from "@andy/contracts";
 import type { CreatedApp } from "@andy/github";
-import { ALL_PROJECTS, DomainError, bumpLogged, type EmailNotificationsDeps } from "@andy/domain";
+import {
+  ALL_PROJECTS,
+  DomainError,
+  LiveSignalReaderLog,
+  bumpLogged,
+  type EmailNotificationsDeps,
+} from "@andy/domain";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
+import type { MiddlewareHandler } from "hono";
 import * as apiRoutes from "./api-routes";
 import { requireAllowedUser, type AuthEnv, type TokenVerifier } from "./auth";
 import type { CodeHostFactory } from "./github/connection";
@@ -68,7 +77,7 @@ export const MAX_BODY_BYTES = 256 * 1024;
 export const REQUEST_TIMEOUT_MS = 60_000;
 /** Methods that change nothing: no all-projects bump after them (AI-707). */
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-/** A request that runs a whole chat turn before it answers (MCP `brief_chat`): the turn and a margin. */
+/** A request that runs a whole chat turn before it answers (MCP `refine_chat`): the turn and a margin. */
 export const CHAT_REQUEST_TIMEOUT_MS = CHAT_LIMITS.timeoutMs + 20_000;
 
 export interface WebConfig {
@@ -107,6 +116,11 @@ export interface AppDeps {
    * which serialises merges within one process only.
    */
   mergeQueues?: MergeQueueStore;
+  /**
+   * File leases per project (AI-847, ADR-0307). Unset (local dev, tests): an in-memory store,
+   * which keeps leases atomic within one process only.
+   */
+  fileLeases?: FileLeaseStore;
   /** Stored review findings (ADR-0097 PR B); until then none, so sweeps propose nothing. */
   reviewFindings?: ReviewFindingLog;
   /**
@@ -222,6 +236,11 @@ export interface AppDeps {
    */
   projectVersions?: ProjectVersions;
   /**
+   * Live signals (AI-841, ADR-0363): with them, each allow-listed user's first request to this
+   * instance records them as a signal reader. `main.ts` also publishes on every project bump.
+   */
+  liveSignals?: LiveSignals;
+  /**
    * Who may read which project (AI-252: M8.3), for `/api` and MCP alike. Required, with no
    * default, so a wiring omission can't turn the check off: `main.ts` passes `ownerOnlyAccess()`.
    */
@@ -299,6 +318,8 @@ export interface AppDeps {
     codeHostFor?: CodeHostFactory;
     exchangeCode?: (code: string) => Promise<CreatedApp>;
     verifyActionsToken?: ActionsTokenVerifier;
+    verifyBaselineDeviationsToken?: ActionsTokenVerifier;
+    verifySystemReviewModelToken?: ActionsTokenVerifier;
     now?: () => Date;
   };
 }
@@ -402,8 +423,7 @@ export function createApp(input: AppDeps) {
 
   // ADR-0028, AI-421: Cloud Run's request timeout is 240 s so a chat turn can finish; every
   // request still ends at 60 s here (504) unless its handler extends the deadline, which only
-  // MCP `brief_chat` with a message does, after auth and the body limit (and a milestone
-  // interview's answer, which may redraft: AI-485). A streamed turn answers
+  // an MCP chat tool with a message does, after auth and the body limit. A streamed turn answers
   // at once, so it needs no extension; the turn's own 180 s deadline ends its stream. The
   // response ends at the deadline; a handler still running is not cancelled.
   app.use("*", async (c, next) => {
@@ -447,6 +467,8 @@ export function createApp(input: AppDeps) {
 
   // Middleware runs in registration order: everything registered below is behind it on /api/*.
   app.use("/api/*", requireAllowedUser(deps.verifier, deps.allowedEmails));
+  if (deps.liveSignals)
+    app.use("/api/*", recordSignalReaders(deps.liveSignals, deps.allowedEmails));
   app.use(
     "/api/*",
     bodyLimit({
@@ -485,6 +507,24 @@ export function createApp(input: AppDeps) {
   });
 
   return app;
+}
+
+/**
+ * Records each allow-listed user as a live signal reader on their first request to this instance
+ * (AI-841, ADR-0363). Runs after sign-in, so only allow-listed users get here.
+ */
+function recordSignalReaders(
+  signals: LiveSignals,
+  allowedEmails: ReadonlySet<string>,
+): MiddlewareHandler<AuthEnv> {
+  const readers = new LiveSignalReaderLog(signals, (email) =>
+    allowedEmails.has(email.toLowerCase()),
+  );
+  return async (c, next) => {
+    const { uid, email } = c.get("identity");
+    await readers.record(uid, email);
+    await next();
+  };
 }
 
 /** Registers each listed module's routes (a module namespace: its exports in name order). */

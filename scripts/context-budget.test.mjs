@@ -328,6 +328,32 @@ describe("CLI", () => {
     expect(run(dir).status).toBe(0);
   });
 
+  // AI-823: the ratchet runs with the same base, and the ratchet-accepted label lets it pass.
+  it("GivenAnAddedKnipIgnoreEntry_WhenRunWithBase_ThenExitsOneUnlessLabelled", () => {
+    const dir = repo({ "AGENTS.md": "rules\n", "knip.jsonc": '{ "ignore": [] }\n' });
+    const env = cleanGitEnv();
+    delete env.GITHUB_EVENT_PATH;
+    const git = (...args) => execFileSync("git", args, { cwd: dir, env });
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
+    writeFileSync(join(dir, "knip.jsonc"), '{ "ignore": ["new.ts"] }\n');
+    const cli = (extra = {}) =>
+      spawnSync(process.execPath, [script, dir, "--base", "HEAD"], {
+        encoding: "utf8",
+        env: { ...env, ...extra },
+      });
+    const failed = cli();
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toContain('FAIL knip.jsonc: added ignore entry ignore: "new.ts"');
+    const event = join(dir, "event.json");
+    writeFileSync(
+      event,
+      JSON.stringify({ pull_request: { labels: [{ name: "ratchet-accepted" }] } }),
+    );
+    const accepted = cli({ GITHUB_EVENT_PATH: event });
+    expect(accepted.status).toBe(0);
+    expect(accepted.stdout).toContain("ACCEPTED (ratchet-accepted) knip.jsonc");
+  });
+
   it("GivenAPullRequestWhoseBaseCantBeFetched_WhenRun_ThenExitsTwoUnlessOptedOut", () => {
     const dir = repo({ "AGENTS.md": "rules\n" });
     const failed = run(dir, { GITHUB_BASE_REF: "main" });

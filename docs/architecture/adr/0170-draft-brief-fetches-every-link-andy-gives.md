@@ -1,6 +1,6 @@
 ---
 title: The draft-brief agent may fetch hosts Andy links in his notes, his answers, his feedback and discovery, up to 50
-status: accepted (Andy, 2026-11-30)
+status: "superseded by 0343 (drafting the brief from notes removed, AI-960); was accepted (Andy, 2026-11-30)"
 date: 2026-11-30
 ---
 

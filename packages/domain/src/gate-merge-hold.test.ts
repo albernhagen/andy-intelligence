@@ -70,7 +70,7 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
   const project = async () => (await tracker.getProject(projectId))!;
   const ticketNow = async (t: Ticket) => (await tracker.getTicket(projectId, t.id))!;
 
-  /** A ticket in review with a build agent's open PR that changes the Dockerfile. */
+  /** A ticket in review with a build agent's open PR that changes a core script. */
   async function heldPr(checks: HeadCheck[]): Promise<{ ticket: Ticket; pr: PullRequest }> {
     const created = await tracker.createTicket(projectId, { type: "chore", title: "Bump" }, "andy");
     const ticket = await tracker.updateTicket(
@@ -116,7 +116,10 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
     };
     host.pullRequests.set(744, {
       pullRequest: pr,
-      files: { items: [{ path: "Dockerfile", previousPath: null }], complete: true },
+      files: {
+        items: [{ path: "scripts/executor-publish.mjs", previousPath: null }],
+        complete: true,
+      },
       checks: { items: checks, complete: true },
       commits: { items: [], complete: true },
     });
@@ -179,7 +182,7 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
     expect(after.needsAttention).toBe(true);
     expect(after.needsYouReason).toMatchObject({ kind: "system", cause: "merge_hold" });
     expect(after.needsYouReason?.kind === "system" && after.needsYouReason.note).toMatch(
-      /^PR #744 is green and only you merge it \(protected_path\): Dockerfile\./,
+      /^PR #744 is green and only you merge it \(protected_path\): scripts\/executor-publish\.mjs\./,
     );
     expect(host.merges).toEqual([]);
   });

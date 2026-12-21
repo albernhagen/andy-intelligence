@@ -5,16 +5,16 @@ Always loaded (`CLAUDE.md` links here). Full operating rules: [`docs/BUILD-PROMP
 ## Every session
 
 1. Read `docs/build-log.md` and your ticket in project `AI` (MCP `status`, ADR-0047). Work on exactly one ticket: the one you were given. Branch: the one your session or the executor assigns, else `<KEY>/<short-name>`, cut from the latest `main`. No stacked PRs: if a blocker hasn't merged, the ticket isn't ready.
-2. Stop and ask before anything that costs money, touches cloud resources, IAM, secrets, external accounts, or `main`, or deviates from ARCHITECTURE.md. Under all-clean the merge queue merges any clean non-draft PR (keep unfinished ones draft, ADR-0223); Andy merges kept paths (ADR-0124, ADR-0224, ADR-0296).
+2. Stop and ask before anything that costs money, touches cloud resources, IAM, secrets, external accounts, or `main`, or deviates from ARCHITECTURE.md. Under all-clean any clean non-draft PR merges (keep unfinished ones draft, ADR-0223); Andy merges kept paths (ADR-0124, 0224, 0296).
 3. The repo is public: no secrets, tokens, personal emails, `*.tfvars`, `.env*`, or Terraform state — ever (ADR-0015).
-4. Talking to Andy (chat, PRs, docs): be brief; never use a bare ID. Write `ID: title`: "PR #1: Foundations". Milestone titles: ARCHITECTURE §12. Ask Andy a question as a line ending in `?`, brief context, options with costs, and your recommendation (`platform/procedures/refine.md`).
-5. The flow is automatic; don't redo it. A linked PR (key in the branch or ticket link first) moves its ticket on open and merge; other moves: MCP `move_ticket` (ADR-0163). The dispatcher builds Ready tickets: move a ticket to its stage, never build one you weren't given. A red `main` files its own fix (ADR-0225); a failed task records its cause, then retries or flags Needs-you (ADR-0236).
+4. Talking to Andy (chat, PRs, docs): be brief; never use a bare ID. Write `ID: title`: "PR #1: Foundations". Milestone titles: ARCHITECTURE §12. Ask Andy a question as a line ending in `?`, brief context, options with costs, your recommendation (`platform/procedures/refine.md`).
+5. The flow is automatic; don't redo it. A linked PR (key in branch, or ticket link first) moves its ticket; other moves: MCP `move_ticket` (ADR-0163). No PR (spike, review, hand step): comment findings and follow-ups, move it to Done, not Ready for review (ADR-0351). The dispatcher builds Ready tickets; never build one you weren't given. A red `main` files its own fix (ADR-0225); a failed task records its cause, then retries or flags Needs-you (ADR-0236).
 
 ## Context: load only what the task needs (ADR-0046)
 
 - Open only the `docs/architecture/*.md` topic files your ticket needs (ADR-0061).
 - ADRs: `pnpm adr` lists titles and statuses; open only the ones you need.
-- Read slices (`grep -n`, `sed -n`), not whole big files. Broad searches: a subagent; keep its summary.
+- Read slices (`grep -n`, `sed -n`), not whole big files. Broad searches: a subagent.
 - One PR per session; wait for PR events, not timers; stop if tools break.
 - `pnpm context:check` enforces budgets (`context-budget.json`; ADR-0138: a PR's own change); trim, don't raise one, unless Andy agrees.
 

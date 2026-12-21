@@ -1,9 +1,15 @@
 # Agent checks
 
-Each project names the commands its agent tasks run as its checks (AI-670, ADR-0240). Build, fix and sync tasks are told to run them, in order; before a sync or fix is pushed, the executor runs them itself in the build sandbox and pushes only if they pass. None set: the default pnpm checks (`pnpm run --if-present lint`, `typecheck`, `test`, `build`).
+Each project names the commands its agent tasks run as its checks (AI-670, ADR-0240). None set: the default pnpm checks (`pnpm run --if-present lint`, `typecheck`, `test`, `build`).
+
+**How it works:** the list is a project setting stored in the control plane. Build, fix and sync tasks are told to run the commands in order; before a sync or fix is pushed, the executor runs them itself in the build sandbox and pushes only if they pass.
 
 **How to use:** Project settings → Defaults → **Agent checks**: one command per line (e.g. `go vet ./...`, `go test ./...`), **Save checks**; **Use the default checks** clears them. MCP: `set_setting` `checkCommands` (`value: []` for the default); `get_project_settings` shows `checkCommands` and `checksRun`. Owner only; each change is in Settings changes.
 
 **Rules:** at most 8 commands, each up to 200 characters of letters, digits, spaces and `. _ / : = @ + , -`, one command each (no `;`, `|`, `&`, `$`, quotes, brackets or redirects). Need a pipe or env expansion? Put it in a script or package script and name that. A refused command says which line and why.
 
 **Where it runs:** inside the build sandbox, offline (npm packages and Go modules come from the executor's install). CI's required checks still gate the merge.
+
+## E2E command (AI-856)
+
+Each project also names one end-to-end test command, which the integrator runs. **How to use:** Project settings → Defaults → **E2E command**, **Save e2e command**; MCP `set_setting` `e2eCommand` (`value: ""` clears it); `get_project_settings` shows `e2eCommand` and `e2eWarning`. Same rules as one check command. While it is empty the project shows the warning `e2e command missing` (settings row and `e2eWarning`). Owner only; each change is in Settings changes.

@@ -79,9 +79,45 @@ gh run watch --repo albernhagen/andy-intelligence
 
 The run also calls `terraform-plan.yml` for a drift summary (addresses only, no values) with the read-only `tf-plan` identity.
 
+**Model (AI-1046).** The review runs on the model of the project's Weekly reviews group (Project settings → Models, Frontier/Fable by default). The run's `changes` job asks the control plane (`GET /github/system-review-model`) and its log says `model: <alias>`; if the control plane can't answer, a warning names why and the run uses Fable. Nothing to set by hand.
+
 **Managed repos (AI-491).** Each gets the same review from its baseline file `.github/workflows/system-security-review.yml`, which calls this repo's reusable `system-security-review-run.yml@main` (ADR-0197): same schedule, coverage floors and caps, no drift summary (its PR says so). It needs the repo's `CLAUDE_CODE_OAUTH_TOKEN` (onboarding `token` step) and the repo registered to an enabled project, else the control plane refuses the PR token. Run it by hand from the repo's Actions tab (System security review → Run workflow), for example at a milestone end. Risks it finds go in the repo's `docs/security/threat-model.md` table, or in `docs/security/risks/` if the repo has that folder.
 
 **Baseline deviations (AI-587).** Every run also reads the repo's baseline deviations with their reasons (`platform/baseline/deviations.mjs` over `.andy/baseline.json` `overrides`, the mirror of Project settings → Baseline configuration). Security-relevant ones (every ruleset rule; security, review, scan, dependency and agent workflows; `.claude/`; `CODEOWNERS`) must be named in its findings.
+
+**Checked against the control plane (AI-627).** The mirror can be edited by anyone who can commit, so the run should compare it with the control plane's own config: `GET /github/baseline-deviations` answers the repo's deviations to the review's `changes` job (Actions OIDC, audience = service URL plus that path; the same caller rule as the review's repo token). `deviations.mjs --control-plane <answer>` lists the control plane's deviations and names every mirror mismatch as a finding. Until the workflow passes the answer, each run's deviations list says "Not compared with the control plane" and the agent names that as a finding.
+
+One-time step for Andy: `.github/` is a kept path, so add the fetch to `.github/workflows/system-security-review-run.yml` by hand:
+
+1. In the `changes` job, add the output `baseline_deviations: ${{ steps.deviations.outputs.answer }}`, and after the `sha` step add:
+
+   ```yaml
+   # AI-627: the control plane's own baseline deviations, so the review can check the repo's
+   # mirror. Own audience: this token can't get a repo token at /github/token. No agent here.
+   - id: deviations
+     env:
+       AUDIENCE: https://ai.andybernhagen.com/github/baseline-deviations
+     run: |
+       oidc=$(curl -sS --fail-with-body -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+         "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r .value) || oidc=""
+       echo "::add-mask::$oidc"
+       body=$(curl -sS --max-time 30 -H "Authorization: Bearer $oidc" "$AUDIENCE" | jq -c . 2>/dev/null) \
+         || body='{"error":"the control plane could not be reached"}'
+       [ -n "$body" ] || body='{"error":"empty answer"}'
+       echo "answer=$body" >> "$GITHUB_OUTPUT"
+   ```
+
+2. In the `review` job's "Prepare review inputs" step, add `CP_DEVIATIONS: ${{ needs.changes.outputs.baseline_deviations }}` to its `env`, and replace the `deviations.mjs` call with:
+
+   ```bash
+   printf '%s' "$CP_DEVIATIONS" > "$RUNNER_TEMP/cp-deviations.json"
+   node "$PLATFORM/platform/baseline/deviations.mjs" . "$PROFILE" --control-plane "$RUNNER_TEMP/cp-deviations.json" \
+     > .security-review/baseline-deviations.txt \
+     || echo "The baseline deviations couldn't be read (deviations.mjs failed): name that as a finding." > .security-review/baseline-deviations.txt
+   head -n 3 .security-review/baseline-deviations.txt # the comparison's verdict, in the run log
+   ```
+
+3. Run the review by hand once (Actions → System security review → Run workflow) and check that the "Prepare review inputs" log line says the mirror matches the control plane's config or lists mismatches, not "couldn't be read". Then set [R-AI-627](../security/risks/R-AI-627.md) to `mitigated`.
 
 ## Troubleshooting
 

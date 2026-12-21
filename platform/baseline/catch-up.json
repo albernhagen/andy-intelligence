@@ -146,6 +146,29 @@
       ],
       "appliesIf": [{ "path": "AGENTS.md" }],
       "doneIf": [{ "path": "AGENTS.md", "contains": "One in, one out" }]
+    },
+    {
+      "id": "eslint-function-limits",
+      "title": "Turn on the function limits in lint",
+      "source": "AI-822",
+      "body": "Lint now limits function size (AI-822): the shared ESLint preset (eslint.preset.js, which the baseline update copies) can fail a non-test function with cyclomatic complexity over 15, more than 100 code lines (blank lines and comments not counted) or more than 5 parameters. It is off until a repo opts in, so the baseline update never fails on old code. Opt in once that update has merged: add `functionLimits: true` to the `strictPreset({ ... })` options in eslint.config.js, then record today's findings as suppressions with `node scripts/eslint-split.mjs --suppress-rule complexity --suppress-rule max-lines-per-function --suppress-rule max-params` (a repo without scripts/eslint-split.mjs: `pnpm exec eslint . --suppress-rule complexity --suppress-rule max-lines-per-function --suppress-rule max-params`) and commit the updated eslint-suppressions.json. Don't refactor the old functions here; a new or grown function over a limit then fails lint. Tests get no limits.",
+      "acceptanceCriteria": [
+        "eslint.config.js shall pass `functionLimits: true` to strictPreset",
+        "eslint-suppressions.json shall hold the repo's existing complexity, max-lines-per-function and max-params findings, and pnpm lint shall pass"
+      ],
+      "appliesIf": [{ "path": "eslint.config.js", "contains": "strictPreset(" }],
+      "doneIf": [{ "path": "eslint.config.js", "contains": "functionLimits" }]
+    },
+    {
+      "id": "agent-rules-no-pr-to-done",
+      "title": "Close finished no-PR tickets as Done in AGENTS.md",
+      "source": "AI-1012",
+      "body": "Tickets with no PR no longer wait silently (AI-1012): a spike, a review or a hand step that a session finishes has nothing to merge, so in Ready for review nothing ever moved it on. The control plane now refuses a session's move into Ready for review without an open PR, lets it move such a ticket from In progress straight to Done, and flags any that still sit there an hour (Autopilot moves them to Done). New projects' AGENTS.md says so in its \"## Ticket flow\" section. Copy the \"Finished without a PR?\" line from that section of the baseline's template/AGENTS.md.template in albernhagen/andy-intelligence into this repo's AGENTS.md, in the same section or the closest section of general rules, keeping the repo's own rules.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall tell agents to comment a no-PR ticket's findings and follow-ups and move it to Done, not Ready for review"
+      ],
+      "appliesIf": [{ "path": "AGENTS.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "not Ready for review" }]
     }
   ]
 }

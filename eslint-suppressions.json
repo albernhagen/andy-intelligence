@@ -14,13 +14,14 @@
       "count": 3
     }
   },
-  "apps/api/src/brief.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/chat-service.ts": {
     "@typescript-eslint/require-await": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
       "count": 1
     }
   },
@@ -41,10 +42,11 @@
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
-    }
-  },
-  "apps/api/src/config-proposals.ts": {
-    "@typescript-eslint/require-await": {
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -64,6 +66,58 @@
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/api/src/digest.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/api/src/epic-draft-service.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/api/src/github/agent-token-sync.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/api/src/github/baseline-drift.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 4
+    }
+  },
+  "apps/api/src/github/baseline-update.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "apps/api/src/github/new-project-setup.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/api/src/github/pre-pr.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/api/src/github/rate-limit.ts": {
+    "complexity": {
+      "count": 1
     }
   },
   "apps/api/src/github/registration.ts": {
@@ -82,6 +136,9 @@
   "apps/api/src/github/settings-rollout.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "apps/api/src/github/test-app.ts": {
@@ -89,17 +146,23 @@
       "count": 2
     }
   },
+  "apps/api/src/github/token.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "apps/api/src/github/webhooks.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
     }
   },
   "apps/api/src/history.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/api/src/ideate.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -111,6 +174,12 @@
   },
   "apps/api/src/main.ts": {
     "@typescript-eslint/require-await": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -142,6 +211,12 @@
   "apps/api/src/mcp/oauth.ts": {
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "apps/api/src/mcp/test-client.ts": {
@@ -160,16 +235,27 @@
     },
     "import-x/no-cycle": {
       "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "apps/api/src/mcp/tools-epic-breakdown.ts": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
   "apps/api/src/mcp/tools-logo.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
+    }
+  },
+  "apps/api/src/mcp/tools-projects.ts": {
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "apps/api/src/mcp/tools-quota.test.ts": {
@@ -188,6 +274,12 @@
     },
     "import-x/no-cycle": {
       "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 2
     }
   },
   "apps/api/src/mcp/tools.ts": {
@@ -201,11 +293,9 @@
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "apps/api/src/milestone-interview.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
+    },
+    "complexity": {
+      "count": 2
     }
   },
   "apps/api/src/model-refresh.ts": {
@@ -218,22 +308,39 @@
       "count": 1
     }
   },
+  "apps/api/src/next-actions.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/api/src/notify-digest.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "apps/api/src/onboarding.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
     }
   },
   "apps/api/src/project-access.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
-    }
-  },
-  "apps/api/src/project-plan.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "apps/api/src/project-reads.test.ts": {
@@ -264,11 +371,27 @@
       "count": 1
     }
   },
+  "apps/api/src/runs.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "apps/api/src/services.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
+    "complexity": {
+      "count": 1
+    },
     "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/api/src/settings-parity.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -277,43 +400,16 @@
       "count": 1
     }
   },
-  "apps/local-runner/src/bash-check.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+  "apps/api/src/tickets.ts": {
+    "max-lines-per-function": {
+      "count": 1
     },
-    "@typescript-eslint/no-unnecessary-condition": {
+    "max-params": {
       "count": 1
     }
   },
-  "apps/local-runner/src/processes.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
-  "apps/local-runner/src/seatbelt.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/require-await": {
-      "count": 1
-    }
-  },
-  "apps/local-runner/src/task.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
-  "apps/local-runner/test/units.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
+  "apps/api/src/watchdog.ts": {
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -370,8 +466,29 @@
       "count": 3
     }
   },
+  "apps/web/src/components/ArchitectureSeed.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/BaselineStatus.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "apps/web/src/components/CommandPalette.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ConfigChanges.tsx": {
+    "complexity": {
       "count": 1
     }
   },
@@ -380,8 +497,11 @@
       "count": 2
     }
   },
-  "apps/web/src/components/IdeateChat.tsx": {
-    "@typescript-eslint/no-unnecessary-condition": {
+  "apps/web/src/components/EpicBreakdown.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -395,13 +515,23 @@
       "count": 1
     }
   },
-  "apps/web/src/components/MilestoneInterview.tsx": {
-    "@typescript-eslint/no-unnecessary-condition": {
+  "apps/web/src/components/MoveControls.tsx": {
+    "max-lines-per-function": {
       "count": 1
     }
   },
-  "apps/web/src/components/ProjectPlan.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
+  "apps/web/src/components/NeedsYouWhy.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/NewDialog.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/QuestionCard.tsx": {
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -414,10 +544,19 @@
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "apps/web/src/components/Runs.tsx": {
     "@typescript-eslint/prefer-nullish-coalescing": {
+      "count": 1
+    },
+    "complexity": {
       "count": 1
     }
   },
@@ -429,8 +568,37 @@
       "count": 1
     }
   },
+  "apps/web/src/components/TicketWorkflow.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/WorkflowStrip.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "apps/web/src/components/board/BoardCard.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/board/Lane.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/inbox/InboxQuestion.tsx": {
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -442,6 +610,29 @@
   "apps/web/src/components/inbox/MergeButton.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/inbox/MergeEvidence.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/releases/DeploymentRow.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/roadmap/PlanTree.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/routing/RoutingEditor.tsx": {
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "apps/web/src/components/routing/StepTiers.tsx": {
@@ -452,6 +643,9 @@
   "apps/web/src/components/routing/TierCard.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 2
     }
   },
   "apps/web/src/components/routing/routing-diff.ts": {
@@ -470,23 +664,13 @@
       "count": 1
     }
   },
-  "apps/web/src/components/setup/BriefChat.tsx": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/setup/BriefStep.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/setup/FirstStories.test.tsx": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
-  "apps/web/src/components/setup/PlanSteps.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
+  "apps/web/src/components/setup/HandStep.tsx": {
+    "complexity": {
       "count": 1
     }
   },
@@ -500,13 +684,28 @@
       "count": 1
     }
   },
+  "apps/web/src/components/spend/GlobalSpendCaps.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "apps/web/src/components/spend/SpendCaps.test.tsx": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
+  "apps/web/src/components/spend/SpendCaps.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "apps/web/src/components/spend/SpendPanel.test.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/tickets/TicketRows.tsx": {
+    "complexity": {
       "count": 1
     }
   },
@@ -522,6 +721,12 @@
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 4
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "apps/web/src/components/ui/toast.test.tsx": {
@@ -532,11 +737,6 @@
   "apps/web/src/github.test.tsx": {
     "@typescript-eslint/consistent-type-imports": {
       "count": 1
-    }
-  },
-  "apps/web/src/ideate.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "apps/web/src/inbox.test.tsx": {
@@ -552,21 +752,14 @@
   "apps/web/src/lib/board.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
-    }
-  },
-  "apps/web/src/lib/brief-draft.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
+    },
+    "complexity": {
       "count": 1
     }
   },
   "apps/web/src/lib/idea-groups.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 6
-    }
-  },
-  "apps/web/src/lib/ideate-queries.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "apps/web/src/lib/queries.ts": {
@@ -579,14 +772,17 @@
       "count": 2
     }
   },
-  "apps/web/src/lib/settings-labels.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
+  "apps/web/src/lib/scope.ts": {
+    "complexity": {
       "count": 1
     }
   },
-  "apps/web/src/lib/setup-queries.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+  "apps/web/src/lib/settings-labels.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "apps/web/src/lib/shortcuts.ts": {
@@ -594,6 +790,14 @@
       "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/tickets.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -616,30 +820,14 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
     },
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 13
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
+    "complexity": {
+      "count": 2
     },
     "max-lines": {
       "count": 1
-    }
-  },
-  "apps/web/src/pages/BriefPage.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/web/src/pages/BriefPage.tsx": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
     },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 4
+    "max-lines-per-function": {
+      "count": 3
     }
   },
   "apps/web/src/pages/DashboardsPage.tsx": {
@@ -653,8 +841,19 @@
       "count": 4
     }
   },
+  "apps/web/src/pages/EmailSettingsPage.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "apps/web/src/pages/GitHubPage.tsx": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -666,6 +865,15 @@
   "apps/web/src/pages/InboxPage.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "apps/web/src/pages/MilestonePage.tsx": {
@@ -676,7 +884,10 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 8
+      "count": 6
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "apps/web/src/pages/ModelsPage.test.tsx": {
@@ -684,6 +895,14 @@
       "count": 3
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/PlanChangePage.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -703,9 +922,27 @@
       "count": 1
     }
   },
+  "apps/web/src/pages/ProjectsPage.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "apps/web/src/pages/ReleasesPage.tsx": {
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 3
+    }
+  },
+  "apps/web/src/pages/ReviewsPage.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/RoadmapPage.tsx": {
+    "complexity": {
+      "count": 1
     }
   },
   "apps/web/src/pages/RunPage.tsx": {
@@ -721,7 +958,13 @@
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 1
     },
+    "complexity": {
+      "count": 2
+    },
     "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -730,10 +973,16 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 3
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "apps/web/src/pages/TicketPage.tsx": {
@@ -745,6 +994,9 @@
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 3
+    },
+    "complexity": {
+      "count": 1
     },
     "max-lines": {
       "count": 1
@@ -781,11 +1033,6 @@
       "count": 3
     }
   },
-  "apps/web/src/setup.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "apps/web/src/test/harness.tsx": {
     "@typescript-eslint/consistent-type-imports": {
       "count": 1
@@ -811,12 +1058,15 @@
       "count": 1
     }
   },
-  "packages/contracts/src/entities/brief-draft.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+  "eslint.preset.js": {
+    "complexity": {
+      "count": 1
     }
   },
   "packages/contracts/src/entities/index.ts": {
+    "complexity": {
+      "count": 1
+    },
     "max-lines": {
       "count": 1
     }
@@ -824,6 +1074,9 @@
   "packages/contracts/src/ports/chat-model.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "packages/contracts/src/ports/config-changes.ts": {
@@ -856,7 +1109,13 @@
     }
   },
   "packages/contracts/src/ports/work-tracker-support.ts": {
+    "complexity": {
+      "count": 1
+    },
     "import-x/no-cycle": {
+      "count": 1
+    },
+    "max-params": {
       "count": 1
     }
   },
@@ -878,13 +1137,67 @@
       "count": 1
     }
   },
-  "packages/domain/src/brief-chat.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
+  "packages/domain/src/agent-token-sync.ts": {
+    "max-params": {
       "count": 1
     }
   },
-  "packages/domain/src/brief-chat.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
+  "packages/domain/src/architecture-seed.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/auto-plan.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/autopilot-drafts.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/autopilot-routine.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/autopilot-tasks.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/autopilot-why.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "packages/domain/src/autopilot.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/baseline-config-service.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/baseline-config.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 3
+    }
+  },
+  "packages/domain/src/breakdown-question-links.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -902,9 +1215,6 @@
     }
   },
   "packages/domain/src/brief.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    },
     "import-x/no-cycle": {
       "count": 1
     }
@@ -915,6 +1225,28 @@
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 8
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/builds.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/catch-ups.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "packages/domain/src/chat-route.ts": {
@@ -928,16 +1260,50 @@
   "packages/domain/src/ci-fix-runs.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 5
+    }
+  },
+  "packages/domain/src/config-proposals-impact.ts": {
+    "max-params": {
+      "count": 1
     }
   },
   "packages/domain/src/config-proposals-tasks.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
     }
   },
   "packages/domain/src/config-proposals.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "packages/domain/src/config-revert.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "packages/domain/src/cost-estimate.test.ts": {
@@ -950,11 +1316,34 @@
       "count": 4
     }
   },
+  "packages/domain/src/dashboard-days.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "packages/domain/src/dashboard.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/dependency-alerts.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/dependency-bumps.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/deploy-fixes.ts": {
+    "max-params": {
       "count": 1
     }
   },
@@ -967,13 +1356,24 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
     },
+    "complexity": {
+      "count": 1
+    },
     "max-lines": {
+      "count": 1
+    },
+    "max-params": {
       "count": 1
     }
   },
   "packages/domain/src/dispatch-conflicts.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
+    }
+  },
+  "packages/domain/src/dor.ts": {
+    "complexity": {
+      "count": 1
     }
   },
   "packages/domain/src/dora-report.ts": {
@@ -984,6 +1384,22 @@
   "packages/domain/src/dora.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/epic-breakdown-approval.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "packages/domain/src/epic-breakdown.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
     }
   },
   "packages/domain/src/epic-rollup.ts": {
@@ -1004,8 +1420,24 @@
       "count": 1
     }
   },
+  "packages/domain/src/errors.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/failure-cause.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "packages/domain/src/gate-service.ts": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
       "count": 2
     }
   },
@@ -1014,31 +1446,37 @@
       "count": 1
     }
   },
-  "packages/domain/src/ideate-chat.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
+  "packages/domain/src/in-flight-view.ts": {
+    "max-params": {
       "count": 1
     }
   },
-  "packages/domain/src/ideate.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
+  "packages/domain/src/inbox-order.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/merge-facts.ts": {
+    "max-params": {
+      "count": 1
     }
   },
   "packages/domain/src/merge-queue.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
-    }
-  },
-  "packages/domain/src/milestone-interview-accept.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
     },
-    "@typescript-eslint/prefer-nullish-coalescing": {
+    "complexity": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
       "count": 1
     }
   },
-  "packages/domain/src/milestone-interview.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
+  "packages/domain/src/merge-verdict.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -1053,6 +1491,9 @@
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
+    },
+    "max-params": {
+      "count": 3
     }
   },
   "packages/domain/src/milestones.ts": {
@@ -1065,8 +1506,26 @@
       "count": 1
     }
   },
+  "packages/domain/src/needs-you-reason.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "packages/domain/src/next-actions.ts": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/next-up.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/notify-digest.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -1075,13 +1534,61 @@
       "count": 1
     }
   },
+  "packages/domain/src/now.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/onboarding-owner.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "packages/domain/src/onboarding.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 6
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
-  "packages/domain/src/plan-chat.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
+  "packages/domain/src/plan-change.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/platform-fixes.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/pr-evidence.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/pr-summary-card.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/pr-wait.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -1095,6 +1602,22 @@
       "count": 1
     },
     "@typescript-eslint/require-await": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/pull-request-sweep.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/pull-requests.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -1111,16 +1634,14 @@
   "packages/domain/src/refine-chat.ts": {
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
-    }
-  },
-  "packages/domain/src/refine-dispatch.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "packages/domain/src/refine-gate.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+    "complexity": {
+      "count": 3
     }
   },
   "packages/domain/src/release-note.ts": {
@@ -1130,6 +1651,9 @@
   },
   "packages/domain/src/release-requests.ts": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "complexity": {
       "count": 1
     }
   },
@@ -1141,17 +1665,23 @@
   "packages/domain/src/releases.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "packages/domain/src/roadmap.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 2
     },
     "@typescript-eslint/require-await": {
       "count": 1
+    },
+    "max-params": {
+      "count": 2
     }
   },
   "packages/domain/src/route-fallback.dispatch.test.ts": {
@@ -1170,15 +1700,43 @@
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "packages/domain/src/runs/base.ts": {
     "@typescript-eslint/require-await": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/runs/callbacks.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/runs/dispatch.ts": {
+    "complexity": {
+      "count": 1
     }
   },
   "packages/domain/src/runs/report.ts": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 3
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -1187,9 +1745,35 @@
       "count": 4
     }
   },
+  "packages/domain/src/runs/start.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/runs/tasks.ts": {
+    "complexity": {
+      "count": 4
+    }
+  },
+  "packages/domain/src/runs/ticket-checks.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
   "packages/domain/src/runs/watchdog.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
+    },
+    "complexity": {
+      "count": 2
+    }
+  },
+  "packages/domain/src/sections.ts": {
+    "complexity": {
+      "count": 1
     }
   },
   "packages/domain/src/setup-steps.ts": {
@@ -1217,6 +1801,38 @@
       "count": 7
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/sync-runs.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "packages/domain/src/system-review-alerts.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/system-reviews.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/task-evals.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
       "count": 1
     }
   },
@@ -1251,8 +1867,14 @@
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 3
     },
+    "complexity": {
+      "count": 4
+    },
     "max-lines": {
       "count": 1
+    },
+    "max-params": {
+      "count": 2
     }
   },
   "packages/domain/src/tiers.ts": {
@@ -1260,11 +1882,28 @@
       "count": 2
     }
   },
+  "packages/domain/src/unowned-prs.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
   "packages/domain/src/verify-dispatch.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
       "count": 1
     }
   },
@@ -1276,10 +1915,42 @@
   "packages/domain/src/waiting-merges.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "packages/domain/src/work-list.ts": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/workflow-milestone.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/workflow-ticket.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/workflow.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/github/src/api-limit.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -1310,12 +1981,20 @@
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 6
     },
+    "complexity": {
+      "count": 4
+    },
     "max-lines": {
       "count": 1
     }
   },
   "packages/github/src/setup.test.ts": {
     "@typescript-eslint/no-base-to-string": {
+      "count": 1
+    }
+  },
+  "packages/github/src/webhook.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -1439,11 +2118,6 @@
       "count": 1
     }
   },
-  "packages/store/src/runner-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
   "packages/store/src/spend-caps-store.ts": {
     "import-x/no-cycle": {
       "count": 1
@@ -1493,9 +2167,128 @@
       "count": 1
     }
   },
+  "platform/actions/image-scan/compare.mjs": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "platform/baseline/baseline.mjs": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "platform/baseline/onboard.mjs": {
+    "complexity": {
+      "count": 3
+    }
+  },
+  "platform/baseline/plan.mjs": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "scripts/check-time.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/cloud-run-deploy.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/cloud-run-release.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/coordinator/fake-gh.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/coordinator/merge-queue.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/coordinator/resync.mjs": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "scripts/coordinator/survey.mjs": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "scripts/e2e-stress-summary.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/evals/cases.mjs": {
+    "complexity": {
+      "count": 3
+    }
+  },
+  "scripts/evals/run.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/evals/verdict.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/executor-judge.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "scripts/executor-publish.mjs": {
+    "complexity": {
+      "count": 4
+    },
     "max-lines": {
       "count": 1
+    }
+  },
+  "scripts/executor-report.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/managed-parity.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/release-note-check.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/review-gate.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/screenshot-report.mjs": {
+    "complexity": {
+      "count": 3
+    }
+  },
+  "scripts/security-review-coverage.mjs": {
+    "complexity": {
+      "count": 2
     }
   }
 }

@@ -88,8 +88,12 @@ describe("protected paths", () => {
   it.each([
     ".github/workflows/ci.yml",
     "platform/executor/profile.json",
-    "platform/procedures/build.md",
+    "platform/procedures/adversarial-review.md",
+    "platform/procedures/security-review.schema.json",
+    "platform/procedures/threat-model.md",
     "platform/baseline/manifest.json",
+    "platform/baseline/plan.mjs",
+    "platform/baseline/github/ruleset-main.json",
     "scripts/executor-publish.mjs",
     "scripts/executor-sandbox.mjs",
     "scripts/executor-procedure.mjs",
@@ -98,20 +102,39 @@ describe("protected paths", () => {
     "scripts/cloud-run-deploy.mjs",
     "scripts/dependabot-merge.mjs",
     "scripts/executor-judge.mjs",
-    "platform/procedures/refine.md",
+    "scripts/coverage-report.mjs",
+    "scripts/agent-review-testlib.mjs",
     "packages/domain/src/projects.ts",
-    "apps/api/src/github/webhooks.ts",
+    "packages/domain/src/merge-queue.ts",
+    "packages/domain/src/gate-service.ts",
+    "apps/api/src/github/token.ts",
+    "apps/api/src/mcp/endpoint.ts",
     "apps/api/src/mcp/tokens.ts",
     "apps/api/src/mcp/tools-merge.ts",
     "apps/api/src/mcp/tools-settings.ts",
-    "apps/api/src/mcp/tools-autopilot.ts",
+    "apps/api/src/mcp/settings-catalog.ts",
     "packages/contracts/src/entities/executor.ts",
     "packages/domain/src/merge-verdict.ts",
     "packages/domain/src/dispatch-caps.ts",
     "packages/github/src/code-host.ts",
     "apps/api/src/authz.ts",
     "AGENTS.md",
+    ".npmrc",
+    "apps/web/.pnpmfile.cjs",
     "package.json",
+    "apps/web/package.json",
+    "pnpm-workspace.yaml",
+    "vitest.config.ts",
+    "apps/web/vitest.config.ts",
+    "lefthook.yml",
+    ".gitattributes",
+    // ADR-0329: the test exemption lifts only the scripts and baseline-engine globs.
+    "scripts/review-gate.test.mjs",
+    "scripts/agent-review-finish.test.mjs",
+    "scripts/security-review-coverage.test.mjs",
+    "scripts/lib/review-gate.test.mjs",
+    "scripts/x/.github/y.test.js",
+    "scripts/x/AGENTS.md",
   ])("GivenACorePath_%s_WhenOnAutopilot_ThenItIsStillProtected", (path) => {
     expect(protectedFiles([file(path)], [], true)).toEqual([path]);
   });
@@ -126,6 +149,21 @@ describe("protected paths", () => {
     "apps/api/src/github/setup.ts",
     "packages/domain/src/build-dispatch.ts",
     "packages/domain/src/permissions.ts",
+    // ADR-0329: not files that judge or merge a PR.
+    "platform/procedures/refine.md",
+    "platform/procedures/build.md",
+    "platform/baseline/catch-up.json",
+    "apps/api/src/github/webhooks.ts",
+    "apps/api/src/github/connection.ts",
+    "apps/api/src/mcp/tools-autopilot.ts",
+    "context-budget.json",
+    "pnpm-lock.yaml",
+    "eslint.config.js",
+    "Dockerfile",
+    "template/docker/Dockerfile",
+    "scripts/glossary.test.mjs",
+    "scripts/evals/config.test.mjs",
+    "platform/baseline/plan.test.mjs",
   ])("GivenAPath_%s_WhenOnAutopilot_ThenItIsNotProtectedButIsOffAutopilot", (path) => {
     expect(protectedFiles([file(path)], [], true)).toEqual([]);
     expect(protectedFiles([file(path)], [])).toEqual([path]);
@@ -134,6 +172,17 @@ describe("protected paths", () => {
   it("GivenAKeptPathFromCodeowners_WhenOnAutopilot_ThenItIsStillProtected", () => {
     const globs = codeownersGlobs("/platform/procedures/fix* @a\n");
     expect(protectedFiles([file("platform/procedures/fix.md")], globs, true)).toHaveLength(1);
+  });
+
+  it("GivenAScriptTestKeptByCodeowners_WhenOnAutopilot_ThenTheExemptionDoesNotLiftIt", () => {
+    const globs = codeownersGlobs("/scripts/review-gate.test.mjs @a\n");
+    const path = "scripts/review-gate.test.mjs";
+    expect(protectedFiles([file(path)], globs, true)).toEqual([path]);
+  });
+
+  it("GivenAScriptRenamedToATestName_WhenOnAutopilot_ThenTheOldNameStillCounts", () => {
+    const moved = file("scripts/executor-publish.test.mjs", "scripts/executor-publish.mjs");
+    expect(protectedFiles([moved], [], true)).toEqual(["scripts/executor-publish.mjs"]);
   });
 
   it("GivenThePublishScript_WhenItsToolingGlobsAreCompared_ThenTheGateHasTheSameList", async () => {

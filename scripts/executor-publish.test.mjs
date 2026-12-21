@@ -126,7 +126,7 @@ describe("executor publish", () => {
 
   it("GivenAWorkflowEditMadeThroughBash_WhenChecked_ThenItIsRefused", () => {
     expect(checkChange([entry(".github/workflows/ci.yml")], globs)).toEqual([
-      ".github/workflows/ci.yml: protected (**/.github/**)",
+      ".github/workflows/ci.yml: protected (**/.github/**); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand",
     ]);
   });
 

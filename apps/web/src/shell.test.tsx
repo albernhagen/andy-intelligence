@@ -209,6 +209,7 @@ describe("app shell", () => {
       ["Stages", "/p/ai"],
       ["Plan", "/p/ai/board/plan"],
       ["List", "/p/ai/board/list"],
+      ["In flight", "/p/ai/board/in-flight"],
     ]);
     expect(within(views).getByRole("link", { name: "List" }).getAttribute("aria-current")).toBe(
       "page",

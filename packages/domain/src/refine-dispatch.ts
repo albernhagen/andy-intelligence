@@ -5,9 +5,10 @@ import {
   type Ticket,
   type WorkTracker,
   type NeedsYouCause,
+  type StartFailure,
 } from "@andy/contracts";
 import { wasDispatched } from "./dispatch-caps";
-import { checkDor } from "./dor";
+import { checkDor, heldGaps } from "./dor";
 import {
   epicChainOf,
   MilestoneHolds,
@@ -15,8 +16,10 @@ import {
   type MilestoneReader,
 } from "./milestone-holds";
 import { MAX_REFINE_RUNS_PER_TICKET, type RunService } from "./runs";
+import { heldClaims } from "./refine-gate";
+import { RefineRunsSeen } from "./refine-runs-seen";
 import { DomainError } from "./tickets";
-import { flagForAndy } from "./needs-you-reason";
+import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "refine-dispatch", ...fields }));
@@ -39,6 +42,9 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  * a free run slot or the executor; a paused project asks nothing.
  */
 export class RefineDispatcher {
+  /** Up next tickets' refine tasks between dispatch events (AI-1040). */
+  private readonly seen: RefineRunsSeen;
+
   constructor(
     private readonly tracker: WorkTracker,
     private readonly runStore: RunStore,
@@ -46,7 +52,9 @@ export class RefineDispatcher {
     private readonly now: () => Date = () => new Date(),
     /** Milestones (ADR-0131); null: a ticket with a milestone is held, one without runs. */
     private readonly milestones: MilestoneReader | null = null,
-  ) {}
+  ) {
+    this.seen = new RefineRunsSeen(runStore, now);
+  }
 
   /** Starts the next waiting refine in the project; null when nothing started. Never throws. */
   async next(projectId: string): Promise<Run | null> {
@@ -62,7 +70,10 @@ export class RefineDispatcher {
     if (!this.runs.canDispatch) return null;
     const project = await this.tracker.getProject(projectId);
     if (!project?.autoRefine || project.paused) return null;
-    if (await this.busy(projectId)) return null;
+    const active = await this.runStore.listActive(projectId);
+    if (this.busy(active)) return null;
+    // AI-1040: Up next tickets' refine tasks are read again only where one changed.
+    await this.seen.refresh(projectId, active);
     // AI-306: a ticket whose milestone isn't approved stays in Up next. Epics read once each.
     // AI-482: with milestones in order, also behind an earlier milestone that isn't done.
     const holds = new MilestoneHolds(
@@ -71,6 +82,10 @@ export class RefineDispatcher {
       milestoneOrderOf(project, this.tracker),
     );
     const epics: Ticket[] = [];
+    // AI-949: every Up next ticket's open questions in one read, not one read per ticket.
+    const asked = new Set(
+      (await this.tracker.listQuestions({ projectId, status: "open" })).map((q) => q.ticketId),
+    );
 
     for (const ticket of await this.upNext(projectId)) {
       // Backlog only, so Done and cancelled tickets never qualify; nor do hidden ones. Epics do
@@ -82,7 +97,7 @@ export class RefineDispatcher {
         log("INFO", "refine waits: milestone not approved", { ticket: ticket.key, reason: hold });
         continue;
       }
-      if (!(await this.waiting(ticket))) continue;
+      if (asked.has(ticket.id) || !(await this.waiting(ticket))) continue;
       try {
         const run = await this.runs.start(projectId, ticket.id, "refine");
         log("INFO", "refine started on its own", { ticket: ticket.key, runId: run.id });
@@ -96,6 +111,7 @@ export class RefineDispatcher {
             ticket,
             `Refine couldn't start: ${err.message}. Start it again from the ticket.`,
             "start_failed",
+            { refusedBy: "dispatch", step: "refine" },
           );
         }
         return null;
@@ -136,11 +152,26 @@ export class RefineDispatcher {
 
   private async askHeldIn(projectId: string): Promise<number> {
     const gate = this.runs.refineGate();
+    // AI-1040: only tickets with a held gap or a claimed one read anything; the rest of Up next
+    // read the ticket's questions and the day's questions on every dispatch event.
+    const tickets = (await this.upNext(projectId)).filter(
+      (t) => !t.archived && (heldGaps(t).length > 0 || heldClaims(t).length > 0),
+    );
+    if (tickets.length === 0) return 0;
+    let room = tickets.some((t) => heldGaps(t).length > 0) ? await gate.dailyRoom(projectId) : 0;
+    // A claim whose question is open was asked: nothing to re-ask.
+    const open = tickets.some((t) => heldClaims(t).length > 0)
+      ? new Set((await this.tracker.listQuestions({ projectId, status: "open" })).map((q) => q.id))
+      : new Set<string>();
     let asked = 0;
-    for (const ticket of await this.upNext(projectId)) {
-      if (ticket.archived) continue;
+    for (const ticket of tickets) {
+      const lost = heldClaims(ticket).filter((a) => !open.has(a.questionId)).length;
+      if (lost === 0 && (room <= 0 || heldGaps(ticket).length === 0)) continue;
       try {
-        asked += await gate.askHeld(ticket);
+        const n = await gate.askHeld(ticket);
+        asked += n;
+        // Re-asks take no new slot.
+        room -= Math.max(0, n - lost);
       } catch (err) {
         // A conflict means the ticket changed meanwhile; the next dispatch event tries again.
         log("WARNING", "held gaps not asked", { ticket: ticket.key, error: String(err) });
@@ -153,23 +184,19 @@ export class RefineDispatcher {
     // Up next only, not all of the Backlog (AI-315).
     return (await this.tracker.listTickets(projectId, { upNext: true }))
       .filter((t) => t.upNextRank !== null)
-      .sort((a, b) => compareRanks(a.upNextRank!, b.upNextRank!));
+      .sort((a, b) => compareRanks(a.upNextRank ?? "", b.upNextRank ?? ""));
   }
 
   /** A run in flight that is still within its deadline (as RunService counts them). */
-  private async busy(projectId: string): Promise<boolean> {
+  private busy(active: readonly Run[]): boolean {
     const nowMs = this.now().getTime();
-    return (await this.runStore.listActive(projectId)).some(
-      (r) => !r.deadline || Date.parse(r.deadline) > nowMs,
-    );
+    return active.some((r) => !r.deadline || Date.parse(r.deadline) > nowMs);
   }
 
+  /** Whether refine should run on the ticket; the caller has checked it has no open question. */
   private async waiting(ticket: Ticket): Promise<boolean> {
-    const open = await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" });
-    if (open.length > 0) return false;
-    const refines = (await this.runStore.listForTicket(ticket.projectId, ticket.id)).filter(
-      (r) => r.step === "refine",
-    );
+    // AI-949: refine runs only. AI-1040: read again only when one changed since the last event.
+    const refines = await this.seen.forTicket(ticket.projectId, ticket.id);
     const entered = ticket.upNextAt;
     const newEntry = entered !== null && !refines.some((r) => (r.createdAt ?? "") >= entered);
     const gapAnswered = ticket.refineAssumptions.some((a) => a.status === "answered");
@@ -194,7 +221,13 @@ export class RefineDispatcher {
   }
 
   /** Puts the ticket in Needs-you with the reason as a comment; the flag keeps it skipped. */
-  private async flag(ticket: Ticket, reason: string, cause: NeedsYouCause): Promise<void> {
-    await flagForAndy(this.tracker, ticket, cause, reason, this.now());
+  private async flag(
+    ticket: Ticket,
+    reason: string,
+    cause: NeedsYouCause,
+    start?: StartFailure,
+  ): Promise<void> {
+    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), start);
+    else await flagForAndy(this.tracker, ticket, cause, reason, this.now());
   }
 }

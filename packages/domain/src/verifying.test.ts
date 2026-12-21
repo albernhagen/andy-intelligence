@@ -115,8 +115,9 @@ describe("Verifying on merge (AI-181)", () => {
     tracker = new InMemoryWorkTracker(() => new Date((clock += 1000)));
     queue = new InMemoryWatchdogQueue();
     const checks = new VerifyingChecks(tracker, queue, now);
+    // Only Verifying's own check here; the no-PR review check has its own tests (AI-1012).
     service = new TicketService(tracker, null, null, now, null, undefined, (t) =>
-      checks.entered(t),
+      t.stage === "verifying" ? checks.entered(t) : Promise.resolve(),
     );
     project = await tracker.createProject({ name: "AI", key: "AI" });
     project = await tracker.updateProject(project.id, { deployKind: "cloud-run" });

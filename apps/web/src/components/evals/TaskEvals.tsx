@@ -11,7 +11,7 @@ import { useLivePoll } from "@/lib/live";
  * latest runs. Each case is a past ticket replayed as a real agent task on the subscription; the
  * run stops at the 80% quota reserve. MCP: `task_evals`, `start_task_evals`. AI-701: each case
  * shows its grades (the check that failed, criteria met), and a finished run its verdict against
- * the last run on the same models and effort levels.
+ * main's last run on the same models and effort levels (AI-882), and the platform commit it ran.
  */
 
 export function useTaskEvals() {
@@ -64,9 +64,9 @@ export function caseFacts(c: TaskEvalCaseResult): string {
 }
 
 const VERDICT_LABEL: Record<TaskEvalVerdict["state"], string> = {
-  passed: "Held up against the last run",
-  failed: "Worse than the last run",
-  no_baseline: "First run on these models and effort levels",
+  passed: "Held up against main's last run",
+  failed: "Worse than main's last run",
+  no_baseline: "No main run on these models and effort levels yet",
 };
 
 const VERDICT_TONE: Record<TaskEvalVerdict["state"], string> = {
@@ -78,11 +78,24 @@ const VERDICT_TONE: Record<TaskEvalVerdict["state"], string> = {
 const perPassed = (n: number | null) =>
   n === null ? "no case passed" : `~$${n.toFixed(2)} per passed case`;
 
-/** A finished run's verdict in one line: pass rate and cost per passed case, then the last run's. */
+/** A finished run's verdict in one line: pass rate and cost per passed case, then main's last run's. */
 export function verdictLine(v: TaskEvalVerdict): string {
   const now = `${v.passRate}% passed · ${perPassed(v.costPerCompletedUsd)}`;
   if (v.baselinePassRate === null) return now;
-  return `${now} (last run: ${v.baselinePassRate}% passed · ${perPassed(v.baselineCostPerCompletedUsd)})`;
+  return `${now} (main's last run: ${v.baselinePassRate}% passed · ${perPassed(v.baselineCostPerCompletedUsd)})`;
+}
+
+/**
+ * AI-882: the platform commit the run's agent tool and procedures ran with, and whether it ran on
+ * main or on a pull request (merged or not). Null on runs from before AI-882.
+ */
+export function commitLine(
+  run: Pick<TaskEvalRun, "harnessSha" | "pullRequest" | "mergedAt">,
+): string | null {
+  if (!run.harnessSha) return null;
+  const at = `Platform commit ${run.harnessSha.slice(0, 7)}`;
+  if (run.pullRequest === null) return `${at} on main`;
+  return `${at} on PR #${run.pullRequest}${run.mergedAt ? ", merged" : ""}`;
 }
 
 function Verdict({ v }: { v: TaskEvalVerdict }) {
@@ -184,6 +197,9 @@ export function TaskEvalsSection() {
               <span className="font-medium">{RUN_LABEL[run.status]}</span> · {run.trigger} ·{" "}
               {dateTime(run.createdAt)} · {run.cases.filter((c) => c.state === "passed").length} of{" "}
               {run.cases.length} passed
+              {commitLine(run) && (
+                <span className="block text-muted-foreground">{commitLine(run)}</span>
+              )}
               {run.stopReason && (
                 <span className="block text-muted-foreground">{run.stopReason}</span>
               )}

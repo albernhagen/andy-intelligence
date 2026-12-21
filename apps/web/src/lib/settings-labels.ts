@@ -30,6 +30,8 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   autoMerge: "Auto-merge",
   mergeMode: "Merge mode",
   runsAtOnce: "Agent tasks at once",
+  parallelBuilds: "Parallel builds",
+  epicRunsAtOnce: "Runs at once per epic",
   paused: "Paused",
   milestonesInOrder: "Milestones in order",
   autoBuildMaxSize: "Largest auto-build size",
@@ -38,6 +40,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   environments: "Environments",
   deployKind: "Deploy kind",
   checkCommands: "Agent checks",
+  e2eCommand: "E2E command",
   spendCaps: "Spend caps",
 };
 
@@ -194,6 +197,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     name: "Post-deploy check",
     description: "Deployed release → pass or fail per ticket; a pass moves the ticket to Done",
   },
+  integrate: {
+    name: "Integrator",
+    description: "Epic whose tickets all merged → its e2e command's result on the epic",
+  },
   sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
   fix: { name: "Fix", description: "Agent PR with failed required checks → fix commits" },
   "plan-project": {
@@ -207,6 +214,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     description: "Epic → epic breakdown (draft child tickets) for your approval",
   },
   "draft-brief": { name: "Draft brief", description: "Your notes → draft brief" },
+  "first-fill": {
+    name: "First fill",
+    description: "The repo → drafts of empty product and architecture sections",
+  },
   "brief-chat": { name: "Brief chat", description: "Chat turn on the brief → updated draft brief" },
   "plan-chat": {
     name: "Plan chat",
@@ -255,7 +266,7 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
   },
 };
 
-/** The four step groups (AI-777): what each covers. Each has one tier on Models. */
+/** The step groups (AI-777, AI-1046): what each covers. Each has one tier on Models. */
 export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   chat: {
     name: "Chat",
@@ -273,7 +284,12 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   },
   reviewing: {
     name: "Reviewing",
-    description: "PR review, post-deploy checks, the weekly reviews and their summary.",
+    description: "PR review, post-deploy checks, the integrator and the daily digest summary.",
+  },
+  "weekly-reviews": {
+    name: "Weekly reviews",
+    description:
+      "The weekly architecture, design, product and system security reviews, and their summary. Frontier by default: they run once a week and look across the whole system.",
   },
 };
 

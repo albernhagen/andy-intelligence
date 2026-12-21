@@ -28,7 +28,9 @@ export function QuestionRecommendationLine({ question }: { question: Formatted }
   if (!recommendation) return null;
   return (
     <p aria-label="Recommendation" className="text-sm">
-      <span className="font-medium">Recommended: {recommendation.answer}.</span>{" "}
+      <span className="font-medium">
+        Recommended: <InlineMarkdown>{recommendation.answer}</InlineMarkdown>.
+      </span>{" "}
       <InlineMarkdown className="text-muted-foreground">{recommendation.reason}</InlineMarkdown>
     </p>
   );

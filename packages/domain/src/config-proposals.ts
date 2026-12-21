@@ -9,7 +9,6 @@ import {
   type FindingImpact,
   ConfigProposalDiff,
   PLATFORM_FEEDBACK_LIMITS,
-  type CodeHost,
   type ConfigChangeScope,
   type ConfigChangeDecision,
   type ConfigChangeStore,
@@ -20,7 +19,9 @@ import {
   type ReviewFindingSource,
   type Run,
   type RunStore,
+  type WatchdogQueue,
   type WorkTracker,
+  prOpeningState,
 } from "@andy/contracts";
 import {
   isAgentTask,
@@ -33,14 +34,10 @@ import {
   type TaskProposalLimits,
   type TaskTicket,
 } from "./config-proposals-tasks";
-import {
-  appendRules,
-  EXAMPLES_HEADING,
-  ruleText,
-  rulesBranch,
-  rulesPullRequest,
-} from "./config-proposals-pr";
+import { EXAMPLES_HEADING } from "./config-proposals-pr";
 import { findingImpact, findingRule } from "./config-proposals-impact";
+import { CATCH_ALL_KIND, openRulesPr, type RulesCodeHost } from "./config-proposals-open-pr";
+import { claimAccept, finishAccept, type QueuedAcceptOutcome } from "./config-proposals-queued";
 import { DomainError } from "./errors";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { PlatformFeedback, type PlatformFeedbackOptions } from "./platform-feedback-router";
@@ -98,14 +95,8 @@ export type ConfigProposalLimits = { [K in keyof typeof CONFIG_PROPOSAL_LIMITS]:
 /** The file proposals target in the project's repo (v1: always the agent rules). */
 export const PROPOSAL_TARGET_FILE = "AGENTS.md";
 
-/**
- * The review procedures' catch-all finding kind ("other" when no category fits). Repeats of it
- * teach nothing, so it is never proposed (AI-540).
- */
-export const CATCH_ALL_KIND = "other";
-
-/** What accepting needs of the code host (AI-540): the App opens the rules PR. */
-export type RulesCodeHost = Pick<CodeHost, "getRepo" | "readFile" | "proposeFile">;
+// What accepting needs of the code host (AI-540): the App opens the rules PR.
+export type { RulesCodeHost } from "./config-proposals-open-pr";
 
 export interface FindingProposal {
   dedupeKey: string;
@@ -339,6 +330,14 @@ export class ConfigProposals {
 
   /** AI-717 (ADR-0247): run after every sweep, so Autopilot decides what it left pending. */
   private afterSweep: ((projectId: string) => Promise<unknown>) | null = null;
+
+  /** AI-897 (ADR-0300): where Andy's accept queues its PR's opening; null opens it inline. */
+  private queue: Pick<WatchdogQueue, "scheduleCheck"> | null = null;
+
+  /** Sets the queue Andy's accepts open their PR from (AI-897). */
+  queueAcceptsOn(queue: Pick<WatchdogQueue, "scheduleCheck"> | null): void {
+    this.queue = queue;
+  }
 
   /** Sets the step run after every sweep (Autopilot's pass); it must never throw. */
   onSwept(step: (projectId: string) => Promise<unknown>): void {
@@ -660,6 +659,10 @@ export class ConfigProposals {
         `config change ${notPending.id} is ${notPending.status}`,
       );
     }
+    const opening = changes.find((c) => prOpeningState(c, this.now()) === "opening");
+    if (opening) {
+      throw new DomainError("not_acceptable", `config change ${opening.id}'s PR is being opened`);
+    }
 
     if (decision === "accepted" && changes.some((c) => c.scope === "platform")) {
       if (changes.some((c) => c.scope !== "platform")) {
@@ -671,10 +674,32 @@ export class ConfigProposals {
       if (!this.feedback) throw new DomainError("not_acceptable", "platform feedback isn't set up");
       return this.feedback.routeMany(changes, actor);
     }
+    // AI-897 (ADR-0300): Andy's accept opens its PR in the background; Autopilot's runs inline.
+    // No GitHub connection: inline, which refuses it at once.
+    if (decision === "accepted" && this.queue && this.codeHost && actor !== AUTOPILOT_ACTOR) {
+      const at = this.now().toISOString();
+      const queued = await claimAccept(this.changes, this.queue, changes, actor, at);
+      if (queued) return queued;
+    }
     const pullRequest =
       decision === "accepted"
-        ? await this.openRulesPr(changes, actor === AUTOPILOT_ACTOR ? "Autopilot" : "Andy")
+        ? await openRulesPr(
+            this.tracker,
+            this.codeHost,
+            changes,
+            actor === AUTOPILOT_ACTOR ? "Autopilot" : "Andy",
+          )
         : null;
+    return this.mark(changes, decision, actor, pullRequest);
+  }
+
+  /** Marks each change decided, with the PR an accept opened. */
+  private async mark(
+    changes: readonly ConfigChange[],
+    decision: ConfigChangeDecision,
+    actor: EventActor,
+    pullRequest: ConfigChange["pullRequest"],
+  ): Promise<ConfigDecisionResult> {
     const at = this.now().toISOString();
     // Each change on its own: once the PR is open, one failed mark (decided meanwhile, a store
     // error) must not hide the PR or leave the rest unmarked. Failures are logged and left out.
@@ -691,14 +716,33 @@ export class ConfigProposals {
       }
     }
     log("config change decided", {
-      ids: unique,
-      projectId,
+      ids: changes.map((c) => c.id),
+      projectId: changes[0]?.projectId ?? null,
       decision,
       actor,
       failed,
       pullRequest: pullRequest?.number ?? null,
     });
     return { changes: decided, pullRequest, failed };
+  }
+
+  /** AI-897: the queued accept's callback (`config-proposals-queued.ts`). */
+  async finishAccept(projectId: string, changeId: string): Promise<QueuedAcceptOutcome> {
+    return finishAccept(this.changes, projectId, changeId, async (changes, by) =>
+      this.mark(
+        changes,
+        "accepted",
+        by,
+        await openRulesPr(this.tracker, this.codeHost, changes, "Andy"),
+      ),
+    );
+  }
+
+  /** One change (AI-897: the card's PR link once its background accept finished). */
+  async get(id: string): Promise<ConfigChange> {
+    const change = await this.changes.get(id);
+    if (!change) throw new DomainError("invalid_reference", `config change ${id} not found`);
+    return change;
   }
 
   /** Recently routed changes (of one project when given), newest first (AI-567). */
@@ -713,67 +757,5 @@ export class ConfigProposals {
   async setScope(id: string, scope: ConfigChangeScope, actor: EventActor): Promise<ConfigChange> {
     if (!this.feedback) throw new DomainError("not_acceptable", "platform feedback isn't set up");
     return this.feedback.setScope(id, scope, actor);
-  }
-
-  /** Opens the App's PR adding the changes' rules to their one file; null when none is new. */
-  private async openRulesPr(
-    changes: readonly ConfigChange[],
-    by: "Andy" | "Autopilot",
-  ): Promise<ConfigChange["pullRequest"]> {
-    const parsed = changes.map((change) => {
-      const diff = ConfigProposalDiff.safeParse(change.diff);
-      if (change.entity !== AGENT_CONFIG_ENTITY || !diff.success) {
-        throw new DomainError("invalid_field", `config change ${change.id} proposes no file text`);
-      }
-      // A pending catch-all proposal from before AI-540 teaches no rule: reject it instead.
-      if (diff.data.kind === CATCH_ALL_KIND) {
-        throw new DomainError("invalid_field", `kind ${CATCH_ALL_KIND} makes no rule: reject it`);
-      }
-      return { change, diff: diff.data };
-    });
-    const [first] = parsed;
-    if (!first) throw new DomainError("invalid_field", "no config change named");
-    const file = first.diff.file;
-    if (parsed.some((p) => p.diff.file !== file)) {
-      throw new DomainError("invalid_field", "Accept all covers changes to one file");
-    }
-    if (!this.codeHost) throw new DomainError("code_host_unavailable", "GitHub isn't connected");
-    const project = first.change.projectId
-      ? await this.tracker.getProject(first.change.projectId)
-      : null;
-    if (!project) throw new DomainError("invalid_reference", "the change's project is gone");
-    const repoName = project.repos[0];
-    const repo = repoName ? await this.codeHost.getRepo(repoName) : null;
-    if (!repo) {
-      throw new DomainError("invalid_repo", `project ${project.key} has no repo with the App`);
-    }
-    const current = await this.codeHost.readFile(repo.fullName, file, repo.defaultBranch);
-    const { content, added } = appendRules(
-      current,
-      parsed.map((p) => ruleText(p.diff)),
-    );
-    if (added.length === 0) return null;
-    const branch = rulesBranch(parsed.map((p) => p.change.id));
-    let pr;
-    try {
-      pr = await this.codeHost.proposeFile(repo.fullName, {
-        branch,
-        path: file,
-        content,
-        ...rulesPullRequest(project.key, file, parsed, by),
-      });
-    } catch (err) {
-      // Only the host's branch-exists answer (422 "Reference already exists", as the baseline
-      // PR); any other refusal, a 422 included, is thrown as it is.
-      if (/already exists/i.test((err as { message?: string }).message ?? "")) {
-        throw new DomainError(
-          "not_acceptable",
-          `branch ${branch} already exists in ${repo.fullName}: its PR is open, or was closed without deleting the branch`,
-        );
-      }
-      throw err;
-    }
-    if (!pr) throw new DomainError("invalid_repo", `the App isn't installed on ${repo.fullName}`);
-    return { number: pr.number, url: pr.url };
   }
 }

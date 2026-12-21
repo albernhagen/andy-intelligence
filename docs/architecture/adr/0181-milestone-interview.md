@@ -1,6 +1,6 @@
 ---
 title: A milestone's interview with Claude drafts its spec, epics and stories on the project; nothing is created from the draft
-status: accepted; questions amended by ADR-0196
+status: superseded by 0338 (milestone interview removed, AI-959); was accepted; questions amended by ADR-0196
 date: 2026-12-01
 amends: 0171 (a fourth chat step)
 ---

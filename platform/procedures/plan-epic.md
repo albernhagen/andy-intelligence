@@ -13,7 +13,7 @@ Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). D
 - `existingChildren`: tickets the epic already has. Draft only what is missing.
 - `sentBackNote`: why Andy sent back the last draft. Answer it; say how in `summary`.
 - `answers`: Andy's answers to the last draft's questions, settled. Fold each into the tickets it changes. `unanswered`: keep the default you used (`used`); don't ask again.
-- This drafts one epic's tickets, not one ticket's build (`plan.md`) or a project's milestones (`plan-project.md`).
+- This drafts one epic's tickets, not one ticket's build (`plan.md`) or milestones (Plan this change).
 
 ## How to cut tickets
 
@@ -23,7 +23,7 @@ Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). D
 4. **Title**: what changes, in plain words.
 5. **Type**: `feature` (a change a user sees), `chore` (internal), `bug` (a fix), `spike` (a time-boxed question). Never `epic`.
 6. **Size**: `S` under a day, `M` one to two days, `L` up to a week. Prefer S and M. One-line `sizeReason`.
-7. **Body**: why the ticket exists, what it changes, how it is checked.
+7. **Body**: big picture first, then why, what, how it is checked.
 8. **Acceptance criteria**: one to ten, each a check a reviewer can run. A feature's in EARS form ("When …, the system shall …").
 9. **Touches**: path globs or areas it expects to edit, from the repo as it is. Empty means unknown, not nothing.
 10. **Blocked by**: 0-based indexes of earlier tickets it can't start before, only where the dependency is real. No self, no loop.
@@ -35,7 +35,7 @@ Never decide silently. Each open decision is a question, drafted with your recom
 
 - **Ask** where a wrong guess changes direction, scope, a trust boundary or spend, and the epic, brief and repo don't answer it. Skip what is cheap to change later.
 - **Required**: the tickets can't be right without his answer; the redraft waits for these. **Optional**: you're fairly sure; your pick stands unless he answers.
-- At most 10; zero for a clear epic. Format: one plain sentence ending in `?`; two to four sentences of context naming the tickets it changes; 2-5 options, each with its consequence; the recommendation is one option's label.
+- At most 10; zero for a clear epic. Format: one plain sentence ending in `?`; two to four sentences, big picture first, naming the tickets it changes; 2-5 options, each with its consequence; the recommendation is one option's label.
 
 Bad: "Open: where the web app goes. Default: `web/`." in `summary`. Good: a required question with options `web/` and `apps/web/`.
 

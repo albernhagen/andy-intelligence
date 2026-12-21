@@ -62,7 +62,6 @@ function setup(opts: {
     autoPlan: true,
     paused: false,
     milestonesInOrder: false,
-    milestoneInterview: null,
     autoPlanState: null,
     ...opts.project,
   } as Project;
@@ -85,9 +84,6 @@ function setup(opts: {
       const refused = opts.refuse?.(id);
       if (refused) throw refused;
       started.push(`breakdown:${id}`);
-    }),
-    startInterview: vi.fn(async (_p: string, id: string) => {
-      started.push(`interview:${id}`);
     }),
     now: () => NOW,
   };
@@ -128,17 +124,11 @@ describe("auto-plan (AI-546)", () => {
     expect(started).toHaveLength(2);
   });
 
-  it("GivenAMilestoneWithNoEpics_WhenSwept_ThenItsEpicsDraftUnlessAnInterviewIsStored", async () => {
-    const free = setup({ milestones: [milestone("1", 1)], tickets: [] });
-    await free.auto.sweep("ai");
-    expect(free.started).toEqual(["interview:1"]);
-
-    const busy = setup({
-      milestones: [milestone("1", 1)],
-      tickets: [],
-      project: { milestoneInterview: { milestoneId: "9" } as Project["milestoneInterview"] },
-    });
-    expect((await busy.auto.sweep("ai")).started).toEqual([]);
+  it("GivenAMilestoneWithNoEpics_WhenSwept_ThenNothingStarts", async () => {
+    // AI-959: the milestone interview that drafted a milestone's epics is gone.
+    const { auto, started } = setup({ milestones: [milestone("1", 1)], tickets: [] });
+    expect((await auto.sweep("ai")).started).toEqual([]);
+    expect(started).toEqual([]);
   });
 
   it("GivenAutoPlanOffOrPaused_WhenSwept_ThenNothingIsRead", async () => {

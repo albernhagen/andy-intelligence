@@ -9,11 +9,11 @@ const badgeVariants = cva(
       variant: {
         default: "bg-foreground/10",
         ok: "bg-primary text-primary-foreground",
-        // Status markers (design.md): a 15% tint behind the role colour.
-        attention: "bg-attention/15 text-attention",
-        running: "bg-running/15 text-running",
-        success: "bg-success/15 text-success",
-        danger: "bg-destructive/15 text-destructive",
+        // Status markers (design.md): a 20% tint and a hairline edge in the role colour (AI-936).
+        attention: "bg-attention/20 text-attention ring-1 ring-inset ring-attention/25",
+        running: "bg-running/20 text-running ring-1 ring-inset ring-running/25",
+        success: "bg-success/20 text-success ring-1 ring-inset ring-success/25",
+        danger: "bg-destructive/20 text-destructive ring-1 ring-inset ring-destructive/25",
       },
     },
     defaultVariants: { variant: "default" },

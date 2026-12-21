@@ -42,6 +42,9 @@ import {
  * returned to the caller, never logged or stored on the run.
  */
 
+/** Why chat is off when the API was built without the spend ledger or the chat adapter. */
+export const OFF_NO_GATEWAY = "chat needs the spend ledger and the Claude API adapter";
+
 /** The smallest output cap worth a turn; a reservation that affords less fails the run. */
 export const CHAT_MIN_OUTPUT_TOKENS = 1_024;
 /** Chat turns in flight per project at once (ADR-0028): a second one is refused, not queued. */

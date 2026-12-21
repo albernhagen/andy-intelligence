@@ -3,7 +3,7 @@ import {
   RefineChatProposal,
   WorkTrackerError,
   refineChatProposalJsonSchema,
-  type BriefChat,
+  type StoredChat,
   type ChatMessage,
   type ChatOutputTool,
   ACTIVE_RUN_STATUSES,
@@ -22,7 +22,7 @@ import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import type { RefineGate } from "./refine-gate";
 import { ONE_IN_ONE_OUT_RULE } from "./one-in-one-out";
-import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE, TICKET_KEY_RULE } from "./plain-writing";
 
 /**
  * The refine chat's rules (AI-436, ADR-0187): the fixed prompt, the conversation as the model
@@ -52,7 +52,7 @@ export const REFINE_CHAT_SYSTEM = [
   "You are the refine chat of andy-intelligence. Andy, the owner, is refining one ticket of one of his projects with you, a round at a time, before a build agent works on it. Find what stops this ticket from being built right the first time. You propose the ticket's fields and name what is still a guess; he answers and asks for changes; he applies the proposal himself in a separate step. You change nothing anywhere.",
   "",
   "Each turn:",
-  "1. Reply to Andy in plain text, at most 120 words: what you now understand or changed, and what he should decide. Don't repeat the fields or the questions in the reply; they are shown from the tool.",
+  "1. Reply to Andy in plain text, at most 120 words: what you now understand or changed. Every decision you need from him is a gap, never a question asked only in the reply: the panel shows gaps as questions to answer and offers Apply when there are none. Don't repeat the fields or the questions in the reply; they are shown from the tool.",
   `2. Then call ${PROPOSE_REFINEMENT_TOOL.name} once with the whole proposal, starting from the current proposal (shown before his latest message) and changing only what his messages settle or ask for.`,
   "",
   "The proposal (the ticket's Ready checklist):",
@@ -78,6 +78,8 @@ export const REFINE_CHAT_SYSTEM = [
   "- You can't read file contents or reach the web: you see only file paths. A file list marked cut shows the shallowest paths, and <folders> then names every folder with its file count: name a folder glob in touches where you can't see the files. No facts you can't trace to what you were sent or Andy's messages. What only the code can settle is a gap, or a note in the summary.",
   "- If the ticket is too big for one pull request or too vague to build, say so in the reply and tell Andy to split it or send it back himself; still hand back your best proposal.",
   `- ${PLAIN_WRITING_RULE}`,
+  `- ${BIG_PICTURE_RULE}`,
+  `- ${TICKET_KEY_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 
@@ -123,7 +125,7 @@ export function recommendedRefineReply(
 }
 
 /** Why a new message can't be sent now, or null. */
-export function refineChatTurnRefusal(chat: BriefChat | null, message: string): string | null {
+export function refineChatTurnRefusal(chat: StoredChat | null, message: string): string | null {
   if (!chat) return null;
   const rounds = chat.messages.filter((m) => m.role === "user").length;
   if (rounds >= L.rounds) {
@@ -245,7 +247,7 @@ export function folderCounts(paths: string[], max: number): string[] {
  * The context is read fresh each turn and sent only with the newest message.
  */
 export function refineChatMessages(
-  chat: BriefChat | null,
+  chat: StoredChat | null,
   context: RefineChatContext,
   proposal: RefineChatProposal | null,
   message: string,
@@ -356,7 +358,7 @@ export class RefineChats {
     projectId: string,
     ticketId: string,
     expectedRev: string | null,
-    chat: BriefChat | null,
+    chat: StoredChat | null,
     draft: { proposal: RefineChatProposal; runId: string; ticketUpdatedAt: string } | null,
   ): Promise<{ stored: boolean; draft: RefineChatDraft | null }> {
     const project = await this.tracker.getProject(projectId);

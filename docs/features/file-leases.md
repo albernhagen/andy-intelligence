@@ -1,0 +1,9 @@
+# File leases
+
+When a ticket's build starts, it takes a file lease on each path in its `touches` (AI-847, ADR-0307). Another ticket whose touches overlap a held lease (one path a prefix of the other, or a matching glob) is not started by the dispatcher: it waits in Ready with the decision `touches_overlap`, and a dispatcher start that races it fails naming the ticket that holds the lease. The lease is kept while the PR is open and released when the PR into the default branch merges or closes, when a build ends without a PR (failed, cancelled, or no PR) with no retry running and the ticket not waiting in Ready for review, or after 7 days. At most 50 leases per project; at that cap the dispatcher leaves Ready tickets waiting (`touches_overlap`) instead of starting a build that would be refused. Andy's own start still runs on an overlap, without a lease; its start comment names the holder.
+
+A lease holds a ticket back only when both name known paths (AI-1002, ADR-0335). Empty touches, or touches that aren't paths ("merge path", "scheduler module"), hold nothing back through a lease: such a ticket waits only for builds in flight, and such a lease is listed but blocks nothing. Board → In flight lists every held lease (ticket, paths, whether it blocks), and its Waiting to start list names the lease holding a ticket back, the same check auto-build runs.
+
+**How it works:** the build dispatcher in the control plane takes the leases when it starts a build, with one compare-and-set on the project's stored record, so two schedulers can't both take overlapping leases. PR merge and close events and build ends release them.
+
+**How to use:** nothing to set; it applies to every build. To see what holds files, open Board → In flight (MCP `list_in_flight`, `leases`). Logs: `file lease refused`, `build waits: touches overlap a file lease`, `build waits: the project holds the most file leases it may` (components `runs`, `build-dispatch`).

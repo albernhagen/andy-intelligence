@@ -163,6 +163,8 @@ describe("RunService queued starts", () => {
     expect(after.needsYouReason).toMatchObject({
       cause: "start_failed",
       note: expect.stringContaining("builds are off"),
+      // AI-868: what refused it is stored, so its action is the builds switch.
+      start: { refusedBy: "builds_off", step: "build" },
     });
   });
 

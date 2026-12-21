@@ -67,8 +67,14 @@ export const FIX_RUN_LIMITS = { maxTurns: 80, timeoutMinutes: 105 } as const;
 /** Runs that count against a project's dial: every step but sync (ADR-0083) and fix (ADR-0178). */
 export const countsForDial = (r: Run) => r.step !== "sync" && r.step !== "fix";
 
-/** A plan-epic task's caps (ADR-0028), read-only like plan-project: turns and deadline. */
+/** A plan-epic task's caps (ADR-0028), read-only: turns and deadline. */
 export const EPIC_TASK_LIMITS = { maxTurns: 40, timeoutMinutes: 45 } as const;
+
+/**
+ * The integrator's caps (AI-857, ADR-0352): read-only, one e2e command and its report. Context 5 +
+ * agent 30 + report 5 minutes, plus queueing.
+ */
+export const INTEGRATE_TASK_LIMITS = { maxTurns: 30, timeoutMinutes: 45 } as const;
 
 /**
  * Refine runs per ticket, counting every run that reached the executor (ADR-0028: each one
@@ -136,6 +142,8 @@ export interface RunResult {
   platformFailure?: boolean;
   /** A failed run: the executor's own reason, when it failed the run after the agent (AI-652). */
   executorError?: string | null;
+  /** AI-965: checkout paths the task runner refused an edit on (its record, not the agent's). */
+  deniedEdits?: string[];
   /** AI-701: an eval task's grades from the executor (`TaskEvalGrade`); unchecked JSON. */
   evalGrade?: unknown;
 }
@@ -143,6 +151,15 @@ export interface RunResult {
 /** A build's error when it finished with a valid result and no PR (AI-718 reads it). */
 export const NO_PULL_REQUEST_ERROR =
   "It finished without opening a pull request (no changes, or the PR couldn't be opened).";
+
+/**
+ * How a dispatch refusal's message starts (an executor error, e.g. the GitHub App's hourly limit);
+ * Autopilot retries a `start_failed` flag naming it once the limit window passed (AI-924).
+ */
+export const DISPATCH_FAILED_TEXT = "couldn't start the agent task";
+
+/** How long after a failed dispatch Autopilot starts the task again: GitHub's limit window (AI-924). */
+export const START_RETRY_WAIT_MS = 60 * 60_000;
 
 /** Refine's `sentBackReason` after a build failed its checks twice (AI-654): ≤ 300 characters. */
 export function sentBackLine(evidence: string): string {
@@ -183,11 +200,13 @@ export const TASK_REPLACED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYou
   "plan_review",
   "plan_rejected",
   "not_ready",
+  // AI-1012: a task now works on a ticket that waited in Ready for review with no PR.
+  "review_no_pr",
 ]);
 
 /** Andy's start waiting for a free agent task slot (AI-899, ADR-0298). */
-export interface QueuedStart {
-  step: StartableStep;
+export interface QueuedStart<S extends QueuedStep = StartableStep> {
+  step: S;
   /** When it was queued (ISO): the oldest starts first. */
   at: string;
   /** What the web and MCP show: "Queued: …starts when a slot frees". */
@@ -197,8 +216,18 @@ export interface QueuedStart {
 /** Andy's start: the task it started, or the start queued for a free slot. */
 export type StartOutcome = { run: Run; queued: null } | { run: null; queued: QueuedStart };
 
-/** The queued line, per step (glossary: agent task). */
-export const QUEUED_TEXT: Record<StartableStep, string> = {
+/**
+ * A start waiting on the ticket (`Ticket.queuedStep`): Andy's refine or build start (AI-899), or
+ * the integrator's start on an epic that a cap held (AI-857, ADR-0352).
+ */
+export type QueuedStep = StartableStep | "integrate";
+
+/** The integrator's wait reason while a cap holds its start (AI-857). */
+export const INTEGRATE_WAIT_REASON = "cap";
+
+/** The queued line, per step (glossary: agent task, integrator). */
+export const QUEUED_TEXT: Record<QueuedStep, string> = {
   refine: "Queued: the refine task starts when an agent task slot frees",
   build: "Queued: the build task starts when an agent task slot frees",
+  integrate: `Integrator waits: ${INTEGRATE_WAIT_REASON}`,
 };

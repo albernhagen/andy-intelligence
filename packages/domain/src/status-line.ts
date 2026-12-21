@@ -105,6 +105,8 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
   const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
 
   if (s.stage === "cancelled") return { text: "Cancelled", tone: "default" };
+  // AI-857: an epic whose tickets all merged, with its integrator held by a cap.
+  if (s.queued === "integrate") return { text: QUEUED_TEXT.integrate, tone: "default" };
   if (s.stage === "done") {
     // ADR-0239: Done without a checked criterion doesn't read as verified.
     return s.verification === "not_verified"
@@ -288,6 +290,8 @@ const RUN_VERBS: Record<RunStep, string> = {
   "plan-epic": "Drafting tickets",
   summarize: "Summarizing",
   "draft-brief": "Drafting the brief",
+  "first-fill": "Drafting empty sections",
+  integrate: "Running the e2e command",
   "brief-chat": "Chatting about the brief",
   "plan-chat": "Chatting about the plan",
   "ideate-chat": "Chatting about an idea",

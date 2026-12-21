@@ -14,4 +14,6 @@ One place every review of a project's state lands (AI-583, ADR-0218): architectu
 | Weekly system security review (AI-491) | When its PR (`Security: system review <date>`) merges into the default branch, in this repo or any managed repo | One security run: coverage per scope and the open risks (status `open`), from the block CI writes at the end of `docs/security/review-coverage.md`; one file read per merge |
 | Weekly reviews (AI-588, ADR-0221)      | When a weekly review task's result lands, or the week's review doesn't apply                                    | One run per type per week (`weekly-<type>-<Monday>`): verdict, summary, findings worst first; `not_applicable` with what to add                                             |
 
+**How it works:** the API stores each review as a run with its findings in the store, written when a review's result lands or its PR merges. The Reviews page, alerts, trends, the weekly summary and MCP `system_reviews` read from it.
+
 **How to use:** read and decide runs on the [Reviews page](reviews-page.md) (AI-584) or MCP `system_reviews`; earlier milestone-end reviews list apart and are decided the same way. A security finding's decision carries to the same risk id in the repo's next merged review. Managed projects get it with no step: the review workflow runs the platform's script from `main`.

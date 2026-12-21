@@ -5,6 +5,7 @@ import {
   FirestoreConfigChangeStore,
   FirestoreReviewFindingLog,
   FirestoreMergeQueueStore,
+  FirestoreFileLeaseStore,
   FirestoreBaselineConfigStore,
   FirestoreReleaseNoteStore,
   FirestoreDigestSummaryStore,
@@ -31,6 +32,7 @@ import {
   FirestoreTicketSnapshotStore,
   FirestorePrOutcomeStore,
   FirestoreProjectVersions,
+  FirestoreLiveSignals,
   FirestoreRunStore,
   FirestoreSpendLedger,
   FirestoreSpendNoticeLedger,
@@ -44,6 +46,7 @@ import {
   countFirestoreReads,
   createFirestore,
 } from "@andy/store";
+import { withLiveSignals } from "@andy/domain";
 import { HttpHealthProbe } from "./health-probe";
 import { createApp } from "./app";
 import { CLAUDE_API_KEY_SECRET, ClaudeChatModel } from "./claude-chat";
@@ -54,6 +57,7 @@ import { ClientMetadataResolver } from "./mcp";
 import { ResendNotifier, emailConfigFromEnv } from "./notifier-email";
 import { ownerOnlyAccess } from "./project-access";
 import { addReads, logBackgroundReads } from "./read-meter";
+import { logGitHubCalls } from "./github/call-meter";
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -70,6 +74,8 @@ async function main() {
   // request or dispatch waited on are logged once a minute as background reads.
   countFirestoreReads(db, addReads);
   logBackgroundReads();
+  // AI-917: GitHub calls per caller, once a minute.
+  logGitHubCalls();
   // MCP is on only when the public URL is set (it is the OAuth issuer and resource).
   const publicUrl = process.env.PUBLIC_URL?.replace(/\/+$/, "");
   // Run watchdog (M1.6b): on when its queue and invoker are set; tasks target the public URL.
@@ -111,6 +117,7 @@ async function main() {
 
   // One Secret Manager client for chat turns (AI-423), shared across reads of the key.
   const chatSecrets = new SecretManagerVersions(projectId);
+  const liveSignals = new FirestoreLiveSignals(db);
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     email,
@@ -129,7 +136,9 @@ async function main() {
     tracker: new FirestoreWorkTracker(db),
     runs: new FirestoreRunStore(db),
     quota: new FirestoreQuotaStore(db),
-    projectVersions: new FirestoreProjectVersions(db),
+    // AI-841 (ADR-0363): each project bump also publishes the signal a browser may listen to.
+    projectVersions: withLiveSignals(new FirestoreProjectVersions(db), liveSignals),
+    liveSignals,
     deployments: new FirestoreDeploymentStore(db),
     // ADR-0270: one health check of each deploy to a project's first environment.
     healthProbe: new HttpHealthProbe(),
@@ -165,6 +174,7 @@ async function main() {
     configChanges: new FirestoreConfigChangeStore(db),
     reviewFindings: new FirestoreReviewFindingLog(db),
     mergeQueues: new FirestoreMergeQueueStore(db),
+    fileLeases: new FirestoreFileLeaseStore(db),
     releaseNotes: new FirestoreReleaseNoteStore(db),
     digestSummaries: new FirestoreDigestSummaryStore(db),
     // Serve only the public URL's host; the run.app URLs answer /health alone (ADR-0044).

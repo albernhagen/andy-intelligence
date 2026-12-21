@@ -10,7 +10,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_OPEN_QUESTIONS_PER_TICKET,
   RefineGate,
+  earsFills,
+  isReadyRepair,
   planGaps,
+  readyRepairFills,
+  readyRepairReason,
   refineChatFills,
   refineFills,
   shouldAsk,
@@ -184,6 +188,171 @@ describe("refineFills postDeployCriteria (ADR-0270)", () => {
   });
 });
 
+describe("readyRepairFills (AI-924)", () => {
+  const ticket = (over: Partial<Ticket>) =>
+    ({
+      type: "feature",
+      size: "M",
+      sizeReason: null,
+      acceptanceCriteria: ["It works", "WHEN used, the app shall log it"],
+      postDeployCriteria: null,
+      ...over,
+    }) as unknown as Ticket;
+  const output = (over: Partial<RefineOutput> = {}) =>
+    ({
+      size: "S",
+      sizeReason: "One small module.",
+      acceptanceCriteria: ["WHEN used, the app shall work", "WHEN used, the app shall log it"],
+      postDeployCriteria: ["WHEN used, the app shall work"],
+      ...over,
+    }) as RefineOutput;
+
+  it("GivenAMissingSizeReasonAndNonEarsCriteria_WhenFilled_ThenItRewritesThoseAndClearsTheMarker", () => {
+    expect(readyRepairFills(ticket({}), output())).toEqual({
+      size: "S",
+      sizeReason: "One small module.",
+      acceptanceCriteria: ["WHEN used, the app shall work", "WHEN used, the app shall log it"],
+      postDeployCriteria: ["WHEN used, the app shall work"],
+      sentBackReason: null,
+    });
+  });
+
+  it("GivenProposedCriteriaNotAllInEars_WhenFilled_ThenTheTicketsCriteriaStay", () => {
+    const fills = readyRepairFills(ticket({}), output({ acceptanceCriteria: ["Still vague"] }));
+    expect(fills).not.toHaveProperty("acceptanceCriteria");
+  });
+
+  it("GivenNothingTheChecklistMisses_WhenFilled_ThenOnlyTheMarkerClears", () => {
+    const ready = ticket({ sizeReason: "Mine.", acceptanceCriteria: ["WHEN x, it shall y"] });
+    expect(readyRepairFills(ready, output())).toEqual({ sentBackReason: null });
+  });
+
+  it("GivenAutopilotsReason_WhenChecked_ThenOnlyItsOwnTaskRepairsAndItFitsTheField", () => {
+    const long = Array.from({ length: 40 }, () => "size justification");
+    const reason = readyRepairReason(long, "run-7");
+    expect(reason.length).toBeLessThanOrEqual(300);
+    expect(isReadyRepair(reason, "run-7")).toBe(true);
+    // A marker left by a task that failed doesn't let a later refine rewrite fields.
+    expect(isReadyRepair(reason, "run-8")).toBe(false);
+    expect(isReadyRepair(readyRepairReason(["size justification"]), "run-7")).toBe(false);
+    expect(isReadyRepair("Its build failed its checks twice: x", "run-7")).toBe(false);
+    expect(isReadyRepair(null, "run-7")).toBe(false);
+  });
+});
+
+describe("RefineGate criteria not in EARS form (AI-818)", () => {
+  const at = "2026-12-10T09:00:00.000Z";
+  const output = (acceptanceCriteria: string[], gaps: RefineGap[] = []): RefineOutput => ({
+    summary: "s",
+    type: "feature",
+    size: "S",
+    sizeReason: "One module.",
+    risk: "low",
+    riskReason: "r",
+    confidence: "high",
+    confidenceReason: "r",
+    outOfScope: [],
+    touches: [],
+    body: null,
+    acceptanceCriteria,
+    postDeployCriteria: null,
+    epicOutcome: null,
+    outcome: "ready",
+    reason: "Nothing more to ask",
+    children: [],
+    gaps,
+  });
+
+  async function setup() {
+    let ms = Date.parse(at);
+    const clock = () => new Date(ms++);
+    const tracker = new InMemoryWorkTracker(clock);
+    const project = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    await tracker.updateProject(project.id, { dailyQuestionCap: 5 });
+    const made = await tracker.createTicket(
+      project.id,
+      { title: "Board", type: "feature" },
+      "andy",
+    );
+    await tracker.updateTicket(
+      project.id,
+      made.id,
+      {
+        fields: {
+          upNextRank: "0000000001",
+          size: "S",
+          sizeReason: "Mine.",
+          body: "Log each use.",
+          acceptanceCriteria: ["It logs", "WHEN used, the app shall work"],
+        },
+      },
+      "system",
+    );
+    const run = { id: "run-1", projectId: project.id, ticketId: made.id, createdAt: at } as Run;
+    const gate = new RefineGate(tracker, clock);
+    const ticket = async () => (await tracker.getTicket(project.id, made.id))!;
+    return { tracker, gate, run, ticket };
+  }
+
+  beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  it("GivenNonEarsCriteriaAndNothingToAsk_WhenRefineEnds_ThenTheyAreRewrittenAndTheTicketIsReady", async () => {
+    const t = await setup();
+    const rewritten = ["WHEN used, the app shall log it", "WHEN used, the app shall work"];
+    await t.gate.apply(t.run, output(rewritten));
+    expect(await t.ticket()).toMatchObject({
+      stage: "ready",
+      acceptanceCriteria: rewritten,
+      needsAttention: false,
+      dorStatus: "met",
+    });
+    // Andy's old wording stays recoverable in the ticket's history.
+    const events = await t.tracker.listEvents((await t.ticket()).projectId, (await t.ticket()).id);
+    expect(events.some((e) => JSON.stringify(e.data).includes("It logs"))).toBe(true);
+  });
+
+  it("GivenFewerProposedCriteriaThanTheTicketHas_WhenRefineEnds_ThenTheOriginalsStay", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output(["WHEN used, the app shall log it"]));
+    expect((await t.ticket()).acceptanceCriteria).toEqual([
+      "It logs",
+      "WHEN used, the app shall work",
+    ]);
+  });
+
+  it("GivenAPostDeployMarkOnARewrittenCriterion_WhenRefineEnds_ThenItIsMatchedToTheNewWording", async () => {
+    const t = await setup();
+    const rewritten = ["WHEN used, the app shall log it", "WHEN used, the app shall work"];
+    await t.gate.apply(t.run, { ...output(rewritten), postDeployCriteria: [rewritten[1]!] });
+    expect((await t.ticket()).postDeployCriteria).toEqual([rewritten[1]]);
+  });
+
+  it("GivenRewrittenCriteriaThatAreNotAllEars_WhenRefineEnds_ThenTheOriginalsStayAndItIsNotReady", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output(["Still vague"]));
+    expect(await t.ticket()).toMatchObject({
+      stage: "backlog",
+      acceptanceCriteria: ["It logs", "WHEN used, the app shall work"],
+    });
+  });
+
+  it("GivenACriterionRefineCannotKeepInEars_WhenItAsksOne_ThenTheTicketWaitsOnTheQuestion", async () => {
+    const t = await setup();
+    await t.gate.apply(
+      t.run,
+      output(["Still vague"], [gap("What must it log?", { cost: "scope" })]),
+    );
+    expect(
+      await t.tracker.listQuestions({ ticketId: (await t.ticket()).id, status: "open" }),
+    ).toHaveLength(1);
+    expect((await t.ticket()).needsYouReason?.kind).not.toBe("not_ready");
+    expect((await t.ticket()).acceptanceCriteria).toEqual([
+      "It logs",
+      "WHEN used, the app shall work",
+    ]);
+  });
+});
+
 describe("RefineGate.askHeld (AI-75)", () => {
   const at = "2026-11-11T09:00:00.000Z";
   const held = (n: number, over: Partial<Assumption> = {}): Assumption =>
@@ -234,6 +403,34 @@ describe("RefineGate.askHeld (AI-75)", () => {
     expect(after).toMatchObject({ needsAttention: true, dorStatus: "not_met" });
     // The asked ones count against the cap: asking again finds no room.
     expect(await t.gate.askHeld(after)).toBe(0);
+  });
+
+  it("GivenManyOldAnsweredQuestions_WhenTheCapIsChecked_ThenNoneOfThemIsRead", async () => {
+    // AI-949: the cap read every question the project ever had (about 840) on each dispatch.
+    let ms = Date.parse(at) - 3 * 24 * 60 * 60_000;
+    const clock = () => new Date(ms++);
+    const tracker = new InMemoryWorkTracker(clock);
+    const project = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    await tracker.updateProject(project.id, { dailyQuestionCap: 2 });
+    const old = await tracker.createTicket(project.id, { title: "Old" }, "andy");
+    for (let i = 0; i < 20; i++) {
+      const q = await tracker.askQuestion(project.id, old.id, { text: `Old ${i}?` }, "system");
+      await tracker.answerQuestion(q.id, "yes", "ui", "andy");
+    }
+    ms = Date.parse(at);
+    const made = await tracker.createTicket(project.id, { title: "Board" }, "andy");
+    await tracker.updateTicket(
+      project.id,
+      made.id,
+      { fields: { upNextRank: "0000000001", refineAssumptions: [held(1), held(2), held(3)] } },
+      "system",
+    );
+    const listed = vi.spyOn(tracker, "listQuestions");
+    expect(
+      await new RefineGate(tracker, clock).askHeld((await tracker.getTicket(project.id, made.id))!),
+    ).toBe(2);
+    const read = await Promise.all(listed.mock.results.map((r) => r.value as Promise<unknown[]>));
+    expect(read.flat()).toEqual([]);
   });
 
   it("GivenACheapOrUndemotedGap_WhenAsked_ThenNothingIsAsked", async () => {
@@ -462,5 +659,114 @@ describe("RefineGate split of an epic (AI-115)", () => {
       expect(kid).toMatchObject({ parentId: t.grand.id, blockedBy: [], touches: [] });
     }
     expect((await t.ticket()).sentBackReason).toBe("Three slices");
+  });
+});
+
+describe("mechanical gaps refine fills itself (AI-1045)", () => {
+  const ticket = (over: Partial<Ticket>) =>
+    ({
+      type: "feature",
+      size: "M",
+      sizeReason: null,
+      acceptanceCriteria: ["WHEN used, the app shall log it", "The runner refuses it."],
+      postDeployCriteria: null,
+      risk: "low",
+      confidence: "high",
+      outOfScope: ["x"],
+      touches: ["y"],
+      body: "b",
+      outcome: null,
+      ...over,
+    }) as unknown as Ticket;
+  const output = (over: Partial<RefineOutput> = {}) =>
+    ({
+      size: "M",
+      sizeReason: "Two modules and their tests.",
+      acceptanceCriteria: [
+        "WHEN used, the app shall log every call",
+        "WHEN a preview-check step arrives, the runner shall refuse it.",
+      ],
+      postDeployCriteria: null,
+      ...over,
+    }) as RefineOutput;
+
+  it("GivenOneNonEarsCriterionAndASameCountProposal_WhenFilled_ThenOnlyThatOneIsRewritten", () => {
+    const proposal = output({
+      acceptanceCriteria: [
+        "Logs it",
+        "WHEN a preview-check step arrives, the runner shall refuse it.",
+      ],
+    });
+    expect(earsFills(ticket({}), proposal).acceptanceCriteria).toEqual([
+      "WHEN used, the app shall log it",
+      "WHEN a preview-check step arrives, the runner shall refuse it.",
+    ]);
+  });
+
+  it("GivenAReorderedProposal_WhenFilled_ThenNoCriterionIsReplacedByAnothersRewrite", () => {
+    const proposal = output({
+      acceptanceCriteria: [
+        "WHEN a preview-check step arrives, the runner shall refuse it.",
+        "WHEN used, the app shall log every call",
+      ],
+    });
+    // Same count, all EARS: the whole list is taken, both criteria kept.
+    expect(earsFills(ticket({}), proposal).acceptanceCriteria).toEqual(proposal.acceptanceCriteria);
+    const mixed = output({
+      acceptanceCriteria: ["Refuses it.", "WHEN used, the app shall log every call"],
+    });
+    expect(earsFills(ticket({}), mixed)).toEqual({});
+  });
+
+  it("GivenARewriteInOtherTenses_WhenFilled_ThenItStillReplacesItsCriterion", () => {
+    const board = ticket({
+      acceptanceCriteria: ["WHEN the user opens the board, the app shall show it", "Cards drag"],
+    });
+    const proposal = output({
+      acceptanceCriteria: ["Shows it", "WHEN a user drags a card, the app shall move the card"],
+    });
+    expect(earsFills(board, proposal).acceptanceCriteria).toEqual([
+      "WHEN the user opens the board, the app shall show it",
+      "WHEN a user drags a card, the app shall move the card",
+    ]);
+  });
+
+  it("GivenAProposalSharingOnlyEarsWords_WhenFilled_ThenItReplacesNothing", () => {
+    const board = ticket({ acceptanceCriteria: ["WHEN x, the app shall y", "The app exports"] });
+    const proposal = output({ acceptanceCriteria: ["y", "WHEN asked, the app shall import"] });
+    expect(earsFills(board, proposal)).toEqual({});
+  });
+
+  it("GivenNoEarsProposalForTheGap_WhenFilled_ThenNothingChanges", () => {
+    const proposal = output({
+      acceptanceCriteria: ["WHEN used, the app shall log it", "Refuses."],
+    });
+    expect(earsFills(ticket({}), proposal)).toEqual({});
+  });
+
+  it("GivenAllCriteriaInEars_WhenFilled_ThenNothingChanges", () => {
+    const ready = ticket({ acceptanceCriteria: ["WHEN x, it shall y"] });
+    expect(earsFills(ready, output())).toEqual({});
+  });
+
+  it("GivenABug_WhenFilled_ThenItsCriteriaStayInAnyWording", () => {
+    expect(earsFills(ticket({ type: "bug" }), output())).toEqual({});
+  });
+
+  it("GivenASizeWithNoReasonAndTheSameSizeProposed_WhenFilled_ThenOnlyTheReasonIsFilled", () => {
+    const fills = refineFills(ticket({ acceptanceCriteria: ["x"] }), output());
+    expect(fills).toMatchObject({ sizeReason: "Two modules and their tests." });
+    expect(fills).not.toHaveProperty("size");
+  });
+
+  it("GivenASizeWithNoReasonAndADifferentSizeProposed_WhenFilled_ThenNeitherChanges", () => {
+    const fills = refineFills(ticket({ acceptanceCriteria: ["x"] }), output({ size: "L" }));
+    expect(fills).not.toHaveProperty("size");
+    expect(fills).not.toHaveProperty("sizeReason");
+  });
+
+  it("GivenASizeWithItsReason_WhenFilled_ThenTheReasonStays", () => {
+    const fills = refineFills(ticket({ sizeReason: "Mine.", acceptanceCriteria: ["x"] }), output());
+    expect(fills).not.toHaveProperty("sizeReason");
   });
 });

@@ -205,6 +205,74 @@ describe("RunService routing", () => {
     expect((await tracker.getTicket(projectId, t.id))?.needsAttention).toBe(true);
   });
 
+  // AI-868: the flag stores what refused the start, and the service says when that cleared.
+  it("GivenNoUsableRoute_WhenABuildStarts_ThenTheFlagStoresARoutingRefusalThatClearsOnceFixed", async () => {
+    const off = await routing.put(claudeOff(), null);
+    const t = await readyTicket("M");
+    await expect(service.start(projectId, t.id, "build")).rejects.toThrow();
+    const flagged = (await tracker.getTicket(projectId, t.id))!;
+    const start = { refusedBy: "routing", step: "build" } as const;
+    expect(flagged.needsYouReason).toMatchObject({ cause: "start_failed", start });
+    expect(await service.startCleared(projectId, flagged, start)).toBe(false);
+    await routing.put(
+      projectConfig(() => {}),
+      off.updatedAt,
+    );
+    expect(await service.startCleared(projectId, flagged, start)).toBe(true);
+  });
+
+  it("GivenAnUnusableModelPin_WhenABuildStarts_ThenTheFlagStoresAModelPinRefusal", async () => {
+    await routing.put(claudeOff(), null);
+    const t = await readyTicket("M");
+    await tracker.updateTicket(
+      projectId,
+      t.id,
+      {
+        fields: {
+          overrides: {
+            modelPin: { harness: "claude-code", provider: "claude-sub", model: "opus" },
+          },
+        },
+      },
+      "andy",
+    );
+    await expect(service.start(projectId, t.id, "build")).rejects.toThrow();
+    expect((await tracker.getTicket(projectId, t.id))?.needsYouReason).toMatchObject({
+      start: { refusedBy: "model_pin", step: "build" },
+    });
+  });
+
+  it("GivenNoUsableRouteForASync_WhenFlagged_ThenNoStartIsStored", async () => {
+    await routing.put(claudeOff(), null);
+    const t = await readyTicket("M");
+    await expect(
+      service.startSync(projectId, t.id, {
+        buildRunId: "run-1",
+        pullRequest: `${REPO.url}/pull/7`,
+        number: 7,
+        branch: "agent/AI-1/run-1",
+        headSha: "a".repeat(40),
+      }),
+    ).rejects.toThrow();
+    const reason = (await tracker.getTicket(projectId, t.id))?.needsYouReason;
+    expect(reason).toMatchObject({ cause: "start_failed" });
+    expect(reason && "start" in reason ? reason.start : undefined).toBeUndefined();
+    // Marked as written since AI-868, so it isn't read as an older routing flag.
+    expect(reason).toMatchObject({ startRecorded: true });
+  });
+
+  it("GivenBuildsOff_WhenTheyAreTurnedOn_ThenTheRefusalHasCleared", async () => {
+    const t = await readyTicket("M");
+    const start = { refusedBy: "builds_off", step: "build" } as const;
+    await tracker.updateProject(projectId, { buildEnabled: false });
+    expect(await service.startCleared(projectId, t, start)).toBe(false);
+    await tracker.updateProject(projectId, { buildEnabled: true });
+    expect(await service.startCleared(projectId, t, start)).toBe(true);
+    expect(await service.startCleared(projectId, t, { refusedBy: "cap", step: "build" })).toBe(
+      false,
+    );
+  });
+
   it("GivenAnAlreadyFlaggedTicket_WhenNoRouteIsUsable_ThenRefusedWithoutAnotherComment", async () => {
     await routing.put(claudeOff(), null);
     const t = await readyTicket("M");

@@ -49,12 +49,29 @@ export function checkCommandsOf(project: { checkCommands?: readonly string[] }):
   return [...(own.length > 0 ? own : DEFAULT_CHECK_COMMANDS)];
 }
 
+/**
+ * The project's end-to-end test command (AI-856): what the integrator runs. One command, the same
+ * rules as a check command; empty means none is set, and the project shows `E2E_COMMAND_MISSING`.
+ */
+export const E2eCommand = z.union([z.literal(""), CheckCommand]);
+export type E2eCommand = z.infer<typeof E2eCommand>;
+
+export const E2E_COMMAND_MISSING = "e2e command missing";
+
+/** The warning a project shows while it has no e2e command, else null. */
+export function e2eCommandWarning(project: { e2eCommand?: string }): string | null {
+  return (project.e2eCommand ?? "") === "" ? E2E_COMMAND_MISSING : null;
+}
+
 /** Spread into `Project`; projects stored before AI-670 read as `[]` (the default checks). */
 export const projectCheckCommandFields = {
   checkCommands: CheckCommands.default([]),
+  /** Projects stored before AI-856 read as "" (none set). */
+  e2eCommand: E2eCommand.default(""),
 };
 
 /** Spread into `ProjectPatch`: no default, so a patch of another field can't reset it. */
 export const projectCheckCommandPatch = {
   checkCommands: CheckCommands.optional(),
+  e2eCommand: E2eCommand.optional(),
 };

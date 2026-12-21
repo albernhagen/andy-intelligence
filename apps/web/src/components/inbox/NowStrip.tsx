@@ -1,36 +1,11 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 import { durationText, runLabel } from "@andy/domain";
 import { TicketKey } from "@/components/TicketKey";
-import { unwrap, useApi } from "@/lib/api";
-import { useLivePoll } from "@/lib/live";
+import { useNow } from "@/lib/now";
 
 /** Entries shown per group before "+N more"; the API sends at most 20. */
 const SHOWN = 5;
-
-/** The start of Andy's local day: "shipped today" counts from here. */
-function startOfToday(now = new Date()): string {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString();
-}
-
-/** `GET /api/now` (AI-545), polled fast while a task runs, else at the idle pace. */
-function useNow(projectId: string | undefined) {
-  const api = useApi();
-  const since = startOfToday();
-  return useQuery({
-    ...useLivePoll<{ counts: { running: number } }>("live", (d) => d.counts.running > 0),
-    queryKey: ["now", projectId ?? null, since],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/now", {
-          params: { query: { since, ...(projectId ? { project: projectId } : {}) } },
-        }),
-      ),
-  });
-}
 
 const minutesSince = (iso: string, now: number) => Math.floor((now - Date.parse(iso)) / 60_000);
 
@@ -56,7 +31,23 @@ export function NowStrip({ projectId }: { projectId?: string }) {
       aria-label="Now"
       className="grid gap-x-6 gap-y-2 rounded-lg border border-border bg-raised px-3 py-2 sm:grid-cols-3"
     >
-      <Group title="Running" count={counts.running}>
+      <Group
+        title="Running"
+        count={counts.running}
+        more={
+          // AI-902: every task, PR state and the Ready queue on Board → In flight.
+          <Link
+            to={
+              projectId
+                ? `/p/${encodeURIComponent(projectId)}/board/in-flight`
+                : "/all/board/in-flight"
+            }
+            className="underline-offset-2 hover:underline"
+          >
+            In flight
+          </Link>
+        }
+      >
         {running.slice(0, SHOWN).map((r) => (
           <Entry key={r.runId} projectId={r.projectId} ticketKey={r.ticketKey} title={r.title}>
             <Link
@@ -97,11 +88,23 @@ export function NowStrip({ projectId }: { projectId?: string }) {
   );
 }
 
-function Group({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+function Group({
+  title,
+  count,
+  more,
+  children,
+}: {
+  title: string;
+  count: number;
+  /** A link beside the title to the full list. */
+  more?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section aria-label={title} className="min-w-0">
       <h3 className="heading-group">
         {title} <span className="tabular-nums">{count}</span>
+        {more && <span className="ml-2 font-normal">{more}</span>}
       </h3>
       {count === 0 ? (
         <p className="text-sm text-muted-foreground">None</p>

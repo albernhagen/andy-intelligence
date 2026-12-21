@@ -1,5 +1,6 @@
 import { CLAUDE_EXECUTOR_REF } from "@andy/github";
 import {
+  InMemoryConfigChangeStore,
   InMemoryOAuthGrantStore,
   type Assumption,
   type Digest,
@@ -59,11 +60,15 @@ interface RunBody {
   executor: { externalId: string } | null;
 }
 
-async function setup() {
+/** `autopilot`: wire the Autopilot log (it needs a config change store), as production does. */
+async function setup({ autopilot = false } = {}) {
   const grants = new InMemoryOAuthGrantStore();
   const t = githubApp(
     { verifyActionsToken: verify },
-    { mcp: { publicUrl: "https://cp.example", grants, clients: new ClientMetadataResolver() } },
+    {
+      mcp: { publicUrl: "https://cp.example", grants, clients: new ClientMetadataResolver() },
+      ...(autopilot ? { configChanges: new InMemoryConfigChangeStore() } : {}),
+    },
   );
   const mcp = () => mcpCaller(t.app, grants, "https://cp.example/mcp");
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
@@ -190,6 +195,7 @@ describe("refine gate flow", () => {
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
       criticalBlockers: [],
+      sectionProposals: [],
     });
   });
 
@@ -271,14 +277,21 @@ describe("refine gate flow", () => {
   });
 
   /** A project with a daily cap of 1 already spent, and a ticket whose costly gap it held. */
-  async function heldOnTheDailyCap(t: Awaited<ReturnType<typeof setup>>, gaps = [gap("B?")]) {
+  async function heldOnTheDailyCap(
+    t: Awaited<ReturnType<typeof setup>>,
+    gaps = [gap("B?")],
+    acceptanceCriteria?: string[],
+  ) {
     await t.call(t.base, { method: "PATCH", body: JSON.stringify({ dailyQuestionCap: 1 }) });
     const first = await t.create({ upNext: true });
     await t.report(first.id, output({ gaps: [gap("A?")] }));
     const second = await t.create({ upNext: true });
     const [q] = await t.questions(first.id);
     await t.answer(q!.id);
-    await t.report(second.id, output({ gaps }));
+    await t.report(
+      second.id,
+      output({ gaps, ...(acceptanceCriteria ? { acceptanceCriteria } : {}) }),
+    );
     return second;
   }
 
@@ -404,6 +417,61 @@ describe("refine gate flow", () => {
         { kind: string; actor: string; data: { diff?: Record<string, unknown> } }[]
       >(t.call(`${t.path(second.id)}/events`));
       expect(events.findLast((e) => e.data.diff?.refineAssumptions)?.actor).toMatch(/^user:/);
+    });
+
+    it("GivenAHeldGapAndCriteriaNotInEars_WhenAndyAcceptsIt_ThenARepairRefineStartsAndTheTicketLeavesNeedsYou", async () => {
+      const t = await setup({ autopilot: true });
+      const second = await heldOnTheDailyCap(t, [gap("B?")], ["Andy sees his tickets"]);
+      const [held] = (await t.ticket(second.id)).refineAssumptions;
+      const before = (await t.runs(second.id)).length;
+
+      const res = await t.post(`${t.path(second.id)}/assumptions/${held!.id}/accept`);
+      expect(res.status).toBe(200);
+      const after = await t.ticket(second.id);
+      expect(after).toMatchObject({ stage: "backlog", needsAttention: false });
+      expect(after.refineAssumptions[0]).toMatchObject({ status: "accepted" });
+      expect(after.sentBackReason).toContain("acceptance criterion/criteria in EARS form");
+      const runs = await t.runs(second.id);
+      expect(runs).toHaveLength(before + 1);
+      expect((await t.inbox()).tickets.map((x) => x.id)).not.toContain(second.id);
+
+      // The repair refine rewrites the criteria into EARS: the ticket reaches Ready.
+      await t.report(second.id, output({}));
+      expect(await t.ticket(second.id)).toMatchObject({
+        stage: "ready",
+        acceptanceCriteria: ["WHEN Andy opens the board THE SYSTEM SHALL list tickets"],
+      });
+    });
+
+    it("GivenAnotherHeldQuestionLeft_WhenAndyAcceptsOne_ThenNoRefineStartsAndTheFlagNamesWhatIsMissing", async () => {
+      const t = await setup({ autopilot: true });
+      const second = await heldOnTheDailyCap(t, [gap("B?"), gap("C?")], ["Andy sees his tickets"]);
+      const [first] = (await t.ticket(second.id)).refineAssumptions;
+      const before = (await t.runs(second.id)).length;
+
+      await t.post(`${t.path(second.id)}/assumptions/${first!.id}/accept`);
+      const after = await t.ticket(second.id);
+      // A held question is Andy's to settle: the repair refine would hold it again.
+      expect(await t.runs(second.id)).toHaveLength(before);
+      expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(after.needsYouReason?.kind === "system" && after.needsYouReason.note).toContain(
+        "1 held question(s) asked or accepted, 1 acceptance criterion/criteria in EARS form",
+      );
+    });
+
+    it("GivenNoRepairRefineCanStart_WhenAndyAcceptsAHeldGap_ThenTheFlagNamesWhatIsMissing", async () => {
+      // No Autopilot routine wired: nothing starts the repair refine.
+      const t = await setup();
+      const second = await heldOnTheDailyCap(t, [gap("B?")], ["Andy sees his tickets"]);
+      const [held] = (await t.ticket(second.id)).refineAssumptions;
+
+      await t.post(`${t.path(second.id)}/assumptions/${held!.id}/accept`);
+      const after = await t.ticket(second.id);
+      expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(after.needsYouReason).toMatchObject({ kind: "system", cause: "not_ready" });
+      expect(after.needsYouReason?.kind === "system" && after.needsYouReason.note).toContain(
+        "still misses: 1 acceptance criterion/criteria in EARS form",
+      );
     });
 
     it("GivenAHeldGap_WhenAndyAcceptsItOverMcp_ThenTheTicketIsReleasedToReadyAsTheSignedInUser", async () => {

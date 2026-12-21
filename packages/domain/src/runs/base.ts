@@ -16,7 +16,14 @@ import {
   type WorkTracker,
   type NeedsYouReason,
   type ModelCatalog,
+  type FileLease,
+  type EventActor,
+  type Route,
+  type RoutedStep,
+  type TierKey,
+  type RouteSkip,
 } from "@andy/contracts";
+import type { FileLeases } from "../file-leases";
 import type { PlatformFixer } from "../platform-fixes";
 import { globalCap, isInFlight } from "../dispatch-caps";
 import { cascadesFrom, withEpicOverrides } from "../overrides";
@@ -24,10 +31,15 @@ import { DEFAULT_MODEL_CATALOG } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
 import { RefineGate } from "../refine-gate";
-import { DomainError } from "../errors";
+import { DomainError, GitHubLimited } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
 import type { WeeklyReviewService } from "../weekly-reviews";
-import { effectiveRouting, type EffectiveRouting } from "../route-resolver";
+import {
+  effectiveRouting,
+  resolveRoute,
+  skippedText,
+  type EffectiveRouting,
+} from "../route-resolver";
 import type { DigestSummaryResults } from "../digest-summary";
 import type { VerifyResults } from "../verify-dispatch";
 import type { ProjectTaskResults } from "../project-tasks";
@@ -40,6 +52,8 @@ import {
   type RunCaller,
   isLocalCaller,
   log,
+  type StartOutcome,
+  routeSkips,
 } from "./shared";
 
 /**
@@ -64,12 +78,16 @@ export abstract class RunServiceBase {
      * Lists the repo's ADR folder to reserve build runs' ADR numbers (ADR-0080) and reads the
      * project brief for the prompt (AI-112); null: neither.
      */
-    protected readonly codeHost: Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> | null = null,
+    protected readonly codeHost:
+      | (Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> &
+          // AI-867: a fix build after a failed deploy reads the deploy run's failed jobs and log.
+          Partial<Pick<CodeHost, "listHeadChecks" | "checkLog">>)
+      | null = null,
     /** Model routing (AI-238: M9.6), read once per start; null: `DEFAULT_ROUTING`. */
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
     /** AI-248: reserves pay_per_use tasks' spend; without it every pay_per_use start is refused. */
     protected readonly spendGate: SpendGate | null = null,
-    /** Stores plan-project and ideate results (AI-134); null: those tasks can't start. */
+    /** Stores project-level task results (AI-134); null: those tasks can't start. */
     protected readonly projectTasks: ProjectTaskResults | null = null,
     /** Stores and fails digest summaries (AI-323); null: summarize tasks can't start. */
     protected readonly digestSummaries: DigestSummaryResults | null = null,
@@ -98,6 +116,16 @@ export abstract class RunServiceBase {
     this.platformFixer = fixer;
   }
 
+  /** AI-866: a `fix_cap` ticket's fresh build (close its PR, build from main); null: none. */
+  protected freshBuilder: {
+    request(projectId: string, ticketId: string, actor: EventActor): Promise<StartOutcome>;
+  } | null = null;
+
+  /** Wired after construction: the fresh build starts its build through this service. */
+  setFreshBuilder(builder: RunServiceBase["freshBuilder"]): void {
+    this.freshBuilder = builder;
+  }
+
   /** AI-700 (ADR-0245): told when an eval task ends, so its eval run moves on; null: none. */
   protected taskEvals: { ended(run: Run): Promise<void> } | null = null;
 
@@ -115,6 +143,23 @@ export abstract class RunServiceBase {
    */
   setProcedureSha(sha: string | null): void {
     this.procedureSha = sha !== null && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  }
+
+  /**
+   * AI-917: when GitHub's API limit for the App lets calls resume, or null while it isn't used
+   * up. A start then refuses before creating a run (`GitHubLimited`); Andy's queues.
+   */
+  protected gitHubLimitedUntil: () => Date | null = () => null;
+
+  /** Wired after construction from the code host's limit state (AI-917). */
+  setGitHubLimit(limitedUntil: () => Date | null): void {
+    this.gitHubLimitedUntil = limitedUntil;
+  }
+
+  /** Throws `GitHubLimited` while GitHub's API limit for the App is used up (AI-917). */
+  protected checkGitHubLimit(): void {
+    const until = this.gitHubLimitedUntil();
+    if (until && until.getTime() > this.now().getTime()) throw new GitHubLimited(until);
   }
 
   /** AI-722 (ADR-0248): subscription quota readings; null: quota reads unknown. */
@@ -161,6 +206,28 @@ export abstract class RunServiceBase {
     return run;
   }
 
+  /**
+   * A ticketless step's agent-task route under the project's routing, with the routes passed over
+   * (`Run.routeSkips`), or `no_route` with why (AI-1046).
+   */
+  protected async agentRoute(
+    projectId: string,
+    step: RoutedStep,
+    ticketTier: TierKey,
+  ): Promise<{ route: Route; tier: TierKey; skips: RouteSkip[] }> {
+    const resolved = resolveRoute(step, ticketTier, await this.routingOf(projectId));
+    if (resolved.route && resolved.route.harness !== "direct") {
+      return { route: resolved.route, tier: resolved.tier, skips: routeSkips(resolved) };
+    }
+    const why = resolved.route
+      ? "its route is direct, which isn't wired here"
+      : skippedText(resolved.skipped);
+    throw new DomainError(
+      "no_route",
+      `no usable ${step} route in the ${resolved.tier} tier: ${why}`,
+    );
+  }
+
   /** The project's routing (AI-435): its own config, else global's defaults. */
   async routingOf(projectId: string): Promise<EffectiveRouting> {
     if (!this.routing) return effectiveRouting(DEFAULT_ROUTING, null, projectId);
@@ -176,8 +243,57 @@ export abstract class RunServiceBase {
     return new Date(this.now().getTime() + RUNNER_LIMITS.leaseSeconds * 1000).toISOString();
   }
 
+  /** AI-847 (ADR-0307): file leases, taken when a build starts; null: none are kept. */
+  protected fileLeases: FileLeases | null = null;
+
+  /** Wired after construction, like the quota. */
+  setFileLeases(leases: FileLeases | null): void {
+    this.fileLeases = leases;
+  }
+
+  /** The project's live file leases; empty when none are kept. */
+  async heldLeases(projectId: string): Promise<FileLease[]> {
+    return this.fileLeases ? this.fileLeases.held(projectId) : [];
+  }
+
+  /**
+   * AI-847: a build that ended without opening a PR (failed, cancelled, or succeeded with none)
+   * releases its ticket's file lease, unless another build of the ticket is in flight (the
+   * watchdog's retry starts before this runs) or the ticket's PR is still open (it waits in Ready
+   * for review, or a rework runs In progress): its merge or close releases the lease. Logs, never throws: a lease left
+   * behind expires (`FILE_LEASE_MAX_AGE_MS`).
+   */
+  private async releaseLease(run: Run): Promise<void> {
+    if (!this.fileLeases || run.step !== "build") return;
+    if (run.status === "succeeded" && run.links.pullRequest) return;
+    const ticketId = run.ticketId;
+    if (!ticketId || run.evalCase) return;
+    try {
+      const active = await this.runs.listActive(run.projectId);
+      if (active.some((r) => r.id !== run.id && r.ticketId === ticketId && r.step === "build")) {
+        return;
+      }
+      const ticket = await this.tracker.getTicket(run.projectId, ticketId);
+      // An open PR keeps the lease whatever the stage: a rework runs In progress with its PR open.
+      if (ticket?.stage === "ready_for_review") return;
+      if (ticket) {
+        const events = await this.tracker.listEvents(run.projectId, ticketId);
+        if (events.findLast((e) => e.kind === "pr_linked")?.data.state === "open") return;
+      }
+      if (await this.fileLeases.release(run.projectId, ticketId)) {
+        log("INFO", "file lease released: build ended without a PR", {
+          runId: run.id,
+          ticketId,
+        });
+      }
+    } catch (err) {
+      log("ERROR", "file lease not released", { runId: run.id, error: String(err) });
+    }
+  }
+
   /** Lets the next waiting ticket start (the refine dispatcher); logs, never throws. */
   protected async runEnded(run: Run): Promise<void> {
+    await this.releaseLease(run);
     // AI-700: an ended eval task moves its eval run on (the next case, or the end).
     if (run.evalCase && this.taskEvals) {
       await this.taskEvals.ended(run).catch((err: unknown) =>

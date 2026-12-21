@@ -58,14 +58,14 @@ describe("Models settings page", () => {
       const card = within(form).getByRole("region", { name: `Tier ${TIER_LABELS[key].name}` });
       expect(within(card).getByText(TIER_LABELS[key].description)).toBeTruthy();
     }
-    // AI-777: four step groups, each with what it covers, one tier toggle and its steps.
+    // AI-777, AI-1046: five step groups, each with what it covers, one tier toggle and its steps.
     const steps = within(form).getByRole("region", { name: "Steps" });
     expect(
       within(steps)
         .getAllByRole("listitem")
         .filter((li) => li.getAttribute("aria-label"))
         .map((li) => li.getAttribute("aria-label")),
-    ).toEqual(["Chat", "Planning", "Building", "Reviewing"]);
+    ).toEqual(["Chat", "Planning", "Building", "Reviewing", "Weekly reviews"]);
     for (const group of STEP_GROUPS) {
       const row = within(steps).getByRole("listitem", { name: STEP_GROUP_LABELS[group].name });
       expect(within(row).getByText(STEP_GROUP_LABELS[group].description)).toBeTruthy();

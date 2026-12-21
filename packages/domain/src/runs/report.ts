@@ -1,4 +1,5 @@
 // Part of the run service (AI-727: split from runs.ts).
+import { applyIntegrateVerdict, integrateResult } from "../integrate";
 import {
   ACTIVE_RUN_STATUSES,
   resultBlockers,
@@ -16,6 +17,7 @@ import {
 } from "@andy/contracts";
 import { needsYouReasonOf, systemReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
+import { mergedPrSentence } from "../conflict-source";
 import { costRatesOf, runCost } from "../cost";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor, isPullRequestOf } from "../builds";
@@ -140,6 +142,31 @@ export abstract class RunReports extends RunWatchdog {
         summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
       }
     }
+    // AI-857: the integrator's verdict becomes the summary (the epic's comment), or the rejected
+    // result fails the run.
+    if (run.step === "integrate" && status === "succeeded") {
+      const checked = integrateResult(result.output);
+      if ("error" in checked) {
+        status = "failed";
+        error = checked.error;
+        log("WARNING", "integrate result rejected", { runId: run.id, error });
+      } else {
+        // AI-858: a pass closes the epic; a fail opens its bug tickets and holds it open.
+        try {
+          const { note } = await applyIntegrateVerdict(
+            this.tracker,
+            run,
+            checked.output,
+            this.now(),
+          );
+          summary = `${checked.summary.slice(0, RUN_SUMMARY_MAX - note.length)}${note}`;
+        } catch (err) {
+          status = "failed";
+          error = `couldn't record the e2e verdict on the epic: ${String(err).slice(0, 300)}`;
+          log("ERROR", "integrate verdict not applied", { runId: run.id, error });
+        }
+      }
+    }
     if (run.step === "build") {
       built = await this.checkBuild(run, result);
       if (status === "succeeded" && built.error) {
@@ -181,6 +208,7 @@ export abstract class RunReports extends RunWatchdog {
             verification: built?.verification ?? [],
             outcome: synced?.outcome ?? fixed?.outcome ?? null,
             blockers,
+            deniedEdits: result.deniedEdits ?? [],
           })
         : null;
     const usage = result.usage ?? null;
@@ -319,6 +347,7 @@ export abstract class RunReports extends RunWatchdog {
             summary: result.summary,
             platformFailure: result.platformFailure === true,
             blockers,
+            deniedEdits: result.deniedEdits ?? [],
           })
         : null;
     const usage = result.usage ?? null;
@@ -506,7 +535,9 @@ export abstract class RunReports extends RunWatchdog {
         ? "checks failed after merging main"
         : "a conflict it couldn't resolve";
     const said = synced.reason ? ` ${synced.reason}` : "";
-    const note = `Update from main stopped on PR #${synced.number} (${why}).${said}${named}`;
+    // AI-853: and the merged PR the conflict likely came from, so Andy knows whose change met it.
+    const merged = mergedPrSentence(synced.mergedPr);
+    const note = `Update from main stopped on PR #${synced.number} (${why}).${said}${named}${merged}`;
     await this.tracker.updateTicket(
       run.projectId,
       run.ticketId,

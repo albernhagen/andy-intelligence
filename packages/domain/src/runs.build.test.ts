@@ -7,6 +7,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { branchFor } from "./builds";
+import { deployRunComment } from "./deploy-failure-context";
 import { RunService, type RunResult } from "./runs";
 import { needsYouAction, needsYouAdvice } from "./needs-you-reason";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -151,6 +152,52 @@ describe("RunService build runs", () => {
     expect(context.prompt).toContain("You are the build step");
   });
 
+  it("GivenAFailedDeployRunOnTheTicket_WhenItsFixBuildStarts_ThenThePromptCarriesTheFailedJobsAndLogTail", async () => {
+    const memory = new InMemoryCodeHost([REPO]);
+    const run = `https://github.com/${REPO.fullName}/actions/runs/77`;
+    const host = Object.assign(Object.create(memory) as InMemoryCodeHost, {
+      listHeadChecks: vi.fn(async () => ({
+        complete: true,
+        items: [
+          {
+            name: "deploy",
+            status: "completed" as const,
+            conclusion: "failure" as const,
+            sourceId: null,
+            id: 5,
+            url: `${run}/job/5`,
+          },
+        ],
+      })),
+      checkLog: vi.fn(async () => "Error: Cloud Run revision failed to start"),
+    });
+    service = new RunService(
+      tracker,
+      runs,
+      new WorkflowExecutor(memory),
+      () => NOW,
+      null,
+      null,
+      host,
+    );
+    const t = await ticketIn("ready");
+    await tracker.addComment(
+      projectId,
+      t.id,
+      deployRunComment(REPO.fullName, "c".repeat(40), "77")!,
+      "system",
+    );
+
+    const started = await service.start(projectId, t.id, "build");
+    const context = await service.context(started.id, started.executor!);
+
+    expect(context.prompt).toContain("<failed-deploy>");
+    expect(context.prompt).toContain(run);
+    expect(context.prompt).toContain('"deploy"');
+    expect(context.prompt).toContain("Error: Cloud Run revision failed to start");
+    expect(host.checkLog).toHaveBeenCalledWith(REPO.fullName, 5, 2_000);
+  });
+
   it("GivenABuildWithAPullRequest_WhenReported_ThenThePlanBranchAndLinkAreRecorded", async () => {
     const { ticket, run } = await started();
     const branch = branchFor(ticket.key, run.id);
@@ -233,6 +280,21 @@ describe("RunService build runs", () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  it("AI-965: GivenABuildWithNoPRWhoseEditTheRunnerRefused_WhenReported_ThenASandboxBlockNotRestarted", async () => {
+    // MEDI-28: its only change was AGENTS.md, which the permission profile denies.
+    const { ticket, run } = await started();
+    await report(run, { deniedEdits: ["AGENTS.md"] });
+    expect((await runs.get(run.id))!.failure).toEqual({
+      cause: "sandbox_blocked",
+      evidence: "Sandbox path: the sandbox refused edits to AGENTS.md",
+      platform: true,
+    });
+    // The same refusal would repeat: no automatic retry, and no Start offered.
+    expect((await runs.listForTicket(projectId, ticket.id)).map((r) => r.attempt)).toEqual([1]);
+    const advice = needsYouAdvice((await tracker.getTicket(projectId, ticket.id))!)!;
+    expect(needsYouAction(advice, null)?.kind).not.toBe("start");
   });
 
   it("GivenAFailedResultListingBlockers_WhenReported_ThenTheRunStoresThemAndTheCauseUsesThem", async () => {
@@ -490,7 +552,7 @@ describe("RunService build runs", () => {
 
     it("GivenAPlatformFailureAndAFixer_WhenReported_ThenNoRetryAndTheTicketWaitsOnTheFix", async () => {
       const failed = vi.fn(async () => "AI-900");
-      service.setPlatformFixer({ failed, closed: async () => {} });
+      service.setPlatformFixer({ failed, closed: async () => {}, requested: async () => "AI-900" });
       const { ticket, run } = await started();
       const why = "The change's added and edited files are 23178325 bytes; the cap is 5242880.";
       await report(run, { status: "failed", executorError: why, summary: why });
@@ -500,7 +562,11 @@ describe("RunService build runs", () => {
     });
 
     it("GivenAPlatformFailureTheFixerCantFile_WhenReported_ThenItIsFlaggedWithoutARetry", async () => {
-      service.setPlatformFixer({ failed: async () => null, closed: async () => {} });
+      service.setPlatformFixer({
+        failed: async () => null,
+        closed: async () => {},
+        requested: async () => "AI-900",
+      });
       const { ticket, run } = await started();
       const why = "The change is 23178325 bytes; the cap is 5242880";
       await report(run, { status: "failed", executorError: why, summary: why });

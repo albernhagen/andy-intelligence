@@ -37,11 +37,10 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/needs-you":
     "Every project's inbox: keep readable projects; its blockers (AI-901) are readable projects only (canRead, enforced).",
   "GET /api/notify/email": "Needs-you email setting: owner only.",
-  "GET /api/project-plans/waiting": "Every project's waiting plan: keep readable projects.",
   "GET /api/epic-breakdowns/waiting":
     "Every project's waiting epic breakdown: keep readable projects.",
-  "GET /api/milestone-interviews/waiting":
-    "Every project's milestone interview with open questions (AI-485): the owner's only; anyone else gets an empty list.",
+  "GET /api/plan-changes/waiting":
+    "Every project's waiting plan change (AI-774): the owner's only; anyone else gets an empty list.",
   "GET /api/now":
     "The inbox's Now strip over every project's board (AI-545; a `project` query is checked), as GET /api/work: keep readable projects.",
   "GET /api/projects": "Every project: keep readable projects.",
@@ -61,10 +60,16 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Every project's review state (AI-584): readable projects only (canRead, enforced).",
   "POST /api/config-changes/decide":
     "Check the named changes' one project (AI-540: Accept all; refused across projects).",
+  "GET /api/config-changes/:changeId":
+    "One change (AI-897): its project readable (canRead, enforced), else the same 422 as unknown.",
   "POST /api/config-changes/:changeId/accept": "Check the change's project.",
   "POST /api/config-changes/:changeId/reject": "Check the change's project.",
   "POST /api/config-changes/:changeId/scope":
     "Check the change's project (AI-567); a platform route files into project AI as the owner.",
+  "POST /api/needs-you/do-all/preview":
+    "Do all's rows (AI-925): a body `projectId` is checked; without one every project's group, each project owner only (`requireCan` per project, enforced).",
+  "POST /api/needs-you/do-all/run":
+    "Runs Do all (AI-925): a body `projectId` is checked; owner only, per project and per row (`requireCan`, enforced).",
   "POST /api/github/connect": "GitHub App setup: owner only.",
   "POST /api/notify/email/test":
     "Needs-you email test send: owner only (`send_test_email`, enforced).",
@@ -96,6 +101,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
  */
 export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   accept_config_change: "Check the change's project.",
+  act_on_group:
+    "Do all (AI-925): with `project` checked; without, every project's group, owner only per project and per row (`requireCan`, enforced).",
   answer_question: "Check the question's ticket's project.",
   clear_quota_idle: "Subscription quota: owner only.",
   create_project: "Creates a project: owner only (`register_project`, enforced); no project yet.",
@@ -103,7 +110,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
     "Without `project`, every project's figures: readable projects only (canRead, enforced).",
   get_quota: "Subscription quota: owner only.",
   get_routing: "Without `project`, the global routing: nothing to filter.",
-  list_config_changes: "Without `project`, every project's changes: keep readable projects.",
+  list_config_changes:
+    "Without `project`, every project's changes: keep readable projects. With `id` (AI-897): its project readable (canRead, enforced), else the same error as unknown.",
   list_installed_repos:
     "Add project's repo picker (AI-562): owner only (`register_project`, enforced); no project yet.",
   list_needs_me: "Every project's inbox: keep readable projects.",
@@ -113,6 +121,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   list_work: "Without `project`, every project's open tickets: keep readable projects.",
   now: "Without `project`, the Now strip over every project's board (AI-545): keep readable projects.",
   reject_config_change: "Check the change's project.",
+  set_up_next:
+    "Names its projects through `ticket` or `tickets` (AI-999), both checked; with neither it refuses before any read.",
   set_config_change_scope:
     "Check the change's project (AI-567); a platform route files into project AI as the owner.",
   revert_routing_change:
@@ -164,6 +174,7 @@ export const TICKET_KEY_FIELDS = [
   "parent",
   "parentId",
   "blockedBy",
+  "tickets",
   "above",
   "below",
   "epic",

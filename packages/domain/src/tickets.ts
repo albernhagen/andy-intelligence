@@ -25,6 +25,8 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
+import { recomputeEpicStage } from "./epic-state";
+import { e2eCloseRefusal } from "./integrate";
 import { DomainError } from "./errors";
 import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
 import { requireCan } from "./permissions";
@@ -64,7 +66,28 @@ export { DomainError } from "./errors";
 /** Fields callers may edit; `dorStatus` is always computed here. */
 /** ADR-0131: a milestone is attached only through `MilestoneService` (owner, logged). */
 /** ADR-0239: `verification` is written only by a verify verdict's move (`MoveOptions`). */
-export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId" | "verification">;
+export type EditableFields = Omit<
+  TicketFields,
+  "dorStatus" | "milestoneId" | "verification" | "e2e"
+>;
+
+/** Most tickets one Up next batch moves (AI-999): a cap on the reads and writes it fans out to. */
+export const MAX_UP_NEXT_BATCH = 50;
+
+/** Why a ticket in an Up next batch didn't move. */
+export type UpNextSkipReason = "not_found" | "not_in_backlog" | "already_up_next" | "changed";
+
+export interface UpNextSkip {
+  ticketId: string;
+  key: string | null;
+  reason: UpNextSkipReason;
+}
+
+export interface UpNextBatchResult {
+  /** Entered Up next, in the order given. */
+  moved: Ticket[];
+  skipped: UpNextSkip[];
+}
 
 /** One ticket at a glance: where it is, what blocks Ready, and what happened lately. */
 export interface TicketStatus {
@@ -100,6 +123,13 @@ export const ARCHIVABLE_STAGES: readonly Stage[] = ["done", "cancelled"];
 
 /** How many concurrent writes a PR walk re-reads past before it gives up (ADR-0067). */
 export const PULL_REQUEST_CONFLICT_RETRIES = 3;
+
+/** Starts the repair refine after an accept (AI-1024); resolves whether it started, never throws. */
+export type HeldAcceptedHook = (
+  projectId: string,
+  ticketId: string,
+  actor: EventActor,
+) => Promise<boolean>;
 
 /** Stops a ticket's runs in flight before it is cancelled; RunService implements it. */
 export interface RunCanceller {
@@ -146,7 +176,8 @@ export class TicketService {
     private readonly projectTickets: ProjectTickets = new ProjectTickets(tracker),
     /**
      * After a ticket enters Verifying (AI-181): queues its 2-hour Needs-you check
-     * (`VerifyingChecks.entered`). It never throws.
+     * (`VerifyingChecks.entered`). AI-1012: also after a hand or session move into Ready for
+     * review (the ticket's stage says which), for the no-PR check. It never throws.
      */
     private readonly enteredVerifying: ((ticket: Ticket) => Promise<void>) | null = null,
     /**
@@ -166,6 +197,19 @@ export class TicketService {
   /** Wired after construction: the platform fixer is built with the runs. */
   setTicketClosed(hook: ((ticket: Ticket) => Promise<void>) | null): void {
     this.ticketClosed = hook;
+  }
+
+  /**
+   * After Andy accepts a held question and the Ready checklist still misses fields (AI-1024):
+   * starts the ready-repair refine for them as his own Do all (`AutopilotRoutine.actNow`), so
+   * his click doesn't leave the ticket in Needs-you. Resolves whether it started; never throws.
+   */
+  private heldAccepted:
+    ((projectId: string, ticketId: string, actor: EventActor) => Promise<unknown>) | null = null;
+
+  /** Wired after construction: the Autopilot routine is built with the runs. */
+  setHeldAccepted(hook: HeldAcceptedHook | null): void {
+    this.heldAccepted = hook;
   }
 
   /** Runs the closed hook; logs, never throws: the move stands either way. */
@@ -257,13 +301,82 @@ export class TicketService {
         actor,
       );
     }
+    const entered = await this.enterUpNext(
+      ticket,
+      rank ?? (await this.endOfUpNext(projectId)),
+      actor,
+    );
+    await this.dispatchNext?.(projectId);
+    return entered;
+  }
+
+  /**
+   * Moves several Ideas to Up next in one go (AI-999), in the order given, after the ones
+   * already there. Each one is checked and written as `setUpNext` would; one that can't move is
+   * skipped with its reason and the rest still move. The build queue wakes once, at the end.
+   */
+  async setUpNextMany(
+    projectId: string,
+    ticketIds: readonly string[],
+    actor: EventActor,
+  ): Promise<UpNextBatchResult> {
+    requireCan(actor, "set_up_next", projectId);
+    const ids = [...new Set(ticketIds)];
+    if (ids.length === 0) throw new DomainError("invalid_transition", "Pick at least one ticket");
+    if (ids.length > MAX_UP_NEXT_BATCH) {
+      throw new DomainError(
+        "invalid_transition",
+        `At most ${MAX_UP_NEXT_BATCH} tickets at once; ${ids.length} were picked`,
+      );
+    }
+    const backlog = await this.tracker.listTickets(projectId, { stage: "backlog" });
+    const byId = new Map(backlog.map((t) => [t.id, t]));
+    let last =
+      backlog
+        .flatMap((t) => t.upNextRank ?? [])
+        .sort(compareRanks)
+        .at(-1) ?? null;
+    const moved: Ticket[] = [];
+    const skipped: UpNextSkip[] = [];
+    for (const id of ids) {
+      const ticket = byId.get(id) ?? (await this.tracker.getTicket(projectId, id));
+      if (!ticket) {
+        skipped.push({ ticketId: id, key: null, reason: "not_found" });
+        continue;
+      }
+      if (ticket.stage !== "backlog") {
+        skipped.push({ ticketId: id, key: ticket.key, reason: "not_in_backlog" });
+        continue;
+      }
+      if (ticket.upNextRank !== null) {
+        skipped.push({ ticketId: id, key: ticket.key, reason: "already_up_next" });
+        continue;
+      }
+      const rank = rankBetween(last, null);
+      try {
+        moved.push(await this.enterUpNext(ticket, rank, actor));
+        last = rank;
+      } catch (err) {
+        if (!(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
+        // Changed since the read (ifUpdatedAt): skip it, the others still move.
+        skipped.push({ ticketId: id, key: ticket.key, reason: "changed" });
+      }
+    }
+    if (moved.length > 0) await this.dispatchNext?.(projectId);
+    log("INFO", "up next batch", { projectId, moved: moved.length, skipped: skipped.length });
+    return { moved, skipped };
+  }
+
+  /** Puts an Ideas ticket into Up next at `rank`; the caller wakes the queue. */
+  private async enterUpNext(ticket: Ticket, rank: string, actor: EventActor): Promise<Ticket> {
+    const { projectId, id: ticketId } = ticket;
     const open = await this.openQuestionCount(ticketId);
-    const entered = await this.tracker.updateTicket(
+    return this.tracker.updateTicket(
       projectId,
       ticketId,
       {
         fields: {
-          upNextRank: rank ?? (await this.endOfUpNext(projectId)),
+          upNextRank: rank,
           upNextAt: this.now().toISOString(),
           sentBackReason: null,
           // Pulling it forward is Andy's decision, so an old flag doesn't hold it back.
@@ -273,15 +386,66 @@ export class TicketService {
       },
       actor,
     );
-    await this.dispatchNext?.(projectId);
-    return entered;
   }
 
+  /** A rank after the last Up next ticket. */
   private async endOfUpNext(projectId: string): Promise<string> {
-    const ranks = (await this.tracker.listTickets(projectId, { stage: "backlog" }))
+    return rankBetween(await this.endOfUpNextRank(projectId), null);
+  }
+
+  /**
+   * AI-639: an approved plan's stories go on to build without another click. Each one still in
+   * Ideas, in draft order: Definition of Ready met: Ready (auto-build takes it); otherwise: Up
+   * next (auto-refine readies it). Epics never move (their state follows their stories), and a
+   * story moved since it was created is left where it is. Used by epic breakdown and plan change
+   * approval.
+   *
+   * AI-895: one batch. The Up next lane is read once per project for the ranks, and the build
+   * queue wakes once per project at the end, not after each ticket (each wake reads every
+   * project and the project's lanes).
+   */
+  async sendOn(made: readonly Ticket[], actor: EventActor): Promise<void> {
+    const lastRank = new Map<string, string>();
+    // Projects to wake once at the end. A made ticket already in Ready or Up next counts too: a
+    // retry after a failed batch must still wake for the tickets the first run moved.
+    const wake = new Set<string>();
+    try {
+      for (const t of made) {
+        if (t.type === "epic") continue;
+        const now = await this.tracker.getTicket(t.projectId, t.id);
+        if (!now || now.archived) continue;
+        if (now.stage === "ready" || (now.stage === "backlog" && now.upNextRank !== null)) {
+          wake.add(now.projectId);
+          continue;
+        }
+        if (now.stage !== "backlog") continue;
+        if (checkDor(now, await this.openQuestionCount(now.id)).met) {
+          await this.writeMove(now, "ready", actor, false, null, false, undefined, false);
+        } else {
+          const rank = rankBetween(
+            lastRank.get(now.projectId) ?? (await this.endOfUpNextRank(now.projectId)),
+            null,
+          );
+          await this.enterUpNext(now, rank, actor);
+          lastRank.set(now.projectId, rank);
+        }
+        wake.add(now.projectId);
+      }
+    } finally {
+      // Wake even when a later move throws, so the tickets already moved aren't left waiting.
+      for (const projectId of wake) await this.dispatchNext?.(projectId);
+    }
+  }
+
+  /**
+   * The last Up next rank in the project, or null when the lane is empty. Reads only the Up next
+   * lane, not all of Ideas (AI-895).
+   */
+  private async endOfUpNextRank(projectId: string): Promise<string | null> {
+    const ranks = (await this.tracker.listTickets(projectId, { upNext: true }))
       .flatMap((t) => t.upNextRank ?? [])
       .sort(compareRanks);
-    return rankBetween(ranks.at(-1) ?? null, null);
+    return ranks.at(-1) ?? null;
   }
 
   /**
@@ -374,9 +538,11 @@ export class TicketService {
       a.id === assumptionId ? { ...a, status: "accepted" as const } : a,
     );
     const open = await this.openQuestionCount(ticketId);
-    const met = checkDor({ ...ticket, refineAssumptions }, open).met;
+    const dor = checkDor({ ...ticket, refineAssumptions }, open);
+    const met = dor.met;
     // An answered gap still needs its re-refine: clear the flag so the dispatcher runs it.
     const gapWaiting = refineAssumptions.some((a) => a.status === "answered");
+    const fieldsMissing = open === 0 && !met && !gapWaiting;
     const accepted = await this.tracker.updateTicket(
       projectId,
       ticketId,
@@ -384,12 +550,12 @@ export class TicketService {
         fields: {
           refineAssumptions,
           dorStatus: met ? "met" : "not_met",
-          ...(open === 0 && !met && !gapWaiting
+          ...(fieldsMissing
             ? {
                 needsAttention: true,
                 needsYouReason: systemReasonOf(
                   "not_ready",
-                  "The held gap is accepted, but the Ready checklist still misses fields.",
+                  `The held question is accepted, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
                   this.now(),
                 ),
               }
@@ -400,10 +566,29 @@ export class TicketService {
       actor,
     );
     log("INFO", "held gap accepted", { ticket: ticket.key, assumptionId });
-    if (met && !gapWaiting && accepted.upNextRank !== null) {
-      await this.promote(accepted);
-    } else if (open === 0) await this.dispatchNext?.(projectId);
+    const next = met && !gapWaiting ? "promote" : fieldsMissing ? "repair" : "dispatch";
+    await this.afterAccept(accepted, next, open, actor);
     return this.require(projectId, ticketId);
+  }
+
+  /**
+   * What follows an accepted held gap: Ready when nothing is missing; else the repair refine for
+   * the missing fields (AI-1024), whose start clears the flag; else the dispatcher's next run.
+   */
+  private async afterAccept(
+    ticket: Ticket,
+    next: "promote" | "repair" | "dispatch",
+    open: number,
+    actor: EventActor,
+  ): Promise<void> {
+    const upNext = ticket.upNextRank !== null;
+    if (next === "promote" && upNext) return void (await this.promote(ticket));
+    if (next === "repair" && upNext && this.heldAccepted) {
+      // Not started (held questions left, refined once, a cap): the flag stays, naming the gaps.
+      if (await this.heldAccepted(ticket.projectId, ticket.id, actor)) return;
+      log("INFO", "no repair refine after accept", { ticket: ticket.key });
+    }
+    if (open === 0) await this.dispatchNext?.(ticket.projectId);
   }
 
   /** The MCP form of `promoteAssumption`. */
@@ -635,7 +820,7 @@ export class TicketService {
     if (to === "cancelled") {
       throw new DomainError("invalid_transition", "cancel the ticket instead of moving it");
     }
-    if (ticket.type === "epic") checkEpicMove(ticket, to, actor);
+    if (ticket.type === "epic") checkEpicMove(ticket, to, actor, force);
     if (ticket.stage === "cancelled") requireCan(actor, "reopen_ticket", projectId);
     if (force) {
       // ADR-0057: the reason is optional; `forced: true` in history is the audit trail.
@@ -696,6 +881,8 @@ export class TicketService {
     reason: string | null,
     fixQueued = false,
     verification?: TicketVerification,
+    /** False: the caller wakes the build queue once for a batch (`sendOn`, AI-895). */
+    wake = true,
   ): Promise<Ticket> {
     const { projectId, id: ticketId } = ticket;
     // Only Done or Cancelled tickets stay archived, so moving out of them unarchives.
@@ -734,9 +921,9 @@ export class TicketService {
     // A ticket reaching Ready may be the next build (ADR-0063); a PR that stopped waiting frees
     // room under the cap on PRs waiting for Andy (ADR-0079).
     const dispatched = to === "ready" || ticket.stage === "ready_for_review";
-    if (dispatched) await this.dispatchNext?.(projectId);
+    if (dispatched && wake) await this.dispatchNext?.(projectId);
     if (to === "done") await this.wakeDependents(moved, dispatched);
-    if (to === "verifying") await this.enteredVerifying?.(moved);
+    if (to === "verifying" || to === "ready_for_review") await this.enteredVerifying?.(moved);
     return moved;
   }
 
@@ -816,6 +1003,20 @@ export class TicketService {
       { fields: { archived }, ifUpdatedAt: ticket.updatedAt },
       actor,
     );
+  }
+
+  /**
+   * An `epic_sync` flag's button (AI-865): the epic's stage recomputed from its tickets, with the
+   * sync's retries, and the flag cleared. Throws when the sync still fails; the flag stays.
+   */
+  async recomputeEpicStage(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<Ticket> {
+    requireCan(actor, "recompute_epic_stage", projectId);
+    await this.require(projectId, ticketId);
+    return recomputeEpicStage(this.tracker, projectId, ticketId, actor);
   }
 
   /**
@@ -902,6 +1103,9 @@ export class TicketService {
     const ticket = await this.findByKey(key);
     // ADR-0164: backward moves skip `move`, so the epic rule is checked here too.
     if (ticket.type === "epic") checkEpicMove(ticket, to, actor);
+    else if (ticket.stage === "in_progress" && (to === "ready_for_review" || to === "done")) {
+      return this.finishWithoutPr(ticket, to, actor);
+    }
     if (isForwardMove(ticket.stage, to)) return this.move(ticket.projectId, ticket.id, to, actor);
     if (to === ticket.stage) {
       throw new DomainError("invalid_transition", `${key} is already in ${to}`);
@@ -931,6 +1135,39 @@ export class TicketService {
       if (!dor.met) throw new DomainError("dor_not_met", "Ready checklist not met", dor.missing);
     }
     return this.writeMove(ticket, to, actor, false, null);
+  }
+
+  /**
+   * AI-1012 (ADR-0351): Ready for review waits on a PR, so a session may move a ticket in only
+   * while it has an open PR (a PR's own open moves it anyway). A ticket finished without one (a
+   * spike answered in a thread, a review, a hand step) goes from In progress straight to Done,
+   * through Ready for review, once no agent task is on it; never parked where nothing moves it.
+   */
+  private async finishWithoutPr(ticket: Ticket, to: Stage, actor: EventActor): Promise<Ticket> {
+    const pr = await this.tracker.getLatestPullRequest(ticket.projectId, ticket.id);
+    const open = pr?.state === "open";
+    if (to === "ready_for_review") {
+      if (open) return this.move(ticket.projectId, ticket.id, to, actor);
+      throw new DomainError(
+        "invalid_transition",
+        `${ticket.key} has no open PR, so Ready for review would wait on nothing. Open its PR (that moves it), or, if the work is finished without one, comment what it found and the follow-up tickets, then move it to done`,
+      );
+    }
+    if (open) {
+      throw new DomainError(
+        "invalid_transition",
+        `can't move ${ticket.key} to done: PR #${pr.number} is open; its merge moves it`,
+      );
+    }
+    const active = (await this.runs?.activeForTicket?.(ticket.projectId, ticket.id)) ?? [];
+    if (active.length > 0) {
+      throw new DomainError(
+        "invalid_transition",
+        `can't move ${ticket.key} to done: agent task ${active[0]?.id} is in flight`,
+      );
+    }
+    const reviewed = await this.move(ticket.projectId, ticket.id, "ready_for_review", actor);
+    return this.move(reviewed.projectId, reviewed.id, "done", actor);
   }
 
   /** Refuses a session's backward move while an agent task or an open PR is on the ticket. */
@@ -1218,12 +1455,24 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
 }
 
 /**
- * ADR-0164: an epic's stage follows its tickets, so nobody moves it, forced or not. Two moves
- * stay: reopening a Cancelled epic, and the owner closing one that waits for his check
- * (`needsCheck`, Ready for review → Done).
+ * ADR-0164: an epic's stage follows its tickets, so nobody moves it, forced or not. Three moves
+ * stay: reopening a Cancelled epic; the owner closing one that waits for his check
+ * (`needsCheck`, Ready for review → Done), unless its last e2e run failed (AI-858); and the
+ * owner forcing an epic held in Ready for review by a failed e2e run to Done (logged as forced),
+ * so an epic whose e2e can't run again isn't stuck.
  */
-function checkEpicMove(epic: Ticket, to: Stage, actor: EventActor): void {
+function checkEpicMove(epic: Ticket, to: Stage, actor: EventActor, force = false): void {
   if (epic.stage === "cancelled" && to === "backlog") return;
+  // AI-858: an epic whose last e2e run failed closes only when a later run passes, or when the
+  // owner forces it once all its tickets are Done.
+  const refused = to === "done" ? e2eCloseRefusal(epic) : null;
+  if (refused) {
+    if (!force || epic.stage !== "ready_for_review") {
+      throw new DomainError("invalid_transition", refused);
+    }
+    requireCan(actor, "epic_check", epic.projectId);
+    return;
+  }
   if (epic.needsCheck && epic.stage === "ready_for_review" && to === "done") {
     requireCan(actor, "epic_check", epic.projectId);
     return;

@@ -34,26 +34,13 @@ function sources(over: Partial<DigestSources> = {}): DigestSources {
   return {
     tracker: {
       listProjects: async () => [
-        {
-          id: "ai",
-          key: "AI",
-          briefDraft: null,
-        },
-        {
-          id: "medi",
-          key: "MEDI",
-          briefDraft: {
-            output: { questions: [{ required: true }, { required: false }, { required: true }] },
-            answers: [{ question: 0 }],
-          },
-        },
-        { id: "old", key: "OLD", archived: true, briefDraft: null },
+        { id: "ai", key: "AI" },
+        { id: "medi", key: "MEDI" },
+        { id: "old", key: "OLD", archived: true },
       ],
     },
     needsYou: async () => ({ questions: [question], tickets: [ticket()] }),
-    plans: async () => [],
     breakdowns: async () => [],
-    interviews: async () => [],
     merges: async () => ({ merges: [] }),
     alerts: async () => ({ groups: [] }),
     ...over,
@@ -61,16 +48,9 @@ function sources(over: Partial<DigestSources> = {}): DigestSources {
 }
 
 describe("readDigestItems", () => {
-  it("GivenABriefDraftWithOpenQuestionsAndATicketQuestion_WhenRead_ThenBothLinkedToWhereTheyAreAnswered", async () => {
+  it("GivenATicketQuestion_WhenRead_ThenLinkedToWhereItIsAnswered", async () => {
     const items = await readDigestItems(sources(), APP);
     expect(items).toEqual([
-      {
-        kind: "brief",
-        project: "MEDI",
-        label: "Brief draft",
-        line: "2 open questions (1 required) to answer",
-        link: `${APP}/p/medi/brief`,
-      },
       {
         kind: "ticket",
         project: "AI",
@@ -132,20 +112,6 @@ describe("readDigestItems", () => {
     const items = await readDigestItems(
       sources({
         needsYou: async () => ({ questions: [], tickets: [] }),
-        plans: async () => [{ projectId: "ai", key: "AI", name: "AI", plan: {} as never }],
-        interviews: async () => [
-          {
-            projectId: "ai",
-            projectKey: "AI",
-            milestoneId: "m1",
-            milestoneName: "M1",
-            open: 3,
-            requiredOpen: 0,
-            draftedAt: "2026-12-01T00:00:00.000Z",
-            epics: 2,
-            answered: 0,
-          },
-        ],
         breakdowns: async () => [
           {
             projectId: "ai",
@@ -187,9 +153,6 @@ describe("readDigestItems", () => {
       APP,
     );
     expect(items.map((i) => [i.kind, i.link])).toEqual([
-      ["brief", `${APP}/p/medi/brief`],
-      ["plan", `${APP}/p/ai/settings`],
-      ["interview", `${APP}/p/ai/m/m1`],
       ["breakdown", `${APP}/p/ai/t/AI-9`],
       ["merge", `${APP}/p/ai/t/AI-5`],
       ["alert", `${APP}/p/ai/inbox`],
@@ -230,6 +193,70 @@ describe("readDigestItems", () => {
     ]);
   });
 
+  // AI-784: the summary carries the week's product and tech changes.
+  const weekSummary = async () => [
+    {
+      projectId: "ai",
+      projectKey: "AI",
+      summary: { week: "2026-12-07", health: "watch", headline: "One high finding." } as never,
+    },
+  ];
+  const changeEntry = (n: number) => ({
+    kind: "feature" as const,
+    page: "product" as const,
+    sectionId: "product.features" as const,
+    text: `Change ${n}`,
+    detail: null,
+    paths: ["docs/features/a.md"],
+    prNumber: n,
+    prUrl: `https://github.com/o/r/pull/${n}`,
+    ticketKey: null,
+    mergedAt: "2026-12-10T00:00:00.000Z",
+  });
+
+  it("GivenAWeekOfChanges_WhenRead_ThenTheSummaryCarriesThemThreeOfEach", async () => {
+    const weekChanges = vi.fn(async () => ({
+      product: [1, 2, 3, 4].map(changeEntry),
+      tech: [],
+      drift: [],
+    }));
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        summaries: weekSummary,
+        weekChanges,
+      }),
+      APP,
+    );
+    expect(weekChanges).toHaveBeenCalledWith("ai");
+    expect(items.find((i) => i.kind === "summary")?.extra).toEqual([
+      "Product changes (4)",
+      "- Feature: Change 1 · PR #1",
+      "- Feature: Change 2 · PR #2",
+      "- Feature: Change 3 · PR #3",
+      "- and 1 more",
+      "Tech changes (0)",
+    ]);
+  });
+
+  it("GivenTheWeekChangesReadFails_WhenRead_ThenTheSummaryStillListsWithoutThem", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        summaries: weekSummary,
+        weekChanges: async () => {
+          throw new Error("store down");
+        },
+      }),
+      APP,
+    );
+    const summary = items.find((i) => i.kind === "summary");
+    expect(summary?.line).toBe("One high finding.");
+    expect(summary).not.toHaveProperty("extra");
+    vi.restoreAllMocks();
+  });
+
   it("GivenOneSourceFails_WhenRead_ThenTheRestStillList", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const items = await readDigestItems(
@@ -240,7 +267,7 @@ describe("readDigestItems", () => {
       }),
       APP,
     );
-    expect(items.map((i) => i.kind)).toEqual(["brief", "ticket"]);
+    expect(items.map((i) => i.kind)).toEqual(["ticket"]);
     vi.restoreAllMocks();
   });
 
@@ -251,7 +278,7 @@ describe("readDigestItems", () => {
       }),
       APP,
     );
-    expect(items.map((i) => i.kind)).toEqual(["brief"]);
+    expect(items.map((i) => i.kind)).toEqual([]);
   });
 
   // AI-864: on the report day, each project's weekly Needs-you report, the same counts MCP

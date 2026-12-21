@@ -28,6 +28,7 @@ const DECISION_TEXT: Record<DispatchDecision, string> = {
   milestone_held: "Nothing starts: Ready tickets wait for their milestone's approval.",
   size_held:
     "Nothing starts: Ready tickets are above the largest auto-build size, or have no size.",
+  epic_cap: "Nothing new starts: Ready tickets wait for their epic's runs at once.",
 };
 
 /** Why nothing is starting, or that a task started, in plain words (ADR-0079); nothing while auto-build is off. */
@@ -41,10 +42,14 @@ export function DispatchStatus({ project }: { project: Project }) {
   );
 }
 
-/** The status line on a project's board. */
-export function BoardDispatchStatus({ projectId }: { projectId: string }) {
+/**
+ * The status line on a project's board, or null when there is none, so the board can tell whether
+ * it takes room (on a phone it gets a row of its own, AI-975).
+ */
+export function useBoardDispatchStatus(projectId: string): ReactNode {
   const project = useProjects().data?.find((p) => p.id === projectId);
-  return project ? <DispatchStatus project={project} /> : null;
+  if (!project?.autoBuild || !project.lastDispatch) return null;
+  return <DispatchStatus project={project} />;
 }
 
 /**
@@ -134,7 +139,7 @@ function PauseButton({ project }: { project: Project }) {
       onClick={() => update.mutate({ paused: !project.paused })}
       className={cn(
         "min-h-11 min-w-11 rounded-md border border-border px-2 text-xs font-medium disabled:opacity-50 md:hidden",
-        project.paused ? "bg-attention/15 text-attention" : "bg-background text-foreground",
+        project.paused ? "bg-attention/20 text-attention" : "bg-background text-foreground",
         failed && "border-destructive text-destructive",
       )}
     >

@@ -28,6 +28,7 @@ import {
   type RepoToken,
   type RequiredCheck,
   type Run,
+  type RunStep,
   type RunStatus,
   type WorkflowDispatch,
   type WorkflowRun,
@@ -381,6 +382,7 @@ export class InMemoryWorkTracker implements WorkTracker {
       .filter((q) => filter.projectId === undefined || q.projectId === filter.projectId)
       .filter((q) => filter.ticketId === undefined || q.ticketId === filter.ticketId)
       .filter((q) => filter.status === undefined || q.status === filter.status)
+      .filter((q) => filter.createdSince === undefined || q.createdAt >= filter.createdSince)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((q) => structuredClone(q));
   }
@@ -460,9 +462,10 @@ export class InMemoryRunStore implements RunStore {
     return clone(this.runs.get(runId));
   }
 
-  async listForTicket(projectId: string, ticketId: string): Promise<Run[]> {
+  async listForTicket(projectId: string, ticketId: string, step?: RunStep): Promise<Run[]> {
     return [...this.runs.values()]
       .filter((r) => r.projectId === projectId && r.ticketId === ticketId)
+      .filter((r) => step === undefined || r.step === step)
       .sort(newestFirst)
       .map((r) => structuredClone(r));
   }
@@ -855,7 +858,11 @@ export class InMemoryCodeHost implements CodeHost {
     if (pr) return structuredClone(pr.commits);
     const all = [...this.proposals, ...this.baselineProposals];
     if (!all.some((p) => p.opened.number === number)) return { items: [], complete: true };
-    const own = { sha: number.toString(16).padStart(40, "0"), author: InMemoryCodeHost.APP_LOGIN };
+    const own = {
+      sha: number.toString(16).padStart(40, "0"),
+      author: InMemoryCodeHost.APP_LOGIN,
+      verified: true,
+    };
     const pushed = structuredClone(this.pushedCommits.get(number) ?? []);
     return { items: [own, ...pushed], complete: true };
   }

@@ -16,7 +16,9 @@ import {
   type Ticket,
   type WorkTracker,
   type Stage,
+  type MergedPrRef,
 } from "@andy/contracts";
+import { latestMergedPr } from "./conflict-source";
 import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
@@ -181,6 +183,8 @@ export interface SyncTarget {
   number: number;
   branch: string;
   headSha: string;
+  /** AI-853: the merged PR the conflict likely came from; null or absent when unknown. */
+  mergedPr?: MergedPrRef | null;
 }
 
 /**
@@ -229,7 +233,10 @@ export class SyncRuns {
     private readonly runStore: RunStore,
     private readonly runs: RunService,
     /** Null when GitHub isn't connected: nothing syncs. */
-    private readonly host: Pick<CodeHost, "getPullRequest" | "headContains"> | null,
+    private readonly host: Pick<
+      CodeHost,
+      "getPullRequest" | "headContains" | "listCommitsBetween"
+    > | null,
     private readonly now: () => Date = () => new Date(),
     private readonly quota: QuotaStore | null = null,
   ) {
@@ -350,9 +357,12 @@ export class SyncRuns {
           number: pr.number,
           branch: pr.headRef,
           headSha: pr.headSha,
+          mergedPr: await latestMergedPr(this.host, repo, pr.headSha, pr.baseRef),
         });
         await this.setState(run, { pendingSince: null, waiting: null, ...checked });
         log("INFO", "sync started", { ticket: ticket.key, pr: pr.number, runId: started.id });
+        // AI-866: the daily cap reset and the update started again: its flag goes.
+        await this.flags.clear(ticket, pr.number, true);
         first ??= started;
       } catch (err) {
         if (!(err instanceof DomainError)) throw err;
@@ -389,6 +399,16 @@ export class SyncRuns {
     pr: PullRequest,
     quotaLevel: QuotaLevel,
   ): Promise<Run | null> {
+    // AI-853: the task runs on the project's first repo only (`RunService.startSync`); a PR in
+    // another repo gets none, so the merged-PR lookup below always reads the PR's own repo.
+    const repo = project.repos[0] ?? "";
+    if (repoOfPullRequestUrl(pr.url)?.toLowerCase() !== repo.toLowerCase()) {
+      log("INFO", "session PR sync skipped: not the project's first repo", {
+        ticket: ticket.key,
+        pr: pr.number,
+      });
+      return null;
+    }
     const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
     const now = this.now();
     if (syncsStoppedOn(ticketRuns, ofSessionPr(pr.url), pr.headSha, now)) return null;
@@ -410,12 +430,15 @@ export class SyncRuns {
         number: pr.number,
         branch: pr.headRef,
         headSha: pr.headSha,
+        mergedPr: this.host ? await latestMergedPr(this.host, repo, pr.headSha, pr.baseRef) : null,
       });
       log("INFO", "session PR sync started", {
         ticket: ticket.key,
         pr: pr.number,
         runId: started.id,
       });
+      // AI-866: the daily cap reset and the update started again: its flag goes.
+      await this.flags.clear(ticket, pr.number, true);
       return started;
     } catch (err) {
       if (!(err instanceof DomainError)) throw err;
@@ -434,6 +457,62 @@ export class SyncRuns {
     if (pr.headRef.startsWith("agent/") || !isSyncBranch(pr.headRef)) return null;
     if (!project.buildEnabled || project.paused) return null;
     return this.startSessionSync(project, ticket, pr, await this.quotaLevel());
+  }
+
+  /**
+   * AI-853: the merge queue found a conflict on a session PR that GitHub's own update can't merge.
+   * True when an update-from-main task (an agent task that resolves it on the PR's branch) is
+   * running for this PR or starts now, so the queue keeps the PR and merges the resolved head once
+   * its checks pass. False (the queue hands it to Andy) when none can run: not a session branch,
+   * builds off or paused, the caps, a head whose task already stopped (ADR-0280), or a task for
+   * this PR that already ran since `since` (the PR joined the queue): one try, then Andy. Never
+   * throws.
+   */
+  async resolveQueuedConflict(
+    project: Project,
+    ticket: Ticket,
+    pr: PullRequest,
+    since: string,
+  ): Promise<boolean> {
+    try {
+      const now = this.now();
+      const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
+      const ofPr = ticketRuns.filter((r) => r.step === "sync" && r.syncRun?.pullRequest === pr.url);
+      if (ofPr.some((r) => isInFlight(r, now))) return true;
+      if (ofPr.some((r) => (r.createdAt ?? "") >= since)) {
+        log("INFO", "queued conflict already had its agent task", {
+          ticket: ticket.key,
+          pr: pr.number,
+        });
+        return false;
+      }
+      return (await this.updateOwnedPr(project, ticket, pr)) !== null;
+    } catch (err) {
+      log("WARNING", "queued conflict not sent to an agent task", {
+        ticket: ticket.key,
+        pr: pr.number,
+        error: String(err),
+      });
+      return false;
+    }
+  }
+
+  /**
+   * AI-853: true while an update-from-main task for this PR still runs. The merge queue's hold
+   * cap (60 minutes) is shorter than the task's limit, so a drop that finds one running leaves
+   * Andy's flag to the task's own report. False on any error, so the drop flags as before.
+   */
+  async conflictTaskRunning(project: Project, ticket: Ticket, pr: PullRequest): Promise<boolean> {
+    try {
+      const now = this.now();
+      const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
+      return ticketRuns.some(
+        (r) => r.step === "sync" && r.syncRun?.pullRequest === pr.url && isInFlight(r, now),
+      );
+    } catch (err) {
+      log("WARNING", "queued conflict task not read", { ticket: ticket.key, error: String(err) });
+      return false;
+    }
   }
 
   /** The daily cap flags a session PR's ticket once (it isn't flagged already). */

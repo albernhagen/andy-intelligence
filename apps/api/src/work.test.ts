@@ -100,6 +100,20 @@ describe("work across projects (AI-198)", () => {
     expect(body.truncated).toBe(false);
   });
 
+  const NO_ROUTINE = {
+    not_ready: 0,
+    could_not_start: 0,
+    unowned_prs: 0,
+    conflicts: 0,
+    merge_failed: 0,
+    to_done: 0,
+    leftovers: 0,
+    config_proposals: 0,
+    epics_to_break_down: 0,
+    github_limit: 0,
+    stale: 0,
+  };
+
   it("GivenTwoQuestionsAStaleTicketAndAWorkerToPick_WhenCounted_ThenTheChipTheInboxAndStatusAgree", async () => {
     // AI-347: OPS-2 is Done with an open question (stale); AI-1 gets a second question; PK-1 only
     // waits for a worker to be picked, so the chip names it but the header doesn't count it.
@@ -128,6 +142,7 @@ describe("work across projects (AI-198)", () => {
       merges: 0,
       configProposals: 0,
       epicsToBreakDown: 0,
+      sectionProposals: 0,
       blockers: 0,
       // AI-683: per kind of ask; the stale card is in none.
       byGroup: { critical: 0, merge: 0, decide: 1, act: 1, security: 0, failed: 0, platform: 0 },
@@ -136,6 +151,9 @@ describe("work across projects (AI-198)", () => {
         ai: { critical: 0, merge: 0, decide: 1, act: 0, security: 0, failed: 0, platform: 0 },
         ops: { critical: 0, merge: 0, decide: 0, act: 1, security: 0, failed: 0, platform: 0 },
       },
+      // AI-923: the stale card is the one routine row.
+      byRoutine: { ...NO_ROUTINE, stale: 1 },
+      byProjectRoutine: { ops: { ...NO_ROUTINE, stale: 1 } },
     });
     expect(status.data.needsYou).toMatchObject({ tickets: 3, stale: 1 });
   });
@@ -176,6 +194,23 @@ describe("work across projects (AI-198)", () => {
       ]),
     ).toEqual(body.projects.map((p) => [p.key, p.tickets.map((t) => t.key)]));
     expect(result.data.counts).toEqual(body.counts);
+  });
+
+  it("GivenIdeas_WhenCanPickAndNewAreListedAndTheBoardRead_ThenTheyMatchTheWebRules", async () => {
+    // AI-986: AI-1 has a question and AI-2 is blocked by it; only a plain idea can be picked.
+    await tracker.createTicket("ai", { title: "Plain idea" }, "andy");
+
+    const canPick = await call("list_work", { view: "can-pick", project: "ai" });
+    const fresh = await call("list_work", { view: "new", project: "ai" });
+    const board = await call("board", { project: "AI", stage: "backlog" });
+
+    expect(canPick.data.projects[0].tickets.map((t: { key: string }) => t.key)).toEqual(["AI-3"]);
+    expect(fresh.data.counts.new).toBe(fresh.data.projects[0].count);
+    expect(fresh.data.projects[0].count).toBe(3);
+    const refine = Object.fromEntries(
+      board.data.lanes[0].tickets.map((t: { key: string; refine: string }) => [t.key, t.refine]),
+    );
+    expect(refine).toEqual({ "AI-1": "needs-you", "AI-2": "not-refined", "AI-3": "not-refined" });
   });
 
   it("GivenAProjectKey_WhenListWorkIsCalled_ThenOnlyThatProjectIsListed", async () => {

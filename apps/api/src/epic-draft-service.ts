@@ -21,8 +21,7 @@ import {
   type EpicBreakdownService,
   type RunService,
 } from "@andy/domain";
-import type { ChatService } from "./chat-service";
-import { OFF_NO_GATEWAY } from "./milestone-interview-service";
+import { OFF_NO_GATEWAY, type ChatService } from "./chat-service";
 
 /**
  * Drafting an epic's tickets (AI-527, ADR-0205). When chat is on, one direct Claude turn through

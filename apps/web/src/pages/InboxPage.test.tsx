@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type {
+  SectionProposalRow,
   CriticalBlocker,
   DependencyAlert,
   Question,
@@ -112,6 +113,8 @@ const data = {
   systemReviewAlerts: [reviewAlert("ai"), reviewAlert("ops")],
   // AI-901: none here; a test adds them.
   criticalBlockers: [] as CriticalBlocker[],
+  // AI-778: none here; a test adds a row.
+  sectionProposals: [] as SectionProposalRow[],
 };
 
 /** AI-549: the `?item=` a board card's link sets; a test sets it. */
@@ -150,10 +153,6 @@ vi.mock("@/lib/queries", () => ({
     data: [{ projectId: "ai" }, { projectId: "ai" }, { projectId: "ops" }, { projectId: null }],
   }),
 }));
-vi.mock("@/components/ProjectPlan", () => ({
-  ProjectPlansWaiting: () => null,
-  useWaitingPlans: () => ({ shown: [], error: null }),
-}));
 /** The waiting epic breakdowns read: a test makes it fail. */
 const breakdownsRead = vi.hoisted((): { error: unknown; refetch: () => void } => ({
   error: null,
@@ -162,17 +161,15 @@ const breakdownsRead = vi.hoisted((): { error: unknown; refetch: () => void } =>
 vi.mock("@/components/EpicBreakdown", () => ({
   useWaitingBreakdowns: () => ({ shown: [], ...breakdownsRead }),
 }));
-vi.mock("@/lib/milestone-interview-queries", () => ({
-  useWaitingInterviews: () => ({ shown: [], error: null }),
-}));
-vi.mock("@/components/MilestoneInterviewQuestions", () => ({
-  MilestoneInterviewsWaiting: () => null,
-}));
 vi.mock("@/components/setup/FirstStories", () => ({
   EpicsToBreakDown: () => null,
   useEpicsToBreakDown: () => ({ shown: [{ projectId: "ai", key: "AI-50" }] }),
   AutoPlanHolds: () => null,
   useAutoPlanHolds: () => ({ shown: [] }),
+}));
+vi.mock("@/pages/PlanChangePage", () => ({ PlanChangesWaiting: () => null }));
+vi.mock("@/lib/plan-change-queries", () => ({
+  useWaitingPlanChanges: () => ({ shown: [], error: null }),
 }));
 vi.mock("@/lib/auto-plan", () => ({ useAutoPlanOnMount: () => {} }));
 vi.mock("@/components/ConfigChanges", () => ({ ConfigChanges: () => null }));
@@ -323,6 +320,24 @@ describe("InboxPage", () => {
     // The other merge stays under Ready to merge.
     const merging = screen.getByRole("region", { name: "Ready to merge" });
     expect(within(merging).getByRole("button", { name: "AI-9: AI-9 title" })).toBeTruthy();
+  });
+
+  it("GivenWeeklyReviewProposals_WhenRendered_ThenOneRowForThisProjectOnly", () => {
+    const row = (projectId: string): SectionProposalRow => ({
+      projectId,
+      projectKey: projectId.toUpperCase(),
+      projectName: projectId,
+      sections: ["product.users", "product.goals"],
+    });
+    data.sectionProposals = [row("ai"), row("ops")];
+    try {
+      render(<InboxPage />);
+    } finally {
+      data.sectionProposals = [];
+    }
+    const region = screen.getByRole("region", { name: "Proposed doc fixes" });
+    expect(within(region).getAllByRole("listitem")).toHaveLength(1);
+    expect(region.textContent).toContain("2 proposed doc fixes");
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenRendered_ThenThisProjectsIsListedWithWhyAndItsNote", () => {

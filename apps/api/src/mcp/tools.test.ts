@@ -7,7 +7,7 @@ import {
   InMemoryRunStore,
   RUNS_AT_ONCE_MAX,
 } from "@andy/contracts";
-import { TicketService } from "@andy/domain";
+import { emptyRoutine, TicketService } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -93,6 +93,43 @@ async function withProject() {
   await ctx.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
   return ctx;
 }
+
+/** What list_needs_me returns when nothing needs Andy. */
+const emptyInbox = {
+  counts: {
+    total: 0,
+    tickets: 0,
+    stale: 0,
+    decisions: 0,
+    alerts: 0,
+    reviews: 0,
+    merges: 0,
+    configProposals: 0,
+    epicsToBreakDown: 0,
+    sectionProposals: 0,
+    blockers: 0,
+    byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
+    byProject: {},
+    byProjectGroup: {},
+    // AI-923: per routine cluster.
+    byRoutine: emptyRoutine(),
+    byProjectRoutine: {},
+  },
+  // AI-923: the summary the inbox and the daily email open with.
+  summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
+  cards: [],
+  questions: [],
+  tickets: [],
+  epicBreakdowns: [],
+  planChanges: [],
+  waitingMerges: { merges: [], truncated: false },
+  dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
+  systemReviewAlerts: [],
+  criticalBlockers: [],
+  sectionProposals: [],
+  configProposals: [],
+  epicsToBreakDown: [],
+};
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -218,33 +255,7 @@ describe("list_needs_me", () => {
   it("GivenNothingOpen_WhenListed_ThenTheInboxIsEmpty", async () => {
     const ctx = await withProject();
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: {
-        total: 0,
-        tickets: 0,
-        stale: 0,
-        decisions: 0,
-        alerts: 0,
-        reviews: 0,
-        merges: 0,
-        configProposals: 0,
-        epicsToBreakDown: 0,
-        blockers: 0,
-        byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
-        byProject: {},
-        byProjectGroup: {},
-      },
-      cards: [],
-      questions: [],
-      tickets: [],
-      projectPlans: [],
-      epicBreakdowns: [],
-      milestoneInterviews: [],
-      waitingMerges: { merges: [], truncated: false },
-      dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
-      systemReviewAlerts: [],
-      criticalBlockers: [],
-      configProposals: [],
-      epicsToBreakDown: [],
+      ...emptyInbox,
     });
   });
 
@@ -289,33 +300,7 @@ describe("answer_question", () => {
     });
     expect(res.data.ticket).toMatchObject({ key: "AI-1", needsAttention: false, dorStatus: "met" });
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: {
-        total: 0,
-        tickets: 0,
-        stale: 0,
-        decisions: 0,
-        alerts: 0,
-        reviews: 0,
-        merges: 0,
-        configProposals: 0,
-        epicsToBreakDown: 0,
-        blockers: 0,
-        byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
-        byProject: {},
-        byProjectGroup: {},
-      },
-      cards: [],
-      questions: [],
-      tickets: [],
-      projectPlans: [],
-      epicBreakdowns: [],
-      milestoneInterviews: [],
-      waitingMerges: { merges: [], truncated: false },
-      dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
-      systemReviewAlerts: [],
-      criticalBlockers: [],
-      configProposals: [],
-      epicsToBreakDown: [],
+      ...emptyInbox,
     });
   });
 
@@ -391,11 +376,12 @@ describe("status", () => {
         merges: 0,
         configProposals: 0,
         epicsToBreakDown: 0,
+        sectionProposals: 0,
         blockers: 0,
         byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
-        projectPlans: 0,
+        byRoutine: emptyRoutine(),
         epicBreakdowns: 0,
-        milestoneInterviews: 0,
+        planChanges: 0,
       },
       mergeHolds: [],
     });
@@ -485,6 +471,24 @@ describe("build tool", () => {
       isError: true,
       text: expect.stringContaining("connect GitHub"),
     });
+  });
+
+  it("GivenFreshOnATicketNotFlaggedFixCap_WhenBuildIsCalled_ThenTheFreshBuildPathRefusesIt (AI-866)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const result = await ctx.call("build", { ticket: "AI-1", fresh: true });
+    // The fresh path, not a plain build: it asks for GitHub to close a PR.
+    expect(result).toMatchObject({
+      isError: true,
+      text: expect.stringContaining("no PR can be closed"),
+    });
+  });
+
+  it("GivenATicketNotWaitingOnAPlatformFailure_WhenFixPlatformIsCalled_ThenItIsRefused (AI-952)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const text = expect.stringContaining("isn't waiting on a platform failure");
+    expect(await ctx.call("fix_platform", { ticket: "AI-1" })).toMatchObject({ text });
   });
 });
 
@@ -986,6 +990,12 @@ describe("list_in_flight", () => {
         pullRequest: null,
       }),
     ]);
+    // AI-902: the same answer as Board → In flight: in-review PRs and the Ready queue too.
+    expect(res.data.prs).toEqual([]);
+    const waiting = res.data.queue.find((q: { ticketKey: string }) => q.ticketKey === "AI-2");
+    expect(waiting).toMatchObject({ status: "skipped" });
+    expect(waiting.reason).toMatch(/^Its files overlap AI-1: Building/);
+    expect(typeof res.data.idle).toBe("string");
     const status = await ctx.call("status", { ticket: "AI-2" });
     expect(status.data.statusLine.text).toBe("Waiting: overlaps AI-1 in flight");
   });

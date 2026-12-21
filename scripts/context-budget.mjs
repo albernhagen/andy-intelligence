@@ -25,12 +25,16 @@
 // `"warn": true` never fails: over its number, the file is printed as a WARN line with its size
 // and the check passes, locally and on a PR. Entries without it fail as above.
 //
+// The ratchet (AI-823, `scripts/ratchet.mjs`) runs here too, against the same base: this is the
+// lint step's base-aware script in `platform/actions/ci-check`. No base: it is skipped.
+//
 // Usage: node scripts/context-budget.mjs [repo-dir] [--base <ref>] [--report]. Exit 1 when a hard-limit
 // file is over budget (locally) or the PR breaks a rule above, 2 on a bad config.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { prLabels, ratchetProblems, ratchetReport } from "./ratchet.mjs";
 
 export const DEFAULT_BUDGETS = [
   { pattern: "**/AGENTS.md", maxLines: 200 },
@@ -256,7 +260,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.stderr.write(`context budget: ${err.message}\n`);
     process.exit(2);
   }
-  const results = check(trackedFiles(dir), budgets, (f) => readFileSync(join(dir, f), "utf8"));
+  const files = trackedFiles(dir);
+  const results = check(files, budgets, (f) => readFileSync(join(dir, f), "utf8"));
   for (const r of results) {
     const status = !r.over ? "ok  " : r.warn ? "warn" : "OVER";
     process.stdout.write(
@@ -298,6 +303,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     );
     process.exit(2);
   }
+  const ratchet = ratchetReport(
+    ratchetProblems(files, (f) => readFileSync(join(dir, f), "utf8"), readBase),
+    prLabels(process.env),
+  );
+  for (const line of ratchet.lines) process.stdout.write(`${line}\n`);
   const { problems, untouched } = prFailures(results, readBase);
   for (const p of untouched) {
     process.stdout.write(
@@ -311,4 +321,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     );
     process.exit(1);
   }
+  if (ratchet.failed) process.exit(1);
 }
