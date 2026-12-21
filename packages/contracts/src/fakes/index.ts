@@ -508,7 +508,7 @@ export class InMemoryWatchdogQueue implements WatchdogQueue {
     return "scheduled";
   }
 
-  /** Lease and runner-away checks, by their key. */
+  /** The other queued checks, by their key. */
   readonly queued = new Map<string, QueuedCheck>();
 
   async scheduleCheck(check: QueuedCheck): Promise<"scheduled" | "duplicate"> {

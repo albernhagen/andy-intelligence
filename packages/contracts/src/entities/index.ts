@@ -27,7 +27,6 @@ import { runInFlightFields } from "./in-flight";
 import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { BLOCKER_LIMITS, ResultBlockers, RunBlocker } from "./blockers";
-import { runLocalFields } from "./runner";
 import { EpicE2e } from "./integrate";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
@@ -225,8 +224,9 @@ export const FAILURE_EVIDENCE_MAX = 200;
  * `setup_failed`: the executor failed before the agent ran (context, credential, packages).
  * `checks_failed`: the project's checks fail on its code. `turn_limit`: it used all its turns.
  * `timeout`: it passed its deadline. `quota`: a usage, rate or budget limit stopped it.
- * `result_rejected`: the control plane rejected its result. `runner_lost`: a local runner went
- * away. `unknown`: no rule matched.
+ * `result_rejected`: the control plane rejected its result. `runner_lost`: history only, a local
+ * runner went away (the local runner was removed, ADR-0376; old failures still read). `unknown`:
+ * no rule matched.
  */
 export const FailureCause = z.enum([
   "executor_limit",
@@ -268,7 +268,8 @@ export const RunNeedsYouReason = z.object({
   /**
    * `task_failed`: the task ran and failed (or its result was rejected). `platform_failed`: the
    * executor failed before the agent ran (sandbox check, setup, credential), so starting it again
-   * won't help. `task_lost`: a local task's runner went away.
+   * won't help. `task_lost`: history only, a local task's runner went away (the local runner was
+   * removed, ADR-0376; old reasons still read).
    */
   kind: z.enum(["task_failed", "platform_failed", "task_lost"]),
   step: RunStep,
@@ -1027,7 +1028,6 @@ export const Run = z.object({
   ...runInFlightFields,
   ...runSyncFields,
   ...runFixFields,
-  ...runLocalFields,
   ...runIdeaFields,
   ...runRouteFields,
   ...runVerifyFields,

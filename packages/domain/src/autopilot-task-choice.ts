@@ -75,15 +75,12 @@ export function isNoChangeBuild(run: Pick<Run, "step" | "error" | "branch">): bo
   return run.step === "build" && run.error === NO_PULL_REQUEST_ERROR && !run.branch;
 }
 
-/** Whether a failed run is a cloud build that timed out on its last attempt (AI-869). */
+/** Whether a failed run is a build that timed out on its last attempt (AI-869). */
 export function isTimedOutTwice(
-  run: Pick<Run, "step" | "attempt" | "localRun"> & { failure?: Run["failure"] },
+  run: Pick<Run, "step" | "attempt"> & { failure?: Run["failure"] },
 ): boolean {
   return (
-    run.step === "build" &&
-    run.failure?.cause === "timeout" &&
-    run.attempt >= MAX_RUN_ATTEMPTS &&
-    !run.localRun
+    run.step === "build" && run.failure?.cause === "timeout" && run.attempt >= MAX_RUN_ATTEMPTS
   );
 }
 

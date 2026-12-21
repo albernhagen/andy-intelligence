@@ -148,7 +148,7 @@ describe("BuildDispatcher", () => {
     );
     await dispatcher.next(projectId);
     const [run] = await builds(t.id);
-    expect(run).toMatchObject({ step: "build", localRun: null });
+    expect(run).toMatchObject({ step: "build" });
     expect(run!.executor).not.toBeNull();
   });
 

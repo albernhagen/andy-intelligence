@@ -1,11 +1,5 @@
 // Part of the run service (AI-727: split from runs.ts).
-import {
-  ACTIVE_RUN_STATUSES,
-  compareRanks,
-  WorkTrackerError,
-  type Run,
-  type RunHeartbeatResponse,
-} from "@andy/contracts";
+import { ACTIVE_RUN_STATUSES, compareRanks, WorkTrackerError, type Run } from "@andy/contracts";
 import { FAILURE_CAUSE_LABEL, needsYouReasonOf, flagForAndy } from "../needs-you-reason";
 import { classifyFailure, PLATFORM_CAUSES } from "../failure-cause";
 import { AUTO_FIX_STEPS, groupableBlocker } from "../platform-fixes";
@@ -13,9 +7,6 @@ import { rankBetween } from "../ranks";
 import { DomainError, GitHubLimited } from "../errors";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "../watchdog";
 import {
-  type LocalCaller,
-  LEASE_LOST_ERROR,
-  type LeaseOutcome,
   type WatchdogOutcome,
   sentBackLine,
   STARTABLE_STEPS,
@@ -82,87 +73,6 @@ export abstract class RunWatchdog extends RunCallbacks {
   }
 
   /**
-   * A local runner's heartbeat (ADR-0089): renews the run's lease. A run Andy cancelled answers
-   * `cancel: true` (the runner stops the agent); a run that ended any other way (lease lost,
-   * deadline, report) is refused with `run_finished`, so a runner that slept can't carry on.
-   */
-  async heartbeat(runId: string, caller: LocalCaller): Promise<RunHeartbeatResponse> {
-    const run = await this.requireCaller(runId, caller);
-    if (run.status === "cancelled") return { cancel: true, leaseExpiresAt: null };
-    if (!ACTIVE_RUN_STATUSES.includes(run.status) || !run.localRun) {
-      throw new DomainError("run_finished", `run ${runId} is ${run.status}`);
-    }
-    const leaseExpiresAt = this.leaseEnd();
-    try {
-      await this.runs.update(
-        run.id,
-        {
-          localRun: { ...run.localRun, leaseExpiresAt, heartbeatAt: this.now().toISOString() },
-        },
-        ACTIVE_RUN_STATUSES,
-      );
-    } catch (err) {
-      if (!(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
-      // It ended while we looked: a cancel says so, anything else refuses.
-      const ended = await this.runs.get(run.id);
-      if (ended?.status === "cancelled") return { cancel: true, leaseExpiresAt: null };
-      throw new DomainError("run_finished", `run ${runId} is ${ended?.status ?? "gone"}`);
-    }
-    return { cancel: false, leaseExpiresAt };
-  }
-
-  /**
-   * The lease check of a local run (ADR-0089), queued at the lease's end. Renewed since: the
-   * next check is queued at the new end. Not renewed: the run fails as `lease_lost` and the
-   * ticket goes to Needs-you; it is never retried (amends ADR-0055 for local runs), so a runner
-   * that wakes later finds its run ended and publishes nothing.
-   */
-  async checkLease(runId: string): Promise<LeaseOutcome> {
-    const run = await this.runs.get(runId);
-    if (!run) {
-      log("WARNING", "lease check for an unknown run", { runId });
-      return "unknown";
-    }
-    if (!ACTIVE_RUN_STATUSES.includes(run.status) || !run.localRun) return "settled";
-    if (Date.parse(run.localRun.leaseExpiresAt) > this.now().getTime()) {
-      const queued = await this.scheduleLease(run);
-      return queued === "duplicate" ? "early" : "renewed";
-    }
-    const at = this.now().toISOString();
-    let ended: Run;
-    try {
-      ended = await this.runs.update(
-        run.id,
-        {
-          status: "failed",
-          startedAt: run.startedAt ?? at,
-          endedAt: at,
-          error: LEASE_LOST_ERROR,
-          failure: classifyFailure({ step: run.step, error: LEASE_LOST_ERROR, lost: true }),
-        },
-        ACTIVE_RUN_STATUSES,
-      );
-    } catch (err) {
-      // A report or a cancel arrived while we looked: it wins.
-      if (err instanceof WorkTrackerError && err.code === "conflict") return "settled";
-      throw err;
-    }
-    log("WARNING", "local run lost its lease", {
-      runId,
-      runnerId: run.localRun.runnerId,
-      leaseExpiresAt: run.localRun.leaseExpiresAt,
-    });
-    await this.closeSpend(run);
-    await this.flagNeedsYou(
-      ended,
-      `Local agent task lost: your computer (local runner) went away (lease_lost, the ${ended.step} task). It isn't retried. Start it again once your computer is back, set the ticket's Runs on to GitHub Actions to run it on GitHub Actions, or take it over`,
-      needsYouReasonOf(ended, "task_lost", "your computer (local runner) went away", this.now()),
-    );
-    await this.runEnded(ended);
-    return "lost";
-  }
-
-  /**
    * The watchdog's one look at a run, at its deadline (§7.1). A run that already reported is
    * left alone. Otherwise the executor is asked once: a finished run is healed, anything else
    * is ended (and stopped if still going), then retried once or flagged Needs-you. Status
@@ -187,10 +97,7 @@ export abstract class RunWatchdog extends RunCallbacks {
     }
     const handle = this.executor ? handleOf(run) : null;
     const status = handle ? (await this.executor!.status(handle)).status : null;
-    // A local run has no executor to ask (ADR-0089): past its deadline, it failed.
-    const action = run.localRun
-      ? ({ kind: "end", status: "failed", cancel: false, error: "passed its deadline" } as const)
-      : deadlineAction(status);
+    const action = deadlineAction(status);
     if (action.kind === "end" && action.cancel && handle) {
       await this.executor!.cancel(handle).catch((e: unknown) =>
         log("ERROR", "watchdog couldn't cancel the run", { runId, error: String(e) }),
@@ -200,7 +107,7 @@ export abstract class RunWatchdog extends RunCallbacks {
     const at = this.now().toISOString();
     const error =
       action.kind === "heal"
-        ? "the report never arrived; status taken from GitHub Actions or your computer"
+        ? "the report never arrived; status taken from GitHub Actions"
         : `the agent task ${action.error}`;
     let ended: Run;
     try {
@@ -265,7 +172,7 @@ export abstract class RunWatchdog extends RunCallbacks {
     const toFix =
       (run.failure?.platform === true && AUTO_FIX_STEPS.has(run.step)) ||
       (run.step === "build" && groupableBlocker(run.failure));
-    if (toFix && !run.localRun && this.platformFixer) {
+    if (toFix && this.platformFixer) {
       const fix = await this.platformFixer.failed(run);
       if (fix) {
         log("INFO", "run waits on a platform fix", { runId: run.id, fix });
@@ -287,10 +194,6 @@ export abstract class RunWatchdog extends RunCallbacks {
     } else if (run.step === "fix") {
       // No retry (ADR-0178): each fix task counts against the PR's cap of fix tasks.
       why += "; fix tasks aren't retried";
-    } else if (run.localRun) {
-      // ADR-0089: a local run that failed is never re-run on its own; Andy decides.
-      why +=
-        "; local agent tasks aren't retried. Start it again, set its Runs on to GitHub Actions, or take it over";
     } else if (run.failure?.platform && PLATFORM_CAUSES.has(run.failure.cause)) {
       // AI-656: an executor limit or sandbox block the executor reported repeats on a retry.
       why += "; it isn't retried, since the same refusal would repeat";

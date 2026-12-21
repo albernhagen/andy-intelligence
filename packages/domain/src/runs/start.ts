@@ -198,7 +198,6 @@ export abstract class RunStarts extends RunTicketChecks {
       retryOf: retryOf?.id ?? null,
       touches,
       reservedAdr,
-      localRun: null,
     });
 
     // Check again now that this run exists: two concurrent starts both pass the first check,

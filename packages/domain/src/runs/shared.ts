@@ -88,25 +88,8 @@ export type RunContext = RunContextResponse;
 /** The steps that edit a checkout and run the project's checks (AI-670). */
 export const EDITING_STEPS: ReadonlySet<RunStep> = new Set<RunStep>(["build", "sync", "fix"]);
 
-/** A local runner calling back with a per-run token it got from its claim (ADR-0089). */
-export interface LocalCaller {
-  runnerId: string;
-}
-
-/** Who calls back: the cloud executor's verified job, or a local runner. */
-export type RunCaller = RunExecutor | LocalCaller;
-
-export const isLocalCaller = (caller: RunCaller): caller is LocalCaller => "runnerId" in caller;
-
-/** Why a local run ended when its runner stopped heartbeating (ADR-0089). */
-export const LEASE_LOST_ERROR =
-  "lease_lost: Local agent task lost: your computer (local runner) went away";
-
-/**
- * What the lease check did. `renewed`: a heartbeat moved the lease, the next check is queued.
- * `early`: delivered before the lease's end with its check already queued (the queue retries).
- */
-export type LeaseOutcome = "unknown" | "settled" | "renewed" | "early" | "lost";
+/** Who calls back: the cloud executor's verified job (the only executor, ADR-0294). */
+export type RunCaller = RunExecutor;
 
 /**
  * What the watchdog did with a run at its deadline. `early`: delivered before the deadline,
@@ -117,7 +100,7 @@ export type WatchdogOutcome =
 
 /** What a run reports when it ends. Summary and output are untrusted agent text. */
 export interface RunResult {
-  /** `cancelled`: the local runner stopped after a heartbeat said so (ADR-0089). */
+  /** `cancelled`: the executor stopped the task on its own. */
   status: "succeeded" | "failed" | "cancelled";
   summary: string | null;
   /** The step's structured result, if it has one (refine: RefineOutput). Unchecked JSON. */

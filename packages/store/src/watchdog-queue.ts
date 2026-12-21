@@ -12,14 +12,6 @@ export const settingsRetryUrl = (publicUrl: string, projectId: string, attempt: 
 export const watchdogUrl = (publicUrl: string, runId: string) =>
   `${publicUrl}/runs/${encodeURIComponent(runId)}/watchdog`;
 
-/** A local run's lease check (apps/api `RUN_LEASE_PATH`, ADR-0089). */
-export const leaseUrl = (publicUrl: string, runId: string) =>
-  `${publicUrl}/runs/${encodeURIComponent(runId)}/lease`;
-
-/** A runner's away check (apps/api `RUNNER_AWAY_PATH`, ADR-0089). */
-export const runnerAwayUrl = (publicUrl: string, runnerId: string) =>
-  `${publicUrl}/runners/${encodeURIComponent(runnerId)}/away`;
-
 /** A ticket's Verifying check (apps/api `VERIFYING_CHECK_PATH`, AI-181). */
 export const verifyingUrl = (publicUrl: string, projectId: string, ticketId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/tickets/${encodeURIComponent(ticketId)}/verifying-check`;
@@ -103,8 +95,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
   }
 
   /**
-   * Lease and runner-away checks (ADR-0089) Verifying checks (AI-181) and release checks (AI-199): one named task per
-   * key, on the same queue.
+   * Verifying checks (AI-181), release checks (AI-199) and the other queued checks: one named
+   * task per key, on the same queue.
    */
   async scheduleCheck(check: QueuedCheck): Promise<"scheduled" | "duplicate"> {
     const parsed = QueuedCheck.parse(check);
@@ -114,10 +106,6 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
   private checkUrl(check: QueuedCheck): string {
     const base = this.options.publicUrl;
     switch (check.kind) {
-      case "lease":
-        return leaseUrl(base, check.runId);
-      case "runner_away":
-        return runnerAwayUrl(base, check.runnerId);
       case "verifying":
         return verifyingUrl(base, check.projectId, check.ticketId);
       case "release":

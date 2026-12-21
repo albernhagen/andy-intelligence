@@ -2,7 +2,6 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   Run,
   RunUsage,
-  RUN_REPORT_MAX_BYTES,
   RunReportRequest,
   type QuotaDelta,
   type QuotaReading,
@@ -166,7 +165,8 @@ export const RUN_CONTEXT_PATH = "/runs/:runId/context";
 export const RUN_REPORT_PATH = "/runs/:runId/report";
 /** Verified callbacks per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_CALLBACK_RATE_LIMIT = 60;
-export { RUN_REPORT_MAX_BYTES };
+/** Report body cap: a 20,000-character summary plus the step's capped structured output. */
+export const RUN_REPORT_MAX_BYTES = 96 * 1024;
 const RunId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 
 /** Who called back, for logs: the workflow run's id. */
