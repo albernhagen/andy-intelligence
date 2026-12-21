@@ -133,7 +133,7 @@ export class LiveUpdates {
 
   /**
    * Listens to the change signals of the projects in `scope` while the tab is visible (AI-842);
-   * returns the cleanup. The first snapshot is the baseline; a later one with a moved or new
+   * returns the cleanup. The first snapshot is the baseline; a later one with a moved, new or dropped
    * version refetches the live views on screen through the API, as does connecting. A lost
    * listener falls back to 5 s polling at once (the refetch restarts each view's timer at 5 s);
    * it is tried again when the tab is next shown or the scope changes. Hidden, it stops.
@@ -148,7 +148,11 @@ export class LiveUpdates {
         versions: (next) => {
           if (ended) return;
           const before = seen;
-          const moved = before !== null && [...next].some(([id, v]) => before.get(id) !== v);
+          // A project that left the snapshot (deleted, or the user no longer reads it) counts too.
+          const moved =
+            before !== null &&
+            ([...next].some(([id, v]) => before.get(id) !== v) ||
+              [...before.keys()].some((id) => !next.has(id)));
           seen = next;
           // Connecting refetches too: it puts the views' 5 s timers on 60 s now, and catches a
           // change made between their last poll and the first snapshot.

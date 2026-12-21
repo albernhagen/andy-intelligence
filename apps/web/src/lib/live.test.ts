@@ -213,6 +213,9 @@ describe("LiveUpdates.watchSignals (AI-842)", () => {
       ["web", 1],
     ]);
     expect(refetch).toHaveBeenCalledTimes(2);
+    // A project that leaves the snapshot (deleted, or no longer readable) refetches too.
+    send([["web", 1]]);
+    expect(refetch).toHaveBeenCalledTimes(3);
     const [filters, options] = refetch.mock.calls[0]!;
     expect(filters?.type).toBe("active");
     expect(options).toEqual({ cancelRefetch: false });

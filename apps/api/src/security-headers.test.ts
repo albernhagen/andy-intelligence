@@ -68,6 +68,13 @@ describe("contentSecurityPolicy", () => {
     expect(directive(csp, "form-action")).toBe("'self' https://github.com");
   });
 
+  it("GivenTheSignalListener_WhenBuilt_ThenFirestoreMayBeReachedButNoOtherHostIsAdded", () => {
+    expect(directive(csp, "connect-src")).toBe(
+      "'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com " +
+        "https://www.googleapis.com https://apis.google.com https://firestore.googleapis.com",
+    );
+  });
+
   it("GivenStoredLogos_WhenBuilt_ThenDataImagesAreAllowed", () => {
     expect(directive(csp, "img-src")).toBe("'self' data: blob:");
   });
