@@ -602,7 +602,6 @@ export class RefineGate {
     return refineAssumptions.filter((a) => claimed.has(a.id));
   }
 
-  /** How much room the caps leave, not counting this run's own questions (a replay). */
   /**
    * Refine's questions the project may still ask today (AI-1040): the daily cap less those asked
    * in the window, read once per dispatch event instead of once per Up next ticket.
@@ -617,6 +616,7 @@ export class RefineGate {
     return (project?.dailyQuestionCap ?? 0) - asked;
   }
 
+  /** How much room the caps leave, not counting this run's own questions (a replay). */
   private async room(ticket: Ticket, runId: string | null): Promise<CapRoom> {
     const since = new Date(this.now().getTime() - QUESTION_CAP_WINDOW_MS).toISOString();
     // AI-949: the ticket's open questions and the project's last day of questions, not every

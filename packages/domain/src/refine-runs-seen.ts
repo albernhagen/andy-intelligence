@@ -26,6 +26,8 @@ interface Seen {
   checkedAt: number;
   /** When the entries were first read (ms): past the max age they are dropped. */
   startedAt: number;
+  /** Moves with each refresh: a read that began before one isn't kept (it may predate a task). */
+  generation: number;
 }
 
 export class RefineRunsSeen {
@@ -44,7 +46,7 @@ export class RefineRunsSeen {
     const at = this.now().getTime();
     const seen = this.projects.get(projectId);
     if (!seen || at - seen.startedAt >= REFINE_RUNS_MAX_AGE_MS) {
-      this.keep(projectId, { byTicket: new Map(), checkedAt: at, startedAt: at });
+      this.keep(projectId, { byTicket: new Map(), checkedAt: at, startedAt: at, generation: 0 });
       return;
     }
     try {
@@ -70,6 +72,7 @@ export class RefineRunsSeen {
     }
     for (const r of active) if (r.ticketId) seen.byTicket.delete(r.ticketId);
     seen.checkedAt = at;
+    seen.generation += 1;
     this.keep(projectId, seen);
   }
 
@@ -78,8 +81,12 @@ export class RefineRunsSeen {
     const seen = this.projects.get(projectId);
     const held = seen?.byTicket.get(ticketId);
     if (held) return held;
+    const generation = seen?.generation;
     const refines = await this.runStore.listForTicket(projectId, ticketId, "refine");
-    seen?.byTicket.set(ticketId, refines);
+    // A refresh while this read ran may have passed a task the read missed: don't keep it.
+    if (seen && this.projects.get(projectId) === seen && seen.generation === generation) {
+      seen.byTicket.set(ticketId, refines);
+    }
     return refines;
   }
 

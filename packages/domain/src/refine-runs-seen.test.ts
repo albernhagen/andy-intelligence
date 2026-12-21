@@ -129,4 +129,29 @@ describe("RefineRunsSeen (AI-1040)", () => {
     // No ended-since read: the entries start again.
     expect(s.counted.reads()).toBe(1);
   });
+
+  it("GivenARefreshWhileATicketIsRead_WhenTheReadReturns_ThenItIsNotKept", async () => {
+    // A read that began before a task was created and ended must not outlive the refresh that
+    // passed that task.
+    const s = await setup();
+    await s.first();
+    const list = s.raw.listForTicket.bind(s.raw);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    vi.spyOn(s.raw, "listForTicket").mockImplementationOnce(async (...args) => {
+      const before = await list(...args);
+      await gate;
+      return before;
+    });
+    const reading = s.seen.forTicket("ai", "a");
+    await new Promise((r) => setTimeout(r, 0));
+    await s.refined("a");
+    s.tick(1_000);
+    await s.seen.refresh("ai", []);
+    release();
+    expect(await reading).toEqual([]);
+
+    expect(await s.seen.forTicket("ai", "a")).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
 });
