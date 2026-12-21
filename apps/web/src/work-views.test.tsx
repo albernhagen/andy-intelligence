@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
-import { SHOWN_STAGES } from "@andy/domain";
+import { boardColumns } from "@andy/domain";
 import { readyStory, renderApp } from "@/test/harness";
 import { dragCopySource } from "@/test/drag-layout";
 
@@ -12,7 +12,7 @@ const COLUMN_WIDTH = 200;
 const CARD_STEP = 60;
 
 /** The board's columns in order (AI-910), then Cancelled when archived tickets show. */
-const LANES = [...SHOWN_STAGES, "cancelled"];
+const LANES = boardColumns(true);
 
 function fakeRect(el: Element): DOMRect {
   const source = dragCopySource(el);

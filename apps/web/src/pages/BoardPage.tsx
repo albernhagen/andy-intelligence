@@ -14,9 +14,9 @@ import {
 import { SlidersHorizontal } from "lucide-react";
 import { Size, type Stage, type BoardTicket, type ReadyFilters } from "@andy/contracts";
 import {
-  SHOWN_STAGES,
+  boardColumns,
+  furthestAlongFirst,
   SHOWN_STAGE_LABELS,
-  WORKING_STEPS,
   isRefining,
   matchesReadyFilters,
   milestoneOf,
@@ -413,7 +413,7 @@ function Lanes({
   const [overLane, setOverLane] = useState<ShownStage | null>(null);
   // The card being dragged, drawn under the pointer (AI-396).
   const [activeId, setActiveId] = useState<string | null>(null);
-  const stages: ShownStage[] = showCancelled ? [...SHOWN_STAGES, "cancelled"] : [...SHOWN_STAGES];
+  const stages = boardColumns(showCancelled);
   // Picked once, when the board first loads, from the tickets the filters show; a tab click
   // changes it after that.
   const [phoneStage, setPhoneStage] = useState<ShownStage>(() => {
@@ -807,14 +807,14 @@ function workingCards(
   ready: readonly BoardTicket[],
 ): BoardTicket[] {
   const refining = lanes.backlog.filter((t) => columnOf(t) === "working");
-  const bySubStep: Record<(typeof WORKING_STEPS)[number], readonly BoardTicket[]> = {
+  const bySubStep = {
     refining,
     ready,
     building: lanes.in_progress,
     in_review: lanes.ready_for_review,
     post_deploy_check: lanes.verifying,
   };
-  return [...WORKING_STEPS].reverse().flatMap((step) => bySubStep[step]);
+  return furthestAlongFirst(bySubStep);
 }
 
 /** Type a title, press Enter: the ticket lands in Ideas; nothing runs until it moves to Up next. */

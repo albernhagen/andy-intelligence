@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isRefining, shownStage, shownStageFields, workingStep } from "./shown-stage";
+import {
+  boardColumns,
+  furthestAlongFirst,
+  isRefining,
+  shownStage,
+  shownStageFields,
+  workingStep,
+} from "./shown-stage";
 
 describe("shownStage (AI-910)", () => {
   it("GivenBacklogTickets_WhenShown_ThenIdeasOrUpNextByTheirUpNextPlace", () => {
@@ -18,12 +25,11 @@ describe("shownStage (AI-910)", () => {
       stage,
       upNextRank: null,
     });
-    expect(["ready", "in_progress", "ready_for_review", "verifying"].map((s) => shownStage(of(s as "ready")))).toEqual([
-      "working",
-      "working",
-      "working",
-      "working",
-    ]);
+    expect(
+      ["ready", "in_progress", "ready_for_review", "verifying"].map((s) =>
+        shownStage(of(s as "ready")),
+      ),
+    ).toEqual(["working", "working", "working", "working"]);
     expect(workingStep(of("ready"))).toBe("ready");
     expect(workingStep(of("in_progress"))).toBe("building");
     expect(workingStep(of("ready_for_review"))).toBe("in_review");
@@ -54,5 +60,23 @@ describe("shownStage (AI-910)", () => {
     expect(isRefining({ step: "refine", status: "failed" })).toBe(false);
     expect(isRefining({ step: "build", status: "running" })).toBe(false);
     expect(isRefining(null)).toBe(false);
+  });
+});
+
+describe("board columns (AI-910)", () => {
+  it("GivenArchivedHiddenOrShown_WhenColumnsAreListed_ThenFourStagesAndCancelledOnlyWhenShown", () => {
+    expect(boardColumns(false)).toEqual(["ideas", "up_next", "working", "done"]);
+    expect(boardColumns(true)).toEqual(["ideas", "up_next", "working", "done", "cancelled"]);
+  });
+
+  it("GivenCardsAtEachStep_WhenWorkingIsOrdered_ThenFurthestAlongFirstAndEachStepKeepsItsOrder", () => {
+    const order = furthestAlongFirst({
+      refining: ["r"],
+      ready: ["q1", "q2"],
+      building: ["b"],
+      in_review: ["v"],
+      post_deploy_check: ["p"],
+    });
+    expect(order).toEqual(["p", "v", "b", "q1", "q2", "r"]);
   });
 });

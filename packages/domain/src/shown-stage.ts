@@ -8,8 +8,12 @@ import type { Stage, Ticket } from "@andy/contracts";
  */
 export type ShownStage = "ideas" | "up_next" | "working" | "done" | "cancelled";
 
-/** The four stages in board order; Cancelled is added only when archived tickets show. */
-export const SHOWN_STAGES: readonly ShownStage[] = ["ideas", "up_next", "working", "done"];
+const SHOWN_STAGES: readonly ShownStage[] = ["ideas", "up_next", "working", "done"];
+
+/** The board's columns in order: the four stages, then Cancelled when archived tickets show. */
+export function boardColumns(withCancelled: boolean): ShownStage[] {
+  return withCancelled ? [...SHOWN_STAGES, "cancelled"] : [...SHOWN_STAGES];
+}
 
 export const SHOWN_STAGE_LABELS: Readonly<Record<ShownStage, string>> = {
   ideas: "Ideas",
@@ -30,14 +34,18 @@ export const WORKING_STEP_LABELS: Readonly<Record<WorkingStep, string>> = {
   post_deploy_check: "Post-deploy check",
 };
 
-/** The sub-steps in order, for sorting a Working column and drawing progress. */
-export const WORKING_STEPS: readonly WorkingStep[] = [
+const WORKING_STEPS: readonly WorkingStep[] = [
   "refining",
   "ready",
   "building",
   "in_review",
   "post_deploy_check",
 ];
+
+/** A Working column's cards: furthest along first (post-deploy check down to refining). */
+export function furthestAlongFirst<T>(bySubStep: Readonly<Record<WorkingStep, readonly T[]>>): T[] {
+  return [...WORKING_STEPS].reverse().flatMap((step) => bySubStep[step]);
+}
 
 const STORED_WORKING_STEP: Partial<Record<Stage, WorkingStep>> = {
   ready: "ready",
