@@ -97,7 +97,11 @@ const RUN_WORDS: Record<string, string> = {
 /** The workflow of one (non-epic) ticket. Pure. */
 export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
   const here = ticketHref(t.projectId, t.key);
-  const shown = { stage: t.stage, upNextRank: t.upNext ? "up" : null, refining: t.run?.step === "refine" };
+  const shown = {
+    stage: t.stage,
+    upNextRank: t.upNext ? "up" : null,
+    refining: t.run?.step === "refine",
+  };
   const stage = shownStage(shown);
   const current = stage === "cancelled" ? "done" : stage;
   const sub = workingStep(shown);
@@ -249,7 +253,9 @@ function withWorkingDetail(w: Workflow, sub: WorkingStep | null): Workflow {
   if (!sub) return w;
   return {
     ...w,
-    steps: w.steps.map((s) => (s.key === "working" ? { ...s, detail: WORKING_STEP_LABELS[sub] } : s)),
+    steps: w.steps.map((s) =>
+      s.key === "working" ? { ...s, detail: WORKING_STEP_LABELS[sub] } : s,
+    ),
   };
 }
 

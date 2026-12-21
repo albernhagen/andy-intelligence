@@ -64,7 +64,12 @@ describe("Phone board's opening stage", () => {
   type Card = { column: (typeof columns)[number] | "cancelled"; needs: boolean };
   const t = (column: Card["column"], needs: boolean): Card => ({ column, needs });
   const open = (tickets: Card[]) =>
-    openingStage(columns, tickets, (x) => x.column, (x) => x.needs);
+    openingStage(
+      columns,
+      tickets,
+      (x) => x.column,
+      (x) => x.needs,
+    );
 
   it("GivenTicketsThatNeedYouInTwoColumns_WhenOpened_ThenTheFirstInBoardOrderShows", () => {
     expect(open([t("working", true), t("up_next", true), t("ideas", false)])).toBe("up_next");

@@ -1,11 +1,5 @@
 import { Stage, type Run, type Ticket, type TicketEvent, type TicketType } from "@andy/contracts";
-import {
-  ARCHIVABLE_STAGES,
-  TRANSITIONS,
-  boardLanes,
-  onBoard,
-  type ShownStage,
-} from "@andy/domain";
+import { ARCHIVABLE_STAGES, TRANSITIONS, boardLanes, onBoard, type ShownStage } from "@andy/domain";
 
 export { sortQuestions } from "@andy/domain";
 

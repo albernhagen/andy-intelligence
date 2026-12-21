@@ -703,7 +703,10 @@ describe("roadmap Plan tree: epic tickets and strips (AI-620)", () => {
         headline: "Waits on 2 questions.",
         needsYou: true,
       },
-      expect.objectContaining({ key: "AI-12", step: { key: "working", label: "Working: In review" } }),
+      expect.objectContaining({
+        key: "AI-12",
+        step: { key: "working", label: "Working: In review" },
+      }),
     ]);
     // The child epic lists its own; the parent doesn't repeat them.
     expect(e.children[0]!.tickets.map((t) => [t.key, t.step.key, t.actor])).toEqual([
