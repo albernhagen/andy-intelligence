@@ -16,6 +16,8 @@ The one step between Andy's edits to Product and Architecture (AI-740) and work 
 
 **Needs-you.** One inbox row per project while a plan change waits for Andy or its drafting stopped, counted under decisions in the header, sidebar and MCP `status`; listed as `planChanges` in MCP `list_needs_me`.
 
+**How it works:** the API stores one plan change per project, drafted by the chat gateway's model turn and kept with its answers until Andy approves, sends it back or discards it. The web page and the MCP tools below read and change that stored record; the steps are detailed above.
+
 **How to use:** on Product or Architecture, with edits waiting, press **Plan this change** (or open `/p/<project>/plan`); over MCP, `plan_this_change` then `read_plan_change`.
 
 **MCP**, owner only: `read_plan_change`, `plan_this_change`, `answer_plan_change` (by 0-based question index), `approve_plan_change`, `send_back_plan_change` (with a note; redrafts), `discard_plan_change`.
