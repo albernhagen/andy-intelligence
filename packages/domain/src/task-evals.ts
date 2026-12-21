@@ -166,7 +166,7 @@ export class TaskEvalService {
     request: StartTaskEvalsRequest,
     trigger: string,
     /** AI-884: a PR run's PR and head, and the PRs it holds for after it ends. */
-    pr: { number: number; headSha: string; waiting: number[] } | null = null,
+    pr: { number: number; headSha: string; waiting: number[]; testsChange: boolean } | null = null,
   ): Promise<TaskEvalRun> {
     if (!this.codeHost) {
       throw new DomainError(
@@ -230,8 +230,7 @@ export class TaskEvalService {
         routeKey: null,
         verdict: null,
         ...harness, // harnessSha, and branch (AI-883)
-        pullRequest: pr?.number ?? null,
-        waitingPullRequests: pr?.waiting ?? [],
+        ...prFieldsOf(pr),
         mergedAt: null,
         createdAt: at,
         updatedAt: at,
@@ -423,8 +422,14 @@ export class TaskEvalService {
       repo: this.casesRepo,
       atQuotaReserve: () => this.atQuotaReserve(),
       stamp: (run) => this.stamp(run),
-      start: (number, headSha, waiting) =>
-        this.begin("system", { cases: [] }, prTrigger(number), { number, headSha, waiting }),
+      now: () => this.now(),
+      start: (number, headSha, waiting, testsChange) =>
+        this.begin("system", { cases: [] }, prTrigger(number), {
+          number,
+          headSha,
+          waiting,
+          testsChange,
+        }),
     };
   }
 
@@ -483,6 +488,15 @@ export class TaskEvalService {
     const last = Date.parse(run.updatedAt);
     return new Date(Math.max(now, last + 1)).toISOString();
   }
+}
+
+/** AI-884: a run's PR fields: its PR, the PRs waiting on it, and whether it reads the change. */
+function prFieldsOf(
+  pr: { number: number; waiting: number[]; testsChange: boolean } | null,
+): Pick<TaskEvalRun, "pullRequest" | "waitingPullRequests" | "testsChange"> {
+  return pr
+    ? { pullRequest: pr.number, waitingPullRequests: pr.waiting, testsChange: pr.testsChange }
+    : { pullRequest: null, waitingPullRequests: [], testsChange: true };
 }
 
 /**
@@ -592,6 +606,8 @@ function onMainSince(r: TaskEvalRun): string | null {
   // AI-883: a branch run ran a branch's procedures, never main's.
   if (r.branch && r.pullRequest === null) return null;
   if (r.pullRequest === null) return r.endedAt ?? r.createdAt;
+  // AI-884: a PR run that read none of its PR's changes measured main's harness, not the merge.
+  if (!r.testsChange) return null;
   return r.verdict?.state === "passed" ? r.mergedAt : null;
 }
 

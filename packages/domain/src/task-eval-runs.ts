@@ -145,6 +145,17 @@ export function changesHarness(files: Listing<ChangedFile>): boolean {
 }
 
 /**
+ * AI-884: whether a PR run would test the PR's change. A run reads only the step procedure and
+ * result schema from the PR head (`procedureSha`, under `platform/procedures/`); everything else
+ * stays main's. False also for a listing cut short: the change can't be shown to be read.
+ */
+export function changeReadFromHead(files: Listing<ChangedFile>): boolean {
+  if (!files.complete) return false;
+  const read = (path: string | null) => path !== null && path.startsWith("platform/procedures/");
+  return files.items.some((f) => read(f.path) || read(f.previousPath));
+}
+
+/**
  * AI-884: why a platform PR gets no eval run on its own, or null when it may: it must be open,
  * ready for review (not a draft), from the platform repo itself (never a fork) and into its
  * default branch.

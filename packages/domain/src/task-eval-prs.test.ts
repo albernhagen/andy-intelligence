@@ -6,9 +6,11 @@ import {
   InMemoryWorkTracker,
   type Run,
 } from "@andy/contracts";
+import { taskEvalRun } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DomainError } from "./errors";
 import { RunService } from "./runs";
-import type { EvalPullRequest } from "./task-eval-prs";
+import { startWaitingPr, type EvalPullRequest, type PrRunDeps } from "./task-eval-prs";
 import { TASK_EVAL_CASES_DIR, TaskEvalService } from "./task-evals";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -280,4 +282,122 @@ describe("a platform PR that changes the harness (AI-884)", () => {
     const [next] = await evals.list(ANDY);
     expect(next).toMatchObject({ pullRequest: 16, waitingPullRequests: [17] });
   });
+
+  it("GivenAPrPushedOften_WhenItHasStartedThreeRunsIn24Hours_ThenTheFourthHeadStartsNothing", async () => {
+    for (const head of [sha("b"), sha("c"), sha("e")]) {
+      const p = pr(18, head);
+      hostPr(p, ["platform/procedures/build.md"]);
+      expect(await evals.pullRequestUpdated(PLATFORM.fullName, p)).toMatch(/^started/);
+      const [run] = await evals.list(ANDY);
+      now = new Date(now.getTime() + 60_000);
+      await report(await task(run!.cases[0]!.runId!));
+    }
+    const fourth = pr(18, sha("f"));
+    hostPr(fourth, ["platform/procedures/build.md"]);
+    expect(await evals.pullRequestUpdated(PLATFORM.fullName, fourth)).toBe(
+      "no run: this PR already started 3 runs in 24 hours",
+    );
+
+    now = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    expect(await evals.pullRequestUpdated(PLATFORM.fullName, fourth)).toMatch(/^started/);
+  });
+
+  it.each([
+    [["platform/procedures/build.md"], true],
+    [["scripts/executor-prompt.mjs", "platform/evals/tasks/a-build.json"], false],
+  ])(
+    "GivenAPrChanging%s_WhenItsPassedRunMerges_ThenItIsMainsBaselineOnlyIfItReadTheChange",
+    async (paths, tested) => {
+      // A main run first, so the PR run has a baseline to pass against.
+      const first = await evals.start(ANDY, { cases: [] });
+      now = new Date(now.getTime() + 60_000);
+      await report(await task(first.cases[0]!.runId!));
+      const p = pr(19, sha("b"));
+      hostPr(p, paths);
+      await evals.pullRequestUpdated(PLATFORM.fullName, p);
+      const [prRun] = await evals.list(ANDY);
+      expect(prRun!.testsChange).toBe(tested);
+      now = new Date(now.getTime() + 60_000);
+      await report(await task(prRun!.cases[0]!.runId!));
+      expect(
+        await evals.pullRequestMerged(PLATFORM.fullName, 19, sha("b"), now.toISOString()),
+      ).toBe(true);
+
+      now = new Date(now.getTime() + 60_000);
+      const main = await evals.start(ANDY, { cases: [] });
+      await report(await task(main.cases[0]!.runId!));
+
+      expect((await store.get(main.id))!.verdict!.baselineRunId).toBe(
+        tested ? prRun!.id : first.id,
+      );
+    },
+  );
+});
+
+describe("handing waiting PRs on when their follow-up start loses (AI-884)", () => {
+  const open = (number: number) => ({
+    number,
+    state: "open" as const,
+    draft: false,
+    fromFork: false,
+    intoDefaultBranch: true,
+    headSha: sha("c"),
+    title: "A procedure change",
+    bodyFirstLine: "",
+    headRef: `AI-1/pr-${number}`,
+    baseRef: "main",
+    url: `https://github.com/${PLATFORM.fullName}/pull/${number}`,
+  });
+  const deps = (start: PrRunDeps["start"]): PrRunDeps => ({
+    store,
+    codeHost: host,
+    repo: PLATFORM.fullName,
+    atQuotaReserve: async () => false,
+    stamp: () => new Date(now.getTime() + 1000).toISOString(),
+    now: clock,
+    start,
+  });
+
+  beforeEach(() => {
+    for (const n of [16, 17]) {
+      host.pullRequests.set(n, {
+        pullRequest: open(n),
+        files: {
+          items: [{ path: "platform/procedures/build.md", previousPath: null }],
+          complete: true,
+        },
+        checks: { items: [], complete: true },
+        commits: { items: [], complete: true },
+      });
+    }
+  });
+
+  it.each([
+    [
+      "is refused: another run is in flight",
+      async () => {
+        throw new DomainError("run_limit", "an eval run is already in flight");
+      },
+    ],
+    [
+      "stops itself: another run started at the same time",
+      async () => taskEvalRun({ id: "rival-loser", status: "stopped", pullRequest: 16 }),
+    ],
+  ])(
+    "GivenTwoPrsWaiting_WhenTheFollowUpStart%s_ThenBothWaitOnTheRunInFlight",
+    async (_w, start) => {
+      const ended = await store.put(
+        taskEvalRun({ id: "ended", status: "finished", waitingPullRequests: [16, 17] }),
+        null,
+      );
+      const other = await store.put(
+        taskEvalRun({ id: "other", status: "running", waitingPullRequests: [21] }),
+        null,
+      );
+
+      await startWaitingPr(deps(start), ended);
+
+      expect((await store.get(other.id))!.waitingPullRequests).toEqual([21, 16, 17]);
+    },
+  );
 });

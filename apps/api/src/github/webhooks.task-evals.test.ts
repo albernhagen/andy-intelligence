@@ -52,6 +52,7 @@ const prRun = (pullRequest: number, state: "passed" | "failed"): TaskEvalRun => 
   mergedAt: null,
   branch: null,
   waitingPullRequests: [],
+  testsChange: true,
   createdAt: AT,
   updatedAt: AT,
   endedAt: AT,

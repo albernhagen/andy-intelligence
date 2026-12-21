@@ -337,6 +337,7 @@ describe("mainBaselineOf (AI-882)", () => {
       routeKey: "a=opus/-",
       pullRequest: null,
       mergedAt: null,
+      testsChange: true,
       createdAt: "2026-12-10T01:00:00.000Z",
       endedAt: "2026-12-10T02:00:00.000Z",
       ...over,
