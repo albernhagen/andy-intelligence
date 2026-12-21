@@ -54,6 +54,15 @@ describe("classifyFailure (AI-653)", () => {
     expect(f).toMatchObject({ cause: "result_rejected", platform: false });
   });
 
+  it("AI-971: a fix whose PR moved or closed while it ran is retryable, not a platform limit", () => {
+    const f = classifyFailure({
+      step: "fix",
+      error:
+        "The publish job failure: the change was not pushed or no PR was opened (the PR isn't open at the head the run started from).",
+    });
+    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+  });
+
   it.each([
     "! [remote rejected] HEAD -> branch (refusing to allow a GitHub App to create or update workflow without `workflows` permission)",
     "! [remote rejected] HEAD -> branch (protected branch hook declined)",
