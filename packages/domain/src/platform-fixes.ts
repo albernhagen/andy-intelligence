@@ -47,10 +47,11 @@ import type { TicketService } from "./tickets";
  *
  * AI-871: a refine or build that failed with cause `unknown` (no rule recognized it) on its retry
  * too files one bug ticket per signature, "Find why <KEY>'s <step> failed", that quotes the
- * evidence line as untrusted data and asks for a new cause rule. It counts under
- * `PLATFORM_FIX_DAILY_CAP`. The evidence may be the agent's words from any managed project, so,
+ * evidence line as untrusted data and asks for a new cause rule. It counts under its own
+ * `FIND_CAUSE_DAILY_CAP`, so agent-steerable failures never use up the cap for executor-proven
+ * fixes (adversarial review on PR 959). The evidence may be the agent's words from any managed project, so,
  * like a grouped fix, it waits flagged in Ready for Andy's start (R-AI-871). The failed ticket
- * waits on it and starts again when it is Done.
+ * waits on it and starts again when it is Done, only when its last failure was an unknown one.
  */
 export interface PlatformFixer {
   /**
@@ -76,6 +77,13 @@ export interface PlatformFixer {
 export const PLATFORM_FIX_DAILY_CAP = 3;
 /** Fix tickets grouped from reported blockers per project per rolling 24 hours (AI-669). */
 export const GROUPED_FIX_DAILY_CAP = 1;
+/** Tickets that find an unknown failure's cause per project per rolling 24 hours (AI-871). */
+export const FIND_CAUSE_DAILY_CAP = 3;
+const DAILY_CAP: Record<FixKind, number> = {
+  platform: PLATFORM_FIX_DAILY_CAP,
+  grouped: GROUPED_FIX_DAILY_CAP,
+  unknown: FIND_CAUSE_DAILY_CAP,
+};
 export const PLATFORM_FIX_PREFIX = "Fix platform: ";
 /** AI-871: the title prefix of a ticket that finds an unknown failure's cause. */
 export const FIND_CAUSE_PREFIX = "Find why ";
@@ -369,14 +377,13 @@ export class PlatformFixes implements PlatformFixer {
     const since = this.now().getTime() - DAY_MS;
     // AI-669: agent-grouped fixes have their own smaller cap, so they can't use up the budget
     // for fixes the executor's own words prove (security review on PR 700). AI-871: tickets
-    // that find an unknown cause count under the platform cap.
-    const grouped = kind === "grouped";
-    const cap = grouped ? GROUPED_FIX_DAILY_CAP : PLATFORM_FIX_DAILY_CAP;
+    // that find an unknown cause have their own cap for the same reason.
+    const cap = DAILY_CAP[kind];
     const today = mine.filter(
       (t) =>
         hasLine(t.body, projectLine(run.projectId)) &&
         Date.parse(t.createdAt) > since &&
-        grouped === (fixKind(t) === "grouped"),
+        fixKind(t) === kind,
     ).length;
     if (!owner && today >= cap) {
       // Nothing filed past the cap: the caller flags the ticket with its task log (ADR-0236).
@@ -533,7 +540,7 @@ export class PlatformFixes implements PlatformFixer {
         // AI-952: a refine or an update from main waits outside Ready; a fix closing is rare.
         for (const t of await this.tracker.listTickets(project.id)) {
           if (t.archived || CLOSED.has(t.stage) || !t.blockedBy.includes(ticket.key)) continue;
-          if (ticket.stage === "done") await this.restart(t, ticket.key);
+          if (ticket.stage === "done") await this.restart(t, ticket);
           else await this.handBack(t, ticket.key);
         }
       }
@@ -566,14 +573,21 @@ export class PlatformFixes implements PlatformFixer {
     log("WARNING", "platform fix cancelled: ticket handed back", { fix: fixKey, ticket: t.key });
   }
 
-  /** Restarts one waiting ticket's build, when its last build failed for the platform. */
-  private async restart(t: Ticket, fixKey: string): Promise<void> {
+  /**
+   * Restarts one waiting ticket's build, when its last build failed for the kind of cause `fix`
+   * settles: a ticket that finds an unknown cause restarts only an unknown failure (AI-871), and
+   * a platform fix never does.
+   */
+  private async restart(t: Ticket, fix: Ticket): Promise<void> {
+    const fixKey = fix.key;
+    const findsUnknown = fixKind(fix) === "unknown";
     // Newest first: the ticket's last task the platform failed, so a later run of another step
     // doesn't hide it. AI-952: an update from main or a fix task runs again on its own trigger; a
     // refine or a build starts again here.
-    const last = (await this.runStore.listForTicket(t.projectId, t.id)).find(
-      (r) => AUTO_FIX_STEPS.has(r.step) && failureKind(r.failure) !== null,
-    );
+    const last = (await this.runStore.listForTicket(t.projectId, t.id)).find((r) => {
+      const kind = AUTO_FIX_STEPS.has(r.step) ? failureKind(r.failure) : null;
+      return kind !== null && findsUnknown === (kind === "unknown");
+    });
     if (!last || !RESTARTABLE.has(last.step)) return;
     if ((await this.runs.activeForTicket(t.projectId, t.id)).length > 0) return;
     try {

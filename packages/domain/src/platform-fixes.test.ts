@@ -1,6 +1,7 @@
 import { InMemoryWorkTracker, type Run, type Ticket } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  FIND_CAUSE_DAILY_CAP,
   GROUPED_FIX_DAILY_CAP,
   PLATFORM_FIX_DAILY_CAP,
   PlatformFixes,
@@ -683,7 +684,39 @@ describe("PlatformFixes", () => {
       );
     });
 
+    const fileFindCause = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        await tracker.createTicket(
+          ai,
+          findCauseTicket(failed, medi, {
+            failure: { cause: "unknown", evidence: `line ${"x".repeat(i + 1)}`, platform: false },
+            links: {},
+            step: "build",
+          }),
+          "system",
+        );
+      }
+    };
+
     it("GivenTheDailyCapIsUsed_WhenAnUnknownFailureFails_ThenNothingIsFiledAndACommentNamesTheCap", async () => {
+      await fileFindCause(FIND_CAUSE_DAILY_CAP);
+      expect(await fixes.failed(unknownRun(failed.id))).toBeNull();
+      expect(await fixTickets()).toHaveLength(FIND_CAUSE_DAILY_CAP);
+      expect(await reload(failed)).toMatchObject({ stage: "in_progress", blockedBy: [] });
+      expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
+        `cap of ${FIND_CAUSE_DAILY_CAP} automatic fix tickets in 24 hours is reached`,
+      );
+    });
+
+    it("GivenTheFindTheCauseCapIsUsed_WhenThePlatformFails_ThenItsFixIsStillFiledAndStarted", async () => {
+      await fileFindCause(FIND_CAUSE_DAILY_CAP);
+      const key = await fixes.failed(failedRun(medi, failed.id));
+      expect(key).not.toBeNull();
+      expect(await fixTickets()).toHaveLength(FIND_CAUSE_DAILY_CAP + 1);
+      expect(start).toHaveBeenCalled();
+    });
+
+    it("GivenThePlatformCapIsUsed_WhenAnUnknownFailureFails_ThenItsFindTheCauseTicketIsStillFiled", async () => {
       for (let i = 0; i < PLATFORM_FIX_DAILY_CAP; i++) {
         await tracker.createTicket(
           ai,
@@ -694,12 +727,39 @@ describe("PlatformFixes", () => {
           "system",
         );
       }
-      expect(await fixes.failed(unknownRun(failed.id))).toBeNull();
-      expect(await fixTickets()).toHaveLength(PLATFORM_FIX_DAILY_CAP);
-      expect(await reload(failed)).toMatchObject({ stage: "in_progress", blockedBy: [] });
-      expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
-        `cap of ${PLATFORM_FIX_DAILY_CAP} automatic fix tickets in 24 hours is reached`,
+      expect(await fixes.failed(unknownRun(failed.id))).not.toBeNull();
+    });
+
+    it("GivenAPlatformFixIsDone_WhenTheWaitingTicketsLastFailureWasUnknown_ThenNothingStarts", async () => {
+      const key = await fixes.failed(failedRun(medi, failed.id));
+      history = [unknownRun(failed.id)];
+      start.mockClear();
+      const fix = (await fixTickets()).find((t) => t.key === key)!;
+      await fixes.closed(
+        await tracker.updateTicket(
+          ai,
+          fix.id,
+          { fields: {}, stage: { to: "done", forced: true, reason: null } },
+          "system",
+        ),
       );
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenAFindTheCauseTicketIsDone_WhenTheWaitingTicketsLastFailureWasThePlatforms_ThenNothingStarts", async () => {
+      await fixes.failed(unknownRun(failed.id));
+      history = [failedRun(medi, failed.id)];
+      start.mockClear();
+      const fix = (await fixTickets())[0]!;
+      await fixes.closed(
+        await tracker.updateTicket(
+          ai,
+          fix.id,
+          { fields: {}, stage: { to: "done", forced: true, reason: null } },
+          "system",
+        ),
+      );
+      expect(start).not.toHaveBeenCalled();
     });
 
     it("GivenAFailedRefine_WhenItsFindTheCauseTicketIsBuilt_ThenItIsAPlatformFixWithTheLogLink", () => {
