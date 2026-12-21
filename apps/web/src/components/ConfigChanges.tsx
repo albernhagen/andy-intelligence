@@ -274,22 +274,48 @@ function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
       </p>
     );
   }
+  // AI-1043: an accept links a rule an open PR already adds to that PR instead of opening one, so
+  // the line names each PR and how many rules it adds, not "Opened".
+  const prs = rulesByPr(result.changes, pr);
   return (
     <p role="status" className="rounded-md border border-border bg-muted p-2 text-sm">
-      Opened{" "}
-      <a
-        href={pr.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="font-medium underline underline-offset-2"
-      >
-        PR #{pr.number}
-      </a>{" "}
-      adding {result.changes.length === 1 ? "the rule" : `${result.changes.length} rules`} to {file}
-      . Review and merge it on GitHub: {file} is an owner-merge file, so it never merges on its own.
+      {prs.map(({ pr: p, count }, i) => (
+        <span key={p.number}>
+          {i > 0 && "; "}
+          <a
+            href={p.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium underline underline-offset-2"
+          >
+            PR #{p.number}
+          </a>{" "}
+          adds {count === 1 ? "the rule" : `${count} rules`} to {file}
+        </span>
+      ))}
+      . Review and merge {prs.length === 1 ? "it" : "them"} on GitHub: {file} is an owner-merge
+      file, so it never merges on its own.
       {result.failed.length > 0 && ` ${failedText(result.failed.length)}`}
     </p>
   );
+}
+
+type PrLink = NonNullable<ConfigDecisionResult["pullRequest"]>;
+
+/** Each PR the accepted changes link to, with how many of them it adds (AI-1043). */
+function rulesByPr(
+  changes: ConfigDecisionResult["changes"],
+  fallback: PrLink,
+): { pr: PrLink; count: number }[] {
+  const byNumber = new Map<number, { pr: PrLink; count: number }>();
+  for (const change of changes) {
+    const pr = change.pullRequest ?? fallback;
+    const entry = byNumber.get(pr.number) ?? { pr, count: 0 };
+    entry.count += 1;
+    byNumber.set(pr.number, entry);
+  }
+  if (byNumber.size === 0) byNumber.set(fallback.number, { pr: fallback, count: 1 });
+  return [...byNumber.values()];
 }
 
 /**
