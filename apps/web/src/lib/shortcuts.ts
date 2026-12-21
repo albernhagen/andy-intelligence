@@ -9,7 +9,9 @@
  * - `data-nav-detail="<id>"` on an item: its open link, answer field and choices live in that
  *   element instead of inside the item (a list row whose detail sits beside it, AI-371); that
  *   element carries `data-nav-detail-root`, and the picked row `aria-current="true"`.
- * No single key writes anything: `1`–`9` only focus a choice, and `Enter` then presses it.
+ * No single key writes anything here: `1`–`9` only focus a choice, and `Enter` then presses it.
+ * Board → Ideas (AI-1081) is the one exception, on its own listener: `u`, `s`, `d` decide the
+ * focused idea, each with Undo, because going through 100+ ideas is the point of that view.
  */
 
 /** What the command palette (AI-370) runs for a shortcut; none for keys that act on a focused item. */
@@ -37,6 +39,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "a", does: "Focus the answer field of the picked ticket" },
   { keys: "1–9", does: "Focus the answer with that key (Enter chooses it)" },
   { keys: "x", does: "Select the focused idea on the board, to move several to Up next" },
+  { keys: "u s d", does: "Board → Ideas: Up next, keep or drop the focused idea (each has Undo)" },
   { keys: "c", does: "New ticket: describe it, Claude drafts it", command: { kind: "new" } },
   { keys: "g i", does: "Go to the inbox", command: { kind: "go", target: "inbox" } },
   { keys: "g b", does: "Go to the board", command: { kind: "go", target: "board" } },

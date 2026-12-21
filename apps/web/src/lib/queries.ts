@@ -1521,3 +1521,58 @@ export function useSetCatchUpSkip(projectId: string) {
     ),
   );
 }
+
+/** Most ideas one Ideas-view batch writes (AI-1081), as `POST …/up-next` takes. */
+export const IDEA_BATCH_MAX = 50;
+
+/**
+ * Board → Ideas (AI-1081): Drop cancels each idea with one reason for its history; Undo moves
+ * each back to Backlog, where it lands in Ideas. One refetch after the batch. Resolves with the
+ * ids that failed, so the view can say which and keep them listed.
+ */
+export function useIdeaStageWrites(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const each = async (ids: readonly string[], write: (ticketId: string) => Promise<unknown>) => {
+    const failed: string[] = [];
+    for (const ticketId of ids.slice(0, IDEA_BATCH_MAX)) {
+      try {
+        await write(ticketId);
+      } catch {
+        failed.push(ticketId);
+      }
+    }
+    void queryClient.invalidateQueries();
+    return failed;
+  };
+  return {
+    drop: (ids: readonly string[]) =>
+      each(ids, async (ticketId) =>
+        unwrap(
+          await api.POST("/api/projects/{projectId}/tickets/{ticketId}/cancel", {
+            params: { path: { projectId, ticketId } },
+            body: { reason: "Dropped in ideas review" },
+          }),
+        ),
+      ),
+    restore: (ids: readonly string[]) =>
+      each(ids, async (ticketId) =>
+        unwrap(
+          await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
+            params: { path: { projectId, ticketId } },
+            body: { to: "backlog", force: false, reason: "Undo: dropped in ideas review" },
+          }),
+        ),
+      ),
+    /** Undo of Move to Up next: back to Ideas. */
+    leaveUpNext: (ids: readonly string[]) =>
+      each(ids, async (ticketId) =>
+        unwrap(
+          await api.POST("/api/projects/{projectId}/tickets/{ticketId}/up-next", {
+            params: { path: { projectId, ticketId } },
+            body: { upNext: false, rank: null },
+          }),
+        ),
+      ),
+  };
+}

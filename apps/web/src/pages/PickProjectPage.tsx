@@ -9,24 +9,29 @@ import { DOC_PAGES } from "@/lib/product-pages";
 import { scopePath, sectionFromPath } from "@/lib/scope";
 
 /**
- * Stages, In flight, Product or Architecture under All projects: each shows one project, so ask which
+ * Stages, Ideas, In flight, Product or Architecture under All projects: each shows one project, so ask which
  * (ADR-0059, AI-775). Picking one opens the same screen in that project.
  */
+const BOARD_VIEW_NAMES: Record<string, string> = {
+  board: "A board",
+  ideas: "Ideas",
+  "in-flight": "In flight",
+};
+
 export function PickProjectPage() {
   const projects = useProjects();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const section = sectionFromPath(pathname);
   const doc = section === "product" || section === "architecture" ? section : null;
-  // The board's Stages or In flight (AI-902): both show one project.
-  const page = doc ?? (section === "in-flight" ? "in-flight" : "board");
+  // The board's Stages, Ideas (AI-1081) or In flight (AI-902): each shows one project.
+  const page = doc ?? (section === "in-flight" || section === "ideas" ? section : "board");
   const title = doc ? DOC_PAGES[doc].label : "Board";
   return (
     <section>
       <PageHeader title={title} tabs={!doc && <ViewTabs under="board" />} />
       <div className="max-w-2xl space-y-4">
         <p className="text-muted-foreground">
-          {doc ? `The ${title} page` : page === "board" ? "A board" : "In flight"} shows one
-          project. Pick one:
+          {doc ? `The ${title} page` : BOARD_VIEW_NAMES[page]} shows one project. Pick one:
         </p>
         {projects.isPending && <Loading />}
         {showsError(projects) && (

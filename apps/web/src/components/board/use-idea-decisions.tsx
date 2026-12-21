@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState } from "react";
+import type { BoardTicket } from "@andy/contracts";
+import { toast } from "@/components/ui/toast";
+import { batchResultText } from "@/lib/idea-selection";
+import { isIdea, loadKept, nextAfter, saveKept } from "@/lib/ideas-review";
+import { useIdeaStageWrites, useSetUpNextMany } from "@/lib/queries";
+import { isTyping } from "@/lib/shortcuts";
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const withIds = (set: ReadonlySet<string>, ids: readonly string[], on: boolean) => {
+  const next = new Set(set);
+  for (const id of ids) {
+    if (on) next.add(id);
+    else next.delete(id);
+  }
+  return next;
+};
+
+/**
+ * A row decided just now leaves; the id set here gets focus after the next render, so the row
+ * after it is ready for the next key and `j` isn't needed.
+ */
+function useFocusAfterRender() {
+  const next = useRef<string | null>(null);
+  useEffect(() => {
+    const id = next.current;
+    if (!id) return;
+    next.current = null;
+    document.querySelector<HTMLElement>(`[data-idea-row="${CSS.escape(id)}"]`)?.focus();
+  });
+  return next;
+}
+
+/** "AI-3" for one idea, "4 ideas" for several, in a message. */
+function namedIdeas(tickets: readonly BoardTicket[], ids: readonly string[]): string {
+  if (ids.length !== 1) return plural(ids.length, "idea");
+  return tickets.find((t) => t.id === ids[0])?.key ?? "An idea";
+}
+
+/**
+ * Board → Ideas' decisions (AI-1081): Up next, Keep and Drop on one idea or the picked ones, each
+ * with Undo. A decided row hides at once (before the board's refetch) and focus moves to the row
+ * after it. Kept ids live in this browser (`loadKept`). `setOrder` is called while rendering, with
+ * the rows on screen, so focus knows where to go next.
+ */
+export function useIdeaDecisions(projectId: string, tickets: readonly BoardTicket[]) {
+  const upNext = useSetUpNextMany(projectId);
+  const writes = useIdeaStageWrites(projectId);
+  const [kept, setKept] = useState(() => loadKept(projectId));
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const order = useRef<string[]>([]);
+  const focusNext = useFocusAfterRender();
+
+  const hide = (ids: readonly string[], on: boolean) => setHidden((h) => withIds(h, ids, on));
+  const named = (ids: readonly string[]) => namedIdeas(tickets, ids);
+  const unpick = (ids: readonly string[]) => setPicked((p) => p.filter((id) => !ids.includes(id)));
+  const saveKeptIds = (next: Set<string>) => {
+    setKept(next);
+    saveKept(projectId, next, new Set(tickets.filter(isIdea).map((t) => t.id)));
+  };
+  const leave = (ids: readonly string[]) => {
+    focusNext.current = nextAfter(order.current, ids);
+    hide(ids, true);
+    unpick(ids);
+  };
+  const undoFailed = (failed: readonly string[]) => {
+    if (failed.length > 0) throw new Error(`Couldn't move ${named(failed)} back to Ideas`);
+  };
+
+  async function toUpNext(ids: readonly string[]) {
+    if (ids.length === 0 || busy) return;
+    setBusy(true);
+    leave(ids);
+    try {
+      const result = await upNext.mutateAsync([...ids]);
+      hide(
+        result.skipped.map((s) => s.ticketId),
+        false,
+      );
+      const moved = result.moved.map((m) => m.id);
+      const undo = async () => {
+        const failed = await writes.leaveUpNext(moved);
+        hide(moved, false);
+        undoFailed(failed);
+      };
+      toast({ ...batchResultText(moved.length, result.skipped), ...(moved.length && { undo }) });
+    } catch (error) {
+      hide(ids, false);
+      toast({ title: "Couldn't move to Up next", description: String(error), tone: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function drop(ids: readonly string[]) {
+    if (ids.length === 0 || busy) return;
+    setBusy(true);
+    leave(ids);
+    const failed = await writes.drop(ids);
+    hide(failed, false);
+    setBusy(false);
+    const dropped = ids.filter((id) => !failed.includes(id));
+    if (failed.length > 0) toast({ title: `Couldn't drop ${named(failed)}`, tone: "destructive" });
+    if (dropped.length === 0) return;
+    toast({
+      title: `Dropped ${named(dropped)}`,
+      description: "Cancelled. Undo moves it back to Ideas.",
+      undo: async () => {
+        const notBack = await writes.restore(dropped);
+        hide(
+          dropped.filter((id) => !notBack.includes(id)),
+          false,
+        );
+        undoFailed(notBack);
+      },
+    });
+  }
+
+  /** Keep (`on`) or Review again; a kept row leaves the to-review list unless kept rows show. */
+  function keep(ids: readonly string[], on = true, keptShown = false) {
+    if (ids.length === 0) return;
+    if (on && !keptShown) focusNext.current = nextAfter(order.current, ids);
+    unpick(ids);
+    saveKeptIds(withIds(kept, ids, on));
+    if (on)
+      toast({
+        title: `Kept ${named(ids)} in Ideas`,
+        undo: () => saveKeptIds(withIds(loadKept(projectId), ids, false)),
+      });
+  }
+
+  return {
+    kept,
+    hidden,
+    picked,
+    busy,
+    toUpNext,
+    drop,
+    keep,
+    toggle: (id: string) =>
+      setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])),
+    clearPicks: () => setPicked([]),
+    reviewAgain: () => saveKeptIds(new Set()),
+    setOrder: (ids: string[]) => {
+      order.current = ids;
+    },
+  };
+}
+
+type IdeaKeyActions = {
+  selected: readonly string[];
+  toUpNext: (ids: readonly string[]) => Promise<void>;
+  drop: (ids: readonly string[]) => Promise<void>;
+  keep: (ids: readonly string[]) => void;
+  toggle: (id: string) => void;
+  clearPicks: () => void;
+};
+
+/** `u`, `d`, `s` act on the picked rows when any are picked, else on the focused row; `x` picks. */
+const KEY_ACTIONS: Record<string, (a: IdeaKeyActions, targets: string[], row?: string) => void> = {
+  u: (a, targets) => void a.toUpNext(targets),
+  d: (a, targets) => void a.drop(targets),
+  s: (a, targets) => a.keep(targets),
+  x: (a, _targets, row) => row && a.toggle(row),
+};
+
+function focusedRow(): string | undefined {
+  const el = document.activeElement as HTMLElement | null;
+  return el?.closest<HTMLElement>("[data-idea-row]")?.dataset.ideaRow;
+}
+
+/** The Ideas view's keys (AI-1081); never while typing or with a dialog or the ticket panel open. */
+export function useIdeaKeys(actions: IdeaKeyActions) {
+  const latest = useRef(actions);
+  latest.current = actions;
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return;
+      if (document.querySelector("[role='dialog']")) return;
+      const a = latest.current;
+      if (e.key === "Escape" && a.selected.length > 0) {
+        e.preventDefault();
+        a.clearPicks();
+        return;
+      }
+      const act = KEY_ACTIONS[e.key.toLowerCase()];
+      if (!act) return;
+      const row = focusedRow();
+      const targets = a.selected.length > 0 ? [...a.selected] : row ? [row] : [];
+      e.preventDefault();
+      act(a, targets, row);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+}

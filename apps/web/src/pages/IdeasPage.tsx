@@ -1,0 +1,340 @@
+import { useMemo, useState } from "react";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { ArrowUpToLine, Check, Trash2, X } from "lucide-react";
+import type { BoardTicket } from "@andy/contracts";
+import { PageHeader } from "@/components/PageHeader";
+import { ListSkeleton } from "@/components/PageSkeleton";
+import { QueryError } from "@/components/Status";
+import { TicketKey } from "@/components/TicketKey";
+import { ViewTabs } from "@/components/ViewTabs";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
+import { Segmented } from "@/components/ui/segmented";
+import { useIdeaDecisions, useIdeaKeys } from "@/components/board/use-idea-decisions";
+import {
+  IDEA_SORTS,
+  IDEA_SORT_LABELS,
+  ageText,
+  ideaRows,
+  parseIdeaSort,
+  type IdeaRow,
+  type IdeaSort,
+} from "@/lib/ideas-review";
+import { showsError } from "@/lib/live";
+import { IDEA_BATCH_MAX, useBoard } from "@/lib/queries";
+import { cn } from "@/lib/utils";
+
+/**
+ * Board → Ideas (AI-1081): every idea (Backlog, not Up next) in one dense list, to work through
+ * and choose what goes next. Each row: Up next, Keep or Drop, by button or by key on the focused
+ * row (`u`, `s`, `d`; `j`/`k` move, `x` selects, Enter opens). Each write offers Undo. Keep only
+ * marks the idea reviewed, in this browser, so the list shows what is still to look at. Picked
+ * rows move or drop together. Replaces the List view's Can pick chip.
+ */
+export function IdeasPage() {
+  const { projectId = "" }: { projectId?: string } = useParams({ strict: false });
+  const search: { sort?: unknown } = useSearch({ strict: false });
+  const sort = parseIdeaSort(search.sort);
+  const [q, setQ] = useState("");
+  const [showKept, setShowKept] = useState(false);
+  const board = useBoard(projectId);
+  const tickets = useMemo(() => board.data ?? [], [board.data]);
+  const d = useIdeaDecisions(projectId, tickets);
+  const rows = useMemo(
+    () => ideaRows(tickets, { kept: d.kept, hidden: d.hidden, sort, q }),
+    [tickets, d.kept, d.hidden, sort, q],
+  );
+  const shown = showKept ? [...rows.toReview, ...rows.kept] : rows.toReview;
+  const order = shown.map((r) => r.ticket.id);
+  d.setOrder(order);
+  const selected = d.picked.filter((id) => order.includes(id));
+  const keep = (ids: readonly string[], on = true) => d.keep(ids, on, showKept);
+  useIdeaKeys({ ...d, keep, selected });
+
+  return (
+    <section>
+      <PageHeader
+        title="Board"
+        tabs={<ViewTabs under="board" />}
+        toolbar={
+          <IdeasToolbar
+            projectId={projectId}
+            sort={sort}
+            q={q}
+            onQ={setQ}
+            kept={rows.kept.length}
+            showKept={showKept}
+            onShowKept={setShowKept}
+          />
+        }
+        actions={
+          board.data && (
+            <span className="text-sm text-muted-foreground" aria-live="polite">
+              <span className="tabular-nums text-foreground">{rows.toReview.length}</span> to review
+              · <span className="tabular-nums">{rows.kept.length}</span> kept
+            </span>
+          )
+        }
+      />
+      <p className="mb-3 text-sm text-muted-foreground max-sm:hidden">
+        <Kbd>j</Kbd>/<Kbd>k</Kbd> move · <Kbd>u</Kbd> Up next (refine starts) · <Kbd>s</Kbd> keep in
+        Ideas · <Kbd>d</Kbd> drop (cancels) · <Kbd>x</Kbd> select · <Kbd>Enter</Kbd> open. Each
+        offers Undo.
+      </p>
+      {board.isPending && <ListSkeleton />}
+      {showsError(board) && (
+        <QueryError error={board.error} what="the ideas" onRetry={() => void board.refetch()} />
+      )}
+      {board.data && shown.length === 0 && (
+        <IdeasEmpty
+          total={rows.total}
+          filtered={q.trim() !== ""}
+          kept={rows.kept.length}
+          onReviewAgain={d.reviewAgain}
+        />
+      )}
+      {shown.length > 0 && (
+        <ul
+          aria-label="Ideas"
+          className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-raised"
+        >
+          {shown.map((row) => (
+            <IdeaItem
+              key={row.ticket.id}
+              row={row}
+              projectId={projectId}
+              kept={d.kept.has(row.ticket.id)}
+              selected={selected.includes(row.ticket.id)}
+              busy={d.busy}
+              onToggle={() => d.toggle(row.ticket.id)}
+              onUpNext={() => void d.toUpNext([row.ticket.id])}
+              onKeep={() => keep([row.ticket.id], !d.kept.has(row.ticket.id))}
+              onDrop={() => void d.drop([row.ticket.id])}
+            />
+          ))}
+        </ul>
+      )}
+      {selected.length > 0 && (
+        <IdeasBar
+          count={selected.length}
+          busy={d.busy}
+          onClear={d.clearPicks}
+          onKeep={() => keep(selected)}
+          onDrop={() => void d.drop(selected)}
+          onUpNext={() => void d.toUpNext(selected)}
+        />
+      )}
+    </section>
+  );
+}
+
+function IdeasToolbar({
+  projectId,
+  sort,
+  q,
+  onQ,
+  kept,
+  showKept,
+  onShowKept,
+}: {
+  projectId: string;
+  sort: IdeaSort;
+  q: string;
+  onQ: (q: string) => void;
+  kept: number;
+  showKept: boolean;
+  onShowKept: (on: boolean) => void;
+}) {
+  const navigate = useNavigate();
+  const pickSort = (next: IdeaSort) =>
+    void navigate({
+      to: "/p/$projectId/board/ideas",
+      params: { projectId },
+      search: next === "newest" ? {} : { sort: next },
+      replace: true,
+    });
+  return (
+    <>
+      <Segmented
+        label="Sort ideas"
+        value={sort}
+        options={IDEA_SORTS.map((s) => ({ value: s, label: IDEA_SORT_LABELS[s] }))}
+        onChange={pickSort}
+      />
+      <Input
+        type="search"
+        aria-label="Filter ideas"
+        placeholder="Filter: key, words, epic"
+        className="w-56 max-sm:w-full"
+        value={q}
+        onChange={(e) => onQ(e.target.value)}
+      />
+      <Checkbox
+        label={`Show kept (${kept})`}
+        checked={showKept}
+        onCheckedChange={(on) => onShowKept(on === true)}
+      />
+    </>
+  );
+}
+
+function IdeasEmpty({
+  total,
+  filtered,
+  kept,
+  onReviewAgain,
+}: {
+  total: number;
+  filtered: boolean;
+  kept: number;
+  onReviewAgain: () => void;
+}) {
+  const allKept = total > 0 && !filtered && kept > 0;
+  const title =
+    total === 0
+      ? "No ideas: every Backlog ticket is in Up next."
+      : filtered
+        ? "No idea matches the filter."
+        : "Every idea is reviewed.";
+  return (
+    <EmptyState
+      title={title}
+      description={allKept ? "Kept ideas stay in Ideas. Show them to look again." : undefined}
+      action={
+        allKept ? (
+          <Button variant="outline" onClick={onReviewAgain}>
+            Review kept ideas again
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+function IdeasBar({
+  count,
+  busy,
+  onClear,
+  onKeep,
+  onDrop,
+  onUpNext,
+}: {
+  count: number;
+  busy: boolean;
+  onClear: () => void;
+  onKeep: () => void;
+  onDrop: () => void;
+  onUpNext: () => void;
+}) {
+  return (
+    <div
+      role="toolbar"
+      aria-label="Selected ideas"
+      className="fixed inset-x-3 z-20 mx-auto flex max-w-lg flex-wrap items-center gap-2 rounded-xl border border-border bg-raised p-2 shadow-lg max-sm:bottom-[calc(env(safe-area-inset-bottom)+4rem)] sm:bottom-6"
+    >
+      <span className="pl-2 text-sm font-medium tabular-nums" aria-live="polite">
+        {count} selected
+      </span>
+      <Button size="sm" variant="ghost" className="ml-auto" onClick={onClear}>
+        <X className="size-4" aria-hidden />
+        Clear
+      </Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={onKeep}>
+        Keep
+      </Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={onDrop}>
+        Drop
+      </Button>
+      <Button size="sm" disabled={busy || count > IDEA_BATCH_MAX} onClick={onUpNext}>
+        <ArrowUpToLine className="size-4" aria-hidden />
+        Move to Up next
+      </Button>
+    </div>
+  );
+}
+
+function IdeaItem({
+  row,
+  projectId,
+  kept,
+  selected,
+  busy,
+  onToggle,
+  onUpNext,
+  onKeep,
+  onDrop,
+}: {
+  row: IdeaRow;
+  projectId: string;
+  kept: boolean;
+  selected: boolean;
+  busy: boolean;
+  onToggle: () => void;
+  onUpNext: () => void;
+  onKeep: () => void;
+  onDrop: () => void;
+}) {
+  const t: BoardTicket = row.ticket;
+  return (
+    <li
+      tabIndex={0}
+      data-nav-item
+      data-idea-row={t.id}
+      aria-label={`${t.key}: ${t.title}`}
+      className={cn(
+        "flex items-start gap-3 px-3 py-2 outline-none focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        selected && "bg-muted",
+        kept && "opacity-70",
+      )}
+    >
+      <Checkbox
+        className="mt-1"
+        checked={selected}
+        onCheckedChange={onToggle}
+        aria-label={`Select ${t.key}`}
+        tabIndex={-1}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <TicketKey
+            ticketKey={t.key}
+            projectId={projectId}
+            title={t.title}
+            className="font-medium"
+            navOpen
+          />
+          {t.size && <Badge title="Size">{t.size}</Badge>}
+          {t.dorStatus === "met" && (
+            <Badge variant="success" title="Refined: its Ready checklist is met">
+              Refined
+            </Badge>
+          )}
+          {kept && <Badge>Kept</Badge>}
+        </div>
+        {row.gist && <p className="truncate text-sm text-muted-foreground">{row.gist}</p>}
+        <p className="text-xs text-muted-foreground">
+          {row.epic ? `${row.epic.key}: ${row.epic.title} · ` : ""}
+          {ageText(t.createdAt)}
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-1 max-sm:flex-col">
+        <Button size="sm" variant="outline" disabled={busy} onClick={onUpNext} title="u">
+          <ArrowUpToLine className="size-4" aria-hidden />
+          Up next
+        </Button>
+        <Button size="sm" variant="outline" onClick={onKeep} title="s">
+          <Check className="size-4" aria-hidden />
+          {kept ? "Review again" : "Keep"}
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={onDrop} title="d">
+          <Trash2 className="size-4" aria-hidden />
+          Drop
+        </Button>
+      </div>
+    </li>
+  );
+}

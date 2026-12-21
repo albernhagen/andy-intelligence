@@ -63,6 +63,7 @@ export function viewLinks(
     under === "board"
       ? [
           ["board", "Stages"],
+          ["ideas", "Ideas"],
           ["plan", "Plan"],
           ["list", "List"],
           ["in-flight", "In flight"],
