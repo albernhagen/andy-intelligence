@@ -1,6 +1,6 @@
 ---
 title: Public repository and secret hygiene
-status: accepted
+status: accepted; amended by 0363 (Firestore rules let a signed-in browser read its live signals)
 date: 2026-10-21
 ---
 

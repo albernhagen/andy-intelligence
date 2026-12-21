@@ -6,7 +6,7 @@ import {
   type LiveSignals,
 } from "@andy/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LiveSignalReaderLog, nextReaders } from "./live-signals";
+import { LiveSignalReaderLog, nextReaders, READER_RETRY_AFTER_MS } from "./live-signals";
 import { ALL_PROJECTS, bumpOnWrite, withLiveSignals } from "./project-versions";
 
 const allowList = new Set(["andy@example.com", "sam@example.com"]);
@@ -108,15 +108,32 @@ describe("LiveSignalReaderLog", () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
-  it("GivenTheStoreFails_WhenRecorded_ThenLoggedAndRetriedNextTime", async () => {
+  it("GivenParallelRequests_WhenRecorded_ThenOneStoreCall", async () => {
+    const signals = new InMemoryLiveSignals();
+    const update = vi.spyOn(signals, "updateReaders");
+    const log = new LiveSignalReaderLog(signals, allowed);
+    await Promise.all([
+      log.record("u1", "andy@example.com"),
+      log.record("u1", "andy@example.com"),
+      log.record("u1", "andy@example.com"),
+    ]);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenTheStoreFails_WhenRecorded_ThenLoggedAndRetriedOnlyAfterAMinute", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const signals = new InMemoryLiveSignals();
     const update = vi
       .spyOn(signals, "updateReaders")
       .mockRejectedValueOnce(new Error("unavailable"));
-    const log = new LiveSignalReaderLog(signals, allowed);
+    let now = 1_000;
+    const log = new LiveSignalReaderLog(signals, allowed, () => now);
     await log.record("u1", "andy@example.com");
     expect(String(error.mock.calls[0]?.[0])).not.toContain("andy@example.com");
+    now += READER_RETRY_AFTER_MS - 1;
+    await log.record("u1", "andy@example.com");
+    expect(update).toHaveBeenCalledTimes(1);
+    now += 1;
     await log.record("u1", "andy@example.com");
     expect(update).toHaveBeenCalledTimes(2);
     await signals.publish("ai");

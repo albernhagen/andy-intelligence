@@ -22,29 +22,50 @@ export function nextReaders(
   return same ? null : next;
 }
 
+/** How long after a failed recording a user's requests skip the store (ADR-0028 cap). */
+export const READER_RETRY_AFTER_MS = 60_000;
+
 /**
- * Records each signed-in user once per instance. The set holds at most one entry per
- * allow-listed user, since only they get past sign-in. A failure is logged and the request goes
- * on; the next request tries again.
+ * Records each signed-in user once per instance. The maps hold at most one entry per
+ * allow-listed user, since only they get past sign-in. Parallel requests from one user share
+ * one store call. A failure is logged and the request goes on; that user's requests skip the
+ * store until `READER_RETRY_AFTER_MS` has passed, then the next one tries again.
  */
 export class LiveSignalReaderLog {
   private readonly recorded = new Set<string>();
+  private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly failedAt = new Map<string, number>();
 
   constructor(
     private readonly signals: LiveSignals,
     private readonly allowed: (email: string) => boolean,
+    private readonly now: () => number = Date.now,
   ) {}
 
-  async record(uid: string, email: string): Promise<void> {
-    if (this.recorded.has(uid)) return;
+  record(uid: string, email: string): Promise<void> {
+    if (this.recorded.has(uid)) return Promise.resolve();
+    const failed = this.failedAt.get(uid);
+    if (failed !== undefined && this.now() - failed < READER_RETRY_AFTER_MS) {
+      return Promise.resolve();
+    }
+    const pending = this.inFlight.get(uid);
+    if (pending) return pending;
+    const call = this.write(uid, email).finally(() => this.inFlight.delete(uid));
+    this.inFlight.set(uid, call);
+    return call;
+  }
+
+  private async write(uid: string, email: string): Promise<void> {
     try {
       await this.signals.updateReaders((current) => nextReaders(current, uid, email, this.allowed));
       this.recorded.add(uid);
+      this.failedAt.delete(uid);
     } catch (err) {
+      this.failedAt.set(uid, this.now());
       console.error(
         JSON.stringify({
           severity: "ERROR",
-          message: "live signal readers not recorded; retried on the next request",
+          message: "live signal readers not recorded; retried after a minute",
           component: "live-signals",
           uid,
           error: String(err),
