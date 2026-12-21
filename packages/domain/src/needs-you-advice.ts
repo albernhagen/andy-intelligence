@@ -15,8 +15,9 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   },
   not_ready: {
     headline: "The ticket isn't ready to build",
+    // AI-1045: Autopilot repairs these itself; Do all refines every one now.
     nextStep:
-      "Refine with Claude on the ticket to fill what the Ready checklist misses, then apply it.",
+      "Autopilot refines it again on its own to fill what the Ready checklist misses. To refine every not-ready ticket now, use Do all on the inbox summary. If it still misses them, refine with Claude on the ticket and apply it.",
   },
   verifying_stuck: {
     headline: "Stuck in Verifying for over 2 hours",
