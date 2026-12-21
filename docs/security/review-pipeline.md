@@ -58,7 +58,9 @@ The security and adversarial review agents skip, and their checks pass with the 
 
 ## Screenshot report (AI-464, ADR-0176)
 
-`screenshot-report.yml` (`workflow_run` of UI screenshots, or `workflow_dispatch` on `main` with input `pr`). Risk: [R-AI-464](risks/R-AI-464.md).
+`screenshot-report.yml` (`workflow_run` of UI screenshots, or `workflow_dispatch` on `main` with input `pr`). Risks: [R-AI-464](risks/R-AI-464.md), [R-AI-970](risks/R-AI-970.md).
+
+Since AI-970 (ADR-0370) the script pushes nothing: it publishes the checked images as attachments of a `before-and-after` pull request artifact tied to the PR's head commit (`gh pr-artifact publish`, the pinned `github/gh-pr-artifact` extension), deletes that artifact when no screen changed, and keeps one link line between the markers in the description. The storage-branch details below describe ADR-0176's flow, which the action still names until Andy updates it.
 
 - **Untrusted input.** The images, the run's branch name, the PR description. The PR's code never runs here: its own `ui-screenshots` run (`pull_request`, read-only token, PR cache scope) renders the images and uploads them; a run on `main` that ran PR code could poison `main`'s Actions caches.
 - **Write token.** The job's own `GITHUB_TOKEN` (`contents: write`, `pull-requests: write`, `actions: read`), on the default branch's checkout and script only. Runs of forks get no job. The script finds the PR from the run's head commit and branch as GitHub reports them, takes only `before/` and `after/` folders of safely named regular PNG files within caps, writes them as blobs (nothing checked out, no hooks) under `pr-<n>/` on the `screenshots` branch with a plain push, refuses the default branch and protected branches, and replaces only the text between the table's markers in that PR's description, after reading the PR again.

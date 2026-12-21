@@ -1,6 +1,6 @@
 ---
 title: "Screenshots inform, never gate: CI renders a PR and its base and shows the changed screens in the PR"
-status: proposed
+status: proposed; amended by 0370 (a Before and after pull request artifact replaces the table and the `screenshots` branch, AI-970)
 date: 2026-12-01
 amends: 0059 (a visual diff no longer fails CI; no images are stored in the repo's tree for the check), 0153 (CI writes the before-and-after table; nobody runs a command)
 ---
