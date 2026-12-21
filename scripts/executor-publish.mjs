@@ -378,9 +378,21 @@ export const MAX_SUMMARY = 8000;
  * release-note check). Also covers a `## Risks` line that would repeat a required section.
  */
 export function demoteHeadings(text) {
-  return text.replace(/^[ \t]{0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/gm, (_m, t) =>
-    t ? `**${t.replace(/\*\*/g, "")}**` : "",
-  );
+  // Lines inside code fences stay as written: the section parser ignores headings there too.
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) {
+        fenced = !fenced;
+        return line;
+      }
+      if (fenced) return line;
+      return line.replace(/^[ \t]{0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/, (_m, t) =>
+        t ? `**${t.replace(/\*\*/g, "")}**` : "",
+      );
+    })
+    .join("\n");
 }
 
 /** The Risks section: the plan's riskiest step, any failed check, tooling files touched. */
