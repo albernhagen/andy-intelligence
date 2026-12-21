@@ -8,6 +8,7 @@ import type {
   WhyYou,
 } from "@andy/contracts";
 import { freshBuildChoice } from "./autopilot-fresh-build";
+import { deployFixChoice } from "./autopilot-deploy-fix";
 import {
   AUTOPILOT_ASK_TEXT,
   AUTOPILOT_LIMITS,
@@ -72,6 +73,8 @@ export interface WhyContext extends AutopilotContext {
   recomputedToday: ReadonlySet<string>;
   /** Tickets Autopilot ever built fresh after their fix tasks ran out (AI-866). */
   freshBuilt?: ReadonlySet<string>;
+  /** Tickets Autopilot ever started a fix build on after a failed deploy (AI-867). */
+  deployFixed?: ReadonlySet<string>;
   now: Date;
 }
 
@@ -107,6 +110,7 @@ export function whyContext(
     refined: ids((a) => a.kind === "refine_again"),
     recomputedToday: ids((a) => a.kind === "recompute_epic_stage" && Date.parse(a.at) > since),
     freshBuilt: ids((a) => a.kind === "fresh_build"),
+    deployFixed: ids((a) => a.kind === "deploy_fix_build"),
     now,
   };
 }
@@ -161,6 +165,9 @@ function ticketReason(
   // AI-866: a PR whose fix tasks ran out gets one fresh build.
   const fresh = freshBuildChoice(ticket, { ...ctx, freshBuilt: ctx.freshBuilt ?? new Set() });
   if (fresh) return fresh.act ? "next_pass" : fresh.why;
+  // AI-867: a failed deploy gets one fix build that is told why it failed.
+  const deployFix = deployFixChoice(ticket, { ...ctx, deployFixed: ctx.deployFixed ?? new Set() });
+  if (deployFix) return deployFix.act ? "next_pass" : deployFix.why;
   const r = ticket.needsYouReason;
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";

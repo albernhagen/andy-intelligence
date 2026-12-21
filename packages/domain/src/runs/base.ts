@@ -68,7 +68,11 @@ export abstract class RunServiceBase {
      * Lists the repo's ADR folder to reserve build runs' ADR numbers (ADR-0080) and reads the
      * project brief for the prompt (AI-112); null: neither.
      */
-    protected readonly codeHost: Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> | null = null,
+    protected readonly codeHost:
+      | (Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> &
+          // AI-867: a fix build after a failed deploy reads the deploy run's failed jobs and log.
+          Partial<Pick<CodeHost, "listHeadChecks" | "checkLog">>)
+      | null = null,
     /** Model routing (AI-238: M9.6), read once per start; null: `DEFAULT_ROUTING`. */
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
     /** AI-248: reserves pay_per_use tasks' spend; without it every pay_per_use start is refused. */

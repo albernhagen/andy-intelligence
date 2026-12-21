@@ -31,6 +31,7 @@ import {
   fixTasksQueued,
   verifyStartsSinceEntry,
 } from "./verify-history";
+import { deployRunComment } from "./deploy-failure-context";
 import { healthProblem, moveUnchecked, verdictComment, withChecked } from "./verify-skip";
 
 /**
@@ -221,8 +222,14 @@ export class VerificationService {
   /**
    * A deploy or release workflow's finish report was recorded. Acts only on a `deploy` to the
    * project's first environment; never throws (the callback's answer doesn't depend on it).
+   * `deployRun` (AI-867): the reporting workflow run, from its verified token; a failed deploy
+   * names it on each ticket it sends back, so the fix build can read the run.
    */
-  async deploymentFinished(deployment: Deployment, project: Project): Promise<VerificationOutcome> {
+  async deploymentFinished(
+    deployment: Deployment,
+    project: Project,
+    deployRun: { repo: string; runId: string } | null = null,
+  ): Promise<VerificationOutcome> {
     try {
       if (!verifiesDeployment(deployment, project)) return "ignored";
       const short = deployment.gitSha.slice(0, 7);
@@ -230,6 +237,9 @@ export class VerificationService {
         return await this.sendBack(deployment, project, {
           record: "the deploy failed",
           ticket: `The ${deployment.environment} deploy of ${short} failed: check the deploy workflow's run, then fix and merge again or move the ticket by hand.`,
+          run: deployRun
+            ? deployRunComment(deployRun.repo, deployment.gitSha, deployRun.runId)
+            : null,
         });
       }
       const unhealthy = await healthProblem(this.deps.health, deployment);
@@ -365,12 +375,12 @@ export class VerificationService {
   private async sendBack(
     deployment: Deployment,
     project: Project,
-    why: { record: string; ticket: string },
+    why: { record: string; ticket: string; run?: string | null },
   ): Promise<VerificationOutcome> {
     const tickets = await this.containedTickets(deployment, project);
     const keys = tickets.map((t) => t.key);
     if (!(await this.record(deployment, [null], "failed", null, keys, why.record))) return "taken";
-    for (const t of tickets) await this.sendTicketBack(project.id, t, why.ticket);
+    for (const t of tickets) await this.sendTicketBack(project.id, t, why.ticket, why.run ?? null);
     log("INFO", "verification: deploy failed, tickets sent back", {
       deploymentId: deployment.id,
       tickets: keys,
@@ -378,8 +388,15 @@ export class VerificationService {
     return "sent_back";
   }
 
-  private async sendTicketBack(projectId: string, ticket: Ticket, why: string): Promise<void> {
+  private async sendTicketBack(
+    projectId: string,
+    ticket: Ticket,
+    why: string,
+    run: string | null,
+  ): Promise<void> {
     await this.deps.tickets.move(projectId, ticket.id, "in_progress", "system", { reason: why });
+    // AI-867: the run's mark goes first, so a fix build started from the flag always finds it.
+    if (run) await this.deps.tracker.addComment(projectId, ticket.id, run, "system");
     await this.deps.tickets.flag(projectId, ticket.id, "system", {
       cause: "deploy_failed",
       note: why,
