@@ -395,8 +395,10 @@ export class VerificationService {
     run: string | null,
   ): Promise<void> {
     await this.deps.tickets.move(projectId, ticket.id, "in_progress", "system", { reason: why });
-    // AI-867: the run's mark goes first, so a fix build started from the flag always finds it.
-    if (run) await this.deps.tracker.addComment(projectId, ticket.id, run, "system");
+    // AI-867: the run's mark goes first, so a fix build started from the flag finds it. A mark
+    // that can't be written never stops the flag: the fix build then starts without the context.
+    const mark = run ? this.deps.tracker.addComment(projectId, ticket.id, run, "system") : null;
+    await mark?.catch((e: unknown) => log("ERROR", "deploy run mark", { error: String(e) }));
     await this.deps.tickets.flag(projectId, ticket.id, "system", {
       cause: "deploy_failed",
       note: why,

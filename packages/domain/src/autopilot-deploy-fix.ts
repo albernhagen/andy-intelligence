@@ -7,6 +7,7 @@ import {
   type AutopilotLogState,
   type EventActor,
   type Ticket,
+  type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
 import {
@@ -102,6 +103,8 @@ export class AutopilotDeployFix {
     private readonly store: AutopilotLog,
     private readonly runs: Pick<RunService, "start" | "activeForTicket" | "cancelForTicket">,
     private readonly now: () => Date = () => new Date(),
+    /** Queues the pass once a flag has settled; null: none (the next pass). */
+    private readonly queue: Pick<WatchdogQueue, "scheduleCheck"> | null = null,
   ) {}
 
   /** A pass: the project's open `deploy_failed` flags, within `budget` actions. Never throws. */
@@ -110,9 +113,13 @@ export class AutopilotDeployFix {
     try {
       const flagged = await this.tracker.listTickets(projectId, { needsAttention: true });
       const settled = this.now().getTime() - DEPLOY_FIX_SETTLE_MS;
-      const due = flagged
-        .filter((t) => deployFixFlag(t) && Date.parse(t.needsYouReason?.at ?? "") <= settled)
-        .slice(0, DEPLOY_FIX_SCAN_MAX);
+      const open = flagged.filter((t) => deployFixFlag(t));
+      const flagAt = (t: Ticket) => Date.parse(t.needsYouReason?.at ?? "");
+      const due = open.filter((t) => flagAt(t) <= settled).slice(0, DEPLOY_FIX_SCAN_MAX);
+      // A flag still settling: queue a pass for when it has, so the fix build starts even when
+      // nothing else wakes the project.
+      const waiting = open.map(flagAt).filter((at) => at > settled);
+      if (waiting.length > 0) await this.queuePass(projectId, Math.min(...waiting));
       for (const ticket of due) {
         if (taken.length >= budget) break;
         const action = await this.press(projectId, ticket);
@@ -122,6 +129,17 @@ export class AutopilotDeployFix {
       log("ERROR", "autopilot deploy fix pass failed", { projectId, error: String(err) });
     }
     return taken;
+  }
+
+  /** Queues an Autopilot pass just after the flag raised at `flagAt` has settled. Never throws. */
+  private async queuePass(projectId: string, flagAt: number): Promise<void> {
+    if (!this.queue) return;
+    const at = new Date(flagAt + DEPLOY_FIX_SETTLE_MS + 60_000).toISOString();
+    await this.queue
+      .scheduleCheck({ kind: "autopilot_retry", projectId, at })
+      .catch((err: unknown) =>
+        log("ERROR", "autopilot deploy fix pass not queued", { projectId, error: String(err) }),
+      );
   }
 
   /**

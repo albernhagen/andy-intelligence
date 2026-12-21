@@ -6,7 +6,12 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AutopilotDeployFix, DEPLOY_FIX_REASON, deployFixChoice } from "./autopilot-deploy-fix";
+import {
+  AutopilotDeployFix,
+  DEPLOY_FIX_REASON,
+  DEPLOY_FIX_SETTLE_MS,
+  deployFixChoice,
+} from "./autopilot-deploy-fix";
 import { AUTOPILOT_LIMITS } from "./autopilot";
 import { whyContext, whyYouReason } from "./autopilot-why";
 import { buildPrompt } from "./builds";
@@ -216,6 +221,32 @@ describe("AutopilotDeployFix (AI-867)", () => {
     const { a, runs } = autopilot();
     expect(await a.pass(projectId, 5)).toEqual([]);
     expect(runs.start).not.toHaveBeenCalled();
+  });
+
+  it("GivenAFlagStillSettling_WhenAPassRuns_ThenAPassIsQueuedForWhenItHasSettled", async () => {
+    await tracker.updateTicket(
+      projectId,
+      ticket.id,
+      { fields: { needsYouReason: { ...deployFailedReason, at: NOW.toISOString() } } },
+      "system",
+    );
+    const queue = { scheduleCheck: vi.fn(async () => "queued") };
+    const { runs } = autopilot();
+    const a = new AutopilotDeployFix(tracker, log, runs as never, () => NOW, queue as never);
+    expect(await a.pass(projectId, 5)).toEqual([]);
+    expect(queue.scheduleCheck).toHaveBeenCalledWith({
+      kind: "autopilot_retry",
+      projectId,
+      at: new Date(NOW.getTime() + DEPLOY_FIX_SETTLE_MS + 60_000).toISOString(),
+    });
+  });
+
+  it("GivenOnlySettledFlags_WhenAPassRuns_ThenNoExtraPassIsQueued", async () => {
+    const queue = { scheduleCheck: vi.fn(async () => "queued") };
+    const { runs } = autopilot();
+    const a = new AutopilotDeployFix(tracker, log, runs as never, () => NOW, queue as never);
+    expect(await a.pass(projectId, 5)).toHaveLength(1);
+    expect(queue.scheduleCheck).not.toHaveBeenCalled();
   });
 
   it("GivenADeployFailedFlag_WhenAPassRuns_ThenAutopilotStartsOneFixBuildOncePerTicketAndLogsIt", async () => {

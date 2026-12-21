@@ -1260,7 +1260,7 @@ export function createServices(raw: AppDeps): Services {
     : null;
   // AI-867: Autopilot starts one fix build per ticket on a `deploy_failed` flag, on its pass.
   const autopilotDeployFix = autopilot
-    ? new AutopilotDeployFix(deps.tracker, autopilotLog, runs, now)
+    ? new AutopilotDeployFix(deps.tracker, autopilotLog, runs, now, deps.watchdog?.queue ?? null)
     : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
