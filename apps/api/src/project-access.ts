@@ -207,7 +207,7 @@ export function projectsOfInput(input: unknown): ProjectTarget[] {
 export const PROJECT_QUERY_PARAMS = ["project", "projectId"];
 
 /** The projects an `/api` query names: every value of a `PROJECT_QUERY_PARAMS` parameter. */
-export function projectsOfQuery(query: Record<string, string[]>): ProjectTarget[] {
+export function projectsOfQuery(query: Record<string, string[] | undefined>): ProjectTarget[] {
   return PROJECT_QUERY_PARAMS.flatMap((param) =>
     (query[param] ?? []).map((value) => ({
       projectId: projectIdFor(value),
