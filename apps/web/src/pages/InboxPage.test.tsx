@@ -346,7 +346,25 @@ describe("InboxPage", () => {
     expect(list.textContent).toContain("Workflow.github/workflows/ci.yml");
     expect(list.textContent).toContain("Agent rulesAGENTS.md");
     expect(list.textContent).toContain("and 4 more");
-    expect(detail.textContent).not.toContain("touches an owner-merge file");
+    // The recorded files can miss a kept file, so the kept-path reason stays on the badge.
+    expect(detail.textContent).toContain("touches an owner-merge file");
+  });
+
+  it("GivenAPrWithProtectedFilesButNoKeptPath_WhenPicked_ThenTheCardDoesNotSayOnlyAndyMergesIt", () => {
+    const merges = data.waitingMerges.merges;
+    data.waitingMerges.merges = [
+      { ...merge("ai", "AI-9"), reasons: ["mode_manual"], protectedFiles: ["platform/x.md"] },
+    ];
+    try {
+      render(<InboxPage />);
+    } finally {
+      data.waitingMerges.merges = merges;
+    }
+    const detail = screen.getByRole("article", { name: "AI-9: AI-9 title" });
+    const list = within(detail).getByRole("region", { name: "Protected files: Andy reviews" });
+    expect(list.textContent).toContain("platform/x.md");
+    expect(list.textContent).not.toContain("only you merge");
+    expect(detail.textContent).toContain("manual mode");
   });
 
   it("GivenWeeklyReviewProposals_WhenRendered_ThenOneRowForThisProjectOnly", () => {
