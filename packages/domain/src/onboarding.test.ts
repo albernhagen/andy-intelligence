@@ -165,7 +165,7 @@ describe("onboarding", () => {
     expect(commands.some((c) => c.includes("gh repo create") || c.includes(" onboard "))).toBe(
       false,
     );
-    expect(commands).toContain(`npx -y github:albernhagen/andy-intelligence#v1.3.0 token ${REPO}`);
+    expect(commands).toContain(`${BASELINE_CLI} token ${REPO}`);
     expect(commands.filter((c) => c.includes("<owner>"))).toEqual([]);
   });
 

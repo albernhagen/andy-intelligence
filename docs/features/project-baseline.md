@@ -10,7 +10,7 @@ Same checks, files and GitHub settings for another repo. A new repo also gets a 
 
 **Existing non-JS code (AI-424):** a repo onboarded with the starter keeps `check` green: Prettier's failing pre-existing files are ignored (subdirectories, root fixtures and generated files) or formatted (other root files, like `README.md`); fixtures are never reformatted. The PR lists each path ([runbook](../runbooks/onboard-a-repo.md) step 2). Code: `platform/baseline/prettier.mjs`.
 
-**Releases (AI-416):** the CLI's tag is cut on merge. A PR that bumps `BASELINE_CLI` merges, and the control plane App creates that `v*` tag at the merge commit (ADR-0168). Only admins and, on andy-intelligence only, the App create `v*` tags; only admins move or delete them.
+**Releases (AI-416):** the CLI's tag is cut on merge. A PR that bumps `BASELINE_CLI` merges, and the control plane App creates that `v*` tag at the merge commit (ADR-0168). Only admins and, on andy-intelligence only, the App create `v*` tags; only admins move or delete them. Every PR that changes what the CLI ships (rulesets, platform files, catch-ups, the CLI's code) must bump `BASELINE_CLI` to a newer tag, and docs that show the command must name it; `scripts/cli-pin.test.mjs` enforces both (AI-973).
 
 **Settings on release (AI-429):** when a CLI release is tagged, the App applies that release's GitHub settings to every managed repo (not andy-intelligence), up to 10 per release (ADR-0173). A repo it can't finish (for example before Andy grants the App Administration: runbook `github-app.md` §8) is named on its project's Needs-you ticket "Platform GitHub settings not applied" with the `apply` command (one open ticket per project).
 

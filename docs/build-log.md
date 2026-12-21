@@ -37,4 +37,5 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - AI-627: after deploy, add the deviations fetch to `system-security-review-run.yml` (kept path; runbook `security-review.md`).
 - AI-857: The integrator starts, but runs read-only with no shell, so each task reports "didn't run": give the `integrate` step Bash in the build sandbox in `platform/executor/profile.json` and `claude-executor.yml`, with the context job re-checking `e2eCommand` (kept paths; R-AI-857).
 - AI-876: apply ADR-0386's Terraform in `infra/modules/project-env` (kept path); set `PREVIEW_CHECK_SA`.
+- AI-973: bump `BASELINE_CLI` to `v1.4.0` and add the `apply` guard (kept paths): [entry](build-log/2026-12-21-cli-tag-on-baseline-change.md).
 - AI-851: Merge queue ordered by dependencies and board order: the order logic (`queue-order.ts`) is wired into `merge-queue.ts`, `gate-service.ts` and `merge.ts` (kept paths: Andy merges).

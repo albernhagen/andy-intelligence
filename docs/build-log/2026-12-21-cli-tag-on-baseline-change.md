@@ -1,0 +1,12 @@
+# 2026-12-21: A CLI tag for every baseline change (AI-973)
+
+**Problem.** The control plane tags the CLI only when a PR bumps `BASELINE_CLI` (AI-416). Nobody bumped it after v1.3.0 (2026-12-01), so `npx …#v1.3.0 apply albernhagen/medi` applied the ruleset v1.3.0 ships: the per-tool required checks that AI-554 and AI-555 merged into `check`, `codeql` and `scans`. It reported `ruleset: ok`, and every MEDI PR waits on checks that never report.
+
+**What merged.** `scripts/cli-pin.test.mjs` (in `pnpm test`, so in the required `check` job) fails a change that touches what the CLI ships (`platform/baseline/**` less tests, `scripts/git-env.mjs`, `scripts/postinstall.mjs`) unless `BASELINE_CLI` pins a newer tag. The control plane then cuts that tag on merge, as before. It also fails when a live doc (README, `docs/` less build log, spikes and ADRs) shows the command with another tag. Tests that spelled `#v1.3.0` now use the constant, so a bump touches only the pin, the domain copy and docs.
+
+**Why not tag in the control plane on any baseline change.** A tag at a merge commit whose `BASELINE_CLI` still names the old tag would run new code with `--ref` defaulting to old files, breaking the "code and files share one tag" anchor (R-AI-409).
+
+**Left for Andy (kept paths the build can't edit):**
+
+1. One PR: `BASELINE_CLI` to `v1.4.0` in `platform/baseline/files.mjs` and `packages/domain/src/onboarding.ts`, and `#v1.3.0` to `#v1.4.0` in the live docs (the test lists each line). On merge the App creates `v1.4.0`; then run `npx -y github:albernhagen/andy-intelligence#v1.4.0 apply albernhagen/medi` and confirm protect-main requires `check`, `codeql`, `scans`, `security-review`, `adversarial-review`.
+2. The `apply` guard (acceptance criterion 4), in `platform/baseline/baseline.mjs`: before `applyCommand` reads or writes settings, read the repo's `.andy/baseline.json`; resolve the CLI's own tag (`cliTag()`) to a SHA (`repos/<source>/commits/<tag>`); call `repos/<source>/compare/<cliSha>...<record.version>`. Status `ahead` or `diverged`: print `apply refused: this CLI (<tag>) is older than the baseline the repo records (<sha7>)` and exit 1, also under `--dry-run`. Tag not found (a run from a branch): warn and go on. No record: go on. It needs tests in `baseline.test.mjs` with a fake `api`, and lands in the same PR as step 1 (it changes what the CLI ships, so the new check asks for the bump).
