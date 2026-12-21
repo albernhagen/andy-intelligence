@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   CLI,
+  cliFreshness,
   cliTag,
   configFor,
   repoConfig,
@@ -838,5 +839,66 @@ describe("starter Dockerfile in the platform files", () => {
     expect(dockerfile()).toMatch(/^CMD \[.*"dist\/main\.js"\]$/m);
     expect(dockerfile()).toMatch(/^EXPOSE 8080$/m);
     expect(dockerfile()).toMatch(/^RUN pnpm build/m);
+  });
+});
+
+describe("cliFreshness (AI-973)", () => {
+  const sha = "a".repeat(40);
+  const record = JSON.stringify({ version: sha, ref: "main" });
+  const base = { source: "o/src", repo: "o/app", tag: "v1.4.0", readRecord: () => record };
+  const compare = (status, httpStatus = 200) => {
+    const calls = [];
+    const api = (method, url) => {
+      calls.push(`${method} ${url}`);
+      return { status: httpStatus, data: { status } };
+    };
+    return { api, calls };
+  };
+
+  it.each(["ahead", "diverged"])(
+    "GivenARecordThatIs%sOfTheCliTag_WhenApplying_ThenItRefusesNamingBoth",
+    (status) => {
+      const { api, calls } = compare(status);
+      const out = cliFreshness({ ...base, api });
+      expect(calls).toEqual([`GET repos/o/src/compare/v1.4.0...${sha}`]);
+      expect(out.refuse).toContain("v1.4.0");
+      expect(out.refuse).toContain("aaaaaaa");
+    },
+  );
+
+  it.each(["behind", "identical"])("GivenARecord%sTheCliTag_WhenApplying_ThenItRuns", (status) => {
+    expect(cliFreshness({ ...base, ...compare(status) })).toEqual({});
+  });
+
+  it("GivenNoRecord_WhenApplying_ThenItRunsWithoutComparing", () => {
+    const { api, calls } = compare("ahead");
+    expect(cliFreshness({ ...base, api, readRecord: () => null })).toEqual({});
+    expect(calls).toEqual([]);
+  });
+
+  it("GivenTheSourceRepo_WhenApplying_ThenItRunsWithoutComparing", () => {
+    const { api, calls } = compare("ahead");
+    expect(cliFreshness({ ...base, api, repo: "O/Src" })).toEqual({});
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["the compare fails", { ...compare("ahead", 404) }],
+    ["the CLI pins no tag", { ...compare("ahead"), tag: null }],
+    ["the record isn't JSON", { ...compare("ahead"), readRecord: () => "{" }],
+    ["the record names no commit", { ...compare("ahead"), readRecord: () => "{}" }],
+    [
+      "reading the record fails",
+      {
+        ...compare("ahead"),
+        readRecord: () => {
+          throw new Error("HTTP 500");
+        },
+      },
+    ],
+  ])("GivenThat%s_WhenApplying_ThenItWarnsAndRuns", (_, over) => {
+    const out = cliFreshness({ ...base, ...over });
+    expect(out.refuse).toBeUndefined();
+    expect(out.warn).toBeTruthy();
   });
 });

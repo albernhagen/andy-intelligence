@@ -7,6 +7,7 @@ import { cleanGitEnv } from "./git-env.mjs";
 import {
   isLiveDoc,
   PIN_FILE,
+  pickBase,
   pinBumpProblem,
   pinTag,
   shipsInCli,
@@ -103,6 +104,24 @@ describe("staleDocTags", () => {
   });
 });
 
+describe("pickBase", () => {
+  it("GivenAPrMergeCommit_WhenPicking_ThenItTakesTheBaseParent", () => {
+    expect(pickBase({ parents: "m b h\n", fork: "f" })).toBe("b");
+  });
+  it("GivenABranchThatLeftMain_WhenPicking_ThenItTakesTheForkPoint", () => {
+    expect(pickBase({ parents: "h p", fork: "f" })).toBe("f");
+  });
+  it("GivenMainItself_WhenPicking_ThenItTakesHead", () => {
+    expect(pickBase({ parents: "h p", fork: "h" })).toBe("h");
+  });
+  it("GivenNoOriginMain_WhenPicking_ThenItTakesHead", () => {
+    expect(pickBase({ parents: "h", fork: null })).toBe("h");
+  });
+  it("GivenNoGitHistory_WhenPicking_ThenItIsNull", () => {
+    expect(pickBase({ parents: null, fork: null })).toBeNull();
+  });
+});
+
 // Both rules applied to this checkout (AI-973). Base: in CI the PR's merge commit has its base
 // parent (`check` fetches depth 2); else where this branch left origin/main; else HEAD, so
 // uncommitted work is what's checked.
@@ -114,23 +133,21 @@ describe("this checkout", () => {
   const lines = (text) => (text ? text.split("\n").filter(Boolean) : []);
   const headTag = pinTag(readFileSync(path.join(ROOT, PIN_FILE), "utf8"));
 
-  function base() {
-    const parents = git("rev-list", "--parents", "-n", "1", "HEAD")?.split(" ") ?? [];
-    if (parents.length === 3) return parents[1];
-    const head = git("rev-parse", "HEAD");
-    const fork = git("merge-base", "origin/main", "HEAD");
-    return fork && fork !== head ? fork : head;
-  }
-
   it("GivenChangesToWhatTheCliShips_WhenChecked_ThenBaselineCliPinsANewerTag", () => {
-    const from = base();
-    if (!from) return; // not a git checkout: nothing to compare against
-    const changed = [
-      ...lines(git("diff", "--name-only", from)),
-      ...lines(git("ls-files", "--others", "--exclude-standard")),
-    ];
-    const baseTag = pinTag(git("show", `${from}:${PIN_FILE}`));
-    expect(pinBumpProblem({ changed, baseTag, headTag })).toBeNull();
+    const from = pickBase({
+      parents: git("rev-list", "--parents", "-n", "1", "HEAD"),
+      fork: git("merge-base", "origin/main", "HEAD"),
+    });
+    const diff = from && git("diff", "--name-only", from);
+    const basePin = from && git("show", `${from}:${PIN_FILE}`);
+    // Locally, no git history means nothing to compare; in CI a missing base must fail, or a
+    // shallow fetch would let a ruleset change merge without a bump (fail closed).
+    if (!process.env.CI && (from === null || diff === null || basePin === null)) return;
+    expect(from, "no base commit to compare with (fetch depth?)").not.toBeNull();
+    expect(diff, `git diff against ${from} failed`).not.toBeNull();
+    expect(basePin, `${PIN_FILE} unreadable at ${from}`).not.toBeNull();
+    const changed = [...lines(diff), ...lines(git("ls-files", "--others", "--exclude-standard"))];
+    expect(pinBumpProblem({ changed, baseTag: pinTag(basePin), headTag })).toBeNull();
   });
 
   it("GivenDocsThatShowTheCli_WhenChecked_ThenTheyNameThePinnedTag", () => {
