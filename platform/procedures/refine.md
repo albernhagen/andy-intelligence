@@ -47,7 +47,7 @@ Pick one:
 
 - `ready`: buildable. List its gaps (zero is valid).
 - `send_back`: too vague to build; `reason` says what's missing. Nothing else is applied.
-- `split`: too big; `children` (at most 5) land in Ideas; `reason` says why.
+- `split`: too big; `children` (≤5) join Up next (Ideas if agent-made); `reason` says why.
 
 ## Splitting an epic
 
