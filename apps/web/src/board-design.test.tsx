@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen, within } from "@testing-library/react";
+import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { DROP_ANIMATION, useDropAnimation } from "@/components/DragPreview";
 import { Markers, MOVE_TRANSITION } from "@/components/board/BoardCard";
 import { WorkViewMenu } from "@/components/board/WorkViewChips";
@@ -168,7 +168,7 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     for (const badge of badges) expect(badge.textContent?.trim()).not.toBe("");
   });
 
-  it("GivenBacklogCards_WhenTheyShow_ThenEachSaysRefinedOrNotAndCanPickNarrowsToIdeas", async () => {
+  it("GivenBacklogCards_WhenTheyShow_ThenEachSaysRefinedOrNotAndCanPickOpensIdeas", async () => {
     // AI-986: Andy sees which Backlog work refine has finished and which ideas he can move now.
     const harness = renderApp();
     await harness.tracker.createProject({ name: "AI", key: "AI" });
@@ -186,10 +186,10 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     expect(within(raw).getByText("New")).toBeTruthy();
     expect(screen.getByRole("button", { name: /^New 2/ })).toBeTruthy();
 
-    const canPick = screen.getByRole("button", { name: /Can pick 2/ });
-    await harness.user.click(canPick);
-    expect(canPick.getAttribute("aria-pressed")).toBe("true");
-    expect(document.querySelector('[data-ticket="AI-1"]')).not.toBeNull();
+    // AI-1081: Board → Ideas replaced the Can pick chip; an old link opens Ideas.
+    expect(screen.queryByRole("button", { name: /Can pick/ })).toBeNull();
+    await harness.router.navigate({ to: "/p/ai", search: { view: "can-pick" } });
+    await waitFor(() => expect(harness.router.state.location.pathname).toBe("/p/ai/board/ideas"));
   });
 
   it("GivenATypedTicket_WhenItsCardShows_ThenTheTypeHasAnIconAndItsName", async () => {

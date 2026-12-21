@@ -478,7 +478,7 @@ describe("board v2", () => {
     const harness = await project();
     await harness.service.create("ai", { title: "A" }, "andy");
     await openBoard(harness, "AI-1");
-    expect(screen.getByText("Ideas")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Backlog" })).getByText("Ideas")).toBeTruthy();
 
     await harness.router.navigate({ to: "/p/ai/t/AI-1" });
     await harness.user.click(await screen.findByRole("button", { name: "Move…" }));
@@ -933,15 +933,15 @@ describe("Ideas grouped by milestone and epic, and the filter box", () => {
     expect(keysIn("Ready")).toEqual([]);
   });
 
-  it("GivenCanPick_WhenPicked_ThenOnlyIdeasShowAndTheParkedGroupOpens", async () => {
+  it("GivenTheNewView_WhenPicked_ThenTheParkedIdeasGroupOpens", async () => {
     // AI-986: a work view opens collapsed Ideas groups, so the chip shows every idea it counts.
+    // (Can pick, the view this used, became Board → Ideas: AI-1081.)
     const harness = await seeded();
     expect(keysIn("Backlog")).toEqual(["AI-3", "AI-5"]);
 
-    await harness.user.click(screen.getByRole("button", { name: /^Can pick 3/ }));
+    await harness.user.click(screen.getByRole("button", { name: /^New \d/ }));
 
     await waitFor(() => expect(keysIn("Backlog")).toEqual(["AI-3", "AI-4", "AI-5"]));
-    expect(keysIn("Ready")).toEqual([]);
   });
 
   it("GivenAFilter_WhenEscapeIsPressedInTheBox_ThenItClearsAndEveryTicketShowsAgain", async () => {
