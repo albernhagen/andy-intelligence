@@ -21,7 +21,7 @@ Sources: [`refine-sources.md`](refine-sources.md).
 5. **Scope**: `outOfScope` (must not change) and `touches` (areas or path globs it edits).
 6. **Dependencies**: tickets or changes needed first.
 7. **Assumptions**: anything you would have to guess.
-8. **Risk and confidence**, by the rubric below, each with a one-line reason; never blocking Ready.
+8. **Risk and confidence**, by the rubric below, each with a one-line reason; never block Ready.
 9. **Checked after deploy** (`postDeployCriteria`): criteria visible without sign-in.
 10. **One in, one out** (`AGENTS.md`): adds what that rule lists? It names what it replaces or why nothing can go; else a gap, cost `scope`.
 
@@ -47,7 +47,7 @@ Pick one:
 
 - `ready`: buildable. List its gaps (zero is valid).
 - `send_back`: too vague to build; `reason` says what's missing; nothing else applies.
-- `split`: too big, or over 200 changed files (publish cap); `children` (at most 5) land in Ideas; `reason` says why.
+- `split`: too big or over 200 files (publish cap); `children` (at most 5) land in Ideas; `reason` says why.
 
 ## Splitting an epic
 
