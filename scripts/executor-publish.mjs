@@ -372,6 +372,17 @@ export const PR_SECTION_HEADINGS = ["Summary", "Risks", "How verified"];
 /** The agent's summary is cut to this many characters, so the sections after it always fit. */
 export const MAX_SUMMARY = 8000;
 
+/**
+ * AI-1013: headings in the agent's summary become bold lines, so none can end the `## Summary`
+ * section (an agent summary opening with `## What changed` left Summary empty and failed the
+ * release-note check). Also covers a `## Risks` line that would repeat a required section.
+ */
+export function demoteHeadings(text) {
+  return text.replace(/^[ \t]{0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/gm, (_m, t) =>
+    t ? `**${t.replace(/\*\*/g, "")}**` : "",
+  );
+}
+
 /** The Risks section: the plan's riskiest step, any failed check, tooling files touched. */
 function risks(output, tooling) {
   const out = [];
@@ -470,7 +481,7 @@ export function pullRequest({
   // AI-666: the required sections (PR_SECTIONS in packages/domain/src/release-note.ts, held equal
   // by a test) come first, each never empty, so the release-note check always passes; the
   // summary is cut so the size limit can't drop them.
-  const summary = neutralize(output?.summary ?? report?.summary ?? "")
+  const summary = demoteHeadings(neutralize(output?.summary ?? report?.summary ?? ""))
     .trim()
     .slice(0, MAX_SUMMARY);
   const lines = [
