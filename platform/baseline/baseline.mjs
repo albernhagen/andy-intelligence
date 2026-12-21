@@ -19,6 +19,8 @@
 //                        template Terraform root to seed in infra/ (AI-109). Default prod-only
 //   baseline.mjs apply   [owner/repo] [--dry-run]              GitHub config
 //   baseline.mjs check   [owner/repo] [--only a,b]             drift report; exit 1 on drift
+//                        apply and check skip rulesets and files on a repo whose
+//                        .andy/baseline.json records deviations (AI-603): the web applies those
 //   baseline.mjs token   [owner/repo]                          CLAUDE_CODE_OAUTH_TOKEN: repo secret and
 //                        the `agent` environment (main only) with its own copy
 //   baseline.mjs finish  [owner/repo] --ref <sha> --branch <baseline/x>
@@ -439,22 +441,90 @@ export function repoConfig(repo, config = loadConfig(), source = manifest().sour
   return configFor(config, repo, source, { tagAppId: id });
 }
 
-async function applyCommand(repo, dryRun) {
-  const names = SECTIONS.map((s) => s.name);
+/**
+ * The sections a project's baseline config can change (ADR-0217): ruleset rules it turns off or
+ * keeps local, required checks its off workflows drop, and its managed files.
+ */
+export const CONFIG_SECTIONS = ["ruleset", "tags", "tag-create", "files"];
+
+/**
+ * AI-603: whether the repo's `.andy/baseline.json` says its project has a baseline config with
+ * deviations: `{ configured, why }`. This CLI's `gh` login can't read the control plane's config,
+ * so on such a repo `apply` would undo the deviations and `check` would report them as drift. The
+ * record is only a reason to stop: no deviation is ever taken from it (ADR-0217). A record that
+ * can't be read can't rule a config out, so it stops too.
+ */
+export function configGuard(recordText) {
+  if (recordText === null || recordText === undefined) return { configured: false, why: null };
+  let record;
+  try {
+    record = JSON.parse(recordText);
+  } catch {
+    return {
+      configured: true,
+      why: ".andy/baseline.json isn't JSON, so a baseline config can't be ruled out",
+    };
+  }
+  const o = record && typeof record === "object" ? record.overrides : undefined;
+  if (o === undefined || o === null) return { configured: false, why: null };
+  const isMap = (m) => m !== null && typeof m === "object" && !Array.isArray(m);
+  if (!isMap(o) || ![o.paths, o.rules].every((m) => m === undefined || isMap(m)))
+    return { configured: true, why: ".andy/baseline.json has unreadable overrides" };
+  const count = Object.keys(o.paths ?? {}).length + Object.keys(o.rules ?? {}).length;
+  if (count === 0) return { configured: false, why: null };
+  return {
+    configured: true,
+    why: `.andy/baseline.json records ${count} ${count === 1 ? "item" : "items"} this project turned off or keeps local`,
+  };
+}
+
+/** The guard for `repo`: the source repo has no record; others read it from `main`. */
+export function repoGuard(repo, read = readRemote, source = manifest().source) {
+  if (repo.toLowerCase() === source.toLowerCase()) return { configured: false, why: null };
+  return configGuard(read(repo, ".andy/baseline.json"));
+}
+
+/** Splits `names` by the guard: `{ run, skipped }`. */
+export function guardSections(names, guard) {
+  if (!guard.configured) return { run: names, skipped: [] };
+  return {
+    run: names.filter((n) => !CONFIG_SECTIONS.includes(n)),
+    skipped: names.filter((n) => CONFIG_SECTIONS.includes(n)),
+  };
+}
+
+/** What `apply`, `check` and `onboard` print for the sections they skipped; null when none. */
+export function skippedNote(skipped, guard) {
+  if (skipped.length === 0) return null;
+  return [
+    `${skipped.join(", ")}: skipped (${guard.why}).`,
+    "  This CLI can't read the project's baseline config, so it would undo those items or report them as drift (AI-603).",
+    "  Use Apply settings and the status on the project's Settings → Platform files page instead: https://ai.andybernhagen.com/p/<project>/settings#baseline",
+  ].join("\n");
+}
+
+async function applyCommand(repo, dryRun, guard = repoGuard(repo)) {
+  const { run: names, skipped } = guardSections(
+    SECTIONS.map((s) => s.name),
+    guard,
+  );
   const config = repoConfig(repo);
+  const note = skippedNote(skipped, guard);
   if (dryRun) {
     const results = await checkSections(ghApi, repo, config, names);
     printSections(results);
+    if (note) console.log(note);
     console.log("dry run: nothing changed");
     return 0;
   }
   const results = await applySections(ghApi, repo, config, names);
   printSections(results);
+  if (note) console.log(note);
   return results.some((r) => r.status !== "ok") ? 1 : 0;
 }
 
-async function checkCommand(repo, only) {
-  const names = only ?? ALL;
+async function checkCommand(repo, only, guard = repoGuard(repo)) {
+  const { run: names, skipped } = guardSections(only ?? ALL, guard);
   let failed = false;
   const settings = names.filter((n) => n !== "files");
   if (settings.length > 0) {
@@ -491,6 +561,8 @@ async function checkCommand(repo, only) {
       }
     }
   }
+  const note = skippedNote(skipped, guard);
+  if (note) console.log(note);
   return failed ? 1 : 0;
 }
 
@@ -539,8 +611,12 @@ export function parseArgs(argv) {
  * `checked` check's exit code, `outcome` what `files` did ("pushed": a new repo, whose checks
  * haven't run on a PR yet).
  */
-export function nextSteps({ outcome, token, agent, checked }, repo) {
+export function nextSteps({ outcome, token, agent, checked, configured = false }, repo) {
   const steps = [];
+  if (configured)
+    steps.push(
+      "Settings the project's baseline config covers were skipped: press Apply settings on its Settings → Platform files page.",
+    );
   if (token === "missing" || agent === "missing")
     steps.push(
       `Set the reviewer token: \`${CLI} token ${repo}\` (asks for it hidden, or reads $${TOKEN_SECRET}).`,
@@ -564,10 +640,12 @@ async function onboardCommand(o, repo, ref) {
   const agent = await ensureAgentEnvironment(ghApi, repo, io, source);
   const { outcome, pr } = filesCommand(repo, ref, o.deployKind, o.environments);
   if (outcome === "pr" && !(await landPr(ghApi, repo, pr, io, CLI))) return 1;
-  const applied = await applyCommand(repo, false);
+  // Read after `files`, whose PR may have just merged.
+  const guard = repoGuard(repo);
+  const applied = await applyCommand(repo, false, guard);
   console.log("\nChecking...");
-  const checked = await checkCommand(repo);
-  const next = nextSteps({ outcome, token, agent, checked }, repo);
+  const checked = await checkCommand(repo, undefined, guard);
+  const next = nextSteps({ outcome, token, agent, checked, configured: guard.configured }, repo);
   console.log(next ?? `\n${repo} is onboarded: settings applied, check passes.`);
   return onboardExit({ applied, checked, token, agent });
 }
