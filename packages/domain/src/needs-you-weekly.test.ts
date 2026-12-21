@@ -87,6 +87,16 @@ describe("weekly Needs-you report", () => {
     ]);
   });
 
+  // AI-872: a PR only Andy merges is a To merge row, so the weekly report leaves it out.
+  it("GivenAMergeHoldFlag_WhenRaisesRead_ThenItIsNoRowButAQuestionAfterItIs", () => {
+    const events = [
+      flagEvent("t1", daysAgo(3), system("merge_hold", daysAgo(3))),
+      flagEvent("t1", daysAgo(2), system("questions", daysAgo(2))),
+    ];
+    const raises = needsYouRaises({ id: "t1", title: "Bump" }, events);
+    expect(raises.map((r) => r.cause)).toEqual(["questions"]);
+  });
+
   it("GivenReasons_WhenRuleChecked_ThenOnlyMoveFlagsAndNonPlatformRefineOrBuildFailuresAreCovered", () => {
     const t = { title: "Add it" };
     expect(autopilotRuleCovers(system("verify_cap", NOW.toISOString()), t)).toBe(true);
@@ -107,12 +117,12 @@ describe("weekly Needs-you report", () => {
         flagEvent("b", daysAgo(3), system("verify_cap", daysAgo(3))),
       ]),
       ...needsYouRaises({ id: "c", title: "C" }, [
-        flagEvent("c", daysAgo(1), system("merge_hold", daysAgo(1))),
+        flagEvent("c", daysAgo(1), system("sync_cap", daysAgo(1))),
       ]),
       ...needsYouRaises({ id: "d", title: "D" }, [flagEvent("d", daysAgo(4), failed(daysAgo(4)))]),
       // Last week: counted only in its total.
       ...needsYouRaises({ id: "e", title: "E" }, [
-        flagEvent("e", daysAgo(9), system("merge_hold", daysAgo(9))),
+        flagEvent("e", daysAgo(9), system("sync_cap", daysAgo(9))),
       ]),
       ...needsYouRaises({ id: "f", title: "F" }, [
         flagEvent("f", daysAgo(10), system("todo", daysAgo(10))),
@@ -136,7 +146,7 @@ describe("weekly Needs-you report", () => {
     expect(report.thisWeek).toEqual({ total: 4, settled: 1, wouldSettle: 1, needsAndy: 2 });
     expect(report.lastWeek).toEqual({ total: 2 });
     expect(report.causes.map((c) => [c.cause, c.settled, c.wouldSettle, c.needsAndy])).toEqual([
-      ["merge_hold", 0, 0, 1],
+      ["sync_cap", 0, 0, 1],
       ["task_failed", 0, 0, 1],
       ["verify_cap", 0, 1, 0],
       ["verifying_stuck", 1, 0, 0],

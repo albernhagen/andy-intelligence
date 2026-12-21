@@ -6,6 +6,7 @@ import {
   type Ticket,
   type WaitingMerge,
   type MergeEvidence,
+  type MergeWaitReason,
   type MergeQueueState,
   type WaitingMergeNote,
   type WaitingMergeQueue,
@@ -13,6 +14,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import type { MergeQueue } from "./merge-queue";
+import { readyForAndysMerge } from "./merge-hold-flags";
 import { ANDYS_MERGE_REASONS } from "./merge-verdict";
 import type { MergeEvidenceReader } from "./pr-evidence";
 import { parseReleaseNote } from "./release-note";
@@ -33,16 +35,31 @@ const NOTE_CACHE_MAX = 200;
 /** How long a PR's evidence (AI-548) is reused: short, so a check finishing shows soon. */
 const EVIDENCE_TTL_MS = 60_000;
 
+/**
+ * Why the run's PR is Andy's alone to merge, or null when something else holds it. AI-872: a PR
+ * the gate holds only for reasons Andy settles by merging it himself (a protected path, a spike
+ * outside docs/, no verification output: `readyForAndysMerge`) carries `gate_not_clean`, which
+ * counts as his too; a check, conflict, finding or red main still holds it.
+ */
+export function andysMergeReasons(
+  run: Pick<Run, "outcome" | "mergeVerdict" | "verdictReasons" | "gateReasons">,
+): MergeWaitReason[] | null {
+  if (run.outcome !== null || run.mergeVerdict !== "wait") return null;
+  const reasons = run.verdictReasons;
+  const his = (r: MergeWaitReason) =>
+    ANDYS_MERGE_REASONS.includes(r) ||
+    (r === "gate_not_clean" && readyForAndysMerge(run.gateReasons, reasons));
+  if (reasons.length === 0 || !reasons.every(his)) return null;
+  return reasons;
+}
+
 /** The ticket's latest PR from a build, when the gate left it for Andy alone; else null. */
 export function waitingRun(
   runs: readonly Run[],
 ): (Run & { links: { pullRequest: string } }) | null {
   // Newest first: only the latest PR from a build counts.
   const latest = runs.find((r) => r.step === "build" && r.links.pullRequest);
-  if (!latest?.links.pullRequest) return null;
-  if (latest.outcome !== null || latest.mergeVerdict !== "wait") return null;
-  const reasons = latest.verdictReasons;
-  if (reasons.length === 0 || !reasons.every((r) => ANDYS_MERGE_REASONS.includes(r))) return null;
+  if (!latest?.links.pullRequest || !andysMergeReasons(latest)) return null;
   return latest as Run & { links: { pullRequest: string } };
 }
 

@@ -310,6 +310,24 @@ describe("TicketService", () => {
     expect(inbox.tickets.map((x) => x.id)).toEqual([t.id]);
   });
 
+  // AI-872: the gate's flag for a PR only Andy merges is his To merge row, not a Needs-you one.
+  it("GivenAMergeHoldFlag_WhenTheInboxIsRead_ThenTheTicketIsNotInNeedsYou", async () => {
+    const held = await service.create(projectId, { type: "chore", title: "Hooks" }, "andy");
+    await service.flag(projectId, held.id, "system", {
+      cause: "merge_hold",
+      note: "PR #7 is green and only you merge it (protected_path): .github/x.yml.",
+    });
+    const other = await service.create(projectId, { type: "chore", title: "Stuck" }, "andy");
+    await service.flag(projectId, other.id, "system", { cause: "todo", note: "Look at it." });
+
+    expect((await service.needsYou()).tickets.map((x) => x.id)).toEqual([other.id]);
+
+    const q = await service.ask(projectId, held.id, { text: "Which hook?" }, "agent:r1");
+    const inbox = await service.needsYou();
+    expect(inbox.questions.map((x) => x.id)).toEqual([q.id]);
+    expect(inbox.tickets.map((x) => x.id)).toContain(held.id);
+  });
+
   it("GivenAnEpic_WhenCreatedInOrMovedToUpNext_ThenItIsAccepted", async () => {
     const created = await service.create(projectId, { title: "Boards", type: "epic" }, "andy", {
       upNext: true,

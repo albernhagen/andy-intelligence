@@ -28,7 +28,13 @@ import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
 import { recomputeEpicStage } from "./epic-state";
 import { e2eCloseRefusal } from "./integrate";
 import { DomainError } from "./errors";
-import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
+import {
+  onlyToMerge,
+  questionsFlag,
+  questionsReason,
+  systemReasonOf,
+  type FlagWhy,
+} from "./needs-you-reason";
 import { requireCan } from "./permissions";
 import { inboxCards, waitingCounts, type NeedsYou } from "./inbox-order";
 import {
@@ -1357,10 +1363,13 @@ export class TicketService {
     const visible = questions.filter((q) => !hidden.has(q.ticketId));
     // A flag left on a finished ticket (AI-2) isn't waiting on anyone, unless a question is open
     // (the inbox lists those under Stale). A ticket with an open question comes back even without
-    // its flag, so every card has its ticket and a Done one counts as stale (AI-347).
+    // its flag, so every card has its ticket and a Done one counts as stale (AI-347). AI-872: a
+    // flag that only asks for Andy's merge is his To merge list's row, not a Needs-you one.
     const asked = new Set(visible.map((q) => q.ticketId));
     const flagged = tickets.filter(
-      (t) => !hidden.has(t.id) && (asked.has(t.id) || (t.needsAttention && t.stage !== "done")),
+      (t) =>
+        !hidden.has(t.id) &&
+        (asked.has(t.id) || (t.needsAttention && t.stage !== "done" && !onlyToMerge(t))),
     );
     // Every reader gets the inbox's order (AI-40).
     const { active, stale } = inboxCards({ questions: visible, tickets: flagged });

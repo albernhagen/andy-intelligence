@@ -11,6 +11,7 @@ import { isHaltingTicket } from "./critical-blockers";
 import { DomainError } from "./errors";
 import { CAUSE_ADVICE } from "./needs-you-advice";
 import { freshBuildSpentNote } from "./fresh-build-marks";
+import { onlyToMerge } from "./needs-you-reason";
 
 /**
  * The weekly Needs-you report (AI-864): per project, the Needs-you rows raised in the last 7 days
@@ -138,8 +139,9 @@ export function needsYouRaises(
     const wasFlagged = flagged;
     if (flag) flagged = flag.to === true;
     if (!flagged) continue;
-    // Raised: the flag went up, or a new reason replaced the old while it stayed up.
-    if (!wasFlagged || reason) {
+    // Raised: the flag went up, or a new reason replaced the old while it stayed up. AI-872: a
+    // merge only Andy makes is a To merge row, never a Needs-you one.
+    if ((!wasFlagged || reason) && !(reason && onlyToMerge({ needsYouReason: reason }))) {
       raises.push({
         ticketId: ticket.id,
         cause: causeOf(reason),
