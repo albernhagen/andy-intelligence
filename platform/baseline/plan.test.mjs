@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { fileDrift } from "./files.mjs";
+import { BASELINE_CLI, fileDrift } from "./files.mjs";
 import {
   heldToAdd,
   HELD_BY_APP,
@@ -287,9 +287,7 @@ describe("renderReport", () => {
     expect(md).toContain("- ruleset: differs; left unchanged");
     expect(md).toContain(`  - \`(whole)\`: want \`"present"\`, have \`"'missing'"\``);
     expect(md).toContain("- actions: couldn't read (the App has no administration permission)");
-    expect(md).toContain(
-      "npx -y github:albernhagen/andy-intelligence#v1.3.0 apply albernhagen/web --dry-run",
-    );
+    expect(md).toContain(`${BASELINE_CLI} apply albernhagen/web --dry-run`);
   });
 
   it("GivenManySettingDifferences_WhenRendered_ThenTheyAreCapped", () => {

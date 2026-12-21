@@ -3,7 +3,7 @@
 // never in CI except `check --only labels,ruleset` in the system security review.
 // Runbook: docs/runbooks/onboard-a-repo.md. Needs no andy-intelligence checkout (AI-409):
 //
-//   npx -y github:albernhagen/andy-intelligence#v1.3.0 <command> ...
+//   npx -y github:albernhagen/andy-intelligence#v1.4.0 <command> ...
 //
 // It reads the baseline files at the ref through the GitHub API. <owner/repo> defaults to the
 // current folder's `origin`; --ref defaults to the CLI's pinned tag (`BASELINE_CLI`).
@@ -439,7 +439,55 @@ export function repoConfig(repo, config = loadConfig(), source = manifest().sour
   return configFor(config, repo, source, { tagAppId: id });
 }
 
-async function applyCommand(repo, dryRun) {
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * Whether `apply` may run with this CLI (AI-973). The CLI applies the rulesets of its own tag;
+ * when the repo's `.andy/baseline.json` records a newer baseline commit, it would write old
+ * rules and still report `ok`. Returns `{ refuse }` with the reason when the record is ahead of
+ * (or diverged from) the CLI's tag, `{ warn }` when that can't be told (no tag, unreadable
+ * record, the compare failed), else `{}`. `readRecord()` returns the record's text or null.
+ */
+export function cliFreshness({ api, source, repo, tag, readRecord }) {
+  if (repo.toLowerCase() === source.toLowerCase()) return {};
+  if (!tag) return { warn: "this CLI pins no release tag, so its age wasn't checked" };
+  let version;
+  try {
+    const record = readRecord();
+    if (record === null) return {};
+    version = JSON.parse(record).version;
+  } catch (e) {
+    return { warn: `couldn't read ${repo}'s .andy/baseline.json (${e.message}); age not checked` };
+  }
+  if (typeof version !== "string" || !SHA.test(version))
+    return { warn: `${repo}'s .andy/baseline.json records no commit; age not checked` };
+  const res = api("GET", `repos/${source}/compare/${tag}...${version}`);
+  if (res.status !== 200)
+    return { warn: `couldn't compare ${tag} with ${version.slice(0, 7)} (HTTP ${res.status})` };
+  if (res.data?.status === "ahead" || res.data?.status === "diverged")
+    return {
+      refuse:
+        `apply refused: this CLI (${tag}) is older than the baseline ${repo} records ` +
+        `(${version.slice(0, 7)}). Run the newest tag's command from baseline_status or the runbook.`,
+    };
+  return {};
+}
+
+async function applyCommand(repo, dryRun, { guard = false } = {}) {
+  if (guard) {
+    const fresh = cliFreshness({
+      api: ghApi,
+      source: manifest().source,
+      repo,
+      tag: cliTag(),
+      readRecord: () => readRemote(repo, ".andy/baseline.json"),
+    });
+    if (fresh.warn) console.log(`warning: ${fresh.warn}`);
+    if (fresh.refuse) {
+      console.error(fresh.refuse);
+      return 1;
+    }
+  }
   const names = SECTIONS.map((s) => s.name);
   const config = repoConfig(repo);
   if (dryRun) {
@@ -580,7 +628,7 @@ async function main(argv) {
     filesCommand(repo, ref(), o.deployKind, o.environments);
     return 0;
   }
-  if (o.command === "apply") return applyCommand(repo, o.dryRun);
+  if (o.command === "apply") return applyCommand(repo, o.dryRun, { guard: true });
   if (o.command === "check") return checkCommand(repo, o.only);
   if (o.command === "finish") {
     finishCommand(repo, o.ref, o.branch, o.deployKind);
