@@ -4,7 +4,7 @@ Once a project's weekly reviews of the week have landed, one Claude turn writes 
 
 | When         | Every 6-hour weekly review check: due once every weekly type with its switch on has this week's run and none is running; from Saturday (UTC) with whatever landed |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model        | Chat step `summary-chat` (strong tier by default), per-project routing: Project settings → Models                                                                 |
+| Model        | Chat step `summary-chat` in the Weekly reviews group (frontier, Fable, by default; AI-1046), per-project routing: Project settings → Models                       |
 | Caps         | One summary per project a week, 2 tries, 1 written per check, $0.50 and 2,000 output tokens per turn, under the spend caps                                        |
 | Off          | Chat off for the project (no Claude API route), or every weekly review off: no summary                                                                            |
 | Daily digest | The next sent digest names it once ("Weekly state of the system"), linking to it; a missed day carries it over                                                    |

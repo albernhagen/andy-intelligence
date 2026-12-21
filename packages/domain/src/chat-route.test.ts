@@ -40,6 +40,23 @@ describe("chatRouteFor", () => {
     });
   });
 
+  it("GivenTheWeeklySummary_ThenItRunsOnTheWeeklyReviewsGroupFableByDefault", () => {
+    // AI-1046: summary-chat is in Weekly reviews (frontier), not Reviewing.
+    expect(chatRouteFor("summary-chat", effectiveRouting(withClaudeApi(true), null))).toEqual({
+      kind: "route",
+      tier: "frontier",
+      route: { harness: "direct", provider: "claude-api", model: "claude-fable-5-2" },
+    });
+    const strong: RoutingConfig = {
+      ...withClaudeApi(true),
+      groups: { ...DEFAULT_ROUTING.groups, "weekly-reviews": "strong", reviewing: "cheap" },
+    };
+    expect(chatRouteFor("summary-chat", effectiveRouting(strong, null))).toMatchObject({
+      tier: "strong",
+      route: { model: "claude-opus-5-5" },
+    });
+  });
+
   it("GivenTheStepOnFast_ThenSonnet", () => {
     const result = chatRouteFor("plan-chat", effectiveRouting(withClaudeApi(true, "fast"), null));
     expect(result).toMatchObject({ tier: "fast", route: { model: "claude-sonnet-5-5" } });

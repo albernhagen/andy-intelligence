@@ -147,6 +147,7 @@ import { EpicDraftService } from "./epic-draft-service";
 import { PlanChangeDraftService } from "./plan-change-draft-service";
 import { RefineChatService } from "./refine-chat-service";
 import { baselineDeviationsAudience } from "./github/baseline-deviations";
+import { systemReviewModelAudience } from "./github/system-review-model";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
 import { measureReads, meterReads } from "./read-meter";
@@ -198,6 +199,8 @@ export interface Services extends Required<ToolServices> {
    * audience, so its token can't get a repo token at `/github/token` nor the reverse.
    */
   verifyBaselineDeviationsToken: ActionsTokenVerifier | null;
+  /** The same verifier for `GET /github/system-review-model` (AI-1046), with its own audience. */
+  verifySystemReviewModelToken: ActionsTokenVerifier | null;
   /** Unchanged board and ticket-list polls served per project version (AI-222); null without versions. */
   readCache: ProjectReadCache | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
@@ -1357,6 +1360,11 @@ export function createServices(raw: AppDeps): Services {
       github && connection
         ? (github.verifyBaselineDeviationsToken ??
           actionsTokenVerifier(baselineDeviationsAudience(github.publicUrl)))
+        : null,
+    verifySystemReviewModelToken:
+      github && connection
+        ? (github.verifySystemReviewModelToken ??
+          actionsTokenVerifier(systemReviewModelAudience(github.publicUrl)))
         : null,
     tracker: deps.tracker,
     service,

@@ -11,8 +11,8 @@ const TIER_OPTIONS = [
 ];
 
 /**
- * Which tier each step group uses (AI-777: Models): four groups (chat, planning, building,
- * reviewing), each with what it covers and one toggle of By size and the four tiers. Every step in
+ * Which tier each step group uses (AI-777: Models): five groups (chat, planning, building,
+ * reviewing, weekly reviews), each with what it covers and one toggle of By size and the four tiers. Every step in
  * a group runs on its tier; the group opens to list those steps. By size is the ticket's tier from
  * its size or pin. A changed or just-saved group says so.
  */
