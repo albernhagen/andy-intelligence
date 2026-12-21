@@ -8,7 +8,7 @@ import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
-import { parseSmokeChecks, runChecks, smokeChecks } from "./cloud-run-deploy.mjs";
+import { candidateChecks, parseSmokeChecks, runChecks, smokeChecks } from "./cloud-run-deploy.mjs";
 
 export const MAX_PREVIEWS = 10;
 export const COMMENT_MARKER = "<!-- andy-intelligence:cloud-run-preview -->";
@@ -68,22 +68,26 @@ export function taggedPreview(service, tag) {
 }
 
 /**
- * Smoke tests a preview's tagged URL with the project's deploy checks (`DEPLOY_SMOKE_CHECKS`, and
- * `DEPLOY_SMOKE_CHECKS_OTHER_HOSTS` when set: a tagged URL is never the public host), retrying
- * within runChecks' cap, the same as deploy.yml. No checks declared: `skipped`, not a failure.
+ * Smoke tests a preview's tagged URL with the project's deploy checks, picked as deploy.yml picks
+ * them for its tagged candidate (candidateChecks): `DEPLOY_SMOKE_CHECKS_OTHER_HOSTS` only while the
+ * project sets `PUBLIC_URL`, else `DEPLOY_SMOKE_CHECKS`; retrying within runChecks' cap.
+ * No checks declared: `skipped`, not a failure.
  * `idToken` (optional) goes as a bearer token, for a preview service behind Cloud Run IAM.
  * Returns `{ result: "passed" | "failed" | "skipped", detail }`; `detail` names the failing path.
  */
-export async function smokePreview({ url, publicHost, otherHosts, idToken }, options = {}) {
+export async function smokePreview(
+  { url, publicUrl, publicHost, otherHosts, idToken },
+  options = {},
+) {
   if (parseSmokeChecks(publicHost, "smoke-checks").length === 0) {
     return { result: "skipped", detail: "the project declares no smoke checks" };
   }
   if (!url) throw new Error("no preview URL to smoke test");
   const base = url.replace(/\/+$/, "");
-  const checks = smokeChecks({ publicHost, otherHosts }).otherHosts.map(({ path, status }) => ({
-    url: `${base}${path}`,
-    status,
-  }));
+  const checks = candidateChecks(
+    { taggedUrl: base, publicUrl },
+    smokeChecks({ publicHost, otherHosts }),
+  );
   const headers = idToken ? { authorization: `Bearer ${idToken}` } : {};
   try {
     await runChecks(checks, { ...options, headers });
@@ -166,6 +170,30 @@ function setOutputs(outputs) {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, lines);
 }
 
+/**
+ * The `smoke` command: runs smokePreview from the step's env, writes its outputs and step summary,
+ * and throws on a failed check so the job (the PR's `preview` check) fails.
+ */
+export async function runSmoke(env, options = {}, output = setOutputs) {
+  // The token never reaches a log: runChecks logs URLs only, never headers.
+  const smoke = await smokePreview(
+    {
+      url: env.URL,
+      publicUrl: env.PUBLIC_URL,
+      publicHost: env.SMOKE_CHECKS,
+      otherHosts: env.SMOKE_CHECKS_OTHER_HOSTS,
+      idToken: env.ID_TOKEN,
+    },
+    options,
+  );
+  output(smoke);
+  if (env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(env.GITHUB_STEP_SUMMARY, `Preview smoke: ${smoke.result}, ${smoke.detail}\n`);
+  }
+  if (smoke.result === "failed") throw new Error(`preview smoke check failed: ${smoke.detail}`);
+  return smoke;
+}
+
 async function main([command]) {
   const env = process.env;
   const tag = previewTag(env.PR);
@@ -200,24 +228,8 @@ async function main([command]) {
       const done = upsertComment({ repo: env.REPO, pr: prNumber(env.PR), body });
       return process.stderr.write(`Preview comment ${done}.\n`);
     }
-    case "smoke": {
-      // The token never reaches a log: runChecks logs URLs only, never headers.
-      const smoke = await smokePreview({
-        url: env.URL,
-        publicHost: env.SMOKE_CHECKS,
-        otherHosts: env.SMOKE_CHECKS_OTHER_HOSTS,
-        idToken: env.ID_TOKEN,
-      });
-      setOutputs(smoke);
-      if (env.GITHUB_STEP_SUMMARY) {
-        appendFileSync(
-          env.GITHUB_STEP_SUMMARY,
-          `Preview smoke: ${smoke.result}, ${smoke.detail}\n`,
-        );
-      }
-      if (smoke.result === "failed") throw new Error(`preview smoke check failed: ${smoke.detail}`);
-      return;
-    }
+    case "smoke":
+      return runSmoke(env);
     default:
       throw new Error(`unknown command ${command}`);
   }

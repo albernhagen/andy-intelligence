@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import {
   generationOf,
   prNumber,
   previewTags,
+  runSmoke,
   smokePreview,
   taggedPreview,
   tagsToRemove,
@@ -253,14 +255,26 @@ describe("smokePreview: the deploy smoke checks against the pr-<n> URL (AI-889)"
     expect(calls[0].init.headers).toEqual({ authorization: "Bearer tok" });
   });
 
-  it("GivenOtherHostChecks_WhenRun_ThenTheTaggedUrlUsesThemNotThePublicHostOnes", async () => {
+  it("GivenOtherHostChecksAndAPublicUrl_WhenRun_ThenTheTaggedUrlUsesTheOtherHostOnes", async () => {
     const { calls, fetchImpl } = recording(401);
     const smoke = await smokePreview(
-      { url, publicHost: "/ 200", otherHosts: "/ 401" },
+      { url, publicUrl: "https://app.example.com", publicHost: "/ 200", otherHosts: "/ 401" },
       { ...quiet, fetchImpl },
     );
     expect(smoke.result).toBe("passed");
     expect(calls[0].init.headers).toEqual({});
+  });
+
+  it("GivenOtherHostChecksButNoPublicUrl_WhenRun_ThenUsesThePublicHostOnesLikeDeployYml", async () => {
+    const { fetchImpl } = recording(401);
+    const smoke = await smokePreview(
+      { url, publicHost: "/ 200", otherHosts: "/ 401" },
+      { ...quiet, fetchImpl, attempts: 1 },
+    );
+    expect(smoke).toEqual({
+      result: "failed",
+      detail: "/: expected 200, got HTTP 401 (attempt 1/1)",
+    });
   });
 
   it("GivenAFailingPath_WhenRetriedToTheCap_ThenFailsNamingThePathAndStatus", async () => {
@@ -286,10 +300,62 @@ describe("smokePreview: the deploy smoke checks against the pr-<n> URL (AI-889)"
     },
   );
 
+  it("GivenChecksButNoUrl_WhenRun_ThenThrows", async () => {
+    await expect(smokePreview({ url: "", publicHost: "/ 200" }, quiet)).rejects.toThrow(
+      "no preview URL to smoke test",
+    );
+  });
+
   it("GivenAMalformedSmokeList_WhenRun_ThenThrowsNamingIt", async () => {
     await expect(smokePreview({ url, publicHost: "health" }, quiet)).rejects.toThrow(
       'smoke-checks: expected "<path> <status>',
     );
+  });
+});
+
+describe("runSmoke: the smoke command (AI-889)", () => {
+  const url = "https://pr-7---app-preview-abc-uc.a.run.app";
+  const options = (status) => ({
+    delayMs: 0,
+    attempts: 2,
+    log: () => {},
+    fetchImpl: async () => ({ status }),
+  });
+  const summaryFile = () => join(mkdtempSync(join(tmpdir(), "preview-smoke-")), "summary.md");
+
+  it("GivenHealthyChecks_WhenRun_ThenWritesOutputsAndTheStepSummary", async () => {
+    const summary = summaryFile();
+    const outputs = [];
+    const smoke = await runSmoke(
+      { URL: url, SMOKE_CHECKS: "/health 200", GITHUB_STEP_SUMMARY: summary },
+      options(200),
+      (o) => outputs.push(o),
+    );
+    expect(smoke).toEqual({ result: "passed", detail: "1 of 1 checks" });
+    expect(outputs).toEqual([smoke]);
+    expect(readFileSync(summary, "utf8")).toBe("Preview smoke: passed, 1 of 1 checks\n");
+  });
+
+  it("GivenAFailingPath_WhenRun_ThenThrowsNamingThePathAndStatus", async () => {
+    const outputs = [];
+    await expect(
+      runSmoke({ URL: url, SMOKE_CHECKS: "/health 200" }, options(503), (o) => outputs.push(o)),
+    ).rejects.toThrow("preview smoke check failed: /health: expected 200, got HTTP 503");
+    expect(outputs[0].result).toBe("failed");
+  });
+
+  it("GivenPublicUrlInEnv_WhenRun_ThenUsesTheOtherHostChecks", async () => {
+    const smoke = await runSmoke(
+      {
+        URL: url,
+        PUBLIC_URL: "https://app.example.com",
+        SMOKE_CHECKS: "/ 200",
+        SMOKE_CHECKS_OTHER_HOSTS: "/ 401",
+      },
+      options(401),
+      () => {},
+    );
+    expect(smoke.result).toBe("passed");
   });
 });
 
