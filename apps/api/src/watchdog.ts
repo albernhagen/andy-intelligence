@@ -14,7 +14,9 @@ import type {
 } from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
+import { SETTINGS_RETRY_ATTEMPTS_MAX } from "@andy/contracts";
 import type { AuthEnv } from "./auth";
+import type { BaselineSettingsService } from "./github/baseline-settings";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
 import { openPrPass } from "./open-pr-pass";
@@ -49,6 +51,8 @@ export const BREAKDOWN_APPROVE_PATH = "/projects/:projectId/epics/:epicId/approv
 export const PLAN_APPROVE_PATH = "/projects/:projectId/plan-change/approve-finish";
 /** An accepted config change's PR, opened after Andy's accept returned (AI-897, ADR-0300). */
 export const CONFIG_ACCEPT_PATH = "/projects/:projectId/config-changes/:changeId/accept-finish";
+/** A project's platform settings applied again after GitHub's API limit resets (AI-966). */
+export const SETTINGS_RETRY_PATH = "/projects/:projectId/settings-retry/:attempt";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -105,6 +109,8 @@ export interface RunWatchdogDeps {
   configProposals?: Pick<ConfigProposals, "finishAccept">;
   /** The hourly open PR pass (AI-981); its route is absent when unset. */
   openPrs?: Pick<OpenPrPass, "pass" | "scheduleNext">;
+  /** AI-966: a project's settings apply after GitHub's limit resets; its route is absent when unset. */
+  settingsRetry?: Pick<BaselineSettingsService, "retry">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -250,6 +256,34 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const settingsRetry = deps.settingsRetry;
+  if (settingsRetry) {
+    app.post(SETTINGS_RETRY_PATH, async (c) => {
+      // The token first, so an unauthenticated caller learns nothing from the path.
+      if (!(await verified(c.req.header("authorization"), "settings-retry"))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      const attempt = Number(c.req.param("attempt"));
+      if (
+        !projectId.success ||
+        !Number.isInteger(attempt) ||
+        attempt < 2 ||
+        attempt > SETTINGS_RETRY_ATTEMPTS_MAX
+      )
+        return c.json({ error: "not found" }, 404);
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      // Never throws; a repo still limited queues the next try itself.
+      const results = await settingsRetry.retry(projectId.data, attempt);
+      log("INFO", "settings retry done", {
+        projectId: projectId.data,
+        attempt,
+        results: results.map((r) => ({ repo: r.repo, result: r.result })),
+      });
+      return c.json({ results: results.map((r) => ({ repo: r.repo, result: r.result })) }, 200);
+    });
+  }
+
   const drafts = deps.autopilotDrafts;
   if (drafts) {
     app.post(AUTOPILOT_DRAFT_CHECK_PATH, async (c) => {
@@ -368,6 +402,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.planChanges ? { planChanges: s.planChanges } : {}),
     ...(s.configProposals ? { configProposals: s.configProposals } : {}),
     ...(s.autopilotTasks ? { autopilotTasks: s.autopilotTasks } : {}),
+    settingsRetry: s.baselineSettings,
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     // AI-917: one project's failure doesn't stop the others; dispatch never throws by design.
     dispatchAll: async () => {

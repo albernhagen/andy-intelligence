@@ -336,6 +336,49 @@ describe("Autopilot retry check route (AI-924)", () => {
   });
 });
 
+describe("settings retry route (AI-966)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  function setup() {
+    const app = new Hono<AuthEnv>();
+    const retry = vi.fn(async (_projectId: string, _attempt: number) => [
+      { repo: "albernhagen/medi", result: "applied" as const, sections: [] },
+    ]);
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      settingsRetry: { retry },
+    });
+    const call = (token: string | null = "invoker", project = "medi", attempt = "2") =>
+      app.request(`/projects/${project}/settings-retry/${attempt}`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+    return { call, retry };
+  }
+
+  it("GivenTheInvokersToken_WhenTheRetryArrives_ThenTheProjectsSettingsAreAppliedAgain", async () => {
+    const { call, retry } = setup();
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      results: [{ repo: "albernhagen/medi", result: "applied" }],
+    });
+    expect(retry).toHaveBeenCalledWith("medi", 2);
+  });
+
+  it("GivenNoTokenABadProjectOrABadAttempt_WhenCalled_ThenNothingRuns", async () => {
+    const { call, retry } = setup();
+    expect((await call(null)).status).toBe(401);
+    expect((await call("invoker", "a.b")).status).toBe(404);
+    expect((await call("invoker", "medi", "0")).status).toBe(404);
+    expect((await call("invoker", "medi", "99")).status).toBe(404);
+    expect(retry).not.toHaveBeenCalled();
+  });
+});
+
 describe("hourly open PR pass (AI-981)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});

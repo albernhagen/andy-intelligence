@@ -91,7 +91,7 @@ Andy, 2026-12-01. Lets the App apply the baseline GitHub settings to every manag
    - **Issues** → **Read and write** (labels)
    - **Code scanning alerts** → **Read and write** (default setup)
 2. **Save changes**, then accept on the installation as in §7 step 3.
-3. Check: after a new repo's baseline PR merges, its setup steps read done (or Needs-you shows "New repo setup not finished" with the reason). The next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each project gets one Needs-you ticket "Platform GitHub settings not applied" (403).
+3. Check: after a new repo's baseline PR merges, its setup steps read done (or Needs-you shows "New repo setup not finished" with the reason). The next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each project gets one Needs-you ticket "Platform GitHub settings not applied" (403); its note names the Administration permission and links the installations page. A 403 or 429 that names GitHub's API limit is not this: the App retries on its own after GitHub's reset (AI-966, see `docs/features/project-baseline.md`), and the ticket appears only if 5 tries all hit the limit.
 
 To revoke, set the three back to **No access**; repos then need `apply` with your login again.
 

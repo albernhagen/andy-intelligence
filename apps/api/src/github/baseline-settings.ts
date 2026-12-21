@@ -12,7 +12,16 @@ import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import { BASELINE_SOURCE } from "./registration";
 import { ErrorBody, json, ProjectParams } from "./route-schemas";
-import { liveRequiredChecks, type SettingsRollout } from "./settings-rollout";
+import { limitedError } from "./settings-retry";
+import { liveRequiredChecks } from "./settings-checks";
+import { MAX_ROLLOUT_REPOS, type RepoRollout, type SettingsRollout } from "./settings-rollout";
+
+/** A repo GitHub's API limit kept unread during a queued retry (AI-966). */
+type Limited = { limitedRepo: string; error: string };
+
+function retryLog(severity: "INFO" | "ERROR", message: string, fields: object) {
+  console.log(JSON.stringify({ severity, message, component: "settings-rollout", ...fields }));
+}
 
 /**
  * AI-694: "Apply settings" on Settings → Platform files and MCP `apply_baseline_settings`. The App
@@ -26,8 +35,57 @@ export class BaselineSettingsService {
     private readonly tracker: Pick<WorkTracker, "getProject">,
     private readonly codeHost: Pick<CodeHost, "getRepo" | "listOpenPullRequests"> | null,
     /** The rollout this apply uses; null when GitHub isn't connected. */
-    private readonly rollout: Pick<SettingsRollout, "applyRecorded"> | null,
+    private readonly rollout: Pick<SettingsRollout, "applyRecorded" | "retryLater"> | null,
   ) {}
+
+  /**
+   * AI-966: a retry queued after GitHub's API limit stopped an apply: every repo of the project
+   * (but the source, at most `MAX_ROLLOUT_REPOS`, side by side, none with an open update PR) gets
+   * Apply settings again, as try `attempt`. A repo still limited queues the next try; success
+   * closes the project's Needs-you ticket. A repo GitHub's limit keeps unread queues the next try
+   * too, or goes on the Needs-you ticket when no try is left. Never throws.
+   */
+  async retry(projectId: string, attempt: number): Promise<RepoRollout[]> {
+    const rollout = this.rollout;
+    const codeHost = this.codeHost;
+    if (!codeHost || !rollout) return [];
+    try {
+      const project = await this.tracker.getProject(projectId);
+      if (!project) return [];
+      const repos = project.repos
+        .filter((r) => r.toLowerCase() !== BASELINE_SOURCE.toLowerCase())
+        .slice(0, MAX_ROLLOUT_REPOS);
+      const results = await Promise.all(
+        repos.map(async (repo): Promise<RepoRollout | Limited | null> => {
+          try {
+            const target = await codeHost.getRepo(repo);
+            if (!target) return null;
+            // An open update PR's merge applies the settings (AI-577) and needs its own checks
+            // kept, so it isn't applied here (as `afterUpdateClosed`).
+            const open = await codeHost.listOpenPullRequests(target.fullName, "baseline/update-");
+            if (open === null || open.length > 0) return null;
+            return await rollout.applyRecorded(target.fullName, target.defaultBranch, attempt);
+          } catch (err) {
+            retryLog("ERROR", "settings retry: repo not read", { repo, error: String(err) });
+            const error = err instanceof Error ? err.message : String(err);
+            return limitedError(err) ? { limitedRepo: repo, error } : null;
+          }
+        }),
+      );
+      const limited = results.filter((r): r is Limited => r !== null && "limitedRepo" in r);
+      // With no try left (or the queue refusing it), the limited repos go to Andy's Needs-you.
+      if (limited.length > 0)
+        await rollout.retryLater(
+          projectId,
+          attempt,
+          limited.map((l) => ({ repo: l.limitedRepo, error: l.error })),
+        );
+      return results.filter((r): r is RepoRollout => r !== null && !("limitedRepo" in r));
+    } catch (err) {
+      retryLog("ERROR", "settings retry failed", { projectId, error: String(err) });
+      return [];
+    }
+  }
 
   async apply(
     projectId: string,

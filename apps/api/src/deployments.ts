@@ -82,9 +82,18 @@ export interface DeploymentCallbackDeps {
    * After a finish is recorded (AI-188: M6.7): the verification run acts on a deploy to the
    * project's first environment. Never throws; the answer doesn't wait on its outcome's success.
    */
-  onFinished?: (deployment: Deployment, project: Project) => Promise<unknown>;
+  onFinished?: (
+    deployment: Deployment,
+    project: Project,
+    /** AI-867: the reporting workflow run (repo and id), from the verified token; null when absent. */
+    run: { repo: string; runId: string } | null,
+  ) => Promise<unknown>;
   now?: () => Date;
 }
+
+/** AI-867: the reporting workflow run, from the verified token; null when it names none. */
+const reportingRun = (claims: ActionsClaims) =>
+  claims.run_id ? { repo: claims.repository, runId: claims.run_id } : null;
 
 type Caller = {
   project: Project;
@@ -324,12 +333,14 @@ export function registerDeploymentCallbacks(
         await followRequest(done.request, done.status, ["dispatched", "started"], {});
       }
       if (deps.onFinished) {
-        await deps.onFinished(done, caller.project).catch((err: unknown) =>
-          log("WARNING", "deployment finish hook failed", {
-            deploymentId: done.id,
-            error: String(err),
-          }),
-        );
+        await deps
+          .onFinished(done, caller.project, reportingRun(caller.claims))
+          .catch((err: unknown) =>
+            log("WARNING", "deployment finish hook failed", {
+              deploymentId: done.id,
+              error: String(err),
+            }),
+          );
       }
       return c.json({ deploymentId: done.id, status: done.status }, 200);
     } catch (err) {
@@ -380,8 +391,12 @@ export const publicRoutes: RouteModule = (app, s) => {
     now: s.now,
     ...(s.verification || s.autopilotTasks
       ? {
-          onFinished: async (deployment: Deployment, project: Project) => {
-            await s.verification?.deploymentFinished(deployment, project);
+          onFinished: async (
+            deployment: Deployment,
+            project: Project,
+            run: { repo: string; runId: string } | null,
+          ) => {
+            await s.verification?.deploymentFinished(deployment, project, run);
             if (s.autopilotTasks) {
               await autopilotAfterDeploy(s.autopilotTasks, deployment, project, () =>
                 s.deps.tracker.listProjects(),

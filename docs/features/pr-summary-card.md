@@ -2,6 +2,8 @@
 
 Every PR linked to a ticket, in this repo and every managed repo, gets one summary card in its description, written by the control plane (AI-665, ADR-0238). Build, App and session PRs all show the same facts.
 
+**How it works:** the API's GitHub webhook handler receives each PR event, reads the linked ticket and its agent tasks from the store, renders the card and writes it into the PR description as the GitHub App. Details on when it writes are below.
+
 **How to use:** nothing to do: open any PR whose branch or first description line names its ticket (`KEY-n` or the ticket link). The card appears within seconds and updates on every push, edit and merge.
 
 | Row              | Shows                                                                                                                                                        |

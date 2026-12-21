@@ -410,4 +410,57 @@ describe("stored ticket snapshots (AI-903)", () => {
     expect((await s.store.get("ai"))?.tickets).toHaveLength(31);
     vi.restoreAllMocks();
   });
+
+  it("GivenAColdInstanceWithAStoredSnapshot_WhenUpNextIsListed_ThenItReadsNoUpNextTicket", async () => {
+    // AI-1040: every ticket change dispatches, and dispatch listed Up next (about 180 documents
+    // for AI) on each instance that hadn't loaded the project yet.
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await stored();
+    for (const t of (await s.raw.listTickets("ai")).slice(0, 15)) {
+      await s.raw.updateTicket("ai", t.id, { fields: { upNextRank: t.rank } }, "andy");
+    }
+    s.tick(2 * 60_000);
+    await s.raw.createTicket("ai", { title: "Newest", type: "chore" }, "andy");
+    await s.instance().tickets("ai", 1);
+    s.tick(60_000);
+    const versions = { get: vi.fn().mockResolvedValue(2) };
+    const tracker = listFromSnapshots(
+      s.counted.store,
+      new ProjectTickets(s.counted.store, versions, s.instance()),
+    );
+    s.counted.reset();
+
+    const upNext = await tracker.listTickets("ai", { upNext: true });
+
+    expect(upNext).toEqual(await s.raw.listTickets("ai", { upNext: true }));
+    expect(upNext).toHaveLength(15);
+    // The changes since the stored copy (less the overlap): "Newest" only, then nothing.
+    expect(s.counted.reads()).toBe(1);
+    s.counted.reset();
+    await tracker.listTickets("ai", { upNext: true });
+    expect(s.counted.reads()).toBe(0);
+    vi.restoreAllMocks();
+  });
+
+  it("GivenNothingStored_WhenUpNextIsListedCold_ThenItIsTheNarrowQueryAndTheMissIsRemembered", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await stored();
+    const t = (await s.raw.listTickets("ai"))[0]!;
+    await s.raw.updateTicket("ai", t.id, { fields: { upNextRank: t.rank } }, "andy");
+    const get = vi.spyOn(s.store, "get");
+    const snapshots = s.instance();
+    const tracker = listFromSnapshots(
+      s.counted.store,
+      new ProjectTickets(s.counted.store, { get: vi.fn().mockResolvedValue(1) }, snapshots),
+    );
+
+    expect(await tracker.listTickets("ai", { upNext: true })).toHaveLength(1);
+    expect(await tracker.listTickets("ai", { upNext: true })).toHaveLength(1);
+
+    // One look at the store per window, and no full read of the project.
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(snapshots.has("ai")).toBe(false);
+    expect(s.counted.reads()).toBe(2);
+    vi.restoreAllMocks();
+  });
 });

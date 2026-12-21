@@ -54,6 +54,28 @@ describe("classifyFailure (AI-653)", () => {
     expect(f).toMatchObject({ cause: "result_rejected", platform: false });
   });
 
+  it("AI-971: a fix whose PR moved or closed while it ran is retryable, not a platform limit", () => {
+    for (const why of [
+      "the PR was pushed to while the fix ran",
+      "the PR was closed or merged while the fix ran",
+    ]) {
+      const f = classifyFailure({
+        step: "fix",
+        error: `The publish job failure: the change was not pushed or no PR was opened (${why}).`,
+      });
+      expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+    }
+  });
+
+  it("AI-971: a persistent PR lookup problem is not classed as the retryable moved-PR case", () => {
+    const f = classifyFailure({
+      step: "fix",
+      error:
+        "The publish job failure: the change was not pushed or no PR was opened (more than one open PR has this branch as its head; close the extra PRs).",
+    });
+    expect(f).not.toMatchObject({ cause: "result_rejected" });
+  });
+
   it.each([
     "! [remote rejected] HEAD -> branch (refusing to allow a GitHub App to create or update workflow without `workflows` permission)",
     "! [remote rejected] HEAD -> branch (protected branch hook declined)",
@@ -64,6 +86,99 @@ describe("classifyFailure (AI-653)", () => {
       error: `The publish job failure: the change was not pushed or no PR was opened (git push failed (exit 1): To https://github.com/o/r.git ${reason})`,
     });
     expect(f).toMatchObject({ cause: "executor_limit", platform: true });
+  });
+
+  describe("AI-965: edits the task runner refused (deniedEdits)", () => {
+    const NO_PR =
+      "It finished without opening a pull request (no changes, or the PR couldn't be opened).";
+
+    it("MEDI-28: a build with no PR whose only edit was refused is a sandbox block, the platform's", () => {
+      const f = classifyFailure({
+        ...build,
+        error: NO_PR,
+        summary: "The sandbox denies AGENTS.md, so I couldn't add the rule.",
+        deniedEdits: ["AGENTS.md"],
+      });
+      expect(f).toEqual({
+        cause: "sandbox_blocked",
+        evidence: "Sandbox path: the sandbox refused edits to AGENTS.md",
+        platform: true,
+      });
+    });
+
+    it("the same refused path on another ticket gives the same evidence, so one fix holds both", () => {
+      const a = classifyFailure({ ...build, error: NO_PR, deniedEdits: ["AGENTS.md"] });
+      const b = classifyFailure({
+        ...build,
+        error: NO_PR,
+        summary: "Other words",
+        deniedEdits: ["AGENTS.md", "AGENTS.md"],
+      });
+      expect(a.evidence).toBe(b.evidence);
+    });
+
+    it("several refused paths are listed sorted, at most three named", () => {
+      const f = classifyFailure({
+        ...build,
+        error: NO_PR,
+        deniedEdits: ["d.md", "c.md", "b.md", "a.md"],
+      });
+      expect(f.evidence).toBe(
+        "Sandbox path: the sandbox refused edits to a.md, b.md, c.md and 1 more",
+      );
+    });
+
+    it("a protected path refused at publish after a refused edit is the sandbox block too", () => {
+      const f = classifyFailure({
+        ...build,
+        error: "The publish job failure: (AGENTS.md: protected (AGENTS.md))",
+        deniedEdits: ["AGENTS.md"],
+      });
+      expect(f).toMatchObject({ cause: "sandbox_blocked", platform: true });
+    });
+
+    it("the executor's other causes still win: a quota or a deadline is not a sandbox block", () => {
+      expect(
+        classifyFailure({ ...build, error: "usage limit reached", deniedEdits: ["AGENTS.md"] })
+          .cause,
+      ).toBe("quota");
+      expect(classifyFailure({ ...build, timedOut: true, deniedEdits: ["AGENTS.md"] }).cause).toBe(
+        "timeout",
+      );
+    });
+
+    it("without the executor's no-PR line, or on another step, a refused edit decides nothing", () => {
+      expect(
+        classifyFailure({ ...build, summary: "tests failed", deniedEdits: ["AGENTS.md"] }).cause,
+      ).not.toBe("sandbox_blocked");
+      expect(classifyFailure({ step: "fix", error: NO_PR, deniedEdits: ["AGENTS.md"] }).cause).toBe(
+        "result_rejected",
+      );
+    });
+
+    it("a rejected result, an unpushed fix or unwired tools stay as before after a refused edit", () => {
+      for (const error of [
+        "Its result was rejected (BuildOutput: summary missing).",
+        "It finished without pushing.",
+        "Its tools aren't wired on this instance.",
+        "No plan was recorded.",
+      ]) {
+        expect(classifyFailure({ ...build, error, deniedEdits: ["AGENTS.md"] })).toMatchObject({
+          cause: "result_rejected",
+          platform: false,
+        });
+      }
+    });
+
+    it("no refused edit: a build with no PR stays the ticket's (the agent's words prove nothing)", () => {
+      const f = classifyFailure({
+        ...build,
+        error: NO_PR,
+        summary: "The sandbox denied AGENTS.md",
+        deniedEdits: [],
+      });
+      expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+    });
   });
 
   it("AI-1003: a protected path refused at publish is the ticket's to fix, not a platform limit", () => {
@@ -82,6 +197,17 @@ describe("classifyFailure (AI-653)", () => {
       classifyFailure({ ...build, error: ".github/workflows/ci.yml: protected (.github/**)" })
         .cause,
     ).toBe("result_rejected");
+  });
+
+  it("AI-932: the gate file's refusal (one path, closing full stop) is the ticket's, with or without the executor's flag", () => {
+    const error =
+      "The publish job failure: the change was not pushed or no PR was opened (packages/domain/src/gate.ts: protected (packages/domain/src/gate*)).";
+    for (const platformFailure of [true, false]) {
+      expect(classifyFailure({ ...build, platformFailure, error })).toMatchObject({
+        cause: "result_rejected",
+        platform: false,
+      });
+    }
   });
 
   it.each([

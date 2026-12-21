@@ -26,6 +26,7 @@ import {
 } from "@andy/contracts";
 import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
 import { recomputeEpicStage } from "./epic-state";
+import { e2eCloseRefusal } from "./integrate";
 import { DomainError } from "./errors";
 import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
 import { requireCan } from "./permissions";
@@ -65,7 +66,10 @@ export { DomainError } from "./errors";
 /** Fields callers may edit; `dorStatus` is always computed here. */
 /** ADR-0131: a milestone is attached only through `MilestoneService` (owner, logged). */
 /** ADR-0239: `verification` is written only by a verify verdict's move (`MoveOptions`). */
-export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId" | "verification">;
+export type EditableFields = Omit<
+  TicketFields,
+  "dorStatus" | "milestoneId" | "verification" | "e2e"
+>;
 
 /** Most tickets one Up next batch moves (AI-999): a cap on the reads and writes it fans out to. */
 export const MAX_UP_NEXT_BATCH = 50;
@@ -816,7 +820,7 @@ export class TicketService {
     if (to === "cancelled") {
       throw new DomainError("invalid_transition", "cancel the ticket instead of moving it");
     }
-    if (ticket.type === "epic") checkEpicMove(ticket, to, actor);
+    if (ticket.type === "epic") checkEpicMove(ticket, to, actor, force);
     if (ticket.stage === "cancelled") requireCan(actor, "reopen_ticket", projectId);
     if (force) {
       // ADR-0057: the reason is optional; `forced: true` in history is the audit trail.
@@ -1451,12 +1455,24 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
 }
 
 /**
- * ADR-0164: an epic's stage follows its tickets, so nobody moves it, forced or not. Two moves
- * stay: reopening a Cancelled epic, and the owner closing one that waits for his check
- * (`needsCheck`, Ready for review → Done).
+ * ADR-0164: an epic's stage follows its tickets, so nobody moves it, forced or not. Three moves
+ * stay: reopening a Cancelled epic; the owner closing one that waits for his check
+ * (`needsCheck`, Ready for review → Done), unless its last e2e run failed (AI-858); and the
+ * owner forcing an epic held in Ready for review by a failed e2e run to Done (logged as forced),
+ * so an epic whose e2e can't run again isn't stuck.
  */
-function checkEpicMove(epic: Ticket, to: Stage, actor: EventActor): void {
+function checkEpicMove(epic: Ticket, to: Stage, actor: EventActor, force = false): void {
   if (epic.stage === "cancelled" && to === "backlog") return;
+  // AI-858: an epic whose last e2e run failed closes only when a later run passes, or when the
+  // owner forces it once all its tickets are Done.
+  const refused = to === "done" ? e2eCloseRefusal(epic) : null;
+  if (refused) {
+    if (!force || epic.stage !== "ready_for_review") {
+      throw new DomainError("invalid_transition", refused);
+    }
+    requireCan(actor, "epic_check", epic.projectId);
+    return;
+  }
   if (epic.needsCheck && epic.stage === "ready_for_review" && to === "done") {
     requireCan(actor, "epic_check", epic.projectId);
     return;

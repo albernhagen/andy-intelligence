@@ -426,9 +426,9 @@ export const SETTINGS = {
     value: z
       .strictObject({ group: StepGroup, tier: StepTier })
       .describe(
-        "{group, tier}: group chat, planning, building or reviewing; tier frontier, strong, fast, cheap or by_size.",
+        "{group, tier}: group chat, planning, building, reviewing or weekly-reviews; tier frontier, strong, fast, cheap or by_size.",
       ),
-    text: `Which tier a step group uses, for every step in it (AI-777): chat (the chat box, refining a new ticket), planning (plans, briefs, epics, refine), building (build, fix, update from main), reviewing (PR review, post-deploy checks, the weekly reviews and summaries). by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
+    text: `Which tier a step group uses, for every step in it (AI-777): chat (the chat box, refining a new ticket), planning (plans, briefs, epics, refine), building (build, fix, update from main), reviewing (PR review, post-deploy checks, the integrator, the daily digest summary), weekly-reviews (the weekly architecture, design, product and system security reviews and their summary; frontier by default, AI-1046). by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
     available: hasRouting,
     apply: async ({ deps, projectId, reason }, { group, tier }) =>
       routingView(await routing(deps).setGroupTier(projectId, group, tier, deps.actor, reason)),

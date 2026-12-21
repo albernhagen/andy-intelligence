@@ -30,7 +30,7 @@
           "severity": {
             "type": "string",
             "enum": ["low", "medium", "high", "critical"],
-            "description": "critical: the work goes against the brief or the current milestone outcome can no longer be true; high: a goal with no work and no plan, or a milestone stalled two weeks running; medium: a ticket soon; low: worth knowing."
+            "description": "critical: the work goes against the brief or the current milestone outcome can no longer be true; high: a goal with no work and no plan, or a milestone stalled two weeks running; medium: a ticket soon (always for the one grouped finding on context.drift); low: worth knowing."
           },
           "evidence": {
             "type": "string",

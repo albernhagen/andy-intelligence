@@ -7,7 +7,12 @@ import {
 } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { buildRoute } from "./builds";
-import { effectiveRouting, resolveRoute, skippedText } from "./route-resolver";
+import {
+  effectiveRouting,
+  resolveRoute,
+  resolveWorkflowRoute,
+  skippedText,
+} from "./route-resolver";
 
 /** AI-238: M9.6 first usable route; AI-435: a project's routing replaces global. */
 
@@ -244,5 +249,44 @@ describe("resolveRoute: the ticket's model pin", () => {
       buildRoute({ size: "M", overrides: { modelPin: claude("sonnet") } }, defaults, "refine")
         .route,
     ).toEqual(claude("opus"));
+  });
+});
+
+describe("a workflow's route (AI-1046)", () => {
+  it("GivenTheDefaults_WhenTheWeeklyReviewsWorkflowResolves_ThenFableOnTheSubscription", () => {
+    expect(resolveWorkflowRoute("weekly-reviews", defaults)).toEqual({
+      route: claude("fable"),
+      tier: "frontier",
+      skipped: [],
+    });
+  });
+
+  it("GivenTheGroupBySize_WhenResolved_ThenStrongAsThereIsNoTicket", () => {
+    const routing = effectiveRouting(
+      config((c) => (c.groups["weekly-reviews"] = "by_size")),
+      null,
+    );
+    expect(resolveWorkflowRoute("weekly-reviews", routing).route).toEqual(claude("opus"));
+  });
+
+  it("GivenAnApiRouteFirst_WhenResolved_ThenItIsSkippedForTheSubscriptionRoute", () => {
+    const routing = effectiveRouting(
+      config((c) => {
+        c.providers["claude-api"].enabled = true;
+        c.tiers.frontier = [api("fable"), claude("opus")];
+      }),
+      null,
+    );
+    const resolved = resolveWorkflowRoute("weekly-reviews", routing);
+    expect(resolved.route).toEqual(claude("opus"));
+    expect(resolved.skipped[0]?.reason).toContain("subscription token");
+  });
+
+  it("GivenNoSubscriptionRoute_WhenResolved_ThenNoRoute", () => {
+    const routing = effectiveRouting(
+      config((c) => (c.tiers.frontier = [api("fable")])),
+      null,
+    );
+    expect(resolveWorkflowRoute("weekly-reviews", routing).route).toBeNull();
   });
 });

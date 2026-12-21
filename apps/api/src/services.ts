@@ -8,6 +8,7 @@ import {
   CiFixRuns,
   FreshBuilds,
   AutopilotFreshBuild,
+  AutopilotDeployFix,
   MergeHoldReader,
   CriticalNotices,
   criticalNotices,
@@ -16,7 +17,9 @@ import {
   DeployFixes,
   UnownedPullRequests,
   PlatformFixes,
-  MergeQueue,
+  type MergeQueue,
+  MergeQueueWithUpdateFixes,
+  QueueUpdateFixes,
   ProjectService,
   RefineDispatcher,
   RunService,
@@ -135,6 +138,7 @@ import {
   ROLLOUT_DEADLINE_MS,
   SettingsRollout,
 } from "./github/settings-rollout";
+import type { SettingsRetry } from "./github/settings-retry";
 import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/registration";
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
@@ -144,6 +148,7 @@ import { EpicDraftService } from "./epic-draft-service";
 import { PlanChangeDraftService } from "./plan-change-draft-service";
 import { RefineChatService } from "./refine-chat-service";
 import { baselineDeviationsAudience } from "./github/baseline-deviations";
+import { systemReviewModelAudience } from "./github/system-review-model";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
 import { measureReads, meterReads } from "./read-meter";
@@ -185,6 +190,8 @@ export interface Services extends Required<ToolServices> {
   fileLeases: FileLeases;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
   baselineConfigs: BaselineConfigStore;
+  /** AI-966: where a settings apply GitHub's API limit stopped queues its retry. */
+  settingsRetry: SettingsRetry;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
@@ -193,6 +200,8 @@ export interface Services extends Required<ToolServices> {
    * audience, so its token can't get a repo token at `/github/token` nor the reverse.
    */
   verifyBaselineDeviationsToken: ActionsTokenVerifier | null;
+  /** The same verifier for `GET /github/system-review-model` (AI-1046), with its own audience. */
+  verifySystemReviewModelToken: ActionsTokenVerifier | null;
   /** Unchanged board and ticket-list polls served per project version (AI-222); null without versions. */
   readCache: ProjectReadCache | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
@@ -606,7 +615,9 @@ export function createServices(raw: AppDeps): Services {
   // AI-615: the ticket service is built below; the fixer reads it when a fix is due.
   let ticketService: TicketService | null = null;
   const mergeQueue = connection
-    ? new MergeQueue(
+    ? // AI-852: a PR whose checks fail after a queue update goes back to its agent (the fixer).
+      new MergeQueueWithUpdateFixes(
+        new QueueUpdateFixes(deps.tracker, deps.runs, new ConnectedCodeHost(connection), fixer),
         mergeQueues,
         new ConnectedCodeHost(connection),
         now,
@@ -652,7 +663,7 @@ export function createServices(raw: AppDeps): Services {
     deps.reviewFindings ?? null,
     now,
     mergeQueue,
-  );
+  ).resolveConflictsWith(syncer); // AI-853: a queued conflict goes to one agent task before Andy.
   // AI-382: repos held while their default branch is red, for the digest and MCP `status`.
   const mergeHolds = new MergeHoldReader(mergeQueues);
   const dispatchOnce = async (projectId: string, wakeWaiters: boolean) => {
@@ -1122,6 +1133,12 @@ export function createServices(raw: AppDeps): Services {
   // milestone change through the milestone service.
   // AI-586: the baseline settings screen and MCP; its changes revert from Settings changes.
   const baselineConfigs = deps.baselineConfigs ?? new InMemoryBaselineConfigStore();
+  // AI-966: a settings apply GitHub's API limit stopped is retried after the reset, not flagged.
+  const settingsRetry: SettingsRetry = {
+    queue: deps.watchdog?.queue ?? null,
+    limitedUntil: () => gitHubLimit.limitedUntil(),
+    now,
+  };
   const baselineConfig = new BaselineConfigService(
     deps.tracker,
     baselineConfigs,
@@ -1244,6 +1261,10 @@ export function createServices(raw: AppDeps): Services {
   fixer.onCapFlagged = autopilotFreshBuild
     ? (projectId, ticketId) => autopilotFreshBuild.onFlagged(projectId, ticketId)
     : null;
+  // AI-867: Autopilot starts one fix build per ticket on a `deploy_failed` flag, on its pass.
+  const autopilotDeployFix = autopilot
+    ? new AutopilotDeployFix(deps.tracker, autopilotLog, runs, now, deps.watchdog?.queue ?? null)
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
     const routine = autopilotRoutine;
@@ -1253,6 +1274,9 @@ export function createServices(raw: AppDeps): Services {
       }
       if (autopilotFreshBuild && action.kind === "fresh_build") {
         return autopilotFreshBuild.putBack(projectId, action, actor);
+      }
+      if (autopilotDeployFix && action.kind === "deploy_fix_build") {
+        return autopilotDeployFix.putBack(projectId, action, actor);
       }
       return routine && isRoutineKind(action.kind)
         ? routine.putBack(projectId, action, actor)
@@ -1284,7 +1308,8 @@ export function createServices(raw: AppDeps): Services {
   const passDrafts = autopilotDrafts;
   const passEpicSync = autopilotEpicSync;
   const passFreshBuild = autopilotFreshBuild;
-  if (passRoutine || passDrafts || passEpicSync || passFreshBuild) {
+  const passDeployFix = autopilotDeployFix;
+  if (passRoutine || passDrafts || passEpicSync || passFreshBuild || passDeployFix) {
     autopilotTasks?.onPass(async (projectId, budget) => {
       const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
       // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
@@ -1294,6 +1319,10 @@ export function createServices(raw: AppDeps): Services {
       // AI-866: a `fix_cap` flag Autopilot didn't press when it was raised.
       if (passFreshBuild && budget - taken.length > 0) {
         taken.push(...(await passFreshBuild.pass(projectId, budget - taken.length)));
+      }
+      // AI-867: a `deploy_failed` flag's one fix build.
+      if (passDeployFix && budget - taken.length > 0) {
+        taken.push(...(await passDeployFix.pass(projectId, budget - taken.length)));
       }
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
@@ -1344,6 +1373,11 @@ export function createServices(raw: AppDeps): Services {
       github && connection
         ? (github.verifyBaselineDeviationsToken ??
           actionsTokenVerifier(baselineDeviationsAudience(github.publicUrl)))
+        : null,
+    verifySystemReviewModelToken:
+      github && connection
+        ? (github.verifySystemReviewModelToken ??
+          actionsTokenVerifier(systemReviewModelAudience(github.publicUrl)))
         : null,
     tracker: deps.tracker,
     service,
@@ -1442,10 +1476,12 @@ export function createServices(raw: AppDeps): Services {
             deps.tracker,
             ROLLOUT_DEADLINE_MS,
             baselineConfigs,
+            settingsRetry,
           )
         : null,
     ),
     baselineConfigs,
+    settingsRetry,
     catchUps,
     baselineConfig,
     // AI-445: the What's next card and MCP `next_actions` share this reader.

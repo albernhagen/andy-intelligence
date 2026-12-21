@@ -106,9 +106,11 @@ const Tiers = z.preprocess(
 /**
  * Step groups (AI-777, ADR-0289): Models sets one tier per group, and every step in a group runs
  * on it. `chat` is the chat box and refining a new ticket; `planning` drafts plans, briefs, epics
- * and tickets; `building` changes code; `reviewing` reads PRs, releases and the weekly reviews.
+ * and tickets; `building` changes code; `reviewing` reads PRs and releases; `weekly-reviews`
+ * (AI-1046) is the weekly architecture, design, product and system security reviews and their
+ * summary, on frontier by default.
  */
-export const StepGroup = z.enum(["chat", "planning", "building", "reviewing"]);
+export const StepGroup = z.enum(["chat", "planning", "building", "reviewing", "weekly-reviews"]);
 export type StepGroup = z.infer<typeof StepGroup>;
 
 /** Each routed step's group. History-only steps keep a group so stored configs still upgrade. */
@@ -134,11 +136,11 @@ export const STEP_GROUP_OF = {
   verify: "reviewing",
   integrate: "reviewing",
   summarize: "reviewing",
-  "milestone-review": "reviewing",
-  "architecture-review": "reviewing",
-  "design-review": "reviewing",
-  "product-review": "reviewing",
-  "summary-chat": "reviewing",
+  "milestone-review": "weekly-reviews",
+  "architecture-review": "weekly-reviews",
+  "design-review": "weekly-reviews",
+  "product-review": "weekly-reviews",
+  "summary-chat": "weekly-reviews",
 } as const satisfies Record<RoutedStep, StepGroup>;
 
 /** Each group's tier until Andy changes it (the AI-765 design). */
@@ -147,7 +149,23 @@ export const DEFAULT_GROUP_TIERS = {
   planning: "strong",
   building: "by_size",
   reviewing: "strong",
+  "weekly-reviews": "frontier",
 } as const satisfies Record<StepGroup, StepTier>;
+
+/**
+ * Groups added after AI-777's upgrade from per-step tiers: a config stored with per-step `steps`
+ * reads them at their default, not at their steps' old tiers (AI-1046: frontier everywhere). Their
+ * steps still count toward the group they were in then, so an old config's groups read unchanged.
+ */
+const GROUPS_AFTER_STEPS: readonly StepGroup[] = ["weekly-reviews"];
+const STEPS_GROUP_AT_UPGRADE: Record<RoutedStep, StepGroup> = {
+  ...STEP_GROUP_OF,
+  "milestone-review": "reviewing",
+  "architecture-review": "reviewing",
+  "design-review": "reviewing",
+  "product-review": "reviewing",
+  "summary-chat": "reviewing",
+};
 
 export type GroupTiers = Record<StepGroup, StepTier>;
 
@@ -201,14 +219,14 @@ export function groupTiersFromSteps(steps: Record<string, unknown>): GroupTiers 
     const stored = StepTier.safeParse(steps[step]);
     const tier = stored.success ? stored.data : LEGACY_STEP_TIERS[step];
     if (!tier) continue;
-    const group = STEP_GROUP_OF[step];
+    const group = STEPS_GROUP_AT_UPGRADE[step];
     const byTier = counts.get(group) ?? new Map<StepTier, number>();
     byTier.set(tier, (byTier.get(tier) ?? 0) + 1);
     counts.set(group, byTier);
   }
   const pick = (group: StepGroup): StepTier => {
     const byTier = counts.get(group);
-    if (!byTier) return DEFAULT_GROUP_TIERS[group];
+    if (!byTier || GROUPS_AFTER_STEPS.includes(group)) return DEFAULT_GROUP_TIERS[group];
     const top = Math.max(...byTier.values());
     const tied = order.filter((t) => byTier.get(t) === top);
     const fallback = DEFAULT_GROUP_TIERS[group];
@@ -320,8 +338,8 @@ function claudeTier(tier: TierKey) {
 /**
  * The default routing (`TIER_ROUTES` and `buildRoute` in @andy/domain, ADR-0050): Fable for
  * frontier, Opus for strong, Sonnet for fast, Haiku for cheap (`DEFAULT_TIER_MODELS`); no default
- * group uses frontier or cheap, only a ticket or epic pin or a group moved there. Chat, planning
- * and reviewing on strong, building by size (AI-777). Only
+ * group uses cheap. Chat, planning and reviewing on strong, building by size (AI-777), weekly
+ * reviews on frontier (AI-1046). Only
  * claude-sub is on; its levels match the quota policy (reserve 20%, warn 70%, pause 80%).
  * What `RoutingConfigStore.getGlobal` returns until Andy saves one.
  */

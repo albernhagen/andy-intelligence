@@ -7,6 +7,8 @@ The lint step fails a PR that makes the excused findings or the coverage floors 
 - any tracked `vitest.config.*`: a coverage floor (`lines`, `statements`, `functions`, `branches`) was lowered or removed.
 - `coverage-gate.json`: an `otherSuites` pattern was added (files left out of the changed-line coverage gate, [`test-coverage.md`](test-coverage.md)).
 
+**How it works:** `scripts/ratchet.mjs` runs inside `scripts/context-budget.mjs` in `pnpm ready` and the CI `check` job. It compares four kinds of config file with the PR's base from git and fails on any looser entry.
+
 **How to use:** automatic on every PR. When it fails, fix the new finding or test the code instead of excusing it; locally, `pnpm ready` runs it against `origin/main`.
 
 `scripts/ratchet.mjs` runs inside `scripts/context-budget.mjs`, with the same base, in `pnpm ready` and the `check` job's lint piece. It reads a few files from git: about 0.1 s. Without a base (a local run with no `origin/main`, or `CONTEXT_BUDGET_BASE=none`) it is skipped.

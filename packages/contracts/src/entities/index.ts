@@ -28,6 +28,7 @@ import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { BLOCKER_LIMITS, ResultBlockers, RunBlocker } from "./blockers";
 import { runLocalFields } from "./runner";
+import { EpicE2e } from "./integrate";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
@@ -535,6 +536,12 @@ export const Ticket = z.object({
    * review ("Waiting for your check") until the owner moves it to Done. Off on older documents.
    */
   needsCheck: z.boolean().default(false),
+  /**
+   * Epics only (AI-858, ADR-0367): the integrator's last pass or fail verdict and its run. A fail
+   * keeps the epic from closing until a later run passes. Absent or null on older documents and
+   * every other ticket; only the system writes it.
+   */
+  e2e: EpicE2e.nullable().optional(),
   /**
    * How it reached Done through the verify task (ADR-0239): `verified` when the task checked a
    * criterion and none failed, `not_verified` when it was deployed but nothing was checked. Null
@@ -1666,10 +1673,15 @@ export const RequiredCheck = z.object({
 });
 export type RequiredCheck = z.infer<typeof RequiredCheck>;
 
-/** A commit on a pull request; `author` is the host login, else the git author name. */
+/**
+ * A commit on a pull request; `author` is the host login, else the git author name. `verified`
+ * (AI-978): the code host checked the commit's signature and linked its author to an account, so
+ * `author` is not a free-text name anyone can write; absent means no.
+ */
 export const PullRequestCommit = z.object({
   sha: z.string().min(1),
   author: z.string().nullable(),
+  verified: z.boolean().optional(),
 });
 export type PullRequestCommit = z.infer<typeof PullRequestCommit>;
 
