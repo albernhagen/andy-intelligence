@@ -32,6 +32,8 @@ describe("scope", () => {
     ["/p/ai/product", "product"],
     ["/p/ai/product/brief", "product"],
     ["/p/ai/architecture", "architecture"],
+    // AI-1009: the plan change page is reached from Product, so Product is current, not Board.
+    ["/p/ai/plan", "product"],
     ["/settings/github", null],
     // AI-379: the setup path is no destination, so the bottom bar doesn't mark Board.
     ["/p/ai/setup", null],
