@@ -2,7 +2,7 @@
 import { ACTIVE_RUN_STATUSES, compareRanks, WorkTrackerError, type Run } from "@andy/contracts";
 import { FAILURE_CAUSE_LABEL, needsYouReasonOf, flagForAndy } from "../needs-you-reason";
 import { classifyFailure, PLATFORM_CAUSES } from "../failure-cause";
-import { AUTO_FIX_STEPS, groupableBlocker } from "../platform-fixes";
+import { AUTO_FIX_STEPS, findsCause, groupableBlocker } from "../platform-fixes";
 import { rankBetween } from "../ranks";
 import { DomainError, GitHubLimited } from "../errors";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "../watchdog";
@@ -169,9 +169,12 @@ export abstract class RunWatchdog extends RunCallbacks {
     // instead of a retry that repeats the failure; null when none was filed: flagged below.
     // AI-669 (ADR-0241): a reported blocker groups there only when another ticket repeats it.
     // AI-952: every step's platform failure files one; reported blockers group on builds only.
+    // AI-871: a refine or build that failed with no known cause on its retry files a ticket to
+    // find the cause, instead of sitting in Needs-you.
     const toFix =
       (run.failure?.platform === true && AUTO_FIX_STEPS.has(run.step)) ||
-      (run.step === "build" && groupableBlocker(run.failure));
+      (run.step === "build" && groupableBlocker(run.failure)) ||
+      findsCause(run, afterFailure(run) === "flag");
     if (toFix && this.platformFixer) {
       const fix = await this.platformFixer.failed(run);
       if (fix) {
