@@ -282,6 +282,21 @@ describe("RunService build runs", () => {
     ).toBe(true);
   });
 
+  it("AI-965: GivenABuildWithNoPRWhoseEditTheRunnerRefused_WhenReported_ThenASandboxBlockNotRestarted", async () => {
+    // MEDI-28: its only change was AGENTS.md, which the permission profile denies.
+    const { ticket, run } = await started();
+    await report(run, { deniedEdits: ["AGENTS.md"] });
+    expect((await runs.get(run.id))!.failure).toEqual({
+      cause: "sandbox_blocked",
+      evidence: "Sandbox path: the sandbox refused edits to AGENTS.md",
+      platform: true,
+    });
+    // The same refusal would repeat: no automatic retry, and no Start offered.
+    expect((await runs.listForTicket(projectId, ticket.id)).map((r) => r.attempt)).toEqual([1]);
+    const advice = needsYouAdvice((await tracker.getTicket(projectId, ticket.id))!)!;
+    expect(needsYouAction(advice, null)?.kind).not.toBe("start");
+  });
+
   it("GivenAFailedResultListingBlockers_WhenReported_ThenTheRunStoresThemAndTheCauseUsesThem", async () => {
     // AI-669: MEDI-12's tasks named the blocked Go proxy only in prose.
     const { ticket, run } = await started();
