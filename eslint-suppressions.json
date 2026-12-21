@@ -2019,6 +2019,9 @@
   "packages/store/src/config-change-store.ts": {
     "import-x/no-cycle": {
       "count": 1
+    },
+    "reads/bounded": {
+      "count": 1
     }
   },
   "packages/store/src/converter.test.ts": {
@@ -2049,6 +2052,9 @@
   "packages/store/src/membership-store.ts": {
     "import-x/no-cycle": {
       "count": 1
+    },
+    "reads/bounded": {
+      "count": 2
     }
   },
   "packages/store/src/merge-queue-store.ts": {
@@ -2094,10 +2100,16 @@
   "packages/store/src/push-subscription-store.ts": {
     "import-x/no-cycle": {
       "count": 1
+    },
+    "reads/bounded": {
+      "count": 2
     }
   },
   "packages/store/src/quota-store.ts": {
     "import-x/no-cycle": {
+      "count": 1
+    },
+    "reads/bounded": {
       "count": 1
     }
   },
@@ -2124,6 +2136,9 @@
   "packages/store/src/run-store.ts": {
     "import-x/no-cycle": {
       "count": 1
+    },
+    "reads/bounded": {
+      "count": 2
     }
   },
   "packages/store/src/spend-caps-store.ts": {
@@ -2173,6 +2188,9 @@
     },
     "import-x/no-cycle": {
       "count": 1
+    },
+    "reads/bounded": {
+      "count": 10
     }
   },
   "platform/actions/image-scan/compare.mjs": {
