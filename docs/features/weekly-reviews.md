@@ -14,6 +14,8 @@ Once a week every project with the switch on gets a read-only review of its repo
 | Not applicable | The repo has nothing to review against (e.g. no architecture docs); the run says what to add, spends nothing |
 | Screens        | Design only: the UI check's cached renders of the default branch, else committed snapshots, else the code    |
 
+**Model (AI-1046, ADR-0384):** the project's Weekly reviews group on Models, Frontier (Fable) unless the project changes it; the system security review and the [weekly summary](weekly-summary.md) use the same group. PR reviews and post-deploy checks stay in Reviewing.
+
 **When:** a check every 6 hours starts each due review. **Caps:** 2 tries per project and type a week, 5 starts per check across projects, 80 turns per task, plus the project's agent-tasks-at-once dial and spend caps.
 
 **Summary (AI-593):** once the week's reviews land, a [weekly summary](weekly-summary.md) is written from them.

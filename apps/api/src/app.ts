@@ -319,6 +319,7 @@ export interface AppDeps {
     exchangeCode?: (code: string) => Promise<CreatedApp>;
     verifyActionsToken?: ActionsTokenVerifier;
     verifyBaselineDeviationsToken?: ActionsTokenVerifier;
+    verifySystemReviewModelToken?: ActionsTokenVerifier;
     now?: () => Date;
   };
 }

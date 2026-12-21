@@ -1,6 +1,6 @@
 ---
 title: Managed repos run the platform's system security review; its publish job gets a repo token
-status: accepted
+status: accepted, amended by 0384
 date: 2026-12-03
 amends: 0043
 ---

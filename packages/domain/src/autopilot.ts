@@ -110,6 +110,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "The project is paused, so nothing starts or moves there until you resume it (Settings → Automation).",
   fresh_build_once:
     "This ticket already had its one fresh build from main, and its PR's fix tasks ran out again, so it waits for you: fix the PR's branch by hand or close it.",
+  deploy_fix_once:
+    "Autopilot already started one fix build for this ticket's failed deploy, so it waits for you: read the deploy run and the fix build's result, then start a fix build again or move the ticket by hand.",
   recomputed_once:
     "Autopilot already recomputed this epic's stage once in the last 24 hours, so it waits for you: read the note, then recompute it again.",
   cant_accept:

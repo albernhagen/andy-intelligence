@@ -13,13 +13,19 @@ describe("step groups (AI-777)", () => {
     expect(grouped).not.toContain("scout");
   });
 
-  it("GivenTheFourGroups_WhenListed_ThenChatPlanningBuildingReviewing", () => {
-    expect(STEP_GROUPS).toEqual(["chat", "planning", "building", "reviewing"]);
+  it("GivenTheFiveGroups_WhenListed_ThenChatPlanningBuildingReviewingWeeklyReviews", () => {
+    expect(STEP_GROUPS).toEqual(["chat", "planning", "building", "reviewing", "weekly-reviews"]);
     expect(stepsOf("chat")).toEqual(["refine-chat", "chat"]);
     expect(stepsOf("building")).toEqual(["build", "sync", "fix"]);
     expect(stepGroup("refine")).toBe("planning");
     expect(stepGroup("epic-chat")).toBe("planning");
-    expect(stepGroup("summary-chat")).toBe("reviewing");
+    expect(stepsOf("weekly-reviews")).toEqual([
+      "architecture-review",
+      "design-review",
+      "product-review",
+      "summary-chat",
+    ]);
+    expect(stepGroup("review")).toBe("reviewing");
     expect(stepGroup("verify")).toBe("reviewing");
   });
 });

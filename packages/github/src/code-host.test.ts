@@ -688,6 +688,29 @@ describe("GitHubCodeHost", () => {
       expect(items.map((c) => c.author)).toEqual(["x-control[bot]", "albernhagen"]);
     });
 
+    it("GivenSignedAndUnsignedCommits_WhenListed_ThenOnlyASignedLinkedAuthorIsVerified", async () => {
+      const signed = { verification: { verified: true } };
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/5/commits`]: () =>
+          json(200, [
+            { sha: "a", author: { login: "x[bot]" }, commit: { author: { name: "x" }, ...signed } },
+            { sha: "b", author: null, commit: { author: { name: "x[bot]" }, ...signed } },
+            {
+              sha: "c",
+              author: { login: "x[bot]" },
+              commit: { author: { name: "x" }, verification: { verified: false } },
+            },
+            { sha: "d", author: { login: "x[bot]" }, commit: { author: { name: "x" } } },
+          ]),
+      });
+      const { items } = await host(fetch).listPullRequestCommits(
+        "albernhagen/andy-intelligence",
+        5,
+      );
+      expect(items.map((c) => c.verified)).toEqual([true, false, false, false]);
+    });
+
     it("GivenCommitsAcrossPages_WhenListed_ThenEveryPageIsReadAndComplete", async () => {
       const commit = (i: number) => ({
         sha: `s${i}`,
