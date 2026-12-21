@@ -213,7 +213,7 @@ type IdeaKeyActions = {
   clearPicks: () => void;
 };
 
-/** `u`, `d`, `s` act on the picked rows when any are picked, else on the focused row; `x` picks. */
+/** `u`, `d`, `s` act on the focused row; `x` picks it. */
 const KEY_ACTIONS: Record<string, (a: IdeaKeyActions, targets: string[], row?: string) => void> = {
   u: (a, targets) => void a.toUpNext(targets),
   d: (a, targets) => void a.drop(targets),
@@ -252,7 +252,9 @@ export function useIdeaKeys(actions: IdeaKeyActions) {
       // A stray key with focus outside the list and bar (a link, the page) writes nothing.
       const { row, inIdeas } = focusAt();
       if (!inIdeas) return;
-      const targets = a.selected.length > 0 ? [...a.selected] : row ? [row] : [];
+      // Keys act on the focused row only; picked rows move together from the bar's buttons, so
+      // one key never writes to rows Andy can't see.
+      const targets = row ? [row] : [];
       e.preventDefault();
       act(a, targets, row);
     }
