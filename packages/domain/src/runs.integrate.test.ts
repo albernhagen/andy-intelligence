@@ -98,6 +98,9 @@ describe("RunService.integrateEpic", () => {
         command: "pnpm test:e2e",
         commit: null,
         output: "2 failed",
+        failures: [
+          { tests: ["login", "logout"], cause: "The session API returns 500.", log: "500" },
+        ],
         blockers: [],
       },
       tokensIn: 1,
@@ -110,6 +113,13 @@ describe("RunService.integrateEpic", () => {
     expect(done.summary).toContain("Integrator: the e2e command failed. 2 of 14");
     const events = await tracker.listEvents(projectId, epic.id);
     expect(JSON.stringify(events.at(-1))).toContain("Integrator: the e2e command failed");
+    // AI-858: one bug ticket for the cause, inside the epic, and the verdict holds the epic.
+    const bugs = (await tracker.listTickets(projectId, { parentId: epic.id })).filter(
+      (t) => t.type === "bug",
+    );
+    expect(bugs.map((t) => t.title)).toEqual(["E2E fails: login, logout"]);
+    expect(done.summary).toContain(`Bug tickets for the failures: ${bugs[0]!.key}`);
+    expect((await get(epic.id)).e2e).toMatchObject({ verdict: "fail", runId: started!.id });
   });
 
   it("GivenNoE2eCommand_WhenTheEpicsTicketsMerge_ThenNoTaskStarts", async () => {
@@ -263,7 +273,7 @@ describe("integrate helpers", () => {
       output: "12 passed",
       blockers: [],
     });
-    expect(out).toEqual({
+    expect(out).toMatchObject({
       summary:
         "Integrator: the e2e command passed at 0123456789ab. All 12 e2e tests passed.\n\nCommand: `pnpm test:e2e`",
     });

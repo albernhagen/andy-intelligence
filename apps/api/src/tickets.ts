@@ -91,6 +91,8 @@ const PatchTicket = TicketFields.omit({
   // AI-899: only the run service queues a start.
   queuedStep: true,
   queuedAt: true,
+  // AI-858: only the integrator's result records an epic's e2e verdict.
+  e2e: true,
 }).extend({
   ifUpdatedAt: Timestamp.optional(),
 });
