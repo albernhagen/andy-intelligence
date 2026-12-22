@@ -198,6 +198,21 @@ describe("ArchitectureSeedService", () => {
     expect(host.proposals).toHaveLength(0);
   });
 
+  it("GivenItsOwnArchitectureDocAndNoAdrs_WhenProposed_ThenNoFirstAdr", async () => {
+    const { host, project, service } = await setup();
+    host.files.set(BRIEF_PATH, brief());
+    host.files.set(OWN_ARCHITECTURE_PATH, "# Architecture\n");
+    host.files.set(AGENTS_PATH, "# Agent rules\n");
+    expect(await service.status(project.id, OWNER)).toMatchObject({
+      blocked: "nothing is missing",
+      files: [
+        { path: OWN_ARCHITECTURE_PATH, state: "present" },
+        { path: AGENTS_PATH, state: "present" },
+      ],
+    });
+    expect(await service.propose(project.id, OWNER)).toMatchObject({ status: "nothing_to_do" });
+  });
+
   it("GivenNoBrief_WhenProposedOrRead_ThenNoPrAndTheReasonSaysMergeIt", async () => {
     const { host, project, service } = await setup();
     host.files.set(AGENTS_PATH, "# Agent rules\n");

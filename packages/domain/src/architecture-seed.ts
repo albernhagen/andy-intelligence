@@ -396,11 +396,13 @@ export class ArchitectureSeedService {
         if (facts) writes.push({ path: OVERVIEW_PATH, content: renderOverview(facts) });
       } else files.push({ path: OVERVIEW_PATH, state: "present" });
       const hasAdr = (adrs ?? []).some((n) => /^\d{4}-.*\.md$/.test(n));
-      if (!hasAdr) {
+      // A repo with its own architecture doc numbers its own ADRs; ours links overview.md.
+      if (hasAdr) files.push({ path: ADR_DIR, state: "present" });
+      else if (!ownArchitecture) {
         files.push({ path: FIRST_ADR_PATH, state: "missing" });
         const date = this.now().toISOString().slice(0, 10);
         if (facts) writes.push({ path: FIRST_ADR_PATH, content: renderFirstAdr(facts, date) });
-      } else files.push({ path: ADR_DIR, state: "present" });
+      }
       // The block points agents at overview.md; a repo with its own architecture doc keeps its rules.
       const agentsNext = agents === null || ownArchitecture ? null : withArchitectureBlock(agents);
       if (agents === null) {
