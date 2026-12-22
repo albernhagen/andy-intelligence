@@ -1,6 +1,6 @@
 import type { Firestore } from "@google-cloud/firestore";
 import { SpendNoticeState, type SpendNoticeLedger } from "@andy/contracts";
-import { collections, zodConverter } from "./index";
+import { collections, zodConverter } from "./firestore";
 
 /**
  * SpendNoticeLedger on Firestore (AI-257: M10.9): one document, `config/{docId}`, updated in a

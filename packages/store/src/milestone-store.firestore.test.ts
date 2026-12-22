@@ -1,6 +1,6 @@
 import { milestoneStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { collections, createFirestore } from "./index";
+import { collections, createFirestore } from "./firestore";
 import { FirestoreMilestoneStore } from "./milestone-store";
 
 /** Filling the cap writes 50 documents and racing transactions back off: 60 s. */

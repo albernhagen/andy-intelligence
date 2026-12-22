@@ -1,6 +1,6 @@
 import { ticketCostStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import {
   FirestoreTicketCostStore,
   TICKET_COSTS_COLLECTION,

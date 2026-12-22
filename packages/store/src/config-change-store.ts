@@ -13,7 +13,7 @@ import {
   type ConfigChangeStore,
   type CreatePendingOutcome,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * A guard on one pending read (ADR-0028). Pending changes are capped per project on write, so

@@ -1,7 +1,7 @@
 import { CodeHostConnection } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { GcpCodeHostConnectionStore, type SecretVersions } from "./code-host-connection-store";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 /** Secret Manager stand-in: the emulator covers Firestore only. */
 class MemorySecrets implements SecretVersions {

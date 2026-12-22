@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FirestoreProjectLogoStore } from "./project-logo-store";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's
 // `firestore-suite` job (ADR-0048).

@@ -109,8 +109,8 @@
     "packages/domain/src/ready-list.ts": ["exports"],
     "packages/domain/src/spend-estimate.ts": ["exports"],
     "packages/domain/src/work-views.ts": ["exports"],
-    "packages/store/src/code-event-log.ts": ["exports"],
+    // Kept (AI-1097): SecretManagerVersions is used only by apps/api/src/main.ts, which knip does
+    // not count as a user of @andy/store exports, and it talks to Secret Manager, so no test uses it.
     "packages/store/src/code-host-connection-store.ts": ["exports"],
-    "packages/store/src/oauth-grant-store.ts": ["exports"],
   },
 }

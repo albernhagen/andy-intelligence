@@ -8,7 +8,7 @@ import {
   type QuotaStore,
   type QuotaWindow,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * QuotaStore on Firestore: one document per provider and window, holding the latest reading, and

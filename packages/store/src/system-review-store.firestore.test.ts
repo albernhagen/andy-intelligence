@@ -3,7 +3,7 @@ import {
   systemReviewSummaryStoreContract,
 } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { collections, createFirestore } from "./index";
+import { collections, createFirestore } from "./firestore";
 import {
   FirestoreSystemReviewStore,
   FirestoreSystemReviewSummaryStore,

@@ -5,7 +5,7 @@ import {
   RELEASE_REQUESTS_COLLECTION,
   RELEASE_REQUEST_LOCKS_COLLECTION,
 } from "./release-request-store";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's
 // `firestore-suite` job (ADR-0048).

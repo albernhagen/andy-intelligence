@@ -5,7 +5,7 @@ import {
   FirestoreDeploymentStore,
   deploymentKey,
 } from "./deployments-store";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 describe("deploymentKey", () => {
   it("GivenTwoStartTimes_WhenKeyed_ThenTheNewerSortsFirstAsText", () => {

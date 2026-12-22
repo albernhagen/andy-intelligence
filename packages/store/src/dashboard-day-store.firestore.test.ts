@@ -1,6 +1,6 @@
 import { dashboardDayStoreContract } from "@andy/contracts/testing";
 import { describe, expect, it, vi } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import {
   DASHBOARD_DAYS_COLLECTION,
   FirestoreDashboardDayStore,
