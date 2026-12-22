@@ -608,8 +608,28 @@ describe("TicketService", () => {
       expect(dispatchNext).toHaveBeenCalledWith(projectId);
     });
 
+    it("GivenADoneTicketListsIt_WhenATicketIsCancelled_ThenTheDoneTicketIsLeftAlone", async () => {
+      const dispatchNext = vi.fn(async () => null);
+      service = new TicketService(tracker, canceller, dispatchNext);
+      const blocker = await service.create(projectId, readyStory, "andy");
+      const finished = await service.create(
+        projectId,
+        { ...readyStory, blockedBy: [blocker.key] },
+        "andy",
+      );
+      await service.move(projectId, finished.id, "done", "andy", { force: true });
+      const before = await service.history(projectId, finished.id);
+      dispatchNext.mockClear();
+      await service.cancel(projectId, blocker.id, "andy");
+      expect((await tracker.getTicket(projectId, finished.id))?.blockedBy).toEqual([blocker.key]);
+      expect(await service.history(projectId, finished.id)).toEqual(before);
+      expect(dispatchNext).not.toHaveBeenCalled();
+    });
+
     it("GivenACommentFailsForOneDependent_WhenATicketIsCancelled_ThenTheCancelStandsAndOthersAreStillReleased", async () => {
       vi.spyOn(console, "log").mockImplementation(() => {});
+      const dispatchNext = vi.fn(async () => null);
+      service = new TicketService(tracker, canceller, dispatchNext);
       const blocker = await service.create(projectId, readyStory, "andy");
       const first = await service.create(
         projectId,
@@ -626,6 +646,7 @@ describe("TicketService", () => {
       expect(result.stage).toBe("cancelled");
       expect((await tracker.getTicket(projectId, first.id))?.blockedBy).toEqual([]);
       expect((await tracker.getTicket(projectId, second.id))?.blockedBy).toEqual([]);
+      expect(dispatchNext).toHaveBeenCalledWith(projectId);
     });
 
     it("GivenNoReason_WhenAndyCancels_ThenTheStageEventHasNoBody", async () => {
