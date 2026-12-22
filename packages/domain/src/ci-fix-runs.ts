@@ -26,7 +26,7 @@ import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { REVIEW_CHECKS } from "./gate";
-import { quotaStatus, readingsForDispatch } from "./quota";
+import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { flagFixCap, type CapListeners } from "./fix-cap-flag";
@@ -747,7 +747,7 @@ export class CiFixRuns {
   private async quotaLevel(): Promise<QuotaLevel> {
     if (!this.quota) return "unknown";
     const now = this.now();
-    const readings = readingsForDispatch(await this.quota.latest("claude-sub"), now);
-    return quotaStatus("claude-sub", readings, now).level;
+    // AI-1123: the same rule as build dispatch, so a never-read window doesn't hold these at 4.
+    return dispatchLevel("claude-sub", await this.quota.latest("claude-sub"), now);
   }
 }

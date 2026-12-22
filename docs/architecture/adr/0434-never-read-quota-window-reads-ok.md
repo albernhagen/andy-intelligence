@@ -13,7 +13,7 @@ Why the 5-hour window never reports: Claude Code (2.1.42) puts a used share in i
 
 ## Decision Outcome
 
-For dispatch (`subscriptionLevel`), a subscription reads `ok` when at least one window has a fresh reading at `ok` and every other window has never had a reading at all. Everything else is unchanged:
+For dispatch (`dispatchLevel` in `packages/domain/src/quota.ts`, used by build dispatch through `subscriptionLevel` and by the fix and sync dispatchers), a subscription reads `ok` when at least one window has a fresh reading at `ok` and every other window has never had a reading at all. Everything else is unchanged:
 
 - A stale (over 6 hours, ADR-0079) or discarded (AI-74) reading still reads `unknown`, so the cap is 4.
 - A fresh reading at warn or pause keeps that level (1 task, or none).
@@ -22,4 +22,4 @@ For dispatch (`subscriptionLevel`), a subscription reads `ok` when at least one 
 ### Consequences
 
 - Good: the global cap reaches 8 and project dials above 4 apply while the subscription has room.
-- Bad: up to 8 tasks run with the 5-hour window unmeasured. When it nears its limit, the event names it with a used share, the window gets a real reading, and warn (70%) drops to 1 task, pause (80%) to none. If tasks hit the limit first, they fail with the usage limit and wait for the window to reset before retrying (AI-869, ADR-0326).
+- Bad: this loosens the fail-closed rule "never assume headroom" for one case: a window that has never reported can't be told from one whose reading was lost. Up to 8 tasks run with the 5-hour window unmeasured. When it nears its limit, the event names it with a used share, the window gets a real reading, and warn (70%) drops to 1 task, pause (80%) to none. If tasks hit the limit first, they fail with the usage limit and wait for the window to reset before retrying (AI-869, ADR-0326).

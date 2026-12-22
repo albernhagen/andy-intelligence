@@ -7,7 +7,7 @@ import {
   type QuotaWindow,
   type Route,
 } from "@andy/contracts";
-import { quotaFreshness, quotaStatus, readingsForDispatch, type QuotaThresholds } from "./quota";
+import { dispatchLevel, quotaFreshness, readingsForDispatch, type QuotaThresholds } from "./quota";
 import type { EffectiveRouting, RouteCandidate, SkippedRoute } from "./route-resolver";
 import { PROVIDER_BILLING } from "./provider-billing";
 
@@ -112,18 +112,7 @@ export function subscriptionLevel(
   now: Date,
 ): QuotaLevel {
   const thresholds = { warnPct: routing.warnPct, pausePct: routing.pausePct };
-  const windows = QUOTA_WINDOWS[provider];
-  const status = quotaStatus(
-    provider,
-    readingsForDispatch(readings, now),
-    now,
-    thresholds,
-    windows,
-  );
-  if (status.level !== "unknown") return status.level;
-  const neverRead = (w: QuotaWindow) => !readings.some((r) => r.window === w);
-  const silentOrOk = status.windows.every((w) => w.level === "ok" || neverRead(w.window));
-  return silentOrOk && status.windows.some((w) => w.level === "ok") ? "ok" : "unknown";
+  return dispatchLevel(provider, readings, now, thresholds, QUOTA_WINDOWS[provider]);
 }
 
 /**

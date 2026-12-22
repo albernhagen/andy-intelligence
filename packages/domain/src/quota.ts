@@ -185,6 +185,30 @@ export function quotaStatus(
 }
 
 /**
+ * A subscription's level for dispatch (every dispatcher's global cap): its fresh readings (the
+ * last 6 hours, ADR-0079) against `thresholds`, as in `quotaStatus`, with one exception (AI-1123,
+ * ADR-0434): a window that has never had a reading at all, while every other window reads fresh
+ * at `ok`, reads `ok`. Claude Code reports a window's use only in a warning and checks the 5-hour
+ * window first, so a 5-hour window that never reported while the weekly one does has raised no
+ * warning. A stale or discarded reading still reads `unknown`. `readings` are the latest per
+ * window, unfiltered, so a window with no reading at all can be told from a stale one.
+ */
+export function dispatchLevel(
+  provider: ProviderKey,
+  readings: QuotaReading[],
+  now: Date,
+  thresholds: QuotaThresholds = CLAUDE_SUB_THRESHOLDS,
+  windowsExpected: QuotaWindow[] = CLAUDE_SUB_WINDOWS,
+): QuotaLevel {
+  const fresh = readingsForDispatch(readings, now);
+  const status = quotaStatus(provider, fresh, now, thresholds, windowsExpected);
+  if (status.level !== "unknown") return status.level;
+  const neverRead = (w: QuotaWindow) => !readings.some((r) => r.window === w);
+  const silentOrOk = status.windows.every((w) => w.level === "ok" || neverRead(w.window));
+  return silentOrOk && status.windows.some((w) => w.level === "ok") ? "ok" : "unknown";
+}
+
+/**
  * Whether the quota reading shows the usage limit reset since a task failed on it (AI-869,
  * ADR-0326): no window is at the pause level, and some window shows a reset after the failure:
  * its reset time passed after the failure, or a fresh reading taken after it is below the warn
