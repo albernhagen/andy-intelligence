@@ -6,6 +6,7 @@ import { errorText, unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 import { parseUsd, usd } from "./SpendCaps";
 import { dateTime } from "@/lib/format";
+import { ActionButton } from "@/components/ui/action-button";
 
 /**
  * The global spend caps (AI-276) on Settings → Default models: the ceiling every project's own caps can
@@ -116,35 +117,34 @@ export function GlobalSpendCaps() {
             disabled={save.isPending}
             onChange={(e) => setReason(e.target.value)}
           />
-          <button
-            type="button"
-            className={button}
-            disabled={save.isPending || invalid.length > 0}
-            onClick={() =>
-              save.mutate(
-                {
-                  // Only edited caps take the typed (whole-cent) value; the others keep their
-                  // exact stored micro-dollars, so a save never rounds a cap Andy didn't touch.
-                  caps: Object.fromEntries(
-                    CAPS.map(({ field }) => [
-                      field,
-                      field in draft ? (parsed[field] as number) : view.caps[field],
-                    ]),
-                  ) as Record<Cap, number>,
-                  ifUpdatedAt: view.updatedAt,
-                  ...(reason.trim() ? { reason: reason.trim() } : {}),
-                },
-                {
-                  onSuccess: () => {
-                    setDraft({});
-                    setReason("");
-                  },
-                },
-              )
-            }
+          {/* Its error shows above, with the caps' own checks. */}
+          <ActionButton
+            mutation={save}
+            variables={{
+              // Only edited caps take the typed (whole-cent) value; the others keep their
+              // exact stored micro-dollars, so a save never rounds a cap Andy didn't touch.
+              caps: Object.fromEntries(
+                CAPS.map(({ field }) => [
+                  field,
+                  field in draft ? (parsed[field] as number) : view.caps[field],
+                ]),
+              ) as Record<Cap, number>,
+              ifUpdatedAt: view.updatedAt,
+              ...(reason.trim() ? { reason: reason.trim() } : {}),
+            }}
+            pending="Saving…"
+            done={false}
+            showError={false}
+            onDone={() => {
+              setDraft({});
+              setReason("");
+            }}
+            variant="outline"
+            className={`h-auto ${button}`}
+            disabled={invalid.length > 0}
           >
             Save global caps
-          </button>
+          </ActionButton>
           <button
             type="button"
             className={button}

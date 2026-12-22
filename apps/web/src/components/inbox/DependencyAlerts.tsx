@@ -5,7 +5,7 @@ import type {
 } from "@andy/contracts";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { errorText } from "@/lib/api";
 import { useStartBump } from "@/lib/queries";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
@@ -79,15 +79,19 @@ function BumpSection({ group: g }: { group: DependencyAlertGroup }) {
       {g.bumpNote && <p className="text-muted-foreground">{g.bumpNote}</p>}
       {g.canStartBump && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Button
-            type="button"
+          {/* The status line beside it says what happened, or why not. */}
+          <ActionButton
+            mutation={start}
+            variables={g.id}
+            pending="Starting…"
+            done={false}
+            showError={false}
             size="sm"
-            disabled={start.isPending || start.isSuccess}
-            onClick={() => start.mutate(g.id)}
+            disabled={start.isSuccess}
             className="max-sm:min-h-11 max-sm:w-full"
           >
-            {start.isPending ? "Starting…" : `Start bump to ${g.fixVersion}`}
-          </Button>
+            Start bump to {g.fixVersion}
+          </ActionButton>
           {status && (
             <p role="status" className="text-sm text-muted-foreground">
               {status}

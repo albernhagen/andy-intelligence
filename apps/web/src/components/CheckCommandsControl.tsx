@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { DEFAULT_CHECK_COMMANDS, type Project } from "@andy/contracts";
 import { SettingRow } from "@/components/SettingRow";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Textarea } from "@/components/ui/input";
 import { parseCheckCommands } from "@/lib/check-commands";
 import { useUpdateProject } from "@/lib/project-settings-queries";
@@ -52,27 +52,31 @@ export function CheckCommandsControl({ project }: { project: Project }) {
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button
+          {/* The row's own heading shows "Saved" and its error line shows a failure. */}
+          <ActionButton
+            mutation={update}
+            variables={{ checkCommands: "commands" in parsed ? parsed.commands : [] }}
+            pending="Saving…"
+            done={false}
+            showError={false}
             size="sm"
-            disabled={!changed || "error" in parsed || update.isPending}
-            onClick={() => {
-              if ("commands" in parsed) update.mutate({ checkCommands: parsed.commands });
-            }}
+            disabled={!changed || "error" in parsed}
           >
             Save checks
-          </Button>
+          </ActionButton>
           {project.checkCommands.length > 0 && (
-            <Button
+            <ActionButton
+              mutation={update}
+              variables={{ checkCommands: [] }}
+              pending="Saving…"
+              done={false}
+              showError={false}
+              onDone={() => setText("")}
               size="sm"
               variant="outline"
-              disabled={update.isPending}
-              onClick={() => {
-                setText("");
-                update.mutate({ checkCommands: [] });
-              }}
             >
               Use the default checks
-            </Button>
+            </ActionButton>
           )}
         </div>
       </div>

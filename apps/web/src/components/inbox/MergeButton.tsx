@@ -1,5 +1,5 @@
 import type { MergeWaitReason, WaitingMergeQueue } from "@andy/contracts";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { errorText } from "@/lib/api";
 import { useMergePr } from "@/lib/queries";
 
@@ -74,16 +74,20 @@ export function MergeButton({
   const done = result?.merged === true;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Button
-        type="button"
+      {/* The status line beside it says what happened, or why not. */}
+      <ActionButton
+        mutation={merge}
+        variables={{ repo, number }}
+        pending="Merging…"
+        done={false}
+        showError={false}
         size="sm"
         variant={variant}
-        disabled={merge.isPending || done}
-        onClick={() => merge.mutate({ repo, number })}
+        disabled={done}
         className="max-sm:min-h-11 max-sm:w-full"
       >
-        {merge.isPending ? "Merging…" : `Merge PR #${number}`}
-      </Button>
+        Merge PR #{number}
+      </ActionButton>
       {line && (
         <p role="status" className="text-sm text-muted-foreground">
           {line}

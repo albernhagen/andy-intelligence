@@ -14,6 +14,7 @@ import {
 import { nextMove } from "@/components/MoveControls";
 import { REFINE_CHAT_ID } from "@/components/RefineChat";
 import { QueryError } from "@/components/Status";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import {
   isActiveRun,
@@ -195,31 +196,33 @@ function HeldList({
               <InlineMarkdown>{h.recommendation}</InlineMarkdown>
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
+              <ActionButton
+                mutation={accept}
+                variables={h.id}
+                pending="Accepting…"
+                done={false}
                 size="sm"
                 variant={h.id === primary?.assumptionId ? "default" : "outline"}
                 className="max-sm:w-full"
                 disabled={busy}
-                onClick={() => accept.mutate(h.id)}
               >
                 {h.id === primary?.assumptionId ? primary.label : "Accept"}
-              </Button>
-              <Button
-                type="button"
+              </ActionButton>
+              <ActionButton
+                mutation={promote}
+                variables={h.id}
+                pending="Asking…"
+                done={false}
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                onClick={() => promote.mutate(h.id)}
               >
                 Ask me instead
-              </Button>
+              </ActionButton>
             </div>
           </li>
         ))}
       </ul>
-      {accept.error && <QueryError error={accept.error} />}
-      {promote.error && <QueryError error={promote.error} />}
     </>
   );
 }
@@ -340,18 +343,15 @@ function FreshBuildButton({
 }) {
   const fresh = useFreshBuild({ projectId: ticket.projectId, ticketId: ticket.id });
   return (
-    <>
-      <Button
-        type="button"
-        size="sm"
-        className={className}
-        disabled={fresh.isPending}
-        onClick={() => fresh.mutate()}
-      >
-        {label}
-      </Button>
-      {fresh.error && <QueryError error={fresh.error} />}
-    </>
+    <ActionButton
+      mutation={fresh}
+      pending="Starting…"
+      done="Fresh build started"
+      size="sm"
+      className={className}
+    >
+      {label}
+    </ActionButton>
   );
 }
 
@@ -367,17 +367,14 @@ function RecomputeButton({
 }) {
   const recompute = useRecomputeEpicStage({ projectId: ticket.projectId, ticketId: ticket.id });
   return (
-    <>
-      <Button
-        type="button"
-        size="sm"
-        className={className}
-        disabled={recompute.isPending}
-        onClick={() => recompute.mutate()}
-      >
-        {label}
-      </Button>
-      {recompute.error && <QueryError error={recompute.error} />}
-    </>
+    <ActionButton
+      mutation={recompute}
+      pending="Recomputing…"
+      done="Stage recomputed"
+      size="sm"
+      className={className}
+    >
+      {label}
+    </ActionButton>
   );
 }

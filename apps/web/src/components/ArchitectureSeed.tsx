@@ -1,8 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Loading, QueryError } from "@/components/Status";
-import { errorText } from "@/lib/api";
 import { showsError } from "@/lib/live";
 import { useArchitectureStatus, useSeedArchitecture } from "@/lib/baseline-queries";
 
@@ -61,17 +60,18 @@ export function ArchitectureSeed({ projectId }: { projectId: string }) {
             })}
           </ul>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
+            <ActionButton
+              mutation={seed}
+              pending="Opening…"
+              done={false}
               size="sm"
               variant="outline"
               // One PR per visit: the files stay missing on the default branch until it merges.
-              disabled={data.blocked !== null || seed.isPending || result?.status === "opened"}
+              disabled={data.blocked !== null || result?.status === "opened"}
               title={data.blocked ?? "Open one PR with what is missing"}
-              onClick={() => seed.mutate()}
             >
-              {seed.isPending ? "Opening…" : "Open architecture PR"}
-            </Button>
+              Open architecture PR
+            </ActionButton>
             {data.blocked !== null && result === undefined && (
               <span className="text-xs text-muted-foreground">No PR: {data.blocked}.</span>
             )}
@@ -87,9 +87,6 @@ export function ArchitectureSeed({ projectId }: { projectId: string }) {
             )}
             {result?.status === "nothing_to_do" && (
               <span className="text-xs text-muted-foreground">No PR: {result.reason}.</span>
-            )}
-            {seed.error && (
-              <span className="text-xs text-destructive">{errorText(seed.error)}</span>
             )}
           </div>
         </>

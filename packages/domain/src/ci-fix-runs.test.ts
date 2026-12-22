@@ -614,12 +614,13 @@ describe("CiFixRuns", () => {
 
     // The old head's late result starts nothing; the new head's failure starts the second.
     await completed(40, sha("a"));
+    now = new Date(now.getTime() + 60_000);
     head(40, sha("b"), red(2));
     await completed(40, sha("b"));
     const [, second] = await fixRunsOf(pr.ticket.id);
     expect(second!.fixRun).toMatchObject({ headSha: sha("b") });
     await reportFix(second!, {
-      output: fixOutput("fixed"),
+      output: { ...fixOutput("fixed"), summary: "Raised the e2e timeout." },
       branch: pr.build.branch,
       headSha: sha("c"),
     });
@@ -631,6 +632,11 @@ describe("CiFixRuns", () => {
     const flags = (await comments(pr.ticket.id)).filter((c) => c.includes("still fail"));
     expect(flags).toHaveLength(1);
     expect(flags[0]).toMatch(/Needs you: checks still fail on PR #40 after 2 fix tasks \(ci\)/);
+    // AI-996: each fix task's summary, oldest first, and the proposed course.
+    expect(flags[0]).toContain(
+      "Fix tasks, oldest first: (1) Fixed the type error in a.ts (2) Raised the e2e timeout.",
+    );
+    expect(flags[0]).toContain("Proposed course: split the ticket;");
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
     expect((await store.get(pr.build.id))!.prFix).toMatchObject({ capFlaggedHeadSha: sha("c") });
   });

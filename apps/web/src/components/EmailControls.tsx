@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Project } from "@andy/contracts";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { QueryError } from "@/components/Status";
 import { unwrap, useApi } from "@/lib/api";
 import { useUpdateProject } from "@/lib/project-settings-queries";
@@ -51,16 +51,16 @@ export function EmailNotificationsControl({ project }: { project: Project }) {
       />
       {configured && (
         <div className="flex flex-wrap items-center gap-2 py-2.5">
-          <Button
+          <ActionButton
+            mutation={test}
+            pending="Sending…"
+            done="Test sent"
             size="sm"
             variant="outline"
             className="max-sm:h-11"
-            disabled={test.isPending}
-            onClick={() => test.mutate()}
           >
-            {test.isSuccess ? "Test sent" : "Send test email"}
-          </Button>
-          {test.error && <QueryError error={test.error} />}
+            Send test email
+          </ActionButton>
         </div>
       )}
       {status.error && (

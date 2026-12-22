@@ -86,6 +86,7 @@ export function LogoSettings({ project }: { project: Project }) {
             onClick={() => {
               setLocal(null);
               set.reset();
+              // eslint-disable-next-line no-restricted-syntax -- clears the upload's old error first; the heading and the shared error line show this write's state
               remove.mutate();
             }}
           >

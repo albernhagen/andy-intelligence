@@ -46,7 +46,22 @@ export const AUTOPILOT_LIMITS = {
   repairsPerDay: 40,
   /** AI-1045: repair refines one ticket gets before it waits for Andy. */
   repairTries: 2,
+  /**
+   * AI-1015: tickets whose recommended answers Autopilot takes per project per rolling 24 hours,
+   * apart from `perDay`, so a pile of held questions (103 on 64 tickets on Dec 22) never waits on
+   * the shared cap. An answer spends nothing itself; the refine or build it frees is capped by
+   * its own dials.
+   */
+  answersPerDay: 50,
+  /** AI-1015: tickets one pass answers at most, apart from `perPass`. */
+  answersPerPass: 10,
 } as const;
+
+/** Kinds with their own daily cap, so they use none of the shared `perDay` (AI-1045, AI-1015). */
+export const OWN_CAP_KINDS: ReadonlySet<AutopilotActionKind> = new Set([
+  "refine_again",
+  "accept_recommendation",
+]);
 
 /** Why Autopilot left an item for Andy, as one sentence for the item (AI-721: "Why you"). */
 export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
@@ -72,11 +87,25 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   adds_epics:
     "It proposes further epics for the milestone, which changes the milestone's plan, so you decide it.",
   answer_needed:
-    "It asks a question about what to build; Autopilot answers no ticket's questions, so the answer is yours.",
+    "It asks a question about what to build with no recommended answer Autopilot can take, so the answer is yours.",
   waits_for_change:
     "Starting it again now would fail the same way; Autopilot starts it again once, after the next deploy or commit on main, unless you do first.",
   platform_fault:
     "The platform is at fault, so starting it again won't help until the platform is fixed.",
+  above_tolerance_size:
+    "The ticket is larger than the project's Tolerance, so its questions are yours; raise the Tolerance in Settings → Automation to let Autopilot answer tickets this size.",
+  above_tolerance_risk:
+    "The ticket's risk is above the project's Tolerance, so its questions are yours; raise the Tolerance in Settings → Automation to let Autopilot answer them.",
+  below_tolerance_confidence:
+    "Refine's confidence in the ticket is below the project's Tolerance, so its questions are yours; lower the Tolerance in Settings → Automation to let Autopilot answer them.",
+  unscored:
+    "Refine hasn't scored the ticket's size, risk and confidence yet, so Autopilot treats it as above the Tolerance and leaves its questions to you.",
+  costly_answer:
+    "A wrong answer would change scope, trust or spend, so only you decide it, whatever the Tolerance.",
+  sensitive_answer:
+    "It is about security, spending, merge rules or the project's goal, so only you decide it, whatever the Tolerance.",
+  no_cost_rating:
+    "It was asked before refine's cost of a wrong guess was kept, so Autopilot can't tell whether it may answer it.",
   in_grace:
     "Autopilot approves it once it has waited 6 hours with no required question open; until then it is yours to look at first.",
   next_pass:
@@ -174,7 +203,7 @@ const DAY_MS = 86_400_000;
 export function actionsInLastDay(state: AutopilotLogState | null, now: Date): number {
   const since = now.getTime() - DAY_MS;
   return (state?.actions ?? []).filter(
-    (a) => !a.askedBy && a.kind !== "refine_again" && Date.parse(a.at) > since,
+    (a) => !a.askedBy && !OWN_CAP_KINDS.has(a.kind) && Date.parse(a.at) > since,
   ).length;
 }
 

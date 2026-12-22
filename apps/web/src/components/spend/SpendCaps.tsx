@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QueryError } from "@/components/Status";
 import { errorText, unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
+import { ActionButton } from "@/components/ui/action-button";
 
 /**
  * A project's spend caps (AI-249: M10.8) on its settings page: the global caps (code defaults
@@ -154,34 +155,33 @@ export function SpendCaps({ projectId }: { projectId: string }) {
             disabled={save.isPending}
             onChange={(e) => setReason(e.target.value)}
           />
-          <button
-            type="button"
-            className={button}
-            disabled={save.isPending || invalid.length > 0}
-            onClick={() =>
-              save.mutate(
-                {
-                  // Only edited caps are sent (the API keeps the others as stored), so a save
-                  // never rounds a cap Andy didn't touch to whole cents.
-                  caps: Object.fromEntries(
-                    CAPS.filter(({ field }) => field in draft).map(({ field }) => [
-                      field,
-                      parsed[field],
-                    ]),
-                  ),
-                  ...(reason.trim() ? { reason: reason.trim() } : {}),
-                },
-                {
-                  onSuccess: () => {
-                    setDraft({});
-                    setReason("");
-                  },
-                },
-              )
-            }
+          {/* Its error shows above, with the caps' own checks. */}
+          <ActionButton
+            mutation={save}
+            variables={{
+              // Only edited caps are sent (the API keeps the others as stored), so a save
+              // never rounds a cap Andy didn't touch to whole cents.
+              caps: Object.fromEntries(
+                CAPS.filter(({ field }) => field in draft).map(({ field }) => [
+                  field,
+                  parsed[field],
+                ]),
+              ),
+              ...(reason.trim() ? { reason: reason.trim() } : {}),
+            }}
+            pending="Saving…"
+            done={false}
+            showError={false}
+            onDone={() => {
+              setDraft({});
+              setReason("");
+            }}
+            variant="outline"
+            className={`h-auto ${button}`}
+            disabled={invalid.length > 0}
           >
             Save caps
-          </button>
+          </ActionButton>
           <button
             type="button"
             className={button}

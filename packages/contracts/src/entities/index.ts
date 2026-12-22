@@ -395,6 +395,11 @@ export const SystemNeedsYouReason = z.object({
    * starts it again. Without it, the flag predates the field and its note decides.
    */
   startRecorded: z.literal(true).optional(),
+  /**
+   * `start_failed` only (AI-660): the code of the error that refused the start (`dor_not_met`,
+   * `paused`, …). It picks the action when the refusal was none of the five.
+   */
+  startCode: z.string().max(40).optional(),
 });
 export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
 
@@ -574,6 +579,7 @@ export const TicketEventKind = z.enum([
   "question_asked",
   "question_answered",
   "question_withdrawn",
+  "question_reopened",
   "run_linked",
   "pr_linked",
 ]);
@@ -605,7 +611,8 @@ export type TicketEvent = z.infer<typeof TicketEvent>;
 
 export const QuestionStatus = z.enum(["open", "answered", "withdrawn"]);
 export type QuestionStatus = z.infer<typeof QuestionStatus>;
-export const AnsweredVia = z.enum(["ui", "mcp"]);
+/** How an answer came in; `autopilot` (AI-1015): Autopilot took the recommended answer. */
+export const AnsweredVia = z.enum(["ui", "mcp", "autopilot"]);
 export type AnsweredVia = z.infer<typeof AnsweredVia>;
 
 export const Question = z.object({
@@ -624,6 +631,12 @@ export const Question = z.object({
   answeredAt: Timestamp.nullable(),
   /** The agent run that asked it (M1.7: Refinement); null when Andy or the system asked. */
   runId: Id.nullable().default(null),
+  /**
+   * Refine's rating of what a wrong guess would cost (ADR-0075), kept so Autopilot can tell a
+   * question it may answer under the Tolerance (AI-1015). Null: asked before it was kept, or not
+   * by refine; Autopilot leaves those to Andy.
+   */
+  cost: GapCost.nullable().default(null),
   ...questionFormatFields,
 });
 export type Question = z.infer<typeof Question>;
