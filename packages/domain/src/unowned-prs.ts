@@ -396,10 +396,9 @@ export class UnownedPullRequests {
         const full = await this.host.getPullRequest(repo, pr.number);
         if (!full || full.state !== "open" || !full.intoDefaultBranch) continue;
         required ??= (await this.host.listRequiredChecks(repo, full.baseRef)).map((c) => c.name);
-        const checks = checksState(
-          required,
-          (await this.host.listHeadChecks(repo, pr.headSha, required)).items,
-        );
+        const headChecks = (await this.host.listHeadChecks(repo, pr.headSha, required)).items;
+        const checks = checksState(required, headChecks);
+        const requiredNames = new Set(required);
         const waited = now.getTime() - Date.parse(pr.createdAt);
 
         // The App's config proposal PR red for a day: closed, and its owner ticket cancelled.
@@ -407,7 +406,9 @@ export class UnownedPullRequests {
           kind === "app" &&
           pr.headRef.startsWith(RULES_BRANCH_PREFIX) &&
           checks.failedAt !== null &&
-          now.getTime() - Date.parse(checks.failedAt) >= RULES_RED_FOR_MS;
+          now.getTime() - Date.parse(checks.failedAt) >= RULES_RED_FOR_MS &&
+          // A required check still running (or re-running) may yet pass: wait for it.
+          !headChecks.some((c) => requiredNames.has(c.name) && c.status !== "completed");
         if (rulesRed && result.closed.length >= MAX_RULES_CLOSES) {
           log("INFO", "rules PR closes capped", {
             projectId: project.id,

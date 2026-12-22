@@ -525,6 +525,29 @@ describe("UnownedPullRequests", () => {
       expect((await sweeper.sweep(project)).closed).toEqual([]);
       expect(host.closedWithComment).toEqual([]);
     });
+
+    it("GivenARulesPrWithAnOldFailureAndAnotherCheckStillRunning_WhenSwept_ThenItStaysOpen", async () => {
+      host.requiredChecks = [
+        { name: "ci", sourceId: null },
+        { name: "security", sourceId: null },
+      ];
+      listRules(rules(820), rules(821));
+      setChecks(820, [check("ci", "failure", ago(30 * H)), check("security", null)]);
+      // The failed check itself re-running.
+      setChecks(821, [
+        check("ci", "failure", ago(30 * H)),
+        check("ci", null),
+        check("security", "success", ago(30 * H)),
+      ]);
+      expect((await sweeper.sweep(project)).closed).toEqual([]);
+      expect(host.closedWithComment).toEqual([]);
+
+      setChecks(820, [
+        check("ci", "failure", ago(30 * H)),
+        check("security", "success", ago(29 * H)),
+      ]);
+      expect((await sweeper.sweep(project)).closed).toEqual([820]);
+    });
   });
 
   it("GivenARecentSweep_WhenTriggeredAgain_ThenItWaitsAnHour", async () => {
