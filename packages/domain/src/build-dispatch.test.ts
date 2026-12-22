@@ -42,7 +42,7 @@ const ready = (title: string, extra: Partial<NewTicket> = {}): NewTicket => ({
   acceptanceCriteria: ["WHEN Andy opens the board THE SYSTEM SHALL list his tickets"],
   size: "S",
   sizeReason: "one screen",
-  touches: [`areas/${title}/**`],
+  touches: [`areas/${title.replaceAll(" ", "-")}/**`],
   ...extra,
 });
 
@@ -463,14 +463,14 @@ describe("BuildDispatcher", () => {
     });
 
     it("GivenLeasesOnTheWholeRepoAndKnownPaths_WhenTicketsWithProseTouchesWait_ThenOneStarts", async () => {
-      // AI-1002 (ADR-0335): the Dec 20 stall. Open PRs held leases; Ready tickets named prose
+      // AI-1002 (ADR-0335): the Dec 20 stall. Open PRs held leases; Ready tickets had unknown touches
       // ("merge path"), which overlapped every lease, so nothing started for hours.
       const { dispatcher, runs } = wire();
       const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
       runs.setFileLeases(leases);
       await leases.acquire(projectId, { ticketId: "a", ticketKey: "AI-8", paths: [] });
       await leases.acquire(projectId, { ticketId: "b", ticketKey: "AI-9", paths: ["docs/"] });
-      const prose = await inReady("Prose", { touches: ["merge path"] });
+      const prose = await inReady("Prose", { touches: [] });
       const docs = await inReady("Docs", { touches: ["docs/features/x.md"] });
       await dispatcher.next(projectId);
       expect(await builds(prose.id)).toHaveLength(1);

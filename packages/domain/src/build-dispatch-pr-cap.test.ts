@@ -48,7 +48,7 @@ describe("BuildDispatcher open-PR cap (AI-1130)", () => {
         acceptanceCriteria: ["WHEN Andy opens the board THE SYSTEM SHALL list his tickets"],
         size: "S",
         sizeReason: "one screen",
-        touches: [`areas/${title}/**`],
+        touches: [`areas/${title.replaceAll(" ", "-")}/**`],
       },
       "andy",
     );

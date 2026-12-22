@@ -26,7 +26,7 @@ const ready = (title: string, extra: Partial<NewTicket> = {}): NewTicket => ({
   acceptanceCriteria: ["WHEN Andy opens the board THE SYSTEM SHALL list his tickets"],
   size: "S",
   sizeReason: "one screen",
-  touches: [`areas/${title}/**`],
+  touches: [`areas/${title.replaceAll(" ", "-")}/**`],
   ...extra,
 });
 
