@@ -12,7 +12,7 @@ Each project names the commands its agent tasks run as its checks (AI-670, ADR-0
 
 - Lint: the root's `lint:changed` over the changed files when it has one (here: knip, generated files, then ESLint and Prettier on those files), else the full `lint`.
 - Typecheck and build: only the changed packages and the packages that depend on them, when the root script runs `pnpm -r`; else the root's own.
-- Tests: `vitest related` on the changed code files when the root `test` ends in `vitest run`; every test when a changed file is one tests may read from disk (YAML, JSON, a deleted file); none for docs only.
+- Tests: `vitest related` on the changed code files when the root `test` ends in `vitest run`; every test when a changed file is one tests may read from disk (YAML, JSON, a deleted file); for docs, only the test files that read files from disk and name docs.
 - The full four: no base commit, or a root or install file changed. Never nothing.
 
 After self-review edits, `--since-last-pass` checks only what changed since the last pass. The executor runs the platform's own copy of the script, so a managed pnpm project gets it with no file of its own; `lint:changed` is optional. A domain change measured 2.1 minutes against 5.8 for the full four on the same machine. Risk: [R-AI-983](../security/risks/R-AI-983.md).

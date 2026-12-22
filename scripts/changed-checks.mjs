@@ -2,7 +2,7 @@
 // Changed-file checks (AI-983): what a build, fix or sync agent task runs as its checks when its
 // project uses the default pnpm checks (AI-670). It reads the task's changed files from git and
 // runs lint (the root's `lint:changed` on those files when it has one), then typecheck, tests and build for the packages those files touch and the packages
-// that depend on them, in two parallel lanes. Docs-only changes run lint alone. Anything it can't
+// that depend on them, in two parallel lanes. Docs-only changes run lint and the tests that read docs. Anything it can't
 // place (no git, no base commit, a root or install file changed) runs the full default checks,
 // never nothing. PR CI still runs the full suite.
 //
@@ -15,7 +15,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -114,6 +113,7 @@ function testStep(scripts, names, codeFiles, allTests) {
   if (!scripts.test) return [];
   if (allTests) return [run("test")];
   if (vitestRoot(scripts.test)) {
+    // `vitest related` runs a test file it is given, and the tests importing a source file.
     if (codeFiles.length === 0) return [];
     const argv = ["pnpm", "exec", "vitest", "related", "--run", "--passWithNoTests", ...codeFiles];
     return [
@@ -130,8 +130,9 @@ function testStep(scripts, names, codeFiles, allTests) {
 /**
  * The checks for `changes` (`{file, status}`), given the root's `scripts` and the workspace's
  * `packages` (`{dir, name}`). Null changes (git couldn't say) or a global file: the full suite.
+ * A changed doc adds `docTests`, the test files that read docs from disk.
  */
-export function plan(changes, scripts, packages) {
+export function plan(changes, scripts, packages, docTests = []) {
   if (changes === null) return fullPlan("no base commit to compare with");
   if (changes.length === 0) return fullPlan("no changed files found");
   const kinds = changes.map((c) => ({ ...c, kind: kindOf(c.file, c.status) }));
@@ -144,7 +145,11 @@ export function plan(changes, scripts, packages) {
   }
   // `./`: a file named like an option stays a file.
   const codeFiles = kinds.filter((c) => c.kind === "code").map((c) => `./${c.file}`);
-  const allTests = kinds.some((c) => c.kind === "other");
+  const anyDoc = kinds.some((c) => c.kind === "doc");
+  if (anyDoc && vitestRoot(scripts.test)) codeFiles.push(...docTests.map((t) => `./${t}`));
+  const allTests =
+    kinds.some((c) => c.kind === "other") ||
+    (anyDoc && docTests.length > 0 && !vitestRoot(scripts.test));
   const docsOnly = kinds.every((c) => c.kind === "doc");
   const lint = lintStep(scripts, kinds);
   const lanes = [
@@ -252,10 +257,36 @@ export function readPackages(root) {
     .filter((p) => typeof p.name === "string");
 }
 
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const READS_DISK = /\b(readFileSync|readFile|readdirSync|readdir)\b/;
+const NAMES_DOCS = /\.md\b|\bdocs\/|\bprocedures\b/;
+
+/** Test files that read files from disk and name docs: a doc change can break them. */
+export function docTestsIn(root) {
+  const listed = git(root, ["ls-files", "-z"]);
+  if (listed === null) return [];
+  return listed
+    .split("\0")
+    .filter((f) => TEST_FILE.test(f))
+    .filter((f) => {
+      let text;
+      try {
+        text = readFileSync(path.join(root, f), "utf8");
+      } catch {
+        return false;
+      }
+      return READS_DISK.test(text) && NAMES_DOCS.test(text);
+    });
+}
+
 // ---- the last pass (`--since-last-pass`) -----------------------------------------------------
 
-/** Where a pass is recorded: per checkout, in the task's temp folder. */
-export function recordPath(root, dir = process.env.TMPDIR || tmpdir()) {
+/**
+ * Where a pass is recorded: per checkout, in the task's own `$TMPDIR` (the sandbox's writable
+ * temp folder); none without one, and then `--since-last-pass` checks everything changed.
+ */
+export function recordPath(root, dir = process.env.TMPDIR) {
+  if (!dir) return null;
   const key = createHash("sha256").update(path.resolve(root)).digest("hex").slice(0, 16);
   return path.join(dir, `changed-checks-${key}.json`);
 }
@@ -352,10 +383,19 @@ export function planFor(root, opts) {
   if (!changes) return { plan: plan(null, scripts, []), record: null };
   const current = snapshot(root, changes);
   const file = recordPath(root);
-  const since = opts.since ? sinceLastPass(readJson(file), base, changes, current) : null;
-  const p = plan(since ?? changes, scripts, readPackages(root));
+  const since = opts.since && file ? sinceLastPass(readJson(file), base, changes, current) : null;
+  const record = file ? { file, data: { base, files: current } } : null;
+  if (since?.length === 0) {
+    return {
+      plan: { mode: "none", reason: "nothing changed since the last pass", lint: null, lanes: [] },
+      record,
+    };
+  }
+  const subset = since ?? changes;
+  const docTests = subset.some((c) => kindOf(c.file, c.status) === "doc") ? docTestsIn(root) : [];
+  const p = plan(subset, scripts, readPackages(root), docTests);
   if (since) p.reason = `since the last pass: ${p.reason}`;
-  return { plan: p, record: { file, data: { base, files: current } } };
+  return { plan: p, record };
 }
 
 export async function main(root, argv) {

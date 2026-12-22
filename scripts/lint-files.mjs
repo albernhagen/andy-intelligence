@@ -21,7 +21,10 @@ export function commands(files) {
 }
 
 export function main(argv, run = spawnSync, exists = existsSync) {
-  const files = argv.filter((f) => f !== "--" && exists(f));
+  // A name that starts with `-` would read as an option: `./` keeps it a file.
+  const files = argv
+    .filter((f) => f !== "--" && exists(f))
+    .map((f) => (f.startsWith("-") ? `./${f}` : f));
   let failed = 0;
   for (const [bin, ...args] of commands(files)) {
     process.stdout.write(`${bin} (${files.length} files)\n`);

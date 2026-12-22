@@ -22,4 +22,14 @@ describe("lint-files (AI-983)", () => {
     expect(code).toBe(1);
     expect(calls.map((c) => c.at(-1))).toEqual(["a.ts", "a.ts"]);
   });
+
+  it("GivenAFileNamedLikeAnOption_WhenRun_ThenItStaysAFile", () => {
+    const calls = [];
+    main(
+      ["--no-ignore.ts"],
+      (bin, args) => (calls.push(args), { status: 0 }),
+      () => true,
+    );
+    expect(calls.every((args) => args.at(-1) === "./--no-ignore.ts")).toBe(true);
+  });
 });

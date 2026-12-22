@@ -206,13 +206,47 @@ describe("changed-checks in a checkout (AI-983)", () => {
 
   it("GivenARecordedPass_WhenRunSinceIt_ThenOnlyTheNewEditIsChecked", () => {
     const { root } = gitRepo();
-    writeFileSync(join(root, "packages/domain/src/a.ts"), "export const a = 2;\n");
-    const first = planFor(root, { since: true });
-    writeFileSync(first.record.file, JSON.stringify(first.record.data));
-    writeFileSync(join(root, "notes.md"), "x\n");
-    const p = planFor(root, { since: true }).plan;
-    expect(p.reason).toBe("since the last pass: docs only");
-    expect(p.lint.argv.slice(3)).toEqual(["./notes.md"]);
+    const saved = process.env.TMPDIR;
+    process.env.TMPDIR = mkdtempSync(join(tmpdir(), "changed-checks-tmp-"));
+    try {
+      writeFileSync(join(root, "packages/domain/src/a.ts"), "export const a = 2;\n");
+      const first = planFor(root, { since: true });
+      writeFileSync(first.record.file, JSON.stringify(first.record.data));
+      expect(planFor(root, { since: true }).plan.mode).toBe("none");
+      writeFileSync(join(root, "notes.md"), "x\n");
+      const p = planFor(root, { since: true }).plan;
+      expect(p.reason).toBe("since the last pass: docs only");
+      expect(p.lint.argv.slice(3)).toEqual(["./notes.md"]);
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    }
+  });
+
+  it("GivenNoTaskTempFolder_WhenPlanned_ThenNoPassIsRecorded", () => {
+    const { root } = gitRepo();
+    const saved = process.env.TMPDIR;
+    delete process.env.TMPDIR;
+    try {
+      writeFileSync(join(root, "packages/domain/src/a.ts"), "export const a = 2;\n");
+      expect(planFor(root, { since: true }).record).toBeNull();
+    } finally {
+      if (saved !== undefined) process.env.TMPDIR = saved;
+    }
+  });
+
+  it("GivenADocChange_WhenPlannedInACheckout_ThenTheTestsThatReadDocsRun", () => {
+    const { root, sh } = gitRepo();
+    mkdirSync(join(root, "packages/domain/test"), { recursive: true });
+    writeFileSync(join(root, "packages/domain/test/docs.test.ts"), 'readFileSync("docs/a.md");\n');
+    writeFileSync(join(root, "packages/domain/test/math.test.ts"), "expect(1).toBe(1);\n");
+    sh("add", "-A");
+    sh("commit", "-qm", "tests");
+    sh("update-ref", "refs/remotes/origin/main", "HEAD");
+    writeFileSync(join(root, "README.md"), "x\n");
+    const p = planFor(root, { since: false }).plan;
+    expect(p.lanes).toHaveLength(1);
+    expect(p.lanes[0][0].argv.at(-1)).toBe("./packages/domain/test/docs.test.ts");
   });
 
   it("GivenTheAgentCommittedAndMovedTheBaseRef_WhenPlannedWithTheExecutorsBase_ThenTheChangeIsStillSeen", () => {

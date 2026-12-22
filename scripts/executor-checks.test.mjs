@@ -140,8 +140,7 @@ describe("executor check commands (AI-670)", () => {
 
   it("GivenASelectorTheAgentLeft_WhenPrepared_ThenThePlatformsCopyReplacesIt", () => {
     rmSync(SELECTOR, { recursive: true, force: true });
-    mkdirSync(SELECTOR, { recursive: true });
-    writeFileSync(join(SELECTOR, "x"), "planted");
+    mkdirSync(join(SELECTOR, "planted"), { recursive: true });
     const r = prepare("[]");
     expect(r.status, r.log).toBe(0);
     expect(readFileSync(SELECTOR, "utf8")).toBe(readFileSync("scripts/changed-checks.mjs", "utf8"));
