@@ -152,9 +152,9 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
       "Open the PR and settle what the note names: merge it, close it, or fix it. Once it merges or closes, this ticket closes itself.",
   },
   bot_pr_fix: {
-    headline: "A bot's PR is red and its fix task didn't start",
+    headline: "A PR no ticket owns is red and its fix task didn't start",
     nextStep:
-      "Open the bot's PR from the note, then start the fix build here, or close the PR if the change isn't wanted.",
+      "Open the PR from the note, then start the fix build here, or close the PR if the change isn't wanted.",
   },
   blocker_cycle: {
     headline: "Tickets block each other in a Blocked by cycle",
