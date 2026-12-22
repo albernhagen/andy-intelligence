@@ -1,5 +1,6 @@
 import type { Ticket } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
+import { ALREADY_PRESENT_LINE } from "./already-present";
 import {
   branchFor,
   buildPrompt,
@@ -195,5 +196,12 @@ describe("build rules", () => {
     expect(prompt.indexOf(SANDBOX_REGISTRIES_LINE)).toBeLessThan(prompt.indexOf("<ticket>"));
     expect(SANDBOX_REGISTRIES_LINE).toContain("GOPROXY=https://proxy.golang.org");
     expect(SANDBOX_REGISTRIES_LINE).toContain("never leave a placeholder digest");
+  });
+
+  it("GivenAnyTicket_WhenPrompted_ThenAManualUpdateBuildIsToldHowToSayTheChangeIsPresent", () => {
+    // AI-1056: fixed text before the ticket, so the cached prefix stays the same for every build.
+    const prompt = buildPrompt(SAMPLE, REPO, []);
+    expect(prompt).toContain(ALREADY_PRESENT_LINE);
+    expect(prompt.indexOf(ALREADY_PRESENT_LINE)).toBeLessThan(prompt.indexOf("<ticket>"));
   });
 });

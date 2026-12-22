@@ -1,3 +1,4 @@
+import { ALREADY_PRESENT_LINE } from "./already-present";
 import { checkCommandLines } from "./check-commands";
 import { PROTECTED_PATH } from "./failure-cause";
 import { adrLabel } from "./dispatch-conflicts";
@@ -313,6 +314,8 @@ export function buildPrompt(
       : []),
     DESIGN_FILE_LINE,
     SANDBOX_REGISTRIES_LINE,
+    // AI-1056: fixed text for every build, so the cached prefix stays the same (ADR-0046).
+    ALREADY_PRESENT_LINE,
     "",
     `Repository: ${repo}`,
     ...checkCommandLines(checks),
