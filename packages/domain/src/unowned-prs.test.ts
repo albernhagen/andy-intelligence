@@ -1,6 +1,7 @@
 import {
   InMemoryCodeHost,
   fakeOpenPrs,
+  fakeSupersession,
   InMemoryWorkTracker,
   type HeadCheck,
   type OpenPullRequest,
@@ -10,10 +11,11 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { needsYouAction, needsYouAdvice } from "./needs-you-reason";
 import { TicketService } from "./tickets";
+import { onMainComment, replacedComment } from "./unowned-prs-supersede";
 import {
   BOT_FIX_DAILY_CAP,
   MAX_NEW_TICKETS,
-  MAX_RULES_CLOSES,
+  MAX_CLOSES,
   UnownedPullRequests,
   botFixTicket,
   checksState,
@@ -600,17 +602,17 @@ describe("UnownedPullRequests", () => {
     });
 
     it("GivenMoreRedRulesPrsThanTheCap_WhenSwept_ThenOnlyTheCapCloseAndTheCapIsLogged", async () => {
-      const prs = Array.from({ length: MAX_RULES_CLOSES + 1 }, (_, i) => rules(790 + i));
+      const prs = Array.from({ length: MAX_CLOSES + 1 }, (_, i) => rules(790 + i));
       listRules(...prs);
       for (const p of prs) setChecks(p.number, [check("ci", "failure", ago(30 * H))]);
       const result = await sweeper.sweep(project);
-      expect(result.closed).toHaveLength(MAX_RULES_CLOSES);
-      expect(host.closedWithComment).toHaveLength(MAX_RULES_CLOSES);
+      expect(result.closed).toHaveLength(MAX_CLOSES);
+      expect(host.closedWithComment).toHaveLength(MAX_CLOSES);
       expect(logged("rules PR closes capped")).toEqual([
-        expect.objectContaining({ pr: 790 + MAX_RULES_CLOSES, cap: MAX_RULES_CLOSES }),
+        expect.objectContaining({ pr: 790 + MAX_CLOSES, cap: MAX_CLOSES }),
       ]);
       // The one past the cap keeps its Needs-you row.
-      expect(result.flagged).toEqual([790 + MAX_RULES_CLOSES]);
+      expect(result.flagged).toEqual([790 + MAX_CLOSES]);
     });
 
     it("GivenTheCloseThrows_WhenSwept_ThenItWarnsLeavesTheOwnerAndGoesOn", async () => {
@@ -670,6 +672,103 @@ describe("UnownedPullRequests", () => {
         check("security", "success", ago(29 * H)),
       ]);
       expect((await sweeper.sweep(project)).closed).toEqual([820]);
+    });
+  });
+
+  describe("superseded PRs (AI-991)", () => {
+    const bump = (to: string) => [
+      {
+        path: "package.json",
+        previousPath: null,
+        patch: `-    "vite": "^7.1.0",\n+    "vite": "${to}",`,
+      },
+      { path: "pnpm-lock.yaml", previousPath: null, patch: null },
+    ];
+    const setPatches = (n: number, to: string) =>
+      fakeSupersession(host).patches.set(n, { items: bump(to), complete: true });
+    const owner = async (n: number) => (await tickets()).find((t) => isOwnerTicketFor(t, REPO, n));
+    const logged = (message: string) =>
+      vi
+        .mocked(console.log)
+        .mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+        .filter((l) => l.message === message);
+
+    it("GivenAnUnownedPrWhoseChangeIsOnMain_WhenSwept_ThenItClosesWithACommentAndItsOwnerIsCancelled", async () => {
+      list(open(900), open(901, { authorKind: "user", author: "someone", headRef: "claude/x" }));
+      fakeSupersession(host).changesNothing.set(900, true).set(901, true);
+      const result = await sweeper.sweep(project);
+      expect(result.closed).toEqual([900, 901]);
+      expect(host.closedWithComment).toEqual([
+        { fullName: REPO, number: 900, comment: onMainComment() },
+        { fullName: REPO, number: 901, comment: onMainComment() },
+      ]);
+      expect(await owner(900)).toMatchObject({ stage: "cancelled", needsAttention: false });
+      expect(await owner(901)).toMatchObject({ stage: "cancelled" });
+      expect(logged("superseded PR closed")[0]).toMatchObject({ pr: 900, on: "main" });
+    });
+
+    it("GivenANewerPrFromTheSameBot_WhenSwept_ThenTheOlderClosesNamingTheNewer", async () => {
+      const newer = open(911, { createdAt: ago(1 * H) });
+      list(open(910), newer);
+      setPatches(910, "^7.2.0");
+      setPatches(911, "^7.3.0");
+      const result = await sweeper.sweep(project);
+      expect(result.closed).toEqual([910]);
+      expect(host.closedWithComment).toEqual([
+        { fullName: REPO, number: 910, comment: replacedComment(newer) },
+      ]);
+      expect(await owner(910)).toMatchObject({ stage: "cancelled" });
+      expect(host.pullRequests.get(911)!.pullRequest.state).toBe("open");
+    });
+
+    it("GivenSupersessionCantBeShown_WhenSwept_ThenEveryPrStaysOpen", async () => {
+      list(
+        open(920),
+        // Another bot's newer bump, the same bot's bump to the same version, and an unreadable one.
+        open(921, { author: "renovate[bot]" }),
+        open(922, { createdAt: ago(40 * H) }),
+        open(923, { createdAt: ago(3 * H) }),
+      );
+      setPatches(920, "^7.2.0");
+      setPatches(921, "^7.9.0");
+      setPatches(922, "^7.2.0");
+      fakeSupersession(host).patches.set(923, {
+        items: [{ path: "package.json", previousPath: null, patch: null }],
+        complete: true,
+      });
+      // A trial merge the host can't show yet.
+      fakeSupersession(host).changesNothing.set(920, null);
+      const result = await sweeper.sweep(project);
+      expect(result.closed).toEqual([]);
+      expect(host.closedWithComment).toEqual([]);
+      expect((await tickets()).every((t) => t.stage === "ready_for_review")).toBe(true);
+    });
+
+    it("GivenMoreSupersededPrsThanTheCap_WhenSwept_ThenOnlyTheCapCloseAndTheCapIsLogged", async () => {
+      const prs = Array.from({ length: MAX_CLOSES + 1 }, (_, i) =>
+        open(930 + i, { createdAt: ago((40 - i) * H) }),
+      );
+      list(...prs);
+      for (const p of prs) fakeSupersession(host).changesNothing.set(p.number, true);
+      const result = await sweeper.sweep(project);
+      expect(result.closed).toEqual([930, 931, 932]);
+      expect(host.closedWithComment).toHaveLength(MAX_CLOSES);
+      expect(logged("unowned PR closes capped")).toEqual([
+        expect.objectContaining({ cap: MAX_CLOSES }),
+      ]);
+      expect(await owner(933)).toMatchObject({ stage: "ready_for_review" });
+    });
+
+    it("GivenTheCloseThrows_WhenSwept_ThenItWarnsAndTheOwnerStays", async () => {
+      list(open(940));
+      fakeSupersession(host).changesNothing.set(940, true);
+      host.failClose = new Error("GitHub 502");
+      const result = await sweeper.sweep(project);
+      expect(result.closed).toEqual([]);
+      expect(logged("superseded PR close failed")).toEqual([
+        expect.objectContaining({ pr: 940, error: "GitHub 502" }),
+      ]);
+      expect(await owner(940)).toMatchObject({ stage: "ready_for_review" });
     });
   });
 

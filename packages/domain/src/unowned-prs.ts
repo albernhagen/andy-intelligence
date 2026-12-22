@@ -15,6 +15,7 @@ import { ticketKeyFor } from "./pull-requests";
 import type { RunService } from "./runs";
 import type { SyncRuns } from "./sync-runs";
 import type { TicketService } from "./tickets";
+import { closeSuperseded, patchReads, supersession } from "./unowned-prs-supersede";
 
 /**
  * PRs no ticket owns get an owner (AI-730, ADR-0253; AI-990, ADR-0475). On Dec 10 three bot PRs
@@ -45,8 +46,16 @@ import type { TicketService } from "./tickets";
  *   `RULES_RED_FOR_MS` ago is closed through `CodeHost.closeProposal` (comment naming the failed
  *   checks, close, branch deleted), and its owner ticket is Cancelled. The host refuses a PR
  *   with a commit that is not the App's, or whose head moved since the list read: it stays open
- *   and keeps its Needs-you row. At most `MAX_RULES_CLOSES` per run. The proposal stays
+ *   and keeps its Needs-you row. At most `MAX_CLOSES` per run (below). The proposal stays
  *   accepted; the comment and the cancelled ticket say why the PR closed.
+ * - A superseded PR is closed with a comment and its owner ticket Cancelled (AI-991, ADR-0479):
+ *   its change is already on main (the host's trial merge changes no file), or a newer open PR
+ *   from the same bot changes the same manifest entries to newer versions
+ *   (`unowned-prs-supersede.ts`). Only from the host's facts: what can't be shown stays open.
+ *   `CodeHost.closePullRequest` refuses a PR whose head moved since the list read; the branch
+ *   is never deleted. At most `MAX_PATCH_READS` patch lists read per run.
+ * - At most `MAX_CLOSES` PRs closed per project per run, config proposals and superseded PRs
+ *   together; past it the rest wait for the next sweep (logged).
  * - When the PR merges (Done) or closes (Cancelled), its owner ticket follows from whatever
  *   open stage it is in (webhook, or the next sweep).
  *
@@ -75,8 +84,8 @@ export const UNOWNED_SWEEP_INTERVAL_MS = 60 * 60_000;
 export const MAX_REPOS = 5;
 /** A failed required check this long ago on the App's config proposal PR closes it (AI-1042). */
 export const RULES_RED_FOR_MS = 24 * 60 * 60_000;
-/** Config proposal PRs closed per run (ADR-0191). */
-export const MAX_RULES_CLOSES = 3;
+/** PRs closed per project per run: config proposals and superseded PRs together (ADR-0191). */
+export const MAX_CLOSES = 3;
 
 export const BOT_FIX_PREFIX = "Fix bot PR #";
 export const UNOWNED_PREFIX = "Unowned PR #";
@@ -311,7 +320,7 @@ export interface UnownedSweepResult {
   /** PRs whose owner ticket this run filed (AI-990). */
   owned: number[];
   settled: string[];
-  /** Config proposal PRs closed (AI-1042). */
+  /** PRs closed: config proposals (AI-1042) and superseded PRs (AI-991). */
   closed: number[];
 }
 
@@ -326,6 +335,9 @@ export class UnownedPullRequests {
       | "listHeadChecks"
       | "listRequiredChecks"
       | "closeProposal"
+      | "closePullRequest"
+      | "mergeChangesNothing"
+      | "listChangedPatches"
     >,
     private readonly tracker: Pick<
       WorkTracker,
@@ -389,6 +401,8 @@ export class UnownedPullRequests {
     let tickets: Ticket[] | null = null;
     const allTickets = async () => (tickets ??= await this.tracker.listTickets(project.id));
     let filed = 0;
+    const patches = patchReads();
+    let closesCapped = false;
     for (const repo of project.repos.slice(0, MAX_REPOS)) {
       if (!SAFE_REPO.test(repo)) continue;
       const listing = await this.host.listOpenPullRequestSummaries(repo);
@@ -402,6 +416,8 @@ export class UnownedPullRequests {
         // Oldest first: the longest wait is settled first when the caps bite.
         .sort((a, b) => a.pr.createdAt.localeCompare(b.pr.createdAt));
       result.unowned += unowned.length;
+      // A replacing PR may be younger than the sweep's 2 hours: any open unowned bot PR counts.
+      const bots = listing.items.filter((p) => unownedKind(project.key, p) === "bot");
 
       // Open owner tickets, in any stage, whose PR left the list are settled (only from a
       // complete list), which also catches a missed close delivery.
@@ -451,6 +467,39 @@ export class UnownedPullRequests {
           all.push(owner);
           result.owned.push(pr.number);
         }
+
+        // AI-991: a superseded PR is closed and its owner cancelled.
+        if (result.closed.length >= MAX_CLOSES) {
+          if (!closesCapped) {
+            closesCapped = true;
+            log("INFO", "unowned PR closes capped", {
+              projectId: project.id,
+              repo,
+              cap: MAX_CLOSES,
+            });
+          }
+        } else {
+          const why = await supersession(this.host, patches, {
+            repo,
+            pr,
+            bot: kind === "bot",
+            conflicts: full.conflicts ?? null,
+            rivals: bots.filter((b) => !result.closed.includes(b.number)),
+          });
+          if (why) {
+            const closing = owner;
+            const outcome = await closeSuperseded(this.host, {
+              repo,
+              pr,
+              why,
+              owner: closing.key,
+              settle: () => this.settle(closing, pr.number, "closed", why.reason),
+            });
+            if (outcome === "closed") result.closed.push(pr.number);
+            // Refused (the head moved): judged as any open PR below.
+            if (outcome !== "refused") continue;
+          }
+        }
         if (openFix) continue;
         required ??= (await this.host.listRequiredChecks(repo, full.baseRef)).map((c) => c.name);
         const headChecks = (await this.host.listHeadChecks(repo, pr.headSha, required)).items;
@@ -466,12 +515,12 @@ export class UnownedPullRequests {
           now.getTime() - Date.parse(checks.failedAt) >= RULES_RED_FOR_MS &&
           // A required check still running (or re-running) may yet pass: wait for it.
           !headChecks.some((c) => requiredNames.has(c.name) && c.status !== "completed");
-        if (rulesRed && result.closed.length >= MAX_RULES_CLOSES) {
+        if (rulesRed && result.closed.length >= MAX_CLOSES) {
           log("INFO", "rules PR closes capped", {
             projectId: project.id,
             repo,
             pr: pr.number,
-            cap: MAX_RULES_CLOSES,
+            cap: MAX_CLOSES,
           });
         } else if (rulesRed) {
           const outcome = await this.closeRules(repo, pr, checks, owner);
