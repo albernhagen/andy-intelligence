@@ -23,7 +23,7 @@ export const ReadyTicket = z.object({
   key: z.string(),
   title: z.string(),
   type: TicketType.nullable(),
-  /** The short label the board shows: "S · low risk · confident"; "" with no scores. */
+  /** The short label the board shows: "S · low attention"; "" with no scores. */
   score: z.string(),
   size: Size.nullable(),
   sizeReason: z.string().nullable(),

@@ -4,6 +4,7 @@ import {
   Confidence,
   GapConfidence,
   GapCost,
+  Impact,
   QUESTION_FORMAT_LIMITS,
   REFINE_LIMITS,
   RefineOutput,
@@ -42,6 +43,10 @@ const base = {
   riskReason: "one package, no data",
   confidence: "high",
   confidenceReason: "the code answers every question",
+  productImpact: "medium",
+  productImpactReason: "a new marker on the board",
+  architectureImpact: "low",
+  architectureImpactReason: "inside the domain package",
   outOfScope: ["the UI"],
   touches: ["packages/domain/**"],
   body: null,
@@ -83,6 +88,11 @@ describe("RefineOutput", () => {
     expect(schema.properties.confidence.enum).toEqual(Confidence.options);
     expect(schema.properties.riskReason.maxLength).toBe(SCORE_REASON_MAX);
     expect(schema.properties.confidenceReason.maxLength).toBe(SCORE_REASON_MAX);
+    for (const impact of ["productImpact", "architectureImpact"]) {
+      expect(schema.properties[impact].enum).toEqual(Impact.options);
+      expect(schema.properties[`${impact}Reason`].minLength).toBe(1);
+      expect(schema.properties[`${impact}Reason`].maxLength).toBe(SCORE_REASON_MAX);
+    }
     for (const list of ["outOfScope", "touches"]) {
       expect(schema.properties[list].maxItems).toBe(REFINE_LIMITS.maxScopeItems);
       expect(schema.properties[list].items.maxLength).toBe(REFINE_LIMITS.scopeItem);
@@ -227,6 +237,19 @@ describe("RefineOutput", () => {
     ["a fractional blockedBy index", split([child, { ...child, blockedBy: [0.5] }])],
     ["a blank child touch", split([{ ...child, touches: [" "] }])],
     ["21 child touches", split([{ ...child, touches: Array(21).fill("a") }])],
+    ["no product impact", { ...base, productImpact: undefined }],
+    ["no architecture impact reason", { ...base, architectureImpactReason: undefined }],
+    ["an unknown product impact", { ...base, productImpact: "huge" }],
+    ["an unknown architecture impact", { ...base, architectureImpact: "none" }],
+    [
+      "a product impact reason too long",
+      { ...base, productImpactReason: "x".repeat(SCORE_REASON_MAX + 1) },
+    ],
+    [
+      "an architecture impact reason too long",
+      { ...base, architectureImpactReason: "x".repeat(SCORE_REASON_MAX + 1) },
+    ],
+    ["an empty product impact reason", { ...base, productImpactReason: " " }],
   ])("GivenAResultWith%s_WhenParsed_ThenItIsRejected", (_, value) => {
     expect(RefineOutput.safeParse(value).success).toBe(false);
   });

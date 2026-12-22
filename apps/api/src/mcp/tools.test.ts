@@ -915,7 +915,7 @@ describe("list_ready", () => {
     ]);
     expect(res.data.tickets[1]).toMatchObject({
       key: "AI-2",
-      score: "S · low risk · confident",
+      score: "S · low attention",
       size: "S",
       risk: "low",
       riskReason: "small",
@@ -947,7 +947,7 @@ describe("list_ready", () => {
   it("GivenAScoredTicket_WhenStatusIsRead_ThenItCarriesTheFieldsAndTheLabel", async () => {
     const ctx = await withQueue();
     const res = await ctx.call("status", { ticket: "AI-2" });
-    expect(res.data.score).toBe("S · low risk · confident");
+    expect(res.data.score).toBe("S · low attention");
     expect(res.data.ticket).toMatchObject({ risk: "low", riskReason: "small", confidence: "high" });
   });
 });

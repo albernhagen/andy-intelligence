@@ -1,29 +1,85 @@
-import { compareRanks, type Confidence, type Risk, type Size, type Ticket } from "@andy/contracts";
+import {
+  compareRanks,
+  type Confidence,
+  type Impact,
+  type RefineOutput,
+  type Risk,
+  type Size,
+  type Ticket,
+  type TicketFields,
+} from "@andy/contracts";
 
-export type Scored = Pick<Ticket, "size" | "risk" | "confidence">;
+export type Scored = Pick<
+  Ticket,
+  "size" | "risk" | "confidence" | "productImpact" | "architectureImpact"
+>;
 
-const RISK_LABELS: Record<Risk, string> = {
-  low: "low risk",
-  medium: "medium risk",
-  high: "high risk",
+/** Each score refine writes, with the field holding its reason. */
+const SCORE_PARTS = [
+  ["risk", "riskReason"],
+  ["confidence", "confidenceReason"],
+  ["productImpact", "productImpactReason"],
+  ["architectureImpact", "architectureImpactReason"],
+] as const;
+
+/**
+ * The scores a refine result writes, each with its reason: only those the ticket has empty
+ * (ADR-0058: a value Andy set is never overwritten), or all of them with no ticket (an applied
+ * refine chat proposal, ADR-0187).
+ */
+export function scoreFills(
+  ticket: Pick<Ticket, (typeof SCORE_PARTS)[number][0]> | null,
+  output: RefineOutput,
+): TicketFields {
+  const fills: Record<string, unknown> = {};
+  for (const [score, reason] of SCORE_PARTS) {
+    if (ticket && ticket[score] !== null) continue;
+    fills[score] = output[score];
+    fills[reason] = output[reason];
+  }
+  return fills;
+}
+
+/** The glossary's name for the rolled-up score (AI-1047): how much of Andy's attention a ticket needs. */
+export const ATTENTION = "Attention";
+
+/** Attention's levels, lowest first; the same words as risk and the impacts. */
+export type AttentionLevel = Impact;
+const LEVELS: readonly AttentionLevel[] = ["low", "medium", "high"];
+
+/**
+ * How much of Andy's attention a ticket needs (AI-1047): the highest of risk, product impact and
+ * architecture impact, one level higher when confidence is low (High is the ceiling); null when
+ * none of the three is set. A fixed rule, no model call.
+ */
+export function attention(
+  t: Pick<Ticket, "risk" | "confidence" | "productImpact" | "architectureImpact">,
+): AttentionLevel | null {
+  const parts = [t.risk, t.productImpact, t.architectureImpact].filter(
+    (p): p is AttentionLevel => p !== null,
+  );
+  if (parts.length === 0) return null;
+  const highest = Math.max(...parts.map((p) => LEVELS.indexOf(p)));
+  const raised = t.confidence === "low" ? highest + 1 : highest;
+  return LEVELS[raised] ?? "high";
+}
+
+const ATTENTION_LABELS: Record<AttentionLevel, string> = {
+  low: `low ${ATTENTION.toLowerCase()}`,
+  medium: `medium ${ATTENTION.toLowerCase()}`,
+  high: `high ${ATTENTION.toLowerCase()}`,
 };
 
-const CONFIDENCE_LABELS: Record<Confidence, string> = {
-  high: "confident",
-  medium: "fairly confident",
-  low: "not confident",
-};
-
-/** The markers a ticket has, in reading order: `{ size: "S", risk: "low risk", confidence: … }`. */
-export function scoreMarkers(t: Scored): { size?: Size; risk?: string; confidence?: string } {
+/** The markers a ticket has, in reading order: `{ size: "S", attention: "low attention" }`. */
+export function scoreMarkers(t: Scored): { size?: Size; attention?: string } {
+  const level = attention(t);
   return {
     ...(t.size ? { size: t.size } : {}),
-    ...(t.risk ? { risk: RISK_LABELS[t.risk] } : {}),
-    ...(t.confidence ? { confidence: CONFIDENCE_LABELS[t.confidence] } : {}),
+    ...(level ? { attention: ATTENTION_LABELS[level] } : {}),
   };
 }
 
-/** One short label the UI and MCP share: "S · low risk · confident"; "" with no scores. */
+/** One short label the UI and MCP share: "S · low attention"; "" with no scores. */
 export function startScore(t: Scored): string {
   return Object.values(scoreMarkers(t)).join(" · ");
 }
