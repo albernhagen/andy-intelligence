@@ -21,7 +21,7 @@ import {
 } from "@andy/contracts";
 import { latestMergedPr } from "./conflict-source";
 import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
-import { quotaStatus, readingsForDispatch } from "./quota";
+import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
@@ -716,7 +716,7 @@ export class SyncRuns {
   private async quotaLevel(): Promise<QuotaLevel> {
     if (!this.quota) return "unknown";
     const now = this.now();
-    const readings = readingsForDispatch(await this.quota.latest("claude-sub"), now);
-    return quotaStatus("claude-sub", readings, now).level;
+    // AI-1123: the same rule as build dispatch, so a never-read window doesn't hold these at 4.
+    return dispatchLevel("claude-sub", await this.quota.latest("claude-sub"), now);
   }
 }

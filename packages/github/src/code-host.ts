@@ -20,6 +20,7 @@ import {
   DocsCommit,
   FileProposal,
   CheckAnnotation,
+  CommitCheck,
   HeadCheck,
   PullRequest,
   PullRequestDetails,
@@ -700,6 +701,25 @@ export class GitHubCodeHost implements CodeHost {
       if (status === 403 || status === 404 || status === 409 || status === 422) return false;
       throw err;
     }
+  }
+
+  async postCheck(fullName: string, sha: string, check: CommitCheck): Promise<boolean> {
+    if (!FULL_SHA.test(sha)) throw new Error("unexpected commit sha");
+    const c = CommitCheck.parse(check);
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    // Each post is a new check run on the commit; GitHub shows (and branch rules read) the newest
+    // run of a name, so no run id is stored. Needs the App's Checks write permission.
+    await client.octokit.request("POST /repos/{owner}/{repo}/check-runs", {
+      ...client.repo,
+      name: c.name,
+      head_sha: sha,
+      status: c.status,
+      ...(c.conclusion ? { conclusion: c.conclusion } : {}),
+      ...(c.detailsUrl ? { details_url: c.detailsUrl } : {}),
+      output: { title: c.title, summary: c.summary },
+    });
+    return true;
   }
 
   async reviewComment(

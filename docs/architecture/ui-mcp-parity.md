@@ -30,7 +30,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Refine chat on a ticket: read, send a message, start over, apply the proposal | `GET`/`POST`/`DELETE …/tickets/:ticketId/refine-chat` (the web streams the reply), `POST …/refine-chat/apply` | `refine_chat`, `refine_chat_reset`, `refine_chat_apply` (AI-436) |
 | Onboarding steps: read, mark a hand step done | `GET …/onboarding`, `POST …/onboarding/marks` | `project_setup` (`onboarding`, `mark`; AI-381) |
 | Baseline version and drift; open the App's update PR; apply its settings | `GET …/baseline`, `POST …/baseline/update`, `POST …/baseline/settings` | `baseline_status`, `open_baseline_update` (AI-496), `apply_baseline_settings` (AI-694) |
-| Baseline config: each item follow, off or keep local (reason); skip a catch-up | `GET …/baseline-config`, `PUT …/baseline-config/items`, `PUT …/baseline-config/catch-up-skips` | `get_baseline_config`, `set_setting` (`baselineItem`, `catchUpSkip`) (AI-586) |
+| Baseline config: each item follow, off or keep local (reason); skip a catch-up; project required checks | `GET …/baseline-config`, `PUT …/baseline-config/items`, `PUT …/baseline-config/required-checks`, `PUT …/baseline-config/catch-up-skips` | `get_baseline_config`, `set_setting` (`baselineItem`, `requiredChecks`, `catchUpSkip`) (AI-586, AI-795) |
 | The board, every stage | `GET …/board` | `board` (AI-296) |
 | Roadmap of milestones; milestone map | `GET /roadmap`, `…/roadmap` (AI-202 screen) | `roadmap`; `milestone_map` (MCP only) |
 | What's next: a project's next actions | `GET …/next-actions` (the board's card) | `next_actions` (AI-445) |

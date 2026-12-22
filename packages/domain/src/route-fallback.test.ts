@@ -21,6 +21,7 @@ import type { EffectiveRouting, RouteCandidate } from "./route-resolver";
 /** AI-261: M10.14: Quota-aware route fallback (pure parts). */
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
+const DISCARD = { by: "user:andy", at: NOW.toISOString() };
 const OPUS: Route = { harness: "claude-code", provider: "claude-sub", model: "opus" };
 const SONNET: Route = { harness: "claude-code", provider: "claude-sub", model: "sonnet" };
 const PAID: Route = { harness: "claude-code", provider: "claude-api", model: "haiku" };
@@ -212,8 +213,23 @@ describe("subscriptionLevel", () => {
     expect(subscriptionLevel("claude-sub", [reading(95, old)], claude, NOW)).toBe("unknown");
   });
 
-  it("GivenOneFreshWindowWithRoomAndTheOtherUnread_WhenRead_ThenUnknown", () => {
-    expect(subscriptionLevel("claude-sub", [reading(10)], claude, NOW)).toBe("unknown");
+  it("GivenOneFreshWindowWithRoomAndTheOtherNeverRead_WhenRead_ThenOk", () => {
+    expect(subscriptionLevel("claude-sub", [reading(10)], claude, NOW)).toBe("ok");
+  });
+
+  it("GivenOneFreshWindowWithRoomAndTheOtherStale_WhenRead_ThenUnknown", () => {
+    const old = new Date(NOW.getTime() - 7 * 3_600_000);
+    const weekly = { ...reading(5, old), window: "weekly" as const };
+    expect(subscriptionLevel("claude-sub", [reading(10), weekly], claude, NOW)).toBe("unknown");
+  });
+
+  it("GivenOneFreshWindowWithRoomAndTheOtherDiscarded_WhenRead_ThenUnknown", () => {
+    const weekly = { ...reading(5), window: "weekly" as const, discarded: DISCARD };
+    expect(subscriptionLevel("claude-sub", [reading(10), weekly], claude, NOW)).toBe("unknown");
+  });
+
+  it("GivenOneFreshWindowAtWarnAndTheOtherNeverRead_WhenRead_ThenWarn", () => {
+    expect(subscriptionLevel("claude-sub", [reading(75)], claude, NOW)).toBe("warn");
   });
 
   it("GivenNoReadings_WhenRead_ThenUnknown", () => {

@@ -7,7 +7,7 @@ import {
   type QuotaWindow,
   type Route,
 } from "@andy/contracts";
-import { quotaFreshness, quotaStatus, readingsForDispatch, type QuotaThresholds } from "./quota";
+import { dispatchLevel, quotaFreshness, readingsForDispatch, type QuotaThresholds } from "./quota";
 import type { EffectiveRouting, RouteCandidate, SkippedRoute } from "./route-resolver";
 import { PROVIDER_BILLING } from "./provider-billing";
 
@@ -99,6 +99,11 @@ const plain = (s: SkippedRoute): SkippedRoute => ({ route: s.route, reason: s.re
  * its warn and pause levels in the project's routing. A window with no fresh reading makes it
  * `unknown` unless another is at warn or pause, as in `quotaStatus`: never assume headroom
  * (routing-and-policy.md).
+ *
+ * One exception (AI-1123, ADR-0434): a window that has never had a reading at all, while every
+ * other window reads fresh at `ok`, reads `ok`. Claude Code reports a window's use only in a
+ * warning and checks the 5-hour window first, so a 5-hour window that never reported while the
+ * weekly one does has raised no warning. A stale or discarded reading still reads `unknown`.
  */
 export function subscriptionLevel(
   provider: ProviderKey,
@@ -107,13 +112,7 @@ export function subscriptionLevel(
   now: Date,
 ): QuotaLevel {
   const thresholds = { warnPct: routing.warnPct, pausePct: routing.pausePct };
-  return quotaStatus(
-    provider,
-    readingsForDispatch(readings, now),
-    now,
-    thresholds,
-    QUOTA_WINDOWS[provider],
-  ).level;
+  return dispatchLevel(provider, readings, now, thresholds, QUOTA_WINDOWS[provider]);
 }
 
 /**
