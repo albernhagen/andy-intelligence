@@ -608,6 +608,26 @@ describe("TicketService", () => {
       expect(dispatchNext).toHaveBeenCalledWith(projectId);
     });
 
+    it("GivenACommentFailsForOneDependent_WhenATicketIsCancelled_ThenTheCancelStandsAndOthersAreStillReleased", async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const blocker = await service.create(projectId, readyStory, "andy");
+      const first = await service.create(
+        projectId,
+        { ...readyStory, blockedBy: [blocker.key] },
+        "andy",
+      );
+      const second = await service.create(
+        projectId,
+        { ...readyStory, blockedBy: [blocker.key] },
+        "andy",
+      );
+      vi.spyOn(tracker, "addComment").mockRejectedValueOnce(new Error("store down"));
+      const result = await service.cancel(projectId, blocker.id, "andy");
+      expect(result.stage).toBe("cancelled");
+      expect((await tracker.getTicket(projectId, first.id))?.blockedBy).toEqual([]);
+      expect((await tracker.getTicket(projectId, second.id))?.blockedBy).toEqual([]);
+    });
+
     it("GivenNoReason_WhenAndyCancels_ThenTheStageEventHasNoBody", async () => {
       const t = await cancelled();
       expect((await service.history(projectId, t.id)).at(-1)).toMatchObject({ body: null });

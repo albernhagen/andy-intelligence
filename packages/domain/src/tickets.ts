@@ -1001,32 +1001,50 @@ export class TicketService {
    * project, each with a comment naming it, and the queue runs again. Never throws: the cancel stands.
    */
   private async releaseDependents(cancelled: Ticket): Promise<void> {
+    let released = false;
     try {
       const all = await this.tracker.listTickets(cancelled.projectId, {});
-      let released = false;
+      const drop = (ref: string) => ref === cancelled.key || ref === cancelled.id;
       for (const t of all) {
-        const drop = (ref: string) => ref === cancelled.key || ref === cancelled.id;
-        if (t.id === cancelled.id || !t.blockedBy.some(drop)) continue;
-        await this.tracker.updateTicket(
-          t.projectId,
-          t.id,
-          { fields: { blockedBy: t.blockedBy.filter((ref) => !drop(ref)) } },
-          "system",
-        );
-        await this.tracker.addComment(
-          t.projectId,
-          t.id,
-          `Removed ${cancelled.key} from Blocked by: it was cancelled, so it can't finish.`,
-          "system",
-        );
-        released = true;
+        if (t.id === cancelled.id || t.stage === "done" || t.stage === "cancelled") continue;
+        if (!t.blockedBy.some(drop)) continue;
+        try {
+          await this.tracker.updateTicket(
+            t.projectId,
+            t.id,
+            { fields: { blockedBy: t.blockedBy.filter((ref) => !drop(ref)) } },
+            "system",
+          );
+          released = true;
+          await this.tracker.addComment(
+            t.projectId,
+            t.id,
+            `Removed ${cancelled.key} from Blocked by: it was cancelled, so it can't finish.`,
+            "system",
+          );
+        } catch (err) {
+          log("ERROR", "releasing a cancelled blocker failed", {
+            ticket: cancelled.key,
+            dependent: t.key,
+            error: String(err),
+          });
+        }
       }
-      if (released) await this.dispatchNext?.(cancelled.projectId);
     } catch (err) {
       log("ERROR", "releasing a cancelled blocker failed", {
         ticket: cancelled.key,
         error: String(err),
       });
+    }
+    if (released) {
+      try {
+        await this.dispatchNext?.(cancelled.projectId);
+      } catch (err) {
+        log("ERROR", "releasing a cancelled blocker failed", {
+          ticket: cancelled.key,
+          error: String(err),
+        });
+      }
     }
   }
 
