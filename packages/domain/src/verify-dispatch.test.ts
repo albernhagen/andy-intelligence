@@ -645,17 +645,47 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       expect(await runs.listActive(project.id)).toHaveLength(0);
     });
 
-    it("GivenNoOpenFixOrAFailedRead_WhenTheDeployFails_ThenItsTicketsAreSentBack", async () => {
+    it("GivenTheFirstFailureOfAStreakOrAFailedRead_WhenTheDeployFails_ThenNoTicketIsFlagged", async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
       for (const open of [async () => null, async () => Promise.reject(new Error("down"))]) {
         const a = await verifyingTicket("Runs", sha("1"));
         contains = new Set([sha("1")]);
         const d = await deploy({}, "failed");
-        expect(await withFix(open).deploymentFinished(d, project)).toBe("sent_back");
+        expect(await withFix(open).deploymentFinished(d, project)).toBe("left_to_deploy_fix");
         expect(await tracker.getTicket(project.id, a.id)).toMatchObject({
-          stage: "in_progress",
-          needsAttention: true,
+          stage: "verifying",
+          needsAttention: false,
+        });
+        expect((await deployments.get(d.id))?.verification).toMatchObject({
+          status: "failed",
+          reason: expect.stringContaining("its Fix deploy ticket is the one fix"),
         });
       }
+    });
+
+    it("GivenAProjectThatDoesntDeploy_WhenAFailedDeployIsReported_ThenItIsIgnored", async () => {
+      const a = await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+      const d = await deploy({}, "failed");
+      const none = { ...project, deployKind: "none" as const };
+      expect(await withFix(async () => null).deploymentFinished(d, none)).toBe("ignored");
+      expect(await tracker.getTicket(project.id, a.id)).toMatchObject({ stage: "verifying" });
+    });
+
+    it("GivenTheAppFailsItsHealthCheck_WhenTheDeployFinishes_ThenItsTicketsAreFlaggedWithTheRunLink", async () => {
+      const a = await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+      const page = `https://github.com/${REPO.fullName}/actions/runs/557`;
+      health.result = { ok: false, detail: "HTTP 503" };
+
+      const d = await deploy({ runUrl: page });
+      expect(await withFix(async () => null).deploymentFinished(d, project)).toBe("sent_back");
+
+      const t = (await tracker.getTicket(project.id, a.id))!;
+      expect(t).toMatchObject({ stage: "in_progress", needsAttention: true });
+      expect(needsYouLinks(needsYouAdvice(t)!, null)).toEqual([
+        { label: DEPLOY_RUN_LINK_LABEL, url: page },
+      ]);
     });
   });
 

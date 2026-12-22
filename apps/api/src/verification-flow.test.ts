@@ -155,12 +155,13 @@ describe("verification flow (AI-188)", () => {
     expect((await s.t.runs.get(run!.id))?.status).toBe("succeeded");
   });
 
-  it("GivenAVerifyingTicket_WhenItsDevDeployFails_ThenItGoesToInProgressWithNeedsYou", async () => {
+  it("GivenAVerifyingTicket_WhenItsDevDeployFails_ThenItIsLeftToTheFixDeployTicketUnflagged", async () => {
     const s = await setup();
 
     await s.deploy("failed");
 
-    expect(await s.reload()).toMatchObject({ stage: "in_progress", needsAttention: true });
+    // AI-659: a failed deploy run's one fix is its Fix deploy ticket, not a flag per ticket.
+    expect(await s.reload()).toMatchObject({ stage: "verifying", needsAttention: false });
     expect(await s.t.runs.listActive(s.project.id)).toHaveLength(0);
   });
 });

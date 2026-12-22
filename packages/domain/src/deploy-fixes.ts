@@ -45,9 +45,9 @@ import type { TicketService } from "./tickets";
  * can't start, the ticket is flagged Needs-you (`deploy_fix`) with the run's link and a Start fix
  * build button.
  *
- * AI-659: while the fix ticket is open, a further failed deploy is not its own tickets' doing
- * (main was already failing to deploy): the verification run (`VerificationService`) reads
- * `openFix` and sends none of them back, so this one ticket is the only fix.
+ * AI-659: this ticket is the one fix for a failed deploy run: the verification run
+ * (`VerificationService`) sends none of the deploy's tickets back, and reads `openFix` only to
+ * name an earlier run's fix in the deployment's record.
  */
 
 /** The workflow file a deploy runs from, as the code host names it. */
@@ -183,9 +183,11 @@ export class DeployFixes {
    * hasn't merged, so main was already failing to deploy. `DEPLOY_FIX_FILING` while a filing is
    * under way. Null when there is none, or when a good deploy came after it (`recovered`): a
    * failure after that may be a new one, and when run `ownRunId` filed it: that is the failure
-   * being asked about, not an earlier one. Throws when the record or the ticket can't be read.
+   * being asked about, not an earlier one. Null too when `ownRunId` is null: the failure can't be
+   * told apart from the one that filed the fix. Throws when the record or ticket can't be read.
    */
-  async openFix(repo: string, ownRunId: string | null = null): Promise<string | null> {
+  async openFix(repo: string, ownRunId: string | null): Promise<string | null> {
+    if (ownRunId === null) return null;
     const fix = (await this.store.get(repo)).deployFix;
     if (!fix || fix.recovered || fix.runId === ownRunId) return null;
     if (fix.ticketId === null) {

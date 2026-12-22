@@ -868,7 +868,7 @@ export function createServices(raw: AppDeps): Services {
           ...(deps.healthProbe ? { health: deps.healthProbe } : {}),
           quotaLevels: async (projectId) =>
             subscriptionQuotaLevels(deps.quota ?? null, await runs.routingOf(projectId), now()),
-          // AI-659: a deploy failing while its Fix deploy ticket is open sends no ticket back.
+          // AI-659: a failed deploy run is left to its Fix deploy ticket and sends no ticket back.
           ...(deployFixes
             ? {
                 openDeployFix: (repo: string, runId: string | null) =>
