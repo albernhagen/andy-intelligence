@@ -203,7 +203,7 @@ describe("PullRequestTickets", () => {
     expect(result.moves).toEqual(["ready", "in_progress", "ready_for_review", "done"]);
     expect(await reload(t)).toMatchObject({ stage: "done", needsAttention: false });
     expect(await tracker.listQuestions({ ticketId: t.id, status: "open" })).toEqual([]);
-    expect(await service.needsYou()).toEqual({ questions: [], tickets: [] });
+    expect(await service.needsYou()).toEqual({ questions: [], tickets: [], waitingBehind: {} });
   });
 
   it("GivenAFlagFromAnOldClose_WhenItsPullRequestMerges_ThenNeedsYouCleared", async () => {
@@ -418,7 +418,7 @@ describe("PullRequestTickets", () => {
       expect(await prs.apply(e, project)).toMatchObject({ result: "linked", moves: [] });
     }
     expect(await reload(t)).toMatchObject({ stage: "cancelled", needsAttention: false });
-    expect(await service.needsYou()).toEqual({ questions: [], tickets: [] });
+    expect(await service.needsYou()).toEqual({ questions: [], tickets: [], waitingBehind: {} });
   });
 
   it("GivenADoneTicket_WhenAnotherPullRequestMerges_ThenItStaysDoneWithNoMove", async () => {
