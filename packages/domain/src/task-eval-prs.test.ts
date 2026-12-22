@@ -116,6 +116,7 @@ describe("a platform PR that changes the harness (AI-884)", () => {
     fromFork: false,
     intoDefaultBranch: true,
     headSha: head,
+    headRef: `AI-1/pr-${number}`,
     ...over,
   });
   /** The fake host's PR, with its changed paths, so `getPullRequest` and the files read it. */
@@ -125,7 +126,6 @@ describe("a platform PR that changes the harness (AI-884)", () => {
         ...p,
         title: "A procedure change",
         bodyFirstLine: "",
-        headRef: `AI-1/pr-${p.number}`,
         baseRef: "main",
         url: `https://github.com/${PLATFORM.fullName}/pull/${p.number}`,
       },
@@ -350,18 +350,23 @@ describe("handing waiting PRs on when their follow-up start loses (AI-884)", () 
     baseRef: "main",
     url: `https://github.com/${PLATFORM.fullName}/pull/${number}`,
   });
-  const deps = (start: PrRunDeps["start"]): PrRunDeps => ({
+  let posted: { sha: string; conclusion: string | null; title: string }[] = [];
+  const deps = (start: PrRunDeps["start"], reserve = async () => false): PrRunDeps => ({
     store,
     codeHost: host,
     repo: PLATFORM.fullName,
-    atQuotaReserve: async () => false,
+    atQuotaReserve: reserve,
     stamp: () => new Date(now.getTime() + 1000).toISOString(),
     now: clock,
-    postCheck: async () => {},
+    postCheck: async (sha, c) => {
+      posted.push({ sha, conclusion: c.conclusion, title: c.title });
+    },
+    link: null,
     start,
   });
 
   beforeEach(() => {
+    posted = [];
     for (const n of [16, 17]) {
       host.pullRequests.set(n, {
         pullRequest: open(n),
@@ -425,5 +430,38 @@ describe("handing waiting PRs on when their follow-up start loses (AI-884)", () 
     expect((await store.get(other.id))!.waitingPullRequests).toEqual([...full, 16]);
     const logged = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
     expect(logged.some((l) => l.includes('"WARNING"') && l.includes("PR #17"))).toBe(true);
+    // AI-945: the PR left out doesn't keep a pending check (both heads are sha c here).
+    // `AI-1/pr-17` is a ticket-key branch, so an agent's: the skip fails.
+    expect(posted).toEqual([{ sha: sha("c"), conclusion: "failure", title: "Eval run skipped" }]);
   });
+
+  it.each([
+    [
+      "the reserve is met after a start that didn't begin",
+      async () => taskEvalRun({ id: "never", status: "stopped", pullRequest: 16 }),
+      true,
+    ],
+    [
+      "the start throws",
+      async () => {
+        throw new Error("store down");
+      },
+      false,
+    ],
+  ])(
+    "GivenTwoPrsWaiting_When %s_ThenEachGetsACompletedSkipCheck (AI-945)",
+    async (_w, start, reserveAfter) => {
+      const ended = await store.put(
+        taskEvalRun({ id: "ended", status: "finished", waitingPullRequests: [16, 17] }),
+        null,
+      );
+      let reads = 0;
+      const reserve = async () => reserveAfter && reads++ > 0;
+
+      await startWaitingPr(deps(start, reserve), ended);
+
+      expect(posted).toHaveLength(2);
+      for (const p of posted) expect(p).toMatchObject({ conclusion: "failure" });
+    },
+  );
 });

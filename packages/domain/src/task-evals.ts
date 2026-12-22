@@ -19,14 +19,16 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
-import { endedCheck, evalRunsLink, runningCheck } from "./task-eval-checks";
+import { evalRunsLink } from "./task-eval-checks";
 import { harnessOf } from "./task-eval-harness";
 import {
   type EvalCodeHost,
   type EvalPullRequest,
   type PrRunDeps,
+  prFieldsOf,
   prTrigger,
   prUpdated,
+  runCheck,
   startWaitingPr,
 } from "./task-eval-prs";
 import { requireCan } from "./permissions";
@@ -272,7 +274,7 @@ export class TaskEvalService {
         run.updatedAt,
       );
     }
-    await this.postRunCheck(run, runningCheck(run, evalRunsLink(this.appUrl)));
+    await this.postRunCheck(run, false);
     return this.advance(run);
   }
 
@@ -368,7 +370,7 @@ export class TaskEvalService {
           },
           current.updatedAt,
         );
-        await this.postRunCheck(ended, endedCheck(ended, evalRunsLink(this.appUrl)));
+        await this.postRunCheck(ended, true);
         await startWaitingPr(this.prRuns(), ended);
         return ended;
       }
@@ -388,7 +390,8 @@ export class TaskEvalService {
           },
           current.updatedAt,
         );
-        await this.postRunCheck(stopped, endedCheck(stopped, evalRunsLink(this.appUrl)));
+        await this.postRunCheck(stopped, true);
+        await startWaitingPr(this.prRuns(), stopped); // at the reserve: each waiting PR's skip check
         return stopped;
       }
       let patch: Partial<TaskEvalCaseResult>;
@@ -439,6 +442,7 @@ export class TaskEvalService {
       stamp: (run) => this.stamp(run),
       now: () => this.now(),
       postCheck: (headSha, check) => this.postCheck(headSha, check),
+      link: evalRunsLink(this.appUrl),
       start: (number, headSha, waiting, testsChange) =>
         this.begin("system", { cases: [] }, prTrigger(number), {
           number,
@@ -491,10 +495,10 @@ export class TaskEvalService {
     }
   }
 
-  /** AI-885: a PR run's `task-evals` check, on the PR head it tests; nothing for other runs. */
-  private async postRunCheck(run: TaskEvalRun, check: CommitCheck): Promise<void> {
+  /** AI-885: a PR run's `task-evals` check on its head; an ended one's reads the author (AI-945). */
+  private async postRunCheck(run: TaskEvalRun, ended: boolean): Promise<void> {
     if (run.pullRequest === null || !run.harnessSha) return;
-    await this.postCheck(run.harnessSha, check);
+    await this.postCheck(run.harnessSha, await runCheck(this.prRuns(), run, ended));
   }
 
   /**
@@ -531,15 +535,6 @@ export class TaskEvalService {
     const last = Date.parse(run.updatedAt);
     return new Date(Math.max(now, last + 1)).toISOString();
   }
-}
-
-/** AI-884: a run's PR fields: its PR, the PRs waiting on it, and whether it reads the change. */
-function prFieldsOf(
-  pr: { number: number; waiting: number[]; testsChange: boolean } | null,
-): Pick<TaskEvalRun, "pullRequest" | "waitingPullRequests" | "testsChange"> {
-  return pr
-    ? { pullRequest: pr.number, waitingPullRequests: pr.waiting, testsChange: pr.testsChange }
-    : { pullRequest: null, waitingPullRequests: [], testsChange: true };
 }
 
 /**

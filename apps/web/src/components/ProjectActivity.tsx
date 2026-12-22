@@ -1,9 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import type { ProjectIdle } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
-import { idleReasonText, lastMergeText } from "@/lib/dashboard-text";
+import { idleReasonText, lastMergeText, openStallsText } from "@/lib/dashboard-text";
 
-/** All projects: each project's last merge, why it is idle, and whether it stalled (AI-1064). */
+/**
+ * All projects: each project's last merge, why it is idle, whether it stalled (AI-1064), and its
+ * open stalls: open tickets and PRs nothing moves (AI-987).
+ */
 export function ProjectActivity({ idle }: { idle: ProjectIdle[] }) {
   return (
     <section
@@ -19,6 +22,7 @@ export function ProjectActivity({ idle }: { idle: ProjectIdle[] }) {
               <th className="font-normal">Project</th>
               <th className="font-normal">Last merge</th>
               <th className="text-right font-normal">Ready</th>
+              <th className="text-right font-normal">Stalls</th>
               <th className="font-normal">Idle reason</th>
             </tr>
           </thead>
@@ -41,6 +45,7 @@ export function ProjectActivity({ idle }: { idle: ProjectIdle[] }) {
                 </td>
                 <td className="tabular-nums">{lastMergeText(p)}</td>
                 <td className="text-right tabular-nums">{p.readyTickets}</td>
+                <td className="text-right tabular-nums">{openStallsText(p)}</td>
                 <td className="text-muted-foreground">{idleReasonText(p)}</td>
               </tr>
             ))}

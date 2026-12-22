@@ -1,7 +1,6 @@
 {
   "$comment": "Workflows in .github/workflows that managed projects don't get, each with the reason (AI-521, ADR-0031). Every other workflow must be a managed file in manifest.json or be called by one; scripts/managed-parity.mjs (in `pnpm lint`) checks it. Record the same in ARCHITECTURE §8.1.",
   "sourceOnly": {
-    ".github/workflows/agent-evals.yml": "This repo's agent eval suite (ADR-0040); managed repos host no agents of their own.",
     ".github/workflows/firestore-suite.yml": "The control plane's Firestore adapter contract suites (ADR-0048).",
     ".github/workflows/sandbox-self-test.yml": "Tests this repo's executor sandbox (ADR-0071); a project hosting an executor pins the action.",
     ".github/workflows/ui-screenshots.yml": "The control plane's own UI check; managed repos get e2e.yml instead (AI-490).",

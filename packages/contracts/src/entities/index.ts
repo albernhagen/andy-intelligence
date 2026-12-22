@@ -1720,7 +1720,8 @@ export const CommitCheck = z
      */
     name: z.literal(TASK_EVALS_CHECK),
     status: z.enum(["in_progress", "completed"]),
-    conclusion: z.enum(["success", "failure"]).nullable(),
+    /** AI-945: `neutral` for a run skipped on a person's PR: it passes a required check. */
+    conclusion: z.enum(["success", "neutral", "failure"]).nullable(),
     title: z.string().min(1).max(200),
     summary: z.string().max(4000),
     /** The control plane's page for it; https only. */

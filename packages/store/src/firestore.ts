@@ -23,6 +23,7 @@ import {
   QuotaReading,
   Question,
   DigestSummary,
+  Stall,
   EpicBreakdown,
   Milestone,
   SystemReviewRun,
@@ -123,6 +124,11 @@ export const collections = {
   digestSummaries: {
     path: (projectId: string) => `projects/${projectId}/digestSummaries`,
     schema: DigestSummary,
+  },
+  /** AI-987: one record per stalled ticket, keyed by the ticket id; server-only. */
+  stalls: {
+    path: (projectId: string) => `projects/${projectId}/stalls`,
+    schema: Stall,
   },
   /** AI-393: one sanitized logo per project, keyed by the project id; server-only. */
   projectLogos: { path: () => "projectLogos", schema: ProjectLogo },

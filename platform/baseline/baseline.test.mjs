@@ -511,9 +511,19 @@ describe("baseline consistency", () => {
       .join("\n");
     const jobs = new Set([...workflows.matchAll(/^ {2}([\w-]+):\s*$/gm)].map((m) => m[1]));
     expect(config.sourceOnlyChecks.length).toBeGreaterThan(0);
+    // AI-945: a check the control plane App posts (task-evals) is pinned to the App, not a job.
+    const byApp = new Set(
+      config.ruleset.rules
+        .find((r) => r.type === "required_status_checks")
+        .parameters.required_status_checks.filter(
+          (c) => c.integration_id === config.releaseTagAppId,
+        )
+        .map((c) => c.context),
+    );
+    expect([...byApp]).toEqual(["task-evals"]);
     for (const check of config.sourceOnlyChecks) {
       expect(requiredChecks(config), check).toContain(check);
-      expect(jobs.has(check), check).toBe(true);
+      expect(jobs.has(check) || byApp.has(check), check).toBe(true);
     }
   });
 });
@@ -568,7 +578,7 @@ describe("configFor", () => {
   });
 
   it("GivenAManagedRepoWithoutTheJobs_WhenConfigured_ThenSandboxAndEvalChecksAreNotRequired", () => {
-    const evalChecks = ["sandbox-self-test", "agent-evals"];
+    const evalChecks = ["sandbox-self-test", "task-evals"];
     const base = loadConfig();
     const config = configFor(base, "albernhagen/managed", manifest.source);
     expect(requiredChecks(base)).toEqual(expect.arrayContaining(evalChecks));

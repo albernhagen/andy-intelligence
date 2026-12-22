@@ -28,7 +28,7 @@ gh label create security-accepted --repo albernhagen/andy-intelligence \
 
 ## 3. Repo settings
 
-Steps 2–4 are now declared in `platform/baseline/github/` and applied with `npx -y github:albernhagen/andy-intelligence#v1.6.0 apply albernhagen/andy-intelligence` (`docs/runbooks/onboard-a-repo.md` §1). The tables below say what they set.
+Steps 2–4 are now declared in `platform/baseline/github/` and applied with `npx -y github:albernhagen/andy-intelligence#v1.6.1 apply albernhagen/andy-intelligence` (`docs/runbooks/onboard-a-repo.md` §1). The tables below say what they set.
 
 | Where (Settings →)                       | Set                                                                                                                                                 |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,7 +41,7 @@ Steps 2–4 are now declared in `platform/baseline/github/` and applied with `np
 Settings → Rules → Rulesets → New branch ruleset, target `main`, enforcement Active:
 
 - **Require a pull request before merging** (0 approvals is fine; you merge).
-- **Require status checks to pass**, add: `check`, `codeql`, `scans`, `security-review`. The full list, with `firestore-suite`, `adversarial-review`, `release-note`, `ui-screenshots`, `sandbox-self-test` and `agent-evals`, is `platform/baseline/github/ruleset-main.json`.
+- **Require status checks to pass**, add: `check`, `codeql`, `scans`, `security-review`. The full list, with `firestore-suite`, `adversarial-review`, `release-note`, `ui-screenshots`, `sandbox-self-test` and `task-evals`, is `platform/baseline/github/ruleset-main.json`.
 - **Require code scanning results**: tool `CodeQL`, alerts **Errors**, security alerts **High or higher**.
 - **Block force pushes.**
 
