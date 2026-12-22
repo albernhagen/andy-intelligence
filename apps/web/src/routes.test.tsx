@@ -22,7 +22,7 @@ describe("a URL for every page", () => {
   it.each([
     ["/all/inbox", "Which layout?"],
     ["/p/ai/inbox", "Which layout?"],
-    ["/p/ai", "Backlog"],
+    ["/p/ai", "Ideas"],
     ["/all/board", "A board shows one project. Pick one:"],
     // The ticket panel (AI-29): its heading splits key and title, so check the description.
     ["/p/ai/t/AI-1", "Andy can't see tickets."],

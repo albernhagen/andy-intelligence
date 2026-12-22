@@ -45,7 +45,7 @@ describe("Plan tree (AI-621)", () => {
     await waitFor(() =>
       expect(
         document.querySelector(`[data-tree-ticket="${ticket.key}"] [data-tree-step]`)?.textContent,
-      ).toMatch(/^Refine/),
+      ).toMatch(/^Ideas/),
     );
     expect(screen.getByRole("button", { name: "Status of M1: Approved" })).toBeTruthy();
   });

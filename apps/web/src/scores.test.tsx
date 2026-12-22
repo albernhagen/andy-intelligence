@@ -31,7 +31,7 @@ async function queue() {
 }
 
 const laneKeys = () =>
-  [...screen.getByRole("region", { name: "Ready" }).querySelectorAll("[data-ticket]")].map((c) =>
+  [...screen.getByRole("region", { name: "Working" }).querySelectorAll("[data-ticket]")].map((c) =>
     c.getAttribute("data-ticket"),
   );
 
@@ -39,7 +39,7 @@ describe("start score on the board", () => {
   it("GivenAScoredTicket_WhenTheBoardShows_ThenItsCardHasTheThreeMarkers", async () => {
     const { harness } = await queue();
     await harness.router.navigate({ to: "/p/$projectId", params: { projectId: "ai" } });
-    await screen.findByRole("region", { name: "Ready" });
+    await screen.findByRole("region", { name: "Working" });
     const card = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('[data-ticket="AI-3"]');
       expect(el).not.toBeNull();

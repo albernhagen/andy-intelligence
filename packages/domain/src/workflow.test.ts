@@ -318,7 +318,6 @@ function ticket(over: Partial<TicketWorkflowInput> = {}): TicketWorkflowInput {
     run: null,
     pr: null,
     blockedBy: [],
-    deploys: false,
     settings: SETTINGS,
     ...over,
   };
@@ -343,22 +342,16 @@ describe("ticketWorkflow", () => {
   });
 
   it("GivenVerifyingWithAndWithoutCriteriaToCheck_WhenComputed_ThenTheNextLineSaysWhatHappens", () => {
-    const checked = ticketWorkflow(
-      ticket({ stage: "verifying", deploys: true, postDeployChecks: 2 }),
-      NOW,
-    );
-    expect(checked.headline).toBe("Verifying the deployed change.");
+    const checked = ticketWorkflow(ticket({ stage: "verifying", postDeployChecks: 2 }), NOW);
+    expect(checked.headline).toBe("Post-deploy check: looking at the deployed change.");
     expect(checked.next).toContain("looks at 2 criteria on the live app");
-    const none = ticketWorkflow(ticket({ stage: "verifying", deploys: true }), NOW);
+    const none = ticketWorkflow(ticket({ stage: "verifying" }), NOW);
     expect(none.headline).toBe("Waiting for its deploy.");
     expect(none.next).toContain("deployed, not verified");
   });
 
   it("GivenDoneButNotVerified_WhenComputed_ThenTheHeadlineSaysSoAndNamesTheNextStep", () => {
-    const w = ticketWorkflow(
-      ticket({ stage: "done", deploys: true, verification: "not_verified" }),
-      NOW,
-    );
+    const w = ticketWorkflow(ticket({ stage: "done", verification: "not_verified" }), NOW);
     expect(w.headline).toBe("Done: deployed, not verified.");
     expect(w.next).toContain("Check it yourself if it matters");
     expect(w.actor).toBe("nobody");
@@ -369,8 +362,27 @@ describe("ticketWorkflow", () => {
 
   it("GivenIdeas_WhenDerived_ThenAndyMovesItToUpNext", () => {
     const w = ticketWorkflow(ticket(), NOW);
-    expect(w).toMatchObject({ current: "refine", actor: "andy" });
-    expect(w.steps.map((s) => s.key)).not.toContain("verify");
+    expect(w).toMatchObject({ current: "ideas", actor: "andy" });
+  });
+
+  // AI-910: Andy sees four stages; the Working step names the sub-step.
+  it("GivenAnyTicket_WhenDerived_ThenTheStripShowsTheFourStages", () => {
+    const w = ticketWorkflow(ticket({ upNext: true }), NOW);
+    expect(w.steps.map((s) => s.label)).toEqual(["Ideas", "Up next", "Working", "Done"]);
+    expect(w.current).toBe("up_next");
+    expect(w.steps.find((s) => s.key === "working")?.detail).toBeUndefined();
+  });
+
+  it("GivenARefineRunOnAnUpNextTicket_WhenDerived_ThenWorkingNamesRefining", () => {
+    const w = ticketWorkflow(
+      ticket({ upNext: true, run: { runId: "r1", since: SINCE, step: "refine" } }),
+      NOW,
+    );
+    expect(w.current).toBe("working");
+    expect(w.steps.find((s) => s.key === "working")).toMatchObject({
+      state: "current",
+      detail: "Refining",
+    });
   });
 
   // AI-909: the button takes the step in place, so it never links back to the page it sits on.
@@ -416,9 +428,25 @@ describe("ticketWorkflow", () => {
     expect(w.next).not.toContain("PR merges");
   });
 
-  it("GivenAProjectThatDeploys_WhenDerived_ThenVerifyIsAStep", () => {
-    const w = ticketWorkflow(ticket({ stage: "verifying", deploys: true }), NOW);
-    expect(w.current).toBe("verify");
+  it("GivenAnUpNextTicketWhoseRefineEnded_WhenDerived_ThenItIsUpNextNotWorking", () => {
+    // As on the board (isRefining): only a queued or running refine makes it Working.
+    const run = { runId: "r1", since: SINCE, step: "refine" };
+    const ended = ticketWorkflow(ticket({ upNext: true, run: { ...run, status: "failed" } }), NOW);
+    expect(ended.current).toBe("up_next");
+    const live = ticketWorkflow(ticket({ upNext: true, run: { ...run, status: "running" } }), NOW);
+    expect(live.current).toBe("working");
+  });
+
+  it("GivenEachWorkingStage_WhenDerived_ThenWorkingIsCurrentWithItsSubStep", () => {
+    const detail = (stage: "ready" | "in_progress" | "ready_for_review" | "verifying") => {
+      const w = ticketWorkflow(ticket({ stage }), NOW);
+      expect(w.current).toBe("working");
+      return w.steps.find((s) => s.key === "working")?.detail;
+    };
+    expect(detail("ready")).toBe("Ready");
+    expect(detail("in_progress")).toBe("Building");
+    expect(detail("ready_for_review")).toBe("In review");
+    expect(detail("verifying")).toBe("Post-deploy check");
   });
 });
 

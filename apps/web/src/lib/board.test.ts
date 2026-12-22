@@ -60,19 +60,26 @@ describe("Backlog parts", () => {
 });
 
 describe("Phone board's opening stage", () => {
-  const stages = ["backlog", "ready", "in_progress", "ready_for_review", "done"] as const;
-  const t = (stage: Ticket["stage"], needs: boolean) => ({ stage, needs });
+  const columns = ["ideas", "up_next", "working", "done"] as const;
+  type Card = { column: (typeof columns)[number] | "cancelled"; needs: boolean };
+  const t = (column: Card["column"], needs: boolean): Card => ({ column, needs });
+  const open = (tickets: Card[]) =>
+    openingStage(
+      columns,
+      tickets,
+      (x) => x.column,
+      (x) => x.needs,
+    );
 
-  it("GivenTicketsThatNeedYouInTwoStages_WhenOpened_ThenTheFirstStageInBoardOrderShows", () => {
-    const tickets = [t("ready_for_review", true), t("ready", true), t("backlog", false)];
-    expect(openingStage(stages, tickets, (x) => x.needs)).toBe("ready");
+  it("GivenTicketsThatNeedYouInTwoColumns_WhenOpened_ThenTheFirstInBoardOrderShows", () => {
+    expect(open([t("working", true), t("up_next", true), t("ideas", false)])).toBe("up_next");
   });
 
-  it("GivenNothingNeedsYou_WhenOpened_ThenInProgressShows", () => {
-    expect(openingStage(stages, [t("backlog", false)], (x) => x.needs)).toBe("in_progress");
+  it("GivenNothingNeedsYou_WhenOpened_ThenWorkingShows", () => {
+    expect(open([t("ideas", false)])).toBe("working");
   });
 
-  it("GivenANeedsYouTicketInAHiddenStage_WhenOpened_ThenItIsSkipped", () => {
-    expect(openingStage(stages, [t("cancelled", true)], (x) => x.needs)).toBe("in_progress");
+  it("GivenANeedsYouTicketInAHiddenColumn_WhenOpened_ThenItIsSkipped", () => {
+    expect(open([t("cancelled", true)])).toBe("working");
   });
 });

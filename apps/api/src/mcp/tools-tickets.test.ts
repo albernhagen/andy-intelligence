@@ -808,7 +808,7 @@ describe("workflow in status (AI-536)", () => {
     const ctx = await setup();
     const t = await ctx.service.create("ai", story("Idea"), "andy");
     const status = await ctx.call("status", { ticket: t.key });
-    expect(status.data.workflow).toMatchObject({ current: "refine", actor: "andy" });
+    expect(status.data.workflow).toMatchObject({ current: "ideas", actor: "andy" });
     expect(status.data.workflow.action.label).toBe("Move it to Up next");
   });
 

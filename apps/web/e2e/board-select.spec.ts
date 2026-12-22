@@ -29,7 +29,7 @@ test.describe("desktop", () => {
   }) => {
     const sent = await serveMove(page);
     await page.goto("/p/ai");
-    const first = page.locator("section[data-stage='backlog'] li").filter({ has: ideaBoxes(page) });
+    const first = page.locator("section[data-stage='ideas'] li").filter({ has: ideaBoxes(page) });
     await expect(first.first()).toBeVisible();
     // The checkbox shows on hover only, until selecting starts.
     await expect(ideaBoxes(page).first()).toHaveCSS("opacity", "0");
@@ -52,7 +52,7 @@ test.describe("desktop", () => {
 
   test("GivenPickedIdeas_WhenEscIsPressed_ThenNothingIsSent", async ({ page }) => {
     await page.goto("/p/ai");
-    await page.locator("section[data-stage='backlog'] li").first().hover();
+    await page.locator("section[data-stage='ideas'] li").first().hover();
     await ideaBoxes(page).first().click();
     await expect(bar(page)).toBeVisible();
     await page.keyboard.press("Escape");
@@ -70,9 +70,9 @@ test.describe("phone", () => {
     await page.goto("/p/ai");
     await page
       .getByRole("group", { name: "Stages" })
-      .getByRole("button", { name: /^Backlog/ })
+      .getByRole("button", { name: /^Ideas/ })
       .click();
-    const lane = page.locator("section[data-stage='backlog']");
+    const lane = page.locator("section[data-stage='ideas']");
     await lane.getByRole("button", { name: "Select", exact: true }).tap();
     const ideaCards = lane
       .locator("li")
