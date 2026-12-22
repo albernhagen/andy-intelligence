@@ -31,7 +31,7 @@ import { DomainError } from "./errors";
 import { milestoneDone, milestoneEpics } from "./milestones";
 import { requireCan } from "./permissions";
 import { SECTIONS } from "./sections";
-import { carryDecisions } from "./system-review-decisions";
+import { scopeAuditRun } from "./merged-pr-audit";
 
 /**
  * Weekly system reviews (AI-588, ADR-0221): every enabled project gets one read-only review agent
@@ -615,7 +615,8 @@ export class WeeklyReviewService {
     if (!file || run.verdict === "not_applicable") return 0;
     let filed = 0;
     for (const f of run.findings) {
-      if (f.status !== "open") continue;
+      // A finding not tied to a sampled ticket stays open on the Reviews page for Andy.
+      if (f.status !== "open" || !f.auditedTicket) continue;
       try {
         await file(run, f.id);
         filed++;
@@ -656,11 +657,11 @@ export class WeeklyReviewService {
       output: checked.data,
       at,
     });
-    // AI-1068: a replayed report of the same task keeps the tickets its findings already became,
-    // so the audit never files one twice.
-    const prior = type === "audit" ? await this.deps.store.get(run.projectId, built.id) : null;
-    const sameTask = prior?.source.kind === "weekly_review" && prior.source.runId === run.id;
-    const stored = await this.deps.store.put(sameTask ? carryDecisions(built, prior) : built);
+    const stored = await this.deps.store.put(
+      type === "audit"
+        ? scopeAuditRun(built, run, await this.deps.store.list(run.projectId, 100))
+        : built,
+    );
     const proposed = await this.proposeEdits(run.projectId, type, checked.data);
     const filed = type === "audit" ? await this.fileFindings(stored) : 0;
     log("INFO", "weekly review recorded", {

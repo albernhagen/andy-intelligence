@@ -2,9 +2,12 @@ import {
   RELEASE_NOTE_LIST_MAX,
   type ReleaseNote,
   type ReleaseNoteStore,
+  type Run,
+  type SystemReviewRun,
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { carryDecisions } from "./system-review-decisions";
 import type { WeeklyReviewKind } from "./weekly-reviews";
 
 /**
@@ -102,6 +105,85 @@ export function auditedPr(
           touches: capList(ticket.touches, L.scope, L.scopeItem),
         }
       : null,
+  };
+}
+
+/**
+ * The ticket keys an audit task was given: `context.prs[].ticketKey` in its prompt's
+ * `<review-data>` block (the prompt escapes `<` in the block, so ticket text can't close it). A
+ * finding may name only one of these. Empty when the prompt is missing, unreadable or was
+ * trimmed without its context. Pure.
+ */
+export function sampledTicketKeys(prompt: string | null): Set<string> {
+  const block = prompt?.split("<review-data>\n")[1]?.split("\n</review-data>")[0];
+  if (!block) return new Set();
+  try {
+    const data: unknown = JSON.parse(block);
+    const prs = (data as { context?: { prs?: unknown } } | null)?.context?.prs;
+    if (!Array.isArray(prs)) return new Set();
+    return new Set(
+      prs
+        .map((p) => (p as { ticketKey?: unknown } | null)?.ticketKey)
+        .filter((k): k is string => typeof k === "string"),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * An audit result before it is stored (`WeeklyReviewService.applyRun`). Pure.
+ * - `auditedTicket` is kept only when it names a ticket the task was given (its prompt's sample);
+ *   any other key is dropped, so that finding stays open for Andy instead of being filed.
+ * - A replayed report of the same task keeps the tickets its findings already became.
+ * - A finding with the same merged ticket and title as one an earlier audit run already ticketed
+ *   points at that ticket instead of filing a second one.
+ * `history` is the project's stored review runs (any type; only weekly audits count).
+ */
+export function scopeAuditRun(
+  built: SystemReviewRun,
+  run: Pick<Run, "id" | "prompt">,
+  history: readonly SystemReviewRun[],
+): SystemReviewRun {
+  const sample = sampledTicketKeys(run.prompt);
+  const scoped: SystemReviewRun = {
+    ...built,
+    findings: built.findings.map((f) => {
+      if (!f.auditedTicket || sample.has(f.auditedTicket)) return f;
+      const { auditedTicket: _outside, ...rest } = f;
+      return rest;
+    }),
+  };
+  const audits = history.filter((r) => r.type === "audit" && r.source.kind === "weekly_review");
+  const prior = audits.find((r) => r.id === built.id) ?? null;
+  const sameTask = prior?.source.kind === "weekly_review" && prior.source.runId === run.id;
+  const carried = sameTask ? carryDecisions(scoped, prior) : scoped;
+  const problem = (ticket: string, title: string) => `${ticket}\n${title.toLowerCase()}`;
+  const filed = new Map<string, SystemReviewRun["findings"][number]>();
+  for (const r of audits) {
+    for (const f of r.findings) {
+      if (f.status === "ticketed" && f.ticketKey && f.auditedTicket) {
+        filed.set(problem(f.auditedTicket, f.title), f);
+      }
+    }
+  }
+  return {
+    ...carried,
+    findings: carried.findings.map((f) => {
+      const earlier =
+        f.status === "open" && f.auditedTicket
+          ? filed.get(problem(f.auditedTicket, f.title))
+          : undefined;
+      return earlier
+        ? {
+            ...f,
+            status: "ticketed",
+            ticketKey: earlier.ticketKey,
+            reason: earlier.reason,
+            decidedAt: earlier.decidedAt,
+          }
+        : f;
+    }),
   };
 }
 

@@ -24,6 +24,7 @@ import {
   MERGED_PR_AUDIT_SAMPLE_MAX,
   NO_MERGED_PRS_REASON,
   mergedPrAuditKind,
+  sampledTicketKeys,
 } from "./merged-pr-audit";
 import { SystemReviewsPage } from "./system-reviews-page";
 import { TicketService } from "./tickets";
@@ -865,15 +866,13 @@ describe("weekly system reviews (AI-588)", () => {
 
       expect(result).toMatchObject({ summary: expect.stringContaining("2 finding(s)") });
       const stored = await store.get(project.id, "weekly-audit-2026-12-07");
+      // The finding with no merged ticket stays open for Andy instead of filing.
       expect(stored!.findings.map((f) => [f.status, f.auditedTicket ?? null])).toEqual([
         ["ticketed", merged.key],
-        ["ticketed", null],
+        ["open", null],
       ]);
       const filed = (await tracker.listTickets(project.id)).filter((t) => t.id !== merged.id);
-      expect(filed.map((t) => t.title).sort()).toEqual([
-        `Audit of ${merged.key}: Search ignores case`,
-        "Merged PR audit: No test for empty search",
-      ]);
+      expect(filed.map((t) => t.title)).toEqual([`Audit of ${merged.key}: Search ignores case`]);
       const first = filed.find((t) => t.title.startsWith("Audit of"))!;
       expect(first.body).toContain(`Merged ticket: ${merged.key}`);
       expect(first).toMatchObject({ stage: "backlog", upNextRank: null });
@@ -887,12 +886,61 @@ describe("weekly system reviews (AI-588)", () => {
       const run = await activeRun();
       await weekly.applyRun(run, auditOutput);
       const count = (await tracker.listTickets(project.id)).length;
-      expect(count).toBe(3);
+      expect(count).toBe(2);
 
       await weekly.applyRun(run, auditOutput);
       expect(await tracker.listTickets(project.id)).toHaveLength(count);
       const stored = await store.get(project.id, "weekly-audit-2026-12-07");
-      expect(stored!.findings.every((f) => f.status === "ticketed" && f.ticketKey)).toBe(true);
+      expect(stored!.findings[0]).toMatchObject({ status: "ticketed" });
+      expect(stored!.findings[0]?.ticketKey).toBeTruthy();
+    });
+
+    it("GivenAFindingNamingATicketOutsideTheSample_WhenTheAuditLands_ThenNoTicketIsFiledForIt", async () => {
+      await notes.put(mergedNote(1, merged.key));
+      weekly = audit();
+      await weekly.pass();
+      const result = await weekly.applyRun(await activeRun(), {
+        ...auditOutput,
+        findings: [
+          { title: "Blame another", severity: "high", evidence: "x", auditedTicket: "ZZ-999" },
+        ],
+      });
+
+      expect(result).toMatchObject({ summary: expect.stringContaining("1 finding(s)") });
+      const stored = await store.get(project.id, "weekly-audit-2026-12-07");
+      expect(stored!.findings[0]).toMatchObject({ status: "open", ticketKey: null });
+      expect(stored!.findings[0]?.auditedTicket ?? null).toBeNull();
+      expect(await tracker.listTickets(project.id)).toHaveLength(1);
+    });
+
+    it("GivenAProblemTicketedInAnEarlierWeek_WhenTheAuditReportsItAgain_ThenItPointsAtThatTicket", async () => {
+      await notes.put(mergedNote(1, merged.key));
+      weekly = audit();
+      await weekly.pass();
+      await weekly.applyRun(await activeRun(), auditOutput);
+      const first = await store.get(project.id, "weekly-audit-2026-12-07");
+      const ticketKey = first!.findings[0]?.ticketKey;
+      expect(ticketKey).toBeTruthy();
+
+      now = new Date("2026-12-15T09:00:00.000Z");
+      await notes.put({ ...mergedNote(2, merged.key), mergedAt: "2026-12-14T10:00:00.000Z" });
+      weekly = audit();
+      await weekly.pass();
+      await weekly.applyRun(await activeRun(), auditOutput);
+
+      const second = await store.get(project.id, "weekly-audit-2026-12-14");
+      expect(second!.findings[0]).toMatchObject({ status: "ticketed", ticketKey });
+      expect(await tracker.listTickets(project.id)).toHaveLength(2);
+    });
+
+    it("GivenAPromptWithoutItsSample_WhenReadForKeys_ThenNoKeyIsAccepted", () => {
+      expect(sampledTicketKeys(null)).toEqual(new Set());
+      expect(sampledTicketKeys("<review-data>\nnot json\n</review-data>")).toEqual(new Set());
+      expect(
+        sampledTicketKeys(
+          '<review-data>\n{"context":{"prs":[{"ticketKey":"TRL-1"},{"ticketKey":3}]}}\n</review-data>',
+        ),
+      ).toEqual(new Set(["TRL-1"]));
     });
 
     it("GivenFilingFails_WhenTheAuditLands_ThenTheRunStillSucceedsAndTheFindingStaysOpen", async () => {
