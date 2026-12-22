@@ -1,0 +1,179 @@
+import type {
+  CriticalBlocker,
+  DependencyAlertGroup,
+  DependencyAlertProblem,
+  SystemReviewAlert,
+  WaitingEpicBreakdown,
+  WaitingMerge,
+} from "@andy/contracts";
+import { isHaltingMerge } from "./critical-blockers";
+import {
+  inboxCards,
+  summaryIn,
+  type InboxCard,
+  type NeedsYou,
+  type waitingCounts,
+} from "./inbox-order";
+import { needsYouDecisions, type DecisionRow, type NeedsYouDecisions } from "./needs-you-decisions";
+import type { WaitingBehind } from "./needs-you-decisions-behind";
+import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
+import { blockerRoutine, routineClusterOf, type RoutineCluster } from "./needs-you-summary";
+
+/**
+ * The inbox's decisions read on the server (AI-1052): the daily digest email and MCP
+ * `list_needs_me` lead with the same ranked decisions as the inbox page (AI-1051). The rows are
+ * built in the inbox list's order with the same ids, groups, clusters and flag times as the
+ * page's (`apps/web/.../inbox-entry.ts`), so `needsYouDecisions` ranks them the same way. Labels
+ * and titles are plain text for the email and MCP; they don't change the order.
+ */
+
+/** What the inbox lists, as the server reads it (`readWaiting`). */
+export interface DecisionSources {
+  inbox: NeedsYou;
+  blockers: readonly CriticalBlocker[];
+  merges: readonly WaitingMerge[];
+  breakdowns: readonly Pick<
+    WaitingEpicBreakdown,
+    "projectId" | "epicId" | "epicKey" | "epicTitle"
+  >[];
+  alertGroups: readonly DependencyAlertGroup[];
+  alertProblems: readonly DependencyAlertProblem[];
+  reviews: readonly SystemReviewAlert[];
+  /** Tickets waiting behind each flagged ticket (`needsYou().waitingBehind`). */
+  waitingBehind?: WaitingBehind;
+  /** The Needs-you counts: routine clusters the list doesn't show row by row come from them. */
+  counts?: ReturnType<typeof waitingCounts>;
+}
+
+type Group = NeedsYouGroup | "stale";
+type Row = Omit<DecisionRow, "halting">;
+
+/** When a card was flagged: its reason's time, else its oldest open question's. */
+function flaggedAt(card: InboxCard | undefined): string | null {
+  if (!card) return null;
+  const asked = card.questions.map((q) => q.createdAt).sort()[0];
+  return card.ticket?.needsYouReason?.at ?? asked ?? null;
+}
+
+const BLOCKER_LABEL: Record<string, string> = {
+  quota_paused: "Quota",
+  github_limited: "GitHub limit",
+};
+
+/**
+ * The inbox list's rows as decisions read them, in its order: by group (blockers, merges,
+ * breakdowns, alerts, reviews, then ticket cards, each kept in its own order), stale cards last.
+ * To merge rows are outside the Needs-you number (AI-872): only a halting merge is a row here.
+ */
+export function inboxDecisionRows(s: DecisionSources): DecisionRow[] {
+  const cards = inboxCards(s.inbox);
+  const epics = new Set(s.breakdowns.map((w) => w.epicId));
+  const cardOf = (epicId: string) =>
+    [...cards.active, ...cards.stale].find((c) => c.ticketId === epicId);
+  const row = (r: Partial<Row> & Pick<Row, "id" | "group" | "label" | "title">): Row => ({
+    projectId: null,
+    ticketId: null,
+    cluster: null,
+    since: null,
+    ...r,
+  });
+  const ticket = (c: InboxCard, group: Group): Row =>
+    row({
+      id: c.ticketId,
+      group,
+      label: c.ticket?.key ?? "",
+      title: c.ticket?.title ?? "Ticket",
+      projectId: c.projectId,
+      ticketId: c.ticketId,
+      cluster: group === "stale" ? "stale" : routineClusterOf(c.ticket, c.questions.length),
+      since: flaggedAt(c),
+    });
+  const rows: Row[] = [
+    ...s.blockers.map((b) =>
+      row({
+        id: b.id,
+        group: "critical",
+        label: BLOCKER_LABEL[b.cause] ?? "Red main",
+        title: b.title,
+        projectId: b.projectId,
+        cluster: blockerRoutine(b.cause),
+        since: b.since,
+      }),
+    ),
+    ...s.merges
+      .filter((m) => isHaltingMerge(m))
+      .map((m) =>
+        row({
+          id: m.prUrl,
+          group: "critical",
+          label: m.ticketKey,
+          title: m.ticketTitle,
+          projectId: m.projectId,
+        }),
+      ),
+    ...s.breakdowns.map((w) =>
+      row({
+        id: w.epicId,
+        group: "decide",
+        label: w.epicKey,
+        title: `Breakdown waiting: ${w.epicTitle}`,
+        projectId: w.projectId,
+        ticketId: w.epicId,
+        since: flaggedAt(cardOf(w.epicId)),
+      }),
+    ),
+    ...s.alertGroups.map((g) =>
+      row({
+        id: `alerts:${g.id}`,
+        group: "security",
+        label: `${g.repo}: ${g.packageName}`,
+        title: g.headline,
+        projectId: g.projectId,
+      }),
+    ),
+    ...s.alertProblems.map((p) =>
+      row({
+        id: `alert-problem:${p.source === "image-scan" ? "image:" : ""}${p.projectId}:${p.repo}`,
+        group: "security",
+        label: "Not checked",
+        title: p.headline,
+        projectId: p.projectId,
+      }),
+    ),
+    ...s.reviews.map((r) =>
+      row({
+        id: r.id,
+        group: "security",
+        label: r.projectKey,
+        title: r.headline,
+        projectId: r.projectId,
+        since: r.since,
+      }),
+    ),
+    ...cards.active.filter((c) => !epics.has(c.ticketId)).map((c) => ticket(c, c.group)),
+  ];
+  // A stable sort by group keeps each group's own order, as the inbox list does.
+  const rank = new Map<Group, number>(NEEDS_YOU_GROUPS.map((g, i) => [g.id, i]));
+  rows.sort((x, y) => (rank.get(x.group) ?? 0) - (rank.get(y.group) ?? 0));
+  const stale = cards.stale.filter((c) => !epics.has(c.ticketId)).map((c) => ticket(c, "stale"));
+  return [...rows, ...stale].map((r) => ({ ...r, halting: r.group === "critical" }));
+}
+
+/** Routine clusters the list counts but doesn't show row by row, from the Needs-you counts. */
+export function countedClusters(
+  counts: ReturnType<typeof waitingCounts>,
+): Partial<Record<RoutineCluster, number>> {
+  const counted: Partial<Record<RoutineCluster, number>> = {};
+  for (const l of summaryIn(counts).lines)
+    if (l.kind === "routine") counted[l.id as RoutineCluster] = l.count;
+  return counted;
+}
+
+/** The inbox's ranked decisions, as the inbox page shows them under `/all/inbox`. */
+export function inboxDecisions(s: DecisionSources): NeedsYouDecisions {
+  return needsYouDecisions(
+    inboxDecisionRows(s),
+    s.waitingBehind ?? {},
+    s.counts ? countedClusters(s.counts) : {},
+  );
+}

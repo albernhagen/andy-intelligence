@@ -115,8 +115,8 @@ const emptyInbox = {
     byRoutine: emptyRoutine(),
     byProjectRoutine: {},
   },
-  // AI-923: the summary the inbox and the daily email open with.
-  summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
+  // AI-1052: the inbox's ranked decisions, as the daily email leads with them.
+  decisions: { shown: [], more: 0 },
   cards: [],
   questions: [],
   tickets: [],

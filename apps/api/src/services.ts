@@ -173,6 +173,7 @@ import { ProjectLogoService } from "./project-logos";
 import { chatSummaryWriter } from "./system-review-summary";
 import { CriticalBlockersReader } from "./critical-blockers";
 import { readDigestItems, type DigestSources } from "./notify-digest";
+import { decisionsOf, readWaiting } from "./waiting-counts";
 
 /**
  * The domain services every route module and MCP tool share, built once per app (one
@@ -1773,6 +1774,8 @@ function digestEmail(
     appUrl: email.appUrl,
     now: email.now ?? now,
     read: () => readDigestItems(digestSources(services(), email.now ?? now), email.appUrl),
+    // AI-1052: the email leads with the inbox's ranked decisions, read as the owner's inbox.
+    decisions: () => digestDecisions(services()),
     // AI-593: a sent digest's weekly summaries aren't named again.
     sent: async (items) => {
       const summaries = services().systemReviewSummaries;
@@ -1783,6 +1786,30 @@ function digestEmail(
       }
     },
   });
+}
+
+/**
+ * The owner's inbox decisions (AI-1052), from the readers `list_needs_me` uses; alerts read only
+ * (no bump starts; AI-518). Every project: the digest goes to the owner.
+ */
+async function digestDecisions(s: Services) {
+  const waiting = await readWaiting(
+    {
+      service: s.service,
+      breakdowns: s.breakdowns,
+      planChanges: s.planChanges,
+      alertCounts: s.dependencyAlertsReadOnly,
+      waitingMerges: s.waitingMerges,
+      configProposals: s.configProposals,
+      systemReviewAlerts: s.systemReviewAlerts,
+      criticalBlockers: s.criticalBlockers,
+      roadmap: s.roadmap,
+      tracker: s.tracker,
+    },
+    "andy",
+    () => Promise.resolve(true),
+  );
+  return decisionsOf(waiting);
 }
 
 /** The digest's sources: the inbox's readers, alerts read only (no bump starts; AI-518). */

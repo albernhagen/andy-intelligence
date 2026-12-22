@@ -23,6 +23,7 @@ import {
   recordDigest,
   type DigestItem,
 } from "./notify-digest";
+import type { NeedsYouDecision, NeedsYouDecisions } from "./needs-you-decisions";
 
 const APP = "https://ai.example.test";
 const ANDY = "user:andy-uid";
@@ -177,27 +178,105 @@ describe("composeDigest", () => {
     link: `${APP}/p/ai/reviews#summary`,
   };
 
-  // AI-923: the email opens with what needs Andy's judgement and what is routine.
-  it("GivenRoutineAndJudgementAsks_WhenComposed_ThenTheSummaryLeadsBeforeTheSections", () => {
-    const notReady = (n: number): DigestItem => ({
-      ...ticket(n),
-      group: "decide",
-      routine: "not_ready",
-    });
-    const merge: DigestItem = {
-      kind: "merge",
-      project: "AI",
-      label: "AI-9: Ship it",
-      line: "PR #9 is clean and waits for your merge",
-      link: `${APP}/p/ai/t/AI-9`,
+  // AI-1052: the email opens with the inbox's ranked decisions, each linked to its inbox row.
+  const decision = (id: string, over: Partial<NeedsYouDecision> = {}): NeedsYouDecision => ({
+    id: `row:${id}`,
+    kind: "judgement",
+    cluster: null,
+    doAll: null,
+    text: `Title ${id}`,
+    label: id,
+    group: "decide",
+    rows: [
+      {
+        id,
+        projectId: "ai",
+        ticketId: id,
+        label: id,
+        title: `Title ${id}`,
+        cluster: null,
+        halting: false,
+        since: null,
+        group: "decide",
+      },
+    ],
+    count: 1,
+    projects: 1,
+    unblocks: 0,
+    unblocksProjects: 0,
+    oldest: null,
+    halting: false,
+    ...over,
+  });
+  const merge: DigestItem = {
+    kind: "merge",
+    project: "AI",
+    label: "AI-9: Ship it",
+    line: "PR #9 is clean and waits for your merge",
+    link: `${APP}/p/ai/t/AI-9`,
+  };
+
+  it("GivenDecisions_WhenComposed_ThenTheyLeadInOrderEachLinkedToItsInboxRow", () => {
+    const decisions: NeedsYouDecisions = {
+      shown: [
+        decision("AI-2", { unblocks: 3 }),
+        decision("not_ready", {
+          id: "not_ready",
+          kind: "routine",
+          cluster: "not_ready",
+          label: null,
+          text: "2 tickets not ready to build",
+          count: 2,
+          projects: 2,
+        }),
+      ],
+      more: 0,
     };
-    const notice = composeDigest([notReady(1), notReady(2), merge, summaryItem], APP)!;
-    const body = notice.body;
-    // AI-872: the merge is listed under To merge, outside the summary's count.
+    const body = composeDigest([ticket(1), ticket(2), merge, summaryItem], APP, decisions)!.body;
     expect(body).toContain(
-      "0 need your judgement; 2 are routine.\nRoutine: 2 tickets not ready to build.",
+      [
+        "Decide first",
+        "",
+        "1. AI-2: Title AI-2",
+        "  unblocks 3 tickets",
+        `  ${APP}/all/inbox?item=AI-2`,
+        "",
+        "2. 2 tickets not ready to build",
+        "  2 rows · 2 projects",
+        `  ${APP}/all/inbox?item=not_ready`,
+      ].join("\n"),
     );
-    expect(body.indexOf("Routine:")).toBeLessThan(body.indexOf("To merge (1)"));
+    // The old count summary is gone; the sections follow the decisions.
+    expect(body).not.toContain("need your judgement");
+    expect(body.indexOf("Decide first")).toBeLessThan(body.indexOf("To merge (1)"));
+  });
+
+  it("GivenMoreDecisionsThanShown_WhenComposed_ThenTheRestAreOneLineLinkedToTheInbox", () => {
+    const shown = Array.from({ length: 10 }, (_, i) => decision(`AI-${i + 1}`));
+    const halting = decision("quota_paused", { halting: true, group: "critical", label: "Quota" });
+    const body = composeDigest([ticket(1)], APP, { shown: [...shown, halting], more: 4 })!.body;
+    expect(body).toContain("10. AI-10: Title AI-10");
+    // A blocker that stops all work shows past the first 10.
+    expect(body).toContain("11. Blocking all work: Quota: Title quota_paused");
+    expect(body).toContain(`…and 4 more decisions: ${APP}/all/inbox\n`);
+  });
+
+  it("GivenARowIdThatIsAForeignUrl_WhenComposed_ThenTheLinkStaysOnTheAppsAddress", () => {
+    const pr = "https://evil.example/pull/1";
+    const d = decision(pr, { label: "AI-5" });
+    const body = composeDigest([ticket(1)], APP, { shown: [d], more: 0 })!.body;
+    expect(body).toContain(`  ${APP}/all/inbox?item=${encodeURIComponent(pr)}\n`);
+    expect(body).not.toContain(`  ${pr}`);
+    // A decision with no rows of its own (counted only) links to the inbox.
+    const counted = decision("x", { rows: [], label: null, text: "2 config proposals" });
+    const other = composeDigest([ticket(1)], "https://other.test", { shown: [counted], more: 0 });
+    expect(other!.body).toContain("1. 2 config proposals\n  https://other.test/all/inbox\n");
+  });
+
+  it("GivenNoDecisionsRead_WhenComposed_ThenTheSectionsStillGo", () => {
+    const body = composeDigest([ticket(1)], APP, null)!.body;
+    expect(body).not.toContain("Decide first");
+    expect(body).toContain("AI · AI-1: Ticket 1");
   });
 
   it("GivenOnlyAWeeklySummary_WhenComposed_ThenSentAsNewsNotAsAThingWaiting", () => {
@@ -386,6 +465,21 @@ describe("DailyDigest", () => {
     expect(await digest.runIfDue()).toBe("done");
     expect(sent).toHaveLength(1);
     expect([...queue.scheduled]).toContain("2026-12-06T14:00:00.000Z");
+  });
+
+  it("GivenTheDecisionsReadFails_WhenRun_ThenTheDigestStillGoes", async () => {
+    const sent: Notice[] = [];
+    const digest = new DailyDigest({
+      ledger: new InMemoryNotifyLedger(),
+      notifier: { notify: vi.fn(async (n: Notice) => void sent.push(n)) },
+      queue: new InMemoryNotifyFlushQueue(),
+      read: async () => [ticket(1)],
+      decisions: () => Promise.reject(new Error("store down")),
+      appUrl: APP,
+      now: () => new Date("2026-12-05T15:00:00Z"),
+    });
+    expect(await digest.runIfDue()).toBe("sent");
+    expect(sent[0]!.body).not.toContain("Decide first");
   });
 
   it("GivenNothingPending_WhenRun_ThenNoEmailButTheDayIsDone", async () => {
