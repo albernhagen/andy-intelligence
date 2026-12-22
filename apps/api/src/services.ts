@@ -609,6 +609,7 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.quota ?? null,
   );
+  runs.setUpdateStarter(syncer); // AI-658: a `sync_cap` flag's button
   // AI-443 (ADR-0178): a fix run for an agent PR whose required checks failed; at most 2 per PR.
   const fixer = new CiFixRuns(
     deps.tracker,
