@@ -16,6 +16,7 @@ docs/glossary/                    # seed: one file per term (AI-728), `scripts/g
 .github/dependabot.yml, .github/pull_request_template.md, .prettierrc.json, lefthook.yml,
 .claude/settings.json, scripts/format-edited-file.mjs, scripts/glossary.mjs   # managed
 scripts/eslint-split.mjs          # managed, pnpm workspaces only (`ifRepoHas`, AI-681)
+.golangci.yml, scripts/go-lint.mjs  # managed, repos with go.mod only (`ifRepoHas`, AI-829)
 docs/plain-writing.md             # managed: how agents write PRs, tickets and docs (AI-686)
 docs/pre-push-review.md           # managed: review your own diff before the first push (AI-724)
 .gitignore                        # managed lines (tfvars, state, .env*)
@@ -45,6 +46,18 @@ This repo's Dependabot bumps third-party pins in `platform/actions/`; managed re
 GitHub settings rows (ruleset, merge settings, `autoMerge`, Dependabot auto-merge, CODEOWNERS, security and analysis, Actions, labels): [`baseline-github-settings.md`](baseline-github-settings.md).
 
 Build runs (sandbox, publish limits) and read caps (AI-222): [`baseline-build-and-reads.md`](baseline-build-and-reads.md).
+
+**Code quality gates by language (AI-829).** Each runs inside the repo's `lint` script, so inside the required `check` job: no extra check. TypeScript: the shared ESLint preset (`eslint.preset.js`, managed) and knip. Go: golangci-lint with the managed `.golangci.yml`, run by the managed `scripts/go-lint.mjs` (repos with `go.mod`; catch-up `go-lint-preset` adds it to `lint`), which fails only findings on lines changed since the base commit ([`go-lint-preset.md`](../features/go-lint-preset.md)).
+
+| Gate | TypeScript | Go |
+|---|---|---|
+| Complexity | `complexity` max 15 (`functionLimits`, AI-822) | `gocyclo` over 15 |
+| Function size | `max-lines-per-function` 100 code lines, `max-params` 5 | `funlen` 100 lines (comments not counted); no parameter limit |
+| File size | `max-lines` | none |
+| Duplicated blocks | none | `dupl` (150 tokens) |
+| Layer imports | `layers` option (`layers/boundaries`), per repo | `depguard`: `domain` packages may not import `net/http`, `database/sql`, `os/exec` |
+| Import cycles | `import-x/no-cycle` | the Go compiler refuses them |
+| Unused code | knip | `unused` |
 
 | Guardrail | ADR | Source in this repo | Carried by | Status |
 |---|---|---|---|---|
@@ -77,6 +90,7 @@ Build runs (sandbox, publish limits) and read caps (AI-222): [`baseline-build-an
 | Agents write plainly: point first, no filler or hype words, each internal term explained; prompts that write prose carry the short rule | 0022 | `platform/procedures/plain-writing.md` (managed as `docs/plain-writing.md`), `PLAIN_WRITING_RULE` in `packages/domain/src/plain-writing.ts`, AGENTS.md line | M | carried (AI-686): the guide with the next baseline update PR; existing repos add the AGENTS.md line by catch-up `agent-rules-plain-writing` |
 | Pre-push review: before the first push the author reviews its own diff by the adversarial and security review procedures (a fresh reader where the tool allows) and fixes blockers and should-fixes; build tasks report `selfReview` (counts and open findings), shown in the PR's How verified; one round | 0025, 0026 | `platform/procedures/pre-push-review.md` (managed as `docs/pre-push-review.md`), `ship-pr.md` step 6, `build.md` step 5, `BuildSelfReview`, `scripts/executor-publish.mjs` | M | carried (AI-724): build tasks at once (the procedure is served from here); the guide with the next baseline update PR; existing repos add the AGENTS.md line by catch-up `agent-rules-pre-push-review` |
 | Lint runs one ESLint process per workspace package, then the rest, so the type-aware preset stays under Node's heap (AI-609) | 0027 | `scripts/eslint-split.mjs` (manifest `ifRepoHas: pnpm-workspace.yaml`) | M | carried (AI-610): the script with the next baseline update PR, only to repos with `pnpm-workspace.yaml` (AI-681: elsewhere nothing calls it, and reviews flagged it as unwired dead code); those switch their `lint` script by catch-up `eslint-per-package`. The single-package starter lints with `eslint .` |
+| Go lint preset (AI-829): golangci-lint fails new code over the complexity and function-size limits, new duplicated blocks, forbidden layer imports and unused code; findings that predate it pass (`--new-from-rev`); 2-minute timeout | — | `template/.golangci.yml`, `scripts/go-lint.mjs` (manifest `ifRepoHas: go.mod`) | M | built: both files with the next baseline update, only to repos with `go.mod`; catch-up `go-lint-preset` appends the script to the repo's `lint`. Runs in `check`'s lint piece, no new check |
 | Dependabot (npm weekly, dev and prod groups; Actions monthly; cooldown) | 0025, 0030 | `template/.github/dependabot.yml` (`none`), `template/.github/dependabot.cloud-run.yml` (`cloud-run`: the same plus monthly Terraform for `infra/` and Docker for the seeded root `Dockerfile`, base-image majors by hand), one manifest entry per `deployKind`; this repo's adds Terraform (one PR per provider across roots) and Docker base images | M | carried (M1.16; AI-399: new projects in the baseline PR, existing ones with the next `files` run); Docker: AI-401 |
 | Open high and critical Dependabot alerts on every project repo show in Needs-you with what to do (merge the security update PR, bump or override); capped: 20 repos per read, 100 alerts per repo, each repo read at most every 15 min | 0025, 0028 | Control plane (`DependencyAlertsReader`, `packages/domain/src/dependency-alerts.ts`), App permission "Dependabot alerts: read" (runbook `github-app.md` §9) | — | built (AI-498); managed repos get it on registration, nothing to carry |
 | Auto-plan drafts the current milestones' epics and breakdowns on its own (per-project switch, on for new projects); at most 8 automatic drafts a project per 24 h, 3 per sweep, each once a day | 0191, 0209 | Control plane (`AutoPlan`, `packages/domain/src/auto-plan.ts`; `Project.autoPlanState`) | — | built (AI-546); every managed project gets it on registration, nothing to carry |
