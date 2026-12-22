@@ -8,7 +8,7 @@ import { Field, Input } from "@/components/ui/input";
 import { Loading, QueryError } from "@/components/Status";
 import { unwrap, useApi } from "@/lib/api";
 import { newState, postManifest, takeState } from "@/lib/github-setup";
-import { useConnectGitHub, useGitHub } from "@/lib/queries";
+import { useConnectGitHub, useGitHub } from "@/lib/github-queries";
 import { SettingsTabs } from "@/components/SettingsTabs";
 import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";

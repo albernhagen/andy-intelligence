@@ -8,7 +8,7 @@ import {
   stillSelectable,
   toggleId,
 } from "@/lib/idea-selection";
-import { useSetUpNextMany } from "@/lib/queries";
+import { useSetUpNextMany } from "@/lib/idea-queries";
 import type { CardSelect } from "./BoardCard";
 import { SelectionBar } from "./SelectionBar";
 

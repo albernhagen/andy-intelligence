@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { PanelSelect } from "@/components/PanelSelect";
 import { QueryError } from "@/components/Status";
-import { useMoveTicket, useProjects, useSetUpNext } from "@/lib/queries";
+import { useProjects } from "@/lib/queries";
+import { useMoveTicket } from "@/lib/ticket-queries";
+import { useSetUpNext } from "@/lib/idea-queries";
 import { STAGE_LABELS, moveOptions } from "@/lib/tickets";
 
 /**

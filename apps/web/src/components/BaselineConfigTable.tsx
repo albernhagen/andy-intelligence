@@ -18,7 +18,7 @@ import {
   useBaselineStatus,
   useSetBaselineItem,
   useSetCatchUpSkip,
-} from "@/lib/queries";
+} from "@/lib/baseline-queries";
 
 const STATES: { value: BaselineItemState; label: string }[] = [
   { value: "follow", label: "Follow" },

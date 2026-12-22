@@ -17,18 +17,20 @@ import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import {
   isActiveRun,
-  useEvents,
-  useMoveTicket,
   queuedMessage,
   useProjects,
-  useRecomputeEpicStage,
-  useFreshBuild,
   useRuns,
   useStartRun,
   useFixPlatform,
+} from "@/lib/queries";
+import {
+  useEvents,
+  useMoveTicket,
+  useRecomputeEpicStage,
+  useFreshBuild,
   useAcceptAssumption,
   usePromoteAssumption,
-} from "@/lib/queries";
+} from "@/lib/ticket-queries";
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
 
 /**

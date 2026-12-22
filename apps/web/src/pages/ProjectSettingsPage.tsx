@@ -38,7 +38,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { OptionCards } from "@/components/ui/option-cards";
-import { useBaselineConfig, useProjects, useSetupChecklist, useUpdateProject } from "@/lib/queries";
+import { useProjects, useSetupChecklist } from "@/lib/queries";
+import { useUpdateProject } from "@/lib/project-settings-queries";
+import { useBaselineConfig } from "@/lib/baseline-queries";
 import { showsError } from "@/lib/live";
 import { dateOnly } from "@/lib/format";
 import { cn } from "@/lib/utils";

@@ -3,7 +3,11 @@ import { LOGO_LIMITS, type Project } from "@andy/contracts";
 import { KeyTile, logoSrc } from "@/components/ProjectMark";
 import { SaveError, SettingHeading } from "@/components/SettingRow";
 import { Button } from "@/components/ui/button";
-import { useProjectLogo, useRemoveProjectLogo, useSetProjectLogo } from "@/lib/queries";
+import {
+  useProjectLogo,
+  useRemoveProjectLogo,
+  useSetProjectLogo,
+} from "@/lib/project-settings-queries";
 
 /**
  * Settings → Logo (AI-393): a preview, Upload (SVG or PNG) and Remove. The browser checks type

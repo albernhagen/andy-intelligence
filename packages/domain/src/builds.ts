@@ -92,14 +92,17 @@ export function buildCandidates(
 }
 
 /**
- * The `blockedBy` entries (keys in any project, AI-96) that aren't Done. A key with no ticket counts as unfinished: a typo
+ * The `blockedBy` entries (keys in any project, AI-96) that are neither Done nor Cancelled (a cancelled blocker never finishes, AI-1092). A key with no ticket counts as unfinished: a typo
  * mustn't release a ticket early.
  */
 export function unfinishedBlockers(
   ticket: Pick<Ticket, "blockedBy">,
   stageByKey: ReadonlyMap<string, Stage>,
 ): string[] {
-  return ticket.blockedBy.filter((key) => stageByKey.get(key) !== "done");
+  return ticket.blockedBy.filter((key) => {
+    const stage = stageByKey.get(key);
+    return stage !== "done" && stage !== "cancelled";
+  });
 }
 
 /** Whether `url` is a pull request of `repo` on its code host (`https://<host>/<repo>/pull/<n>`). */

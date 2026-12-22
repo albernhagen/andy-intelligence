@@ -3,16 +3,16 @@ import { screen, waitFor, within } from "@testing-library/react";
 import type { Run, TicketEvent } from "@andy/contracts";
 import { DEFAULT_ROUTE } from "@andy/domain";
 import { renderApp } from "@/test/harness";
+import { timeline } from "@/pages/RunPage";
 import {
   errorReason,
   gateText,
   prLabel,
   runSummary,
   statusText,
-  timeline,
   waitingText,
   wallMs,
-} from "@/pages/RunPage";
+} from "@/lib/run-text";
 import { elapsed } from "@/lib/format";
 import { httpsHref } from "@/components/Runs";
 
