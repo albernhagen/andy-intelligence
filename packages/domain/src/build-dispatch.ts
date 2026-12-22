@@ -466,15 +466,18 @@ export class BuildDispatcher {
     const kept = keptTouches(ticket.touches);
     log("INFO", "build waits: touches kept paths", { ticket: ticket.key, kept });
     try {
-      // Worker `me`, as refine's sessionRoute sets: one flag settles it, so clearing the flag
-      // doesn't bring the same flag back on the next pass.
+      // The flag first: if its write fails, the ticket is still the agent's, so the next pass
+      // flags it again instead of leaving it Ready with no flag.
+      await this.flag(ticket, keptPathsNote(kept), "todo");
+      // Then worker `me`, as refine's sessionRoute sets: one flag settles it, so clearing the
+      // flag doesn't bring the same flag back on the next pass.
+      const flagged = (await this.tracker.getTicket(ticket.projectId, ticket.id)) ?? ticket;
       await this.tracker.updateTicket(
         ticket.projectId,
         ticket.id,
-        { fields: { overrides: { ...ticket.overrides, assignee: "me" } } },
+        { fields: { overrides: { ...flagged.overrides, assignee: "me" } } },
         "system",
       );
-      await this.flag(ticket, keptPathsNote(kept), "todo");
     } catch (err) {
       log("ERROR", "kept-path flag not written", { ticket: ticket.key, error: String(err) });
     }

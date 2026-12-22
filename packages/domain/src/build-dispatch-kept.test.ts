@@ -101,6 +101,19 @@ describe("BuildDispatcher kept paths (AI-1035)", () => {
     expect(await builds(kept.id)).toEqual([]);
   });
 
+  it("GivenTheFlagWriteFails_WhenDispatchedAgain_ThenTheTicketIsFlaggedOnTheLaterPass", async () => {
+    const kept = await inReady("Kept", { touches: ["platform/procedures/build.md"] });
+    vi.spyOn(tracker, "addComment").mockRejectedValueOnce(new Error("tracker down"));
+    expect(await dispatcher.next(projectId)).toBeNull();
+    const first = (await tracker.getTicket(projectId, kept.id))!;
+    expect(first.overrides.assignee).not.toBe("me");
+    expect(await dispatcher.next(projectId)).toBeNull();
+    const later = (await tracker.getTicket(projectId, kept.id))!;
+    expect(later.needsAttention).toBe(true);
+    expect(later.overrides.assignee).toBe("me");
+    expect(await builds(kept.id)).toEqual([]);
+  });
+
   it("GivenAndyPickedTheAgent_WhenATicketTouchesAKeptPath_ThenItBuilds", async () => {
     const kept = await inReady("Kept", {
       touches: ["platform/procedures/build.md"],
