@@ -15,6 +15,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { failedDeployRun } from "./deploy-failure-context";
+import { DEPLOY_RUN_LINK_LABEL, needsYouAdvice, needsYouLinks } from "./needs-you-reason";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService } from "./tickets";
@@ -221,7 +222,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
   };
 
   const deploy = async (
-    over: Partial<Pick<Deployment, "environment" | "kind" | "url">> = {},
+    over: Partial<Pick<Deployment, "environment" | "kind" | "url" | "runUrl">> = {},
     status: "succeeded" | "failed" = "succeeded",
   ) => {
     const d = await deployments.record({
@@ -588,6 +589,74 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
 
     const events = await tracker.listEvents(project.id, a.id);
     expect(failedDeployRun(events)).toEqual({ repo: REPO.fullName, sha: DEPLOYED, runId: "555" });
+  });
+
+  it("GivenAFailedDeployWithItsRunPage_WhenFinished_ThenTheNeedsYouBoxLinksTheRun", async () => {
+    const a = await verifyingTicket("Runs", sha("1"));
+    contains = new Set([sha("1")]);
+    const page = `https://github.com/${REPO.fullName}/actions/runs/555`;
+
+    const d = await deploy({ runUrl: page }, "failed");
+    expect(await verification.deploymentFinished(d, project)).toBe("sent_back");
+
+    const t = (await tracker.getTicket(project.id, a.id))!;
+    const advice = needsYouAdvice(t)!;
+    expect(advice.reason).toContain(page);
+    expect(needsYouLinks(advice, null)).toEqual([{ label: DEPLOY_RUN_LINK_LABEL, url: page }]);
+  });
+
+  describe("a deploy failing while its Fix deploy ticket is open (AI-659)", () => {
+    const withFix = (open: (repo: string, runId: string | null) => Promise<string | null>) =>
+      new VerificationService({
+        tracker,
+        deployments,
+        codeHost: { headContains: async (_repo, _head, base) => contains.has(base) },
+        starter: runService,
+        tickets,
+        quotaLevels: async () => quota,
+        health,
+        openDeployFix: open,
+        now: () => NOW,
+      });
+
+    it("GivenAnOpenFixTicket_WhenTheDeployFails_ThenNoTicketIsFlaggedAndTheRecordNamesTheFix", async () => {
+      const a = await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+      const asked: string[] = [];
+      const service = withFix(async (repo, runId) => {
+        asked.push(`${repo} ${runId}`);
+        return "TL-9";
+      });
+
+      const d = await deploy({}, "failed");
+      const run = { repo: REPO.fullName, runId: "556" };
+      expect(await service.deploymentFinished(d, project, run)).toBe("left_to_deploy_fix");
+
+      expect(asked).toEqual([`${REPO.fullName} 556`]);
+      expect(await tracker.getTicket(project.id, a.id)).toMatchObject({
+        stage: "verifying",
+        needsAttention: false,
+      });
+      expect((await deployments.get(d.id))?.verification).toMatchObject({
+        status: "failed",
+        ticketKeys: [a.key],
+        reason: expect.stringContaining("TL-9 is open"),
+      });
+      expect(await runs.listActive(project.id)).toHaveLength(0);
+    });
+
+    it("GivenNoOpenFixOrAFailedRead_WhenTheDeployFails_ThenItsTicketsAreSentBack", async () => {
+      for (const open of [async () => null, async () => Promise.reject(new Error("down"))]) {
+        const a = await verifyingTicket("Runs", sha("1"));
+        contains = new Set([sha("1")]);
+        const d = await deploy({}, "failed");
+        expect(await withFix(open).deploymentFinished(d, project)).toBe("sent_back");
+        expect(await tracker.getTicket(project.id, a.id)).toMatchObject({
+          stage: "in_progress",
+          needsAttention: true,
+        });
+      }
+    });
   });
 
   it("GivenTheRunMarkCantBeWritten_WhenAFailedDeployFinishes_ThenEachTicketIsStillFlagged", async () => {

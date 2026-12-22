@@ -33,6 +33,7 @@ import {
 } from "./verify-history";
 import { deployRunComment } from "./deploy-failure-context";
 import { healthProblem, moveUnchecked, verdictComment, withChecked } from "./verify-skip";
+import { reclaimDeployFailed } from "./verify-reclaim";
 
 /**
  * The verification run (AI-188: M6.7, ADR-0159): makes the Verifying stage (AI-181: M6.5) exit on
@@ -47,9 +48,6 @@ import { healthProblem, moveUnchecked, verdictComment, withChecked } from "./ver
  * sign-in (`postDeployCriteria`) go to the task, with those criteria; the rest go to Done,
  * deployed, not verified.
  */
-
-/** Stages a `deploy_failed` ticket can be in while a reclaim (AI-628) walks it to Verifying. */
-const RECLAIM_STAGES = ["in_progress", "ready_for_review", "verifying"] as const;
 
 /** Turns and wall-clock deadline of a post-deploy check (ADR-0028); the procedure stops itself at 20. */
 export const VERIFY_RUN = { maxTurns: 30, timeoutMinutes: 25 } as const;
@@ -206,11 +204,23 @@ export interface VerificationDeps {
   starter: VerifyStarter;
   tickets: VerifyTickets;
   quotaLevels: (projectId: string) => Promise<Partial<Record<string, QuotaLevel>>>;
+  /**
+   * The repo's open Fix deploy ticket (AI-659: `DeployFixes.openFix`); absent: none is read, and
+   * every failed deploy sends its tickets back.
+   */
+  openDeployFix?: (repo: string, ownRunId: string | null) => Promise<string | null>;
   now?: () => Date;
 }
 
 export type VerificationOutcome =
-  "ignored" | "started" | "waiting" | "no_tickets" | "sent_back" | "skipped" | "taken";
+  | "ignored"
+  | "started"
+  | "waiting"
+  | "no_tickets"
+  | "sent_back"
+  | "left_to_deploy_fix"
+  | "skipped"
+  | "taken";
 
 export class VerificationService {
   private readonly now: () => Date;
@@ -234,9 +244,12 @@ export class VerificationService {
       if (!verifiesDeployment(deployment, project)) return "ignored";
       const short = deployment.gitSha.slice(0, 7);
       if (deployment.status === "failed") {
+        const fix = await this.openDeployFix(project, deployRun?.runId ?? null);
+        if (fix) return await this.leaveToDeployFix(deployment, project, fix);
+        const run = deployment.runUrl ? ` (${deployment.runUrl})` : "";
         return await this.sendBack(deployment, project, {
           record: "the deploy failed",
-          ticket: `The ${deployment.environment} deploy of ${short} failed: check the deploy workflow's run, then fix and merge again or move the ticket by hand.`,
+          ticket: `The ${deployment.environment} deploy of ${short} failed: check the deploy workflow's run${run}, then fix and merge again or move the ticket by hand.`,
           run: deployRun
             ? deployRunComment(deployRun.repo, deployment.gitSha, deployRun.runId)
             : null,
@@ -249,7 +262,7 @@ export class VerificationService {
           ticket: `The ${deployment.environment} deploy of ${short} finished, but its health check failed (${unhealthy}): check the app's logs, then fix and merge again or move the ticket by hand.`,
         });
       }
-      await this.reclaimDeployFailed(deployment, project);
+      await reclaimDeployFailed(this.deps, deployment, project);
       return await this.tryStart(deployment, project, [null]);
     } catch (err) {
       log("ERROR", "verification not started", {
@@ -371,6 +384,42 @@ export class VerificationService {
     return "skipped";
   }
 
+  /**
+   * The project's open Fix deploy ticket, by key (AI-659), or null. A failed read is logged and
+   * counts as none, so the tickets are sent back as before: a failure is never left unseen.
+   */
+  private async openDeployFix(project: Project, runId: string | null): Promise<string | null> {
+    const repo = project.repos[0];
+    if (!repo || !this.deps.openDeployFix) return null;
+    try {
+      return await this.deps.openDeployFix(repo, runId);
+    } catch (err) {
+      log("WARNING", "open deploy fix not read", { repo, error: String(err).slice(0, 300) });
+      return null;
+    }
+  }
+
+  /**
+   * A deploy that failed while the repo's Fix deploy ticket is open (AI-659): main was already
+   * failing to deploy before this deploy's tickets, so none caused it. They stay in Verifying,
+   * unflagged; the fix ticket (AI-726) is the one fix, and a good deploy after it checks them.
+   */
+  private async leaveToDeployFix(
+    deployment: Deployment,
+    project: Project,
+    fix: string,
+  ): Promise<VerificationOutcome> {
+    const keys = (await this.containedTickets(deployment, project)).map((t) => t.key);
+    const why = `the deploy failed while ${fix} is open: main was already failing to deploy, so no ticket was sent back`;
+    if (!(await this.record(deployment, [null], "failed", null, keys, why))) return "taken";
+    log("INFO", "verification: deploy failed again, left to its fix ticket", {
+      deploymentId: deployment.id,
+      fix,
+      tickets: keys,
+    });
+    return "left_to_deploy_fix";
+  }
+
   /** A failed deploy or health check: its Verifying tickets go back to In progress with Needs-you. */
   private async sendBack(
     deployment: Deployment,
@@ -404,70 +453,6 @@ export class VerificationService {
       note: why,
     });
     await this.deps.tracker.addComment(projectId, ticket.id, why, "system");
-  }
-
-  /**
-   * A good deploy after a failed one (AI-628): In-progress tickets an earlier failed deploy sent
-   * back (`deploy_failed`) whose merged PR this deploy contains go back to Verifying, unflagged,
-   * so this deploy's post-deploy check checks them. A ticket whose latest PR isn't merged (a fix is
-   * open) stays as it is. At most `VERIFICATION_MAX_TICKETS`; one ticket's failure is logged and
-   * never stops the rest or the verification.
-   */
-  private async reclaimDeployFailed(deployment: Deployment, project: Project): Promise<void> {
-    const repo = project.repos[0];
-    if (!repo) return;
-    // A reclaim cut short (a conflict, a tracker error) leaves the ticket flagged in a later
-    // stage, so every stage it passes through is read again and the walk resumes from there.
-    const flagged: Ticket[] = [];
-    for (const stage of RECLAIM_STAGES) {
-      for (const t of await this.deps.tracker.listTickets(project.id, { stage })) {
-        if (
-          t.needsAttention &&
-          t.needsYouReason?.kind === "system" &&
-          t.needsYouReason.cause === "deploy_failed"
-        )
-          flagged.push(t);
-      }
-    }
-    const short = deployment.gitSha.slice(0, 7);
-    for (const ticket of flagged.slice(0, VERIFICATION_MAX_TICKETS)) {
-      try {
-        const link = await this.deps.tracker.getLatestPullRequest(project.id, ticket.id);
-        if (link?.state !== "merged" || !link.mergeSha) continue;
-        const contains = await this.deps.codeHost.headContains(
-          repo,
-          deployment.gitSha,
-          link.mergeSha,
-        );
-        if (contains !== true) {
-          // Unknown (GitHub couldn't compare): it stays flagged and the next good deploy tries again.
-          if (contains !== false)
-            log("WARNING", "deploy-failed ticket not reclaimed: compare unknown", {
-              ticket: ticket.key,
-              mergeSha: link.mergeSha,
-            });
-          continue;
-        }
-        const reason = `The ${deployment.environment} deploy of ${short} succeeded and contains PR #${link.number}: back to Verifying.`;
-        let stage = ticket.stage;
-        if (stage === "in_progress") {
-          await this.deps.tickets.move(project.id, ticket.id, "ready_for_review", "system", {
-            reason,
-          });
-          stage = "ready_for_review";
-        }
-        if (stage === "ready_for_review") {
-          await this.deps.tickets.move(project.id, ticket.id, "verifying", "system", { reason });
-        }
-        await this.deps.tickets.unflag(project.id, ticket.id, "system");
-        await this.deps.tracker.addComment(project.id, ticket.id, reason, "system");
-      } catch (err) {
-        log("WARNING", "deploy-failed ticket not reclaimed", {
-          ticket: ticket.key,
-          error: String(err).slice(0, 300),
-        });
-      }
-    }
   }
 
   /**
