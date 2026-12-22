@@ -3,7 +3,7 @@
 // never in CI except `check --only labels,ruleset` in the system security review.
 // Runbook: docs/runbooks/onboard-a-repo.md. Needs no andy-intelligence checkout (AI-409):
 //
-//   npx -y github:albernhagen/andy-intelligence#v1.5.0 <command> ...
+//   npx -y github:albernhagen/andy-intelligence#v1.6.0 <command> ...
 //
 // It reads the baseline files at the ref through the GitHub API. <owner/repo> defaults to the
 // current folder's `origin`; --ref defaults to the CLI's pinned tag (`BASELINE_CLI`).
@@ -43,7 +43,15 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { applySections, checkSections, configFor, parseConfig, SECTIONS } from "./github.mjs";
+import { configGuard } from "./config-guard.mjs";
+import {
+  applySections,
+  checkSections,
+  configFor,
+  parseConfig,
+  SECTIONS,
+  withProjectBaseline,
+} from "./github.mjs";
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -86,7 +94,7 @@ function run(cmd, args, opts = {}) {
   return r;
 }
 
-export { configFor };
+export { configFor, configGuard };
 
 /** `gh api` with the status code: { status, data }. Never throws on HTTP errors. */
 export function ghApi(method, apiPath, body) {
@@ -448,37 +456,6 @@ export function repoConfig(repo, config = loadConfig(), source = manifest().sour
  */
 export const CONFIG_SECTIONS = ["ruleset", "tags", "tag-create", "files"];
 
-/**
- * AI-603: whether the repo's `.andy/baseline.json` says its project has a baseline config with
- * deviations: `{ configured, why }`. This CLI's `gh` login can't read the control plane's config,
- * so on such a repo `apply` would undo the deviations and `check` would report them as drift. The
- * record is only a reason to stop: no deviation is ever taken from it (ADR-0217). A record that
- * can't be read can't rule a config out, so it stops too.
- */
-export function configGuard(recordText) {
-  if (recordText === null || recordText === undefined) return { configured: false, why: null };
-  let record;
-  try {
-    record = JSON.parse(recordText);
-  } catch {
-    return {
-      configured: true,
-      why: ".andy/baseline.json isn't JSON, so a baseline config can't be ruled out",
-    };
-  }
-  const o = record && typeof record === "object" ? record.overrides : undefined;
-  if (o === undefined || o === null) return { configured: false, why: null };
-  const isMap = (m) => m !== null && typeof m === "object" && !Array.isArray(m);
-  if (!isMap(o) || ![o.paths, o.rules].every((m) => m === undefined || isMap(m)))
-    return { configured: true, why: ".andy/baseline.json has unreadable overrides" };
-  const count = Object.keys(o.paths ?? {}).length + Object.keys(o.rules ?? {}).length;
-  if (count === 0) return { configured: false, why: null };
-  return {
-    configured: true,
-    why: `.andy/baseline.json records ${count} ${count === 1 ? "item" : "items"} this project turned off or keeps local`,
-  };
-}
-
 /** The guard for `repo`: the source repo has no record; others read it from `main`. */
 export function repoGuard(repo, read = readRemote, source = manifest().source) {
   if (repo.toLowerCase() === source.toLowerCase()) return { configured: false, why: null };
@@ -585,6 +562,24 @@ export async function applyCommand(
 }
 
 /**
+ * `check`'s sections by the guard. AI-795: a record listing only the project's own checks skips
+ * nothing; `added` are those checks, compared as required too.
+ */
+function checkPlan(only, guard) {
+  const added = guard.checksOnly ?? null;
+  return { added, ...guardSections(only ?? ALL, added ? { configured: false } : guard) };
+}
+
+/** `check`'s settings sections, the project's own checks (AI-795) required too; true on drift. */
+async function checkSettings(gh, repo, settings, added, log) {
+  const config = repoConfig(repo);
+  const want = added ? withProjectBaseline(config, { addedChecks: added }) : config;
+  const results = await checkSections(gh, repo, want, settings);
+  printSections(results, log);
+  return results.some((r) => r.status === "drift");
+}
+
+/**
  * `check`: exit 1 on drift, else `NOT_COMPARED` when it skipped a section (AI-603), else 0. `gh`
  * and `log` are for tests.
  */
@@ -595,14 +590,9 @@ export async function checkCommand(
   gh = ghApi,
   log = console.log,
 ) {
-  const { run: names, skipped } = guardSections(only ?? ALL, guard);
-  let failed = false;
+  const { run: names, skipped, added } = checkPlan(only, guard);
   const settings = names.filter((n) => n !== "files");
-  if (settings.length > 0) {
-    const results = await checkSections(gh, repo, repoConfig(repo), settings);
-    printSections(results, log);
-    failed = results.some((r) => r.status === "drift");
-  }
+  let failed = settings.length > 0 && (await checkSettings(gh, repo, settings, added, log));
   if (names.includes("files")) {
     const m = manifest();
     if (repo === m.source) {

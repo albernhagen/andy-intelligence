@@ -77,6 +77,7 @@ describe("baseline deviations endpoint (AI-627)", () => {
       },
       catchUpSkips: {},
       autoUpdatePausedUntil: null,
+      requiredChecks: [],
       updatedAt: meta.updatedAt,
     }));
     const res = await read(review());
