@@ -15,7 +15,7 @@ import {
   type SpendLedger,
   type SpendTotals,
 } from "@andy/contracts";
-import { typedCollection } from "./index";
+import { typedCollection } from "./firestore";
 
 /**
  * SpendLedger on Firestore (AI-247: M10.6), server-only (the rules deny every client read and

@@ -1,6 +1,6 @@
 import { spendNoticeLedgerContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreSpendNoticeLedger } from "./spend-notice-ledger";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore` (ADR-0048). Racing updates of

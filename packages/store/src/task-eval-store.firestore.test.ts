@@ -1,6 +1,6 @@
 import { taskEvalStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { collections, createFirestore } from "./index";
+import { collections, createFirestore } from "./firestore";
 import { FirestoreTaskEvalStore } from "./task-eval-store";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's

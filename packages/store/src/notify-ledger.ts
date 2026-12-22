@@ -1,6 +1,6 @@
 import type { Firestore } from "@google-cloud/firestore";
 import { EmailNotifyState, type NotifyLedger } from "@andy/contracts";
-import { collections, zodConverter } from "./index";
+import { collections, zodConverter } from "./firestore";
 
 /**
  * NotifyLedger on Firestore (AI-77): one document, `config/{docId}`, updated in a transaction

@@ -6,7 +6,7 @@ import {
   isStaleCost,
   type TicketCostStore,
 } from "@andy/contracts";
-import { zodConverter } from "./index";
+import { zodConverter } from "./firestore";
 
 /**
  * `ticketCosts/{projectId}|{ticketId}` and `ticketCostBuilds/{projectId}`: server-only, like
