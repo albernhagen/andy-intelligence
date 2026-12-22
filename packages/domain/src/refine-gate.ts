@@ -16,6 +16,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isEars } from "./dor";
+import { scoreFills } from "./scores";
 import { sessionRoute } from "./protected-route";
 import { closeSplitParent } from "./split-parent";
 import { splitToUpNext, takeParentsPlace } from "./split-up-next";
@@ -91,10 +92,7 @@ export function refineFills(ticket: Ticket, output: RefineOutput): TicketFields 
     output.sizeReason.trim()
       ? { sizeReason: output.sizeReason }
       : {}),
-    ...(ticket.risk === null ? { risk: output.risk, riskReason: output.riskReason } : {}),
-    ...(ticket.confidence === null
-      ? { confidence: output.confidence, confidenceReason: output.confidenceReason }
-      : {}),
+    ...scoreFills(ticket, output),
     ...(ticket.outOfScope.length === 0 ? { outOfScope: output.outOfScope } : {}),
     ...(ticket.touches.length === 0 ? { touches: output.touches } : {}),
     ...(ticket.body.trim() === "" && output.body ? { body: output.body } : {}),
@@ -265,10 +263,7 @@ export function refineChatFills(output: RefineOutput): TicketFields {
     type: output.type,
     size: output.size,
     sizeReason: output.sizeReason,
-    risk: output.risk,
-    riskReason: output.riskReason,
-    confidence: output.confidence,
-    confidenceReason: output.confidenceReason,
+    ...scoreFills(null, output),
     outOfScope: output.outOfScope,
     touches: output.touches,
     acceptanceCriteria: output.acceptanceCriteria,

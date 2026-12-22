@@ -7,6 +7,10 @@ const scores = (risk: string, confidence: string) => ({
   riskReason: `${risk} because`,
   confidence,
   confidenceReason: `${confidence} because`,
+  productImpact: "low",
+  productImpactReason: "product because",
+  architectureImpact: "medium",
+  architectureImpactReason: "architecture because",
 });
 
 /** Three Ready tickets; rank order is the order of creation. */
@@ -36,7 +40,7 @@ const laneKeys = () =>
   );
 
 describe("start score on the board", () => {
-  it("GivenAScoredTicket_WhenTheBoardShows_ThenItsCardHasTheThreeMarkers", async () => {
+  it("GivenAScoredTicket_WhenTheBoardShows_ThenItsCardHasSizeAndAttention", async () => {
     const { harness } = await queue();
     await harness.router.navigate({ to: "/p/$projectId", params: { projectId: "ai" } });
     await screen.findByRole("region", { name: "Working" });
@@ -46,8 +50,8 @@ describe("start score on the board", () => {
       return el!;
     });
     expect(within(card).getByText("S")).toBeTruthy();
-    expect(within(card).getByText("high risk")).toBeTruthy();
-    expect(within(card).getByText("not confident")).toBeTruthy();
+    expect(within(card).getByText("high attention")).toBeTruthy();
+    expect(within(card).queryByText("high risk")).toBeNull();
   });
 
   it("GivenNoParameter_WhenTheBoardShows_ThenReadyIsInRankOrder", async () => {
@@ -94,8 +98,10 @@ describe("start score on the board", () => {
       params: { projectId: "ai", ticketRef: "AI-3" },
     });
     const section = await screen.findByRole("region", { name: "Start score" });
-    expect(within(section).getByText("S · high risk · not confident")).toBeTruthy();
+    expect(within(section).getByText("S · high attention")).toBeTruthy();
     expect(within(section).getByText("high because")).toBeTruthy();
     expect(within(section).getByText("low because")).toBeTruthy();
+    expect(within(section).getByText("Product impact: low")).toBeTruthy();
+    expect(within(section).getByText("architecture because")).toBeTruthy();
   });
 });

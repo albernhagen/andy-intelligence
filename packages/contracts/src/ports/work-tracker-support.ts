@@ -168,6 +168,10 @@ export function buildTicket(
     riskReason: null,
     confidence: null,
     confidenceReason: null,
+    productImpact: null,
+    productImpactReason: null,
+    architectureImpact: null,
+    architectureImpactReason: null,
     createdAt: now,
     updatedAt: now,
   };
