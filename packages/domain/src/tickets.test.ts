@@ -589,6 +589,25 @@ describe("TicketService", () => {
       });
     });
 
+    it("GivenTicketsBlockedByIt_WhenATicketIsCancelled_ThenItLeavesTheirBlockedByWithACommentAndTheQueueRuns", async () => {
+      const dispatchNext = vi.fn(async () => null);
+      service = new TicketService(tracker, canceller, dispatchNext);
+      const blocker = await service.create(projectId, readyStory, "andy");
+      const other = await service.create(projectId, readyStory, "andy");
+      const waiting = await service.create(
+        projectId,
+        { ...readyStory, blockedBy: [blocker.key, other.key] },
+        "andy",
+      );
+      dispatchNext.mockClear();
+      await service.cancel(projectId, blocker.id, "andy");
+      expect((await tracker.getTicket(projectId, waiting.id))?.blockedBy).toEqual([other.key]);
+      const last = (await service.history(projectId, waiting.id)).at(-1);
+      expect(last).toMatchObject({ kind: "comment", actor: "system" });
+      expect(last?.body).toContain(blocker.key);
+      expect(dispatchNext).toHaveBeenCalledWith(projectId);
+    });
+
     it("GivenNoReason_WhenAndyCancels_ThenTheStageEventHasNoBody", async () => {
       const t = await cancelled();
       expect((await service.history(projectId, t.id)).at(-1)).toMatchObject({ body: null });
