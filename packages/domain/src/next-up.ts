@@ -3,6 +3,8 @@ import {
   type DigestNextUpItem,
   type DispatchIdleReason,
   type FileLease,
+  type PrCapBreakdown,
+  type PrWait,
   type Project,
   type QuotaLevel,
   type QuotaStore,
@@ -107,6 +109,8 @@ export interface NextUpInput {
   /** Why a ticket waits on its milestone (`MilestoneHolds`), by ticket id; absent: it doesn't. */
   milestoneHolds: ReadonlyMap<string, string>;
   facts: DispatchFacts;
+  /** What each in-review PR waits on (AI-1084); absent: the cap's idle line is count-only. */
+  prWaits?: readonly PrWait[];
   now: Date;
 }
 
@@ -114,12 +118,18 @@ export interface NextUp {
   items: DigestNextUpItem[];
   truncated: boolean;
   idle: string;
+  /** AI-1084: the cap's parts when `idle` is the open-PR cap and the waits were read. */
+  idleCap: PrCapBreakdown | null;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** The idle reasons in plain words; the digest's exceptions use the same lines. */
-export function idleText(reason: DispatchIdleReason, project: Pick<Project, "runsAtOnce">): string {
+export function idleText(
+  reason: DispatchIdleReason,
+  project: Pick<Project, "runsAtOnce">,
+  cap?: PrCapBreakdown | null,
+): string {
   switch (reason) {
     case "paused":
       return "Auto-build is paused";
@@ -128,7 +138,9 @@ export function idleText(reason: DispatchIdleReason, project: Pick<Project, "run
     case "global_cap":
       return `Auto-build is at the global cap (${MAX_ACTIVE_RUNS_GLOBAL} agent tasks at once across projects, ${MAX_ACTIVE_RUNS_QUOTA_UNKNOWN} until a run reports quota)`;
     case "prs_waiting_cap":
-      return `Auto-build is idle: ${MAX_PRS_WAITING_PER_PROJECT} PRs wait for Andy`;
+      return cap
+        ? `Auto-build is idle: ${plural(cap.prs + cap.tasks, "open PR")} and tasks (${capParts(cap)})`
+        : `Auto-build is idle: ${MAX_PRS_WAITING_PER_PROJECT} open PRs and agent tasks fill the cap`;
     case "quota_reserve":
       return "Auto-build is idle: quota is at the reserve";
     case "quota_warn":
@@ -136,6 +148,50 @@ export function idleText(reason: DispatchIdleReason, project: Pick<Project, "run
     case "spend_cap":
       return "Auto-build is idle: a paid agent task would pass a spend cap";
   }
+}
+
+/** The cap's parts in plain words, zero parts left out. */
+function capParts(cap: PrCapBreakdown): string {
+  const parts = [
+    cap.yourMerge > 0 && `${cap.yourMerge} wait${cap.yourMerge === 1 ? "s" : ""} for your merge`,
+    cap.failing.length > 0 &&
+      `${cap.failing.length} ${cap.failing.length === 1 ? "has" : "have"} failing checks`,
+    cap.running > 0 && `${cap.running} ${cap.running === 1 ? "has" : "have"} checks running`,
+    cap.other > 0 && `${cap.other} held for another reason`,
+    cap.tasks > 0 && `${plural(cap.tasks, "task")} running`,
+  ].filter((p): p is string => p !== false);
+  return parts.join(", ");
+}
+
+function capBreakdown(
+  tickets: readonly Ticket[],
+  ticketRuns: ReadonlyMap<string, readonly Run[]>,
+  waits: readonly PrWait[],
+  tasks: number,
+): PrCapBreakdown {
+  const counted = new Set(
+    tickets
+      .filter(
+        (t) =>
+          t.stage === "ready_for_review" &&
+          (ticketRuns.get(t.id) ?? []).some((r) => r.step === "build" && r.links.pullRequest),
+      )
+      .map((t) => t.key),
+  );
+  const mine = waits.filter((w) => counted.has(w.ticketKey));
+  const yourMerge = mine.filter((w) => w.kind === "your_merge").length;
+  const running = mine.filter((w) => w.kind === "checks_running").length;
+  const failing = mine
+    .filter((w) => w.kind === "checks_failed")
+    .map((w) => ({ ticketKey: w.ticketKey, prNumber: w.prNumber, prUrl: w.prUrl }));
+  return {
+    prs: counted.size,
+    yourMerge,
+    running,
+    other: counted.size - yourMerge - running - failing.length,
+    tasks,
+    failing,
+  };
 }
 
 const STAGE_TEXT: Record<Stage, string> = {
@@ -209,10 +265,21 @@ export function nextUp(input: NextUpInput): NextUp {
     verdict = mayDispatch(project, counts);
   }
 
+  const idleCap =
+    !off && verdict === "prs_waiting_cap" && input.prWaits
+      ? capBreakdown(tickets, input.ticketRuns, input.prWaits, counts.projectActive)
+      : null;
   return {
     items,
     truncated: ready.length > DIGEST_NEXT_UP_MAX,
-    idle: idleLine(off, verdict, project, ready.length, wouldStart.size),
+    idle: idleLine(
+      off,
+      verdict,
+      project,
+      { ready: ready.length, started: wouldStart.size },
+      idleCap,
+    ),
+    idleCap,
   };
 }
 
@@ -241,12 +308,13 @@ function idleLine(
   off: string | null,
   verdict: "start" | DispatchIdleReason | null,
   project: DispatchProject,
-  readyCount: number,
-  started: number,
+  count: { ready: number; started: number },
+  cap: PrCapBreakdown | null,
 ): string {
+  const { ready: readyCount, started } = count;
   if (off) return off;
   if (verdict !== null && verdict !== "start") {
-    const why = idleText(verdict, project);
+    const why = idleText(verdict, project, cap);
     return started > 0 ? `${plural(started, "ticket")} would start; then: ${why}` : why;
   }
   if (readyCount === 0) return "Nothing more starts: no ticket is in Ready";

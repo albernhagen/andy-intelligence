@@ -503,7 +503,7 @@ describe("project settings page", () => {
       lastDispatch: { decision: "prs_waiting_cap", at: "2026-11-09T12:00:00.000Z" },
     });
     await h.queryClient.invalidateQueries();
-    expect(await screen.findByText(/too many agent PRs wait for you/)).toBeTruthy();
+    expect(await screen.findByText(/open agent PRs and tasks fill the cap/)).toBeTruthy();
   });
 
   it("GivenAnUnknownProject_WhenItsSettingsOpen_ThenNotFound", async () => {
