@@ -3,8 +3,8 @@ import { TASK_EVALS_CHECK, type CommitCheck, type TaskEvalRun } from "@andy/cont
 /**
  * AI-885: the `task-evals` check on a platform PR's head, so a score can block a merge. In
  * progress while the PR's eval run goes or waits on another run; success when its verdict passed,
- * or when the PR changes no agent tool or procedure file; failure when the score dropped or there
- * is no main run to compare with. AI-945 (ADR-0470): a run skipped or cut short (the quota
+ * or when the PR changes no agent tool or procedure file; failure when the score dropped. AI-1142
+ * (ADR-0476): neutral when there is no main run to compare with. AI-945 (ADR-0470): a run skipped or cut short (the quota
  * reserve, the PR's daily cap, a full waiting list) is neutral on a person's PR, which passes a
  * required check, and a failure on an agent's PR (`agent/` or `claude/` branch), so nothing an agent wrote
  * merges unmeasured. Each post adds a newer check of the same name.
@@ -110,6 +110,10 @@ export function endedCheck(run: TaskEvalRun, link: string | null, agent: boolean
   };
 }
 
+/** AI-1142: the floor a run with no main run to compare with must clear: one case passed. */
+export const anyCasePassed = (run: Pick<TaskEvalRun, "cases">) =>
+  run.cases.some((c) => c.state === "passed");
+
 type Outcome = { title: string; conclusion: "success" | "neutral" | "failure"; why: string[] };
 
 function outcomeOf(run: TaskEvalRun, agent: boolean): Outcome {
@@ -131,12 +135,23 @@ function outcomeOf(run: TaskEvalRun, agent: boolean): Outcome {
       conclusion: "failure",
       why: ["The run finished without a verdict."],
     };
+  // AI-1142 (ADR-0476): neutral, so a required check never waits on a main run nothing starts;
+  // a failure when the PR's own change passed no case, since nothing else would catch it.
+  if (v.state === "no_baseline" && run.testsChange && !anyCasePassed(run)) {
+    return {
+      title: "No case passed",
+      conclusion: "failure",
+      why: [
+        "No case passed with this PR's changes, and there is no main run to compare with. Fix the change, or start a main run from Settings, then push again.",
+      ],
+    };
+  }
   if (v.state === "no_baseline") {
     return {
       title: "No main run to compare with",
-      conclusion: "failure",
+      conclusion: "neutral",
       why: [
-        "No finished main run on the same models and effort levels to compare with. Start a main run from Settings, then push again.",
+        "No finished main run on the same models and effort levels to compare with, so the score isn't compared and the check lets the PR through. Start a main run from Settings so later runs have one to compare with; if this run read the PR's changes, it becomes main's run to compare with when the PR merges.",
       ],
     };
   }

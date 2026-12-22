@@ -15,7 +15,9 @@ import {
   adviceLine,
   isHaltingMerge,
   needsYouAdvice,
+  needsYouDecisions,
   requiredOpenOf,
+  type RoutineCluster,
   type WhyYouItem,
 } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
@@ -25,18 +27,17 @@ import {
   AlertGroupDetail,
   bumpLine,
   AlertProblemDetail,
-  groupLabel,
 } from "@/components/inbox/DependencyAlerts";
 import { InboxAllClear } from "@/components/inbox/AllClear";
-import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
+import { BlockerDetail } from "@/components/inbox/CriticalBlockers";
 import { DoAllDialog, MergeAllButton } from "@/components/inbox/DoAllDialog";
 import { OpenAtTop } from "@/components/inbox/OpenAtTop";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
-import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
+import { groupSectionId, InboxDecisions } from "@/components/inbox/InboxDecisions";
 import { PlanChangesWaiting } from "@/pages/PlanChangePage";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { WhyYou } from "@/components/inbox/WhyYou";
-import { ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
+import { ReviewAlertDetail } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
@@ -52,44 +53,18 @@ import {
   NEEDS_YOU_GROUPS,
   summaryIn,
   type InboxCard,
-  type NeedsYouGroup,
 } from "@/lib/needs-you";
 import { useNeedsYou, useProjects } from "@/lib/queries";
 import { showsError } from "@/lib/live";
 import { useIsPhone } from "@/lib/use-phone";
 import { cn } from "@/lib/utils";
-
-/**
- * One row of the inbox list: a PR waiting for Andy's merge, an epic's breakdown waiting with the
- * epic's own questions (AI-535: one row per epic), a repo's dependency alerts on one package
- * (AI-498, AI-514) or a repo whose alerts couldn't be checked, a review type gone stale, failed
- * or with long-open findings (AI-591), a blocker that stops all work with no row of its own
- * (AI-901), or a ticket waiting on him.
- */
-type Entry =
-  | { kind: "blocker"; id: string; group: Group; blocker: CriticalBlocker }
-  | { kind: "merge"; id: string; group: Group; merge: WaitingMerge }
-  | {
-      kind: "breakdown";
-      id: string;
-      group: Group;
-      waiting: WaitingEpicBreakdown;
-      card: InboxCard | undefined;
-      projectName: string;
-    }
-  | {
-      kind: "alert";
-      id: string;
-      group: Group;
-      alerts: DependencyAlertGroup;
-      list: DependencyAlert[];
-    }
-  | { kind: "alert-problem"; id: string; group: Group; problem: DependencyAlertProblem }
-  | { kind: "review"; id: string; group: Group; review: SystemReviewAlert }
-  | { kind: "ticket"; id: string; group: Group; card: InboxCard; projectName: string };
-
-/** A row's heading: its kind of ask (AI-683), or Stale, listed last. */
-type Group = NeedsYouGroup | "stale";
+import {
+  decisionRow,
+  entryKey,
+  entryTitle,
+  type Entry,
+  type Group,
+} from "@/components/inbox/inbox-entry";
 
 /** The detail pane's id: list rows point `1`–`9`, `a` and Enter at it (shortcuts.ts). */
 const DETAIL_ID = "inbox-detail";
@@ -123,7 +98,7 @@ export function InboxPage() {
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(
     item ? { id: item, index: 0 } : null,
   );
-  // AI-925: the routine group whose Do all dialog is open.
+  // AI-925: the routine group whose Do all dialog is open (AI-1051: Apply recommended).
   const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   if (needsYou.isPending) return <Loading />;
@@ -167,16 +142,33 @@ export function InboxPage() {
   // Every row with an action, as the header, side nav and What's next count them (AI-539); the
   // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
   const count = counts ? countIn(counts, projectId) : 0;
-  // AI-923: judgement versus routine, above the list; on a phone (a queue, no group sections)
-  // the parts are plain text.
-  const summary = counts ? (
+  // AI-1051: the ranked decisions above the list, from its rows; routine clusters the list
+  // doesn't show row by row (config proposals, epics to break down) come from the counts.
+  const counted: Partial<Record<RoutineCluster, number>> = {};
+  if (counts)
+    for (const l of summaryIn(counts, projectId).lines)
+      if (l.kind === "routine") counted[l.id as RoutineCluster] = l.count;
+  const decisions = needsYouDecisions(
+    entries.flatMap((e) => decisionRow(e) ?? []),
+    needsYou.data.waitingBehind,
+    counted,
+  );
+  const summary = (
     <>
-      <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} onDoAll={setDoAll} />
+      <InboxDecisions
+        decisions={decisions}
+        linked={!phone}
+        onApply={setDoAll}
+        onPick={(id) => {
+          const i = entries.findIndex((e) => e.id === id);
+          if (i !== -1) pick(i);
+        }}
+      />
       {doAll && (
         <DoAllDialog cluster={doAll} projectId={projectId ?? null} onClose={() => setDoAll(null)} />
       )}
     </>
-  ) : null;
+  );
   // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
   const breakdownsFailed = breakdowns.error ? (
     <QueryError
@@ -473,29 +465,6 @@ function summary(entry: Entry): string {
   ]
     .filter(Boolean)
     .join(" · ");
-}
-
-function entryKey(entry: Entry): string {
-  if (entry.kind === "blocker") return blockerLabel(entry.blocker);
-  if (entry.kind === "merge") return entry.merge.ticketKey;
-  if (entry.kind === "alert") return groupLabel(entry.alerts);
-  if (entry.kind === "alert-problem") return "Not checked";
-  if (entry.kind === "review") return reviewAlertLabel(entry.review);
-  if (entry.kind === "breakdown") return entry.waiting.epicKey;
-  return entry.card.ticket?.key ?? "";
-}
-
-function entryTitle(entry: Entry): string {
-  if (entry.kind === "blocker") return entry.blocker.title;
-  if (entry.kind === "merge") return entry.merge.ticketTitle;
-  if (entry.kind === "alert") {
-    const g = entry.alerts;
-    return g.count === 1 ? `${g.packageName}: ${entry.list[0]?.summary ?? ""}` : g.packageName;
-  }
-  if (entry.kind === "alert-problem") return entry.problem.headline;
-  if (entry.kind === "review") return entry.review.headline;
-  if (entry.kind === "breakdown") return entry.waiting.epicTitle;
-  return entry.card.ticket?.title ?? "Ticket";
 }
 
 /** Where the picked item sits in the queue, with a bar: "2 of 7" (AI-544). */

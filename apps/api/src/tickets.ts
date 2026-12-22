@@ -144,6 +144,13 @@ const NeedsYou = z.object({
   criticalBlockers: z.array(CriticalBlocker).default([]),
   /** AI-778: one row per project with weekly-review section proposals waiting. */
   sectionProposals: z.array(SectionProposalRow).default([]),
+  /**
+   * AI-1051: per flagged ticket id, the open tickets whose `blockedBy` names it (at most
+   * `WAITING_BEHIND_MAX` each): the inbox ranks its decisions by them.
+   */
+  waitingBehind: z
+    .record(z.string(), z.array(z.object({ ticketId: z.string(), projectId: z.string() })))
+    .default({}),
 });
 const BoolQuery = z
   .enum(["true", "false"])
@@ -600,8 +607,17 @@ export function registerTicketRoutes(
       const criticalBlockers = blockers
         ? await blockers.read((p) => blockersCanRead(actor, p), waitingMerges.merges)
         : [];
+      // AI-1051: only waiting tickets in projects the viewer can read.
+      const readableIds = new Set(projectList.filter((_, i) => readable[i]).map((p) => p.id));
+      const waitingBehind = Object.fromEntries(
+        Object.entries(inbox.waitingBehind).flatMap(([id, list]) => {
+          const shown = list.filter((w) => readableIds.has(w.projectId));
+          return shown.length > 0 ? [[id, shown]] : [];
+        }),
+      );
       return {
         ...inbox,
+        waitingBehind,
         waitingMerges,
         dependencyAlerts,
         systemReviewAlerts,

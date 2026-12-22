@@ -278,6 +278,26 @@ describe("InboxPage", () => {
     ]);
   });
 
+  // AI-1051: the inbox opens with its decisions; Open lists a decision's rows and picks one.
+  it("GivenAnInbox_WhenRendered_ThenDecisionsLeadAndOpenPicksTheirRows", () => {
+    render(<InboxPage />);
+    const region = screen.getByRole("region", { name: "Decisions" });
+    const items = within(region).getAllByRole("listitem");
+    // Every row needing judgement is a decision; To merge rows are outside the count.
+    expect(items.map((i) => i.textContent)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Near ready"),
+        expect.stringContaining("1 finished ticket with questions left"),
+      ]),
+    );
+    expect(region.textContent).not.toContain("AI-9 title");
+    fireEvent.click(
+      within(region).getByRole("button", { name: "Open 1 finished ticket with questions left" }),
+    );
+    fireEvent.click(within(region).getByRole("button", { name: "AI-3 Finished" }));
+    expect(screen.getByRole("article", { name: "AI-3" })).toBeTruthy();
+  });
+
   // AI-979: two or more waiting PRs get one Merge all action, which opens the merge group's list.
   it("GivenTwoPrsWaiting_WhenRendered_ThenMergeAllShowsTheCountAndOpensTheMergeDialog", () => {
     const merges = data.waitingMerges.merges;

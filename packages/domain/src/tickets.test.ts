@@ -316,6 +316,46 @@ describe("TicketService", () => {
     expect(inbox.tickets.map((x) => x.id)).toEqual([t.id]);
   });
 
+  // AI-1051: the inbox ranks its decisions by the open tickets each flagged one holds up.
+  it("GivenTicketsBlockedByAFlaggedOne_WhenTheInboxIsRead_ThenItListsThemBehindIt", async () => {
+    const t = await service.create(projectId, readyStory, "andy");
+    await service.ask(projectId, t.id, { text: "Which board?" }, "agent:r1");
+    const waiting = await service.create(projectId, { ...readyStory, blockedBy: [t.key] }, "andy");
+    const done = await service.create(projectId, { ...readyStory, blockedBy: [t.key] }, "andy");
+    await service.move(projectId, done.id, "done", "andy", { force: true });
+
+    const inbox = await service.needsYou();
+    expect(inbox.waitingBehind).toEqual({ [t.id]: [{ ticketId: waiting.id, projectId }] });
+  });
+
+  it("GivenCancelledArchivedAndOtherProjectWaiters_WhenTheInboxIsRead_ThenOnlyOpenOnesInAnyProjectAreBehindIt", async () => {
+    const t = await service.create(projectId, readyStory, "andy");
+    await service.ask(projectId, t.id, { text: "Which board?" }, "agent:r1");
+    const gone = await service.create(projectId, readyStory, "andy");
+    await service.ask(projectId, gone.id, { text: "Which list?" }, "agent:r1");
+    const behind = { ...readyStory, blockedBy: [t.key, gone.key] };
+    const waiting = await service.create(projectId, behind, "andy");
+    const cancelled = await service.create(projectId, behind, "andy");
+    await service.cancel(projectId, cancelled.id, "andy");
+    const archived = await service.create(projectId, behind, "andy");
+    await tracker.updateTicket(projectId, archived.id, { fields: { archived: true } }, "andy");
+    const ops = (await tracker.createProject({ name: "Ops", key: "OPS" })).id;
+    const elsewhere = await tracker.createTicket(
+      ops,
+      { type: "feature", title: "Ops waits", blockedBy: [t.key] },
+      "andy",
+    );
+    await tracker.updateTicket(projectId, gone.id, { fields: { archived: true } }, "andy");
+
+    const inbox = await service.needsYou();
+    expect(inbox.waitingBehind).toEqual({
+      [t.id]: [
+        { ticketId: waiting.id, projectId },
+        { ticketId: elsewhere.id, projectId: ops },
+      ],
+    });
+  });
+
   // AI-872: the gate's flag for a PR only Andy merges is his To merge row, not a Needs-you one,
   // but only while the To merge list really shows that PR.
   describe("merge_hold flags", () => {
@@ -437,7 +477,7 @@ describe("TicketService", () => {
       needsAttention: false,
       dorStatus: "met",
     });
-    expect(await service.needsYou()).toEqual({ questions: [], tickets: [] });
+    expect(await service.needsYou()).toEqual({ questions: [], tickets: [], waitingBehind: {} });
   });
 
   it("GivenTwoOpenQuestionsAndTheDorOtherwiseMet_WhenBothAreAnswered_ThenTheLastAnswerMovesItToReady", async () => {
@@ -704,7 +744,7 @@ describe("TicketService", () => {
       const statuses = (await tracker.listQuestions({ ticketId: t.id })).map((q) => q.status);
       expect(statuses).toEqual(["withdrawn", "answered", "withdrawn"]);
       expect(await tracker.getQuestion(q1.id)).toMatchObject({ status: "withdrawn" });
-      expect(await service.needsYou()).toEqual({ questions: [], tickets: [] });
+      expect(await service.needsYou()).toEqual({ questions: [], tickets: [], waitingBehind: {} });
       const kinds = (await service.history(projectId, t.id)).map((e) => e.kind);
       expect(kinds.filter((k) => k === "question_withdrawn")).toHaveLength(2);
     });
@@ -717,7 +757,7 @@ describe("TicketService", () => {
       const reopened = await service.move(projectId, t.id, "backlog", "andy");
       expect(reopened.needsAttention).toBe(false);
       expect(await tracker.listQuestions({ ticketId: t.id, status: "open" })).toEqual([]);
-      expect(await service.needsYou()).toEqual({ questions: [], tickets: [] });
+      expect(await service.needsYou()).toEqual({ questions: [], tickets: [], waitingBehind: {} });
     });
 
     it("GivenAQuestionAskedDuringTheCancel_WhenTheTicketIsReopened_ThenItIsWithdrawnAndNeedsYouIsClear", async () => {
@@ -744,7 +784,7 @@ describe("TicketService", () => {
       const reopened = await service.move(projectId, t.id, "backlog", "andy");
       expect(reopened).toMatchObject({ stage: "backlog", needsAttention: false });
       expect(await tracker.getQuestion(late.id)).toMatchObject({ status: "withdrawn" });
-      expect(await service.needsYou()).toEqual({ questions: [], tickets: [] });
+      expect(await service.needsYou()).toEqual({ questions: [], tickets: [], waitingBehind: {} });
     });
 
     it("GivenAQuestionAnsweredWhileCancelling_WhenTheTicketIsCancelled_ThenItStaysAnswered", async () => {
@@ -781,7 +821,7 @@ describe("TicketService", () => {
         stage: "cancelled",
         needsAttention: false,
       });
-      expect(await service.needsYou()).toEqual({ questions: [], tickets: [] });
+      expect(await service.needsYou()).toEqual({ questions: [], tickets: [], waitingBehind: {} });
     });
 
     it("GivenTheRunCantBeStopped_WhenTheTicketIsCancelled_ThenTheStageIsUnchanged", async () => {
@@ -896,7 +936,7 @@ describe("TicketService", () => {
 
       await service.archive(projectId, t.id, true, "andy");
       const inbox = await service.needsYou();
-      expect(inbox).toEqual({ questions: [], tickets: [] });
+      expect(inbox).toEqual({ questions: [], tickets: [], waitingBehind: {} });
       const overview = await service.overview();
       expect(overview.projects[0]?.ticketsByStage).toMatchObject({ backlog: 1, done: 0 });
       expect(overview.needsYou).toEqual({ tickets: 0, stale: 0 });

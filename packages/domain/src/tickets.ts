@@ -20,6 +20,7 @@ import {
   type TicketEvent,
   type TicketFields,
   type TicketRouting,
+  type WatchdogQueue,
   type Worker,
   type WorkerChoice,
   type WorkerView,
@@ -40,6 +41,7 @@ import { requireCan } from "./permissions";
 import { mergeHoldFor } from "./merge-hold-flags";
 import { pullRequestRef, toMergeCandidates, waitingRun } from "./waiting-merges";
 import { inboxCards, waitingCounts, type NeedsYou } from "./inbox-order";
+import { waitingBehind } from "./needs-you-decisions-behind";
 import {
   blockerKeys,
   blockerProblem,
@@ -58,6 +60,7 @@ import { isDispatchable, resolveWorker, workerView } from "./worker";
 import { cascadesFrom, epicOf, withEpicOverrides } from "./overrides";
 import { requireOverrideNotLooser } from "./merge-mode";
 import { routeLayers } from "./route-layers";
+import { dispatchCheckAt, queuedSoon } from "./dispatch-soon";
 import {
   canTransition,
   isBackwardMove,
@@ -219,6 +222,16 @@ export class TicketService {
   /** Wired after construction: the Autopilot routine is built with the runs. */
   setHeldAccepted(hook: HeldAcceptedHook | null): void {
     this.heldAccepted = hook;
+  }
+
+  /**
+   * AI-1088: the queue a held accept's repair refine and a closed ticket's follow-ups run on, after
+   * the user's action answered (`finishHeldAccept`, `finishClosed`); null runs them inline.
+   */
+  private followUps: Pick<WatchdogQueue, "scheduleCheck"> | null = null;
+
+  setFollowUpQueue(queue: Pick<WatchdogQueue, "scheduleCheck"> | null): void {
+    this.followUps = queue;
   }
 
   /**
@@ -616,11 +629,60 @@ export class TicketService {
     const upNext = ticket.upNextRank !== null;
     if (next === "promote" && upNext) return void (await this.promote(ticket));
     if (next === "repair" && upNext && this.heldAccepted) {
+      // AI-1088: the refine starts through GitHub, so it runs after the accept answered.
+      if (await this.queueHeldAccept(ticket)) return;
       // Not started (held questions left, refined once, a cap): the flag stays, naming the gaps.
       if (await this.heldAccepted(ticket.projectId, ticket.id, actor)) return;
       log("INFO", "no repair refine after accept", { ticket: ticket.key });
     }
     if (open === 0) await this.dispatchNext?.(ticket.projectId);
+  }
+
+  /**
+   * Queues the repair refine `finishHeldAccept` starts; false when it must run inline. The check
+   * names only the ticket: the actor is read back from the accept's stored event, never carried in
+   * the request (packages/contracts/AGENTS.md).
+   */
+  private async queueHeldAccept(ticket: Ticket): Promise<boolean> {
+    return queuedSoon(this.followUps, {
+      kind: "held_accept",
+      projectId: ticket.projectId,
+      ticketId: ticket.id,
+      at: dispatchCheckAt(this.now()),
+    });
+  }
+
+  /**
+   * AI-1088: the queued part of a held accept: the repair refine as the accepting actor's own Do
+   * all; when it doesn't start, the dispatcher's next run once no question is open, as the inline
+   * accept does. The actor is the one on the ticket's latest held accept event; with none, nothing
+   * starts.
+   */
+  async finishHeldAccept(
+    projectId: string,
+    ticketId: string,
+  ): Promise<"started" | "dispatched" | "not_started"> {
+    const actor = await this.heldAcceptActor(projectId, ticketId);
+    if (!actor) {
+      log("INFO", "no held accept to finish", { projectId, ticketId });
+      return "not_started";
+    }
+    if (this.heldAccepted && (await this.heldAccepted(projectId, ticketId, actor))) {
+      return "started";
+    }
+    log("INFO", "no repair refine after accept", { projectId, ticketId });
+    if ((await this.openQuestionCount(ticketId)) > 0) return "not_started";
+    await this.dispatchNext?.(projectId);
+    return "dispatched";
+  }
+
+  /** Who made the ticket's latest held accept: the newest edit that accepted an assumption. */
+  private async heldAcceptActor(projectId: string, ticketId: string): Promise<EventActor | null> {
+    const events = await this.tracker.listEvents(projectId, ticketId);
+    const accept = events
+      .filter((e) => e.kind === "fields_changed" && acceptsAssumption(e.data))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    return accept?.actor ?? null;
   }
 
   /** The MCP form of `promoteAssumption`. */
@@ -681,6 +743,45 @@ export class TicketService {
     const problem = blockerProblem(ticket, blockedBy, byRef);
     if (problem) throw new DomainError("invalid_reference", problem);
     return blockerKeys(blockedBy, byRef);
+  }
+
+  /**
+   * AI-1088: what follows a ticket reaching Done or Cancelled (the closed hook, other projects'
+   * dependents) reads every project, so it runs on the queue after the move answered
+   * (`finishClosed`); inline with no queue or when queueing fails. Never throws.
+   */
+  private async afterClosed(ticket: Ticket, ownDispatched: boolean): Promise<void> {
+    if (!this.ticketClosed && !this.dispatchNext) return;
+    const queued = await queuedSoon(this.followUps, {
+      kind: "ticket_closed",
+      projectId: ticket.projectId,
+      ticketId: ticket.id,
+      wakeOwn: !ownDispatched,
+      at: dispatchCheckAt(this.now()),
+    });
+    if (!queued) await this.closedNow(ticket, ownDispatched);
+  }
+
+  private async closedNow(ticket: Ticket, ownDispatched: boolean): Promise<void> {
+    if (ticket.stage === "done") await this.wakeDependents(ticket, ownDispatched);
+    else await this.closedHook(ticket);
+  }
+
+  /**
+   * AI-1088: the queued part of a move to Done or a cancel, read from the ticket as stored now: a
+   * ticket reopened since is left alone. The follow-ups log their own failures; a failed ticket
+   * read throws, so the queue delivers it again.
+   */
+  async finishClosed(
+    projectId: string,
+    ticketId: string,
+    wakeOwn: boolean,
+  ): Promise<"done" | "cancelled" | "open" | "not_found"> {
+    const ticket = await this.tracker.getTicket(projectId, ticketId);
+    if (!ticket) return "not_found";
+    if (ticket.stage !== "done" && ticket.stage !== "cancelled") return "open";
+    await this.closedNow(ticket, !wakeOwn);
+    return ticket.stage;
   }
 
   /**
@@ -954,7 +1055,7 @@ export class TicketService {
     // room under the cap on PRs waiting for Andy (ADR-0079).
     const dispatched = to === "ready" || ticket.stage === "ready_for_review";
     if (dispatched && wake) await this.dispatchNext?.(projectId);
-    if (to === "done") await this.wakeDependents(moved, dispatched);
+    if (to === "done") await this.afterClosed(moved, dispatched);
     if (to === "verifying" || to === "ready_for_review") await this.enteredVerifying?.(moved);
     return moved;
   }
@@ -991,7 +1092,7 @@ export class TicketService {
     );
     await this.withdrawOpenQuestions(ticketId, actor);
     await this.reportCancelledRuns(projectId, ticketId, cancelled, "with the ticket");
-    await this.closedHook(updated);
+    await this.afterClosed(updated, true);
     await this.releaseDependents(updated);
     return updated;
   }
@@ -1160,7 +1261,7 @@ export class TicketService {
         }),
       );
     }
-    if (done) await this.wakeDependents(ticket, dispatched);
+    if (done) await this.afterClosed(ticket, dispatched);
     return moved;
   }
 
@@ -1426,8 +1527,15 @@ export class TicketService {
   /**
    * The Needs-you inbox: open questions, their tickets and flagged tickets, across all projects. Archived and
    * cancelled tickets are left out, so a question that slips past a cancel never shows.
+   * `waitingBehind` (AI-1051): per flagged ticket, the open tickets its `blockedBy` holds up, so
+   * the inbox ranks its decisions by what they unblock.
    */
-  async needsYou(): Promise<{ questions: Question[]; tickets: Ticket[] }> {
+  async needsYou(): Promise<{
+    questions: Question[];
+    tickets: Ticket[];
+    /** `WaitingBehind`, spelled out so callers' inferred types can name it. */
+    waitingBehind: Record<string, { ticketId: string; projectId: string }[]>;
+  }> {
     const projects = await this.tracker.listProjects();
     // Each project's tickets come from its snapshot (AI-319): flags, archives and cancels are
     // filtered in memory, so a call reads the changed tickets, not every archived one.
@@ -1463,7 +1571,14 @@ export class TicketService {
     );
     // Every reader gets the inbox's order (AI-40).
     const { active, stale } = inboxCards({ questions: visible, tickets: flagged });
-    return { questions: [...active, ...stale].flatMap((c) => c.questions), tickets: flagged };
+    return {
+      questions: [...active, ...stale].flatMap((c) => c.questions),
+      tickets: flagged,
+      waitingBehind: waitingBehind(
+        tickets.filter((t) => !hidden.has(t.id)),
+        flagged,
+      ),
+    };
   }
 
   /** "AI-42" → the ticket. A project's id is its key lowercased (WorkTracker contract). */
@@ -1580,4 +1695,16 @@ function checkEpicMove(epic: Ticket, to: Stage, actor: EventActor, force = false
     "invalid_transition",
     `${epic.key} is an epic: its state follows its tickets, so it can't be moved`,
   );
+}
+
+/** Whether a `fields_changed` event's data turned an assumption to accepted (AI-1088). */
+function acceptsAssumption(data: Record<string, unknown>): boolean {
+  const change = (data.diff as Record<string, { from?: unknown; to?: unknown }> | undefined)
+    ?.refineAssumptions;
+  if (!change) return false;
+  const accepted = (list: unknown) =>
+    Array.isArray(list)
+      ? list.filter((a) => (a as { status?: unknown } | null)?.status === "accepted").length
+      : 0;
+  return accepted(change.to) > accepted(change.from);
 }

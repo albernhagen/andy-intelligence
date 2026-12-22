@@ -26,11 +26,10 @@ test("phone inbox: busy project", async ({ page }) => {
   await page.goto("/p/ops/inbox");
   await expect(page.getByText("1 of 4")).toBeVisible();
   await expect(page.getByRole("link", { name: "Needs you 6" })).toBeVisible();
-  // AI-923: the summary splits the count into judgement and routine; the phone queue has no
-  // group sections, so its parts are plain text, not links.
-  const summary = page.getByRole("region", { name: "Summary" });
-  await expect(summary).toContainText(/Needs your judgement \d+|Routine \d+/);
-  await expect(summary.getByRole("link")).toHaveCount(0);
+  // AI-1051: the queue opens with the decisions waiting; each one opens its rows, never a link.
+  const decisions = page.getByRole("region", { name: "Decisions" });
+  await expect(decisions.getByRole("listitem").first()).toBeVisible();
+  await expect(decisions.getByRole("link")).toHaveCount(0);
   const overflow = await page.evaluate(() => {
     const main = document.querySelector("main")!;
     return main.scrollWidth - main.clientWidth;

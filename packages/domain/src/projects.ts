@@ -13,11 +13,13 @@ import {
   type MergeMode,
   type Project,
   type ProjectAutonomy,
+  type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
 import { EPIC_RUNS_AT_ONCE_DEFAULT, notFound } from "@andy/contracts";
 import { AUTONOMY_SWITCHES, AUTONOMY_TEXT, autonomyPatch } from "./autonomy";
 import { CONFIG_CHANGE_NOT_RECORDED, projectSettingsChange } from "./config-changes";
+import { dispatchCheckAt, queuedSoon } from "./dispatch-soon";
 import { DomainError } from "./errors";
 import { requireTightening } from "./merge-mode";
 import { requireCan } from "./permissions";
@@ -61,6 +63,16 @@ export class ProjectService {
      */
     private readonly onCreated: ((project: Project) => Promise<unknown>) | null = null,
   ) {}
+
+  /**
+   * AI-1088: the queue a new project's baseline PRs run on, after the create answered
+   * (`finishRegistered`); null runs them inline.
+   */
+  private followUps: Pick<WatchdogQueue, "scheduleCheck"> | null = null;
+
+  setFollowUpQueue(queue: Pick<WatchdogQueue, "scheduleCheck"> | null): void {
+    this.followUps = queue;
+  }
 
   /**
    * MCP `set_setting` `mergeMode` (ADR-0124): owner-only like every setting, and it may only tighten the
@@ -246,7 +258,8 @@ export class ProjectService {
    * Creates a project: owner only (`register_project`), the same rule for `POST /api/projects`
    * and MCP `create_project` (AI-297). It validates repos and stores the project; then its repos
    * get their baseline PRs (AI-113), bounded by the hook, after the created hook (AI-541: its
-   * routing). No brief or agent task starts here.
+   * routing). AI-1088: the baseline PRs run on the queue after this answers, inline without one.
+   * No brief or agent task starts here.
    */
   async register(input: NewProject, by: EventActor): Promise<Project> {
     requireCan(by, "register_project", null);
@@ -275,17 +288,37 @@ export class ProjectService {
       }
     }
     if (project.repos.length > 0 && this.onReposRegistered) {
-      try {
-        await this.onReposRegistered(project);
-      } catch (err) {
-        log("ERROR", "repos registered hook failed", {
-          projectId: project.id,
-          repos: project.repos,
-          error: String(err),
-        });
+      const at = dispatchCheckAt(this.now());
+      if (!(await queuedSoon(this.followUps, { kind: "baseline", projectId: project.id, at }))) {
+        await this.reposRegistered(project);
       }
     }
     return project;
+  }
+
+  /**
+   * AI-1088: the queued part of a create: the project's baseline PRs, read from the project as
+   * stored now. What the PRs throw is logged; a failed project read throws, so the queue delivers
+   * it again.
+   */
+  async finishRegistered(projectId: string): Promise<"opened" | "no_repos" | "not_found"> {
+    const project = await this.tracker.getProject(projectId);
+    if (!project) return "not_found";
+    if (project.repos.length === 0 || !this.onReposRegistered) return "no_repos";
+    await this.reposRegistered(project);
+    return "opened";
+  }
+
+  private async reposRegistered(project: Project): Promise<void> {
+    try {
+      await this.onReposRegistered?.(project);
+    } catch (err) {
+      log("ERROR", "repos registered hook failed", {
+        projectId: project.id,
+        repos: project.repos,
+        error: String(err),
+      });
+    }
   }
 
   private async canonical(name: string): Promise<string> {
