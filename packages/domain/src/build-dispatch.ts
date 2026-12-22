@@ -174,7 +174,7 @@ export class BuildDispatcher {
             maxSize: project.autoBuildMaxSize,
           });
         }
-        // AI-1035: flagged once; the flag keeps it skipped as `needs_you` after.
+        // AI-1035: flagged once with worker `me`; it is skipped as Andy's work after.
         if (skip === "kept_paths") await this.flagKept(ticket);
         continue;
       }
@@ -466,6 +466,14 @@ export class BuildDispatcher {
     const kept = keptTouches(ticket.touches);
     log("INFO", "build waits: touches kept paths", { ticket: ticket.key, kept });
     try {
+      // Worker `me`, as refine's sessionRoute sets: one flag settles it, so clearing the flag
+      // doesn't bring the same flag back on the next pass.
+      await this.tracker.updateTicket(
+        ticket.projectId,
+        ticket.id,
+        { fields: { overrides: { ...ticket.overrides, assignee: "me" } } },
+        "system",
+      );
       await this.flag(ticket, keptPathsNote(kept), "todo");
     } catch (err) {
       log("ERROR", "kept-path flag not written", { ticket: ticket.key, error: String(err) });

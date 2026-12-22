@@ -82,6 +82,25 @@ describe("BuildDispatcher kept paths (AI-1035)", () => {
     expect(note).toContain("session");
   });
 
+  it("GivenAKeptPathFlagClearedByAndy_WhenDispatchedAgain_ThenItIsNotFlaggedAgain", async () => {
+    const kept = await inReady("Kept", { touches: ["platform/procedures/build.md"] });
+    await dispatcher.next(projectId);
+    const flagged = (await tracker.getTicket(projectId, kept.id))!;
+    expect(flagged.overrides.assignee).toBe("me");
+    await tracker.updateTicket(
+      projectId,
+      kept.id,
+      { fields: { needsAttention: false, needsYouReason: null } },
+      "andy",
+    );
+    const comment = vi.spyOn(tracker, "addComment");
+    expect(await dispatcher.next(projectId)).toBeNull();
+    const after = (await tracker.getTicket(projectId, kept.id))!;
+    expect(after.needsAttention).toBe(false);
+    expect(comment).not.toHaveBeenCalled();
+    expect(await builds(kept.id)).toEqual([]);
+  });
+
   it("GivenAndyPickedTheAgent_WhenATicketTouchesAKeptPath_ThenItBuilds", async () => {
     const kept = await inReady("Kept", {
       touches: ["platform/procedures/build.md"],
