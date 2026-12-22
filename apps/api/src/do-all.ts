@@ -51,10 +51,10 @@ export function registerDoAllRoutes(app: OpenAPIHono<AuthEnv>, doAll: NeedsYouBa
   });
 
   app.openapi(run, async (c) => {
-    const { cluster, projectId, ids } = DoAllRequest.parse(c.req.valid("json"));
+    const { cluster, projectId, ids, pins } = DoAllRequest.parse(c.req.valid("json"));
     // Only this route passes `web`: MCP can't tell Andy from an agent, so it never merges (AI-979).
     const actor = actorOf(c.get("identity"));
-    return c.json(await doAll.run(actor, cluster, projectId, ids ?? [], "web"), 200);
+    return c.json(await doAll.run(actor, cluster, projectId, ids ?? [], { via: "web", pins }), 200);
   });
 }
 

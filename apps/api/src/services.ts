@@ -1471,6 +1471,14 @@ export function createServices(raw: AppDeps): Services {
             merges: new MergeAll({
               waiting: async (projectId) =>
                 (await waitingMerges.read(projectId ?? undefined)).merges,
+              head: async (m) => {
+                const ref = pullRequestRef(m.prUrl);
+                if (!ref || !connection) return null;
+                return (
+                  (await new ConnectedCodeHost(connection).getPullRequest(ref.repo, ref.number))
+                    ?.headSha ?? null
+                );
+              },
               merge: (actor, m) => {
                 const ref = pullRequestRef(m.prUrl);
                 if (!ref) throw new Error("its PR link isn't a GitHub pull request");

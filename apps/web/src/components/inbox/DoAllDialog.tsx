@@ -202,7 +202,13 @@ export function DoAllDialog({
       { onSuccess: () => setUndone((s) => new Set([...s, actionId])) },
     );
   const start = () => {
-    if (cluster) run.mutate({ cluster, projectId, ids: acting.map((r) => r.subject.id) });
+    if (!cluster) return;
+    const pins: Record<string, string> = {};
+    for (const r of acting) if (r.pin) pins[r.subject.id] = r.pin;
+    const ids = acting.map((r) => r.subject.id);
+    run.mutate(
+      Object.keys(pins).length ? { cluster, projectId, ids, pins } : { cluster, projectId, ids },
+    );
   };
 
   return (

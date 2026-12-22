@@ -705,8 +705,12 @@ export function useDoAllPreview(cluster: DoAllCluster | null, projectId: string 
 export function useDoAllRun() {
   const api = useApi();
   return useWrite(
-    async (vars: { cluster: DoAllCluster; projectId: string | null; ids: string[] }) =>
-      unwrap(await api.POST("/api/needs-you/do-all/run", { body: vars })),
+    async (vars: {
+      cluster: DoAllCluster;
+      projectId: string | null;
+      ids: string[];
+      pins?: Record<string, string>;
+    }) => unwrap(await api.POST("/api/needs-you/do-all/run", { body: vars })),
   );
 }
 

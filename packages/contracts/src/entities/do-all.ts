@@ -31,6 +31,8 @@ export const DoAllRow = z.object({
   why: AutopilotAskReason.nullable(),
   /** One line: what will happen, or why it is left. */
   text: z.string().max(600),
+  /** Merge all only: the PR's head commit the row was shown at; the run merges only that head. */
+  pin: z.string().max(64).nullable().optional(),
 });
 export type DoAllRow = z.infer<typeof DoAllRow>;
 
@@ -72,5 +74,7 @@ export const DoAllRequest = z.object({
   cluster: DoAllCluster,
   projectId: Id.nullable().default(null),
   ids: z.array(Id).min(1).max(DO_ALL_MAX).optional(),
+  /** Merge all: each id's `pin` from the preview. A PR whose head moved since is skipped. */
+  pins: z.record(Id, z.string().max(64)).optional(),
 });
 export type DoAllRequest = z.infer<typeof DoAllRequest>;

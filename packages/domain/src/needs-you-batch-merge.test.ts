@@ -17,6 +17,7 @@ const pr = (n: number, projectId = "ai"): WaitingMerge =>
     prNumber: n,
     prUrl: `https://github.com/o/r/pull/${n}`,
     reasons: ["kept_path"],
+    protectedFiles: [".github/workflows/ci.yml"],
   }) as unknown as WaitingMerge;
 
 const merged: MergeAllOutcome = {
@@ -27,12 +28,16 @@ const merged: MergeAllOutcome = {
   reasons: [],
 };
 
+const heads: Record<string, string> = {};
+const pins = { "AI-1": "h-AI-1", "AI-2": "h-AI-2", "AI-3": "h-AI-3" };
+
 function setUp(
   waiting: WaitingMerge[],
   merge: (actor: EventActor, m: WaitingMerge) => Promise<MergeAllOutcome> = async () => merged,
 ) {
   const port = {
     waiting: vi.fn(async () => waiting),
+    head: vi.fn(async (m: WaitingMerge) => heads[m.ticketKey] ?? `h-${m.ticketKey}`),
     merge: vi.fn(merge),
   } satisfies MergeAllPort;
   return { port, all: new MergeAll(port) };
@@ -45,6 +50,9 @@ describe("MergeAll.preview", () => {
     expect(p.cluster).toBe("merge");
     expect(p.rows.map((r) => r.subject.id)).toEqual(["AI-2", "AI-1"]);
     expect(p.rows.every((r) => r.act)).toBe(true);
+    expect(p.rows[0]!.text).toContain("touches an owner-merge file");
+    expect(p.rows[0]!.text).toContain(".github/workflows/ci.yml");
+    expect(p.rows.map((r) => r.pin)).toEqual(["h-AI-2", "h-AI-1"]);
     expect(port.merge).not.toHaveBeenCalled();
   });
 
@@ -55,9 +63,33 @@ describe("MergeAll.preview", () => {
 });
 
 describe("MergeAll.run", () => {
+  it("GivenAPrWhoseHeadMovedAfterThePreview_WhenRun_ThenItIsSkippedNotMerged", async () => {
+    const { all, port } = setUp([pr(1), pr(2)]);
+    const p = await all.preview(OWNER, null);
+    const shown = Object.fromEntries(p.rows.map((r) => [r.subject.id, r.pin ?? ""]));
+    heads["AI-1"] = "pushed-later";
+    try {
+      const run = await all.run(OWNER, null, ["AI-1", "AI-2"], "web", shown);
+      expect(port.merge.mock.calls.map(([, m]) => m.prNumber)).toEqual([2]);
+      expect(run.results[0]).toMatchObject({
+        outcome: "skipped",
+        text: expect.stringContaining("head commit changed") as unknown,
+      });
+    } finally {
+      delete heads["AI-1"];
+    }
+  });
+
+  it("GivenNoPin_WhenRun_ThenThePrIsSkipped", async () => {
+    const { all, port } = setUp([pr(1)]);
+    const run = await all.run(OWNER, null, ["AI-1"], "web");
+    expect(run.results[0]?.outcome).toBe("skipped");
+    expect(port.merge).not.toHaveBeenCalled();
+  });
+
   it("GivenTheIdsInAnyOrder_WhenRunFromTheWebApp_ThenTheyMergeInTheGroupsOrder", async () => {
     const { all, port } = setUp([pr(2), pr(1), pr(3)]);
-    const run = await all.run(OWNER, null, ["AI-1", "AI-2", "AI-3"], "web");
+    const run = await all.run(OWNER, null, ["AI-1", "AI-2", "AI-3"], "web", pins);
     expect(port.merge.mock.calls.map(([, m]) => m.prNumber)).toEqual([2, 1, 3]);
     expect(port.merge.mock.calls[0]![0]).toBe(OWNER);
     expect(run.results.map((r) => r.outcome)).toEqual(["done", "done", "done"]);
@@ -65,7 +97,7 @@ describe("MergeAll.run", () => {
 
   it("GivenAPrNoLongerWaiting_WhenRun_ThenItIsSkippedAndTheRestMerge", async () => {
     const { all, port } = setUp([pr(1), pr(3)]);
-    const run = await all.run(OWNER, null, ["AI-1", "AI-2", "AI-3"], "web");
+    const run = await all.run(OWNER, null, ["AI-1", "AI-2", "AI-3"], "web", pins);
     expect(port.merge).toHaveBeenCalledTimes(2);
     expect(run.results.find((r) => r.subject.id === "AI-2")).toMatchObject({
       outcome: "skipped",
@@ -82,7 +114,7 @@ describe("MergeAll.run", () => {
       if (m.prNumber === 2) throw new Error("GitHub is not connected");
       return { ...merged, merged: false, queued: true, queuePosition: 2, queueNote: "syncing" };
     });
-    const run = await all.run(OWNER, null, ["AI-1", "AI-2", "AI-3"], "web");
+    const run = await all.run(OWNER, null, ["AI-1", "AI-2", "AI-3"], "web", pins);
     expect(run.results).toMatchObject([
       { outcome: "skipped", text: expect.stringContaining("it conflicts with main") as unknown },
       { outcome: "failed", text: expect.stringContaining("GitHub is not connected") as unknown },

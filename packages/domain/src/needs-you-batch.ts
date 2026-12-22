@@ -150,9 +150,11 @@ export class NeedsYouBatch {
     cluster: DoAllCluster,
     projectId: string | null,
     ids: readonly string[],
-    via: "web" | "mcp" = "mcp",
+    how: { via?: "web" | "mcp"; pins?: Readonly<Record<string, string>> } = {},
   ): Promise<DoAllRun> {
-    if (cluster === "merge") return this.mergeAll().run(actor, projectId, ids, via);
+    if (cluster === "merge") {
+      return this.mergeAll().run(actor, projectId, ids, how.via ?? "mcp", how.pins);
+    }
     const wanted = [...new Set(ids)].slice(0, DO_ALL_MAX);
     const now = new Map(
       (await this.candidates(actor, cluster, projectId)).map((c) => [c.subject.id, c]),

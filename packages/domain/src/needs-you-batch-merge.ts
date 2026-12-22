@@ -60,6 +60,8 @@ export interface MergeAllOutcome {
 export interface MergeAllPort {
   /** The PRs waiting now, green and conflict-free, in merge order; one project's or all. */
   waiting(projectId: string | null): Promise<readonly WaitingMerge[]>;
+  /** The PR's head commit now; null when it can't be read. */
+  head(m: WaitingMerge): Promise<string | null>;
   /** Andy's Merge click on one of them. */
   merge(actor: EventActor, m: WaitingMerge): Promise<MergeAllOutcome>;
 }
@@ -69,6 +71,23 @@ const subjectOf = (m: WaitingMerge) => ({
   id: m.ticketKey,
   title: `${m.ticketKey}: ${m.ticketTitle}`.slice(0, 200),
 });
+
+/** One preview line: the order, why Andy holds the PR, and the protected files it touches. */
+function previewText(m: WaitingMerge, i: number): string {
+  const why = m.reasons.map((x) => MERGE_BUTTON_TEXT[x]).join(", ");
+  const files = m.protectedFiles.slice(0, 3).join(", ");
+  const more = m.protectedFiles.length > 3 ? ` and ${m.protectedFiles.length - 3} more` : "";
+  return [
+    `PR #${m.prNumber}: merges ${i === 0 ? "first" : `number ${i + 1}`}, if it is still green and conflict-free.`,
+    why ? ` Waits for you: ${why}.` : "",
+    files ? ` Protected files: ${files}${more}.` : "",
+  ]
+    .join("")
+    .slice(0, 600);
+}
+
+const CHANGED =
+  "Skipped: its head commit changed since you saw it. Review it and run Merge all again.";
 
 const NO_LONGER =
   "Skipped: it is no longer waiting for your merge (not green or conflict-free now, or already merged).";
@@ -80,13 +99,17 @@ export class MergeAll {
   async preview(actor: EventActor, projectId: string | null): Promise<DoAllPreview> {
     requireCan(actor, "merge_pr", projectId);
     const all = await this.port.waiting(projectId);
-    const rows: DoAllRow[] = all.slice(0, DO_ALL_MAX).map((m, i) => ({
-      projectId: m.projectId,
-      subject: subjectOf(m),
-      act: true,
-      why: null,
-      text: `PR #${m.prNumber}: merges ${i === 0 ? "first" : `number ${i + 1}`}, if it is still green and conflict-free.`,
-    }));
+    const shown = all.slice(0, DO_ALL_MAX);
+    const rows: DoAllRow[] = await Promise.all(
+      shown.map(async (m, i) => ({
+        projectId: m.projectId,
+        subject: subjectOf(m),
+        act: true,
+        why: null,
+        text: previewText(m, i),
+        pin: await this.port.head(m),
+      })),
+    );
     return {
       cluster: "merge",
       label: MERGE_ALL_LABEL,
@@ -105,13 +128,27 @@ export class MergeAll {
     projectId: string | null,
     ids: readonly string[],
     via: "web" | "mcp",
+    pins: Readonly<Record<string, string>> = {},
   ): Promise<DoAllRun> {
     if (via !== "web") throw new DomainError("not_acceptable", MERGE_ALL_WEB_ONLY);
     requireCan(actor, "merge_pr", projectId);
     const wanted = new Set(ids.slice(0, DO_ALL_MAX));
     const now = (await this.port.waiting(projectId)).filter((m) => wanted.has(m.ticketKey));
     const results: DoAllResult[] = [];
-    for (const m of now) results.push(await this.one(actor, m));
+    for (const m of now) {
+      const pin = pins[m.ticketKey];
+      if (!pin || (await this.port.head(m)) !== pin) {
+        results.push({
+          projectId: m.projectId,
+          subject: subjectOf(m),
+          outcome: "skipped",
+          text: CHANGED,
+          actionId: null,
+        });
+        continue;
+      }
+      results.push(await this.one(actor, m));
+    }
     const seen = new Set(now.map((m) => m.ticketKey));
     for (const id of wanted) {
       if (seen.has(id)) continue;
