@@ -81,4 +81,36 @@ describe("user actions never wait on background work (AI-1083)", () => {
     expect(res.status).toBe(200);
     expect(queued("dispatch").sort()).toEqual([a.id, b.id].sort());
   });
+
+  it("GivenAMoveToDone_WhenSaved_ThenItAnswersAndItsFollowUpsAreQueuedThenDelivered", async () => {
+    const { call, app, tracker, queue, a, b, queued } = await setup();
+    const done = await tracker.createTicket(a.id, { type: "chore", title: "x" }, "andy");
+    const waiting = await tracker.createTicket(b.id, { type: "chore", title: "y" }, "andy");
+    await tracker.updateTicket(
+      b.id,
+      waiting.id,
+      { fields: { blockedBy: [done.key] }, stage: { to: "ready", forced: true, reason: null } },
+      "andy",
+    );
+    const listProjects = vi.spyOn(tracker, "listProjects");
+    const res = await call(`/api/projects/${a.id}/tickets/${done.id}/stage`, {
+      method: "POST",
+      body: JSON.stringify({ to: "done", force: true, reason: "test" }),
+    });
+    expect(res.status).toBe(200);
+    // AI-1088: no other project was read while Andy waited.
+    expect(listProjects).not.toHaveBeenCalled();
+    expect(queued("ticket_closed")).toEqual([a.id]);
+
+    const [check] = queue.takeDue(new Date(Date.now() + 60_000));
+    expect(check).toMatchObject({ kind: "ticket_closed", ticketId: done.id, wakeOwn: true });
+    const delivered = await app.request(`/projects/${a.id}/tickets/${done.id}/closed/own`, {
+      method: "POST",
+      headers: { authorization: "Bearer invoker" },
+    });
+    expect(delivered.status).toBe(200);
+    expect(await delivered.json()).toEqual({ outcome: "done" });
+    // The dependent's project gets its build-queue tick, queued in turn.
+    expect(queued("dispatch")).toContain(b.id);
+  });
 });
