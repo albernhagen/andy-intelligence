@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
 import type { TaskEvalCaseResult } from "@andy/contracts";
+import { taskEvalCandidate } from "@andy/contracts/testing";
 import { caseFacts, commitLine, verdictLine } from "./TaskEvals";
 
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
@@ -92,6 +93,37 @@ describe("Task evals", () => {
     const { h, panel } = await modelsPage(false);
     await h.user.click(within(panel).getByRole("button", { name: "Start eval run" }));
     expect((await within(panel).findByRole("alert")).textContent).toMatch(/no usable eval case/);
+  });
+
+  it("GivenCasesFromFixedFailures_ThenEachShowsItsStateFactsAndReason", async () => {
+    const { h, panel } = await modelsPage(false);
+    expect(within(panel).getByText("No case recorded yet.")).toBeTruthy();
+    await h.taskEvals.putCandidate(
+      taskEvalCandidate({ id: "ai_AI-5", ticketKey: "AI-5", ticketTitle: "Fix the board" }),
+    );
+    await h.taskEvals.putCandidate(
+      taskEvalCandidate({
+        id: "ai_AI-6",
+        ticketKey: "AI-6",
+        ticketTitle: "Fix the list",
+        failure: "fix_task",
+        state: "dropped",
+        stateReason: "The merged PR changed no test file.",
+        acceptedBy: null,
+        createdAt: "2026-12-11T01:00:00.000Z",
+      }),
+    );
+    await h.queryClient.invalidateQueries();
+    const cases = await within(panel).findByRole("group", { name: "Cases from fixed failures" });
+    await waitFor(() => expect(within(cases).getByText("AI-5: Fix the board")).toBeTruthy());
+    expect(within(cases).getByText("Active")).toBeTruthy();
+    expect(within(cases).getByText("Dropped")).toBeTruthy();
+    expect(within(cases).getByText("The merged PR changed no test file.")).toBeTruthy();
+    expect(
+      within(cases).getByText(
+        "build failed · PR #7 · base aaaaaaa · known good bbbbbbb · 1 test file",
+      ),
+    ).toBeTruthy();
   });
 });
 

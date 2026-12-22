@@ -73,6 +73,8 @@ export function prWaitOf(j: PrJudgement): PrWaitWords {
 
 /** Facts that couldn't be read or a rule the PR breaks: never counted as clean. */
 const UNKNOWN_TEXT: readonly (readonly [string, string])[] = [
+  // AI-994: Andy settles it in the branch rules; its ticket's Needs-you flag says which check.
+  ["required_check_missing", "a required check never reported"],
   ["checks_incomplete", "its checks couldn't all be read"],
   ["no_required_checks", "no required checks ran"],
   ["no_verification_output", "the build reported no verification output"],

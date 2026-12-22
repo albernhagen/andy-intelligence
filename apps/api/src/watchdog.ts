@@ -45,6 +45,8 @@ export const DISPATCH_CHECK_PATH = "/projects/:projectId/dispatch";
 export const GITHUB_LIMIT_PATH = "/github/limit-reset";
 /** The hourly pass over open agent and session PRs, which queues the next one (AI-981). */
 export const OPEN_PR_PASS_PATH = "/merge-queue/open-pr-pass";
+/** One project's open PR pass, queued after its repo's settings were applied (AI-995). */
+export const OPEN_PR_PROJECT_PATH = "/projects/:projectId/open-pr-pass";
 /** An approved epic breakdown's tickets, created after Andy's approval returned (AI-894, ADR-0300). */
 export const BREAKDOWN_APPROVE_PATH = "/projects/:projectId/epics/:epicId/approve-finish";
 /** An approved plan change's milestones, epics and first tickets, created after Andy's approval returned (AI-896, ADR-0300). */
@@ -109,8 +111,11 @@ export interface RunWatchdogDeps {
   planChanges?: Pick<PlanChangeService, "finishQueued">;
   /** A queued config change accept's PR (AI-897); its route is absent when unset. */
   configProposals?: Pick<ConfigProposals, "finishAccept">;
-  /** The hourly open PR pass (AI-981); its route is absent when unset. */
-  openPrs?: Pick<OpenPrPass, "pass" | "scheduleNext">;
+  /**
+   * The hourly open PR pass (AI-981) and one project's pass after a settings apply (AI-995);
+   * their routes are absent when unset.
+   */
+  openPrs?: Pick<OpenPrPass, "pass" | "scheduleNext" | "projectPass">;
   /** AI-966: a project's settings apply after GitHub's limit resets; its route is absent when unset. */
   settingsRetry?: Pick<BaselineSettingsService, "retry">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
@@ -230,6 +235,24 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
         ),
       });
       return c.json({ next, projects }, 200);
+    });
+
+    app.post(OPEN_PR_PROJECT_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      if (!projectId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), projectId.data))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      // Never throws; it queues nothing, so a failed pass waits for the hourly one.
+      const result = await openPrs.projectPass(projectId.data);
+      log("INFO", "open PR project pass delivered", {
+        projectId: projectId.data,
+        skipped: result?.skipped ?? null,
+        prs: result?.prs.length ?? 0,
+        fixStarted: result?.fixStarted ?? null,
+      });
+      return c.json({ result }, 200);
     });
   }
 

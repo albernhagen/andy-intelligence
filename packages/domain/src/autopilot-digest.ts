@@ -22,6 +22,7 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   fresh_build: "Closed the PR and built fresh from main",
   deploy_fix_build: "Started a fix build for a failed deploy",
   accept_recommendation: "Took the recommended answers, within the Tolerance",
+  file_review_ticket: "Filed a review finding or recommended ticket in Ideas",
 };
 
 /** Choices one digest lists at most; Autopilot takes at most 10 a project a day anyway. */
