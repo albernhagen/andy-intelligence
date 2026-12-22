@@ -179,4 +179,103 @@ describe("SyncRuns.requestStart", () => {
       { code: "forbidden" },
     );
   });
+
+  /** A ticket flagged `sync_cap` whose linked PR #`n` is a session branch (no build run). */
+  async function sessionPr(
+    n: number,
+    over: {
+      headRef?: string;
+      fromFork?: boolean;
+      url?: string;
+      linkState?: "open" | "closed";
+    } = {},
+  ) {
+    const created = await tracker.createTicket(projectId, { title: `Session ${n}` }, "andy");
+    const url = over.url ?? `${REPO.url}/pull/${n}`;
+    await tracker.linkPullRequest(
+      projectId,
+      created.id,
+      { number: n, url, state: over.linkState ?? "open", mergeSha: null },
+      "system",
+    );
+    const ticket = await tracker.updateTicket(
+      projectId,
+      created.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "sync_cap",
+            note: `PR #${n} capped`,
+            at: now.toISOString(),
+          },
+        },
+      },
+      "system",
+    );
+    host.pullRequests.set(n, {
+      pullRequest: {
+        number: n,
+        state: "open",
+        draft: false,
+        title: ticket.title,
+        bodyFirstLine: "",
+        fromFork: over.fromFork ?? false,
+        intoDefaultBranch: true,
+        headRef: over.headRef ?? "claude/session-branch",
+        headSha: sha("a"),
+        baseRef: "main",
+        url,
+      },
+      files: { items: [], complete: true },
+      checks: { items: [], complete: true },
+      commits: { items: [], complete: true },
+    });
+    return ticket;
+  }
+
+  it("GivenASessionPrFlaggedSyncCap_WhenAndyStartsASyncTask_ThenItStartsWithoutABuildRun", async () => {
+    const ticket = await sessionPr(70);
+    const started = await sync.requestStart(projectId, ticket.id, "andy");
+    expect(started.syncRun).toMatchObject({ buildRunId: null, number: 70 });
+    expect(await tracker.getTicket(projectId, ticket.id)).toMatchObject({ needsAttention: false });
+  });
+
+  it.each([
+    ["a fork", { fromFork: true }],
+    ["an agent branch with no build run", { headRef: "agent/AI-9/x" }],
+    ["another repo", { url: "https://github.com/someone/else/pull/71" }],
+    ["a closed link", { linkState: "closed" as const }],
+  ])("GivenALinkedPrFrom_%s_WhenAndyStartsASyncTask_ThenItIsRefused", async (_name, over) => {
+    const ticket = await sessionPr(71, over);
+    await expect(sync.requestStart(projectId, ticket.id, "andy")).rejects.toThrow(/no open PR/);
+    expect(await syncRunsOf(ticket.id)).toHaveLength(0);
+  });
+
+  it("GivenATicketWithNoPr_WhenAndyStartsASyncTask_ThenItIsRefusedForNoOpenPr", async () => {
+    const ticket = await sessionPr(72);
+    host.pullRequests.delete(72);
+    await expect(sync.requestStart(projectId, ticket.id, "andy")).rejects.toThrow(/no open PR/);
+  });
+
+  it("GivenNoCodeHost_WhenAndyStartsASyncTask_ThenItIsRefusedAsUnavailable", async () => {
+    const ticket = await sessionPr(73);
+    const offline = new SyncRuns(tracker, store, runs, null, clock, null);
+    await expect(offline.requestStart(projectId, ticket.id, "andy")).rejects.toThrow(
+      /connect GitHub/,
+    );
+  });
+
+  it("GivenTheFlagClearFails_WhenAndyStartsASyncTask_ThenTheStartedTaskIsStillReturned", async () => {
+    const ticket = await sessionPr(74);
+    vi.spyOn(tracker, "updateTicket").mockRejectedValueOnce(new Error("tracker down"));
+    const started = await sync.requestStart(projectId, ticket.id, "andy");
+    expect(started).toMatchObject({ step: "sync" });
+    expect(await syncRunsOf(ticket.id)).toHaveLength(1);
+  });
+
+  it("GivenNoUpdateStarterIsWired_WhenRunServiceIsAskedForAnUpdate_ThenItIsRefused", async () => {
+    await expect(runs.requestUpdate(projectId, "t1", "andy")).rejects.toThrow(/aren't available/);
+  });
 });

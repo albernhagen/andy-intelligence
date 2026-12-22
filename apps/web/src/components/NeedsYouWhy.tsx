@@ -248,6 +248,10 @@ function Primary({
   onFixPlatform: () => void;
 }) {
   const cls = "max-sm:w-full";
+  // Each of these calls the API for the ticket. A new action kind not handled here or in the
+  // switch fails typecheck: the function would no longer return on every path.
+  if (callsApi(action))
+    return <TicketActionButton ticket={ticket} action={action} className={cls} />;
   switch (action.kind) {
     case "start":
       return (
@@ -325,10 +329,16 @@ function Primary({
           </Link>
         </Button>
       );
-    default:
-      // recompute_epic, fresh_build, update_start: each calls the API for the ticket.
-      return <TicketActionButton ticket={ticket} action={action} className={cls} />;
   }
+}
+
+type ApiAction = Extract<
+  NeedsYouAction,
+  { kind: "recompute_epic" | "fresh_build" | "update_start" }
+>;
+
+function callsApi(action: NeedsYouAction): action is ApiAction {
+  return ["recompute_epic", "fresh_build", "update_start"].includes(action.kind);
 }
 
 /** The buttons that call the API for the ticket: recompute an epic, build fresh, update from main. */
@@ -338,7 +348,7 @@ function TicketActionButton({
   className,
 }: {
   ticket: Ticket;
-  action: Extract<NeedsYouAction, { kind: "recompute_epic" | "fresh_build" | "update_start" }>;
+  action: ApiAction;
   className: string;
 }) {
   const props = { ticket, label: action.label, className };

@@ -82,7 +82,21 @@ export async function requestUpdateFromMain(
       runId: started.id,
     }),
   );
-  await d.flags.clear(ticket, pr.number, true);
+  // The task is running: a tracker error here must not report a failed start. The tick's later
+  // push or reset path clears a stale flag.
+  try {
+    await d.flags.clear(ticket, pr.number, true);
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        severity: "WARNING",
+        message: "update from main started; clearing the cap flag failed",
+        component: "sync-runs",
+        ticket: ticket.key,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
   return started;
 }
 
