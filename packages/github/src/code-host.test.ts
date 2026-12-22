@@ -664,7 +664,7 @@ describe("GitHubCodeHost", () => {
     it("GivenABadSha_WhenACheckIsPosted_ThenItThrowsBeforeAnyRequest", async () => {
       const fetch = fakeGitHub({ ...installed });
       const check = {
-        name: "task-evals",
+        name: "task-evals" as const,
         status: "in_progress" as const,
         conclusion: null,
         title: "Running",
@@ -674,6 +674,13 @@ describe("GitHubCodeHost", () => {
       await expect(
         host(fetch).postCheck("albernhagen/andy-intelligence", "main", check),
       ).rejects.toThrow(/sha/);
+      // Only `task-evals`: a required CI check's name is refused before any request.
+      await expect(
+        host(fetch).postCheck("albernhagen/andy-intelligence", "a".repeat(40), {
+          ...check,
+          name: "ci",
+        } as never),
+      ).rejects.toThrow();
       expect(fetch).not.toHaveBeenCalled();
     });
 

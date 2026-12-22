@@ -1,6 +1,7 @@
 import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
 import { DocsCommit } from "../entities/sections";
 import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
+import { withPostedChecks } from "./posted-checks";
 import {
   AgentTokenTarget,
   type AgentTokenWrite,
@@ -790,9 +791,8 @@ export class InMemoryCodeHost implements CodeHost {
     names?: readonly string[],
   ): Promise<Listing<HeadCheck>> {
     const pr = [...this.pullRequests.values()].find((p) => p.pullRequest.headSha === sha);
-    const checks = structuredClone(
-      this.commitChecks.get(sha) ?? pr?.checks ?? { items: [], complete: true },
-    );
+    const stored = this.commitChecks.get(sha) ?? pr?.checks ?? { items: [], complete: true };
+    const checks = withPostedChecks(structuredClone(stored), this.postedChecks, sha);
     return names
       ? { ...checks, items: checks.items.filter((c) => names.includes(c.name)) }
       : checks;

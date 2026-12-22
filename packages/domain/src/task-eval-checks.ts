@@ -1,4 +1,4 @@
-import type { CommitCheck, TaskEvalRun } from "@andy/contracts";
+import { TASK_EVALS_CHECK, type CommitCheck, type TaskEvalRun } from "@andy/contracts";
 
 /**
  * AI-885: the `task-evals` check on a platform PR's head, so a score can block a merge. In
@@ -8,7 +8,7 @@ import type { CommitCheck, TaskEvalRun } from "@andy/contracts";
  * same name.
  */
 
-export const TASK_EVALS_CHECK = "task-evals";
+export { TASK_EVALS_CHECK };
 
 /** Where the eval runs show: Settings → Default models → Task evals. Null without an https origin. */
 export function evalRunsLink(appUrl: string | null): string | null {

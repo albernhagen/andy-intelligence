@@ -258,6 +258,20 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
     ]);
   });
 
+  it("GivenANonHarnessPrHead_WhenItsEventArrivesTwice_ThenOneCheckIsPosted", async () => {
+    const p = pr(9, sha("c"));
+    hostPr(p, ["apps/api/src/main.ts"]);
+
+    await evals.pullRequestUpdated(PLATFORM.fullName, p);
+    await evals.pullRequestUpdated(PLATFORM.fullName, p);
+    expect(checks()).toHaveLength(1);
+
+    const pushed = pr(9, sha("d"));
+    hostPr(pushed, ["apps/api/src/main.ts"]);
+    await evals.pullRequestUpdated(PLATFORM.fullName, pushed);
+    expect(checks().map((c) => c.sha)).toEqual([sha("c"), sha("d")]);
+  });
+
   it("GivenAMainRun_WhenItStartsAndEnds_ThenNoCheckIsPosted", async () => {
     await mainRun();
     expect(checks()).toEqual([]);

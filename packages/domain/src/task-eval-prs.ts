@@ -8,7 +8,7 @@ import {
   type TaskEvalStore,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
-import { notHarnessCheck } from "./task-eval-checks";
+import { TASK_EVALS_CHECK, notHarnessCheck } from "./task-eval-checks";
 import { changeReadFromHead, changesHarness, prEvalRefusal } from "./task-eval-runs";
 import type { CaseReader } from "./task-evals";
 
@@ -23,7 +23,7 @@ import type { CaseReader } from "./task-evals";
 
 /** What a run started by a platform PR also reads: the PR and its changed files. */
 export type EvalCodeHost = CaseReader &
-  Pick<CodeHost, "getPullRequest" | "listChangedFiles" | "postCheck">;
+  Pick<CodeHost, "getPullRequest" | "listChangedFiles" | "listHeadChecks" | "postCheck">;
 
 /** A platform PR as the webhook delivers it. */
 export type EvalPullRequest = Pick<
@@ -77,6 +77,16 @@ function overDailyCap(deps: PrRunDeps, recent: readonly TaskEvalRun[], pr: numbe
     : null;
 }
 
+/** Whether the head already shows a passed `task-evals` check; false when it can't be read. */
+async function passedOnHead(codeHost: EvalCodeHost, repo: string, sha: string): Promise<boolean> {
+  try {
+    const { items } = await codeHost.listHeadChecks(repo, sha, [TASK_EVALS_CHECK]);
+    return items.some((c) => c.status === "completed" && c.conclusion === "success");
+  } catch {
+    return false;
+  }
+}
+
 /** Why this PR gets no run, before any run is read, or whether its run would test the change. */
 async function prRefusal(
   deps: PrRunDeps,
@@ -88,8 +98,11 @@ async function prRefusal(
   if (!deps.codeHost) return { refusal: "the code host isn't connected" };
   const files = await deps.codeHost.listChangedFiles(deps.repo, pr.number);
   if (!changesHarness(files)) {
-    // AI-885: the check passes, so it can be required on every PR.
-    await deps.postCheck(pr.headSha, notHarnessCheck());
+    // AI-885: the check passes, so it can be required on every PR. Posted once per head: each
+    // post adds a check run, and a reopen or a redelivered webhook would pile them up.
+    if (!(await passedOnHead(deps.codeHost, deps.repo, pr.headSha))) {
+      await deps.postCheck(pr.headSha, notHarnessCheck());
+    }
     return { refusal: "no agent tool or procedure file changed" };
   }
   return { testsChange: changeReadFromHead(files) };

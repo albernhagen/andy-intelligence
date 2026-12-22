@@ -150,7 +150,7 @@ The control plane posts a `task-evals` check on each ready platform PR (ADR-0401
 1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events** → **Repository permissions** → **Checks** → **Read and write** → **Save changes**.
 2. Accept it on the installation (as §7 step 3).
 3. Check: push to a ready platform PR; its checks list shows `task-evals`.
-4. Then, if wanted, require `task-evals` on `main` (branch rules): every ready PR gets it, as "not an agent tool change" when it changes no harness file. A draft PR has none until it is marked ready.
+4. Then, if wanted, require `task-evals` on `main` (branch rules): every ready PR gets it, as "not an agent tool change" when it changes no harness file. A draft PR has none until it is marked ready. Pin the required check's source to `andy-intelligence-control` (the rule's "expected source" app, not "any source"), so a workflow job named `task-evals` can't satisfy it.
 
 ## Troubleshooting
 
