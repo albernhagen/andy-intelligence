@@ -24,6 +24,8 @@ interface Meter {
   collections?: Map<string, number>;
   /** AI-917: who is running, for the GitHub call count: `METHOD /route`, `dispatch`, a webhook. */
   caller?: string;
+  /** AI-1060: the project the work is for, for the GitHub call count per project and day. */
+  project?: string;
 }
 
 /** A request reading at least this many documents names its top collections in its line. */
@@ -132,8 +134,10 @@ export async function measureReads<T>(
   fn: () => Promise<T>,
   /** AI-917: the caller name GitHub calls in `fn` are counted under. */
   caller?: string,
+  /** AI-1060: the project GitHub calls in `fn` are counted for. */
+  project?: string,
 ): Promise<{ value: T; reads: number; collections: Record<string, number> | null }> {
-  const meter: Meter = { reads: 0, ...(caller ? { caller } : {}) };
+  const meter: Meter = { reads: 0, ...(caller ? { caller } : {}), ...(project ? { project } : {}) };
   try {
     const value = await withMeter(meter, fn);
     return {
@@ -167,6 +171,33 @@ export function noteTool(name: string): void {
 export function noteCaller(name: string): void {
   const meter = open.getStore()?.at(-1);
   if (meter) meter.caller = name.slice(0, 120);
+}
+
+/**
+ * AI-1060: names the project the work running here is for (a webhook's repo's project). The
+ * innermost open meter takes it.
+ */
+export function noteProject(projectId: string): void {
+  const meter = open.getStore()?.at(-1);
+  if (meter) meter.project = projectId.slice(0, 40);
+}
+
+/**
+ * AI-1060: the project the current work is for: the innermost meter that names one, also once a
+ * request has answered (its later work is still for that project); null when none does.
+ */
+export function currentProject(): string | null {
+  const meters = open.getStore() ?? [];
+  for (let i = meters.length - 1; i >= 0; i--) {
+    const project = meters[i]?.project;
+    if (project) return project;
+  }
+  return null;
+}
+
+/** The project id in a project-scoped API path (`/api/projects/<id>/…`), else undefined. */
+export function projectOfPath(path: string): string | undefined {
+  return /^\/api\/projects\/([a-z][a-z0-9]{0,9})(?:\/|$)/.exec(path)?.[1];
 }
 
 /**
@@ -206,6 +237,9 @@ export function readMeterMiddleware(): MiddlewareHandler {
   return async (c, next) => {
     // AI-917: the route names its GitHub calls (matched before the middleware runs).
     const meter: Meter = { reads: 0, caller: `${c.req.method} ${routeOf(c)}` };
+    // AI-1060: a project route's GitHub calls count for its project.
+    const project = projectOfPath(c.req.path);
+    if (project) meter.project = project;
     await withMeter(meter, () => next());
     meter.closed = true;
     meter.route = `${c.req.method} ${routeOf(c)}`;

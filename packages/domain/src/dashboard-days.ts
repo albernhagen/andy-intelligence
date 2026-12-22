@@ -49,6 +49,7 @@ export type DashboardRunInput = Pick<
   | "ticketId"
   | "step"
   | "status"
+  | "startedAt"
   | "endedAt"
   | "costUsd"
   | "costIsEstimate"
@@ -120,8 +121,21 @@ export function runDayTotals(input: {
       size,
       ...costOf(runs.filter((r) => sizeOf(r) === size)),
     })),
+    agentMinutes: agentMinutes(runs),
     expensiveRuns: costliest(runs.flatMap(storedRun)),
   };
+}
+
+/** AI-1060: minutes the tasks ran, start to end, to 0.1; a task with no start adds none. */
+export function agentMinutes(
+  runs: readonly Pick<DashboardRunInput, "startedAt" | "endedAt">[],
+): number {
+  let ms = 0;
+  for (const r of runs) {
+    if (!r.startedAt || !r.endedAt) continue;
+    ms += Math.max(0, Date.parse(r.endedAt) - Date.parse(r.startedAt));
+  }
+  return round(ms / 60_000, 1);
 }
 
 /** Several records summed: a week, across projects, or a window. Pure. */
@@ -307,7 +321,8 @@ export class DashboardRunDays {
     const stale = asked
       .filter((d) => {
         const record = byDay.get(d);
-        return !record || isDirtyRunDay(record);
+        // AI-1060: a record from before agent minutes were stored is rebuilt once.
+        return !record || isDirtyRunDay(record) || record.agentMinutes === null;
       })
       .reverse();
     const failed = this.failedAt.get(projectId);
@@ -331,7 +346,9 @@ export class DashboardRunDays {
     const days = [...byDay.values()];
     return {
       days,
-      complete: days.length === asked.length && days.every((d) => d.complete && !isDirtyRunDay(d)),
+      complete:
+        days.length === asked.length &&
+        days.every((d) => d.complete && !isDirtyRunDay(d) && d.agentMinutes !== null),
     };
   }
 

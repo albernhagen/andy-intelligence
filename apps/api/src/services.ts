@@ -311,6 +311,7 @@ export const METERED_READS = {
   modelCatalogStore: ["get"],
   ticketCosts: ["list", "listUpdatedSince", "getBuild"],
   dashboardDays: ["list"],
+  codeHostCallDays: ["list"],
   stageMoves: ["get"],
   ticketSnapshots: ["get"],
   prOutcomes: ["listMergedBetween", "listLatestMerged"],
@@ -703,6 +704,7 @@ export function createServices(raw: AppDeps): Services {
     const { value, reads, collections } = await measureReads(
       () => dispatchOnce(projectId, wakeWaiters),
       "dispatch",
+      projectId,
     );
     console.log(
       JSON.stringify({
@@ -1686,6 +1688,7 @@ export function createServices(raw: AppDeps): Services {
       tickets,
       {
         cache: readCache ?? undefined,
+        calls: notified.codeHostCallDays ?? null,
         // AI-1064: each project's last merge and idle reason, from runs and stored PR outcomes.
         activity: deps.prOutcomes ? { runs: deps.runs, prs: deps.prOutcomes } : undefined,
       },
