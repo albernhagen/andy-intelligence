@@ -29,7 +29,7 @@ import { REVIEW_CHECKS } from "./gate";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
-import { flagFixCap } from "./fix-cap-flag";
+import { flagFixCap, type CapListeners } from "./fix-cap-flag";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
@@ -315,6 +315,8 @@ export class CiFixRuns {
    * Autopilot can press the button once (set after construction); null: nobody listens.
    */
   onCapFlagged: ((projectId: string, ticketId: string) => Promise<unknown>) | null = null;
+  /** AI-1063: file leases a spent `fix_cap` flag releases (set after construction). */
+  leases: CapListeners["leases"] = null;
   private readonly lastSweep = new Map<string, number>();
   private readonly sweepCursor = new Map<string, number>();
 
@@ -610,7 +612,7 @@ export class CiFixRuns {
       ticket,
       (spent) =>
         `checks still fail on PR #${pr.number} after ${cap} fix tasks (${names.join(", ")}).${findingsLine(reviews)} No more fix tasks start for this PR; ${spent ? "fix the branch by hand or close the PR." : "close it and build fresh from main, or fix the branch by hand."}`,
-      this.onCapFlagged,
+      this,
     );
   }
 
@@ -664,7 +666,7 @@ export class CiFixRuns {
       ticket,
       () =>
         `the fix task answered the review findings on PR #${pr.number}, but ${what}.${findingsLine(reviews)} No more fix tasks start for this head.`,
-      this.onCapFlagged,
+      this,
     );
   }
 
