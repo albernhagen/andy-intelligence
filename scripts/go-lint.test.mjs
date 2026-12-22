@@ -1,7 +1,18 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { MODULE, VERSION, installPlan, lintArgs, main, pickBase, toolchain } from "./go-lint.mjs";
+import {
+  BUILD_TIMEOUT_MS,
+  MIN_GO,
+  MODULE,
+  VERSION,
+  buildToolchain,
+  installPlan,
+  lintArgs,
+  main,
+  pickBase,
+  toolchain,
+} from "./go-lint.mjs";
 
 describe("pickBase", () => {
   it("GivenPrMergeCommit_WhenPicked_ThenReturnsFirstParent", () => {
@@ -31,6 +42,24 @@ describe("toolchain", () => {
   it("GivenDevBuild_WhenRead_ThenReturnsNull", () => {
     expect(toolchain("devel go1.27-abc")).toBeNull();
     expect(toolchain("")).toBeNull();
+  });
+});
+
+describe("buildToolchain", () => {
+  it("GivenRepoGoOlderThanTheLinterNeeds_WhenPicked_ThenReturnsMinGo", () => {
+    expect(MIN_GO).toBe("go1.24.0");
+    expect(buildToolchain("go1.23.4")).toBe(MIN_GO);
+    expect(buildToolchain("go1.22")).toBe(MIN_GO);
+  });
+
+  it("GivenRepoGoAtOrAboveTheMinimum_WhenPicked_ThenKeepsTheRepoToolchain", () => {
+    expect(buildToolchain("go1.24.0")).toBe("go1.24.0");
+    expect(buildToolchain("go1.24.1")).toBe("go1.24.1");
+    expect(buildToolchain("go1.26")).toBe("go1.26");
+  });
+
+  it("GivenNoToolchain_WhenPicked_ThenReturnsNull", () => {
+    expect(buildToolchain(null)).toBeNull();
   });
 });
 
@@ -126,6 +155,35 @@ describe("main", () => {
     expect(calls.map((c) => c.line)).toContain(`go install ${MODULE}@${VERSION}`);
     expect(calls.at(-1).line).toBe(`${bin} run --new-from-rev=base ./...`);
     expect(code).toBe(1);
+  });
+
+  it("GivenRepoGoOlderThanTheLinterNeeds_WhenRun_ThenBuildsWithMinGo", () => {
+    const bin = path.join("/rt", "golangci-lint", `${VERSION}-${MIN_GO}`, "golangci-lint");
+    const { code, calls } = setup({
+      answers: {
+        "go env GOVERSION": ok("go1.23.4\n"),
+        "go env GOPROXY": ok("https://proxy.golang.org,direct\n"),
+        "go install": ok(),
+        [`${bin} run`]: ok(),
+      },
+    });
+    const install = calls.find((c) => c.line.startsWith("go install"));
+    expect(install.opts.env.GOTOOLCHAIN).toBe(MIN_GO);
+    expect(install.opts.timeout).toBe(BUILD_TIMEOUT_MS);
+    expect(calls.at(-1).line).toBe(`${bin} run --new-from-rev=base ./...`);
+    expect(code).toBe(0);
+  });
+
+  it("GivenInstallTimesOut_WhenRun_ThenFailsNamingTheCap", () => {
+    const { code, logs } = setup({
+      answers: {
+        "go env GOVERSION": ok("go1.24.1"),
+        "go env GOPROXY": ok("direct"),
+        "go install": { status: null, stdout: "", error: { code: "ETIMEDOUT" } },
+      },
+    });
+    expect(code).toBe(1);
+    expect(logs[0]).toBe(`go-lint: go install ${MODULE}@${VERSION} took over 5 minutes`);
   });
 
   it("GivenCachedBinary_WhenRun_ThenSkipsTheInstall", () => {

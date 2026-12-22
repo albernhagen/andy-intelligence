@@ -6,7 +6,8 @@
 // compares with its first parent; elsewhere the fork point from origin's default branch; on that
 // branch itself, HEAD (only uncommitted work). No go.mod: a note, exit 0.
 // golangci-lint: $GOLANGCI_LINT when set, else built once with `go install` at VERSION, by the
-// repo's own Go toolchain (golangci-lint refuses code newer than the Go that built it); the Go
+// newer of the repo's Go toolchain (golangci-lint refuses code newer than the Go that built it)
+// and MIN_GO (the oldest Go that builds VERSION); the build is capped at BUILD_TIMEOUT_MS. The Go
 // checksum database verifies the download. Where Go is offline by design (GOPROXY=off, the agent
 // sandbox) and the binary isn't there, it warns and skips: CI's `check` runs it.
 import { spawnSync } from "node:child_process";
@@ -17,6 +18,10 @@ import { fileURLToPath } from "node:url";
 
 export const MODULE = "github.com/golangci/golangci-lint/v2/cmd/golangci-lint";
 export const VERSION = "v2.5.0";
+/** The oldest Go toolchain that builds VERSION (its go.mod's `go` line). */
+export const MIN_GO = "go1.24.0";
+/** The `go install` build's cap, so a cold `check` can't stall on it. */
+export const BUILD_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
  * The commit to compare with. `parents`: `git rev-list --parents -n 1 HEAD` output (HEAD then its
@@ -33,6 +38,19 @@ export function pickBase({ parents, fork }) {
 export function toolchain(goVersion) {
   const name = (goVersion ?? "").trim().split(/\s+/)[0];
   return /^go\d+\.\d+(\.\d+)?$/.test(name) ? name : null;
+}
+
+const parts = (name) => name.slice(2).split(".").map(Number);
+
+/** The toolchain to build golangci-lint with: the repo's, or MIN_GO when the repo's is older. */
+export function buildToolchain(goVersion) {
+  if (!goVersion) return null;
+  const [a, b] = [parts(goVersion), parts(MIN_GO)];
+  for (let i = 0; i < 3; i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff > 0 ? goVersion : MIN_GO;
+  }
+  return goVersion;
 }
 
 /**
@@ -77,10 +95,19 @@ function linter({ env, home, run, exists }) {
       ? { skip: offline }
       : { error: "go is not installed or fails in this repo" };
   }
-  const plan = installPlan({ env, home, goVersion: toolchain(goVersion) });
+  const plan = installPlan({ env, home, goVersion: buildToolchain(toolchain(goVersion)) });
   if (exists(plan.bin)) return { bin: plan.bin };
   if (out(run("go", ["env", "GOPROXY"])) === "off") return { skip: offline };
-  const built = run("go", plan.args, { env: plan.env, stdio: "inherit" });
+  const built = run("go", plan.args, {
+    env: plan.env,
+    stdio: "inherit",
+    timeout: BUILD_TIMEOUT_MS,
+  });
+  if (built.error?.code === "ETIMEDOUT") {
+    return {
+      error: `go install ${MODULE}@${VERSION} took over ${BUILD_TIMEOUT_MS / 60000} minutes`,
+    };
+  }
   if (built.status !== 0) return { error: `go install ${MODULE}@${VERSION} failed` };
   return { bin: plan.bin };
 }
