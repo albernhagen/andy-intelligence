@@ -26,18 +26,14 @@ describe("executor-procedure", () => {
     expect(schemaArgs(files.schema)).toMatch(/^--json-schema '\{"type":"object".*\}'$/);
   });
 
-  it.each([
-    "plan-project",
-    "plan-epic",
-    "verify",
-    "draft-brief",
-    "architecture-review",
-    "product-review",
-  ])("GivenThe%sStep_WhenLoaded_ThenItsProcedureAndSchemaMakeValidArgs", (step) => {
-    const files = loadStep(PROCEDURES, step);
-    expect(files.procedure).toMatch(new RegExp(`^# /${step} `));
-    expect(schemaArgs(files.schema)).toMatch(/^--json-schema '\{"type":"object".*\}'$/);
-  });
+  it.each(["plan-epic", "verify", "architecture-review", "product-review"])(
+    "GivenThe%sStep_WhenLoaded_ThenItsProcedureAndSchemaMakeValidArgs",
+    (step) => {
+      const files = loadStep(PROCEDURES, step);
+      expect(files.procedure).toMatch(new RegExp(`^# /${step} `));
+      expect(schemaArgs(files.schema)).toMatch(/^--json-schema '\{"type":"object".*\}'$/);
+    },
+  );
 
   it("GivenAStepWithoutFiles_WhenLoaded_ThenBothAreNull", () => {
     expect(loadStep(PROCEDURES, "no-such-step")).toEqual({ procedure: null, schema: null });
