@@ -878,6 +878,16 @@ describe("M1 flow from Claude desktop", () => {
 });
 
 describe("list_ready", () => {
+  const lowHigh = {
+    risk: "low",
+    riskReason: "small",
+    confidence: "high",
+    confidenceReason: "ok",
+    productImpact: "low",
+    productImpactReason: "no user notices",
+    architectureImpact: "low",
+    architectureImpactReason: "one component",
+  };
   /** Three Ready tickets in rank order, then one left in Backlog. */
   async function withQueue() {
     const ctx = await withProject();
@@ -890,16 +900,6 @@ describe("list_ready", () => {
         "system",
       );
       return t;
-    };
-    const lowHigh = {
-      risk: "low",
-      riskReason: "small",
-      confidence: "high",
-      confidenceReason: "ok",
-      productImpact: "low",
-      productImpactReason: "no user notices",
-      architectureImpact: "low",
-      architectureImpactReason: "one component",
     };
     await add("Risky", "ready", { ...lowHigh, risk: "high", riskReason: "auth" });
     await add("Easy", "ready", lowHigh);
@@ -917,19 +917,8 @@ describe("list_ready", () => {
       "Easy",
       "Old",
     ]);
-    expect(res.data.tickets[1]).toMatchObject({
-      key: "AI-2",
-      score: "S · low attention",
-      size: "S",
-      risk: "low",
-      riskReason: "small",
-      confidence: "high",
-      confidenceReason: "ok",
-      productImpact: "low",
-      productImpactReason: "no user notices",
-      architectureImpact: "low",
-      architectureImpactReason: "one component",
-    });
+    const easy = { key: "AI-2", score: "S · low attention", size: "S", ...lowHigh };
+    expect(res.data.tickets[1]).toMatchObject(easy);
     expect(res.data.tickets[2]).toMatchObject({
       score: "S",
       risk: null,
