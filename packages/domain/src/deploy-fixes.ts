@@ -44,12 +44,18 @@ import type { TicketService } from "./tickets";
  * daily cap, shared (`MAIN_FIX_DAILY_CAP` per repo per 24 hours); past it, or when the build
  * can't start, the ticket is flagged Needs-you (`deploy_fix`) with the run's link and a Start fix
  * build button.
+ *
+ * AI-659: this ticket is the one fix for a failed deploy run: the verification run
+ * (`VerificationService`) sends none of the deploy's tickets back, and reads `openFix` only to
+ * name an earlier run's fix in the deployment's record.
  */
 
 /** The workflow file a deploy runs from, as the code host names it. */
 export const DEPLOY_WORKFLOW_PATH = `.github/workflows/${REPORTING_WORKFLOWS.deploy}`;
 /** A filing claimed this long ago and not done (a crash) may be taken over by the next failure. */
 export const DEPLOY_FIX_CLAIM_MS = 2 * 60_000;
+/** `openFix` while the repo's Fix deploy ticket is being filed (no key yet). */
+export const DEPLOY_FIX_FILING = "the Fix deploy ticket being filed";
 const MAX_WRITE_RETRIES = 5;
 const TRIGGERS = new Set(["push", "workflow_dispatch"]);
 const FAILED = new Set(["failure", "timed_out"]);
@@ -171,6 +177,26 @@ export class DeployFixes {
     private readonly store: MergeQueueStore,
     private readonly now: () => Date = () => new Date(),
   ) {}
+
+  /**
+   * The repo's open Fix deploy ticket, by key (AI-659): an earlier deploy run failed and its fix
+   * hasn't merged, so main was already failing to deploy. `DEPLOY_FIX_FILING` while a filing is
+   * under way. Null when there is none, or when a good deploy came after it (`recovered`): a
+   * failure after that may be a new one, and when run `ownRunId` filed it: that is the failure
+   * being asked about, not an earlier one. Null too when `ownRunId` is null: the failure can't be
+   * told apart from the one that filed the fix. Throws when the record or ticket can't be read.
+   */
+  async openFix(repo: string, ownRunId: string | null): Promise<string | null> {
+    if (ownRunId === null) return null;
+    const fix = (await this.store.get(repo)).deployFix;
+    if (!fix || fix.recovered || fix.runId === ownRunId) return null;
+    if (fix.ticketId === null) {
+      const fresh = this.now().getTime() - Date.parse(fix.at) < DEPLOY_FIX_CLAIM_MS;
+      return fresh ? DEPLOY_FIX_FILING : null;
+    }
+    const ticket = await this.tracker.getTicket(fix.projectId, fix.ticketId);
+    return ticket && !ticket.archived && !STREAK_OVER.has(ticket.stage) ? ticket.key : null;
+  }
 
   /** A finished workflow run on one of `project`'s repos. Never throws. */
   async workflowRunCompleted(project: Project, repo: string, run: WorkflowRun): Promise<void> {

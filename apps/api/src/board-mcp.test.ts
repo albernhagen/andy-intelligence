@@ -106,6 +106,31 @@ describe("MCP board matches GET …/board (AI-296)", () => {
     expect(result.data.truncated).toBe(false);
   });
 
+  it("GivenScoredAndUnscoredTickets_WhenBoardIsCalled_ThenEachCardCarriesItsAttention", async () => {
+    const { a, c } = await seed();
+    await tracker.updateTicket(
+      "ai",
+      a.id,
+      { fields: { risk: "medium", riskReason: "touches auth", confidence: "low" } },
+      "andy",
+    );
+
+    const result = await tool({ project: "AI", stage: "ready" });
+
+    const cards = result.data.lanes[0].tickets;
+    expect(cards.find((t: { key: string }) => t.key === a.key)).toMatchObject({
+      attention: "high",
+      attentionParts: [
+        { part: "risk", level: "medium", reason: "touches auth" },
+        { part: "confidence", level: "low", reason: null },
+      ],
+    });
+    expect(cards.find((t: { key: string }) => t.key === c.key)).toMatchObject({
+      attention: null,
+      attentionParts: [],
+    });
+  });
+
   it("GivenAStage_WhenBoardIsCalled_ThenOnlyThatLane", async () => {
     await seed();
 

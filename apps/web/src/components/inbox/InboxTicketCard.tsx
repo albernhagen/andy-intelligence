@@ -4,6 +4,7 @@ import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Question } from "@andy/contracts";
 import { needsYouAdvice } from "@andy/domain";
+import { AttentionBadge } from "@/components/AttentionBadge";
 import { NeedsYouWhy } from "@/components/NeedsYouWhy";
 import { StageBadge, TypeMarker } from "@/components/TicketMarkers";
 import { Badge } from "@/components/ui/badge";
@@ -68,6 +69,7 @@ export function InboxTicketCard({
           />
         )}
         {ticket && <StageBadge stage={ticket.stage} archived={ticket.archived} />}
+        {ticket && <AttentionBadge ticket={ticket} />}
         {!ticket && (
           <Link
             to="/p/$projectId/t/$ticketRef"

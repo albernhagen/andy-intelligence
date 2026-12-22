@@ -73,6 +73,33 @@ describe("ranked Ready list parity (AI-298)", () => {
       "Small, unscored risk",
     ]);
     expect((await call("list_ready", { project: "AI" })).data).toEqual(rest);
+    // AI-1049: REST carries the same Attention as `list_ready`, from the one shared read.
+    expect(rest.tickets[1]).toMatchObject({
+      attention: "high",
+      attentionParts: [
+        { part: "risk", level: "high", reason: "auth" },
+        { part: "confidence", level: "low", reason: null },
+      ],
+    });
+    expect(rest.tickets[2]).toMatchObject({ attention: null, attentionParts: [] });
+  });
+
+  it("GivenScoredAndUnrefinedTickets_WhenStatusIsRead_ThenAttentionMatchesListReady", async () => {
+    const { call } = await setup();
+    const listed = (await call("list_ready", { project: "AI" })).data.tickets;
+    const safe = await call("status", { ticket: "AI-1" });
+    expect(safe.data).toMatchObject({
+      score: "S · low attention",
+      attention: listed[0].attention,
+      attentionParts: listed[0].attentionParts,
+    });
+    expect(safe.data.attentionParts).toEqual([
+      { part: "risk", level: "low", reason: "one file" },
+      { part: "confidence", level: "high", reason: "done before" },
+    ]);
+    const unrefined = await call("status", { ticket: "AI-3" });
+    expect(unrefined.isError).toBe(false);
+    expect(unrefined.data).toMatchObject({ score: "S", attention: null, attentionParts: [] });
   });
 
   it("GivenAFilter_WhenReadOverRestAndMcp_ThenBothApplyItTheSameWay", async () => {

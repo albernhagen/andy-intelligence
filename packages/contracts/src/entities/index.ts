@@ -37,6 +37,7 @@ import { projectSectionFields } from "./sections";
 import { projectSectionChatFields } from "./section-chat";
 import { projectPlanChangeFields } from "./plan-change";
 import { projectRefineChatFields } from "./refine-chat";
+import { TouchesOutput } from "./touches";
 import { GapConfidence, GapCost } from "./gap";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
@@ -707,7 +708,7 @@ export const RefineChild = z.strictObject({
     )
     .max(REFINE_LIMITS.maxChildren - 1)
     .default([]),
-  touches: z.array(capped(REFINE_LIMITS.scopeItem)).max(REFINE_LIMITS.maxScopeItems).default([]),
+  touches: TouchesOutput.default([]),
 });
 export type RefineChild = z.infer<typeof RefineChild>;
 
@@ -724,7 +725,7 @@ export const RefineOutput = z
     sizeReason: capped(REFINE_LIMITS.sizeReason),
     ...RefineScores,
     outOfScope: z.array(capped(REFINE_LIMITS.scopeItem)).max(REFINE_LIMITS.maxScopeItems),
-    touches: z.array(capped(REFINE_LIMITS.scopeItem)).max(REFINE_LIMITS.maxScopeItems),
+    touches: TouchesOutput,
     /** Written only where the ticket has none, like the proposals above. */
     body: capped(REFINE_LIMITS.body).nullable(),
     acceptanceCriteria: z.array(capped(REFINE_LIMITS.criterion)).max(REFINE_LIMITS.maxCriteria),

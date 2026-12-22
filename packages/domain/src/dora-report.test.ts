@@ -26,6 +26,7 @@ const dep = (over: Partial<Deployment>): Deployment => ({
   previousDeploymentId: null,
   url: null,
   request: null,
+  runUrl: null,
   release: null,
   verification: null,
   ...over,
