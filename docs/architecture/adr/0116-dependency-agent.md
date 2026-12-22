@@ -1,6 +1,6 @@
 ---
 title: "Dependency agent: Dependabot PRs handled by class"
-status: proposed (AI-155; Andy decided the merge classes and the four questions on 2026-11-26; accepted when merged)
+status: proposed (AI-155; Andy decided the merge classes and the four questions on 2026-11-26; accepted when merged); amended by 0475 (a red Dependabot PR gets a fix ticket from main, never a push to its branch)
 date: 2026-11-26
 amends: 0042 (what auto-merges, who merges, bot merges deploy), 0124 (verified Actions pin bumps are not a kept kind)
 ---

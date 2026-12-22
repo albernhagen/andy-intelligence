@@ -30,6 +30,7 @@ import { repoOfPullRequestUrl } from "./pull-request-sweep";
 import { SyncFlags } from "./sync-flag-clearer";
 import { requestUpdateFromMain } from "./sync-update-request";
 import { noLongerConflicts } from "./sync-flags";
+import { isNonSessionOwnerTicket } from "./unowned-prs";
 
 /**
  * Sync runs (AI-72, ADR-0083, ADR-0047 "Open PRs fall behind main"). When a project's default
@@ -548,8 +549,15 @@ export class SyncRuns {
       )
     )
       .flat()
-      // A ticket an agent PR already covers needs no link read.
-      .filter((t) => !t.archived && t.type !== "epic" && !agentTickets.has(t.id));
+      // A ticket an agent PR already covers needs no link read; nor does a bot's or the App's
+      // owner ticket (AI-990): its PR is never on a session branch.
+      .filter(
+        (t) =>
+          !t.archived &&
+          t.type !== "epic" &&
+          !agentTickets.has(t.id) &&
+          !isNonSessionOwnerTicket(t),
+      );
     // ADR-0191: one link read per ticket, capped; recently changed tickets first (a thread's
     // push or PR event updates its ticket), so a long tail of idle ones can't starve them.
     tickets.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
