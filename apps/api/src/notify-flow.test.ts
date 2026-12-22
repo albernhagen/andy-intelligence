@@ -429,6 +429,31 @@ describe("daily digest (AI-558)", () => {
     expect(digests(server)).toHaveLength(1);
   });
 
+  // AI-1052: the real services feed the email's decisions: a blocker and a ticket row, linked.
+  it("GivenQuotaPausedAndAQuestion_WhenSentNow_ThenDecideFirstListsTheBlockerAndTheTicket", async () => {
+    const quota = new InMemoryQuotaStore();
+    const t = await setup(server, new InMemoryNotifyLedger(), quota);
+    await quota.save([
+      {
+        provider: "claude-sub",
+        window: "weekly",
+        usedPct: 95,
+        resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: new Date().toISOString(),
+        confidence: "high",
+      },
+    ]);
+    const ticket = await t.flagged("Board", "Which board?");
+    expect(await t.json(t.post("/api/notify/email/digest/send"))).toMatchObject({ sent: true });
+    const text = String(digests(server)[0]!.body.text);
+    const decide = text.slice(text.indexOf("Decide first"));
+    expect(text).toContain("Decide first");
+    expect(decide).toContain("Blocking all work: Quota: Agent work paused for quota");
+    expect(decide).toContain(`${PUBLIC_URL}/all/inbox?item=quota_paused`);
+    expect(decide).toContain(`${ticket.key}: Board\n  ${PUBLIC_URL}/all/inbox?item=${ticket.id}`);
+  });
+
   it("GivenEmailNotConfigured_WhenTheDigestIsChanged_Then409", async () => {
     const t = await setup(null);
     const res = await t.call("/api/notify/email/digest", {

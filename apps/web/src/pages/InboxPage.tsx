@@ -1,19 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
-import type {
-  CriticalBlocker,
-  DoAllCluster,
-  DependencyAlert,
-  DependencyAlertGroup,
-  DependencyAlertProblem,
-  Project,
-  SystemReviewAlert,
-  WaitingEpicBreakdown,
-  WaitingMerge,
-} from "@andy/contracts";
+import type { DoAllCluster } from "@andy/contracts";
 import {
   adviceLine,
-  isHaltingMerge,
   needsYouAdvice,
   needsYouDecisions,
   requiredOpenOf,
@@ -46,14 +35,7 @@ import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { Loading, QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { useWaitingCounts } from "@/components/useWaitingCounts";
-import {
-  countIn,
-  groupCountIn,
-  inboxCards,
-  NEEDS_YOU_GROUPS,
-  summaryIn,
-  type InboxCard,
-} from "@/lib/needs-you";
+import { countIn, groupCountIn, inboxCards, NEEDS_YOU_GROUPS, summaryIn } from "@/lib/needs-you";
 import { useNeedsYou, useProjects } from "@/lib/queries";
 import { showsError } from "@/lib/live";
 import { useIsPhone } from "@/lib/use-phone";
@@ -62,6 +44,7 @@ import {
   decisionRow,
   entryKey,
   entryTitle,
+  inboxEntries,
   type Entry,
   type Group,
 } from "@/components/inbox/inbox-entry";
@@ -130,15 +113,15 @@ export function InboxPage() {
   const blockers = needsYou.data.criticalBlockers.filter(
     (b) => !projectId || b.projectId === null || b.projectId === projectId,
   );
-  const entries = inboxEntries(
+  const entries = inboxEntries({
     blockers,
     merges,
-    breakdowns.shown,
-    { alerts, groups: alertGroups, problems },
+    breakdowns: breakdowns.shown,
+    security: { alerts, groups: alertGroups, problems },
     reviews,
     cards,
-    projects.data ?? [],
-  );
+    projects: projects.data ?? [],
+  });
   // Every row with an action, as the header, side nav and What's next count them (AI-539); the
   // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
   const count = counts ? countIn(counts, projectId) : 0;
@@ -338,88 +321,6 @@ export function InboxPage() {
       </section>
     </div>
   );
-}
-
-/**
- * The list's rows in order (AI-683): by kind of ask (`NEEDS_YOU_GROUPS`: merges, answers and
- * decisions, checks and moves, security and reviews, failed work, platform problems), then Stale.
- * Ticket cards come in the domain's order (`inboxCards`), already grouped. An epic whose breakdown
- * waits is its breakdown's row only, with its own card folded in (AI-535).
- */
-function inboxEntries(
-  blockers: CriticalBlocker[],
-  merges: WaitingMerge[],
-  breakdowns: WaitingEpicBreakdown[],
-  security: {
-    alerts: DependencyAlert[];
-    groups: DependencyAlertGroup[];
-    problems: DependencyAlertProblem[];
-  },
-  reviews: SystemReviewAlert[],
-  cards: { active: InboxCard[]; stale: InboxCard[] },
-  projects: Project[],
-): Entry[] {
-  const epics = new Set(breakdowns.map((w) => w.epicId));
-  const active = cards.active.filter((c) => !epics.has(c.ticketId));
-  const stale = cards.stale.filter((c) => !epics.has(c.ticketId));
-  const cardOf = (epicId: string) =>
-    [...cards.active, ...cards.stale].find((c) => c.ticketId === epicId);
-  const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? id;
-  const ticket = (card: InboxCard, group: Group): Entry => ({
-    kind: "ticket",
-    id: card.ticketId,
-    group,
-    card,
-    projectName: projectName(card.projectId),
-  });
-  const rows: Entry[] = [
-    ...blockers.map((b): Entry => ({ kind: "blocker", id: b.id, group: "critical", blocker: b })),
-    // AI-901: a fix for a red default branch or a failed deploy stops all work until it lands.
-    ...merges.map((m): Entry => ({
-      kind: "merge",
-      id: m.prUrl,
-      group: isHaltingMerge(m) ? "critical" : "merge",
-      merge: m,
-    })),
-    ...breakdowns.map((w): Entry => ({
-      kind: "breakdown",
-      // The epic's id, as its ticket row had: a link or selection to the epic lands here.
-      id: w.epicId,
-      group: "decide",
-      waiting: w,
-      card: cardOf(w.epicId),
-      projectName: projectName(w.projectId),
-    })),
-    ...security.groups.map((g): Entry => ({
-      kind: "alert",
-      id: `alerts:${g.id}`,
-      group: "security",
-      alerts: g,
-      list: g.numbers.flatMap(
-        (n) =>
-          security.alerts.find(
-            (a) =>
-              a.projectId === g.projectId &&
-              a.repo === g.repo &&
-              (a.source ?? "dependabot") === g.source &&
-              a.number === n,
-          ) ?? [],
-      ),
-    })),
-    ...security.problems.map((p): Entry => ({
-      kind: "alert-problem",
-      id: `alert-problem:${p.source === "image-scan" ? "image:" : ""}${p.projectId}:${p.repo}`,
-      group: "security",
-      problem: p,
-    })),
-    ...reviews.map((r): Entry => ({ kind: "review", id: r.id, group: "security", review: r })),
-    ...active.map((c) => ticket(c, c.group)),
-  ];
-  // A stable sort by group keeps each group's own order (merges in board order, cards by
-  // `inboxCards`).
-  const rank = new Map<Group, number>(NEEDS_YOU_GROUPS.map((g, i) => [g.id, i]));
-  rows.sort((x, y) => (rank.get(x.group) ?? 0) - (rank.get(y.group) ?? 0));
-  return [...rows, ...stale.map((c) => ticket(c, "stale"))];
 }
 
 /** What a row says under its title: the one question, or how many and what kind. */

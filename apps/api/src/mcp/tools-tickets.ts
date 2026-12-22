@@ -31,9 +31,9 @@ import {
   subjectWorkflow,
   latestPullRequestLink,
   type InboxCard,
+  type NeedsYouDecisions,
   type TicketStatus,
   requiredOpenOf,
-  summaryIn,
   whyContext,
   toleranceOf,
   whyYou,
@@ -44,7 +44,7 @@ import {
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { countsView, readWaiting } from "../waiting-counts";
+import { countsView, decisionsOf, readWaiting } from "../waiting-counts";
 import { childrenWithWaits } from "./epic-waits";
 import { run, summary, type ToolDeps } from "./tools";
 
@@ -333,6 +333,14 @@ async function lineFor(
   return ticketStatusLine(ticket, facts, new Date());
 }
 
+/** A decision as MCP returns it: its rows by id, not whole. */
+function decisionsView({ shown, more }: NeedsYouDecisions) {
+  return {
+    shown: shown.map(({ rows, ...d }) => ({ ...d, rowIds: rows.map((r) => r.id) })),
+    more,
+  };
+}
+
 /** The inbox in the domain's order (`inboxCards`), one card per ticket. */
 export async function listNeedsMe(deps: ToolDeps) {
   // As the inbox does: reading alerts may start due security bumps (AI-518).
@@ -415,8 +423,8 @@ export async function listNeedsMe(deps: ToolDeps) {
     // The same numbers as the header, side nav, inbox heading and What's next: one per inbox row
     // with an action (AI-347, AI-478, AI-539).
     counts: countsView(waiting.counts),
-    // AI-923: the inbox's and the digest's summary: judgement versus routine clusters.
-    summary: summaryIn(waiting.counts),
+    // AI-1052: the inbox's ranked decisions, in its order, as the daily email leads with them.
+    decisions: decisionsView(decisionsOf(waiting)),
     cards: linkedCards,
     // Every open question, a waiting breakdown's included.
     questions: allCards.flatMap((c) => c.questions),
