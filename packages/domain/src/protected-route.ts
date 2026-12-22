@@ -1,5 +1,6 @@
 import type { Ticket, TicketFields } from "@andy/contracts";
-import { protectedFiles } from "./gate";
+import { globToRegExp, protectedFiles } from "./gate";
+import { KEPT_PATHS } from "./merge-paths";
 import { systemReasonOf } from "./needs-you-reason";
 import { withEpicOverrides } from "./overrides";
 
@@ -17,10 +18,34 @@ export function touchesOnlyProtected(touches: readonly string[]): boolean {
   return files.length > 0 && protectedFiles(files, [], true).length === files.length;
 }
 
+const KEPT = KEPT_PATHS.map(globToRegExp);
+
 /**
- * AI-832: a ready change only on protected paths can't be built, so a session does it: worker
- * `me` and a Needs-you flag saying why. Andy's own pick, on the ticket or its epic, and an epic
- * (it never builds) are left alone; so is a ticket that isn't ready, whose own flag stands.
+ * The entries of `touches` on a kept path (`KEPT_PATHS`, ADR-0124), each once, in order. A build
+ * can't edit them, so a ticket that needs one ships an unfinished PR (AI-1035).
+ */
+export function keptTouches(touches: readonly string[]): string[] {
+  return [...new Set(touches)].filter((p) => KEPT.some((re) => re.test(p)));
+}
+
+/** How many kept paths a note names before it counts the rest. */
+const NOTE_PATHS_MAX = 5;
+
+/**
+ * The Needs-you note for a ticket whose touches include kept paths: what next, then which ones
+ * (last, so a cut at the note's cap drops paths, not the next step).
+ */
+export function keptPathsNote(kept: readonly string[]): string {
+  const shown = kept.slice(0, NOTE_PATHS_MAX).join(", ");
+  const more = kept.length > NOTE_PATHS_MAX ? ` and ${kept.length - NOTE_PATHS_MAX} more` : "";
+  return `It changes owner-merge files a build can't edit. Do it in a session, or split that part into its own ticket; pick the agent as the worker to build the rest anyway. Owner-merge files: ${shown}${more}.`;
+}
+
+/**
+ * AI-832, AI-1035: a ready change only on protected paths, or on any kept path, can't be built
+ * whole, so a session does it: worker `me` and a Needs-you flag saying why. Andy's own pick, on the
+ * ticket or its epic, and an epic (it never builds) are left alone; so is a ticket that isn't
+ * ready, whose own flag stands.
  */
 export function sessionRoute(
   ticket: Ticket,
@@ -31,12 +56,20 @@ export function sessionRoute(
 ) {
   const picked = withEpicOverrides(ticket, epic).overrides.assignee;
   if (!readyNow || ticket.type === "epic" || picked) return null;
-  if (!touchesOnlyProtected(fills.touches ?? ticket.touches)) return null;
+  const touches = fills.touches ?? ticket.touches;
+  const kept = keptTouches(touches);
+  const note = touchesOnlyProtected(touches)
+    ? PROTECTED_ONLY_NOTE
+    : kept.length > 0
+      ? keptPathsNote(kept)
+      : null;
+  if (!note) return null;
   return {
     fields: { overrides: { ...ticket.overrides, assignee: "me" as const } },
     flag: {
       needsAttention: true as const,
-      needsYouReason: systemReasonOf("todo", PROTECTED_ONLY_NOTE, at),
+      needsYouReason: systemReasonOf("todo", note, at),
     },
+    note,
   };
 }

@@ -20,7 +20,7 @@ import {
   refineFills,
   shouldAsk,
 } from "./refine-gate";
-import { touchesOnlyProtected } from "./protected-route";
+import { keptTouches, touchesOnlyProtected } from "./protected-route";
 
 const gap = (question: string, over: Partial<RefineGap> = {}): RefineGap => ({
   question,
@@ -830,10 +830,28 @@ describe("RefineGate protected-path routing (AI-832)", () => {
 
   it("GivenTouchesOnProtectedAndOrdinaryPaths_WhenRefineEnds_ThenTheWorkerIsNotChanged", async () => {
     const t = await setup();
-    await t.gate.apply(t.run, output([".github/workflows/ci.yml", "packages/domain/src/a.ts"]));
+    await t.gate.apply(t.run, output(["scripts/a.mjs", "packages/domain/src/a.ts"]));
     const ticket = await t.ticket();
     expect(ticket.overrides.assignee).toBeUndefined();
     expect(ticket.needsAttention).toBe(false);
+  });
+
+  it("GivenTouchesOnAKeptPath_WhenRefineEnds_ThenItSaysSoAndRoutesTheTicketToASessionWithTheKeptPaths", async () => {
+    const t = await setup();
+    const applied = await t.gate.apply(
+      t.run,
+      output(["platform/baseline/baseline.mjs", "packages/domain/src/a.ts"]),
+    );
+    const ticket = await t.ticket();
+    expect(ticket.stage).toBe("ready");
+    expect(ticket.overrides.assignee).toBe("me");
+    expect(ticket.needsAttention).toBe(true);
+    expect(ticket.needsYouReason).toMatchObject({ kind: "system", cause: "todo" });
+    const note = JSON.stringify(ticket.needsYouReason);
+    expect(note).toContain("platform/baseline/baseline.mjs");
+    expect(note).not.toContain("packages/domain/src/a.ts");
+    expect(note).toContain("session");
+    expect(JSON.stringify(applied)).toContain("platform/baseline/baseline.mjs");
   });
 
   it("GivenAWorkerAndyAlreadyPicked_WhenTouchesAreProtected_ThenHisPickStays", async () => {
@@ -880,6 +898,24 @@ describe("RefineGate protected-path routing (AI-832)", () => {
     const t = await setup([], "epic");
     await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
     expect((await t.ticket()).overrides.assignee).toBeUndefined();
+  });
+});
+
+describe("keptTouches (AI-1035)", () => {
+  it("GivenTouches_WhenChecked_ThenOnlyTheKeptOnesComeBackOnce", () => {
+    expect(
+      keptTouches([
+        "platform/procedures/adversarial-review.md",
+        "README.md",
+        "packages/domain/src/merge-verdict.ts",
+        "README.md",
+        "platform/procedures/adversarial-review.md",
+      ]),
+    ).toEqual([
+      "platform/procedures/adversarial-review.md",
+      "packages/domain/src/merge-verdict.ts",
+    ]);
+    expect(keptTouches(["platform/procedures/refine.md", "scripts/a.mjs"])).toEqual([]);
   });
 });
 

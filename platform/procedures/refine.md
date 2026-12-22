@@ -18,7 +18,7 @@ Sources: [`refine-sources.md`](refine-sources.md).
 2. **Intent**: the problem and who has it. For a bug: steps to reproduce and the actual behaviour.
 3. **Acceptance criteria**, testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the API shall …"). Rewrite a feature's non-EARS criteria into EARS, same meaning (AI-818); if one can't, ask. Return all, in order. Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.
 4. **Size** S, M or L with a one-line reason, always, that fits the files it changes. Spike: the timebox.
-5. **Scope**: `outOfScope` (must not change) and `touches` (areas or path globs it edits).
+5. **Scope**: `outOfScope` (must not change) and `touches` (areas or path globs it edits, owner-merge files too: AI-1035).
 6. **Dependencies**: tickets or changes needed first.
 7. **Assumptions**: anything you would have to guess.
 8. **Risk and confidence**, by the rubric below, each with a one-line reason; never block Ready.
@@ -27,7 +27,7 @@ Sources: [`refine-sources.md`](refine-sources.md).
 
 ## Scores: the rubric
 
-Each reason names the concrete file, path or doubt.
+Each reason names the file, path or doubt.
 
 `risk` is how much a bad change could break. Highest that applies:
 
@@ -45,7 +45,7 @@ Each reason names the concrete file, path or doubt.
 
 Pick one:
 
-- `ready`: buildable. List its gaps (zero is valid).
+- `ready`: buildable. List its gaps.
 - `send_back`: too vague to build; `reason` says what's missing; nothing else applies.
 - `split`: too big or over 200 files (publish cap); `children` (≤5) join Up next (Ideas if agent-made); `reason` says why.
 
