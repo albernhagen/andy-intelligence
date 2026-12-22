@@ -53,7 +53,6 @@ export interface TreeContext {
   projectId: string;
   milestones: readonly Milestone[];
   project: Pick<Project, "id"> & Partial<Pick<Project, "milestonesInOrder">>;
-  deploys: boolean;
   settings: WorkflowSettings;
   facts: RoadmapWorkflowFacts | null;
   now: Date;
@@ -77,7 +76,7 @@ function treeOf(
     tickets: own.slice(0, MAX_ROADMAP_EPIC_TICKETS).map((t) => {
       const w = boardTicketWorkflow(
         t,
-        { projectId: c.projectId, tickets, deploys: c.deploys, settings: c.settings },
+        { projectId: c.projectId, tickets, settings: c.settings },
         c.now,
       );
       return {
@@ -85,10 +84,7 @@ function treeOf(
         title: t.title,
         stage: t.stage,
         size: t.size ?? null,
-        step: {
-          key: w.current,
-          label: w.steps.find((s) => s.key === w.current)?.label ?? w.current,
-        },
+        step: { key: w.current, label: stepLabel(w) },
         actor: w.actor,
         headline: w.headline,
         needsYou: workViews(t, byId).includes("needs-me"),
@@ -110,4 +106,11 @@ function treeOf(
         )
       : null,
   };
+}
+
+/** The current step's words; Working names its sub-step (AI-910): "Working: Building". */
+function stepLabel(w: Workflow): string {
+  const step = w.steps.find((s) => s.key === w.current);
+  if (!step) return w.current;
+  return step.detail ? `${step.label}: ${step.detail}` : step.label;
 }

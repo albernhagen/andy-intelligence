@@ -114,6 +114,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Autopilot already started one fix build for this ticket's failed deploy, so it waits for you: read the deploy run and the fix build's result, then start a fix build again or move the ticket by hand.",
   recomputed_once:
     "Autopilot already recomputed this epic's stage once in the last 24 hours, so it waits for you: read the note, then recompute it again.",
+  replaces_tickets:
+    "Its questions propose closing, replacing or duplicating existing tickets, which changes the plan, so you decide it.",
   cant_accept:
     "Its draft can't be accepted as it stands (no epics yet, the milestone isn't approved, or a ticket fails its check), so it waits for you.",
 };

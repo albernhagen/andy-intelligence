@@ -21,7 +21,15 @@ import type {
   TicketType,
   Worker,
 } from "@andy/contracts";
-import { isNewTicket, isOpenTicket, scoreMarkers, startScore } from "@andy/domain";
+import {
+  WORKING_STEP_LABELS,
+  isNewTicket,
+  isOpenTicket,
+  isRefining,
+  scoreMarkers,
+  startScore,
+  workingStep,
+} from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
@@ -244,6 +252,8 @@ function CardBody({
 }: BodyProps) {
   const Icon = t.type ? TYPE_ICONS[t.type] : CircleDashed;
   const { openQuestions, run, pullRequest, cost } = t.summary;
+  // AI-910: a Working card names its sub-step (Refining, Ready, Building, In review, ...).
+  const step = workingStep({ stage: t.stage, upNextRank: t.upNextRank, refining: isRefining(run) });
   return (
     <>
       <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
@@ -259,6 +269,14 @@ function CardBody({
           <Icon className="size-3.5" aria-hidden />
         </span>
         <span className="font-mono">{t.key}</span>
+        {step && (
+          <>
+            <span aria-hidden>·</span>
+            <span data-working-step={step} className="text-foreground">
+              {WORKING_STEP_LABELS[step]}
+            </span>
+          </>
+        )}
         {next ? (
           <Badge variant="success" className="ml-auto">
             Next

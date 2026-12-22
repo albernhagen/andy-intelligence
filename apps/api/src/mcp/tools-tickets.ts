@@ -38,6 +38,8 @@ import {
   whyYou,
   type WhyContext,
   type WhyYouItem,
+  isRefining,
+  shownStageFields,
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -176,6 +178,12 @@ export async function statusLineOf<S extends TicketStatus>(
   // ADR-0164: the epic's state, as the roadmap and milestone page name it.
   return {
     ...status,
+    // AI-910: the stage Andy sees beside the stored one, and Working's sub-step.
+    ...shownStageFields({
+      stage: ticket.stage,
+      upNextRank: ticket.upNextRank,
+      refining: runs.some((r) => isRefining(r)),
+    }),
     statusLine: line,
     // AI-536: the workflow strip the ticket page shows: steps, who acts next, what runs now.
     workflow,

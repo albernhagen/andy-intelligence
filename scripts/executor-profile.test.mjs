@@ -165,9 +165,85 @@ describe("buildProfile", () => {
     }
   });
 
-  it("GivenBuild_WhenBuilt_ThenNoGoHostIsOnTheNetworkAllowlist", () => {
-    // AI-655: Go modules are downloaded before the agent; the sandbox reads them offline.
+  it("GivenACheckoutWithNoStackFile_WhenBuilt_ThenOnlyTheNpmRegistryIsOnTheNetworkAllowlist", () => {
     expect(build("build").sandbox.network.allowedDomains).toEqual(["registry.npmjs.org"]);
+  });
+
+  const withFiles = (step, paths) =>
+    buildProfile({
+      profile,
+      step,
+      root: ROOT,
+      scan: () => ({ entries: paths.map((path) => ({ path, dir: false })), tracked: new Set() }),
+    });
+
+  it("GivenAGoModule_WhenBuilt_ThenTheGoProxyAndChecksumDatabaseAreAllowed", () => {
+    // AI-964: `go run honnef.co/go/tools/cmd/staticcheck@<version>` downloads a new module.
+    expect(withFiles("build", ["svc/go.mod"]).sandbox.network.allowedDomains).toEqual([
+      "registry.npmjs.org",
+      "proxy.golang.org",
+      "sum.golang.org",
+    ]);
+  });
+
+  it("GivenADockerfile_WhenBuilt_ThenThePublicImageRegistriesAreAllowedForDigestLookups", () => {
+    for (const file of ["Dockerfile", "api/Dockerfile.prod", "web.Dockerfile", "compose.yaml"]) {
+      expect(withFiles("build", [file]).sandbox.network.allowedDomains).toEqual([
+        "registry.npmjs.org",
+        "registry-1.docker.io",
+        "auth.docker.io",
+        "gcr.io",
+        "ghcr.io",
+        "mcr.microsoft.com",
+      ]);
+    }
+  });
+
+  it("GivenAPythonProject_WhenBuilt_ThenPyPiIsAllowed", () => {
+    for (const file of ["pyproject.toml", "tools/requirements-dev.txt", "uv.lock"]) {
+      expect(withFiles("build", [file]).sandbox.network.allowedDomains).toEqual([
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org",
+      ]);
+    }
+  });
+
+  it("GivenSeveralStacks_WhenBuilt_ThenEachHostIsListedOnce", () => {
+    const { allowedDomains } = withFiles("fix", ["go.mod", "a/go.mod", "Dockerfile"]).sandbox
+      .network;
+    expect(allowedDomains).toEqual([...new Set(allowedDomains)]);
+    expect(allowedDomains).toEqual(expect.arrayContaining(["proxy.golang.org", "ghcr.io"]));
+  });
+
+  it("GivenLookalikeFiles_WhenBuilt_ThenNoRegistryIsAdded", () => {
+    const paths = ["go.mod.bak", "docs/Dockerfile-notes.md", "requirements.md", "my-go.mod"];
+    expect(withFiles("build", paths).sandbox.network.allowedDomains).toEqual([
+      "registry.npmjs.org",
+    ]);
+  });
+
+  it("GivenAFolderNamedLikeAStackFile_WhenBuilt_ThenNoRegistryIsAdded", () => {
+    const settings = buildProfile({
+      profile,
+      step: "build",
+      root: ROOT,
+      scan: () => ({ entries: [{ path: "Dockerfile", dir: true }], tracked: new Set() }),
+    });
+    expect(settings.sandbox.network.allowedDomains).toEqual(["registry.npmjs.org"]);
+  });
+
+  it("GivenAStackFileInAReadOnlyStep_WhenBuilt_ThenThereIsStillNoSandboxOrNetwork", () => {
+    expect(withFiles("refine", ["go.mod", "Dockerfile"]).sandbox).toBeUndefined();
+  });
+
+  it("GivenAStackFile_WhenBuilt_ThenTheCredentialsStayUnsetForBash", () => {
+    const names = withFiles("build", ["Dockerfile"]).sandbox.credentials.envVars.map(
+      (v) => `${v.name}:${v.mode}`,
+    );
+    for (const name of ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GITHUB_TOKEN"]) {
+      expect(names).toContain(`${name}:deny`);
+    }
   });
 
   it("GivenReadOnlySteps_WhenBuilt_ThenNoSandboxIsNeeded", () => {

@@ -96,9 +96,9 @@ const DETAIL_ID = "inbox-detail";
 
 /**
  * Needs-you inbox, the home screen (ARCHITECTURE §7.5; AI-371: list beside detail). The list:
- * PRs waiting for Andy's merge, then one row per ticket with its open questions, most unblocking
- * first (order and counts from `lib/needs-you.ts`), Done, Cancelled and archived tickets last
- * under "Stale"; under `/all/inbox` grouped by project. The picked row's decisions show beside
+ * PRs waiting for Andy's merge (To merge, outside the Needs-you count: AI-872), then one row per
+ * ticket with its open questions, most unblocking first (order and counts from
+ * `lib/needs-you.ts`), Done, Cancelled and archived tickets last under "Stale"; under `/all/inbox` grouped by project. The picked row's decisions show beside
  * it. On a phone, one decision at a time with its place in the queue.
  *
  * A queue (AI-544): the first row is picked on open, the detail says its place ("2 of 7"), and
@@ -185,7 +185,9 @@ export function InboxPage() {
       onRetry={() => void breakdowns.refetch()}
     />
   ) : null;
-  const nothing = count === 0 && holds.shown.length === 0 && !breakdownsFailed;
+  // AI-872: PRs to merge are outside the count, so the inbox isn't empty while one is listed.
+  const nothing =
+    count === 0 && merges.length === 0 && holds.shown.length === 0 && !breakdownsFailed;
   const found = entries.findIndex((e) => e.id === picked?.id);
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
   const current = entries[index];

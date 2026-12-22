@@ -425,15 +425,15 @@ jobs:
       # Fix only (AI-443, ADR-0178), before the agent: git alone (hooks, fsmonitor and global
       # config off), no project code. The dependency install below runs outside the sandbox, from
       # the checkout's manifests, lockfile and .npmrc, which here are the PR head's. So a PR head
-      # whose install inputs differ from the default branch's stops here, before any install or
-      # agent, as a sync does: a fix run installs only what the default branch has.
+      # whose install inputs differ from the default-branch commit it left from stops here, before
+      # any install or agent: a fix run installs only what the default branch had. AI-1091: at the
+      # merge base, so only files the PR changed count, not main's own bumps since.
       - name: Guard the install (fix)
         id: fixguard
         if: needs.context.outputs.step == 'fix'
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ needs.context.outputs.head_sha }}
-          EVAL_SHA: ${{ needs.context.outputs.eval_sha }}
         run: |
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
@@ -445,14 +445,12 @@ jobs:
             echo "::error title=claude-executor::The default branch wasn't fetched."
             exit 1
           }
-          # AI-700: an eval fix replays an old red head; its install inputs are compared with the
-          # default-branch commit it left from, not today's tip.
-          if [ -n "$EVAL_SHA" ]; then
-            main_sha=$(git merge-base "$main_sha" HEAD) || {
-              echo "::error title=claude-executor::The eval case's PR head shares no history with the default branch."
-              exit 1
-            }
-          fi
+          # AI-700, AI-1091: compare with the default-branch commit the head left from (an eval
+          # fix replays an old red head), so main's own dependency bumps don't count as the PR's.
+          main_sha=$(git merge-base "$main_sha" HEAD) || {
+            echo "::error title=claude-executor::The PR head shares no history with the default branch."
+            exit 1
+          }
           drift=$(git diff --name-only -z --no-renames "$main_sha" HEAD \
             | node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" install-drift) || {
             echo "::error title=claude-executor::Couldn't compare the install inputs with the default branch."

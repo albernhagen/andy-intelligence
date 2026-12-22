@@ -29,7 +29,7 @@ describe("Ready lane filters", () => {
   }
 
   const readyTitles = async () => {
-    const lane = await screen.findByRole("region", { name: "Ready" }, PAGE_LOAD);
+    const lane = await screen.findByRole("region", { name: "Working" }, PAGE_LOAD);
     return within(lane)
       .queryAllByRole("link")
       .map((a) => a.textContent ?? "")
@@ -42,7 +42,7 @@ describe("Ready lane filters", () => {
     await h.tracker.updateTicket("ai", idea.id, { fields: { size: "L" } }, "andy");
     await h.queryClient.invalidateQueries();
     await waitFor(async () => expect(await readyTitles()).toHaveLength(3));
-    const backlog = screen.getByRole("region", { name: "Backlog" });
+    const backlog = screen.getByRole("region", { name: "Ideas" });
     await waitFor(() => expect(within(backlog).getByText("Big idea")).toBeTruthy());
 
     // AI-640: size is a board filter beside the filter box, not in the Ready lane's menu.

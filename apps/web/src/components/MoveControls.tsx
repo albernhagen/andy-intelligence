@@ -18,10 +18,11 @@ export function nextMove(stage: Stage, deploys = true): Stage | null {
 }
 
 /**
- * Stage moves (ARCHITECTURE §4.1). The page's one filled button is the workflow strip's (AI-909):
- * every move here sits under "Move…": the allowed moves (Ready only once the Ready checklist is
- * met), Up next, and Andy's forced move to any other stage (ADR-0057, optional reason; history
- * marks it forced). The API enforces the rules (e.g. DoR for Backlog → Ready); its errors show here.
+ * Stage moves (ARCHITECTURE §4.1). The page's one filled button is the workflow strip's (AI-909).
+ * Andy steers four stages (AI-910, ADR-0361): his one move is Ideas to Up next (and back), under
+ * "Move…"; Ready, In progress, review and the post-deploy check are steps the pipeline takes, so
+ * there is no plain "Move to Ready" or other stage move here, only reopening a cancelled one. Exceptions go through Force
+ * move to any stage (ADR-0057, optional reason; history marks it forced). Its errors show here.
  */
 export function MoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNode }) {
   return ticket.type === "epic" ? (
@@ -68,15 +69,12 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
   const move = useMoveTicket({ projectId: ticket.projectId, ticketId: ticket.id });
   const upNext = useSetUpNext(ticket.projectId);
   const inUpNext = ticket.upNextRank !== null;
-  // AI-181: Verifying is a normal move only where the project deploys.
+  // AI-181: Verifying (a post-deploy check) is offered only where the project deploys.
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const deploys = (project?.deployKind ?? "none") !== "none";
   const { allowed, forced } = moveOptions(ticket.stage, deploys);
-  // AI-909: Backlog → Ready is offered only once the Ready checklist is met (the API refuses it
-  // otherwise); refine fills it, or Force move overrides it.
-  const others = allowed.filter(
-    (s) => !(ticket.stage === "backlog" && s === "ready" && ticket.dorStatus !== "met"),
-  );
+  // Reopening a cancelled ticket stays a plain move: it returns to Ideas, where nothing runs.
+  const reopen = ticket.stage === "cancelled" ? allowed : [];
   const [more, setMore] = useState(false);
   const [forcing, setForcing] = useState(false);
   const [to, setTo] = useState<Stage | "">("");
@@ -104,7 +102,7 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
 
       {more && (
         <div id={`more-moves-${ticket.id}`} className="flex flex-wrap gap-2">
-          {others.map((s) => (
+          {reopen.map((s) => (
             <Button
               key={s}
               size="sm"

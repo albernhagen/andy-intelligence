@@ -43,6 +43,7 @@ const ticket = (over: Partial<Ticket> & { id: string }): Ticket =>
     milestoneId: null,
     stage: "backlog",
     archived: false,
+    acceptanceCriteria: [],
     ...over,
   }) as Ticket;
 
@@ -122,6 +123,105 @@ describe("auto-plan (AI-546)", () => {
     // Again: each draft at most once a day.
     expect((await auto.sweep("ai")).started).toEqual([]);
     expect(started).toHaveLength(2);
+  });
+
+  it("GivenAnEpicWhoseDoneWhenOpenEpicsCover_WhenSwept_ThenItIsNotDraftedAndTheSweepSaysWhich", async () => {
+    // AI-817: AI-759 was drafted though AI-737 and AI-764 already covered its Done when.
+    const { auto, started } = setup({
+      milestones: [milestone("1", 1)],
+      tickets: [
+        ticket({
+          id: "737",
+          type: "epic",
+          milestoneId: "1",
+          acceptanceCriteria: ["Andy steers a project from one page."],
+        }),
+        ticket({
+          id: "738",
+          parentId: "737",
+          acceptanceCriteria: ["Each project settings show in one place"],
+        }),
+        ticket({
+          id: "764",
+          type: "epic",
+          milestoneId: "1",
+          acceptanceCriteria: ["Settings live on one page"],
+        }),
+        ticket({ id: "765", parentId: "764" }),
+        ticket({
+          id: "759",
+          type: "epic",
+          milestoneId: "1",
+          acceptanceCriteria: ["Andy steers a project from one page", "Settings show in one place"],
+        }),
+        // Partly covered: one Done-when line is new, so it is drafted (its draft reads the others).
+        ticket({
+          id: "800",
+          type: "epic",
+          milestoneId: "1",
+          acceptanceCriteria: ["Settings live on one page", "Andy exports a project"],
+        }),
+      ],
+    });
+    const result = await auto.sweep("ai");
+    expect(started).toEqual(["breakdown:800"]);
+    expect(result.covered).toEqual([
+      { target: "breakdown:759", label: "tickets for AI-759: Ticket 759", by: ["AI-737"] },
+    ]);
+  });
+
+  it("GivenAShortLineInsideALongerDifferentOne_WhenSwept_ThenTheEpicIsStillDrafted", async () => {
+    // A short line whose words all sit in an unrelated, longer line is not covered.
+    const { auto, started } = setup({
+      milestones: [milestone("1", 1)],
+      tickets: [
+        ticket({
+          id: "20",
+          type: "epic",
+          milestoneId: "1",
+          acceptanceCriteria: ["Runs show failures in red on the settings page"],
+        }),
+        ticket({ id: "21", parentId: "20" }),
+        ticket({ id: "10", type: "epic", milestoneId: "1", acceptanceCriteria: ["Settings page"] }),
+        ticket({
+          id: "11",
+          type: "epic",
+          milestoneId: "1",
+          acceptanceCriteria: ["Runs show"],
+        }),
+      ],
+    });
+    expect((await auto.sweep("ai")).covered).toEqual([]);
+    expect(started).toEqual(["breakdown:10", "breakdown:11"]);
+  });
+
+  it("GivenOnlyAnEpicWithNoTicketsOrADoneOneMatches_WhenSwept_ThenItIsStillDrafted", async () => {
+    // An epic covers another only once it has tickets, and only while it is open.
+    const line = ["Runs show on a page"];
+    const { auto, started } = setup({
+      milestones: [milestone("1", 1)],
+      tickets: [
+        ticket({ id: "10", type: "epic", milestoneId: "1", acceptanceCriteria: line }),
+        ticket({
+          id: "20",
+          type: "epic",
+          milestoneId: "1",
+          stage: "done",
+          acceptanceCriteria: line,
+        }),
+        ticket({ id: "21", parentId: "20" }),
+        ticket({
+          id: "30",
+          type: "epic",
+          milestoneId: "1",
+          stage: "cancelled",
+          acceptanceCriteria: line,
+        }),
+        ticket({ id: "31", parentId: "30" }),
+      ],
+    });
+    expect((await auto.sweep("ai")).covered).toEqual([]);
+    expect(started).toEqual(["breakdown:10"]);
   });
 
   it("GivenAMilestoneWithNoEpics_WhenSwept_ThenNothingStarts", async () => {

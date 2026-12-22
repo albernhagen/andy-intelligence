@@ -828,6 +828,8 @@ export function createServices(raw: AppDeps): Services {
     : null;
   runs.setTaskEvals(taskEvals);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
+  // AI-872: a merge_hold flag leaves Needs-you only while the To merge list shows its PR.
+  service.setToMergeRuns(deps.runs);
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
     deps.deployments && connection
