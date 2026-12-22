@@ -26,8 +26,7 @@ const DECISION_TEXT: Record<DispatchDecision, string> = {
   touches_overlap:
     "Nothing new starts: Ready tickets touch the same files as agent tasks in flight.",
   milestone_held: "Nothing starts: Ready tickets wait for their milestone's approval.",
-  size_held:
-    "Nothing starts: Ready tickets are above the largest auto-build size, or have no size.",
+  size_held: "Nothing starts: Ready tickets are larger than the Tolerance allows, or have no size.",
   epic_cap: "Nothing new starts: Ready tickets wait for their epic's runs at once.",
 };
 

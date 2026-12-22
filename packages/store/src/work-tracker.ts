@@ -481,6 +481,31 @@ export class FirestoreWorkTracker implements WorkTracker {
     });
   }
 
+  async reopenQuestion(questionId: string, actor: EventActor): Promise<Question> {
+    return this.db.runTransaction(async (tx) => {
+      const ref = this.questions().doc(questionId);
+      const question = (await tx.get(ref)).data();
+      if (!question) throw notFound("question", questionId);
+      if (question.status !== "answered") {
+        throw new WorkTrackerError("conflict", `question is ${question.status}: ${questionId}`);
+      }
+      const ticketRef = this.tickets(question.projectId).doc(question.ticketId);
+      const ticket = (await tx.get(ticketRef)).data();
+      if (!ticket) throw notFound("ticket", question.ticketId);
+      const reopened: Question = {
+        ...question,
+        status: "open",
+        answer: null,
+        answeredVia: null,
+        answeredAt: null,
+      };
+      const e = event(ticket, "question_reopened", actor, this.now(), null, { questionId });
+      tx.set(ref, reopened);
+      tx.create(this.events(ticket.projectId, ticket.id).doc(e.id), e);
+      return reopened;
+    });
+  }
+
   async getQuestion(questionId: string): Promise<Question | null> {
     return (await this.questions().doc(questionId).get()).data() ?? null;
   }

@@ -18,7 +18,7 @@ describe("dispatch status held by size (AI-725)", () => {
 
     expect(
       await within(list).findByText(
-        "Nothing starts: Ready tickets are above the largest auto-build size, or have no size.",
+        "Nothing starts: Ready tickets are larger than the Tolerance allows, or have no size.",
       ),
     ).toBeTruthy();
   });

@@ -34,7 +34,12 @@ const PUBLIC_URL = "https://control-plane.example.run.app";
 async function setup(finished: number, milestone?: MilestoneStatus) {
   const raw = new InMemoryWorkTracker();
   await raw.createProject({ name: "Andy Intelligence", key: "AI", repos: ["albernhagen/ai"] });
-  await raw.updateProject("ai", { autoRefine: true, autoBuild: true, buildEnabled: true });
+  await raw.updateProject("ai", {
+    autoRefine: true,
+    autoBuild: true,
+    buildEnabled: true,
+    autoBuildMaxSize: null,
+  });
   const at = async (stage: Stage, title: string) => {
     const t = await raw.createTicket("ai", { title, type: "chore", body: "x" }, "andy");
     if (stage !== "backlog") {
