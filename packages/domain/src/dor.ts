@@ -1,10 +1,10 @@
-import type { Assumption, Ticket } from "@andy/contracts";
+import { isTouchPath, type Assumption, type Ticket } from "@andy/contracts";
 
 export type DorInput = Pick<
   Ticket,
   "type" | "body" | "acceptanceCriteria" | "size" | "sizeReason"
 > &
-  Partial<Pick<Ticket, "refineAssumptions">>;
+  Partial<Pick<Ticket, "refineAssumptions" | "touches">>;
 
 /**
  * A held gap (AI-75, ADR-0087): one that should have been a question, but a question cap turned it
@@ -74,6 +74,11 @@ export function checkDor(ticket: DorInput, openQuestions: number): DorResult {
   // A spike's body is its question and its size the timebox (AI-99); criteria say what to answer.
   if (ticket.type === "spike" && criteria.length === 0) {
     missing.push("what the findings must answer, as acceptance criteria");
+  }
+  // AI-1131: prose in touches keeps dispatch from matching the entry against other builds.
+  for (const entry of ticket.touches ?? []) {
+    if (!isTouchPath(entry))
+      missing.push(`touches entry "${entry.slice(0, 80)}" as a path or glob`);
   }
   if (ticket.size === null) missing.push("size");
   if (!ticket.sizeReason?.trim()) missing.push("size justification");

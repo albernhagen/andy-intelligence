@@ -32,6 +32,7 @@ import {
   RunStatus,
   RunStep,
   ScopeList,
+  TouchesInput,
   Stage,
   Ticket,
   TicketOverridesInput,
@@ -119,7 +120,7 @@ export const NewTicket = Ticket.pick({ title: true }).extend({
   outcome: Ticket.shape.outcome,
   needsCheck: Ticket.shape.needsCheck,
   outOfScope: Ticket.shape.outOfScope,
-  touches: Ticket.shape.touches,
+  touches: TouchesInput.default([]),
   overrides: TicketOverridesInput.default({}),
   blockedBy: z.array(Id).default([]),
   needsAttention: z.boolean().default(false),
@@ -173,7 +174,7 @@ export const TicketFields = Ticket.pick({
   // these fields are redeclared without their defaults.
   .extend({
     outOfScope: ScopeList.optional(),
-    touches: ScopeList.optional(),
+    touches: TouchesInput.optional(),
     /** Inputs refuse the removed `epic` merge mode (AI-769). */
     overrides: TicketOverridesInput.optional(),
     archived: z.boolean().optional(),

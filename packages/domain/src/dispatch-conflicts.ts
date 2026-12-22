@@ -7,8 +7,8 @@ import { isInFlight } from "./dispatch-caps";
  *
  * `touches` is untrusted agent text (refine drafts it), so only a safe subset is matched, with
  * no regular expressions: literal segments, `*` within a segment and `**` as a whole segment,
- * within the limits below. Anything else makes the whole list unknown, which overlaps
- * everything: it only delays a run.
+ * within the limits below. Anything else is skipped; a list with no known entry is unknown,
+ * which overlaps everything: it only delays a run.
  */
 export const TOUCH_LIMITS = { chars: 300, segments: 32, stars: 8 } as const;
 
@@ -39,6 +39,17 @@ function safeList(list: readonly string[]): string[] | null {
   if (list.length === 0 || list.length > RUN_TOUCHES_MAX) return null;
   const out = list.map(normalize);
   return out.every(isSafe) ? out : null;
+}
+
+/**
+ * AI-1131: the safe entries of a list, normalized, for `overlaps`. Prose entries are skipped, so a
+ * list of known paths plus one note still overlaps on its paths. Null when no entry is a known
+ * path (or the list is empty or too long): that list is unknown.
+ */
+function knownEntries(list: readonly string[]): string[] | null {
+  if (list.length === 0 || list.length > RUN_TOUCHES_MAX) return null;
+  const out = list.map(normalize).filter(isSafe);
+  return out.length > 0 ? out : null;
 }
 
 /** The part before the first `*`: every path the glob matches starts with it. */
@@ -137,11 +148,12 @@ export function pathsOutsideTouches(
 
 /**
  * Whether two `touches` lists can edit the same file: any glob of one matches or contains any
- * glob of the other, leaving out shared doc folders (`SHARED_DOC_DIRS`). An unknown list (empty,
- * or outside the safe subset) overlaps everything.
+ * glob of the other, leaving out shared doc folders (`SHARED_DOC_DIRS`). Entries outside the safe
+ * subset are skipped (AI-1131); a list with no known path at all (empty, or all prose) overlaps
+ * everything.
  */
 export function overlaps(a: readonly string[], b: readonly string[]): boolean {
-  const [sa, sb] = [safeList(a), safeList(b)];
+  const [sa, sb] = [knownEntries(a), knownEntries(b)];
   if (!sa || !sb) return true;
   const [ca, cb] = [sa.filter((x) => !isSharedDoc(x)), sb.filter((y) => !isSharedDoc(y))];
   return ca.some((x) => cb.some((y) => pairOverlaps(x, y)));

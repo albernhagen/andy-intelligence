@@ -155,3 +155,15 @@ describe("held gaps (AI-75)", () => {
     expect(checkDor({ ...spike, size: null }, 0).missing).toEqual(["size"]);
   });
 });
+
+describe("checkDor touches (AI-1131)", () => {
+  it("GivenAProseTouchesEntry_WhenChecked_ThenItIsAGapNamingTheEntry", () => {
+    const r = checkDor({ ...feature, touches: ["apps/api/src/**", "the weekly review"] }, 0);
+    expect(r.met).toBe(false);
+    expect(r.missing).toEqual(['touches entry "the weekly review" as a path or glob']);
+  });
+
+  it("GivenOnlyPaths_WhenChecked_ThenMet", () => {
+    expect(checkDor({ ...feature, touches: ["apps/api/src/**", "docs/x.md"] }, 0).met).toBe(true);
+  });
+});
