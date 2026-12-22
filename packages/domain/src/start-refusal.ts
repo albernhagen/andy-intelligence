@@ -1,7 +1,7 @@
 import type { Run, StartFailure, StartRefusal, SystemNeedsYouReason } from "@andy/contracts";
 import { BuildsOff, DomainError, NoRoute } from "./errors";
 import type { NeedsYouAction, RestartHelps } from "./needs-you-reason";
-import { DISPATCH_FAILED_TEXT, START_FAILED_RUN_TEXT } from "./runs/shared";
+import { DISPATCH_FAILED_TEXT, START_FAILED_RUN_TEXT, START_RETRY_WAIT_MS } from "./runs/shared";
 
 /**
  * Why a task couldn't start (AI-868, ADR-0355): the `start_failed` flag stores what refused it,
@@ -20,14 +20,18 @@ const CAP_CODES: ReadonlySet<DomainError["code"]> = new Set<DomainError["code"]>
 
 /**
  * Whether a transient dispatch error has had its one retry (AI-931). `runs` are the ticket's runs
- * of one step, newest first; the newest streak that never reached the executor counts. The first
- * failure is retried on a later dispatch pass; the second is flagged.
+ * of one step, newest first; the newest streak that never reached the executor counts, and only
+ * failures within START_RETRY_WAIT_MS of `now` (older ones were already flagged and cleared). The
+ * first failure is retried on a later dispatch pass; the second is flagged. Every failure of the
+ * dispatch path records START_FAILED_RUN_TEXT (runs/dispatch.ts), so none goes uncounted.
  */
-export function dispatchRetrySpent(runs: readonly Run[]): boolean {
+export function dispatchRetrySpent(runs: readonly Run[], now: Date): boolean {
+  const since = now.getTime() - START_RETRY_WAIT_MS;
   let failed = 0;
   for (const r of runs) {
     const never = r.status === "failed" && r.executor === null;
     if (!never || !r.error?.startsWith(START_FAILED_RUN_TEXT)) break;
+    if (r.endedAt === null || new Date(r.endedAt).getTime() < since) break;
     failed++;
   }
   return failed >= 2;

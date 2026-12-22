@@ -264,7 +264,10 @@ export class BuildDispatcher {
         // AI-931: a transient dispatch error is retried once on a later pass, then flagged.
         if (
           err.code === "dispatch_failed" &&
-          dispatchRetrySpent(await this.runStore.listForTicket(projectId, ticket.id, "build"))
+          dispatchRetrySpent(
+            await this.runStore.listForTicket(projectId, ticket.id, "build"),
+            this.now(),
+          )
         ) {
           await this.flag(
             ticket,
