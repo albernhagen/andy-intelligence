@@ -22,6 +22,8 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - Final review and handoff, where everything stands and what is next: [2026-11-26-final-handoff.md](build-log/2026-11-26-final-handoff.md) (earlier: [2026-11-23 outcome](build-log/2026-11-23-review-outcome.md)).
 - AI-380: GitHub does not enforce code-owner review on kept paths here; only code (`mergeVerdict`) refuses them. Keep that, or make GitHub a backstop: PRs opened by a non-owner identity (works only if the runbook `onboard-a-repo.md` §1b cause check shows `REVIEW_REQUIRED`), or 1 required approval with the App approving non-kept PRs before it merges.
 
+- AI-873: narrow builds' kept paths? ADR-0413.
+
 ## Blocked on Andy
 
 - AI-555: Merge required PR checks to about 12: right after it merges, apply the ruleset (runbook `onboard-a-repo.md` §1a, renamed checks). Managed repos: automatic once AI-577 merges.

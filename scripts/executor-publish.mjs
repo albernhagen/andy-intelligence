@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Executor publish (ADR-0063): the build run's `publish` job runs this from the platform's own
 // checkout (never the project's). In the project checkout at the agent's base commit it applies
-// the agent's patch, refuses protected paths, commits, gets the run's one repo token, pushes
+// the agent's patch, refuses the profile's denied paths (kept paths go on a PR only Andy merges,
+// AI-873), commits, gets the run's one repo token, pushes
 // `agent/<KEY>/<run>` and opens the PR. The patch, the agent's report and the ticket title are
 // untrusted: they go to git and GitHub only as arguments, files or JSON bodies, never through a
 // shell, and are never printed. The token is masked, kept in memory and passed to git through
@@ -39,6 +40,8 @@ import { codeownersPatterns } from "./executor-profile.mjs";
 export const MAX_CHANGED_FILES = 200;
 /** GitHub rejects descriptions over 65,536 characters. */
 export const MAX_BODY = 60000;
+/** Kept files named in the PR body (AI-873); the rest are counted. */
+export const MAX_KEPT_LISTED = 50;
 
 /**
  * Protected path globs (repo-relative): every any-depth Edit deny of the profile (rules like Edit of //, two stars, /x), and every
@@ -46,11 +49,22 @@ export const MAX_BODY = 60000;
  * one, is skipped, since it would protect every file.
  */
 export function protectedGlobs(profile, codeowners) {
-  const fromProfile = profile.settings.permissions.deny
+  return [...new Set([...deniedGlobs(profile), ...keptGlobs(codeowners)])];
+}
+
+/**
+ * The profile's any-depth Edit denies as globs: refused at every publish, kept or not (AI-873).
+ */
+export function deniedGlobs(profile) {
+  return profile.settings.permissions.deny
     .map((rule) => /^Edit\(\/\/\*\*\/(.+)\)$/.exec(rule)?.[1])
     .filter((p) => p !== undefined)
     .map((p) => `**/${p}`);
-  const fromOwners = codeownersPatterns(codeowners)
+}
+
+/** Globs for every pattern CODEOWNERS lists (the kept paths, ADR-0124), but a catch-all `*`. */
+export function keptGlobs(codeowners) {
+  return codeownersPatterns(codeowners)
     .filter((p) => !["*", "/*", "**", "/**"].includes(p))
     .flatMap((p) => {
       const dir = p.endsWith("/");
@@ -61,7 +75,15 @@ export function protectedGlobs(profile, codeowners) {
         ? [`${glob.replace(/\/\*\*$/, "")}/**`]
         : [glob, `${glob}/**`];
     });
-  return [...new Set([...fromProfile, ...fromOwners])];
+}
+
+/**
+ * The changed paths CODEOWNERS keeps (AI-873, ADR-0413). A build publishes them, once the
+ * profile's denies have passed, on a PR only Andy merges: the gate holds any PR with a kept path.
+ */
+export function keptChanges(entries, codeowners) {
+  const patterns = keptGlobs(codeowners).map(globToRegExp);
+  return entries.map((e) => e.path).filter((p) => patterns.some((re) => re.test(p)));
 }
 
 /** A gitignore-style glob as a regex over repo-relative paths: double-star slash = any dirs, `*` within one. */
@@ -391,8 +413,9 @@ export function demoteHeadings(text) {
 }
 
 /** The Risks section: the plan's riskiest step, any failed check, tooling files touched. */
-function risks(output, tooling) {
+function risks(output, tooling, kept = []) {
   const out = [];
+  if (kept.length > 0) out.push("- **Changes kept paths, so only Andy merges it:** see above.");
   if (output) out.push(`- **Riskiest step:** ${neutralize(output.plan.riskiestStep)}`);
   const failed = output ? output.verification.filter((c) => !c.passed).length : 0;
   if (failed > 0) out.push(`- **${failed} of the agent's checks failed:** see How verified.`);
@@ -438,6 +461,26 @@ function selfReviewLines(output) {
 }
 
 /**
+ * AI-873 (ADR-0413): the notice that a build's PR changes kept paths and only Andy merges it, each
+ * kept file on its own line (path text neutralized, kept on one line), capped; none: no lines.
+ */
+function keptNotice(kept) {
+  if (kept.length === 0) return [];
+  const name = (f) =>
+    neutralize(f)
+      .replace(/`/g, "'")
+      .replace(/[\r\n]+/g, " ");
+  return [
+    "> **Only Andy merges this PR: it changes kept paths (CODEOWNERS, ADR-0124).** The gate never merges it on its own. Kept files:",
+    ...kept.slice(0, MAX_KEPT_LISTED).map((f) => `> - \`${name(f)}\``),
+    ...(kept.length > MAX_KEPT_LISTED
+      ? [`> - and ${kept.length - MAX_KEPT_LISTED} more: see the diff.`]
+      : []),
+    "",
+  ];
+}
+
+/**
  * The PR title and description: the ticket link first, any tooling warning, the release-note
  * block, then the structured summary (§4.1).
  */
@@ -450,6 +493,7 @@ export function pullRequest({
   model,
   report,
   tooling = [],
+  kept = [],
 }) {
   const title = `${ticketKey}: ${ticketTitle}`.replace(/[\r\n]+/g, " ").slice(0, 250);
   const output = hasBuildShape(report?.output) ? report.output : null;
@@ -457,6 +501,7 @@ export function pullRequest({
     // First line: the ticket link, which moves the ticket on PR events (ADR-0056).
     `${controlPlaneUrl}/p/${projectId}/t/${ticketKey}`,
     "",
+    ...keptNotice(kept),
     ...(tooling.length > 0
       ? [
           `> **Changes tooling or dependency files: review before running this branch locally.** ${tooling
@@ -500,7 +545,7 @@ export function pullRequest({
     "",
     `## ${PR_SECTION_HEADINGS[1]}`,
     "",
-    ...risks(output, tooling),
+    ...risks(output, tooling, kept),
     "",
     `## ${PR_SECTION_HEADINGS[2]}`,
     "",
@@ -1056,9 +1101,13 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
   } catch {
     owners = "";
   }
-  const refused = checkChange(entries, protectedGlobs(profile, owners));
+  // AI-873 (ADR-0413): a build may change kept paths the profile doesn't deny; they are listed on
+  // the PR and the gate holds it for Andy. Sync and fix runs still refuse every kept path.
+  const refused = checkChange(entries, deniedGlobs(profile));
   if (refused.length > 0) throw new PublishRefused(refused);
   const tooling = toolingFiles(entries);
+  const kept = keptChanges(entries, owners);
+  if (kept.length > 0) emit(`Changes ${kept.length} kept path(s): only Andy merges the PR.`);
 
   const message = `${env.TICKET_KEY}: ${env.TICKET_TITLE}`.replace(/[\r\n]+/g, " ").slice(0, 250);
   const trailer = `Agent-Run: ${env.RUN_ID}`;
@@ -1098,6 +1147,7 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
     model: env.MODEL,
     report,
     tooling,
+    kept,
   });
   const opened = await json(
     await fetchImpl(`https://api.github.com/repos/${env.REPO}/pulls`, {

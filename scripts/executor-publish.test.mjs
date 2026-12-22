@@ -37,6 +37,9 @@ import {
   demoteHeadings,
   parseRaw,
   protectedGlobs,
+  deniedGlobs,
+  keptChanges,
+  MAX_KEPT_LISTED,
   pullRequest,
   PR_SECTION_HEADINGS,
   selfReview,
@@ -467,6 +470,81 @@ describe("executor publish job", () => {
     await expect(h.run()).rejects.toBeInstanceOf(PublishRefused);
     expect(pushed(h.calls)).toBeUndefined();
     expect(h.requests).toEqual([]);
+  });
+
+  describe("kept paths (AI-873, ADR-0413)", () => {
+    const ownersFile = () => {
+      const dir = mkdtempSync(join(tmpdir(), "publish-kept-"));
+      const file = join(dir, "CODEOWNERS");
+      writeFileSync(
+        file,
+        "/AGENTS.md @andy\n/packages/domain/src/gate* @andy\n**/.github/** @andy\n/infra/** @andy\n",
+      );
+      return file;
+    };
+
+    it("GivenAKeptPathTheProfileAllows_WhenPublished_ThenItIsPushedAndThePrListsItForAndy", async () => {
+      const h = harness(["AGENTS.md", "packages/domain/src/gate.ts", "src/a.ts"]);
+      const result = await h.run({ ...baseEnv, CODEOWNERS: ownersFile() });
+      expect(result.pullRequest).toBe("https://github.com/albernhagen/andy-intelligence/pull/90");
+      expect(pushed(h.calls)).toBeDefined();
+      const body = JSON.parse(h.requests.at(-1).init.body).body;
+      const lines = body.split("\n");
+      expect(lines[0]).toBe("https://ai.andybernhagen.com/p/ai/t/AI-3");
+      expect(lines[2]).toContain("Only Andy merges this PR");
+      expect(lines.slice(3, 5)).toEqual(["> - `AGENTS.md`", "> - `packages/domain/src/gate.ts`"]);
+      expect(body).not.toContain("`src/a.ts`");
+      expect(body).toContain("Changes kept paths, so only Andy merges it");
+      expect(parseReleaseNote(body)).not.toBeNull();
+    });
+
+    it("GivenAKeptPathTheProfileDenies_WhenPublished_ThenItIsStillRefusedBeforeAnyTokenOrPush", async () => {
+      for (const path of [".github/workflows/ci.yml", "infra/main.tf", "CODEOWNERS"]) {
+        const h = harness([path, "AGENTS.md"]);
+        await expect(h.run({ ...baseEnv, CODEOWNERS: ownersFile() })).rejects.toBeInstanceOf(
+          PublishRefused,
+        );
+        expect(pushed(h.calls)).toBeUndefined();
+        expect(h.requests).toEqual([]);
+      }
+    });
+
+    it("GivenNoKeptPath_WhenPublished_ThenThePrHasNoKeptNotice", async () => {
+      const h = harness(["src/a.ts"]);
+      await h.run({ ...baseEnv, CODEOWNERS: ownersFile() });
+      expect(JSON.parse(h.requests.at(-1).init.body).body).not.toContain("Only Andy merges");
+    });
+
+    it("GivenManyKeptFiles_WhenThePrIsWritten_ThenTheListIsCappedAndCountsTheRest", () => {
+      const kept = Array.from({ length: MAX_KEPT_LISTED + 3 }, (_, i) => `platform/x${i}.md`);
+      const { body } = pullRequest({
+        controlPlaneUrl: "https://ai.andybernhagen.com",
+        projectId: "ai",
+        ticketKey: "AI-3",
+        ticketTitle: "t",
+        runId: "run1",
+        model: "sonnet",
+        report: { status: "succeeded", output },
+        kept: ["a\nWhat changed: injected", ...kept],
+      });
+      const lines = body.split("\n");
+      expect(lines.filter((l) => l.startsWith("> - `"))).toHaveLength(MAX_KEPT_LISTED);
+      expect(lines).toContain("> - `a What changed: injected`");
+      expect(lines.some((l) => l.startsWith("What changed: injected"))).toBe(false);
+      expect(body).toContain("> - and 4 more: see the diff.");
+    });
+  });
+
+  it("GivenKeptChanges_WhenClassified_ThenOnlyCodeownersPathsButNotTheCatchAllMatch", () => {
+    const entries = ["AGENTS.md", "docs/AGENTS.md", "src/payments.ts", "src/a.ts"].map((p) =>
+      entry(p),
+    );
+    expect(keptChanges(entries, "* @andy\n/AGENTS.md @andy\npayments.ts @andy\n")).toEqual([
+      "AGENTS.md",
+      "src/payments.ts",
+    ]);
+    expect(deniedGlobs(profile)).toContain("**/.github/**");
+    expect(deniedGlobs(profile)).not.toContain("AGENTS.md");
   });
 
   it("GivenABadBranchOrRepo_WhenPublished_ThenItIsRefusedBeforeGitRuns", async () => {
