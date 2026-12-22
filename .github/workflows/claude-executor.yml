@@ -951,6 +951,7 @@ jobs:
         env:
           CHECKS: ${{ needs.context.outputs.checks }}
           EVAL_SHA: ${{ needs.context.outputs.eval_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           rm -f /tmp/agent/sync-checks-passed /tmp/agent/eval-checks-progress
           # AI-670: the project's commands, checked again here (no shell syntax: letters, digits,
@@ -966,13 +967,20 @@ jobs:
           [ "${#checks[@]}" -eq "$(jq 'length' <<<"${CHECKS:-[]}")" ] || { echo "::error title=claude-executor::a check command holds a newline"; exit 1; }
           # AI-983: none set (a control plane before AI-670) or the default four: one changed-file
           # selection, from the platform's own copy of the selector, copied afresh so nothing the
-          # agent left in /tmp/agent stands in for it. It falls back to all four, never to none.
+          # agent left in /tmp/agent stands in for it. Its base is the merge base read from the
+          # pre-agent .git copy, so refs the agent moved can't narrow it; none found: all four.
           if [ "${#checks[@]}" -eq 0 ] \
             || [ "$(jq -c '.' <<<"$CHECKS")" = "$(jq -c '.' "$RUNNER_TEMP/platform/scripts/default-checks.json")" ]; then
-            mkdir -p /tmp/agent
-            rm -rf /tmp/agent/changed-checks.mjs
-            cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /tmp/agent/changed-checks.mjs
-            checks=("node /tmp/agent/changed-checks.mjs")
+            base=$(GIT_DIR="$RUNNER_TEMP/pristine.git" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+              git -c core.hooksPath=/dev/null merge-base HEAD "refs/remotes/origin/$DEFAULT_BRANCH" 2>/dev/null) || base=""
+            if [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
+              mkdir -p /tmp/agent
+              rm -rf /tmp/agent/changed-checks.mjs
+              cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /tmp/agent/changed-checks.mjs
+              checks=("node /tmp/agent/changed-checks.mjs --base $base")
+            else
+              mapfile -t checks < <(jq -r '.[]' "$RUNNER_TEMP/platform/scripts/default-checks.json")
+            fi
           fi
           joined=""
           n=0

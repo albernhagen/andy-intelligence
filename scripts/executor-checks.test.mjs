@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,13 +32,33 @@ const sync = (over = {}) => ({
   ...over,
 });
 
-// The platform checkout the step copies the selector from: this repo's own scripts.
+// The platform checkout the step copies the selector from (this repo's own scripts), and the
+// pre-agent .git copy it reads the merge base from.
 const RUNNER_TEMP = mkdtempSync(join(tmpdir(), "checks-runner-"));
 mkdirSync(join(RUNNER_TEMP, "platform"));
 symlinkSync(join(process.cwd(), "scripts"), join(RUNNER_TEMP, "platform", "scripts"));
 const SELECTOR = "/tmp/agent/changed-checks.mjs";
+const BASE = (() => {
+  const repo = mkdtempSync(join(tmpdir(), "checks-repo-"));
+  const git = (...args) => spawnSync("git", args, { cwd: repo, encoding: "utf8" }).stdout.trim();
+  git("init", "-q", "-b", "main");
+  git(
+    "-c",
+    "user.email=t@example.com",
+    "-c",
+    "user.name=t",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "base",
+  );
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  cpSync(join(repo, ".git"), join(RUNNER_TEMP, "pristine.git"), { recursive: true });
+  return git("rev-parse", "HEAD");
+})();
 
-function prepare(checks) {
+function prepare(checks, runnerTemp = RUNNER_TEMP) {
   const dir = mkdtempSync(join(tmpdir(), "checks-step-"));
   const script = join(dir, "step.sh");
   const output = join(dir, "output");
@@ -38,7 +66,13 @@ function prepare(checks) {
   writeFileSync(output, "");
   const res = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", script], {
     encoding: "utf8",
-    env: { ...process.env, GITHUB_OUTPUT: output, CHECKS: checks, RUNNER_TEMP },
+    env: {
+      ...process.env,
+      GITHUB_OUTPUT: output,
+      CHECKS: checks,
+      RUNNER_TEMP: runnerTemp,
+      DEFAULT_BRANCH: "main",
+    },
   });
   const text = readFileSync(output, "utf8");
   return {
@@ -97,7 +131,7 @@ describe("executor check commands (AI-670)", () => {
     for (const checks of ["[]", "", defaults]) {
       const r = prepare(checks);
       expect(r.status, r.log).toBe(0);
-      expect(r.command).toBe(`node ${SELECTOR} && ${MARKER}`);
+      expect(r.command).toBe(`node ${SELECTOR} --base ${BASE} && ${MARKER}`);
       expect(readFileSync(SELECTOR, "utf8")).toBe(
         readFileSync("scripts/changed-checks.mjs", "utf8"),
       );
@@ -111,6 +145,15 @@ describe("executor check commands (AI-670)", () => {
     const r = prepare("[]");
     expect(r.status, r.log).toBe(0);
     expect(readFileSync(SELECTOR, "utf8")).toBe(readFileSync("scripts/changed-checks.mjs", "utf8"));
+  });
+
+  it("GivenNoMergeBaseInThePreAgentCopy_WhenPrepared_ThenTheFullDefaultChecksRun", () => {
+    const bare = mkdtempSync(join(tmpdir(), "checks-runner-"));
+    mkdirSync(join(bare, "platform"));
+    symlinkSync(join(process.cwd(), "scripts"), join(bare, "platform", "scripts"));
+    const r = prepare("[]", bare);
+    expect(r.status, r.log).toBe(0);
+    expect(r.command).toBe(`${DEFAULT_CHECK_COMMANDS.join(" && ")} && ${MARKER}`);
   });
 
   it("GivenTheDefaultChecksFile_WhenRead_ThenItMatchesTheContractsDefault", () => {

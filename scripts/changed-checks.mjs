@@ -105,7 +105,7 @@ function packageStep(name, scripts, names) {
 /** The root's `lint:changed` over the changed files that still exist, else its full `lint`. */
 function lintStep(scripts, kinds) {
   if (!scripts["lint:changed"]) return scripts.lint ? run("lint") : null;
-  const files = kinds.filter((c) => c.status !== "D").map((c) => c.file);
+  const files = kinds.filter((c) => c.status !== "D").map((c) => `./${c.file}`);
   const argv = ["pnpm", "run", "lint:changed", ...files];
   return { label: `pnpm run lint:changed (${files.length} files)`, argv };
 }
@@ -133,8 +133,7 @@ function testStep(scripts, names, codeFiles, allTests) {
  */
 export function plan(changes, scripts, packages) {
   if (changes === null) return fullPlan("no base commit to compare with");
-  if (changes.length === 0)
-    return { mode: "none", reason: "no changed files", lint: null, lanes: [] };
+  if (changes.length === 0) return fullPlan("no changed files found");
   const kinds = changes.map((c) => ({ ...c, kind: kindOf(c.file, c.status) }));
   const global = kinds.find((c) => c.kind === "global");
   if (global) return fullPlan(`${global.file} changed`);
@@ -143,7 +142,8 @@ export function plan(changes, scripts, packages) {
     const owner = c.kind === "doc" ? null : ownerOf(c.file, packages);
     if (owner) names.add(owner.name);
   }
-  const codeFiles = kinds.filter((c) => c.kind === "code").map((c) => c.file);
+  // `./`: a file named like an option stays a file.
+  const codeFiles = kinds.filter((c) => c.kind === "code").map((c) => `./${c.file}`);
   const allTests = kinds.some((c) => c.kind === "other");
   const docsOnly = kinds.every((c) => c.kind === "doc");
   const lint = lintStep(scripts, kinds);
@@ -195,8 +195,16 @@ export function parseNameStatus(text) {
   return out;
 }
 
-/** Files changed between `base` and the working tree, untracked ones included; null if git fails. */
+/** True when `git ls-files -v` marks a file skip-worktree or assume-unchanged: diff would hide it. */
+export const hidesChanges = (lsFilesV) => /^(S|[a-z]) /m.test(lsFilesV);
+
+/**
+ * Files changed between `base` and the working tree, untracked ones included; null if git fails
+ * or the index hides a file from diff.
+ */
 export function changedFiles(root, base) {
+  const flags = git(root, ["ls-files", "-v"]);
+  if (flags === null || hidesChanges(flags)) return null;
   const diff = git(root, ["diff", "--name-status", "--no-renames", "-z", base, "--"]);
   const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
   if (diff === null || untracked === null) return null;

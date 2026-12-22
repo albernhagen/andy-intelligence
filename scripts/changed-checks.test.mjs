@@ -64,7 +64,7 @@ describe("changed-checks (AI-983)", () => {
         ["pnpm exec vitest related --run --passWithNoTests (1 files)"],
       ],
     });
-    expect(p.lanes[1][0].argv.at(-1)).toBe("packages/domain/src/a.ts");
+    expect(p.lanes[1][0].argv.at(-1)).toBe("./packages/domain/src/a.ts");
   });
 
   it("GivenOnlyDocs_WhenPlanned_ThenNoTestsTypecheckOrBuildRun", () => {
@@ -81,7 +81,7 @@ describe("changed-checks (AI-983)", () => {
   it("GivenADeletedFile_WhenPlanned_ThenAllTestsRunAndLintSkipsIt", () => {
     const p = plan([M("packages/domain/src/a.ts", "D"), M("docs/a.md")], SCRIPTS, PACKAGES);
     expect(p.lanes.at(-1)[0].label).toBe("pnpm run --if-present test");
-    expect(p.lint.argv.slice(3)).toEqual(["docs/a.md"]);
+    expect(p.lint.argv.slice(3)).toEqual(["./docs/a.md"]);
   });
 
   it.each([[null], [[M("pnpm-lock.yaml")]], [[M("tsconfig.json"), M("docs/a.md")]]])(
@@ -93,8 +93,8 @@ describe("changed-checks (AI-983)", () => {
     },
   );
 
-  it("GivenNoChanges_WhenPlanned_ThenNothingRuns", () => {
-    expect(plan([], SCRIPTS, PACKAGES)).toMatchObject({ mode: "none", lint: null, lanes: [] });
+  it("GivenNoChanges_WhenPlanned_ThenTheFullSuiteRuns", () => {
+    expect(plan([], SCRIPTS, PACKAGES).mode).toBe("full");
   });
 
   it("GivenRootScriptsThatDontRecurse_WhenPlanned_ThenTheRootsOwnScriptsRun", () => {
@@ -178,8 +178,8 @@ describe("changed-checks in a checkout (AI-983)", () => {
     const { plan: p, record } = planFor(root, { since: false });
     expect(p.packages).toEqual(["@a/domain"]);
     expect(p.lanes[1][0].argv.slice(-2).sort()).toEqual([
-      "packages/domain/src/a.ts",
-      "packages/domain/src/b.ts",
+      "./packages/domain/src/a.ts",
+      "./packages/domain/src/b.ts",
     ]);
     expect(Object.keys(record.data.files).sort()).toEqual([
       "packages/domain/src/a.ts",
@@ -212,7 +212,24 @@ describe("changed-checks in a checkout (AI-983)", () => {
     writeFileSync(join(root, "notes.md"), "x\n");
     const p = planFor(root, { since: true }).plan;
     expect(p.reason).toBe("since the last pass: docs only");
-    expect(p.lint.argv.slice(3)).toEqual(["notes.md"]);
+    expect(p.lint.argv.slice(3)).toEqual(["./notes.md"]);
+  });
+
+  it("GivenTheAgentCommittedAndMovedTheBaseRef_WhenPlannedWithTheExecutorsBase_ThenTheChangeIsStillSeen", () => {
+    const { root, sh } = gitRepo();
+    const base = sh("rev-parse", "HEAD").trim();
+    writeFileSync(join(root, "packages/domain/src/a.ts"), "export const a = 2;\n");
+    sh("commit", "-qam", "hide it");
+    sh("update-ref", "refs/remotes/origin/main", "HEAD");
+    expect(planFor(root, { since: false }).plan.mode).toBe("full");
+    expect(planFor(root, { since: false, base }).plan.packages).toEqual(["@a/domain"]);
+  });
+
+  it("GivenAFileTheIndexHidesFromDiff_WhenPlanned_ThenTheFullSuiteRuns", () => {
+    const { root, sh } = gitRepo();
+    writeFileSync(join(root, "packages/domain/src/a.ts"), "export const a = 2;\n");
+    sh("update-index", "--skip-worktree", "packages/domain/src/a.ts");
+    expect(planFor(root, { since: false }).plan.mode).toBe("full");
   });
 
   it("GivenLanes_WhenExecuted_ThenEveryStepReportsAndALaneStopsAtItsFailure", async () => {
