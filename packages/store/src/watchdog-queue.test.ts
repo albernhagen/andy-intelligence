@@ -164,6 +164,53 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
+  it("GivenAUsersActionsFollowUps_WhenScheduled_ThenNamedTasksPostToTheirFinishRoutes", async () => {
+    const client = new FakeCloudTasks();
+    const queue = make(client);
+    const at = "2026-12-22T10:00:01.000Z";
+    await queue.scheduleCheck({ kind: "baseline", projectId: "ai", at });
+    await queue.scheduleCheck({
+      kind: "held_accept",
+      projectId: "ai",
+      ticketId: "t1",
+      actor: "user:uid-1",
+      at,
+    });
+    await queue.scheduleCheck({
+      kind: "ticket_closed",
+      projectId: "ai",
+      ticketId: "t1",
+      wakeOwn: false,
+      at,
+    });
+    const seconds = Date.parse(at) / 1000;
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [`${QUEUE}/tasks/baseline-ai-${seconds}`, `${PUBLIC_URL}/projects/ai/baseline`],
+      [
+        `${QUEUE}/tasks/held-accept-t1-${seconds}`,
+        `${PUBLIC_URL}/projects/ai/tickets/t1/held-accept/user%3Auid-1`,
+      ],
+      [
+        `${QUEUE}/tasks/ticket-closed-t1-${seconds}`,
+        `${PUBLIC_URL}/projects/ai/tickets/t1/closed/others`,
+      ],
+    ]);
+  });
+
+  it("GivenAHeldAcceptByAnActorWithNoShortForm_WhenScheduled_ThenItIsRefused", async () => {
+    const client = new FakeCloudTasks();
+    await expect(
+      make(client).scheduleCheck({
+        kind: "held_accept",
+        projectId: "ai",
+        ticketId: "t1",
+        actor: "user:someone@example.com",
+        at: "2026-12-22T10:00:01.000Z",
+      }),
+    ).rejects.toThrow();
+    expect(client.tasks).toEqual([]);
+  });
+
   it("GivenCloudTasksFails_WhenScheduled_ThenTheErrorSurfaces", async () => {
     const queue = make({
       createTask: async () => {

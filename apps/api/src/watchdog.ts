@@ -20,6 +20,7 @@ import type { BaselineSettingsService } from "./github/baseline-settings";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
 import { openPrPass } from "./open-pr-pass";
+import { registerFollowUps, type FollowUpDeps } from "./watchdog-follow-ups";
 
 /**
  * Run watchdog endpoint (M1.6b, ARCHITECTURE §7.1, §9). The watchdog queue calls it once per
@@ -85,7 +86,7 @@ function log(severity: "INFO" | "WARNING", message: string, fields: Record<strin
   console.log(JSON.stringify({ severity, message, component: "run-watchdog", ...fields }));
 }
 
-export interface RunWatchdogDeps {
+export interface RunWatchdogDeps extends FollowUpDeps {
   runs: RunService;
   verify: InvokerTokenVerifier;
   /** The Verifying check (AI-181); its route is absent when unset. */
@@ -139,6 +140,12 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       return false;
     }
   };
+
+  // AI-1088: a create's baseline PRs, a held accept's repair refine and a closed ticket's follow-ups.
+  registerFollowUps(app, deps, async (authorization, subject) => {
+    if (!(await verified(authorization, subject))) return "unauthenticated";
+    return limiter.tryTake() ? "ok" : "rate_limited";
+  });
 
   app.post(RUN_WATCHDOG_PATH, async (c) => {
     const runId = RunId.safeParse(c.req.param("runId"));
@@ -422,6 +429,8 @@ export const publicRoutes: RouteModule = (app, s) => {
   registerRunWatchdog(app, {
     ...(openPrs ? { openPrs } : {}),
     runs: s.runs,
+    projects: s.projects,
+    tickets: s.service,
     verifying: s.verifying,
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
