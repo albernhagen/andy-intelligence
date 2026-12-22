@@ -34,7 +34,7 @@ End with the structured output (schema: `build.schema.json`, next to this file):
 - `verification`: at least one check, from step 4.
 - `failingTestFiles`: bug tickets only; empty otherwise.
 - `neededPackages`: packages you stopped for; empty otherwise.
-- `releaseNote` (opens the PR): `whatChanged` (≤ 25 words), `howItWorks` (≤ 45: the mechanism), `needsYou` only for a manual step.
+- `releaseNote` (opens the PR): `whatChanged` (≤ 25 words), `howItWorks` (≤ 45: the mechanism), `needsYou` only for a manual step; plain words, no code names.
 - `selfReview`: step 5's `findings` and `fixed` counts, and each finding left `open` with the reason.
 - `blockers`: environment blocks only; never secrets or file contents.
 

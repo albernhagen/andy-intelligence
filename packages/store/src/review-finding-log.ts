@@ -10,7 +10,7 @@ import {
   type ReviewFinding,
   type ReviewFindingLog,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * A guard on one project's verdict read (ADR-0028). Writes keep at most `maxPerProject`

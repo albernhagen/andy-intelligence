@@ -38,7 +38,7 @@ import {
   type TicketFilter,
   type WorkTracker,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /** Stored stage values that read as Done: `monitoring` until ADR-0069's upgrader rewrites it. */
 const STORED_AS_DONE = ["done", "monitoring"];

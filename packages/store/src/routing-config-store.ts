@@ -9,7 +9,7 @@ import {
   routingKey,
   type RoutingConfigStore,
 } from "@andy/contracts";
-import { zodConverter } from "./index";
+import { zodConverter } from "./firestore";
 
 /**
  * `routingConfigs/{global | project-<id>}`: server-only, like every collection (the rules deny

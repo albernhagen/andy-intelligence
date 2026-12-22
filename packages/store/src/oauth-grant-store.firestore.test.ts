@@ -1,7 +1,8 @@
+import type { Timestamp } from "@google-cloud/firestore";
 import { OAuthGrant } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { createFirestore } from "./index";
-import { FirestoreOAuthGrantStore } from "./oauth-grant-store";
+import { collections, createFirestore } from "./firestore";
+import { FirestoreOAuthGrantStore, OAUTH_GRANT_TTL_FIELD } from "./oauth-grant-store";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's
 // `firestore-suite` job (ADR-0048). The only adapter besides the in-memory fake, so its cases
@@ -58,6 +59,14 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
       await store.put(k, grant("2026-11-02T11:59:59Z"));
       expect(await store.get(k)).toBeNull();
       expect(await store.take(k)).toBeNull();
+    });
+
+    it("GivenAGrant_WhenStored_ThenTheTtlFieldIsItsExpiry", async () => {
+      const k = key();
+      await make().put(k, grant());
+      const raw = (await db.collection(collections.oauthGrants.path()).doc(k).get()).data();
+      const ttl = raw?.[OAUTH_GRANT_TTL_FIELD] as Timestamp | undefined;
+      expect(ttl?.toDate().toISOString()).toBe("2026-11-02T13:00:00.000Z");
     });
 
     it("GivenAnUnknownKey_WhenRead_ThenNull", async () => {

@@ -1,6 +1,6 @@
 import { runStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreRunStore } from "./run-store";
 
 /**

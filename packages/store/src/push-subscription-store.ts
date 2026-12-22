@@ -10,7 +10,7 @@ import {
   pushSubscriptionToEvict,
   type PushSubscriptionStore,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * A guard on one user's subscription query (ADR-0028). `save` keeps a user at

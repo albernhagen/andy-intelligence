@@ -5,7 +5,7 @@ import {
   WorkTrackerError,
   type EpicBreakdownStore,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * EpicBreakdownStore on Firestore (AI-383, ADR-0155), server-only (no client reads or writes):

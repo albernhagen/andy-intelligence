@@ -14,7 +14,7 @@ import {
   type NewDeployment,
   type StoredRelease,
 } from "@andy/contracts";
-import { zodConverter } from "./index";
+import { zodConverter } from "./firestore";
 
 /** `deployments/{id}`: server-only, like every collection (the rules deny all client access). */
 export const DEPLOYMENTS_COLLECTION = "deployments";

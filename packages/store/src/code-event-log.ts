@@ -1,6 +1,6 @@
 import { Timestamp, type Firestore } from "@google-cloud/firestore";
 import { CodeHostEvent, DeliveryId, type CodeEventLog, type RecordResult } from "@andy/contracts";
-import { SCHEMA_VERSION, collections } from "./index";
+import { SCHEMA_VERSION, collections } from "./firestore";
 
 /** Firestore TTL policy field (Terraform `code_host_event_ttl`). */
 export const CODE_HOST_EVENT_TTL_FIELD = "ttl";
