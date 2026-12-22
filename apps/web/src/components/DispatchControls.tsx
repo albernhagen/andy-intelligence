@@ -7,7 +7,8 @@ import {
 } from "@andy/contracts";
 import { Input } from "@/components/ui/input";
 import { SettingRow, SwitchRow } from "@/components/SettingRow";
-import { useProjects, useUpdateProject } from "@/lib/queries";
+import { useProjects } from "@/lib/queries";
+import { useUpdateProject } from "@/lib/project-settings-queries";
 import type { Scope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 import { dateTime } from "@/lib/format";

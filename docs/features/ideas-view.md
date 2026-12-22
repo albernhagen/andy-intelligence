@@ -10,4 +10,4 @@ One dense list of every idea in the project (Backlog, not in Up next), to go thr
 
 **Limits:** kept marks live in this browser only (cleared when the idea leaves Ideas). A pick of more than 50 ideas goes to Up next in parts of 50 (the batch route's cap), in order. Epics are not listed (they get no card).
 
-**Where it lives:** `apps/web/src/pages/IdeasPage.tsx`, list rules in `apps/web/src/lib/ideas-review.ts`, writes in `useIdeaStageWrites` (`apps/web/src/lib/queries.ts`).
+**Where it lives:** `apps/web/src/pages/IdeasPage.tsx`, list rules in `apps/web/src/lib/ideas-review.ts`, writes in `useIdeaStageWrites` (`apps/web/src/lib/idea-queries.ts`).

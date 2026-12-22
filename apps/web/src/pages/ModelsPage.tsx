@@ -7,7 +7,7 @@ import { ModelCatalogSection } from "@/components/models/ModelCatalog";
 import { TaskEvalsSection } from "@/components/evals/TaskEvals";
 import { GlobalSpendCaps } from "@/components/spend/GlobalSpendCaps";
 import { Loading, QueryError } from "@/components/Status";
-import { useRouting } from "@/lib/queries";
+import { useRouting } from "@/lib/routing-queries";
 import { SettingsTabs } from "@/components/SettingsTabs";
 
 /**

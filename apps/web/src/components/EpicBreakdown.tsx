@@ -20,7 +20,8 @@ import { kickAutoPlan } from "@/lib/auto-plan-kick";
 import { useElapsedMs, useEpicDraft, type EpicDraft } from "@/lib/epic-draft";
 import { elapsed } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
-import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
+import { useMilestones, useRuns } from "@/lib/queries";
+import { useTicketQuestions } from "@/lib/ticket-queries";
 import { InlineMarkdown } from "@/components/Markdown";
 
 /**

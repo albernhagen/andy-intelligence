@@ -762,11 +762,6 @@
       "count": 6
     }
   },
-  "apps/web/src/lib/queries.ts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "apps/web/src/lib/refine-chat-queries.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
@@ -822,9 +817,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-lines": {
-      "count": 1
     },
     "max-lines-per-function": {
       "count": 3
@@ -946,9 +938,6 @@
     }
   },
   "apps/web/src/pages/RunPage.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
     },
@@ -960,9 +949,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-lines": {
-      "count": 1
     },
     "max-lines-per-function": {
       "count": 1
@@ -996,9 +982,6 @@
       "count": 3
     },
     "complexity": {
-      "count": 1
-    },
-    "max-lines": {
       "count": 1
     }
   },

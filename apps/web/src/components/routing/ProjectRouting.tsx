@@ -4,7 +4,7 @@ import { alwaysOnProviders } from "@andy/domain";
 import { LayerOrderHint } from "@/components/RouteLayers";
 import { Loading, QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
-import { useConfirmRouting, useRouting } from "@/lib/queries";
+import { useConfirmRouting, useRouting } from "@/lib/routing-queries";
 import { PROVIDER_LABELS } from "@/lib/settings-labels";
 import { RoutingEditor } from "./RoutingEditor";
 

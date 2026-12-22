@@ -10,7 +10,7 @@ import { TicketKey } from "@/components/TicketKey";
 import { TIER_ROUTES, epicOf, inheritedOverrides } from "@andy/domain";
 import { useTicketSave } from "@/components/InlineEdit";
 import { PanelSelect } from "@/components/PanelSelect";
-import { useSizeTiers } from "@/lib/queries";
+import { useSizeTiers } from "@/lib/routing-queries";
 
 /**
  * The ticket's overrides (AI-116): each edits the ticket's own value in place. A value the ticket

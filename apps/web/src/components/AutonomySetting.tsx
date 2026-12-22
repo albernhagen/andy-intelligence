@@ -13,7 +13,7 @@ import { SaveError, SettingHeading } from "@/components/SettingRow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { OptionCards } from "@/components/ui/option-cards";
-import { useSetAutonomy } from "@/lib/queries";
+import { useSetAutonomy } from "@/lib/project-settings-queries";
 import { MERGE_MODE_OPTIONS, SETTING_LABELS } from "@/lib/settings-labels";
 
 /** A switch's value by name: on/off, or the merge mode's name. */

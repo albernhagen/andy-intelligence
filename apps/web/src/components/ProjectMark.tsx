@@ -1,5 +1,5 @@
 import type { Project } from "@andy/contracts";
-import { useProjectLogo } from "@/lib/queries";
+import { useProjectLogo } from "@/lib/project-settings-queries";
 import { cn } from "@/lib/utils";
 
 /**
