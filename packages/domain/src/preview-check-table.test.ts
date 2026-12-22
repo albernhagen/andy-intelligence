@@ -76,8 +76,12 @@ describe("renderPreviewResults", () => {
   });
 
   it("GivenALogThatIsNotOnGitHub_ThenItIsNotLinked", () => {
-    const text = renderPreviewResults({ ...input(), logUrl: "https://evil.example/log" });
-    expect(text).not.toContain("evil");
+    for (const logUrl of [
+      "https://evil.example/log",
+      "https://github.com/a/b/actions/runs/1) [x](https://evil.example",
+    ]) {
+      expect(renderPreviewResults({ ...input(), logUrl })).not.toContain("evil");
+    }
   });
 });
 
@@ -102,6 +106,18 @@ describe("withPreviewTable", () => {
     expect(next).not.toContain("Checked `aaaaaaa`");
     expect(next.startsWith(`${before}\n\n`)).toBe(true);
     expect(next.endsWith(after)).toBe(true);
+  });
+
+  it("GivenAnEditRemovedTheEndMarker_ThenTheOrphanStartIsDroppedAndNoTextIsLost", () => {
+    const orphan = `Intro\n\n${PREVIEW_TABLE_START}\nold table\n\n## Risks\nKeep me`;
+
+    const once = withPreviewTable(orphan, renderPreviewTable(input()))!;
+    const twice = withPreviewTable(once, renderPreviewTable(input(verdict("fail"), NEWER)))!;
+
+    expect(once.split(PREVIEW_TABLE_START)).toHaveLength(2);
+    expect(twice).toContain("## Risks\nKeep me");
+    expect(twice).toContain("Checked `bbbbbbb`");
+    expect(twice.split(PREVIEW_TABLE_START)).toHaveLength(2);
   });
 
   it("GivenADescriptionNearGitHubsLimit_ThenNothingIsWritten", () => {
@@ -258,7 +274,7 @@ describe("an accepted preview verdict", () => {
     expect(await resultComments()).toHaveLength(1);
   });
 
-  it("GivenThePrMovedOnBeforeTheVerdict_ThenTheTableIsLeftAlone", async () => {
+  it("GivenThePrMovedOnBeforeTheVerdict_ThenNeitherTheTableNorTheTicketChanges", async () => {
     await reports.reported((await tracker.getProject(projectId))!, REPO.fullName, {
       pr: 7,
       headSha: HEAD,
@@ -281,6 +297,6 @@ describe("an accepted preview verdict", () => {
     });
 
     expect(prBody()).toBe("Intro");
-    expect(await resultComments()).toHaveLength(1);
+    expect(await resultComments()).toHaveLength(0);
   });
 });

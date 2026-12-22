@@ -17,6 +17,10 @@ export const PREVIEW_TABLE_START =
 export const PREVIEW_TABLE_END = "<!-- /andy-intelligence:preview-check -->";
 /** The start marker's stable prefix: a later version still finds and replaces an older table. */
 const START_PREFIX = "<!-- andy-intelligence:preview-check";
+/** How the results open, on the PR and in the ticket comment (which is found by it). */
+export const PREVIEW_RESULTS_HEADING = "### Preview check: ";
+/** The executor's own run page: the only link the results carry. */
+const LOG_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+(\/job\/\d+)?$/;
 /** Evidence lines one row shows; the task's log has the rest. */
 const EVIDENCE_SHOWN = 2;
 
@@ -48,12 +52,10 @@ function seen(c: PreviewCriterionCheck): string {
 /** The results, heading and table, without markers: the ticket comment and the PR's table. */
 export function renderPreviewResults({ verdict, gitSha, logUrl }: PreviewResultsInput): string {
   const shots = verdict.tickets.some((t) => t.criteria.some((c) => c.screenshots.length > 0));
-  // Only a GitHub link: the log URL comes from the executor, and the table must not link out.
-  const where = logUrl?.startsWith("https://github.com/")
-    ? `[the task's log](${logUrl})`
-    : "the task's log";
+  // Only an Actions run page: the log URL comes from the executor, and the table must not link out.
+  const where = logUrl && LOG_URL.test(logUrl) ? `[the task's log](${logUrl})` : "the task's log";
   const lines = [
-    `### Preview check: ${verdict.verdict === "pass" ? "passed" : "failed"}`,
+    `${PREVIEW_RESULTS_HEADING}${verdict.verdict === "pass" ? "passed" : "failed"}`,
     "",
     `Checked \`${gitSha.slice(0, 7)}\` on the PR's preview. Model-written, untrusted: ${cell(verdict.summary)}`,
     "",
@@ -78,16 +80,25 @@ export function renderPreviewTable(input: PreviewResultsInput): string {
 
 /**
  * `body` with `table` in it: an existing table (any version) replaced in place, else appended;
- * text outside the markers is left as it was. Null when the result would be too long for GitHub.
+ * text outside the markers is left as it was, but for an orphan start marker, which is dropped. Null when the result would be too long for GitHub.
  */
 export function withPreviewTable(body: string, table: string): string | null {
-  const start = body.indexOf(START_PREFIX);
-  const end = start >= 0 ? body.indexOf(PREVIEW_TABLE_END, start) : -1;
+  let rest = body;
+  let start = rest.indexOf(START_PREFIX);
+  let end = start >= 0 ? rest.indexOf(PREVIEW_TABLE_END, start) : -1;
+  // An edit removed the end marker: drop the orphan start marker alone, so no later write can
+  // pair it with another table's end and take the text between them.
+  while (start >= 0 && end < 0) {
+    const close = rest.indexOf("-->", start);
+    rest = rest.slice(0, start) + (close >= 0 ? rest.slice(close + 3) : "");
+    start = rest.indexOf(START_PREFIX);
+    end = start >= 0 ? rest.indexOf(PREVIEW_TABLE_END, start) : -1;
+  }
   const next =
     end >= 0
-      ? body.slice(0, start) + table + body.slice(end + PREVIEW_TABLE_END.length)
-      : body.trim()
-        ? `${body.trimEnd()}\n\n${table}\n`
+      ? rest.slice(0, start) + table + rest.slice(end + PREVIEW_TABLE_END.length)
+      : rest.trim()
+        ? `${rest.trimEnd()}\n\n${table}\n`
         : `${table}\n`;
   return next.length > PR_BODY_MAX ? null : next;
 }

@@ -29,8 +29,8 @@ AI-877. How an agent checks a PR's preview ([`pr-previews.md`](pr-previews.md)) 
 
 **Where the results show (AI-880).** An accepted verdict (`showPreviewVerdict`, `packages/domain/src/preview-check-table.ts`):
 
-- **PR:** a "Preview check" table in the description, one row per criterion (ticket, criterion, pass, fail or skipped, and what the agent saw: evidence, screenshot captions or the skip reason), between its own markers. A newer head's check replaces it; text outside the markers stays. It is written only while the PR's head is still the one checked, so an older head's late verdict never replaces a newer one, and never past 60,000 characters.
-- **Ticket:** the same table as one comment, marked model-written, only when a criterion's result differs from the ticket's previous accepted verdict, so repeat pushes don't fill the ticket.
+- **PR:** a "Preview check" table in the description, one row per criterion (ticket, criterion, pass, fail or skipped, and what the agent saw: evidence, screenshot captions or the skip reason), between its own markers. A newer head's check replaces it; text outside the markers stays (an orphan start marker, left by an edit, is dropped). It is written only while the PR's head is still the one checked, so an older head's late verdict never replaces a newer one, and never past 60,000 characters.
+- **Ticket:** the same table as one comment, marked model-written, only while the PR is still at the checked head and only when a criterion's result differs from the last results posted on the ticket, so repeat pushes don't fill it.
 - **Screenshots:** the table names them by caption and links the task's log, whose artifact holds the PNGs. Publishing them on the PR is AI-1139.
 - **Untrusted:** every model-written piece is escaped (`cell`): no table breaks, mentions, issue references, links or HTML.
 
