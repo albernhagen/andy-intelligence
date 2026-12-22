@@ -9,6 +9,7 @@ import {
 import { SECTIONS } from "@andy/domain";
 import { Markdown } from "@/components/Markdown";
 import { QueryError } from "@/components/Status";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { useAskActions, useAskForChanges, useSendAsk } from "@/lib/ask-for-changes";
 
@@ -95,15 +96,16 @@ export function AskForChanges({ projectId }: { projectId: string }) {
           className="min-h-11 flex-1 resize-y rounded-md border border-input bg-background px-3 py-2 text-sm sm:min-h-9"
         />
         {started && (
-          <Button
-            type="button"
+          <ActionButton
+            mutation={clear}
+            pending="Clearing…"
+            done={false}
             variant="ghost"
             className="h-11 sm:h-9"
-            disabled={clear.isPending || ask.sending}
-            onClick={() => clear.mutate()}
+            disabled={ask.sending}
           >
             Start the chat over
-          </Button>
+          </ActionButton>
         )}
         <Button type="submit" variant="outline" className="h-11 sm:h-9" disabled={!canSend}>
           {ask.sending ? "Sending…" : "Send"}

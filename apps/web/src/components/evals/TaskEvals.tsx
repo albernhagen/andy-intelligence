@@ -3,9 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TaskEvalCaseResult, TaskEvalRun, TaskEvalVerdict } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
-import { errorText, unwrap, useApi } from "@/lib/api";
+import { unwrap, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
+import { ActionButton } from "@/components/ui/action-button";
 
 /**
  * Task evals (AI-700, ADR-0245) on Settings → Default models: start a run of the eval cases and read the
@@ -188,21 +189,18 @@ export function TaskEvalsSection() {
           disabled={inFlight || start.isPending}
           onChange={(e) => setBranch(e.target.value)}
         />
-        <button
-          type="button"
-          className={button}
-          disabled={inFlight || start.isPending}
-          onClick={() => start.mutate()}
+        <ActionButton
+          mutation={start}
+          pending="Starting…"
+          done={false}
+          variant="outline"
+          className={`h-auto ${button}`}
+          disabled={inFlight}
         >
-          {start.isPending ? "Starting…" : "Start eval run"}
-        </button>
+          Start eval run
+        </ActionButton>
         {inFlight && (
           <span className="text-xs text-muted-foreground">A run is in flight; one at a time.</span>
-        )}
-        {start.error && (
-          <span role="alert" className="text-xs text-destructive">
-            {errorText(start.error)}
-          </span>
         )}
       </div>
       {runs.length === 0 ? (

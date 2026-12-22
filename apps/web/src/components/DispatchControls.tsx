@@ -12,6 +12,7 @@ import { useUpdateProject } from "@/lib/project-settings-queries";
 import type { Scope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 import { dateTime } from "@/lib/format";
+import { ActionButton } from "@/components/ui/action-button";
 
 const DECISION_TEXT: Record<DispatchDecision, string> = {
   paused: "Nothing starts: you paused this project.",
@@ -130,20 +131,25 @@ function PauseButton({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
   const failed = !!update.error;
   return (
-    <button
-      type="button"
+    // A failure shows on the button itself (red edge, label and title): the header has no room
+    // for an error line.
+    <ActionButton
+      mutation={update}
+      variables={{ paused: !project.paused }}
+      pending={project.paused ? "Resuming…" : "Pausing…"}
+      done={false}
+      showError={false}
+      variant="outline"
       aria-pressed={project.paused}
       aria-label={`${project.paused ? "Resume" : "Pause"} auto-build for ${project.name}${failed ? " (last change failed)" : ""}`}
       title={failed ? "The last change failed; tap to try again." : undefined}
-      disabled={update.isPending}
-      onClick={() => update.mutate({ paused: !project.paused })}
       className={cn(
-        "min-h-11 min-w-11 rounded-md border border-border px-2 text-xs font-medium disabled:opacity-50 md:hidden",
+        "h-auto min-h-11 min-w-11 rounded-md border border-border px-2 text-xs font-medium disabled:opacity-50 md:hidden",
         project.paused ? "bg-attention/20 text-attention" : "bg-background text-foreground",
         failed && "border-destructive text-destructive",
       )}
     >
       {project.paused ? "Resume" : "Pause"}
-    </button>
+    </ActionButton>
   );
 }

@@ -2,7 +2,7 @@ import type { SystemReviewAlert, SystemReviewType, WeeklyReviewType } from "@and
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { errorText } from "@/lib/api";
 import { useRunSystemReview } from "@/lib/queries";
 
@@ -37,15 +37,18 @@ export function RunReviewNow({
   const status = run.isError ? `Not started: ${errorText(run.error)}` : (run.data?.message ?? null);
   return (
     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Button
-        type="button"
+      {/* The status line beside it says what happened, or why not. */}
+      <ActionButton
+        mutation={run}
+        pending="Starting…"
+        done={false}
+        showError={false}
         size={size}
-        disabled={run.isPending || run.isSuccess}
-        onClick={() => run.mutate(undefined)}
+        disabled={run.isSuccess}
         className="max-sm:min-h-11"
       >
-        {run.isPending ? "Starting…" : "Run now"}
-      </Button>
+        Run now
+      </ActionButton>
       {status && (
         <span role="status" className="text-sm text-muted-foreground">
           {status}

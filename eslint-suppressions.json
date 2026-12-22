@@ -466,11 +466,6 @@
       "count": 3
     }
   },
-  "apps/web/src/components/ArchitectureSeed.tsx": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/BaselineStatus.tsx": {
     "complexity": {
       "count": 2
@@ -536,9 +531,6 @@
     }
   },
   "apps/web/src/components/RefineChat.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     },
@@ -609,9 +601,6 @@
   },
   "apps/web/src/components/inbox/MergeButton.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "complexity": {
       "count": 1
     }
   },
