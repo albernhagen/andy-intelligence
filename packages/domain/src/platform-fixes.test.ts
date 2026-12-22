@@ -5,6 +5,7 @@ import {
   GROUPED_FIX_DAILY_CAP,
   PLATFORM_FIX_DAILY_CAP,
   PlatformFixes,
+  REUSED_FIX_COMMENT_CAP,
   findCauseTicket,
   findsCause,
   inertLine,
@@ -415,6 +416,121 @@ describe("PlatformFixes", () => {
     expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
       "no fix ticket was filed",
     );
+  });
+
+  it("GivenFailuresAtTheSameMoment_WhenFiledPastTheCap_ThenOnlyTheCapStaysOpen", async () => {
+    const runs = [];
+    for (let i = 0; i <= PLATFORM_FIX_DAILY_CAP; i++) {
+      const t = await tracker.createTicket(medi, { title: `T${i}` }, "system");
+      runs.push(
+        failedRun(medi, t.id, {
+          id: `run-${i}`,
+          failure: {
+            cause: "sandbox_blocked",
+            evidence: `host ${"x".repeat(i + 1)}`,
+            platform: true,
+          },
+        }),
+      );
+    }
+    const keys = await Promise.all(runs.map((r) => fixes.failed(r)));
+    const all = await fixTickets();
+    const open = all.filter((t) => t.stage !== "cancelled");
+    expect(all).toHaveLength(PLATFORM_FIX_DAILY_CAP + 1);
+    expect(open).toHaveLength(PLATFORM_FIX_DAILY_CAP);
+    const withdrawn = all.find((t) => t.stage === "cancelled")!;
+    expect(withdrawn.archived).toBe(true);
+    expect(keys.filter((k) => k === null)).toHaveLength(1);
+    expect(keys).not.toContain(withdrawn.key);
+    const loser = runs[keys.indexOf(null)]!;
+    const left = (await tracker.getTicket(medi, loser.ticketId!))!;
+    expect(left.blockedBy).toEqual([]);
+    expect(JSON.stringify(await tracker.listEvents(medi, left.id))).toContain(
+      "no fix ticket was filed",
+    );
+    expect(start).toHaveBeenCalledTimes(PLATFORM_FIX_DAILY_CAP);
+  });
+
+  it("GivenAFixReusedBeforeItIsWithdrawnPastTheCap_WhenWithdrawn_ThenItsWaiterIsHandedBack", async () => {
+    const failure = (i: number) => ({
+      cause: "sandbox_blocked" as const,
+      evidence: `host ${"x".repeat(i + 1)}`,
+      platform: true,
+    });
+    const runs: Run[] = [];
+    for (let i = 0; i <= PLATFORM_FIX_DAILY_CAP; i++) {
+      const t = await tracker.createTicket(medi, { title: `T${i}` }, "system");
+      runs.push(failedRun(medi, t.id, { id: `run-${i}`, failure: failure(i) }));
+    }
+    // Each fix, right after it is created, is reused by a same-signature failure.
+    const waiters = new Map<string, Ticket>();
+    const create = service.create.bind(service);
+    vi.spyOn(service, "create").mockImplementation(async (...args) => {
+      const fix = await create(...args);
+      const i = runs.findIndex((_, n) => fix.body.includes(`> ${failure(n).evidence}\n`));
+      const w = await tracker.createTicket(medi, { title: `W${i}` }, "system");
+      expect(
+        await fixes.failed(failedRun(medi, w.id, { id: `run-w${i}`, failure: failure(i) })),
+      ).toBe(fix.key);
+      waiters.set(fix.key, w);
+      return fix;
+    });
+    await Promise.all(runs.map((r) => fixes.failed(r)));
+    const withdrawn = (await fixTickets()).find((t) => t.stage === "cancelled")!;
+    expect(waiters.size).toBe(PLATFORM_FIX_DAILY_CAP + 1);
+    for (const [key, w] of waiters) {
+      const now = await reload(w);
+      if (key === withdrawn.key) {
+        expect(now.blockedBy).toEqual([]);
+        expect(now.needsAttention).toBe(true);
+      } else {
+        expect(now.blockedBy).toEqual([key]);
+        expect(now.needsAttention).toBe(false);
+      }
+    }
+  });
+
+  it("GivenAFixWithdrawnWhileReused_WhenTheWaiterIsHeld_ThenItIsHandedBack", async () => {
+    const key = await fixes.failed(failedRun(medi, failed.id));
+    const fix = (await fixTickets())[0]!;
+    const w = await tracker.createTicket(medi, { title: "W" }, "system");
+    // The withdrawal and its hand-back land between the reuse's search and its hold.
+    const comment = tracker.addComment.bind(tracker);
+    vi.spyOn(tracker, "addComment").mockImplementation(async (...args) => {
+      const event = await comment(...args);
+      if (args[1] === fix.id && args[2].endsWith("it waits on this fix too.")) {
+        const cancelled = await tracker.updateTicket(
+          ai,
+          fix.id,
+          {
+            fields: { archived: true },
+            stage: { to: "cancelled", forced: false, reason: "past the cap" },
+          },
+          "system",
+        );
+        await fixes.closed(cancelled);
+      }
+      return event;
+    });
+    expect(await fixes.failed(failedRun(medi, w.id, { id: "run-w" }))).toBe(key);
+    const now = await reload(w);
+    expect(now.blockedBy).toEqual([]);
+    expect(now.needsAttention).toBe(true);
+  });
+
+  it("GivenManyTicketsWaitOnOneFix_WhenReused_ThenOnlyTheFirstWaitersAreNamedInComments", async () => {
+    const key = await fixes.failed(failedRun(medi, failed.id));
+    const fix = (await fixTickets())[0]!;
+    const waiters = REUSED_FIX_COMMENT_CAP + 2;
+    for (let i = 0; i < waiters; i++) {
+      const t = await tracker.createTicket(medi, { title: `W${i}` }, "system");
+      expect(await fixes.failed(failedRun(medi, t.id, { id: `run-w${i}` }))).toBe(key);
+      expect((await reload(t)).blockedBy).toEqual([key]);
+    }
+    const named = (await tracker.listEvents(ai, fix.id)).filter(
+      (e) => e.kind === "comment" && e.body?.includes("waits on this fix too"),
+    );
+    expect(named).toHaveLength(REUSED_FIX_COMMENT_CAP);
   });
 
   it("GivenAnotherProjectsFixesOnly_WhenFailed_ThenTheCapDoesntCountThem", async () => {

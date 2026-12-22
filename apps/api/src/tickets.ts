@@ -3,7 +3,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   AutonomyChoice,
   NewProject,
-  NewQuestion,
+  AskedQuestion,
   ProjectSettings,
   NewTicket,
   Project,
@@ -327,7 +327,7 @@ const routes = {
     ...secured,
     method: "post",
     path: "/api/projects/{projectId}/tickets/{ticketId}/questions",
-    request: { params: TicketParams, ...body(NewQuestion) },
+    request: { params: TicketParams, ...body(AskedQuestion) },
     responses: { 201: ok(Question, "Asked; ticket flagged Needs-you"), ...errors },
   }),
   answerQuestion: createRoute({

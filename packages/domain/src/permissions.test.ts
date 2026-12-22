@@ -46,6 +46,8 @@ describe("permissions", () => {
       "force_move",
       "decide_breakdown",
       "recompute_epic_stage",
+      "answer_question",
+      "accept_assumption",
     ]);
     expect(can(AUTOPILOT_ACTOR, "undo_autopilot", "ai")).toBe(false);
     expect(actorLabel(AUTOPILOT_ACTOR)).toBe("Autopilot");

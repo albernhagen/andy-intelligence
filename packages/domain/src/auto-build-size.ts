@@ -3,7 +3,8 @@ import type { Size, Ticket } from "@andy/contracts";
 /**
  * The project's largest auto-build size (AI-725, ADR-0249): auto-build passes over a Ready ticket
  * above it or with no size, so a trial can start with small tickets only. Andy's own start is
- * never held by it; null (the default) holds nothing.
+ * never held by it; null holds nothing. AI-1015: it is the size part of the project's Tolerance,
+ * which new projects start at M.
  */
 export type SizeHold = "too_big" | "no_size";
 

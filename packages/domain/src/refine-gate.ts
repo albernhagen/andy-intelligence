@@ -301,6 +301,8 @@ const toQuestion = (gap: RefineGap): NewQuestion => ({
   suggestedAnswer: gap.recommendation.answer,
   assumptions: [gap.assumption],
   urgency: gap.urgency,
+  // AI-1015: kept so Autopilot can tell a question it may answer under the Tolerance.
+  cost: gap.cost,
   ...formatOf(gap),
 });
 
@@ -747,6 +749,7 @@ export function assumptionQuestion(a: Assumption): NewQuestion {
     options: a.options,
     suggestedAnswer: a.recommendation?.answer ?? a.text.slice(0, REFINE_LIMITS.option),
     assumptions: [a.text],
+    cost: a.cost,
     context: a.context,
     choices: a.choices,
     recommendation: a.recommendation,

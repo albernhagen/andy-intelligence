@@ -64,7 +64,10 @@ export function buildProject(input: NewProject): Project {
     epicRunsAtOnce: EPIC_RUNS_AT_ONCE_DEFAULT,
     paused: false,
     milestonesInOrder: false,
-    autoBuildMaxSize: null,
+    // AI-1015: a new project's Tolerance is size up to M, low risk, fairly confident or better.
+    autoBuildMaxSize: "M",
+    toleranceRisk: "low",
+    toleranceConfidence: "medium",
     lastDispatch: null,
     emailNotifications: true,
     refineChat: null,

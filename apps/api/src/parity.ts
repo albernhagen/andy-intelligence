@@ -266,6 +266,8 @@ export const PARITY: readonly ParityEntry[] = [
       "autonomy",
       "autoBuild",
       "autoBuildMaxSize",
+      "toleranceRisk",
+      "toleranceConfidence",
       "autoBump",
       "autopilot",
       "autoCatchUp",

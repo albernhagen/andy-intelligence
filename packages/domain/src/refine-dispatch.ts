@@ -256,7 +256,7 @@ export class RefineDispatcher {
     cause: NeedsYouCause,
     start?: StartFailure,
   ): Promise<void> {
-    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), start);
+    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), { start });
     else await flagForAndy(this.tracker, ticket, cause, reason, this.now());
   }
 }

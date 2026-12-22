@@ -183,6 +183,8 @@ export function describeEvent(event: TicketEvent): string {
       return "answered a question";
     case "question_withdrawn":
       return "withdrew a question";
+    case "question_reopened":
+      return "opened a question again";
     case "run_linked":
       return "linked an agent task";
     case "pr_linked":

@@ -596,12 +596,10 @@ function whyItem(entry: Entry): { projectId: string; item: WhyYouItem | null } {
     case "review":
       return { projectId: entry.review.projectId, item: { type: "security" } };
     case "ticket": {
-      const { ticket } = entry.card;
+      const { ticket, questions: qs } = entry.card;
       return {
         projectId: entry.card.projectId,
-        item: ticket
-          ? { type: "ticket", ticket, openQuestions: entry.card.questions.length }
-          : null,
+        item: ticket ? { type: "ticket", ticket, openQuestions: qs.length, questions: qs } : null,
       };
     }
   }

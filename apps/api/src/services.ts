@@ -30,6 +30,8 @@ import {
   AutopilotDrafts,
   AutopilotTasks,
   AutopilotRoutine,
+  AutopilotAnswers,
+  AUTOPILOT_ACTOR,
   AutopilotEpicSync,
   NeedsYouBatch,
   isRoutineKind,
@@ -1261,7 +1263,11 @@ export function createServices(raw: AppDeps): Services {
   service.setHeldAccepted(
     repairRoutine
       ? async (projectId, ticketId, actor) =>
-          (await repairRoutine.actNow(projectId, ticketId, actor)).outcome === "done"
+          // AI-1015: Autopilot's own accept runs the repair under its own rule and caps.
+          (actor === AUTOPILOT_ACTOR
+            ? await repairRoutine.actOwn(projectId, ticketId)
+            : await repairRoutine.actNow(projectId, ticketId, actor)
+          ).outcome === "done"
       : null,
   );
   // AI-865: Autopilot presses an `epic_sync` flag's button once, as soon as it is raised.
@@ -1282,10 +1288,18 @@ export function createServices(raw: AppDeps): Services {
   const autopilotDeployFix = autopilot
     ? new AutopilotDeployFix(deps.tracker, autopilotLog, runs, now, deps.watchdog?.queue ?? null)
     : null;
+  // AI-1015 (ADR-0428): Autopilot takes the recommended answers on tickets within the project's
+  // Tolerance; every pass ends with it, under its own caps.
+  const autopilotAnswers = autopilot
+    ? new AutopilotAnswers(deps.tracker, autopilotLog, service, runs, now)
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
     const routine = autopilotRoutine;
     autopilot.onTicketUndo((projectId, action, actor) => {
+      if (autopilotAnswers && action.kind === "accept_recommendation") {
+        return autopilotAnswers.putBack(projectId, action, actor);
+      }
       if (autopilotEpicSync && action.kind === "recompute_epic_stage") {
         return autopilotEpicSync.putBack(projectId, action, actor);
       }
@@ -1326,8 +1340,12 @@ export function createServices(raw: AppDeps): Services {
   const passEpicSync = autopilotEpicSync;
   const passFreshBuild = autopilotFreshBuild;
   const passDeployFix = autopilotDeployFix;
-  if (passRoutine || passDrafts || passEpicSync || passFreshBuild || passDeployFix) {
+  const passAnswers = autopilotAnswers;
+  if (passRoutine || passDrafts || passEpicSync || passFreshBuild || passDeployFix || passAnswers) {
     autopilotTasks?.onPass(async (projectId, budget) => {
+      // AI-1015: recommended answers first, under their own caps (they spend none of `budget`);
+      // a held question accepted may free the repair refine below.
+      const answered = passAnswers ? await passAnswers.pass(projectId) : [];
       const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
       // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
       if (passEpicSync && budget - taken.length > 0) {
@@ -1344,7 +1362,7 @@ export function createServices(raw: AppDeps): Services {
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
       }
-      return taken;
+      return [...answered, ...taken];
     });
   }
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.

@@ -76,7 +76,10 @@ export abstract class RunDispatch extends RunServiceBase {
         ticket,
         `Couldn't start a ${step} task: ${reason}. Fix the routing (Settings) or the ticket's model pin, then start it again from the ticket: auto-build skips it while it needs you.`,
         this.now(),
-        startable ? { refusedBy: modelPin ? "model_pin" : "routing", step } : undefined,
+        {
+          code: "no_route",
+          ...(startable ? { start: { refusedBy: modelPin ? "model_pin" : "routing", step } } : {}),
+        },
       );
     }
     throw new NoRoute(
