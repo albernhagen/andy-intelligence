@@ -142,12 +142,12 @@ test("setup: the system's steps are progress lines, Andy's the cards", async ({ 
   await expect(page).toShowScreen("setup-system-progress.png", { fullPage: true });
 });
 
-test("setup: every step done links to the roadmap", async ({ page }) => {
+test("setup: every step done links to the plan", async ({ page }) => {
   await mockPlanStep(page, true);
   await mockOnboarding(page, onboardingFixture());
   await page.goto("/p/ai/setup");
   await expect(page.getByRole("heading", { name: /is set up$/ })).toBeVisible();
   await expectShellLoaded(page);
-  await page.getByRole("button", { name: /Open the roadmap/ }).click();
+  await page.getByRole("button", { name: /Open the plan/ }).click();
   await expect(page).toHaveURL(/\/p\/ai\/board\/plan$/);
 });
