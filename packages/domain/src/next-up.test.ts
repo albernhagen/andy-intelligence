@@ -37,6 +37,14 @@ const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
     ...over,
   }) as Ticket;
 
+/** What the merge gate recorded on a build: Andy's merge, or failed checks (ADR-0461). */
+const ANDYS: Partial<Run> = { mergeVerdict: "wait", verdictReasons: ["mode_manual"] };
+const RED: Partial<Run> = {
+  mergeVerdict: "wait",
+  verdictReasons: ["gate_not_clean"],
+  gateReasons: ["checks_failed"],
+};
+
 const run = (ticketId: string, over: Partial<Run> = {}): Run => ({
   ...buildRun(
     {
@@ -269,6 +277,7 @@ describe("nextUp", () => {
           run(t.id, {
             status: "succeeded",
             links: { pullRequest: `https://github.com/o/r/pull/${t.id.slice(1)}` },
+            ...ANDYS,
           }),
         ],
       ]),
@@ -280,33 +289,61 @@ describe("nextUp", () => {
         ticketRuns,
       }),
     );
-    expect(r.idle).toBe("Auto-build is idle: 10 open PRs and agent tasks fill the cap");
-    expect(r.idle).not.toMatch(/wait for Andy/);
+    expect(r.idle).toBe(
+      "Auto-build is idle: 10 PRs waiting for your merge and agent tasks fill the cap",
+    );
     expect(r.idleCap).toBeNull();
   });
 
-  it("GivenPrWaits_WhenCapReached_ThenTheIdleLineCountsEachPartAndLinksFailingPrs", () => {
+  it("GivenTenAgentPrsOnlySomeWaitingOnAndy_WhenDryRun_ThenABuildWouldStart", () => {
     const review = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT }, (_, i) =>
       ticket(100 + i, { stage: "ready_for_review" }),
     );
     const ticketRuns = new Map(
-      review.map((t) => [
+      review.map((t, i) => [
         t.id,
         [
           run(t.id, {
             status: "succeeded",
             links: { pullRequest: `https://github.com/o/r/pull/${t.id.slice(1)}` },
+            ...(i < 6 ? ANDYS : RED),
           }),
         ],
       ]),
     );
-    const kinds = ["your_merge", "checks_failed", "checks_failed", "checks_running", "draft"];
+    const r = nextUp(
+      input({
+        project: { ...project, runsAtOnce: 9 },
+        tickets: [...review, ticket(1)],
+        ticketRuns,
+      }),
+    );
+    expect(statuses(r)).toEqual(["AI-1 starts_now"]);
+    expect(r.idleCap).toBeNull();
+  });
+
+  it("GivenPrWaits_WhenCapReached_ThenOnlyPrsWaitingOnAndyAreCounted", () => {
+    const review = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT + 3 }, (_, i) =>
+      ticket(100 + i, { stage: "ready_for_review" }),
+    );
+    const ticketRuns = new Map(
+      review.map((t, i) => [
+        t.id,
+        [
+          run(t.id, {
+            status: "succeeded",
+            links: { pullRequest: `https://github.com/o/r/pull/${t.id.slice(1)}` },
+            ...(i < MAX_PRS_WAITING_PER_PROJECT ? ANDYS : RED),
+          }),
+        ],
+      ]),
+    );
     const prWaits = review.map((t, i) => ({
       projectId: "p",
       ticketKey: t.key,
       prNumber: 100 + i,
       prUrl: `https://github.com/o/r/pull/${100 + i}`,
-      kind: kinds[i % kinds.length],
+      kind: i < MAX_PRS_WAITING_PER_PROJECT ? "your_merge" : "checks_failed",
       text: "x",
       inInbox: false,
       judgedAt: null,
@@ -319,10 +356,8 @@ describe("nextUp", () => {
         prWaits,
       }),
     );
-    expect(r.idle).toBe(
-      "Auto-build is idle: 10 open PRs and tasks (2 wait for your merge, 4 have failing checks, 2 have checks running, 2 held for another reason)",
-    );
-    expect(r.idleCap?.failing.map((f) => f.prNumber)).toEqual([101, 102, 106, 107]);
+    expect(r.idle).toBe("Auto-build is idle: 10 open PRs and tasks (10 wait for your merge)");
+    expect(r.idleCap?.failing).toEqual([]);
   });
 
   it("GivenTasksRunningAndAWouldStartTicket_WhenCapReached_ThenOnlyRunningTasksAreCounted", () => {
@@ -336,6 +371,7 @@ describe("nextUp", () => {
           run(t.id, {
             status: "succeeded",
             links: { pullRequest: "https://github.com/o/r/pull/1" },
+            ...ANDYS,
           }),
         ],
       ]),

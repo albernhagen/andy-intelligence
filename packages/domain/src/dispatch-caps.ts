@@ -6,7 +6,9 @@ import {
   type Project,
   type QuotaLevel,
   type Run,
+  type Ticket,
 } from "@andy/contracts";
+import { agentPrWait } from "./pr-wait";
 
 /** Dispatch caps (ADR-0079, ADR-0028). Pure: `BuildDispatcher` gathers the counts. */
 
@@ -31,12 +33,27 @@ export const MAX_ACTIVE_RUNS_AT_WARN = 1;
 /** Agent PRs a project may have waiting for Andy, counting the runs that may open one (ADR-0079). */
 export const MAX_PRS_WAITING_PER_PROJECT = 10;
 
+/**
+ * ADR-0461: whether an in-review ticket's agent PR counts toward the open-PR cap. Only a PR that
+ * waits on Andy counts: the merge gate recorded `your_merge` on the build that opened the
+ * ticket's latest PR (`agentPrWait`, no host read). A PR with failed or running checks, a review
+ * finding a fix task settles, a draft, an update from main, a red main, or no judgement yet
+ * doesn't, so the fixes the platform runs on its own never idle auto-build. The dispatcher and the
+ * dry run (`nextUp`) both ask this.
+ */
+export function waitsOnAndyForCap(ticket: Pick<Ticket, "stage">, runs: readonly Run[]): boolean {
+  if (ticket.stage !== "ready_for_review") return false;
+  // Newest first: only the build that opened the latest PR counts.
+  const latest = runs.find((r) => r.step === "build" && r.links.pullRequest);
+  return latest !== undefined && agentPrWait(latest)?.kind === "your_merge";
+}
+
 export interface DispatchCounts {
   /** Runs in flight in this project, of any step. */
   projectActive: number;
   /** Runs in flight across all projects, of any step. */
   globalActive: number;
-  /** Open, unmerged PRs the system opened in this project. */
+  /** Open agent PRs in this project that wait on Andy (`waitsOnAndyForCap`, ADR-0461). */
   prsWaiting: number;
   /**
    * The subscription's worst quota level: `pause` stops dispatch, `warn` allows one run in flight

@@ -48,11 +48,11 @@ export const InFlightLease = z.object({
 export type InFlightLease = z.infer<typeof InFlightLease>;
 
 /**
- * AI-1084: what fills the open-PR cap when auto-build idles on it. The cap counts every open
- * agent PR in Ready for review plus every agent task running, not only PRs waiting for Andy.
+ * AI-1084: what fills the open-PR cap when auto-build idles on it. ADR-0461: the cap counts the
+ * agent PRs in Ready for review that wait on Andy (`your_merge`) plus every agent task running.
  */
 export const PrCapBreakdown = z.object({
-  /** Open agent PRs the cap counts. */
+  /** Open agent PRs the cap counts: those waiting on Andy (ADR-0461). */
   prs: z.number().int().min(0),
   /** PRs waiting only for Andy's merge. */
   yourMerge: z.number().int().min(0),

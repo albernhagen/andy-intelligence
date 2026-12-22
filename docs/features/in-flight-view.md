@@ -16,4 +16,4 @@ A PR's state is what its merge check recorded (a build agent's PR) or `merge_pr`
 
 **How to use:** Board → In flight (`/p/<project>/board/in-flight`). MCP `list_in_flight` with a project key returns the same lists (`runs`, `prs`, `queue`, `idle`); `GET /api/projects/<project>/in-flight/view`.
 
-When auto-build idles on the open-PR cap, the idle line splits what fills it: PRs waiting for your merge, PRs with failing checks (each linked), PRs with checks running, PRs held for another reason, and agent tasks running (`idleCap` in the view). The cap counts all open agent PRs in Ready for review plus running tasks, not only PRs waiting for you (ADR-0079). The daily digest keeps a count-only line.
+When auto-build idles on the open-PR cap, the idle line splits what fills it: PRs waiting for your merge, PRs with failing checks (each linked), PRs with checks running, PRs held for another reason, and agent tasks running (`idleCap` in the view). The cap counts only agent PRs in Ready for review waiting for your merge, plus running tasks; failing, running or other held PRs don't fill it (ADR-0461). The daily digest keeps a count-only line.

@@ -271,6 +271,9 @@ describe("InFlightViewReader", () => {
         ),
         status: "succeeded",
         links: { pullRequest: `https://github.com/a/b/pull/${id.slice(1)}` },
+        // ADR-0461: only PRs waiting on Andy fill the cap.
+        mergeVerdict: "wait",
+        verdictReasons: ["mode_manual"],
       },
     ];
     const { view } = reader([...reviews, ticket(2)], {
@@ -280,7 +283,6 @@ describe("InFlightViewReader", () => {
 
     expect(v.queue.map((q) => `${q.ticketKey} ${q.status}`)).toEqual(["AI-2 next"]);
     expect(v.idle).toMatch(/open PRs and tasks/);
-    expect(v.idle).not.toMatch(/wait for Andy/);
   });
 
   it("GivenMoreInReviewTicketsThanTheCap_WhenRead_ThenOnlyTheCapsAgentTasksAreRead", async () => {

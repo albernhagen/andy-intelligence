@@ -22,6 +22,7 @@ import {
   MAX_PRS_WAITING_PER_PROJECT,
   isInFlight,
   mayDispatch,
+  waitsOnAndyForCap,
   wasDispatched,
 } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
@@ -151,7 +152,7 @@ export function idleText(
     case "prs_waiting_cap":
       return cap
         ? `Auto-build is idle: ${plural(cap.prs + cap.tasks, "open PR")} and tasks (${capParts(cap)})`
-        : `Auto-build is idle: ${MAX_PRS_WAITING_PER_PROJECT} open PRs and agent tasks fill the cap`;
+        : `Auto-build is idle: ${MAX_PRS_WAITING_PER_PROJECT} PRs waiting for your merge and agent tasks fill the cap`;
     case "quota_reserve":
       return "Auto-build is idle: quota is at the reserve";
     case "quota_warn":
@@ -181,13 +182,7 @@ function capBreakdown(
   tasks: number,
 ): PrCapBreakdown {
   const counted = new Set(
-    tickets
-      .filter(
-        (t) =>
-          t.stage === "ready_for_review" &&
-          (ticketRuns.get(t.id) ?? []).some((r) => r.step === "build" && r.links.pullRequest),
-      )
-      .map((t) => t.key),
+    tickets.filter((t) => waitsOnAndyForCap(t, ticketRuns.get(t.id) ?? [])).map((t) => t.key),
   );
   const seen = new Set<string>();
   const mine = waits.filter((w) => {
@@ -439,16 +434,12 @@ function readySkipText(
   }
 }
 
-/** Open PRs the system opened in the project, as the dispatcher counts them for its cap. */
+/** Agent PRs that wait on Andy, as the dispatcher counts them for its cap (ADR-0461). */
 function prsWaiting(
   tickets: readonly Ticket[],
   ticketRuns: ReadonlyMap<string, readonly Run[]>,
 ): number {
-  return tickets.filter(
-    (t) =>
-      t.stage === "ready_for_review" &&
-      (ticketRuns.get(t.id) ?? []).some((r) => r.step === "build" && r.links.pullRequest),
-  ).length;
+  return tickets.filter((t) => waitsOnAndyForCap(t, ticketRuns.get(t.id) ?? [])).length;
 }
 
 /** A stand-in for a build the dry run would start: only what the overlap check reads. */
