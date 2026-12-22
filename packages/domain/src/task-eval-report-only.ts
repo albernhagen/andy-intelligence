@@ -1,4 +1,4 @@
-import type { CommitCheck } from "@andy/contracts";
+import type { CodeHost, CommitCheck } from "@andy/contracts";
 
 /**
  * AI-1146 (ADR-0480): whether the `task-evals` check holds platform PRs. Off (Andy, Dec 22)
@@ -38,4 +38,26 @@ export function reportOnly(check: CommitCheck): CommitCheck {
     };
   }
   return check;
+}
+
+/**
+ * AI-1146: the code host the eval service posts through, with every `task-evals` check passed
+ * through `reportOnly` while `hold` is off. Every other call goes to `host` unchanged.
+ */
+export function reportingOnly<T extends Pick<CodeHost, "postCheck">>(
+  host: T,
+  hold: boolean = TASK_EVALS_HOLD_PRS,
+): T {
+  if (hold) return host;
+  const postCheck: CodeHost["postCheck"] = (repo, sha, check) =>
+    host.postCheck(repo, sha, reportOnly(check));
+  return new Proxy(host, {
+    get(target, key) {
+      if (key === "postCheck") return postCheck;
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === "function"
+        ? (value as (...a: unknown[]) => unknown).bind(target)
+        : value;
+    },
+  });
 }

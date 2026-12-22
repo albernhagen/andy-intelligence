@@ -201,6 +201,7 @@ describe("refine gate flow", () => {
       systemReviewAlerts: [],
       criticalBlockers: [],
       sectionProposals: [],
+      waitingBehind: {},
     });
   });
 

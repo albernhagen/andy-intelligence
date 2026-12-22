@@ -44,3 +44,57 @@ describe("needs-you section proposals", () => {
     ]);
   });
 });
+
+// AI-1051: the tickets waiting behind a flagged one are listed only for projects the caller reads.
+describe("needs-you waiting behind", () => {
+  it("GivenWaitersInAReadableAndAnUnreadableProject_WhenTheInboxIsRead_ThenOnlyTheReadableWaiterShows", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const mine = await tracker.createProject({ name: "Mine", key: "MINE" });
+    const theirs = await tracker.createProject({ name: "Theirs", key: "THEIRS" });
+    const flagged = await tracker.createTicket(
+      mine.id,
+      { type: "feature", title: "Flagged" },
+      "system",
+    );
+    await tracker.updateTicket(
+      mine.id,
+      flagged.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "verifying_stuck",
+            note: "It sat in Verifying.",
+            at: new Date().toISOString(),
+          },
+        },
+      },
+      "system",
+    );
+    const waiter = await tracker.createTicket(
+      mine.id,
+      { type: "feature", title: "Mine waits", blockedBy: [flagged.key] },
+      "system",
+    );
+    await tracker.createTicket(
+      theirs.id,
+      { type: "feature", title: "Theirs waits", blockedBy: [flagged.key] },
+      "system",
+    );
+    const app = createApp({
+      verifier,
+      allowedEmails: new Set(["andy@example.com"]),
+      version: "test",
+      webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
+      tracker,
+      runs: new InMemoryRunStore(),
+      projectAccess: { canRead: async (_actor, id) => id !== theirs.id },
+    });
+    const res = await app.request("/api/needs-you", { headers: { authorization: "Bearer andy" } });
+    const body = (await res.json()) as { waitingBehind: Record<string, unknown[]> };
+    expect(body.waitingBehind).toEqual({
+      [flagged.id]: [{ ticketId: waiter.id, projectId: mine.id }],
+    });
+  });
+});

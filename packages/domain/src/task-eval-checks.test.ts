@@ -11,6 +11,7 @@ import { taskEvalRun } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
 import { endedCheck, evalRunsLink } from "./task-eval-checks";
+import { reportingOnly } from "./task-eval-report-only";
 import { TASK_EVAL_CASES_DIR, TaskEvalService } from "./task-evals";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -216,11 +217,19 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
     expect(last.summary).toContain("Pass rate fell 50 points, from 100% to 50%.");
   });
 
-  it("GivenNoMainBaseline_WhenThePrRunEnds_ThenTheCheckFails", async () => {
+  it("GivenNoMainBaseline_WhenThePrRunEnds_ThenTheCheckIsNeutral (AI-1142)", async () => {
     await prRun(() => true);
 
     const last = checks().at(-1)!;
-    expect(last).toMatchObject({ conclusion: "failure", title: "No main run to compare with" });
+    expect(last).toMatchObject({ conclusion: "neutral", title: "No main run to compare with" });
+    expect(last.summary).toContain("Start a main run from Settings");
+  });
+
+  it("GivenNoMainBaselineAndNoCasePassed_WhenThePrRunEnds_ThenTheCheckFails (AI-1142)", async () => {
+    await prRun(() => false);
+
+    const last = checks().at(-1)!;
+    expect(last).toMatchObject({ conclusion: "failure", title: "No case passed" });
     expect(last.summary).toContain("Compared with: no main run.");
   });
 
@@ -400,14 +409,13 @@ describe("the task-evals check when evals don't hold PRs (AI-1146)", () => {
       store,
       runs,
       tracker,
-      host,
+      reportingOnly(host, false),
       quota,
       PLATFORM.fullName,
       clock,
       () => `e${++ids}`,
       runStore,
       "https://ai.example.com/",
-      false,
     );
     runs.setTaskEvals(evals);
   });

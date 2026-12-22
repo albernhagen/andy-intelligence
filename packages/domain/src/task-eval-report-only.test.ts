@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommitCheck } from "@andy/contracts";
-import { TASK_EVALS_HOLD_PRS, reportOnly } from "./task-eval-report-only";
+import { TASK_EVALS_HOLD_PRS, reportOnly, reportingOnly } from "./task-eval-report-only";
 
 const base = {
   name: "task-evals" as const,
@@ -58,5 +58,40 @@ describe("reportOnly (AI-1146)", () => {
       conclusion: "failure",
     });
     expect(CommitCheck.safeParse(check).success).toBe(true);
+  });
+});
+
+describe("reportingOnly (AI-1146)", () => {
+  const check = {
+    name: "task-evals" as const,
+    title: "Score dropped",
+    summary: "Pass rate fell.",
+    detailsUrl: null,
+    status: "completed" as const,
+    conclusion: "failure" as const,
+  };
+  class Host {
+    posted: CommitCheck[] = [];
+    readonly repo = "a/b";
+    async postCheck(_repo: string, _sha: string, c: CommitCheck) {
+      this.posted.push(c);
+      return true;
+    }
+    name() {
+      return this.repo;
+    }
+  }
+
+  it("GivenHoldingOff_WhenACheckIsPosted_ThenItIsReportOnlyAndOtherCallsPassThrough", async () => {
+    const host = new Host();
+    const wrapped = reportingOnly(host, false);
+    await wrapped.postCheck("a/b", "s", check);
+    expect(host.posted[0]).toMatchObject({ conclusion: "neutral" });
+    expect(wrapped.name()).toBe("a/b");
+  });
+
+  it("GivenHoldingOn_WhenWrapped_ThenTheHostIsUnchanged", () => {
+    const host = new Host();
+    expect(reportingOnly(host, true)).toBe(host);
   });
 });

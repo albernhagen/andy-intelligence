@@ -64,7 +64,7 @@ import {
   SystemReviewSummaryService,
   SystemReviewsPage,
   TaskEvalService,
-  TASK_EVALS_HOLD_PRS,
+  reportingOnly,
   WEEKLY_REVIEW_KINDS,
   architectureReviewKind,
   productReviewKind,
@@ -842,7 +842,8 @@ export function createServices(raw: AppDeps): Services {
         deps.taskEvals,
         runs,
         deps.tracker,
-        connection ? new ConnectedCodeHost(connection) : null,
+        // AI-1146 (ADR-0480): evals report on PRs without holding them, until Andy turns it on.
+        connection ? reportingOnly(new ConnectedCodeHost(connection)) : null,
         deps.quota ?? null,
         PLATFORM_REPO,
         now,
@@ -850,8 +851,6 @@ export function createServices(raw: AppDeps): Services {
         deps.runs,
         // AI-885: the `task-evals` check links to the runs page; https only.
         deps.email?.appUrl ?? (deps.publicHost ? `https://${deps.publicHost}` : null),
-        // AI-1146 (ADR-0480): evals report on PRs without holding them, until Andy turns it on.
-        TASK_EVALS_HOLD_PRS,
       )
     : null;
   runs.setTaskEvals(taskEvals);
