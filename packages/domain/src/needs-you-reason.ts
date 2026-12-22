@@ -10,6 +10,7 @@ import {
   type RunStep,
   type StartFailure,
   type SystemNeedsYouReason,
+  type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
 import { type AdviceTicket, heldAction, refusedPath, rejStep, withHeld } from "./needs-you-held";
@@ -606,6 +607,16 @@ export function questionsFlag(
   return waiting
     ? { needsAttention: true, needsYouReason: questionsReason(at) }
     : { needsAttention: false };
+}
+
+/**
+ * AI-872: a flag whose only ask is a merge Andy makes himself (`merge_hold`, a PR the gate holds
+ * for a protected path). The inbox lists that PR under To merge instead, so the flag is no
+ * Needs-you row and isn't counted. Open questions replace the reason, so they still show.
+ */
+export function onlyToMerge(ticket: Pick<Ticket, "needsYouReason">): boolean {
+  const reason = ticket.needsYouReason;
+  return reason?.kind === "system" && reason.cause === "merge_hold";
 }
 
 /** The reason open questions leave: the questions are the ask. */

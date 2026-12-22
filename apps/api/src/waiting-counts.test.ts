@@ -53,9 +53,10 @@ describe("readWaiting (AI-539)", () => {
       merges: 1,
       configProposals: 6,
       epicsToBreakDown: 1,
-      total: 12,
+      // AI-872: the merge is a To merge row, outside the total.
+      total: 11,
     });
-    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 8, ops: 1, medi: 2 });
+    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 7, ops: 1, medi: 2 });
   });
 
   it("GivenAPlanChangeWaiting_WhenReadByTheOwner_ThenItIsListedAndCountedUnderDecisions", async () => {
