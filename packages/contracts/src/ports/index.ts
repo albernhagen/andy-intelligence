@@ -17,6 +17,7 @@ import {
   MilestoneId,
   NeedsYouReason,
   Project,
+  QueuedStep,
   Worker,
   ProviderKey,
   Question,
@@ -163,6 +164,7 @@ export const TicketFields = Ticket.pick({
   verification: true,
   postDeployCriteria: true,
   e2e: true,
+  previewCheck: true,
 })
   .partial()
   // Zod 4 applies defaults inside `.partial()`, which would turn "not given" into "reset":
@@ -176,7 +178,7 @@ export const TicketFields = Ticket.pick({
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
     /** Set only by the system (AI-899): Andy's start waiting for a slot. */
-    queuedStep: z.enum(["refine", "build", "integrate"]).nullable().optional(),
+    queuedStep: QueuedStep.nullable().optional(),
     queuedAt: Timestamp.nullable().optional(),
     sentBackReason: z.string().max(300).nullable().optional(),
     /** Set only by the system (ADR-0177, ADR-0188); the edit paths leave it out. */
@@ -564,6 +566,7 @@ export const NewRun = Run.pick({
   routeSkips: true,
   deploymentId: true,
   verifyTicketIds: true,
+  previewCheck: true,
   fetchHosts: true,
   milestoneId: true,
   evalCase: true,
@@ -596,6 +599,7 @@ export const RunPatch = Run.pick({
   outcome: true,
   wouldAutoMerge: true,
   verification: true,
+  previewVerdict: true,
   gateReasons: true,
   protectedFiles: true,
   outsideDocs: true,

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ResultBlockers } from "./blockers";
+import { Timestamp } from "./common";
 import {
   CriterionResult,
   TicketOutcome,
@@ -150,3 +151,70 @@ export function previewCheckVerdictFor(taskKeys: readonly string[]) {
     }
   });
 }
+
+// ── Starting a preview check (AI-879, ADR-0458) ─────────────────────────────
+
+/** Preview checks one PR head gets at most; past it the ticket is flagged once (ADR-0028). */
+export const PREVIEW_CHECKS_PER_HEAD = 3;
+
+const GitSha = z.string().regex(/^[0-9a-f]{40}$/);
+const PrNumber = z.number().int().positive().max(9_999_999_999);
+/** A Cloud Run service name (as `scripts/executor-preview-check.mjs` `SERVICE_NAME`). */
+export const PreviewServiceName = z.string().regex(/^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$/);
+const PreviewUrl = z.url().max(512);
+
+/**
+ * What a preview-check task opens (AI-879): the PR's tagged preview URL, the project's preview
+ * service, the PR and the head commit it checks. The executor checks the URL again
+ * (`executor-preview-check.mjs --target`) before it mints a token.
+ */
+export const PreviewCheckTarget = z.strictObject({
+  url: PreviewUrl,
+  service: PreviewServiceName,
+  pr: PrNumber,
+  gitSha: GitSha,
+});
+export type PreviewCheckTarget = z.infer<typeof PreviewCheckTarget>;
+
+/**
+ * `POST /deployments/preview`'s body, from `preview.yml` after a preview deploy (AI-879): the PR,
+ * its head commit and the tagged URL. Untrusted: the PR's own branch can change the workflow, so
+ * the control plane checks each against the PR the code host reports and its agent build run.
+ */
+export const PreviewDeployReport = z.strictObject({
+  pr: PrNumber,
+  headSha: GitSha,
+  url: PreviewUrl,
+});
+export type PreviewDeployReport = z.infer<typeof PreviewDeployReport>;
+
+/**
+ * A ticket's preview-check request (AI-879): the latest preview deploy of its agent PR, how many
+ * checks that head has had, and when it hit the cap. A newer head replaces it (count back to 0).
+ * Only the system writes it; null when no preview was reported.
+ */
+export const PreviewCheckRequest = PreviewCheckTarget.extend({
+  checks: z.number().int().min(0).max(PREVIEW_CHECKS_PER_HEAD),
+  at: Timestamp,
+  cappedAt: Timestamp.nullable().default(null),
+});
+export type PreviewCheckRequest = z.infer<typeof PreviewCheckRequest>;
+
+/**
+ * An accepted verdict as a run keeps it (AI-879): its blockers go on the run's own `blockers`, so
+ * the stored shape has none.
+ */
+export const StoredPreviewVerdict = z.strictObject({
+  summary: capped(PREVIEW_CHECK_LIMITS.summary),
+  verdict: z.enum(["pass", "fail"]),
+  tickets: z.array(PreviewTicketVerdict).min(1).max(PREVIEW_CHECK_LIMITS.tickets),
+});
+export type StoredPreviewVerdict = z.infer<typeof StoredPreviewVerdict>;
+
+/** A preview-check run's fields (AI-879): what it checks, and its accepted verdict. */
+export const runPreviewCheckFields = {
+  /** A preview-check task's target; null for other steps. */
+  previewCheck: PreviewCheckTarget.nullable().default(null),
+  /** Its verdict, once accepted (`previewCheckVerdictFor`); null before and for other steps. */
+  previewVerdict: StoredPreviewVerdict.nullable().default(null),
+};

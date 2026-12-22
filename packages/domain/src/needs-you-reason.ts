@@ -434,6 +434,8 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   // AI-866: a fresh build from main carries the failed checks' log ends; once per ticket.
   fix_cap: { action: FRESH_BUILD_ACTION, restart: "helps", group: "failed" },
   sync_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
+  // AI-879: the PR holds the last check's result; a new push resets the count and the flag.
+  preview_check_cap: { action: { kind: "pr" }, restart: "none", group: "act" },
   sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },
