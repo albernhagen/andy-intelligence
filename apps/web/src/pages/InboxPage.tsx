@@ -223,7 +223,10 @@ export function InboxPage() {
   );
 
   const heading = (
-    <h2 className="heading-section">
+    <h2
+      className="heading-section"
+      title="Rows with an action, as the sidebar counts them. PRs under To merge are listed but not counted."
+    >
       Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
     </h2>
   );
@@ -495,7 +498,7 @@ function QueuePlace({ index, count }: { index: number; count: number }) {
   return (
     <div className="flex items-center gap-3">
       <p className="shrink-0 text-xs text-muted-foreground tabular-nums">
-        {index + 1} of {count}
+        {index + 1} of {count} <span>in this list</span>
       </p>
       <div
         role="progressbar"
@@ -647,7 +650,7 @@ function PhoneDecision(props: {
         </div>
         <p className="text-xs text-muted-foreground tabular-nums">
           {index + 1} of {count}
-          {questions > 1 && ` · question 1 of ${questions}`}
+          {questions > 1 && ` · question 1 of ${questions}`} <span>in this list</span>
         </p>
       </div>
       <Detail key={entry.id} entry={entry} only />
