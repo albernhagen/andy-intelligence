@@ -223,12 +223,15 @@ export function InboxPage() {
   );
 
   const heading = (
-    <h2
-      className="heading-section"
-      title="Rows with an action, as the sidebar counts them. PRs under To merge are listed but not counted."
-    >
-      Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
-    </h2>
+    <div>
+      <h2 className="heading-section">
+        Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
+      </h2>
+      <p className="text-xs text-muted-foreground">
+        Rows with an action, as the sidebar counts them. Stale rows and PRs under To merge are
+        listed but not counted.
+      </p>
+    </div>
   );
 
   if (phone)
