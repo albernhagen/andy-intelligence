@@ -178,3 +178,39 @@ describe("InMemoryCodeHost.checkAnnotations", () => {
     expect(await h.checkAnnotations("a/b", 8)).toBeNull();
   });
 });
+
+describe("InMemoryCodeHost.postCheck", () => {
+  const host = () =>
+    new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+  const check = {
+    name: "task-evals",
+    status: "completed" as const,
+    conclusion: "success" as const,
+    title: "Passed",
+    summary: "Pass rate 100%.",
+    detailsUrl: "https://ai.example.com/settings/models",
+  };
+
+  it("GivenAnInstalledRepo_WhenACheckIsPosted_ThenItIsRecorded", async () => {
+    const h = host();
+    expect(await h.postCheck(REPO, A, check)).toBe(true);
+    expect(h.postedChecks).toEqual([{ fullName: REPO, sha: A, check }]);
+  });
+
+  it("GivenAnUnknownRepo_WhenACheckIsPosted_ThenFalse", async () => {
+    const h = host();
+    expect(await h.postCheck("someone/else", A, check)).toBe(false);
+    expect(h.postedChecks).toEqual([]);
+  });
+
+  it("GivenABadShaOrCheck_WhenPosted_ThenItThrows", async () => {
+    const h = host();
+    await expect(h.postCheck(REPO, "HEAD", check)).rejects.toThrow(/unexpected/);
+    await expect(h.postCheck(REPO, A, { ...check, conclusion: null })).rejects.toThrow();
+    await expect(
+      h.postCheck(REPO, A, { ...check, detailsUrl: "http://ai.example.com" }),
+    ).rejects.toThrow();
+  });
+});

@@ -1,5 +1,6 @@
 import {
   TASK_EVAL_LIMITS,
+  type CommitCheck,
   WorkTrackerError,
   type CodeHost,
   type PullRequest,
@@ -7,6 +8,7 @@ import {
   type TaskEvalStore,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import { notHarnessCheck } from "./task-eval-checks";
 import { changeReadFromHead, changesHarness, prEvalRefusal } from "./task-eval-runs";
 import type { CaseReader } from "./task-evals";
 
@@ -20,7 +22,8 @@ import type { CaseReader } from "./task-evals";
  */
 
 /** What a run started by a platform PR also reads: the PR and its changed files. */
-export type EvalCodeHost = CaseReader & Pick<CodeHost, "getPullRequest" | "listChangedFiles">;
+export type EvalCodeHost = CaseReader &
+  Pick<CodeHost, "getPullRequest" | "listChangedFiles" | "postCheck">;
 
 /** A platform PR as the webhook delivers it. */
 export type EvalPullRequest = Pick<
@@ -37,6 +40,8 @@ export interface PrRunDeps {
   atQuotaReserve: () => Promise<boolean>;
   stamp: (run: TaskEvalRun) => string;
   now: () => Date;
+  /** AI-885: posts the `task-evals` check on a PR head; never throws. */
+  postCheck: (headSha: string, check: CommitCheck) => Promise<void>;
   /** `testsChange`: whether the run reads any of the PR's changed files from its head. */
   start: (
     pr: number,
@@ -82,7 +87,11 @@ async function prRefusal(
   if (!SHA.test(pr.headSha)) return { refusal: "the PR's head isn't a commit id" };
   if (!deps.codeHost) return { refusal: "the code host isn't connected" };
   const files = await deps.codeHost.listChangedFiles(deps.repo, pr.number);
-  if (!changesHarness(files)) return { refusal: "no agent tool or procedure file changed" };
+  if (!changesHarness(files)) {
+    // AI-885: the check passes, so it can be required on every PR.
+    await deps.postCheck(pr.headSha, notHarnessCheck());
+    return { refusal: "no agent tool or procedure file changed" };
+  }
   return { testsChange: changeReadFromHead(files) };
 }
 

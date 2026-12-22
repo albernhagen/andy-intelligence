@@ -18,6 +18,7 @@ import {
   Stage,
   type ChangedFile,
   type CheckAnnotation,
+  CommitCheck,
   type HeadCheck,
   type Listing,
   type PullRequest,
@@ -816,6 +817,15 @@ export class InMemoryCodeHost implements CodeHost {
     if (!(await this.getRepo(fullName)) || this.refuseRerun.has(checkId)) return false;
     this.reruns.push(checkId);
     return true;
+  }
+
+  /** Test seam (AI-885): checks `postCheck` posted, in order. */
+  readonly postedChecks: { fullName: string; sha: string; check: CommitCheck }[] = [];
+
+  async postCheck(fullName: string, sha: string, check: CommitCheck): Promise<boolean> {
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("unexpected commit sha");
+    const [parsed, repo] = [CommitCheck.parse(check), await this.getRepo(fullName)];
+    return !!repo && this.postedChecks.push({ fullName: repo.fullName, sha, check: parsed }) > 0;
   }
 
   /** Test seam (AI-831): comments per PR number, oldest first. */
