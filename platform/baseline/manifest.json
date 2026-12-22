@@ -111,7 +111,9 @@
       "path": "scripts/eslint-split.mjs",
       "from": "scripts/eslint-split.mjs",
       "ifRepoHas": "pnpm-workspace.yaml"
-    }
+    },
+    { "path": ".golangci.yml", "from": "template/.golangci.yml", "ifRepoHas": "go.mod" },
+    { "path": "scripts/go-lint.mjs", "from": "scripts/go-lint.mjs", "ifRepoHas": "go.mod" }
   ],
   "lines": [{ "path": ".gitignore", "from": "template/gitignore.lines" }],
   "seed": [

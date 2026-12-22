@@ -1,0 +1,59 @@
+# Go lint preset (AI-829). Managed: every baseline update rewrites this file, so change the shared
+# copy (template/.golangci.yml in albernhagen/andy-intelligence), or set the path keep-local in the
+# project's baseline config to own it. Run it with `node scripts/go-lint.mjs` (from the repo's
+# `lint` script): it reports only findings on lines changed since the base commit, so code that
+# predates the preset passes. Limits mirror the TypeScript preset's function limits (AI-822).
+version: "2"
+
+run:
+  # The check's budget for the Go lint (AI-829); a slower run fails instead of stalling the check.
+  timeout: 2m
+
+linters:
+  default: none
+  enable:
+    - depguard # forbidden layer imports
+    - dupl # duplicated blocks
+    - funlen # function size
+    - gocyclo # cyclomatic complexity
+    - unused # unused code
+  settings:
+    gocyclo:
+      # Reports a function over 15, as ESLint's `complexity` max 15.
+      min-complexity: 15
+    funlen:
+      # 100 lines per function, comments not counted; statements not limited separately.
+      lines: 100
+      statements: -1
+      ignore-comments: true
+    dupl:
+      # Tokens in a block before a copy is reported (golangci-lint's default).
+      threshold: 150
+    depguard:
+      rules:
+        # Domain code holds the rules; transport, storage and processes stay behind ports.
+        domain:
+          list-mode: lax
+          files:
+            - "**/domain/**"
+            - "!$test"
+          deny:
+            - pkg: net/http
+              desc: domain code takes no transport; call a port the adapter implements
+            - pkg: database/sql
+              desc: domain code takes no storage; call a port the adapter implements
+            - pkg: os/exec
+              desc: domain code runs no processes; call a port the adapter implements
+  exclusions:
+    rules:
+      # Tests get no size, complexity or duplication limits, as in the TypeScript preset.
+      - path: _test\.go
+        linters:
+          - dupl
+          - funlen
+          - gocyclo
+
+issues:
+  # Show every finding, not the first few per linter.
+  max-issues-per-linter: 0
+  max-same-issues: 0

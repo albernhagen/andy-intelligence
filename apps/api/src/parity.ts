@@ -310,14 +310,15 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Configure a project's platform files: each item follow, off or keep local with a reason; skip a manual update (AI-586)",
+      "Configure a project's platform files: each item follow, off or keep local with a reason; skip a manual update (AI-586); the project's own required checks (AI-795)",
     routes: [
       `GET ${P}/baseline-config`,
       `PUT ${P}/baseline-config/items`,
+      `PUT ${P}/baseline-config/required-checks`,
       `PUT ${P}/baseline-config/catch-up-skips`,
     ],
     tools: ["get_baseline_config", "set_setting"],
-    settings: ["baselineItem", "catchUpSkip"],
+    settings: ["baselineItem", "requiredChecks", "catchUpSkip"],
   },
   {
     action: "Create a project",

@@ -6,6 +6,7 @@ import {
   extensionClashes,
   lefthookNames,
   MAX_CLASHES,
+  workflowCheckNames,
   workflowJobNames,
 } from "./extensions.mjs";
 
@@ -134,5 +135,21 @@ describe("extensionClashes", () => {
     expect(extensionClashes(withName, repo(files))).toEqual([
       "`.github/workflows/ci-project.yml` job `a'b` reuses a platform job name",
     ]);
+  });
+});
+
+describe("workflowCheckNames (AI-795)", () => {
+  it("GivenJobsWithAndWithoutName_WhenRead_ThenTheNameReplacesTheIdAsTheCheck", () => {
+    const text = [
+      "jobs:",
+      "  check-go:",
+      "    runs-on: ubuntu-latest",
+      "  lint:",
+      "    name: Lint Go",
+      "    runs-on: ubuntu-latest",
+      "",
+    ].join("\n");
+    expect([...workflowCheckNames(text)]).toEqual(["check-go", "Lint Go"]);
+    expect([...workflowCheckNames("name: x\n")]).toEqual([]);
   });
 });

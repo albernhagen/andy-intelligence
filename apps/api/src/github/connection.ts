@@ -3,6 +3,7 @@ import type {
   CodeHost,
   CodeHostConnection,
   CodeHostConnectionStore,
+  CommitCheck,
   BaselineProposal,
   DocsCommit,
   FileProposal,
@@ -140,6 +141,10 @@ export class ConnectedCodeHost implements CodeHost {
 
   async rerunCheck(fullName: string, checkId: number) {
     return (await this.connection.codeHost())?.rerunCheck(fullName, checkId) ?? false;
+  }
+
+  async postCheck(fullName: string, sha: string, check: CommitCheck) {
+    return (await this.connection.codeHost())?.postCheck(fullName, sha, check) ?? false;
   }
 
   async listRequiredChecks(fullName: string, branch: string) {

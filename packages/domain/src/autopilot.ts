@@ -331,21 +331,29 @@ export class Autopilot {
   ) {}
 
   /**
-   * Decides the project's pending config proposals by their recommendation (after each sweep).
-   * At most `perPass` per call and `perDay` per project; each takes its log slot first, so two
-   * instances can't both pass the cap, and gives it back when the decision fails. Never throws:
-   * the sweep that called it must not fail on it. Returns the actions taken.
+   * Decides the project's pending config proposals by their recommendation, after each sweep
+   * and on every other Autopilot pass (AI-1041), so what a pass's cap left waits for the next
+   * pass, not the next sweep. At most `budget` per call (default `perPass`) and `perDay` per
+   * project; each takes its log slot first, so two instances can't both pass the cap, and gives
+   * it back when the decision fails. Never throws: the sweep or pass that called it must not
+   * fail on it. Returns the actions taken.
    */
-  async decideConfigChanges(projectId: string): Promise<AutopilotAction[]> {
+  async decideConfigChanges(
+    projectId: string,
+    budget: number = AUTOPILOT_LIMITS.perPass,
+  ): Promise<AutopilotAction[]> {
     try {
+      if (budget <= 0) return [];
       const project = await this.tracker.getProject(projectId);
       if (!project?.autopilot) return [];
       const pending = await this.proposals.listPending(projectId);
       const taken: AutopilotAction[] = [];
       for (const change of pending) {
-        if (taken.length >= AUTOPILOT_LIMITS.perPass) break;
+        if (taken.length >= Math.min(budget, AUTOPILOT_LIMITS.perPass)) break;
         const result = await this.decideOne(projectId, change, null);
         if (result.outcome === "done") taken.push(result.action);
+        // The cap is the project's: no later proposal can pass it this pass.
+        if (result.outcome === "skipped" && result.why === "daily_cap") break;
       }
       return taken;
     } catch (err) {

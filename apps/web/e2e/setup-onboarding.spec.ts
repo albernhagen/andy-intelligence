@@ -34,7 +34,7 @@ async function openStep(page: Page, onboarding = AT_REVIEWER_TOKEN, heading = "R
 test("setup: hand step at desktop", async ({ page }) => {
   await openStep(page);
   await expect(
-    page.getByText("npx -y github:albernhagen/andy-intelligence#v1.5.0 token albernhagen/widgets"),
+    page.getByText("npx -y github:albernhagen/andy-intelligence#v1.6.0 token albernhagen/widgets"),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: /Open Actions secrets/ })).toHaveAttribute(
     "href",

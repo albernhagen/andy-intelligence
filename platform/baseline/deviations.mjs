@@ -174,10 +174,34 @@ export function mismatches(mirror, controlPlane, known = knownIds()) {
       out.push({ kind, id: known[kind].has(id) ? id : MALFORMED_ID, issue });
     }
   }
-  return out;
+  const checks = checksMismatch(mirror, controlPlane);
+  return checks ? [...out, checks] : out;
 }
 
-const label = (kind) => (kind === "rule" ? "ruleset rule" : "file");
+const checksOf = (record) => {
+  const list = record && typeof record === "object" ? record.overrides?.requiredChecks : null;
+  return new Set(Array.isArray(list) ? list.slice(0, MAX_ENTRIES).map(String) : []);
+};
+
+/**
+ * AI-795: the project's own required checks, compared as sets. The CLI's guard reads the mirror,
+ * so a mirror that drops one hides it from `check`. Counts only: the names are repo text.
+ */
+function checksMismatch(mirror, controlPlane) {
+  const m = checksOf(mirror);
+  const c = checksOf(controlPlane);
+  const onlyMirror = [...m].filter((x) => !c.has(x)).length;
+  const onlyCp = [...c].filter((x) => !m.has(x)).length;
+  if (onlyMirror === 0 && onlyCp === 0) return null;
+  return {
+    kind: "checks",
+    id: "requiredChecks",
+    issue: `the mirror lists ${onlyMirror} the control plane's config doesn't, and lacks ${onlyCp} it requires`,
+  };
+}
+
+const LABELS = { rule: "ruleset rule", path: "file", checks: "list" };
+const label = (kind) => LABELS[kind] ?? "file";
 
 /**
  * Which record the list comes from, and what the comparison says: the control plane's when it
