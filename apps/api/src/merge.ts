@@ -462,7 +462,7 @@ export class PullRequestMerger {
     const gateReasons: GateReason[] = [
       ...(pr.draft ? (["draft"] as const) : []),
       ...(pr.intoDefaultBranch ? [] : (["not_default_branch"] as const)),
-      ...assessChecks(required, checks).reasons,
+      ...assessChecks(required, checks, this.now()).reasons,
     ];
     const fork = pr.fromFork ? ["from_fork"] : [];
     const mode = ticket ? await ticketMergeMode(this.tracker, project, ticket) : project.mergeMode;

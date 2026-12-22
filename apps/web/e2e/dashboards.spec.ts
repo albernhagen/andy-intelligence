@@ -24,6 +24,20 @@ test("dashboards: a project's eight weeks", async ({ page }) => {
   const spend = page.getByRole("region", { name: "Paid spend" });
   await expect(spend.getByRole("row", { name: /^All projects/ })).toBeVisible();
   await expect(spend.getByText("No paid spend this month.")).toBeVisible();
+  // AI-1060: GitHub calls and agent task minutes per day, the last 14 days.
+  await expect(page.getByRole("region", { name: "GitHub calls per day" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Agent task minutes per day" })).toBeVisible();
   await settleCharts(page);
   await expect(page).toShowScreen("dashboards.png");
+});
+
+test("dashboards: GitHub calls and agent task minutes per project, all projects", async ({
+  page,
+}) => {
+  await mockDashboards(page);
+  await page.goto("/all/insights/metrics");
+  const totals = page.getByRole("table", { name: "Usage by project, last 14 days" });
+  await expect(totals.getByRole("row", { name: /^AI / })).toBeVisible();
+  await expect(totals.getByRole("row", { name: /^Platform 4\.2K —$/ })).toBeVisible();
+  await expectShellLoaded(page);
 });

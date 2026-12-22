@@ -22,7 +22,10 @@ const routes = {
     method: "get",
     path: "/api/task-evals",
     responses: {
-      200: json(TaskEvalsResponse, "The latest task eval runs, newest first"),
+      200: json(
+        TaskEvalsResponse,
+        "The latest task eval runs, and the cases recorded from fixed failures, newest first",
+      ),
       403: json(ErrorBody, "Only the owner"),
     },
   }),
@@ -44,9 +47,10 @@ const routes = {
 };
 
 export function registerTaskEvalRoutes(app: OpenAPIHono<AuthEnv>, evals: TaskEvalService): void {
-  app.openapi(routes.list, async (c) =>
-    c.json({ runs: await evals.list(actorOf(c.get("identity"))) }, 200),
-  );
+  app.openapi(routes.list, async (c) => {
+    const actor = actorOf(c.get("identity"));
+    return c.json({ runs: await evals.list(actor), cases: await evals.listCases(actor) }, 200);
+  });
   app.openapi(routes.start, async (c) =>
     c.json(await evals.start(actorOf(c.get("identity")), c.req.valid("json")), 200),
   );

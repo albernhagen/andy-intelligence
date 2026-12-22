@@ -11,6 +11,7 @@ import {
   type Run,
   type RunStore,
   type StartTaskEvalsRequest,
+  type TaskEvalCandidate,
   type TaskEvalCaseResult,
   type TaskEvalRun,
   type TaskEvalStore,
@@ -124,6 +125,12 @@ export class TaskEvalService {
   async list(actor: EventActor): Promise<TaskEvalRun[]> {
     requireCan(actor, "start_task_evals", null);
     return this.store.listRecent(TASK_EVAL_LIMITS.listed);
+  }
+
+  /** AI-944: the cases recorded from fixed failures, newest first. Owner only, as `list`. */
+  async listCases(actor: EventActor): Promise<TaskEvalCandidate[]> {
+    requireCan(actor, "start_task_evals", null);
+    return this.store.listCandidates(TASK_EVAL_LIMITS.casesListed);
   }
 
   /**

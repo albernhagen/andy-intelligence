@@ -27,6 +27,7 @@ import { runInFlightFields } from "./in-flight";
 import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { BLOCKER_LIMITS, ResultBlockers, RunBlocker } from "./blockers";
+import { ResultHandOffs } from "./hand-offs";
 import { EpicE2e } from "./integrate";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
@@ -325,6 +326,8 @@ export const NeedsYouCause = z.enum([
   "sync_stopped",
   /** Its PR was closed unmerged. */
   "pr_closed",
+  /** A required check never reported on its PR's head while every other check finished (AI-994). */
+  "required_check_missing",
   /** The PR is one only Andy merges (kept or protected paths). */
   "merge_hold",
   /** A merge (queue, auto-merge, epic bookkeeping) failed or was held. */
@@ -816,6 +819,7 @@ export type BuildCheck = z.infer<typeof BuildCheck>;
 export const BuildReleaseNote = z.strictObject({
   whatChanged: capped(BUILD_LIMITS.releaseNoteField),
   howItWorks: capped(BUILD_LIMITS.releaseNoteField),
+  /** Results before AI-1129 only: the line now comes from the Andy-only `handOffs`. */
   needsYou: capped(BUILD_LIMITS.releaseNoteField).optional(),
 });
 export type BuildReleaseNote = z.infer<typeof BuildReleaseNote>;
@@ -854,6 +858,11 @@ export const BuildOutput = z.strictObject({
   selfReview: BuildSelfReview.optional(),
   /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
   blockers: ResultBlockers,
+  /**
+   * AI-989: steps left over for a later task or for Andy, each marked who can do it; read
+   * leniently, absent (results written before it) reads as none.
+   */
+  handOffs: ResultHandOffs,
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;
 
@@ -878,6 +887,8 @@ export const GateReason = z.enum([
   "sync_pending",
   // A spike's PR changes files outside docs/ (AI-99): a deviation for Andy.
   "spike_outside_docs",
+  // AI-994: a required check never reported on the head while every other check finished.
+  "required_check_missing",
 ]);
 
 /**
@@ -1296,6 +1307,12 @@ export const PullRequest = z.object({
   headRef: z.string().min(1),
   headSha: z.string().min(1),
   baseRef: z.string().min(1),
+  /** The base branch's commit the PR was last compared with (AI-944: an eval case's base); absent when unknown. */
+  baseSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .nullable()
+    .optional(),
   url: z.url(),
   /** The commit a merge made on the base branch (AI-188); absent or null when not merged or unknown. */
   mergeSha: z

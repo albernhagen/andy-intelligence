@@ -103,6 +103,12 @@ export const DASHBOARD: ProjectDashboard = {
     },
   ],
   partial: ["reworks"],
+  // AI-1060: 14 days of GitHub calls and agent task minutes, a quiet weekend in the middle.
+  usage: Array.from({ length: 14 }, (_, i) => ({
+    day: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(),
+    codeHostCalls: [5, 6].includes(i % 7) ? 120 : 900 + i * 40,
+    agentMinutes: [5, 6].includes(i % 7) ? 4 : 60 + (i % 5) * 15,
+  })),
 };
 
 /** AI-200: a fixed DORA report, so the panel shows its four metrics, not the empty state. */
@@ -209,5 +215,13 @@ export async function mockDashboards(page: Page) {
   await page.route("**/api/projects/ai/dashboard*", serve(DASHBOARD));
   await page.route("**/api/projects/ai/dora", serve(DORA));
   // All projects: the same figures, with AI as its one project (extra fields are ignored).
-  await page.route("**/api/dashboard*", serve({ ...DASHBOARD, projects: [DASHBOARD] }));
+  // AI-1060: plus the platform's GitHub calls (work done for no project).
+  await page.route(
+    "**/api/dashboard*",
+    serve({
+      ...DASHBOARD,
+      projects: [DASHBOARD],
+      platformUsage: DASHBOARD.usage.map((u) => ({ ...u, codeHostCalls: 300, agentMinutes: 0 })),
+    }),
+  );
 }

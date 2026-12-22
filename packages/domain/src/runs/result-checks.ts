@@ -1,6 +1,7 @@
 // Part of the run service (AI-727: split from runs.ts). Checks on a build, sync or fix run's reported result, and the comments they post.
 import {
   FixOutput,
+  type HandOff,
   type FixRunRecord,
   SYNC_STOP_OUTCOMES,
   SyncOutput,
@@ -200,6 +201,8 @@ export interface BuildRecord {
   verification: Run["verification"];
   /** AI-386: packages the build needed that its plan didn't name. */
   neededPackages: string[];
+  /** AI-989: steps left over for a later task or Andy; filed as tickets when the build stands. */
+  handOffs: HandOff[];
 }
 
 /** The executor handle a dispatched run was recorded with; null if it never got one. */
