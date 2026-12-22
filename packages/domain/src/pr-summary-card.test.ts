@@ -7,7 +7,7 @@ import type {
   Run,
   Ticket,
 } from "@andy/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   PR_CARD_END,
   PR_CARD_MAX_TASKS,
@@ -235,6 +235,17 @@ describe("renderPrCard Eval row (AI-886)", () => {
   it("GivenARunStillGoing_WhenRendered_ThenRunning", () => {
     const card = renderPrCard(input({ evalRun: evalRun("running", null) }));
     expect(card).toContain(`| **Eval** | Running · [run](${APP}/settings/models) |`);
+  });
+
+  it("GivenAStoppedRunWithoutVerdict_WhenRendered_ThenNoResultWithReason", () => {
+    const card = renderPrCard(input({ evalRun: evalRun("stopped", null, "Cost cap hit") }));
+    expect(card).toContain(
+      `| **Eval** | No result, the run stopped: Cost cap hit · [run](${APP}/settings/models) |`,
+    );
+    const bare = renderPrCard(input({ evalRun: evalRun("failed", null) }));
+    expect(bare).toContain(
+      `| **Eval** | No result, the run failed · [run](${APP}/settings/models) |`,
+    );
   });
 
   it("GivenNoRun_WhenRendered_ThenNoEvalRow", () => {
@@ -484,7 +495,7 @@ describe("PrSummaryCards eval row (AI-886)", () => {
       },
     }) as never;
 
-  async function written(repo: string, recent: unknown[]) {
+  async function written(repo: string, recent: unknown[], fail = false) {
     let body = "https://ai.andybernhagen.com/p/ai/t/AI-665\n\nWhat changed: x";
     const service = new PrSummaryCards({
       appUrl: APP,
@@ -503,7 +514,12 @@ describe("PrSummaryCards eval row (AI-886)", () => {
         },
       },
       evals: {
-        store: { listRecent: async () => recent as never },
+        store: {
+          listRecent: async () => {
+            if (fail) throw new Error("store down");
+            return recent as never;
+          },
+        },
         repo: "albernhagen/andy-intelligence",
       },
     });
@@ -525,5 +541,14 @@ describe("PrSummaryCards eval row (AI-886)", () => {
       "**Eval**",
     );
     expect(await written("albernhagen/other", [finished(70, 90)])).not.toContain("**Eval**");
+  });
+
+  it("GivenTheEvalStoreFails_WhenCardRefreshed_ThenCardWritesWithoutEvalRow", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const body = await written("albernhagen/andy-intelligence", [], true);
+    expect(body).toContain(PR_CARD_END);
+    expect(body).not.toContain("**Eval**");
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("eval runs not read"));
+    log.mockRestore();
   });
 });
