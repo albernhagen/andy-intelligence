@@ -675,7 +675,8 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * same for a milestone interview's draft (removed, ADR-0338). AI-894: an approved epic breakdown's
  * tickets, created in the background after Andy's approval returned (ADR-0300). AI-896: the same
  * for an approved plan change's milestones, epics and first tickets. AI-897: an accepted config
- * change's PR, opened after Andy's accept returned.
+ * change's PR, opened after Andy's accept returned. AI-1088: a new project's baseline PRs, a held
+ * accept's repair refine and a closed ticket's follow-ups, each after the user's action answered.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 /** AI-966: the most tries a settings apply gets after GitHub's API limit, the first included. */
@@ -710,6 +711,28 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // AI-1083: a project's Autopilot pass, run after a user's settings save answered. One per
   // project and second of `at`, like `dispatch`.
   z.object({ kind: z.literal("autopilot_pass"), projectId: CheckSubject, at: Timestamp }),
+  // AI-1088: a new project's baseline PRs, opened after the create answered. One per project and
+  // second of `at`.
+  z.object({ kind: z.literal("baseline"), projectId: CheckSubject, at: Timestamp }),
+  // AI-1088: the repair refine after a held question's accept answered, started as the accepting
+  // actor's own Do all. No actor here: the step reads it from the accept's stored event. One per
+  // ticket and second of `at`.
+  z.object({
+    kind: z.literal("held_accept"),
+    projectId: CheckSubject,
+    ticketId: CheckSubject,
+    at: Timestamp,
+  }),
+  // AI-1088: what follows a ticket reaching Done or Cancelled (a platform fix's waiters, other
+  // projects' Ready tickets it blocked), after the move answered. `wakeOwn` is false when the
+  // move already woke the ticket's own project. One per ticket and second of `at`.
+  z.object({
+    kind: z.literal("ticket_closed"),
+    projectId: CheckSubject,
+    ticketId: CheckSubject,
+    wakeOwn: z.boolean(),
+    at: Timestamp,
+  }),
   // AI-981: the hourly pass over open agent and session PRs, which queues the next one.
   z.object({ kind: z.literal("open_pr_pass"), at: Timestamp }),
   // AI-995: the same pass for one project, queued after its repo's settings were applied (its
@@ -778,6 +801,9 @@ const CHECK_KEYS: CheckKeys = {
   autopilot_retry: (c, _second, minute) => `autopilot-retry-${c.projectId}-${minute}`,
   dispatch: (c, second) => `dispatch-${c.projectId}-${second}`,
   autopilot_pass: (c, second) => `autopilot-pass-${c.projectId}-${second}`,
+  baseline: (c, second) => `baseline-${c.projectId}-${second}`,
+  held_accept: (c, second) => `held-accept-${c.ticketId}-${second}`,
+  ticket_closed: (c, second) => `ticket-closed-${c.ticketId}-${second}`,
   github_limit: (_c, _second, minute) => `github-limit-${minute}`,
   open_pr_pass: (_c, second) => `open-pr-pass-${second}`,
   open_pr_project: (c, _second, minute) => `open-pr-project-${c.projectId}-${minute}`,

@@ -5,6 +5,7 @@ import type {
   OpenPullRequest,
   Project,
   PullRequest,
+  Stage,
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
@@ -152,6 +153,15 @@ export const isOwnerTicketFor = (t: Pick<Ticket, "title" | "body">, repo: string
  */
 export const isNonSessionOwnerTicket = (t: Pick<Ticket, "title">) =>
   t.title.startsWith(UNOWNED_PREFIX) && !t.title.endsWith(`: opened by ${who.session}`);
+
+/** AI-1147: the stages an open owner ticket can be in, most likely first. */
+const OWNER_STAGES = [
+  "ready_for_review",
+  "in_progress",
+  "ready",
+  "backlog",
+  "verifying",
+] as const satisfies readonly Stage[];
 
 /** The open ticket that owns PR `n` of `repo`, in any stage short of Done and Cancelled. */
 const isOpenOwnerFor = (t: Ticket, repo: string, n: number) =>
@@ -373,12 +383,18 @@ export class UnownedPullRequests {
 
   /**
    * A PR naming no ticket merged or closed (webhook): moves the open ticket that owns it, if any,
-   * to Done or Cancelled from whatever stage it is in. One ticket list read. Never throws.
+   * to Done or Cancelled from whatever stage it is in. Never throws. AI-1147: reads one open
+   * stage at a time, most likely first, and stops at the owner, so a close never reads the
+   * project's Done and Cancelled tickets (ADR-0191: capped reads).
    */
   async closed(project: Project, repo: string, number: number, merged: boolean): Promise<void> {
     try {
-      const all = await this.tracker.listTickets(project.id);
-      const owner = all.find((t) => isOpenOwnerFor(t, repo, number));
+      let owner: Ticket | undefined;
+      for (const stage of OWNER_STAGES) {
+        const listed = await this.tracker.listTickets(project.id, { stage });
+        owner = listed.find((t) => isOpenOwnerFor(t, repo, number));
+        if (owner) break;
+      }
       if (owner) await this.settle(owner, number, merged ? "merged" : "closed");
     } catch (err) {
       log("WARNING", "unowned PR close not applied", { repo, number, error: errorText(err) });
@@ -470,14 +486,13 @@ export class UnownedPullRequests {
 
         // AI-991: a superseded PR is closed and its owner cancelled.
         if (result.closed.length >= MAX_CLOSES) {
-          if (!closesCapped) {
-            closesCapped = true;
+          if (!closesCapped)
             log("INFO", "unowned PR closes capped", {
               projectId: project.id,
               repo,
               cap: MAX_CLOSES,
             });
-          }
+          closesCapped = true;
         } else {
           const why = await supersession(this.host, patches, {
             repo,
@@ -487,13 +502,12 @@ export class UnownedPullRequests {
             rivals: bots.filter((b) => !result.closed.includes(b.number)),
           });
           if (why) {
-            const closing = owner;
             const outcome = await closeSuperseded(this.host, {
               repo,
               pr,
               why,
-              owner: closing.key,
-              settle: () => this.settle(closing, pr.number, "closed", why.reason),
+              owner: owner.key,
+              settle: () => this.settle(owner, pr.number, "closed", why.reason),
             });
             if (outcome === "closed") result.closed.push(pr.number);
             // Refused (the head moved): judged as any open PR below.
