@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
   DndContext,
@@ -12,19 +12,16 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { SlidersHorizontal } from "lucide-react";
-import { Size, type Stage, type BoardTicket, type ReadyFilters } from "@andy/contracts";
+import type { Size, Stage, BoardTicket, ReadyFilters } from "@andy/contracts";
 import {
   boardColumns,
-  furthestAlongFirst,
   SHOWN_STAGE_LABELS,
-  isRefining,
   matchesReadyFilters,
   milestoneOf,
   parseWorkView,
   sortByStartScore,
   needsYouParts,
   workViewCounts,
-  shownStage,
   workViews,
   type ShownStage,
   type WorkView,
@@ -49,9 +46,6 @@ import { useIdeaSelection } from "@/components/board/use-idea-selection";
 import { readySearch } from "@/lib/ready";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Kbd } from "@/components/ui/kbd";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import {
   COLLAPSED_STAGES,
@@ -76,29 +70,26 @@ import {
   inEpic,
   loadGroupByEpic,
   matchesText,
-  sameGroup,
   saveGroupByEpic,
 } from "@/lib/board-groups";
-import {
-  groupIdeas,
-  ideaGroupKey,
-  ideaRows,
-  loadIdeaCollapse,
-  saveIdeaCollapse,
-} from "@/lib/idea-groups";
-import {
-  useBoard,
-  useMilestones,
-  useQuickAdd,
-  useRankTicket,
-  useSetUpNext,
-  useEpicWaits,
-  usePrWaits,
-} from "@/lib/queries";
+import { groupIdeas, ideaRows, loadIdeaCollapse, saveIdeaCollapse } from "@/lib/idea-groups";
+import { useBoard, useMilestones, useRankTicket, useEpicWaits, usePrWaits } from "@/lib/queries";
+import { useSetUpNext } from "@/lib/idea-queries";
 import { groupByStage, visibleTickets } from "@/lib/tickets";
 import { showsError } from "@/lib/live";
 import { useIsPhone } from "@/lib/use-phone";
 import { Segmented } from "@/components/ui/segmented";
+import { SizeFilter, BoardSkeleton, KeyHints, QuickAdd } from "@/components/board/BoardChrome";
+import {
+  KEYBOARD_CODES,
+  byTicketKey,
+  pendingUpNextRank,
+  dropIsRefused,
+  COLUMN_DROP_IDS,
+  columnOf,
+  workingCards,
+  useDropClickSuppression,
+} from "@/components/board/board-drag";
 
 /**
  * Board v2 (AI-28; ADR-0059 row "Board"): four columns, the stages Andy sees (AI-910, ADR-0361):
@@ -290,76 +281,6 @@ export function BoardPage() {
 
 /** The board's URL search, as the router's `validateSearch` returns it. */
 type BoardSearch = { sort?: "score"; view?: WorkView; q?: string } & ReadyFilters;
-
-/**
- * The board's size filter (AI-640): Any, S, M or L. Every lane, count and chip shows only
- * tickets of the picked size; a ticket with no size yet is hidden while one is picked.
- */
-export function SizeFilter({
-  value,
-  onChange,
-}: {
-  value: Size | null;
-  onChange: (size: Size | null) => void;
-}) {
-  return (
-    <Segmented
-      label="Size"
-      value={value}
-      className="[&>button]:px-2 sm:[&>button]:h-8"
-      options={[
-        { value: null, label: "Any size" },
-        ...Size.options.map((s) => ({ value: s, label: s })),
-      ]}
-      onChange={onChange}
-    />
-  );
-}
-
-/** The board's shape while it loads (design.md "Feedback components"): four lanes of cards. */
-export function BoardSkeleton() {
-  return (
-    <div role="status" aria-label="Loading the board" className="flex gap-3">
-      {[3, 2, 2, 1].map((cards, lane) => (
-        <div
-          key={lane}
-          data-slot="lane-skeleton"
-          className="flex w-64 shrink-0 flex-col gap-1.5 rounded-lg border border-border bg-muted p-2 xl:w-auto xl:flex-1 max-sm:w-full max-sm:[&:not(:first-child)]:hidden"
-        >
-          <Skeleton className="h-6 w-24 bg-foreground/10" />
-          {Array.from({ length: cards }, (_, i) => (
-            <Skeleton key={i} className="h-16 rounded-lg bg-raised" />
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/**
- * The keys that work on the board (design.md "Keyboard"): `j`/`k` and Enter from the shortcut
- * layer, Space and the arrows from the drag sensor. Only keys that exist are listed.
- */
-export function KeyHints() {
-  return (
-    <p
-      aria-label="Board keys"
-      className="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-border pt-2 text-xs text-muted-foreground"
-    >
-      <Kbd>J</Kbd>
-      <Kbd>K</Kbd> card ·<Kbd>↵</Kbd> open ·<Kbd>Space</Kbd> pick up, arrows move,
-      <Kbd>Space</Kbd> drop ·<Kbd>Esc</Kbd> cancel
-    </p>
-  );
-}
-
-/** Space picks a card up and drops it; Enter stays free to open the ticket link. */
-const KEYBOARD_CODES = { start: ["Space"], cancel: ["Escape"], end: ["Space"] };
-
-/** A read's rows by ticket key; nothing read yet is an empty map. */
-function byTicketKey<T extends { ticketKey: string }>(rows: readonly T[] | undefined) {
-  return new Map((rows ?? []).map((r) => [r.ticketKey, r]));
-}
 
 function Lanes({
   tickets,
@@ -749,136 +670,4 @@ function Lanes({
       {selection.bar}
     </DndContext>
   );
-}
-
-/** The Up next place a dropped card shows until the API answers ("9999999999": the end). */
-function pendingUpNextRank(
-  ticket: BoardTicket,
-  to: Stage,
-  plan: { upNext: boolean; rank: string | null } | null,
-): string | null {
-  if (plan) return plan.upNext ? (plan.rank ?? "9999999999") : null;
-  return to === "backlog" ? ticket.upNextRank : null;
-}
-
-/**
- * Drops that change nothing (AI-86, AI-400): grouped, a card dropped on a card under another
- * epic's header in the same column; in Ideas, on a card in another milestone or epic group; and
- * sorted by score, on a Ready card, whose place isn't its queue place. Moving between epics isn't
- * a drag.
- */
-function dropIsRefused(
-  ticket: BoardTicket,
-  overCard: BoardTicket,
-  ctx: {
-    grouped: boolean;
-    sortedByScore: boolean;
-    all: readonly BoardTicket[];
-    allById: Parameters<typeof sameGroup>[2];
-    milestoneList: Parameters<typeof ideaGroupKey>[2];
-  },
-): boolean {
-  const sameColumn = columnOf(overCard) === columnOf(ticket);
-  if (ctx.grouped && sameColumn && !sameGroup(ticket, overCard, ctx.allById)) return true;
-  const bothIdeas = columnOf(ticket) === "ideas" && columnOf(overCard) === "ideas";
-  if (
-    bothIdeas &&
-    ideaGroupKey(ticket, ctx.all, ctx.milestoneList) !==
-      ideaGroupKey(overCard, ctx.all, ctx.milestoneList)
-  )
-    return true;
-  return ctx.sortedByScore && overCard.stage === "ready";
-}
-
-/** Each column's drop target: Ideas and Up next keep their Backlog zones (ADR-0075). */
-const COLUMN_DROP_IDS: Record<ShownStage, string> = {
-  ideas: IDEAS_ZONE,
-  up_next: UP_NEXT_ZONE,
-  working: "working",
-  done: "done",
-  cancelled: "cancelled",
-};
-
-/** The column a card shows in (AI-910): a Backlog ticket refine runs on now is Working. */
-function columnOf(t: BoardTicket): ShownStage {
-  return shownStage({
-    stage: t.stage,
-    upNextRank: t.upNextRank,
-    refining: t.stage === "backlog" && isRefining(t.summary.run),
-  });
-}
-
-/**
- * Working's cards (AI-910): furthest along first (post-deploy check, review, building, Ready,
- * refining), each sub-step in its own order; Ready keeps the queue's order (or the score sort).
- */
-function workingCards(
-  lanes: Record<Stage, BoardTicket[]>,
-  ready: readonly BoardTicket[],
-): BoardTicket[] {
-  const refining = lanes.backlog.filter((t) => columnOf(t) === "working");
-  const bySubStep = {
-    refining,
-    ready,
-    building: lanes.in_progress,
-    in_review: lanes.ready_for_review,
-    post_deploy_check: lanes.verifying,
-  };
-  return furthestAlongFirst(bySubStep);
-}
-
-/** Type a title, press Enter: the ticket lands in Ideas; nothing runs until it moves to Up next. */
-function QuickAdd({ projectId }: { projectId: string }) {
-  const add = useQuickAdd(projectId);
-  const [title, setTitle] = useState("");
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const t = title.trim();
-    if (!t || add.isPending) return;
-    add.mutate(t, { onSuccess: () => setTitle("") });
-  }
-
-  return (
-    <form onSubmit={submit} className="space-y-1">
-      <Input
-        aria-label="Add a ticket"
-        placeholder="Add a ticket"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        disabled={add.isPending}
-        className="h-11 text-base sm:h-8 sm:text-sm"
-      />
-      {add.error && <QueryError error={add.error} />}
-    </form>
-  );
-}
-
-/**
- * A mouse or touch drag ends with a click on the card's link (AI-25). dnd-kit stops that click's
- * propagation at the document, so a React onClick never sees it and the browser follows the
- * href. A capture listener on window runs before dnd-kit's and cancels the click's default;
- * TanStack's Link skips navigation for a default-prevented click too. The flag lasts until that
- * click or the next pointer press, not a timer. Returns the function that arms it.
- */
-function useDropClickSuppression() {
-  const armed = useRef(false);
-  useEffect(() => {
-    function onClick(e: globalThis.MouseEvent) {
-      if (!armed.current) return;
-      armed.current = false;
-      // detail 0 is Enter on the link (a touch drop leaves no click behind): let it open.
-      if (e.detail > 0) e.preventDefault();
-    }
-    function disarm() {
-      armed.current = false;
-    }
-    window.addEventListener("click", onClick, true);
-    window.addEventListener("pointerdown", disarm, true);
-    return () => {
-      window.removeEventListener("click", onClick, true);
-      window.removeEventListener("pointerdown", disarm, true);
-    };
-  }, []);
-  return () => (armed.current = true);
 }

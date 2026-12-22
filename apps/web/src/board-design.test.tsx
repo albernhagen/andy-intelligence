@@ -3,7 +3,7 @@ import { render, renderHook, screen, waitFor, within } from "@testing-library/re
 import { DROP_ANIMATION, useDropAnimation } from "@/components/DragPreview";
 import { Markers, MOVE_TRANSITION } from "@/components/board/BoardCard";
 import { WorkViewMenu } from "@/components/board/WorkViewChips";
-import { BoardSkeleton, KeyHints } from "@/pages/BoardPage";
+import { BoardSkeleton, KeyHints } from "@/components/board/BoardChrome";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { emulateWidth } from "@/test/phone";
 

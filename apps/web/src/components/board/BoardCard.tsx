@@ -97,7 +97,7 @@ export interface CardSelect {
 /**
  * A compact card (apps/web/design.md "Status markers"): type and key, the title, then one line
  * of markers. The whole card is the ticket's link and the drag handle; a drop never follows the
- * link (AI-25, `useDropClickSuppression` in BoardPage).
+ * link (AI-25, `useDropClickSuppression` in `board-drag.ts`).
  */
 export function BoardCard({
   ticket: t,

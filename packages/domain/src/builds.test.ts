@@ -79,6 +79,14 @@ describe("build rules", () => {
     ]);
   });
 
+  it("GivenACancelledBlocker_WhenChecked_ThenItDoesNotBlock", () => {
+    const stages = new Map([
+      ["AI-1", "cancelled" as const],
+      ["AI-2", "ready" as const],
+    ]);
+    expect(unfinishedBlockers({ blockedBy: ["AI-1", "AI-2"] }, stages)).toEqual(["AI-2"]);
+  });
+
   it("GivenUrls_WhenCheckedAsPullRequestsOfTheRepo_ThenOnlyTheRepoOwnPullsPass", () => {
     expect(isPullRequestOf(REPO, `https://github.com/${REPO}/pull/12`)).toBe(true);
     expect(isPullRequestOf(REPO, `https://github.com/Albernhagen/Andy-Intelligence/pull/12`)).toBe(

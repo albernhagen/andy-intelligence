@@ -12,6 +12,7 @@ import { deployFixChoice } from "./autopilot-deploy-fix";
 import {
   AUTOPILOT_ASK_TEXT,
   AUTOPILOT_LIMITS,
+  OWN_CAP_KINDS,
   configChangeChoice,
   repairsInLastDay,
   repairsSpent,
@@ -23,6 +24,13 @@ import { epicSyncChoice } from "./autopilot-epic-sync";
 import { moveChoice } from "./autopilot-moves";
 import { failedTask } from "./autopilot-task-choice";
 import { routineChoice } from "./autopilot-routine";
+import {
+  answerItems,
+  answersChoice,
+  type AnswersQuestion,
+  type AnswersTicket,
+} from "./autopilot-answers";
+import type { Tolerance } from "./tolerance";
 
 /**
  * "Why you" (AI-721): on every Needs-you item of a project whose Autopilot is on, one line from
@@ -40,8 +48,18 @@ export type WhyYouItem =
         Ticket,
         "id" | "stage" | "archived" | "needsAttention" | "needsYouReason" | "sentBackReason"
       > &
-        Partial<Pick<Ticket, "title" | "upNextRank" | "refineAssumptions">>;
+        Partial<
+          Pick<
+            Ticket,
+            "title" | "upNextRank" | "refineAssumptions" | "type" | "size" | "risk" | "confidence"
+          >
+        >;
       openQuestions: number;
+      /**
+       * AI-1015: the open questions themselves, so the rule can say whether Autopilot takes their
+       * recommended answers under the Tolerance. Absent: only the count is known.
+       */
+      questions?: readonly AnswersQuestion[];
     }
   | { type: "config_change"; change: ConfigChange }
   | {
@@ -79,6 +97,10 @@ export interface WhyContext extends AutopilotContext {
   freshBuilt?: ReadonlySet<string>;
   /** Tickets Autopilot ever started a fix build on after a failed deploy (AI-867). */
   deployFixed?: ReadonlySet<string>;
+  /** AI-1015: the project's Tolerance; absent: not known, so a question's line says it is Andy's. */
+  tolerance?: Tolerance;
+  /** AI-1015: tickets Autopilot took recommended answers on in the last 24 hours. */
+  answersLastDay?: number;
   now: Date;
 }
 
@@ -96,6 +118,8 @@ export function whyContext(
   now: Date,
   /** The project's auto-refine; a project without the field has it on (its default). */
   autoRefine = true,
+  /** AI-1015: the project's Tolerance (`toleranceOf`). */
+  tolerance?: Tolerance,
 ): WhyContext {
   const actions = state?.actions ?? [];
   const since = now.getTime() - DAY_MS;
@@ -106,7 +130,7 @@ export function whyContext(
     undone: ids((a) => a.undoneAt !== null),
     // AI-925: Andy's Do all uses none of Autopilot's daily cap (as `actionsInLastDay`).
     lastDay: actions.filter(
-      (a) => !a.askedBy && a.kind !== "refine_again" && Date.parse(a.at) > since,
+      (a) => !a.askedBy && !OWN_CAP_KINDS.has(a.kind) && Date.parse(a.at) > since,
     ).length,
     repairsLastDay: repairsInLastDay(actions, now),
     restartedToday: ids((a) => a.kind === "restart_task" && Date.parse(a.at) > since),
@@ -118,6 +142,14 @@ export function whyContext(
     recomputedToday: ids((a) => a.kind === "recompute_epic_stage" && Date.parse(a.at) > since),
     freshBuilt: ids((a) => a.kind === "fresh_build"),
     deployFixed: ids((a) => a.kind === "deploy_fix_build"),
+    ...(tolerance
+      ? {
+          tolerance,
+          answersLastDay: actions.filter(
+            (a) => a.kind === "accept_recommendation" && !a.askedBy && Date.parse(a.at) > since,
+          ).length,
+        }
+      : {}),
     now,
   };
 }
@@ -127,7 +159,7 @@ export function whyYouReason(item: WhyYouItem, ctx: WhyContext): AutopilotAskRea
   if (!ctx.enabled) return null;
   switch (item.type) {
     case "ticket":
-      return ticketReason(item.ticket, item.openQuestions, ctx);
+      return ticketReason(item.ticket, item.openQuestions, ctx, item.questions);
     case "config_change": {
       const choice = configChangeChoice(item.change, ctx);
       return choice.act ? "next_pass" : choice.why;
@@ -159,9 +191,13 @@ function ticketReason(
   ticket: Extract<WhyYouItem, { type: "ticket" }>["ticket"],
   openQuestions: number,
   ctx: WhyContext,
+  questions?: readonly AnswersQuestion[],
 ): AutopilotAskReason {
   // AI-901: a halting blocker is always Andy's, whatever else the rules would say.
   if (isHaltingTicket(ticket)) return "halts_all_work";
+  // AI-1015: questions Autopilot answers under the Tolerance, or why they wait.
+  const answers = answersReason(ticket, openQuestions, ctx, questions);
+  if (answers) return answers;
   if (openQuestions > 0) return "answer_needed";
   if (ctx.undone.has(ticket.id)) return "undone";
   const move = moveChoice(ticket as Ticket, ctx);
@@ -200,6 +236,26 @@ function ticketReason(
   const routine = routineChoice(ticket, ctx);
   if (routine) return routine.act ? "next_pass" : routine.why;
   return "no_rule";
+}
+
+/**
+ * The answer rule's reason (AI-1015), or null when it doesn't speak: no Tolerance known, the open
+ * questions not passed in, or nothing to answer.
+ */
+function answersReason(
+  ticket: AnswersTicket,
+  openQuestions: number,
+  ctx: WhyContext,
+  questions: readonly AnswersQuestion[] | undefined,
+): AutopilotAskReason | null {
+  if (!ctx.tolerance || (openQuestions > 0 && !questions)) return null;
+  const choice = answersChoice(ticket, answerItems(ticket, questions ?? []), {
+    ...ctx,
+    tolerance: ctx.tolerance,
+    answersLastDay: ctx.answersLastDay ?? 0,
+  });
+  if (!choice) return null;
+  return choice.act ? "next_pass" : choice.why;
 }
 
 /** The item's "Why you", or null while Autopilot is off. */

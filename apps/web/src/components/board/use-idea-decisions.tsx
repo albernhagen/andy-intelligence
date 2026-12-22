@@ -3,7 +3,7 @@ import type { BoardTicket } from "@andy/contracts";
 import { toast } from "@/components/ui/toast";
 import { batchResultText } from "@/lib/idea-selection";
 import { isIdea, loadKept, nextAfter, saveKept } from "@/lib/ideas-review";
-import { IDEA_BATCH_MAX, useIdeaStageWrites, useSetUpNextMany } from "@/lib/queries";
+import { IDEA_BATCH_MAX, useIdeaStageWrites, useSetUpNextMany } from "@/lib/idea-queries";
 import { isTyping } from "@/lib/shortcuts";
 
 type UpNextSkip = { ticketId: string; key: string | null; reason: string };

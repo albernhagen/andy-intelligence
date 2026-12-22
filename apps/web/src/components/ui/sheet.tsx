@@ -13,7 +13,6 @@ export { DialogTitle as SheetTitle, DialogDescription as SheetDescription } from
 
 export const Sheet = DialogPrimitive.Root;
 export const SheetTrigger = DialogPrimitive.Trigger;
-export const SheetClose = DialogPrimitive.Close;
 
 const sheetVariants = cva(
   "fixed z-50 flex animate-enter flex-col gap-3 overflow-y-auto bg-raised p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground shadow-md max-sm:inset-0",

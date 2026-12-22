@@ -35,6 +35,7 @@ import {
   requiredOpenOf,
   summaryIn,
   whyContext,
+  toleranceOf,
   whyYou,
   type WhyContext,
   type WhyYouItem,
@@ -361,7 +362,12 @@ export async function listNeedsMe(deps: ToolDeps) {
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),
         ...(ticket
-          ? why(card.projectId, { type: "ticket", ticket, openQuestions: card.questions.length })
+          ? why(card.projectId, {
+              type: "ticket",
+              ticket,
+              openQuestions: card.questions.length,
+              questions: card.questions,
+            })
           : {}),
       };
     }),
@@ -472,7 +478,9 @@ async function whyYouReader(deps: ToolDeps) {
       projects.map(async (p) => {
         try {
           const view = await autopilot.view(p.id);
-          if (view.enabled) contexts.set(p.id, whyContext(true, view, now, p.autoRefine));
+          if (view.enabled) {
+            contexts.set(p.id, whyContext(true, view, now, p.autoRefine, toleranceOf(p)));
+          }
         } catch {
           // Left out: the item shows no "Why you" rather than a wrong one.
         }

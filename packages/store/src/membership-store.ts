@@ -13,7 +13,7 @@ import {
   type MembershipInput,
   type MembershipStore,
 } from "@andy/contracts";
-import { zodConverter } from "./index";
+import { zodConverter } from "./firestore";
 
 export const MEMBERSHIPS_COLLECTION = "memberships";
 

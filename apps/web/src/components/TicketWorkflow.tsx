@@ -3,17 +3,9 @@ import { latestPullRequestLink, subjectWorkflow, ticketHref } from "@andy/domain
 import { useEpicBreakdown } from "@/components/EpicBreakdown";
 import { QueryError } from "@/components/Status";
 import { WorkflowStrip } from "@/components/WorkflowStrip";
-import {
-  useEvents,
-  useMilestones,
-  useMoveTicket,
-  useProjects,
-  useRuns,
-  useSetUpNext,
-  useStartRun,
-  useTicketQuestions,
-  useTickets,
-} from "@/lib/queries";
+import { useMilestones, useProjects, useRuns, useStartRun, useTickets } from "@/lib/queries";
+import { useEvents, useMoveTicket, useTicketQuestions } from "@/lib/ticket-queries";
+import { useSetUpNext } from "@/lib/idea-queries";
 
 /**
  * The ticket page's workflow strip (AI-536): a ticket's or epic's steps, who acts next, what runs

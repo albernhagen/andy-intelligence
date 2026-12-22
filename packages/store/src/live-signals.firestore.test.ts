@@ -1,6 +1,6 @@
 import { liveSignalsContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreLiveSignals } from "./live-signals";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's

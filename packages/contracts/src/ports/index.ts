@@ -258,6 +258,7 @@ export const NewQuestion = Question.pick({ text: true }).extend({
   suggestedAnswer: z.string().nullable().default(null),
   assumptions: z.array(z.string()).default([]),
   urgency: Question.shape.urgency.default("normal"),
+  cost: Question.shape.cost,
 });
 export type NewQuestion = z.input<typeof NewQuestion>;
 
@@ -329,6 +330,8 @@ export const ProjectSettings = ProjectPatch.pick({
   paused: true,
   milestonesInOrder: true,
   autoBuildMaxSize: true,
+  toleranceRisk: true,
+  toleranceConfidence: true,
   defaultWorker: true,
   emailNotifications: true,
   environments: true,
@@ -477,6 +480,11 @@ export interface WorkTracker {
   ): Promise<Question>;
   /** Only open questions can be withdrawn (`conflict` otherwise); appends `question_withdrawn`. */
   withdrawQuestion(questionId: string, actor: EventActor): Promise<Question>;
+  /**
+   * Opens an answered question again, its answer cleared (AI-1015: Undo of Autopilot's answer).
+   * Only answered questions (`conflict` otherwise); appends `question_reopened`.
+   */
+  reopenQuestion(questionId: string, actor: EventActor): Promise<Question>;
   getQuestion(questionId: string): Promise<Question | null>;
   /** Oldest first. */
   listQuestions(filter?: QuestionFilter): Promise<Question[]>;

@@ -7,7 +7,8 @@ import {
 } from "@andy/contracts";
 import { Input } from "@/components/ui/input";
 import { SettingRow, SwitchRow } from "@/components/SettingRow";
-import { useProjects, useUpdateProject } from "@/lib/queries";
+import { useProjects } from "@/lib/queries";
+import { useUpdateProject } from "@/lib/project-settings-queries";
 import type { Scope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 import { dateTime } from "@/lib/format";
@@ -26,8 +27,7 @@ const DECISION_TEXT: Record<DispatchDecision, string> = {
   touches_overlap:
     "Nothing new starts: Ready tickets touch the same files as agent tasks in flight.",
   milestone_held: "Nothing starts: Ready tickets wait for their milestone's approval.",
-  size_held:
-    "Nothing starts: Ready tickets are above the largest auto-build size, or have no size.",
+  size_held: "Nothing starts: Ready tickets are larger than the Tolerance allows, or have no size.",
   epic_cap: "Nothing new starts: Ready tickets wait for their epic's runs at once.",
 };
 

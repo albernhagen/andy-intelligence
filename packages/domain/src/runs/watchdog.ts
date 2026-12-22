@@ -8,7 +8,8 @@ import { DomainError, GitHubLimited } from "../errors";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "../watchdog";
 import {
   type WatchdogOutcome,
-  sentBackLine,
+  isProtectedRefusal,
+  sendBackKind,
   STARTABLE_STEPS,
   type StartableStep,
   log,
@@ -182,6 +183,9 @@ export abstract class RunWatchdog extends RunCallbacks {
         return "waiting";
       }
     }
+    // AI-874: a protected path is the ticket's scope, so a retry repeats it: back to Up next at
+    // once, once per ticket; the second refusal falls through to Needs-you with that reason.
+    if (isProtectedRefusal(run) && (await this.sendBackToRefine(run))) return "waiting";
     if (run.step === "plan") {
       // AI-769 (ADR-0285): a plan task from before the plan step was removed is never re-run.
       why += "; plan tasks were removed, so start the build instead";
@@ -200,7 +204,7 @@ export abstract class RunWatchdog extends RunCallbacks {
     } else if (run.failure?.platform && PLATFORM_CAUSES.has(run.failure.cause)) {
       // AI-656: an executor limit or sandbox block the executor reported repeats on a retry.
       why += "; it isn't retried, since the same refusal would repeat";
-    } else if (afterFailure(run) === "retry") {
+    } else if (afterFailure(run) === "retry" && !isProtectedRefusal(run)) {
       try {
         const retry = await this.start(run.projectId, run.ticketId, run.step, run);
         log("INFO", "run retried", { runId: run.id, retryId: retry.id, reason });
@@ -224,7 +228,9 @@ export abstract class RunWatchdog extends RunCallbacks {
         why += `, and the retry couldn't start: ${message}`;
       }
     } else {
-      why += ` on its retry (attempt ${run.attempt} of ${MAX_RUN_ATTEMPTS})`;
+      why += isProtectedRefusal(run)
+        ? `: ${run.failure?.evidence ?? "a protected path"}`
+        : ` on its retry (attempt ${run.attempt} of ${MAX_RUN_ATTEMPTS})`;
       // AI-654: a build whose checks failed twice goes back to refine with the failure, once.
       if (await this.sendBackToRefine(run)) return "waiting";
     }
@@ -254,24 +260,19 @@ export abstract class RunWatchdog extends RunCallbacks {
    * Needs-you as before. True when it went back. Never throws.
    */
   protected async sendBackToRefine(run: Run): Promise<boolean> {
-    if (run.step !== "build" || run.failure?.cause !== "checks_failed" || !run.ticketId) {
-      return false;
-    }
+    const kind = sendBackKind(run);
+    if (!kind || !run.ticketId || !run.failure) return false;
+    const evidence = run.failure.evidence;
     try {
       const ticket = await this.tracker.getTicket(run.projectId, run.ticketId);
       if (!ticket || ticket.archived || ticket.stage !== "in_progress") return false;
       const earlier = (await this.runs.listForTicket(run.projectId, run.ticketId)).filter(
-        (r) =>
-          r.id !== run.id &&
-          r.step === "build" &&
-          r.failure?.cause === "checks_failed" &&
-          r.attempt >= MAX_RUN_ATTEMPTS,
+        (r) => r.id !== run.id && kind.repeats(r),
       );
       if (earlier.length > 0) return false;
       const ranks = (await this.tracker.listTickets(run.projectId, { stage: "backlog" }))
         .flatMap((t) => t.upNextRank ?? [])
         .sort(compareRanks);
-      const reason = sentBackLine(run.failure.evidence);
       await this.tracker.updateTicket(
         run.projectId,
         run.ticketId,
@@ -279,17 +280,21 @@ export abstract class RunWatchdog extends RunCallbacks {
           fields: {
             upNextRank: rankBetween(ranks.at(-1) ?? null, null),
             upNextAt: this.now().toISOString(),
-            sentBackReason: reason,
+            sentBackReason: kind.reason(evidence),
             needsAttention: false,
             needsYouReason: null,
           },
-          stage: { to: "backlog", forced: false, reason: "Its build failed its checks twice" },
+          stage: {
+            to: "backlog",
+            forced: false,
+            reason: kind.stageReason,
+          },
         },
         "system",
       );
       const project = await this.tracker.getProject(run.projectId);
       const branch = run.branch ? ` Its branch ${run.branch} is kept.` : "";
-      const note = `The build failed its checks on both attempts (${run.id}): ${run.failure.evidence}. Back to Up next, so refine re-reads the ticket with the failure and narrows, splits or corrects it before the next build.${branch}`;
+      const note = `${kind.note(run.id, evidence)}${branch}`;
       if (project?.autoRefine && !project.paused) {
         await this.tracker.addComment(run.projectId, run.ticketId, note, "system");
       } else {

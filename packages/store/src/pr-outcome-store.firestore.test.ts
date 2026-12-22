@@ -1,6 +1,6 @@
 import { prOutcomeStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestorePrOutcomeStore, PR_OUTCOMES_COLLECTION } from "./pr-outcome-store";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's

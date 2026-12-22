@@ -14,7 +14,9 @@ import {
 } from "@/components/ui/select";
 import { Loading, QueryError } from "@/components/Status";
 import { loadScope } from "@/lib/scope";
-import { useCreateProject, useProjects, useRepoChoices } from "@/lib/queries";
+import { useProjects } from "@/lib/queries";
+import { useCreateProject } from "@/lib/project-settings-queries";
+import { useRepoChoices } from "@/lib/github-queries";
 import { showsError } from "@/lib/live";
 
 /**

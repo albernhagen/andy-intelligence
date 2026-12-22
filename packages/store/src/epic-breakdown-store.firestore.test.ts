@@ -1,7 +1,7 @@
 import { epicBreakdownStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
 import { FirestoreEpicBreakdownStore } from "./epic-breakdown-store";
-import { collections, createFirestore } from "./index";
+import { collections, createFirestore } from "./firestore";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's
 // `firestore-suite` job (ADR-0048).

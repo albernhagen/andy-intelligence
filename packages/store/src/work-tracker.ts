@@ -38,7 +38,7 @@ import {
   type TicketFilter,
   type WorkTracker,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /** Stored stage values that read as Done: `monitoring` until ADR-0069's upgrader rewrites it. */
 const STORED_AS_DONE = ["done", "monitoring"];
@@ -478,6 +478,31 @@ export class FirestoreWorkTracker implements WorkTracker {
       tx.set(ref, withdrawn);
       tx.create(this.events(ticket.projectId, ticket.id).doc(e.id), e);
       return withdrawn;
+    });
+  }
+
+  async reopenQuestion(questionId: string, actor: EventActor): Promise<Question> {
+    return this.db.runTransaction(async (tx) => {
+      const ref = this.questions().doc(questionId);
+      const question = (await tx.get(ref)).data();
+      if (!question) throw notFound("question", questionId);
+      if (question.status !== "answered") {
+        throw new WorkTrackerError("conflict", `question is ${question.status}: ${questionId}`);
+      }
+      const ticketRef = this.tickets(question.projectId).doc(question.ticketId);
+      const ticket = (await tx.get(ticketRef)).data();
+      if (!ticket) throw notFound("ticket", question.ticketId);
+      const reopened: Question = {
+        ...question,
+        status: "open",
+        answer: null,
+        answeredVia: null,
+        answeredAt: null,
+      };
+      const e = event(ticket, "question_reopened", actor, this.now(), null, { questionId });
+      tx.set(ref, reopened);
+      tx.create(this.events(ticket.projectId, ticket.id).doc(e.id), e);
+      return reopened;
     });
   }
 

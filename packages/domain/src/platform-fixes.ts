@@ -30,6 +30,12 @@ import type { TicketService } from "./tickets";
  * cancelled unfixed hands its waiting tickets back: blocker dropped, flagged `platform_restart`.
  * A fix ticket's own platform failure never files another (it flags as before).
  *
+ * AI-687: the daily cap holds under concurrent failures. Each filer counts again after its
+ * create; the fixes filed in 24 hours rank by creation time (then id), and one ranked past the
+ * cap is cancelled and archived before anything waits on it, so at most the cap's number stay
+ * open. A reused fix gets a "waits on this fix too" comment for its first
+ * `REUSED_FIX_COMMENT_CAP` waiters only; later ones still wait on it, uncommented.
+ *
  * AI-669 (ADR-0241): a blocker the agent reported is its word, not the executor's, so one alone
  * never files a fix. When the same sandbox or missing-tool blocker (same signature) decided the
  * failure of builds on two different tickets in a project, it is grouped as the platform's: one
@@ -84,6 +90,9 @@ const DAILY_CAP: Record<FixKind, number> = {
   grouped: GROUPED_FIX_DAILY_CAP,
   unknown: FIND_CAUSE_DAILY_CAP,
 };
+/** Waiters a reused fix comments on, so one repeating failure can't flood it (AI-687). */
+export const REUSED_FIX_COMMENT_CAP = 5;
+const WAITS_TOO = "it waits on this fix too.";
 export const PLATFORM_FIX_PREFIX = "Fix platform: ";
 /** AI-871: the title prefix of a ticket that finds an unknown failure's cause. */
 export const FIND_CAUSE_PREFIX = "Find why ";
@@ -273,7 +282,13 @@ export class PlatformFixes implements PlatformFixer {
   constructor(
     private readonly tracker: Pick<
       WorkTracker,
-      "listTickets" | "listProjects" | "getTicket" | "getProject" | "addComment" | "updateTicket"
+      | "listTickets"
+      | "listProjects"
+      | "getTicket"
+      | "getProject"
+      | "addComment"
+      | "updateTicket"
+      | "listEvents"
     >,
     /** Built after the runs (services wiring): read when a fix is due. */
     private readonly tickets: () => Pick<TicketService, "create" | "move"> | null,
@@ -361,13 +376,29 @@ export class PlatformFixes implements PlatformFixer {
         fixKind(t) === kind,
     );
     if (open) {
-      await this.tracker.addComment(
-        this.platformProjectId,
-        open.id,
-        `${failed.key}'s ${stepWords(run.step)} failed the same way (${run.id}); it waits on this fix too.`,
-        "system",
-      );
+      // AI-687: only the first waiters are named; the rest wait just the same.
+      const named = (await this.tracker.listEvents(this.platformProjectId, open.id)).filter(
+        (e) => e.kind === "comment" && e.actor === "system" && e.body?.endsWith(WAITS_TOO),
+      ).length;
+      if (named < REUSED_FIX_COMMENT_CAP) {
+        await this.tracker.addComment(
+          this.platformProjectId,
+          open.id,
+          `${failed.key}'s ${stepWords(run.step)} failed the same way (${run.id}); ${WAITS_TOO}`,
+          "system",
+        );
+      }
       await this.hold(failed, open.key, failure, run.step);
+      // AI-687: a fix withdrawn past the cap while this reused it hands its waiters back; when
+      // the withdrawal's own hand-back ran before this hold, this ticket is handed back here.
+      // The ticket is then flagged by the hand-back, so the caller has nothing left to flag.
+      const now = await this.tracker.getTicket(this.platformProjectId, open.id);
+      if (now && (now.archived || now.stage === "cancelled")) {
+        const held = await this.tracker.getTicket(failed.projectId, failed.id);
+        if (held?.blockedBy.includes(open.key)) await this.handBack(held, open.key);
+        log("WARNING", "reused platform fix was withdrawn", { fix: open.key, ticket: failed.key });
+        return open.key;
+      }
       log("INFO", "platform fix reused", { runId: run.id, fix: open.key, ticket: failed.key });
       return open.key;
     }
@@ -379,13 +410,15 @@ export class PlatformFixes implements PlatformFixer {
     // for fixes the executor's own words prove (security review on PR 700). AI-871: tickets
     // that find an unknown cause have their own cap for the same reason.
     const cap = DAILY_CAP[kind];
-    const today = mine.filter(
-      (t) =>
-        hasLine(t.body, projectLine(run.projectId)) &&
-        Date.parse(t.createdAt) > since &&
-        fixKind(t) === kind,
-    ).length;
-    if (!owner && today >= cap) {
+    const filedToday = (list: Ticket[]) =>
+      list.filter(
+        (t) =>
+          isPlatformFix(t) &&
+          hasLine(t.body, projectLine(run.projectId)) &&
+          Date.parse(t.createdAt) > since &&
+          fixKind(t) === kind,
+      );
+    const capped = async (today: number) => {
       // Nothing filed past the cap: the caller flags the ticket with its task log (ADR-0236).
       await this.tracker.addComment(
         failed.projectId,
@@ -397,7 +430,9 @@ export class PlatformFixes implements PlatformFixer {
       );
       log("WARNING", "platform fix capped", { runId: run.id, ticket: failed.key, today, kind });
       return null;
-    }
+    };
+    const today = filedToday(mine).length;
+    if (!owner && today >= cap) return capped(today);
     const filed = { links: run.links, step: run.step, failure };
     const fix = await tickets.create(
       this.platformProjectId,
@@ -406,6 +441,7 @@ export class PlatformFixes implements PlatformFixer {
         : platformFixTicket(failed, run.projectId, filed),
       "system",
     );
+    if (!owner && (await this.overCap(fix, filedToday, cap))) return capped(cap);
     await this.hold(failed, fix.key, failure, run.step);
     for (const other of others) await this.hold(other, fix.key, failure, run.step);
     if (kind !== "platform") {
@@ -463,6 +499,41 @@ export class PlatformFixes implements PlatformFixer {
       log("WARNING", "platform fix not started", { fix: fix.key, error: errorText(err) });
     }
     return fix.key;
+  }
+
+  /**
+   * AI-687: counts again after the create, so failures filed at the same moment can't pass the
+   * cap together. Today's fixes rank by creation time, then id (every filer sees the same order);
+   * when `fix` ranks past the cap it is cancelled and archived before anything waits on it, and
+   * true is returned. A fix the list doesn't show yet keeps its place (it counts as in the cap).
+   */
+  private async overCap(
+    fix: Ticket,
+    filedToday: (list: Ticket[]) => Ticket[],
+    cap: number,
+  ): Promise<boolean> {
+    const ranked = filedToday(await this.tracker.listTickets(this.platformProjectId)).sort(
+      (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id),
+    );
+    const rank = ranked.findIndex((t) => t.id === fix.id);
+    if (rank < cap) return false;
+    const withdrawn = await this.tracker.updateTicket(
+      this.platformProjectId,
+      fix.id,
+      {
+        fields: { archived: true },
+        stage: {
+          to: "cancelled",
+          forced: false,
+          reason: `Filed past the daily cap of ${cap} by a failure at the same moment`,
+        },
+      },
+      "system",
+    );
+    log("WARNING", "platform fix withdrawn past the cap", { fix: fix.key, rank, cap });
+    // A failure at the same moment may have reused it before the withdrawal: hand it back.
+    await this.closed(withdrawn);
+    return true;
   }
 
   /**

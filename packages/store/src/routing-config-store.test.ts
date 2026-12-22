@@ -1,6 +1,6 @@
 import { routingConfigStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreRoutingConfigStore, ROUTING_CONFIGS_COLLECTION } from "./routing-config-store";
 
 /**

@@ -12,7 +12,7 @@ import {
   type RunStatus,
   type RunStore,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * RunStore on Firestore: one document per run in `runs`. Status changes run in a transaction,

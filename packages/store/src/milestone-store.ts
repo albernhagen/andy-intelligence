@@ -8,7 +8,7 @@ import {
   WorkTrackerError,
   type MilestoneStore,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * MilestoneStore on Firestore (ADR-0131, AI-302: M4.33), server-only (no client reads or writes):

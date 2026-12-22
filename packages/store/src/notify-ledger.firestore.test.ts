@@ -1,6 +1,6 @@
 import { notifyLedgerContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreNotifyLedger } from "./notify-ledger";
 
 /**

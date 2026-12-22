@@ -1,6 +1,6 @@
 import { releaseNoteStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreReleaseNoteStore } from "./release-note-store";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's
