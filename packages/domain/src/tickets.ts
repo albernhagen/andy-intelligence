@@ -41,6 +41,7 @@ import { requireCan } from "./permissions";
 import { mergeHoldFor } from "./merge-hold-flags";
 import { pullRequestRef, toMergeCandidates, waitingRun } from "./waiting-merges";
 import { inboxCards, waitingCounts, type NeedsYou } from "./inbox-order";
+import { waitingBehind } from "./needs-you-decisions-behind";
 import {
   blockerKeys,
   blockerProblem,
@@ -1526,8 +1527,15 @@ export class TicketService {
   /**
    * The Needs-you inbox: open questions, their tickets and flagged tickets, across all projects. Archived and
    * cancelled tickets are left out, so a question that slips past a cancel never shows.
+   * `waitingBehind` (AI-1051): per flagged ticket, the open tickets its `blockedBy` holds up, so
+   * the inbox ranks its decisions by what they unblock.
    */
-  async needsYou(): Promise<{ questions: Question[]; tickets: Ticket[] }> {
+  async needsYou(): Promise<{
+    questions: Question[];
+    tickets: Ticket[];
+    /** `WaitingBehind`, spelled out so callers' inferred types can name it. */
+    waitingBehind: Record<string, { ticketId: string; projectId: string }[]>;
+  }> {
     const projects = await this.tracker.listProjects();
     // Each project's tickets come from its snapshot (AI-319): flags, archives and cancels are
     // filtered in memory, so a call reads the changed tickets, not every archived one.
@@ -1563,7 +1571,14 @@ export class TicketService {
     );
     // Every reader gets the inbox's order (AI-40).
     const { active, stale } = inboxCards({ questions: visible, tickets: flagged });
-    return { questions: [...active, ...stale].flatMap((c) => c.questions), tickets: flagged };
+    return {
+      questions: [...active, ...stale].flatMap((c) => c.questions),
+      tickets: flagged,
+      waitingBehind: waitingBehind(
+        tickets.filter((t) => !hidden.has(t.id)),
+        flagged,
+      ),
+    };
   }
 
   /** "AI-42" → the ticket. A project's id is its key lowercased (WorkTracker contract). */

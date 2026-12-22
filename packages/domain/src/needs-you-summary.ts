@@ -4,10 +4,11 @@ import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
 import { needsYouAdvice } from "./needs-you-reason";
 
 /**
- * The Needs-you summary (AI-923): the inbox, the daily digest email and MCP `list_needs_me` open
- * with a few lines that split what waits on Andy into rows that need his judgement and routine
- * clusters, rows of one cause he settles the same way each time (refine, retry, close). Counted
- * from the same rows as the Needs-you number, so the two parts always add up to it. No model call.
+ * The Needs-you summary (AI-923): the daily digest email and MCP `list_needs_me` open with a few
+ * lines that split what waits on Andy into rows that need his judgement and routine clusters,
+ * rows of one cause he settles the same way each time (refine, retry, close). Counted from the
+ * same rows as the Needs-you number, so the two parts always add up to it. No model call. The
+ * inbox page lists ranked decisions instead (AI-1051, `needs-you-decisions.ts`).
  */
 
 /** A cluster of routine rows: one cause (or a few settled alike), one main action. */
