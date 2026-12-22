@@ -78,8 +78,9 @@ describe("executor context step: eval tasks (AI-700)", () => {
     expect(checkout).toContain("needs.context.outputs.eval_sha != '') && '0' || '1'");
     const publish = WORKFLOW.split("\n  publish:\n")[1].split("\n    runs-on:")[0];
     expect(publish).toContain("always() && needs.context.outputs.eval_sha == '' && (");
+    // AI-1091: every fix (an eval's too) compares install inputs at the merge base.
     expect(stepBlock("Guard the install (fix)").join("\n")).toContain(
-      "EVAL_SHA: ${{ needs.context.outputs.eval_sha }}",
+      'main_sha=$(git merge-base "$main_sha" HEAD)',
     );
   });
 });

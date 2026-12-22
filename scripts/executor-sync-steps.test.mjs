@@ -93,7 +93,7 @@ const write = (root, path, text) => {
 };
 
 /** A checkout like the agent job's: the PR head detached, origin/main fetched. */
-function checkout(prFiles) {
+function checkout(prFiles, mainFiles = { "b.txt": "main\n" }) {
   const root = mkdtempSync(join(tmpdir(), "sync-checkout-"));
   sh(root, "init", "-q", "-b", "main");
   write(root, "package.json", '{"name":"app"}\n');
@@ -106,7 +106,7 @@ function checkout(prFiles) {
   sh(root, "commit", "-q", "-m", "pr");
   const head = sh(root, "rev-parse", "HEAD");
   sh(root, "checkout", "-q", "main");
-  write(root, "b.txt", "main\n");
+  for (const [path, text] of Object.entries(mainFiles)) write(root, path, text);
   sh(root, "add", "-A");
   sh(root, "commit", "-q", "-m", "main moved");
   sh(root, "update-ref", "refs/remotes/origin/main", "HEAD");
@@ -199,6 +199,17 @@ describe("sync steps of the executor workflow", () => {
     expect(guard.outputs.install_drift).toBeUndefined();
     const mode = runStep("Decide the agent's mode", c.root, { STEP: "fix", INSTALL_DRIFT: "" });
     expect(mode.outputs).toEqual({ edits: "true", skip_agent: "false" });
+  });
+
+  // AI-1091: main's own dependency bump since the PR left it isn't the PR's change.
+  it("GivenMainChangedTheLockfileAfterThePrLeft_WhenAFixIsGuarded_ThenThereIsNoDriftAndTheAgentRuns", () => {
+    const c = checkout(
+      { "src/x.ts": "export const x = 1;\n" },
+      { "pnpm-lock.yaml": "lockfileVersion: 9\n", "package.json": '{"name":"app","v":2}\n' },
+    );
+    const guard = runStep("Guard the install (fix)", c.root, c.env);
+    expect(guard.status).toBe(0);
+    expect(guard.outputs.install_drift).toBeUndefined();
   });
 
   it("GivenAFixCheckoutThatIsNotThePrHead_WhenGuarded_ThenTheStepFails", () => {
