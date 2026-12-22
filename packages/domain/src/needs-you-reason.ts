@@ -294,7 +294,20 @@ export interface NeedsYouLink {
 }
 
 /** Causes settled on the ticket's pull request (its link leads the box), besides `pr` actions. */
-const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set(["pr_closed", "fix_cap"]);
+const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set([
+  "pr_closed",
+  "fix_cap",
+  "required_check_missing",
+]);
+
+/** A GitHub PR's URL, for its repository's branch rules page (AI-994). */
+const GITHUB_PR = /^(https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/\d+$/;
+
+/** The repository's branch rules page, from its PR's URL; null for any other URL. */
+export function branchRulesUrl(prUrl: string): string | null {
+  const m = GITHUB_PR.exec(prUrl);
+  return m ? `${m[1]}/settings/rules` : null;
+}
 
 /** Whether its links need the ticket's PR: read the history only then. */
 export function adviceNeedsPr(advice: NeedsYouAdvice): boolean {
@@ -371,7 +384,9 @@ export interface CauseRule {
     | { kind: "refine_chat"; label: string }
     | { kind: "fields"; label: string }
     | { kind: "recompute_epic"; label: string }
-    | { kind: "fresh_build"; label: string };
+    | { kind: "fresh_build"; label: string }
+    // AI-994: the ticket's PR's repository branch rules, once its PR is known.
+    | { kind: "branch_rules"; label: string };
   restart: RestartHelps;
   /**
    * The inbox group it is listed under (AI-683): quick asks first, harder problems after. A
@@ -438,6 +453,12 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },
     restart: "may_repeat",
+    group: "act",
+  },
+  // AI-994: a stale check name in the branch rules; a fix task or re-run can't make it report.
+  required_check_missing: {
+    action: { kind: "branch_rules", label: "Open the branch rules" },
+    restart: "none",
     group: "act",
   },
   merge_hold: { action: { kind: "pr" }, restart: "none", group: "merge" },
@@ -560,6 +581,11 @@ export function needsYouAction(
       return { kind: "move", to: "done", label: "Move to Done" };
     case "pr":
       return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
+    case "branch_rules": {
+      const url = pr ? branchRulesUrl(pr.url) : null;
+      if (url) return { kind: "link", label: rule.label, url };
+      return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
+    }
     case "refine_chat":
       // AI-1000: the chat can't settle a held question; accepting its recommendation does.
       // An epic has no Refine with Claude chat: its fields are edited on its page.

@@ -25,6 +25,7 @@ import {
   reviewHasFindings,
 } from "./ci-fix-runs";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
+import { MISSING_CHECK_AFTER_MS } from "./missing-checks";
 import { RunService, checkFix, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -78,6 +79,7 @@ describe("failedRequiredChecks", () => {
       settled: false,
       failed: [],
       reviewFailed: [],
+      missing: [],
     });
     expect(
       failedRequiredChecks(
@@ -109,7 +111,7 @@ describe("failedRequiredChecks", () => {
     expect(out.reviewFailed.map((c) => c.name)).toEqual(["adversarial-review"]);
     expect(
       failedRequiredChecks(required, listing([check("ci", "cancelled"), check("e2e", "success")])),
-    ).toEqual({ settled: true, failed: [], reviewFailed: [] });
+    ).toEqual({ settled: true, failed: [], reviewFailed: [], missing: [] });
   });
 
   it("GivenAReviewCheckStillRunning_WhenAsked_ThenNothingIsSettledSoOneRunSeesItsFindings", () => {
@@ -714,6 +716,40 @@ describe("CiFixRuns", () => {
       expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
       expect((await store.get(pr.build.id))!.prFix).toMatchObject({ wantedHeadSha: null });
     }
+  });
+
+  // AI-994: MEDI's PR #144, held by a required check no workflow runs.
+  it("GivenARequiredCheckThatNeverReports_WhenTheSweepLooksPastTheWait_ThenAndyIsToldOncePerHeadAndNoFixStarts", async () => {
+    const pr = await agentPr(44, sha("a"));
+    const done = (name: string) => ({
+      ...check(name, "success"),
+      completedAt: now.toISOString(),
+    });
+    head(44, sha("a"), [done("ci"), done("security-review")]);
+    const project = (await tracker.getProject(projectId))!;
+    await fixer.sweep(project);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+
+    now = new Date(now.getTime() + MISSING_CHECK_AFTER_MS);
+    await fixer.sweep(project);
+    await fixer.sweep(project);
+    const ticket = (await tracker.getTicket(projectId, pr.ticket.id))!;
+    expect(ticket.needsYouReason).toMatchObject({ cause: "required_check_missing" });
+    expect(ticket.needsYouReason?.kind === "system" && ticket.needsYouReason.note).toContain(
+      "PR #44 waits on the required check `e2e`",
+    );
+    expect((await comments(pr.ticket.id)).filter((c) => c.includes("`e2e`"))).toHaveLength(1);
+    expect((await store.get(pr.build.id))!.prFix).toMatchObject({
+      wantedHeadSha: null,
+      waiting: "required_check_missing",
+      missingFlaggedHeadSha: sha("a"),
+    });
+    expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
+
+    // The required list drops it: the head settles green and the wait clears.
+    host.requiredChecks = host.requiredChecks.filter((r) => r.name !== "e2e");
+    await fixer.sweep(project);
+    expect((await store.get(pr.build.id))!.prFix).toMatchObject({ waiting: null });
   });
 
   it("GivenNoHostOrAHostError_WhenAsked_ThenNothingThrows", async () => {

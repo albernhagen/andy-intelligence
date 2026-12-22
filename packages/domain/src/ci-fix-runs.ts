@@ -32,6 +32,8 @@ import { DomainError } from "./tickets";
 import { flagFixCap, type CapListeners } from "./fix-cap-flag";
 import { fixCapNote, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { missingRequiredChecks } from "./missing-checks";
+import { flagMissingOnce } from "./missing-check-flag";
 
 /**
  * Fix runs (AI-443, ADR-0178). When every required CI check of an open agent PR has finished on
@@ -106,14 +108,17 @@ export const REVIEW_MARKERS: Record<string, string> = {
  * running, or a review check is still running: more results are coming, and one run should see
  * every failure. A review check that isn't on the head at all is left out, so a repo without
  * review workflows still gets CI fixes. A check of the right name from a reporter the branch
- * rules don't trust is ignored, as the gate does.
+ * rules don't trust is ignored, as the gate does. AI-994: given `now`, an unsettled head also names
+ * the required CI checks that never reported while the rest finished (`missing`).
  */
 export function failedRequiredChecks(
   required: readonly RequiredCheck[],
   checks: Listing<HeadCheck>,
-): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[] } {
-  const none = { settled: false, failed: [], reviewFailed: [] };
+  now?: Date,
+): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[]; missing: string[] } {
   const wanted = required.filter((r) => !REVIEW_CHECKS.includes(r.name));
+  const missing = missingRequiredChecks(wanted, checks, now);
+  const none = { settled: false, failed: [], reviewFailed: [], missing };
   if (!checks.complete || wanted.length === 0) return none;
   const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   const from = (want: RequiredCheck) =>
@@ -135,7 +140,7 @@ export function failedRequiredChecks(
     const bad = found.find((c) => FAILED.has(c.conclusion ?? ""));
     if (bad) reviewFailed.push(bad);
   }
-  return { settled: true, failed, reviewFailed };
+  return { settled: true, failed, reviewFailed, missing: [] };
 }
 
 /**
@@ -477,8 +482,14 @@ export class CiFixRuns {
       host.listRequiredChecks(repo, pr.baseRef),
       host.listHeadChecks(repo, pr.headSha),
     ]);
-    const { settled, failed, reviewFailed } = failedRequiredChecks(required, checks);
-    if (!settled) return null;
+    const looked = failedRequiredChecks(required, checks, this.now());
+    const { settled, failed, reviewFailed } = looked;
+    // AI-994: a fix task can't make an unrun check report; Andy is told once per head.
+    if (!settled)
+      return flagMissingOnce(this.tracker, ticket, pr, looked.missing, {
+        state,
+        set: (patch) => this.setState(run, patch),
+      });
     if (failed.length === 0 && reviewFailed.length === 0) return clear();
 
     const now = this.now();
