@@ -389,6 +389,16 @@ export class PlatformFixes implements PlatformFixer {
         );
       }
       await this.hold(failed, open.key, failure, run.step);
+      // AI-687: a fix withdrawn past the cap while this reused it hands its waiters back; when
+      // the withdrawal's own hand-back ran before this hold, this ticket is handed back here.
+      // The ticket is then flagged by the hand-back, so the caller has nothing left to flag.
+      const now = await this.tracker.getTicket(this.platformProjectId, open.id);
+      if (now && (now.archived || now.stage === "cancelled")) {
+        const held = await this.tracker.getTicket(failed.projectId, failed.id);
+        if (held?.blockedBy.includes(open.key)) await this.handBack(held, open.key);
+        log("WARNING", "reused platform fix was withdrawn", { fix: open.key, ticket: failed.key });
+        return open.key;
+      }
       log("INFO", "platform fix reused", { runId: run.id, fix: open.key, ticket: failed.key });
       return open.key;
     }
@@ -507,7 +517,7 @@ export class PlatformFixes implements PlatformFixer {
     );
     const rank = ranked.findIndex((t) => t.id === fix.id);
     if (rank < cap) return false;
-    await this.tracker.updateTicket(
+    const withdrawn = await this.tracker.updateTicket(
       this.platformProjectId,
       fix.id,
       {
@@ -521,6 +531,8 @@ export class PlatformFixes implements PlatformFixer {
       "system",
     );
     log("WARNING", "platform fix withdrawn past the cap", { fix: fix.key, rank, cap });
+    // A failure at the same moment may have reused it before the withdrawal: hand it back.
+    await this.closed(withdrawn);
     return true;
   }
 
