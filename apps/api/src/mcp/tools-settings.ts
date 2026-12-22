@@ -1,4 +1,4 @@
-import { Project, WorkTrackerError, checkCommandsOf, e2eCommandWarning } from "@andy/contracts";
+import { Project, WorkTrackerError, checksRunOf, e2eCommandWarning } from "@andy/contracts";
 import {
   DomainError,
   autoPlanHold,
@@ -75,9 +75,12 @@ export const settingsOf = (p: Project) => ({
   emailNotifications: p.emailNotifications,
   environments: p.environments,
   deployKind: p.deployKind,
-  // AI-670: the project's own check commands ([] = the default ones) and what tasks run.
+  // AI-670: the project's own check commands ([] = none set) and what tasks run. AI-685: where
+  // those come from: own, detected (from the repo's root files, until the owner saves their own)
+  // or default (nothing detected, or the repo couldn't be read).
   checkCommands: p.checkCommands,
-  checksRun: checkCommandsOf(p),
+  checksRun: checksRunOf(p).commands,
+  checksSource: checksRunOf(p).source,
   // AI-856: the integrator's e2e command ("" = none) and the project warning while it is empty.
   e2eCommand: p.e2eCommand,
   e2eWarning: e2eCommandWarning(p),
@@ -91,7 +94,7 @@ export function registerSettingsTools(server: McpServer, deps: ToolDeps, run: Ru
     "get_project_settings",
     {
       description:
-        "Reads every setting of one project: its Autonomy level (autonomy: `level` manual, automatic, autopilot or custom, `basedOn` the nearest level, `differs` the switches that differ from it, `label`; set_setting `autonomy` sets it), Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), parallel builds (parallelBuilds), runs at once per epic (epicRunsAtOnce), paused, milestones in order (milestonesInOrder), the Tolerance (AI-1015: `tolerance` as one line; its size part autoBuildMaxSize, the largest ticket auto-build starts and Autopilot answers questions on, null: any; toleranceRisk, the highest risk, and toleranceConfidence, the lowest confidence, at which Autopilot takes a ticket's recommended answers), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_setting `emailNotifications` says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product, audit), and auto-build's last decision (lastDispatch: why it is idle, or what it did). `set_setting` changes each one except Builds.",
+        "Reads every setting of one project: its Autonomy level (autonomy: `level` manual, automatic, autopilot or custom, `basedOn` the nearest level, `differs` the switches that differ from it, `label`; set_setting `autonomy` sets it), Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), parallel builds (parallelBuilds), runs at once per epic (epicRunsAtOnce), paused, milestones in order (milestonesInOrder), the Tolerance (AI-1015: `tolerance` as one line; its size part autoBuildMaxSize, the largest ticket auto-build starts and Autopilot answers questions on, null: any; toleranceRisk, the highest risk, and toleranceConfidence, the lowest confidence, at which Autopilot takes a ticket's recommended answers), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_setting `emailNotifications` says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), Agent checks (checkCommands, the owner's own, [] when none; checksRun, what tasks run; checksSource: own, detected from the repo's root files at a task start, or default), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product, audit), and auto-build's last decision (lastDispatch: why it is idle, or what it did). `set_setting` changes each one except Builds.",
       inputSchema: SettingsInput,
       annotations: { readOnlyHint: true },
     },

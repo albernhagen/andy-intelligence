@@ -156,28 +156,10 @@ function leaseText(l: InFlightLease): string {
   return l.paths.join(", ");
 }
 
-/** Why nothing more starts; when the open-PR cap is why, each failing PR is linked (AI-1084). */
+/** Why nothing more starts. */
 export function IdleNote({ view }: { view: InFlightView }) {
   if (!view.idle) return view.queueTruncated ? "Why Ready tickets wait couldn't be read." : null;
-  const failing = view.idleCap?.failing ?? [];
-  return (
-    <>
-      {view.idle}
-      {failing.length > 0 && (
-        <span data-testid="idle-failing">
-          {" "}
-          Failing:{" "}
-          {failing.map((f, i) => (
-            <span key={f.prUrl}>
-              {i > 0 && ", "}
-              <PrLink url={f.prUrl} number={f.prNumber} />
-            </span>
-          ))}
-          .
-        </span>
-      )}
-    </>
-  );
+  return view.idle;
 }
 
 const QUEUE_WORDS = { starts_now: "Starts now", next: "Next", skipped: "Skipped" } as const;

@@ -1,5 +1,10 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { BaselineConfigView, SetBaselineItemRequest, SetCatchUpSkipRequest } from "@andy/contracts";
+import {
+  BaselineConfigView,
+  SetBaselineItemRequest,
+  SetBaselineRequiredChecksRequest,
+  SetCatchUpSkipRequest,
+} from "@andy/contracts";
 import type { BaselineCatalog, BaselineConfigService } from "@andy/domain";
 import catchUpFile from "../../../platform/baseline/catch-up.json";
 import rulesetMain from "../../../platform/baseline/github/ruleset-main.json";
@@ -11,7 +16,7 @@ import type { RouteModule } from "./services";
 
 /**
  * Project settings → Platform files config table (AI-586, ADR-0217): read every configurable item,
- * set one item's state, skip a manual update. The same `BaselineConfigService` as MCP
+ * set one item's state, skip a manual update, name the project's own required checks (AI-795). The same `BaselineConfigService` as MCP
  * `get_baseline_config` and `set_setting` (`baselineItem`, `catchUpSkip`). Writes are owner-only (the
  * allow-listed sign-in is the only way to a `user:` actor) and land in Settings changes.
  */
@@ -26,6 +31,11 @@ export const BUNDLED_BASELINE_CATALOG: BaselineCatalog = {
     r.rules.map((rule) => `${r.name}/${rule.type}`),
   ),
   catchUps: catchUpFile.entries.map((e) => ({ id: e.id, title: e.title })),
+  platformChecks: rulesetMain.rules.flatMap((r) =>
+    r.type === "required_status_checks"
+      ? (r.parameters?.required_status_checks ?? []).map((c) => c.context)
+      : [],
+  ),
 };
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
@@ -45,7 +55,10 @@ const writeResponses = {
   403: json(ErrorBody, "Only the owner, and never a security-floor item"),
   404: json(ErrorBody, "Unknown project"),
   409: json(ErrorBody, "Changed by another edit at the same time: read again"),
-  422: json(ErrorBody, "Unknown item or manual update, or no reason for off, keep-local or skip"),
+  422: json(
+    ErrorBody,
+    "Unknown item or manual update, no reason for off, keep-local or skip, or a bad required check",
+  ),
 };
 
 const routes = {
@@ -66,6 +79,16 @@ const routes = {
     request: {
       params: ProjectParams,
       ...body(SetBaselineItemRequest),
+    },
+    responses: writeResponses,
+  }),
+  setRequiredChecks: createRoute({
+    ...secured,
+    method: "put",
+    path: "/api/projects/{projectId}/baseline-config/required-checks",
+    request: {
+      params: ProjectParams,
+      ...body(SetBaselineRequiredChecksRequest),
     },
     responses: writeResponses,
   }),
@@ -93,6 +116,16 @@ export function registerBaselineConfigRoutes(
       await service.setItem(
         c.req.valid("param").projectId,
         c.req.valid("json"),
+        actorOf(c.get("identity")),
+      ),
+      200,
+    ),
+  );
+  app.openapi(routes.setRequiredChecks, async (c) =>
+    c.json(
+      await service.setRequiredChecks(
+        c.req.valid("param").projectId,
+        c.req.valid("json").checks,
         actorOf(c.get("identity")),
       ),
       200,

@@ -29,7 +29,7 @@ import {
 } from "@/components/inbox/DependencyAlerts";
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
-import { DoAllDialog } from "@/components/inbox/DoAllDialog";
+import { DoAllDialog, MergeAllButton } from "@/components/inbox/DoAllDialog";
 import { OpenAtTop } from "@/components/inbox/OpenAtTop";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
@@ -245,6 +245,7 @@ export function InboxPage() {
         {nothing && <InboxAllClear projectId={projectId} />}
         {/* AI-683: the queue runs in group order, merges first; the decisions with their own
             cards follow it. */}
+        <MergeAllButton merges={merges} projectId={projectId} />
         {current && (
           <PhoneDecision
             entry={current}
@@ -287,6 +288,7 @@ export function InboxPage() {
                   </h3>
                 )}
                 {n > 0 && note && <p className="px-2 text-xs text-muted-foreground">{note}</p>}
+                {group === "merge" && <MergeAllButton merges={merges} projectId={projectId} />}
                 {group === "decide" && decideBlocks}
                 {rows.length > 0 && (
                   <ul className="space-y-0.5">

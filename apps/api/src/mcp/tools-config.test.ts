@@ -282,6 +282,22 @@ describe("config change tools", () => {
     expect((await ctx.call("act_on_group", { group: "merge_failed" })).isError).toBe(true);
   });
 
+  // AI-979: Merge all is the web app's; MCP sessions use Andy's sign-in, so they only preview.
+  it("GivenTheMergeGroup_WhenActOnGroupIsCalledOverMcp_ThenItListsAndPointsToTheWebAppAndMergesNothing", async () => {
+    const ctx = await setup();
+    const preview = await ctx.call("act_on_group", { group: "merge" });
+    expect(preview.isError).toBeFalsy();
+    expect(preview.data).toMatchObject({
+      cluster: "merge",
+      label: "Merge all",
+      rows: [],
+      webApp: expect.stringContaining("web app only") as unknown,
+    });
+    const run = await ctx.call("act_on_group", { group: "merge", ids: ["AI-1"] });
+    expect(run.isError).toBe(true);
+    expect(run.text).toContain("web app only");
+  });
+
   it("GivenAutopilotOff_WhenNeedsYouIsListed_ThenNoItemCarriesAWhyYou", async () => {
     const ctx = await setup();
     ctx.findings.add(finding(1), finding(2), finding(3));

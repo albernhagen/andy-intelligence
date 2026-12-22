@@ -1,13 +1,16 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   DEFAULT_ROUTING,
+  checkCommandsOf,
   notFound,
+  type Project,
   type CodeHost,
   type InFlightRun,
   type Executor,
   type RunUsage,
   type QuotaStore,
   type Run,
+  type RunStep,
   type RunStore,
   type RoutingConfigStore,
   type Ticket,
@@ -29,6 +32,7 @@ import { cascadesFrom, withEpicOverrides } from "../overrides";
 import { DEFAULT_MODEL_CATALOG } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
+import { detectChecks } from "../check-detection";
 import { RefineGate } from "../refine-gate";
 import { DomainError, GitHubLimited } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
@@ -52,6 +56,7 @@ import {
   log,
   type StartOutcome,
   routeSkips,
+  EDITING_STEPS,
 } from "./shared";
 
 /**
@@ -122,6 +127,16 @@ export abstract class RunServiceBase {
   /** Wired after construction: the fresh build starts its build through this service. */
   setFreshBuilder(builder: RunServiceBase["freshBuilder"]): void {
     this.freshBuilder = builder;
+  }
+
+  /** AI-658: a `sync_cap` ticket's one more update from main, past the daily cap; null: none. */
+  protected updateStarter: {
+    requestStart(projectId: string, ticketId: string, actor: EventActor): Promise<Run>;
+  } | null = null;
+
+  /** Wired after construction: the update-from-main dispatcher starts its task through this service. */
+  setUpdateStarter(starter: RunServiceBase["updateStarter"]): void {
+    this.updateStarter = starter;
   }
 
   /** AI-700 (ADR-0245): told when an eval task ends, so its eval run moves on; null: none. */
@@ -305,6 +320,29 @@ export abstract class RunServiceBase {
     await this.onRunEnded(run.projectId).catch((err: unknown) =>
       log("ERROR", "next run after a run ended failed", { runId: run.id, error: String(err) }),
     );
+  }
+
+  /**
+   * The check commands a task of the project runs (AI-685, ADR-0446): its own, else those detected
+   * from its repo's root files (read at most once a day and stored on the project, so the run
+   * context reads the same list), else the default. A failed store is logged and the task starts
+   * with the stored list, the one the run context reads at claim, so prompt and executor agree.
+   */
+  protected async checksAtStart(project: Project, step: RunStep): Promise<string[]> {
+    // Only editing tasks run checks; a refine or review start reads nothing.
+    if (!this.codeHost || !EDITING_STEPS.has(step)) return checkCommandsOf(project);
+    const detected = await detectChecks(this.codeHost, project, this.now(), log);
+    if (!detected) return checkCommandsOf(project);
+    try {
+      await this.tracker.updateProject(project.id, { detectedChecks: detected });
+    } catch (err) {
+      log("WARNING", "detected agent checks not stored; the stored checks run", {
+        projectId: project.id,
+        error: String(err),
+      });
+      return checkCommandsOf(project);
+    }
+    return checkCommandsOf({ ...project, detectedChecks: detected });
   }
 
   /** A doc on the repo's default branch; missing or unreadable: null, and the task starts. */

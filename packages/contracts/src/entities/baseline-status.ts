@@ -66,6 +66,12 @@ export const BaselineRepoStatus = z.discriminatedUnion("state", [
     drift: z.array(BaselineDrift),
     /** AI-585: paths off or kept local by the project's baseline config, with reasons. */
     deviations: z.array(BaselineDeviation).default([]),
+    /**
+     * AI-795: the project's own required checks no job in the repo's `ci-project.yml` names. The
+     * ruleset still requires them, so every PR there waits on them until the job or the name is
+     * fixed.
+     */
+    missingChecks: z.array(z.string()).default([]),
     /** Drifted paths the App can write in an update PR. */
     appFixable: z.number().int().nonnegative(),
     /**

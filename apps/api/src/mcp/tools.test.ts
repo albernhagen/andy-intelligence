@@ -7,7 +7,7 @@ import {
   InMemoryRunStore,
   RUNS_AT_ONCE_MAX,
 } from "@andy/contracts";
-import { emptyRoutine, TicketService } from "@andy/domain";
+import { emptyRoutine, RunService, TicketService } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -485,6 +485,19 @@ describe("build tool", () => {
     });
   });
 
+  it("GivenUpdateFromMain_WhenBuildIsCalled_ThenItRefusesOrReturnsTheStartedTask (AI-658)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const both = await ctx.call("build", { ticket: "AI-1", fresh: true, updateFromMain: true });
+    expect(both).toMatchObject({ isError: true, text: expect.stringContaining("not both") });
+    const unflagged = await ctx.call("build", { ticket: "AI-1", updateFromMain: true });
+    expect(unflagged).toMatchObject({ isError: true });
+    const run = { id: "r9", step: "sync", route: { model: "m" }, links: {} };
+    vi.spyOn(RunService.prototype, "requestUpdate").mockResolvedValue(run as never);
+    const ok = await ctx.call("build", { ticket: "AI-1", updateFromMain: true });
+    expect(ok.data).toMatchObject({ queued: null, run: { id: "r9", step: "sync", model: "m" } });
+  });
+
   it("GivenATicketNotWaitingOnAPlatformFailure_WhenFixPlatformIsCalled_ThenItIsRefused (AI-952)", async () => {
     const ctx = await withProject();
     await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
@@ -878,6 +891,16 @@ describe("M1 flow from Claude desktop", () => {
 });
 
 describe("list_ready", () => {
+  const lowHigh = {
+    risk: "low",
+    riskReason: "small",
+    confidence: "high",
+    confidenceReason: "ok",
+    productImpact: "low",
+    productImpactReason: "no user notices",
+    architectureImpact: "low",
+    architectureImpactReason: "one component",
+  };
   /** Three Ready tickets in rank order, then one left in Backlog. */
   async function withQueue() {
     const ctx = await withProject();
@@ -890,12 +913,6 @@ describe("list_ready", () => {
         "system",
       );
       return t;
-    };
-    const lowHigh = {
-      risk: "low",
-      riskReason: "small",
-      confidence: "high",
-      confidenceReason: "ok",
     };
     await add("Risky", "ready", { ...lowHigh, risk: "high", riskReason: "auth" });
     await add("Easy", "ready", lowHigh);
@@ -913,16 +930,14 @@ describe("list_ready", () => {
       "Easy",
       "Old",
     ]);
-    expect(res.data.tickets[1]).toMatchObject({
-      key: "AI-2",
-      score: "S · low risk · confident",
-      size: "S",
-      risk: "low",
-      riskReason: "small",
-      confidence: "high",
-      confidenceReason: "ok",
+    const easy = { key: "AI-2", score: "S · low attention", size: "S", ...lowHigh };
+    expect(res.data.tickets[1]).toMatchObject(easy);
+    expect(res.data.tickets[2]).toMatchObject({
+      score: "S",
+      risk: null,
+      confidence: null,
+      productImpact: null,
     });
-    expect(res.data.tickets[2]).toMatchObject({ score: "S", risk: null, confidence: null });
   });
 
   it("GivenFilters_WhenListed_ThenOnlyMatchingTicketsAndUnscoredOnesDontMatch", async () => {
@@ -947,7 +962,7 @@ describe("list_ready", () => {
   it("GivenAScoredTicket_WhenStatusIsRead_ThenItCarriesTheFieldsAndTheLabel", async () => {
     const ctx = await withQueue();
     const res = await ctx.call("status", { ticket: "AI-2" });
-    expect(res.data.score).toBe("S · low risk · confident");
+    expect(res.data.score).toBe("S · low attention");
     expect(res.data.ticket).toMatchObject({ risk: "low", riskReason: "small", confidence: "high" });
   });
 });

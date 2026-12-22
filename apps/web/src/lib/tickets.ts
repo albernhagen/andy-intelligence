@@ -151,6 +151,10 @@ const FIELD_WORDS: Record<string, string> = {
   sizeReason: "size reason",
   riskReason: "risk reason",
   confidenceReason: "confidence reason",
+  productImpact: "product impact",
+  productImpactReason: "product impact reason",
+  architectureImpact: "architecture impact",
+  architectureImpactReason: "architecture impact reason",
   blockedBy: "blocked by",
   parentId: "epic",
 };

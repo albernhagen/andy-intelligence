@@ -25,6 +25,7 @@ const CATALOG: BaselineCatalog = {
   },
   rules: ["protect-main/deletion", "protect-main/required_linear_history"],
   catchUps: [{ id: "vitest-isolate-false", title: "Share one module graph" }],
+  platformChecks: ["check", "e2e"],
 };
 
 async function setup() {
@@ -165,6 +166,31 @@ describe("BaselineConfigService (AI-586)", () => {
     const log = await s.changes.listForProject("medi");
     expect(log).toHaveLength(2);
     expect(log[0]?.reason).toBe(`Revert of ${change!.id}`);
+  });
+
+  it("GivenProjectChecks_WhenSetThenReverted_ThenTheViewShowsThemTheChangeIsLoggedAndRevertRestoresTheList", async () => {
+    await s.service.setRequiredChecks("medi", ["check-go"], OWNER);
+    const view = await s.service.setRequiredChecks("medi", ["check-go", "lint-go"], OWNER);
+    expect(view.requiredChecks).toEqual(["check-go", "lint-go"]);
+    expect(view.platformChecks).toEqual(["check", "e2e"]);
+    expect(view.deviations).toBe(0);
+    const [latest] = await s.changes.listForProject("medi");
+    expect(latest?.diff).toEqual({
+      "checks:required": { from: ["check-go"], to: ["check-go", "lint-go"] },
+    });
+    await s.revert.revert("medi", latest!.id, BY, "app");
+    expect((await s.service.read("medi")).requiredChecks).toEqual(["check-go"]);
+  });
+
+  it("GivenAPlatformCheckOrAnAgent_WhenSettingProjectChecks_ThenRefusedAndNothingStored", async () => {
+    await expect(s.service.setRequiredChecks("medi", ["e2e"], OWNER)).rejects.toMatchObject({
+      code: "invalid_field",
+      message: expect.stringMatching(/^e2e is a platform required check/),
+    });
+    await expect(
+      s.service.setRequiredChecks("medi", ["check-go"], "agent:run-1"),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(await s.store.get("medi")).toBeNull();
   });
 
   it("GivenTheItemChangedSince_WhenTheOlderChangeIsReverted_ThenNotRevertible", async () => {
