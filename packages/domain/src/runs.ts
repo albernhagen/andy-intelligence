@@ -27,7 +27,6 @@ export {
   STARTABLE_STEPS,
   STEP_LIMITS,
   SYNC_RUN_LIMITS,
-  sentBackLine,
   type RunCaller,
   type RunContext,
   type StartableStep,
