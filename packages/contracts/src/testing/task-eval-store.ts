@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TASK_EVAL_LIMITS, type TaskEvalRun } from "../entities/task-evals";
+import { TASK_EVAL_LIMITS, type TaskEvalCandidate, type TaskEvalRun } from "../entities/task-evals";
 import { WorkTrackerError } from "../ports";
 import type { TaskEvalStore } from "../ports/task-eval-store";
 
@@ -45,7 +45,28 @@ export const taskEvalRun = (over: Partial<TaskEvalRun> = {}): TaskEvalRun => ({
   ...over,
 });
 
-/** `make` must return a store with no runs in it. */
+/** AI-944: a recorded case, active, from a failed build of AI-1. */
+export const taskEvalCandidate = (over: Partial<TaskEvalCandidate> = {}): TaskEvalCandidate => ({
+  id: "ai_AI-1",
+  projectId: "ai",
+  project: "AI",
+  ticketKey: "AI-1",
+  ticketTitle: "A ticket",
+  failure: "build_failed",
+  repo: "o/r",
+  pullRequest: 7,
+  baseSha: "a".repeat(40),
+  knownGoodSha: "b".repeat(40),
+  hiddenTests: ["src/a.test.ts"],
+  state: "active",
+  stateReason: null,
+  acceptedBy: "autopilot",
+  createdAt: "2026-12-10T01:00:00.000Z",
+  updatedAt: "2026-12-10T01:00:00.000Z",
+  ...over,
+});
+
+/** `make` must return a store with no runs or cases in it. */
 export function taskEvalStoreContract(name: string, make: () => Promise<TaskEvalStore>): void {
   describe(`TaskEvalStore contract: ${name}`, () => {
     it("GivenNothingStored_WhenRead_ThenNone", async () => {
@@ -93,6 +114,43 @@ export function taskEvalStoreContract(name: string, make: () => Promise<TaskEval
         `e${count - 2}`,
       ]);
       expect(await store.listRecent(1000)).toHaveLength(TASK_EVAL_LIMITS.listed);
+    });
+
+    it("GivenNoCase_WhenRead_ThenNone", async () => {
+      const store = await make();
+      expect(await store.getCandidate("ai_AI-1")).toBeNull();
+      expect(await store.listCandidates(5)).toEqual([]);
+      expect(await store.listActiveCandidates("ai")).toEqual([]);
+    });
+
+    it("GivenACase_WhenPutTwice_ThenTheLastIsStored", async () => {
+      const store = await make();
+      await store.putCandidate(taskEvalCandidate({ state: "candidate", acceptedBy: null }));
+      const next = taskEvalCandidate({ updatedAt: "2026-12-10T02:00:00.000Z" });
+      expect(await store.putCandidate(next)).toEqual(next);
+      expect(await store.getCandidate("ai_AI-1")).toEqual(next);
+    });
+
+    it("GivenCasesOfTwoProjects_WhenListed_ThenNewestFirstAndActiveOnesPerProjectOldestFirst", async () => {
+      const store = await make();
+      const at = (m: number) => new Date(Date.UTC(2026, 11, 10, 0, m)).toISOString();
+      const put = (id: string, m: number, over: Partial<TaskEvalCandidate> = {}) =>
+        store.putCandidate(taskEvalCandidate({ id, createdAt: at(m), updatedAt: at(m), ...over }));
+      await put("ai_AI-1", 1);
+      await put("ai_AI-2", 3, { ticketKey: "AI-2", state: "dropped", stateReason: "no tests" });
+      await put("ai_AI-3", 2, { ticketKey: "AI-3" });
+      await put("medi_MEDI-1", 4, { projectId: "medi", project: "MEDI", ticketKey: "MEDI-1" });
+      expect((await store.listCandidates(10)).map((c) => c.id)).toEqual([
+        "medi_MEDI-1",
+        "ai_AI-2",
+        "ai_AI-3",
+        "ai_AI-1",
+      ]);
+      expect((await store.listCandidates(1)).map((c) => c.id)).toEqual(["medi_MEDI-1"]);
+      expect((await store.listActiveCandidates("ai")).map((c) => c.id)).toEqual([
+        "ai_AI-1",
+        "ai_AI-3",
+      ]);
     });
   });
 }

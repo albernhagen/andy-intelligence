@@ -1295,6 +1295,12 @@ export const PullRequest = z.object({
   headRef: z.string().min(1),
   headSha: z.string().min(1),
   baseRef: z.string().min(1),
+  /** The base branch's commit the PR was last compared with (AI-944: an eval case's base); absent when unknown. */
+  baseSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .nullable()
+    .optional(),
   url: z.url(),
   /** The commit a merge made on the base branch (AI-188); absent or null when not merged or unknown. */
   mergeSha: z

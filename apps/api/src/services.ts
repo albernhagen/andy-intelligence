@@ -112,6 +112,7 @@ import {
   DashboardRunDays,
   DashboardStageMoves,
   PrOutcomes,
+  TaskEvalCandidates,
   TicketCosts,
   AdrNumbers,
   FileLeases,
@@ -238,6 +239,8 @@ export interface Services extends Required<ToolServices> {
   systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
   prOutcomes: PrOutcomes | null;
+  /** AI-944: eval cases from fixed failures; null without GitHub or the task eval store. */
+  evalCandidates: TaskEvalCandidates | null;
   /** AI-718 (ADR-0258): Autopilot on failed tasks after a deploy or a commit on main; null without Autopilot. */
   autopilotTasks: AutopilotTasks | null;
   /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
@@ -289,7 +292,7 @@ export const METERED_READS = {
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
-  taskEvals: ["get", "listRecent"],
+  taskEvals: ["get", "listRecent", "getCandidate", "listCandidates", "listActiveCandidates"],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
   deployments: ["get", "list", "latestGood"],
@@ -1463,6 +1466,16 @@ export function createServices(raw: AppDeps): Services {
       connection && deps.prOutcomes
         ? new PrOutcomes(deps.prOutcomes, new ConnectedCodeHost(connection), (projectId, at) =>
             dashboardDays.markDay(projectId, at),
+          )
+        : null,
+    evalCandidates:
+      connection && deps.taskEvals
+        ? new TaskEvalCandidates(
+            deps.taskEvals,
+            deps.runs,
+            synced.tracker,
+            new ConnectedCodeHost(connection),
+            now,
           )
         : null,
     weeklyReviews,

@@ -27,6 +27,7 @@ import {
   sessionPrsToOffer,
   type SystemReviewService,
   type PrOutcomes,
+  type TaskEvalCandidates,
   type DeployFixes,
   type UnownedPullRequests,
   type FileLeases,
@@ -175,6 +176,8 @@ export interface WebhookDeps extends EvalRunDeps {
   prCards?: Pick<PrSummaryCards, "refresh"> | null;
   /** AI-626: each PR's failed checks and its merge, for the dashboards; absent: not recorded. */
   prOutcomes?: Pick<PrOutcomes, "checkCompleted" | "merged"> | null;
+  /** AI-944: a linked PR's merge records an eval case; never throws. Off when unset. */
+  evalCandidates?: Pick<TaskEvalCandidates, "ticketMerged"> | null;
   /**
    * AI-726 (ADR-0251): a finished workflow run (first delivery only); a failed deploy on the
    * default branch files its fix ticket, a good one notes it. Never throws. Off when unset.
@@ -238,6 +241,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     deps.onDefaultBranchMoved ?? null,
   );
   const queue = deps.mergeQueue ?? null;
+  const evalCases = deps.evalCandidates ?? null;
   const touchesCheck = new PrTouchesCheck(deps.codeHost, deps.tracker, deps.runs);
   const notes = deps.releaseNotes
     ? new ReleaseNoteRecorder(deps.codeHost, deps.tracker, deps.releaseNotes, now, deps.runs)
@@ -276,6 +280,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           record.receivedAt,
           outcome.ticket ?? null,
         );
+        // AI-944: a ticket whose build failed or needed a fix task becomes an eval case.
+        if (evalCases) await evalCases.ticketMerged(project, record.repo, pr, outcome.ticket);
       }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
@@ -783,6 +789,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     mergeQueue: s.mergeQueue,
     systemReviews: s.systemReviews,
     prOutcomes: s.prOutcomes,
+    evalCandidates: s.evalCandidates,
     deployFixes: s.deployFixes,
     unownedPrs: s.unownedPrs,
     fileLeases: s.fileLeases,

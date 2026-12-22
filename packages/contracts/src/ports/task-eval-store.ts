@@ -1,4 +1,4 @@
-import type { TaskEvalRun } from "../entities/task-evals";
+import type { TaskEvalCandidate, TaskEvalRun } from "../entities/task-evals";
 
 // ── TaskEvalStore ────────────────────────────────────────────────────────────
 // Task eval runs (AI-700, ADR-0245): platform-wide, keyed by the run's id. Storage only;
@@ -15,4 +15,12 @@ export interface TaskEvalStore {
   put(run: TaskEvalRun, ifUpdatedAt: string | null): Promise<TaskEvalRun>;
   /** The newest runs by `createdAt`, at most `limit` (capped at TASK_EVAL_LIMITS.listed). */
   listRecent(limit: number): Promise<TaskEvalRun[]>;
+  /** AI-944: the recorded case, or null. */
+  getCandidate(id: string): Promise<TaskEvalCandidate | null>;
+  /** AI-944: writes the case, replacing any with its id; returns it as stored. */
+  putCandidate(candidate: TaskEvalCandidate): Promise<TaskEvalCandidate>;
+  /** AI-944: the newest cases by `createdAt`, every project, at most `limit` (capped at `casesListed`). */
+  listCandidates(limit: number): Promise<TaskEvalCandidate[]>;
+  /** AI-944: one project's `active` cases, oldest first, at most `activeCaseReads`. */
+  listActiveCandidates(projectId: string): Promise<TaskEvalCandidate[]>;
 }
