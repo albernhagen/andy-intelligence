@@ -210,8 +210,9 @@ export const designReviewKind: WeeklyReviewKind = {
 };
 
 /**
- * Each type's part. Architecture needs nothing beyond the repo; design (AI-589) passes where the
- * screens are; product (AI-590) fills in its own (brief and roadmap).
+ * Each type's part, with no stores. Architecture needs nothing beyond the repo here; the API
+ * swaps in `architectureReviewKind` (AI-1034: the week's net code lines). Design (AI-589) passes
+ * where the screens are; product (AI-590) fills in its own (brief and roadmap).
  */
 export const WEEKLY_REVIEW_KINDS: Readonly<Record<WeeklyReviewType, WeeklyReviewKind>> = {
   architecture: { prepare: always },

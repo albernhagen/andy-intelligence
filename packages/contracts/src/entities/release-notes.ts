@@ -11,7 +11,14 @@ import { Risk } from "./scores";
  */
 
 /** Caps (ADR-0028). Field text is cut to `text` characters; word caps are the PR check's. */
-export const RELEASE_NOTE_LIMITS = { text: 400, title: 256, links: 10, path: 200 } as const;
+export const RELEASE_NOTE_LIMITS = {
+  text: 400,
+  title: 256,
+  links: 10,
+  path: 200,
+  /** Packages one note's `codeLines` lists (AI-1034). */
+  packages: 50,
+} as const;
 
 /**
  * Where a note came from. `note`: the PR's release-note block. `no_note`: the PR had none, so it
@@ -44,6 +51,17 @@ export const ReleaseNoteLink = z.object({
 export type ReleaseNoteLink = z.infer<typeof ReleaseNoteLink>;
 
 const text = z.string().max(RELEASE_NOTE_LIMITS.text);
+
+/**
+ * One package's non-test source lines in a merge (AI-1034). `added` and `removed` are null when a
+ * file in the package came without line counts: unknown, never read as zero.
+ */
+export const PackageCodeLines = z.object({
+  package: z.string().min(1).max(RELEASE_NOTE_LIMITS.path),
+  added: z.number().int().nonnegative().nullable(),
+  removed: z.number().int().nonnegative().nullable(),
+});
+export type PackageCodeLines = z.infer<typeof PackageCodeLines>;
 
 export const ReleaseNote = z.object({
   /** `pr-<number>`: one note per PR, so a redelivery or a rerun writes the same document. */
@@ -79,6 +97,12 @@ export const ReleaseNote = z.object({
    * notes recorded before AI-784.
    */
   drift: z.boolean().default(false),
+  /**
+   * AI-1034 (ADR-0432): non-test source lines the merge added and removed, per package (the
+   * weekly architecture review sums them). Null when the changed-file list wasn't read in full,
+   * had more packages than the cap, or for notes recorded before AI-1034.
+   */
+  codeLines: z.array(PackageCodeLines).max(RELEASE_NOTE_LIMITS.packages).nullable().default(null),
   recordedAt: Timestamp,
 });
 export type ReleaseNote = z.infer<typeof ReleaseNote>;
