@@ -395,6 +395,11 @@ export const SystemNeedsYouReason = z.object({
    * starts it again. Without it, the flag predates the field and its note decides.
    */
   startRecorded: z.literal(true).optional(),
+  /**
+   * `start_failed` only (AI-660): the code of the error that refused the start (`dor_not_met`,
+   * `paused`, …). It picks the action when the refusal was none of the five.
+   */
+  startCode: z.string().max(40).optional(),
 });
 export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
 

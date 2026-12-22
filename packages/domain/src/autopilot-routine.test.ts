@@ -136,8 +136,7 @@ describe("routineChoice", () => {
   const refused = (refusedBy: StartRefusal) =>
     flagged({
       needsYouReason: systemReasonOf("start_failed", "Couldn't start.", FLAGGED_AT, undefined, {
-        refusedBy,
-        step: "build",
+        start: { refusedBy, step: "build" },
       }),
     });
 
@@ -447,7 +446,7 @@ describe("AutopilotRoutine", () => {
             "Couldn't start a build task: no usable route for the m tier.",
             NOW,
             undefined,
-            { refusedBy: "routing", step: "build" },
+            { start: { refusedBy: "routing", step: "build" } },
           ),
         },
         "ready",

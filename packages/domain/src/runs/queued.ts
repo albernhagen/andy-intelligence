@@ -184,7 +184,7 @@ export abstract class RunQueuedStarts extends RunStarts {
               ticket,
               `The queued ${step} task couldn't start: ${message}. Fix what it names, then start it again from the ticket.`,
               this.now(),
-              queuedRefusal(err, step),
+              { start: queuedRefusal(err, step), code: err.code },
             ).catch((e: unknown) =>
               log("ERROR", "queued start flag not written", {
                 ticket: ticket.key,

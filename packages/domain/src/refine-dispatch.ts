@@ -139,6 +139,7 @@ export class RefineDispatcher {
           `Refine couldn't start: ${err.message}. Start it again from the ticket.`,
           "start_failed",
           { refusedBy: "dispatch", step: "refine" },
+          err.code,
         );
       }
       return null;
@@ -255,8 +256,9 @@ export class RefineDispatcher {
     reason: string,
     cause: NeedsYouCause,
     start?: StartFailure,
+    code?: string,
   ): Promise<void> {
-    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), start);
+    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), { start, code });
     else await flagForAndy(this.tracker, ticket, cause, reason, this.now());
   }
 }

@@ -274,6 +274,7 @@ export class BuildDispatcher {
             `Build couldn't start: ${err.message}. Start it again from the ticket.`,
             "start_failed",
             { refusedBy: "dispatch", step: "build" },
+            err.code,
           );
         }
         // AI-248, AI-261: a task with no route left (every one at its reserve or refused at a
@@ -461,8 +462,9 @@ export class BuildDispatcher {
     reason: string,
     cause: NeedsYouCause,
     start?: StartFailure,
+    code?: string,
   ): Promise<void> {
-    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), start);
+    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), { start, code });
     else await flagForAndy(this.tracker, ticket, cause, reason, this.now());
   }
 }

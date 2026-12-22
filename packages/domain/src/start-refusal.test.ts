@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { BuildsOff, DomainError, GitHubLimited, NoRoute, SlotFull } from "./errors";
 import { DISPATCH_FAILED_TEXT } from "./runs";
-import { firstDispatchFailure, startFailureOf, startRefusalOf } from "./start-refusal";
+import { needsYouAction, needsYouAdvice } from "./needs-you-reason";
+import {
+  firstDispatchFailure,
+  START_CODE_RULES,
+  startFailureOf,
+  startRefusalOf,
+} from "./start-refusal";
 
 describe("startRefusalOf (AI-868)", () => {
   it("GivenEachKindOfStartError_WhenClassified_ThenItsRefusal", () => {
@@ -90,5 +96,61 @@ describe("firstDispatchFailure (AI-931)", () => {
 
   it("starts counting again after a run that ended another way", () => {
     expect(firstDispatchFailure([failed("build"), ended, failed("build")], "build")).toBe(true);
+  });
+});
+
+describe("START_CODE_RULES (AI-660)", () => {
+  // Every code a start can throw (runs/start.ts, dispatch.ts, tasks.ts, queued starts).
+  const START_CODES = [
+    "not_acceptable",
+    "invalid_step",
+    "invalid_transition",
+    "invalid_repo",
+    "invalid_field",
+    "not_refinable",
+    "not_buildable",
+    "dor_not_met",
+    "forbidden",
+    "paused",
+    "executor_unavailable",
+    "code_host_unavailable",
+    "run_limit",
+    "spend_cap",
+    "quota_reserve",
+    "reservation_limit",
+    "rate_limited",
+    "dispatch_failed",
+    "no_route",
+  ];
+
+  it("GivenAStartErrorCode_WhenLooked_ThenItHasAnActionThatIsNotModelSettings", () => {
+    for (const code of START_CODES) {
+      const rule = START_CODE_RULES[code];
+      expect(rule, `${code} has no action`).toBeDefined();
+      const action = rule?.action("build");
+      if (code !== "no_route") {
+        expect(action, code).not.toMatchObject({ kind: "settings", section: "models" });
+      }
+    }
+  });
+
+  it("GivenAFlagStoringDorNotMet_WhenAdvised_ThenItOffersRefineNotModelSettings", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      type: "feature",
+      stage: "backlog",
+      needsYouReason: {
+        kind: "system",
+        cause: "start_failed",
+        note: "Refine couldn't start: not ready",
+        at: "2026-12-22T00:00:00.000Z",
+        startRecorded: true,
+        startCode: "dor_not_met",
+      },
+    } as never);
+    expect(advice && needsYouAction(advice, null)).toEqual({
+      kind: "refine_chat",
+      label: "Refine with Claude",
+    });
   });
 });
