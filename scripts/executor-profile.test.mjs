@@ -411,6 +411,16 @@ describe("buildProfile: the preview-check step (AI-878, ADR-0424)", () => {
       { ...previewEntry, deny: previewEntry.deny.filter((t) => t !== "Write") },
       { ...previewEntry, deny: previewEntry.deny.filter((t) => t !== "WebSearch") },
       { ...previewEntry, allow: [...previewEntry.allow, "Bash"] },
+      { ...previewEntry, allow: [...previewEntry.allow, "Bash(*)"] },
+      { ...previewEntry, allow: [...previewEntry.allow, "Bash(curl *)"] },
+      { ...previewEntry, allow: [...previewEntry.allow, "Bash(cat /tmp/preview-check/*)"] },
+      { ...previewEntry, deny: previewEntry.deny.filter((t) => t !== "Task") },
+      {
+        ...previewEntry,
+        deny: previewEntry.deny.filter((t) => t !== "Read(//tmp/preview-check/token)"),
+      },
+      { ...previewEntry, sandbox: { ...previewEntry.sandbox, excludedCommands: ["curl"] } },
+      { ...previewEntry, sandbox: { ...previewEntry.sandbox, excludedCommands: ["node"] } },
       { ...previewEntry, sandbox: { ...previewEntry.sandbox, autoAllowBashIfSandboxed: true } },
       { ...previewEntry, sandbox: { ...previewEntry.sandbox, allowUnsandboxedCommands: true } },
       {

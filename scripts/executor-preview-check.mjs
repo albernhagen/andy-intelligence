@@ -170,26 +170,40 @@ function screenshotPaths(verdict) {
   );
 }
 
-function collectMain(values) {
+/**
+ * The ID token to look for in the verdict. PREVIEW_ID_TOKEN_FILE set but unreadable fails the run
+ * (collect runs before the token is deleted), so the exact-token check is never skipped silently.
+ */
+function readToken(tokenFile) {
+  if (!tokenFile) return "";
+  try {
+    return readFileSync(tokenFile, "utf8").trim();
+  } catch {
+    throw new Error("PREVIEW_ID_TOKEN_FILE is set but unreadable; collect before deleting it");
+  }
+}
+
+function collectMain(values, env) {
   if (!values.dir || !values.out || !values.verdict) {
     throw new Error("--collect needs --dir, --out and --verdict");
   }
+  const token = readToken(env.PREVIEW_ID_TOKEN_FILE);
   const { keep, drop } = screenshotFiles(values.dir);
   for (const path of keep) {
     mkdirSync(dirname(join(values.out, path)), { recursive: true });
     copyFileSync(join(values.dir, path), join(values.out, path));
   }
-  for (const { path, why } of drop) process.stdout.write(`dropped ${path}: ${why}\n`);
-  const tokenFile = process.env.PREVIEW_ID_TOKEN_FILE;
-  const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "";
+  const lines = drop.map(({ path, why }) => `dropped ${path}: ${why}`);
   const text = readFileSync(values.verdict, "utf8");
   const problems = verdictProblems(text, { collected: keep, token });
   if (problems.length > 0) throw new Error(problems.join("; "));
-  process.stdout.write(`collected ${keep.length} screenshot(s)\n`);
+  return [...lines, `collected ${keep.length} screenshot(s)`];
 }
 
-function main() {
+/** Runs the CLI on `args`; returns the lines to print, or throws. */
+export function main(args, env = process.env) {
   const { values } = parseArgs({
+    args,
     options: {
       target: { type: "boolean" },
       collect: { type: "boolean" },
@@ -201,17 +215,22 @@ function main() {
       verdict: { type: "string" },
     },
   });
-  if (values.collect) return collectMain(values);
+  if (values.collect) return collectMain(values, env);
   if (!values.target) throw new Error("--target or --collect is required");
   const { host } = previewTarget(values.url, { service: values.service, pr: values.pr });
-  process.stdout.write(`${host}\n`);
+  return [host];
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** main() with its output written and its error turned into an exit code. */
+export function cli(args, { env = process.env, out = process.stdout, err = process.stderr } = {}) {
   try {
-    main();
+    out.write(`${main(args, env).join("\n")}\n`);
+    return 0;
   } catch (error) {
-    process.stderr.write(`executor-preview-check: ${error.message}\n`);
-    process.exitCode = 1;
+    err.write(`executor-preview-check: ${error.message}\n`);
+    return 1;
   }
 }
+
+const isCli = process.argv[1] === fileURLToPath(import.meta.url);
+if (isCli) process.exitCode = cli(process.argv.slice(2));

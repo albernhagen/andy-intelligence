@@ -164,14 +164,19 @@ export const PREVIEW_CHECK_DENIED = [
   "NotebookEdit",
   "WebFetch",
   "WebSearch",
+  "Task",
+  "Read(//tmp/preview-check/token)",
 ];
 
+/** The one Bash rule the preview check may allow: the browser runner (preview-browser.mjs). */
+export const PREVIEW_CHECK_BASH = "Bash(node /tmp/preview-check/preview-browser.mjs *)";
+
 /**
- * Why the built settings are unsafe for a preview check, or [] when they hold: every tool in
- * PREVIEW_CHECK_DENIED denied, Bash allowed only by a narrower rule (the browser runner's
- * command) and never auto-allowed, no unsandboxed Bash, and a sandbox whose strict network allowlist
- * is the preview host alone. The profile is Andy's to edit; this makes a loosened entry fail the
- * run instead of starting it.
+ * Why the built settings are unsafe for a preview check, or [] when they hold: every rule in
+ * PREVIEW_CHECK_DENIED denied (edits, web, subagents, the Read tool on the token file), Bash
+ * allowed only by PREVIEW_CHECK_BASH and never auto-allowed, no unsandboxed or excluded commands,
+ * and a sandbox whose strict network allowlist is the preview host alone. The profile is Andy's to
+ * edit; this makes a loosened entry fail the run instead of starting it.
  */
 export function previewCheckProblems(settings, previewHost) {
   const deny = new Set(settings.permissions?.deny ?? []);
@@ -179,19 +184,34 @@ export function previewCheckProblems(settings, previewHost) {
     (tool) => `${tool} is not denied`,
   );
   const sandbox = settings.sandbox ?? {};
-  const allow = settings.permissions?.allow ?? [];
-  if (allow.includes("Bash") || sandbox.autoAllowBashIfSandboxed !== false) {
+  return [...problems, ...bashProblems(settings.permissions?.allow ?? [], sandbox)].concat(
+    networkProblems(sandbox, previewHost),
+  );
+}
+
+/** Bash: only the runner's rule, never auto-allowed, held in the sandbox with nothing excluded. */
+function bashProblems(allow, sandbox) {
+  const problems = [];
+  const bash = allow.filter((rule) => /^Bash\b/.test(rule));
+  const onlyRunner = bash.every((rule) => rule === PREVIEW_CHECK_BASH);
+  if (!onlyRunner || sandbox.autoAllowBashIfSandboxed !== false) {
     problems.push("Bash is allowed for more than the browser runner");
   }
   const held = sandbox.enabled && sandbox.failIfUnavailable;
   if (!held || sandbox.allowUnsandboxedCommands !== false) {
     problems.push("Bash is not held in the sandbox");
   }
-  const network = sandbox.network ?? {};
-  if (!network.strictAllowlist || !onlyHost(network.allowedDomains, previewHost)) {
-    problems.push("the sandbox's network reaches more than the preview host");
+  const excluded = sandbox.excludedCommands ?? [];
+  if (!Array.isArray(excluded) || excluded.length > 0) {
+    problems.push("commands are excluded from the sandbox");
   }
   return problems;
+}
+
+function networkProblems(sandbox, previewHost) {
+  const network = sandbox.network ?? {};
+  if (network.strictAllowlist && onlyHost(network.allowedDomains, previewHost)) return [];
+  return ["the sandbox's network reaches more than the preview host"];
 }
 
 function requireSafePreview(settings, previewHost) {

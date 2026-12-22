@@ -6,7 +6,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  MAX_ENTRIES,
+  MAX_SCREENSHOT_BYTES,
   MAX_SCREENSHOTS,
+  cli,
   previewTarget,
   screenshotFiles,
   verdictProblems,
@@ -111,6 +114,7 @@ describe("screenshotFiles and verdictProblems (AI-878): what leaves the run", ()
     expect(
       verdictProblems(`{"summary":"secret-xyz"}`, { collected: [], token: "secret-xyz" }),
     ).toEqual(["the verdict carries a token"]);
+    expect(verdictProblems("not json", { collected: [] })).toEqual(["the verdict is not JSON"]);
   });
 
   it("the CLI copies kept screenshots to the upload folder and fails on a bad verdict", () => {
@@ -126,5 +130,86 @@ describe("screenshotFiles and verdictProblems (AI-878): what leaves the run", ()
     expect(readdirSync(out)).toEqual(["a.png"]);
     writeFileSync(file, verdict("missing.png"));
     expect(run("--collect", "--dir", dir, "--out", out, "--verdict", file).status).toBe(1);
+  });
+
+  it("drops a screenshot that is too large and stops after MAX_ENTRIES entries", () => {
+    const big = mkdtempSync(join(tmpdir(), "shots-"));
+    writeFileSync(join(big, "huge.png"), Buffer.concat([PNG, Buffer.alloc(MAX_SCREENSHOT_BYTES)]));
+    expect(screenshotFiles(big).drop).toEqual([{ path: "huge.png", why: "too large" }]);
+
+    const crowded = mkdtempSync(join(tmpdir(), "shots-"));
+    for (let i = 0; i <= MAX_ENTRIES; i++) {
+      writeFileSync(join(crowded, `f${String(i).padStart(4, "0")}.txt`), "x");
+    }
+    const { drop } = screenshotFiles(crowded);
+    expect(drop.at(-1)).toEqual({ path: "f0500.txt", why: "too many files" });
+    expect(drop).toHaveLength(MAX_ENTRIES + 1);
+  });
+});
+
+describe("cli (AI-878): the executor's entry point, in process", () => {
+  const sink = () => {
+    const chunks = [];
+    return { write: (s) => chunks.push(s), text: () => chunks.join("") };
+  };
+  const call = (args, env = {}) => {
+    const out = sink();
+    const err = sink();
+    const code = cli(args, { env, out, err });
+    return { code, out: out.text(), err: err.text() };
+  };
+  const shotsAndVerdict = (summary = "ok") => {
+    const dir = mkdtempSync(join(tmpdir(), "shots-"));
+    const out = mkdtempSync(join(tmpdir(), "upload-"));
+    const file = join(mkdtempSync(join(tmpdir(), "verdict-")), "verdict.json");
+    writeFileSync(join(dir, "a.png"), PNG);
+    writeFileSync(join(dir, "notes.txt"), "x");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        summary,
+        tickets: [{ key: "AI-1", criteria: [{ screenshots: [{ path: "a.png" }] }] }],
+      }),
+    );
+    return { dir, out, file, args: ["--collect", "--dir", dir, "--out", out, "--verdict", file] };
+  };
+
+  it("prints the target host, and refuses a missing mode", () => {
+    const url = "https://pr-3---shop-preview-abc123-uc.a.run.app/";
+    expect(call(["--target", "--url", url, "--service", "shop", "--pr", "3"])).toEqual({
+      code: 0,
+      out: "pr-3---shop-preview-abc123-uc.a.run.app\n",
+      err: "",
+    });
+    expect(call(["--url", url]).err).toMatch(/--target or --collect is required/);
+    expect(call(["--collect", "--dir", "x"]).err).toMatch(/needs --dir, --out and --verdict/);
+  });
+
+  it("collects screenshots, says what it dropped, and checks the verdict for the exact token", () => {
+    const tokenDir = mkdtempSync(join(tmpdir(), "token-"));
+    const tokenFile = join(tokenDir, "token");
+    writeFileSync(tokenFile, "opaque-token-123\n");
+    const env = { PREVIEW_ID_TOKEN_FILE: tokenFile };
+
+    const ok = shotsAndVerdict();
+    expect(call(ok.args, env)).toEqual({
+      code: 0,
+      out: "dropped notes.txt: not a PNG\ncollected 1 screenshot(s)\n",
+      err: "",
+    });
+    expect(readdirSync(ok.out)).toEqual(["a.png"]);
+
+    const leaky = shotsAndVerdict("see opaque-token-123");
+    const refused = call(leaky.args, env);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toMatch(/carries a token/);
+  });
+
+  it("fails loudly when the token file is set but gone, rather than skip the token check", () => {
+    const { args } = shotsAndVerdict();
+    const gone = join(mkdtempSync(join(tmpdir(), "token-")), "token");
+    const result = call(args, { PREVIEW_ID_TOKEN_FILE: gone });
+    expect(result.code).toBe(1);
+    expect(result.err).toMatch(/PREVIEW_ID_TOKEN_FILE is set but unreadable/);
   });
 });

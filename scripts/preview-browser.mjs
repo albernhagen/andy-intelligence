@@ -63,17 +63,23 @@ export function textExcerpt(text) {
   return folded.length > MAX_TEXT ? `${folded.slice(0, MAX_TEXT)} [cut]` : folded;
 }
 
-async function run(path, values) {
-  const origin = process.env.PREVIEW_ORIGIN ?? "";
+const loadPlaywright = (env) => import(env.PREVIEW_PLAYWRIGHT || "playwright");
+
+/**
+ * Opens `path` on the preview and returns what it shows, one `key: value` line each. `load` gives
+ * the Playwright module (tests pass a fake browser); `env` holds the workflow's variables.
+ */
+export async function run(path, values, { env = process.env, load = loadPlaywright } = {}) {
+  const origin = env.PREVIEW_ORIGIN ?? "";
   const host = new URL(origin).hostname;
   const target = pageUrl(path, origin);
   const shot = values.screenshot ? screenshotName(values.screenshot) : "";
-  const dir = process.env.PREVIEW_ARTIFACTS_DIR ?? "";
+  const dir = env.PREVIEW_ARTIFACTS_DIR ?? "";
   if (shot && !dir) throw new Error("PREVIEW_ARTIFACTS_DIR is not set");
-  const tokenFile = process.env.PREVIEW_ID_TOKEN_FILE;
+  const tokenFile = env.PREVIEW_ID_TOKEN_FILE;
   const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "";
-  const { chromium } = await import(process.env.PREVIEW_PLAYWRIGHT || "playwright");
-  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+  const { chromium } = await load(env);
+  const proxy = env.HTTPS_PROXY || env.https_proxy;
   const browser = await chromium.launch({
     headless: true,
     ...(proxy ? { proxy: { server: proxy } } : {}),
@@ -109,24 +115,29 @@ async function run(path, values) {
       lines.push(`screenshot: ${shot}`);
     }
     if (blocked.size > 0) lines.push(`blocked hosts: ${[...blocked].sort().join(", ")}`);
-    process.stdout.write(`${lines.join("\n")}\n`);
+    return lines;
   } finally {
     await browser.close();
   }
 }
 
-async function main() {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: { screenshot: { type: "string" }, "full-page": { type: "boolean" } },
-  });
-  if (positionals.length !== 1) throw new Error("give one path, e.g. /");
-  await run(positionals[0], values);
+/** The CLI on `args`: prints the page or the error; returns the exit code. */
+export async function cli(args, { out = process.stdout, err = process.stderr, ...deps } = {}) {
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { screenshot: { type: "string" }, "full-page": { type: "boolean" } },
+    });
+    if (positionals.length !== 1) throw new Error("give one path, e.g. /");
+    out.write(`${(await run(positionals[0], values, deps)).join("\n")}\n`);
+    return 0;
+  } catch (error) {
+    err.write(`preview-browser: ${error.message}\n`);
+    return 1;
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
-    process.stderr.write(`preview-browser: ${error.message}\n`);
-    process.exitCode = 1;
-  });
+  process.exitCode = await cli(process.argv.slice(2));
 }
