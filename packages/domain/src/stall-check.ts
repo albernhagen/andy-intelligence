@@ -7,6 +7,7 @@ import type {
   WatchdogQueue,
   WorkTracker,
 } from "@andy/contracts";
+import { rotated } from "./open-pr-pass";
 import { movingWithoutReads, stallOf, withChains } from "./stalls";
 
 /**
@@ -15,10 +16,18 @@ import { movingWithoutReads, stallOf, withChains } from "./stalls";
  * count the open ones. Report-only: it starts, re-queues and flags nothing.
  *
  * Reads per project: its tickets and its running or queued agent tasks (one read each), then one
- * agent-task read per open ticket that is idle with nothing running, least recently changed
- * first, at most `STALL_CHECK_MAX_TICKETS` (ADR-0191). At the cap it stops reading, logs it, and
- * keeps what it found; a stall it didn't reach stays as recorded. When any read fails it logs the
- * failure and records nothing, so the stalls recorded before stay unchanged.
+ * agent-task read per open ticket that is idle with nothing running, at most
+ * `STALL_CHECK_MAX_TICKETS` (ADR-0191). At the cap it stops reading, logs it, and keeps what it
+ * found; a stall it didn't reach stays as recorded. The idle tickets are ordered least recently
+ * changed first, and the window of them it reads moves by the cap each hour (wrapping), so idle
+ * tickets that aren't stalls (a PR waiting for Andy's merge) can't hold the cap and every idle
+ * ticket is judged within a few hours. When any read fails it logs the failure and records
+ * nothing, so the stalls recorded before stay unchanged.
+ *
+ * One check over all projects stops starting projects after `STALL_CHECK_BUDGET_MS`, well under
+ * the 60 s request limit; the projects start at an offset that moves each hour, so a check that is
+ * always cut short still reaches each project. A project it didn't reach keeps its stalls as
+ * recorded.
  *
  * Automatic everywhere, like the open PR pass (`open-pr-pass.ts`): the control plane queues the
  * next check on its watchdog queue at boot and before every check, so managed projects get it
@@ -28,6 +37,11 @@ import { movingWithoutReads, stallOf, withChains } from "./stalls";
 
 /** Tickets whose agent tasks one project's check reads (ADR-0191). */
 export const STALL_CHECK_MAX_TICKETS = 30;
+/**
+ * Wall-clock time one check over all projects may spend before it starts no more projects, well
+ * under the 60 s request (and queue dispatch) limit.
+ */
+export const STALL_CHECK_BUDGET_MS = 40_000;
 /** Minutes between checks. */
 export const STALL_CHECK_MINUTES = 60;
 /**
@@ -105,8 +119,23 @@ export class StallCheck {
       log("WARNING", "stall check couldn't read dated waits", { error: errorText(err) });
     }
     const out: StallCheckResult[] = [];
-    for (const project of projects) out.push(await this.project(project, resumesAt));
+    const startedAt = this.deps.now().getTime();
+    for (const project of rotated(projects, this.hour())) {
+      if (this.deps.now().getTime() - startedAt >= STALL_CHECK_BUDGET_MS) {
+        log("WARNING", "stall check out of time", {
+          reached: out.length,
+          projects: projects.length,
+        });
+        break;
+      }
+      out.push(await this.project(project, resumesAt));
+    }
     return out;
+  }
+
+  /** The hour's rotation offset: moves by one each hourly check. */
+  private hour(): number {
+    return Math.floor(this.deps.now().getTime() / (STALL_CHECK_MINUTES * 60_000));
   }
 
   /** One project's check. Never throws. */
@@ -160,8 +189,10 @@ export class StallCheck {
     const idle = tickets
       .filter((t) => movingWithoutReads(t, activeTickets, resumesAt, now) === null)
       .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-    const judged = idle.slice(0, STALL_CHECK_MAX_TICKETS);
-    const unjudged = idle.slice(STALL_CHECK_MAX_TICKETS).map((t) => t.id);
+    // The window moves by the cap each hour, so idle tickets that aren't stalls never hold it.
+    const order = rotated(idle, this.hour() * STALL_CHECK_MAX_TICKETS);
+    const judged = order.slice(0, STALL_CHECK_MAX_TICKETS);
+    const unjudged = order.slice(STALL_CHECK_MAX_TICKETS).map((t) => t.id);
     if (unjudged.length) {
       log("WARNING", "stall check capped", {
         projectId: project.id,

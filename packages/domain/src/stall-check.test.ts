@@ -8,7 +8,12 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STALL_CHECK_MAX_TICKETS, StallCheck, nextStallCheckAt } from "./stall-check";
+import {
+  STALL_CHECK_BUDGET_MS,
+  STALL_CHECK_MAX_TICKETS,
+  StallCheck,
+  nextStallCheckAt,
+} from "./stall-check";
 
 /** AI-987: the hourly stall check records open work nothing moves. */
 
@@ -205,6 +210,47 @@ describe("stall check", () => {
     expect(reads).toHaveBeenCalledTimes(STALL_CHECK_MAX_TICKETS);
     expect(result).toMatchObject({ stalls: STALL_CHECK_MAX_TICKETS, capped: true });
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining("stall check capped"));
+  });
+
+  it("GivenMoreIdlePrsWaitingForMergeThanTheCapOlderThanAStall_WhenCheckedTwoHours_ThenTheStallIsRecorded", async () => {
+    for (let i = 0; i < STALL_CHECK_MAX_TICKETS + 1; i++) {
+      const waiting = await ticket("ready_for_review");
+      await run(waiting, {
+        status: "succeeded",
+        links: { pullRequest: `${PR_URL}/${i + 100}` },
+        mergeVerdict: "wait",
+        verdictReasons: ["kept_path"],
+      });
+      clock += 1000;
+    }
+    // The newest idle ticket, behind every waiting PR when ordered least recently changed first.
+    const stalled = await ticket("in_progress");
+    clock += 3 * HOUR;
+
+    await check.pass();
+    clock += HOUR;
+    await check.pass();
+
+    expect(await open()).toEqual([stalled.key]);
+  });
+
+  it("GivenACheckOutOfTime_WhenChecked_ThenItStopsStartingProjectsAndTheNextHourStartsElsewhere", async () => {
+    await tracker.createProject({ name: "Pharm", key: "PHARM", repos: [] });
+    await tracker.updateProject("pharm", { buildEnabled: true });
+    const list = tracker.listTickets.bind(tracker);
+    vi.spyOn(tracker, "listTickets").mockImplementation(async (projectId) => {
+      clock += STALL_CHECK_BUDGET_MS;
+      return list(projectId);
+    });
+
+    const first = await check.pass();
+    clock += HOUR;
+    const second = await check.pass();
+
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(second[0]?.projectId).not.toBe(first[0]?.projectId);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("stall check out of time"));
   });
 
   it("GivenAFailedRead_WhenChecked_ThenItLogsAndLeavesRecordedStallsUnchanged", async () => {
