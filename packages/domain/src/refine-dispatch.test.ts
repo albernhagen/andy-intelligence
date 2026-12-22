@@ -444,10 +444,13 @@ describe("RefineDispatcher", () => {
 
   it("GivenTheDispatchFails_WhenATicketEntersUpNext_ThenTheTicketIsCreatedAndNeedsYouWithTheReason", async () => {
     host = new InMemoryCodeHost([]);
-    const { tickets } = wire();
+    const { tickets, dispatcher } = wire();
     const ticket = await tickets.create(projectId, { type: "feature", title: "Board" }, "andy", {
       upNext: true,
     });
+    // AI-931: the first failure isn't flagged; the next pass retries once, then flags.
+    expect((await tracker.getTicket(projectId, ticket.id))?.needsAttention).toBe(false);
+    await dispatcher.next(projectId);
     expect(await tracker.getTicket(projectId, ticket.id)).toMatchObject({
       needsAttention: true,
       // AI-868: a dispatch refusal, so its action is a start again.
@@ -458,9 +461,9 @@ describe("RefineDispatcher", () => {
     );
     expect(last?.body).toMatch(/^Refine couldn't start/);
 
-    // Flagged: the next event doesn't try it again.
-    await tickets.create(projectId, { type: "feature", title: "Two" }, "andy", { upNext: true });
-    expect(await refines(ticket.id)).toHaveLength(1);
+    // Flagged: the next event doesn't try it again (two failed starts in all).
+    await dispatcher.next(projectId);
+    expect(await refines(ticket.id)).toHaveLength(2);
   });
 
   it("GivenAStoreError_WhenDispatching_ThenItIsLoggedAndNotThrown", async () => {
