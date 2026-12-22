@@ -1,6 +1,8 @@
 import {
   InMemoryDashboardDayStore,
+  InMemoryPrOutcomeStore,
   InMemoryStageMoveStore,
+  type PrOutcomeStore,
   type StageMoveStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
@@ -19,6 +21,7 @@ import {
   type DashboardData,
 } from "./dashboard";
 import { DashboardRunDays, runDayTotals } from "./dashboard-days";
+import { MAX_LATEST_MERGES_READ } from "./project-stall-reads";
 import { DashboardStageMoves } from "./dashboard-stage-moves";
 import { STAGE_MOVES_MAX_AGE_MS } from "./dashboard-stage-moves";
 
@@ -581,5 +584,148 @@ describe("DashboardReader (AI-102)", () => {
 
     expect(dash.partial).toContain("cost");
     expect(dash.projects[0]!.partial).toContain("cost");
+  });
+});
+
+describe("DashboardReader project activity (AI-1064)", () => {
+  const window = () => dashboardWindow(new Date(Date.now() + 1000), 2);
+  const DAYS_AGO = new Date(Date.now() - 3 * 24 * 3_600_000).toISOString();
+
+  /** A reader that lists activity from these runs and merged PRs. */
+  const activityReader = (
+    tracker: InMemoryWorkTracker,
+    runs: InMemoryRunStore,
+    prs: Pick<PrOutcomeStore, "listLatestMerged">,
+  ) =>
+    new DashboardReader(
+      tracker,
+      new DashboardRunDays(new InMemoryDashboardDayStore(), runs, (p) => tracker.listTickets(p)),
+      new DashboardStageMoves(tracker, new InMemoryStageMoveStore()),
+      undefined,
+      { activity: { runs, prs } },
+    );
+
+  it("GivenProjectsTheCallerMayAndMayNotRead_WhenAllIsRead_ThenOnlyReadableOnesAreListed", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await seed(tracker, runs, "BB");
+    await seed(tracker, runs, "AI");
+    const prs = new InMemoryPrOutcomeStore();
+    await prs.markMerged("ai", "o/ai", 1, DAYS_AGO, "AI-1");
+    await prs.markMerged("bb", "o/bb", 2, DAYS_AGO, "BB-2");
+
+    const dash = await activityReader(tracker, runs, prs).all(
+      window(),
+      (id) => Promise.resolve(id !== "bb"),
+      "user:a",
+    );
+
+    expect(dash.idle).toEqual([
+      {
+        projectId: "ai",
+        key: "AI",
+        lastMergeAt: DAYS_AGO,
+        mergesReadBack: null,
+        readyTickets: 1,
+        reason: "auto_build_off",
+        stalled: false,
+      },
+    ]);
+  });
+
+  it("GivenReadyTicketsAndNoStartOrMergeFor24Hours_WhenAllIsRead_ThenTheProjectIsStalled", async () => {
+    const tracker = new InMemoryWorkTracker();
+    await seed(tracker, new InMemoryRunStore(), "AI");
+    await tracker.updateProject("ai", { autoBuild: true });
+    const prs = new InMemoryPrOutcomeStore();
+    await prs.markMerged("ai", "o/ai", 1, DAYS_AGO, "AI-1");
+
+    const dash = await activityReader(tracker, new InMemoryRunStore(), prs).all(
+      window(),
+      readAll,
+      "user:a",
+    );
+
+    expect(dash.idle[0]).toMatchObject({ reason: null, stalled: true, lastMergeAt: DAYS_AGO });
+  });
+
+  it("GivenATaskStartedToday_WhenAllIsRead_ThenTheProjectIsNotStalled", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await seed(tracker, runs, "AI");
+    await tracker.updateProject("ai", { autoBuild: true });
+
+    const dash = await activityReader(tracker, runs, new InMemoryPrOutcomeStore()).all(
+      window(),
+      readAll,
+      "user:a",
+    );
+
+    expect(dash.idle[0]).toMatchObject({ stalled: false, lastMergeAt: null });
+  });
+
+  it("GivenACappedRunReadWithNoStartFound_WhenAllIsRead_ThenTheProjectIsNotStalled", async () => {
+    const tracker = new InMemoryWorkTracker();
+    await seed(tracker, new InMemoryRunStore(), "AI");
+    await tracker.updateProject("ai", { autoBuild: true });
+
+    const dash = await activityReader(
+      tracker,
+      new CappedRunStore(),
+      new InMemoryPrOutcomeStore(),
+    ).all(window(), readAll, "user:a");
+
+    expect(dash.idle[0]).toMatchObject({ stalled: false });
+  });
+
+  it("GivenNoMergeEver_WhenAllIsRead_ThenNoMergeTimeAndNoReadBack", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await seed(tracker, runs, "AI");
+
+    const dash = await activityReader(tracker, runs, new InMemoryPrOutcomeStore()).all(
+      window(),
+      readAll,
+      "user:a",
+    );
+
+    expect(dash.idle[0]).toMatchObject({ lastMergeAt: null, mergesReadBack: null });
+  });
+
+  it("GivenTheMergeReadCapIsReachedWithoutAMerge_WhenAllIsRead_ThenItSaysHowFarBackItLooked", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await seed(tracker, runs, "AI");
+    const other = (n: number) => ({
+      projectId: "bb",
+      repo: "o/bb",
+      number: n,
+      ciFailed: false,
+      reviewFailures: [],
+      mergedAt: `2026-12-0${n}T00:00:00.000Z`,
+      ticketKey: null,
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+    const prs = {
+      listLatestMerged: (limit: number) => {
+        expect(limit).toBe(MAX_LATEST_MERGES_READ);
+        return Promise.resolve({ outcomes: [other(3), other(2)], complete: false });
+      },
+    };
+
+    const dash = await activityReader(tracker, runs, prs).all(window(), readAll, "user:a");
+
+    expect(dash.idle[0]).toMatchObject({
+      lastMergeAt: null,
+      mergesReadBack: "2026-12-02T00:00:00.000Z",
+    });
+  });
+
+  it("GivenNoActivityReads_WhenAllIsRead_ThenNoProjectIsListed", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await seed(tracker, runs, "AI");
+
+    expect((await newReader(tracker, runs).all(window(), readAll, "user:a")).idle).toEqual([]);
   });
 });
