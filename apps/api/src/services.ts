@@ -809,6 +809,8 @@ export function createServices(raw: AppDeps): Services {
   // AI-847 (ADR-0307): builds take file leases on their touches; merged or closed PRs release them.
   const fileLeases = new FileLeases(deps.fileLeases ?? new InMemoryFileLeaseStore(), now);
   runs.setFileLeases(fileLeases);
+  // AI-1063: a `fix_cap` flag with the fresh build spent releases the ticket's lease.
+  fixer.leases = fileLeases;
   // AI-917: starts wait (Andy's queue) while GitHub's API limit for the App is used up.
   runs.setGitHubLimit(() => gitHubLimit.limitedUntil());
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each

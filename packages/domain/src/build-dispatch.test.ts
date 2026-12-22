@@ -17,6 +17,8 @@ import { MAX_BUILD_RUNS_PER_TICKET, branchFor } from "./builds";
 import { MAX_ACTIVE_RUNS_QUOTA_UNKNOWN, MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
 import { wakeAfterRunEnd } from "./dispatch-order";
 import { FileLeases } from "./file-leases";
+import { flagFixCap } from "./fix-cap-flag";
+import { FRESH_BUILD_PREFIX } from "./fresh-build-marks";
 import { ProjectService } from "./projects";
 import { RunService, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -407,6 +409,24 @@ describe("BuildDispatcher", () => {
       expect((await leases.held(projectId)).map((l) => l.ticketKey)).toEqual(["AI-9", api.key]);
 
       await leases.release(projectId, "other");
+      await dispatcher.next(projectId);
+      expect(await builds(web.id)).toHaveLength(1);
+    });
+
+    it("GivenARedPrsLeaseReleasedByASpentFixCap_WhenNext_ThenAReadyTicketOnTheSamePathsStarts", async () => {
+      // AI-1063: fix tasks and the fresh build are spent; the red PR stops holding paths.
+      const { dispatcher, runs } = wire();
+      const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
+      runs.setFileLeases(leases);
+      const red = await tracker.createTicket(projectId, { title: "Red" }, "andy");
+      const paths = ["apps/web/board"];
+      await leases.acquire(projectId, { ticketId: red.id, ticketKey: red.key, paths });
+      const web = await inReady("Web", { touches: ["apps/web"] });
+      await dispatcher.next(projectId);
+      expect(await builds(web.id)).toEqual([]);
+
+      await tracker.addComment(projectId, red.id, `${FRESH_BUILD_PREFIX} for PR #7's.`, "system");
+      await flagFixCap(tracker, red, () => "checks fail.", { onCapFlagged: null, leases });
       await dispatcher.next(projectId);
       expect(await builds(web.id)).toHaveLength(1);
     });
