@@ -19,6 +19,13 @@ import { isInFlight } from "./dispatch-caps";
 import { needsYouAdvice, type NeedsYouAdvice } from "./needs-you-reason";
 import { openBlockerKeys } from "./status-line";
 import {
+  WORKING_STEP_LABELS,
+  isRefining,
+  shownStage,
+  workingStep,
+  type WorkingStep,
+} from "./shown-stage";
+import {
   EPIC_DRAFT_STEPS,
   WORKFLOW_ANCHORS,
   breakdownQuestionCounts,
@@ -57,14 +64,15 @@ export interface TicketWorkflowInput {
     | ({ headline: string; nextStep: string } & Partial<Pick<NeedsYouAdvice, "held" | "heldOnly">>)
     | null;
   openQuestions: number;
-  /** The run in flight, if any. */
-  run: (RunningFact & { step: string }) | null;
+  /**
+   * The run in flight, if any. `status` when known (the board's latest run may have ended): only a
+   * queued or running refine makes the ticket Working (Refining), as on the board.
+   */
+  run: (RunningFact & { step: string; status?: string }) | null;
   /** The latest linked PR. */
   pr: { number: number; url: string; state: string } | null;
   /** Open blockers' keys. */
   blockedBy: readonly string[];
-  /** The project deploys, so Verifying is a step. */
-  deploys: boolean;
   /** How a verify verdict moved it to Done (ADR-0239); null or absent: not through one. */
   verification?: TicketVerification | null;
   /** ADR-0270: criteria the post-deploy check looks at; 0 or absent: the health check alone. */
@@ -72,40 +80,44 @@ export interface TicketWorkflowInput {
   settings: WorkflowSettings;
 }
 
+/**
+ * The four stages Andy sees (AI-910, ADR-0361). Refine, Ready, build, review and the post-deploy
+ * check are sub-steps of Working: the Working step carries the current one as its `detail`.
+ */
 const TICKET_STEPS = [
-  ["refine", "Refine"],
-  ["ready", "Ready"],
-  ["build", "Build"],
-  ["review", "Review"],
-  ["verify", "Post-deploy check"],
+  ["ideas", "Ideas"],
+  ["up_next", "Up next"],
+  ["working", "Working"],
   ["done", "Done"],
 ] as const;
-
-const STAGE_STEP: Record<Stage, string> = {
-  backlog: "refine",
-  ready: "ready",
-  in_progress: "build",
-  ready_for_review: "review",
-  verifying: "verify",
-  done: "done",
-  cancelled: "done",
-};
 
 const RUN_WORDS: Record<string, string> = {
   refine: "Refining",
   plan: "Planning",
   build: "Building",
   review: "Reviewing",
-  verify: "Verifying",
+  verify: "Checking the deployed change",
   sync: "Updating from main",
   fix: "Fixing failed checks",
 };
 
+/** A refine run that is queued or running; a run with no status is in flight by its caller. */
+function refineInFlight(run: TicketWorkflowInput["run"]): boolean {
+  if (run?.step !== "refine") return false;
+  return run.status === undefined || isRefining({ step: run.step, status: run.status });
+}
+
 /** The workflow of one (non-epic) ticket. Pure. */
 export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
-  const all = t.deploys ? TICKET_STEPS : TICKET_STEPS.filter(([k]) => k !== "verify");
   const here = ticketHref(t.projectId, t.key);
-  const current = STAGE_STEP[t.stage];
+  const shown = {
+    stage: t.stage,
+    upNextRank: t.upNext ? "up" : null,
+    refining: refineInFlight(t.run),
+  };
+  const stage = shownStage(shown);
+  const current = stage === "cancelled" ? "done" : stage;
+  const sub = workingStep(shown);
   const running: WorkflowRunning | null = t.run
     ? {
         label: `${RUN_WORDS[t.run.step] ?? "Running"} (agent task)`,
@@ -113,7 +125,8 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
         href: runHref(t.projectId, t.run.runId),
       }
     : null;
-  const w = (s: Omit<WorkflowShape, "current">) => workflowFrom(all, { current, running, ...s });
+  const w = (s: Omit<WorkflowShape, "current">) =>
+    withWorkingDetail(workflowFrom(TICKET_STEPS, { current, running, ...s }), sub);
   if (t.stage === "done" && !t.archived && t.verification === "not_verified") {
     return w({
       actor: "nobody",
@@ -209,7 +222,7 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
     case "in_progress":
       return w({
         actor: "system",
-        headline: "In progress.",
+        headline: "Building.",
         next: "A PR opens when the build ends.",
       });
     case "ready_for_review":
@@ -237,7 +250,7 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
       return (t.postDeployChecks ?? 0) > 0
         ? w({
             actor: "system",
-            headline: "Verifying the deployed change.",
+            headline: "Post-deploy check: looking at the deployed change.",
             next: `After the deploy's health check, a post-deploy check looks at ${workflowCount(t.postDeployChecks ?? 0, "criterion", "criteria")} on the live app; Done when they pass.`,
           })
         : w({
@@ -246,6 +259,17 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
             next: "Once the deploy's health check passes it goes to Done, deployed, not verified: none of its criteria can be seen on the live app without signing in.",
           });
   }
+}
+
+/** Names the Working sub-step under the Working step (AI-910); other steps carry none. */
+function withWorkingDetail(w: Workflow, sub: WorkingStep | null): Workflow {
+  if (!sub) return w;
+  return {
+    ...w,
+    steps: w.steps.map((s) =>
+      s.key === "working" ? { ...s, detail: WORKING_STEP_LABELS[sub] } : s,
+    ),
+  };
 }
 
 // ── One ticket or epic, from what its page reads ─────────────────────────────
@@ -331,7 +355,6 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
         : null,
       pr: s.pr,
       blockedBy: openBlockerKeys(t, s.tickets),
-      deploys: project.deployKind !== "none",
       verification: t.verification,
       postDeployChecks: postDeployCriteriaOf(t).length,
       settings,
@@ -409,7 +432,6 @@ export function boardTicketWorkflow(
   c: {
     projectId: string;
     tickets: readonly Ticket[];
-    deploys: boolean;
     settings: WorkflowSettings;
   },
   now: Date,
@@ -427,11 +449,15 @@ export function boardTicketWorkflow(
       advice: needsYouAdvice(t),
       openQuestions: t.summary.openQuestions,
       run: run
-        ? { runId: run.id, since: run.startedAt ?? run.createdAt ?? null, step: run.step }
+        ? {
+            runId: run.id,
+            since: run.startedAt ?? run.createdAt ?? null,
+            step: run.step,
+            status: run.status,
+          }
         : null,
       pr: pr ? { number: pr.number, url: pr.url, state: pr.state } : null,
       blockedBy: openBlockerKeys(t, c.tickets),
-      deploys: c.deploys,
       verification: t.verification,
       postDeployChecks: postDeployCriteriaOf(t).length,
       settings: c.settings,

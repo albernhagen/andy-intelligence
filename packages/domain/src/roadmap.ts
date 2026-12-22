@@ -387,7 +387,6 @@ export function buildRoadmap(
     projectId: project.id,
     milestones,
     project,
-    deploys: (project.deployKind ?? "none") !== "none",
     settings: settingsOf(project, now),
     facts: facts && facts.breakdowns.length < WAITING_BREAKDOWNS_MAX ? facts : null,
     now,

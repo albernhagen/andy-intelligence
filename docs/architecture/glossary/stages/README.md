@@ -4,4 +4,4 @@ order: 2
 
 # Stages
 
-`Stage` in code. Backlog → Ready → In progress → Ready for review → (Verifying) → Done; Cancelled. Backlog has two parts, **Ideas** and **Up next**.
+Andy sees four (ADR-0361): **Ideas**, **Up next**, **Working**, **Done**; Cancelled only with archived tickets. `Stage` in code keeps the stored stages: backlog (Ideas and Up next), ready, in_progress, ready_for_review, verifying (all Working), done, cancelled.

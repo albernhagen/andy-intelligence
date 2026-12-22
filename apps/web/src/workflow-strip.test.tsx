@@ -56,11 +56,11 @@ describe("ticket page workflow strip (AI-536)", () => {
     expect(within(s).queryByRole("link", { name: "Draft tickets" })).toBeNull();
   });
 
-  it("GivenAStory_WhenOpened_ThenItsStripShowsTheRefineStep", async () => {
+  it("GivenANewStory_WhenOpened_ThenItsStripShowsItInIdeas", async () => {
     const { h } = await seeded();
     const t = await h.service.create("ai", { type: "feature", title: "One" }, "andy");
     const s = await strip(h, t.key);
-    expect(within(s).getByText("Refine").getAttribute("aria-current")).toBe("step");
+    expect(within(s).getByText("Ideas").getAttribute("aria-current")).toBe("step");
   });
 });
 

@@ -126,7 +126,7 @@ describe("milestone on the board's epic groups (AI-311)", () => {
     const header = document.querySelector<HTMLElement>(`[data-epic="${child.key}"]`)!;
     await waitFor(() => expect(chip(header)?.textContent).toBe("M6: Dev → prod releases · Parked"));
     // The loose epic has no tickets, so no card and no header (AI-403); the roadmap lists it.
-    const backlog = screen.getByRole("region", { name: "Backlog" });
+    const backlog = screen.getByRole("region", { name: "Ideas" });
     expect(backlog.querySelector('[data-ticket="AI-4"], [data-label="AI-4"]')).toBeNull();
   });
 });

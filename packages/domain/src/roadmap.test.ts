@@ -698,12 +698,15 @@ describe("roadmap Plan tree: epic tickets and strips (AI-620)", () => {
         title: "Ticket 11",
         stage: "in_progress",
         size: null,
-        step: { key: "build", label: "Build" },
+        step: { key: "working", label: "Working: Building" },
         actor: "andy",
         headline: "Waits on 2 questions.",
         needsYou: true,
       },
-      expect.objectContaining({ key: "AI-12", step: { key: "review", label: "Review" } }),
+      expect.objectContaining({
+        key: "AI-12",
+        step: { key: "working", label: "Working: In review" },
+      }),
     ]);
     // The child epic lists its own; the parent doesn't repeat them.
     expect(e.children[0]!.tickets.map((t) => [t.key, t.step.key, t.actor])).toEqual([
@@ -790,7 +793,7 @@ describe("roadmap Plan tree: epic tickets and strips (AI-620)", () => {
   it("GivenNoFacts_WhenBuilt_ThenEpicStripsAreNull_ButTicketStepsStillShow", () => {
     const roadmap = buildRoadmap(PROJECT, [epic(1), under(1, 2)], [], undefined, null, NOW);
     expect(roadmap.epics[0]!.workflow).toBeNull();
-    expect(roadmap.epics[0]!.tickets.map((t) => t.step.key)).toEqual(["refine"]);
+    expect(roadmap.epics[0]!.tickets.map((t) => t.step.key)).toEqual(["ideas"]);
   });
 
   it("GivenMoreTicketsThanTheCap_WhenBuilt_ThenCappedAndTruncated", () => {

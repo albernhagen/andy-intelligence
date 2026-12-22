@@ -32,14 +32,14 @@ describe("ticket panel", () => {
 
     expect(await screen.findByRole("dialog", { name: "AI-1: Board" })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/p/ai/t/AI-1");
-    expect(screen.getByRole("region", { name: "Backlog" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Ideas" })).toBeTruthy();
   });
 
   it("GivenATicketUrl_WhenOpenedDirectly_ThenTheBoardShowsWithThePanelOpen", async () => {
     const { open } = await seeded();
     const panel = await open();
     expect(within(panel).getByRole("heading", { name: "AI-1: Board" })).toBeTruthy();
-    expect(await screen.findByRole("region", { name: "Backlog" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Ideas" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /^AI-1 / })).toBeTruthy();
   });
 
@@ -49,7 +49,7 @@ describe("ticket panel", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/p/ai"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await screen.findByRole("region", { name: "Backlog" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Ideas" })).toBeTruthy();
   });
 
   it("GivenThePanel_WhenAndyClicksClose_ThenItClosesToTheBoard", async () => {
@@ -62,7 +62,7 @@ describe("ticket panel", () => {
   it("GivenThePanel_WhenAndyClicksTheBoardOutsideIt_ThenItClosesToTheBoard", async () => {
     const { open, router, user } = await seeded();
     await open();
-    await user.click(await screen.findByRole("region", { name: "Backlog" }));
+    await user.click(await screen.findByRole("region", { name: "Ideas" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/p/ai"));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
