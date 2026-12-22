@@ -394,6 +394,19 @@ describe("mainBaselineOf (AI-882)", () => {
     });
     expect(mainBaselineOf("next", "a=opus/-", [...recent, failed])?.id).toBe("pr-merged");
   });
+
+  it("GivenAMergedPrRunWithNoBaseline_WhenJudged_ThenItSeedsMainsBaseline (AI-1142)", () => {
+    const seed = run("pr-first", {
+      pullRequest: 7,
+      mergedAt: "2026-12-10T04:00:00.000Z",
+      verdict: { state: "no_baseline" } as TaskEvalRun["verdict"],
+    });
+    expect(mainBaselineOf("next", "a=opus/-", [seed])?.id).toBe("pr-first");
+    // Unmerged, or one that read none of the PR's changes: still not main's.
+    const open = run("pr-open", { ...seed, id: "pr-open", mergedAt: null });
+    const mainHarness = run("pr-main", { ...seed, id: "pr-main", testsChange: false });
+    expect(mainBaselineOf("next", "a=opus/-", [open, mainHarness])).toBeNull();
+  });
 });
 
 describe("TaskEvalService", () => {
