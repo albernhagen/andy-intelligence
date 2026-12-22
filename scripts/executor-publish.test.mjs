@@ -43,9 +43,12 @@ import {
   RELEASE_NOTE_CAPS,
   releaseNoteBlock,
   defuseNoteLabels,
+  codeNames,
+  plainWords,
 } from "./executor-publish.mjs";
 import {
   RELEASE_NOTE_CAPS as DOMAIN_CAPS,
+  codeIdentifiers,
   parseReleaseNote,
   PR_SECTIONS,
   prSectionProblems,
@@ -248,6 +251,45 @@ describe("build PR release note (AI-663)", () => {
 
   it("GivenTheDomainCaps_WhenCompared_ThenTheyMatch", () => {
     expect(RELEASE_NOTE_CAPS).toEqual(DOMAIN_CAPS);
+  });
+
+  // AI-1108: PRs 961, 963 and 971 failed their first release-note run on a code name.
+  const named = [
+    "The PR shows merge_hold and fixCap.",
+    "iPhone and macOS stay; replaces_tickets goes, as does nextUp2Go.",
+    "snake_case and camelCase words, eBay, x_y_z, aB, plain text.",
+  ];
+
+  it("GivenTextWithCodeNames_WhenFoundHere_ThenTheDomainFindsTheSame", () => {
+    for (const text of named) expect(codeNames(text)).toEqual(codeIdentifiers(text));
+  });
+
+  it("GivenCodeNames_WhenMadePlain_ThenNoneRemainAndPlainWordsStay", () => {
+    expect(plainWords("The PR shows merge_hold and fixCap.")).toBe(
+      "The PR shows merge hold and fix cap.",
+    );
+    for (const text of named) expect(codeIdentifiers(plainWords(text))).toEqual([]);
+    expect(plainWords("iPhone, macOS and snake_case")).toBe("iPhone, macOS and snake_case");
+    expect(plainWords(undefined)).toBe("");
+  });
+
+  it("GivenANoteOrTitleWithCodeNames_WhenThePrIsWritten_ThenTheFirstCheckPasses", () => {
+    const coded = {
+      whatChanged: "Held PRs show merge_hold on the board.",
+      howItWorks: "The gate sets fixCap and reads replaces_tickets.",
+      needsYou: null,
+    };
+    const { body } = pr({ status: "succeeded", output: { ...output, releaseNote: coded } });
+    expect(parseReleaseNote(body)).toEqual({
+      note: {
+        whatChanged: "Held PRs show merge hold on the board.",
+        howItWorks: "The gate sets fix cap and reads replaces tickets.",
+        needsYou: null,
+      },
+      problems: [],
+    });
+    const titled = releaseNoteBlock({ ticketKey: "AI-3", ticketTitle: "Show idleCap", note: null });
+    expect(titled[0]).toBe("What changed: AI-3: Show idle cap");
   });
 
   it("GivenAReleaseNote_WhenThePrIsWritten_ThenTheBlockFollowsTheTicketLinkAndPassesTheCheck", () => {

@@ -8,7 +8,7 @@ Every PR into a default branch, here and in every managed repo, has one descript
 | `## Risks`        | What could break and how badly, or "None"     | none                            |
 | `## How verified` | The tests, checks or steps that show it works | `## Verification`               |
 
-The release-note lines stop at the next field line (`Catch-up:`), and the `release-note` check fails a line holding a code name (camelCase or snake_case, like `epicRunsAtOnce`), naming the word to replace (AI-1006).
+The release-note lines stop at the next field line (`Catch-up:`), and the `release-note` check fails a line holding a code name (camelCase or snake_case, like `epicRunsAtOnce`), naming the word to replace (AI-1006). A build PR never fails it on its first run: the publish step splits each code name in the agent's note into plain words (`merge_hold` becomes "merge hold") before it opens the PR (AI-1108).
 
 Other sections (Why, Plan, Security, Docs …) may follow. HTML comments (template hints) don't count as text. The list is defined once, `PR_SECTIONS` in `packages/domain/src/release-note.ts`.
 

@@ -300,6 +300,39 @@ function hasBuildShape(o) {
 export const RELEASE_NOTE_CAPS = { whatChanged: 25, howItWorks: 45, needsYou: 25 };
 const RELEASE_NOTE_MAX_CHARS = 400;
 
+/**
+ * Code names (camelCase, snake_case) and the plain words that only look like one, as
+ * `codeIdentifiers` in packages/domain/src/release-note.ts: the publish job's sparse checkout
+ * can't import it, and a test holds the two equal.
+ */
+const CODE_NAME = /\b[a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9]*|(?:_[a-z0-9]+)+)\b/g;
+const PLAIN_WORDS = new Set(
+  "ios ipados macos watchos tvos iphone ipad imac icloud ebay camelcase snake_case".split(" "),
+);
+
+/** The code names in `text`, each once (same result as the domain's `codeIdentifiers`). */
+export function codeNames(text) {
+  return [...new Set(String(text ?? "").match(CODE_NAME) ?? [])].filter(
+    (w) => !PLAIN_WORDS.has(w.toLowerCase()),
+  );
+}
+
+/**
+ * AI-1108: splits each code name into plain words (`merge_hold` → "merge hold", `fixCap` → "fix
+ * cap"), so the release-note check's no-code-names rule passes on the first run. Deterministic:
+ * no second agent run.
+ */
+export function plainWords(text) {
+  return String(text ?? "").replace(CODE_NAME, (w) =>
+    PLAIN_WORDS.has(w.toLowerCase())
+      ? w
+      : w
+          .replace(/_/g, " ")
+          .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+          .toLowerCase(),
+  );
+}
+
 /** One line of plain words, at most `max` of them ("…" marks a cut). */
 function noteField(text, max) {
   const words = neutralize(String(text ?? ""))
@@ -343,14 +376,19 @@ export function defuseNoteLabels(text) {
 
 /**
  * The release-note block (ADR-0121, AI-663) a managed repo's required `release-note` check reads:
- * the agent's `releaseNote`, flattened to one line per field and cut to the word caps, so it
- * always passes. Without one (older runs, or no structured result) a note from the ticket title.
+ * the agent's `releaseNote`, flattened to one line per field, code names split into plain words
+ * (AI-1108) and cut to the word caps, so it always passes. Without one (older runs, or no
+ * structured result) a note from the ticket title.
  */
 export function releaseNoteBlock({ ticketKey, ticketTitle, note }) {
-  let whatChanged = noteField(note?.whatChanged, RELEASE_NOTE_CAPS.whatChanged);
-  let howItWorks = noteField(note?.howItWorks, RELEASE_NOTE_CAPS.howItWorks);
+  // The two required lines may not name code (plain-writing rule): rewrite before the word cut.
+  let whatChanged = noteField(plainWords(note?.whatChanged), RELEASE_NOTE_CAPS.whatChanged);
+  let howItWorks = noteField(plainWords(note?.howItWorks), RELEASE_NOTE_CAPS.howItWorks);
   if (!whatChanged || !howItWorks) {
-    whatChanged = noteField(`${ticketKey}: ${ticketTitle ?? ""}`, RELEASE_NOTE_CAPS.whatChanged);
+    whatChanged = noteField(
+      plainWords(`${ticketKey}: ${ticketTitle ?? ""}`),
+      RELEASE_NOTE_CAPS.whatChanged,
+    );
     howItWorks =
       "A build run wrote this change from the ticket; its summary, plan and checks are below.";
   }
