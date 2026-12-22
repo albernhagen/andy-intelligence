@@ -77,6 +77,19 @@ export abstract class RunStarts extends RunTicketChecks {
   }
 
   /**
+   * Andy's "Start an update from main" on a ticket flagged `sync_cap` (AI-658): one more update from main
+   * on its PR, outside the daily cap. Checks `start_run`; refused when a task is already running
+   * on the ticket or the ticket isn't waiting on the cap.
+   */
+  async requestUpdate(projectId: string, ticketId: string, actor: EventActor): Promise<Run> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.updateStarter) {
+      throw new DomainError("not_acceptable", "updates from main aren't available on this server");
+    }
+    return this.updateStarter.requestStart(projectId, ticketId, actor);
+  }
+
+  /**
    * A run the owner asks for (UI, API, MCP): owner-only (`start_run`, AI-19), then `start`. The
    * dispatchers and the watchdog's retry call `start` directly: those are the
    * rules starting runs, not a request.

@@ -29,6 +29,7 @@ import {
   useMoveTicket,
   useRecomputeEpicStage,
   useFreshBuild,
+  useUpdateStart,
   useAcceptAssumption,
   usePromoteAssumption,
 } from "@/lib/ticket-queries";
@@ -277,10 +278,6 @@ function Primary({
           {action.label}
         </Button>
       );
-    case "recompute_epic":
-      return <RecomputeButton ticket={ticket} label={action.label} className={cls} />;
-    case "fresh_build":
-      return <FreshBuildButton ticket={ticket} label={action.label} className={cls} />;
     case "link":
       return (
         <Button asChild size="sm" className={cls}>
@@ -328,7 +325,26 @@ function Primary({
           </Link>
         </Button>
       );
+    default:
+      // recompute_epic, fresh_build, update_start: each calls the API for the ticket.
+      return <TicketActionButton ticket={ticket} action={action} className={cls} />;
   }
+}
+
+/** The buttons that call the API for the ticket: recompute an epic, build fresh, update from main. */
+function TicketActionButton({
+  ticket,
+  action,
+  className,
+}: {
+  ticket: Ticket;
+  action: Extract<NeedsYouAction, { kind: "recompute_epic" | "fresh_build" | "update_start" }>;
+  className: string;
+}) {
+  const props = { ticket, label: action.label, className };
+  if (action.kind === "recompute_epic") return <RecomputeButton {...props} />;
+  if (action.kind === "fresh_build") return <FreshBuildButton {...props} />;
+  return <UpdateStartButton {...props} />;
 }
 
 /** A `fix_cap` flag's button (AI-866): closes the PR and starts one fresh build from main. */
@@ -347,6 +363,30 @@ function FreshBuildButton({
       mutation={fresh}
       pending="Starting…"
       done="Fresh build started"
+      size="sm"
+      className={className}
+    >
+      {label}
+    </ActionButton>
+  );
+}
+
+/** A `sync_cap` flag's button (AI-658): starts one more update from main on the PR. */
+function UpdateStartButton({
+  ticket,
+  label,
+  className,
+}: {
+  ticket: Ticket;
+  label: string;
+  className: string;
+}) {
+  const update = useUpdateStart({ projectId: ticket.projectId, ticketId: ticket.id });
+  return (
+    <ActionButton
+      mutation={update}
+      pending="Starting…"
+      done="Update from main started"
       size="sm"
       className={className}
     >

@@ -485,6 +485,13 @@ describe("build tool", () => {
     });
   });
 
+  it("GivenSyncOnATicketNotFlaggedSyncCap_WhenBuildIsCalled_ThenTheUpdateStartPathRefusesIt (AI-658)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const result = await ctx.call("build", { ticket: "AI-1", updateFromMain: true });
+    expect(result).toMatchObject({ isError: true });
+  });
+
   it("GivenATicketNotWaitingOnAPlatformFailure_WhenFixPlatformIsCalled_ThenItIsRefused (AI-952)", async () => {
     const ctx = await withProject();
     await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });

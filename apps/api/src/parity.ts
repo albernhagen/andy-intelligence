@@ -211,8 +211,13 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Start refine or build; have the platform fix a platform failure (AI-952); build fresh after fix tasks ran out (AI-866)",
-    routes: [`POST ${T}/runs`, `POST ${T}/platform-fix`, `POST ${T}/fresh-build`],
+      "Start refine or build; have the platform fix a platform failure (AI-952); build fresh after fix tasks ran out (AI-866); one more update from main after the daily cap (AI-658)",
+    routes: [
+      `POST ${T}/runs`,
+      `POST ${T}/platform-fix`,
+      `POST ${T}/fresh-build`,
+      `POST ${T}/update-start`,
+    ],
     tools: ["refine", "build", "fix_platform"],
   },
   {

@@ -171,6 +171,29 @@ describe("fresh build route (AI-866)", () => {
   });
 });
 
+describe("sync start route (AI-658)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  const syncPath = (projectId: string, ticketId: string) =>
+    `/api/projects/${projectId}/tickets/${ticketId}/update-start`;
+
+  it("GivenATicketNotFlaggedSyncCap_WhenASyncTaskIsStarted_Then409AndNoTaskStarts", async () => {
+    const { call, project, ticket, runs } = await setup();
+    const res = await call(syncPath(project.id, ticket.id), { method: "POST" });
+    expect(res.status).toBe(409);
+    expect(await runs.listActive(project.id)).toEqual([]);
+  });
+
+  it("GivenNoAndyToken_WhenASyncTaskIsStarted_Then401", async () => {
+    const { call, project, ticket } = await setup();
+    expect((await call(syncPath(project.id, ticket.id), { method: "POST" }, null)).status).toBe(
+      401,
+    );
+  });
+});
+
 describe("run detail route (AI-101)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});

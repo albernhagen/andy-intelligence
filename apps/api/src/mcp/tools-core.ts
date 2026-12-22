@@ -73,6 +73,12 @@ const BuildInput = {
     .describe(
       "AI-866: true on a ticket flagged `fix_cap` (its PR's fix tasks ran out): closes that PR and starts one fresh build from main with the failed checks' log ends. Once per ticket.",
     ),
+  updateFromMain: z
+    .boolean()
+    .optional()
+    .describe(
+      "AI-658: true on a ticket flagged `sync_cap` (3 update-from-main tasks in 24 hours): starts one more on its PR now, outside the daily cap. Refused while an agent task runs on the ticket. Don't combine with `fresh`.",
+    ),
 };
 
 const RunAutoPlanInput = { project: ProjectKey };
@@ -218,16 +224,24 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     "build",
     {
       description:
-        "Starts a build task on a ticket now: an agent plans read-only, implements the ticket, runs the project's checks and opens a PR titled `<KEY>: <title>` (about 15-60 minutes). The ticket moves to In progress, then Ready for review when the PR opens. When no agent task slot is free (the project's dial or the cap across all projects) it is queued instead (`queued` with the message, `run` null) and starts first when a slot frees. Only needed when auto-build is off or a build failed. Not held by the per-ticket build cap (AI-656): call it only when Andy asks.",
+        "Starts a build task on a ticket now: an agent plans read-only, implements the ticket, runs the project's checks and opens a PR titled `<KEY>: <title>` (about 15-60 minutes). The ticket moves to In progress, then Ready for review when the PR opens. When no agent task slot is free (the project's dial or the cap across all projects) it is queued instead (`queued` with the message, `run` null) and starts first when a slot frees. Only needed when auto-build is off or a build failed. Not held by the per-ticket build cap (AI-656): call it only when Andy asks. With `updateFromMain: true` (AI-658) it starts an update-from-main task instead, on a `sync_cap` ticket's PR.",
       inputSchema: BuildInput,
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    ({ ticket, fresh }) =>
+    ({ ticket, fresh, updateFromMain }) =>
       run(async () => {
+        if (updateFromMain && fresh) {
+          throw new DomainError("invalid_field", "give `fresh` or `updateFromMain`, not both");
+        }
         const found = await service.findByKey(ticket);
-        const outcome = fresh
-          ? await deps.runs.requestFreshBuild(found.projectId, found.id, deps.actor)
-          : await deps.runs.requestOrQueue(found.projectId, found.id, "build", deps.actor);
+        const outcome = updateFromMain
+          ? {
+              run: await deps.runs.requestUpdate(found.projectId, found.id, deps.actor),
+              queued: null,
+            }
+          : fresh
+            ? await deps.runs.requestFreshBuild(found.projectId, found.id, deps.actor)
+            : await deps.runs.requestOrQueue(found.projectId, found.id, "build", deps.actor);
         // AI-899: no free slot: queued, started first when one frees.
         if (outcome.queued) return { run: null, queued: outcome.queued };
         const started = outcome.run;
