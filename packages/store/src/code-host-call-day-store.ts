@@ -16,6 +16,8 @@ export const CODE_HOST_CALL_DAYS_COLLECTION = "codeHostCallDays";
 const CODE_HOST_CALL_DAY_TTL_FIELD = "ttl";
 
 const DAY_MS = 24 * 3_600_000;
+/** Firestore's most writes in one batch. */
+const BATCH_WRITES = 500;
 
 export const callDayDocId = (projectId: string | null, day: string) =>
   `${projectId === null ? "-" : encodeURIComponent(projectId)}|${encodeURIComponent(day)}`;
@@ -31,7 +33,13 @@ export class FirestoreCodeHostCallDayStore implements CodeHostCallDayStore {
   async add(counts: readonly CodeHostCallDay[]): Promise<void> {
     const parsed = counts.map((c) => CodeHostCallDay.parse(c));
     if (parsed.length === 0) return;
-    // One batch: one write per project and day, no read.
+    // One write per project and day, no read; batches of at most 500 writes (Firestore's limit).
+    for (let i = 0; i < parsed.length; i += BATCH_WRITES) {
+      await this.addBatch(parsed.slice(i, i + BATCH_WRITES));
+    }
+  }
+
+  private async addBatch(parsed: readonly CodeHostCallDay[]): Promise<void> {
     const batch = this.db.batch();
     for (const c of parsed) {
       batch.set(

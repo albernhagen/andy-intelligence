@@ -60,8 +60,19 @@ export function storeCallDaysIn(store: Pick<CodeHostCallDayStore, "add"> | null)
   pendingDays.clear();
 }
 
+/**
+ * Project and day entries held at once (ADR-0028). A project id comes from the request (path,
+ * MCP argument), so past this cap new ones count under the platform: the map, and each flush's
+ * writes, stay bounded however many ids callers name.
+ */
+export const MAX_PENDING_DAYS = 200;
+
 function addPending(projectId: string | null, day: string, calls: number): void {
-  const key = `${projectId ?? ""}|${day}`;
+  let key = `${projectId ?? ""}|${day}`;
+  if (!pendingDays.has(key) && projectId !== null && pendingDays.size >= MAX_PENDING_DAYS) {
+    projectId = null;
+    key = `|${day}`;
+  }
   const entry = pendingDays.get(key) ?? { projectId, day, calls: 0 };
   entry.calls += calls;
   pendingDays.set(key, entry);

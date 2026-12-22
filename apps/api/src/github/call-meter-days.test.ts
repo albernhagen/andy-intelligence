@@ -2,7 +2,13 @@ import { InMemoryCodeHostCallDayStore } from "@andy/contracts";
 import type { GitHubCall } from "@andy/github";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asCaller, measureReads, noteProject } from "../read-meter";
-import { countGitHubCall, flushGitHubCalls, storeCallDays, storeCallDaysIn } from "./call-meter";
+import {
+  MAX_PENDING_DAYS,
+  countGitHubCall,
+  flushGitHubCalls,
+  storeCallDays,
+  storeCallDaysIn,
+} from "./call-meter";
 
 /** AI-1060: GitHub calls added per project and UTC day, for Insights. */
 
@@ -79,6 +85,16 @@ describe("GitHub call days (AI-1060)", () => {
     await measureReads(async () => countGitHubCall(call), "dispatch", "ai");
     await storeCallDays();
     expect((await store.list("ai", [DAY]))[0]?.calls).toBe(2);
+  });
+
+  it("GivenMoreProjectIdsThanTheCap_WhenCounted_ThenTheRestCountUnderThePlatform", async () => {
+    for (let i = 0; i < MAX_PENDING_DAYS + 3; i++) {
+      await measureReads(async () => countGitHubCall(call), "dispatch", `p${i}`);
+    }
+    await storeCallDays();
+    expect((await store.list("p0", [DAY]))[0]?.calls).toBe(1);
+    expect(await store.list(`p${MAX_PENDING_DAYS + 1}`, [DAY])).toEqual([]);
+    expect((await store.list(null, [DAY]))[0]?.calls).toBe(3);
   });
 
   it("GivenNoStore_WhenCalled_ThenNothingIsKept", async () => {

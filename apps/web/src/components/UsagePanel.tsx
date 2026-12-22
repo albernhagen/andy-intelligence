@@ -32,7 +32,8 @@ const PALETTE = [
   "var(--destructive)",
   "var(--border)",
 ];
-const PLATFORM = "platform";
+/** No project id starts with "_", so the Platform series never shares a project's key. */
+const PLATFORM = "_platform";
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const dayLabel = (day: string) =>
