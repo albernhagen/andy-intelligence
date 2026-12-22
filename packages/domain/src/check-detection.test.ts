@@ -106,6 +106,47 @@ describe("detectChecks", () => {
       source: "default",
     });
   });
+
+  it("GivenAStaleGoDetection_WhenTheNextReadFails_ThenTheGoChecksAreKept", async () => {
+    const host = new InMemoryCodeHost([REPO]);
+    vi.spyOn(host, "listFiles").mockRejectedValue(new Error("rate limited"));
+    const stale = {
+      repo: REPO.fullName,
+      commands: GO,
+      readFailed: false,
+      at: new Date(NOW.getTime() - 25 * 3_600_000).toISOString(),
+    };
+    const log = vi.fn();
+    const detected = await detectChecks(host, { ...project, detectedChecks: stale }, NOW, log);
+    expect(detected).toEqual({
+      repo: REPO.fullName,
+      commands: GO,
+      readFailed: true,
+      at: NOW.toISOString(),
+    });
+    expect(log).toHaveBeenCalledWith(
+      "WARNING",
+      "agent checks not read from the repo; the last detected checks run",
+      expect.objectContaining({ reason: "Error: rate limited" }),
+    );
+    expect(checksRunOf({ checkCommands: [], detectedChecks: detected })).toEqual({
+      commands: GO,
+      source: "detected",
+    });
+  });
+
+  it("GivenAnotherRepoDetection_WhenTheReadFails_ThenItsChecksAreNotKept", async () => {
+    const host = new InMemoryCodeHost([REPO]);
+    vi.spyOn(host, "listFiles").mockRejectedValue(new Error("rate limited"));
+    const other = {
+      repo: "albernhagen/other",
+      commands: GO,
+      readFailed: false,
+      at: NOW.toISOString(),
+    };
+    const detected = await detectChecks(host, { ...project, detectedChecks: other }, NOW, quiet);
+    expect(detected?.commands).toEqual([]);
+  });
 });
 
 describe("RunService detected checks (AI-685)", () => {
@@ -199,5 +240,47 @@ describe("RunService detected checks (AI-685)", () => {
 
     expect((await service.context(run.id, run.executor!)).checks).toEqual(["make check"]);
     expect((await tracker.getProject(projectId))?.detectedChecks).toBeNull();
+  });
+
+  it("GivenTheDetectionCantBeStored_WhenABuildStarts_ThenThePromptAndContextBothCarryTheStoredChecks", async () => {
+    host.files.set("go.mod", "module trail\n");
+    const ticket = await readyTicket();
+    vi.spyOn(tracker, "updateProject").mockRejectedValueOnce(new Error("contention"));
+    const run = await service.start(projectId, ticket.id, "build");
+
+    expect(run.prompt).toContain("- `pnpm run --if-present lint`");
+    expect(run.prompt).not.toContain("go vet");
+    expect((await service.context(run.id, run.executor!)).checks).toEqual(PNPM);
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining("detected agent checks not stored; the stored checks run"),
+    );
+  });
+
+  const TARGET = {
+    buildRunId: "run-1",
+    pullRequest: `${REPO.url}/pull/7`,
+    number: 7,
+    branch: "agent/TL-1/run-1",
+    headSha: "a".repeat(40),
+  };
+
+  it("GivenAGoRepoAndNoOwnChecks_WhenASyncStarts_ThenThePromptAndContextCarryGoChecks", async () => {
+    host.files.set("go.mod", "module trail\n");
+    const run = await service.startSync(projectId, (await readyTicket()).id, TARGET);
+
+    expect(run.prompt).toContain("- `go vet ./...`");
+    expect(run.prompt).not.toContain("pnpm run");
+    expect((await service.context(run.id, run.executor!)).checks).toEqual(GO);
+  });
+
+  it("GivenAGoRepoAndNoOwnChecks_WhenAFixStarts_ThenThePromptAndContextCarryGoChecks", async () => {
+    host.files.set("go.mod", "module trail\n");
+    const run = await service.startFix(projectId, (await readyTicket()).id, TARGET, [
+      { name: "test", log: "FAIL" },
+    ]);
+
+    expect(run.prompt).toContain("- `go vet ./...`");
+    expect(run.prompt).not.toContain("pnpm run");
+    expect((await service.context(run.id, run.executor!)).checks).toEqual(GO);
   });
 });

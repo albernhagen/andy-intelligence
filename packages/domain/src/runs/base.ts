@@ -315,7 +315,8 @@ export abstract class RunServiceBase {
   /**
    * The check commands a task of the project runs (AI-685, ADR-0446): its own, else those detected
    * from its repo's root files (read at most once a day and stored on the project, so the run
-   * context reads the same list), else the default. A failed store is logged; the task starts.
+   * context reads the same list), else the default. A failed store is logged and the task starts
+   * with the stored list, the one the run context reads at claim, so prompt and executor agree.
    */
   protected async checksAtStart(project: Project, step: RunStep): Promise<string[]> {
     // Only editing tasks run checks; a refine or review start reads nothing.
@@ -325,10 +326,11 @@ export abstract class RunServiceBase {
     try {
       await this.tracker.updateProject(project.id, { detectedChecks: detected });
     } catch (err) {
-      log("WARNING", "detected agent checks not stored", {
+      log("WARNING", "detected agent checks not stored; the stored checks run", {
         projectId: project.id,
         error: String(err),
       });
+      return checkCommandsOf(project);
     }
     return checkCommandsOf({ ...project, detectedChecks: detected });
   }

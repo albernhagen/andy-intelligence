@@ -45,8 +45,8 @@ type Log = (severity: "WARNING", message: string, fields: Record<string, unknown
 /**
  * The project's detection, read fresh from the repo only when it needs one: no own checks, and
  * none stored for this repo within the cache's age. Null: nothing to store (own checks set, or
- * the stored one still holds). A read that fails is logged and stored as `readFailed`, so the
- * default checks run and the next read waits an hour.
+ * the stored one still holds). A read that fails is logged and stored as `readFailed` with the
+ * last good commands for the repo (none: the default checks run); the next read waits an hour.
  */
 export async function detectChecks(
   host: Pick<CodeHost, "getRepo" | "listFiles">,
@@ -58,13 +58,19 @@ export async function detectChecks(
   if (!repo || project.checkCommands.length > 0) return null;
   if (detectionFresh(project.detectedChecks, repo, now)) return null;
   const at = now.toISOString();
+  // A failed read keeps the last good detection for this repo, so a rate limit or a token error
+  // can't swap a Go project's checks for the default pnpm ones; only its age and flag change.
+  const stored = project.detectedChecks;
+  const previous = stored?.repo === repo ? stored.commands : [];
   const failed = (reason: string): DetectedChecks => {
-    log("WARNING", "agent checks not detected from the repo; the default checks run", {
-      projectId: project.id,
-      repo,
-      reason,
-    });
-    return { repo, commands: [], readFailed: true, at };
+    log(
+      "WARNING",
+      previous.length > 0
+        ? "agent checks not read from the repo; the last detected checks run"
+        : "agent checks not detected from the repo; the default checks run",
+      { projectId: project.id, repo, reason },
+    );
+    return { repo, commands: [...previous], readFailed: true, at };
   };
   try {
     const info = await host.getRepo(repo);
