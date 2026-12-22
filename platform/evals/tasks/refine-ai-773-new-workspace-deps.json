@@ -2,7 +2,7 @@
   "id": "refine-ai-773-new-workspace-deps",
   "step": "refine",
   "project": "AI",
-  "why": "A refine whose first answer was wrong: it proposed skipping packages, which the read-only sandbox can't install later. Andy rewrote the criteria; a good refine reads the workflow and gets there first. The graded criteria are limited to what the ticket body supports: the missing-dir failure, creating the dir, and tests and docs; no named globs, file lists or record formats.",
+  "why": "A refine whose first answer was wrong: it proposed skipping packages, which the read-only sandbox can't install later. Andy rewrote the criteria; a good refine reads the workflow and gets there first. The graded criteria are limited to what the ticket body supports: create the missing dir and install instead of ENOENT, plus tests and docs.",
   "baseSha": "1446f812a8a673905964c50a179b5c6ca99e157d",
   "knownGoodSha": "1446f812a8a673905964c50a179b5c6ca99e157d",
   "ticket": {
@@ -13,11 +13,8 @@
   },
   "expect": {
     "acceptanceCriteria": [
-      "WHEN a plan package's workspace dir does not exist at the base commit but is covered by the repo's pnpm-workspace.yaml, the deps step shall create it with a minimal package.json and install the package there, under the existing install checks, instead of failing with ENOENT.",
-      "WHEN a missing workspace dir is not covered by the workspace file, the deps step shall fail with a clear reason, not ENOENT.",
-      "WHEN some plan packages are in existing workspaces and some in new ones, the deps step shall handle both in one run.",
-      "WHEN a new dir path resolves outside the repo or through a symlink, the deps step shall fail; the existing checks (cooldown, lockfile source, allowed files) are unchanged.",
-      "Unit tests cover the new-dir, mixed, uncovered-dir and outside-repo cases, and the docs describing the deps step are updated."
+      "WHEN a plan package's workspace dir does not exist at the base commit, the deps step shall create it and install the package there instead of failing with ENOENT.",
+      "Unit tests cover the missing-dir case, and the docs describing the deps step are updated."
     ]
   }
 }

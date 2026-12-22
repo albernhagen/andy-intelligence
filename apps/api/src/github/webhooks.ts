@@ -591,8 +591,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         const delivery = `webhook ${event}${record.action ? `.${record.action}` : ""}`;
         noteCaller(delivery);
         noteProject(project.id); // AI-1060: its calls count for the repo's project.
-        const step = <T>(name: string, fn: () => Promise<T>) =>
-          asCaller(`${delivery}: ${name}`, fn);
+        const step = <T>(n: string, fn: () => Promise<T>) => asCaller(`${delivery}: ${n}`, fn);
         log("INFO", "webhook recorded", {
           event,
           action: record.action,
