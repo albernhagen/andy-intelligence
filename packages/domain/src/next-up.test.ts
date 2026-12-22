@@ -405,8 +405,23 @@ describe("readySkip", () => {
       overrides: { assignee: "agent" },
     });
     expect(readySkip(picked, [picked], project)).toBeNull();
-    const mixed = ticket(3, { touches: [".github/workflows/ci.yml", "README.md"] });
+    const mixed = ticket(3, { touches: ["scripts/a.mjs", "README.md"] });
     expect(readySkip(mixed, [mixed], project)).toBeNull();
+  });
+
+  it("GivenTouchesOnAKeptPathBesideOrdinaryOnes_WhenAsked_ThenKeptPathsUnlessAndyPickedTheAgent", () => {
+    const t = ticket(1, { touches: ["platform/baseline/baseline.mjs", "README.md"] });
+    expect(readySkip(t, [t], project)).toBe("kept_paths");
+    const picked = ticket(2, { touches: t.touches, overrides: { assignee: "agent" } });
+    expect(readySkip(picked, [picked], project)).toBeNull();
+  });
+
+  it("GivenAKeptPathTicket_WhenTheDryRunLists_ThenItIsSkippedNamingThePathAndTheNextStep", () => {
+    const t = ticket(1, { touches: ["platform/procedures/build.md", "README.md"] });
+    const item = nextUp(input({ tickets: [t] })).items[0]!;
+    expect(item.status).toBe("skipped");
+    expect(item.reason).toContain("platform/procedures/build.md");
+    expect(item.reason).toContain("session");
   });
 
   it("GivenAPlainReadyTicket_WhenAsked_ThenNoSkip", () => {
