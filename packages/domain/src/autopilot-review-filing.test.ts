@@ -171,6 +171,16 @@ describe("AutopilotReviewFiling (AI-943)", () => {
     expect(await filing.onRun((await reviews.get("ai", run.id))!)).toEqual([]);
   });
 
+  it("GivenASlotLoggedWithoutATicket_WhenUndone_ThenTheFindingOpensAgainAndNothingThrows", async () => {
+    const run = await reviews.put(weekly([finding("f1", "high")]));
+    const [action] = await filing.onRun(run);
+    // As left by a crash after the slot was taken: the subject id is still the project id.
+    const orphan = { ...action!, subject: { ...action!.subject, id: "ai" } };
+    await filing.putBack("ai", orphan, "user:uid-1");
+    const f = (await reviews.get("ai", run.id))!.findings[0]!;
+    expect(f).toMatchObject({ status: "open", ticketKey: null });
+  });
+
   it("GivenTheTicketLeftIdeas_WhenUndone_ThenRefused", async () => {
     const run = await reviews.put(weekly([finding("f1", "high")]));
     const [action] = await filing.onRun(run);
