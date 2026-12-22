@@ -289,11 +289,40 @@ describe("a list with known paths and prose (AI-1131)", () => {
   });
 
   it("GivenKnownPathsPlusProse_WhenAReadyTicketSharesAKnownPath_ThenItOverlaps", () => {
-    expect(overlaps(["apps/api/src/services.ts"], building)).toBe(true);
+    expect(overlaps(["apps/api/src/tickets.ts"], building)).toBe(true);
   });
 
   it("GivenOnlyProse_WhenCompared_ThenItStillOverlapsEverything", () => {
     expect(overlaps(["the weekly review"], ["apps/web/src/x.tsx"])).toBe(true);
     expect(overlaps(["apps/web/src/x.tsx"], ["the weekly review"])).toBe(true);
+  });
+});
+
+describe("shared hub files (AI-1137)", () => {
+  it("GivenOnlyAHubFileInCommon_WhenCompared_ThenTheyDoNotOverlap", () => {
+    expect(
+      overlaps(
+        ["packages/contracts/src/entities/index.ts", "apps/api/src/services.ts", "apps/web/a.tsx"],
+        ["apps/api/src/services.ts", "packages/contracts/src/entities/index.ts", "apps/api/b.ts"],
+      ),
+    ).toBe(false);
+  });
+
+  it("GivenAHubFileAndAnotherSharedPath_WhenCompared_ThenTheyOverlap", () => {
+    expect(
+      overlaps(
+        ["apps/api/src/services.ts", "packages/domain/src/a.ts"],
+        ["apps/api/src/services.ts", "packages/domain/src/a.ts"],
+      ),
+    ).toBe(true);
+  });
+
+  it("GivenAGlobOverTheHubFilesFolder_WhenCompared_ThenOnlyItsOtherFilesOverlap", () => {
+    expect(
+      overlaps(["packages/contracts/src/entities/*"], ["packages/contracts/src/entities/index.ts"]),
+    ).toBe(false);
+    expect(
+      overlaps(["packages/contracts/src/entities/*"], ["packages/contracts/src/entities/run.ts"]),
+    ).toBe(true);
   });
 });

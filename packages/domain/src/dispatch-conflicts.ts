@@ -149,14 +149,14 @@ export function pathsOutsideTouches(
 
 /**
  * Whether two `touches` lists can edit the same file: any glob of one matches or contains any
- * glob of the other, leaving out shared doc folders (`SHARED_DOC_DIRS`). Entries outside the safe
+ * glob of the other, leaving out shared doc folders and hub files (`isShared`). Entries outside the safe
  * subset are skipped (AI-1131); a list with no known path at all (empty, or all prose) overlaps
  * everything.
  */
 export function overlaps(a: readonly string[], b: readonly string[]): boolean {
   const [sa, sb] = [knownEntries(a), knownEntries(b)];
   if (!sa || !sb) return true;
-  const [ca, cb] = [sa.filter((x) => !isSharedDoc(x)), sb.filter((y) => !isSharedDoc(y))];
+  const [ca, cb] = [sa.filter((x) => !isShared(x)), sb.filter((y) => !isShared(y))];
   return ca.some((x) => cb.some((y) => pairOverlaps(x, y)));
 }
 
@@ -184,6 +184,24 @@ export function isSharedDoc(entry: string): boolean {
       // `docs/build-log*` names the log file and its folder.
       (glob && dir === "docs/build-log" && fixed === dir),
   );
+}
+
+/**
+ * AI-1137: the two big files most tickets add one line to, a schema or export in the contracts
+ * entities and a line of wiring in the API's services. Two PRs that each add one conflict only
+ * mechanically, and an update from main merges that (AI-715). Listing them as conflicts let one
+ * build hold back the whole Ready queue. `overlaps` ignores these exact entries, as it does the
+ * shared doc folders; touches still name them, so the touches check still covers them. Splitting
+ * the files (AI-1133) replaces this list. Lower case, as `normalize`.
+ */
+export const SHARED_HUB_FILES = [
+  "packages/contracts/src/entities/index.ts",
+  "apps/api/src/services.ts",
+] as const;
+
+/** Whether a normalized `touches` entry is left out of overlaps: a shared doc or a hub file. */
+function isShared(entry: string): boolean {
+  return isSharedDoc(entry) || (SHARED_HUB_FILES as readonly string[]).includes(entry);
 }
 
 /**
