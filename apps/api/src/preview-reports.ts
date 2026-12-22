@@ -60,7 +60,7 @@ export function registerPreviewReports(app: Hono<AuthEnv>, deps: PreviewReportDe
   /** The verified caller's project and PR, or the status to answer. */
   const authenticate = async (
     authorization: string | undefined,
-  ): Promise<{ project: Project; pr: number } | 401 | 403> => {
+  ): Promise<{ project: Project; pr: number; repo: string } | 401 | 403> => {
     const jwt = /^Bearer\s+(\S+)$/i.exec(authorization ?? "")?.[1];
     let claims: ActionsClaims;
     try {
@@ -79,7 +79,7 @@ export function registerPreviewReports(app: Hono<AuthEnv>, deps: PreviewReportDe
       });
       return 403;
     }
-    return { project, pr };
+    return { project, pr, repo: claims.repository };
   };
 
   app.post(PREVIEW_REPORT_PATH, limit, async (c) => {
@@ -92,7 +92,11 @@ export function registerPreviewReports(app: Hono<AuthEnv>, deps: PreviewReportDe
     if (!body.success) return c.json({ error: "invalid request" }, 400);
     // The token's PR, not the body's: a run reports only its own PR's preview.
     if (body.data.pr !== caller.pr) return c.json({ error: "not this run's PR" }, 403);
-    const out: PreviewReportOutcome = await deps.reports.reported(caller.project, body.data);
+    const out: PreviewReportOutcome = await deps.reports.reported(
+      caller.project,
+      caller.repo,
+      body.data,
+    );
     log("INFO", "preview reported", {
       projectId: caller.project.id,
       pr: caller.pr,

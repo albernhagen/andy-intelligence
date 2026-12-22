@@ -79,7 +79,7 @@ describe("preview deploy reports", () => {
 
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ outcome: "started" });
-    expect(reported).toHaveBeenCalledWith(project, body());
+    expect(reported).toHaveBeenCalledWith(project, REPO, body());
   });
 
   it("GivenAReportForAnotherPr_WhenItArrives_ThenItIsRefused", async () => {

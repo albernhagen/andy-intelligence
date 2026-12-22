@@ -58,8 +58,13 @@ export class PreviewCheckReports {
     this.now = deps.now ?? (() => new Date());
   }
 
-  async reported(project: Project, report: PreviewDeployReport): Promise<PreviewReportOutcome> {
-    const found = await this.agentTicket(project, report);
+  /** `repo`: the repository the reporting run's token names, not the body's word. */
+  async reported(
+    project: Project,
+    repo: string,
+    report: PreviewDeployReport,
+  ): Promise<PreviewReportOutcome> {
+    const found = await this.agentTicket(project, repo, report);
     if (typeof found === "string") {
       log("INFO", "preview report ignored", { project: project.key, pr: report.pr, why: found });
       return { outcome: "ignored", reason: found };
@@ -95,12 +100,15 @@ export class PreviewCheckReports {
   /** The agent PR's ticket and the check's target, or why the report starts nothing. */
   private async agentTicket(
     project: Project,
+    reporter: string,
     report: PreviewDeployReport,
   ): Promise<{ ticket: Ticket; target: NonNullable<ReturnType<typeof previewTargetOf>> } | string> {
     const target = previewTargetOf(report);
     if (!target) return "the URL isn't that PR's preview";
+    // Tasks run on the project's first repo: a report from another of its repos checks nothing.
     const repo = project.repos[0];
     if (!repo) return "the project has no repo";
+    if (repo.toLowerCase() !== reporter.toLowerCase()) return "not the project's build repo";
     const pr = await this.deps.codeHost.getPullRequest(repo, report.pr);
     const refused = previewPrRefusal(pr, report);
     if (refused || !pr) return refused ?? "no such PR";

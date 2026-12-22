@@ -256,7 +256,7 @@ describe("PreviewCheckReports", () => {
   it("GivenAnAgentPr_WhenItsPreviewDeploys_ThenOnePreviewCheckStartsForThatHead", async () => {
     const ticket = await prTicket(7);
 
-    const out = await reports.reported(await project(), report(7));
+    const out = await reports.reported(await project(), REPO.fullName, report(7));
 
     expect(out.outcome).toBe("started");
     const [check] = await checksOf(ticket.id);
@@ -270,10 +270,20 @@ describe("PreviewCheckReports", () => {
     expect(context.previewCheck).toEqual({ url: url(7), service: "medi-api", pr: 7, gitSha: HEAD });
   });
 
+  it("GivenAReportFromAnotherRepoOfTheProject_ThenNoCheckStarts", async () => {
+    const ticket = await prTicket(7);
+    const twoRepos = { ...(await project()), repos: [REPO.fullName, "acme/other"] };
+
+    const out = await reports.reported(twoRepos, "acme/other", report(7));
+
+    expect(out).toEqual({ outcome: "ignored", reason: "not the project's build repo" });
+    expect(await checksOf(ticket.id)).toHaveLength(0);
+  });
+
   it("GivenAHumanPr_WhenItsPreviewDeploys_ThenNoCheckStarts", async () => {
     const ticket = await prTicket(8, { byAgent: false });
 
-    const out = await reports.reported(await project(), report(8));
+    const out = await reports.reported(await project(), REPO.fullName, report(8));
 
     expect(out).toEqual({ outcome: "ignored", reason: "no agent build opened the PR" });
     expect(await checksOf(ticket.id)).toHaveLength(0);
@@ -282,23 +292,25 @@ describe("PreviewCheckReports", () => {
   it("GivenAReportForAnOlderHeadOrAnotherUrl_ThenNoCheckStarts", async () => {
     const ticket = await prTicket(7, { head: NEWER });
 
-    expect(await reports.reported(await project(), report(7, HEAD))).toMatchObject({
+    expect(await reports.reported(await project(), REPO.fullName, report(7, HEAD))).toMatchObject({
       outcome: "ignored",
       reason: "a newer push is the PR's head",
     });
     const forged = { ...report(7, NEWER), url: "https://evil.example.com/" };
-    expect(await reports.reported(await project(), forged)).toMatchObject({ outcome: "ignored" });
+    expect(await reports.reported(await project(), REPO.fullName, forged)).toMatchObject({
+      outcome: "ignored",
+    });
     expect(await checksOf(ticket.id)).toHaveLength(0);
   });
 
   it("GivenAFullDial_WhenAPreviewDeploys_ThenTheCheckIsHeldAndStartsWhenATaskEnds", async () => {
     await tracker.updateProject(projectId, { runsAtOnce: 1 });
     const busy = await prTicket(6);
-    await reports.reported(await project(), report(6));
+    await reports.reported(await project(), REPO.fullName, report(6));
     const [first] = await checksOf(busy.id);
     const ticket = await prTicket(7);
 
-    const out = await reports.reported(await project(), report(7));
+    const out = await reports.reported(await project(), REPO.fullName, report(7));
 
     expect(out.outcome).toBe("held");
     expect((await ticketOf(ticket.id)).queuedStep).toBe("preview-check");
@@ -311,13 +323,13 @@ describe("PreviewCheckReports", () => {
   it("GivenAHeldCheck_WhenANewerPushDeploysFirst_ThenOnlyTheNewerHeadIsChecked", async () => {
     await tracker.updateProject(projectId, { runsAtOnce: 1 });
     const busy = await prTicket(6);
-    await reports.reported(await project(), report(6));
+    await reports.reported(await project(), REPO.fullName, report(6));
     const [first] = await checksOf(busy.id);
     const ticket = await prTicket(7);
-    await reports.reported(await project(), report(7, HEAD));
+    await reports.reported(await project(), REPO.fullName, report(7, HEAD));
     host.pullRequests.get(7)!.pullRequest.headSha = NEWER;
 
-    await reports.reported(await project(), report(7, NEWER));
+    await reports.reported(await project(), REPO.fullName, report(7, NEWER));
     await finish(first!);
     await runs.startQueued(projectId);
 
@@ -328,13 +340,17 @@ describe("PreviewCheckReports", () => {
   it("GivenAHeadThatHadThreeChecks_WhenItDeploysAgain_ThenNoCheckStartsAndItFlagsOnce", async () => {
     const ticket = await prTicket(7);
     for (let i = 0; i < PREVIEW_CHECKS_PER_HEAD; i++) {
-      await reports.reported(await project(), report(7));
+      await reports.reported(await project(), REPO.fullName, report(7));
       const running = (await checksOf(ticket.id)).find((r) => r.status === "queued");
       await finish(running!);
     }
 
-    expect(await reports.reported(await project(), report(7))).toEqual({ outcome: "capped" });
-    expect(await reports.reported(await project(), report(7))).toEqual({ outcome: "capped" });
+    expect(await reports.reported(await project(), REPO.fullName, report(7))).toEqual({
+      outcome: "capped",
+    });
+    expect(await reports.reported(await project(), REPO.fullName, report(7))).toEqual({
+      outcome: "capped",
+    });
 
     expect(await checksOf(ticket.id)).toHaveLength(PREVIEW_CHECKS_PER_HEAD);
     const flagged = await ticketOf(ticket.id);
@@ -348,15 +364,15 @@ describe("PreviewCheckReports", () => {
   it("GivenAFlaggedHead_WhenANewerPushDeploys_ThenTheFlagClearsAndANewCheckStarts", async () => {
     const ticket = await prTicket(7);
     for (let i = 0; i < PREVIEW_CHECKS_PER_HEAD; i++) {
-      await reports.reported(await project(), report(7));
+      await reports.reported(await project(), REPO.fullName, report(7));
       const running = (await checksOf(ticket.id)).find((r) => r.status === "queued");
       if (running) await finish(running);
     }
-    await reports.reported(await project(), report(7));
+    await reports.reported(await project(), REPO.fullName, report(7));
     expect((await ticketOf(ticket.id)).needsAttention).toBe(true);
     host.pullRequests.get(7)!.pullRequest.headSha = NEWER;
 
-    const out = await reports.reported(await project(), report(7, NEWER));
+    const out = await reports.reported(await project(), REPO.fullName, report(7, NEWER));
 
     expect(out.outcome).toBe("started");
     expect((await ticketOf(ticket.id)).needsAttention).toBe(false);
@@ -364,10 +380,12 @@ describe("PreviewCheckReports", () => {
 
   it("GivenTheSameHeadReportedWhileItsCheckRuns_ThenTheSecondWaitsAndStartsWhenTheFirstEnds", async () => {
     const ticket = await prTicket(7);
-    await reports.reported(await project(), report(7));
+    await reports.reported(await project(), REPO.fullName, report(7));
     const [first] = await checksOf(ticket.id);
 
-    expect((await reports.reported(await project(), report(7))).outcome).toBe("held");
+    expect((await reports.reported(await project(), REPO.fullName, report(7))).outcome).toBe(
+      "held",
+    );
     expect(await checksOf(ticket.id)).toHaveLength(1);
     await finish(first!);
     await runs.startQueued(projectId);
@@ -386,7 +404,7 @@ describe("PreviewCheckReports", () => {
         throw new DomainError("spend_cap", "the daily cap is spent");
       });
 
-    for (let i = 0; i < 4; i++) await reports.reported(await project(), report(7));
+    for (let i = 0; i < 4; i++) await reports.reported(await project(), REPO.fullName, report(7));
     await runs.startQueued(projectId);
 
     expect((await ticketOf(ticket.id)).previewCheck).toMatchObject({ checks: 0 });
@@ -425,7 +443,7 @@ describe("PreviewCheckReports", () => {
       });
 
     await original(projectId, ticket.id).catch(() => undefined);
-    await reports.reported(await project(), report(7));
+    await reports.reported(await project(), REPO.fullName, report(7));
 
     expect((await ticketOf(ticket.id)).previewCheck).toMatchObject({ gitSha: NEWER, checks: 0 });
     reserve.mockRestore();
@@ -435,7 +453,7 @@ describe("PreviewCheckReports", () => {
     await tracker.updateProject(projectId, { paused: true });
     const ticket = await prTicket(7);
 
-    const out = await reports.reported(await project(), report(7));
+    const out = await reports.reported(await project(), REPO.fullName, report(7));
 
     expect(out).toMatchObject({ outcome: "held" });
     expect(await checksOf(ticket.id)).toHaveLength(0);
@@ -444,7 +462,7 @@ describe("PreviewCheckReports", () => {
 
   it("GivenAPreviewCheckTask_WhenItFails_ThenItIsNotRetriedAndTheTicketIsNotFlagged", async () => {
     const ticket = await prTicket(7);
-    await reports.reported(await project(), report(7));
+    await reports.reported(await project(), REPO.fullName, report(7));
     const [check] = await checksOf(ticket.id);
     await runs.context(check!.id, check!.executor!);
 
@@ -458,11 +476,13 @@ describe("PreviewCheckReports", () => {
 
     expect(await checksOf(ticket.id)).toHaveLength(1);
     expect((await ticketOf(ticket.id)).needsAttention).toBe(false);
+    const said = (await tracker.listEvents(projectId, ticket.id)).map((e) => String(e.body ?? ""));
+    expect(said.some((b) => b.startsWith("The preview-check task failed."))).toBe(true);
   });
 
   it("GivenAPreviewCheckTask_WhenItReportsAVerdict_ThenTheVerdictIsKeptOnTheRun", async () => {
     const ticket = await prTicket(7);
-    await reports.reported(await project(), report(7));
+    await reports.reported(await project(), REPO.fullName, report(7));
     const [check] = await checksOf(ticket.id);
     await runs.context(check!.id, check!.executor!);
 
