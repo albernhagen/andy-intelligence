@@ -515,6 +515,13 @@ describe("UnownedPullRequests", () => {
     expect((await owner(8)).stage).toBe("cancelled");
   });
 
+  it("GivenAPrWithNoOwner_WhenItCloses_ThenOnlyOpenStagesAreRead (AI-1147)", async () => {
+    const read = vi.spyOn(tracker, "listTickets");
+    await sweeper.closed(project, REPO, 99, false);
+    const stages = read.mock.calls.map(([, filter]) => filter?.stage);
+    expect(stages).toEqual(["ready_for_review", "in_progress", "ready", "backlog", "verifying"]);
+  });
+
   it("GivenManyUnownedPrs_WhenSwept_ThenTicketsPerRunAreCappedAndTheCapIsLogged", async () => {
     list(...Array.from({ length: MAX_NEW_TICKETS + 2 }, (_, i) => open(200 + i)));
     await sweeper.sweep(project);
