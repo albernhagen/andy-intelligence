@@ -105,9 +105,7 @@ function Lists({ projectId, view }: { projectId: string; view: InFlightView }) {
         title="Waiting to start"
         count={view.queue.length}
         empty="No ticket is in Ready."
-        note={
-          view.idle ?? (view.queueTruncated ? "Why Ready tickets wait couldn't be read." : null)
-        }
+        note={<IdleNote view={view} />}
       >
         {view.queue.map((q) => (
           <Row
@@ -156,6 +154,30 @@ function leaseText(l: InFlightLease): string {
       : `${l.paths.join(", ")} (not file paths: holds nothing back)`;
   }
   return l.paths.join(", ");
+}
+
+/** Why nothing more starts; when the open-PR cap is why, each failing PR is linked (AI-1084). */
+export function IdleNote({ view }: { view: InFlightView }) {
+  if (!view.idle) return view.queueTruncated ? "Why Ready tickets wait couldn't be read." : null;
+  const failing = view.idleCap?.failing ?? [];
+  return (
+    <>
+      {view.idle}
+      {failing.length > 0 && (
+        <span data-testid="idle-failing">
+          {" "}
+          Failing:{" "}
+          {failing.map((f, i) => (
+            <span key={f.prUrl}>
+              {i > 0 && ", "}
+              <PrLink url={f.prUrl} number={f.prNumber} />
+            </span>
+          ))}
+          .
+        </span>
+      )}
+    </>
+  );
 }
 
 const QUEUE_WORDS = { starts_now: "Starts now", next: "Next", skipped: "Skipped" } as const;
@@ -214,7 +236,7 @@ function List({
   title: string;
   count: number;
   empty: string;
-  note?: string | null;
+  note?: ReactNode;
   children: ReactNode;
 }) {
   return (

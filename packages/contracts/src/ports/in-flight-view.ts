@@ -47,6 +47,26 @@ export const InFlightLease = z.object({
 });
 export type InFlightLease = z.infer<typeof InFlightLease>;
 
+/**
+ * AI-1084: what fills the open-PR cap when auto-build idles on it. The cap counts every open
+ * agent PR in Ready for review plus every agent task running, not only PRs waiting for Andy.
+ */
+export const PrCapBreakdown = z.object({
+  /** Open agent PRs the cap counts. */
+  prs: z.number().int().min(0),
+  /** PRs waiting only for Andy's merge. */
+  yourMerge: z.number().int().min(0),
+  /** PRs whose checks are running. */
+  running: z.number().int().min(0),
+  /** PRs held for another reason (a review finding, a draft, an update from main, not judged). */
+  other: z.number().int().min(0),
+  /** Agent tasks running or queued in the project. */
+  tasks: z.number().int().min(0),
+  /** PRs with failing checks, each linked. */
+  failing: z.array(z.object({ ticketKey: z.string(), prNumber: z.number().int(), prUrl: z.url() })),
+});
+export type PrCapBreakdown = z.infer<typeof PrCapBreakdown>;
+
 export const InFlightView = z.object({
   /** Agent tasks queued or running, oldest first (`RunService.inFlight`). */
   tasks: z.array(InFlightRun),
@@ -60,6 +80,8 @@ export const InFlightView = z.object({
   queueTruncated: z.boolean(),
   /** One line on why nothing (more) starts now; null when it couldn't be read. */
   idle: z.string().nullable(),
+  /** AI-1084: the open-PR cap's parts when `idle` is that cap; null otherwise. */
+  idleCap: PrCapBreakdown.nullable().default(null),
   /** The project's live file leases, oldest first (AI-1002); empty when none are kept. */
   leases: z.array(InFlightLease).default([]),
 });

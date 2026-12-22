@@ -114,7 +114,10 @@ export class InFlightViewReader {
       this.leases(projectId),
     ]);
     const titles = new Map(tickets.map((t) => [t.key, t.title]));
-    const queue = await this.queue(project, projects, tickets, active, leases);
+    const queue = await this.queue(project, projects, tickets, active, {
+      leases,
+      waits: waits.waits,
+    });
     return {
       tasks,
       prs: inFlightPrs(waits.waits, tasks, titles),
@@ -153,14 +156,15 @@ export class InFlightViewReader {
     projects: readonly Project[],
     tickets: readonly Ticket[],
     active: readonly Run[],
-    leases: readonly FileLease[] | null,
-  ): Promise<Pick<InFlightView, "queue" | "queueTruncated" | "idle">> {
+    held: { leases: readonly FileLease[] | null; waits: readonly PrWait[] },
+  ): Promise<Pick<InFlightView, "queue" | "queueTruncated" | "idle" | "idleCap">> {
     const ready = tickets
       .filter((t) => t.stage === "ready" && t.type !== "epic" && !t.archived)
       .sort((a, b) => a.rank.localeCompare(b.rank) || a.key.localeCompare(b.key));
+    const { leases, waits } = held;
     // Without the leases the dry run could say "starts now" for a ticket dispatch skips.
     if (!this.dispatch || leases === null) {
-      return { queue: [], queueTruncated: ready.length > 0, idle: null };
+      return { queue: [], queueTruncated: ready.length > 0, idle: null, idleCap: null };
     }
     const first = ready.slice(0, DIGEST_NEXT_UP_MAX);
     // The PRs-waiting cap counts in-review tickets whose build opened a PR, so read theirs too,
@@ -200,9 +204,15 @@ export class InFlightViewReader {
           reasons.filter((r): r is readonly [string, string] => r[1] !== null),
         ),
         facts,
+        prWaits: waits,
         now: this.now(),
       });
-      return { queue: next.items, queueTruncated: next.truncated, idle: next.idle };
+      return {
+        queue: next.items,
+        queueTruncated: next.truncated,
+        idle: next.idle,
+        idleCap: next.idleCap,
+      };
     } catch (err) {
       // Tasks and PRs still show; the queue says it couldn't be read.
       console.error(
@@ -214,7 +224,7 @@ export class InFlightViewReader {
           error: err instanceof Error ? err.message : String(err),
         }),
       );
-      return { queue: [], queueTruncated: ready.length > 0, idle: null };
+      return { queue: [], queueTruncated: ready.length > 0, idle: null, idleCap: null };
     }
   }
 }
