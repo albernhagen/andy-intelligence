@@ -116,6 +116,7 @@ describe("a platform PR that changes the harness (AI-884)", () => {
     fromFork: false,
     intoDefaultBranch: true,
     headSha: head,
+    headRef: `AI-1/pr-${number}`,
     ...over,
   });
   /** The fake host's PR, with its changed paths, so `getPullRequest` and the files read it. */
@@ -125,7 +126,6 @@ describe("a platform PR that changes the harness (AI-884)", () => {
         ...p,
         title: "A procedure change",
         bodyFirstLine: "",
-        headRef: `AI-1/pr-${p.number}`,
         baseRef: "main",
         url: `https://github.com/${PLATFORM.fullName}/pull/${p.number}`,
       },
@@ -358,6 +358,7 @@ describe("handing waiting PRs on when their follow-up start loses (AI-884)", () 
     stamp: () => new Date(now.getTime() + 1000).toISOString(),
     now: clock,
     postCheck: async () => {},
+    link: null,
     start,
   });
 

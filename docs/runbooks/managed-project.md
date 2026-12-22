@@ -40,12 +40,12 @@ The setup path puts the brief and plan steps between 7a and 8: the brief is a PR
 ```sh
 # 1. Create the repo (a new one only), then onboard it: covers steps 4 to 7
 gh repo create <owner>/<name> --public
-npx -y github:albernhagen/andy-intelligence#v1.6.0 onboard <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.6.1 onboard <owner>/<name>
 
 # 4. Without onboard: merge the App's baseline PR, then the repo settings (your gh login; no checkout)
-npx -y github:albernhagen/andy-intelligence#v1.6.0 apply <owner>/<name> --dry-run
-npx -y github:albernhagen/andy-intelligence#v1.6.0 apply <owner>/<name>
-npx -y github:albernhagen/andy-intelligence#v1.6.0 check <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.6.1 apply <owner>/<name> --dry-run
+npx -y github:albernhagen/andy-intelligence#v1.6.1 apply <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.6.1 check <owner>/<name>
 
 # 4a. cloud-run only, in a clone of the repo, after infra/terraform.tfvars has real values
 gcloud storage buckets create gs://<prod project>-tfstate --project <prod project> --location us-central1 --uniform-bucket-level-access --public-access-prevention
@@ -57,7 +57,7 @@ terraform -chdir=infra output -json repo_variables > repo-vars.json
 jq -r 'keys[]' repo-vars.json | while read -r name; do gh variable set "$name" --repo <owner>/<name> --body "$(jq -r --arg n "$name" '.[$n]' repo-vars.json)"; done && rm repo-vars.json
 
 # 6 and 7. Without onboard: the repo secret and the agent environment (asks for the token hidden)
-npx -y github:albernhagen/andy-intelligence#v1.6.0 token <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.6.1 token <owner>/<name>
 ```
 
 ## If it fails

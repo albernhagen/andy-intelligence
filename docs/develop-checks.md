@@ -13,7 +13,7 @@ One check per job, each a few minutes; pieces run side by side or as steps insid
 | `scans`              | `security-scans.yml`     | Steps: TruffleHog (verified or unverifiable secrets), dependency review (new dependency with a high/critical advisory), Trivy HIGH/CRITICAL in `infra/`, root `Dockerfile` image (Trivy HIGH/CRITICAL with a fix, minus `.github/trivyignore.yaml`; also gates `deploy.yml`) |
 | `security-review`    | `security-review.yml`    | Agent finding high/critical, unless labelled `security-accepted` (docs-only PRs skip the agent)                                                                                                                                                                              |
 | `adversarial-review` | `adversarial-review.yml` | Agent `blocker` with a failing scenario, unless labelled `review-accepted` (docs-only PRs skip the agent)                                                                                                                                                                    |
-| `agent-evals`        | `agent-evals.yml`        | Agent-config change: pass rate under 90%, or input tokens +20%                                                                                                                                                                                                               |
+| `task-evals`         | control plane App        | Agent tool change (AI-945, ADR-0470): its task eval run's score dropped vs main, or no main run; a skipped run fails an agent's PR, passes (neutral) a person's. Replaced `agent-evals`                                                                                      |
 
 `security-review-record` and `adversarial-review-record` stay jobs of their own: they hold an OIDC token for the control plane, which must never share a job with PR code. `secret-scan.yml` is now a manual full-history TruffleHog run.
 
@@ -28,9 +28,9 @@ The steps behind these checks live in composite actions in `platform/actions/`; 
 Every repo Andy manages gets the same checks, files and GitHub settings (ARCHITECTURE §8.1). Run anywhere with your `gh` login (no checkout, AI-409); never in CI. Steps: [`docs/runbooks/onboard-a-repo.md`](runbooks/onboard-a-repo.md).
 
 ```sh
-npx -y github:albernhagen/andy-intelligence#v1.6.0 onboard <owner/repo>   # CLI's tag; files + settings, or PR then steps
-npx -y github:albernhagen/andy-intelligence#v1.6.0 apply <owner/repo> --dry-run        # show settings drift
-npx -y github:albernhagen/andy-intelligence#v1.6.0 check <owner/repo>                  # drift report; exit 1 on drift
+npx -y github:albernhagen/andy-intelligence#v1.6.1 onboard <owner/repo>   # CLI's tag; files + settings, or PR then steps
+npx -y github:albernhagen/andy-intelligence#v1.6.1 apply <owner/repo> --dry-run        # show settings drift
+npx -y github:albernhagen/andy-intelligence#v1.6.1 check <owner/repo>                  # drift report; exit 1 on drift
 ```
 
 Run locally (needs a Firebase project for sign-in):

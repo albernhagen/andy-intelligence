@@ -1,6 +1,6 @@
 # Runbook — agent evals
 
-The `agent-evals` check (AI-6: M1.17: Agent evals v1, ADR-0040, ADR-0086) tests the agent configuration like code. Workflow `.github/workflows/agent-evals.yml`, action `platform/actions/agent-evals`, runner `scripts/evals/`, cases `platform/evals/`.
+The `agent-evals` check (AI-6: M1.17: Agent evals v1, ADR-0040, ADR-0086) tested the agent configuration like code. **AI-945 (ADR-0470) retired its workflow, `.github/workflows/agent-evals.yml`:** the control plane's `task-evals` check gates agent tool changes now (§8). Still here: action `platform/actions/agent-evals`, runner `scripts/evals/`, cases `platform/evals/`, run on a stub model by `sandbox-self-test` and locally (§5). The `agent-evals` rows and the dispatch commands below describe the retired workflow.
 
 ## 1. What runs when
 

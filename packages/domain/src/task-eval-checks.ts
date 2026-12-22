@@ -2,10 +2,12 @@ import { TASK_EVALS_CHECK, type CommitCheck, type TaskEvalRun } from "@andy/cont
 
 /**
  * AI-885: the `task-evals` check on a platform PR's head, so a score can block a merge. In
- * progress while the PR's eval run goes; success when its verdict passed, or when the PR changes
- * no agent tool or procedure file; failure when the score dropped, cases were skipped at the
- * quota reserve, or there is no main run to compare with. Each post adds a newer check of the
- * same name.
+ * progress while the PR's eval run goes or waits on another run; success when its verdict passed,
+ * or when the PR changes no agent tool or procedure file; failure when the score dropped or there
+ * is no main run to compare with. AI-945 (ADR-0470): a run skipped or cut short (the quota
+ * reserve, the PR's daily cap, a full waiting list) is neutral on a person's PR, which passes a
+ * required check, and a failure on an agent's PR (`agent/` branch), so nothing an agent wrote
+ * merges unmeasured. Each post adds a newer check of the same name.
  */
 
 export { TASK_EVALS_CHECK };
@@ -43,11 +45,52 @@ export function notHarnessCheck(): CommitCheck {
   };
 }
 
+/**
+ * AI-945: whether an agent task wrote the PR: the executor pushes every build to an `agent/`
+ * branch. Sessions and people use other branches.
+ */
+export const isAgentPr = (headRef: string) => headRef.startsWith("agent/");
+
+/** What a skipped run means for the PR: neutral for a person's, a failure for an agent's. */
+const skipConclusion = (agent: boolean) => (agent ? "failure" : "neutral");
+
+const skipNote = (agent: boolean) =>
+  agent
+    ? "An agent wrote this PR, so it can't merge until a run measures it. Push again, or start a run once quota frees up."
+    : "A person wrote this PR, so the check lets it through unmeasured. Start a run from Settings to measure it.";
+
+/** AI-945: the PR waits on another eval run; its own starts when that one ends. */
+export function waitingCheck(runId: string, link: string | null): CommitCheck {
+  return {
+    name: TASK_EVALS_CHECK,
+    status: "in_progress",
+    conclusion: null,
+    title: "Waiting for another eval run",
+    summary: `One eval run goes at a time. This PR's run starts on its newest commit when run ${runId} ends.${link ? `\n\nRuns: ${link}` : ""}`,
+    detailsUrl: link,
+  };
+}
+
+/** AI-945: the PR gets no run now (`why`, e.g. the quota reserve or its daily cap). */
+export function skippedCheck(why: string, agent: boolean, link: string | null): CommitCheck {
+  return {
+    name: TASK_EVALS_CHECK,
+    status: "completed",
+    conclusion: skipConclusion(agent),
+    title: "Eval run skipped",
+    summary: `No eval run: ${why}.\n\n${skipNote(agent)}`,
+    detailsUrl: link,
+  };
+}
+
 const usd = (n: number) => `$${n}`;
 
-/** The run ended: finished with a verdict, or stopped with cases skipped. */
-export function endedCheck(run: TaskEvalRun, link: string | null): CommitCheck {
-  const { title, failed, why } = outcomeOf(run);
+/**
+ * The run ended: finished with a verdict, or stopped with cases skipped. `agent`: an agent wrote
+ * the PR (`isAgentPr`); decides a skip's conclusion.
+ */
+export function endedCheck(run: TaskEvalRun, link: string | null, agent: boolean): CommitCheck {
+  const { title, conclusion, why } = outcomeOf(run, agent);
   const lines = [...why, ...scoreLines(run), runLine(run, link)];
   if (!run.testsChange) {
     lines.push(
@@ -57,38 +100,46 @@ export function endedCheck(run: TaskEvalRun, link: string | null): CommitCheck {
   return {
     name: TASK_EVALS_CHECK,
     status: "completed",
-    conclusion: failed ? "failure" : "success",
+    conclusion,
     title,
     summary: lines.join("\n\n").slice(0, 4000),
     detailsUrl: link,
   };
 }
 
-function outcomeOf(run: TaskEvalRun): { title: string; failed: boolean; why: string[] } {
+type Outcome = { title: string; conclusion: "success" | "neutral" | "failure"; why: string[] };
+
+function outcomeOf(run: TaskEvalRun, agent: boolean): Outcome {
   const skipped = run.cases.filter((c) => c.state === "skipped").length;
   if (run.status !== "finished" || skipped > 0) {
     return {
       title: "Cases skipped at the quota reserve",
-      failed: true,
+      conclusion: skipConclusion(agent),
       why: [
-        `${skipped} of ${run.cases.length} cases were skipped: ${run.stopReason ?? "the run stopped."} Push again to start a new run.`,
+        `${skipped} of ${run.cases.length} cases were skipped: ${run.stopReason ?? "the run stopped."}`,
+        skipNote(agent),
       ],
     };
   }
   const v = run.verdict;
   if (!v)
-    return { title: "No verdict", failed: true, why: ["The run finished without a verdict."] };
+    return {
+      title: "No verdict",
+      conclusion: "failure",
+      why: ["The run finished without a verdict."],
+    };
   if (v.state === "no_baseline") {
     return {
       title: "No main run to compare with",
-      failed: true,
+      conclusion: "failure",
       why: [
         "No finished main run on the same models and effort levels to compare with. Start a main run from Settings, then push again.",
       ],
     };
   }
-  if (v.state === "failed") return { title: "Score dropped", failed: true, why: v.reasons };
-  return { title: `Passed: ${v.passRate}% of cases`, failed: false, why: [] };
+  if (v.state === "failed")
+    return { title: "Score dropped", conclusion: "failure", why: v.reasons };
+  return { title: `Passed: ${v.passRate}% of cases`, conclusion: "success", why: [] };
 }
 
 function scoreLines(run: TaskEvalRun): string[] {
