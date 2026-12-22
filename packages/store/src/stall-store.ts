@@ -6,6 +6,8 @@ import {
   type StallAction,
   type StallStore,
   recordedStalls,
+  stallStartsSince,
+  withStallAction,
 } from "@andy/contracts";
 import { collections, typedCollection } from "./firestore";
 
@@ -60,19 +62,23 @@ export class FirestoreStallStore implements StallStore {
     const ref = this.stalls(projectId).doc(ticketId);
     await this.db.runTransaction(async (tx) => {
       const row = (await tx.get(ref)).data();
-      if (row) tx.set(ref, { ...row, action });
+      if (row) tx.set(ref, withStallAction(row, action));
     });
   }
 
   async startedSince(projectId: string, since: string): Promise<number> {
-    // One single-field range query (a default index); the kind is filtered here.
+    // One single-field range query (a default index): every stall with a start since `since`
+    // has its newest start (`lastStartAt`) since then too; its `starts` are counted here.
     const snap = await this.stalls(projectId)
-      .where("action.at", ">=", since)
+      .where("lastStartAt", ">=", since)
       .limit(STALL_ACTIONS_READ_MAX)
       .get();
     // A read at its cap counts as the cap reached: no start past an unread count.
     if (snap.size >= STALL_ACTIONS_READ_MAX) return STALL_ACTIONS_READ_MAX;
-    return snap.docs.filter((d) => d.data().action?.kind === "started").length;
+    return stallStartsSince(
+      snap.docs.map((d) => d.data()),
+      since,
+    );
   }
 }
 

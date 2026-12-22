@@ -95,5 +95,18 @@ export function stallStoreContract(name: string, make: () => Promise<StallStore>
       expect(await store.startedSince("p", T2)).toBe(1);
       expect(await store.startedSince("q", T1)).toBe(0);
     });
+
+    it("counts every start, even after a later flagged action replaces it", async () => {
+      const store = await make();
+      await store.record("p", [found("a")], [], T1);
+      await store.setAction("p", "a", started(T1));
+      await store.setAction("p", "a", started(T2));
+      await store.setAction("p", "a", { ...started(T3), kind: "flagged", fixKey: "AI-9" });
+      await store.record("p", [found("a")], [], T3);
+      expect(await store.startedSince("p", T1)).toBe(2);
+      expect(await store.startedSince("p", T2)).toBe(1);
+      expect(await store.startedSince("p", T3)).toBe(0);
+      expect((await store.listOpen("p"))[0]?.action?.kind).toBe("flagged");
+    });
   });
 }

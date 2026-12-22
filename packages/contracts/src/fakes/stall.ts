@@ -1,4 +1,11 @@
-import { recordedStalls, type FoundStall, type Stall, type StallAction } from "../entities/stall";
+import {
+  recordedStalls,
+  stallStartsSince,
+  withStallAction,
+  type FoundStall,
+  type Stall,
+  type StallAction,
+} from "../entities/stall";
 import { STALL_OPEN_READ_MAX, type StallStore } from "../ports/stall";
 
 /** In-memory StallStore (AI-987): synchronous updates, so atomic within one process. */
@@ -43,15 +50,13 @@ export class InMemoryStallStore implements StallStore {
 
   async setAction(projectId: string, ticketId: string, action: StallAction): Promise<void> {
     const row = this.rows.get(this.key(projectId, ticketId));
-    if (row) this.rows.set(this.key(projectId, ticketId), { ...row, action: { ...action } });
+    if (row) this.rows.set(this.key(projectId, ticketId), withStallAction(row, action));
   }
 
   async startedSince(projectId: string, since: string): Promise<number> {
-    return [...this.rows.values()].filter(
-      (s) =>
-        s.projectId === projectId &&
-        s.action?.kind === "started" &&
-        Date.parse(s.action.at) >= Date.parse(since),
-    ).length;
+    return stallStartsSince(
+      [...this.rows.values()].filter((s) => s.projectId === projectId),
+      since,
+    );
   }
 }

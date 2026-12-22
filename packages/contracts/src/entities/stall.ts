@@ -39,6 +39,9 @@ export const StallDone = z.object({
 });
 export type StallDone = z.infer<typeof StallDone>;
 
+/** Start times one stall keeps (AI-988): its 12-hour cooldown allows at most 2 in 24 hours. */
+export const STALL_STARTS_KEPT = 5;
+
 /** Stalls one dashboard row or digest lists with what was done (ADR-0028). */
 export const STALL_DONE_MAX = 20;
 
@@ -83,8 +86,35 @@ export const Stall = z.object({
    * comes back, so the cooldown holds for the ticket.
    */
   action: StallAction.nullable().default(null),
+  /**
+   * AI-988: when each of its newest steps started (at most `STALL_STARTS_KEPT`). A later flagged
+   * action replaces `action` but not these, so the daily start cap still counts every start.
+   */
+  starts: z.array(Timestamp).max(STALL_STARTS_KEPT).default([]),
+  /** AI-988: its newest start, or null; the store finds the day's starts by this field. */
+  lastStartAt: Timestamp.nullable().default(null),
 });
 export type Stall = z.infer<typeof Stall>;
+
+/**
+ * The stall with `action` recorded (AI-988, shared by every `StallStore`): a `started` action
+ * also adds its time to `starts` and `lastStartAt`.
+ */
+export function withStallAction(row: Stall, action: StallAction): Stall {
+  if (action.kind !== "started") return { ...row, action: { ...action } };
+  return {
+    ...row,
+    action: { ...action },
+    starts: [...row.starts, action.at].slice(-STALL_STARTS_KEPT),
+    lastStartAt: action.at,
+  };
+}
+
+/** Starts at or after `since` across the stalls (AI-988: the daily start cap's count). */
+export const stallStartsSince = (stalls: readonly Stall[], since: string): number => {
+  const from = Date.parse(since);
+  return stalls.reduce((n, s) => n + s.starts.filter((at) => Date.parse(at) >= from).length, 0);
+};
 
 /** Each stall's key and what was done about it, at most `STALL_DONE_MAX` (AI-988). */
 export const stallsDone = (stalls: readonly Stall[]): StallDone[] =>
@@ -133,6 +163,8 @@ export function recordedStalls(
     open: true,
     closedAt: null,
     action: (before.get(f.ticketId) ?? earlier.get(f.ticketId))?.action ?? null,
+    starts: (before.get(f.ticketId) ?? earlier.get(f.ticketId))?.starts ?? [],
+    lastStartAt: (before.get(f.ticketId) ?? earlier.get(f.ticketId))?.lastStartAt ?? null,
   }));
   return [...closing, ...current];
 }
