@@ -341,6 +341,18 @@ describe("decideGate", () => {
     ]);
   });
 
+  it("GivenAnotherReporterPassesLater_WhenDecided_ThenTheFailureStillCounts", () => {
+    const items = [
+      run("check", 7, { conclusion: "failure" }),
+      { ...run("check", 9), sourceId: "999" },
+      ...reviews,
+    ];
+    const unpinned = required.map((r) => (r.name === "check" ? { ...r, sourceId: null } : r));
+    expect(
+      decideGate(facts({ required: unpinned, checks: { items, complete: true } })).reasons,
+    ).toEqual(["checks_failed"]);
+  });
+
   it("GivenAReviewFailedOnceThenPassed_WhenDecided_ThenStillFailed", () => {
     const items = [
       check("check"),

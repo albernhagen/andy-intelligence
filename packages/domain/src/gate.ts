@@ -308,12 +308,15 @@ const reviewPasses = (c: HeadCheck) => c.status === "completed" && c.conclusion 
 /**
  * AI-1090: the runs of one CI check that the gate judges. A PR description edit starts a new
  * check suite, so an older failed run of the same name stays on the head after a newer one
- * passed. When every run has the host's id (given in creation order), only the newest counts;
- * otherwise all of them do, so a run that can't be placed still fails the gate. Review checks
+ * passed. When every run has the host's id (given in creation order) and one known reporter, only
+ * the newest counts; otherwise all of them do, so a run that can't be placed, or another
+ * reporter's run of the same name, can't hide a failure. Review checks
  * never use this: a re-run review agent can't clear a failed review.
  */
 export function newestRuns(found: HeadCheck[]): HeadCheck[] {
-  if (found.length < 2 || found.some((c) => !c.id)) return found;
+  const source = found[0]?.sourceId ?? null;
+  if (found.length < 2 || source === null) return found;
+  if (found.some((c) => !c.id || c.sourceId !== source)) return found;
   return [found.reduce((a, b) => ((b.id ?? 0) > (a.id ?? 0) ? b : a))];
 }
 
