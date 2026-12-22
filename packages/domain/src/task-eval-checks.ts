@@ -46,10 +46,13 @@ export function notHarnessCheck(): CommitCheck {
 }
 
 /**
- * AI-945: whether an agent wrote the PR: the executor's builds push `agent/` branches and Claude
- * sessions `claude/` ones (both can merge without Andy). Only other branches count as a person's.
+ * AI-945: whether an agent wrote the PR, by the branch names the agent rules give: the executor's
+ * builds push `agent/`, Claude sessions `claude/`, and an agent with no assigned branch
+ * `<KEY>/<short-name>` (AGENTS.md). PR authors can't tell them apart (sessions push as Andy), so
+ * only other branch names count as a person's.
  */
-export const isAgentPr = (headRef: string) => /^(agent|claude)\//.test(headRef);
+export const isAgentPr = (headRef: string) =>
+  /^(agent|claude)\//.test(headRef) || /^[A-Z][A-Z0-9]{0,9}-\d+\//.test(headRef);
 
 /** What a skipped run means for the PR: neutral for a person's, a failure for an agent's. */
 const skipConclusion = (agent: boolean) => (agent ? "failure" : "neutral");

@@ -79,7 +79,7 @@ const report = async (run: Run, passed = true) =>
   } as never);
 
 /** A person's PR by default; an `agent/` head ref is an agent's (AI-945). */
-const pr = (number: number, head: string, headRef = `AI-1/pr-${number}`) => ({
+const pr = (number: number, head: string, headRef = `andy/pr-${number}`) => ({
   number,
   state: "open" as const,
   draft: false,
@@ -225,7 +225,7 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
 
   it.each([
     ["an agent's", "agent/AI-1/x", "failure", "An agent wrote this PR"],
-    ["a person's", "AI-1/pr-7", "neutral", "A person wrote this PR"],
+    ["a person's", "andy/pr-7", "neutral", "A person wrote this PR"],
   ])(
     "GivenTheQuotaReserveMidRunOn %s PR_WhenTheRunStops_ThenTheCheckIs %s naming the skipped cases (AI-945)",
     async (_who, headRef, conclusion, note) => {
@@ -265,7 +265,8 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
   it.each([
     ["an agent's", "agent/AI-1/x", "failure"],
     ["a session's", "claude/project-thread-x", "failure"],
-    ["a person's", "AI-1/pr-7", "neutral"],
+    ["a ticket-key branch's", "AI-1/pr-7", "failure"],
+    ["a person's", "andy/tweak", "neutral"],
   ])(
     "GivenTheReserve_WhenA %s harness PR is updated_ThenTheCheckIsSkippedAs %s (AI-945)",
     async (_who, headRef, conclusion) => {

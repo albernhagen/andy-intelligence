@@ -431,7 +431,8 @@ describe("handing waiting PRs on when their follow-up start loses (AI-884)", () 
     const logged = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
     expect(logged.some((l) => l.includes('"WARNING"') && l.includes("PR #17"))).toBe(true);
     // AI-945: the PR left out doesn't keep a pending check (both heads are sha c here).
-    expect(posted).toEqual([{ sha: sha("c"), conclusion: "neutral", title: "Eval run skipped" }]);
+    // `AI-1/pr-17` is a ticket-key branch, so an agent's: the skip fails.
+    expect(posted).toEqual([{ sha: sha("c"), conclusion: "failure", title: "Eval run skipped" }]);
   });
 
   it.each([
@@ -460,7 +461,7 @@ describe("handing waiting PRs on when their follow-up start loses (AI-884)", () 
       await startWaitingPr(deps(start, reserve), ended);
 
       expect(posted).toHaveLength(2);
-      for (const p of posted) expect(p).toMatchObject({ conclusion: "neutral" });
+      for (const p of posted) expect(p).toMatchObject({ conclusion: "failure" });
     },
   );
 });
