@@ -28,6 +28,7 @@ import { dispatchQuotaLevel, quotaBrakeReached, subscriptionQuotaLevels } from "
 import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
 import { readySkip } from "./next-up";
+import { keptPathsNote, keptTouches } from "./protected-route";
 import { DomainError } from "./tickets";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { firstDispatchFailure } from "./start-refusal";
@@ -173,6 +174,8 @@ export class BuildDispatcher {
             maxSize: project.autoBuildMaxSize,
           });
         }
+        // AI-1035: flagged once; the flag keeps it skipped as `needs_you` after.
+        if (skip === "kept_paths") await this.flagKept(ticket);
         continue;
       }
       const hold = await holds.reasonFor(ticket, tickets);
@@ -453,6 +456,20 @@ export class BuildDispatcher {
       return "build_cap";
     }
     return null;
+  }
+
+  /**
+   * AI-1035: a Ready ticket whose touches name a kept path goes to Needs-you with the paths and
+   * the next step. A failed write is logged; the ticket still doesn't build on this pass.
+   */
+  private async flagKept(ticket: Ticket): Promise<void> {
+    const kept = keptTouches(ticket.touches);
+    log("INFO", "build waits: touches kept paths", { ticket: ticket.key, kept });
+    try {
+      await this.flag(ticket, keptPathsNote(kept), "todo");
+    } catch (err) {
+      log("ERROR", "kept-path flag not written", { ticket: ticket.key, error: String(err) });
+    }
   }
 
   /** Puts the ticket in Needs-you with the reason as a comment; the flag keeps it skipped. */

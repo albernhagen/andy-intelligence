@@ -584,6 +584,8 @@ export class RefineGate {
       chat?.actor ?? "system",
     );
     const notices = [capNotice(assumptions)];
+    // AI-1035: say in the result why the ticket goes to a session, not a build.
+    if (session) notices.push(session.note);
     if (open === 0 && !dor.met) {
       notices.push(`The Ready checklist still misses: ${dor.missing.join(", ")}.`);
     }

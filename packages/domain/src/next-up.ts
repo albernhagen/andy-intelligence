@@ -31,7 +31,7 @@ import { epicOf, withEpicOverrides } from "./overrides";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import { isDispatchable } from "./worker";
-import { touchesOnlyProtected } from "./protected-route";
+import { keptPathsNote, keptTouches, touchesOnlyProtected } from "./protected-route";
 
 /**
  * What the build dispatcher would take next (AI-385), as a dry run: the same checks, in the same
@@ -45,7 +45,14 @@ import { touchesOnlyProtected } from "./protected-route";
 
 /** Why the dispatcher passes over a Ready ticket before any read (`BuildDispatcher.dispatch`). */
 export type ReadySkip =
-  "epic" | "andys_work" | "not_agent" | "archived" | "needs_you" | "size" | "protected_only";
+  | "epic"
+  | "andys_work"
+  | "not_agent"
+  | "archived"
+  | "needs_you"
+  | "size"
+  | "protected_only"
+  | "kept_paths";
 
 /** The fields of a project the dispatcher's selection reads. */
 export type DispatchProject = Pick<
@@ -63,7 +70,9 @@ export type DispatchProject = Pick<
 /**
  * The dispatcher's first filter, in its order: an epic never runs (ADR-0058), Andy's own work
  * never builds, the worker must be an agent (ADR-0082), and an archived or Needs-you ticket waits, and so does one above the project's largest auto-build
- * size or with no size (AI-725). Null: the ticket goes on to the holds and reads.
+ * size or with no size (AI-725). Unless Andy picked the worker, a ticket that touches only
+ * protected paths (AI-832) or any kept path (AI-1035) waits for a session. Null: the ticket goes
+ * on to the holds and reads.
  */
 export function readySkip(
   ticket: Ticket,
@@ -82,6 +91,8 @@ export function readySkip(
   // Andy's own pick of the agent still builds.
   if (!effective.overrides.assignee && touchesOnlyProtected(ticket.touches))
     return "protected_only";
+  // AI-1035: a build can't edit a kept path, so its PR could never meet the criteria.
+  if (!effective.overrides.assignee && keptTouches(ticket.touches).length > 0) return "kept_paths";
   return null;
 }
 
@@ -419,6 +430,8 @@ function readySkipText(
       return "Waits on Andy (Needs-you)";
     case "protected_only":
       return "Every file it changes is protected: a session must do it";
+    case "kept_paths":
+      return keptPathsNote(keptTouches(ticket.touches));
     case "size": {
       const text = sizeHoldText(ticket, project.autoBuildMaxSize) ?? "auto-build skips it";
       return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
