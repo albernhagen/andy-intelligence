@@ -338,4 +338,16 @@ describe("openFindingsOn", () => {
     );
     expect(n).toBe(2);
   });
+
+  // AI-982 (ADR-0481): findings the platform moved to follow-up tickets on this head.
+  it("GivenADeferredHead_WhenCounted_ThenOnlyAdversarialShouldFixFindingsDropOut", () => {
+    const pr = { repo: "a/b", number: 7, headSha: "abc1234" };
+    const findings = [
+      f({ reviewer: "adversarial" }),
+      f({ reviewer: "adversarial", severity: "blocker" }),
+      f({ reviewer: "security", severity: "high" }),
+    ];
+    expect(openFindingsOn(findings, pr)).toBe(3);
+    expect(openFindingsOn(findings, pr, true)).toBe(2);
+  });
 });

@@ -167,7 +167,7 @@ export class PullRequestGate {
       ? await this.verdictFor(
           repo,
           pr,
-          agent.ticket,
+          agent,
           project,
           decision.wouldAutoMerge,
           assessed,
@@ -242,7 +242,7 @@ export class PullRequestGate {
     const judged = await this.verdictFor(
       repo,
       pr,
-      agent.ticket,
+      agent,
       project,
       decision.wouldAutoMerge,
       assessed,
@@ -339,7 +339,7 @@ export class PullRequestGate {
   private async verdictFor(
     repo: string,
     pr: PullRequest,
-    ticket: Ticket,
+    { ticket, run }: AgentPr,
     project: Project,
     gateClean: boolean,
     head: HeadFacts,
@@ -355,7 +355,13 @@ export class PullRequestGate {
         files: head.files,
         ...prFacts(pr),
         upToDate: await upToDateFor(this.host, repo, pr, baseSha, "gate"),
-        openFindings: await this.openFindings(project.id, repo, pr),
+        // AI-982 (ADR-0481): findings the platform moved to follow-up tickets on this head.
+        openFindings: await this.openFindings(
+          project.id,
+          repo,
+          pr,
+          run.prFix?.deferral?.headSha === pr.headSha && run.prFix.deferral.tickets.length > 0,
+        ),
         readyForReview: ticket.stage === "ready_for_review",
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(this.host, repo, pr, baseSha, head, "gate")),
@@ -371,8 +377,13 @@ export class PullRequestGate {
   }
 
   /** Open findings recorded for this head (`openFindingsFor`); null: wait. */
-  private openFindings(projectId: string, repo: string, pr: PullRequest): Promise<number | null> {
-    return openFindingsFor(this.findings, projectId, repo, pr, "gate");
+  private openFindings(
+    projectId: string,
+    repo: string,
+    pr: PullRequest,
+    deferred: boolean,
+  ): Promise<number | null> {
+    return openFindingsFor(this.findings, projectId, repo, { ...pr, deferred }, "gate");
   }
 
   /**

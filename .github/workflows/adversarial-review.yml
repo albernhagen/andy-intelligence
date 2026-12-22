@@ -5,6 +5,9 @@ name: Adversarial review
 # `blocker` findings fail the `adversarial-review` check unless Andy adds `review-accepted`
 # (removed on every push). Later pushes review only the new commits plus open findings, with the
 # owner's replies as context, to save quota. Same guardrails as the security review.
+# AI-982 (ADR-0481): `review-deferred`, added by the control App only after it filed the head's
+# leftover should-fix and question findings as follow-up tickets, passes the check without the
+# agent; review-gate.mjs re-checks the verdict and the App's comment. Removed on every push.
 # Never `pull_request_target`: secrets stay away from fork code.
 
 on:
@@ -19,14 +22,18 @@ concurrency:
   group: >-
     adversarial-review-${{ github.event.pull_request.number }}-${{
     (github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
-    github.event.label.name != 'review-accepted' && github.run_id || 'review' }}
+    github.event.label.name != 'review-accepted' &&
+    !(github.event.label.name == 'review-deferred' && github.event.action == 'labeled' &&
+    github.actor == 'andy-intelligence-control[bot]') && github.run_id || 'review' }}
   cancel-in-progress: true
 
 jobs:
   adversarial-review:
     if: >-
       (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-      github.event.label.name == 'review-accepted'
+      github.event.label.name == 'review-accepted' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'review-deferred' &&
+      github.actor == 'andy-intelligence-control[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -54,6 +61,7 @@ jobs:
           resync-bot: andy-intelligence-control[bot] # merge queue update-branch (ADR-0150); ADR-0140
           agent-bot: andy-intelligence-control[bot] # PRs the App opens (agent/, baseline/, …) get a real review; ADR-0141, ADR-0206
           discussion-bot: andy-intelligence-control[bot] # its PR text and a fix task's answers reach this review only, marked as agent text; ADR-0293
+          deferral-label: review-deferred # added by agent-bot after it filed leftover findings as tickets; ADR-0481
           github-token: ${{ github.token }}
 
       - name: Adversarial-review agent
@@ -92,6 +100,7 @@ jobs:
           agent-outcome: ${{ steps.review.outcome }}
           findings: ${{ steps.review.outputs.structured_output }}
           execution-file: ${{ steps.review.outputs.execution_file }}
+          deferral-bot: andy-intelligence-control[bot] # its comment names the follow-up tickets; ADR-0481
           github-token: ${{ github.token }}
 
   adversarial-review-record:

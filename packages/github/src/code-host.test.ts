@@ -622,6 +622,30 @@ describe("GitHubCodeHost", () => {
       await expect(host(fetch).rerunCheck("albernhagen/andy-intelligence", 9)).rejects.toThrow();
     });
 
+    // AI-982 (ADR-0481): the deferral comment, then the review-deferred label, never another.
+    it("GivenADeferral_WhenMarked_ThenTheCommentIsPostedBeforeTheOneLabel", async () => {
+      const calls: string[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`POST ${R}/issues/12/comments`]: (init) => {
+          calls.push(`comment:${JSON.parse(init?.body as string).body}`);
+          return json(201, { id: 1 });
+        },
+        [`POST ${R}/issues/12/labels`]: (init) => {
+          calls.push(`labels:${JSON.parse(init?.body as string).labels.join(",")}`);
+          return json(200, []);
+        },
+        [`POST ${R}/issues/13/comments`]: () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).markReviewDeferred("albernhagen/andy-intelligence", 12, "hi")).toBe(
+        true,
+      );
+      expect(calls).toEqual(["comment:hi", "labels:review-deferred"]);
+      expect(await host(fetch).markReviewDeferred("albernhagen/andy-intelligence", 13, "hi")).toBe(
+        false,
+      );
+    });
+
     it("GivenACheck_WhenPosted_ThenACheckRunIsCreatedOnTheCommit", async () => {
       const bodies: unknown[] = [];
       const fetch = fakeGitHub({

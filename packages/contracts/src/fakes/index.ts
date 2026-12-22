@@ -2,6 +2,7 @@ import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
 import { DocsCommit } from "../entities/sections";
 import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
 import { postFakeCheck, withPostedChecks, type PostedCheck } from "./posted-checks";
+import { fakeMarkDeferred, fakeReviewComment, type FakeComment } from "./pr-comments";
 import {
   AgentTokenTarget,
   type AgentTokenWrite,
@@ -48,8 +49,6 @@ import {
   type AdrHoldResult,
 } from "../entities";
 import {
-  REVIEW_BOT_LOGIN,
-  REVIEW_COMMENT_PAGES,
   type DependencyAlertListing,
   type ImageScanListing,
   ProjectPatch,
@@ -841,7 +840,7 @@ export class InMemoryCodeHost implements CodeHost {
   }
 
   /** Test seam (AI-831): comments per PR number, oldest first. */
-  readonly prComments = new Map<number, { author: string; body: string }[]>();
+  readonly prComments = new Map<number, FakeComment[]>();
 
   async reviewComment(
     fullName: string,
@@ -850,11 +849,15 @@ export class InMemoryCodeHost implements CodeHost {
     maxChars: number,
   ): Promise<string | null> {
     if (!(await this.getRepo(fullName))) return null;
-    const found = (this.prComments.get(number) ?? [])
-      .slice(0, REVIEW_COMMENT_PAGES * 100)
-      .filter((c) => c.author === REVIEW_BOT_LOGIN && c.body.startsWith(marker))
-      .at(-1);
-    return found ? found.body.slice(-maxChars) : null;
+    return fakeReviewComment(this.prComments.get(number), marker, maxChars);
+  }
+
+  /** Test seam (AI-982): PRs `markReviewDeferred` labelled, in order; refused when false. */
+  readonly deferredPrs: number[] = [];
+  acceptDeferral = true;
+
+  async markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean> {
+    return fakeMarkDeferred(this, await this.getRepo(fullName), number, comment);
   }
 
   /** Test seam: check logs by check id. */

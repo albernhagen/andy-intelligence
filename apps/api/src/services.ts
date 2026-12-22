@@ -832,6 +832,11 @@ export function createServices(raw: AppDeps): Services {
   runs.setFileLeases(fileLeases);
   // AI-1063: a `fix_cap` flag with the fresh build spent releases the ticket's lease.
   fixer.leases = fileLeases;
+  // AI-982 (ADR-0481): leftover should-fix findings become follow-up tickets in Up next.
+  fixer.deferrals = {
+    create: (projectId, input) => service.create(projectId, input, "system", { upNext: true }),
+    origin: deps.email?.appUrl ?? (deps.publicHost ? `https://${deps.publicHost}` : null),
+  };
   // AI-917: starts wait (Andy's queue) while GitHub's API limit for the App is used up.
   runs.setGitHubLimit(() => gitHubLimit.limitedUntil());
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each

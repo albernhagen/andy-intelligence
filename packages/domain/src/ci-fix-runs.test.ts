@@ -20,10 +20,8 @@ import {
   failedRequiredChecks,
   fixPrompt,
   mayFix,
-  mayAnswer,
-  openFindingTitles,
-  reviewHasFindings,
 } from "./ci-fix-runs";
+import { mayAnswer, openFindingTitles, reviewHasFindings } from "./review-comments";
 import { OpenPrPass } from "./open-pr-pass";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { MISSING_CHECK_AFTER_MS } from "./missing-checks";

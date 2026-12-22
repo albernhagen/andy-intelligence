@@ -14,13 +14,8 @@ import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
 import { BuildsOff, DomainError, SlotFull } from "../errors";
 import { requireCan } from "../permissions";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
-import {
-  fixPrompt,
-  mayAnswer,
-  type FailedCheck,
-  type FixTarget,
-  type ReviewFindings,
-} from "../ci-fix-runs";
+import { fixPrompt, type FixTarget } from "../ci-fix-runs";
+import { mayAnswer, type FailedCheck, type ReviewFindings } from "../review-comments";
 import { clearMergeHold } from "../merge-hold-flags";
 import { isSyncBranch, syncPrompt, type SyncTarget } from "../sync-runs";
 import {

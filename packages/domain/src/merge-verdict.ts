@@ -135,17 +135,26 @@ export function highRiskFiles(files: readonly ChangedFile[]): string[] {
   return matching(paths, docsOnly ? [...HIGH_RISK, ...DOCS_ONLY_HIGH_RISK] : HIGH_RISK);
 }
 
-/** Open findings (`OPEN_FINDING_SEVERITIES`) recorded for exactly this repo, PR and head. */
+/**
+ * Open findings (`OPEN_FINDING_SEVERITIES`) recorded for exactly this repo, PR and head. With
+ * `deferred` (AI-982, ADR-0481: the platform filed this head's leftover adversarial findings as
+ * follow-up tickets), the adversarial review's should-fix findings don't count.
+ */
 export function openFindingsOn(
-  findings: readonly Pick<ReviewFinding, "repo" | "pullNumber" | "headSha" | "severity">[],
+  findings: readonly Pick<
+    ReviewFinding,
+    "repo" | "pullNumber" | "headSha" | "severity" | "reviewer"
+  >[],
   pr: { repo: string; number: number; headSha: string },
+  deferred = false,
 ): number {
   return findings.filter(
     (f) =>
       f.repo === pr.repo &&
       f.pullNumber === pr.number &&
       f.headSha === pr.headSha &&
-      OPEN_FINDING_SEVERITIES.includes(f.severity),
+      OPEN_FINDING_SEVERITIES.includes(f.severity) &&
+      !(deferred && f.reviewer === "adversarial" && f.severity === "should-fix"),
   ).length;
 }
 

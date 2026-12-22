@@ -148,6 +148,12 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.postCheck(fullName, sha, check) ?? false;
   }
 
+  async markReviewDeferred(fullName: string, number: number, comment: string) {
+    return (
+      (await this.connection.codeHost())?.markReviewDeferred(fullName, number, comment) ?? false
+    );
+  }
+
   async listRequiredChecks(fullName: string, branch: string) {
     return (await this.connection.codeHost())?.listRequiredChecks(fullName, branch) ?? [];
   }

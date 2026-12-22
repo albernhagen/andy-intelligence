@@ -13,10 +13,13 @@
 //
 // Modes (ADR-0140): `skipped` is a skip by design (docs-only, draft, Dependabot) and passes;
 // `unavailable` means the review should have run and didn't (no token, agent failure, a base-branch
-// merge that changed the PR), and fails unless Andy adds the override label.
+// merge that changed the PR), and fails unless Andy adds the override label. `deferred` (AI-982,
+// ADR-0481): the control App added `review-deferred` after filing this head's leftover findings as
+// follow-up tickets; DEFERRAL_FILE holds its comment naming them. It passes only should-fix and
+// question findings, at most MAX_DEFERRED, never a blocker.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { passingVerdict } from "./review-carry.mjs";
+import { passingVerdict, reviewedSha } from "./review-carry.mjs";
 
 export const ROLES = {
   security: {
@@ -37,6 +40,8 @@ export const ROLES = {
     // Should-fix fails too, so a passing check means a clean PR for the merge verdict (ADR-0134).
     blocking: ["blocker", "should-fix"],
     blockingName: "blocker or should-fix",
+    // AI-982 (ADR-0481): findings the platform may move to follow-up tickets (`deferred` mode).
+    deferrable: ["should-fix", "question"],
     detail: { field: "scenario", heading: "Failing scenario" },
     procedure: "platform/procedures/adversarial-review.md",
   },
@@ -67,6 +72,14 @@ export const FINDING_KINDS = [
 export const MARKER = ROLES.security.marker;
 export const LABEL = ROLES.security.label;
 export const SEVERITIES = ROLES.security.severities;
+
+/**
+ * Findings one head may defer (AI-982); `MAX_DEFERRED_FINDINGS` in packages/contracts says the same
+ * (a test keeps them in step).
+ */
+export const MAX_DEFERRED = 3;
+/** The label only the control App adds after filing the follow-up tickets (ADR-0481). */
+export const DEFERRAL_LABEL = "review-deferred";
 
 /** Hidden marker with the PR head this comment reviewed; the next run diffs from it. */
 export const reviewedShaMarker = (sha) => `<!-- reviewed-sha: ${sha} -->`;
@@ -142,6 +155,64 @@ function findingsTable(findings, role) {
   ].join("\n");
 }
 
+/** Severities of the findings table rows in a sticky review comment, in order. */
+export function tableSeverities(body, role) {
+  const out = [];
+  for (const line of String(body ?? "").split("\n")) {
+    const m = /^\|\s*([a-z-]+)\s*\|/.exec(line.trim());
+    if (m && role.severities.includes(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+
+/**
+ * Deferred mode (AI-982, ADR-0481): passes when the previous verdict on this head failed only on
+ * deferrable findings (at most MAX_DEFERRED, at least one should-fix) and the App's comment for
+ * this head names a ticket per finding. Otherwise the check stays failed. Never clears a blocker.
+ */
+/** A deferral run's own trailing note, so a second run doesn't stack them. */
+const DEFERRAL_NOTE = /\n\n<sub>(Deferral refused|Passed with `review-deferred`)[^\n]*<\/sub>$/;
+
+function deferredVerdict(role, previous, deferral, sha) {
+  const head = `${role.marker}\n`;
+  const refuse = (why) => ({
+    pass: false,
+    body: `${previous ? previous.trimEnd().replace(DEFERRAL_NOTE, "") : `${head}### ❌ ${role.title}: not reviewed`}\n\n<sub>Deferral refused: ${why}. The check stays failed.</sub>`,
+  });
+  if (!role.deferrable) return refuse(`${role.title} findings can't be deferred`);
+  if (!previous || reviewedSha(previous) !== sha) return refuse("no verdict on this commit");
+  if (!/^### (❌|⚠️) /m.test(previous) || /^### ❌ .*: not reviewed/m.test(previous)) {
+    return refuse("no failed verdict on this commit");
+  }
+  const severities = tableSeverities(previous, role);
+  if (severities.some((s) => !role.deferrable.includes(s))) return refuse("a blocker is open");
+  if (!severities.includes("should-fix")) return refuse("no should-fix finding");
+  if (severities.length > MAX_DEFERRED) return refuse(`more than ${MAX_DEFERRED} findings`);
+  const text = String(deferral ?? "");
+  if (!text.includes(`<!-- deferred-sha: ${sha} -->`)) {
+    return refuse("no deferral comment for this commit");
+  }
+  const keys = [
+    ...new Set(
+      text
+        .split("\n")
+        .filter((l) => l.startsWith("- "))
+        .map((l) => /\b([A-Z][A-Z0-9]{0,9}-\d+)\b/.exec(l)?.[1])
+        .filter(Boolean),
+    ),
+  ];
+  if (keys.length < severities.length) return refuse("fewer follow-up tickets than findings");
+  const verdict = `### ⚠️ ${role.title}: ${severities.length} finding${severities.length === 1 ? "" : "s"} moved to follow-up tickets ${keys.map(sanitize).join(", ")}`;
+  const body = previous
+    .replace(/^### (❌|⚠️) .*$/m, verdict)
+    .trimEnd()
+    .replace(DEFERRAL_NOTE, "");
+  return {
+    pass: true,
+    body: `${body}\n\n<sub>Passed with \`${DEFERRAL_LABEL}\`: the control App filed these findings as tickets after the PR's review fix tasks ran out (ADR-0481). The next push removes the label.</sub>`,
+  };
+}
+
 /** Decides whether the check passes and builds the PR comment. */
 export function evaluate({
   role: roleKey = "security",
@@ -153,6 +224,7 @@ export function evaluate({
   usage = "",
   previous = "",
   carriedFrom = "",
+  deferral = "",
 }) {
   const role = ROLES[roleKey];
   if (!role) throw new Error(`unknown review role: ${roleKey}`);
@@ -161,6 +233,10 @@ export function evaluate({
   // Only a completed review records its SHA: the next run reviews incrementally from it, so a
   // neutral or fork comment must not, or the unreviewed commits would be skipped.
   const head = `${role.marker}\n`;
+
+  if (mode === "deferred") {
+    return deferredVerdict(role, previous, deferral, safeSha);
+  }
 
   if (mode === "fork") {
     return {
@@ -252,6 +328,7 @@ function main() {
     usage: usageLine(readExecutionFile(process.env.EXECUTION_FILE)),
     previous: readText(process.env.PREVIOUS_FILE),
     carriedFrom: process.env.CARRIED_FROM ?? "",
+    deferral: readText(process.env.DEFERRAL_FILE),
   });
   writeFileSync(process.argv[2], result.body);
   process.stdout.write(`${result.body}\n`);

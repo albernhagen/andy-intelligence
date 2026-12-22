@@ -890,6 +890,14 @@ export interface OAuthGrantStore {
 export const REVIEW_COMMENT_PAGES = 3;
 /** The login review workflows comment as. */
 export const REVIEW_BOT_LOGIN = "github-actions[bot]";
+/**
+ * AI-982 (ADR-0481): the label the control App puts on an agent PR when it filed the review's
+ * leftover should-fix and question findings as follow-up tickets. The review workflow passes the
+ * check on it only when the App added it; it is removed on the next push.
+ */
+export const REVIEW_DEFERRED_LABEL = "review-deferred";
+/** AI-982: starts the control App's PR comment naming the follow-up tickets. */
+export const REVIEW_DEFERRED_MARKER = "<!-- review-deferred -->";
 
 /** At most this many commits per `listCommitsBetween` (ADR-0028); a release past it is cut. */
 export const RANGE_COMMITS_MAX = 100;
@@ -985,6 +993,13 @@ export interface CodeHost {
     marker: string,
     maxChars: number,
   ): Promise<string | null>;
+  /**
+   * AI-982 (ADR-0481): posts `comment` on the pull request, then puts the `REVIEW_DEFERRED_LABEL`
+   * on it, which re-runs its adversarial review check to pass on the findings the comment defers.
+   * Only that label: this port can't add Andy's override labels. False when the repo or PR isn't
+   * known or the App isn't installed. Throws on any other host error.
+   */
+  markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean>;
   /**
    * The first notes (at most 50) a check left on its run (AI-548: the merge card reads CI's
    * changed-line coverage from one); null when the repo or check isn't known.
