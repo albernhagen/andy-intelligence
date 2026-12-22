@@ -25,7 +25,7 @@ export const PREVIEW_WORKFLOW = "preview.yml";
 export const PREVIEW_REPORT_RATE_LIMIT = 20;
 /** Verified reports per PR per instance per minute, so one looping PR run can't use up the instance cap. */
 export const PREVIEW_REPORT_PER_PR_LIMIT = 3;
-/** PR limiters kept per instance; past this the map starts again (each entry only lasts a minute). */
+/** PR limiters kept per instance; past this the oldest is dropped (each entry only lasts a minute). */
 const PR_LIMITERS_KEPT = 500;
 /** Report bodies are three fields; anything larger is refused before parsing. */
 export const PREVIEW_REPORT_MAX_BYTES = 1024;
@@ -63,7 +63,9 @@ export function registerPreviewReports(app: Hono<AuthEnv>, deps: PreviewReportDe
     const key = `${repo.toLowerCase()}#${pr}`;
     let own = prLimiters.get(key);
     if (!own) {
-      if (prLimiters.size >= PR_LIMITERS_KEPT) prLimiters.clear();
+      // Drop the oldest PR (Map keeps insertion order), never reset every PR's count at once.
+      const oldest = prLimiters.size >= PR_LIMITERS_KEPT ? prLimiters.keys().next() : null;
+      if (oldest && !oldest.done) prLimiters.delete(oldest.value);
       own = new FixedWindowLimiter(PREVIEW_REPORT_PER_PR_LIMIT, 60_000, clock);
       prLimiters.set(key, own);
     }
