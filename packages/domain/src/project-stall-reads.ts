@@ -3,6 +3,7 @@ import type {
   Project,
   ProjectIdle,
   RunStore,
+  StallStore,
   StoredPrOutcome,
   Ticket,
 } from "@andy/contracts";
@@ -26,6 +27,8 @@ export const MAX_STALL_RUNS_READ = 200;
 export interface ProjectActivityReads {
   runs: Pick<RunStore, "listActive" | "listEndedBetween">;
   prs: Pick<PrOutcomeStore, "listLatestMerged">;
+  /** AI-987: the stall check's records, for the open stall count; absent: not shown. */
+  stalls?: Pick<StallStore, "listOpen">;
 }
 
 /**
@@ -40,9 +43,10 @@ export async function projectIdle(
   now: Date,
 ): Promise<ProjectIdle> {
   const since = new Date(now.getTime() - STALL_AFTER_MS).toISOString();
-  const [active, ended] = await Promise.all([
+  const [active, ended, openStalls] = await Promise.all([
     reads.runs.listActive(project.id),
     reads.runs.listEndedBetween(project.id, since, now.toISOString(), MAX_STALL_RUNS_READ),
+    openStallCount(reads, project.id),
   ]);
   const newestStart =
     [...active, ...ended.runs]
@@ -68,6 +72,26 @@ export async function projectIdle(
     mergesReadBack:
       lastMergeAt === null && !merges.complete ? (merges.outcomes.at(-1)?.mergedAt ?? null) : null,
     readyTickets,
+    openStalls,
     ...projectStall({ project, readyTickets, lastTaskStartAt, lastMergeAt, now }),
   };
+}
+
+/** The project's open stalls (AI-987), or null when there is no store or the read failed. */
+async function openStallCount(reads: ProjectActivityReads, projectId: string) {
+  if (!reads.stalls) return null;
+  try {
+    return (await reads.stalls.listOpen(projectId)).length;
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        severity: "WARNING",
+        message: "open stalls unreadable",
+        component: "dashboard",
+        projectId,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return null;
+  }
 }

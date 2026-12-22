@@ -26,6 +26,7 @@ import {
   type SystemReviewSummaryStore,
   type TaskEvalStore,
   type DigestSummaryStore,
+  type StallStore,
   type RoutingConfigStore,
   type ProjectVersions,
   type LiveSignals,
@@ -159,6 +160,8 @@ export interface AppDeps {
    * absent, the digest has no summary and the retry route answers 503.
    */
   digestSummaries?: DigestSummaryStore;
+  /** Stalled tickets and PRs (AI-987), kept by the hourly stall check; absent: no check runs. */
+  stalls?: StallStore;
   /** Subscription quota readings (M1.9). Without it every window reads unknown. */
   quota?: QuotaStore;
   /**

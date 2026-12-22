@@ -9,6 +9,7 @@ import {
   FirestoreBaselineConfigStore,
   FirestoreReleaseNoteStore,
   FirestoreDigestSummaryStore,
+  FirestoreStallStore,
   GcpCodeHostConnectionStore,
   SecretManagerVersions,
   SecretManagerAgentTokenSource,
@@ -182,6 +183,7 @@ async function main() {
     fileLeases: new FirestoreFileLeaseStore(db),
     releaseNotes: new FirestoreReleaseNoteStore(db),
     digestSummaries: new FirestoreDigestSummaryStore(db),
+    stalls: new FirestoreStallStore(db),
     // Serve only the public URL's host; the run.app URLs answer /health alone (ADR-0044).
     publicHost: publicUrl ? new URL(publicUrl).host : undefined,
     watchdog,

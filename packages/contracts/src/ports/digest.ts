@@ -236,5 +236,10 @@ export const Digest = z.object({
   handover: DigestHandover.nullable().default(null),
   /** AI-721: Autopilot's choices in the window, newest first. */
   autopilot: z.array(DigestAutopilot).default([]),
+  /**
+   * AI-987: open stalls the hourly stall check recorded (open tickets and PRs nothing moves);
+   * null for a window that doesn't reach now, or where they weren't read.
+   */
+  openStalls: z.number().int().nonnegative().nullable().default(null),
 });
 export type Digest = z.infer<typeof Digest>;
