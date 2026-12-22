@@ -1,6 +1,7 @@
 import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
 import { DocsCommit } from "../entities/sections";
 import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
+import { postFakeCheck, withPostedChecks, type PostedCheck } from "./posted-checks";
 import {
   AgentTokenTarget,
   type AgentTokenWrite,
@@ -17,6 +18,7 @@ import {
   Stage,
   type ChangedFile,
   type CheckAnnotation,
+  type CommitCheck,
   type HeadCheck,
   type Listing,
   type PullRequest,
@@ -806,12 +808,8 @@ export class InMemoryCodeHost implements CodeHost {
     names?: readonly string[],
   ): Promise<Listing<HeadCheck>> {
     const pr = [...this.pullRequests.values()].find((p) => p.pullRequest.headSha === sha);
-    const checks = structuredClone(
-      this.commitChecks.get(sha) ?? pr?.checks ?? { items: [], complete: true },
-    );
-    return names
-      ? { ...checks, items: checks.items.filter((c) => names.includes(c.name)) }
-      : checks;
+    const stored = this.commitChecks.get(sha) ?? pr?.checks;
+    return withPostedChecks(stored, this.postedChecks, sha, names);
   }
 
   /** Test seam: checks on a commit that is no PR's head (the default branch's tip), by sha. */
@@ -833,6 +831,13 @@ export class InMemoryCodeHost implements CodeHost {
     if (!(await this.getRepo(fullName)) || this.refuseRerun.has(checkId)) return false;
     this.reruns.push(checkId);
     return true;
+  }
+
+  /** Test seam (AI-885): checks `postCheck` posted, in order. */
+  readonly postedChecks: PostedCheck[] = [];
+
+  async postCheck(fullName: string, sha: string, check: CommitCheck): Promise<boolean> {
+    return postFakeCheck(this.postedChecks, await this.getRepo(fullName), sha, check);
   }
 
   /** Test seam (AI-831): comments per PR number, oldest first. */

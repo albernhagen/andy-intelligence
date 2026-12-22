@@ -19,7 +19,7 @@ describe("appManifest", () => {
       metadata: "read",
       contents: "write",
       pull_requests: "write",
-      checks: "read",
+      checks: "write",
       actions: "write",
       administration: "write",
       issues: "write",

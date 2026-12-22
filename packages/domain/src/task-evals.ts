@@ -4,6 +4,7 @@ import {
   TaskEvalCase,
   WorkTrackerError,
   type CodeHost,
+  type CommitCheck,
   type EventActor,
   type Project,
   type QuotaSource,
@@ -17,6 +18,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import { endedCheck, evalRunsLink, runningCheck } from "./task-eval-checks";
 import { harnessOf } from "./task-eval-harness";
 import {
   type EvalCodeHost,
@@ -114,6 +116,8 @@ export class TaskEvalService {
     private readonly newId: () => string = () => crypto.randomUUID(),
     /** Reads a case's agent task, so a run whose end was never recorded can be settled. */
     private readonly tasks: Pick<RunStore, "get"> | null = null,
+    /** AI-885: the web app's origin, for the `task-evals` check's link to the runs; https only. */
+    private readonly appUrl: string | null = null,
   ) {}
 
   /** The latest runs, newest first. Owner only: they name every project's tickets. */
@@ -261,6 +265,7 @@ export class TaskEvalService {
         run.updatedAt,
       );
     }
+    await this.postRunCheck(run, runningCheck(run, evalRunsLink(this.appUrl)));
     return this.advance(run);
   }
 
@@ -356,13 +361,14 @@ export class TaskEvalService {
           },
           current.updatedAt,
         );
+        await this.postRunCheck(ended, endedCheck(ended, evalRunsLink(this.appUrl)));
         await startWaitingPr(this.prRuns(), ended);
         return ended;
       }
       if (await this.atQuotaReserve()) {
         const at = this.stamp(current);
         // At the reserve no PR run waiting on this one starts either: the reserve applies to all.
-        return this.store.put(
+        const stopped = await this.store.put(
           {
             ...current,
             status: "stopped",
@@ -375,6 +381,8 @@ export class TaskEvalService {
           },
           current.updatedAt,
         );
+        await this.postRunCheck(stopped, endedCheck(stopped, evalRunsLink(this.appUrl)));
+        return stopped;
       }
       let patch: Partial<TaskEvalCaseResult>;
       try {
@@ -423,6 +431,7 @@ export class TaskEvalService {
       atQuotaReserve: () => this.atQuotaReserve(),
       stamp: (run) => this.stamp(run),
       now: () => this.now(),
+      postCheck: (headSha, check) => this.postCheck(headSha, check),
       start: (number, headSha, waiting, testsChange) =>
         this.begin("system", { cases: [] }, prTrigger(number), {
           number,
@@ -472,6 +481,33 @@ export class TaskEvalService {
       } catch (err) {
         if (attempt > 0 || !(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
       }
+    }
+  }
+
+  /** AI-885: a PR run's `task-evals` check, on the PR head it tests; nothing for other runs. */
+  private async postRunCheck(run: TaskEvalRun, check: CommitCheck): Promise<void> {
+    if (run.pullRequest === null || !run.harnessSha) return;
+    await this.postCheck(run.harnessSha, check);
+  }
+
+  /**
+   * Posts a check on a platform repo commit. Never throws: a check that can't be posted (no
+   * Checks write grant, the host down) is logged, and the eval run carries on.
+   */
+  private async postCheck(sha: string, check: CommitCheck): Promise<void> {
+    if (!this.codeHost) return;
+    try {
+      await this.codeHost.postCheck(this.casesRepo, sha, check);
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "task-evals check not posted",
+          component: "task-evals",
+          sha,
+          error: String(err).slice(0, 300),
+        }),
+      );
     }
   }
 

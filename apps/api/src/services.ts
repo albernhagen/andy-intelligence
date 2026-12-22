@@ -831,6 +831,8 @@ export function createServices(raw: AppDeps): Services {
         now,
         undefined,
         deps.runs,
+        // AI-885: the `task-evals` check links to the runs page; https only.
+        deps.email?.appUrl ?? (deps.publicHost ? `https://${deps.publicHost}` : null),
       )
     : null;
   runs.setTaskEvals(taskEvals);
