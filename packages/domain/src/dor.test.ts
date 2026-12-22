@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkDor, isHeld, type DorInput } from "./dor";
+import { checkDor, checkDorToBuild, isHeld, type DorInput } from "./dor";
 
 const feature: DorInput = {
   type: "feature",
@@ -175,5 +175,12 @@ describe("checkDor touches (AI-1131)", () => {
 
   it("GivenATraversalEntry_WhenChecked_ThenItIsAGap", () => {
     expect(checkDor({ ...feature, touches: ["docs/security/.."] }, 0).met).toBe(false);
+  });
+
+  it("GivenAStoredProseEntry_WhenCheckedToBuild_ThenItIsNotAGap", () => {
+    const t = { ...feature, touches: ["apps/api/**", "the weekly review"] };
+    expect(checkDor(t, 0).met).toBe(false);
+    expect(checkDorToBuild(t, 0)).toEqual({ met: true, missing: [] });
+    expect(checkDorToBuild({ ...t, size: null }, 0).missing).toEqual(["size"]);
   });
 });

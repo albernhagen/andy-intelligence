@@ -1,4 +1,10 @@
-import { isTouchPath, stripTouchNote, type Assumption, type Ticket } from "@andy/contracts";
+import {
+  cleanTouches,
+  isTouchPath,
+  stripTouchNote,
+  type Assumption,
+  type Ticket,
+} from "@andy/contracts";
 
 export type DorInput = Pick<
   Ticket,
@@ -85,6 +91,17 @@ export function checkDor(ticket: DorInput, openQuestions: number): DorResult {
   if (ticket.size === null) missing.push("size");
   if (!ticket.sizeReason?.trim()) missing.push("size justification");
   return result(missing);
+}
+
+/**
+ * The Ready checklist as a build start reads it (AI-1131): the same as `checkDor`, except that a
+ * stored touches entry that is not a path is not a gap. The input guard refuses new prose, so only
+ * tickets stored before it hold such entries; they keep building as they did, and dispatch skips the
+ * prose when it compares touches (a list of only prose overlaps every build, as before). The ticket's
+ * own checklist (`checkDor`) still lists the entry, so Andy sees it there and an edit clears it.
+ */
+export function checkDorToBuild(ticket: DorInput, openQuestions: number): DorResult {
+  return checkDor({ ...ticket, touches: cleanTouches(ticket.touches ?? []) }, openQuestions);
 }
 
 function result(missing: string[]): DorResult {

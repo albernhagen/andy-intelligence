@@ -10,7 +10,10 @@ import { BuildDispatcher } from "./build-dispatch";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 
-/** AI-1131: a stored Ready ticket whose touches hold prose fails the Ready checklist at dispatch. */
+/**
+ * AI-1131: a Ready ticket stored before the touches input guard, with prose in its touches, keeps
+ * building; dispatch skips the prose when it compares touches with builds in flight.
+ */
 
 const REPO = {
   fullName: "albernhagen/andy-intelligence",
@@ -75,12 +78,24 @@ describe("stored prose touches at dispatch (AI-1131)", () => {
   };
   const builds = (ticketId: string) => runStore.listForTicket(projectId, ticketId, "build");
 
-  it("GivenAStoredProseEntry_WhenNext_ThenThatTicketIsHeldAndAPathWithANoteStarts", async () => {
-    const prose = await readyWithStoredTouches("Prose", ["the weekly review hooks"]);
+  it("GivenStoredProseEntries_WhenNext_ThenTheyStillBuild", async () => {
+    const prose = await readyWithStoredTouches("Prose", ["areas/Prose/**", "the weekly review"]);
     const noted = await readyWithStoredTouches("Noted", ["apps/api/** (weekly review hooks)"]);
     await dispatcher.next(projectId);
     await dispatcher.next(projectId);
-    expect(await builds(prose.id)).toEqual([]);
+    expect(await builds(prose.id)).toHaveLength(1);
     expect(await builds(noted.id)).toHaveLength(1);
+  });
+
+  it("GivenABuildWithPathsAndProse_WhenNext_ThenAReadyTicketOnItsPathWaitsAndOneElsewhereStarts", async () => {
+    const first = await readyWithStoredTouches("First", ["apps/api/**", "the weekly review"]);
+    await dispatcher.next(projectId);
+    expect(await builds(first.id)).toHaveLength(1);
+    const same = await readyWithStoredTouches("Same", ["apps/api/src/x.ts"]);
+    const elsewhere = await readyWithStoredTouches("Elsewhere", ["apps/web/**"]);
+    await dispatcher.next(projectId);
+    await dispatcher.next(projectId);
+    expect(await builds(same.id)).toEqual([]);
+    expect(await builds(elsewhere.id)).toHaveLength(1);
   });
 });

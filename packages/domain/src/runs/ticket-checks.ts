@@ -16,7 +16,7 @@ import {
   previousAttempt,
   unfinishedBlockers,
 } from "../builds";
-import { checkDor } from "../dor";
+import { checkDorToBuild } from "../dor";
 import { BRIEF_PATH } from "../brief";
 import { settledFromQuestions } from "../settled-answers";
 import { briefContext } from "../brief-context";
@@ -206,7 +206,7 @@ export abstract class RunTicketChecks extends RunDispatch {
       ]);
     }
     const open = await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" });
-    const dor = checkDor(ticket, open.length);
+    const dor = checkDorToBuild(ticket, open.length);
     if (!dor.met) {
       throw new DomainError(
         "not_buildable",
