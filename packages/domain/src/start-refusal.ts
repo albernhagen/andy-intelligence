@@ -21,12 +21,14 @@ const CAP_CODES: ReadonlySet<DomainError["code"]> = new Set<DomainError["code"]>
 /**
  * Whether a transient dispatch error has had its one retry (AI-931). `runs` are the ticket's runs
  * of one step, newest first; the newest streak that never reached the executor counts, and only
- * failures within START_RETRY_WAIT_MS of `now` (older ones were already flagged and cleared). The
+ * failures within twice START_RETRY_WAIT_MS of `now` (older ones were already flagged and cleared). The
  * first failure is retried on a later dispatch pass; the second is flagged. Every failure of the
  * dispatch path records START_FAILED_RUN_TEXT (runs/dispatch.ts), so none goes uncounted.
  */
 export function dispatchRetrySpent(runs: readonly Run[], now: Date): boolean {
-  const since = now.getTime() - START_RETRY_WAIT_MS;
+  // Wider than the retry delay (START_RETRY_WAIT_MS plus 60s slack), or the retry's own failure
+  // would see the first one as out of window.
+  const since = now.getTime() - 2 * START_RETRY_WAIT_MS;
   let failed = 0;
   for (const r of runs) {
     const never = r.status === "failed" && r.executor === null;

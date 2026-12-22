@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { BuildsOff, DomainError, GitHubLimited, NoRoute, SlotFull } from "./errors";
 import { DISPATCH_FAILED_TEXT } from "./runs";
-import { startFailureOf, startRefusalOf } from "./start-refusal";
+import { START_FAILED_RUN_TEXT } from "./runs/shared";
+import type { Run } from "@andy/contracts";
+import { dispatchRetrySpent, startFailureOf, startRefusalOf } from "./start-refusal";
 
 describe("startRefusalOf (AI-868)", () => {
   it("GivenEachKindOfStartError_WhenClassified_ThenItsRefusal", () => {
@@ -65,5 +67,26 @@ describe("startFailureOf (AI-868)", () => {
 
   it("GivenAnotherCause_WhenRead_ThenNull", () => {
     expect(startFailureOf({ cause: "build_cap", note: "x" })).toBeNull();
+  });
+});
+
+describe("dispatchRetrySpent (AI-931)", () => {
+  const now = new Date("2026-12-22T12:00:00Z");
+  const failedAt = (minutesAgo: number): Run =>
+    ({
+      status: "failed",
+      executor: null,
+      error: START_FAILED_RUN_TEXT,
+      endedAt: new Date(now.getTime() - minutesAgo * 60_000).toISOString(),
+    }) as unknown as Run;
+
+  it("flags the second failure, which comes 61 minutes after the first", () => {
+    expect(dispatchRetrySpent([failedAt(0), failedAt(61)], now)).toBe(true);
+  });
+  it("retries a first failure", () => {
+    expect(dispatchRetrySpent([failedAt(0)], now)).toBe(false);
+  });
+  it("ignores a failure from long ago", () => {
+    expect(dispatchRetrySpent([failedAt(0), failedAt(300)], now)).toBe(false);
   });
 });
