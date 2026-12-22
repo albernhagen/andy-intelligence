@@ -471,6 +471,29 @@ describe("hourly open PR pass (AI-981)", () => {
       expect.objectContaining({ projectId: project.id, skipped: "builds_off", prs: [] }),
     ]);
   });
+
+  it("GivenTheInvoker_WhenAProjectsPassArrives_ThenOnlyThatProjectIsPassedAndNothingQueued", async () => {
+    // AI-995: queued after a settings apply; it doesn't chain the hourly pass.
+    const { call, project, queue } = await setup();
+    await vi.waitFor(() => expect(queue.queued.size).toBeGreaterThan(0));
+    const before = queue.queued.size;
+    const res = await call(`/projects/${project.id}/open-pr-pass`, { method: "POST" }, "invoker");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      result: expect.objectContaining({ projectId: project.id, skipped: "builds_off", prs: [] }),
+    });
+    expect(queue.queued.size).toBe(before);
+  });
+
+  it("GivenNoTokenOrABadProject_WhenAProjectsPassIsCalled_ThenNothingRuns", async () => {
+    const { call, project } = await setup();
+    expect(
+      (await call(`/projects/${project.id}/open-pr-pass`, { method: "POST" }, null)).status,
+    ).toBe(401);
+    expect((await call("/projects/a.b/open-pr-pass", { method: "POST" }, "invoker")).status).toBe(
+      404,
+    );
+  });
 });
 
 describe("weekly system reviews pass (AI-588)", () => {

@@ -33,6 +33,10 @@ export const gitHubLimitUrl = (publicUrl: string) => `${publicUrl}/github/limit-
 /** The hourly pass over open PRs (apps/api `OPEN_PR_PASS_PATH`, AI-981). */
 export const openPrPassUrl = (publicUrl: string) => `${publicUrl}/merge-queue/open-pr-pass`;
 
+/** One project's open PR pass after a settings apply (apps/api `OPEN_PR_PROJECT_PATH`, AI-995). */
+export const openPrProjectUrl = (publicUrl: string, projectId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/open-pr-pass`;
+
 /** An epic breakdown's Autopilot check at its grace end (apps/api `AUTOPILOT_DRAFT_CHECK_PATH`, AI-720). */
 export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/autopilot-check`;
@@ -100,6 +104,7 @@ const CHECK_URLS: {
   dispatch: (base, c) => dispatchCheckUrl(base, c.projectId),
   github_limit: (base) => gitHubLimitUrl(base),
   open_pr_pass: (base) => openPrPassUrl(base),
+  open_pr_project: (base, c) => openPrProjectUrl(base, c.projectId),
   breakdown_approve: (base, c) => breakdownApproveUrl(base, c.projectId, c.epicId),
   plan_approve: (base, c) => planApproveUrl(base, c.projectId),
   config_accept: (base, c) => configAcceptUrl(base, c.projectId, c.changeId),

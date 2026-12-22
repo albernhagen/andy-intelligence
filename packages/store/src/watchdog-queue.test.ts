@@ -94,6 +94,26 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
+  it("GivenAProjectsOpenPrPass_WhenScheduledTwiceInAMinute_ThenOneNamedTaskPostsToTheProjectsPass", async () => {
+    const client = new FakeCloudTasks();
+    const queue = make(client);
+    await queue.scheduleCheck({
+      kind: "open_pr_project",
+      projectId: "ai",
+      at: "2026-12-20T02:01:00.000Z",
+    });
+    const second = await queue.scheduleCheck({
+      kind: "open_pr_project",
+      projectId: "ai",
+      at: "2026-12-20T02:01:30.000Z",
+    });
+    const minute = Date.parse("2026-12-20T02:01:00.000Z") / 60_000;
+    expect(second).toBe("duplicate");
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [`${QUEUE}/tasks/open-pr-project-ai-${minute}`, `${PUBLIC_URL}/projects/ai/open-pr-pass`],
+    ]);
+  });
+
   it("GivenAnAutopilotDraftCheck_WhenScheduled_ThenANamedTaskPostsToTheEpicsCheck", async () => {
     const client = new FakeCloudTasks();
     await make(client).scheduleCheck({
