@@ -617,6 +617,73 @@ describe("GitHubCodeHost", () => {
       await expect(host(fetch).rerunCheck("albernhagen/andy-intelligence", 9)).rejects.toThrow();
     });
 
+    it("GivenACheck_WhenPosted_ThenACheckRunIsCreatedOnTheCommit", async () => {
+      const bodies: unknown[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`POST ${R}/check-runs`]: (init) => {
+          bodies.push(JSON.parse(init?.body as string));
+          return json(201, { id: 1 });
+        },
+      });
+      const sha = "a".repeat(40);
+      const posted = await host(fetch).postCheck("albernhagen/andy-intelligence", sha, {
+        name: "task-evals",
+        status: "completed",
+        conclusion: "failure",
+        title: "Pass rate dropped",
+        summary: "Pass rate 60%.",
+        detailsUrl: "https://ai.example.com/settings/models",
+      });
+      expect(posted).toBe(true);
+      expect(bodies).toEqual([
+        {
+          name: "task-evals",
+          head_sha: sha,
+          status: "completed",
+          conclusion: "failure",
+          details_url: "https://ai.example.com/settings/models",
+          output: { title: "Pass rate dropped", summary: "Pass rate 60%." },
+        },
+      ]);
+      const running = { status: "in_progress" as const, conclusion: null, detailsUrl: null };
+      await host(fetch).postCheck("albernhagen/andy-intelligence", sha, {
+        name: "task-evals",
+        title: "Running",
+        summary: "",
+        ...running,
+      });
+      expect(bodies[1]).toEqual({
+        name: "task-evals",
+        head_sha: sha,
+        status: "in_progress",
+        output: { title: "Running", summary: "" },
+      });
+    });
+
+    it("GivenABadSha_WhenACheckIsPosted_ThenItThrowsBeforeAnyRequest", async () => {
+      const fetch = fakeGitHub({ ...installed });
+      const check = {
+        name: "task-evals" as const,
+        status: "in_progress" as const,
+        conclusion: null,
+        title: "Running",
+        summary: "",
+        detailsUrl: null,
+      };
+      await expect(
+        host(fetch).postCheck("albernhagen/andy-intelligence", "main", check),
+      ).rejects.toThrow(/sha/);
+      // Only `task-evals`: a required CI check's name is refused before any request.
+      await expect(
+        host(fetch).postCheck("albernhagen/andy-intelligence", "a".repeat(40), {
+          ...check,
+          name: "ci",
+        } as never),
+      ).rejects.toThrow();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
     it("GivenReviewComments_WhenTheReviewCommentIsRead_ThenTheNewestBotCommentWithTheMarkerReturns", async () => {
       const comment = (login: string, body: string) => ({ user: { login }, body });
       const fetch = fakeGitHub({

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { InlineMarkdown } from "@/components/Markdown";
 import type { AutopilotSubject, DoAllCluster, DoAllPreview, DoAllResult } from "@andy/contracts";
-import { DO_ALL_LABELS } from "@andy/domain";
+import { doAllLabel } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { Button } from "@/components/ui/button";
@@ -112,6 +112,26 @@ function ResultRow({
 const PREVIEW_TEXT =
   "Each row runs Autopilot's rule for it, as if Autopilot were on, and is logged in Settings → Automation with Undo. Rows the rule leaves stay in Needs-you.";
 const RESULTS_TEXT = "What happened to each row. Undo puts a row back in Needs-you.";
+// AI-979: Merge all merges in the order listed and skips any PR no longer green or conflict-free.
+const MERGE_PREVIEW_TEXT =
+  "Merges each PR in the order listed, through the merge queue. A PR that is no longer green or conflict-free when its turn comes is skipped, and the rest still merge.";
+const MERGE_RESULTS_TEXT = "What happened to each PR. A skipped PR says why; it stays in To merge.";
+
+/** The dialog's title, and the word on each row it will act on. */
+const titleOf = (cluster: DoAllCluster | null) =>
+  cluster === "merge" ? doAllLabel(cluster) : `Do all: ${cluster ? doAllLabel(cluster) : ""}`;
+const rowVerbOf = (cluster: DoAllCluster | null) =>
+  cluster === "merge" ? "Merge" : cluster ? doAllLabel(cluster) : "";
+
+/** The dialog's line under its title: the preview's, then the results'. */
+const descriptionOf = (merging: boolean, hasResults: boolean) =>
+  merging
+    ? hasResults
+      ? MERGE_RESULTS_TEXT
+      : MERGE_PREVIEW_TEXT
+    : hasResults
+      ? RESULTS_TEXT
+      : PREVIEW_TEXT;
 
 function Footer({
   done,
@@ -165,7 +185,8 @@ export function DoAllDialog({
   const run = useDoAllRun();
   const undo = useUndoDoAll();
   const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
-  const label = cluster ? DO_ALL_LABELS[cluster] : "";
+  const label = cluster ? doAllLabel(cluster) : "";
+  const merging = cluster === "merge";
   const acting = (preview.data?.rows ?? []).filter((r) => r.act);
   const results = run.data?.results ?? null;
 
@@ -181,15 +202,21 @@ export function DoAllDialog({
       { onSuccess: () => setUndone((s) => new Set([...s, actionId])) },
     );
   const start = () => {
-    if (cluster) run.mutate({ cluster, projectId, ids: acting.map((r) => r.subject.id) });
+    if (!cluster) return;
+    const pins: Record<string, string> = {};
+    for (const r of acting) if (r.pin) pins[r.subject.id] = r.pin;
+    const ids = acting.map((r) => r.subject.id);
+    run.mutate(
+      Object.keys(pins).length ? { cluster, projectId, ids, pins } : { cluster, projectId, ids },
+    );
   };
 
   return (
     <Dialog open={cluster !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Do all: {label}</DialogTitle>
-          <DialogDescription>{results ? RESULTS_TEXT : PREVIEW_TEXT}</DialogDescription>
+          <DialogTitle>{titleOf(cluster)}</DialogTitle>
+          <DialogDescription>{descriptionOf(merging, results !== null)}</DialogDescription>
         </DialogHeader>
         {preview.error && (
           <QueryError
@@ -201,7 +228,9 @@ export function DoAllDialog({
         {preview.isPending && cluster && (
           <p className="text-sm text-muted-foreground">Reading the rows…</p>
         )}
-        {!results && preview.data && <PreviewList preview={preview.data} label={label} />}
+        {!results && preview.data && (
+          <PreviewList preview={preview.data} label={rowVerbOf(cluster)} />
+        )}
         {results && (
           <ul aria-label="Do all results" className={LIST_CLASS}>
             {results.map((r) => (
@@ -227,5 +256,30 @@ export function DoAllDialog({
         />
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Merge all (AI-979): shown over To merge when two or more PRs wait. It opens the merge group's
+ * list in this dialog, which merges them in order and says which it skipped.
+ */
+export function MergeAllButton({
+  merges,
+  projectId,
+}: {
+  merges: readonly unknown[];
+  projectId?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  if (merges.length < 2) return null;
+  return (
+    <div className="px-2">
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Merge all {merges.length}
+      </Button>
+      {open && (
+        <DoAllDialog cluster="merge" projectId={projectId ?? null} onClose={() => setOpen(false)} />
+      )}
+    </div>
   );
 }

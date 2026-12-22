@@ -10,6 +10,7 @@ import {
   resolveBaseline,
   setAutoUpdatePause,
   setBaselineItem,
+  setBaselineRequiredChecks,
   setBaselineRule,
   setCatchUpSkip,
   type BaselineManifestView,
@@ -140,6 +141,7 @@ describe("resolveBaseline", () => {
       },
       catchUpSkips: {},
       autoUpdatePausedUntil: null,
+      requiredChecks: [],
       updatedAt: now.toISOString(),
     };
     const r = resolveBaseline(manifest, config);
@@ -464,5 +466,80 @@ describe("baselineOverrides", () => {
       rules: { "protect-tags/update": { state: "off", reason: "Tags move by hand" } },
     });
     expect(Object.keys(out!.paths)).toEqual([".github/workflows/e2e.yml", "eslint.preset.js"]);
+  });
+});
+
+describe("project required checks (AI-795)", () => {
+  const platform = ["check", "e2e", "scans"];
+  const set = (checks: string[], config: BaselineConfig | null = null) =>
+    setBaselineRequiredChecks("medi", config, platform, checks, change);
+  const refused = (checks: string[], message: RegExp) => {
+    let err: unknown;
+    try {
+      set(checks);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(DomainError);
+    expect((err as DomainError).code).toBe("invalid_field");
+    expect((err as DomainError).message).toMatch(message);
+  };
+
+  it("Given no project checks_When resolved_Then nothing is added and nothing is mirrored", () => {
+    const r = resolveBaseline(manifest, set([]));
+    expect(r.addedChecks).toEqual([]);
+    expect(baselineOverrides(r, set([]))).toBeNull();
+  });
+
+  it("Given project checks_When resolved_Then they are required after the platform's and mirrored", () => {
+    const config = set(["check-go", "lint go"]);
+    expect(config.requiredChecks).toEqual(["check-go", "lint go"]);
+    const r = resolveBaseline(manifest, config);
+    expect(r.addedChecks).toEqual(["check-go", "lint go"]);
+    expect(baselineOverrides(r, config)).toEqual({
+      paths: {},
+      rules: {},
+      requiredChecks: ["check-go", "lint go"],
+    });
+  });
+
+  it("Given a platform check_When named_Then it is refused naming that check", () => {
+    refused(["check-go", "e2e"], /^e2e is a platform required check already/);
+  });
+
+  it("Given an empty, malformed or repeated name_When set_Then each is refused naming the problem", () => {
+    refused([""], /needs a name/);
+    refused(["  "], /needs a name/);
+    refused(["check go "], /isn't a check name/);
+    refused(["go;rm"], /isn't a check name/);
+    refused(["x".repeat(101)], /isn't a check name/);
+    refused(["check-go", "check-go"], /check-go is listed twice/);
+  });
+
+  it("Given more than the cap_When set_Then it is refused", () => {
+    refused(
+      Array.from({ length: 21 }, (_, i) => `job-${i}`),
+      /at most 20 project required checks/,
+    );
+    expect(set(Array.from({ length: 20 }, (_, i) => `job-${i}`)).requiredChecks).toHaveLength(20);
+  });
+
+  it("Given an agent actor_When it sets checks_Then it is refused", () => {
+    expect(() =>
+      setBaselineRequiredChecks("medi", null, platform, ["check-go"], {
+        actor: "agent:run-1",
+        now,
+      }),
+    ).toThrow(DomainError);
+  });
+
+  it("Given an empty list_When set over a list_Then it is cleared", () => {
+    expect(set([], set(["check-go"])).requiredChecks).toEqual([]);
+  });
+
+  it("Given a config stored before the field_When parsed_Then it has no project checks", () => {
+    const old: Partial<BaselineConfig> = { ...set([]) };
+    delete old.requiredChecks;
+    expect(resolveBaseline(manifest, old as BaselineConfig).addedChecks).toEqual([]);
   });
 });

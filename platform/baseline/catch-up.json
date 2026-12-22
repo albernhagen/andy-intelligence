@@ -169,6 +169,18 @@
       ],
       "appliesIf": [{ "path": "AGENTS.md" }],
       "doneIf": [{ "path": "AGENTS.md", "contains": "not Ready for review" }]
+    },
+    {
+      "id": "go-lint-preset",
+      "title": "Run the Go lint preset in lint",
+      "source": "AI-829",
+      "body": "Go code now gets the lint gates TypeScript has (AI-829): the baseline update copies .golangci.yml (golangci-lint: cyclomatic complexity over 15, functions over 100 lines, duplicated blocks, domain packages importing net/http, database/sql or os/exec, unused code) and scripts/go-lint.mjs into a repo with a go.mod. The script reports only findings on lines changed since the base commit, so today's code passes. Once that update has merged, wire it in: append `&& node scripts/go-lint.mjs` to the `lint` script in package.json, so the required `check` job's lint piece runs it (no new check). Run `pnpm lint` and confirm it passes. Don't fix old findings here. If the project's agent checks (Project settings, Agent checks) don't run `pnpm lint`, say in the PR that Andy should add `node scripts/go-lint.mjs` to them.",
+      "acceptanceCriteria": [
+        "package.json's lint script shall run node scripts/go-lint.mjs",
+        "pnpm lint shall pass on the repo's existing Go code"
+      ],
+      "appliesIf": [{ "path": "go.mod" }],
+      "doneIf": [{ "path": "package.json", "contains": "scripts/go-lint.mjs" }]
     }
   ]
 }
