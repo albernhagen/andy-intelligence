@@ -280,13 +280,17 @@ describe("the Needs-you action over MCP", () => {
 });
 
 // AI-291: parity with PATCH /api/projects/{id}/tickets/{id} for the flag and the scores.
-describe("edit_ticket: needs-attention, risk and confidence", () => {
+describe("edit_ticket: needs-attention, risk, confidence and impacts", () => {
   const scores = {
     needsAttention: true,
     risk: "high",
     riskReason: "Touches the merge gate.",
     confidence: "low",
     confidenceReason: "No test covers the webhook path.",
+    productImpact: "medium",
+    productImpactReason: "Changes the board label.",
+    architectureImpact: "high",
+    architectureImpactReason: "Adds fields to the ticket.",
   };
   const picked = (t: Record<string, unknown>) => ({
     needsAttention: t.needsAttention,
@@ -294,6 +298,10 @@ describe("edit_ticket: needs-attention, risk and confidence", () => {
     riskReason: t.riskReason,
     confidence: t.confidence,
     confidenceReason: t.confidenceReason,
+    productImpact: t.productImpact,
+    productImpactReason: t.productImpactReason,
+    architectureImpact: t.architectureImpact,
+    architectureImpactReason: t.architectureImpactReason,
   });
 
   it("GivenTwoTickets_WhenOneIsEditedOverMcpAndOneOverRest_ThenTheSameFlagAndScoresAreStored", async () => {
@@ -327,6 +335,7 @@ describe("edit_ticket: needs-attention, risk and confidence", () => {
     ["a risk that isn't a level", { risk: "extreme" }],
     ["an empty reason", { riskReason: "   " }],
     ["a reason over 300 characters", { confidenceReason: "x".repeat(301) }],
+    ["an impact that isn't a level", { productImpact: "huge" }],
   ])("GivenAValueThatIs%s_WhenEdited_ThenBothRefuseAndNothingChanges", async (_, bad) => {
     const ctx = await setup();
     const a = await ctx.service.create("ai", story("A"), "andy");

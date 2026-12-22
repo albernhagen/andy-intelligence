@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Size, TicketType } from "./common";
-import { Confidence, Risk } from "./scores";
+import { Confidence, Impact, Risk } from "./scores";
 
 /**
  * A project's Ready tickets in board rank order (the order is the priority) with their scores:
@@ -31,6 +31,10 @@ export const ReadyTicket = z.object({
   riskReason: z.string().nullable(),
   confidence: Confidence.nullable(),
   confidenceReason: z.string().nullable(),
+  productImpact: Impact.nullable(),
+  productImpactReason: z.string().nullable(),
+  architectureImpact: Impact.nullable(),
+  architectureImpactReason: z.string().nullable(),
 });
 export type ReadyTicket = z.infer<typeof ReadyTicket>;
 

@@ -896,6 +896,10 @@ describe("list_ready", () => {
       riskReason: "small",
       confidence: "high",
       confidenceReason: "ok",
+      productImpact: "low",
+      productImpactReason: "no user notices",
+      architectureImpact: "low",
+      architectureImpactReason: "one component",
     };
     await add("Risky", "ready", { ...lowHigh, risk: "high", riskReason: "auth" });
     await add("Easy", "ready", lowHigh);
@@ -921,8 +925,17 @@ describe("list_ready", () => {
       riskReason: "small",
       confidence: "high",
       confidenceReason: "ok",
+      productImpact: "low",
+      productImpactReason: "no user notices",
+      architectureImpact: "low",
+      architectureImpactReason: "one component",
     });
-    expect(res.data.tickets[2]).toMatchObject({ score: "S", risk: null, confidence: null });
+    expect(res.data.tickets[2]).toMatchObject({
+      score: "S",
+      risk: null,
+      confidence: null,
+      productImpact: null,
+    });
   });
 
   it("GivenFilters_WhenListed_ThenOnlyMatchingTicketsAndUnscoredOnesDontMatch", async () => {

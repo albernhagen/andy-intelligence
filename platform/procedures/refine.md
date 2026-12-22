@@ -27,7 +27,7 @@ Sources: [`refine-sources.md`](refine-sources.md).
 
 ## Scores: the rubric
 
-Each with a one-line reason naming the file, path or doubt.
+Each gets a one-line reason: the file, path or doubt.
 
 `risk`, how much a bad change could break; highest that applies: `high` protected paths (`.github/`, `infra/`, `platform/`), auth, secrets, IAM, migrating stored data, or a paid or external service; `medium` a shared contract, behaviour other code relies on, or several packages; `low` one area, and a revert undoes it.
 

@@ -90,6 +90,11 @@ describe("refine chat", () => {
     // Andy's own size is L: the proposal says what it would replace.
     expect(within(proposed).getByText("(now L)")).toBeTruthy();
     expect(within(proposed).getByText(/Monday 07:00/)).toBeTruthy();
+    // AI-1047: applying writes both impacts, so the card shows them with their reasons.
+    expect(within(proposed).getByText("Product impact")).toBeTruthy();
+    expect(within(proposed).getByText("no user notices it")).toBeTruthy();
+    expect(within(proposed).getByText("Architecture impact")).toBeTruthy();
+    expect(within(proposed).getByText("inside one component")).toBeTruthy();
     expect(screen.getByText("One thing to settle.")).toBeTruthy();
     expect(model.calls[0]!.messages[0]!.content.endsWith("Andy:\nRefine this ticket.")).toBe(true);
     expect(
