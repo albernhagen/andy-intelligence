@@ -146,6 +146,14 @@ describe("editingRuns", () => {
     ];
     expect(editingRuns(runs, now).map((r) => r.id)).toEqual(["build"]);
   });
+
+  // AI-1122: an eval case's empty touches overlapped every Ready ticket.
+  it("GivenATaskEvalCaseRunning_WhenFiltered_ThenItNeverBlocksABuild", () => {
+    const evalCase = { caseId: "build-ai-787" } as Run["evalCase"];
+    const runs = [run({ id: "eval", ticketId: null, touches: [], evalCase })];
+    expect(editingRuns(runs, now)).toEqual([]);
+    expect(blockingRun({ id: "t1", touches: ["a.ts"] }, editingRuns(runs, now))).toBeNull();
+  });
 });
 
 describe("runTouches", () => {
