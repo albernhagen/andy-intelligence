@@ -488,7 +488,6 @@ describe("project required checks (AI-795)", () => {
   it("Given no project checks_When resolved_Then nothing is added and nothing is mirrored", () => {
     const r = resolveBaseline(manifest, set([]));
     expect(r.addedChecks).toEqual([]);
-    expect(projectRequiredChecks(platform, r)).toEqual(platform);
     expect(baselineOverrides(r, set([]))).toBeNull();
   });
 
@@ -497,7 +496,6 @@ describe("project required checks (AI-795)", () => {
     expect(config.requiredChecks).toEqual(["check-go", "lint go"]);
     const r = resolveBaseline(manifest, config);
     expect(r.addedChecks).toEqual(["check-go", "lint go"]);
-    expect(projectRequiredChecks(platform, r)).toEqual([...platform, "check-go", "lint go"]);
     expect(baselineOverrides(r, config)).toEqual({
       paths: {},
       rules: {},

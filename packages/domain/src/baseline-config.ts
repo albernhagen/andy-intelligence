@@ -142,15 +142,10 @@ export function resolveBaseline(
   return out;
 }
 
-/**
- * The ruleset's required checks for a project: the platform files', minus those of off workflows,
- * then the project's own (AI-795).
- */
+/** The ruleset's required checks for a project: the platform files', minus those of off workflows. */
 export function projectRequiredChecks(checks: readonly string[], resolved: ResolvedBaseline) {
   const dropped = new Set(resolved.droppedChecks);
-  const platform = checks.filter((c) => !dropped.has(c));
-  const have = new Set(platform);
-  return [...platform, ...resolved.addedChecks.filter((c) => !have.has(c))];
+  return checks.filter((c) => !dropped.has(c));
 }
 
 /** One mirrored override in `.andy/baseline.json` (AI-585): Andy's state and reason, as data. */

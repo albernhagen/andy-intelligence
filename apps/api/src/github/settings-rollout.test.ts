@@ -659,6 +659,40 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
     expect(checks).not.toContain("sandbox-self-test");
   });
 
+  it("GivenAProjectCheckAndARetiredCheck_WhenTheUpdatePrOpens_ThenTheWriteKeepsTheProjectCheck", async () => {
+    // AI-795: a project's own check is never "retired" (the recorded platform files didn't have it).
+    host.repoFiles
+      .get(BASELINE_SOURCE.toLowerCase())!
+      .set(
+        "platform/baseline/manifest.json",
+        readFileSync(new URL("platform/baseline/manifest.json", ROOT), "utf8"),
+      );
+    const configs = new InMemoryBaselineConfigStore();
+    await configs.put(
+      BaselineConfig.parse({
+        projectId: "web",
+        requiredChecks: ["check-go"],
+        updatedAt: "2026-12-22T00:00:00.000Z",
+      }),
+      null,
+    );
+    liveRuleset(["actionlint", "check-go", "security-review"]);
+    await new SettingsRollout(host, tracker, undefined, configs).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    const body = host.settingWrites[0]!.body as {
+      rules: { type: string; parameters?: { required_status_checks: { context: string }[] } }[];
+    };
+    const checks = body.rules
+      .find((r) => r.type === "required_status_checks")!
+      .parameters!.required_status_checks.map((c) => c.context);
+    expect(checks).not.toContain("actionlint");
+    expect(checks).toContain("check-go");
+    expect(checks).toContain("check");
+  });
+
   it("GivenOnlyCurrentChecks_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
     // Fewer than the platform files requires is not stale: the merge adds the rest.
     liveRuleset(["security-review", "check"]);

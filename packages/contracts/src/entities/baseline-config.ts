@@ -148,6 +148,8 @@ export const BaselineDeviationsResponse = z.object({
     .object({
       paths: z.record(z.string(), MirroredBaselineOverride),
       rules: z.record(z.string(), MirroredBaselineOverride),
+      /** AI-795: the project's own required checks; absent when none. */
+      requiredChecks: z.array(z.string()).optional(),
     })
     .nullable(),
 });

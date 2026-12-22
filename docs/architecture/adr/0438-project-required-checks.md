@@ -21,8 +21,9 @@ Option 1.
 
 - `BaselineConfig.requiredChecks` (default empty, at most 20, names of letters, digits, spaces and `._-()/:`). The setter refuses an empty, malformed or repeated name and any name `ruleset-main.json` already requires: a project adds checks, never drops or renames a platform one. The security floor is unchanged.
 - `resolveBaseline` returns them as `addedChecks`; `withProjectBaseline` appends them to `protect-main`'s required checks with the platform checks' integration (GitHub Actions). With none, the ruleset is exactly what it was. Apply settings, the apply after an update merge and the release rollout all go through it.
-- The update PR mirrors them as `.andy/baseline.json` `overrides.requiredChecks`. Nothing reads them back for the ruleset; the CLI's guard (AI-603) counts them, so its `apply` and `check` skip rulesets on such a repo instead of removing them.
-- A listed name no job ID or job `name:` in the repo's `ci-project.yml` reports is shown as `missingChecks` on the drift read (web and `baseline_status`), and apply still requires it. Andy's held question chose this (assumed, reversible): a visible block beats a gate that silently disappears.
+- The update PR mirrors them as `.andy/baseline.json` `overrides.requiredChecks`. The control plane never reads them back. The CLI's guard (AI-603) counts them: its `apply` skips rulesets on such a repo instead of removing them; its `check`, when the record lists only these checks, compares the rulesets with them required (they only add gates and `check` writes nothing), so the weekly review still checks the security floor. The system review reports a mirror whose list differs from the control plane's.
+- Saving changes the config only; the repo's ruleset follows at Apply settings, the next update merge or the next release rollout.
+- A listed name no job in the repo's `ci-project.yml` reports (a job's `name:` when it has one, else its ID, as GitHub names the check) is shown as `missingChecks` on the drift read (web and `baseline_status`), and apply still requires it. Andy's held question chose this (assumed, reversible): a visible block beats a gate that silently disappears.
 
 ## Consequences
 

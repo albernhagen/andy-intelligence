@@ -25,7 +25,12 @@ export function configGuard(recordText) {
     return { configured: true, why: ".andy/baseline.json has unreadable overrides" };
   const parts = overrideParts(o);
   if (parts.length === 0) return { configured: false, why: null };
-  return { configured: true, why: `.andy/baseline.json records ${parts.join(" and ")}` };
+  const why = `.andy/baseline.json records ${parts.join(" and ")}`;
+  // AI-795: only the project's own checks: `check` can still compare the rulesets with them
+  // added (they only add gates, and `check` writes nothing); `apply` still skips.
+  const deviations = Object.keys(o.paths ?? {}).length + Object.keys(o.rules ?? {}).length;
+  if (deviations === 0) return { configured: true, why, checksOnly: [...o.requiredChecks] };
+  return { configured: true, why };
 }
 
 const isMap = (m) => m !== null && typeof m === "object" && !Array.isArray(m);
@@ -35,7 +40,9 @@ function readableOverrides(o) {
   return (
     isMap(o) &&
     [o.paths, o.rules].every((m) => m === undefined || isMap(m)) &&
-    (o.requiredChecks === undefined || Array.isArray(o.requiredChecks))
+    (o.requiredChecks === undefined ||
+      (Array.isArray(o.requiredChecks) &&
+        o.requiredChecks.every((c) => typeof c === "string" && c.length > 0 && c.length <= 100)))
   );
 }
 

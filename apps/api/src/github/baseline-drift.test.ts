@@ -607,7 +607,8 @@ describe("BaselineDriftService with a platform files configuration (AI-585)", ()
   });
 
   it("GivenProjectChecks_WhenRead_ThenOnesNoCiProjectJobNamesAreShownAndTheRecordMirrorsThem", async () => {
-    await configure({ requiredChecks: ["check-go", "Lint Go", "gone"] });
+    // `vet` has a name, so GitHub reports "Vet Go", never "vet": listing the ID is missing too.
+    await configure({ requiredChecks: ["check-go", "Lint Go", "gone", "vet"] });
     target.set(
       ".github/workflows/ci-project.yml",
       [
@@ -621,12 +622,15 @@ describe("BaselineDriftService with a platform files configuration (AI-585)", ()
         "  lint:",
         "    name: Lint Go",
         "    runs-on: ubuntu-latest",
+        "  vet:",
+        "    name: Vet Go",
+        "    runs-on: ubuntu-latest",
         "    steps:",
         "      - run: go vet ./...",
         "",
       ].join("\n"),
     );
-    expect((await repoStatus()).missingChecks).toEqual(["gone"]);
+    expect((await repoStatus()).missingChecks).toEqual(["gone", "vet"]);
 
     await service.openUpdate(project.id, TARGET, OWNER);
     const { proposal } = host.baselineProposals.at(-1)!;
@@ -636,7 +640,7 @@ describe("BaselineDriftService with a platform files configuration (AI-585)", ()
     expect(record.overrides).toEqual({
       paths: {},
       rules: {},
-      requiredChecks: ["check-go", "Lint Go", "gone"],
+      requiredChecks: ["check-go", "Lint Go", "gone", "vet"],
     });
   });
 

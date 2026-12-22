@@ -44,7 +44,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { configGuard } from "./config-guard.mjs";
-import { applySections, checkSections, configFor, parseConfig, SECTIONS } from "./github.mjs";
+import {
+  applySections,
+  checkSections,
+  configFor,
+  parseConfig,
+  SECTIONS,
+  withProjectBaseline,
+} from "./github.mjs";
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -555,6 +562,24 @@ export async function applyCommand(
 }
 
 /**
+ * `check`'s sections by the guard. AI-795: a record listing only the project's own checks skips
+ * nothing; `added` are those checks, compared as required too.
+ */
+function checkPlan(only, guard) {
+  const added = guard.checksOnly ?? null;
+  return { added, ...guardSections(only ?? ALL, added ? { configured: false } : guard) };
+}
+
+/** `check`'s settings sections, the project's own checks (AI-795) required too; true on drift. */
+async function checkSettings(gh, repo, settings, added, log) {
+  const config = repoConfig(repo);
+  const want = added ? withProjectBaseline(config, { addedChecks: added }) : config;
+  const results = await checkSections(gh, repo, want, settings);
+  printSections(results, log);
+  return results.some((r) => r.status === "drift");
+}
+
+/**
  * `check`: exit 1 on drift, else `NOT_COMPARED` when it skipped a section (AI-603), else 0. `gh`
  * and `log` are for tests.
  */
@@ -565,14 +590,9 @@ export async function checkCommand(
   gh = ghApi,
   log = console.log,
 ) {
-  const { run: names, skipped } = guardSections(only ?? ALL, guard);
-  let failed = false;
+  const { run: names, skipped, added } = checkPlan(only, guard);
   const settings = names.filter((n) => n !== "files");
-  if (settings.length > 0) {
-    const results = await checkSections(gh, repo, repoConfig(repo), settings);
-    printSections(results, log);
-    failed = results.some((r) => r.status === "drift");
-  }
+  let failed = settings.length > 0 && (await checkSettings(gh, repo, settings, added, log));
   if (names.includes("files")) {
     const m = manifest();
     if (repo === m.source) {

@@ -329,8 +329,9 @@ function RequiredChecks({
       <div className="space-y-2 px-3 py-2">
         <p className="text-xs text-muted-foreground">
           Jobs from the repo's <code>.github/workflows/ci-project.yml</code> that must pass before a
-          PR merges, after the platform's checks. Applying platform settings keeps them. A name no
-          job reports blocks every merge until it is fixed.
+          PR merges, after the platform's checks. A change reaches the repo's ruleset when you press
+          Apply settings above or its next update PR merges; later applies keep it. A name no job
+          reports blocks every merge until it is fixed.
         </p>
         {checks.length > 0 ? (
           <ul aria-label="Project required checks" className="flex flex-wrap gap-2">

@@ -885,6 +885,8 @@ describe("baseline config guard (AI-603)", () => {
       ".andy/baseline.json records 1 item this project turned off or keeps local and 2 required checks of the project's own",
     );
     expect(configGuard(record({ overrides: { requiredChecks: "go" } })).configured).toBe(true);
+    expect(configGuard(record({ overrides: { requiredChecks: [1] } })).why).toContain("unreadable");
+    expect(both.checksOnly).toBeUndefined();
   });
 
   it("stops when the record can't rule a config out", () => {
@@ -971,6 +973,32 @@ describe("baseline config guard (AI-603)", () => {
     );
     expect(out.join("\n")).toMatch(/^labels: drift/m);
     expect(code).toBe(1);
+  });
+
+  it("check of a record with only project checks compares the ruleset with them required (AI-795)", async () => {
+    const guard = configGuard(
+      JSON.stringify({
+        version: "abc1234",
+        overrides: { paths: {}, rules: {}, requiredChecks: ["check-go"] },
+      }),
+    );
+    expect(guard.checksOnly).toEqual(["check-go"]);
+    const live = { id: 7, ...repoConfig("a/managed").ruleset };
+    const gh = (method, apiPath) => {
+      if (apiPath === "repos/a/managed/rulesets?includes_parents=false")
+        return { status: 200, data: [{ id: 7, name: live.name }] };
+      if (apiPath === "repos/a/managed/rulesets/7") return { status: 200, data: live };
+      return { status: 403, data: null };
+    };
+    const out = [];
+    const code = await checkCommand("a/managed", ["ruleset"], guard, gh, (l) => out.push(l));
+    const text = out.join("\n");
+    expect(text).toMatch(/^ruleset: drift/m);
+    expect(text).toContain("check-go");
+    expect(text).not.toContain("skipped");
+    expect(code).toBe(1);
+    // apply still skips the rulesets on such a repo.
+    expect(guardSections(["ruleset"], guard).skipped).toEqual(["ruleset"]);
   });
 
   it("apply writes nothing to skipped sections and says so", async () => {
