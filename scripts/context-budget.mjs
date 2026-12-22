@@ -26,7 +26,8 @@
 // and the check passes, locally and on a PR. Entries without it fail as above.
 //
 // The ratchet (AI-823, `scripts/ratchet.mjs`) runs here too, against the same base: this is the
-// lint step's base-aware script in `platform/actions/ci-check`. No base: it is skipped.
+// lint step's base-aware script in `platform/actions/ci-check`. So does the placeholder check
+// (AI-997, `scripts/placeholder-check.mjs`) on the lines the PR adds. No base: both are skipped.
 //
 // Usage: node scripts/context-budget.mjs [repo-dir] [--base <ref>] [--report]. Exit 1 when a hard-limit
 // file is over budget (locally) or the PR breaks a rule above, 2 on a bad config.
@@ -34,6 +35,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { addedSince, placeholderProblems, placeholderReport } from "./placeholder-check.mjs";
 import { prLabels, ratchetProblems, ratchetReport } from "./ratchet.mjs";
 
 export const DEFAULT_BUDGETS = [
@@ -217,10 +219,12 @@ export function renamesFrom(stdout) {
   return map;
 }
 
-/** A reader of files at the base. Throws when the base can't be read (a fetch is tried twice). */
-function baseReader(dir, base) {
-  const git = (args) =>
-    execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const gitIn = (dir) => (args) =>
+  execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+/** The base's commit, fetched first on a pull request. Throws when it can't be read (a fetch is tried twice). */
+function resolveBase(dir, base) {
+  const git = gitIn(dir);
   let ref = base.ref;
   if (base.fetch) {
     // A pull request checks out GitHub's merge commit; its first parent is the base it was
@@ -238,7 +242,12 @@ function baseReader(dir, base) {
     }
     ref = "FETCH_HEAD";
   }
-  ref = git(["rev-parse", "--verify", `${ref}^{commit}`]).trim();
+  return git(["rev-parse", "--verify", `${ref}^{commit}`]).trim();
+}
+
+/** A reader of files at the base commit `ref`. */
+function baseReader(dir, ref) {
+  const git = gitIn(dir);
   // The working tree against the base: a CI merge commit's checkout, or a local branch.
   const renames = renamesFrom(git(["diff", "--name-status", "-M", "--diff-filter=R", ref]));
   return (path) => {
@@ -295,8 +304,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(0);
   }
   let readBase;
+  let baseCommit;
   try {
-    readBase = baseReader(dir, base);
+    baseCommit = resolveBase(dir, base);
+    readBase = baseReader(dir, baseCommit);
   } catch (err) {
     process.stderr.write(
       `context budget: can't read base ${base.ref} (${err.message.split("\n")[0]}). A repo whose CI can't fetch it sets CONTEXT_BUDGET_BASE=none to check budgets only (AI-143).\n`,
@@ -308,6 +319,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     prLabels(process.env),
   );
   for (const line of ratchet.lines) process.stdout.write(`${line}\n`);
+  const placeholders = placeholderReport(placeholderProblems(addedSince(dir, baseCommit)), {
+    annotate: Boolean(process.env.GITHUB_ACTIONS),
+  });
+  for (const line of placeholders.lines) process.stdout.write(`${line}\n`);
   const { problems, untouched } = prFailures(results, readBase);
   for (const p of untouched) {
     process.stdout.write(
@@ -321,5 +336,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     );
     process.exit(1);
   }
-  if (ratchet.failed) process.exit(1);
+  if (ratchet.failed || placeholders.failed) process.exit(1);
 }
