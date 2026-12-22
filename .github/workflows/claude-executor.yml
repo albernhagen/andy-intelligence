@@ -1478,6 +1478,11 @@ jobs:
             delimiter="REPORT_$(openssl rand -hex 16)"
             printf 'report<<%s\n%s\n%s\n' "$delimiter" "$failed" "$delimiter" >> "$GITHUB_OUTPUT"
             echo "::error title=claude-executor::$why"
+            exit 0 # a refused verdict uploads nothing
+          fi
+          # `hashFiles` sees only the workspace, so the upload is gated on this output instead.
+          if [ -n "$(find "$RUNNER_TEMP/preview-shots" -type f -name '*.png' -print -quit 2>/dev/null)" ]; then
+            echo "has_shots=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Delete the ID token
@@ -1485,7 +1490,7 @@ jobs:
         run: rm -f /tmp/preview-check/token
 
       - name: Upload the screenshots
-        if: always() && hashFiles(format('{0}/preview-shots/**', runner.temp)) != ''
+        if: always() && steps.collect.outputs.has_shots == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview-shots

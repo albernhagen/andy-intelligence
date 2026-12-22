@@ -106,5 +106,9 @@ describe("executor: preview-check context (AI-1144)", () => {
     expect(preview).toContain("id-token: write");
     expect(preview).toContain("--service-url");
     expect(preview).toMatch(/Delete the ID token\n\s+if: always\(\)/);
+    // hashFiles sees only the workspace: the upload must not hang on a runner.temp path (AI-1144).
+    expect(preview).not.toMatch(/hashFiles\([^)]*runner\.temp/);
+    expect(preview).toContain("if: always() && steps.collect.outputs.has_shots == 'true'");
+    expect(preview).toContain('echo "has_shots=true" >> "$GITHUB_OUTPUT"');
   });
 });
