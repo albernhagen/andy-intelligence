@@ -241,7 +241,6 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     deps.onDefaultBranchMoved ?? null,
   );
   const queue = deps.mergeQueue ?? null;
-  const evalCases = deps.evalCandidates ?? null;
   const touchesCheck = new PrTouchesCheck(deps.codeHost, deps.tracker, deps.runs);
   const notes = deps.releaseNotes
     ? new ReleaseNoteRecorder(deps.codeHost, deps.tracker, deps.releaseNotes, now, deps.runs)
@@ -281,7 +280,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           outcome.ticket ?? null,
         );
         // AI-944: a ticket whose build failed or needed a fix task becomes an eval case.
-        if (evalCases) await evalCases.ticketMerged(project, record.repo, pr, outcome.ticket);
+        await deps.evalCandidates?.ticketMerged(project, record.repo, pr, outcome.ticket);
       }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));

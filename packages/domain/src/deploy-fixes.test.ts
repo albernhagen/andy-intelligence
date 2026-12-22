@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEPLOY_FIX_CLAIM_MS,
+  DEPLOY_FIX_FILING,
   DEPLOY_WORKFLOW_PATH,
   DeployFixes,
   deployFixTicket,
@@ -23,6 +24,8 @@ const TIP = "d".repeat(40);
 const NEXT = "e".repeat(40);
 const NOW = new Date("2026-12-09T19:30:00.000Z");
 const RUN_ID = "4242";
+/** A later failed deploy run asking whether a fix was already open (AI-659). */
+const LATER_RUN = "4299";
 const jobUrl = (runId: string, job: number) =>
   `https://github.com/${REPO}/actions/runs/${runId}/job/${job}`;
 const job = (name: string, conclusion: HeadCheck["conclusion"], url: string): HeadCheck => ({
@@ -181,6 +184,71 @@ describe("DeployFixes", () => {
     expect(more).toEqual([]);
     expect(start).not.toHaveBeenCalled();
     expect(await comments(ticket!.id)).toContain("The deploy failed again at eeeeeeeeeeee");
+  });
+
+  describe("openFix (AI-659)", () => {
+    it("GivenNoFailedDeploy_WhenAsked_ThenNone", async () => {
+      expect(await fixes.openFix(REPO, LATER_RUN)).toBeNull();
+    });
+
+    it("GivenAnOpenFixTicket_WhenAsked_ThenItsKey", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [ticket] = await fixTickets();
+      expect(await fixes.openFix(REPO, LATER_RUN)).toBe(ticket!.key);
+      // The run that filed it is the failure itself, not an earlier one.
+      expect(await fixes.openFix(REPO, RUN_ID)).toBeNull();
+    });
+
+    it("GivenAFixFiledAndAReportNamingNoRun_WhenAsked_ThenNoneAsItMayBeTheFilingRun", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      expect(await fixTickets()).toHaveLength(1);
+      expect(await fixes.openFix(REPO, null)).toBeNull();
+    });
+
+    it("GivenAGoodDeploySinceTheFixWasFiled_WhenAsked_ThenNone", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      await fixes.workflowRunCompleted(
+        project,
+        REPO,
+        deployRun({ id: "4243", headSha: NEXT, conclusion: "success" }),
+      );
+      expect(await fixes.openFix(REPO, LATER_RUN)).toBeNull();
+    });
+
+    it("GivenTheFixMerged_WhenAsked_ThenNone", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [ticket] = await fixTickets();
+      for (const to of ["in_progress", "ready_for_review", "verifying"] as const) {
+        await tracker.updateTicket(
+          project.id,
+          ticket!.id,
+          { fields: {}, stage: { to, forced: true, reason: null } },
+          "system",
+        );
+      }
+      expect(await fixes.openFix(REPO, LATER_RUN)).toBeNull();
+    });
+
+    it("GivenAFilingUnderWay_WhenAskedWithinTheClaim_ThenFilingElseNone", async () => {
+      const q = await store.get(REPO);
+      await store.put(
+        {
+          ...q,
+          deployFix: {
+            projectId: project.id,
+            ticketId: null,
+            key: null,
+            runId: RUN_ID,
+            at: NOW.toISOString(),
+            recovered: false,
+          },
+        },
+        q.version,
+      );
+      expect(await fixes.openFix(REPO, LATER_RUN)).toBe(DEPLOY_FIX_FILING);
+      clock = new Date(NOW.getTime() + DEPLOY_FIX_CLAIM_MS);
+      expect(await fixes.openFix(REPO, LATER_RUN)).toBeNull();
+    });
   });
 
   it("GivenTheFixIsDone_WhenTheDeployFailsAgain_ThenANewStreakFilesANewTicket", async () => {
