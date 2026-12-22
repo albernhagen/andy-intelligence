@@ -61,6 +61,7 @@ import {
   toImageScanListing,
 } from "./image-scan";
 import { sealSecret } from "./seal";
+import { APP_PERMISSIONS } from "./setup";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
 
@@ -265,6 +266,24 @@ function sameRepo(head: { full_name: string } | null | undefined, base: string):
   return head?.full_name === base;
 }
 
+/**
+ * AI-448: what the default installation token carries: the App's grant without the three the
+ * settings rollout needs. Only the settings client below asks for them (R-AI-429).
+ */
+const SETTINGS_PERMISSIONS = ["administration", "issues", "security_events"] as const;
+const DEFAULT_PERMISSIONS = Object.fromEntries(
+  Object.entries(APP_PERMISSIONS).filter(
+    ([name]) => !(SETTINGS_PERMISSIONS as readonly string[]).includes(name),
+  ),
+) as Record<string, string>;
+/** Settings reads (drift check): the same three at read level. */
+const SETTINGS_READ_PERMISSIONS = Object.fromEntries(
+  SETTINGS_PERMISSIONS.map((name) => [name, "read"]),
+) as Record<string, string>;
+const SETTINGS_WRITE_PERMISSIONS = Object.fromEntries(
+  SETTINGS_PERMISSIONS.map((name) => [name, "write"]),
+) as Record<string, string>;
+
 export class GitHubCodeHost implements CodeHost {
   private readonly octokit: Octokit;
   private readonly request: { fetch?: typeof fetch; timeout: number };
@@ -275,6 +294,7 @@ export class GitHubCodeHost implements CodeHost {
   private readonly compares: TtlCache<boolean>;
   private readonly quotaLoggedAt = new Map<string, number>();
   private readonly calls: CallWatch;
+  private readonly settingsWriteRefused: (fullName: string) => boolean;
   /** AI-618: each repo's last read image scan list by artifact id, so an unchanged one isn't downloaded again. */
   private readonly imageScans = new Map<
     string,
@@ -291,8 +311,14 @@ export class GitHubCodeHost implements CodeHost {
      * AI-917: the installation limit's state (shared per server, so a limit seen by one caller
      * stops the others) and the per-call report for the call count.
      */
-    options: { limit?: GitHubApiLimit; onCall?: (call: GitHubCall) => void } = {},
+    options: {
+      limit?: GitHubApiLimit;
+      onCall?: (call: GitHubCall) => void;
+      /** AI-448: repos whose settings are never written, whoever asks (the baseline source). */
+      settingsWriteRefused?: (fullName: string) => boolean;
+    } = {},
   ) {
+    this.settingsWriteRefused = options.settingsWriteRefused ?? (() => false);
     this.installations = new TtlCache(now);
     this.repos = new TtlCache(now);
     this.requiredChecks = new TtlCache(now);
@@ -1350,7 +1376,7 @@ export class GitHubCodeHost implements CodeHost {
 
   async readRepoSetting(fullName: string, subpath: string): Promise<RepoSettingRead | null> {
     assertSettingSubpath(subpath);
-    const client = await this.repoClient(fullName);
+    const client = await this.repoClient(fullName, SETTINGS_READ_PERMISSIONS);
     if (!client) return null;
     const route = `GET /repos/{owner}/{repo}${subpath === "" ? "" : `/${subpath}`}`;
     try {
@@ -1374,7 +1400,10 @@ export class GitHubCodeHost implements CodeHost {
     body?: unknown,
   ): Promise<RepoSettingRead | null> {
     assertSettingWrite(method, subpath, body);
-    const client = await this.repoClient(fullName);
+    if (this.settingsWriteRefused(fullName)) {
+      throw new Error(`settings of ${fullName} are never written`);
+    }
+    const client = await this.repoClient(fullName, SETTINGS_WRITE_PERMISSIONS);
     if (!client) return null;
     const route = `${method} /repos/{owner}/{repo}${subpath === "" ? "" : `/${subpath}`}`;
     try {
@@ -1533,11 +1562,17 @@ export class GitHubCodeHost implements CodeHost {
   }
 
   /** An installation client and owner/repo; null when the App isn't installed. */
-  private async repoClient(fullName: string): Promise<RepoClient | null> {
+  private async repoClient(
+    fullName: string,
+    permissions?: Record<string, string>,
+  ): Promise<RepoClient | null> {
     const installationId = await this.installationFor(fullName);
     if (installationId === null) return null;
     const [owner, repo] = fullName.split("/") as [string, string];
-    return { octokit: await this.asInstallation(installationId), repo: { owner, repo } };
+    return {
+      octokit: await this.asInstallation(installationId, permissions),
+      repo: { owner, repo },
+    };
   }
 
   /**
@@ -1558,8 +1593,16 @@ export class GitHubCodeHost implements CodeHost {
     return res.data.id;
   }
 
-  private async asInstallation(installationId: number): Promise<Octokit> {
-    const { token } = (await this.octokit.auth({ type: "installation", installationId })) as {
+  /** AI-448: `permissions` narrows the token; the default has none of the settings grants. */
+  private async asInstallation(
+    installationId: number,
+    permissions: Record<string, string> = DEFAULT_PERMISSIONS,
+  ): Promise<Octokit> {
+    const { token } = (await this.octokit.auth({
+      type: "installation",
+      installationId,
+      permissions,
+    })) as {
       token: string;
     };
     const client = new Octokit({ auth: token, request: this.request });

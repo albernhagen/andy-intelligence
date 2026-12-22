@@ -1641,6 +1641,48 @@ describe("GitHubCodeHost", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
+    it("GivenASettingsWrite_WhenTheTokenIsMinted_ThenOnlyItCarriesTheSettingsGrants (AI-448)", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`PUT ${R}/rulesets/9`]: () => json(200, {}),
+        [`GET ${R}/rulesets`]: () => json(200, []),
+        [`GET ${R}/pulls`]: () => json(200, []),
+      });
+      const asked = () =>
+        fetch.mock.calls
+          .filter(([u]) => String(u).endsWith("/access_tokens"))
+          .map(([, init]) => JSON.parse(String(init?.body)).permissions as Record<string, string>);
+      const h = host(fetch);
+      await h.writeRepoSetting("albernhagen/andy-intelligence", "PUT", "rulesets/9", {});
+      await h.readRepoSetting("albernhagen/andy-intelligence", "rulesets");
+      await h.getRepo("albernhagen/andy-intelligence");
+      const [write, read, normal] = asked();
+      expect(write).toEqual({ administration: "write", issues: "write", security_events: "write" });
+      expect(read).toEqual({ administration: "read", issues: "read", security_events: "read" });
+      expect(normal).toMatchObject({
+        contents: "write",
+        pull_requests: "write",
+        workflows: "write",
+      });
+      for (const name of ["administration", "issues", "security_events"]) {
+        expect(normal).not.toHaveProperty(name);
+      }
+    });
+
+    it("GivenTheRefusedRepo_WhenWritten_ThenItThrowsWithoutCallingGitHub (AI-448)", async () => {
+      const fetch = fakeGitHub(installed);
+      const h = new GitHubCodeHost(
+        { appId: "1", slug: "andy-intelligence", privateKey },
+        fetch,
+        Date.now,
+        { settingsWriteRefused: (n) => n.toLowerCase() === "albernhagen/andy-intelligence" },
+      );
+      await expect(
+        h.writeRepoSetting("Albernhagen/Andy-Intelligence", "PUT", "rulesets/9", {}),
+      ).rejects.toThrow(/never written/);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
     it("GivenTheAppIsNotInstalled_WhenWritten_ThenNull", async () => {
       const fetch = fakeGitHub({
         "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
