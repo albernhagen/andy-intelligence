@@ -77,7 +77,8 @@ describe("untrusted touches (safe subset, no regular expressions)", () => {
     ["a trailing parent segment", "docs/security/.."],
   ])("GivenAnEntryWith_%s_WhenCompared_ThenTheListIsUnknownAndOverlaps", (_, entry) => {
     expect(overlaps([entry], ["apps/api/src/x.ts"])).toBe(true);
-    expect(overlaps([entry, "apps/web/y.ts"], ["elsewhere/z.ts"])).toBe(true);
+    expect(overlaps([entry, "apps/web/y.ts"], ["elsewhere/z.ts"])).toBe(false);
+    expect(overlaps([entry, "apps/web/y.ts"], ["apps/web/**"])).toBe(true);
   });
 
   it("GivenMoreEntriesThanTheCap_WhenCompared_ThenTheListIsUnknown", () => {
@@ -264,5 +265,27 @@ describe("shared doc folders (AI-1089)", () => {
     ["docs/runbooks/x.md", false],
   ])("GivenTheEntry %s_WhenClassified_ThenSharedIs %s", (entry, shared) => {
     expect(isSharedDoc(entry)).toBe(shared);
+  });
+});
+
+describe("a list with known paths and prose (AI-1131)", () => {
+  const building = [
+    "packages/domain/src/a.ts",
+    "apps/api/src/**",
+    "apps/api/src/** (weekly review and summary write hooks, autopilot undo)",
+  ];
+
+  it("GivenKnownPathsPlusProse_WhenAReadyTicketIsElsewhere_ThenItDoesNotOverlap", () => {
+    expect(overlaps(["apps/web/src/x.tsx"], building)).toBe(false);
+    expect(overlaps(building, ["apps/web/src/x.tsx"])).toBe(false);
+  });
+
+  it("GivenKnownPathsPlusProse_WhenAReadyTicketSharesAKnownPath_ThenItOverlaps", () => {
+    expect(overlaps(["apps/api/src/services.ts"], building)).toBe(true);
+  });
+
+  it("GivenOnlyProse_WhenCompared_ThenItStillOverlapsEverything", () => {
+    expect(overlaps(["the weekly review"], ["apps/web/src/x.tsx"])).toBe(true);
+    expect(overlaps(["apps/web/src/x.tsx"], ["the weekly review"])).toBe(true);
   });
 });
