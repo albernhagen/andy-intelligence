@@ -5,6 +5,7 @@ import {
   GROUPED_FIX_DAILY_CAP,
   PLATFORM_FIX_DAILY_CAP,
   PlatformFixes,
+  REUSED_FIX_COMMENT_CAP,
   findCauseTicket,
   findsCause,
   inertLine,
@@ -415,6 +416,54 @@ describe("PlatformFixes", () => {
     expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
       "no fix ticket was filed",
     );
+  });
+
+  it("GivenFailuresAtTheSameMoment_WhenFiledPastTheCap_ThenOnlyTheCapStaysOpen", async () => {
+    const runs = [];
+    for (let i = 0; i <= PLATFORM_FIX_DAILY_CAP; i++) {
+      const t = await tracker.createTicket(medi, { title: `T${i}` }, "system");
+      runs.push(
+        failedRun(medi, t.id, {
+          id: `run-${i}`,
+          failure: {
+            cause: "sandbox_blocked",
+            evidence: `host ${"x".repeat(i + 1)}`,
+            platform: true,
+          },
+        }),
+      );
+    }
+    const keys = await Promise.all(runs.map((r) => fixes.failed(r)));
+    const all = await fixTickets();
+    const open = all.filter((t) => t.stage !== "cancelled");
+    expect(all).toHaveLength(PLATFORM_FIX_DAILY_CAP + 1);
+    expect(open).toHaveLength(PLATFORM_FIX_DAILY_CAP);
+    const withdrawn = all.find((t) => t.stage === "cancelled")!;
+    expect(withdrawn.archived).toBe(true);
+    expect(keys.filter((k) => k === null)).toHaveLength(1);
+    expect(keys).not.toContain(withdrawn.key);
+    const loser = runs[keys.indexOf(null)]!;
+    const left = (await tracker.getTicket(medi, loser.ticketId!))!;
+    expect(left.blockedBy).toEqual([]);
+    expect(JSON.stringify(await tracker.listEvents(medi, left.id))).toContain(
+      "no fix ticket was filed",
+    );
+    expect(start).toHaveBeenCalledTimes(PLATFORM_FIX_DAILY_CAP);
+  });
+
+  it("GivenManyTicketsWaitOnOneFix_WhenReused_ThenOnlyTheFirstWaitersAreNamedInComments", async () => {
+    const key = await fixes.failed(failedRun(medi, failed.id));
+    const fix = (await fixTickets())[0]!;
+    const waiters = REUSED_FIX_COMMENT_CAP + 2;
+    for (let i = 0; i < waiters; i++) {
+      const t = await tracker.createTicket(medi, { title: `W${i}` }, "system");
+      expect(await fixes.failed(failedRun(medi, t.id, { id: `run-w${i}` }))).toBe(key);
+      expect((await reload(t)).blockedBy).toEqual([key]);
+    }
+    const named = (await tracker.listEvents(ai, fix.id)).filter(
+      (e) => e.kind === "comment" && e.body?.includes("waits on this fix too"),
+    );
+    expect(named).toHaveLength(REUSED_FIX_COMMENT_CAP);
   });
 
   it("GivenAnotherProjectsFixesOnly_WhenFailed_ThenTheCapDoesntCountThem", async () => {
