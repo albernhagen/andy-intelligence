@@ -941,6 +941,11 @@ export function createServices(raw: AppDeps): Services {
     deps.tracker,
     connection ? new ConnectedCodeHost(connection) : null,
     now,
+    undefined,
+    async () => {
+      const slug = (await connection?.get())?.slug;
+      return slug ? `${slug}[bot]` : null;
+    },
   );
   // AI-738: product and architecture sections, read from the repo.
   const sections = new SectionService(
