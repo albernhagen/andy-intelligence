@@ -331,20 +331,46 @@ export function configFor(config, repo, source, { tagAppId = null, project = nul
 
 const RULESET_KEYS = ["ruleset", "tags", "tagCreate"];
 
+/** The ruleset with `names` required after its own checks, each once (AI-795). */
+function withChecks(ruleset, names) {
+  if (names.length === 0) return ruleset;
+  const rules = ruleset.rules.map((rule) => {
+    if (rule.type !== "required_status_checks") return rule;
+    const have = rule.parameters.required_status_checks;
+    const known = new Set(have.map((c) => c.context));
+    // A project's own checks come from its ci-project.yml workflow: GitHub Actions, like the
+    // platform's, so they carry the same integration as the first platform check.
+    const app = have[0]?.integration_id;
+    const added = names
+      .filter((n) => !known.has(n))
+      .map((context) => (app === undefined ? { context } : { context, integration_id: app }));
+    return {
+      ...rule,
+      parameters: { ...rule.parameters, required_status_checks: [...have, ...added] },
+    };
+  });
+  return { ...ruleset, rules };
+}
+
 /**
  * A managed repo's config under its project's baseline config (AI-585, ADR-0217), as
  * `resolveBaseline` resolved it: required checks of off workflows dropped, off rules
  * (`<ruleset name>/<rule type>`) left out, and kept-local rules marked so each check and apply
  * uses the repo's live rule of that type (or none). The security floor never reaches here.
+ * AI-795: the project's own checks (`addedChecks`, jobs from its `ci-project.yml`) are required on
+ * the main ruleset after the platform's, so a check or apply keeps them; none = unchanged.
  */
 export function withProjectBaseline(
   config,
-  { droppedChecks = [], rulesOff = [], rulesKeptLocal = [] },
+  { droppedChecks = [], addedChecks = [], rulesOff = [], rulesKeptLocal = [] },
 ) {
   const off = new Set(rulesOff);
   const out = { ...config, keepLiveRules: [...rulesKeptLocal] };
   for (const key of RULESET_KEYS) {
-    const rs = key === "ruleset" ? withoutChecks(config[key], droppedChecks) : config[key];
+    const rs =
+      key === "ruleset"
+        ? withChecks(withoutChecks(config[key], droppedChecks), addedChecks)
+        : config[key];
     out[key] = { ...rs, rules: rs.rules.filter((r) => !off.has(`${rs.name}/${r.type}`)) };
   }
   return out;

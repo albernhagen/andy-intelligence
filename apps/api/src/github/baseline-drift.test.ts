@@ -11,12 +11,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderFiles, type Manifest } from "../../../../platform/baseline/files.mjs";
 import { pathsToRead } from "../../../../platform/baseline/plan.mjs";
 import {
-  autoUpdateStart,
   BaselineDriftService,
   diffUrl,
   MAX_AUTO_UPDATE_REPOS,
   parseRecord,
 } from "./baseline-drift";
+import { autoUpdateStart } from "./baseline-update";
 import { BASELINE_SOURCE } from "./registration";
 
 const ROOT = new URL("../../../../", import.meta.url);
@@ -604,6 +604,50 @@ describe("BaselineDriftService with a platform files configuration (AI-585)", ()
     expect(back.files).toEqual([".andy/baseline.json"]);
     const branches = host.baselineProposals.map((p) => p.proposal.branch);
     expect(new Set(branches).size).toBe(branches.length);
+  });
+
+  it("GivenProjectChecks_WhenRead_ThenOnesNoCiProjectJobNamesAreShownAndTheRecordMirrorsThem", async () => {
+    // `vet` has a name, so GitHub reports "Vet Go", never "vet": listing the ID is missing too.
+    await configure({ requiredChecks: ["check-go", "Lint Go", "gone", "vet"] });
+    target.set(
+      ".github/workflows/ci-project.yml",
+      [
+        "name: ci-project",
+        "on: pull_request",
+        "jobs:",
+        "  check-go:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: go test ./...",
+        "  lint:",
+        "    name: Lint Go",
+        "    runs-on: ubuntu-latest",
+        "  vet:",
+        "    name: Vet Go",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: go vet ./...",
+        "",
+      ].join("\n"),
+    );
+    expect((await repoStatus()).missingChecks).toEqual(["gone", "vet"]);
+
+    await service.openUpdate(project.id, TARGET, OWNER);
+    const { proposal } = host.baselineProposals.at(-1)!;
+    const record = JSON.parse(
+      proposal.files.find((f) => f.path === ".andy/baseline.json")!.content,
+    );
+    expect(record.overrides).toEqual({
+      paths: {},
+      rules: {},
+      requiredChecks: ["check-go", "Lint Go", "gone", "vet"],
+    });
+  });
+
+  it("GivenProjectChecksAndNoCiProjectFile_WhenRead_ThenEveryOneIsMissing", async () => {
+    expect((await repoStatus()).missingChecks).toEqual([]);
+    await configure({ requiredChecks: ["check-go"] });
+    expect((await repoStatus()).missingChecks).toEqual(["check-go"]);
   });
 
   it("GivenAKeptFileWhoseBaselineChangedSince_WhenRead_ThenItIsFlaggedWithADiffLink", async () => {

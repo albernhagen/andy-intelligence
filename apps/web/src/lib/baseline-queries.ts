@@ -173,6 +173,19 @@ export function useSetBaselineItem(projectId: string) {
   );
 }
 
+/** The project's own required checks, the whole list; [] clears it (AI-795). */
+export function useSetRequiredChecks(projectId: string) {
+  const api = useApi();
+  return useWrite(async (checks: string[]) =>
+    unwrap(
+      await api.PUT("/api/projects/{projectId}/baseline-config/required-checks", {
+        params: { path: { projectId } },
+        body: { checks },
+      }),
+    ),
+  );
+}
+
 /** Skip a platform catch-up here with a reason, or (null) stop skipping it (AI-586). */
 export function useSetCatchUpSkip(projectId: string) {
   const api = useApi();

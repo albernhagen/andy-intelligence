@@ -441,12 +441,22 @@ export class ConfigProposals {
     // Deferred kinds weren't looked up: they wait for their page rather than risk re-proposing
     // a kind Andy decided (AI-137).
     const runs = await this.endedTasks(projectId);
-    const fromTasks = await this.taskProposals(projectId, runs);
+    // AI-1041: the first `maxNewPerSweep` kinds per source are written; the rest score old ones.
+    const max = this.limits.maxNewPerSweep;
+    const allTasks = await this.taskProposals(projectId, runs);
+    const allFindings = proposeFromFindings(
+      projectId,
+      findings,
+      { ...this.limits, maxNewPerSweep: Number.MAX_SAFE_INTEGER },
+      decidedAt,
+      runs,
+      deferred,
+    );
     result.tasksRead = runs.length;
     // Alternated, so neither source takes every slot left under the pending cap.
     const proposals = interleave<FindingProposal | TaskProposal>(
-      proposeFromFindings(projectId, findings, this.limits, decidedAt, runs, deferred),
-      fromTasks,
+      allFindings.slice(0, max),
+      allTasks.slice(0, max),
     );
     const elsewhere =
       this.feedback && proposals.length > 0
@@ -486,6 +496,16 @@ export class ConfigProposals {
         result.alreadyPending.push(written.change.id);
         await this.refresh(written.change, p.diff);
       } else result.heldByCap += 1;
+    }
+    // AI-1041: a pending proposal with no impact (pre-AI-631) whose kind has evidence past
+    // `maxNewPerSweep` gets it, and so its recommendation; one capped read of the pending ones.
+    const rest = new Map(
+      [...allFindings.slice(max), ...allTasks.slice(max)].map((p) => [p.dedupeKey, p.diff]),
+    );
+    for (const change of rest.size > 0 ? await this.changes.listPending(projectId) : []) {
+      const diff = rest.get(change.dedupeKey ?? "");
+      if (diff && ConfigProposalDiff.safeParse(change.diff).data?.impact === null)
+        await this.refresh(change, diff);
     }
     log("config proposal sweep", { ...result });
     return result;
@@ -559,7 +579,7 @@ export class ConfigProposals {
       PROPOSAL_TARGET_FILE,
       runs,
       tickets,
-      this.limits.maxNewPerSweep,
+      Number.MAX_SAFE_INTEGER, // AI-1041: every kind; `run` slices
       this.taskLimits,
       decidedAt,
       new Set(kinds),

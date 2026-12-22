@@ -20,6 +20,7 @@ import {
   baselinePaths,
   resolveBaseline,
   setBaselineItem,
+  setBaselineRequiredChecks,
   setBaselineRule,
   setCatchUpSkip,
   type BaselineManifestView,
@@ -43,15 +44,24 @@ export interface BaselineCatalog {
   /** Ruleset rules as `<ruleset name>/<rule type>`. */
   rules: readonly string[];
   catchUps: readonly { id: string; title: string }[];
+  /** AI-795: every required check context in `ruleset-main.json`; a project check can't reuse one. */
+  platformChecks: readonly string[];
 }
 
-/** One side of a logged change: an item's state and reason, or a catch-up's skip reason. */
+/**
+ * One side of a logged change: an item's state and reason, a catch-up's skip reason, or (key
+ * `checks:required`, AI-795) the project's required checks list.
+ */
 interface ItemValue {
   state: BaselineItemState;
   reason: string | null;
   keptAtVersion: string | null;
 }
-type Diff = Record<string, { from: ItemValue | string | null; to: ItemValue | string | null }>;
+type Value = ItemValue | string | string[] | null;
+type Diff = Record<string, { from: Value; to: Value }>;
+
+/** The ConfigChange key of the project's required checks list (AI-795). */
+export const REQUIRED_CHECKS_KEY = "checks:required";
 
 const FOLLOW: ItemValue = { state: "follow", reason: null, keptAtVersion: null };
 
@@ -66,18 +76,19 @@ function groupOf(path: string, lines: Set<string>): BaselineItemGroup {
   return "file";
 }
 
-function itemValue(config: BaselineConfig | null, key: string): ItemValue | string | null {
+function itemValue(config: BaselineConfig | null, key: string): Value {
   const [kind, id] = splitKey(key);
+  if (kind === "checks") return [...(config?.requiredChecks ?? [])];
   if (kind === "catchUp") return config?.catchUpSkips[id]?.reason ?? null;
   const s = config?.[kind === "item" ? "items" : "rules"][id];
   if (!s || s.state === "follow") return FOLLOW;
   return { state: s.state, reason: s.reason, keptAtVersion: s.keptAtVersion };
 }
 
-function splitKey(key: string): ["item" | "rule" | "catchUp", string] {
+function splitKey(key: string): ["item" | "rule" | "catchUp" | "checks", string] {
   const at = key.indexOf(":");
   const kind = key.slice(0, at);
-  if (kind !== "item" && kind !== "rule" && kind !== "catchUp") {
+  if (kind !== "item" && kind !== "rule" && kind !== "catchUp" && kind !== "checks") {
     throw new DomainError("not_revertible", `unknown platform files change key ${key}`);
   }
   return [kind, key.slice(at + 1)];
@@ -140,6 +151,23 @@ export class BaselineConfigService {
   }
 
   /**
+   * AI-795: sets the project's own required checks (jobs from its `ci-project.yml`), the whole
+   * list; empty clears it (owner only). The main ruleset requires them after the platform's.
+   */
+  async setRequiredChecks(
+    projectId: string,
+    checks: readonly string[],
+    actor: EventActor,
+    reason?: string,
+  ): Promise<BaselineConfigView> {
+    requireCan(actor, "change_baseline_config", projectId);
+    await this.requireProject(projectId);
+    return this.write(projectId, REQUIRED_CHECKS_KEY, actor, reason, (config, change) =>
+      setBaselineRequiredChecks(projectId, config, this.catalog.platformChecks, checks, change),
+    );
+  }
+
+  /**
    * Undoes a logged baseline change: its keys back to their `from` values, logged as a new change,
    * then marks it reverted. Refused when a key no longer holds its `to` value.
    */
@@ -171,7 +199,14 @@ export class BaselineConfigService {
     let view: BaselineConfigView | null = null;
     for (const [key, value] of pending) {
       const [kind, id] = splitKey(key);
-      if (kind === "catchUp") {
+      if (kind === "checks") {
+        view = await this.setRequiredChecks(
+          projectId,
+          Array.isArray(value.from) ? value.from : [],
+          actor,
+          revertReason(change.id),
+        );
+      } else if (kind === "catchUp") {
         view = await this.setCatchUpSkip(
           projectId,
           id,
@@ -310,6 +345,8 @@ export class BaselineConfigService {
       deviations: items.filter((i) => i.state !== "follow").length,
       floorIgnored: resolved.floorIgnored,
       stale: resolved.stale,
+      requiredChecks: resolved.addedChecks,
+      platformChecks: [...this.catalog.platformChecks],
     };
   }
 }
