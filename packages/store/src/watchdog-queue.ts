@@ -33,6 +33,9 @@ export const gitHubLimitUrl = (publicUrl: string) => `${publicUrl}/github/limit-
 /** The hourly pass over open PRs (apps/api `OPEN_PR_PASS_PATH`, AI-981). */
 export const openPrPassUrl = (publicUrl: string) => `${publicUrl}/merge-queue/open-pr-pass`;
 
+/** The hourly stall check (apps/api `STALL_CHECK_PATH`, AI-987). */
+export const stallCheckUrl = (publicUrl: string) => `${publicUrl}/stalls/check`;
+
 /** One project's open PR pass after a settings apply (apps/api `OPEN_PR_PROJECT_PATH`, AI-995). */
 export const openPrProjectUrl = (publicUrl: string, projectId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/open-pr-pass`;
@@ -105,6 +108,7 @@ const CHECK_URLS: {
   github_limit: (base) => gitHubLimitUrl(base),
   open_pr_pass: (base) => openPrPassUrl(base),
   open_pr_project: (base, c) => openPrProjectUrl(base, c.projectId),
+  stall_check: (base) => stallCheckUrl(base),
   breakdown_approve: (base, c) => breakdownApproveUrl(base, c.projectId, c.epicId),
   plan_approve: (base, c) => planApproveUrl(base, c.projectId),
   config_accept: (base, c) => configAcceptUrl(base, c.projectId, c.changeId),

@@ -1,6 +1,7 @@
 import {
   InMemoryDashboardDayStore,
   InMemoryPrOutcomeStore,
+  InMemoryStallStore,
   InMemoryStageMoveStore,
   type PrOutcomeStore,
   type StageMoveStore,
@@ -633,10 +634,45 @@ describe("DashboardReader project activity (AI-1064)", () => {
         lastMergeAt: DAYS_AGO,
         mergesReadBack: null,
         readyTickets: 1,
+        openStalls: null,
         reason: "auto_build_off",
         stalled: false,
       },
     ]);
+  });
+
+  it("GivenRecordedStalls_WhenAllIsRead_ThenEachProjectShowsItsOpenStallCount", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await seed(tracker, runs, "AI");
+    const stalls = new InMemoryStallStore();
+    const stall = {
+      ticketKey: "AI-1",
+      stage: "in_progress" as const,
+      prNumber: null,
+      idleSince: DAYS_AGO,
+      blocked: [],
+    };
+    await stalls.record(
+      "ai",
+      [
+        { ...stall, ticketId: "t1" },
+        { ...stall, ticketId: "t2" },
+      ],
+      [],
+      DAYS_AGO,
+    );
+    const reader = new DashboardReader(
+      tracker,
+      new DashboardRunDays(new InMemoryDashboardDayStore(), runs, (p) => tracker.listTickets(p)),
+      new DashboardStageMoves(tracker, new InMemoryStageMoveStore()),
+      undefined,
+      { activity: { runs, prs: new InMemoryPrOutcomeStore(), stalls } },
+    );
+
+    const dash = await reader.all(window(), readAll, "user:a");
+
+    expect(dash.idle[0]?.openStalls).toBe(2);
   });
 
   it("GivenReadyTicketsAndNoStartOrMergeFor24Hours_WhenAllIsRead_ThenTheProjectIsStalled", async () => {

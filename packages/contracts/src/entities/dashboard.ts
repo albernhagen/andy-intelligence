@@ -160,6 +160,11 @@ export const ProjectIdle = z.object({
   reason: ProjectIdleReason.exclude(["started"]).nullable(),
   /** Ready tickets, not paused, and no agent task started and nothing merged for 24 hours. */
   stalled: z.boolean(),
+  /**
+   * AI-987: open stalls the hourly stall check recorded (open tickets and PRs nothing moves);
+   * null when not read (no stall store, or the read failed).
+   */
+  openStalls: z.number().int().nonnegative().nullable().default(null),
 });
 export type ProjectIdle = z.infer<typeof ProjectIdle>;
 

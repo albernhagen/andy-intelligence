@@ -714,6 +714,8 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // AI-995: the same pass for one project, queued after its repo's settings were applied (its
   // required checks may have changed). One per project and minute of `at`.
   z.object({ kind: z.literal("open_pr_project"), projectId: CheckSubject, at: Timestamp }),
+  // AI-987: the hourly stall check over every project, which queues the next one.
+  z.object({ kind: z.literal("stall_check"), at: Timestamp }),
   // AI-894 (ADR-0300): an approved epic breakdown's tickets, created after Andy's approval returned.
   z.object({
     kind: z.literal("breakdown_approve"),
@@ -778,6 +780,7 @@ const CHECK_KEYS: CheckKeys = {
   github_limit: (_c, _second, minute) => `github-limit-${minute}`,
   open_pr_pass: (_c, second) => `open-pr-pass-${second}`,
   open_pr_project: (c, _second, minute) => `open-pr-project-${c.projectId}-${minute}`,
+  stall_check: (_c, second) => `stall-check-${second}`,
   breakdown_approve: (c, second) => `breakdown-approve-${c.epicId}-${second}`,
   plan_approve: (c, second) => `plan-approve-${c.projectId}-${second}`,
   config_accept: (c, second) => `config-accept-${c.changeId}-${second}`,

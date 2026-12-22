@@ -47,3 +47,8 @@ export function idleReasonText(p: Pick<ProjectIdle, "reason" | "stalled">): stri
   if (p.reason) return IDLE_TEXT[p.reason];
   return p.stalled ? "No reason recorded" : "Not idle";
 }
+
+/** AI-987: the open stall count, or "Not read" when the stall records weren't read. */
+export function openStallsText(p: Pick<ProjectIdle, "openStalls">): string {
+  return p.openStalls === null ? "Not read" : String(p.openStalls);
+}

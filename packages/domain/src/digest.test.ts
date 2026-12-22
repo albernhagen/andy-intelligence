@@ -693,3 +693,28 @@ describe("DigestReader caps", () => {
     expect(d.text).toContain("A read cap was reached");
   });
 });
+
+describe("buildDigest: open stalls (AI-987)", () => {
+  it("GivenOpenStalls_WhenTheWindowReachesNow_ThenTheDigestShowsTheCount", () => {
+    const d = buildDigest(WINDOW, data({ openStalls: 2 }));
+    expect(d.openStalls).toBe(2);
+    expect(d.quiet).toBe(false);
+    expect(d.text).toContain("2 open stalls");
+  });
+
+  it("GivenNoOpenStalls_WhenShown_ThenZeroIsShownAndTheDayStaysQuiet", () => {
+    const d = buildDigest(WINDOW, data({ openStalls: 0 }));
+    expect(d.openStalls).toBe(0);
+    expect(d.quiet).toBe(true);
+  });
+
+  it("GivenAPastWindow_WhenShown_ThenNoCountIsShown", () => {
+    const past = {
+      from: new Date(WINDOW.from.getTime() - 86_400_000),
+      to: new Date(WINDOW.to.getTime() - 86_400_000),
+    };
+    const d = buildDigest(past, data({ openStalls: 2 }));
+    expect(d.openStalls).toBeNull();
+    expect(d.text).not.toContain("open stall");
+  });
+});
