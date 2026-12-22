@@ -6,6 +6,7 @@ import type {
   BaselineItemState,
 } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
@@ -228,14 +229,18 @@ function CatchUpSkipRow({
         {catchUp.skipReason ? (
           <>
             <Badge>Skipped</Badge>
-            <Button
+            <ActionButton
+              mutation={set}
+              variables={{ catchUpId: catchUp.id, reason: null }}
+              pending="Saving…"
+              done={false}
+              // The row's error line below also covers the skip form.
+              showError={false}
               size="sm"
               variant="outline"
-              disabled={set.isPending}
-              onClick={() => set.mutate({ catchUpId: catchUp.id, reason: null })}
             >
               Don't skip
-            </Button>
+            </ActionButton>
           </>
         ) : (
           reason === null && (

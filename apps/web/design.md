@@ -86,7 +86,7 @@ The marker set: [`design-status-markers.md`](design-status-markers.md).
 
 ## Feedback
 
-Every write confirms where it happened: the changed row, card or field shows the new value, and a failure shows the API's message there (`QueryError`).
+Every write confirms where it happened: the changed row, card or field shows the new value, and a failure shows the API's message there (`QueryError`). A button that starts a write is `ActionButton` (lint-enforced): a pending label while it runs, a done line, the API's error beside it.
 
 ## Feedback components
 

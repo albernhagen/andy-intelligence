@@ -117,6 +117,12 @@ export default [
           selector: "CallExpression[callee.property.name='animate'][arguments.length>=2]",
           message: "Use animateGently from @/lib/motion: it honours reduced motion (AI-598).",
         },
+        {
+          // AI-447: a click that starts a write always shows pending, done and the API's error.
+          selector: "JSXAttribute[name.name='onClick'] CallExpression[callee.property.name=/^mutate(Async)?$/]",
+          message:
+            "Use ActionButton from @/components/ui/action-button: it shows pending, done and the error where Andy clicked (AI-447). An exception needs an eslint-disable comment with the reason.",
+        },
       ],
     },
   },

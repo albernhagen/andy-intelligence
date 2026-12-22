@@ -1,0 +1,100 @@
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { errorText } from "@/lib/api";
+
+/**
+ * The parts of a TanStack `useMutation` result the button reads and runs. Any hook's result fits,
+ * whatever its variables, data or context.
+ */
+export interface ButtonMutation<TData, TVariables> {
+  mutate: (
+    variables: TVariables,
+    options?: { onSuccess?: (data: TData) => void; onError?: (error: Error) => void },
+  ) => void;
+  isPending: boolean;
+  isSuccess: boolean;
+  error: Error | null;
+  data: TData | undefined;
+}
+
+type ActionButtonProps<TData, TVariables> = Omit<
+  ComponentProps<typeof Button>,
+  "onClick" | "children" | "asChild"
+> & {
+  mutation: ButtonMutation<TData, TVariables>;
+  /** The label while idle. */
+  children: ReactNode;
+  /** The label while the write is in flight, e.g. "Saving…". */
+  pending: string;
+  /**
+   * The line after the write succeeds: text, or text made from the API's answer. `false` only
+   * where the click's result already shows itself (the control goes away, or the screen has its
+   * own result line).
+   */
+  done: ReactNode | ((data: TData) => ReactNode) | false;
+  /** `false` only where the screen already shows this write's error next to the button. */
+  showError?: boolean;
+  /** Runs after a success, e.g. to close a form. */
+  onDone?: (data: TData) => void;
+} & (undefined extends TVariables ? { variables?: TVariables } : { variables: TVariables });
+
+/**
+ * The one button that starts a write (AI-447): it always shows the write's state where Andy
+ * clicked. In flight: the `pending` label, disabled. Done: the `done` line. Failed: the API's
+ * error in red beside the button. Several buttons may share one mutation: only the one clicked
+ * shows its result, and all are disabled while it runs.
+ *
+ * Renders the button and its status line as siblings, so it sits in the parent's own layout.
+ */
+export function ActionButton<TData, TVariables>({
+  mutation,
+  children,
+  pending,
+  done,
+  showError = true,
+  onDone,
+  variables,
+  disabled,
+  type = "button",
+  ...button
+}: ActionButtonProps<TData, TVariables>) {
+  const [clicked, setClicked] = useState(false);
+  const mine = clicked && !mutation.isPending;
+  const error = mine && showError && mutation.error ? errorText(mutation.error) : null;
+  const success =
+    mine && mutation.isSuccess && done !== false
+      ? typeof done === "function"
+        ? done(mutation.data as TData)
+        : done
+      : null;
+  return (
+    <>
+      <Button
+        {...button}
+        type={type}
+        disabled={disabled || mutation.isPending}
+        aria-busy={clicked && mutation.isPending ? true : undefined}
+        onClick={() => {
+          setClicked(true);
+          // eslint-disable-next-line no-restricted-syntax -- the one place a click starts a write
+          mutation.mutate(
+            variables as TVariables,
+            onDone ? { onSuccess: (data) => onDone(data) } : undefined,
+          );
+        }}
+      >
+        {clicked && mutation.isPending ? pending : children}
+      </Button>
+      {error && (
+        <span role="alert" className="text-xs text-destructive">
+          {error}
+        </span>
+      )}
+      {success !== null && success !== undefined && (
+        <span role="status" className="text-xs text-muted-foreground">
+          {success}
+        </span>
+      )}
+    </>
+  );
+}
