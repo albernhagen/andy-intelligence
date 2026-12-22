@@ -11,6 +11,7 @@ import {
   DATA_NOTE,
   FIRST_ADR_PATH,
   OVERVIEW_PATH,
+  OWN_ARCHITECTURE_PATH,
   briefFacts,
   renderFirstAdr,
   renderOverview,
@@ -177,6 +178,24 @@ describe("ArchitectureSeedService", () => {
     const result = await service.propose(project.id, OWNER);
     expect(result).toMatchObject({ status: "opened", files: [AGENTS_PATH] });
     expect(host.proposals[0]!.proposal.extraFiles).toBeUndefined();
+  });
+
+  it("GivenTheRepoHasItsOwnArchitectureDoc_WhenProposed_ThenNoOverviewAndNoAgentsBlock", async () => {
+    const { host, project, service } = await setup();
+    host.files.set(BRIEF_PATH, brief());
+    host.files.set(OWN_ARCHITECTURE_PATH, "# Architecture\n");
+    host.files.set("docs/architecture/adr/0001-mine.md", "---\ntitle: Mine\n---\n");
+    host.files.set(AGENTS_PATH, "# Agent rules\n");
+    expect(await service.status(project.id, OWNER)).toMatchObject({
+      blocked: "nothing is missing",
+      files: [
+        { path: OWN_ARCHITECTURE_PATH, state: "present" },
+        { path: "docs/architecture/adr", state: "present" },
+        { path: AGENTS_PATH, state: "present" },
+      ],
+    });
+    expect(await service.propose(project.id, OWNER)).toMatchObject({ status: "nothing_to_do" });
+    expect(host.proposals).toHaveLength(0);
   });
 
   it("GivenNoBrief_WhenProposedOrRead_ThenNoPrAndTheReasonSaysMergeIt", async () => {
