@@ -179,6 +179,40 @@ describe("epic breakdowns (AI-383)", () => {
       expect(run.prompt).toContain("`ticket N (start of its title)`");
     });
 
+    it("GivenOtherOpenEpicsInTheMilestone_WhenStarted_ThenTheDraftReadsThemAndTheirTickets", async () => {
+      // AI-817: the drafter sees what the milestone's open epics already cover.
+      const other = await tickets.create(
+        project.id,
+        {
+          type: "epic",
+          title: "M1: Show runs",
+          outcome: "Andy sees runs.",
+          acceptanceCriteria: ["Runs show on a page"],
+        },
+        OWNER,
+      );
+      await milestones.setEpicMilestone(project.id, other.id, milestoneId, OWNER);
+      await tickets.create(project.id, { title: "List runs", parentId: other.id }, OWNER);
+      const elsewhere = await tickets.create(
+        project.id,
+        { type: "epic", title: "No milestone" },
+        OWNER,
+      );
+
+      const { epicData } = await breakdowns.prepareDirect(project, epic.key);
+      const data = JSON.parse(epicData) as {
+        milestoneEpics: { key: string; doneWhen: string[]; tickets: { title: string }[] }[];
+      };
+      expect(data.milestoneEpics).toEqual([
+        expect.objectContaining({
+          key: other.key,
+          doneWhen: ["Runs show on a page"],
+          tickets: [expect.objectContaining({ title: "List runs" })],
+        }),
+      ]);
+      expect(epicData).not.toContain(elsewhere.key);
+    });
+
     it("GivenAMilestoneNotApproved_WhenStarted_ThenRefusedWithTheReasonAndNothingRuns", async () => {
       await milestones.update(project.id, milestoneId, { status: "not_reviewed" }, OWNER);
       await expect(service.requestEpicTask(project.id, epic.key, OWNER)).rejects.toThrow(

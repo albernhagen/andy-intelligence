@@ -321,7 +321,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
       "run_auto_plan",
       {
         description:
-          "Runs one auto-plan pass for a project now (AI-546), as the web does after each approval and when the inbox opens: starts the drafts that are due (a current milestone's epics, an epic's tickets), within the cap of 8 a project per 24 hours and 3 per pass, each draft at most once a day. Returns `started`, `failed` (each with its reason, e.g. the agent-tasks dial), `held` (drafts the daily cap held back) and `skipped` (off, paused, or a pass already running). A milestone's epics draft can take a minute.",
+          "Runs one auto-plan pass for a project now (AI-546), as the web does after each approval and when the inbox opens: starts the drafts that are due (a current milestone's epics, an epic's tickets), within the cap of 8 a project per 24 hours and 3 per pass, each draft at most once a day. Returns `started`, `failed` (each with its reason, e.g. the agent-tasks dial), `held` (drafts the daily cap held back), `covered` (AI-817: epics not drafted because open epics in their milestone already cover every Done-when line, `by` their keys) and `skipped` (off, paused, or a pass already running). A milestone's epics draft can take a minute.",
         inputSchema: RunAutoPlanInput,
         annotations: { destructiveHint: false, idempotentHint: false },
       },

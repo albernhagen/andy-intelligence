@@ -101,9 +101,62 @@ describe("breakdownChoice", () => {
       ctx,
     ],
     ["daily_cap", waiting(), none, { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+    [
+      "replaces_tickets",
+      waiting({
+        proposal: {
+          ...proposal,
+          questions: [
+            decision(
+              "Should the earlier rough tickets AI-737 to AI-741 be closed as replaced?",
+              false,
+            ),
+          ],
+        },
+      }),
+      none,
+      ctx,
+    ],
   ] as const)("GivenItIsAndys_When%s_ThenItAsksWithThatReason", (why, b, q, c) => {
     expect(breakdownChoice(b, q, c)).toEqual({ act: false, why });
     expect(AUTOPILOT_ASK_TEXT[why]).toMatch(/\.$/);
+  });
+
+  it.each([
+    "Should the earlier rough tickets AI-737 to AI-741 be closed as replaced?",
+    "Do these tickets duplicate the open epic's stories?",
+    "Should this epic replace the existing tickets under AI-764?",
+    "Cancel AI-12 now that this covers it?",
+  ])("GivenAQuestionProposingToReplaceTickets_When%s_ThenItLeavesItForAndyEvenInItsGrace", (q) => {
+    // AI-817: closing, replacing or duplicating existing tickets changes the plan: Andy's call.
+    const b = waiting({ proposal: { ...proposal, questions: [decision(q, false)] } });
+    expect(breakdownChoice(b, none, ctx)).toEqual({ act: false, why: "replaces_tickets" });
+    expect(breakdownChoice(b, none, { ...ctx, now: PROPOSED })).toEqual({
+      act: false,
+      why: "replaces_tickets",
+    });
+  });
+
+  it("GivenTheChangeInAnOptionAndTheTicketsInTheLine_WhenChosen_ThenItLeavesItForAndy", () => {
+    const q = {
+      ...decision("Keep the earlier rough tickets?", false),
+      options: [
+        { label: "Close them", consequence: "One set of tickets." },
+        { label: "Keep both", consequence: "Two sets." },
+      ],
+      recommendation: { answer: "Close them", reason: "One set." },
+    };
+    const b = waiting({ proposal: { ...proposal, questions: [q] } });
+    expect(breakdownChoice(b, none, ctx)).toEqual({ act: false, why: "replaces_tickets" });
+  });
+
+  it.each([
+    "Show pace?",
+    "Should the run form close after saving?",
+    "Which page lists the tickets?",
+  ])("GivenAQuestionThatReplacesNothing_When%s_ThenItIsApproved", (q) => {
+    const b = waiting({ proposal: { ...proposal, questions: [decision(q, false)] } });
+    expect(breakdownChoice(b, none, ctx)).toMatchObject({ act: true });
   });
 });
 

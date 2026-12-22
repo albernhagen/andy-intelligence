@@ -208,6 +208,8 @@ export interface EpicWorkflowInput {
   settings: WorkflowSettings;
   /** Auto-plan (AI-546) drafts it on its own: its milestone is current and it hasn't started. */
   autoPlan?: boolean;
+  /** AI-817: keys of open epics that cover its Done when, so auto-plan skips it; null: none. */
+  coveredBy?: readonly string[] | null;
 }
 
 export function approvalNext(s: WorkflowSettings, toUpNext: boolean): string {
@@ -329,11 +331,16 @@ export function epicWorkflow(e: EpicWorkflowInput, _now: Date): Workflow {
         next: AUTO_PLAN_NEXT,
       });
     }
+    const covered = e.coveredBy?.length ? e.coveredBy.join(", ") : null;
     return w({
       current: "draft",
       actor: "andy",
       headline:
-        b?.status === "rejected" ? "Sent back: no draft waits." : "No tickets yet: nothing drafts.",
+        b?.status === "rejected"
+          ? "Sent back: no draft waits."
+          : covered
+            ? `No tickets yet: auto-plan skips it, as ${covered} already ${e.coveredBy?.length === 1 ? "covers" : "cover"} its Done when. Cancel it, or draft what's left.`
+            : "No tickets yet: nothing drafts.",
       action: {
         label: b?.status === "rejected" ? "Draft again" : "Draft tickets",
         href: breakdownHref,

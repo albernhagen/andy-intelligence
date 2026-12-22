@@ -4,6 +4,7 @@ import {
   type AutopilotAskReason,
   type AutopilotLog,
   type AutopilotLogState,
+  type BreakdownQuestion,
   type EpicBreakdown,
   type EpicBreakdownStore,
   type EventActor,
@@ -26,8 +27,10 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * the grace period with no open required question is approved as `autopilot`: the draft already
  * uses each optional question's recommendation, so approving takes them, and approval withdraws
  * those questions as Andy's own approval does. A required question, or further epics the draft
- * proposes (a split), leaves it to Andy. Logged with Undo, which cancels the created tickets
- * and puts the draft back (`EpicBreakdownService.reopenApproved`).
+ * proposes (a split), leaves it to Andy, as does a question proposing to close, replace or
+ * duplicate existing tickets (AI-817: that changes the plan, even as an optional question).
+ * Logged with Undo, which cancels the created tickets and puts the draft back
+ * (`EpicBreakdownService.reopenApproved`).
  *
  * Project plans and briefs are never Autopilot's here: it holds only `decide_breakdown`, never
  * `decide_plan`, `submit_brief` or `change_milestones`.
@@ -61,7 +64,9 @@ export function graceEnds(breakdown: Pick<EpicBreakdown, "proposedAt">): Date {
 /**
  * The act-or-ask rule for a waiting epic breakdown (null: not waiting, or its grace period runs).
  * Ask when Autopilot is off, Andy undid an earlier approval on the epic, a required question is
- * open, the draft proposes split epics, or the daily cap is used.
+ * open, the draft proposes split epics, or the daily cap is used. A draft whose questions propose
+ * closing, replacing or duplicating existing tickets is Andy's from the start, grace or not
+ * (AI-817), so "Why you" says so at once.
  */
 export function breakdownChoice(
   breakdown: EpicBreakdown,
@@ -69,6 +74,9 @@ export function breakdownChoice(
   ctx: AutopilotContext & { now: Date },
 ): BreakdownChoice | null {
   if (breakdown.status !== "proposed") return null;
+  if (proposesReplacingTickets(breakdown.proposal.questions)) {
+    return { act: false, why: "replaces_tickets" };
+  }
   if (ctx.now.getTime() < graceEnds(breakdown).getTime()) return null;
   if (!ctx.enabled) return { act: false, why: "off" };
   if (ctx.undone.has(breakdown.epicId)) return { act: false, why: "undone" };
@@ -83,6 +91,25 @@ export function breakdownChoice(
     (taken.length > 0 ? `, taking the recommendation on: ${taken.join("; ")}` : "") +
     ".";
   return { act: true, kind: "approve_breakdown", reason: clip(reason, 500) };
+}
+
+/** Closing, replacing or duplicating something (any tense): a change to the plan (AI-817). */
+const REPLACING =
+  /\b(clos(e|ed|es|ing)|replac(e|ed|es|ing|ement)|duplicat\w*|supersed\w*|cancel\w*)\b/i;
+/** What that something is: a ticket key, or existing tickets, epics or stories. */
+const EXISTING_WORK = /\b([A-Z][A-Z0-9]{1,9}-\d+|tickets?|epics?|stor(y|ies))\b/i;
+
+/**
+ * Whether a draft's questions propose closing, replacing or duplicating existing tickets (AI-817):
+ * a question whose line and option labels, read together, name such a change and existing work.
+ */
+export function proposesReplacingTickets(
+  questions: readonly Pick<BreakdownQuestion, "question" | "options">[],
+): boolean {
+  return questions.some((q) => {
+    const text = [q.question, ...q.options.map((o) => o.label)].join("\n");
+    return REPLACING.test(text) && EXISTING_WORK.test(text);
+  });
 }
 
 const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 2)}….`);
