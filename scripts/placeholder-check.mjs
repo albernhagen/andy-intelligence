@@ -10,6 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { cleanGitEnv } from "./git-env.mjs";
 
 /**
  * The known placeholders. Case-sensitive except the digest one, so `replaceWith(` or `changeMe`
@@ -139,6 +140,7 @@ export function addedSince(dir, ref) {
   const git = (args) =>
     execFileSync("git", ["-c", "core.quotePath=false", ...args], {
       cwd: dir,
+      env: cleanGitEnv(),
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
