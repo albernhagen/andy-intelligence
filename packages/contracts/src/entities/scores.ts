@@ -8,6 +8,13 @@ export type Risk = z.infer<typeof Risk>;
 export const Confidence = z.enum(["high", "medium", "low"]);
 export type Confidence = z.infer<typeof Confidence>;
 
+/**
+ * How much a ticket changes what a user sees (product impact) or how the system is built
+ * (architecture impact); `platform/procedures/refine.md` has both rubrics (AI-1047).
+ */
+export const Impact = z.enum(["low", "medium", "high"]);
+export type Impact = z.infer<typeof Impact>;
+
 /** Cap on each one-line reason (ADR-0028): refine writes them, so they are untrusted agent text. */
 export const SCORE_REASON_MAX = 300;
 
@@ -19,6 +26,10 @@ export const TicketScores = {
   riskReason: reason.nullable().default(null),
   confidence: Confidence.nullable().default(null),
   confidenceReason: reason.nullable().default(null),
+  productImpact: Impact.nullable().default(null),
+  productImpactReason: reason.nullable().default(null),
+  architectureImpact: Impact.nullable().default(null),
+  architectureImpactReason: reason.nullable().default(null),
 };
 
 /** The same fields for a partial write: Zod 4 would turn a default into "reset" inside `.partial()`. */
@@ -27,6 +38,10 @@ export const TicketScoreFields = {
   riskReason: reason.nullable().optional(),
   confidence: Confidence.nullable().optional(),
   confidenceReason: reason.nullable().optional(),
+  productImpact: Impact.nullable().optional(),
+  productImpactReason: reason.nullable().optional(),
+  architectureImpact: Impact.nullable().optional(),
+  architectureImpactReason: reason.nullable().optional(),
 };
 
 /** What a refine run returns besides size; `refine.schema.json` is the agent's copy. */
@@ -35,4 +50,8 @@ export const RefineScores = {
   riskReason: reason,
   confidence: Confidence,
   confidenceReason: reason,
+  productImpact: Impact,
+  productImpactReason: reason,
+  architectureImpact: Impact,
+  architectureImpactReason: reason,
 };

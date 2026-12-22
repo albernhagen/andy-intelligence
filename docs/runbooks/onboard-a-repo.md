@@ -64,6 +64,17 @@ npx -y github:albernhagen/andy-intelligence#$SHA check albernhagen/andy-intellig
 
 Then open any PR: the new checks show as **Required** in its checks list.
 
+**Require `task-evals` on `main` (AI-887, this repo only, by hand).** The control plane posts `task-evals` on each ready platform PR (a failed score fails it; a PR with no harness change passes it), and the merge queue merges only PRs whose required checks pass, so requiring it stops a harness change that scores worse. The baseline CLI doesn't know this check (managed projects have no harness), so you add it to the live ruleset yourself, after the Checks grant ([`github-app.md`](github-app.md) §13) and one PR that shows `task-evals`. Pin its source to the control plane App (id `5603505`, `release_tag_app_id` in `platform/baseline/github/source-only.json`), so a workflow job named `task-evals` can't satisfy it:
+
+```sh
+gh api repos/albernhagen/andy-intelligence/rulesets/26001673 > "$TMPDIR/ruleset.json"
+jq '{name, target, enforcement, bypass_actors, conditions, rules: (.rules | map(if .type == "required_status_checks" then .parameters.required_status_checks += [{context: "task-evals", integration_id: 5603505}] else . end))}' "$TMPDIR/ruleset.json" > "$TMPDIR/new.json"
+gh api -X PUT repos/albernhagen/andy-intelligence/rulesets/26001673 --input "$TMPDIR/new.json"
+gh api repos/albernhagen/andy-intelligence/rulesets/26001673 --jq '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[] | select(.context=="task-evals")'   # context and integration_id 5603505
+```
+
+Check: open a PR that lowers a case's pass rate (or read a failed `task-evals` on any harness PR): it shows **Required**, and the merge queue leaves it unmerged. The CLI's `apply` rewrites the required checks to its own list, which removes this entry, and its `check --only ruleset` then reports drift on that list. After any later `apply` of the ruleset, run the commands above again.
+
 **When a PR renames required checks** (e.g. AI-555: `actionlint` and `terraform` into `check`; `codeql (…)` into `codeql`; `trufflehog`, `dependency-review`, `terraform-misconfig` and the image scan into `scans`; `agent-evals-plumbing` into `sandbox-self-test`): that PR itself never reports the old names, so merge it with your admin bypass, then apply the ruleset above right away. Until you apply it, every other PR waits on old names that no longer report. The `$SHA` is the merge commit.
 
 A managed repo gets the new jobs with its next baseline update PR (`baseline/update-<sha7>`). Since AI-694 that PR no longer has the same problem: when it opens with renamed checks, the App writes the new ruleset right away (other PRs then wait for this one), so approve it (the App wrote it, so code-owner review applies, §1b) and merge it without your bypass. Since AI-577 the control plane then applies the baseline GitHub settings from `main`, ruleset included, to that repo on its own, requiring only the checks the merged `.andy/baseline.json` version (on `main`) also requires. If it can't (e.g. a 403 before the Administration grant, runbook `github-app.md` §8), the project's Needs-you ticket "Platform GitHub settings not applied" names the repo and the reason; fix the cause, then press Apply settings on Settings → Platform files (AI-694), which closes the ticket once it applies.

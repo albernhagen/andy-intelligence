@@ -34,6 +34,7 @@ import {
 import { unwrap, useApi } from "@/lib/api";
 import { RunTickets } from "@/components/RunTickets";
 import { unknownCostText } from "@/lib/dashboard-text";
+import { ProjectActivity } from "@/components/ProjectActivity";
 import { durationText } from "@andy/domain";
 
 /**
@@ -142,6 +143,7 @@ function DashboardBody({
   projectId: string | undefined;
 }) {
   const projects = "projects" in data ? data.projects : null;
+  const idle = "idle" in data ? data.idle : null;
   if (isEmpty(data)) {
     return (
       <EmptyState
@@ -181,6 +183,7 @@ function DashboardBody({
       <CappedChatTurns weeks={data.weeks} partial={partial} />
       <ExpensiveRuns runs={data.expensiveRuns} partial={partial} />
       {projects && <ProjectBreakdown projects={projects} />}
+      {idle && idle.length > 0 && <ProjectActivity idle={idle} />}
     </>
   );
 }

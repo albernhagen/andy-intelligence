@@ -27,6 +27,7 @@ import { runInFlightFields } from "./in-flight";
 import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { BLOCKER_LIMITS, ResultBlockers, RunBlocker } from "./blockers";
+import { ResultHandOffs } from "./hand-offs";
 import { EpicE2e } from "./integrate";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
@@ -815,6 +816,7 @@ export type BuildCheck = z.infer<typeof BuildCheck>;
 export const BuildReleaseNote = z.strictObject({
   whatChanged: capped(BUILD_LIMITS.releaseNoteField),
   howItWorks: capped(BUILD_LIMITS.releaseNoteField),
+  /** Results before AI-1129 only: the line now comes from the Andy-only `handOffs`. */
   needsYou: capped(BUILD_LIMITS.releaseNoteField).optional(),
 });
 export type BuildReleaseNote = z.infer<typeof BuildReleaseNote>;
@@ -853,6 +855,11 @@ export const BuildOutput = z.strictObject({
   selfReview: BuildSelfReview.optional(),
   /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
   blockers: ResultBlockers,
+  /**
+   * AI-989: steps left over for a later task or for Andy, each marked who can do it; read
+   * leniently, absent (results written before it) reads as none.
+   */
+  handOffs: ResultHandOffs,
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;
 

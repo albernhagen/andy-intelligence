@@ -4,7 +4,6 @@ import {
   type DispatchIdleReason,
   type FileLease,
   type PrCapBreakdown,
-  type PrWait,
   type Project,
   type QuotaLevel,
   type QuotaStore,
@@ -22,6 +21,8 @@ import {
   MAX_PRS_WAITING_PER_PROJECT,
   isInFlight,
   mayDispatch,
+  capWaitOf,
+  waitsOnAndyForCap,
   wasDispatched,
 } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
@@ -120,8 +121,6 @@ export interface NextUpInput {
   /** Why a ticket waits on its milestone (`MilestoneHolds`), by ticket id; absent: it doesn't. */
   milestoneHolds: ReadonlyMap<string, string>;
   facts: DispatchFacts;
-  /** What each in-review PR waits on (AI-1084); absent: the cap's idle line is count-only. */
-  prWaits?: readonly PrWait[];
   now: Date;
 }
 
@@ -151,7 +150,7 @@ export function idleText(
     case "prs_waiting_cap":
       return cap
         ? `Auto-build is idle: ${plural(cap.prs + cap.tasks, "open PR")} and tasks (${capParts(cap)})`
-        : `Auto-build is idle: ${MAX_PRS_WAITING_PER_PROJECT} open PRs and agent tasks fill the cap`;
+        : `Auto-build is idle: PRs waiting for your merge or the merge check, and agent tasks, fill the cap of ${MAX_PRS_WAITING_PER_PROJECT}`;
     case "quota_reserve":
       return "Auto-build is idle: quota is at the reserve";
     case "quota_warn":
@@ -165,10 +164,7 @@ export function idleText(
 function capParts(cap: PrCapBreakdown): string {
   const parts = [
     cap.yourMerge > 0 && `${cap.yourMerge} wait${cap.yourMerge === 1 ? "s" : ""} for your merge`,
-    cap.failing.length > 0 &&
-      `${cap.failing.length} ${cap.failing.length === 1 ? "has" : "have"} failing checks`,
-    cap.running > 0 && `${cap.running} ${cap.running === 1 ? "has" : "have"} checks running`,
-    cap.other > 0 && `${cap.other} held for another reason`,
+    cap.notJudged > 0 && `${cap.notJudged} not yet judged by the merge check`,
     cap.tasks > 0 && `${plural(cap.tasks, "task")} running`,
   ].filter((p): p is string => p !== false);
   return parts.join(", ");
@@ -177,37 +173,16 @@ function capParts(cap: PrCapBreakdown): string {
 function capBreakdown(
   tickets: readonly Ticket[],
   ticketRuns: ReadonlyMap<string, readonly Run[]>,
-  waits: readonly PrWait[],
   tasks: number,
 ): PrCapBreakdown {
-  const counted = new Set(
-    tickets
-      .filter(
-        (t) =>
-          t.stage === "ready_for_review" &&
-          (ticketRuns.get(t.id) ?? []).some((r) => r.step === "build" && r.links.pullRequest),
-      )
-      .map((t) => t.key),
-  );
-  const seen = new Set<string>();
-  const mine = waits.filter((w) => {
-    if (!counted.has(w.ticketKey) || seen.has(w.ticketKey)) return false;
-    seen.add(w.ticketKey);
-    return true;
-  });
-  const yourMerge = mine.filter((w) => w.kind === "your_merge").length;
-  const running = mine.filter((w) => w.kind === "checks_running").length;
-  const failing = mine
-    .filter((w) => w.kind === "checks_failed")
-    .map((w) => ({ ticketKey: w.ticketKey, prNumber: w.prNumber, prUrl: w.prUrl }));
-  return {
-    prs: counted.size,
-    yourMerge,
-    running,
-    other: Math.max(0, counted.size - yourMerge - running - failing.length),
-    tasks,
-    failing,
-  };
+  let yourMerge = 0;
+  let notJudged = 0;
+  for (const t of tickets) {
+    const wait = capWaitOf(t, ticketRuns.get(t.id) ?? []);
+    if (wait === "your_merge") yourMerge += 1;
+    if (wait === "not_judged") notJudged += 1;
+  }
+  return { prs: yourMerge + notJudged, yourMerge, notJudged, tasks };
 }
 
 const STAGE_TEXT: Record<Stage, string> = {
@@ -282,13 +257,8 @@ export function nextUp(input: NextUpInput): NextUp {
   }
 
   const idleCap =
-    !off && verdict === "prs_waiting_cap" && input.prWaits
-      ? capBreakdown(
-          tickets,
-          input.ticketRuns,
-          input.prWaits,
-          counts.projectActive - wouldStart.size,
-        )
+    !off && verdict === "prs_waiting_cap"
+      ? capBreakdown(tickets, input.ticketRuns, counts.projectActive - wouldStart.size)
       : null;
   return {
     items,
@@ -439,16 +409,12 @@ function readySkipText(
   }
 }
 
-/** Open PRs the system opened in the project, as the dispatcher counts them for its cap. */
+/** Agent PRs that wait on Andy, as the dispatcher counts them for its cap (ADR-0461). */
 function prsWaiting(
   tickets: readonly Ticket[],
   ticketRuns: ReadonlyMap<string, readonly Run[]>,
 ): number {
-  return tickets.filter(
-    (t) =>
-      t.stage === "ready_for_review" &&
-      (ticketRuns.get(t.id) ?? []).some((r) => r.step === "build" && r.links.pullRequest),
-  ).length;
+  return tickets.filter((t) => waitsOnAndyForCap(t, ticketRuns.get(t.id) ?? [])).length;
 }
 
 /** A stand-in for a build the dry run would start: only what the overlap check reads. */

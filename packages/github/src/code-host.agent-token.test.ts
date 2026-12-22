@@ -24,7 +24,8 @@ function fakeGitHub(routes: Record<string, (init?: RequestInit) => Response>) {
 const REPO = "albernhagen/widgets";
 const R = `/repos/${REPO}`;
 const installed = {
-  [`GET ${R}/installation`]: () => json(200, { id: 42 }),
+  [`GET ${R}/installation`]: () =>
+    json(200, { id: 42, permissions: { contents: "write", metadata: "read" } }),
   "POST /app/installations/42/access_tokens": () =>
     json(201, { token: "ghs_test", expires_at: "2099-01-01T00:00:00Z" }),
 };

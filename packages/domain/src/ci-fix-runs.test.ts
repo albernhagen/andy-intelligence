@@ -24,6 +24,7 @@ import {
   openFindingTitles,
   reviewHasFindings,
 } from "./ci-fix-runs";
+import { OpenPrPass } from "./open-pr-pass";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { RunService, checkFix, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -808,6 +809,53 @@ describe("CiFixRuns", () => {
       expect(reads.mock.calls.map((c) => c[1])).toEqual([41]);
       expect(await fixRunsOf(waiting.ticket.id)).toEqual([]);
       expect(await fixRunsOf(flagged.ticket.id)).toEqual([]);
+    });
+
+    it("GivenChecksSettledBeforeTheRulesetChanged_WhenTheTriggeredPassRuns_ThenAFixStarts", async () => {
+      // PR 123 (AI-995): every check finished while only ci and e2e were required, so nothing
+      // failed and prFix stayed null. A settings apply then required lint, which had failed: no
+      // check_run event follows, and the hourly sweep already ran.
+      host.requiredChecks = [
+        { name: "ci", sourceId: null },
+        { name: "e2e", sourceId: null },
+      ];
+      const pr = await agentPr(123, sha("a"));
+      head(123, sha("a"), [
+        check("ci", "success", 1),
+        check("e2e", "success", 2),
+        check("lint", "failure", 3),
+      ]);
+      // The webhook links the opened PR to its ticket; the open PR pass finds it there.
+      const opened = host.pullRequests.get(123)!.pullRequest;
+      await tracker.linkPullRequest(
+        projectId,
+        pr.ticket.id,
+        { ...opened, mergeSha: null },
+        "system",
+      );
+      expect(await fixer.maybeSweep(await project())).toBeNull();
+      expect((await store.get(pr.build.id))!.prFix ?? null).toBeNull();
+
+      host.requiredChecks = [...host.requiredChecks, { name: "lint", sourceId: null }];
+      expect(await fixer.maybeSweep(await project())).toBeNull();
+      expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
+
+      const pass = new OpenPrPass({
+        tracker,
+        host,
+        gate: { recheck: async () => ({ result: "assessed" }) },
+        offerSessionPr: async () => "skipped",
+        fixer,
+        syncer: { next: async () => null },
+        gitHubLimited: () => false,
+        queue: null,
+        now: clock,
+      });
+      const result = await pass.projectPass(projectId);
+      expect(result).toMatchObject({ skipped: null, prs: [{ pr: 123, actions: ["judged"] }] });
+      const [fix] = await fixRunsOf(pr.ticket.id);
+      expect(fix!.fixRun).toMatchObject({ checks: ["lint"], headSha: sha("a") });
+      expect(result!.fixStarted).toBe(fix!.id);
     });
 
     it("GivenOnePrsReadFails_WhenTheSweepRuns_ThenTheNextPrStillGetsItsFix", async () => {

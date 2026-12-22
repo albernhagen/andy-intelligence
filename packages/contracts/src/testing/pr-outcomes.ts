@@ -71,6 +71,29 @@ export function prOutcomeStoreContract(
       expect(read.outcomes.map((o) => o.number)).toEqual([3, 2]);
     });
 
+    it("GivenMergesOfSeveralProjects_WhenLatestListed_ThenNewestFirstAndUnmergedLeftOut", async () => {
+      const store = await fresh();
+      await store.markMerged("ai", "o/r", 1, "2026-11-30T10:00:00.000Z", "AI-1");
+      await store.markMerged("medi", "o/m", 2, "2026-12-01T10:00:00.000Z", "MEDI-2");
+      await store.noteFailure("ai", "o/r", 3, { ci: true, review: null });
+      const read = await store.listLatestMerged(10);
+      expect(read.complete).toBe(true);
+      expect(read.outcomes.map((o) => [o.projectId, o.number])).toEqual([
+        ["medi", 2],
+        ["ai", 1],
+      ]);
+    });
+
+    it("GivenMoreMergesThanTheLimit_WhenLatestListed_ThenTheNewestAndIncomplete", async () => {
+      const store = await fresh();
+      for (const n of [1, 2, 3]) {
+        await store.markMerged("ai", "o/r", n, `2026-12-01T0${n}:00:00.000Z`, `AI-${n}`);
+      }
+      const read = await store.listLatestMerged(2);
+      expect(read.complete).toBe(false);
+      expect(read.outcomes.map((o) => o.number)).toEqual([3, 2]);
+    });
+
     it("GivenManyReviewFailures_WhenNoted_ThenTheRecordKeepsAtMostTheCap", async () => {
       const store = await fresh();
       for (let i = 0; i <= MAX_PR_REVIEW_FAILURES; i++) {

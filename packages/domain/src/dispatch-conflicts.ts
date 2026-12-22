@@ -28,6 +28,7 @@ function isSafe(path: string): boolean {
     path.length > 0 &&
     path.length <= TOUCH_LIMITS.chars &&
     SAFE_PATH.test(path) &&
+    !path.split("/").some((s) => s === "." || s === "..") &&
     path.split("/").length <= TOUCH_LIMITS.segments &&
     path.split("*").length - 1 <= TOUCH_LIMITS.stars
   );

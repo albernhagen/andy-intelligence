@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id, RunStep, Size, Stage, Timestamp } from "./common";
 import { QuotaDelta } from "./cost";
+import { DispatchDecision } from "./dispatch-caps";
 
 /**
  * Dashboards data (AI-102, ADR-0045): delivery and cost per week, per project and overall.
@@ -116,6 +117,37 @@ const figures = {
 export const ProjectDashboard = z.object({ projectId: Id, key: z.string(), ...figures });
 export type ProjectDashboard = z.infer<typeof ProjectDashboard>;
 
+/**
+ * Why a project starts no build (AI-1064): a pause first (`paused`, `auto_build_off`,
+ * `quota_reserve`), then `nothing_ready`, then the build dispatcher's last stored decision when it
+ * was a wait. Null: nothing holds it (its last decision was a start, or there is none).
+ */
+export const ProjectIdleReason = z.enum([...DispatchDecision.options, "auto_build_off"]);
+export type ProjectIdleReason = z.infer<typeof ProjectIdleReason>;
+
+/** One project's activity on the all-projects Insights page (AI-1064); computed on read. */
+export const ProjectIdle = z.object({
+  projectId: Id,
+  key: z.string(),
+  /** The newest merge found; null when none was found (see `mergesReadBack`). */
+  lastMergeAt: Timestamp.nullable(),
+  /**
+   * Null when every stored merge was read, so a null `lastMergeAt` means it never merged; else
+   * the oldest merge time the capped read reached, so none was found since then.
+   */
+  mergesReadBack: Timestamp.nullable(),
+  readyTickets: z.number().int().nonnegative(),
+  reason: ProjectIdleReason.exclude(["started"]).nullable(),
+  /** Ready tickets, not paused, and no agent task started and nothing merged for 24 hours. */
+  stalled: z.boolean(),
+});
+export type ProjectIdle = z.infer<typeof ProjectIdle>;
+
 /** All projects: the figures summed across them, then each project's own. */
-export const Dashboard = z.object({ ...figures, projects: z.array(ProjectDashboard) });
+export const Dashboard = z.object({
+  ...figures,
+  projects: z.array(ProjectDashboard),
+  /** AI-1064: each covered project's last merge and why it is idle, by key. */
+  idle: z.array(ProjectIdle).default([]),
+});
 export type Dashboard = z.infer<typeof Dashboard>;

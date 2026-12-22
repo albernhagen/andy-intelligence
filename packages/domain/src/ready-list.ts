@@ -41,6 +41,10 @@ export function rankReady(tickets: readonly Ticket[], filters: ReadyFilters): Re
       riskReason: t.riskReason,
       confidence: t.confidence,
       confidenceReason: t.confidenceReason,
+      productImpact: t.productImpact,
+      productImpactReason: t.productImpactReason,
+      architectureImpact: t.architectureImpact,
+      architectureImpactReason: t.architectureImpactReason,
     })),
   };
 }

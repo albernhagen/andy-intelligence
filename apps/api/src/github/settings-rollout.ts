@@ -32,6 +32,7 @@ import {
   limitedError,
   limitedRow,
   queueSettingsRetry,
+  rejudgeOpenPrs,
   retryOrFlag,
   settingsNeedsYouNote,
   type SettingsRetry,
@@ -232,7 +233,7 @@ export class SettingsRollout {
     private readonly deadlineMs = ROLLOUT_DEADLINE_MS,
     /** AI-585: the projects' baseline configs; null: every repo gets the full baseline. */
     private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
-    /** AI-966: where a rate-limited apply queues its retry; null: it goes on Needs-you. */
+    /** AI-966: where a rate-limited apply queues its retry (else Needs-you); AI-995: and the pass. */
     private readonly retry: SettingsRetry | null = null,
   ) {}
 
@@ -271,7 +272,7 @@ export class SettingsRollout {
       tag,
       results: results.map((r) => ({ repo: r.repo, result: r.result })),
     });
-    return results;
+    return rejudgeOpenPrs(this.retry, projects, results);
   }
 
   /**
@@ -358,7 +359,7 @@ export class SettingsRollout {
 
   /**
    * One repo's outcome to Needs-you: a failure goes on the project's ticket; success takes the
-   * repo off it, and closes it when no repo is left (AI-694).
+   * repo off it, closes it when no repo is left (AI-694), and queues an open PR pass (AI-995).
    */
   private async settle(
     projects: Project[],
@@ -370,6 +371,7 @@ export class SettingsRollout {
       const [result] = await this.afterFailures(projects, label, [outcome], attempt);
       return result ?? { ...outcome, ticket: null };
     }
+    await rejudgeOpenPrs(this.retry, projects, [outcome]);
     const project = projectForRepo(projects, outcome.repo);
     if (!project) return outcome;
     try {

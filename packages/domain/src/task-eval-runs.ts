@@ -60,6 +60,10 @@ export function evalTicket(c: TaskEvalCase, project: Project, now: Date): Ticket
     riskReason: null,
     confidence: null,
     confidenceReason: null,
+    productImpact: null,
+    productImpactReason: null,
+    architectureImpact: null,
+    architectureImpactReason: null,
     createdAt: at,
     updatedAt: at,
   };
