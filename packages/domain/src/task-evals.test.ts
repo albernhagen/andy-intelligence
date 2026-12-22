@@ -520,6 +520,23 @@ describe("TaskEvalService", () => {
     expect((await store.get(run.id))!.cases.map((c) => c.state)).toEqual(["passed", "running"]);
   });
 
+  it("GivenTwoCasesEndingAtOnce_WhenACaseWaits_ThenItStartsOnceAndTheRunEnds (AI-1154)", async () => {
+    await tracker.updateProject(ai, { runsAtOnce: 2 });
+    for (const id of ["a-build", "b-build", "c-build"]) putCase(buildCase(id));
+    const run = await evals.start(ANDY, { cases: [] });
+    expect(run.cases.map((c) => c.state)).toEqual(["running", "running", "waiting"]);
+
+    const [a, b] = [await task(run.cases[0]!.runId!), await task(run.cases[1]!.runId!)];
+    await Promise.all([report(a), report(b)]);
+    const after = (await store.get(run.id))!;
+    expect(after.cases.map((c) => c.state)).toEqual(["passed", "passed", "running"]);
+    const started = (await runStore.listActive(ai)).filter((r) => r.evalCase?.caseId === "c-build");
+    expect(started.map((r) => r.id)).toEqual([after.cases[2]!.runId]);
+
+    await report(await task(after.cases[2]!.runId!));
+    expect((await store.get(run.id))!.status).toBe("finished");
+  });
+
   it("GivenACaseWithItsOwnChecks_WhenItStarts_ThenThePromptAndTheGradersUseThem (AI-1154)", async () => {
     const checks = ["pnpm exec vitest run packages/domain", "pnpm -r --if-present typecheck"];
     putCase(buildCase("a-build", { checks }));
