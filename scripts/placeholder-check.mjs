@@ -8,7 +8,7 @@
 // names the file and line, so the fix task reads them from the failed check's log like any other.
 // No dependencies: managed repos run it from the pinned action.
 import { execFileSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -162,9 +162,16 @@ export function addedSince(dir, ref) {
     if (isExempt(path)) continue;
     const full = join(dir, path);
     try {
-      if (!statSync(full).isFile() || statSync(full).size > MAX_UNTRACKED_BYTES) continue;
-      const text = readFileSync(full, "utf8");
-      if (!text.includes("\0")) lines.push(...untrackedLines(path, text));
+      // One open file handle for the size check and the read, so the file can't change between them.
+      const fd = openSync(full, "r");
+      try {
+        const stat = fstatSync(fd);
+        if (!stat.isFile() || stat.size > MAX_UNTRACKED_BYTES) continue;
+        const text = readFileSync(fd, "utf8");
+        if (!text.includes("\0")) lines.push(...untrackedLines(path, text));
+      } finally {
+        closeSync(fd);
+      }
     } catch {
       // Gone or unreadable since the listing: nothing to check.
     }
