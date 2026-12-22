@@ -766,6 +766,26 @@ describe("UnownedPullRequests", () => {
       expect(await owner(933)).toMatchObject({ stage: "ready_for_review" });
     });
 
+    it.each([
+      ["mergeChangesNothing", "GitHub 502"],
+      ["listChangedPatches", "GitHub 422"],
+    ] as const)(
+      "GivenA%sReadThrows_WhenSwept_ThenItWarnsAndLaterPrsAreStillSwept",
+      async (read, error) => {
+        list(open(950, { createdAt: ago(40 * H) }), open(952, { createdAt: ago(30 * H) }));
+        vi.spyOn(host, read).mockRejectedValueOnce(new Error(error));
+        fakeSupersession(host).changesNothing.set(952, true);
+        const result = await sweeper.sweep(project);
+        expect(logged("unowned PR supersession read failed")).toEqual([
+          expect.objectContaining({ pr: 950, error }),
+        ]);
+        // 950 stays open with its owner; 952, read later, still closes.
+        expect(result.owned).toEqual([950, 952]);
+        expect(result.closed).toEqual([952]);
+        expect(await owner(950)).toMatchObject({ stage: "ready_for_review" });
+      },
+    );
+
     it("GivenTheCloseThrows_WhenSwept_ThenItWarnsAndTheOwnerStays", async () => {
       list(open(940));
       fakeSupersession(host).changesNothing.set(940, true);

@@ -16,7 +16,7 @@ import { ticketKeyFor } from "./pull-requests";
 import type { RunService } from "./runs";
 import type { SyncRuns } from "./sync-runs";
 import type { TicketService } from "./tickets";
-import { closeSuperseded, patchReads, supersession } from "./unowned-prs-supersede";
+import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-supersede";
 
 /**
  * PRs no ticket owns get an owner (AI-730, ADR-0253; AI-990, ADR-0475). On Dec 10 three bot PRs
@@ -494,7 +494,7 @@ export class UnownedPullRequests {
             });
           closesCapped = true;
         } else {
-          const why = await supersession(this.host, patches, {
+          const why = await supersessionOrNull(this.host, patches, {
             repo,
             pr,
             bot: kind === "bot",

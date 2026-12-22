@@ -264,3 +264,22 @@ export async function supersession(
   }
   return null;
 }
+
+/**
+ * `supersession`, never throwing: a failed read (a 5xx, a diff past the host's file limit) is
+ * logged and the PR judged not superseded, so one PR never stops the sweep of the others.
+ */
+export async function supersessionOrNull(
+  ...args: Parameters<typeof supersession>
+): Promise<Supersession | null> {
+  try {
+    return await supersession(...args);
+  } catch (err) {
+    log("WARNING", "unowned PR supersession read failed", {
+      repo: args[2].repo,
+      pr: args[2].pr.number,
+      error: errorText(err),
+    });
+    return null;
+  }
+}

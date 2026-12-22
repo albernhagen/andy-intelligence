@@ -1467,9 +1467,42 @@ describe("GitHubCodeHost", () => {
         },
       });
       expect(await host(fetch).closePullRequest(NAME, 12, HEAD, "Superseded")).toBe(true);
-      expect(calls).toEqual(["comment", "close"]);
+      expect(calls).toEqual(["close", "comment"]);
       const deletes = fetch.mock.calls.filter(([, init]) => init?.method === "DELETE");
       expect(deletes).toEqual([]);
+    });
+
+    it("GivenTheCloseFails_WhenClosed_ThenItThrowsAndNothingIsCommented", async () => {
+      let comments = 0;
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () =>
+          json(
+            200,
+            pull({ head: { ref: "dependabot/x", label: "albernhagen:dependabot/x", sha: HEAD } }),
+          ),
+        [`POST ${R}/issues/12/comments`]: () => {
+          comments++;
+          return json(201, {});
+        },
+        [`PATCH ${R}/pulls/12`]: () => json(502, { message: "Bad Gateway" }),
+      });
+      await expect(host(fetch).closePullRequest(NAME, 12, HEAD, "Superseded")).rejects.toThrow();
+      expect(comments).toBe(0);
+    });
+
+    it("GivenTheCommentFails_WhenClosed_ThenTheCloseStillCounts", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () =>
+          json(
+            200,
+            pull({ head: { ref: "dependabot/x", label: "albernhagen:dependabot/x", sha: HEAD } }),
+          ),
+        [`POST ${R}/issues/12/comments`]: () => json(403, { message: "Forbidden" }),
+        [`PATCH ${R}/pulls/12`]: () => json(200, {}),
+      });
+      expect(await host(fetch).closePullRequest(NAME, 12, HEAD, "Superseded")).toBe(true);
     });
 
     it.each([

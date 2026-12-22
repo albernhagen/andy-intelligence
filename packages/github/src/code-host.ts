@@ -1285,17 +1285,27 @@ export class GitHubCodeHost implements CodeHost {
     if (!pr || pr.data.state !== "open") return false;
     if (pr.data.head.label !== `${client.repo.owner}:${pr.data.head.ref}`) return false;
     if (pr.data.head.sha !== expectedHeadSha) return false;
-    await client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
-      ...client.repo,
-      issue_number: number,
-      body: comment,
-    });
+    // Close first: a failed close writes nothing, so the next sweep can't repeat the comment.
     // The branch stays: it is the bot's or the session's, never this App's to delete.
     await client.octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
       ...client.repo,
       pull_number: number,
       state: "closed",
     });
+    // Best effort: the PR is closed either way.
+    try {
+      await client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+        ...client.repo,
+        issue_number: number,
+        body: comment,
+      });
+    } catch (err) {
+      hostLog("WARNING", "closed PR comment failed", {
+        repo: fullName,
+        pr: number,
+        error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+      });
+    }
     return true;
   }
 

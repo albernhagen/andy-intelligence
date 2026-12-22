@@ -1104,8 +1104,9 @@ export interface CodeHost {
    * already exists or the host refuses; a branch this call created is deleted again.
    */
   /**
-   * Comments `comment` on an open pull request, then closes it (AI-991: an unowned PR whose change
-   * is on the default branch or that a newer one replaces). Its head branch is never deleted.
+   * Closes an open pull request, then comments `comment` on it, best effort (AI-991: an unowned PR
+   * whose change is on the default branch or that a newer one replaces). A failed close throws
+   * before any comment, so a retry never repeats it. Its head branch is never deleted.
    * Refused (false), with nothing written, unless the PR is open, its head is a branch in this
    * repo and still at `expectedHeadSha`. False too when the repo isn't known.
    */
