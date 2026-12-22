@@ -141,6 +141,9 @@ export const NO_PULL_REQUEST_ERROR =
  */
 export const DISPATCH_FAILED_TEXT = "couldn't start the agent task";
 
+/** How the error of a task that failed to reach the executor starts (AI-931: marks the retry). */
+export const START_FAILED_RUN_TEXT = "starting it failed";
+
 /** How long after a failed dispatch Autopilot starts the task again: GitHub's limit window (AI-924). */
 export const START_RETRY_WAIT_MS = 60 * 60_000;
 

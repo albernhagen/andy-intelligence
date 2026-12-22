@@ -19,7 +19,13 @@ import {
   type ResolvedRoute,
 } from "../route-resolver";
 import { chooseRoute, routeAvailability } from "../route-fallback";
-import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS, log, type RouteFallback } from "./shared";
+import {
+  DISPATCH_FAILED_TEXT,
+  START_FAILED_RUN_TEXT,
+  START_RETRY_WAIT_MS,
+  log,
+  type RouteFallback,
+} from "./shared";
 import { RunServiceBase } from "./base";
 
 /**
@@ -195,7 +201,7 @@ export abstract class RunDispatch extends RunServiceBase {
         throw err instanceof GitHubLimited ? err : new GitHubLimited(limitedUntil);
       }
       log("ERROR", "run dispatch failed", { runId: run.id, ticket: ticket?.key, error: message });
-      await this.fail(run.id, `starting it failed: ${message}`);
+      await this.fail(run.id, `${START_FAILED_RUN_TEXT}: ${message}`);
       await this.queueRetryPass(run.projectId);
       throw new DomainError("dispatch_failed", `${DISPATCH_FAILED_TEXT}: ${message}`);
     }
@@ -221,7 +227,10 @@ export abstract class RunDispatch extends RunServiceBase {
         .catch((e: unknown) =>
           log("ERROR", "cancel after a failed record failed", { runId: run.id, error: String(e) }),
         );
-      await this.fail(run.id, `started but not recorded: ${message}`);
+      await this.fail(
+        run.id,
+        `${START_FAILED_RUN_TEXT}: it started but was not recorded: ${message}`,
+      );
       throw new DomainError("dispatch_failed", `couldn't record the agent task: ${message}`);
     }
     log("INFO", "run dispatched", {

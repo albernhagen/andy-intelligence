@@ -1,7 +1,7 @@
-import type { StartFailure, StartRefusal, SystemNeedsYouReason } from "@andy/contracts";
+import type { Run, StartFailure, StartRefusal, SystemNeedsYouReason } from "@andy/contracts";
 import { BuildsOff, DomainError, NoRoute } from "./errors";
 import type { NeedsYouAction, RestartHelps } from "./needs-you-reason";
-import { DISPATCH_FAILED_TEXT } from "./runs/shared";
+import { DISPATCH_FAILED_TEXT, START_FAILED_RUN_TEXT } from "./runs/shared";
 
 /**
  * Why a task couldn't start (AI-868, ADR-0355): the `start_failed` flag stores what refused it,
@@ -17,6 +17,21 @@ const CAP_CODES: ReadonlySet<DomainError["code"]> = new Set<DomainError["code"]>
   "reservation_limit",
   "rate_limited",
 ]);
+
+/**
+ * Whether a transient dispatch error has had its one retry (AI-931). `runs` are the ticket's runs
+ * of one step, newest first; the newest streak that never reached the executor counts. The first
+ * failure is retried on a later dispatch pass; the second is flagged.
+ */
+export function dispatchRetrySpent(runs: readonly Run[]): boolean {
+  let failed = 0;
+  for (const r of runs) {
+    const never = r.status === "failed" && r.executor === null;
+    if (!never || !r.error?.startsWith(START_FAILED_RUN_TEXT)) break;
+    failed++;
+  }
+  return failed >= 2;
+}
 
 /** What refused a start, from its error; null when it is none of the five (stored without one). */
 export function startRefusalOf(err: unknown): StartRefusal | null {
