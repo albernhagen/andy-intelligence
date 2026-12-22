@@ -173,7 +173,7 @@ The file layout every managed repo starts with, its required CI checks, and how 
 
 ### 8.1 Project baseline (ADR-0031)
 
-The inventory of every guardrail built here and how managed projects get it (composite action, managed or seed file, GitHub config, Terraform, runbook). **Every ticket that adds or changes a guardrail updates that table in the same PR.** Detail: [`template-and-baseline.md` §8.1](template-and-baseline.md#81-project-baseline-adr-0031)
+Every guardrail and how managed projects get it (composite action, managed or seed file, GitHub config, Terraform, runbook), including each code quality gate for TypeScript and Go. **Every ticket that adds or changes a guardrail updates that table in the same PR.** Detail: [`template-and-baseline.md` §8.1](template-and-baseline.md#81-project-baseline-adr-0031)
 
 ---
 
