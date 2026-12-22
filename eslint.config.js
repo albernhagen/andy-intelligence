@@ -119,7 +119,8 @@ export default [
         },
         {
           // AI-447: a click that starts a write always shows pending, done and the API's error.
-          selector: "JSXAttribute[name.name='onClick'] CallExpression[callee.property.name=/^mutate(Async)?$/]",
+          selector:
+            "JSXAttribute[name.name='onClick'] CallExpression[callee.property.name=/^mutate(Async)?$/]",
           message:
             "Use ActionButton from @/components/ui/action-button: it shows pending, done and the error where Andy clicked (AI-447). An exception needs an eslint-disable comment with the reason.",
         },

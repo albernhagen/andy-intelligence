@@ -7,6 +7,7 @@ import { QuestionCard } from "@/components/QuestionCard";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
 import { Loading, QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import type { TicketPath } from "@/lib/queries";
 import {
@@ -141,8 +142,6 @@ export function Assumptions({ ticket }: { ticket: Ticket }) {
   return (
     <section aria-label="Assumptions" className="space-y-2">
       <h3 className="heading-section">Assumptions</h3>
-      {promote.error && <QueryError error={promote.error} />}
-      {accept.error && <QueryError error={accept.error} />}
       <ul className="space-y-2">
         {ticket.refineAssumptions.map((a) => (
           <li key={a.id} className="space-y-1 rounded-md border border-border p-3 text-sm">
@@ -153,24 +152,28 @@ export function Assumptions({ ticket }: { ticket: Ticket }) {
               {isHeld(a) && <Badge variant="attention">Holds the ticket</Badge>}
               {a.status !== "assumed" && <Badge>{a.status}</Badge>}
               {a.status === "assumed" && canPromote && (
-                <Button
+                <ActionButton
+                  mutation={promote}
+                  variables={a.id}
+                  pending="Asking…"
+                  done={false}
                   size="sm"
                   variant="outline"
-                  disabled={promote.isPending}
-                  onClick={() => promote.mutate(a.id)}
                 >
                   Ask me instead
-                </Button>
+                </ActionButton>
               )}
               {isHeld(a) && ticket.stage === "backlog" && (
-                <Button
+                <ActionButton
+                  mutation={accept}
+                  variables={a.id}
+                  pending="Accepting…"
+                  done={false}
                   size="sm"
                   variant="outline"
-                  disabled={accept.isPending}
-                  onClick={() => accept.mutate(a.id)}
                 >
                   Accept as an assumption
-                </Button>
+                </ActionButton>
               )}
             </div>
           </li>

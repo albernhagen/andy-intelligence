@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { SettingRow, SwitchRow } from "@/components/SettingRow";
 import { SettingsTabs } from "@/components/SettingsTabs";
 import { Loading, QueryError } from "@/components/Status";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Select } from "@/components/ui/input";
 import { unwrap, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
@@ -123,23 +123,20 @@ export function EmailSettingsPage() {
             </SettingRow>
             {digest && (
               <div className="flex flex-wrap items-center gap-2 py-2.5">
-                <Button
+                <ActionButton
+                  mutation={sendNow}
+                  pending="Sending…"
+                  done={(d) =>
+                    d.sent
+                      ? `Sent: ${d.items} item${d.items === 1 ? "" : "s"}.`
+                      : (d.reason ?? "Not sent.")
+                  }
                   size="sm"
                   variant="outline"
                   className="max-sm:h-11"
-                  disabled={sendNow.isPending}
-                  onClick={() => sendNow.mutate()}
                 >
-                  {sendNow.isPending ? "Sending…" : "Send digest now"}
-                </Button>
-                {sendNow.data && (
-                  <span role="status" className="text-xs text-muted-foreground">
-                    {sendNow.data.sent
-                      ? `Sent: ${sendNow.data.items} item${sendNow.data.items === 1 ? "" : "s"}.`
-                      : (sendNow.data.reason ?? "Not sent.")}
-                  </span>
-                )}
-                {sendNow.error && <QueryError error={sendNow.error} />}
+                  Send digest now
+                </ActionButton>
               </div>
             )}
           </section>
@@ -157,16 +154,16 @@ export function EmailSettingsPage() {
               today.
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <Button
+              <ActionButton
+                mutation={test}
+                pending="Sending…"
+                done={false}
                 size="sm"
                 variant="outline"
                 className="max-sm:h-11"
-                disabled={test.isPending}
-                onClick={() => test.mutate()}
               >
                 {test.isSuccess ? "Test sent" : "Send test email"}
-              </Button>
-              {test.error && <QueryError error={test.error} />}
+              </ActionButton>
             </div>
           </section>
         )}

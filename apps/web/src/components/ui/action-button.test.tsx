@@ -52,7 +52,11 @@ describe("ActionButton", () => {
   it("GivenAWriteThatSucceeds_WhenClicked_ThenOnlyTheClickedButtonShowsDoneAndOnDoneRuns", async () => {
     const onDone = vi.fn();
     const { container } = show(
-      <Harness write={(n) => Promise.resolve(`#${n}`)} done={(d) => `Saved ${d}`} onDone={onDone} />,
+      <Harness
+        write={(n) => Promise.resolve(`#${n}`)}
+        done={(d) => `Saved ${d}`}
+        onDone={onDone}
+      />,
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Save" }));

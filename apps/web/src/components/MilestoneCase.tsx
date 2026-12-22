@@ -7,6 +7,7 @@ import {
 } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { formatCostTotals, formatRemaining } from "@/components/TicketCostLine";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
 import { useSetMilestoneCase } from "@/lib/queries";
@@ -132,15 +133,19 @@ function CaseForm({
           Cancel
         </Button>
         {m.case && (
-          <Button
-            type="button"
+          // Save shares this write, so its error shows once, below.
+          <ActionButton
+            mutation={set}
+            variables={{ milestoneId: m.id, case: null }}
+            pending="Removing…"
+            done={false}
+            showError={false}
+            onDone={onDone}
             variant="ghost"
             size="sm"
-            disabled={set.isPending}
-            onClick={() => set.mutate({ milestoneId: m.id, case: null }, { onSuccess: onDone })}
           >
             Remove case
-          </Button>
+          </ActionButton>
         )}
       </div>
       {set.error && <QueryError error={set.error} />}

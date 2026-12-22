@@ -517,6 +517,7 @@ function RefineStep({
   const main = done ? (
     <MainButton onClick={onNext}>Go to the next step</MainButton>
   ) : canStart ? (
+    // eslint-disable-next-line no-restricted-syntax -- the step's main button (with its keyboard shortcut) also runs from the card's submit, and the card shows this write's error below
     <MainButton onClick={() => start.mutate(candidate.id)} disabled={start.isPending}>
       Start the first refine
     </MainButton>

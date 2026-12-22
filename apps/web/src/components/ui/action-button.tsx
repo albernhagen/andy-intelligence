@@ -59,42 +59,58 @@ export function ActionButton<TData, TVariables>({
   ...button
 }: ActionButtonProps<TData, TVariables>) {
   const [clicked, setClicked] = useState(false);
+  const busy = clicked && mutation.isPending;
   const mine = clicked && !mutation.isPending;
-  const error = mine && showError && mutation.error ? errorText(mutation.error) : null;
-  const success =
-    mine && mutation.isSuccess && done !== false
-      ? typeof done === "function"
-        ? done(mutation.data as TData)
-        : done
-      : null;
+  const error = mine && showError ? errorLine(mutation) : null;
+  const success = mine ? doneLine(mutation, done) : null;
   return (
     <>
       <Button
         {...button}
         type={type}
-        disabled={disabled || mutation.isPending}
-        aria-busy={clicked && mutation.isPending ? true : undefined}
+        disabled={(disabled ?? false) || mutation.isPending}
+        aria-busy={busy || undefined}
         onClick={() => {
           setClicked(true);
-          // eslint-disable-next-line no-restricted-syntax -- the one place a click starts a write
-          mutation.mutate(
-            variables as TVariables,
-            onDone ? { onSuccess: (data) => onDone(data) } : undefined,
-          );
+          start(mutation, variables as TVariables, onDone);
         }}
       >
-        {clicked && mutation.isPending ? pending : children}
+        {busy ? pending : children}
       </Button>
       {error && (
         <span role="alert" className="text-xs text-destructive">
           {error}
         </span>
       )}
-      {success !== null && success !== undefined && (
+      {success != null && (
         <span role="status" className="text-xs text-muted-foreground">
           {success}
         </span>
       )}
     </>
   );
+}
+
+/** Starts the write: the one place a click starts one. Options go only with an `onDone`. */
+function start<TData, TVariables>(
+  mutation: ButtonMutation<TData, TVariables>,
+  variables: TVariables,
+  onDone: ((data: TData) => void) | undefined,
+) {
+  if (onDone) mutation.mutate(variables, { onSuccess: (data) => onDone(data) });
+  else mutation.mutate(variables);
+}
+
+/** The API's error for a failed write, or none. */
+function errorLine<TData, TVariables>(mutation: ButtonMutation<TData, TVariables>): string | null {
+  return mutation.error ? errorText(mutation.error) : null;
+}
+
+/** The done line for a settled write: none unless it succeeded and the button has one. */
+function doneLine<TData, TVariables>(
+  mutation: ButtonMutation<TData, TVariables>,
+  done: ReactNode | ((data: TData) => ReactNode) | false,
+): ReactNode {
+  if (!mutation.isSuccess || done === false) return null;
+  return typeof done === "function" ? done(mutation.data as TData) : done;
 }

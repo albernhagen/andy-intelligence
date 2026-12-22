@@ -26,6 +26,7 @@ import { RejectControls } from "@/components/RejectControls";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { unwrap, useApi } from "@/lib/api";
@@ -428,16 +429,19 @@ function Finding({
       ) : null}
       {undecided && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
+          {/* Dismiss shares this write, so its error shows once, below. */}
+          <ActionButton
+            mutation={decide}
+            variables={{ decision: "ticket" }}
+            pending="Creating…"
+            done={false}
+            showError={false}
             size="sm"
             variant="outline"
             className="h-11 sm:h-8"
-            disabled={decide.isPending}
-            onClick={() => decide.mutate({ decision: "ticket" })}
           >
             Create ticket
-          </Button>
+          </ActionButton>
           {dismissing ? (
             <RejectControls
               action="Dismiss"
