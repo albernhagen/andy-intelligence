@@ -12,7 +12,8 @@ export const APP_PERMISSIONS = {
   metadata: "read",
   contents: "write",
   pull_requests: "write",
-  checks: "read",
+  // AI-885: write posts the `task-evals` check on platform PRs (runbook github-app.md §13).
+  checks: "write",
   // Write: the control plane dispatches agent runs (M1.6a: Claude Code executor).
   actions: "write",
   // AI-429 (ADR-0173): the baseline settings rollout. Code writes only `assertSettingWrite`'s

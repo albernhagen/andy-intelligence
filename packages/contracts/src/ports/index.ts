@@ -49,6 +49,7 @@ import {
   type RepoSettingMethod,
   type CodeHostEvent,
   type CheckAnnotation,
+  type CommitCheck,
   type HeadCheck,
   type Listing,
   type PullRequest,
@@ -923,6 +924,13 @@ export interface CodeHost {
    * when the host refused it (another app's check, its run still busy, unknown repo or check).
    */
   rerunCheck(fullName: string, checkId: number): Promise<boolean>;
+  /**
+   * Posts a check on commit `sha` with the App's identity (AI-885: the `task-evals` check); a
+   * later post of the same name replaces it on the host's view. Throws for a check that fails
+   * `CommitCheck` or a sha that isn't a full commit id. False when the repo isn't known or the App
+   * isn't installed.
+   */
+  postCheck(fullName: string, sha: string, check: CommitCheck): Promise<boolean>;
   /**
    * The newest comment on a pull request that a review workflow (`github-actions[bot]`) wrote and
    * that starts with `marker` (AI-831: the review's findings for a fix run), its last `maxChars`
