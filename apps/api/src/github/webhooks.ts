@@ -46,12 +46,13 @@ import { FixedWindowLimiter } from "../mcp/rate-limit";
 import { asCaller, noteCaller } from "../read-meter";
 import type { RouteModule } from "../services";
 import { gitHubQuotaLow } from "./call-meter";
-import { autoOffer, bounded, bumpCheck, hourlySweeps } from "./webhook-bounded";
+import { autoOffer, bounded, bumpCheck, hourlySweeps, writeCard } from "./webhook-bounded";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { BaselineSettingsService } from "./baseline-settings";
 import { NewProjectSetup } from "./new-project-setup";
 import { defaultBranchMergeFollowUps } from "./merge-follow-ups";
+import { type EvalRunDeps, evalRunOnPrUpdate, evalRunsOnPrs } from "./webhook-task-evals";
 import { MERGE_DELIVERY_BUDGET_MS, SettingsRollout, updateBranchSha } from "./settings-rollout";
 
 /**
@@ -71,7 +72,8 @@ export const WEBHOOK_RATE_LIMIT = 300;
 /** How long the repo → project map is reused; a new registration applies within this time. */
 export const REPO_INDEX_TTL_MS = 60_000;
 
-export interface WebhookDeps {
+/** AI-884: `onPullRequestForEvals` starts a task eval run on a platform PR (`EvalRunDeps`). */
+export interface WebhookDeps extends EvalRunDeps {
   /** The webhook secret, or null before GitHub is connected (deliveries then get 503). */
   secret: () => Promise<string | null>;
   /**
@@ -639,6 +641,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
             const check = deps.onPullRequestPushed?.(project, record.repo, record.pullRequest);
             if (check) await bounded("stale update-from-main flag check", check, project.id);
           }
+          await evalRunOnPrUpdate(deps.onPullRequestForEvals, record, project.id, step);
         }
         // AI-583: on a redelivery too, so a failed read is retried (a recorded merge reads nothing).
         if (deps.systemReviews && movesDefaultBranch(record)) {
@@ -706,18 +709,6 @@ function movesDefaultBranch(record: CodeHostEvent): boolean {
   );
 }
 
-/** AI-665: the card write, logged with its outcome. */
-async function writeCard(
-  cards: Pick<PrSummaryCards, "refresh">,
-  record: CodeHostEvent,
-  project: Project,
-): Promise<void> {
-  const outcome = await cards.refresh(record, project);
-  if (outcome.result !== "ignored" || outcome.reason === "skipped") {
-    log("INFO", "webhook pr summary card", { deliveryId: record.deliveryId, ...outcome });
-  }
-}
-
 /** Listed in `public-routes.ts` (AI-145): GitHub signs webhooks (HMAC). Needs the GitHub App. */
 export const publicRoutes: RouteModule = (app, s) => {
   const { connection } = s;
@@ -754,6 +745,7 @@ export const publicRoutes: RouteModule = (app, s) => {
       return synced;
     },
     onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
+    ...evalRunsOnPrs(s.taskEvals),
     onCheckCompleted: (project, check, checksRunning) =>
       s.fixer.checkCompleted(project, check, checksRunning),
     onFixSweep: (project) => s.fixer.maybeSweep(project),

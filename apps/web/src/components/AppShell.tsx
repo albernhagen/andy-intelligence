@@ -133,7 +133,7 @@ function ShellLayout() {
         </header>
         <WriteProgress />
         <NewVersionBanner />
-        <LiveUpdatesBanner />
+        <LiveUpdatesBanner scope={scope} />
         <BlockingBanner />
         <QuotaBanner />
         <main className="px-4 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
@@ -159,7 +159,7 @@ function ShellLayout() {
       <div className="min-w-0 flex-1">
         <WriteProgress />
         <NewVersionBanner />
-        <LiveUpdatesBanner />
+        <LiveUpdatesBanner scope={scope} />
         <BlockingBanner />
         <QuotaBanner />
         <main className="px-4 py-4 sm:px-6">

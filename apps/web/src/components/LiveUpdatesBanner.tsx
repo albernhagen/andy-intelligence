@@ -1,11 +1,13 @@
 import { useLiveStatus } from "@/lib/live";
+import type { Scope } from "@/lib/scope";
 
 /**
  * "Updates delayed" (AI-9): shown on every page while polls can't reach the API, cleared by the
- * next one that does. Mounting it starts the live-update watchers, so the shell mounts it once.
+ * next one that does. Mounting it starts the live-update watchers and the change-signal listener
+ * for `scope` (AI-842), so the shell mounts it once.
  */
-export function LiveUpdatesBanner() {
-  const { delayed } = useLiveStatus();
+export function LiveUpdatesBanner({ scope }: { scope: Scope }) {
+  const { delayed } = useLiveStatus(scope);
   if (!delayed) return null;
   return (
     <p

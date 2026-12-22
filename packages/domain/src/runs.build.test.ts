@@ -561,6 +561,21 @@ describe("RunService build runs", () => {
       expect((await tracker.getTicket(projectId, ticket.id))!.needsAttention).toBe(false);
     });
 
+    it("AI-871: GivenABuildWithNoKnownCause_WhenItsRetryFailsToo_ThenTheFixerFilesOnlyThen", async () => {
+      const failed = vi.fn(async () => "AI-901");
+      service.setPlatformFixer({ failed, closed: async () => {}, requested: async () => "AI-901" });
+      const { ticket, run } = await started();
+      const odd = { status: "failed" as const, summary: "The agent stopped halfway." };
+      await report(run, odd);
+      expect((await runs.get(run.id))!.failure).toMatchObject({ cause: "unknown" });
+      expect(failed).not.toHaveBeenCalled();
+      const retry = (await attempts(ticket.id)).find((r) => r.attempt === 2)!;
+      await service.context(retry.id, retry.executor!);
+      await report(retry, odd);
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ id: retry.id }));
+      expect((await tracker.getTicket(projectId, ticket.id))!.needsAttention).toBe(false);
+    });
+
     it("GivenAPlatformFailureTheFixerCantFile_WhenReported_ThenItIsFlaggedWithoutARetry", async () => {
       service.setPlatformFixer({
         failed: async () => null,

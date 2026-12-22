@@ -441,11 +441,11 @@ function DoneCard({
       step="builds_on"
       title={`${name} is set up`}
       onSubmit={toRoadmap}
-      actions={<MainButton onClick={toRoadmap}>Open the roadmap</MainButton>}
+      actions={<MainButton onClick={toRoadmap}>Open the plan</MainButton>}
     >
       <p className="text-sm">
-        Every setup step is done, the plan approved and builds on. Ready tickets in approved
-        milestones are built from here; the roadmap shows what comes next.
+        Every setup step is done and builds are on. Ready tickets in approved milestones are built
+        from here; the plan (Board → Plan) shows what comes next.
       </p>
       <RefineResult refine={facts.onboarding.refine} />
     </StepCard>
