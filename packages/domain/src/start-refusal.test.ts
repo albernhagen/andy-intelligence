@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BuildsOff, DomainError, GitHubLimited, NoRoute, SlotFull } from "./errors";
 import { DISPATCH_FAILED_TEXT } from "./runs";
@@ -100,28 +102,30 @@ describe("firstDispatchFailure (AI-931)", () => {
 });
 
 describe("START_CODE_RULES (AI-660)", () => {
-  // Every code a start can throw (runs/start.ts, dispatch.ts, tasks.ts, queued starts).
-  const START_CODES = [
-    "not_acceptable",
-    "invalid_step",
-    "invalid_transition",
-    "invalid_repo",
-    "invalid_field",
-    "not_refinable",
-    "not_buildable",
-    "dor_not_met",
-    "forbidden",
-    "paused",
-    "executor_unavailable",
-    "code_host_unavailable",
-    "run_limit",
-    "spend_cap",
-    "quota_reserve",
-    "reservation_limit",
-    "rate_limited",
-    "dispatch_failed",
-    "no_route",
+  // Codes read from the source of the start paths, so a new code with no action fails here.
+  const START_FILES = [
+    "runs/start.ts",
+    "runs/tasks.ts",
+    "runs/ticket-checks.ts",
+    "runs/base.ts",
+    "runs/dispatch.ts",
+    "runs/queued.ts",
+    "spend-gate.ts",
+    "errors.ts",
   ];
+  const sourceCodes = (): string[] => {
+    const found = new Set<string>();
+    for (const file of START_FILES) {
+      const text = readFileSync(join(__dirname, file), "utf8");
+      for (const m of text.matchAll(/(?:DomainError\(|super\()\s*"([a-z_]+)"/g)) found.add(m[1]!);
+    }
+    return [...found];
+  };
+  const START_CODES = sourceCodes();
+
+  it("GivenTheStartSources_WhenScanned_ThenCodesAreFound", () => {
+    expect(START_CODES).toEqual(expect.arrayContaining(["run_limit", "not_buildable", "paused"]));
+  });
 
   it("GivenAStartErrorCode_WhenLooked_ThenItHasAnActionThatIsNotModelSettings", () => {
     for (const code of START_CODES) {
