@@ -14,7 +14,7 @@ import {
 } from "@andy/contracts";
 import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
-import { mayDispatch, waitsForSlot, wasDispatched } from "./dispatch-caps";
+import { mayDispatch, waitsForSlot, waitsOnAndyForCap, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
 import {
@@ -365,9 +365,7 @@ export class BuildDispatcher {
       tickets
         .filter((t) => t.stage === "ready_for_review")
         .map(async (t) =>
-          (await this.runStore.listForTicket(t.projectId, t.id)).some(
-            (r) => r.step === "build" && r.links.pullRequest,
-          ),
+          waitsOnAndyForCap(t, await this.runStore.listForTicket(t.projectId, t.id)),
         ),
     );
     return waiting.filter(Boolean).length;
