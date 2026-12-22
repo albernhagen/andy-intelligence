@@ -23,6 +23,8 @@ Where Andy sees the state of each project's architecture, security, design and p
 
 **How it works:** the web app reads the stored review runs from the system review record; trends and Needs-you rows are computed on read. A decision on a finding goes through the API, the same as MCP `decide_system_review_finding`.
 
+While the project's Autopilot is on, a weekly review's high and critical findings are filed for you as tickets in Ideas (AI-943, [Autopilot](autopilot.md)): the finding shows as ticketed with its key, and Undo in Settings → Automation cancels the ticket and opens it again. Medium and low findings stay yours.
+
 **How to use:** open a finding, press **Create ticket** (a ticket in Ideas with the finding in its body; its key links from the finding) or **Dismiss…** with a reason. Every finding is decided on its run, an earlier milestone-end review's included. A security finding is decided on its run, and the decision carries to the same risk id in the repo's next merged review. Managed projects get the page with no step.
 
 **Trends (AI-592):** computed on read from the stored runs (`reviewTrend`, domain `system-review-trends.ts`; MCP `system_reviews` returns the same `trend` and `runCount`). Until a type has two runs the card says "Trends start after the second run." Weeks start Monday (UTC); the current week runs to now.
