@@ -6,6 +6,7 @@ import {
   buildRoute,
   DESIGN_FILE_LINE,
   isPullRequestOf,
+  SANDBOX_REGISTRIES_LINE,
   unfinishedBlockers,
   VERIFY_FINDINGS_MAX,
 } from "./builds";
@@ -177,5 +178,14 @@ describe("build rules", () => {
     const prompt = buildPrompt(SAMPLE, REPO, []);
     expect(prompt).toContain(DESIGN_FILE_LINE);
     expect(prompt.indexOf(DESIGN_FILE_LINE)).toBeLessThan(prompt.indexOf("<ticket>"));
+  });
+
+  it("GivenAnyTicket_WhenPrompted_ThenTheBuildIsToldHowToReachGoModulesAndImageDigests", () => {
+    // AI-964: an agent left `@sha256:REPLACE_WITH_DIGEST` and skipped staticcheck for lack of these.
+    const prompt = buildPrompt(SAMPLE, REPO, []);
+    expect(prompt).toContain(SANDBOX_REGISTRIES_LINE);
+    expect(prompt.indexOf(SANDBOX_REGISTRIES_LINE)).toBeLessThan(prompt.indexOf("<ticket>"));
+    expect(SANDBOX_REGISTRIES_LINE).toContain("GOPROXY=https://proxy.golang.org");
+    expect(SANDBOX_REGISTRIES_LINE).toContain("never leave a placeholder digest");
   });
 });
