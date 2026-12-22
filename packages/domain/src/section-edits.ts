@@ -6,6 +6,7 @@ import {
   type DocsPullRequest,
   type EventActor,
   type PendingSectionChange,
+  type ProposedPullRequest,
   type Project,
   type Repo,
   type SectionChangeSource,
@@ -145,6 +146,8 @@ export class SectionEditService {
     private readonly now: () => Date,
     /** Test seam: the branch name's random tail. */
     private readonly suffix: () => string = () => crypto.randomUUID().slice(0, 8),
+    /** The App's commit login (`<slug>[bot]`); null when unknown, so no PR is adopted. */
+    private readonly appLogin: () => Promise<string | null> = () => Promise.resolve(null),
   ) {}
 
   /** The pending changes and the open docs PR. Owner only. */
@@ -408,9 +411,14 @@ export class SectionEditService {
     let status: "opened" | "updated" = "updated";
     if (!pullRequest) {
       const open = await host.listOpenPullRequests(repo.fullName, docsBranchPrefix(project.id));
-      // Adopt only a PR whose every commit is the App's: never one someone else pushed to.
-      let found = open?.[0];
-      if (found && !(await this.isAppsOwn(repo, found.number))) found = undefined;
+      // Adopt only a PR whose every commit is the App's own: never one someone else pushed to.
+      let found: ProposedPullRequest | undefined;
+      for (const candidate of open ?? []) {
+        if (await this.isAppsOwn(repo, candidate.number)) {
+          found = candidate;
+          break;
+        }
+      }
       if (found) {
         pullRequest = { ...found, keptFiles: kept, openedAt: this.now().toISOString() };
       } else {
@@ -434,13 +442,13 @@ export class SectionEditService {
     return { status, pullRequest };
   }
 
-  /** True when every commit on the PR is a bot's (the App's); false when unknown or a person's. */
+  /** True when every commit on the PR is by the App's login; false when unknown or anyone else's. */
   private async isAppsOwn(repo: Repo, number: number): Promise<boolean> {
+    const login = await this.appLogin();
+    if (!login) return false;
     const commits = await this.host().listPullRequestCommits(repo.fullName, number);
     return (
-      commits.complete &&
-      commits.items.length > 0 &&
-      commits.items.every((c) => c.author?.endsWith("[bot]") === true)
+      commits.complete && commits.items.length > 0 && commits.items.every((c) => c.author === login)
     );
   }
 
