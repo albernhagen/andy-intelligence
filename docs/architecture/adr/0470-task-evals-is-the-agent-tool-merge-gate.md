@@ -1,6 +1,6 @@
 ---
 title: "`task-evals` is the required merge gate for agent tool changes; a skip blocks only agent PRs"
-status: accepted; amended by 0476 (no main baseline is neutral)
+status: accepted; amended by 0476 (no main baseline is neutral), 0480 (reports without holding PRs for now)
 date: 2026-12-22
 amends: 0427 (skip and wait states), 0040 (the agent-evals workflow check is retired)
 ---
