@@ -54,9 +54,13 @@ describe("pause switch (AI-912)", () => {
       "Auto-build starts nothing here; agent tasks in flight finish.",
     );
 
+    // The row text is not inside a label, so a click on it cannot reach the switch.
+    expect(text.closest("label")).toBeNull();
+    expect(within(list).getByText("Paused").closest("label")).toBeNull();
     fireEvent.click(text);
     fireEvent.click(within(list).getByText("Paused"));
 
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect((await h.tracker.getProject("ai"))?.paused).toBe(false);
     expect(within(list).getByRole("switch", { name: "Paused" }).getAttribute("aria-checked")).toBe(
       "false",

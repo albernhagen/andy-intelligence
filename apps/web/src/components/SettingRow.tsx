@@ -89,7 +89,7 @@ export function SwitchRow(props: {
   const Wrap = props.textToggles === false ? "div" : "label";
   return (
     <div className={row}>
-      {/* The whole row is the label, so it is the switch's 44 px target on a phone. */}
+      {/* By default the whole row is the label, so it is the switch's 44 px target on a phone. */}
       <Wrap
         {...(Wrap === "label" ? { htmlFor: id } : {})}
         className={cn(
@@ -112,13 +112,28 @@ export function SwitchRow(props: {
             )}
           </span>
         </span>
-        <Switch
-          id={id}
-          aria-label={props.label}
-          checked={props.checked}
-          disabled={props.disabled}
-          onCheckedChange={props.onCheckedChange}
-        />
+        {(() => {
+          const control = (
+            <Switch
+              id={id}
+              aria-label={props.label}
+              checked={props.checked}
+              disabled={props.disabled}
+              onCheckedChange={props.onCheckedChange}
+            />
+          );
+          // Text doesn't toggle: a label around the switch alone keeps its 44 px phone target.
+          return Wrap === "label" ? (
+            control
+          ) : (
+            <label
+              htmlFor={id}
+              className="flex cursor-pointer items-center justify-end max-sm:min-h-11 max-sm:min-w-11"
+            >
+              {control}
+            </label>
+          );
+        })()}
       </Wrap>
       <SaveError state={props.state} />
     </div>
