@@ -261,6 +261,12 @@ export const NewQuestion = Question.pick({ text: true }).extend({
 });
 export type NewQuestion = z.input<typeof NewQuestion>;
 
+/**
+ * A question as the API or MCP asks it (AI-1015): `cost` gates Autopilot's answers, so only refine
+ * sets it; a caller's `cost` is dropped and the question waits for Andy (`no_cost_rating`).
+ */
+export const AskedQuestion = NewQuestion.omit({ cost: true });
+
 export const QuestionFilter = z.object({
   projectId: Id.optional(),
   ticketId: Id.optional(),
