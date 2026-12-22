@@ -323,13 +323,14 @@ export function codeNames(text) {
  * no second agent run.
  */
 export function plainWords(text) {
+  const names = new Set(codeNames(text));
   return String(text ?? "").replace(CODE_NAME, (w) =>
-    PLAIN_WORDS.has(w.toLowerCase())
+    names.has(w)
       ? w
-      : w
           .replace(/_/g, " ")
           .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-          .toLowerCase(),
+          .toLowerCase()
+      : w,
   );
 }
 
