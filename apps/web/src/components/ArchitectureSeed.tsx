@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Loading, QueryError } from "@/components/Status";
 import { errorText } from "@/lib/api";
 import { showsError } from "@/lib/live";
-import { useArchitectureStatus, useSeedArchitecture } from "@/lib/queries";
+import { useArchitectureStatus, useSeedArchitecture } from "@/lib/baseline-queries";
 
 /** Colour never carries meaning alone (design.md): each badge says its state in words. */
 const MARKERS = {

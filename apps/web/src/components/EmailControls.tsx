@@ -3,7 +3,7 @@ import type { Project } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/Status";
 import { unwrap, useApi } from "@/lib/api";
-import { useUpdateProject } from "@/lib/queries";
+import { useUpdateProject } from "@/lib/project-settings-queries";
 import { SwitchRow } from "@/components/SettingRow";
 import { SETTING_LABELS } from "@/lib/settings-labels";
 

@@ -12,7 +12,8 @@ import { ReleaseActions } from "@/components/releases/ReleaseActions";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
 import { showsError } from "@/lib/live";
-import { useProjects, useRollback } from "@/lib/queries";
+import { useProjects } from "@/lib/queries";
+import { useRollback } from "@/lib/release-queries";
 import { cn } from "@/lib/utils";
 
 /**

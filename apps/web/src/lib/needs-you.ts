@@ -7,8 +7,6 @@ export {
   NEEDS_YOU_GROUPS,
   type NeedsYouGroup,
   inboxCards,
-  inboxItems,
-  isStale,
   summaryIn,
   waitingCounts,
   withoutQuestion,

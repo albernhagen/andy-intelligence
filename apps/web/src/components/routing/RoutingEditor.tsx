@@ -4,7 +4,7 @@ import { alwaysOnProviders, withAlwaysOn, routeSkipReason } from "@andy/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
-import { useSaveRouting } from "@/lib/queries";
+import { useSaveRouting } from "@/lib/routing-queries";
 import { PROVIDER_LABELS } from "@/lib/settings-labels";
 import { ProviderSettings } from "./ProviderSettings";
 import { SizeTiers } from "./SizeTiers";

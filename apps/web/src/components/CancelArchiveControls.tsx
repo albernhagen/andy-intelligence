@@ -3,7 +3,7 @@ import type { Ticket } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { QueryError } from "@/components/Status";
-import { useArchiveTicket, useCancelTicket } from "@/lib/queries";
+import { useArchiveTicket, useCancelTicket } from "@/lib/ticket-queries";
 import { canArchive } from "@/lib/tickets";
 
 /**

@@ -6,7 +6,7 @@ import { RunItem, StartRuns } from "@/components/Runs";
 import { useUnsavedDraft } from "@/components/InlineEdit";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/Status";
-import { useAddComment } from "@/lib/queries";
+import { useAddComment } from "@/lib/ticket-queries";
 import { describeEvent, timeline } from "@/lib/tickets";
 import { dateTime } from "@/lib/format";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";

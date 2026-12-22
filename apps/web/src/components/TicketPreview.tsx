@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Ticket } from "@andy/contracts";
 import { unwrap, useApi } from "@/lib/api";
-import { ticketQueryKey } from "@/lib/queries";
+import { ticketQueryKey } from "@/lib/ticket-queries";
 import { STAGE_LABELS, typeLabel } from "@/lib/tickets";
 
 /** How long a preview's ticket read stays fresh: hovering the same link again reads nothing. */
