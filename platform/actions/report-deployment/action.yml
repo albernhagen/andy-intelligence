@@ -3,7 +3,9 @@ description: >-
   Reports a deployment to the control plane (AI-180: M6.4, AI-190: M6.11): `start` before the
   deploy, promote or rollback (image digest, and optionally environment, kind, url and request;
   the repo and workflow come from the job's OIDC token), `finish` after it (status and the serving
-  revision). Only `deploy.yml` and `release.yml` on `main` are accepted. Authenticated with the job's GitHub Actions OIDC token (ADR-0019), so the
+  revision). Only `deploy.yml` and `release.yml` on `main` are accepted, except `preview` (AI-879):
+  `preview.yml` on a PR reports the PR, its head commit and the tagged url, which may start a
+  preview check of an agent PR. Authenticated with the job's GitHub Actions OIDC token (ADR-0019), so the
   calling job needs `id-token: write`. Never fails the job: any error becomes a warning and a line
   in the job summary saying the deployment was not recorded.
 
@@ -12,7 +14,7 @@ inputs:
     description: The control plane's origin, also the OIDC audience.
     required: true
   phase:
-    description: "`start` or `finish`."
+    description: "`start`, `finish` or `preview`."
     required: true
   image-digest:
     description: "`start`: the deployed image's digest (`sha256:…`)."
@@ -27,11 +29,19 @@ inputs:
     required: false
     default: ""
   url:
-    description: "`start`: the environment's https URL, where verification tests run (optional)."
+    description: "`start`: the environment's https URL, where verification tests run (optional). `preview`: the PR's tagged preview URL."
     required: false
     default: ""
   request:
     description: "`start`: the control plane's request id for a promote or rollback (optional)."
+    required: false
+    default: ""
+  pr:
+    description: "`preview`: the PR number."
+    required: false
+    default: ""
+  head-sha:
+    description: "`preview`: the PR's head commit the preview was built from."
     required: false
     default: ""
   deployment-id:
@@ -84,4 +94,6 @@ runs:
         STATUS: ${{ inputs.status }}
         SERVICE: ${{ inputs.service }}
         REGION: ${{ inputs.region }}
+        PR: ${{ inputs.pr }}
+        HEAD_SHA: ${{ inputs.head-sha }}
       run: bash "$GITHUB_ACTION_PATH/report.sh"

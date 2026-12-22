@@ -109,6 +109,7 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   start_failed: "could_not_start",
   fix_cap: null,
   sync_cap: null,
+  preview_check_cap: null,
   sync_stopped: "conflicts",
   pr_closed: null,
   required_check_missing: null,

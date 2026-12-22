@@ -168,6 +168,17 @@ export abstract class RunReports extends RunWatchdog {
         }
       }
     }
+    // AI-879: the verdict is kept on the run, or the rejected result fails it.
+    const preview =
+      run.step === "preview-check" && status === "succeeded"
+        ? await this.previewVerdictOf(run, result.output)
+        : null;
+    if (preview && "error" in preview) {
+      status = "failed";
+      error = preview.error;
+    } else if (preview) {
+      summary = preview.summary.slice(0, RUN_SUMMARY_MAX);
+    }
     if (run.step === "build") {
       built = await this.checkBuild(run, result);
       if (status === "succeeded" && built.error) {
@@ -245,6 +256,7 @@ export abstract class RunReports extends RunWatchdog {
             : {}),
           ...(synced ? { syncRun: synced, toolingFiles: toolingOf(result) } : {}),
           ...(fixed ? { fixRun: fixed, toolingFiles: toolingOf(result) } : {}),
+          ...(preview && "verdict" in preview ? { previewVerdict: preview.verdict } : {}),
         },
         ACTIVE_RUN_STATUSES,
       );

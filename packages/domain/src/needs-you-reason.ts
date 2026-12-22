@@ -481,6 +481,8 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "may_repeat",
     group: "failed",
   },
+  // AI-879: the PR holds the last check's result; a new push resets the count and the flag.
+  preview_check_cap: { action: { kind: "pr" }, restart: "none", group: "act" },
   sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },

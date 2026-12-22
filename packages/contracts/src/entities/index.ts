@@ -32,6 +32,7 @@ import { EpicE2e } from "./integrate";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
+import { PreviewCheckRequest, runPreviewCheckFields } from "./preview-check";
 import { runFetchHostFields } from "./fetch-host";
 import { projectSectionFields } from "./sections";
 import { projectSectionChatFields } from "./section-chat";
@@ -302,6 +303,8 @@ export const NeedsYouCause = z.enum([
   "not_ready",
   /** 2 hours in Verifying. */
   "verifying_stuck",
+  /** AI-879: its PR head had every preview check it may get (`PREVIEW_CHECKS_PER_HEAD`). */
+  "preview_check_cap",
   /** 2 hours in Verifying after a hand move in, so no verify task watches it. */
   "verifying_moved_by_hand",
   /** An hour in Ready for review with no open PR, so no merge will move it on (AI-1012). */
@@ -474,6 +477,10 @@ export const TicketVerification = z.enum(["verified", "not_verified"]);
 export type TicketVerification = z.infer<typeof TicketVerification>;
 
 /** The control plane is the system of record for tickets (ADR-0016). */
+/** The starts a ticket may wait on (`queuedStep`, AI-899, AI-857, AI-879). */
+export const QueuedStep = z.enum(["refine", "build", "integrate", "preview-check"]);
+export type QueuedStep = z.infer<typeof QueuedStep>;
+
 export const Ticket = z.object({
   id: Id,
   projectId: Id,
@@ -525,9 +532,10 @@ export const Ticket = z.object({
    * A start Andy asked for that waits for a free agent task slot (AI-899, ADR-0298): the step,
    * or null. Dispatch starts it first when a slot frees, by Andy's start rules; starting it, Done
    * and Cancelled clear it. Null on older documents. `integrate` (AI-857, epics only): the
-   * integrator's start a cap held; the next scheduler pass tries it again.
+   * integrator's start a cap held; the next scheduler pass tries it again. `preview-check`
+   * (AI-879): a preview check a cap, pause or quota held; it starts when a task ends.
    */
-  queuedStep: z.enum(["refine", "build", "integrate"]).nullable().default(null),
+  queuedStep: QueuedStep.nullable().default(null),
   /** When that start was queued: the oldest starts first. */
   queuedAt: Timestamp.nullable().default(null),
   /** Refine's one line when it sent the ticket back to Ideas; cleared on the next entry. */
@@ -558,6 +566,11 @@ export const Ticket = z.object({
    * otherwise and on older documents; only the system sets it, and any stage move clears it.
    */
   verification: TicketVerification.nullable().default(null),
+  /**
+   * AI-879 (ADR-0458): the latest preview deploy of its agent PR and the checks that head had.
+   * Only the system writes it; absent or null on older documents and tickets with no preview.
+   */
+  previewCheck: PreviewCheckRequest.nullable().optional(),
   /**
    * The acceptance criteria a post-deploy check can see on the live app without signing in
    * (ADR-0270), copied word for word; refine judges them, Andy can change them. Null: not judged
@@ -1056,6 +1069,7 @@ export const Run = z.object({
   ...runIdeaFields,
   ...runRouteFields,
   ...runVerifyFields,
+  ...runPreviewCheckFields,
   ...runFetchHostFields,
   ...runMilestoneFields,
   ...runEvalFields,
