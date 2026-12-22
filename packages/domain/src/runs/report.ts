@@ -277,7 +277,10 @@ export abstract class RunReports extends RunWatchdog {
     // recorded, so a replayed report (returned above as a duplicate) never files them twice.
     const handOffs =
       built && status === "succeeded" ? await this.fileBuildHandOffs(done, built) : "";
-    if (done.ticketId) {
+    // AI-880: an accepted preview verdict shows as the PR's table and its own ticket comment.
+    const shown = preview && "verdict" in preview ? preview.verdict : null;
+    if (shown) await this.showPreviewVerdict(done, shown);
+    if (done.ticketId && !shown) {
       const asks = asked > 0 ? `\n\nAsked ${asked} question(s): answer them in Needs you.` : "";
       const pr = built?.pullRequest ? `\n\nPull request: ${built.pullRequest}` : "";
       const tooling =

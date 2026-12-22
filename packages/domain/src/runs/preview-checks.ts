@@ -4,6 +4,7 @@ import {
   type PreviewCheckRequest,
   type StoredPreviewVerdict,
   type Project,
+  type PreviewCheckTarget,
   type Run,
   type Ticket,
 } from "@andy/contracts";
@@ -16,6 +17,14 @@ import {
   previewCheckPrompt,
   previewCheckResult,
 } from "../preview-checks";
+import {
+  PREVIEW_RESULTS_HEADING,
+  type PreviewResultsInput,
+  previewResultsKey,
+  renderPreviewResults,
+  renderPreviewTable,
+  withPreviewTable,
+} from "../preview-check-table";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { resolveRoute, skippedText } from "../route-resolver";
 import { subscriptionQuotaLevels } from "../route-fallback";
@@ -27,6 +36,9 @@ export type PreviewCheckStart =
   | { started: Run; waiting: null; skipped: null }
   | { started: null; waiting: string; skipped: null }
   | { started: null; waiting: null; skipped: string };
+
+/** `writePreviewTable`'s answer when the PR closed or has a newer head. */
+const MOVED_ON = "the PR moved on";
 
 /** Ticket stages a preview check runs in: its PR is open. */
 const OPEN_PR_STAGES = new Set(["in_progress", "ready_for_review"]);
@@ -238,5 +250,61 @@ export abstract class RunPreviewChecks extends RunAgentTasks {
     const ticket = run.ticketId ? await this.tracker.getTicket(run.projectId, run.ticketId) : null;
     if (!ticket) return { error: "the preview check's ticket is gone" };
     return previewCheckResult(output, ticket.key);
+  }
+
+  /**
+   * Shows an accepted verdict (AI-880): the PR's preview-check table and one model-written ticket
+   * comment, both only while the PR is still at the checked head (an older head's late verdict
+   * never replaces a newer one's), and the comment only when a criterion's result differs from
+   * the last results posted on the ticket. Never throws: the verdict is already kept on the run.
+   */
+  protected async showPreviewVerdict(run: Run, verdict: StoredPreviewVerdict): Promise<void> {
+    const target = run.previewCheck;
+    if (!target || !run.ticketId) return;
+    const input: PreviewResultsInput = {
+      verdict,
+      gitSha: target.gitSha,
+      logUrl: run.links.executorRun ?? null,
+    };
+    try {
+      const written = await this.writePreviewTable(run.projectId, target, input);
+      log("INFO", "preview table", { runId: run.id, pr: target.pr, written });
+      if (written === MOVED_ON) return;
+      const last = await this.lastPostedVerdict(run.projectId, run.ticketId);
+      if (last && previewResultsKey(last) === previewResultsKey(verdict)) return;
+      const body = renderPreviewResults(input);
+      await this.tracker.addComment(run.projectId, run.ticketId, body, `agent:${run.id}`);
+    } catch (err) {
+      log("WARNING", "preview results not shown", { runId: run.id, error: String(err) });
+    }
+  }
+
+  /** The verdict of the ticket's newest preview-results comment, or null. */
+  private async lastPostedVerdict(
+    projectId: string,
+    ticketId: string,
+  ): Promise<StoredPreviewVerdict | null> {
+    const events = await this.tracker.listEvents(projectId, ticketId);
+    const posted = events.findLast(
+      (e) => e.kind === "comment" && e.body?.startsWith(PREVIEW_RESULTS_HEADING) === true,
+    );
+    const runId = posted?.actor.startsWith("agent:") ? posted.actor.slice(6) : null;
+    return runId ? ((await this.runs.get(runId))?.previewVerdict ?? null) : null;
+  }
+
+  /** Writes the table into the PR's description; what happened, for the log. */
+  private async writePreviewTable(
+    projectId: string,
+    target: PreviewCheckTarget,
+    input: PreviewResultsInput,
+  ): Promise<string> {
+    const host = this.codeHost;
+    if (!host?.getPullRequest || !host.editPullRequestBody) return "no code host";
+    const repo = (await this.tracker.getProject(projectId))?.repos[0];
+    if (!repo) return "no repo";
+    const pr = await host.getPullRequest(repo, target.pr);
+    if (pr?.state !== "open" || pr.headSha !== target.gitSha) return MOVED_ON;
+    const table = renderPreviewTable(input);
+    return host.editPullRequestBody(repo, target.pr, (body) => withPreviewTable(body, table));
   }
 }
