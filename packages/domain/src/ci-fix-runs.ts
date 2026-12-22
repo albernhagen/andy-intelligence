@@ -33,7 +33,7 @@ import { flagFixCap, type CapListeners } from "./fix-cap-flag";
 import { fixCapNote, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 import { missingRequiredChecks } from "./missing-checks";
-import { flagMissingOnce } from "./missing-check-flag";
+import { settleMissing } from "./missing-check-flag";
 
 /**
  * Fix runs (AI-443, ADR-0178). When every required CI check of an open agent PR has finished on
@@ -485,11 +485,11 @@ export class CiFixRuns {
     const looked = failedRequiredChecks(required, checks, this.now());
     const { settled, failed, reviewFailed } = looked;
     // AI-994: a fix task can't make an unrun check report; Andy is told once per head.
-    if (!settled)
-      return flagMissingOnce(this.tracker, ticket, pr, looked.missing, {
-        state,
-        set: (patch) => this.setState(run, patch),
-      });
+    await settleMissing(this.tracker, ticket, pr, looked.missing, {
+      state,
+      set: (patch) => this.setState(run, patch),
+    });
+    if (!settled) return null;
     if (failed.length === 0 && reviewFailed.length === 0) return clear();
 
     const now = this.now();

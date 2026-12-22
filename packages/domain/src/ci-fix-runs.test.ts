@@ -746,10 +746,28 @@ describe("CiFixRuns", () => {
     });
     expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
 
-    // The required list drops it: the head settles green and the wait clears.
+    // The check reports late (still running): the wait and the flag clear.
+    head(44, sha("a"), [done("ci"), done("security-review"), check("e2e", null, 5, "in_progress")]);
+    await fixer.sweep(project);
+    expect((await store.get(pr.build.id))!.prFix).toMatchObject({ waiting: null });
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+    expect((await comments(pr.ticket.id)).at(-1)).toContain("PR #44 left Needs-you");
+  });
+
+  it("GivenAMissingCheckFlag_WhenTheRequiredListDropsIt_ThenTheHeadSettlesAndTheFlagClears", async () => {
+    const pr = await agentPr(45, sha("b"));
+    const done = { ...check("ci", "success"), completedAt: now.toISOString() };
+    head(45, sha("b"), [done, { ...done, name: "security-review" }]);
+    now = new Date(now.getTime() + MISSING_CHECK_AFTER_MS);
+    const project = (await tracker.getProject(projectId))!;
+    await fixer.sweep(project);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+
     host.requiredChecks = host.requiredChecks.filter((r) => r.name !== "e2e");
     await fixer.sweep(project);
     expect((await store.get(pr.build.id))!.prFix).toMatchObject({ waiting: null });
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+    expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
   });
 
   it("GivenNoHostOrAHostError_WhenAsked_ThenNothingThrows", async () => {

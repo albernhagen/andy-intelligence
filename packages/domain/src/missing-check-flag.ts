@@ -1,6 +1,6 @@
 import type { PrFixState, PullRequest, Ticket, WorkTracker } from "@andy/contracts";
 import { MISSING_CHECK_AFTER_MS } from "./missing-checks";
-import { flagForAndy } from "./needs-you-reason";
+import { flagForAndy, questionsReason } from "./needs-you-reason";
 
 /** Check names listed in one note; branch rules rarely miss more. */
 const MAX_NAMED = 5;
@@ -22,18 +22,25 @@ export function missingCheckNote(number: number, names: readonly string[]): stri
 }
 
 /**
- * The fix look's answer to an unsettled head (AI-994): with checks `missing`, records
+ * The fix look's answer on a head (AI-994). With checks `missing`: records
  * `prFix.waiting = required_check_missing` and flags the ticket, once per head
- * (`missingFlaggedHeadSha`); no fix task starts. Always null: nothing started.
+ * (`missingFlaggedHeadSha`); no fix task starts. With none missing (the check reported, or the
+ * branch rules dropped it) after such a wait: clears the wait and the ticket's flag about this PR.
  */
-export async function flagMissingOnce(
-  tracker: Pick<WorkTracker, "addComment" | "updateTicket">,
+export async function settleMissing(
+  tracker: Pick<WorkTracker, "addComment" | "updateTicket" | "listQuestions">,
   ticket: Ticket,
   pr: Pick<PullRequest, "number" | "headSha">,
   missing: readonly string[],
   fix: { state: PrFixState; set: (patch: Partial<PrFixState>) => Promise<void> },
-): Promise<null> {
-  if (missing.length === 0 || fix.state.missingFlaggedHeadSha === pr.headSha) return null;
+): Promise<void> {
+  if (missing.length === 0) {
+    if (fix.state.waiting !== "required_check_missing") return;
+    await fix.set({ waiting: null });
+    await clearMissingFlag(tracker, ticket, pr.number);
+    return;
+  }
+  if (fix.state.missingFlaggedHeadSha === pr.headSha) return;
   await fix.set({
     wantedHeadSha: null,
     waiting: "required_check_missing",
@@ -45,5 +52,34 @@ export async function flagMissingOnce(
     "required_check_missing",
     missingCheckNote(pr.number, missing),
   );
-  return null;
+}
+
+/** Clears the ticket's `required_check_missing` flag about PR `number`; open questions stay the ask. */
+async function clearMissingFlag(
+  tracker: Pick<WorkTracker, "addComment" | "updateTicket" | "listQuestions">,
+  ticket: Ticket,
+  number: number,
+): Promise<void> {
+  const reason = ticket.needsYouReason;
+  if (!ticket.needsAttention || reason?.kind !== "system") return;
+  if (reason.cause !== "required_check_missing" || !reason.note.includes(`PR #${number} `)) return;
+  const open = (await tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
+  const now = new Date();
+  await tracker.updateTicket(
+    ticket.projectId,
+    ticket.id,
+    {
+      fields:
+        open > 0
+          ? { needsAttention: true, needsYouReason: questionsReason(now) }
+          : { needsAttention: false, needsYouReason: null },
+    },
+    "system",
+  );
+  await tracker.addComment(
+    ticket.projectId,
+    ticket.id,
+    `PR #${number} left Needs-you: its required checks all reported, or the branch rules no longer require the missing one.`,
+    "system",
+  );
 }
