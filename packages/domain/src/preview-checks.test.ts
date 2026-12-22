@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PreviewCheckReports } from "./preview-check-reports";
 import {
+  MAX_PREVIEW_CHECKS_PER_TICKET,
   agentBuiltPr,
   previewCheckPrompt,
   previewCheckResult,
@@ -447,6 +448,26 @@ describe("PreviewCheckReports", () => {
 
     expect((await ticketOf(ticket.id)).previewCheck).toMatchObject({ gitSha: NEWER, checks: 0 });
     reserve.mockRestore();
+  });
+
+  it("GivenATicketThatHadTenChecksAcrossHeads_WhenANewHeadDeploys_ThenNoCheckStarts", async () => {
+    const ticket = await prTicket(7);
+    for (let i = 0; i < MAX_PREVIEW_CHECKS_PER_TICKET; i++) {
+      const head = i.toString(16).padStart(40, "c");
+      host.pullRequests.get(7)!.pullRequest.headSha = head;
+      await reports.reported(await project(), REPO.fullName, report(7, head));
+      const running = (await checksOf(ticket.id)).find((r) => r.status === "queued");
+      await finish(running!);
+    }
+    host.pullRequests.get(7)!.pullRequest.headSha = NEWER;
+
+    const out = await reports.reported(await project(), REPO.fullName, report(7, NEWER));
+
+    expect(out).toMatchObject({
+      outcome: "ignored",
+      reason: expect.stringContaining("the most one ticket gets"),
+    });
+    expect(await checksOf(ticket.id)).toHaveLength(MAX_PREVIEW_CHECKS_PER_TICKET);
   });
 
   it("GivenAPausedProject_WhenAPreviewDeploys_ThenTheCheckIsHeldNotDropped", async () => {

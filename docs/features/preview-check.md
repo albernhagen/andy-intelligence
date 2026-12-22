@@ -22,6 +22,7 @@ AI-877. How an agent checks a PR's preview ([`pr-previews.md`](pr-previews.md)) 
 **Who starts it (AI-879, ADR-0458).** `preview.yml` reports each passing preview of a same-repo PR to `POST /deployments/preview` (only when the repo has `GCP_PREVIEW_CHECK_SA`). The control plane checks the PR is open at that head and was opened by an agent build, keeps the request on the ticket (`previewCheck`: URL, service, PR, head, checks so far) and starts one task on the ticket, step `preview-check`, fast tier, 40 turns, 30-minute deadline. It counts against the project's dial and the global cap and waits at the quota reserve, the spend cap or a pause; a held one queues on the ticket and starts when a task ends. One per ticket runs at a time.
 
 - **Newer push:** replaces the request with a count of 0, so a check still waiting for the old head is dropped.
+- **Per ticket:** at most 10 in all, across heads (`MAX_PREVIEW_CHECKS_PER_TICKET`); past that a report starts nothing.
 - **Per head:** at most 3 (`PREVIEW_CHECKS_PER_HEAD`); the next report flags the ticket once (Needs-you "Preview checks are used up for this PR head", action: open the PR). A new push clears it.
 - **Failure:** not retried and not flagged; the ticket comment says why, and the next push asks again.
 - **Verdict:** checked against the ticket (`previewCheckVerdictFor`) and kept on the run (`previewVerdict`), its summary in the ticket comment; a rejected one fails the run. The PR table and ticket comment come with AI-880.

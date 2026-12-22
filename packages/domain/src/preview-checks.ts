@@ -27,6 +27,12 @@ export const PREVIEW_CHECK_RUN = {
   timeoutMinutes: PREVIEW_CHECK_CAP_MINUTES + 20,
 } as const;
 
+/**
+ * Preview checks one ticket gets in all, across its heads (ADR-0028): new pushes reset the
+ * per-head count, so this bounds what a branch that keeps pushing can spend.
+ */
+export const MAX_PREVIEW_CHECKS_PER_TICKET = 10;
+
 /** Where the agent saves screenshots (runbook `preview-check.md`; the executor collects them). */
 export const PREVIEW_ARTIFACTS_DIR = "/tmp/preview-check/shots";
 

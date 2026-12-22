@@ -10,6 +10,7 @@ import {
 import { DomainError, GitHubLimited, SlotFull } from "../errors";
 import { isIntegrateCap } from "../integrate";
 import {
+  MAX_PREVIEW_CHECKS_PER_TICKET,
   PREVIEW_CHECK_RUN,
   isPreviewCheckOf,
   previewCheckPrompt,
@@ -95,6 +96,12 @@ export abstract class RunPreviewChecks extends RunAgentTasks {
       return `${ticket.key}'s head had ${PREVIEW_CHECKS_PER_HEAD} preview checks`;
     }
     if (!this.executor) return "nowhere to run it: connect GitHub first";
+    const earlier = (await this.runs.listForTicket(projectId, ticket.id)).filter(
+      (r) => r.step === "preview-check" && r.executor !== null,
+    );
+    if (earlier.length >= MAX_PREVIEW_CHECKS_PER_TICKET) {
+      return `${ticket.key} had ${MAX_PREVIEW_CHECKS_PER_TICKET} preview checks, the most one ticket gets`;
+    }
     const project = await this.tracker.getProject(projectId);
     if (!project) return `project ${projectId} not found`;
     if (!project.buildEnabled) return `builds are off for project ${project.key}`;
