@@ -7,7 +7,8 @@ import {
   type NeedsYouCause,
   type StartFailure,
 } from "@andy/contracts";
-import { wasDispatched } from "./dispatch-caps";
+import { isInFlight, wasDispatched } from "./dispatch-caps";
+import { countsForDial } from "./runs/shared";
 import { checkDor, heldGaps } from "./dor";
 import {
   epicChainOf,
@@ -28,8 +29,9 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 /**
  * Starts refine without Andy (ARCHITECTURE §4.3, ADR-0054, ADR-0075). Event-driven, no polling:
  * called when a ticket enters Up next, when a ticket's last open question is answered, and when a
- * run ends. Each call starts at most one run, for the first waiting ticket in Up next; the
- * project's one-run-in-flight cap (ADR-0028) queues the rest until the next run ends.
+ * run ends. Each call starts refines for the first waiting tickets in Up next while the
+ * project's dial (ADR-0248) has a free slot and refines hold at most `refineSlots` of it, so
+ * builds keep the rest (AI-1094); the others wait for the next event.
  *
  * Ideas are never refined. An Up-next ticket waits when it has no open questions, isn't flagged
  * Needs-you, and any of: it entered Up next since its last refine; Andy answered a
@@ -41,6 +43,11 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  * first dispatch event after the window. Asking costs no run, so it doesn't wait for auto-refine,
  * a free run slot or the executor; a paused project asks nothing.
  */
+/** Refines in flight at most: half the project's dial, at least one, so builds keep the rest. */
+export function refineSlots(runsAtOnce: number): number {
+  return Math.max(1, Math.floor(runsAtOnce / 2));
+}
+
 export class RefineDispatcher {
   /** Up next tickets' refine tasks between dispatch events (AI-1040). */
   private readonly seen: RefineRunsSeen;
@@ -71,7 +78,8 @@ export class RefineDispatcher {
     const project = await this.tracker.getProject(projectId);
     if (!project?.autoRefine || project.paused) return null;
     const active = await this.runStore.listActive(projectId);
-    if (this.busy(active)) return null;
+    let free = this.freeRefineSlots(active, project.runsAtOnce);
+    if (free <= 0) return null;
     // AI-1040: Up next tickets' refine tasks are read again only where one changed.
     await this.seen.refresh(projectId, active);
     // AI-306: a ticket whose milestone isn't approved stays in Up next. Epics read once each.
@@ -87,6 +95,7 @@ export class RefineDispatcher {
       (await this.tracker.listQuestions({ projectId, status: "open" })).map((q) => q.ticketId),
     );
 
+    let first: Run | null = null;
     for (const ticket of await this.upNext(projectId)) {
       // Backlog only, so Done and cancelled tickets never qualify; nor do hidden ones. Epics do
       // (AI-115): their refine splits them into stories.
@@ -98,26 +107,34 @@ export class RefineDispatcher {
         continue;
       }
       if (asked.has(ticket.id) || !(await this.waiting(ticket))) continue;
-      try {
-        const run = await this.runs.start(projectId, ticket.id, "refine");
-        log("INFO", "refine started on its own", { ticket: ticket.key, runId: run.id });
-        return run;
-      } catch (err) {
-        if (!(err instanceof DomainError)) throw err;
-        // run_limit: another start won the race. not_refinable: the ticket changed meanwhile.
-        log("WARNING", "refine not started", { ticket: ticket.key, reason: err.message });
-        if (err.code === "dispatch_failed") {
-          await this.flag(
-            ticket,
-            `Refine couldn't start: ${err.message}. Start it again from the ticket.`,
-            "start_failed",
-            { refusedBy: "dispatch", step: "refine" },
-          );
-        }
-        return null;
-      }
+      const run = await this.startOne(projectId, ticket);
+      if (!run) return first;
+      first ??= run;
+      if (--free <= 0) return first;
     }
-    return null;
+    return first;
+  }
+
+  /** Starts the ticket's refine; null when it couldn't start, which ends this dispatch. */
+  private async startOne(projectId: string, ticket: Ticket): Promise<Run | null> {
+    try {
+      const run = await this.runs.start(projectId, ticket.id, "refine");
+      log("INFO", "refine started on its own", { ticket: ticket.key, runId: run.id });
+      return run;
+    } catch (err) {
+      if (!(err instanceof DomainError)) throw err;
+      // run_limit: another start won the race. not_refinable: the ticket changed meanwhile.
+      log("WARNING", "refine not started", { ticket: ticket.key, reason: err.message });
+      if (err.code === "dispatch_failed") {
+        await this.flag(
+          ticket,
+          `Refine couldn't start: ${err.message}. Start it again from the ticket.`,
+          "start_failed",
+          { refusedBy: "dispatch", step: "refine" },
+        );
+      }
+      return null;
+    }
   }
 
   /**
@@ -187,10 +204,14 @@ export class RefineDispatcher {
       .sort((a, b) => compareRanks(a.upNextRank ?? "", b.upNextRank ?? ""));
   }
 
-  /** A run in flight that is still within its deadline (as RunService counts them). */
-  private busy(active: readonly Run[]): boolean {
-    const nowMs = this.now().getTime();
-    return active.some((r) => !r.deadline || Date.parse(r.deadline) > nowMs);
+  /**
+   * How many refines may start now (AI-1094): the dial's free slots (in-flight runs it counts,
+   * as `RunService.start` does), but never past `refineSlots` refines in flight.
+   */
+  private freeRefineSlots(active: readonly Run[], runsAtOnce: number): number {
+    const inFlight = active.filter((r) => isInFlight(r, this.now()) && countsForDial(r));
+    const refining = inFlight.filter((r) => r.step === "refine").length;
+    return Math.min(runsAtOnce - inFlight.length, refineSlots(runsAtOnce) - refining);
   }
 
   /** Whether refine should run on the ticket; the caller has checked it has no open question. */
