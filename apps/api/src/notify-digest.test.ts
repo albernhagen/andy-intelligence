@@ -108,6 +108,38 @@ describe("readDigestItems", () => {
     ]);
   });
 
+  it("GivenTwoPrsWaiting_WhenRead_ThenOneItemSaysHowManyAndLinksToTheMergeGroup", async () => {
+    const merge = (n: number) => ({
+      projectId: "ai",
+      ticketKey: `AI-${n}`,
+      ticketTitle: `Merge ${n}`,
+      prNumber: n,
+      prUrl: `https://github.com/o/r/pull/${n}`,
+      mergeMode: null,
+      reasons: [],
+      note: null,
+      queue: null,
+      evidence: null,
+      protectedFiles: [],
+    });
+    const read = (n: number) =>
+      readDigestItems(
+        sources({
+          needsYou: async () => ({ questions: [], tickets: [] }),
+          merges: async () => ({ merges: Array.from({ length: n }, (_, i) => merge(i + 1)) }),
+        }),
+        APP,
+      );
+    const two = await read(2);
+    expect(two[0]).toMatchObject({
+      kind: "merge",
+      label: "2 PRs wait for your merge",
+      link: `${APP}/all/inbox#needs-you-merge`,
+    });
+    expect(two).toHaveLength(3);
+    expect(await read(1)).toHaveLength(1);
+  });
+
   it("GivenEveryOtherKind_WhenRead_ThenEachLinksToItsPage", async () => {
     const items = await readDigestItems(
       sources({

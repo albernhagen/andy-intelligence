@@ -29,6 +29,7 @@ import { moveAskedChoice } from "./autopilot-moves";
 import type { AutopilotTasks } from "./autopilot-tasks";
 import type { ConfigProposals } from "./config-proposals";
 import { DomainError } from "./errors";
+import { MERGE_ALL_LABEL, type MergeAll } from "./needs-you-batch-merge";
 import { routineClusterOf, type RoutineCluster } from "./needs-you-summary";
 import { can, requireCan, type OwnerAction } from "./permissions";
 
@@ -39,8 +40,9 @@ import { can, requireCan, type OwnerAction } from "./permissions";
  * `moveAskedChoice`, `configChangeChoice`), as Autopilot, logged in the project's Autopilot log as
  * asked by Andy with its Undo. Andy's click stands in for the switch and Autopilot's daily cap
  * isn't his; every other check of the rule holds, so Do all never does what Autopilot couldn't.
- * At most `DO_ALL_MAX` rows a click. Merges, blockers that stop all work and failed tasks are in
- * no Do all group: `routineClusterOf` never puts them in a cluster.
+ * At most `DO_ALL_MAX` rows a click. Blockers that stop all work and failed tasks are in no Do all
+ * group: `routineClusterOf` never puts them in a cluster. The To merge group's Merge all (AI-979,
+ * `needs-you-batch-merge.ts`) is the one group that isn't routine: web app only.
  */
 
 /** Each Do all group's button words: the routine action Autopilot's rules share (AI-924). */
@@ -51,8 +53,15 @@ export const DO_ALL_LABELS = {
   config_proposals: "Take recommendations",
 } as const satisfies Record<DoAllCluster & RoutineCluster, string>;
 
+/** A group's button words, Merge all included. */
+export const doAllLabel = (cluster: DoAllCluster): string =>
+  cluster === "merge" ? MERGE_ALL_LABEL : DO_ALL_LABELS[cluster];
+
+/** The groups that run Autopilot's rules (Merge all has its own path). */
+type RuleCluster = Exclude<DoAllCluster, "merge">;
+
 /** What the caller must be allowed to do on a row's project (checked per row). */
-const PERMISSION: Record<DoAllCluster, OwnerAction> = {
+const PERMISSION: Record<RuleCluster, OwnerAction> = {
   not_ready: "start_run",
   could_not_start: "start_run",
   to_done: "force_move",
@@ -98,6 +107,8 @@ export interface DoAllRules {
   routine: Pick<AutopilotRoutine, "actNow"> | null;
   tasks: Pick<AutopilotTasks, "moveNow"> | null;
   autopilot: Pick<Autopilot, "decideNow"> | null;
+  /** AI-979: the To merge group's Merge all; absent: it is off here. */
+  merges?: MergeAll | null;
 }
 
 export class NeedsYouBatch {
@@ -118,10 +129,11 @@ export class NeedsYouBatch {
     cluster: DoAllCluster,
     projectId: string | null,
   ): Promise<DoAllPreview> {
+    if (cluster === "merge") return this.mergeAll().preview(actor, projectId);
     const all = await this.candidates(actor, cluster, projectId);
     return {
       cluster,
-      label: DO_ALL_LABELS[cluster],
+      label: doAllLabel(cluster),
       rows: all.slice(0, DO_ALL_MAX).map(({ since: _since, ...row }) => row),
       more: Math.max(0, all.length - DO_ALL_MAX),
     };
@@ -130,14 +142,17 @@ export class NeedsYouBatch {
   /**
    * Runs the rows the preview showed (`ids`), one at a time, each read again and decided by its
    * rule now. A row that left the group meanwhile, or that its rule leaves to Andy, is skipped;
-   * one row's failure doesn't stop the rest. One result per id.
+   * one row's failure doesn't stop the rest. One result per id. Merge all runs only `via` the web
+   * app (AI-979): the default, MCP, refuses it.
    */
   async run(
     actor: EventActor,
     cluster: DoAllCluster,
     projectId: string | null,
     ids: readonly string[],
+    via: "web" | "mcp" = "mcp",
   ): Promise<DoAllRun> {
+    if (cluster === "merge") return this.mergeAll().run(actor, projectId, ids, via);
     const wanted = [...new Set(ids)].slice(0, DO_ALL_MAX);
     const now = new Map(
       (await this.candidates(actor, cluster, projectId)).map((c) => [c.subject.id, c]),
@@ -164,9 +179,15 @@ export class NeedsYouBatch {
     return { cluster, results };
   }
 
+  private mergeAll(): MergeAll {
+    const merges = this.rules.merges;
+    if (!merges) throw new DomainError("not_acceptable", "Merge all isn't available here");
+    return merges;
+  }
+
   private async runOne(
     actor: EventActor,
-    cluster: DoAllCluster,
+    cluster: RuleCluster,
     row: Candidate,
   ): Promise<DoAllResult> {
     const base = { projectId: row.projectId, subject: row.subject };
@@ -194,7 +215,7 @@ export class NeedsYouBatch {
     };
   }
 
-  private act(actor: EventActor, cluster: DoAllCluster, row: Candidate): Promise<DoAllOutcome> {
+  private act(actor: EventActor, cluster: RuleCluster, row: Candidate): Promise<DoAllOutcome> {
     const { projectId, subject } = row;
     switch (cluster) {
       case "not_ready":
@@ -207,7 +228,7 @@ export class NeedsYouBatch {
     }
   }
 
-  private need<T>(rule: T | null, cluster: DoAllCluster): T {
+  private need<T>(rule: T | null, cluster: RuleCluster): T {
     if (!rule) {
       throw new DomainError("not_acceptable", `Do all on ${cluster} isn't available here`);
     }
@@ -217,7 +238,7 @@ export class NeedsYouBatch {
   /** The group's rows now, in every project in scope the caller may act on, oldest first. */
   private async candidates(
     actor: EventActor,
-    cluster: DoAllCluster,
+    cluster: RuleCluster,
     projectId: string | null,
   ): Promise<Candidate[]> {
     this.need(
@@ -262,7 +283,7 @@ export class NeedsYouBatch {
 
   private async ticketRows(
     projectId: string,
-    cluster: Exclude<DoAllCluster, "config_proposals">,
+    cluster: Exclude<RuleCluster, "config_proposals">,
     state: AutopilotLogState | null,
     paused: boolean,
   ): Promise<Candidate[]> {

@@ -33,7 +33,9 @@ import {
   AutopilotAnswers,
   AUTOPILOT_ACTOR,
   AutopilotEpicSync,
+  MergeAll,
   NeedsYouBatch,
+  pullRequestRef,
   isRoutineKind,
   ConfigRevert,
   DigestReader,
@@ -1461,7 +1463,23 @@ export function createServices(raw: AppDeps): Services {
           deps.tracker,
           autopilotLog,
           configProposals,
-          { routine: autopilotRoutine, tasks: autopilotTasks, autopilot },
+          {
+            routine: autopilotRoutine,
+            tasks: autopilotTasks,
+            autopilot,
+            // AI-979: Merge all, through the same reads and Merge call as the inbox's button.
+            merges: new MergeAll({
+              waiting: async (projectId) =>
+                (await waitingMerges.read(projectId ?? undefined)).merges,
+              merge: (actor, m) => {
+                const ref = pullRequestRef(m.prUrl);
+                if (!ref) throw new Error("its PR link isn't a GitHub pull request");
+                return merges.merge({ projectId: m.projectId, ...ref }, actor, {
+                  ownerApproval: true,
+                });
+              },
+            }),
+          },
           now,
         )
       : null,

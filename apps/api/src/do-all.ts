@@ -8,7 +8,7 @@ import type { RouteModule } from "./services";
  * Do all on a routine Needs-you group (AI-925, ADR-0317): the inbox summary's button lists the
  * group's rows first (`preview`), then runs only those (`run`), each through Autopilot's rule for
  * it, logged with Undo in the project's Autopilot log. Owner only, checked on every project read
- * and every row. MCP `act_on_group` is the same.
+ * and every row. MCP `act_on_group` is the same, except Merge all (AI-979): it runs here only.
  */
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
@@ -52,7 +52,9 @@ export function registerDoAllRoutes(app: OpenAPIHono<AuthEnv>, doAll: NeedsYouBa
 
   app.openapi(run, async (c) => {
     const { cluster, projectId, ids } = DoAllRequest.parse(c.req.valid("json"));
-    return c.json(await doAll.run(actorOf(c.get("identity")), cluster, projectId, ids ?? []), 200);
+    // Only this route passes `web`: MCP can't tell Andy from an agent, so it never merges (AI-979).
+    const actor = actorOf(c.get("identity"));
+    return c.json(await doAll.run(actor, cluster, projectId, ids ?? [], "web"), 200);
   });
 }
 

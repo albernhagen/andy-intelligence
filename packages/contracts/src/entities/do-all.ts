@@ -5,10 +5,17 @@ import { Id } from "./common";
 /**
  * Do all on a routine Needs-you group (AI-925, ADR-0317): the inbox summary's routine clusters
  * whose rows one action settles the same way each time. Each row runs the rule Autopilot uses
- * for it, so Do all never takes an action Autopilot couldn't. Merges, blockers that stop all
- * work and failed tasks have no Do all.
+ * for it, so Do all never takes an action Autopilot couldn't. Blockers that stop all work and
+ * failed tasks have no Do all. `merge` (AI-979) is the To merge group's Merge all: green PRs only
+ * Andy merges, merged in queue order from the web app; over MCP it previews and merges nothing.
  */
-export const DoAllCluster = z.enum(["not_ready", "could_not_start", "to_done", "config_proposals"]);
+export const DoAllCluster = z.enum([
+  "not_ready",
+  "could_not_start",
+  "to_done",
+  "config_proposals",
+  "merge",
+]);
 export type DoAllCluster = z.infer<typeof DoAllCluster>;
 
 /** Rows one Do all acts on at most (ADR-0191); the rest wait for the next click. */

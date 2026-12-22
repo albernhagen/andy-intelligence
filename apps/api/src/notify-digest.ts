@@ -239,6 +239,16 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       link: at(p.id, "/inbox"),
     });
   }
+  // AI-979: two or more PRs waiting: how many, linked to the merge group, where Merge all is.
+  if (merges.merges.length >= 2) {
+    items.push({
+      kind: "merge",
+      project: "All",
+      label: `${merges.merges.length} PRs wait for your merge`,
+      line: "Merge all in the inbox merges the green ones in one click",
+      link: `${appUrl}/all/inbox#needs-you-merge`,
+    });
+  }
   for (const m of merges.merges) {
     items.push({
       kind: "merge",
