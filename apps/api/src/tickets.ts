@@ -607,8 +607,17 @@ export function registerTicketRoutes(
       const criticalBlockers = blockers
         ? await blockers.read((p) => blockersCanRead(actor, p), waitingMerges.merges)
         : [];
+      // AI-1051: only waiting tickets in projects the viewer can read.
+      const readableIds = new Set(projectList.filter((_, i) => readable[i]).map((p) => p.id));
+      const waitingBehind = Object.fromEntries(
+        Object.entries(inbox.waitingBehind).flatMap(([id, list]) => {
+          const shown = list.filter((w) => readableIds.has(w.projectId));
+          return shown.length > 0 ? [[id, shown]] : [];
+        }),
+      );
       return {
         ...inbox,
+        waitingBehind,
         waitingMerges,
         dependencyAlerts,
         systemReviewAlerts,
