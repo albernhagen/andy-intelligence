@@ -144,6 +144,13 @@ const NeedsYou = z.object({
   criticalBlockers: z.array(CriticalBlocker).default([]),
   /** AI-778: one row per project with weekly-review section proposals waiting. */
   sectionProposals: z.array(SectionProposalRow).default([]),
+  /**
+   * AI-1051: per flagged ticket id, the open tickets whose `blockedBy` names it (at most
+   * `WAITING_BEHIND_MAX` each): the inbox ranks its decisions by them.
+   */
+  waitingBehind: z
+    .record(z.string(), z.array(z.object({ ticketId: z.string(), projectId: z.string() })))
+    .default({}),
 });
 const BoolQuery = z
   .enum(["true", "false"])
