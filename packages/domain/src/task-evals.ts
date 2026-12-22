@@ -19,7 +19,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
-import { evalRunsLink } from "./task-eval-checks";
+import { anyCasePassed, evalRunsLink } from "./task-eval-checks";
 import { harnessOf } from "./task-eval-harness";
 import {
   type EvalCodeHost,
@@ -636,7 +636,8 @@ export function routeKeyOf(cases: readonly TaskEvalCaseResult[]): string {
 
 /**
  * AI-882: when a run counts as main's: a main run (no PR, no branch) from when it ended, or a PR
- * run from when its PR merged at the run's commit and its run passed. Null: not a main run (a
+ * run from when its PR merged at the run's commit and its run passed (AI-1142: or had no baseline
+ * to compare with). Null: not a main run (a
  * branch run, AI-883, never is). Runs from
  * before AI-882 have no PR, so they count: the executor only ever ran main's harness.
  */
@@ -646,7 +647,11 @@ function onMainSince(r: TaskEvalRun): string | null {
   if (r.pullRequest === null) return r.endedAt ?? r.createdAt;
   // AI-884: a PR run that read none of its PR's changes measured main's harness, not the merge.
   if (!r.testsChange) return null;
-  return r.verdict?.state === "passed" ? r.mergedAt : null;
+  // AI-1142 (ADR-0476): a run with no baseline is the first measurement of the harness that
+  // merged, so it seeds main's baseline, once at least one case passed.
+  const state = r.verdict?.state;
+  const seeds = state === "no_baseline" && anyCasePassed(r);
+  return state === "passed" || seeds ? r.mergedAt : null;
 }
 
 /**

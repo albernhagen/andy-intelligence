@@ -215,11 +215,19 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
     expect(last.summary).toContain("Pass rate fell 50 points, from 100% to 50%.");
   });
 
-  it("GivenNoMainBaseline_WhenThePrRunEnds_ThenTheCheckFails", async () => {
+  it("GivenNoMainBaseline_WhenThePrRunEnds_ThenTheCheckIsNeutral (AI-1142)", async () => {
     await prRun(() => true);
 
     const last = checks().at(-1)!;
-    expect(last).toMatchObject({ conclusion: "failure", title: "No main run to compare with" });
+    expect(last).toMatchObject({ conclusion: "neutral", title: "No main run to compare with" });
+    expect(last.summary).toContain("Start a main run from Settings");
+  });
+
+  it("GivenNoMainBaselineAndNoCasePassed_WhenThePrRunEnds_ThenTheCheckFails (AI-1142)", async () => {
+    await prRun(() => false);
+
+    const last = checks().at(-1)!;
+    expect(last).toMatchObject({ conclusion: "failure", title: "No case passed" });
     expect(last.summary).toContain("Compared with: no main run.");
   });
 
