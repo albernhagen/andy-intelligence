@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CHECK_COMMANDS } from "../packages/contracts/src/entities/check-commands.ts";
 import { runContext, stepScript } from "./executor-workflow-testlib.mjs";
+import { cleanGitEnv } from "./git-env.mjs";
 
 /**
  * AI-670 (ADR-0240): a project's check commands reach the executor in the run context. The
@@ -40,7 +41,10 @@ symlinkSync(join(process.cwd(), "scripts"), join(RUNNER_TEMP, "platform", "scrip
 const SELECTOR = "/tmp/agent/changed-checks.mjs";
 const BASE = (() => {
   const repo = mkdtempSync(join(tmpdir(), "checks-repo-"));
-  const git = (...args) => spawnSync("git", args, { cwd: repo, encoding: "utf8" }).stdout.trim();
+  // A git hook's GIT_DIR would point these at the pushing repo (AI-20): commit there, move its
+  // origin/main. Drop it.
+  const git = (...args) =>
+    spawnSync("git", args, { cwd: repo, encoding: "utf8", env: cleanGitEnv() }).stdout.trim();
   git("init", "-q", "-b", "main");
   git(
     "-c",
@@ -67,7 +71,7 @@ function prepare(checks, runnerTemp = RUNNER_TEMP) {
   const res = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", script], {
     encoding: "utf8",
     env: {
-      ...process.env,
+      ...cleanGitEnv(),
       GITHUB_OUTPUT: output,
       CHECKS: checks,
       RUNNER_TEMP: runnerTemp,
