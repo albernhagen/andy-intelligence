@@ -23,17 +23,17 @@ import {
  * by the platform, for work done for no project), and the 14-day totals per project.
  */
 
-/** Series colours come from the tokens, in this order (design.md: never a raw colour). */
-const PALETTE = [
-  "var(--running)",
-  "var(--success)",
-  "var(--attention)",
-  "var(--primary)",
-  "var(--destructive)",
-  "var(--border)",
-];
-/** No project id starts with "_", so the Platform series never shares a project's key. */
+/**
+ * Project series colours come from the tokens, in this order (design.md: never a raw colour).
+ * A chart draws at most this many projects; the rest are summed as Other, so no two series
+ * share a colour however many projects there are.
+ */
+const PALETTE = ["var(--running)", "var(--success)", "var(--attention)", "var(--primary)"];
+const OTHER_COLOR = "var(--muted-foreground)";
+const PLATFORM_COLOR = "color-mix(in oklch, var(--primary), var(--destructive))";
+/** No project id starts with "_", so these keys never share a project's. */
 const PLATFORM = "_platform";
+const OTHER = "_other";
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const dayLabel = (day: string) =>
@@ -56,6 +56,49 @@ export function usageSeries(data: ProjectDashboard | Dashboard): Series[] {
   ];
 }
 
+interface ChartSeries extends Series {
+  color: string;
+}
+
+/**
+ * The series a chart stacks for `field`: projects with any, busiest first, the first
+ * `PALETTE.length` on their own and the rest summed as Other; then the platform's. Each colour
+ * is used once.
+ */
+export function chartSeries(
+  series: Series[],
+  field: "codeHostCalls" | "agentMinutes",
+): ChartSeries[] {
+  const sum = (s: Series) => total(s.usage, (u) => u[field]);
+  const projects = series.filter((s) => s.key !== PLATFORM && sum(s) > 0);
+  projects.sort((a, b) => sum(b) - sum(a));
+  const own = projects.slice(0, PALETTE.length);
+  const rest = projects.slice(PALETTE.length);
+  const out: ChartSeries[] = own.map((s, i) => ({ ...s, color: PALETTE[i] ?? OTHER_COLOR }));
+  if (rest.length > 0) {
+    const days = rest[0]?.usage.map((u) => u.day) ?? [];
+    out.push({
+      key: OTHER,
+      label: `Other (${rest.length})`,
+      color: OTHER_COLOR,
+      usage: days.map((day) => ({
+        day,
+        codeHostCalls: total(
+          rest.flatMap((s) => s.usage.filter((u) => u.day === day)),
+          (u) => u.codeHostCalls,
+        ),
+        agentMinutes: total(
+          rest.flatMap((s) => s.usage.filter((u) => u.day === day)),
+          (u) => u.agentMinutes,
+        ),
+      })),
+    });
+  }
+  const platform = series.find((s) => s.key === PLATFORM);
+  if (platform && sum(platform) > 0) out.push({ ...platform, color: PLATFORM_COLOR });
+  return out;
+}
+
 const total = (usage: DashboardUsageDay[], f: (u: DashboardUsageDay) => number) =>
   usage.reduce((n, u) => n + f(u), 0);
 
@@ -65,9 +108,9 @@ export function UsagePanel({ data }: { data: ProjectDashboard | Dashboard }) {
   const days = data.usage.map((u) => u.day);
   if (days.length === 0) return null;
   const chart = (title: string, field: "codeHostCalls" | "agentMinutes", unit: string) => {
-    const shown = series.filter((s) => total(s.usage, (u) => u[field]) > 0);
+    const shown = chartSeries(series, field);
     const config: ChartConfig = Object.fromEntries(
-      shown.map((s, i) => [s.key, { label: s.label, color: PALETTE[i % PALETTE.length] }]),
+      shown.map((s) => [s.key, { label: s.label, color: s.color }]),
     );
     const rows = days.map((day) => ({
       day: dayLabel(day),
