@@ -65,6 +65,10 @@ export function staleSystemFindingClaim(f: SystemReviewFinding, nowMs: number): 
   );
 }
 
+/** The title of the ticket a finding becomes (Andy's decision and Autopilot's filing alike). */
+export const systemFindingTicketTitle = (type: SystemReviewType, title: string) =>
+  `${TYPE_LABEL[type]} review: ${title}`.slice(0, 200);
+
 /** The line a finding's ticket carries, so a retried decision finds it instead of a duplicate. */
 export const systemFindingMarker = (runId: string, findingId: string) =>
   `(system review ${runId}, finding ${findingId})`;
@@ -367,7 +371,7 @@ export class SystemReviewsPage {
         (await this.tickets.create(
           projectId,
           {
-            title: `${TYPE_LABEL[run.type]} review: ${finding.title}`.slice(0, 200),
+            title: systemFindingTicketTitle(run.type, finding.title),
             body: [
               `From the ${run.type} review of ${run.ranAt.slice(0, 10)}${source} ${marker}, ${finding.severity}: ${finding.id} ${finding.title}`,
               ...(finding.evidence ? ["", `Evidence: ${finding.evidence}`] : []),
