@@ -43,6 +43,18 @@ export function releaseNoteStoreContract(name: string, make: () => Promise<Relea
       expect(await store.get("other", n.id)).toBeNull();
     });
 
+    it("GivenANoteWithCodeLines_WhenReadBack_ThenTheCountsAndNullsComeBackUnchanged", async () => {
+      const store = await make();
+      const codeLines = [
+        { package: "packages/domain", added: 50, removed: 210 },
+        { package: "apps/web", added: null, removed: null },
+      ];
+      const n = note(1, { codeLines });
+      await store.put(n);
+      expect((await store.get("ai", n.id))?.codeLines).toEqual(codeLines);
+      expect((await store.listForProject("ai"))[0]?.codeLines).toEqual(codeLines);
+    });
+
     it("GivenANoteForThePr_WhenPutAgain_ThenItIsReplaced", async () => {
       const store = await make();
       await store.put(note(1));
