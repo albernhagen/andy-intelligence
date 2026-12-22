@@ -38,7 +38,7 @@ import {
 } from "./needs-you-reason";
 import { requireCan } from "./permissions";
 import { mergeHoldFor } from "./merge-hold-flags";
-import { pullRequestRef, waitingRun } from "./waiting-merges";
+import { pullRequestRef, toMergeCandidates, waitingRun } from "./waiting-merges";
 import { inboxCards, waitingCounts, type NeedsYou } from "./inbox-order";
 import {
   blockerKeys,
@@ -1393,8 +1393,11 @@ export class TicketService {
     // flag that only asks for Andy's merge is his To merge list's row, not a Needs-you one.
     // Only when that list really shows its PR (`listedToMerge`); a merge_hold is rare, so its
     // run read is too.
+    // Only tickets the To merge list reads (its cap and archive filter), so none drops from both.
     const asked = new Set(visible.map((q) => q.ticketId));
-    const holds = tickets.filter((t) => !hidden.has(t.id) && !asked.has(t.id) && onlyToMerge(t));
+    const holds = toMergeCandidates(tickets).checked.filter(
+      (t) => !hidden.has(t.id) && !asked.has(t.id) && onlyToMerge(t),
+    );
     const listed = new Set(
       (
         await Promise.all(holds.map(async (t) => ((await this.listedToMerge(t)) ? t.id : null)))

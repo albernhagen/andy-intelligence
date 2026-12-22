@@ -97,6 +97,19 @@ describe("weekly Needs-you report", () => {
     expect(raises.map((r) => r.cause)).toEqual(["questions"]);
   });
 
+  // AI-872: the raise is read from the reason alone. A merge_hold flag left up after its PR
+  // leaves the To merge list (stale) writes no new reason, so it is still no raise.
+  it("GivenAStaleMergeHoldFlag_WhenRaisesRead_ThenItIsNoRow", () => {
+    const events = [
+      flagEvent("t1", daysAgo(5), system("merge_hold", daysAgo(5))),
+      {
+        ...flagEvent("t1", daysAgo(2), system("merge_hold", daysAgo(5))),
+        data: { diff: { title: { to: "Bump hooks" } } },
+      },
+    ];
+    expect(needsYouRaises({ id: "t1", title: "Bump" }, events)).toEqual([]);
+  });
+
   it("GivenReasons_WhenRuleChecked_ThenOnlyMoveFlagsAndNonPlatformRefineOrBuildFailuresAreCovered", () => {
     const t = { title: "Add it" };
     expect(autopilotRuleCovers(system("verify_cap", NOW.toISOString()), t)).toBe(true);

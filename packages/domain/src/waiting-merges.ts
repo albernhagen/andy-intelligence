@@ -53,6 +53,21 @@ export function andysMergeReasons(
   return reasons;
 }
 
+/**
+ * The tickets the To merge list reads, in its order: in review, not archived, ranked, and only
+ * the first `WAITING_MERGES_MAX` (`checked`). AI-872: the Needs-you inbox hides a `merge_hold`
+ * flag only for a ticket in `checked`, so a held PR past the cap stays in Needs-you.
+ */
+export function toMergeCandidates<T extends Pick<Ticket, "stage" | "archived" | "rank" | "key">>(
+  tickets: readonly T[],
+): { inReview: T[]; checked: T[] } {
+  // Only tickets in review can have a PR waiting; the board's order is the merge order.
+  const inReview = tickets
+    .filter((t) => t.stage === "ready_for_review" && !t.archived)
+    .sort((a, b) => a.rank.localeCompare(b.rank) || a.key.localeCompare(b.key));
+  return { inReview, checked: inReview.slice(0, WAITING_MERGES_MAX) };
+}
+
 /** The ticket's latest PR from a build, when the gate left it for Andy alone; else null. */
 export function waitingRun(
   runs: readonly Run[],
@@ -93,12 +108,7 @@ export class WaitingMergesReader {
       (p) => !projectId || p.id === projectId,
     );
     const lists = await Promise.all(projects.map((p) => this.tickets.list(p.id)));
-    // Only tickets in review can have a PR waiting; the board's order is the merge order.
-    const inReview = lists
-      .flat()
-      .filter((t) => t.stage === "ready_for_review" && !t.archived)
-      .sort((a, b) => a.rank.localeCompare(b.rank) || a.key.localeCompare(b.key));
-    const checked = inReview.slice(0, WAITING_MERGES_MAX);
+    const { inReview, checked } = toMergeCandidates(lists.flat());
     // One queue read per repo per call, however many of its PRs are listed.
     const queues = new Map<string, Promise<MergeQueueState | null>>();
     const found = await Promise.all(checked.map((t) => this.waitingFor(t, queues)));

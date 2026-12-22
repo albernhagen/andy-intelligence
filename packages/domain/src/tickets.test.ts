@@ -1,4 +1,10 @@
-import { InMemoryRunStore, InMemoryWorkTracker, type NewTicket, type Run } from "@andy/contracts";
+import {
+  InMemoryRunStore,
+  InMemoryWorkTracker,
+  WAITING_MERGES_MAX,
+  type NewTicket,
+  type Run,
+} from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError, RECENT_EVENTS, TicketService, type RunCanceller } from "./tickets";
 import { waitingCounts } from "./inbox-order";
@@ -385,6 +391,24 @@ describe("TicketService", () => {
       expect((await service.needsYou()).tickets.map((x) => x.id).sort()).toEqual(
         [stale.id, moved.id].sort(),
       );
+    });
+
+    it("GivenMoreTicketsInReviewThanTheToMergeCap_WhenTheInboxIsRead_ThenAHoldPastTheCapStaysInNeedsYou", async () => {
+      // The To merge list reads only the first WAITING_MERGES_MAX tickets in review, ranked.
+      const shown = await held("First", 1);
+      for (let i = 0; i < WAITING_MERGES_MAX; i++) {
+        const t = await service.create(projectId, { type: "chore", title: `Filler ${i}` }, "andy");
+        await tracker.updateTicket(
+          projectId,
+          t.id,
+          { stage: { to: "ready_for_review", forced: true, reason: null } },
+          "andy",
+        );
+      }
+      const past = await held("Last", 99);
+      const ids = (await service.needsYou()).tickets.map((x) => x.id);
+      expect(ids).toContain(past.id);
+      expect(ids).not.toContain(shown.id);
     });
 
     it("GivenNoRunStoreWired_WhenTheInboxIsRead_ThenAMergeHoldFlagStaysInNeedsYou", async () => {
