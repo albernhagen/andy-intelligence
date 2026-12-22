@@ -634,9 +634,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
             });
           }
           if (record.kind === "workflow_run" && record.action === "completed") {
-            const run = record.workflowRun;
             await step("deploy fix", async () =>
-              deps.deployFixes?.workflowRunCompleted(project, record.repo, run),
+              deps.deployFixes?.workflowRunCompleted(project, record.repo, record.workflowRun),
             );
           }
           if (!low) await step("touches check", () => checkTouches(record, project));
