@@ -1728,7 +1728,7 @@ describe("GitHubCodeHost", () => {
         "GET /repos/albernhagen/andy-intelligence/installation": () =>
           json(200, { id: 42, permissions: granted }),
         "POST /app/installations/42/access_tokens": (init) => {
-          bodies.push(JSON.parse(String(init?.body ?? "{}")));
+          bodies.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
           return json(201, { token: "ghs_test", expires_at: "2099-01-01T00:00:00Z" });
         },
         [`GET ${R}/rulesets`]: () => json(200, []),

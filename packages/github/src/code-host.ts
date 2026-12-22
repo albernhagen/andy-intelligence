@@ -313,7 +313,7 @@ export class GitHubCodeHost implements CodeHost {
     options: {
       limit?: GitHubApiLimit;
       onCall?: (call: GitHubCall) => void;
-      /** AI-448: the baseline source repo (`owner/name`); `writeRepoSetting` refuses it. */
+      /** AI-448: the platform files source repo (`owner/name`); `writeRepoSetting` refuses it. */
       settingsWriteRefused?: string;
     } = {},
   ) {
@@ -1421,7 +1421,7 @@ export class GitHubCodeHost implements CodeHost {
   ): Promise<RepoSettingRead | null> {
     assertSettingWrite(method, subpath, body);
     if (fullName.toLowerCase() === this.settingsWriteRefused) {
-      throw new Error("settings writes never target the baseline source repo");
+      throw new Error("settings writes never target the platform files source repo");
     }
     const client = await this.repoClient(fullName, "settings");
     if (!client) return null;
