@@ -5,7 +5,7 @@ import type { Hono, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { actorOf, type AuthEnv } from "../auth";
 import type { ProjectAccess } from "../project-access";
-import { noteTool } from "../read-meter";
+import { noteProject, noteTool } from "../read-meter";
 import { mcpUrls } from "./oauth";
 import type { FixedWindowLimiter } from "./rate-limit";
 import { hashToken, isTokenShaped } from "./tokens";
@@ -75,9 +75,26 @@ function withToolNames(server: McpServer): McpServer {
   server.registerTool = ((name: string, config: never, cb: (...args: unknown[]) => unknown) =>
     register(name, config, ((...args: unknown[]) => {
       noteTool(name);
+      // AI-1060: its GitHub calls count for the project it names (or its ticket's).
+      const project = projectOfToolArgs(args[0]);
+      if (project) noteProject(project);
       return cb(...args);
     }) as never)) as typeof server.registerTool;
   return server;
+}
+
+/** The project id a tool's arguments name: `project` ("AI"), else `ticket`'s key ("AI-42"). */
+export function projectOfToolArgs(input: unknown): string | null {
+  if (!input || typeof input !== "object") return null;
+  const { project, ticket } = input as { project?: unknown; ticket?: unknown };
+  const key =
+    typeof project === "string"
+      ? project.trim()
+      : typeof ticket === "string"
+        ? (/^([A-Za-z][A-Za-z0-9]{0,9})-\d+$/.exec(ticket.trim())?.[1] ?? "")
+        : "";
+  const id = key.toLowerCase();
+  return /^[a-z][a-z0-9]{0,9}$/.test(id) ? id : null;
 }
 
 /** MCP tools that run a whole chat turn when called with a message (AI-436, AI-742). */

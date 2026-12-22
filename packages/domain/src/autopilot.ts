@@ -61,6 +61,7 @@ export const AUTOPILOT_LIMITS = {
 export const OWN_CAP_KINDS: ReadonlySet<AutopilotActionKind> = new Set([
   "refine_again",
   "accept_recommendation",
+  "file_review_ticket",
 ]);
 
 /** Why Autopilot left an item for Andy, as one sentence for the item (AI-721: "Why you"). */

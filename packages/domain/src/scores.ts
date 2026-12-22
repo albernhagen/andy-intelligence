@@ -1,5 +1,7 @@
 import {
   compareRanks,
+  type AttentionPart,
+  type AttentionPartName,
   type Confidence,
   type Impact,
   type RefineOutput,
@@ -64,6 +66,31 @@ export function attention(
   return LEVELS[raised] ?? "high";
 }
 
+/** Attention's parts in reading order, each with the field holding its reason. */
+const ATTENTION_PARTS = [
+  ["risk", "riskReason"],
+  ["productImpact", "productImpactReason"],
+  ["architectureImpact", "architectureImpactReason"],
+  ["confidence", "confidenceReason"],
+] as const satisfies readonly (readonly [AttentionPartName, keyof Ticket])[];
+
+/**
+ * A ticket's Attention with each set part and its reason (AI-1049), as MCP `status`, `board` and
+ * `list_ready` return it: `attention: null` and no parts until risk or an impact is set, so a lone
+ * confidence never shows as a part of nothing.
+ */
+export function attentionScore(
+  t: Pick<Ticket, (typeof ATTENTION_PARTS)[number][0] | (typeof ATTENTION_PARTS)[number][1]>,
+): { attention: AttentionLevel | null; attentionParts: AttentionPart[] } {
+  const level = attention(t);
+  if (level === null) return { attention: null, attentionParts: [] };
+  const attentionParts = ATTENTION_PARTS.flatMap(([part, reason]) => {
+    const value = t[part];
+    return value === null ? [] : [{ part, level: value, reason: t[reason] }];
+  });
+  return { attention: level, attentionParts };
+}
+
 const ATTENTION_LABELS: Record<AttentionLevel, string> = {
   low: `low ${ATTENTION.toLowerCase()}`,
   medium: `medium ${ATTENTION.toLowerCase()}`,
@@ -91,14 +118,14 @@ export type AttentionTicket = Pick<
 >;
 
 /** One part of a ticket's Attention: "Risk", "high", and refine's reason (untrusted text). */
-export interface AttentionPart {
+export interface AttentionRow {
   label: string;
   value: string;
   /** Null when the ticket has none: the part shows without one. */
   reason: string | null;
 }
 
-const ATTENTION_PARTS = [
+const ATTENTION_ROWS = [
   ["Size", "size", "sizeReason"],
   ["Risk", "risk", "riskReason"],
   ["Confidence", "confidence", "confidenceReason"],
@@ -111,9 +138,9 @@ const ATTENTION_PARTS = [
  * confidence, product impact and architecture impact, each with its reason. A part the ticket
  * hasn't got is left out, and a blank reason is null, so no surface draws an empty row.
  */
-export function attentionParts(t: Partial<AttentionTicket>): AttentionPart[] {
-  const parts: AttentionPart[] = [];
-  for (const [label, field, reasonField] of ATTENTION_PARTS) {
+export function attentionParts(t: Partial<AttentionTicket>): AttentionRow[] {
+  const parts: AttentionRow[] = [];
+  for (const [label, field, reasonField] of ATTENTION_ROWS) {
     const value = t[field];
     if (!value) continue;
     const reason = t[reasonField]?.trim() ?? "";

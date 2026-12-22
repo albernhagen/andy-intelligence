@@ -3,6 +3,7 @@ import type { RefineOutput } from "@andy/contracts";
 import {
   attention,
   attentionParts,
+  attentionScore,
   scoreFills,
   scoreMarkers,
   sortByStartScore,
@@ -88,6 +89,45 @@ describe("attention", () => {
   ] as const)("GivenLowConfidence%#_WhenRead_ThenItRisesOneLevelUpToHigh", (ticket, level) => {
     expect(attention(ticket)).toBe(level);
   });
+});
+
+describe("attentionScore", () => {
+  const reasons = {
+    riskReason: "touches auth",
+    confidenceReason: "plan unclear",
+    productImpactReason: null,
+    architectureImpactReason: "new port",
+  };
+
+  it("GivenSetParts_WhenScored_ThenTheRolledUpLevelAndEachSetPartWithItsReason", () => {
+    const ticket = { ...scored("1", "S", "low", "low", null, "medium"), ...reasons };
+    expect(attentionScore(ticket)).toEqual({
+      attention: "high",
+      attentionParts: [
+        { part: "risk", level: "low", reason: "touches auth" },
+        { part: "architectureImpact", level: "medium", reason: "new port" },
+        { part: "confidence", level: "low", reason: "plan unclear" },
+      ],
+    });
+  });
+
+  it("GivenAPartWithoutAReason_WhenScored_ThenItsReasonIsNull", () => {
+    const ticket = { ...scored("1", "S", null, null, "medium"), ...reasons };
+    expect(attentionScore(ticket)).toEqual({
+      attention: "medium",
+      attentionParts: [{ part: "productImpact", level: "medium", reason: null }],
+    });
+  });
+
+  it.each([scored("1", "S", null, null), scored("1", "S", null, "low")])(
+    "GivenNoRiskOrImpact%#_WhenScored_ThenNullAndNoParts",
+    (ticket) => {
+      expect(attentionScore({ ...ticket, ...reasons })).toEqual({
+        attention: null,
+        attentionParts: [],
+      });
+    },
+  );
 });
 
 describe("startScore", () => {

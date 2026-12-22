@@ -407,6 +407,17 @@ export class SystemReviewSummaryService {
     },
   ) {}
 
+  private written: ((summary: SystemReviewSummary) => Promise<unknown>) | null = null;
+
+  private async notifyWritten(summary: SystemReviewSummary | null): Promise<void> {
+    if (summary?.status === "done") await this.written?.(summary).catch(() => undefined);
+  }
+
+  /** AI-943: called with each summary once written; set where Autopilot is built. */
+  onWritten(hook: (summary: SystemReviewSummary) => Promise<unknown>): void {
+    this.written = hook;
+  }
+
   /**
    * One pass over every project (after the weekly review pass): writes each due summary, at most
    * SUMMARY_WRITES_PER_PASS. Never throws; a project that fails is logged and tried again later.
@@ -541,7 +552,7 @@ export class SystemReviewSummaryService {
     if (turn.cutOff) return fail("the summary was cut off at its output cap", turn.runId);
     const resolved = resolveSummary(turn.toolInput, refs, project.id);
     if ("problem" in resolved) return fail(resolved.problem, turn.runId);
-    await finish({
+    const written = await finish({
       ...resolved.fields,
       status: "done",
       writtenAt: this.deps.now().toISOString(),
@@ -550,6 +561,8 @@ export class SystemReviewSummaryService {
       failure: null,
     });
     log("INFO", "weekly summary written", { ...base, week, health: resolved.fields.health });
+    // AI-943: Autopilot files the recommended next tickets; it never throws.
+    await this.notifyWritten(written);
     return { ...base, outcome: "written" };
   }
 }

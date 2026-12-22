@@ -59,6 +59,7 @@ export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>(
   "decide_config_change",
   // AI-718 (ADR-0258): restart a failed task after a change (automatic, so the per-ticket run
   // caps and spend caps hold), and end a manual update whose build found nothing to change.
+  // AI-943: `start_run` also lets it ticket a weekly review's finding (`SystemReviewsPage.decide`).
   "start_run",
   "force_move",
   // AI-720: approve an epic breakdown with no open required question after its grace period.

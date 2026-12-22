@@ -24,7 +24,9 @@ import {
   openFindingTitles,
   reviewHasFindings,
 } from "./ci-fix-runs";
+import { OpenPrPass } from "./open-pr-pass";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
+import { MISSING_CHECK_AFTER_MS } from "./missing-checks";
 import { RunService, checkFix, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -78,6 +80,7 @@ describe("failedRequiredChecks", () => {
       settled: false,
       failed: [],
       reviewFailed: [],
+      missing: [],
     });
     expect(
       failedRequiredChecks(
@@ -109,7 +112,7 @@ describe("failedRequiredChecks", () => {
     expect(out.reviewFailed.map((c) => c.name)).toEqual(["adversarial-review"]);
     expect(
       failedRequiredChecks(required, listing([check("ci", "cancelled"), check("e2e", "success")])),
-    ).toEqual({ settled: true, failed: [], reviewFailed: [] });
+    ).toEqual({ settled: true, failed: [], reviewFailed: [], missing: [] });
   });
 
   it("GivenAReviewCheckStillRunning_WhenAsked_ThenNothingIsSettledSoOneRunSeesItsFindings", () => {
@@ -716,6 +719,58 @@ describe("CiFixRuns", () => {
     }
   });
 
+  // AI-994: MEDI's PR #144, held by a required check no workflow runs.
+  it("GivenARequiredCheckThatNeverReports_WhenTheSweepLooksPastTheWait_ThenAndyIsToldOncePerHeadAndNoFixStarts", async () => {
+    const pr = await agentPr(44, sha("a"));
+    const done = (name: string) => ({
+      ...check(name, "success"),
+      completedAt: now.toISOString(),
+    });
+    head(44, sha("a"), [done("ci"), done("security-review")]);
+    const project = (await tracker.getProject(projectId))!;
+    await fixer.sweep(project);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+
+    now = new Date(now.getTime() + MISSING_CHECK_AFTER_MS);
+    await fixer.sweep(project);
+    await fixer.sweep(project);
+    const ticket = (await tracker.getTicket(projectId, pr.ticket.id))!;
+    expect(ticket.needsYouReason).toMatchObject({ cause: "required_check_missing" });
+    expect(ticket.needsYouReason?.kind === "system" && ticket.needsYouReason.note).toContain(
+      "PR #44 waits on the required check `e2e`",
+    );
+    expect((await comments(pr.ticket.id)).filter((c) => c.includes("`e2e`"))).toHaveLength(1);
+    expect((await store.get(pr.build.id))!.prFix).toMatchObject({
+      wantedHeadSha: null,
+      waiting: "required_check_missing",
+      missingFlaggedHeadSha: sha("a"),
+    });
+    expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
+
+    // The check reports late (still running): the wait and the flag clear.
+    head(44, sha("a"), [done("ci"), done("security-review"), check("e2e", null, 5, "in_progress")]);
+    await fixer.sweep(project);
+    expect((await store.get(pr.build.id))!.prFix).toMatchObject({ waiting: null });
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+    expect((await comments(pr.ticket.id)).at(-1)).toContain("PR #44 left Needs-you");
+  });
+
+  it("GivenAMissingCheckFlag_WhenTheRequiredListDropsIt_ThenTheHeadSettlesAndTheFlagClears", async () => {
+    const pr = await agentPr(45, sha("b"));
+    const done = { ...check("ci", "success"), completedAt: now.toISOString() };
+    head(45, sha("b"), [done, { ...done, name: "security-review" }]);
+    now = new Date(now.getTime() + MISSING_CHECK_AFTER_MS);
+    const project = (await tracker.getProject(projectId))!;
+    await fixer.sweep(project);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+
+    host.requiredChecks = host.requiredChecks.filter((r) => r.name !== "e2e");
+    await fixer.sweep(project);
+    expect((await store.get(pr.build.id))!.prFix).toMatchObject({ waiting: null });
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+    expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
+  });
+
   it("GivenNoHostOrAHostError_WhenAsked_ThenNothingThrows", async () => {
     const pr = await agentPr(40, sha("a"));
     head(40, sha("a"), [check("ci", "failure", 1), check("e2e", "success")]);
@@ -808,6 +863,53 @@ describe("CiFixRuns", () => {
       expect(reads.mock.calls.map((c) => c[1])).toEqual([41]);
       expect(await fixRunsOf(waiting.ticket.id)).toEqual([]);
       expect(await fixRunsOf(flagged.ticket.id)).toEqual([]);
+    });
+
+    it("GivenChecksSettledBeforeTheRulesetChanged_WhenTheTriggeredPassRuns_ThenAFixStarts", async () => {
+      // PR 123 (AI-995): every check finished while only ci and e2e were required, so nothing
+      // failed and prFix stayed null. A settings apply then required lint, which had failed: no
+      // check_run event follows, and the hourly sweep already ran.
+      host.requiredChecks = [
+        { name: "ci", sourceId: null },
+        { name: "e2e", sourceId: null },
+      ];
+      const pr = await agentPr(123, sha("a"));
+      head(123, sha("a"), [
+        check("ci", "success", 1),
+        check("e2e", "success", 2),
+        check("lint", "failure", 3),
+      ]);
+      // The webhook links the opened PR to its ticket; the open PR pass finds it there.
+      const opened = host.pullRequests.get(123)!.pullRequest;
+      await tracker.linkPullRequest(
+        projectId,
+        pr.ticket.id,
+        { ...opened, mergeSha: null },
+        "system",
+      );
+      expect(await fixer.maybeSweep(await project())).toBeNull();
+      expect((await store.get(pr.build.id))!.prFix ?? null).toBeNull();
+
+      host.requiredChecks = [...host.requiredChecks, { name: "lint", sourceId: null }];
+      expect(await fixer.maybeSweep(await project())).toBeNull();
+      expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
+
+      const pass = new OpenPrPass({
+        tracker,
+        host,
+        gate: { recheck: async () => ({ result: "assessed" }) },
+        offerSessionPr: async () => "skipped",
+        fixer,
+        syncer: { next: async () => null },
+        gitHubLimited: () => false,
+        queue: null,
+        now: clock,
+      });
+      const result = await pass.projectPass(projectId);
+      expect(result).toMatchObject({ skipped: null, prs: [{ pr: 123, actions: ["judged"] }] });
+      const [fix] = await fixRunsOf(pr.ticket.id);
+      expect(fix!.fixRun).toMatchObject({ checks: ["lint"], headSha: sha("a") });
+      expect(result!.fixStarted).toBe(fix!.id);
     });
 
     it("GivenOnePrsReadFails_WhenTheSweepRuns_ThenTheNextPrStillGetsItsFix", async () => {

@@ -44,6 +44,7 @@ export function notReadyWhy(
   if (readyForAndysMerge(gateReasons, verdictReasons)) return null;
   const v = verdictReasons ?? [];
   if (gateReasons.includes("checks_failed")) return "its checks failed";
+  if (gateReasons.includes("required_check_missing")) return "a required check never reported";
   if (v.includes("open_review_findings")) return "a review finding is open";
   if (v.includes("conflicts_with_default_branch")) return "it conflicts with main";
   if (gateReasons.includes("sync_pending")) return "an update from main is running";

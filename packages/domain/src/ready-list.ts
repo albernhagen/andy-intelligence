@@ -7,7 +7,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
-import { startScore } from "./scores";
+import { attentionScore, startScore } from "./scores";
 
 /**
  * The ranked Ready list (AI-298): one read behind MCP `list_ready` and REST
@@ -45,6 +45,7 @@ export function rankReady(tickets: readonly Ticket[], filters: ReadyFilters): Re
       productImpactReason: t.productImpactReason,
       architectureImpact: t.architectureImpact,
       architectureImpactReason: t.architectureImpactReason,
+      ...attentionScore(t),
     })),
   };
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Size, TicketType } from "./common";
-import { Confidence, Impact, Risk } from "./scores";
+import { AttentionFields, Confidence, Impact, Risk } from "./scores";
 
 /**
  * A project's Ready tickets in board rank order (the order is the priority) with their scores:
@@ -35,6 +35,8 @@ export const ReadyTicket = z.object({
   productImpactReason: z.string().nullable(),
   architectureImpact: Impact.nullable(),
   architectureImpactReason: z.string().nullable(),
+  /** The ticket's Attention and its parts with their reasons (AI-1049); same rule as `status` and `board`. */
+  ...AttentionFields,
 });
 export type ReadyTicket = z.infer<typeof ReadyTicket>;
 
