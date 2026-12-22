@@ -1,29 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import type { InFlightView } from "@andy/contracts";
 import { IdleNote } from "@/pages/InFlightPage";
 
 const view = (over: Partial<InFlightView>) => over as InFlightView;
 
 describe("IdleNote", () => {
-  it("GivenIdleCapWithFailingPrs_WhenRendered_ThenEachFailingPrIsLinked", () => {
-    const failing = [101, 102].map((n) => ({
-      ticketKey: `AI-${n}`,
-      prNumber: n,
-      prUrl: `https://github.com/o/r/pull/${n}`,
-    }));
+  it("GivenIdleOnTheOpenPrCap_WhenRendered_ThenShowsTheIdleLine", () => {
     const { container } = render(
       <IdleNote
         view={view({
           idle: "Auto-build is idle: cap",
-          idleCap: { prs: 2, yourMerge: 0, running: 0, other: 0, tasks: 0, failing },
+          idleCap: { prs: 2, yourMerge: 1, notJudged: 1, tasks: 0 },
         })}
       />,
     );
-    const note = within(container).getByTestId("idle-failing");
-    const hrefs = Array.from(note.querySelectorAll("a")).map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual(failing.map((f) => f.prUrl));
-    expect(container.textContent).toContain("Auto-build is idle: cap");
+    expect(container.textContent).toBe("Auto-build is idle: cap");
   });
 
   it("GivenNoIdleAndTruncatedQueue_WhenRendered_ThenSaysWhyReadyTicketsWaitCouldntBeRead", () => {
