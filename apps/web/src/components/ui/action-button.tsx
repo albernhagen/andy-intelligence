@@ -41,8 +41,8 @@ type ActionButtonProps<TData, TVariables> = Omit<
 /**
  * The one button that starts a write (AI-447): it always shows the write's state where Andy
  * clicked. In flight: the `pending` label, disabled. Done: the `done` line. Failed: the API's
- * error in red beside the button. Several buttons may share one mutation: only the one clicked
- * shows its result, and all are disabled while it runs.
+ * error in red beside the button. Several buttons may share one mutation: only the one that started
+ * the latest run shows its result, and all are disabled while it runs.
  *
  * Renders the button and its status line as siblings, so it sits in the parent's own layout.
  */
@@ -58,7 +58,8 @@ export function ActionButton<TData, TVariables>({
   type = "button",
   ...button
 }: ActionButtonProps<TData, TVariables>) {
-  const [clicked, setClicked] = useState(false);
+  const [run, setRun] = useState<symbol | null>(null);
+  const clicked = run !== null && isLatestRun(mutation, run);
   const busy = clicked && mutation.isPending;
   const mine = clicked && !mutation.isPending;
   const error = mine && showError ? errorLine(mutation) : null;
@@ -71,7 +72,9 @@ export function ActionButton<TData, TVariables>({
         disabled={(disabled ?? false) || mutation.isPending}
         aria-busy={busy || undefined}
         onClick={() => {
-          setClicked(true);
+          const token = Symbol("run");
+          latestRun.set(mutation.mutate, token);
+          setRun(token);
           start(mutation, variables as TVariables, onDone);
         }}
       >
@@ -89,6 +92,22 @@ export function ActionButton<TData, TVariables>({
       )}
     </>
   );
+}
+
+/**
+ * The latest run started on each mutation, keyed by its `mutate` (stable for one `useMutation`),
+ * so that when buttons share a mutation only the one that started the current run shows its
+ * state; an earlier click's result clears when another button starts a write.
+ */
+const latestRun = new WeakMap<object, symbol>();
+
+/** Whether this button's run is the mutation's latest. An unknown `mutate` counts as its own. */
+function isLatestRun<TData, TVariables>(
+  mutation: ButtonMutation<TData, TVariables>,
+  run: symbol,
+): boolean {
+  const latest = latestRun.get(mutation.mutate);
+  return latest === undefined || latest === run;
 }
 
 /** Starts the write: the one place a click starts one. Options go only with an `onDone`. */

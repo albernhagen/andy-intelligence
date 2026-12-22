@@ -9,15 +9,27 @@ function Harness({
   write,
   done = "Saved",
   onDone,
+  showError,
+  disabled,
 }: {
   write: (n: number) => Promise<string>;
   done?: string | false | ((data: string) => string);
   onDone?: (data: string) => void;
+  showError?: boolean;
+  disabled?: boolean;
 }) {
   const save = useMutation({ mutationFn: write });
   return (
     <>
-      <ActionButton mutation={save} variables={7} pending="Saving…" done={done} onDone={onDone}>
+      <ActionButton
+        mutation={save}
+        variables={7}
+        pending="Saving…"
+        done={done}
+        onDone={onDone}
+        showError={showError}
+        disabled={disabled}
+      >
         Save
       </ActionButton>
       <ActionButton mutation={save} variables={8} pending="Saving…" done="Other saved">
@@ -86,5 +98,76 @@ describe("ActionButton", () => {
       expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false),
     );
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("GivenShowErrorFalse_WhenTheWriteFails_ThenNoAlertShowsAndOnDoneIsNotCalled", async () => {
+    const onDone = vi.fn();
+    show(
+      <Harness
+        write={() => Promise.reject(new Error("Ticket is archived"))}
+        showError={false}
+        onDone={onDone}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("GivenAWriteThatFails_WhenClicked_ThenOnDoneIsNotCalled", async () => {
+    const onDone = vi.fn();
+    show(<Harness write={() => Promise.reject(new Error("No"))} onDone={onDone} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheCallerDisablesIt_WhenClicked_ThenNoWriteStarts", async () => {
+    const write = vi.fn(() => Promise.resolve("ok"));
+    show(<Harness write={write} disabled />);
+
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toHaveProperty("disabled", true);
+    await userEvent.click(save);
+
+    expect(write).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("GivenTwoButtonsOnOneMutation_WhenAFailsThenBFails_ThenOnlyBShowsTheError", async () => {
+    const write = vi.fn((n: number) => Promise.reject(new Error(`Refused ${n}`)));
+    show(<Harness write={write} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Refused 7");
+    await userEvent.click(screen.getByRole("button", { name: "Other" }));
+
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts.map((a) => a.textContent)).toEqual(["Refused 8"]);
+    expect(alerts[0]?.previousElementSibling?.textContent).toBe("Other");
+  });
+
+  it("GivenTwoButtonsOnOneMutation_WhenAFailsThenBSucceeds_ThenAShowsNoResult", async () => {
+    const write = vi.fn((n: number) =>
+      n === 7 ? Promise.reject(new Error("Refused")) : Promise.resolve(`#${n}`),
+    );
+    show(<Harness write={write} done={(d) => `Saved ${d}`} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Other" }));
+
+    expect((await screen.findByRole("status")).textContent).toBe("Other saved");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Saved #8")).toBeNull();
   });
 });
