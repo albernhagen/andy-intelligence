@@ -64,6 +64,7 @@ import {
   SystemReviewSummaryService,
   SystemReviewsPage,
   TaskEvalService,
+  reportingOnly,
   WEEKLY_REVIEW_KINDS,
   architectureReviewKind,
   productReviewKind,
@@ -841,7 +842,8 @@ export function createServices(raw: AppDeps): Services {
         deps.taskEvals,
         runs,
         deps.tracker,
-        connection ? new ConnectedCodeHost(connection) : null,
+        // AI-1146 (ADR-0480): evals report on PRs without holding them, until Andy turns it on.
+        connection ? reportingOnly(new ConnectedCodeHost(connection)) : null,
         deps.quota ?? null,
         PLATFORM_REPO,
         now,

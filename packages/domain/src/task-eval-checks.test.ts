@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
 import { endedCheck, evalRunsLink } from "./task-eval-checks";
 import { TASK_EVAL_CASES_DIR } from "./task-eval-case-files";
+import { reportingOnly } from "./task-eval-report-only";
 import { TaskEvalService } from "./task-evals";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -407,5 +408,36 @@ describe("the task-evals check text (AI-885)", () => {
     expect(CommitCheck.safeParse(check).success).toBe(true);
     expect(check.summary).toContain("measured main's agent tool");
     expect(check.summary).toContain(`Run: ${run.id}.`);
+  });
+});
+
+describe("the task-evals check when evals don't hold PRs (AI-1146)", () => {
+  beforeEach(() => {
+    evals = new TaskEvalService(
+      store,
+      runs,
+      tracker,
+      reportingOnly(host, false),
+      quota,
+      PLATFORM.fullName,
+      clock,
+      () => `e${++ids}`,
+      runStore,
+      "https://ai.example.com/",
+    );
+    runs.setTaskEvals(evals);
+  });
+
+  it("GivenAHarnessPrWithNoBaseline_WhenItsRunStartsAndFails_ThenEveryCheckIsCompletedAndNoneFails", async () => {
+    await prRun(() => false);
+
+    const posted = checks();
+    expect(posted.length).toBeGreaterThanOrEqual(2);
+    expect(posted.every((c) => c.status === "completed" && c.conclusion !== "failure")).toBe(true);
+    expect(posted[0]).toMatchObject({
+      conclusion: "neutral",
+      title: "Eval run in progress (not holding this PR)",
+    });
+    expect(posted.at(-1)!.summary).toContain("Pass rate: 0%");
   });
 });
