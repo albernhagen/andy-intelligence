@@ -306,6 +306,21 @@ const hostPasses = (c: HeadCheck) =>
 const reviewPasses = (c: HeadCheck) => c.status === "completed" && c.conclusion === "success";
 
 /**
+ * AI-1090: the runs of one CI check that the gate judges. A PR description edit starts a new
+ * check suite, so an older failed run of the same name stays on the head after a newer one
+ * passed. When every run has the host's id (given in creation order) and one known reporter, only
+ * the newest counts; otherwise all of them do, so a run that can't be placed, or another
+ * reporter's run of the same name, can't hide a failure. Review checks
+ * never use this: a re-run review agent can't clear a failed review.
+ */
+export function newestRuns(found: HeadCheck[]): HeadCheck[] {
+  const source = found[0]?.sourceId ?? null;
+  if (found.length < 2 || source === null) return found;
+  if (found.some((c) => !c.id || c.sourceId !== source)) return found;
+  return [found.reduce((a, b) => ((b.id ?? 0) > (a.id ?? 0) ? b : a))];
+}
+
+/**
  * The checks part of the gate: every required check and both review checks passed on the head,
  * from the trusted reporter. Exported for MCP `merge_pr` (AI-220), which judges session PRs.
  */
@@ -330,13 +345,14 @@ export function assessChecks(required: RequiredCheck[], checks: Listing<HeadChec
     const isReview = REVIEW_CHECKS.includes(want.name);
     const passes = isReview ? reviewPasses : hostPasses;
     // A check of the right name from another reporter doesn't count; it can't be trusted to run.
-    const found = checks.items.filter(
+    const runs = checks.items.filter(
       (c) =>
         c.name === want.name &&
         (isReview
           ? c.sourceId === want.sourceId && c.sourceId !== null
           : want.sourceId === null || c.sourceId === want.sourceId),
     );
+    const found = isReview ? runs : newestRuns(runs);
     if (found.length === 0 || found.some((c) => c.status !== "completed")) {
       pending = true;
       continue;
