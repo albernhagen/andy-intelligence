@@ -54,5 +54,12 @@ export const AutoPlanSweepResult = z.object({
   failed: z.array(z.object({ target: AutoPlanTarget, label: z.string(), reason: z.string() })),
   /** Drafts the daily cap held back this sweep. */
   held: z.number().int().min(0),
+  /**
+   * AI-817: epics not drafted because open epics in their milestone already cover every
+   * Done-when line (`by`: those epics' keys).
+   */
+  covered: z
+    .array(z.object({ target: AutoPlanTarget, label: z.string(), by: z.array(z.string()) }))
+    .default([]),
 });
 export type AutoPlanSweepResult = z.infer<typeof AutoPlanSweepResult>;

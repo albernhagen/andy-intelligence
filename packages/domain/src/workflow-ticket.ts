@@ -43,6 +43,7 @@ import {
   type WorkflowSettings,
   type WorkflowShape,
 } from "./workflow";
+import { coveringEpics } from "./epic-coverage";
 
 /** A ticket's workflow strip, and one ticket's or epic's from what its page reads (AI-536). */
 
@@ -392,6 +393,15 @@ export function epicSubjectWorkflow(t: Ticket, c: EpicSubjectContext, now: Date)
         ? `${milestone.name} is ${MILESTONE_WORDS[milestone.status]}: approve it on the roadmap first.`
         : null;
   const waiting = c.breakdown?.status === "proposed";
+  const autoPlans =
+    topLevel &&
+    kids.length === 0 &&
+    autoPlanWillDraft(c.settings, `breakdown:${t.id}`) &&
+    currentMilestones(c.milestones, c.tickets, c.project.milestonesInOrder ?? false).some(
+      (m) => m.id === t.milestoneId,
+    );
+  // AI-817: the check auto-plan's sweep makes, so the strip never says it drafts a skipped epic.
+  const coveredBy = autoPlans ? coveringEpics(t, c.tickets) : null;
   return epicWorkflow(
     {
       projectId: c.project.id,
@@ -411,13 +421,8 @@ export function epicSubjectWorkflow(t: Ticket, c: EpicSubjectContext, now: Date)
       questions: waiting && c.breakdown ? breakdownQuestionCounts(c.breakdown, c.openIds) : null,
       drafting: runningOf(c.runs, EPIC_DRAFT_STEPS, now),
       settings: c.settings,
-      autoPlan:
-        topLevel &&
-        kids.length === 0 &&
-        autoPlanWillDraft(c.settings, `breakdown:${t.id}`) &&
-        currentMilestones(c.milestones, c.tickets, c.project.milestonesInOrder ?? false).some(
-          (m) => m.id === t.milestoneId,
-        ),
+      coveredBy,
+      autoPlan: autoPlans && !coveredBy,
     },
     now,
   );

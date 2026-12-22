@@ -209,6 +209,8 @@ export function needsYouSummary(counts: SummaryCounts): NeedsYouSummary {
     routineIn.set(c.group, (routineIn.get(c.group) ?? 0) + counts.byRoutine[c.id]);
   const lines: NeedsYouSummaryLine[] = [];
   for (const g of NEEDS_YOU_GROUPS) {
+    // AI-872: To merge rows are outside the Needs-you number, so the summary leaves them out.
+    if (g.id === "merge") continue;
     const n = Math.max(0, counts.byGroup[g.id] - (routineIn.get(g.id) ?? 0));
     if (n > 0)
       lines.push({

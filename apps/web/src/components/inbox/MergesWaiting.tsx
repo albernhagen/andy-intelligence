@@ -15,6 +15,8 @@ export const MERGE_REASON_TEXT: Partial<Record<MergeWaitReason, string>> = {
   kept_path: "touches an owner-merge file",
   high_risk_path: "touches a high-risk path (low-risk mode)",
   accepted_label: "a review finding you accepted",
+  // AI-872: the merge check holds a green PR only for what Andy settles by merging it himself.
+  gate_not_clean: "the merge check holds it for you",
 };
 
 /** "touches a owner-merge file, manual mode": every reason the PR is Andy's. */

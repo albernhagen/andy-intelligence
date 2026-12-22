@@ -184,6 +184,31 @@ describe("waiting merges", () => {
     expect(merges.map((m) => m.ticketTitle)).toEqual(["Andy's"]);
   });
 
+  // AI-872: a PR the gate holds only for a protected path is listed under To merge, files named.
+  it("GivenAGreenPrTheGateHoldsForAProtectedPath_WhenRead_ThenItIsListedWithItsFiles", async () => {
+    await inReview("Hooks", ["gate_not_clean", "kept_path"], {
+      gateReasons: ["protected_path"],
+      protectedFiles: [".github/workflows/ci.yml"],
+    });
+
+    const { merges } = await reader.read();
+
+    expect(merges.map((m) => [m.ticketTitle, m.reasons, m.protectedFiles])).toEqual([
+      ["Hooks", ["gate_not_clean", "kept_path"], [".github/workflows/ci.yml"]],
+    ]);
+  });
+
+  it("GivenAProtectedPathPrStillBeingFixed_WhenRead_ThenItIsNotListed", async () => {
+    await inReview("Red", ["gate_not_clean", "kept_path"], {
+      gateReasons: ["protected_path", "checks_failed"],
+    });
+    await inReview("Conflicts", ["gate_not_clean", "conflicts_with_default_branch"], {
+      gateReasons: ["protected_path"],
+    });
+
+    expect((await reader.read()).merges).toEqual([]);
+  });
+
   it("GivenAListedPr_WhenAndyMergesIt_ThenItLeavesTheList", async () => {
     const t = await inReview("Lanes", ["accepted_label"]);
     expect((await reader.read()).merges).toHaveLength(1);

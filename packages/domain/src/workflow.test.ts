@@ -572,8 +572,9 @@ describe("helpers", () => {
       stage: "backlog",
       milestoneId: "m2",
       archived: false,
+      acceptanceCriteria: ["Andy steers a project from one page"],
     } as unknown as Ticket;
-    const input = (inOrder: boolean) => ({
+    const input = (inOrder: boolean, others: Ticket[] = []) => ({
       ticket: e,
       project: {
         id: "medi",
@@ -585,7 +586,7 @@ describe("helpers", () => {
         autoPlanState: null,
         milestonesInOrder: inOrder,
       },
-      tickets: [e],
+      tickets: [e, ...others],
       runs: [],
       questions: [],
       breakdown: null,
@@ -598,6 +599,13 @@ describe("helpers", () => {
     expect(subjectWorkflow(input(false), NOW).actor).toBe("system");
     // In order, M1 (no epics, not done) is the current one: Andy drafts M2's epic himself.
     expect(subjectWorkflow(input(true), NOW).action?.label).toBe("Draft tickets");
+
+    // AI-817: an open epic with tickets already says its Done when, so auto-plan skips it.
+    const covering = { ...e, id: "e2", key: "MEDI-2" };
+    const child = { ...e, id: "t1", key: "MEDI-5", type: "feature", parentId: "e2" } as Ticket;
+    const skipped = subjectWorkflow(input(false, [covering, child]), NOW);
+    expect(skipped).toMatchObject({ actor: "andy", action: { label: "Draft tickets" } });
+    expect(skipped.headline).toContain("MEDI-2 already covers its Done when");
   });
 });
 
@@ -638,5 +646,13 @@ describe("auto-plan in the strips (AI-546)", () => {
   it("GivenAutoPlanOn_WhenTheEpicPageHasNoTickets_ThenAutoPlanDraftsThem", () => {
     const w = epicWorkflow(epic({ settings: plan(), autoPlan: true }), NOW);
     expect(w).toMatchObject({ current: "draft", actor: "system", action: null });
+  });
+  it("GivenOpenEpicsCoverIt_WhenTheEpicPageHasNoTickets_ThenAndySeesWhyAutoPlanSkipsIt", () => {
+    // AI-817: auto-plan skips a covered epic; the strip names the epics and leaves the call to Andy.
+    const w = epicWorkflow(epic({ settings: plan(), coveredBy: ["MEDI-2", "MEDI-3"] }), NOW);
+    expect(w).toMatchObject({ actor: "andy", action: { label: "Draft tickets" } });
+    expect(w.headline).toContain(
+      "auto-plan skips it, as MEDI-2, MEDI-3 already cover its Done when",
+    );
   });
 });

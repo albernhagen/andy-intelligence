@@ -193,6 +193,8 @@ export const AutopilotAskReason = z.enum([
   "fresh_build_once",
   /** Autopilot already started one fix build for this ticket's failed deploy (AI-867). */
   "deploy_fix_once",
+  /** A breakdown's questions propose closing, replacing or duplicating existing tickets (AI-817). */
+  "replaces_tickets",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 
