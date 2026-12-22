@@ -17,12 +17,12 @@ Procedure for the build step (ADR-0050, ADR-0063: Build run protocol), run headl
 
 ## Steps
 
-1. **Plan, read-only.** Before your first edit, read `AGENTS.md`, the ticket, and only the code you need. Write the plan: the files you will change (at most 200, the publish cap; more goes in `blockers`), the order of work, the tests you will add, the riskiest step, and the alternatives you rejected with the reason. It goes in the PR as written; record changes in `deviations`.
+1. **Plan, read-only.** First read `AGENTS.md`, the ticket, and only the code you need. Write the plan: the files you will change (at most 200, the publish cap; more goes in `blockers`), the order of work, the tests you will add, the riskiest step, and the alternatives you rejected with the reason. It goes in the PR; record changes in `deviations`.
 2. **Bug tickets: a failing test first.** Write the test that shows the bug and run it to see it fail, before you touch the fix. List its files in `failingTestFiles`: the executor commits them first, alone.
-3. **Implement** the plan in small steps, running the relevant tests as you go. Update the docs the repo's rules ask for in the same change.
-4. **Verify.** Don't run an installer. Run the project's checks: the commands the prompt lists, in order, plus any check the project's AGENTS.md names for the files you changed. If `$TMPDIR/changed-checks.mjs` exists, run `node $TMPDIR/changed-checks.mjs` in place of the default checks. Fix failures. Record each check you ran last, after your final edit, in `verification`: exact command, pass or fail, last output lines. Never report a check you didn't run.
+3. **Implement** the plan in small steps, running relevant tests as you go, with the docs the repo's rules ask for. A feature change also updates its Product section; a component change, its Architecture section; a feature's code change without one is drift (AI-784).
+4. **Verify.** Don't run an installer. Run the project's checks: the commands the prompt lists, in order, plus any check the project's AGENTS.md names for the files you changed. If `$TMPDIR/changed-checks.mjs` exists, run `node $TMPDIR/changed-checks.mjs` in place of the default checks. Fix failures. Record each check's last run, after your final edit, in `verification`: command, pass or fail, last output lines. Never report a check you didn't run.
 5. **Review your diff** (AI-724; full text: `pre-push-review.md`, in `platform/procedures/` or `docs/`). Read `git diff HEAD` and untracked files as a stranger would, against the adversarial review (bugs, trust boundaries, each criterion tested, docs made wrong, simplicity) and security review. Fix each blocker, should-fix and high or critical finding, then re-run step 4's checks (selector: `--since-last-pass`) and record them. One round, plus a re-read of your fixes.
-6. **Stop** when the checks pass, or when you can't make them pass within the run: then say what is left in `summary` and leave the work as it is (it is pushed to a branch for Andy, without a PR).
+6. **Stop** when the checks pass, or when you can't make them pass within the run: then say what is left in `summary` and leave the work as it is (pushed to a branch, no PR).
 
 ## Result
 
@@ -39,4 +39,4 @@ End with the structured output (schema: `build.schema.json`, next to this file):
 - `blockers`: environment blocks only; never secrets or file contents.
 - `handOffs`: work left over (an unrun check, a protected file, a credential): `step`, `onlyAndy` (true only if no agent task can do it) and `why`. Each becomes a ticket, never run; Andy's fill the PR's Needs you line. Not merging this PR.
 
-A result that breaks the schema, or a run that opened no PR, fails.
+A schema-breaking result, or a run with no PR, fails.
