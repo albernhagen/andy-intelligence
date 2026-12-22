@@ -1,5 +1,6 @@
+import type { CodeHostCallDay, CodeHostCallDayStore } from "@andy/contracts";
 import { GitHubApiLimit, type GitHubCall } from "@andy/github";
-import { currentCaller } from "../read-meter";
+import { currentCaller, currentProject } from "../read-meter";
 
 /**
  * GitHub calls per caller (AI-917). The App installation's 5,000 calls an hour ran out on Dec 6
@@ -44,8 +45,61 @@ interface Tally {
 
 const tallies = new Map<string, Tally>();
 
-/** Counts one call under the caller running it now. */
+/**
+ * AI-1060: calls per project (null: the platform) and UTC day not yet stored, keyed
+ * `<project>|<day>`. Each flush adds them to the store, one write per project and day; a failed
+ * write puts them back for the next flush.
+ */
+const pendingDays = new Map<string, CodeHostCallDay>();
+let callDays: Pick<CodeHostCallDayStore, "add"> | null = null;
+let storing = false;
+
+/** Where the daily counts are stored (`main.ts`); null (tests, local) keeps none. */
+export function storeCallDaysIn(store: Pick<CodeHostCallDayStore, "add"> | null): void {
+  callDays = store;
+  pendingDays.clear();
+}
+
+function addPending(projectId: string | null, day: string, calls: number): void {
+  const key = `${projectId ?? ""}|${day}`;
+  const entry = pendingDays.get(key) ?? { projectId, day, calls: 0 };
+  entry.calls += calls;
+  pendingDays.set(key, entry);
+}
+
+const dayOf = (t: Date) =>
+  new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate())).toISOString();
+
+/**
+ * Adds the pending counts to the store (AI-1060). Never throws: a failed write is logged and its
+ * counts wait for the next flush; the GitHub calls themselves never see it. One add at a time.
+ */
+export async function storeCallDays(): Promise<void> {
+  if (!callDays || storing || pendingDays.size === 0) return;
+  const batch = [...pendingDays.values()];
+  pendingDays.clear();
+  storing = true;
+  try {
+    await callDays.add(batch);
+  } catch (err) {
+    for (const c of batch) addPending(c.projectId, c.day, c.calls);
+    console.log(
+      JSON.stringify({
+        severity: "ERROR",
+        message: "github call days not stored; kept for the next flush",
+        component: "github-calls",
+        entries: batch.length,
+        error: String(err),
+      }),
+    );
+  } finally {
+    storing = false;
+  }
+}
+
+/** Counts one call under the caller running it now, and for its project's day (AI-1060). */
 export function countGitHubCall(call: GitHubCall): void {
+  if (callDays) addPending(currentProject(), dayOf(new Date()), 1);
   const caller = call.app ? `${currentCaller()} (app key)` : currentCaller();
   const t = tallies.get(caller) ?? {
     calls: 0,
@@ -90,6 +144,7 @@ export function flushGitHubCalls(): void {
     );
   }
   tallies.clear();
+  void storeCallDays();
 }
 
 /** Logs the tally every `CALL_LOG_MS`; the timer never keeps the process up. */

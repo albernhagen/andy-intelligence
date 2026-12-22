@@ -496,7 +496,13 @@ describe("DashboardReader (AI-102)", () => {
 
     const dash = await newReader(tracker, runs).project("ai", window());
 
-    expect(dash.partial).toEqual(["ciGreenFirstTry", "reviewBlockers", "cost", "expensiveRuns"]);
+    expect(dash.partial).toEqual([
+      "ciGreenFirstTry",
+      "reviewBlockers",
+      "cost",
+      "expensiveRuns",
+      "usage",
+    ]);
   });
 
   it("GivenAThousandChangedTickets_WhenTheDashboardIsRead_ThenNoTicketFigureIsPartial", async () => {

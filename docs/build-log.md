@@ -35,9 +35,9 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - AI-498: Show high/critical Dependabot alerts in Needs-you: grant the App "Dependabot alerts: read" and accept it on the installation (runbook `github-app.md` §9); until then Needs-you shows "Can't read … security alerts" per repo.
 - AI-565: Control plane holds the Claude token: after merge, apply `infra/control-plane` (5 to add, 1 to change, 0 to destroy), grant the App Secrets and Environments write (runbook `github-app.md` §10), add the token (§11). Until then the setup steps keep the `token` command. AI-564: new repos' settings and `agent` environment are created by the App on the baseline PR merge, using the Administration grant (§8).
 - AI-766: after merge, apply `infra/control-plane` (adds the model refresh job and its service account; removes the model check job, its account and the unused subscription token secret), then deploy: runbook `model-refresh.md`.
-- AI-575: after merge, apply `infra/control-plane` (3 to add), then [run Deploy control plane](https://github.com/albernhagen/andy-intelligence/actions/workflows/deploy.yml).
 - What's new: `release-note` as a required check.
 - AI-627: after deploy, add the deviations fetch to `system-security-review-run.yml` (kept path; runbook `security-review.md`).
 - AI-857: The integrator starts, but runs read-only with no shell, so each task reports "didn't run": give the `integrate` step Bash in the build sandbox in `platform/executor/profile.json` and `claude-executor.yml`, with the context job re-checking `e2eCommand` (kept paths; R-AI-857).
 - AI-876, AI-878: apply ADR-0386's Terraform in `infra/modules/project-env`; set `PREVIEW_CHECK_SA`; then runbook `preview-check.md`.
+- AI-1060: apply `infra/control-plane` (1 to add: `codeHostCallDays` TTL).
 - AI-851: Merge queue ordered by dependencies and board order: the order logic (`queue-order.ts`) is wired into `merge-queue.ts`, `gate-service.ts` and `merge.ts` (kept paths: Andy merges).

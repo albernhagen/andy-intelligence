@@ -44,7 +44,7 @@ import {
 } from "@andy/github";
 import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
-import { asCaller, noteCaller } from "../read-meter";
+import { asCaller, noteCaller, noteProject } from "../read-meter";
 import type { RouteModule } from "../services";
 import { gitHubQuotaLow } from "./call-meter";
 import { autoOffer, bounded, bumpCheck, hourlySweeps, writeCard } from "./webhook-bounded";
@@ -584,6 +584,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         // AI-917: GitHub calls below are counted per event and step (`github calls` lines).
         const delivery = `webhook ${event}${record.action ? `.${record.action}` : ""}`;
         noteCaller(delivery);
+        noteProject(project.id); // AI-1060: its calls count for the repo's project.
         const step = <T>(name: string, fn: () => Promise<T>) =>
           asCaller(`${delivery}: ${name}`, fn);
         log("INFO", "webhook recorded", {

@@ -298,6 +298,7 @@ export const METERED_READS = {
   modelCatalogStore: ["get"],
   ticketCosts: ["list", "listUpdatedSince", "getBuild"],
   dashboardDays: ["list"],
+  codeHostCallDays: ["list"],
   stageMoves: ["get"],
   ticketSnapshots: ["get"],
   prOutcomes: ["listMergedBetween"],
@@ -689,6 +690,7 @@ export function createServices(raw: AppDeps): Services {
     const { value, reads, collections } = await measureReads(
       () => dispatchOnce(projectId, wakeWaiters),
       "dispatch",
+      projectId,
     );
     console.log(
       JSON.stringify({
@@ -1601,7 +1603,7 @@ export function createServices(raw: AppDeps): Services {
       dashboardDays,
       new DashboardStageMoves(deps.tracker, deps.stageMoves ?? new InMemoryStageMoveStore()),
       tickets,
-      readCache,
+      { cache: readCache, calls: notified.codeHostCallDays ?? null },
     ),
     dora: new DoraReader(deps.tracker, deps.deployments ?? null, now, readCache),
     publicUrl: deps.mcp?.publicUrl ?? null,

@@ -13,6 +13,7 @@ import type {
 } from "@andy/contracts";
 import { CappedChatTurns, ChartCard } from "@/components/DashboardCards";
 import { DoraPanel } from "@/components/DoraPanel";
+import { UsagePanel } from "@/components/UsagePanel";
 import { SpendPanel } from "@/components/spend/SpendPanel";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
@@ -124,7 +125,11 @@ export function DashboardsPage() {
           onRetry={() => void dashboard.refetch()}
         />
       ) : (
-        <DashboardBody data={dashboard.data} weeks={weeks} projectId={projectId} />
+        <>
+          <DashboardBody data={dashboard.data} weeks={weeks} projectId={projectId} />
+          {/* AI-1060: the last 14 days whatever the weeks, also when the weeks are empty. */}
+          <UsagePanel data={dashboard.data} />
+        </>
       )}
       {projectId && <DoraPanel projectId={projectId} />}
       <SpendPanel projectId={projectId} />

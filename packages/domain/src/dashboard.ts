@@ -3,7 +3,10 @@ import {
   DASHBOARD_MAX_WEEKS,
   Stage,
   notFound,
+  type CodeHostCallDay,
+  type CodeHostCallDayStore,
   type Dashboard,
+  type DashboardUsageDay,
   type DashboardFigure,
   type DashboardRun,
   type DashboardWeek,
@@ -16,6 +19,7 @@ import {
 } from "@andy/contracts";
 import { round, sumRunDays, type DashboardRunDays } from "./dashboard-days";
 import type { DashboardStageMoves } from "./dashboard-stage-moves";
+import { sumUsage, usageDays, usageFigures } from "./dashboard-usage";
 import type { ProjectReadCache } from "./project-versions";
 import { ProjectTickets } from "./ticket-snapshots";
 
@@ -212,6 +216,9 @@ function viewKey(window: DashboardWindow): string {
 
 /** Gathers one project's dashboard data, or every project's, under the read caps. */
 export class DashboardReader {
+  private readonly cache: Pick<ProjectReadCache, "get" | "allProjects"> | null;
+  private readonly calls: Pick<CodeHostCallDayStore, "list"> | null;
+
   constructor(
     private readonly tracker: WorkTracker,
     /** AI-624: the stored weekly agent-task figures. */
@@ -220,19 +227,53 @@ export class DashboardReader {
     private readonly stageMoves: Pick<DashboardStageMoves, "forTickets">,
     /** AI-318: the project's tickets through the snapshot, so a call reads only what changed. */
     private readonly tickets: ProjectTickets = new ProjectTickets(tracker),
-    /**
-     * AI-710: figures kept per project counter (all projects: the all-projects counter, per
-     * caller), so a repeat call with nothing changed reads one document. Null: every call reads.
-     */
-    private readonly cache: Pick<ProjectReadCache, "get" | "allProjects"> | null = null,
-  ) {}
+    stores: {
+      /**
+       * AI-710: figures kept per project counter (all projects: the all-projects counter, per
+       * caller), so a repeat call with nothing changed reads one document. Null: every call reads.
+       */
+      cache?: Pick<ProjectReadCache, "get" | "allProjects"> | null;
+      /** AI-1060: code host calls per project and day; absent reads as none made. */
+      calls?: Pick<CodeHostCallDayStore, "list"> | null;
+    } = {},
+  ) {
+    this.cache = stores.cache ?? null;
+    this.calls = stores.calls ?? null;
+  }
+
+  /** A project's (null: the platform's) code host calls for `days`; null when unreadable. */
+  private async callDays(
+    projectId: string | null,
+    days: readonly string[],
+  ): Promise<CodeHostCallDay[] | null> {
+    if (!this.calls) return [];
+    try {
+      return await this.calls.list(projectId, days);
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "code host call days not read; usage shows partial",
+          component: "dashboard",
+          projectId,
+          error: String(err),
+        }),
+      );
+      return null;
+    }
+  }
 
   async project(projectId: string, window: DashboardWindow): Promise<ProjectDashboard> {
     const load = async () => {
       const project = await this.tracker.getProject(projectId);
       if (!project) throw notFound("project", projectId);
       const data = await this.read(project, window);
-      return { projectId: project.id, key: project.key, ...dashboardFigures(window, data) };
+      return {
+        projectId: project.id,
+        key: project.key,
+        ...dashboardFigures(window, data),
+        usage: data.usage,
+      };
     };
     return this.cache ? this.cache.get(projectId, viewKey(window), load) : load();
   }
@@ -271,20 +312,36 @@ export class DashboardReader {
         projectId: project.id,
         key: project.key,
         ...dashboardFigures(window, data),
+        usage: data.usage,
       });
       merged.tickets.push(...data.tickets);
       for (const [id, events] of data.ticketEvents) merged.ticketEvents.set(id, events);
       merged.runDays.push(...data.runDays);
       merged.partial.push(...data.partial);
     }
-    return { ...dashboardFigures(window, merged), projects: perProject };
+    const days = usageDays(window.to);
+    const platform = await this.callDays(null, days);
+    if (platform === null) merged.partial.push("usage");
+    return {
+      ...dashboardFigures(window, merged),
+      usage: sumUsage(perProject.map((p) => p.usage)),
+      projects: perProject,
+      platformUsage: usageFigures(days, [], platform ?? []),
+    };
   }
 
-  private async read(project: Project, window: DashboardWindow): Promise<DashboardData> {
+  private async read(
+    project: Project,
+    window: DashboardWindow,
+  ): Promise<DashboardData & { usage: DashboardUsageDay[] }> {
     const from = window.from.toISOString();
-    const [tickets, runDays] = await Promise.all([
+    // AI-1060: usage covers the last 14 days, which a 1-week window doesn't.
+    const days = usageDays(window.to);
+    const first = new Date(Math.min(window.from.getTime(), ...days.map((d) => Date.parse(d))));
+    const [tickets, runDays, calls] = await Promise.all([
       this.tickets.list(project.id),
-      this.runDays.forDays(project.id, window.from, window.to),
+      this.runDays.forDays(project.id, first, window.to),
+      this.callDays(project.id, days),
     ]);
     // A ticket unchanged since the window began has no stage moves in it to replay.
     const changed = tickets
@@ -294,11 +351,13 @@ export class DashboardReader {
     return {
       tickets,
       ticketEvents: moves.moves,
-      runDays: runDays.days,
-      partial: partialFigures({
-        ticketsCapped: !moves.complete,
-        runsCapped: !runDays.complete,
-      }),
+      // The weekly figures sum only the window's days (expensive runs aren't filtered by week).
+      runDays: runDays.days.filter((d) => d.day >= from),
+      partial: [
+        ...partialFigures({ ticketsCapped: !moves.complete, runsCapped: !runDays.complete }),
+        ...(calls === null || !runDays.complete ? (["usage"] as const) : []),
+      ],
+      usage: usageFigures(days, runDays.days, calls ?? []),
     };
   }
 }

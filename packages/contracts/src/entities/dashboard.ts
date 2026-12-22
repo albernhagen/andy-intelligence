@@ -21,6 +21,8 @@ export const DashboardFigure = z.enum([
   "reviewBlockers",
   "cost",
   "expensiveRuns",
+  /** AI-1060: a day's code host calls couldn't be read, or its agent task minutes are stale. */
+  "usage",
 ]);
 export type DashboardFigure = z.infer<typeof DashboardFigure>;
 
@@ -102,6 +104,22 @@ export type DashboardRun = z.infer<typeof DashboardRun>;
 /** How many of the most expensive tasks a dashboard lists. */
 export const DASHBOARD_EXPENSIVE_RUNS = 5;
 
+/** Days the usage figures cover, the last being today (AI-1060). */
+export const DASHBOARD_USAGE_DAYS = 14;
+
+/**
+ * One UTC day's use of the shared limits (AI-1060): code host calls counted for the project
+ * (the GitHub App's hourly limit) and minutes its agent tasks that ended that day ran (start to
+ * end; the Claude subscription).
+ */
+export const DashboardUsageDay = z.object({
+  /** 00:00 UTC. */
+  day: Timestamp,
+  codeHostCalls: z.number().int().nonnegative(),
+  agentMinutes: z.number().nonnegative(),
+});
+export type DashboardUsageDay = z.infer<typeof DashboardUsageDay>;
+
 const figures = {
   from: Timestamp,
   to: Timestamp,
@@ -111,11 +129,18 @@ const figures = {
   expensiveRuns: z.array(DashboardRun).max(DASHBOARD_EXPENSIVE_RUNS),
   /** Figures a read cap truncated; empty when every figure is complete. */
   partial: z.array(DashboardFigure),
+  /** AI-1060: the last `DASHBOARD_USAGE_DAYS` UTC days, oldest first, whatever the weeks. */
+  usage: z.array(DashboardUsageDay).default([]),
 };
 
 export const ProjectDashboard = z.object({ projectId: Id, key: z.string(), ...figures });
 export type ProjectDashboard = z.infer<typeof ProjectDashboard>;
 
 /** All projects: the figures summed across them, then each project's own. */
-export const Dashboard = z.object({ ...figures, projects: z.array(ProjectDashboard) });
+export const Dashboard = z.object({
+  ...figures,
+  projects: z.array(ProjectDashboard),
+  /** AI-1060: code host calls made for no project (sweeps, App setup); no agent minutes. */
+  platformUsage: z.array(DashboardUsageDay).default([]),
+});
 export type Dashboard = z.infer<typeof Dashboard>;
