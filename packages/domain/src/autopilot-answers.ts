@@ -210,6 +210,7 @@ export class AutopilotAnswers {
       | "updateTicket"
       | "addComment"
       | "reopenQuestion"
+      | "getQuestion"
     >,
     private readonly store: AutopilotLog,
     private readonly tickets: Pick<TicketService, "answer" | "acceptAssumption" | "move">,
@@ -358,6 +359,10 @@ export class AutopilotAnswers {
         await this.tickets.acceptAssumption(projectId, ticket.id, assumptionId, AUTOPILOT_ACTOR);
         settled.assumptionIds.push(assumptionId);
       } catch (err) {
+        // A later step may fail after the accept committed: log it anyway, so Undo can reach it.
+        const now = await this.tracker.getTicket(projectId, ticket.id).catch(() => null);
+        const a = now?.refineAssumptions.find((x) => x.id === assumptionId);
+        if (a?.status === "accepted") settled.assumptionIds.push(assumptionId);
         log("ERROR", "autopilot couldn't accept a held question", {
           projectId,
           ticket: ticket.key,
@@ -372,6 +377,11 @@ export class AutopilotAnswers {
         await this.tickets.answer(questionId, answer, "autopilot", AUTOPILOT_ACTOR);
         settled.questionIds.push(questionId);
       } catch (err) {
+        // A later step may fail after the answer committed: log it anyway, so Undo can reach it.
+        const q = await this.tracker.getQuestion(questionId).catch(() => null);
+        if (q?.status === "answered" && q.answeredVia === "autopilot") {
+          settled.questionIds.push(questionId);
+        }
         log("ERROR", "autopilot couldn't answer a question", {
           projectId,
           ticket: ticket.key,

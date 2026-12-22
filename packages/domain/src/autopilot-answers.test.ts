@@ -363,6 +363,17 @@ describe("AutopilotAnswers", () => {
     expect(await answers.pass("ai")).toEqual([]);
   });
 
+  it("GivenAnAnswerWhoseFollowUpFails_WhenPassed_ThenItIsStillLoggedSoUndoReachesIt", async () => {
+    await setUp({ refineAssumptions: [] });
+    const q = await tracker.askQuestion("ai", ticket.id, question("direction"), "system");
+    vi.spyOn(tracker, "updateTicket").mockRejectedValueOnce(new Error("transient"));
+
+    const [action] = await answers.pass("ai");
+
+    expect(await tracker.getQuestion(q.id)).toMatchObject({ answeredVia: "autopilot" });
+    expect(action?.restore?.answers?.questionIds).toEqual([q.id]);
+  });
+
   it("GivenAnAcceptedHeldQuestion_WhenUndone_ThenItIsHeldAgainInUpNext", async () => {
     await setUp({ refineAssumptions: [held()] });
     const [action] = await answers.pass("ai");
