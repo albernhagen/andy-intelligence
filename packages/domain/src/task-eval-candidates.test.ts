@@ -246,6 +246,53 @@ describe("TaskEvalCandidates", () => {
     expect(waiting).toHaveLength(2);
   });
 
+  it("GivenTheNewestWaitingCandidatesStayUnread_WhenMoreTicketsMerge_ThenAnOlderOneIsStillChecked", async () => {
+    const store = new InMemoryTaskEvalStore();
+    let minute = 0;
+    const clock = () => new Date(Date.UTC(2026, 11, 20, 10, minute++));
+    const unreadPrs = new Set([100, 101, 102]);
+    const codeHost = {
+      listChangedFiles: vi.fn(async (_repo: string, number: number) => {
+        if (unreadPrs.has(number)) throw new Error("PR is gone");
+        return { items: [{ path: "src/board.test.ts", previousPath: null }], complete: true };
+      }),
+      readFile: vi.fn(async (_repo: string, _path: string, ref: string) =>
+        ref === MERGE ? "new test" : null,
+      ),
+    };
+    const candidates = new TaskEvalCandidates(
+      store,
+      { listForTicket: vi.fn(async () => [run("build", "failed")]) },
+      { getTicketByKey: vi.fn(async () => ({ id: "t1", title: "Fix the board" }) as Ticket) },
+      codeHost,
+      clock,
+    );
+    const waitingCase = (n: number, m: number, updatedDay = 1) =>
+      taskEvalCandidate({
+        id: `ai_AI-${n}`,
+        ticketKey: `AI-${n}`,
+        pullRequest: n,
+        baseSha: BASE,
+        knownGoodSha: MERGE,
+        state: "candidate",
+        acceptedBy: null,
+        stateReason: CHECK_UNREAD,
+        createdAt: new Date(Date.UTC(2026, 11, 1, 0, m)).toISOString(),
+        updatedAt: new Date(Date.UTC(2026, 11, updatedDay, 0, m)).toISOString(),
+      });
+    // The oldest case, checked most recently, is readable now; the newest 3 never are.
+    await store.putCandidate(waitingCase(50, 0, 2));
+    for (const [i, n] of [100, 101, 102].entries()) await store.putCandidate(waitingCase(n, i + 1));
+
+    await candidates.ticketMerged(project(), "o/r", { ...pr, number: 7 }, "AI-5");
+    await candidates.ticketMerged(project(), "o/r", { ...pr, number: 8 }, "AI-6");
+
+    expect((await store.getCandidate("ai_AI-50"))?.state).toBe("active");
+    for (const n of [100, 101, 102]) {
+      expect((await store.getCandidate(`ai_AI-${n}`))?.stateReason).toBe(CHECK_UNREAD);
+    }
+  });
+
   it("GivenTheProjectHasTheMostActiveCases_WhenANewOneIsAccepted_ThenTheOldestRetires", async () => {
     const { store, candidates } = setup({});
     const cap = TASK_EVAL_LIMITS.activeCasesPerProject;

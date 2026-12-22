@@ -69,7 +69,7 @@ export class TaskEvalCandidates {
   constructor(
     private readonly store: Pick<
       TaskEvalStore,
-      "getCandidate" | "putCandidate" | "listCandidates" | "listActiveCandidates"
+      "getCandidate" | "putCandidate" | "listWaitingCandidates" | "listActiveCandidates"
     >,
     private readonly runs: Pick<RunStore, "listForTicket">,
     private readonly tracker: Pick<WorkTracker, "getTicketByKey">,
@@ -156,13 +156,14 @@ export class TaskEvalCandidates {
 
   /**
    * Each linked merge in the project also re-checks a few of its waiting candidates (at most
-   * `RETRY_PER_MERGE`, from the latest `casesListed`): one whose repo couldn't be read is read
-   * again, and Autopilot, turned on since, accepts a kept one. Never throws.
+   * `RETRY_PER_MERGE`, least recently checked first, so a case that never becomes readable moves
+   * to the back instead of blocking the rest): one whose repo couldn't be read is read again, and
+   * Autopilot, turned on since, accepts a kept one. Never throws.
    */
   private async retryWaiting(project: Project, skipId: string): Promise<void> {
     try {
-      const waiting = (await this.store.listCandidates(TASK_EVAL_LIMITS.casesListed))
-        .filter((c) => c.projectId === project.id && c.state === "candidate" && c.id !== skipId)
+      const waiting = (await this.store.listWaitingCandidates(project.id))
+        .filter((c) => c.id !== skipId)
         .filter((c) => c.stateReason !== null || project.autopilot)
         .slice(0, RETRY_PER_MERGE);
       for (const c of waiting) {

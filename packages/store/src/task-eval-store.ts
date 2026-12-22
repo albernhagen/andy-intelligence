@@ -84,4 +84,15 @@ export class FirestoreTaskEvalStore implements TaskEvalStore {
       .map((d) => TaskEvalCandidate.parse(d.data()))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
+
+  async listWaitingCandidates(projectId: string): Promise<TaskEvalCandidate[]> {
+    const snap = await this.cases()
+      .where("projectId", "==", projectId)
+      .where("state", "==", "candidate")
+      .limit(TASK_EVAL_LIMITS.activeCaseReads)
+      .get();
+    return snap.docs
+      .map((d) => TaskEvalCandidate.parse(d.data()))
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  }
 }

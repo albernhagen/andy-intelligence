@@ -121,6 +121,7 @@ export function taskEvalStoreContract(name: string, make: () => Promise<TaskEval
       expect(await store.getCandidate("ai_AI-1")).toBeNull();
       expect(await store.listCandidates(5)).toEqual([]);
       expect(await store.listActiveCandidates("ai")).toEqual([]);
+      expect(await store.listWaitingCandidates("ai")).toEqual([]);
     });
 
     it("GivenACase_WhenPutTwice_ThenTheLastIsStored", async () => {
@@ -150,6 +151,36 @@ export function taskEvalStoreContract(name: string, make: () => Promise<TaskEval
       expect((await store.listActiveCandidates("ai")).map((c) => c.id)).toEqual([
         "ai_AI-1",
         "ai_AI-3",
+      ]);
+    });
+
+    it("GivenWaitingCasesOfTwoProjects_WhenListed_ThenOneProjectsLeastRecentlyUpdatedFirst", async () => {
+      const store = await make();
+      const at = (m: number) => new Date(Date.UTC(2026, 11, 10, 0, m)).toISOString();
+      const put = (
+        id: string,
+        created: number,
+        updated: number,
+        over: Partial<TaskEvalCandidate> = {},
+      ) =>
+        store.putCandidate(
+          taskEvalCandidate({
+            id,
+            ticketKey: id.split("_")[1],
+            state: "candidate",
+            acceptedBy: null,
+            createdAt: at(created),
+            updatedAt: at(updated),
+            ...over,
+          }),
+        );
+      await put("ai_AI-1", 1, 9);
+      await put("ai_AI-2", 2, 3);
+      await put("ai_AI-3", 3, 4, { state: "active", acceptedBy: "autopilot" });
+      await put("medi_MEDI-1", 4, 1, { projectId: "medi", project: "MEDI" });
+      expect((await store.listWaitingCandidates("ai")).map((c) => c.id)).toEqual([
+        "ai_AI-2",
+        "ai_AI-1",
       ]);
     });
   });

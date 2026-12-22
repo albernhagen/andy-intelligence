@@ -23,4 +23,9 @@ export interface TaskEvalStore {
   listCandidates(limit: number): Promise<TaskEvalCandidate[]>;
   /** AI-944: one project's `active` cases, oldest first, at most `activeCaseReads`. */
   listActiveCandidates(projectId: string): Promise<TaskEvalCandidate[]>;
+  /**
+   * AI-944: one project's waiting (`candidate`) cases, least recently updated first, at most
+   * `activeCaseReads`. A re-check updates a case, so it moves to the back.
+   */
+  listWaitingCandidates(projectId: string): Promise<TaskEvalCandidate[]>;
 }
