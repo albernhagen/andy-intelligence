@@ -3,6 +3,7 @@ import { Check } from "lucide-react";
 import { OptionCards } from "@/components/ui/option-cards";
 import { Switch } from "@/components/ui/switch";
 import { queryErrorText } from "@/components/Status";
+import { cn } from "@/lib/utils";
 import type { SettingOption } from "@/lib/settings-labels";
 
 /**
@@ -81,14 +82,20 @@ export function SwitchRow(props: {
   state: SaveState;
   /** A note after the description, e.g. who turned it on and when. */
   note?: ReactNode;
+  /** Whether a click on the text toggles the switch (default). Off: only the switch does. */
+  textToggles?: boolean;
 }) {
   const id = useId();
+  const Wrap = props.textToggles === false ? "div" : "label";
   return (
     <div className={row}>
-      {/* The whole row is the label, so it is the switch's 44 px target on a phone. */}
-      <label
-        htmlFor={id}
-        className="grid cursor-pointer grid-cols-[1fr_auto] items-center gap-4 max-sm:min-h-11"
+      {/* By default the whole row is the label, so it is the switch's 44 px target on a phone. */}
+      <Wrap
+        {...(Wrap === "label" ? { htmlFor: id } : {})}
+        className={cn(
+          "grid grid-cols-[1fr_auto] items-center gap-4 max-sm:min-h-11",
+          Wrap === "label" && "cursor-pointer",
+        )}
       >
         <span className="min-w-0 space-y-0.5">
           <span className="flex flex-wrap items-baseline gap-x-2">
@@ -105,14 +112,29 @@ export function SwitchRow(props: {
             )}
           </span>
         </span>
-        <Switch
-          id={id}
-          aria-label={props.label}
-          checked={props.checked}
-          disabled={props.disabled}
-          onCheckedChange={props.onCheckedChange}
-        />
-      </label>
+        {(() => {
+          const control = (
+            <Switch
+              id={id}
+              aria-label={props.label}
+              checked={props.checked}
+              disabled={props.disabled}
+              onCheckedChange={props.onCheckedChange}
+            />
+          );
+          // Text doesn't toggle: a label around the switch alone keeps its 44 px phone target.
+          return Wrap === "label" ? (
+            control
+          ) : (
+            <label
+              htmlFor={id}
+              className="flex cursor-pointer items-center justify-end max-sm:min-h-11 max-sm:min-w-11"
+            >
+              {control}
+            </label>
+          );
+        })()}
+      </Wrap>
       <SaveError state={props.state} />
     </div>
   );
