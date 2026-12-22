@@ -100,6 +100,20 @@ describe("toCodeHostEvent", () => {
     expect(event.kind === "pull_request" && event.pullRequest.mergeSha).toBe(mergeSha);
   });
 
+  it("GivenTheBaseCommit_WhenMapped_ThenAFullShaIsKeptAndAnythingElseDropped", () => {
+    const baseSha = "d".repeat(40);
+    const good = toCodeHostEvent(
+      meta("pull_request"),
+      pullRequest({ base: { ref: "main", sha: baseSha } }),
+    );
+    expect(good.kind === "pull_request" && good.pullRequest.baseSha).toBe(baseSha);
+    const bad = toCodeHostEvent(
+      meta("pull_request"),
+      pullRequest({ base: { ref: "main", sha: "main" } }),
+    );
+    expect(bad.kind === "pull_request" && bad.pullRequest.baseSha).toBeUndefined();
+  });
+
   it("GivenAnOpenPullRequestsTestMergeOrABadSha_WhenMapped_ThenNoMergeSha", () => {
     const open = toCodeHostEvent(
       meta("pull_request"),
