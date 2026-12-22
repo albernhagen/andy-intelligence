@@ -174,10 +174,12 @@ export function isSharedDoc(entry: string): boolean {
 
 /**
  * Runs that can conflict: build runs in flight (`isInFlight`, the one definition the caps, the
- * in-flight view and the status line share). Refine and plan runs are read-only.
+ * in-flight view and the status line share). Refine and plan runs are read-only. A task eval
+ * case (AI-700) is a build run with no ticket and no touches that opens no PR and writes nothing
+ * to the repo, so it never conflicts (AI-1122: its empty touches blocked every build).
  */
 export function editingRuns(runs: readonly Run[], now: Date): Run[] {
-  return runs.filter((r) => r.step === "build" && isInFlight(r, now));
+  return runs.filter((r) => r.step === "build" && !r.evalCase && isInFlight(r, now));
 }
 
 /**
