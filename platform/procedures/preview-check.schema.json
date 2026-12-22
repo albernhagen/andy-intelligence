@@ -58,14 +58,14 @@
                 "evidence": {
                   "type": "array",
                   "maxItems": 10,
-                  "description": "Request, response, test, log or note items from this run. Pass or fail needs at least one item here or one screenshot.",
+                  "description": "Request, response, log or note items from this run. Pass or fail needs at least one item here or one screenshot.",
                   "items": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
                       "kind": {
                         "type": "string",
-                        "enum": ["request", "response", "test", "log", "note"]
+                        "enum": ["request", "response", "log", "note"]
                       },
                       "detail": {
                         "type": "string",
@@ -89,7 +89,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
-                        "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+                        "pattern": "^(?!(.*/)?\\.\\.(/|$))[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
                         "description": "Relative path inside artifactsDir; no leading slash, no '..'."
                       },
                       "caption": {

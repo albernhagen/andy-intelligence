@@ -64,7 +64,10 @@ export const PreviewCriterionCheck = z
     reason: z.string().trim().max(PREVIEW_CHECK_LIMITS.reason),
     evidence: z
       .array(
-        VerifyEvidence.refine((e) => e.kind !== "screenshot", "screenshots go in `screenshots`"),
+        VerifyEvidence.refine(
+          (e) => e.kind !== "screenshot",
+          "screenshots go in `screenshots`",
+        ).refine((e) => e.kind !== "test", "unit tests are not preview evidence"),
       )
       .max(PREVIEW_CHECK_LIMITS.evidence),
     screenshots: z.array(PreviewScreenshot).max(PREVIEW_CHECK_LIMITS.screenshotsPerCriterion),
@@ -95,7 +98,8 @@ export const PreviewTicketVerdict = z
 export type PreviewTicketVerdict = z.infer<typeof PreviewTicketVerdict>;
 
 /**
- * The preview fails if any ticket fails; otherwise it passes, unverified tickets included.
+ * The preview fails if any ticket fails; otherwise it passes, unverified tickets included, so
+ * `pass` can mean nothing was checked: a consumer must read the per-ticket verdicts.
  * Ticket keys are unique and the whole verdict carries at most `screenshots` screenshots.
  */
 export const PreviewCheckVerdict = z

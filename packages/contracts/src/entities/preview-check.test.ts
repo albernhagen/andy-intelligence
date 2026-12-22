@@ -129,6 +129,21 @@ describe("PreviewCheckVerdict", () => {
     ).toBe(false);
   });
 
+  it("GivenATestKindInEvidence_WhenParsed_ThenItIsRejected", () => {
+    const c = check({ evidence: [{ kind: "test", detail: "unit test passed" }] });
+    expect(
+      PreviewCheckVerdict.safeParse(verdict({ tickets: [ticket({ criteria: [c] })] })).success,
+    ).toBe(false);
+    expect(criterionItem.properties.evidence.items.properties.kind.enum).not.toContain("test");
+  });
+
+  it("GivenDotDotInAgentSchemaPath_WhenMatched_ThenItIsRejected", () => {
+    const re = new RegExp(shotItem.properties.path.pattern);
+    expect(re.test("a/../b.png")).toBe(false);
+    expect(re.test("../b.png")).toBe(false);
+    expect(re.test("a/b..png")).toBe(true);
+  });
+
   it("GivenAWrongVerdict_WhenParsed_ThenItIsRejected", () => {
     expect(messages(verdict({ verdict: "fail" }))).toContain("verdict must be pass");
     expect(messages(verdict({ tickets: [ticket({ verdict: "fail" })] }))).toContain(
