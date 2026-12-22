@@ -583,9 +583,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           payload,
         );
         // Pushes to other branches (every agent push) aren't stored: only main moving matters.
-        if (record.kind === "push" && !record.push.defaultBranch) {
+        if (record.kind === "push" && !record.push.defaultBranch)
           return c.json({ result: "ignored", reason: "branch" }, 202);
-        }
         const result = await deps.events.record(record);
         // AI-917: GitHub calls below are counted per event and step (`github calls` lines).
         const delivery = `webhook ${event}${record.action ? `.${record.action}` : ""}`;
