@@ -234,6 +234,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     name: "Integrator",
     description: "Epic whose tickets all merged → its e2e command's result on the epic",
   },
+  "preview-check": {
+    name: "Preview check",
+    description: "Agent PR's preview → pass, fail or skipped per acceptance criterion",
+  },
   sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
   fix: { name: "Fix", description: "Agent PR with failed required checks → fix commits" },
   "plan-project": {

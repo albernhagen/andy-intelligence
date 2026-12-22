@@ -110,6 +110,11 @@ export const Deployment = z
     url: DeploymentUrl.nullable().default(null),
     /** The control plane's request that started a promote or rollback (AI-190: M6.11); null otherwise. */
     request: DeploymentRequestId.nullable().default(null),
+    /**
+     * The workflow run that reported it (AI-659): its code host page, built from the run named by
+     * the report's verified token, never from the report body; null when the token named none.
+     */
+    runUrl: DeploymentUrl.nullable().default(null),
     /** Its release, once computed (AI-183: M6.9): written at most once, by `cacheRelease`. */
     release: StoredRelease.nullable().default(null),
     /** What the verification run did with it (AI-188: M6.7); null when it hasn't looked. */

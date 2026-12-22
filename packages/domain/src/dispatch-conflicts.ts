@@ -1,4 +1,11 @@
-import { RUN_TOUCHES_MAX, type InFlightRun, type Run } from "@andy/contracts";
+import {
+  RUN_TOUCHES_MAX,
+  isTouchPath,
+  isTouchProse,
+  stripTouchNote,
+  type InFlightRun,
+  type Run,
+} from "@andy/contracts";
 import { isInFlight } from "./dispatch-caps";
 
 /**
@@ -7,12 +14,10 @@ import { isInFlight } from "./dispatch-caps";
  *
  * `touches` is untrusted agent text (refine drafts it), so only a safe subset is matched, with
  * no regular expressions: literal segments, `*` within a segment and `**` as a whole segment,
- * within the limits below. Anything else makes the whole list unknown, which overlaps
- * everything: it only delays a run.
+ * within the limits of `TOUCH_LIMITS` (contracts, `isTouchPath`). Anything else makes the whole
+ * list unknown, which overlaps everything: it only delays a run. Only in `overlaps`, prose entries
+ * (AI-1131) are skipped instead.
  */
-export const TOUCH_LIMITS = { chars: 300, segments: 32, stars: 8 } as const;
-
-const SAFE_PATH = /^[A-Za-z0-9._\-/@+~*]+$/;
 
 /** "./a/B/" → "a/b/**": a trailing slash names a directory; case is ignored (errs to overlap). */
 function normalize(path: string): string {
@@ -23,15 +28,9 @@ function normalize(path: string): string {
   return p.endsWith("/") ? `${p}**` : p;
 }
 
+/** A normalized entry in the safe subset; the one rule lives in contracts (`isTouchPath`). */
 function isSafe(path: string): boolean {
-  return (
-    path.length > 0 &&
-    path.length <= TOUCH_LIMITS.chars &&
-    SAFE_PATH.test(path) &&
-    !path.split("/").some((s) => s === "." || s === "..") &&
-    path.split("/").length <= TOUCH_LIMITS.segments &&
-    path.split("*").length - 1 <= TOUCH_LIMITS.stars
-  );
+  return path.length > 0 && isTouchPath(path);
 }
 
 /** The list normalized, or null when it is unknown: empty, too long, or with an unsafe entry. */
@@ -39,6 +38,19 @@ function safeList(list: readonly string[]): string[] | null {
   if (list.length === 0 || list.length > RUN_TOUCHES_MAX) return null;
   const out = list.map(normalize);
   return out.every(isSafe) ? out : null;
+}
+
+/**
+ * AI-1131: a list's entries, normalized, for `overlaps`. A trailing note is stripped and a prose
+ * entry (a space or other non-path character) is skipped, so known paths plus one note still
+ * overlap only on the paths. Any other unsafe entry (`..`, too many segments or stars, too long)
+ * still makes the list unknown, as before. Null also when no path is left, or the list is empty or
+ * too long.
+ */
+function knownEntries(list: readonly string[]): string[] | null {
+  if (list.length === 0 || list.length > RUN_TOUCHES_MAX) return null;
+  const out = list.filter((e) => !isTouchProse(e)).map((e) => normalize(stripTouchNote(e)));
+  return out.length > 0 && out.every(isSafe) ? out : null;
 }
 
 /** The part before the first `*`: every path the glob matches starts with it. */
@@ -137,14 +149,15 @@ export function pathsOutsideTouches(
 
 /**
  * Whether two `touches` lists can edit the same file: any glob of one matches or contains any
- * glob of the other, leaving out shared doc folders (`SHARED_DOC_DIRS`). An unknown list (empty,
- * or outside the safe subset) overlaps everything.
+ * glob of the other, leaving out shared doc folders and a hub file both name (`SHARED_HUB_FILES`). Entries outside the safe
+ * subset are skipped (AI-1131); a list with no known path at all (empty, or all prose) overlaps
+ * everything.
  */
 export function overlaps(a: readonly string[], b: readonly string[]): boolean {
-  const [sa, sb] = [safeList(a), safeList(b)];
+  const [sa, sb] = [knownEntries(a), knownEntries(b)];
   if (!sa || !sb) return true;
   const [ca, cb] = [sa.filter((x) => !isSharedDoc(x)), sb.filter((y) => !isSharedDoc(y))];
-  return ca.some((x) => cb.some((y) => pairOverlaps(x, y)));
+  return ca.some((x) => cb.some((y) => !bothNameHubFile(x, y) && pairOverlaps(x, y)));
 }
 
 /**
@@ -171,6 +184,25 @@ export function isSharedDoc(entry: string): boolean {
       // `docs/build-log*` names the log file and its folder.
       (glob && dir === "docs/build-log" && fixed === dir),
   );
+}
+
+/**
+ * AI-1137: the two big files most tickets add one line to, a schema or export in the contracts
+ * entities and a line of wiring in the API's services. Two PRs that each add one conflict only
+ * mechanically, and an update from main merges that (AI-715). Listing them as conflicts let one
+ * build hold back the whole Ready queue. `overlaps` ignores a pair where both lists name the same
+ * hub file exactly; a glob over it (a broad refactor) still overlaps. Touches still name them, so
+ * the touches check still covers them. Splitting
+ * the files (AI-1133) replaces this list. Lower case, as `normalize`.
+ */
+export const SHARED_HUB_FILES = [
+  "packages/contracts/src/entities/index.ts",
+  "apps/api/src/services.ts",
+] as const;
+
+/** Whether two normalized `touches` entries are the same hub file, which never conflicts. */
+function bothNameHubFile(a: string, b: string): boolean {
+  return a === b && (SHARED_HUB_FILES as readonly string[]).includes(a);
 }
 
 /**

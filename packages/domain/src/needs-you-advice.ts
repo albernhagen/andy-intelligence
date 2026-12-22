@@ -69,6 +69,12 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "Close the PR and build fresh: one new build starts from the latest main with the failed checks' log ends. Or fix the PR's branch by hand; for review findings you judge not real, add the review's override label with your reason.",
   },
+  // AI-879: the head's preview checks are used up; a new push gets new checks.
+  preview_check_cap: {
+    headline: "Preview checks are used up for this PR head",
+    nextStep:
+      "Open the PR and read the last preview check's result. A new push to the PR gets new checks and clears this flag; nothing else needs pressing.",
+  },
   // AI-866: the update from main starts again on its own once the 24 hours pass.
   sync_cap: {
     headline: "Update-from-main tasks are used up for today",

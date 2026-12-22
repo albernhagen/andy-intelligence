@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { RefineOutput } from "@andy/contracts";
 import {
   attention,
+  attentionBreakdown,
+  attentionScore,
   scoreFills,
   scoreMarkers,
   sortByStartScore,
@@ -89,6 +91,45 @@ describe("attention", () => {
   });
 });
 
+describe("attentionScore", () => {
+  const reasons = {
+    riskReason: "touches auth",
+    confidenceReason: "plan unclear",
+    productImpactReason: null,
+    architectureImpactReason: "new port",
+  };
+
+  it("GivenSetParts_WhenScored_ThenTheRolledUpLevelAndEachSetPartWithItsReason", () => {
+    const ticket = { ...scored("1", "S", "low", "low", null, "medium"), ...reasons };
+    expect(attentionScore(ticket)).toEqual({
+      attention: "high",
+      attentionParts: [
+        { part: "risk", level: "low", reason: "touches auth" },
+        { part: "architectureImpact", level: "medium", reason: "new port" },
+        { part: "confidence", level: "low", reason: "plan unclear" },
+      ],
+    });
+  });
+
+  it("GivenAPartWithoutAReason_WhenScored_ThenItsReasonIsNull", () => {
+    const ticket = { ...scored("1", "S", null, null, "medium"), ...reasons };
+    expect(attentionScore(ticket)).toEqual({
+      attention: "medium",
+      attentionParts: [{ part: "productImpact", level: "medium", reason: null }],
+    });
+  });
+
+  it.each([scored("1", "S", null, null), scored("1", "S", null, "low")])(
+    "GivenNoRiskOrImpact%#_WhenScored_ThenNullAndNoParts",
+    (ticket) => {
+      expect(attentionScore({ ...ticket, ...reasons })).toEqual({
+        attention: null,
+        attentionParts: [],
+      });
+    },
+  );
+});
+
 describe("startScore", () => {
   it.each([
     [scored("1", "S", "low", "high"), "S · low attention"],
@@ -146,5 +187,47 @@ describe("sortByStartScore", () => {
     const before = structuredClone(input);
     sortByStartScore(input);
     expect(input).toEqual(before);
+  });
+});
+
+describe("attentionBreakdown", () => {
+  it("GivenEveryPart_WhenListed_ThenEachHasItsReasonInReadingOrder", () => {
+    const parts = attentionBreakdown({
+      size: "M",
+      sizeReason: "two screens",
+      risk: "high",
+      riskReason: "touches auth",
+      confidence: "low",
+      confidenceReason: "one guess",
+      productImpact: "medium",
+      productImpactReason: "Andy sees it",
+      architectureImpact: "low",
+      architectureImpactReason: "no new port",
+    });
+    expect(parts).toEqual([
+      { label: "Size", value: "M", reason: "two screens" },
+      { label: "Risk", value: "high", reason: "touches auth" },
+      { label: "Product impact", value: "medium", reason: "Andy sees it" },
+      { label: "Architecture impact", value: "low", reason: "no new port" },
+      { label: "Confidence", value: "low", reason: "one guess" },
+    ]);
+  });
+
+  it("GivenMissingPartsAndBlankReasons_WhenListed_ThenPartsLeftOutAndReasonsNull", () => {
+    const parts = attentionBreakdown({
+      size: null,
+      sizeReason: "orphan reason",
+      risk: "medium",
+      riskReason: "   ",
+      productImpact: "low",
+    });
+    expect(parts).toEqual([
+      { label: "Risk", value: "medium", reason: null },
+      { label: "Product impact", value: "low", reason: null },
+    ]);
+  });
+
+  it("GivenNoScores_WhenListed_ThenEmpty", () => {
+    expect(attentionBreakdown({})).toEqual([]);
   });
 });

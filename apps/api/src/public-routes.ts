@@ -9,6 +9,7 @@ export { publicRoutes as githubToken } from "./github/token";
 export { publicRoutes as githubWebhooks } from "./github/webhooks";
 export { publicRoutes as modelRefresh } from "./model-refresh";
 export { publicRoutes as notify } from "./notify";
+export { publicRoutes as previewReports } from "./preview-reports";
 export { publicRoutes as repeatedProblems } from "./repeated-problems";
 export { publicRoutes as reviewFindings } from "./review-findings";
 export { publicRoutes as runs } from "./runs";

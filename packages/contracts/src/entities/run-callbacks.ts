@@ -4,6 +4,7 @@ import { Effort, RunStep } from "./common";
 import { CheckCommands } from "./check-commands";
 import { JUDGE_MODEL_ID } from "./task-evals";
 import { VerifyTarget } from "./verify";
+import { PreviewCheckTarget } from "./preview-check";
 import { deniedEditsOf } from "./blockers";
 
 /**
@@ -34,6 +35,11 @@ export const RunContextResponse = z.object({
   maxBudgetUsd: z.number().positive().nullable().optional(),
   /** A verify task's deployed URL and commit (AI-188: M6.7); null or absent for other steps. */
   verify: VerifyTarget.nullable().optional(),
+  /**
+   * AI-879 (ADR-0458): a preview-check task's preview URL, service, PR and head commit; null or
+   * absent for other steps. The executor checks the URL again before it mints a token.
+   */
+  previewCheck: PreviewCheckTarget.nullable().optional(),
   /** Hosts the task may fetch (AI-412, ADR-0167); absent or empty for every step that runs now. */
   fetchHosts: z.array(FetchHost).max(FETCH_HOSTS_MAX).optional(),
   /**

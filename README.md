@@ -45,6 +45,7 @@ pnpm install
 pnpm test        # vitest, all packages (`--coverage`: coverage and its floors, as CI runs it)
 pnpm typecheck
 pnpm lint        # eslint (strict shared preset), knip (dead code), prettier
+pnpm lint:changed <files>  # lint for named files only; agent tasks' changed-file checks (AI-983)
 pnpm build
 pnpm ready       # all of the above checks in one run, as CI's `check` (`--body <file>`: a PR description too)
 pnpm format      # prettier --write

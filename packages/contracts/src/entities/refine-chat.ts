@@ -4,6 +4,7 @@ import { Id, Size, Timestamp, Urgency } from "./common";
 import { GapConfidence, GapCost } from "./gap";
 import { questionLine, recommendationIsAnOption, refineQuestionFields } from "./question-format";
 import { RefineScores } from "./scores";
+import { TouchesOutput } from "./touches";
 
 /**
  * Refine chat (AI-436, ADR-0187): Andy refines one Up-next ticket in a conversation with Claude
@@ -78,7 +79,7 @@ export const RefineChatProposal = z.strictObject({
   sizeReason: text(L.sizeReason),
   ...RefineScores,
   outOfScope: z.array(text(L.scopeItem)).max(L.scopeItems),
-  touches: z.array(text(L.scopeItem)).max(L.scopeItems),
+  touches: TouchesOutput,
   /** The ticket's body, rewritten; null: keep the ticket's own. */
   body: text(L.body).nullable(),
   acceptanceCriteria: z.array(text(L.criterion)).min(1).max(L.criteria),

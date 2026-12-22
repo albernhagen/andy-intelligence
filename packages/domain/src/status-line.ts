@@ -292,6 +292,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "draft-brief": "Drafting the brief",
   "first-fill": "Drafting empty sections",
   integrate: "Running the e2e command",
+  "preview-check": "Checking the preview",
   "brief-chat": "Chatting about the brief",
   "plan-chat": "Chatting about the plan",
   "ideate-chat": "Chatting about an idea",

@@ -16,7 +16,7 @@ import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milest
 import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
 import { mayDispatch, waitsForSlot, waitsOnAndyForCap, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
-import { checkDor } from "./dor";
+import { checkDorToBuild } from "./dor";
 import {
   blockerCycleMembers,
   epicBuildsInFlight,
@@ -438,7 +438,7 @@ export class BuildDispatcher {
   /** Why a Ready ticket can't build now, or null when it can. */
   private async waitReason(ticket: Ticket): Promise<BuildWait | null> {
     const open = await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" });
-    if (!checkDor(ticket, open.length).met) return "not_ready";
+    if (!checkDorToBuild(ticket, open.length).met) return "not_ready";
     if (unfinishedBlockers(ticket, await this.runs.blockerStages(ticket)).length > 0) {
       return "blocker";
     }
