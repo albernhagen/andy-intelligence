@@ -470,7 +470,7 @@ export class SettingsRollout {
       const cli = `npx -y github:${BASELINE_SOURCE}#${pr.mergeSha}`;
       const steps = [
         // AI-945: main requires the App's `task-evals` check; without Checks write nothing posts it.
-        `**First:** check that recent PRs show a \`task-evals\` check. If none do, grant the App **Checks: Read and write** first (runbook \`docs/runbooks/github-app.md\` §13): applying without it blocks every PR.\n\nPR #${pr.number} changed the platform ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their platform files update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.`,
+        `**First:** check that recent PRs show a \`task-evals\` check. If none do, grant the App **Checks: Read and write** first (runbook \`docs/runbooks/github-app.md\` §13): applying without it blocks every PR.\n\nPR #${pr.number} changed the platform ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their platform files update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.\n\n**From the web:** on [the rulesets page](${SOURCE_RULES_URL}), edit **protect-main** so it matches [\`ruleset-main.json\` at this merge](https://github.com/${BASELINE_SOURCE}/blob/${pr.mergeSha}/platform/baseline/github/ruleset-main.json) (a required check's source app is its \`integration_id\`), and save. **Or** run, from any folder:`,
         "",
         "```bash",
         `${cli} apply ${BASELINE_SOURCE} --dry-run   # differences only in the ruleset; anything else: stop`,

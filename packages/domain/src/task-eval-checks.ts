@@ -6,7 +6,7 @@ import { TASK_EVALS_CHECK, type CommitCheck, type TaskEvalRun } from "@andy/cont
  * or when the PR changes no agent tool or procedure file; failure when the score dropped or there
  * is no main run to compare with. AI-945 (ADR-0470): a run skipped or cut short (the quota
  * reserve, the PR's daily cap, a full waiting list) is neutral on a person's PR, which passes a
- * required check, and a failure on an agent's PR (`agent/` branch), so nothing an agent wrote
+ * required check, and a failure on an agent's PR (`agent/` or `claude/` branch), so nothing an agent wrote
  * merges unmeasured. Each post adds a newer check of the same name.
  */
 
@@ -46,10 +46,10 @@ export function notHarnessCheck(): CommitCheck {
 }
 
 /**
- * AI-945: whether an agent task wrote the PR: the executor pushes every build to an `agent/`
- * branch. Sessions and people use other branches.
+ * AI-945: whether an agent wrote the PR: the executor's builds push `agent/` branches and Claude
+ * sessions `claude/` ones (both can merge without Andy). Only other branches count as a person's.
  */
-export const isAgentPr = (headRef: string) => headRef.startsWith("agent/");
+export const isAgentPr = (headRef: string) => /^(agent|claude)\//.test(headRef);
 
 /** What a skipped run means for the PR: neutral for a person's, a failure for an agent's. */
 const skipConclusion = (agent: boolean) => (agent ? "failure" : "neutral");

@@ -264,6 +264,7 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
 
   it.each([
     ["an agent's", "agent/AI-1/x", "failure"],
+    ["a session's", "claude/project-thread-x", "failure"],
     ["a person's", "AI-1/pr-7", "neutral"],
   ])(
     "GivenTheReserve_WhenA %s harness PR is updated_ThenTheCheckIsSkippedAs %s (AI-945)",

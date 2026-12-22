@@ -63,17 +63,7 @@ Inert until done; selecting `api-key` before then fails with "needs the AGENT_EV
 
 ## 5. Run it
 
-Dispatch (the workflow must be on `main`; `--ref` picks the code and cases):
-
-```bash
-gh workflow run agent-evals.yml --ref main -f source=default
-```
-
-Prove the check goes red with the weakened procedure fixture (drops the failing-scenario and injection rules):
-
-```bash
-gh workflow run agent-evals.yml --ref main -f procedure-override=adversarial-review=platform/evals/fixtures/adversarial-review.weakened.md
-```
+The dispatch workflow is retired (AI-945); run it locally.
 
 Locally, with your own Claude Code sign-in (no secret; your `~/.claude` memory loads too, so token counts don't compare with CI):
 

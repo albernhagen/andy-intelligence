@@ -4,6 +4,6 @@
 
 The `agent-evals` check tested the agent configuration like code (ADR-0040, ADR-0086): it failed under 90% of cases passing or when a case's input tokens grew over 20%.
 
-**How it works:** the GitHub Actions workflow `agent-evals.yml` runs on a PR that changes procedures, `AGENTS.md`/`CLAUDE.md` files, `.claude/` or `platform/evals/`. It runs each fixed case in `platform/evals/` once with live model calls, using the runner in `scripts/evals/` from the base commit, and compares input tokens with the baseline.
+**How it worked:** the GitHub Actions workflow `agent-evals.yml` ran on a PR that changes procedures, `AGENTS.md`/`CLAUDE.md` files, `.claude/` or `platform/evals/`. It ran each fixed case in `platform/evals/` once with live model calls, using the runner in `scripts/evals/` from the base commit, and compared input tokens with the baseline.
 
 **How to use:** run it locally ([runbook](../runbooks/agent-evals.md) §5).

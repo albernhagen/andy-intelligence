@@ -254,13 +254,14 @@ export async function startWaitingPr(deps: PrRunDeps, ended: TaskEvalRun): Promi
   const waiting = [...ended.waitingPullRequests];
   const codeHost = deps.codeHost;
   if (waiting.length === 0 || !codeHost) return;
+  // AI-945: the PRs whose "Waiting" check is still open; any exit that starts none of them
+  // completes it with the reason, so a required check never stays pending.
+  let carried = [...waiting];
   try {
-    if (await deps.atQuotaReserve()) {
-      await skipAll(deps, codeHost, waiting, RESERVE);
-      return;
-    }
+    if (await deps.atQuotaReserve()) return await skipAll(deps, codeHost, carried, RESERVE);
     const recent = await deps.store.listRecent(TASK_EVAL_LIMITS.listed);
     for (let number = waiting.shift(); number !== undefined; number = waiting.shift()) {
+      carried = [number, ...waiting];
       const pr = await codeHost.getPullRequest(deps.repo, number);
       if (!pr || headHasRun(recent, number, pr.headSha)) continue;
       const capped = overDailyCap(deps, recent, number);
@@ -270,20 +271,44 @@ export async function startWaitingPr(deps: PrRunDeps, ended: TaskEvalRun): Promi
       }
       const checked = await prRefusal(deps, pr);
       if ("refusal" in checked) continue;
-      const carried = [number, ...waiting];
-      try {
-        const run = await deps.start(number, pr.headSha, waiting, checked.testsChange);
-        if (!neverStarted(run) || (await deps.atQuotaReserve())) return;
-      } catch (err) {
-        if (!(err instanceof DomainError && err.code === "run_limit")) throw err;
-      }
-      await handOff(deps, carried);
+      await startOrHandOff(deps, { codeHost, ended }, pr, waiting, checked.testsChange);
       return;
     }
   } catch (err) {
     warn(ended, err);
+    await skipAll(deps, codeHost, carried, NOT_STARTED).catch((e: unknown) => warn(ended, e));
   }
 }
+
+/**
+ * Starts the first waiting PR's run, carrying the rest; when another run started first, hands
+ * them all to it. AI-945: a PR left without a run gets its skip check.
+ */
+async function startOrHandOff(
+  deps: PrRunDeps,
+  { codeHost, ended }: { codeHost: EvalCodeHost; ended: TaskEvalRun },
+  pr: EvalPullRequest,
+  waiting: number[],
+  testsChange: boolean,
+): Promise<void> {
+  const carried = [pr.number, ...waiting];
+  try {
+    const run = await deps.start(pr.number, pr.headSha, waiting, testsChange);
+    if (!neverStarted(run)) return;
+    if (await deps.atQuotaReserve()) return await skipAll(deps, codeHost, carried, RESERVE);
+  } catch (err) {
+    if (!(err instanceof DomainError && err.code === "run_limit")) throw err;
+  }
+  const dropped = await handOff(deps, carried);
+  if (dropped.length === 0) return;
+  warn(
+    ended,
+    new Error(`no room on the run in flight for PR ${dropped.map((n) => `#${n}`).join(", ")}`),
+  );
+  await skipAll(deps, codeHost, dropped, "the run in flight has no room for it to wait");
+}
+
+const NOT_STARTED = "its eval run couldn't start after the run it waited on ended";
 
 /** AI-945: a waiting PR that gets no run shows why on its head, if it still changes the harness. */
 async function skipOne(deps: PrRunDeps, pr: EvalPullRequest, why: string): Promise<void> {
@@ -305,10 +330,10 @@ async function skipAll(
 }
 
 /**
- * Another run started first: the PRs wait on it instead. One retry on a write conflict. Throws,
- * so the caller logs a warning, when any PR didn't fit on its waiting list.
+ * Another run started first: the PRs wait on it instead. One retry on a write conflict. Returns
+ * the PRs that didn't fit on its waiting list; throws when the PRs can't wait at all.
  */
-async function handOff(deps: PrRunDeps, prs: readonly number[]): Promise<void> {
+async function handOff(deps: PrRunDeps, prs: readonly number[]): Promise<number[]> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const running = (await deps.store.listRecent(TASK_EVAL_LIMITS.listed)).find(
       (r) => r.status === "running",
@@ -316,11 +341,7 @@ async function handOff(deps: PrRunDeps, prs: readonly number[]): Promise<void> {
     if (!running) throw new Error("the run that started first ended before the PRs could wait");
     const waited = await waitOn(deps, running, prs);
     if (!waited) continue;
-    if (waited.dropped.length > 0) {
-      const dropped = waited.dropped.map((pr) => `#${pr}`).join(", ");
-      throw new Error(`no room on ${running.id}'s waiting list for PR ${dropped}`);
-    }
-    return;
+    return waited.dropped;
   }
   throw new Error("the runs kept changing; the PRs' next push tries again");
 }
