@@ -7,7 +7,7 @@ import type {
   Run,
   Ticket,
 } from "@andy/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   PR_CARD_END,
   PR_CARD_MAX_TASKS,
@@ -194,6 +194,63 @@ describe("renderPrCard", () => {
 
   it("GivenTheSameInput_WhenRenderedTwice_ThenIdentical", () => {
     expect(renderPrCard(input())).toBe(renderPrCard(input()));
+  });
+});
+
+describe("renderPrCard Eval row (AI-886)", () => {
+  const verdict = (over: Record<string, unknown>) => ({
+    state: "passed",
+    passRate: 80,
+    costPerCompletedUsd: 0.42,
+    baselineRunId: "r0",
+    baselinePassRate: 85,
+    baselineCostPerCompletedUsd: 0.4,
+    reasons: [],
+    ...over,
+  });
+  const evalRun = (status: string, v: unknown, stopReason: string | null = null) =>
+    ({ status, verdict: v, stopReason }) as never;
+
+  it("GivenAPassingRun_WhenRendered_ThenPassRateCostVerdictAndLink", () => {
+    const card = renderPrCard(input({ evalRun: evalRun("finished", verdict({})) }));
+    expect(card).toContain(
+      `| **Eval** | Passed · 80% pass rate · $0.42 per passed case · main run 85%, $0.40 · [run](${APP}/settings/models) |`,
+    );
+  });
+
+  it("GivenAFailingRun_WhenRendered_ThenFailedWithReasons", () => {
+    const v = verdict({
+      state: "failed",
+      passRate: 60,
+      costPerCompletedUsd: null,
+      reasons: ["Pass rate fell 25 points, from 85% to 60%."],
+    });
+    const card = renderPrCard(input({ evalRun: evalRun("finished", v) }));
+    expect(card).toContain(
+      "| **Eval** | Failed · 60% pass rate · no case passed · main run 85%, $0.40",
+    );
+    expect(card).toContain("Pass rate fell 25 points");
+  });
+
+  it("GivenARunStillGoing_WhenRendered_ThenRunning", () => {
+    const card = renderPrCard(input({ evalRun: evalRun("running", null) }));
+    expect(card).toContain(`| **Eval** | Running · [run](${APP}/settings/models) |`);
+  });
+
+  it("GivenAStoppedRunWithoutVerdict_WhenRendered_ThenNoResultWithReason", () => {
+    const card = renderPrCard(input({ evalRun: evalRun("stopped", null, "Cost cap hit") }));
+    expect(card).toContain(
+      `| **Eval** | No result, the run stopped: Cost cap hit · [run](${APP}/settings/models) |`,
+    );
+    const bare = renderPrCard(input({ evalRun: evalRun("failed", null) }));
+    expect(bare).toContain(
+      `| **Eval** | No result, the run failed · [run](${APP}/settings/models) |`,
+    );
+  });
+
+  it("GivenNoRun_WhenRendered_ThenNoEvalRow", () => {
+    expect(renderPrCard(input())).not.toContain("**Eval**");
+    expect(renderPrCard(input({ evalRun: null }))).not.toContain("**Eval**");
   });
 });
 
@@ -416,5 +473,82 @@ describe("PrSummaryCards", () => {
       reason: "skipped",
     });
     expect(state.writes).toBe(0);
+  });
+});
+
+describe("PrSummaryCards eval row (AI-886)", () => {
+  const project = { id: "ai", key: "AI" } as Project;
+  const finished = (pullRequest: number, passRate: number) =>
+    ({
+      id: `r${pullRequest}`,
+      status: "finished",
+      pullRequest,
+      stopReason: null,
+      verdict: {
+        state: "no_baseline",
+        passRate,
+        costPerCompletedUsd: 0.5,
+        baselineRunId: null,
+        baselinePassRate: null,
+        baselineCostPerCompletedUsd: null,
+        reasons: [],
+      },
+    }) as never;
+
+  async function written(repo: string, recent: unknown[], fail = false) {
+    let body = "https://ai.andybernhagen.com/p/ai/t/AI-665\n\nWhat changed: x";
+    const service = new PrSummaryCards({
+      appUrl: APP,
+      tracker: {
+        getTicketByKey: async () => ticket(),
+        getTicket: async () => null,
+      },
+      runs: { listForTicket: async () => [run()] },
+      milestones: null,
+      codeHost: {
+        getPullRequestDetails: async () => ({ body, mergedBy: null, mergedAt: null }),
+        listChangedFiles: async () => ({ items: [], complete: true }),
+        editPullRequestBody: async (_r, _n, edit) => {
+          body = edit(body) ?? body;
+          return "written";
+        },
+      },
+      evals: {
+        store: {
+          listRecent: async () => {
+            if (fail) throw new Error("store down");
+            return recent as never;
+          },
+        },
+        repo: "albernhagen/andy-intelligence",
+      },
+    });
+    await service.refresh({ ...prEvent("opened"), repo }, project);
+    return body;
+  }
+
+  it("GivenAFinishedRunOnThePr_WhenCardRefreshed_ThenItsEvalRowShowsNewestRun", async () => {
+    const body = await written("albernhagen/andy-intelligence", [
+      finished(70, 90),
+      finished(70, 50),
+    ]);
+    expect(body).toContain("90% pass rate");
+    expect(body).not.toContain("50% pass rate");
+  });
+
+  it("GivenNoRunForThePrOrAnotherRepo_WhenCardRefreshed_ThenNoEvalRow", async () => {
+    expect(await written("albernhagen/andy-intelligence", [finished(71, 90)])).not.toContain(
+      "**Eval**",
+    );
+    expect(await written("albernhagen/other", [finished(70, 90)])).not.toContain("**Eval**");
+  });
+
+  it("GivenTheEvalStoreFails_WhenCardRefreshed_ThenCardWritesWithoutEvalRow", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const body = await written("albernhagen/andy-intelligence", [], true);
+    expect(body).toContain(PR_CARD_END);
+    expect(body).not.toContain("**Eval**");
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("eval runs not read"));
+    log.mockRestore();
   });
 });
