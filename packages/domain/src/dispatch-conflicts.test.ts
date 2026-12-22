@@ -6,6 +6,7 @@ import {
   editingRuns,
   globMatches,
   highestAdrNumber,
+  isSharedDoc,
   overlappingKey,
   overlaps,
   runTouches,
@@ -195,5 +196,55 @@ describe("overlappingKey", () => {
     const ticket = { key: "AI-12", touches: ["packages/domain/**"] };
     expect(overlappingKey(ticket, [view({})])).toBeNull();
     expect(overlappingKey({ key: "AI-13", touches: ["apps/**"] }, [view({})])).toBeNull();
+  });
+});
+
+describe("shared doc folders (AI-1089)", () => {
+  // The Dec 21 stall: AI-883's lease named ADR and security docs and held 9 of 10 Ready tickets.
+  const held = [
+    "apps/api/src/task-evals.ts",
+    "docs/architecture/adr/*",
+    "docs/security/**",
+    "docs/features/task-evals.md",
+  ];
+
+  it("GivenTouchesThatShareOnlyDocFolders_WhenCompared_ThenTheyDontOverlap", () => {
+    const other = ["packages/domain/src/x.ts", "docs/security/agents.md", "docs/architecture/adr/"];
+    expect(overlaps(other, held)).toBe(false);
+    expect(overlaps(["docs/build-log.md", "docs/build-log/x.md"], ["docs/build-log*"])).toBe(false);
+  });
+
+  it("GivenTouchesThatShareACodePath_WhenCompared_ThenTheyStillOverlap", () => {
+    expect(overlaps(["apps/api/src/task-evals.ts", "docs/security/x.md"], held)).toBe(true);
+  });
+
+  it("GivenADocsGlobWiderThanTheSharedFolders_WhenCompared_ThenItStillOverlaps", () => {
+    expect(overlaps(["docs/**"], ["docs/runbooks/x.md"])).toBe(true);
+    expect(overlaps(["docs/architecture/review-gate.md"], ["docs/architecture/**"])).toBe(true);
+  });
+
+  it("GivenOnlySharedDocsOnBothSides_WhenAsked_ThenNoRunOrLeaseHoldsTheTicket", () => {
+    const r = run({ touches: ["docs/features/a.md"] });
+    expect(
+      blockingRun({ id: "t9", touches: ["docs/features/b.md", "apps/web/x.ts"] }, [r]),
+    ).toBeNull();
+  });
+
+  it("GivenUnknownTouches_WhenCompared_ThenTheyStillOverlapEverything", () => {
+    expect(overlaps([], ["docs/security/x.md"])).toBe(true);
+  });
+
+  it.each([
+    ["docs/security", true],
+    ["docs/security/**", true],
+    ["docs/architecture/adr/0400-x.md", true],
+    ["docs/build-log*", true],
+    ["docs/build-log.md", true],
+    ["docs/**", false],
+    ["docs/architecture/**", false],
+    ["docs/securityx/a.md", false],
+    ["docs/runbooks/x.md", false],
+  ])("GivenTheEntry %s_WhenClassified_ThenSharedIs %s", (entry, shared) => {
+    expect(isSharedDoc(entry)).toBe(shared);
   });
 });
