@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idleReasonText, lastMergeText } from "./dashboard-text";
+import { idleReasonText, lastMergeText, openStallsText } from "./dashboard-text";
 
 describe("lastMergeText (AI-1064)", () => {
   it("GivenAMerge_WhenShown_ThenItsTime", () => {
@@ -26,5 +26,13 @@ describe("idleReasonText (AI-1064)", () => {
   it("GivenNoReason_WhenShown_ThenStalledOrNotIdle", () => {
     expect(idleReasonText({ reason: null, stalled: true })).toBe("No reason recorded");
     expect(idleReasonText({ reason: null, stalled: false })).toBe("Not idle");
+  });
+});
+
+describe("openStallsText (AI-987)", () => {
+  it("shows the count, zero included, and says when it wasn't read", () => {
+    expect(openStallsText({ openStalls: 3 })).toBe("3");
+    expect(openStallsText({ openStalls: 0 })).toBe("0");
+    expect(openStallsText({ openStalls: null })).toBe("Not read");
   });
 });

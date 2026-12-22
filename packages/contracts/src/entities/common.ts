@@ -84,6 +84,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * and architecture section; its drafts are stored as pending section changes.
  * `integrate` (AI-857, ADR-0352) is the integrator: once every ticket of an epic has merged, it
  * runs the project's e2e command on the latest default branch; read-only, its run is on the epic.
+ * `preview-check` (AI-878, AI-879, ADR-0424, ADR-0458) checks an agent PR's preview against its
+ * ticket's acceptance criteria in a headless browser; read-only, its run is on the ticket.
  */
 export const RunStep = z.enum([
   "refine",
@@ -122,6 +124,7 @@ export const RunStep = z.enum([
   "chat",
   "first-fill",
   "integrate",
+  "preview-check",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

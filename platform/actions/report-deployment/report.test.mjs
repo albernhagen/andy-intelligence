@@ -287,3 +287,46 @@ describe("report-deployment", () => {
     );
   });
 });
+
+// AI-879 (ADR-0458): preview.yml on a PR reports its preview; never fails the preview job.
+describe("report-deployment preview", () => {
+  const PREVIEW = {
+    PHASE: "preview",
+    PR: "7",
+    HEAD_SHA: "a".repeat(40),
+    URL: "https://pr-7---medi-api-preview-abc-uc.a.run.app",
+  };
+
+  it("GivenAPreviewDeploy_WhenReported_ThenThePrHeadAndUrlAreSentAndTheOutcomeShown", async () => {
+    const cp = await stub(() => ({ status: 202, text: JSON.stringify({ outcome: "started" }) }));
+    const out = await report({ ...withOidc(cp.origin), ...PREVIEW });
+    expect(out.code).toBe(0);
+    expect(cp.requests).toHaveLength(1);
+    expect(cp.requests[0].path).toBe("/deployments/preview");
+    expect(JSON.parse(cp.requests[0].body)).toEqual({
+      pr: 7,
+      headSha: PREVIEW.HEAD_SHA,
+      url: PREVIEW.URL,
+    });
+    expect(out.summary).toContain("Preview reported to the control plane (started)");
+  });
+
+  it.each([
+    ["a non-number PR", { PR: "7; rm" }],
+    ["a short head", { HEAD_SHA: "abc" }],
+    ["an http url", { URL: "http://x.run.app" }],
+  ])("GivenPreviewWith %s_WhenReported_ThenExit0AndNoRequestIsSent", async (_, bad) => {
+    const cp = await stub(() => ({ status: 202, text: "{}" }));
+    const out = await report({ ...withOidc(cp.origin), ...PREVIEW, ...bad });
+    expect(out.code).toBe(0);
+    expect(cp.requests).toHaveLength(0);
+    expect(out.summary).toContain("not recorded");
+  });
+
+  it("GivenTheControlPlaneRefuses_WhenAPreviewIsReported_ThenExit0AndNotRecorded", async () => {
+    const cp = await stub(() => ({ status: 403, text: "{}" }));
+    const out = await report({ ...withOidc(cp.origin), ...PREVIEW });
+    expect(out.code).toBe(0);
+    expect(out.summary).toContain("HTTP 403");
+  });
+});

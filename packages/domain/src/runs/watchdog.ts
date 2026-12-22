@@ -165,6 +165,9 @@ export abstract class RunWatchdog extends RunCallbacks {
     platformFailure = false,
   ): Promise<"retried" | "flagged" | "waiting"> {
     if (!run.ticketId) return "flagged";
+    // AI-879: a preview check is neither retried nor flagged: its ticket's comment says why it
+    // failed, and the PR's next preview deploy asks for another, up to the head's cap.
+    if (run.step === "preview-check") return "waiting";
     let why = `The ${run.step} task ${reason}`;
     // AI-654 (ADR-0237): a cloud build the platform failed waits on a platform fix ticket
     // instead of a retry that repeats the failure; null when none was filed: flagged below.

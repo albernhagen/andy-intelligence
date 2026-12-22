@@ -254,7 +254,7 @@ export type StartOutcome = { run: Run; queued: null } | { run: null; queued: Que
  * A start waiting on the ticket (`Ticket.queuedStep`): Andy's refine or build start (AI-899), or
  * the integrator's start on an epic that a cap held (AI-857, ADR-0352).
  */
-export type QueuedStep = StartableStep | "integrate";
+export type QueuedStep = StartableStep | "integrate" | "preview-check";
 
 /** The integrator's wait reason while a cap holds its start (AI-857). */
 export const INTEGRATE_WAIT_REASON = "cap";
@@ -264,4 +264,5 @@ export const QUEUED_TEXT: Record<QueuedStep, string> = {
   refine: "Queued: the refine task starts when an agent task slot frees",
   build: "Queued: the build task starts when an agent task slot frees",
   integrate: `Integrator waits: ${INTEGRATE_WAIT_REASON}`,
+  "preview-check": "Queued: the preview check starts when an agent task slot frees",
 };

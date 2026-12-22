@@ -15,6 +15,7 @@ import {
   deployWorkflowRef,
   registerDeploymentCallbacks,
   releaseWorkflowRef,
+  reportingRunUrl,
 } from "./deployments";
 import type { ActionsClaims } from "./github/token";
 
@@ -100,6 +101,8 @@ describe("deployment reports (AI-180: M6.4)", () => {
       status: "started",
       actor: "system",
       previousDeploymentId: null,
+      // AI-659: the reporting run's page, from the token.
+      runUrl: `https://github.com/${REPO}/actions/runs/42`,
     });
 
     const done = await finish(deploymentId, {
@@ -112,6 +115,12 @@ describe("deployment reports (AI-180: M6.4)", () => {
       revision: "control-plane-00042-abc",
     });
     expect((await deployments.latestGood("ai", "prod"))?.id).toBe(deploymentId);
+  });
+
+  it("GivenATokenWithoutAPlainRunId_WhenBuildingTheRunPage_ThenNone", () => {
+    expect(reportingRunUrl(claims())).toBe(`https://github.com/${REPO}/actions/runs/42`);
+    expect(reportingRunUrl(claims({ run_id: undefined }))).toBeNull();
+    expect(reportingRunUrl(claims({ run_id: "42/../x" }))).toBeNull();
   });
 
   it("GivenAnEarlierGoodDeploy_WhenTheNextStarts_ThenItNamesThePreviousOne", async () => {

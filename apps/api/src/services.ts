@@ -871,6 +871,13 @@ export function createServices(raw: AppDeps): Services {
           ...(deps.healthProbe ? { health: deps.healthProbe } : {}),
           quotaLevels: async (projectId) =>
             subscriptionQuotaLevels(deps.quota ?? null, await runs.routingOf(projectId), now()),
+          // AI-659: a failed deploy run is left to its Fix deploy ticket and sends no ticket back.
+          ...(deployFixes
+            ? {
+                openDeployFix: (repo: string, runId: string | null) =>
+                  deployFixes.openFix(repo, runId),
+              }
+            : {}),
           now,
         })
       : null;
@@ -934,6 +941,7 @@ export function createServices(raw: AppDeps): Services {
     new DispatchFactsReader(runs, deps.runs, deps.quota ?? null, now),
     deps.milestones ?? null,
     autopilotLog,
+    deps.stalls ?? null,
   );
   // AI-323 (ADR-0137): Andy's first digest read after a day ends starts its summary task.
   const digestSummaries =
@@ -1695,7 +1703,13 @@ export function createServices(raw: AppDeps): Services {
         cache: readCache ?? undefined,
         calls: notified.codeHostCallDays ?? null,
         // AI-1064: each project's last merge and idle reason, from runs and stored PR outcomes.
-        activity: deps.prOutcomes ? { runs: deps.runs, prs: deps.prOutcomes } : undefined,
+        activity: deps.prOutcomes
+          ? {
+              runs: deps.runs,
+              prs: deps.prOutcomes,
+              ...(deps.stalls ? { stalls: deps.stalls } : {}),
+            }
+          : undefined,
       },
     ),
     dora: new DoraReader(deps.tracker, deps.deployments ?? null, now, readCache),

@@ -230,6 +230,22 @@ export function needsYouAdvice(ticket: AdviceTicket): NeedsYouAdvice | null {
  */
 const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
 
+/** A deploy workflow run's page, as a deploy_failed note names it (AI-659). */
+const DEPLOY_RUN =
+  /\bhttps:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}\/actions\/runs\/[0-9]{1,20}(?![0-9A-Za-z/])/;
+
+/** The failed deploy's run a deploy_failed note names (AI-659), or null (notes from before it). */
+export function deployRunOf(note: string): string | null {
+  return DEPLOY_RUN.exec(note)?.[0] ?? null;
+}
+
+/** A system flag's link: only a deploy_failed note's run page (AI-659). */
+const systemLink = (r: Pick<SystemNeedsYouReason, "cause" | "note">) =>
+  r.cause === "deploy_failed" ? deployRunOf(r.note) : null;
+
+/** The deploy_failed box's link to the failed deploy's run (AI-659). */
+export const DEPLOY_RUN_LINK_LABEL = "Open the deploy run";
+
 /**
  * Flags of the removed plan approval (AI-769, ADR-0285). Nothing makes them any more; one left
  * stored is cleared and its build queued without Andy (AI-899, ADR-0298).
@@ -262,7 +278,7 @@ function systemAdvice(
     move: CAUSE_RULES[r.cause].action.kind === "move" ? "done" : null,
     step: r.run?.step ?? null,
     runId: r.run?.id ?? verifyRun,
-    logUrl: null,
+    logUrl: systemLink(r),
     epic,
     held: [],
     heldOnly: false,
@@ -328,7 +344,10 @@ export function needsYouLinks(
   if (pr && adviceNeedsPr(advice)) {
     links.push({ label: `Open PR #${pr.number}`, url: pr.url });
   }
-  if (advice.logUrl?.startsWith("https://")) links.push({ label: "Task log", url: advice.logUrl });
+  if (advice.logUrl?.startsWith("https://")) {
+    const label = advice.cause === "deploy_failed" ? DEPLOY_RUN_LINK_LABEL : "Task log";
+    links.push({ label, url: advice.logUrl });
+  }
   return links;
 }
 
@@ -462,6 +481,8 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "may_repeat",
     group: "failed",
   },
+  // AI-879: the PR holds the last check's result; a new push resets the count and the flag.
+  preview_check_cap: { action: { kind: "pr" }, restart: "none", group: "act" },
   sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },

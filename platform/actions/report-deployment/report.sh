@@ -6,7 +6,7 @@ set -u
 PHASE="${PHASE:-}" IMAGE_DIGEST="${IMAGE_DIGEST:-}" DEPLOYMENT_ID="${DEPLOYMENT_ID:-}"
 STATUS="${STATUS:-}" SERVICE="${SERVICE:-}" REGION="${REGION:-}"
 ENVIRONMENT="${ENVIRONMENT:-}" KIND="${KIND:-}" URL="${URL:-}" REQUEST="${REQUEST:-}"
-REVISION="${REVISION:-}"
+REVISION="${REVISION:-}" PR="${PR:-}" HEAD_SHA="${HEAD_SHA:-}"
 CONTROL_PLANE_URL="${CONTROL_PLANE_URL:-}" GITHUB_STEP_SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 GITHUB_OUTPUT="${GITHUB_OUTPUT:-/dev/null}" RUNNER_TEMP="${RUNNER_TEMP:-/tmp}"
 # Keep the token out of logs: no `set -x` in this step.
@@ -51,7 +51,17 @@ case "$PHASE" in
       '{status: $s} + (if $r == "" then {} else {revision: $r} end)')
     path="/deployments/$DEPLOYMENT_ID/finish"
     ;;
-  *) not_recorded "phase must be start or finish" ;;
+  # AI-879 (ADR-0458): preview.yml on a PR says its preview is up; the control plane may start a
+  # preview check of that head. Not a deployment record: nothing to finish.
+  preview)
+    [[ "$PR" =~ ^[1-9][0-9]{0,9}$ ]] || not_recorded "pr must be a PR number"
+    [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || not_recorded "head-sha must be a commit"
+    [[ "$URL" =~ ^https://[^@[:space:]]+$ ]] || not_recorded "url must be https"
+    body=$(jq -cn --argjson p "$PR" --arg h "$HEAD_SHA" --arg u "$URL" \
+      '{pr: $p, headSha: $h, url: $u}')
+    path="/deployments/preview"
+    ;;
+  *) not_recorded "phase must be start, finish or preview" ;;
 esac
 
 token=$(curl -sS --fail --max-time 10 -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" \
@@ -78,7 +88,10 @@ case "$code" in
   *) not_recorded "the control plane answered HTTP $code" ;;
 esac
 
-if [ "$PHASE" = start ]; then
+if [ "$PHASE" = preview ]; then
+  outcome=$(jq -r '.outcome // ""' "$response" 2>/dev/null) || outcome=""
+  echo "Preview reported to the control plane${outcome:+ ($outcome)}." >> "$GITHUB_STEP_SUMMARY"
+elif [ "$PHASE" = start ]; then
   id=$(jq -r '.deploymentId // ""' "$response")
   [[ "$id" =~ ^[A-Za-z0-9-]{1,80}$ ]] || not_recorded "no deployment id in the answer"
   echo "deployment_id=$id" >> "$GITHUB_OUTPUT"

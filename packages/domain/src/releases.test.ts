@@ -95,6 +95,7 @@ describe("previousSucceeded", () => {
     previousDeploymentId: null,
     url: null,
     request: null,
+    runUrl: null,
     release: null,
     verification: null,
   });
@@ -464,6 +465,7 @@ describe("canKeepRelease", () => {
     previousDeploymentId: null,
     url: null,
     request: null,
+    runUrl: null,
     release: null,
     verification: null,
   });

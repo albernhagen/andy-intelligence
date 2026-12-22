@@ -16,6 +16,9 @@ import {
   releaseSource,
   reportingWorkflow,
   reportingWorkflowRef,
+  runUrl,
+  SAFE_REPO,
+  SAFE_RUN_ID,
   type AutopilotTasks,
   type ReportingWorkflow,
 } from "@andy/domain";
@@ -94,6 +97,16 @@ export interface DeploymentCallbackDeps {
 /** AI-867: the reporting workflow run, from the verified token; null when it names none. */
 const reportingRun = (claims: ActionsClaims) =>
   claims.run_id ? { repo: claims.repository, runId: claims.run_id } : null;
+
+/**
+ * The reporting run's page (AI-659): a failed deploy's Needs-you box links it. Built from the
+ * verified token's repository and run id; null when either isn't a plain name or number.
+ */
+export function reportingRunUrl(claims: ActionsClaims): string | null {
+  const run = reportingRun(claims);
+  if (!run || !SAFE_REPO.test(run.repo) || !SAFE_RUN_ID.test(run.runId)) return null;
+  return runUrl(run.repo, run.runId);
+}
 
 type Caller = {
   project: Project;
@@ -262,6 +275,7 @@ export function registerDeploymentCallbacks(
         previousDeploymentId: previous?.id ?? null,
         url: body.data.url ?? null,
         request: body.data.request ?? null,
+        runUrl: reportingRunUrl(caller.claims),
       });
     } catch (err) {
       // Release the claim so the workflow's retry can match the request again, then fail.

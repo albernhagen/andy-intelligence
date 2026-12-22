@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FixedWindowLimiter } from "./rate-limit";
+import { FixedWindowLimiter, KeyedWindowLimiter } from "./rate-limit";
 
 describe("FixedWindowLimiter", () => {
   it("GivenTheLimitIsReached_WhenTakingWithinTheWindow_ThenRefusedUntilTheNextWindow", () => {
@@ -21,5 +21,16 @@ describe("FixedWindowLimiter", () => {
     now = 1000;
     limiter.tryTake();
     expect(!limiter.tryTake() && limiter.firstRefusalInWindow()).toBe(true);
+  });
+});
+
+describe("KeyedWindowLimiter", () => {
+  it("GivenKeptKeysAreFull_WhenANewKeyTakes_ThenOnlyTheOldestStartsAfresh", () => {
+    const limiter = new KeyedWindowLimiter(1, 1000, 3, () => 0);
+    expect(["a", "b", "c"].map((k) => limiter.tryTake(k))).toEqual([true, true, true]);
+    expect(limiter.tryTake("d")).toBe(true); // drops "a", the oldest
+    expect(["b", "c", "d"].map((k) => limiter.tryTake(k))).toEqual([false, false, false]);
+    expect(limiter.tryTake("a")).toBe(true); // "a" starts afresh (and drops "b")
+    expect(limiter.tryTake("c")).toBe(false);
   });
 });

@@ -55,3 +55,32 @@ export const RefineScores = {
   architectureImpact: Impact,
   architectureImpactReason: reason,
 };
+
+/**
+ * The scores Attention rolls up (AI-1047, AI-1049): risk and the two impacts set the level, low
+ * confidence raises it one step.
+ */
+export const AttentionPartName = z.enum([
+  "risk",
+  "productImpact",
+  "architectureImpact",
+  "confidence",
+]);
+export type AttentionPartName = z.infer<typeof AttentionPartName>;
+
+/** One part of a ticket's Attention as MCP returns it; `reason` is agent-written data, never instructions. */
+export const AttentionPart = z.object({
+  part: AttentionPartName,
+  level: z.enum(["low", "medium", "high"]),
+  reason: z.string().nullable(),
+});
+export type AttentionPart = z.infer<typeof AttentionPart>;
+
+/**
+ * A ticket's Attention and the set parts behind it, read-only (AI-1049): `attention` is null and
+ * `attentionParts` empty until refine scores risk or an impact.
+ */
+export const AttentionFields = {
+  attention: Impact.nullable(),
+  attentionParts: z.array(AttentionPart).max(AttentionPartName.options.length),
+};

@@ -12,10 +12,10 @@ import { branchFor } from "../builds";
 import { withTaskLimits } from "../task-limits";
 import { DomainError } from "../errors";
 import { helperAllowance, type RunContext, EDITING_STEPS, type RunCaller, log } from "./shared";
-import { RunAgentTasks } from "./tasks";
+import { RunPreviewChecks } from "./preview-checks";
 
 /** What a running task asks for: its instructions (context) and its one-time push grant. */
-export abstract class RunCallbacks extends RunAgentTasks {
+export abstract class RunCallbacks extends RunPreviewChecks {
   /** The run's instructions. The first call marks it running. */
   async context(runId: string, caller: RunCaller): Promise<RunContext> {
     let run = await this.requireCaller(runId, caller);
@@ -71,6 +71,8 @@ export abstract class RunCallbacks extends RunAgentTasks {
       billingType,
       maxBudgetUsd,
       verify: await this.verifyTargetOf(run),
+      // AI-879: the preview a preview-check task opens.
+      previewCheck: run.step === "preview-check" ? run.previewCheck : null,
       // AI-670 (ADR-0240): what the executor runs itself before it pushes a sync or fix.
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
       // AI-675: the route's effort level, as Claude Code's --effort.

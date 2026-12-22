@@ -834,3 +834,21 @@ describe("inbox v2", () => {
     });
   });
 });
+
+describe("Attention badge in the inbox (AI-1048)", () => {
+  it("GivenAScoredTicket_WhenPicked_ThenItsCardShowsTheBadgeAndAnUnscoredOneDoesNot", async () => {
+    await twoTickets("/p/ai/inbox", async (h) => {
+      const board = (await h.tracker.listTickets("ai", {})).find((t) => t.title === "Board")!;
+      await h.tracker.updateTicket(
+        "ai",
+        board.id,
+        { fields: { risk: "high", riskReason: "touches auth" } },
+        "system",
+      );
+    });
+    const scored = await card("AI-1: Board");
+    expect(within(scored).getByRole("button", { name: "high attention" })).toBeTruthy();
+    const unscored = await card("AI-2: Panel");
+    expect(unscored.querySelector("[data-attention]")).toBeNull();
+  });
+});

@@ -241,7 +241,6 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     deps.onDefaultBranchMoved ?? null,
   );
   const queue = deps.mergeQueue ?? null;
-  const evalCases = deps.evalCandidates ?? null;
   const touchesCheck = new PrTouchesCheck(deps.codeHost, deps.tracker, deps.runs);
   const notes = deps.releaseNotes
     ? new ReleaseNoteRecorder(deps.codeHost, deps.tracker, deps.releaseNotes, now, deps.runs)
@@ -281,7 +280,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           outcome.ticket ?? null,
         );
         // AI-944: a ticket whose build failed or needed a fix task becomes an eval case.
-        if (evalCases) await evalCases.ticketMerged(project, record.repo, pr, outcome.ticket);
+        await deps.evalCandidates?.ticketMerged(project, record.repo, pr, outcome.ticket);
       }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
@@ -583,16 +582,14 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           payload,
         );
         // Pushes to other branches (every agent push) aren't stored: only main moving matters.
-        if (record.kind === "push" && !record.push.defaultBranch) {
+        if (record.kind === "push" && !record.push.defaultBranch)
           return c.json({ result: "ignored", reason: "branch" }, 202);
-        }
         const result = await deps.events.record(record);
         // AI-917: GitHub calls below are counted per event and step (`github calls` lines).
         const delivery = `webhook ${event}${record.action ? `.${record.action}` : ""}`;
         noteCaller(delivery);
         noteProject(project.id); // AI-1060: its calls count for the repo's project.
-        const step = <T>(name: string, fn: () => Promise<T>) =>
-          asCaller(`${delivery}: ${name}`, fn);
+        const step = <T>(n: string, fn: () => Promise<T>) => asCaller(`${delivery}: ${n}`, fn);
         log("INFO", "webhook recorded", {
           event,
           action: record.action,
