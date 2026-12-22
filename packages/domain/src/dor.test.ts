@@ -166,4 +166,14 @@ describe("checkDor touches (AI-1131)", () => {
   it("GivenOnlyPaths_WhenChecked_ThenMet", () => {
     expect(checkDor({ ...feature, touches: ["apps/api/src/**", "docs/x.md"] }, 0).met).toBe(true);
   });
+
+  it("GivenAStoredPathWithATrailingNote_WhenChecked_ThenMet", () => {
+    expect(checkDor({ ...feature, touches: ["apps/api/** (weekly review hooks)"] }, 0).met).toBe(
+      true,
+    );
+  });
+
+  it("GivenATraversalEntry_WhenChecked_ThenItIsAGap", () => {
+    expect(checkDor({ ...feature, touches: ["docs/security/.."] }, 0).met).toBe(false);
+  });
 });

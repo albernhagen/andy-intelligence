@@ -1,4 +1,11 @@
-import { RUN_TOUCHES_MAX, type InFlightRun, type Run } from "@andy/contracts";
+import {
+  RUN_TOUCHES_MAX,
+  isTouchPath,
+  isTouchProse,
+  stripTouchNote,
+  type InFlightRun,
+  type Run,
+} from "@andy/contracts";
 import { isInFlight } from "./dispatch-caps";
 
 /**
@@ -7,12 +14,10 @@ import { isInFlight } from "./dispatch-caps";
  *
  * `touches` is untrusted agent text (refine drafts it), so only a safe subset is matched, with
  * no regular expressions: literal segments, `*` within a segment and `**` as a whole segment,
- * within the limits below. Anything else is skipped; a list with no known entry is unknown,
- * which overlaps everything: it only delays a run.
+ * within the limits of `TOUCH_LIMITS` (contracts, `isTouchPath`). Anything else makes the whole
+ * list unknown, which overlaps everything: it only delays a run. Only in `overlaps`, prose entries
+ * (AI-1131) are skipped instead.
  */
-export const TOUCH_LIMITS = { chars: 300, segments: 32, stars: 8 } as const;
-
-const SAFE_PATH = /^[A-Za-z0-9._\-/@+~*]+$/;
 
 /** "./a/B/" → "a/b/**": a trailing slash names a directory; case is ignored (errs to overlap). */
 function normalize(path: string): string {
@@ -23,15 +28,9 @@ function normalize(path: string): string {
   return p.endsWith("/") ? `${p}**` : p;
 }
 
+/** A normalized entry in the safe subset; the one rule lives in contracts (`isTouchPath`). */
 function isSafe(path: string): boolean {
-  return (
-    path.length > 0 &&
-    path.length <= TOUCH_LIMITS.chars &&
-    SAFE_PATH.test(path) &&
-    !path.split("/").some((s) => s === "." || s === "..") &&
-    path.split("/").length <= TOUCH_LIMITS.segments &&
-    path.split("*").length - 1 <= TOUCH_LIMITS.stars
-  );
+  return path.length > 0 && isTouchPath(path);
 }
 
 /** The list normalized, or null when it is unknown: empty, too long, or with an unsafe entry. */
@@ -42,14 +41,16 @@ function safeList(list: readonly string[]): string[] | null {
 }
 
 /**
- * AI-1131: the safe entries of a list, normalized, for `overlaps`. Prose entries are skipped, so a
- * list of known paths plus one note still overlaps on its paths. Null when no entry is a known
- * path (or the list is empty or too long): that list is unknown.
+ * AI-1131: a list's entries, normalized, for `overlaps`. A trailing note is stripped and a prose
+ * entry (a space or other non-path character) is skipped, so known paths plus one note still
+ * overlap only on the paths. Any other unsafe entry (`..`, too many segments or stars, too long)
+ * still makes the list unknown, as before. Null also when no path is left, or the list is empty or
+ * too long.
  */
 function knownEntries(list: readonly string[]): string[] | null {
   if (list.length === 0 || list.length > RUN_TOUCHES_MAX) return null;
-  const out = list.map(normalize).filter(isSafe);
-  return out.length > 0 ? out : null;
+  const out = list.filter((e) => !isTouchProse(e)).map((e) => normalize(stripTouchNote(e)));
+  return out.length > 0 && out.every(isSafe) ? out : null;
 }
 
 /** The part before the first `*`: every path the glob matches starts with it. */

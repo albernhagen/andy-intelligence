@@ -77,8 +77,16 @@ describe("untrusted touches (safe subset, no regular expressions)", () => {
     ["a trailing parent segment", "docs/security/.."],
   ])("GivenAnEntryWith_%s_WhenCompared_ThenTheListIsUnknownAndOverlaps", (_, entry) => {
     expect(overlaps([entry], ["apps/api/src/x.ts"])).toBe(true);
-    expect(overlaps([entry, "apps/web/y.ts"], ["elsewhere/z.ts"])).toBe(false);
-    expect(overlaps([entry, "apps/web/y.ts"], ["apps/web/**"])).toBe(true);
+    // AI-1131: only prose is skipped; a path-shaped unsafe entry still makes the list unknown.
+    expect(overlaps([entry, "apps/web/y.ts"], ["elsewhere/z.ts"])).toBe(true);
+  });
+
+  it.each([
+    ["more stars than the limit", "*a*a*a*a*a*a*a*a*a*b"],
+    ["too long", `src/${"a".repeat(300)}`],
+    ["too deep", Array(40).fill("d").join("/")],
+  ])("GivenKnownPathsAndAnEntryWith_%s_WhenCompared_ThenTheListIsStillUnknown", (_, entry) => {
+    expect(overlaps([entry, "apps/web/y.ts"], ["elsewhere/z.ts"])).toBe(true);
   });
 
   it("GivenMoreEntriesThanTheCap_WhenCompared_ThenTheListIsUnknown", () => {

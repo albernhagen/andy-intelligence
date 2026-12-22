@@ -11,10 +11,14 @@ import { z } from "zod";
  * is still not a path, so one stray entry never fails a whole run. The `ScopeList` schema on a
  * stored ticket stays as it is: older tickets keep what they hold.
  */
-const TOUCH_ITEM_MAX = 300;
 const TOUCH_ITEMS_MAX = 20;
 
-/** The characters a path or glob entry may hold; the same set dispatch matches. */
+/**
+ * The safe path subset dispatch matches (ADR-0080): its limits, and the characters an entry may
+ * hold. `isTouchPath` is the one check of it; dispatch-conflicts in the domain package uses it too.
+ */
+export const TOUCH_LIMITS = { chars: 300, segments: 32, stars: 8 } as const;
+const TOUCH_ITEM_MAX = TOUCH_LIMITS.chars;
 export const TOUCH_PATH_CHARS = /^[A-Za-z0-9._\-/@+~*]+$/;
 
 /** "apps/api/src/** (weekly hooks)" → "apps/api/src/**": drops one trailing parenthetical. */
@@ -22,9 +26,29 @@ export function stripTouchNote(entry: string): string {
   return entry.replace(/\s+\([^()]*\)$/, "").trim();
 }
 
-/** Whether an entry (after `stripTouchNote`) looks like a path or glob rather than prose. */
+/**
+ * Whether an entry is prose rather than a path: after its note is stripped, it holds a character
+ * no path holds (a space, a comma). Such an entry is skipped by dispatch, not matched.
+ */
+export function isTouchProse(entry: string): boolean {
+  return !TOUCH_PATH_CHARS.test(stripTouchNote(entry));
+}
+
+/**
+ * Whether an entry is in the safe path subset: path characters only, within the length, segment
+ * and star limits, and no `.` or `..` segment. A leading `./` or `/` is ignored, as dispatch does.
+ */
 export function isTouchPath(entry: string): boolean {
-  return entry.length > 0 && entry.length <= TOUCH_ITEM_MAX && TOUCH_PATH_CHARS.test(entry);
+  const path = entry.trim().replace(/^\.?\//, "");
+  const segments = path.split("/");
+  return (
+    path.length > 0 &&
+    path.length <= TOUCH_LIMITS.chars &&
+    TOUCH_PATH_CHARS.test(path) &&
+    !segments.some((s) => s === "." || s === "..") &&
+    segments.length <= TOUCH_LIMITS.segments &&
+    path.split("*").length - 1 <= TOUCH_LIMITS.stars
+  );
 }
 
 /** The entries as paths: notes stripped, prose dropped, repeats dropped, order kept. */
@@ -41,7 +65,7 @@ export const TouchesInput = Entries.transform((list) => list.map(stripTouchNote)
       ctx.addIssue({
         code: "custom",
         path: [i],
-        message: `touches entry "${entry.slice(0, 80)}" is not a path or glob (letters, digits and . _ - / @ + ~ * only); put notes in the body`,
+        message: `touches entry "${entry.slice(0, 80)}" is not a path or glob (letters, digits and . _ - / @ + ~ * only, no . or .. segment, at most ${TOUCH_LIMITS.segments} segments and ${TOUCH_LIMITS.stars} stars); put notes in the body`,
       });
     });
   },

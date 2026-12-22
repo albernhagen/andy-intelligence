@@ -1,4 +1,4 @@
-import { isTouchPath, type Assumption, type Ticket } from "@andy/contracts";
+import { isTouchPath, stripTouchNote, type Assumption, type Ticket } from "@andy/contracts";
 
 export type DorInput = Pick<
   Ticket,
@@ -75,9 +75,11 @@ export function checkDor(ticket: DorInput, openQuestions: number): DorResult {
   if (ticket.type === "spike" && criteria.length === 0) {
     missing.push("what the findings must answer, as acceptance criteria");
   }
-  // AI-1131: prose in touches keeps dispatch from matching the entry against other builds.
+  // AI-1131: prose in touches keeps dispatch from matching the entry against other builds. A
+  // trailing note is stripped first, as dispatch and the input guard do, so a stored
+  // "apps/api/** (note)" is met; a plain prose entry is a gap until edited (edit strips or refuses).
   for (const entry of ticket.touches ?? []) {
-    if (!isTouchPath(entry))
+    if (!isTouchPath(stripTouchNote(entry)))
       missing.push(`touches entry "${entry.slice(0, 80)}" as a path or glob`);
   }
   if (ticket.size === null) missing.push("size");
