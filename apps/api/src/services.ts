@@ -302,7 +302,7 @@ export const METERED_READS = {
   dashboardDays: ["list"],
   stageMoves: ["get"],
   ticketSnapshots: ["get"],
-  prOutcomes: ["listMergedBetween"],
+  prOutcomes: ["listMergedBetween", "listLatestMerged"],
   projectLogos: ["get"],
   spendNotices: ["get"],
   dependencyBumps: ["get"],
@@ -609,6 +609,7 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.quota ?? null,
   );
+  runs.setUpdateStarter(syncer); // AI-658: a `sync_cap` flag's button
   // AI-443 (ADR-0178): a fix run for an agent PR whose required checks failed; at most 2 per PR.
   const fixer = new CiFixRuns(
     deps.tracker,
@@ -1642,7 +1643,11 @@ export function createServices(raw: AppDeps): Services {
       dashboardDays,
       new DashboardStageMoves(deps.tracker, deps.stageMoves ?? new InMemoryStageMoveStore()),
       tickets,
-      readCache,
+      {
+        cache: readCache ?? undefined,
+        // AI-1064: each project's last merge and idle reason, from runs and stored PR outcomes.
+        activity: deps.prOutcomes ? { runs: deps.runs, prs: deps.prOutcomes } : undefined,
+      },
     ),
     dora: new DoraReader(deps.tracker, deps.deployments ?? null, now, readCache),
     publicUrl: deps.mcp?.publicUrl ?? null,

@@ -79,7 +79,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   sync_cap: {
     headline: "Update-from-main tasks are used up for today",
     nextStep:
-      "Nothing to press: the update from main starts again on its own once the 24-hour cap resets, and this flag clears. To go sooner, merge main into the PR by hand.",
+      "Start an update from main to run one more update from main now, or wait: it starts again on its own once the 24-hour cap resets, and this flag clears. Or merge main into the PR by hand.",
   },
   sync_stopped: {
     headline: "Its PR conflicts with main and the update from main couldn't fix it",

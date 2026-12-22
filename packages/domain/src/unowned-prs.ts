@@ -8,6 +8,7 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
+import { RULES_BRANCH_PREFIX } from "./config-proposals-pr";
 import { SAFE_REPO, fixesToday, repoLine, safeChecks, startFixBuild } from "./main-fixes";
 import { flagForAndy, systemReasonOf } from "./needs-you-reason";
 import { ticketKeyFor } from "./pull-requests";
@@ -35,6 +36,12 @@ import type { TicketService } from "./tickets";
  * - Any of the three that has been open over `WAITING_MS` without an open fix ticket gets that
  *   owner ticket flagged Needs-you `pr_unowned`, whose note names what it waits on and whose
  *   action opens the PR. The flag is written again only when that reason changes.
+ * - The App's config proposal PR (`agent-rules/` branch, AI-1042) whose required check failed over
+ *   `RULES_RED_FOR_MS` ago is closed through `CodeHost.closeProposal` (comment naming the failed
+ *   checks, close, branch deleted), and its owner ticket is Cancelled. The host refuses a PR
+ *   with a commit that is not the App's, or whose head moved since the list read: it stays open
+ *   and keeps its Needs-you row. At most `MAX_RULES_CLOSES` per run. The proposal stays
+ *   accepted; the comment and the cancelled ticket say why the PR closed.
  * - When the PR merges (Done) or closes (Cancelled), its owner ticket follows (webhook, or the
  *   next sweep).
  *
@@ -61,6 +68,10 @@ export const MAX_NEW_TICKETS = 5;
 export const UNOWNED_SWEEP_INTERVAL_MS = 60 * 60_000;
 /** Repos read per project per run. */
 export const MAX_REPOS = 5;
+/** A failed required check this long ago on the App's config proposal PR closes it (AI-1042). */
+export const RULES_RED_FOR_MS = 24 * 60 * 60_000;
+/** Config proposal PRs closed per run (ADR-0191). */
+export const MAX_RULES_CLOSES = 3;
 
 export const BOT_FIX_PREFIX = "Fix bot PR #";
 export const UNOWNED_PREFIX = "Unowned PR #";
@@ -236,6 +247,14 @@ export function botFixTicket(repo: string, pr: OpenPullRequest, failing: Failing
   };
 }
 
+/** The comment on a config proposal PR the sweep closes: plain check names only. */
+export function rulesCloseComment(failed: readonly string[]): string {
+  const names = safeChecks(failed)
+    .map((n) => `\`${n}\``)
+    .join(", ");
+  return `Closed by andy-intelligence: its required check(s) ${names} failed over a day ago and no ticket owns this PR (AI-1042). The config proposal behind it stays accepted. If its problem comes back, the sweep proposes the rule again, and accepting it opens a new PR from the latest main.`;
+}
+
 export interface FailingLink {
   name: string;
   url: string;
@@ -249,6 +268,8 @@ export interface UnownedSweepResult {
   flagged: number[];
   synced: number[];
   settled: string[];
+  /** Config proposal PRs closed (AI-1042). */
+  closed: number[];
 }
 
 export class UnownedPullRequests {
@@ -257,7 +278,11 @@ export class UnownedPullRequests {
   constructor(
     private readonly host: Pick<
       CodeHost,
-      "listOpenPullRequestSummaries" | "getPullRequest" | "listHeadChecks" | "listRequiredChecks"
+      | "listOpenPullRequestSummaries"
+      | "getPullRequest"
+      | "listHeadChecks"
+      | "listRequiredChecks"
+      | "closeProposal"
     >,
     private readonly tracker: Pick<
       WorkTracker,
@@ -314,6 +339,7 @@ export class UnownedPullRequests {
       flagged: [],
       synced: [],
       settled: [],
+      closed: [],
     };
     const now = this.now();
     let tickets: Ticket[] | null = null;
@@ -370,11 +396,36 @@ export class UnownedPullRequests {
         const full = await this.host.getPullRequest(repo, pr.number);
         if (!full || full.state !== "open" || !full.intoDefaultBranch) continue;
         required ??= (await this.host.listRequiredChecks(repo, full.baseRef)).map((c) => c.name);
-        const checks = checksState(
-          required,
-          (await this.host.listHeadChecks(repo, pr.headSha, required)).items,
-        );
+        const headChecks = (await this.host.listHeadChecks(repo, pr.headSha, required)).items;
+        const checks = checksState(required, headChecks);
+        const requiredNames = new Set(required);
         const waited = now.getTime() - Date.parse(pr.createdAt);
+
+        // The App's config proposal PR red for a day: closed, and its owner ticket cancelled.
+        const rulesRed =
+          kind === "app" &&
+          pr.headRef.startsWith(RULES_BRANCH_PREFIX) &&
+          checks.failedAt !== null &&
+          now.getTime() - Date.parse(checks.failedAt) >= RULES_RED_FOR_MS &&
+          // A required check still running (or re-running) may yet pass: wait for it.
+          !headChecks.some((c) => requiredNames.has(c.name) && c.status !== "completed");
+        if (rulesRed && result.closed.length >= MAX_RULES_CLOSES) {
+          log("INFO", "rules PR closes capped", {
+            projectId: project.id,
+            repo,
+            pr: pr.number,
+            cap: MAX_RULES_CLOSES,
+          });
+        } else if (rulesRed) {
+          const outcome = await this.closeRules(repo, pr, checks, owner ?? null);
+          if (outcome === "closed") {
+            result.closed.push(pr.number);
+            continue;
+          }
+          // The host or a write failed: nothing more for this PR this run.
+          if (outcome === "failed") continue;
+          // Refused (a commit not the App's, or the head moved): it keeps its Needs-you row.
+        }
 
         // A bot's red PR: one fix ticket, ever, per PR.
         const redLongEnough =
@@ -418,6 +469,56 @@ export class UnownedPullRequests {
       }
     }
     return result;
+  }
+
+  /**
+   * Closes a red config proposal PR through the host, which refuses one with a commit that is
+   * not the App's or whose head moved from `pr.headSha`; then cancels its owner ticket. Never
+   * throws: a failed close or write is logged and leaves the owner ticket as it was.
+   */
+  private async closeRules(
+    repo: string,
+    pr: OpenPullRequest,
+    checks: ChecksState,
+    owner: Ticket | null,
+  ): Promise<"closed" | "refused" | "failed"> {
+    const failedChecks = safeChecks(checks.failed);
+    let closed: boolean;
+    try {
+      closed = await this.host.closeProposal(
+        repo,
+        pr.number,
+        pr.headSha,
+        rulesCloseComment(checks.failed),
+      );
+    } catch (err) {
+      log("WARNING", "rules PR close failed", { repo, pr: pr.number, error: errorText(err) });
+      return "failed";
+    }
+    if (!closed) {
+      log("INFO", "rules PR close refused", { repo, pr: pr.number });
+      return "refused";
+    }
+    log("INFO", "rules PR closed", { repo, pr: pr.number, failedChecks });
+    if (owner) {
+      try {
+        await this.settle(
+          owner,
+          pr.number,
+          "closed",
+          `PR #${pr.number} closed automatically: its required check(s) ${failedChecks.join(", ")} failed over a day ago. The config proposal stays accepted.`,
+        );
+      } catch (err) {
+        // The closed webhook or the next sweep settles it.
+        log("WARNING", "rules PR owner not settled", {
+          repo,
+          pr: pr.number,
+          ticket: owner.key,
+          error: errorText(err),
+        });
+      }
+    }
+    return "closed";
   }
 
   /** Files the owner ticket in Backlog and links it to the PR, so its action opens the PR. */
@@ -513,7 +614,12 @@ export class UnownedPullRequests {
    * system directly: the ticket never runs and has no questions, and cancelling through the
    * ticket service is the owner's action.
    */
-  private async settle(owner: Ticket, number: number, state: PullRequest["state"]) {
+  private async settle(
+    owner: Ticket,
+    number: number,
+    state: PullRequest["state"],
+    reason?: string,
+  ) {
     const merged = state === "merged";
     await this.tracker.updateTicket(
       owner.projectId,
@@ -523,7 +629,9 @@ export class UnownedPullRequests {
         stage: {
           to: merged ? "done" : "cancelled",
           forced: true,
-          reason: `PR #${number} ${merged ? "merged" : "closed"}: nothing left for this ticket.`,
+          reason:
+            reason ??
+            `PR #${number} ${merged ? "merged" : "closed"}: nothing left for this ticket.`,
         },
       },
       "system",

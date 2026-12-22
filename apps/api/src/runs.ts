@@ -115,6 +115,21 @@ const routes = {
       503: ok(ErrorBody, "GitHub isn't connected"),
     },
   }),
+  // AI-658: "Start an update from main" on a ticket flagged `sync_cap`.
+  updateStart: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/tickets/{ticketId}/update-start",
+    request: { params: TicketParams },
+    responses: {
+      201: ok(Run, "The update-from-main task started"),
+      403: ok(ErrorBody, "Not allowed"),
+      404: ok(ErrorBody, "Not found"),
+      409: ok(ErrorBody, "Not waiting on the update cap, or an agent task is already running"),
+      422: ok(ErrorBody, "Rule violation"),
+      503: ok(ErrorBody, "GitHub isn't connected"),
+    },
+  }),
 };
 
 export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): void {
@@ -148,6 +163,11 @@ export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): 
     const outcome = await runs.requestFreshBuild(projectId, ticketId, actorOf(c.get("identity")));
     if (outcome.queued) return c.json({ queued: outcome.queued }, 202);
     return c.json(outcome.run, 201);
+  });
+
+  app.openapi(routes.updateStart, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    return c.json(await runs.requestUpdate(projectId, ticketId, actorOf(c.get("identity"))), 201);
   });
 
   app.openapi(routes.fixPlatform, async (c) => {

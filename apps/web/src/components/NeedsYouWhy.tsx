@@ -29,6 +29,7 @@ import {
   useMoveTicket,
   useRecomputeEpicStage,
   useFreshBuild,
+  useUpdateStart,
   useAcceptAssumption,
   usePromoteAssumption,
 } from "@/lib/ticket-queries";
@@ -245,8 +246,12 @@ function Primary({
   onStart: (step: "refine" | "build") => void;
   onMove: () => void;
   onFixPlatform: () => void;
-}) {
+}): React.JSX.Element | null {
   const cls = "max-sm:w-full";
+  // Each of these calls the API for the ticket. A new action kind handled neither here nor in
+  // the switch fails typecheck at the switch's `never` check.
+  if (callsApi(action))
+    return <TicketActionButton ticket={ticket} action={action} className={cls} />;
   switch (action.kind) {
     case "start":
       return (
@@ -277,10 +282,6 @@ function Primary({
           {action.label}
         </Button>
       );
-    case "recompute_epic":
-      return <RecomputeButton ticket={ticket} label={action.label} className={cls} />;
-    case "fresh_build":
-      return <FreshBuildButton ticket={ticket} label={action.label} className={cls} />;
     case "link":
       return (
         <Button asChild size="sm" className={cls}>
@@ -328,7 +329,36 @@ function Primary({
           </Link>
         </Button>
       );
+    default: {
+      const unhandled: never = action;
+      return unhandled;
+    }
   }
+}
+
+/** The action kinds whose button calls the API for the ticket; one list for the type and the check. */
+const API_ACTION_KINDS = ["recompute_epic", "fresh_build", "update_start"] as const;
+
+type ApiAction = Extract<NeedsYouAction, { kind: (typeof API_ACTION_KINDS)[number] }>;
+
+function callsApi(action: NeedsYouAction): action is ApiAction {
+  return (API_ACTION_KINDS as readonly string[]).includes(action.kind);
+}
+
+/** The buttons that call the API for the ticket: recompute an epic, build fresh, update from main. */
+function TicketActionButton({
+  ticket,
+  action,
+  className,
+}: {
+  ticket: Ticket;
+  action: ApiAction;
+  className: string;
+}) {
+  const props = { ticket, label: action.label, className };
+  if (action.kind === "recompute_epic") return <RecomputeButton {...props} />;
+  if (action.kind === "fresh_build") return <FreshBuildButton {...props} />;
+  return <UpdateStartButton {...props} />;
 }
 
 /** A `fix_cap` flag's button (AI-866): closes the PR and starts one fresh build from main. */
@@ -347,6 +377,30 @@ function FreshBuildButton({
       mutation={fresh}
       pending="Starting…"
       done="Fresh build started"
+      size="sm"
+      className={className}
+    >
+      {label}
+    </ActionButton>
+  );
+}
+
+/** A `sync_cap` flag's button (AI-658): starts one more update from main on the PR. */
+function UpdateStartButton({
+  ticket,
+  label,
+  className,
+}: {
+  ticket: Ticket;
+  label: string;
+  className: string;
+}) {
+  const update = useUpdateStart({ projectId: ticket.projectId, ticketId: ticket.id });
+  return (
+    <ActionButton
+      mutation={update}
+      pending="Starting…"
+      done="Update from main started"
       size="sm"
       className={className}
     >

@@ -5,6 +5,7 @@ import {
   notFound,
   type Dashboard,
   type DashboardFigure,
+  type ProjectIdle,
   type DashboardRun,
   type DashboardWeek,
   type Project,
@@ -17,6 +18,11 @@ import {
 import { round, sumRunDays, type DashboardRunDays } from "./dashboard-days";
 import type { DashboardStageMoves } from "./dashboard-stage-moves";
 import type { ProjectReadCache } from "./project-versions";
+import {
+  MAX_LATEST_MERGES_READ,
+  projectIdle,
+  type ProjectActivityReads,
+} from "./project-stall-reads";
 import { ProjectTickets } from "./ticket-snapshots";
 
 /**
@@ -220,11 +226,15 @@ export class DashboardReader {
     private readonly stageMoves: Pick<DashboardStageMoves, "forTickets">,
     /** AI-318: the project's tickets through the snapshot, so a call reads only what changed. */
     private readonly tickets: ProjectTickets = new ProjectTickets(tracker),
-    /**
-     * AI-710: figures kept per project counter (all projects: the all-projects counter, per
-     * caller), so a repeat call with nothing changed reads one document. Null: every call reads.
-     */
-    private readonly cache: Pick<ProjectReadCache, "get" | "allProjects"> | null = null,
+    private readonly options: {
+      /**
+       * AI-710: figures kept per project counter (all projects: the all-projects counter, per
+       * caller), so a repeat call with nothing changed reads one document. Absent: every call reads.
+       */
+      cache?: Pick<ProjectReadCache, "get" | "allProjects">;
+      /** AI-1064: runs and merges for each project's last merge and idle reason. Absent: none listed. */
+      activity?: ProjectActivityReads;
+    } = {},
   ) {}
 
   async project(projectId: string, window: DashboardWindow): Promise<ProjectDashboard> {
@@ -234,7 +244,8 @@ export class DashboardReader {
       const data = await this.read(project, window);
       return { projectId: project.id, key: project.key, ...dashboardFigures(window, data) };
     };
-    return this.cache ? this.cache.get(projectId, viewKey(window), load) : load();
+    const { cache } = this.options;
+    return cache ? cache.get(projectId, viewKey(window), load) : load();
   }
 
   /**
@@ -247,7 +258,8 @@ export class DashboardReader {
     caller: string,
   ): Promise<Dashboard> {
     const load = () => this.readAll(window, canRead);
-    return this.cache ? this.cache.allProjects(`${viewKey(window)}\u0000${caller}`, load) : load();
+    const { cache } = this.options;
+    return cache ? cache.allProjects(`${viewKey(window)}\u0000${caller}`, load) : load();
   }
 
   private async readAll(
@@ -265,8 +277,14 @@ export class DashboardReader {
       runDays: [] as StoredRunDay[],
       partial: (covered.length < projects.length ? ["projects"] : []) as DashboardFigure[],
     };
+    const { activity } = this.options;
+    const merges = activity ? await activity.prs.listLatestMerged(MAX_LATEST_MERGES_READ) : null;
+    const idle: ProjectIdle[] = [];
     for (const project of covered) {
       const data = await this.read(project, window);
+      if (activity && merges) {
+        idle.push(await projectIdle(activity, project, data.tickets, merges, window.to));
+      }
       perProject.push({
         projectId: project.id,
         key: project.key,
@@ -277,7 +295,7 @@ export class DashboardReader {
       merged.runDays.push(...data.runDays);
       merged.partial.push(...data.partial);
     }
-    return { ...dashboardFigures(window, merged), projects: perProject };
+    return { ...dashboardFigures(window, merged), projects: perProject, idle };
   }
 
   private async read(project: Project, window: DashboardWindow): Promise<DashboardData> {
