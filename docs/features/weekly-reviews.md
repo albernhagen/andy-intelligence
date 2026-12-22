@@ -22,6 +22,8 @@ Once a week every project with the switch on gets a read-only review of its repo
 
 **Finished milestones (AI-770, ADR-0271):** each review's input names the approved milestones whose epics all reached Done since that type's last run (or the last 7 days), at most 5, with their outcome and epics. The review checks what they shipped first and its summary opens "Covers milestone …". There is no separate milestone-end review.
 
+**Net code lines (AI-1034, ADR-0432):** the architecture review's summary has one line with the last 7 days' net non-test source lines per package (`packages/<name>`, `apps/<name>`, else the top folder), so the weekly runs show whether the code is shrinking. Each merge's release note stores its lines per package when it merges, from the changed-file list it already reads; the review sums them. A package whose lines couldn't be read says so instead of 0, and merges recorded without counts (a failed read, or before AI-1034) are counted, not guessed. It never raises a finding or blocks anything.
+
 **Design without a UI:** the agent's first check; that week is `not_applicable`, and the next 4 weeks are carried forward without a task before it looks again.
 
 **How it works:** the API checks every 6 hours which weekly reviews are due and starts a read-only agent task for each, within the caps. It stores each result as that week's run in the system review record.

@@ -60,6 +60,7 @@ import {
   SystemReviewsPage,
   TaskEvalService,
   WEEKLY_REVIEW_KINDS,
+  architectureReviewKind,
   productReviewKind,
   ProjectTaskResults,
   TicketService,
@@ -557,6 +558,8 @@ export function createServices(raw: AppDeps): Services {
         // milestones and the week's release notes.
         kinds: {
           ...WEEKLY_REVIEW_KINDS,
+          // AI-1034: architecture sums the week's release notes into net code lines per package.
+          architecture: architectureReviewKind({ notes: deps.releaseNotes ?? null, now }),
           product: productReviewKind({
             brief: { merged: (projectId) => brief.merged(projectId) },
             milestones: deps.milestones ?? null,
