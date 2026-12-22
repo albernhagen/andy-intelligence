@@ -18,13 +18,13 @@ import { RunService, STEP_LIMITS } from "./runs";
 import {
   TASK_EVAL_CASES_DIR,
   TaskEvalService,
-  aliasEvalView,
   mainBaselineOf,
   parseCase,
   resultOf,
   routeKeyOf,
   verdictOf,
 } from "./task-evals";
+import { aliasEvalView } from "./task-eval-alias-view";
 import { refineReadyProblem } from "./task-eval-runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -337,6 +337,7 @@ describe("mainBaselineOf (AI-882)", () => {
       routeKey: "a=opus/-",
       pullRequest: null,
       mergedAt: null,
+      testsChange: true,
       createdAt: "2026-12-10T01:00:00.000Z",
       endedAt: "2026-12-10T02:00:00.000Z",
       ...over,

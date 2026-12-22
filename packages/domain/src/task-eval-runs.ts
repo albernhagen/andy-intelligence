@@ -3,7 +3,11 @@ import {
   BuildOutput,
   FixOutput,
   RefineOutput,
+  TaskEvalStep,
+  type ChangedFile,
+  type Listing,
   type Project,
+  type PullRequest,
   type Run,
   type TaskEvalCase,
   type Ticket,
@@ -105,4 +109,74 @@ export function refineReadyProblem(output: unknown): string | null {
   return dor.met
     ? null
     : `The refined ticket doesn't meet the Ready checklist: missing ${dor.missing.join(", ")}.`;
+}
+
+/**
+ * AI-884: the platform repo's harness paths. A PR changing one gets a task eval run on its head.
+ * `dir/**`: anything under the folder; `name-*`: any file in that folder whose name starts so.
+ */
+export const HARNESS_PATHS = [
+  "platform/procedures/**",
+  "platform/evals/**",
+  ".github/workflows/claude-executor.yml",
+  "scripts/executor-*",
+] as const;
+
+/** Whether `path` matches one of `HARNESS_PATHS`. */
+export function isHarnessPath(path: string): boolean {
+  return HARNESS_PATHS.some((pattern) => {
+    if (pattern.endsWith("/**")) return path.startsWith(pattern.slice(0, -"**".length));
+    if (pattern.endsWith("*")) {
+      const prefix = pattern.slice(0, -1);
+      return path.startsWith(prefix) && !path.slice(prefix.length).includes("/");
+    }
+    return path === pattern;
+  });
+}
+
+/**
+ * Whether a PR's changed files touch the harness: a changed, added, removed or renamed-from path
+ * matches. A listing cut short counts as yes: the files not listed may match.
+ */
+export function changesHarness(files: Listing<ChangedFile>): boolean {
+  if (!files.complete) return true;
+  return files.items.some(
+    (f) => isHarnessPath(f.path) || (f.previousPath !== null && isHarnessPath(f.previousPath)),
+  );
+}
+
+/**
+ * AI-884: the files a PR run reads from the PR head (`procedureSha`): the procedure and result
+ * schema of each step a case replays (`TaskEvalStep`). Everything else stays main's.
+ */
+const READ_FROM_HEAD: ReadonlySet<string> = new Set(
+  TaskEvalStep.options.flatMap((step) => [
+    `platform/procedures/${step}.md`,
+    `platform/procedures/${step}.schema.json`,
+  ]),
+);
+
+/**
+ * AI-884: whether a PR run would test the PR's change: it changed a file in `READ_FROM_HEAD`.
+ * False also for a listing cut short: the change can't be shown to be read.
+ */
+export function changeReadFromHead(files: Listing<ChangedFile>): boolean {
+  if (!files.complete) return false;
+  const read = (path: string | null) => path !== null && READ_FROM_HEAD.has(path);
+  return files.items.some((f) => read(f.path) || read(f.previousPath));
+}
+
+/**
+ * AI-884: why a platform PR gets no eval run on its own, or null when it may: it must be open,
+ * ready for review (not a draft), from the platform repo itself (never a fork) and into its
+ * default branch.
+ */
+export function prEvalRefusal(
+  pr: Pick<PullRequest, "state" | "draft" | "fromFork" | "intoDefaultBranch">,
+): string | null {
+  if (pr.state !== "open") return "the PR isn't open";
+  if (pr.draft) return "the PR is a draft";
+  if (pr.fromFork) return "the PR comes from a fork";
+  if (!pr.intoDefaultBranch) return "the PR doesn't target the default branch";
+  return null;
 }

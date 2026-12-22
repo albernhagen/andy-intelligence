@@ -51,6 +51,8 @@ const prRun = (pullRequest: number, state: "passed" | "failed"): TaskEvalRun => 
   pullRequest,
   mergedAt: null,
   branch: null,
+  waitingPullRequests: [],
+  testsChange: true,
   createdAt: AT,
   updatedAt: AT,
   endedAt: AT,
@@ -74,7 +76,7 @@ const merged = (number: number, repo = REPO, headSha = "c".repeat(40)) => ({
 
 async function setup() {
   const taskEvals = new InMemoryTaskEvalStore();
-  const { app, connections, tracker } = githubApp({}, { taskEvals });
+  const { app, connections, tracker, host } = githubApp({}, { taskEvals });
   await connections.save({
     appId: "1",
     slug: "andy-intelligence",
@@ -99,7 +101,7 @@ async function setup() {
       body,
     });
   };
-  return { taskEvals, deliver };
+  return { taskEvals, deliver, host };
 }
 
 describe("task eval runs on a platform PR merge (AI-882)", () => {
@@ -122,5 +124,103 @@ describe("task eval runs on a platform PR merge (AI-882)", () => {
     expect((await deliver(merged(33, REPO, "d".repeat(40)))).status).toBe(200);
 
     expect((await taskEvals.get("e-33"))!.mergedAt).toBeNull();
+  });
+});
+
+/** AI-884: a ready same-repo PR that changes harness files starts a run on its head. */
+
+const updated = (
+  action: string,
+  number: number,
+  over: { draft?: boolean; fork?: boolean } = {},
+) => ({
+  action,
+  repository: { full_name: REPO, default_branch: "main" },
+  pull_request: {
+    number,
+    state: "open",
+    merged: false,
+    draft: over.draft ?? false,
+    title: "AI-1: A procedure change",
+    head: {
+      ref: "AI-1/procedure",
+      sha: "b".repeat(40),
+      repo: { full_name: over.fork ? "someone/andy-intelligence" : REPO },
+    },
+    base: { ref: "main" },
+    html_url: `https://github.com/${REPO}/pull/${number}`,
+  },
+});
+
+const CASE = {
+  id: "a-build",
+  step: "build",
+  project: "AI",
+  why: "A small build.",
+  baseSha: "a".repeat(40),
+  knownGoodSha: "c".repeat(40),
+  ticket: {
+    key: "AI-1",
+    title: "A ticket",
+    body: "Body",
+    acceptanceCriteria: ["The page shall show it."],
+    size: "S",
+  },
+  hiddenTests: ["a.test.ts"],
+};
+
+describe("task eval runs on a platform PR that changes the harness (AI-884)", () => {
+  async function withHarnessPr(number: number, paths: string[]) {
+    const ctx = await setup();
+    ctx.host.files.set("platform/evals/tasks/a-build.json", JSON.stringify(CASE));
+    ctx.host.pullRequests.set(number, {
+      pullRequest: {
+        number,
+        state: "open",
+        draft: false,
+        title: "AI-1: A procedure change",
+        bodyFirstLine: "",
+        fromFork: false,
+        intoDefaultBranch: true,
+        headRef: "AI-1/procedure",
+        headSha: "b".repeat(40),
+        baseRef: "main",
+        url: `https://github.com/${REPO}/pull/${number}`,
+      },
+      files: { items: paths.map((path) => ({ path, previousPath: null })), complete: true },
+      checks: { items: [], complete: true },
+      commits: { items: [], complete: true },
+    });
+    return ctx;
+  }
+
+  it.each(["opened", "ready_for_review", "synchronize", "reopened"])(
+    "GivenAReadyPrChangingAProcedure_WhenDelivered%s_ThenARunStartsOnItsHead",
+    async (action) => {
+      const { taskEvals, deliver } = await withHarnessPr(40, ["platform/procedures/build.md"]);
+      expect((await deliver(updated(action, 40))).status).toBe(200);
+      const runs = await taskEvals.listRecent(20);
+      expect(runs.map((r) => [r.pullRequest, r.harnessSha])).toEqual([[40, "b".repeat(40)]]);
+    },
+  );
+
+  it("GivenAPrChangingNoHarnessPath_WhenOpened_ThenNoRunStarts", async () => {
+    const { taskEvals, deliver } = await withHarnessPr(41, ["apps/api/src/main.ts"]);
+    expect((await deliver(updated("opened", 41))).status).toBe(200);
+    expect(await taskEvals.listRecent(20)).toEqual([]);
+  });
+
+  it("GivenADraftOrForkPr_WhenOpened_ThenNoRunStarts", async () => {
+    const { taskEvals, deliver } = await withHarnessPr(42, ["platform/procedures/build.md"]);
+    expect((await deliver(updated("opened", 42, { draft: true }))).status).toBe(200);
+    expect((await deliver(updated("opened", 42, { fork: true }))).status).toBe(200);
+    expect(await taskEvals.listRecent(20)).toEqual([]);
+  });
+
+  it("GivenAHarnessPr_WhenEditedOrLabeled_ThenNoRunStarts", async () => {
+    const { taskEvals, deliver } = await withHarnessPr(43, ["platform/procedures/build.md"]);
+    expect((await deliver(updated("edited", 43))).status).toBe(200);
+    expect((await deliver(updated("labeled", 43))).status).toBe(200);
+    expect(await taskEvals.listRecent(20)).toEqual([]);
   });
 });
