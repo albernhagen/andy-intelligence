@@ -7,16 +7,18 @@ import {
 } from "@andy/contracts";
 import { Input } from "@/components/ui/input";
 import { SettingRow, SwitchRow } from "@/components/SettingRow";
-import { useProjects, useUpdateProject } from "@/lib/queries";
+import { useProjects } from "@/lib/queries";
+import { useUpdateProject } from "@/lib/project-settings-queries";
 import type { Scope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 import { dateTime } from "@/lib/format";
+import { ActionButton } from "@/components/ui/action-button";
 
 const DECISION_TEXT: Record<DispatchDecision, string> = {
   paused: "Nothing starts: you paused this project.",
   project_cap: "Nothing new starts: this project is at its agent-tasks-at-once dial.",
   global_cap: "Nothing new starts: agent tasks across all projects are at their cap.",
-  prs_waiting_cap: "Nothing new starts: too many agent PRs wait for you.",
+  prs_waiting_cap: "Nothing new starts: open agent PRs and tasks fill the cap.",
   quota_reserve: "Nothing new starts: subscription quota is at its reserve.",
   quota_warn: "Subscription quota is at warn: one agent task at a time across all projects.",
   spend_cap:
@@ -26,12 +28,16 @@ const DECISION_TEXT: Record<DispatchDecision, string> = {
   touches_overlap:
     "Nothing new starts: Ready tickets touch the same files as agent tasks in flight.",
   milestone_held: "Nothing starts: Ready tickets wait for their milestone's approval.",
-  size_held:
-    "Nothing starts: Ready tickets are above the largest auto-build size, or have no size.",
+  size_held: "Nothing starts: Ready tickets are larger than the Tolerance allows, or have no size.",
+  epic_cap: "Nothing new starts: Ready tickets wait for their epic's runs at once.",
 };
 
 /** Why nothing is starting, or that a task started, in plain words (ADR-0079); nothing while auto-build is off. */
 export function DispatchStatus({ project }: { project: Project }) {
+  // A paused project says so whatever auto-build is, so a pause can't go unnoticed (AI-912).
+  if (project.paused) {
+    return <span className="ml-3 text-sm font-medium text-attention">{DECISION_TEXT.paused}</span>;
+  }
   if (!project.autoBuild || !project.lastDispatch) return null;
   const { decision, at } = project.lastDispatch;
   return (
@@ -41,10 +47,15 @@ export function DispatchStatus({ project }: { project: Project }) {
   );
 }
 
-/** The status line on a project's board. */
-export function BoardDispatchStatus({ projectId }: { projectId: string }) {
+/**
+ * The status line on a project's board, or null when there is none, so the board can tell whether
+ * it takes room (on a phone it gets a row of its own, AI-975).
+ */
+export function useBoardDispatchStatus(projectId: string): ReactNode {
   const project = useProjects().data?.find((p) => p.id === projectId);
-  return project ? <DispatchStatus project={project} /> : null;
+  if (!project) return null;
+  if (!project.paused && (!project.autoBuild || !project.lastDispatch)) return null;
+  return <DispatchStatus project={project} />;
 }
 
 /**
@@ -95,6 +106,8 @@ export function DispatchControls({
         checked={project.paused}
         disabled={pause.isPending}
         onCheckedChange={(paused) => pause.mutate({ paused })}
+        // A click on the text must not pause: it is often the click that blurs the dial (AI-912).
+        textToggles={false}
         state={pause}
       />
     </>
@@ -125,20 +138,25 @@ function PauseButton({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
   const failed = !!update.error;
   return (
-    <button
-      type="button"
+    // A failure shows on the button itself (red edge, label and title): the header has no room
+    // for an error line.
+    <ActionButton
+      mutation={update}
+      variables={{ paused: !project.paused }}
+      pending={project.paused ? "Resuming…" : "Pausing…"}
+      done={false}
+      showError={false}
+      variant="outline"
       aria-pressed={project.paused}
       aria-label={`${project.paused ? "Resume" : "Pause"} auto-build for ${project.name}${failed ? " (last change failed)" : ""}`}
       title={failed ? "The last change failed; tap to try again." : undefined}
-      disabled={update.isPending}
-      onClick={() => update.mutate({ paused: !project.paused })}
       className={cn(
-        "min-h-11 min-w-11 rounded-md border border-border px-2 text-xs font-medium disabled:opacity-50 md:hidden",
-        project.paused ? "bg-attention/15 text-attention" : "bg-background text-foreground",
+        "h-auto min-h-11 min-w-11 rounded-md border border-border px-2 text-xs font-medium disabled:opacity-50 md:hidden",
+        project.paused ? "bg-attention/20 text-attention" : "bg-background text-foreground",
         failed && "border-destructive text-destructive",
       )}
     >
       {project.paused ? "Resume" : "Pause"}
-    </button>
+    </ActionButton>
   );
 }

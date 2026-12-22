@@ -1,25 +1,25 @@
 import {
   InMemoryAutopilotLog,
   InMemoryWorkTracker,
+  type QuotaStatus,
   type Run,
   type RunNeedsYouReason,
   type Ticket,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_ASK_TEXT, AUTOPILOT_LIMITS, Autopilot } from "./autopilot";
+import { AutopilotTasks, REASONLESS_CLEARED, isReasonless } from "./autopilot-tasks";
 import {
-  AutopilotTasks,
-  MOVE_REASON,
   NO_CHANGE_SENT_BACK,
-  REASONLESS_CLEARED,
+  TIMEOUT_SENT_BACK,
   failedTaskChoice,
-  isReasonless,
-  moveChoice,
   type TaskContext,
-} from "./autopilot-tasks";
+} from "./autopilot-task-choice";
+import { MOVE_REASON, moveChoice } from "./autopilot-moves";
 import { systemReasonOf } from "./needs-you-reason";
 import { LEGACY_PLAN_TEXT } from "./legacy-plan-flags";
 import { NO_PULL_REQUEST_ERROR } from "./runs";
+import { MAX_RUN_ATTEMPTS } from "./watchdog";
 import { TicketService } from "./tickets";
 
 const FAILED_AT = "2026-12-10T10:00:00.000Z";
@@ -115,6 +115,26 @@ describe("failedTaskChoice", () => {
     expect(choice).toMatchObject({ act: true, kind: "end_no_change" });
   });
 
+  it("GivenANoChangeManualUpdateItsBuildSaidIsPresent_WhenChosen_ThenItEndsWithThatReason", () => {
+    const choice = failedTaskChoice(
+      flagged({ sentBackReason: "earlier" }),
+      { catchUpDone: false, alreadyPresent: "ci.yml already runs it." },
+      { ...ctx, change: null, autoRefine: false },
+    );
+    expect(choice).toMatchObject({ act: true, kind: "end_no_change" });
+    expect(choice?.act && choice.reason).toMatch(/already present.*ci\.yml already runs it\.$/);
+    expect(
+      failedTaskChoice(
+        flagged(),
+        { catchUpDone: null, alreadyPresent: "x" },
+        {
+          ...ctx,
+          enabled: false,
+        },
+      ),
+    ).toEqual({ act: false, why: "off" });
+  });
+
   it("GivenAnyOtherNoChangeBuild_WhenChosen_ThenItGoesBackToRefineOnce", () => {
     expect(failedTaskChoice(flagged(), { catchUpDone: null }, ctx)).toMatchObject({
       act: true,
@@ -136,6 +156,61 @@ describe("failedTaskChoice", () => {
     expect(
       failedTaskChoice(flagged(), { catchUpDone: null }, { ...ctx, autoRefine: false }),
     ).toBeNull();
+  });
+});
+
+describe("failedTaskChoice on quota and timeout (AI-869)", () => {
+  const quotaFlag = flagged({
+    needsYouReason: reason({
+      failure: { cause: "quota", evidence: "usage limit reached", platform: false },
+    }),
+  });
+  const timedOut = { noChange: null, timedOutTwice: true };
+
+  it("GivenAQuotaFailureAndTheQuotaReset_WhenChosen_ThenItRestartsWithoutAChange", () => {
+    const choice = failedTaskChoice(quotaFlag, null, {
+      ...ctx,
+      change: null,
+      quotaReset: (at) => at.toISOString() === FAILED_AT,
+    });
+    expect(choice).toEqual({
+      act: true,
+      kind: "restart_task",
+      reason:
+        "Started the build task again: it stopped at the usage limit, and the quota reading shows the limit reset.",
+    });
+  });
+
+  it("GivenAQuotaFailureAndNoReset_WhenAChangeComes_ThenItKeepsWaiting", () => {
+    expect(failedTaskChoice(quotaFlag, null, { ...ctx, quotaReset: () => false })).toBeNull();
+    expect(failedTaskChoice(quotaFlag, null, ctx)).toBeNull();
+  });
+
+  it("GivenAQuotaRestartToday_WhenTheQuotaResetsAgain_ThenItAsksWithRestartedOnce", () => {
+    const c = { ...ctx, quotaReset: () => true, restartedToday: new Set(["t1"]) };
+    expect(failedTaskChoice(quotaFlag, null, c)).toEqual({ act: false, why: "restarted_once" });
+  });
+
+  it("GivenABuildThatTimedOutTwice_WhenChosen_ThenItGoesBackToRefineOnce", () => {
+    const flag = flagged({
+      needsYouReason: reason({
+        failure: { cause: "timeout", evidence: "passed its deadline", platform: false },
+      }),
+    });
+    expect(failedTaskChoice(flag, timedOut, { ...ctx, change: null })).toMatchObject({
+      act: true,
+      kind: "send_back_timeout",
+    });
+    expect(failedTaskChoice(flag, timedOut, { ...ctx, timeoutSentBack: new Set(["t1"]) })).toEqual({
+      act: false,
+      why: "sent_back_once",
+    });
+    expect(failedTaskChoice(flag, timedOut, { ...ctx, enabled: false })).toEqual({
+      act: false,
+      why: "off",
+    });
+    expect(failedTaskChoice(flag, timedOut, { ...ctx, autoRefine: false })).toBeNull();
+    expect(TIMEOUT_SENT_BACK.length).toBeLessThanOrEqual(300);
   });
 });
 
@@ -209,6 +284,7 @@ describe("AutopilotTasks", () => {
     cancelForTicket: ReturnType<typeof vi.fn>;
   };
   let catchUpDone: boolean | null;
+  let manualUpdate: boolean;
   let tasks: AutopilotTasks;
   let autopilot: Autopilot;
   let ticket: Ticket;
@@ -243,6 +319,7 @@ describe("AutopilotTasks", () => {
     failedRun = { id: "run1", step: "build", error: "Checks failed.", branch: "ai-1/x" };
     active = [];
     catchUpDone = null;
+    manualUpdate = false;
     runs = {
       start: vi.fn(async () => {
         await tracker.updateTicket(
@@ -267,7 +344,7 @@ describe("AutopilotTasks", () => {
       store,
       runs as unknown as ConstructorParameters<typeof AutopilotTasks>[2],
       tickets,
-      { doneFor: async () => catchUpDone },
+      { doneFor: async () => catchUpDone, isManualUpdate: async () => manualUpdate },
       now,
     );
     autopilot = new Autopilot(
@@ -409,6 +486,189 @@ describe("AutopilotTasks", () => {
       failedRun = { ...failedRun, branch: "ai-1/x" };
       expect(await tasks.pass("ai", null)).toEqual([]);
     });
+
+    describe("whose build said the change is already present (AI-1056)", () => {
+      const said = "Already present: vitest.config.ts already sets isolate: false.";
+
+      beforeEach(() => {
+        failedRun = { ...failedRun, summary: said };
+        catchUpDone = false;
+      });
+
+      it("GivenAManualUpdate_WhenATaskEnds_ThenItMovesToDoneWithTheReasonAsAComment", async () => {
+        manualUpdate = true;
+        const comment = vi.spyOn(tracker, "addComment");
+        const [action] = await tasks.pass("ai", null);
+        expect(action?.kind).toBe("end_no_change");
+        expect(action?.reason).toContain("vitest.config.ts already sets isolate: false.");
+        expect(await current()).toMatchObject({
+          stage: "done",
+          needsAttention: false,
+          needsYouReason: null,
+        });
+        expect(comment).toHaveBeenCalledWith(
+          "ai",
+          ticket.id,
+          expect.stringContaining("the manual update is already present"),
+          expect.anything(),
+        );
+        expect(runs.start).not.toHaveBeenCalled();
+      });
+
+      it("GivenAManualUpdateThatPushedABranch_WhenATaskEnds_ThenItKeepsItsFlag", async () => {
+        manualUpdate = true;
+        failedRun = { ...failedRun, branch: "ai-1/x" };
+        expect(await tasks.pass("ai", null)).toEqual([]);
+        expect(await current()).toMatchObject({ stage: "in_progress", needsAttention: true });
+      });
+
+      it("GivenAManualUpdateWhoseBuildStoppedForPackages_WhenATaskEnds_ThenItKeepsItsFlag", async () => {
+        manualUpdate = true;
+        const error = "It stopped: it needs packages the repo doesn't have (zod).";
+        failedRun = { ...failedRun, error };
+        await flag(reason({ reason: error }));
+        expect(await tasks.pass("ai", null)).toEqual([]);
+        expect(await current()).toMatchObject({ stage: "in_progress", needsAttention: true });
+      });
+
+      it("GivenATicketNotFromTheManualUpdateLedger_WhenATaskEnds_ThenItGoesBackToRefineAsToday", async () => {
+        const [action] = await tasks.pass("ai", null);
+        expect(action?.kind).toBe("send_back_no_change");
+        expect(await current()).toMatchObject({
+          stage: "backlog",
+          sentBackReason: NO_CHANGE_SENT_BACK,
+        });
+      });
+    });
+  });
+
+  describe("a task that stopped at the usage limit (AI-869)", () => {
+    const status = (over: Partial<QuotaStatus["windows"][number]>): QuotaStatus => ({
+      provider: "claude-sub",
+      warnPct: 70,
+      pausePct: 80,
+      level: over.level ?? "ok",
+      windows: [
+        {
+          window: "5h",
+          freshness: "fresh",
+          level: "ok",
+          usedPct: 10,
+          resetsAt: null,
+          takenAt: null,
+          source: "x",
+          ...over,
+        },
+      ],
+    });
+    const quotaFailure = (over: Partial<RunNeedsYouReason> = {}) =>
+      reason({
+        failure: { cause: "quota", evidence: "usage limit reached", platform: false },
+        ...over,
+      });
+    let quota: QuotaStatus;
+    let queued: unknown[];
+
+    beforeEach(async () => {
+      await flag(quotaFailure());
+      queued = [];
+      tasks.watchQuota(async () => quota, {
+        scheduleCheck: async (c) => {
+          queued.push(c);
+          return "scheduled";
+        },
+      });
+    });
+
+    it("GivenTheLimitStillHeld_WhenPassed_ThenItWaitsAndQueuesAPassAfterTheReset", async () => {
+      quota = status({ level: "pause", usedPct: 100, resetsAt: "2026-12-10T14:00:00.000Z" });
+      expect(await tasks.pass("ai", "deploy")).toEqual([]);
+      expect(runs.start).not.toHaveBeenCalled();
+      expect(queued).toEqual([
+        { kind: "autopilot_retry", projectId: "ai", at: "2026-12-10T14:01:00.000Z" },
+      ]);
+    });
+
+    it("GivenTheResetPassed_WhenPassed_ThenItStartsOnceAndNotAgainThatDay", async () => {
+      quota = status({
+        freshness: "stale",
+        level: "unknown",
+        resetsAt: "2026-12-10T11:00:00.000Z",
+      });
+      const [action] = await tasks.pass("ai", null);
+      expect(action).toMatchObject({ kind: "restart_task", runId: "run2" });
+      expect(runs.start).toHaveBeenCalledWith("ai", ticket.id, "build");
+      // It fails on the limit again: flagged with the cause, and left to Andy that day.
+      clock += 60_000;
+      await flag(quotaFailure({ runId: "run3", at: now().toISOString() }));
+      clock += 60 * 60_000;
+      quota = status({ takenAt: now().toISOString() });
+      expect(await tasks.pass("ai", null)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+      expect(await current()).toMatchObject({
+        needsAttention: true,
+        needsYouReason: { failure: { cause: "quota" } },
+      });
+    });
+  });
+
+  describe("a build that timed out on both attempts (AI-869)", () => {
+    const timeoutFailure = (over: Partial<RunNeedsYouReason> = {}) =>
+      reason({
+        failure: { cause: "timeout", evidence: "passed its deadline", platform: false },
+        ...over,
+      });
+
+    beforeEach(async () => {
+      failedRun = {
+        id: "run1",
+        step: "build",
+        attempt: MAX_RUN_ATTEMPTS,
+        failure: { cause: "timeout", evidence: "passed its deadline", platform: false },
+        branch: "ai-1/x",
+      };
+      await flag(timeoutFailure());
+    });
+
+    it("GivenAutoRefineOn_WhenATaskEnds_ThenItGoesBackToUpNextOnceWithUndo", async () => {
+      const [action] = await tasks.pass("ai", null);
+      expect(action?.kind).toBe("send_back_timeout");
+      expect(await current()).toMatchObject({
+        stage: "backlog",
+        needsAttention: false,
+        sentBackReason: TIMEOUT_SENT_BACK,
+      });
+      expect(runs.start).not.toHaveBeenCalled();
+      await autopilot.undo("ai", action!.id, OWNER);
+      expect(await current()).toMatchObject({
+        stage: "in_progress",
+        needsAttention: true,
+        upNextRank: null,
+      });
+    });
+
+    it("GivenItWasSentBackOnce_WhenItTimesOutTwiceAgain_ThenItStaysFlaggedWithTheCause", async () => {
+      await tasks.pass("ai", null);
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        { stage: { to: "in_progress", forced: true, reason: null } },
+        OWNER,
+      );
+      clock += 60_000;
+      await flag(timeoutFailure({ runId: "run3", at: now().toISOString() }));
+      expect(await tasks.pass("ai", "deploy")).toEqual([]);
+      expect(await current()).toMatchObject({
+        stage: "in_progress",
+        needsAttention: true,
+        needsYouReason: { failure: { cause: "timeout" } },
+      });
+    });
+
+    it("GivenItsFirstAttempt_WhenATaskEnds_ThenItIsNotSentBack", async () => {
+      failedRun = { ...failedRun, attempt: 1 };
+      expect(await tasks.pass("ai", null)).toEqual([]);
+    });
   });
 
   describe("a flag whose only action is a move to Done", () => {
@@ -447,10 +707,52 @@ describe("AutopilotTasks", () => {
       expect((await autopilot.view("ai")).actions).toHaveLength(1);
     });
 
+    it("GivenAutopilotOff_WhenAndyAsksWithDoAll_ThenItMovesLoggedAsHisAndUndoesLikeAutopilots", async () => {
+      await tracker.updateProject("ai", { autopilot: false });
+      const result = await tasks.moveNow("ai", ticket.id, OWNER);
+      expect(result).toMatchObject({
+        outcome: "done",
+        action: { kind: "move_to_done", askedBy: OWNER },
+      });
+      expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
+      expect((await autopilot.view("ai")).lastDay).toBe(0);
+      if (result.outcome !== "done") throw new Error("not done");
+      await autopilot.undo("ai", result.action.id, OWNER);
+      expect(await current()).toMatchObject({ stage: "verifying", needsAttention: true });
+      // His Undo put the flag back as it was: a second Do all moves it again; Autopilot doesn't.
+      expect(await tasks.pass("ai", null)).toEqual([]);
+      expect(await tasks.moveNow("ai", ticket.id, OWNER)).toMatchObject({ outcome: "done" });
+      expect(await tasks.moveNow("ai", ticket.id, OWNER)).toEqual({
+        outcome: "skipped",
+        why: "acted_already",
+      });
+    });
+
     it("GivenAutopilotOff_WhenPassed_ThenItStaysFlagged", async () => {
       await tracker.updateProject("ai", { autopilot: false });
       expect(await tasks.pass("ai", null)).toEqual([]);
       expect(await current()).toMatchObject({ stage: "verifying", needsAttention: true });
+    });
+    it("GivenANoPrTicketFlaggedInReview_WhenPassed_ThenDoneAndUndoPutsItBackInReview", async () => {
+      // AI-1012: a ticket with no PR waiting in Ready for review.
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: { needsYouReason: systemReasonOf("review_no_pr", "No PR.", now()) },
+          stage: { to: "ready_for_review", forced: true, reason: null },
+        },
+        OWNER,
+      );
+      const [action] = await tasks.pass("ai", null);
+      expect(action).toMatchObject({ kind: "move_to_done", reason: MOVE_REASON.review_no_pr });
+      expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
+      await autopilot.undo("ai", action!.id, OWNER);
+      expect(await current()).toMatchObject({
+        stage: "ready_for_review",
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "review_no_pr" },
+      });
     });
   });
 

@@ -23,19 +23,20 @@ Keys and numbers that line up: `font-mono` (Geist Mono) or `tabular-nums`.
 
 ## Surfaces and colour roles
 
-| Role            | Token                            | Use                                                        |
-| --------------- | -------------------------------- | ---------------------------------------------------------- |
-| Sunken surface  | `muted`                          | Side areas, lanes, hovered rows                            |
-| Base surface    | `background`                     | The page; inputs                                           |
-| Raised surface  | `raised`                         | Cards, panels, menus, dialogs, outline buttons             |
-| Selected        | `selected`, `selected-edge`      | The picked row, option or tab (a row adds a 2px left edge) |
-| Text            | `foreground`, `muted-foreground` | Primary text; meta and secondary text                      |
-| Lines           | `border`, `ring` (focus)         | Card and header borders; keyboard focus (indigo)           |
-| Action          | `primary`                        | The one main button on a screen (indigo)                   |
-| Needs attention | `attention`                      | Waiting on a human: "Needs you", open questions            |
-| Running         | `running`                        | A task in flight                                           |
-| Success         | `success`                        | Checks passing, merged, Done                               |
-| Danger          | `destructive`                    | Errors, failed checks, blocked                             |
+| Role            | Token                                              | Use                                                            |
+| --------------- | -------------------------------------------------- | -------------------------------------------------------------- |
+| Sunken surface  | `muted`                                            | Side areas, hovered rows                                       |
+| Base surface    | `background`                                       | The page; inputs                                               |
+| Raised surface  | `raised`                                           | Cards, panels, menus, dialogs, outline buttons                 |
+| Selected        | `selected`, `selected-edge`, `selected-foreground` | The picked row, option, tab or current sidebar link (2px edge) |
+| Text            | `foreground`, `muted-foreground`                   | Primary text; meta and secondary text                          |
+| Lines           | `border`, `ring` (focus)                           | Card and header borders; keyboard focus (indigo)               |
+| Action          | `primary`                                          | The one main button on a screen (indigo)                       |
+| Needs attention | `attention`                                        | Waiting on a human: "Needs you", open questions                |
+| Running         | `running`                                          | A task in flight                                               |
+| Success         | `success`                                          | Checks passing, merged, Done                                   |
+| Danger          | `destructive`                                      | Errors, failed checks, blocked                                 |
+| Stage           | `stage-<stage>`, `-tint`                           | Lane tint, lane header and dot, card edge (`STAGE_TONES`)      |
 
 Radii: `rounded-sm` 4 px (keys), `rounded-md` 7 px (controls), `rounded-lg` 9 px (cards, menus).
 

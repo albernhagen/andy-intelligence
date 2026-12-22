@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { InlineMarkdown } from "@/components/Markdown";
 import { Link } from "@tanstack/react-router";
 import type { Workflow, WorkflowAction, WorkflowDo } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,12 @@ export function WorkflowStrip({
             >
               {s.state === "done" ? "✓ " : ""}
               {s.label}
+              {/* AI-910: Working names its sub-step under it (Refining, Building, In review…). */}
+              {s.detail && (
+                <span data-slot="step-detail" className="block text-[11px] font-normal">
+                  {s.detail}
+                </span>
+              )}
             </span>
           </li>
         ))}
@@ -80,11 +87,11 @@ export function WorkflowStrip({
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 text-sm">
-          <span className="font-medium">{who}:</span> {w.headline}
+          <span className="font-medium">{who}:</span> <InlineMarkdown>{w.headline}</InlineMarkdown>
           {w.questions && (
             <span className="ml-2 inline-flex gap-1 align-middle text-xs">
               {w.questions.required > 0 && (
-                <span className="rounded bg-attention/15 px-1.5 py-0.5 font-medium">
+                <span className="rounded bg-attention/20 px-1.5 py-0.5 font-medium">
                   {w.questions.required} required
                 </span>
               )}
@@ -102,7 +109,7 @@ export function WorkflowStrip({
       </div>
       {!compact && w.next && (
         <p className="text-sm text-muted-foreground">
-          <span className="font-medium">Then:</span> {w.next}
+          <span className="font-medium">Then:</span> <InlineMarkdown>{w.next}</InlineMarkdown>
         </p>
       )}
     </section>

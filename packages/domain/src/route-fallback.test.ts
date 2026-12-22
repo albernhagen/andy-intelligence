@@ -11,15 +11,17 @@ import {
   chooseRoute,
   dispatchQuotaLevel,
   lowestThresholds,
+  quotaBrakeReached,
   routeAvailability,
   subscriptionLevel,
   type RouteAvailability,
 } from "./route-fallback";
-import type { RouteCandidate } from "./route-resolver";
+import type { EffectiveRouting, RouteCandidate } from "./route-resolver";
 
 /** AI-261: M10.14: Quota-aware route fallback (pure parts). */
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
+const DISCARD = { by: "user:andy", at: NOW.toISOString() };
 const OPUS: Route = { harness: "claude-code", provider: "claude-sub", model: "opus" };
 const SONNET: Route = { harness: "claude-code", provider: "claude-sub", model: "sonnet" };
 const PAID: Route = { harness: "claude-code", provider: "claude-api", model: "haiku" };
@@ -211,8 +213,23 @@ describe("subscriptionLevel", () => {
     expect(subscriptionLevel("claude-sub", [reading(95, old)], claude, NOW)).toBe("unknown");
   });
 
-  it("GivenOneFreshWindowWithRoomAndTheOtherUnread_WhenRead_ThenUnknown", () => {
-    expect(subscriptionLevel("claude-sub", [reading(10)], claude, NOW)).toBe("unknown");
+  it("GivenOneFreshWindowWithRoomAndTheOtherNeverRead_WhenRead_ThenOk", () => {
+    expect(subscriptionLevel("claude-sub", [reading(10)], claude, NOW)).toBe("ok");
+  });
+
+  it("GivenOneFreshWindowWithRoomAndTheOtherStale_WhenRead_ThenUnknown", () => {
+    const old = new Date(NOW.getTime() - 7 * 3_600_000);
+    const weekly = { ...reading(5, old), window: "weekly" as const };
+    expect(subscriptionLevel("claude-sub", [reading(10), weekly], claude, NOW)).toBe("unknown");
+  });
+
+  it("GivenOneFreshWindowWithRoomAndTheOtherDiscarded_WhenRead_ThenUnknown", () => {
+    const weekly = { ...reading(5), window: "weekly" as const, discarded: DISCARD };
+    expect(subscriptionLevel("claude-sub", [reading(10), weekly], claude, NOW)).toBe("unknown");
+  });
+
+  it("GivenOneFreshWindowAtWarnAndTheOtherNeverRead_WhenRead_ThenWarn", () => {
+    expect(subscriptionLevel("claude-sub", [reading(75)], claude, NOW)).toBe("warn");
   });
 
   it("GivenNoReadings_WhenRead_ThenUnknown", () => {
@@ -235,5 +252,40 @@ describe("lowestThresholds", () => {
 
   it("GivenNoProjects_WhenAsked_ThenTheDefaults", () => {
     expect(lowestThresholds("claude-sub", [], FALLBACK)).toEqual(FALLBACK);
+  });
+});
+
+describe("quotaBrakeReached", () => {
+  const routing = { providers: providers({}) } as EffectiveRouting;
+  const reading = (usedPct: number): QuotaReading => ({
+    provider: "claude-sub",
+    window: "5h",
+    usedPct,
+    resetsAt: new Date(NOW.getTime() + 3_600_000).toISOString(),
+    source: "test",
+    takenAt: NOW.toISOString(),
+    confidence: "high",
+  });
+  const store = (usedPct: number) => ({ latest: async () => [reading(usedPct)] });
+
+  it("GivenUseAt90Percent_WhenChecked_ThenTheBrakeIsOn", async () => {
+    expect(await quotaBrakeReached(store(90), routing, NOW)).toBe(true);
+  });
+
+  it("GivenUseBelow90Percent_WhenChecked_ThenTheBrakeIsOff", async () => {
+    expect(await quotaBrakeReached(store(89), routing, NOW)).toBe(false);
+  });
+
+  it("GivenNoQuotaStore_WhenChecked_ThenTheBrakeIsOff", async () => {
+    expect(await quotaBrakeReached(null, routing, NOW)).toBe(false);
+  });
+
+  it("GivenAFailingRead_WhenChecked_ThenItThrows", async () => {
+    const failing = {
+      latest: async (): Promise<QuotaReading[]> => {
+        throw new Error("read failed");
+      },
+    };
+    await expect(quotaBrakeReached(failing, routing, NOW)).rejects.toThrow("read failed");
   });
 });

@@ -9,7 +9,9 @@
  * - `data-nav-detail="<id>"` on an item: its open link, answer field and choices live in that
  *   element instead of inside the item (a list row whose detail sits beside it, AI-371); that
  *   element carries `data-nav-detail-root`, and the picked row `aria-current="true"`.
- * No single key writes anything: `1`–`9` only focus a choice, and `Enter` then presses it.
+ * No single key writes anything here: `1`–`9` only focus a choice, and `Enter` then presses it.
+ * Board → Ideas (AI-1081) is the one exception, on its own listener: `u`, `s`, `d` decide the
+ * focused idea, each with Undo, because going through 100+ ideas is the point of that view.
  */
 
 /** What the command palette (AI-370) runs for a shortcut; none for keys that act on a focused item. */
@@ -17,12 +19,7 @@ export type ShortcutCommand =
   | { kind: "go"; target: GoTarget }
   | { kind: "move"; delta: 1 | -1 }
   | { kind: "help" }
-  | { kind: "new"; what: NewStart };
-
-/** What the shell's New dialog creates (AI-632 ticket; AI-682 milestone and epic). */
-export type NewKind = "ticket" | "milestone" | "epic";
-/** Where New opens: `any` asks for a description and Claude sorts it (AI-916); a kind skips that. */
-export type NewStart = "any" | NewKind;
+  | { kind: "new" };
 
 export interface Shortcut {
   keys: string;
@@ -41,15 +38,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "Enter", does: "Open the focused ticket; on a focused answer, choose it" },
   { keys: "a", does: "Focus the answer field of the picked ticket" },
   { keys: "1–9", does: "Focus the answer with that key (Enter chooses it)" },
-  { keys: "c", does: "New: describe it, Claude sorts it", command: { kind: "new", what: "any" } },
-  { keys: "m", does: "New milestone", command: { kind: "new", what: "milestone" } },
-  { keys: "e", does: "New epic", command: { kind: "new", what: "epic" } },
+  { keys: "x", does: "Select the focused idea on the board, to move several to Up next" },
+  { keys: "u s d", does: "Board → Ideas: Up next, keep or drop the focused idea (each has Undo)" },
+  { keys: "c", does: "New ticket: describe it, Claude drafts it", command: { kind: "new" } },
   { keys: "g i", does: "Go to the inbox", command: { kind: "go", target: "inbox" } },
   { keys: "g b", does: "Go to the board", command: { kind: "go", target: "board" } },
   { keys: "g r", does: "Go to the Plan view", command: { kind: "go", target: "plan" } },
   { keys: "⌘K", does: "Search tickets and run a command (Ctrl+K off a Mac)" },
   { keys: "?", does: "Show these shortcuts", command: { kind: "help" } },
-  { keys: "Esc", does: "Close this list or the ticket panel" },
+  { keys: "Esc", does: "Close this list or the ticket panel; clear the board's selection" },
 ];
 
 /** Cmd+K on a Mac, Ctrl+K elsewhere: opens the command palette, even from a field. */
@@ -62,7 +59,6 @@ export const SEQUENCE_MS = 1500;
 
 export type GoTarget = "inbox" | "board" | "plan";
 const GO_KEYS: Record<string, GoTarget> = { i: "inbox", b: "board", r: "plan" };
-const NEW_KEYS: Record<string, NewStart> = { c: "any", m: "milestone", e: "epic" };
 
 /** Typing in a field (or an editable element) never triggers a shortcut. */
 export function isTyping(target: EventTarget | null): boolean {
@@ -141,8 +137,8 @@ function focusInItem(selector: string, index = 0): boolean {
 export interface ShortcutActions {
   go: (target: GoTarget) => void;
   toggleHelp: () => void;
-  /** Opens New on a description Claude sorts (`c`, AI-916), or a milestone (`m`) or epic (`e`). */
-  create?: (what: NewStart) => void;
+  /** Opens New on a description Claude drafts into a ticket (`c`, AI-916). */
+  create?: () => void;
   /** True while the `?` list is open: only `?` (and its own Esc) work then. */
   helpOpen?: () => boolean;
 }
@@ -170,7 +166,6 @@ export function shortcutHandler(actions: ShortcutActions, now: () => number = Da
       actions.go(goTo);
       return;
     }
-    const newKind = NEW_KEYS[e.key];
     let handled = false;
     if (e.key === "g") {
       gAt = now();
@@ -182,8 +177,8 @@ export function shortcutHandler(actions: ShortcutActions, now: () => number = Da
       handled = moveFocus(e.key === "j" ? 1 : -1);
     } else if (e.key === "Enter") {
       handled = openItem();
-    } else if (newKind && actions.create) {
-      actions.create(newKind);
+    } else if (e.key === "c" && actions.create) {
+      actions.create();
       handled = true;
     } else if (e.key === "a") {
       handled = focusInItem("[data-nav-answer]");

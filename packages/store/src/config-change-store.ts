@@ -13,7 +13,7 @@ import {
   type ConfigChangeStore,
   type CreatePendingOutcome,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * A guard on one pending read (ADR-0028). Pending changes are capped per project on write, so
@@ -282,6 +282,19 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
 
   async refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange> {
     return this.transition(id, "pending", (c) => ({ ...c, diff }));
+  }
+
+  async setPrOpening(
+    id: string,
+    prOpening: ConfigChange["prOpening"],
+    expectedAt: string | null,
+  ): Promise<ConfigChange> {
+    return this.transition(
+      id,
+      "pending",
+      (c) => ({ ...c, prOpening }),
+      (c) => (c.prOpening?.at ?? null) === expectedAt,
+    );
   }
 
   async setScope(

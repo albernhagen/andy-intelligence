@@ -45,6 +45,7 @@ pnpm install
 pnpm test        # vitest, all packages (`--coverage`: coverage and its floors, as CI runs it)
 pnpm typecheck
 pnpm lint        # eslint (strict shared preset), knip (dead code), prettier
+pnpm lint:changed <files>  # lint for named files only; agent tasks' changed-file checks (AI-983)
 pnpm build
 pnpm ready       # all of the above checks in one run, as CI's `check` (`--body <file>`: a PR description too)
 pnpm format      # prettier --write
@@ -54,7 +55,6 @@ pnpm features        # features table
 pnpm glossary        # glossary page, from one file per term
 pnpm reference       # every MCP tool and API route, from the code
 pnpm test:firestore  # Firestore adapters on the emulator (Java 21+; CI runs them on adapter changes, ADR-0048)
-node apps/local-runner/dist/main.js login|start|check-settings  # local runner (macOS, after pnpm build)
 scripts/sandbox-lab/run.sh  # build sandbox in Docker; CI runs it on executor changes (runbook agent-runs.md §9a)
 node scripts/coordinator/<tool>.mjs --help  # coordinator tools (runbook coordinating-sessions.md §7)
 ```
@@ -70,7 +70,7 @@ node scripts/coordinator/<tool>.mjs --help  # coordinator tools (runbook coordin
 
 Claude Code runs `scripts/format-edited-file.mjs` after each Edit/Write (`.claude/settings.json`): Prettier + ESLint `--fix` on that file; unfixable lint errors go to the agent. CI runs these plus build and actionlint; job `check` waits on parallel parts (lint, typecheck, test with coverage, build) and passes only when all succeed (AI-402). Format failure on commit: `pnpm format`, re-stage. `--no-verify` is for emergencies only.
 
-Strict lint (AI-497): `eslint.preset.js` (type-aware rules, layer boundaries, import cycles, max-lines) and `tsconfig.strict.json` are shared with managed projects; this repo's layers are in `eslint.config.js`. Findings older than the preset live in `eslint-suppressions.json`; a new one fails. Fixed one? `pnpm exec eslint <file> --prune-suppressions`. `pnpm lint` runs ESLint once per workspace package, then once for the rest (`scripts/eslint-split.mjs`, AI-609): one process over the whole repo held every package's type program and ran out of heap; extra arguments such as `--fix` go to every run. Dead code: `knip` (`knip.jsonc`, whose `ignoreIssues` is its baseline).
+Strict lint (AI-497): `eslint.preset.js` (type-aware rules, layer boundaries, import cycles, max-lines, function limits: `docs/features/function-limits.md`) and `tsconfig.strict.json` are shared with managed projects; this repo's layers are in `eslint.config.js`. Findings older than the preset live in `eslint-suppressions.json`; a new one fails, and the ratchet fails a PR that raises a rule's suppressed count, adds a knip ignore entry or lowers a coverage floor (`docs/features/lint-ratchet.md`). Fixed one? `pnpm exec eslint <file> --prune-suppressions`. `pnpm lint` runs ESLint once per workspace package, then once for the rest (`scripts/eslint-split.mjs`, AI-609): one process over the whole repo held every package's type program and ran out of heap; extra arguments such as `--fix` go to every run. Dead code: `knip` (`knip.jsonc`, whose `ignoreIssues` is its baseline). Managed repos with `go.mod` also get a Go lint preset (`template/.golangci.yml`, run by `scripts/go-lint.mjs`: `docs/features/go-lint-preset.md`).
 
 Security checks on PRs, the project baseline and running locally: [`docs/develop-checks.md`](docs/develop-checks.md).
 
@@ -98,7 +98,7 @@ Every screen is a route in [`apps/web/src/router.tsx`](apps/web/src/router.tsx);
 
 - API client: `openapi-fetch` typed by `apps/web/src/lib/api.gen.ts`, generated (not committed) by `pnpm typecheck` or `pnpm --filter @andy/web gen:api`.
 - Tests (`apps/web/src/**/*.test.tsx`, jsdom) render the UI against the real API in-process (`createApp` + fakes), so they also exercise auth and the ticket rules.
-- Browser checks (`apps/web/e2e/`, Playwright) against the API over seeded fakes: every screen in `apps/web/src/router.tsx` at 1280×800 and 390×844 (`e2e/screens.ts`), the shell, inbox, board, ticket panel and project settings also dark, plus state-specific captures. A new route with no entry in `e2e/screens.ts` fails `pnpm test`. CI job `ui-screenshots` (required) fails only on what a spec asserts about behaviour; how a screen looks never fails it (AI-464, ADR-0176). One job, 4 Playwright workers against a prebuilt app, a few minutes (AI-509, AI-554). Each push to main caches its renders by commit; a PR runs once against them (never building its base) and the Screenshot report workflow shows each screen that differs, before and after, in the PR description ([`docs/features/screenshot-report.md`](docs/features/screenshot-report.md)); no images are committed or read from the repo. The workers share one app server, so a check never changes the fake API: specs take `test` from `e2e/test.ts`, which fixes the clock and fails unserved writes, and wait on app state, never time (AI-402, AI-599). Retries stay 0: the weekly `E2E stress` workflow (`e2e-stress.yml`, also on demand) runs every test 5 times with 6 workers and must pass, naming any test that fails in some repeats (AI-600). It captures with reduced motion (AI-406); a PR that is docs-only or changes no file the web app depends on passes without running, naming why (path list in `scripts/review-scope.mjs`, AI-406); its Playwright image (pinned by digest in `ui-screenshots.yml`) must match the locked `@playwright/test`, or it fails first naming the fix (`scripts/playwright-image.mjs`; Dependabot bumps Playwright in its own PR).
+- Browser checks (`apps/web/e2e/`, Playwright) against the API over seeded fakes: every screen in `apps/web/src/router.tsx` at 1280×800 and 390×844 (`e2e/screens.ts`), the shell, inbox, board, ticket panel and project settings also dark, plus state-specific captures. A new route with no entry in `e2e/screens.ts` fails `pnpm test`. CI job `ui-screenshots` (required) fails only on what a spec asserts about behaviour; how a screen looks never fails it (AI-464, ADR-0176). One job, 4 Playwright workers against a prebuilt app, a few minutes (AI-509, AI-554). Each push to main caches its renders by commit; a PR runs once against them (never building its base) and the Screenshot report workflow shows each screen that differs, before and after, as the PR's `before-and-after` pull request artifact, linked from one line in the description ([`docs/features/screenshot-report.md`](docs/features/screenshot-report.md)); no images are committed or read from the repo. The workers share one app server, so a check never changes the fake API: specs take `test` from `e2e/test.ts`, which fixes the clock and fails unserved writes, and wait on app state, never time (AI-402, AI-599). Retries stay 0: the weekly `E2E stress` workflow (`e2e-stress.yml`, also on demand) runs every test 5 times with 6 workers and must pass, naming any test that fails in some repeats (AI-600). It captures with reduced motion (AI-406); a PR that is docs-only or changes no file the web app depends on passes without running, naming why (path list in `scripts/review-scope.mjs`, AI-406); its Playwright image (pinned by digest in `ui-screenshots.yml`) must match the locked `@playwright/test`, or it fails first naming the fix (`scripts/playwright-image.mjs`; Dependabot bumps Playwright in its own PR).
 
 ```sh
 pnpm --filter @andy/web screenshots          # local run: behaviour only, no image comparison
@@ -111,7 +111,6 @@ pnpm --filter @andy/web icons                # rebuild favicon and app icons fro
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/api`                               | Hono API, MCP endpoint + its OAuth server; serves the SPA                                                                              |
 | `apps/web`                               | React + Vite + shadcn UI; design rules in `design.md`                                                                                  |
-| `apps/local-runner`                      | Local runner CLI: claims agent tasks, runs them on Andy's Mac                                                                          |
 | `packages/contracts`                     | Zod entities, ports, fakes, contract suites                                                                                            |
 | `packages/domain`                        | Ticket and project rules: stages, DoR, Needs-you, repo registration                                                                    |
 | `packages/store`                         | Firestore client, converters, `FirestoreWorkTracker`                                                                                   |
@@ -123,7 +122,7 @@ pnpm --filter @andy/web icons                # rebuild favicon and app icons fro
 | `infra/modules`                          | Terraform modules, managed projects: `project-env`, `-budget`, `-alerts`                                                               |
 | `scripts`                                | Repo tooling: format hook, review gate, coordinator tools                                                                              |
 | `platform/actions`                       | Composite actions behind every required check (baseline)                                                                               |
-| `platform/baseline`                      | Baseline manifest, GitHub config JSON, `baseline.mjs` (the root package's `bin`: `npx -y github:albernhagen/andy-intelligence#v1.3.0`) |
+| `platform/baseline`                      | Baseline manifest, GitHub config JSON, `baseline.mjs` (the root package's `bin`: `npx -y github:albernhagen/andy-intelligence#v1.6.1`) |
 | `platform/executor`                      | Permission profile for headless agent tasks (ADR-0051)                                                                                 |
 | `platform/procedures`                    | Agent procedures and their output schemas                                                                                              |
 | `context-budget.json`                    | Size budgets for agent-loaded docs (`pnpm context:check`, ADR-0046)                                                                    |
@@ -132,6 +131,7 @@ pnpm --filter @andy/web icons                # rebuild favicon and app icons fro
 | `eslint.preset.js`                       | Shared strict ESLint preset (AI-497); `eslint.config.js` adds this repo's layers                                                       |
 | `tsconfig.strict.json`                   | Shared strict compiler flags; `tsconfig.base.json` extends it                                                                          |
 | `eslint-suppressions.json`, `knip.jsonc` | Lint and dead-code baselines of findings older than the preset                                                                         |
+| `coverage-gate.json`                     | Files another suite tests, left out of the changed-line coverage gate (AI-823)                                                         |
 | `firebase.json`                          | Firestore emulator config for `pnpm test:firestore`                                                                                    |
 
 Runbooks for every manual step: [`docs/runbooks/`](docs/runbooks/). Deploys (`deploy.yml`), and promote or rollback (`release.yml`, `workflow_dispatch` on `main`): [`deploy-and-rollback.md`](docs/runbooks/deploy-and-rollback.md).

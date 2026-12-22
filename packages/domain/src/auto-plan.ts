@@ -9,21 +9,24 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { coveringEpics } from "./epic-coverage";
 import { milestoneDone, milestoneEpics } from "./milestones";
 
 /**
  * Auto-plan (AI-546, ADR-0209): planning chains itself once Andy approves. A sweep finds, in the
  * project's current milestones (the first approved one that isn't done with milestones in order,
  * else every approved one that isn't done, roadmap order):
- * - a milestone with no epics → draft its epics (a milestone interview turn; one interview per
- *   project at a time, so it waits while another milestone's interview is stored);
- * - an epic with no tickets and no breakdown → draft its tickets (a breakdown).
+ * an epic with no tickets and no breakdown → draft its tickets (a breakdown). A milestone with no
+ * epics gets none drafted: the milestone interview that drafted them was removed (AI-959), and
+ * Plan this change creates milestones with their epics.
  * Each start is claimed on the project first (`autoPlanState`, a guarded write, so two sweeps
  * never start the same draft), at most once per draft per 24 hours, at most
  * `AUTO_PLAN_LIMITS.perDay` a project per rolling 24 hours and `perSweep` per sweep (ADR-0191:
  * automatic spend needs a cap). A start refused before any model call (`AutoPlanRefused`: a dial,
  * chat off) gives its claim back; any other failure keeps it.
  * When the cap holds drafts back, `held` says so and the inbox lists them as manual steps.
+ * AI-817: an epic whose Done-when lines the milestone's other open epics already cover is not
+ * drafted (`covered` names them); a partly covered one is, and its draft reads those epics.
  * Drafts wait in Needs-you; nothing is created before Andy approves.
  */
 
@@ -42,9 +45,11 @@ export class AutoPlanRefused extends Error {
 export interface AutoPlanCandidate {
   target: AutoPlanTarget;
   label: string;
-  kind: "interview" | "breakdown";
-  /** The milestone (interview) or the epic (breakdown) id. */
+  kind: "breakdown";
+  /** The epic's id. */
   id: string;
+  /** AI-817: open epics in its milestone that already cover its Done when; null: draft it. */
+  coveredBy: string[] | null;
 }
 
 /** The milestones auto-plan drafts for now, in roadmap order. */
@@ -101,8 +106,6 @@ export interface AutoPlanPorts {
   hasBreakdown(projectId: string, epicId: string): Promise<boolean>;
   /** Starts drafting the epic's tickets; throws (`AutoPlanRefused` before any spend) when it can't. */
   startBreakdown(projectId: string, epicId: string): Promise<void>;
-  /** Starts drafting the milestone's epics; throws (`AutoPlanRefused` before any spend) when it can't. */
-  startInterview(projectId: string, milestoneId: string): Promise<void>;
   now(): Date;
 }
 
@@ -126,20 +129,7 @@ export class AutoPlan {
     ]);
     const out: AutoPlanCandidate[] = [];
     for (const m of currentMilestones(milestones, tickets, project.milestonesInOrder)) {
-      const epics = milestoneEpics(tickets, m.id);
-      if (epics.length === 0) {
-        // One interview per project: one stored for any milestone (this one included) waits.
-        if (!project.milestoneInterview) {
-          out.push({
-            target: `interview:${m.id}`,
-            label: `epics for milestone ${m.name}`,
-            kind: "interview",
-            id: m.id,
-          });
-        }
-        continue;
-      }
-      for (const epic of epics) {
+      for (const epic of milestoneEpics(tickets, m.id)) {
         if (epic.stage === "done") continue;
         const hasTickets = tickets.some((t) => t.parentId === epic.id && t.stage !== "cancelled");
         if (hasTickets || (await ports.hasBreakdown(project.id, epic.id))) continue;
@@ -148,6 +138,7 @@ export class AutoPlan {
           label: `tickets for ${epic.key}: ${epic.title}`,
           kind: "breakdown",
           id: epic.id,
+          coveredBy: coveringEpics(epic, tickets),
         });
       }
     }
@@ -156,7 +147,13 @@ export class AutoPlan {
 
   /** One pass over a project. Never throws for a refused start; it's in `failed`. */
   async sweep(projectId: string): Promise<AutoPlanSweepResult> {
-    const result: AutoPlanSweepResult = { skipped: null, started: [], failed: [], held: 0 };
+    const result: AutoPlanSweepResult = {
+      skipped: null,
+      started: [],
+      failed: [],
+      held: 0,
+      covered: [],
+    };
     if (this.busy.has(projectId)) return { ...result, skipped: "busy" };
     this.busy.add(projectId);
     try {
@@ -166,8 +163,12 @@ export class AutoPlan {
       if (project.paused) return { ...result, skipped: "paused" };
       const now = this.ports.now();
       const starts = autoPlanStarts(project.autoPlanState, now);
-      const fresh = (await this.candidates(project)).filter(
-        (c) => !starts.some((s) => s.target === c.target),
+      const candidates = await this.candidates(project);
+      for (const c of candidates) {
+        if (c.coveredBy) result.covered.push({ target: c.target, label: c.label, by: c.coveredBy });
+      }
+      const fresh = candidates.filter(
+        (c) => !c.coveredBy && !starts.some((s) => s.target === c.target),
       );
       const room = Math.max(0, AUTO_PLAN_LIMITS.perDay - starts.length);
       result.held = Math.max(0, fresh.length - room);
@@ -177,8 +178,7 @@ export class AutoPlan {
         if (!claimed) break; // another sweep wrote first: it carries on from here
         state = claimed;
         try {
-          if (c.kind === "interview") await this.ports.startInterview(projectId, c.id);
-          else await this.ports.startBreakdown(projectId, c.id);
+          await this.ports.startBreakdown(projectId, c.id);
           result.started.push({ target: c.target, label: c.label });
         } catch (err) {
           result.failed.push({ target: c.target, label: c.label, reason: reasonOf(err) });
@@ -261,6 +261,7 @@ export class AutoPlan {
 }
 
 function log(projectId: string, result: AutoPlanSweepResult) {
+  // A covered epic alone logs nothing: it is skipped the same way on every sweep.
   if (result.started.length + result.failed.length + result.held === 0) return;
   console.log(
     JSON.stringify({
@@ -271,6 +272,7 @@ function log(projectId: string, result: AutoPlanSweepResult) {
       started: result.started.map((s) => s.target),
       failed: result.failed.map((f) => ({ target: f.target, reason: f.reason })),
       held: result.held,
+      covered: result.covered.map((c) => ({ target: c.target, by: c.by })),
     }),
   );
 }

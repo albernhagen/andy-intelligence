@@ -35,6 +35,10 @@ const proposal = (gaps: object[], size = "M") => ({
   riskReason: "One area.",
   confidence: "medium",
   confidenceReason: "The day is a guess.",
+  productImpact: "low",
+  productImpactReason: "no user notices it",
+  architectureImpact: "low",
+  architectureImpactReason: "inside one component",
   outOfScope: ["Push notifications"],
   touches: ["apps/api/src/email.ts"],
   body: null,
@@ -86,6 +90,11 @@ describe("refine chat", () => {
     // Andy's own size is L: the proposal says what it would replace.
     expect(within(proposed).getByText("(now L)")).toBeTruthy();
     expect(within(proposed).getByText(/Monday 07:00/)).toBeTruthy();
+    // AI-1047: applying writes both impacts, so the card shows them with their reasons.
+    expect(within(proposed).getByText("Product impact")).toBeTruthy();
+    expect(within(proposed).getByText("no user notices it")).toBeTruthy();
+    expect(within(proposed).getByText("Architecture impact")).toBeTruthy();
+    expect(within(proposed).getByText("inside one component")).toBeTruthy();
     expect(screen.getByText("One thing to settle.")).toBeTruthy();
     expect(model.calls[0]!.messages[0]!.content.endsWith("Andy:\nRefine this ticket.")).toBe(true);
     expect(
@@ -96,11 +105,23 @@ describe("refine chat", () => {
 
     // AI-911: the gap's own answer box starts with Claude's recommendation, so accepting it is
     // one click on Send; the answer goes with its question.
+    // AI-950: with a gap open, sending the answers leads; Apply waits.
+    expect(screen.queryByText("Nothing left to ask.")).toBeNull();
     const box = screen.getByLabelText<HTMLTextAreaElement>("1. Which day should the email go out?");
     expect(box.value).toBe("Monday, as the brief says.");
     model.answer = { chunks: ["Settled."], usage, toolInput: proposal([], "S") };
     await harness.user.click(screen.getByRole("button", { name: "Send answers" }));
     await waitFor(() => expect(screen.queryByText("What Claude would have to guess")).toBeNull());
+    // AI-950: nothing left to ask, so the panel says the ticket hasn't changed and Apply leads.
+    expect(screen.getByText("Nothing left to ask.").parentElement!.textContent).toMatch(
+      /The ticket hasn't changed yet: press Apply to the ticket/,
+    );
+    expect(screen.getByRole("button", { name: "Apply to the ticket" }).className).toMatch(
+      /\bbg-primary\b/,
+    );
+    expect(screen.getByRole("button", { name: "Send to Claude" }).className).not.toMatch(
+      /\bbg-primary\b/,
+    );
     expect(model.calls[1]!.messages[2]!.content).toContain(
       "Andy:\n1. Which day should the email go out?\nAnswer: Monday, as the brief says.",
     );
@@ -182,6 +203,27 @@ describe("refine chat", () => {
     // No message was stored, so the same button tries again.
     expect(within(form).getByRole("button", { name: "Refine with Claude" })).toBeTruthy();
     expect((await harness.tracker.getProject("ai"))!.refineChat?.chat.messages ?? []).toEqual([]);
+  });
+
+  it("GivenASettledProposal_WhenTheNextTurnFails_ThenApplyNoLongerLeads", async () => {
+    const model = new InMemoryChatModel({ chunks: ["Settled."], usage, toolInput: proposal([]) });
+    const harness = await page(model);
+    const form = await screen.findByRole("form", { name: "Refine chat" });
+    await harness.user.click(within(form).getByRole("button", { name: "Refine with Claude" }));
+    expect(await screen.findByText("Nothing left to ask.")).toBeTruthy();
+
+    // AI-950: the stored proposal may miss what the failed message asked for, so it no longer leads.
+    model.answer = { status: 529, reason: "overloaded" };
+    await harness.user.type(
+      screen.getByRole("textbox", { name: /Ask Claude for changes/ }),
+      "Add X",
+    );
+    await harness.user.click(screen.getByRole("button", { name: "Send to Claude" }));
+    await within(form).findByRole("alert");
+    expect(screen.queryByText("Nothing left to ask.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Send to Claude" }).className).toMatch(
+      /\bbg-primary\b/,
+    );
   });
 
   it("GivenAnIdeasTicket_ThenThePanelOffersTheRefineChat", async () => {

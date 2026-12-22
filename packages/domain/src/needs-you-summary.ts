@@ -100,6 +100,7 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   not_ready: "not_ready",
   verifying_stuck: "to_done",
   verifying_moved_by_hand: "to_done",
+  review_no_pr: "to_done",
   verify_failed: null,
   verify_cap: "to_done",
   deploy_failed: null,
@@ -108,8 +109,10 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   start_failed: "could_not_start",
   fix_cap: null,
   sync_cap: null,
+  preview_check_cap: null,
   sync_stopped: "conflicts",
   pr_closed: null,
+  required_check_missing: null,
   merge_hold: null,
   merge_failed: "merge_failed",
   plan_rejected: "leftovers",
@@ -123,6 +126,7 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   deploy_fix: null,
   pr_unowned: "unowned_prs",
   bot_pr_fix: null,
+  blocker_cycle: null,
 };
 
 /**
@@ -207,6 +211,8 @@ export function needsYouSummary(counts: SummaryCounts): NeedsYouSummary {
     routineIn.set(c.group, (routineIn.get(c.group) ?? 0) + counts.byRoutine[c.id]);
   const lines: NeedsYouSummaryLine[] = [];
   for (const g of NEEDS_YOU_GROUPS) {
+    // AI-872: To merge rows are outside the Needs-you number, so the summary leaves them out.
+    if (g.id === "merge") continue;
     const n = Math.max(0, counts.byGroup[g.id] - (routineIn.get(g.id) ?? 0));
     if (n > 0)
       lines.push({

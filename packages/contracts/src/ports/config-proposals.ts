@@ -21,14 +21,20 @@ export interface RecentFindingsQuery {
 export interface ReviewFindingSource {
   /** The project's findings from its most recently reviewed PRs, newest first. */
   recent(projectId: string, query: RecentFindingsQuery): Promise<ReviewFinding[]>;
+  /**
+   * One PR's findings: each reviewer's latest verdict on it (AI-957). A read per reviewer, not
+   * the project's whole log, for the merge gate and the merge evidence.
+   */
+  forPull(projectId: string, repo: string, pullNumber: number): Promise<ReviewFinding[]>;
 }
 
 /** The writer side (ADR-0097 PR B): the review workflow's callback records each verdict. */
 export interface ReviewFindingLog extends ReviewFindingSource {
   /**
    * Stores a reviewer's verdict on a PR, replacing that reviewer's earlier verdict on the same
-   * PR (latest head wins), and keeps at most `maxPerProject` verdicts per project: the oldest
-   * by `recordedAt` are deleted in the same write.
+   * PR (latest head wins), and keeps at most `maxPerProject` verdicts per project. Past the cap
+   * the oldest by `recordedAt` are deleted down to `maxPerProject - verdictPruneRoom(max)`, so
+   * the whole project is read once per that many writes, not on every write (AI-957).
    */
   recordVerdict(verdict: ReviewVerdict, maxPerProject: number): Promise<void>;
 }
@@ -101,6 +107,16 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    * pending (decided meanwhile), `not_found` when unknown.
    */
   refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange>;
+  /**
+   * A pending change's `prOpening` (AI-897), set only while its current claim's `at` is
+   * `expectedAt` (null: no claim): two accepts can't both claim it. Nothing else changes. Atomic.
+   * `conflict` when the change isn't pending or the claim moved, `not_found` when unknown.
+   */
+  setPrOpening(
+    id: string,
+    prOpening: ConfigChange["prOpening"],
+    expectedAt: string | null,
+  ): Promise<ConfigChange>;
   /**
    * A pending change's scope and its reason (AI-567); nothing else changes. Atomic. `conflict`
    * when the change isn't pending, `not_found` when unknown.

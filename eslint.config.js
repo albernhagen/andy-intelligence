@@ -20,28 +20,23 @@ export default [
     layers: [
       {
         files: ["packages/contracts/**"],
-        forbid: OWN("domain", "store", "github", "api", "web", "local-runner"),
+        forbid: OWN("domain", "store", "github", "api", "web"),
         message: "contracts is the bottom layer: no other @andy package.",
       },
       {
         files: ["packages/domain/**", "packages/store/**", "packages/github/**"],
-        forbid: OWN("domain", "store", "github", "api", "web", "local-runner"),
+        forbid: OWN("domain", "store", "github", "api", "web"),
         message: "domain and the adapters depend on @andy/contracts only (ports, ADR-0032).",
       },
       {
-        files: ["apps/local-runner/**"],
-        forbid: OWN("domain", "store", "github", "api", "web"),
-        message: "local-runner depends on @andy/contracts only.",
-      },
-      {
         files: ["apps/api/**"],
-        forbid: OWN("web", "local-runner"),
+        forbid: OWN("web"),
         message: "apps don't import each other.",
       },
       {
         files: ["apps/web/src/**"],
         ignores: ["apps/web/src/test/**"],
-        forbid: OWN("store", "github", "api", "local-runner"),
+        forbid: OWN("store", "github", "api"),
         message: "web talks to the API over HTTP; only its test harness may build the app.",
       },
     ],
@@ -51,6 +46,10 @@ export default [
       files: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.ts"],
       terms: TERMS,
     },
+    // AI-822: complexity 15, 100 code lines, 5 parameters per non-test function.
+    functionLimits: true,
+    // AI-824: every Firestore collection or query read is capped (ADR-0191).
+    boundedReads: { files: ["packages/store/src/**/*.ts"] },
   }),
   {
     // AI-693: web copy never cites a bare ADR or ticket number; link a ticket key instead.
@@ -118,6 +117,36 @@ export default [
           selector: "CallExpression[callee.property.name='animate'][arguments.length>=2]",
           message: "Use animateGently from @/lib/motion: it honours reduced motion (AI-598).",
         },
+        {
+          // AI-447: a click that starts a write always shows pending, done and the API's error.
+          selector:
+            "JSXAttribute[name.name='onClick'] CallExpression[callee.property.name=/^mutate(Async)?$/]",
+          message:
+            "Use ActionButton from @/components/ui/action-button: it shows pending, done and the error where Andy clicked (AI-447). An exception needs an eslint-disable comment with the reason.",
+        },
+      ],
+    },
+  },
+  {
+    // AI-1083 (ADR-0300): a user's request never waits on the build queue. Wire a service with
+    // dispatchSoon (packages/domain/src/dispatch-soon.ts), which queues the tick. The watchdog
+    // queue's own callbacks (watchdog.ts) are background work already and may run it.
+    files: ["apps/api/src/**/*.ts"],
+    ignores: ["apps/api/src/**/*.test.ts", "apps/api/src/watchdog.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...[
+          "AwaitExpression > CallExpression[callee.name='dispatchNext']",
+          "AwaitExpression > CallExpression[callee.property.name='dispatchNext']",
+          "AwaitExpression > CallExpression > MemberExpression.callee > CallExpression.object[callee.name='dispatchNext']",
+          "AwaitExpression > CallExpression > MemberExpression.callee > CallExpression.object[callee.property.name='dispatchNext']",
+          "NewExpression > Identifier.arguments[name='dispatchNext']",
+        ].map((selector) => ({
+          selector,
+          message:
+            "Don't make a request wait on the build queue: use dispatchSoon, which queues the tick (AI-1083, ADR-0300).",
+        })),
       ],
     },
   },

@@ -233,6 +233,21 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
     expect(t.host.merges).toEqual([]);
   });
 
+  // AI-994: the same click on a head where `ci` never reported, long after the rest finished.
+  it("GivenARequiredCheckThatNeverReported_WhenAndyClicksMerge_ThenNothingMergesAndItIsNamedMissing", async () => {
+    const t = await setup();
+    const done = "2026-01-01T00:00:00.000Z";
+    t.pr.checks = {
+      items: passed.filter((c) => c.name !== "ci").map((c) => ({ ...c, completedAt: done })),
+      complete: true,
+    };
+    t.host.listHeadChecks = async () => t.pr.checks;
+    const res = await body(await t.click());
+    expect(res).toMatchObject({ merged: false, queued: false, verdict: "wait" });
+    expect(res.gateReasons).toEqual(["required_check_missing"]);
+    expect(t.host.merges).toEqual([]);
+  });
+
   it("GivenABehindPr_WhenAndyClicksMerge_ThenTheQueueSyncsItAndMergesTheSyncedHeadAfterGreenChecks", async () => {
     const t = await setup();
     t.host.conflictsWithDefault.add(HEAD);

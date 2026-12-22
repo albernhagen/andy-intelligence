@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Size, Timestamp } from "./common";
+import { Confidence, Risk } from "./scores";
 
 /** Project dispatch settings and the dispatcher's last decision (ADR-0079). */
 
@@ -12,6 +13,9 @@ export const RUNS_AT_ONCE_DEFAULT = 2;
 export const RUNS_AT_ONCE_MAX = 8;
 /** Agent tasks across all projects while quota is unknown, with no fresh reading (AI-722). */
 export const RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX = 4;
+
+/** Epic runs at once per project when Andy hasn't set the limit (AI-846). */
+export const EPIC_RUNS_AT_ONCE_DEFAULT = 3;
 
 const RunsAtOnce = z.number().int().min(1).max(RUNS_AT_ONCE_MAX);
 
@@ -40,6 +44,8 @@ export const DispatchDecision = z.enum([
   "milestone_held",
   // Ready tickets wait only because they are above the project's auto-build size or unsized (AI-725).
   "size_held",
+  // Ready tickets wait only because their epic has its runs at once in flight (AI-848).
+  "epic_cap",
 ]);
 export type DispatchDecision = z.infer<typeof DispatchDecision>;
 
@@ -54,6 +60,17 @@ export type LastDispatch = z.infer<typeof LastDispatch>;
 export const projectDispatchFields = {
   /** Runs in flight the project may have, of any step (Andy's dial, ADR-0079). */
   runsAtOnce: RunsAtOnce.default(RUNS_AT_ONCE_DEFAULT),
+  /**
+   * Parallel builds (AI-846): off by default. The switch for building several tickets of one epic
+   * at once; nothing reads it yet.
+   */
+  parallelBuilds: z.boolean().default(false),
+  /**
+   * Runs at once per epic (AI-846): 1 up to the project's dial (`runsAtOnce`), checked when
+   * Andy sets it. The build dispatcher starts no more builds of one epic than the lower of the
+   * two (AI-848).
+   */
+  epicRunsAtOnce: RunsAtOnce.default(EPIC_RUNS_AT_ONCE_DEFAULT),
   /** The dispatchers start nothing in this project; runs in flight finish (ADR-0079). */
   paused: z.boolean().default(false),
   /**
@@ -66,6 +83,14 @@ export const projectDispatchFields = {
    * waits for Andy's start. Null (default): any size. Andy's own start is never held by it.
    */
   autoBuildMaxSize: Size.nullable().default(null),
+  /**
+   * The Tolerance's risk part (AI-1015, ADR-0428): the highest risk at which Autopilot accepts a
+   * recommended answer on its own. Its size part is `autoBuildMaxSize`, which also limits what
+   * auto-build starts; its confidence part is `toleranceConfidence`.
+   */
+  toleranceRisk: Risk.default("low"),
+  /** The Tolerance's confidence part (AI-1015): the lowest confidence Autopilot answers at. */
+  toleranceConfidence: Confidence.default("medium"),
   /** Written only by the build dispatcher; null until its first decision. */
   lastDispatch: LastDispatch.nullable().default(null),
 };
@@ -73,8 +98,13 @@ export const projectDispatchFields = {
 /** Spread into `ProjectPatch`: no defaults, so a patch of one switch can't reset the others. */
 export const projectDispatchPatch = {
   runsAtOnce: RunsAtOnce.optional(),
+  parallelBuilds: z.boolean().optional(),
+  // No bounds here: the project service checks 1 up to the dial and names the limit (AI-846).
+  epicRunsAtOnce: z.number().int().optional(),
   paused: z.boolean().optional(),
   milestonesInOrder: z.boolean().optional(),
   autoBuildMaxSize: Size.nullable().optional(),
+  toleranceRisk: Risk.optional(),
+  toleranceConfidence: Confidence.optional(),
   lastDispatch: LastDispatch.nullable().optional(),
 };

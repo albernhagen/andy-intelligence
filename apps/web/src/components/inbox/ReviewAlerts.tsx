@@ -1,7 +1,8 @@
 import type { SystemReviewAlert, SystemReviewType, WeeklyReviewType } from "@andy/contracts";
+import { InlineMarkdown, Markdown } from "@/components/Markdown";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { errorText } from "@/lib/api";
 import { useRunSystemReview } from "@/lib/queries";
 
@@ -36,15 +37,18 @@ export function RunReviewNow({
   const status = run.isError ? `Not started: ${errorText(run.error)}` : (run.data?.message ?? null);
   return (
     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Button
-        type="button"
+      {/* The status line beside it says what happened, or why not. */}
+      <ActionButton
+        mutation={run}
+        pending="Starting…"
+        done={false}
+        showError={false}
         size={size}
-        disabled={run.isPending || run.isSuccess}
-        onClick={() => run.mutate(undefined)}
+        disabled={run.isSuccess}
         className="max-sm:min-h-11"
       >
-        {run.isPending ? "Starting…" : "Run now"}
-      </Button>
+        Run now
+      </ActionButton>
       {status && (
         <span role="status" className="text-sm text-muted-foreground">
           {status}
@@ -71,10 +75,16 @@ export function ReviewAlertDetail({ alert: a }: { alert: SystemReviewAlert }) {
         <span className="font-mono text-xs text-foreground">{a.projectKey}</span>
         <Badge variant={KIND[a.kind].variant}>{KIND[a.kind].label}</Badge>
       </header>
-      <h3 className="text-lg font-semibold">{a.headline}</h3>
-      <p className="max-w-2xl whitespace-pre-line">{a.reason}</p>
+      <h3 className="text-lg font-semibold">
+        <InlineMarkdown>{a.headline}</InlineMarkdown>
+      </h3>
+      <Markdown breaks className="max-w-2xl">
+        {a.reason}
+      </Markdown>
       <section aria-label="What to do" className="max-w-2xl space-y-2">
-        <p className="font-medium">{a.nextStep}</p>
+        <p className="font-medium">
+          <InlineMarkdown>{a.nextStep}</InlineMarkdown>
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           {a.runNow && weekly && a.kind !== "findings" && (
             <RunReviewNow projectId={a.projectId} type={weekly} />

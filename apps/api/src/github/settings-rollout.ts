@@ -26,6 +26,17 @@ import {
 import { RECORD_PATH } from "../../../../platform/baseline/plan.mjs";
 import { parseRecord } from "./baseline-drift";
 import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
+import { requiredChecks, withPinnedChecks, type Ruleset } from "./settings-checks";
+import {
+  limitedAnswer,
+  limitedError,
+  limitedRow,
+  queueSettingsRetry,
+  rejudgeOpenPrs,
+  retryOrFlag,
+  settingsNeedsYouNote,
+  type SettingsRetry,
+} from "./settings-retry";
 
 /**
  * Baseline settings rollout (AI-429, ADR-0173). When the App creates a baseline CLI release tag
@@ -69,45 +80,6 @@ export const BEFORE_MERGE_DEADLINE_MS = 3_000;
  */
 export const MERGE_DELIVERY_BUDGET_MS = 8_500;
 
-type Config = ReturnType<typeof parseConfig>;
-type Rule = { type: string; parameters?: { required_status_checks?: { context: string }[] } };
-type Ruleset = { rules: Rule[] };
-
-const requiredChecks = (cfg: Config) =>
-  new Set(
-    (cfg.ruleset as Ruleset).rules.flatMap((r) =>
-      r.type === "required_status_checks"
-        ? (r.parameters?.required_status_checks ?? []).map((c) => c.context)
-        : [],
-    ),
-  );
-
-/**
- * AI-577: the source main's settings, with required checks narrowed to those the repo's recorded
- * baseline also requires. Nothing comes from an older baseline but that narrowing, so a late update
- * PR can't bring back older rules (adversarial review), and checks for workflows the repo doesn't
- * have yet aren't required.
- */
-export function withPinnedChecks(tip: Config, pinned: Config): Config {
-  const keep = requiredChecks(pinned);
-  if ([...requiredChecks(tip)].every((c) => keep.has(c))) return tip;
-  const ruleset = tip.ruleset as Ruleset;
-  const rules = ruleset.rules.map((r) =>
-    r.type === "required_status_checks"
-      ? {
-          ...r,
-          parameters: {
-            ...r.parameters,
-            required_status_checks: (r.parameters?.required_status_checks ?? []).filter((c) =>
-              keep.has(c.context),
-            ),
-          },
-        }
-      : r,
-  );
-  return { ...tip, ruleset: { ...ruleset, rules } };
-}
-
 /** No tag in it: one open ticket per project, whatever the release (see `needsYou`). */
 export const NEEDS_YOU_TITLE = "Platform GitHub settings not applied";
 /** The title before AI-689: a ticket opened under it is still the project's one ticket. */
@@ -117,7 +89,9 @@ const isSettingsTicket = (title: string) =>
   title === NEEDS_YOU_TITLE || title === LEGACY_NEEDS_YOU_TITLE;
 const CLOSED = new Set(["done", "cancelled"]);
 
-type Unfinished = { repo: string; error: string };
+type Unfinished = { repo: string; error: string; limited?: boolean };
+
+const limitedFlag = (limited: boolean | undefined) => (limited ? { limited: true } : {});
 
 const applyLine = (repo: string) => `${BASELINE_CLI} apply ${repo}`;
 
@@ -140,6 +114,7 @@ function repoLines(tag: string, rows: Unfinished[]): string[] {
     "```",
   ];
 }
+
 /**
  * AI-705: what one settings write changed, in words Settings → Platform files shows after Apply
  * settings: the ruleset or label by name, or the group of repo settings.
@@ -163,21 +138,27 @@ export function describeWrite(method: string, subpath: string, body: unknown): s
   return `${method} ${subpath}`;
 }
 
-/** AI-705: the checks the live default-branch ruleset requires after an apply, or null if unread. */
-export function liveRequiredChecks(sections: SectionResult[]): string[] | null {
-  const live = sections.find((s) => s.section === "ruleset")?.live as Ruleset | null | undefined;
-  if (!live || !Array.isArray(live.rules)) return null;
-  return [...requiredChecks({ ruleset: live })].sort((a, b) => a.localeCompare(b));
-}
-
 /** A deadline flag plus, when the caller wants them, the settings written so far (AI-705). */
-type Stop = { expired: boolean; writes?: string[] };
+type Stop = { expired: boolean; writes?: string[]; limited?: boolean };
 const newStop = (): Stop & { writes: string[] } => ({ expired: false, writes: [] });
 
+/** `limited`: GitHub's API limit stopped it (AI-966), so it is retried rather than flagged. */
 type Outcome =
   | { repo: string; result: "applied"; sections: SectionResult[]; changed?: string[] }
-  | { repo: string; result: "incomplete"; sections: SectionResult[]; error: string }
-  | { repo: string; result: "failed" | "timed_out" | "over_cap"; error: string };
+  | {
+      repo: string;
+      result: "incomplete";
+      sections: SectionResult[];
+      error: string;
+      limited?: boolean;
+    }
+  | {
+      repo: string;
+      result: "failed" | "timed_out" | "over_cap";
+      error: string;
+      limited?: boolean;
+    };
+type Failed = Exclude<Outcome, { result: "applied" }>;
 
 export type RepoRollout =
   | {
@@ -195,12 +176,17 @@ export type RepoRollout =
       sections: SectionResult[];
       error: string;
       ticket: string | null;
+      limited?: boolean;
+      /** AI-966: when the queued retry after GitHub's API limit runs; absent when none. */
+      retryAt?: string;
     }
   | {
       repo: string;
       result: "failed" | "timed_out" | "over_cap";
       error: string;
       ticket: string | null;
+      limited?: boolean;
+      retryAt?: string;
     };
 
 /** Every registered repo but the source, de-duplicated (case-insensitive), sorted. */
@@ -247,6 +233,8 @@ export class SettingsRollout {
     private readonly deadlineMs = ROLLOUT_DEADLINE_MS,
     /** AI-585: the projects' baseline configs; null: every repo gets the full baseline. */
     private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
+    /** AI-966: where a rate-limited apply queues its retry (else Needs-you); AI-995: and the pass. */
+    private readonly retry: SettingsRetry | null = null,
   ) {}
 
   /** Applies the settings at source commit `sha` to every registered repo. Never throws. */
@@ -270,17 +258,21 @@ export class SettingsRollout {
       const error = `over the ${MAX_ROLLOUT_REPOS}-repo cap for one release`;
       outcomes.push({ repo, result: "over_cap", error });
     }
-    const left = outcomes.flatMap((o) => (o.result === "applied" ? [] : [o]));
-    const tickets = await this.needsYou(projects, tag, left);
+    const left = await this.afterFailures(
+      projects,
+      tag,
+      outcomes.flatMap((o) => (o.result === "applied" ? [] : [o])),
+      1,
+    );
     const results = outcomes.map((o): RepoRollout =>
-      o.result === "applied" ? o : { ...o, ticket: tickets.get(o.repo) ?? null },
+      o.result === "applied" ? o : (left.find((r) => r.repo === o.repo) ?? { ...o, ticket: null }),
     );
     log("INFO", "settings rollout done", {
       sha,
       tag,
       results: results.map((r) => ({ repo: r.repo, result: r.result })),
     });
-    return results;
+    return rejudgeOpenPrs(this.retry, projects, results);
   }
 
   /**
@@ -319,9 +311,10 @@ export class SettingsRollout {
    * same apply as after an update merge, for the version the repo's `.andy/baseline.json` records
    * at `ref` (its default branch). Retries one that timed out or was refused, with no command to
    * run. Success closes the project's Needs-you ticket once it names no other repo. Null when it
-   * isn't a managed repo. Never throws.
+   * isn't a managed repo. AI-966: `attempt` counts the tries after GitHub's API limit (a queued
+   * retry passes its own); a rate-limited apply queues the next. Never throws.
    */
-  async applyRecorded(repo: string, ref: string): Promise<RepoRollout | null> {
+  async applyRecorded(repo: string, ref: string, attempt = 1): Promise<RepoRollout | null> {
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) return null;
     let projects: Project[];
     try {
@@ -334,7 +327,7 @@ export class SettingsRollout {
     const outcome = await this.withDeadline(repo, "recorded platform files version", (stop) =>
       this.applyRecord(repo, ref, null, stop),
     );
-    const result = await this.settle(projects, "recorded platform files version", outcome);
+    const result = await this.settle(projects, "recorded platform files version", outcome, attempt);
     log("INFO", "recorded settings apply done", { repo, result: result.result });
     return result;
   }
@@ -366,15 +359,19 @@ export class SettingsRollout {
 
   /**
    * One repo's outcome to Needs-you: a failure goes on the project's ticket; success takes the
-   * repo off it, and closes it when no repo is left (AI-694).
+   * repo off it, closes it when no repo is left (AI-694), and queues an open PR pass (AI-995).
    */
-  private async settle(projects: Project[], label: string, outcome: Outcome): Promise<RepoRollout> {
+  private async settle(
+    projects: Project[],
+    label: string,
+    outcome: Outcome,
+    attempt = 1,
+  ): Promise<RepoRollout> {
     if (outcome.result !== "applied") {
-      return {
-        ...outcome,
-        ticket: (await this.needsYou(projects, label, [outcome])).get(outcome.repo) ?? null,
-      };
+      const [result] = await this.afterFailures(projects, label, [outcome], attempt);
+      return result ?? { ...outcome, ticket: null };
     }
+    await rejudgeOpenPrs(this.retry, projects, [outcome]);
     const project = projectForRepo(projects, outcome.repo);
     if (!project) return outcome;
     try {
@@ -401,6 +398,38 @@ export class SettingsRollout {
       });
     }
     return outcome;
+  }
+
+  /**
+   * AI-966: failed repos to their next step: one GitHub's API limit stopped is retried after the
+   * reset with no ticket (a wait isn't Andy's task); the rest go on the project's Needs-you ticket.
+   */
+  private afterFailures(
+    projects: Project[],
+    label: string,
+    failed: Failed[],
+    attempt: number,
+  ): Promise<RepoRollout[]> {
+    const projectOf = (repo: string) => projectForRepo(projects, repo)?.id ?? null;
+    return retryOrFlag(failed, attempt, projectOf, this.retry, (rows) =>
+      this.needsYou(projects, label, rows),
+    );
+  }
+
+  /**
+   * AI-966: queues the project's next settings try after GitHub's API limit (`settings-retry.ts`).
+   * When none is left or the queue refuses it, the `limited` repos go on the project's Needs-you
+   * ticket instead, so a limit that outlasts every try still reaches Andy. Never throws.
+   */
+  async retryLater(projectId: string, attempt: number, limited: Unfinished[]) {
+    const at = await queueSettingsRetry(this.retry, projectId, attempt);
+    if (at) return at;
+    const project = (await this.tracker.listProjects().catch(() => [])).filter(
+      (p) => p.id === projectId,
+    );
+    const rows = limited.map((f) => limitedRow({ ...f, limited: true }, attempt));
+    await this.needsYou(project, "recorded platform files version", rows);
+    return null;
   }
 
   /**
@@ -440,7 +469,8 @@ export class SettingsRollout {
       if (!project) return null;
       const cli = `npx -y github:${BASELINE_SOURCE}#${pr.mergeSha}`;
       const steps = [
-        `PR #${pr.number} changed the platform ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their platform files update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.`,
+        // AI-945: main requires the App's `task-evals` check; without Checks write nothing posts it.
+        `**First:** check that recent PRs show a \`task-evals\` check. If none do, grant the App **Checks: Read and write** first (runbook \`docs/runbooks/github-app.md\` §13): applying without it blocks every PR.\n\nPR #${pr.number} changed the platform ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their platform files update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.\n\n**From the web:** on [the rulesets page](${SOURCE_RULES_URL}), edit **protect-main** so it matches [\`ruleset-main.json\` at this merge](https://github.com/${BASELINE_SOURCE}/blob/${pr.mergeSha}/platform/baseline/github/ruleset-main.json) (a required check's source app is its \`integration_id\`), and save. **Or** run, from any folder:`,
         "",
         "```bash",
         `${cli} apply ${BASELINE_SOURCE} --dry-run   # differences only in the ruleset; anything else: stop`,
@@ -617,6 +647,8 @@ export class SettingsRollout {
           ? await this.codeHost.readRepoSetting(repo, subpath)
           : await this.codeHost.writeRepoSetting(repo, method as RepoSettingMethod, subpath, body);
       if (!res) throw new Error(`the App isn't installed on ${repo}`);
+      // AI-966: GitHub's API limit, not a missing permission: the apply is retried, not flagged.
+      if (limitedAnswer(res)) stop.limited = true;
       if (method !== "GET" && res.status < 300 && stop.writes) {
         const what = describeWrite(method, subpath, body);
         if (!stop.writes.includes(what)) stop.writes.push(what);
@@ -648,7 +680,7 @@ export class SettingsRollout {
       if (sections === "timeout") {
         const error = `not done within ${this.deadlineMs / 1000} s`;
         log("ERROR", "settings rollout timed out", { repo, tag });
-        return { repo, result: "timed_out", error };
+        return { repo, result: "timed_out", error, ...limitedFlag(stop.limited) };
       }
       const left = sections.filter((s) => s.status !== "ok");
       if (left.length === 0) return { repo, result: "applied", sections, changed: stop.writes };
@@ -656,12 +688,13 @@ export class SettingsRollout {
         .map((s) => `${s.section}: ${s.status}${s.error ? ` (${s.error})` : ""}`)
         .join("; ");
       log("WARNING", "settings rollout incomplete", { repo, tag, detail: error });
-      return { repo, result: "incomplete", sections, error };
+      return { repo, result: "incomplete", sections, error, ...limitedFlag(stop.limited) };
     } catch (err) {
       // A refusal the sections don't treat as "needs admin" (e.g. 422) lands here.
       const error = err instanceof Error ? err.message : String(err);
-      log("ERROR", "settings rollout failed", { repo, tag, error });
-      return { repo, result: "failed", error };
+      const limited = stop.limited === true || limitedError(err);
+      log("ERROR", "settings rollout failed", { repo, tag, error, limited });
+      return { repo, result: "failed", error, ...limitedFlag(limited) };
     } finally {
       clearTimeout(timer);
     }
@@ -699,16 +732,12 @@ export class SettingsRollout {
                 "",
                 `To try again, use Apply settings on [Settings → Platform files](/p/${project.id}/settings#baseline): this ticket closes once every repo above is applied.`,
                 "",
-                "A 403 means the App has no Administration permission yet: grant it (runbook `docs/runbooks/github-app.md` §8), then accept it on [your installed GitHub Apps](https://github.com/settings/installations). Or apply them with your `gh` login, as below.",
+                "A 403 that doesn't name GitHub's API limit means the App has no Administration permission yet: grant it (runbook `docs/runbooks/github-app.md` §8), then accept it on [your installed GitHub Apps](https://github.com/settings/installations). Or apply them with your `gh` login, as below. A rate limit is retried on its own after GitHub's reset.",
                 "",
                 DATA_NOTE,
               ].join("\n"),
               needsAttention: true,
-              needsYouReason: systemReasonOf(
-                "todo",
-                "Repo settings couldn't be applied: the description lists each repo, why, and where to apply them again.",
-                new Date(),
-              ),
+              needsYouReason: systemReasonOf("todo", settingsNeedsYouNote(rows), new Date()),
             },
             "system",
           );

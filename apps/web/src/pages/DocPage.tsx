@@ -3,11 +3,13 @@ import { Link, useParams } from "@tanstack/react-router";
 import {
   SECTION_EDIT_MAX_CHARS,
   type DocsPullRequest,
+  type FirstFillView,
   type SectionConfirmation,
   type SectionEntry,
   type SectionId,
   type SectionView,
 } from "@andy/contracts";
+import { AskForChanges } from "@/components/AskForChanges";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { PageHeader } from "@/components/PageHeader";
@@ -20,11 +22,19 @@ import {
   useFold,
   type OutlineGroup,
 } from "@/components/ReadingLayout";
+import { FeatureList, GlossaryList } from "@/components/SectionDocs";
 import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { fileUrl, sectionUrl, useSectionChanges, useSections } from "@/lib/doc-page-queries";
+import {
+  fileUrl,
+  sectionUrl,
+  useSectionChanges,
+  useSections,
+  useStartFirstFill,
+} from "@/lib/doc-page-queries";
 import { dateOnly } from "@/lib/format";
 import { showsError } from "@/lib/live";
 import { useWhatChanged } from "@/lib/queries";
@@ -49,8 +59,9 @@ import { DOC_COPY, DOC_PAGES, EMPTY_PROMPT, type DocPageKey } from "@/lib/produc
  * and says when it was last confirmed; an empty one says what will fill it; a folder lists its
  * files. AI-740: a file or heading section is edited in place; the saved text shows marked
  * pending, with Discard, until its docs PR merges; the page bar sends the pending changes as one
- * PR or links the open one. Section text is repo content: rendered through the shared safe
- * markdown renderer.
+ * PR or links the open one. AI-741: the first-fill bar offers the agent task that drafts every
+ * empty section, says while it runs, and why it failed with Start again. Section text is repo
+ * content: rendered through the shared safe markdown renderer.
  */
 export function ProductPage() {
   return <DocPage page="product" />;
@@ -135,11 +146,17 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
   return (
     <ReadingLayout outline={outline}>
       {mapProblem && (
-        <p className="rounded-md bg-attention/15 px-3 py-2 text-sm text-attention">
+        <p className="rounded-md bg-attention/20 px-3 py-2 text-sm text-attention">
           {DOC_COPY.mapIgnored(mapProblem)}
         </p>
       )}
       <UnreadStrip projectId={projectId} changes={unread} />
+      <FirstFillBar
+        projectId={projectId}
+        firstFill={read.data.firstFill}
+        empty={read.data.draftable}
+      />
+
       <ChangesBar
         projectId={projectId}
         pending={read.data.sections.filter((s) => s.pending).length}
@@ -163,7 +180,57 @@ function DocBody({ projectId, page }: { projectId: string; page: DocPageKey }) {
           onOpen={() => open(s.id)}
         />
       ))}
+      <AskForChanges projectId={projectId} />
     </ReadingLayout>
+  );
+}
+
+/**
+ * The first fill (AI-741): while its task runs, says so; failed, says why with Start again; with
+ * empty sections and none running, offers to draft them. Nothing once every section has text.
+ */
+function FirstFillBar({
+  projectId,
+  firstFill,
+  empty,
+}: {
+  projectId: string;
+  firstFill: FirstFillView | null;
+  empty: number;
+}) {
+  const start = useStartFirstFill(projectId);
+  const running = firstFill?.status === "running";
+  const failed = firstFill?.status === "failed";
+  if (!running && !failed && empty === 0) return null;
+  return (
+    <div
+      role="status"
+      aria-label={DOC_COPY.fillLabel}
+      className="space-y-2 rounded-md bg-muted px-3 py-2 text-sm"
+    >
+      {running ? (
+        <p>{DOC_COPY.fillRunning}</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>
+            {failed
+              ? DOC_COPY.fillFailed(firstFill.message ?? "no reason was recorded.")
+              : DOC_COPY.fillEmpty(empty)}
+          </p>
+          {empty > 0 && (
+            <ActionButton
+              mutation={start}
+              pending="Starting…"
+              done={false}
+              size="sm"
+              className="ml-auto h-11 sm:h-8"
+            >
+              {failed ? DOC_COPY.fillAgain : DOC_COPY.fillStart}
+            </ActionButton>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -189,7 +256,7 @@ function ChangesBar({
     <div
       role="status"
       aria-label={DOC_COPY.changesLabel}
-      className="space-y-2 rounded-md bg-attention/15 px-3 py-2 text-sm text-attention"
+      className="space-y-2 rounded-md bg-attention/20 px-3 py-2 text-sm text-attention"
     >
       {pullRequest ? (
         <p>
@@ -220,19 +287,18 @@ function ChangesBar({
               Plan this change
             </Link>
           </Button>
-          <Button
-            type="button"
+          <ActionButton
+            mutation={send}
+            pending="Sending…"
+            done={false}
             size="sm"
             className="h-11 sm:h-8"
-            disabled={send.isPending}
-            onClick={() => send.mutate()}
           >
             {DOC_COPY.send}
-          </Button>
+          </ActionButton>
         </div>
       )}
       {briefTrimmed.length > 0 && <p>{DOC_COPY.briefTrimmed(briefTrimmed)}</p>}
-      {send.error && <QueryError error={send.error} />}
     </div>
   );
 }
@@ -311,16 +377,19 @@ function EditableSection({
           )}
           {s.pending && <Badge variant="attention">{DOC_COPY.pendingMark}</Badge>}
           {s.pending && !editing && (
-            <Button
-              type="button"
+            // Its error shows below the section's header, where the header has room.
+            <ActionButton
+              mutation={discard}
+              variables={s.id}
+              pending="Discarding…"
+              done={false}
+              showError={false}
               variant="outline"
               size="sm"
               className="h-11 sm:h-8"
-              disabled={discard.isPending}
-              onClick={() => discard.mutate(s.id)}
             >
               {DOC_COPY.discard}
-            </Button>
+            </ActionButton>
           )}
           {editable && !editing && (
             <Button
@@ -421,6 +490,8 @@ function SectionBody({
         <Markdown>{s.pending.markdown}</Markdown>
       </FoldableText>
     );
+  const docs = folderDocs(s, foldId, fileHref);
+  if (docs) return docs;
   if (s.state === "missing" || (s.markdown === null && !s.entries?.length))
     return (
       <p className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
@@ -447,6 +518,36 @@ function SectionBody({
       {cut}
     </>
   );
+}
+
+/**
+ * AI-1010: a Features or Glossary folder read as docs: its rows or terms, a note when the read
+ * was cut, and the files it left out. Null for any other section, or one with nothing read.
+ */
+function folderDocs(s: SectionView, foldId: string, fileHref: (path: string) => string) {
+  const skippedCount = s.skipped?.length ?? 0;
+  const skipped = skippedCount > 0 && (
+    <p className="text-xs text-muted-foreground">{DOC_COPY.skipped(s.skipped ?? [])}</p>
+  );
+  if (s.features && s.features.length + skippedCount > 0)
+    return (
+      <>
+        <FeatureList id={foldId} features={s.features} fileHref={fileHref} />
+        {s.truncated && (
+          <p className="text-xs text-muted-foreground">{DOC_COPY.cutDocs(s.features.length)}</p>
+        )}
+        {skipped}
+      </>
+    );
+  if (s.glossary && s.glossary.length + skippedCount > 0)
+    return (
+      <>
+        <GlossaryList id={foldId} groups={s.glossary} />
+        {s.truncated && <p className="text-xs text-muted-foreground">{DOC_COPY.cutGlossary}</p>}
+        {skipped}
+      </>
+    );
+  return null;
 }
 
 /** `0272-product-and-architecture-sections.md` → "0272 product and architecture sections". */

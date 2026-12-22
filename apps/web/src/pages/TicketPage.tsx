@@ -3,25 +3,15 @@ import { TicketKey } from "@/components/TicketKey";
 import { TicketWorkflow } from "@/components/TicketWorkflow";
 import { PostDeployCriteria } from "@/components/tickets/PostDeployCriteria";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
+import { useNavigate, useParams, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { Size, TicketType, type Ticket, type Worker } from "@andy/contracts";
-import {
-  isHeld,
-  listedMilestoneHold,
-  projectOfKey,
-  ticketStatusLine,
-  ticketsByRef,
-} from "@andy/domain";
+import { listedMilestoneHold, ticketStatusLine } from "@andy/domain";
 import { Activity } from "@/components/Activity";
-import { AskQuestionForm } from "@/components/AskQuestionForm";
+import { boardViewToReturnTo } from "@/lib/board-scroll";
 import { CancelArchiveControls } from "@/components/CancelArchiveControls";
-import {
-  EpicBreakdownPanel,
-  useEpicBreakdown,
-  useWaitingBreakdownQuestionIds,
-} from "@/components/EpicBreakdown";
+import { EpicBreakdownPanel, useEpicBreakdown } from "@/components/EpicBreakdown";
 import { EpicChildren } from "@/components/EpicChildren";
 import { OverridesEditor } from "@/components/OverridesEditor";
 import { RouteLayers } from "@/components/RouteLayers";
@@ -39,37 +29,46 @@ import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
 import { NeedsYouWhy, TICKET_FIELDS_ID } from "@/components/NeedsYouWhy";
 import { MoveControls } from "@/components/MoveControls";
-import { QuestionCard } from "@/components/QuestionCard";
 import { ScoreReasons } from "@/components/ScoreReasons";
 import { TicketCostLine, TicketEstimateLine } from "@/components/TicketCostLine";
-import { Markdown, InlineMarkdown } from "@/components/Markdown";
 import { Loading, QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Switch } from "@/components/ui/switch";
 import { PanelSelect } from "@/components/PanelSelect";
 import {
-  ticketQueryKey,
-  useEvents,
-  useAcceptAssumption,
-  usePromoteAssumption,
-  useReadiness,
   useRuns,
-  useTicketByRef,
-  useTicketQuestions,
-  useWorker,
   useTickets,
   useProjects,
   useMilestones,
-  useTicketRouting,
   usePrWaits,
+  type TicketPath,
 } from "@/lib/queries";
+import {
+  pathOf,
+  ticketQueryKey,
+  useEvents,
+  useTicketByRef,
+  useTicketQuestions,
+  useWorker,
+  useTicketRouting,
+} from "@/lib/ticket-queries";
 import { TYPE_LABELS } from "@/lib/tickets";
 import { showsError } from "@/lib/live";
-import { TOAST_VIEWPORT_ATTR } from "@/lib/toast-viewport";
-import { animateGently, scrollIntoViewGently } from "@/lib/motion";
+import {
+  useConfirmLeavingDrafts,
+  useSlideIn,
+  useEscapeToClose,
+  useOutsideClickToClose,
+} from "@/components/tickets/use-ticket-panel";
+import { BlockedBy } from "@/components/tickets/BlockedBy";
+import {
+  ReadinessMissing,
+  OpenQuestions,
+  Questions,
+  Assumptions,
+} from "@/components/tickets/TicketQuestions";
 
 /**
  * The ticket panel (ADR-0059: UX foundation, row "Story panel"): the ticket over the board,
@@ -104,10 +103,14 @@ export function TicketPage() {
     });
   }, [loaded, ticketRef, projectId, navigate, queryClient]);
 
-  const close = useCallback(
-    () => void navigate({ to: "/p/$projectId", params: { projectId }, search: true }),
-    [navigate, projectId],
-  );
+  // AnyRouter: the registered router's type names this page, so inferring it here is circular.
+  const router = useRouter<AnyRouter>();
+  // AI-998: back to the board view it was opened from, at that view's scroll.
+  const close = useCallback(() => {
+    const view = boardViewToReturnTo(router, projectId);
+    if (view) void navigate({ href: view });
+    else void navigate({ to: "/p/$projectId", params: { projectId }, search: true });
+  }, [navigate, router, projectId]);
   useEscapeToClose(close);
   useOutsideClickToClose(panel, close);
   const drafts = useConfirmLeavingDrafts();
@@ -162,100 +165,6 @@ export function TicketPage() {
     </aside>
   );
 }
-
-/**
- * Leaving the ticket (Close, Esc, another card, a link, Back, a reload) with unsaved typing asks
- * first; Cancel keeps the panel and the draft. Returns the set the editors register in.
- */
-function useConfirmLeavingDrafts(): Set<string> {
-  const [drafts] = useState(() => new Set<string>());
-  useBlocker({
-    shouldBlockFn: ({ current, next }) =>
-      current.pathname !== next.pathname &&
-      drafts.size > 0 &&
-      !window.confirm("Discard your unsaved changes to this ticket?"),
-    enableBeforeUnload: () => drafts.size > 0,
-  });
-  return drafts;
-}
-
-/**
- * The panel slides in from the right when it opens (AI-375; design.md "Motion": 180 ms, opacity
- * and transform only, off under reduced motion). Not on switching tickets: the panel stays.
- */
-function useSlideIn(panel: React.RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const el = panel.current;
-    if (!el) return;
-    animateGently(
-      el,
-      [
-        { transform: "translateX(24px)", opacity: 0 },
-        { transform: "none", opacity: 1 },
-      ],
-      { duration: 180, easing: "cubic-bezier(0.2, 0, 0, 1)" },
-    );
-  }, [panel]);
-}
-
-/** Esc closes the panel, unless a field, an open editor or a menu took it first. */
-function useEscapeToClose(close: () => void) {
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const target = e.target instanceof Element ? e.target : null;
-      if (target?.closest("input, textarea, select, [role=menu]")) return;
-      close();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [close]);
-}
-
-/** What a click outside the panel leaves alone: it does its own thing (another card, a link). */
-const OWN_ACTION = `a, button, input, textarea, select, label, summary, [role=button], [role=link], [role=option], [role=menuitem], [contenteditable=true], [${TOAST_VIEWPORT_ATTR}]`;
-/** Layers above the panel (menus, selects, dialogs): an outside click closes them, not the panel. */
-const LAYER =
-  "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-radix-popper-content-wrapper]";
-
-/**
- * A click outside the panel on empty space closes it, as Esc does (AI-474). Links, buttons and
- * fields outside keep their own action (another card opens that ticket), and while a menu or
- * dialog is open the click only dismisses that. Press and release must both land outside, so a
- * text selection dragged out of the panel doesn't close it.
- */
-function useOutsideClickToClose(panel: React.RefObject<HTMLElement | null>, close: () => void) {
-  useEffect(() => {
-    let pressedOutside = false;
-    const outside = (e: Event) => {
-      const target = e.target instanceof Element ? e.target : null;
-      const el = panel.current;
-      if (!target || !el || !target.isConnected || el.contains(target)) return false;
-      return !target.closest(OWN_ACTION) && !target.closest(LAYER);
-    };
-    function onPointerDown(e: PointerEvent) {
-      // A hover tooltip isn't a layer to dismiss.
-      const layerOpen = [...document.querySelectorAll(LAYER)].some(
-        (l) => l !== panel.current && !l.querySelector("[role=tooltip]"),
-      );
-      pressedOutside = e.button === 0 && !layerOpen && outside(e);
-    }
-    function onClick(e: MouseEvent) {
-      const shouldClose = pressedOutside && !e.defaultPrevented && outside(e);
-      pressedOutside = false;
-      if (shouldClose) close();
-    }
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("click", onClick);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("click", onClick);
-    };
-  }, [panel, close]);
-}
-
-type TicketPath = { projectId: string; ticketId: string };
-const pathOf = (t: Ticket): TicketPath => ({ projectId: t.projectId, ticketId: t.id });
 
 /** "Waiting for you: 2 questions", "Refining · 1 min" … from data the API already returns. */
 function StatusLine({ ticket }: { ticket: Ticket }) {
@@ -695,250 +604,6 @@ function SelectField({
 }
 
 const SIZE_LABELS: Record<Size, string> = { S: "S · small", M: "M · medium", L: "L · large" };
-
-/**
- * Blockers are ticket keys in any project (AI-96); entries from before hold same-project ids.
- * A blocker from another project links to its own project, by its key.
- */
-function BlockedBy({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }) {
-  const s = useTicketSave(t, "Blocked by");
-  const [key, setKey] = useState("");
-  const byRef = ticketsByRef(tickets);
-  const candidates = tickets.filter(
-    (o) =>
-      o.id !== t.id && !o.archived && !t.blockedBy.includes(o.id) && !t.blockedBy.includes(o.key),
-  );
-  const add = (ref: string, onSaved?: () => void) =>
-    s.save({ blockedBy: [...t.blockedBy, ref] }, onSaved);
-  return (
-    <section aria-label="Blocked by" className="space-y-1">
-      <span className="text-xs text-muted-foreground">Blocked by</span>
-      {t.blockedBy.length > 0 && (
-        <ul className="space-y-1">
-          {t.blockedBy.map((ref) => {
-            const b = byRef.get(ref);
-            const elsewhere = b ? null : projectOfKey(ref);
-            return (
-              <li key={ref} className="flex items-center justify-between gap-1">
-                {b ? (
-                  <TicketKey
-                    projectId={b.projectId}
-                    ticketKey={b.key}
-                    title={b.title}
-                    keyClassName="tabular-nums"
-                    className="truncate underline"
-                  />
-                ) : elsewhere ? (
-                  <Link
-                    to="/p/$projectId/t/$ticketRef"
-                    params={{ projectId: elsewhere, ticketRef: ref }}
-                    className="truncate underline"
-                  >
-                    {ref} (another project)
-                  </Link>
-                ) : (
-                  <span className="text-muted-foreground">Another ticket</span>
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-5 shrink-0 px-1 text-muted-foreground"
-                  aria-label={`Remove blocker: ${b?.key ?? ref}`}
-                  disabled={s.pending}
-                  onClick={() => s.save({ blockedBy: t.blockedBy.filter((x) => x !== ref) })}
-                >
-                  <X aria-hidden className="size-3.5" />
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <PanelSelect
-        label="Add a blocker"
-        hideLabel
-        placeholder="Add a ticket…"
-        value=""
-        disabled={s.pending}
-        options={candidates.map((o) => ({ value: o.key, label: `${o.key}: ${o.title}` }))}
-        onValueChange={(v) => v && add(v)}
-      />
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const ref = key.trim().toUpperCase();
-          if (ref) add(ref, () => setKey(""));
-        }}
-      >
-        <Input
-          aria-label="Add a blocker from another project"
-          placeholder="Or a key, e.g. OPS-12"
-          className="h-8"
-          value={key}
-          disabled={s.pending}
-          onChange={(e) => setKey(e.target.value)}
-        />
-      </form>
-      {s.error}
-    </section>
-  );
-}
-
-/**
- * What the Ready checklist still lacks, as one line under the workflow strip (AI-909: no badge or
- * list competing with the strip's button); or why it couldn't be read.
- */
-function ReadinessMissing(path: TicketPath) {
-  const dor = useReadiness(path);
-  if (showsError(dor))
-    return (
-      <QueryError error={dor.error} what="the Ready checklist" onRetry={() => void dor.refetch()} />
-    );
-  if (!dor.data || dor.data.met) return null;
-  return (
-    <p aria-label="Ready checklist missing" className="text-xs text-muted-foreground">
-      Ready checklist still misses: {dor.data.missing.join(", ")}. Refine fills it.
-    </p>
-  );
-}
-
-/**
- * Open questions lead the panel: they are what the ticket waits for. A waiting breakdown's
- * questions sit on its drafted tickets instead (AI-526): here, one line that jumps there.
- */
-function OpenQuestions({ ticket }: { ticket: Ticket }) {
-  const path = pathOf(ticket);
-  const questions = useTicketQuestions(path);
-  const inBreakdown = useWaitingBreakdownQuestionIds(ticket);
-  const open = (questions.data ?? []).filter((q) => q.status === "open");
-  if (showsError(questions))
-    return (
-      <QueryError
-        error={questions.error}
-        what="the questions"
-        onRetry={() => void questions.refetch()}
-      />
-    );
-  const own = open.filter((q) => !inBreakdown.has(q.id));
-  const drafted = open.length - own.length;
-  if (open.length === 0) return null;
-  return (
-    <section id="questions" aria-label="Open questions" className="scroll-mt-16 space-y-2">
-      {drafted > 0 && (
-        <p className="flex flex-wrap items-center gap-2 text-sm">
-          <Badge variant="attention">
-            {drafted} {drafted === 1 ? "question" : "questions"}
-          </Badge>
-          <span>on the drafted tickets wait for you.</span>
-          <a
-            href="#breakdown"
-            onClick={(e) => {
-              e.preventDefault();
-              const el = document.getElementById("breakdown");
-              if (el) scrollIntoViewGently(el, { block: "start" });
-            }}
-            className="underline underline-offset-2"
-          >
-            Answer them on the breakdown
-          </a>
-        </p>
-      )}
-      {own.map((q) => (
-        <QuestionCard key={q.id} question={q} />
-      ))}
-    </section>
-  );
-}
-
-/** Answered and dropped questions, and asking a new one; open ones lead the panel. */
-function Questions({ ticket }: { ticket: Ticket }) {
-  const path = pathOf(ticket);
-  const questions = useTicketQuestions(path);
-  // AI-526: a waiting breakdown shows its answered questions on its drafted tickets.
-  const inBreakdown = useWaitingBreakdownQuestionIds(ticket);
-  const closed = (questions.data ?? []).filter(
-    (q) => q.status !== "open" && !inBreakdown.has(q.id),
-  );
-  // Withdrawn questions (an earlier draft's, a decided plan's) are history: hidden by default.
-  const [showWithdrawn, setShowWithdrawn] = useState(false);
-  const withdrawn = closed.filter((q) => q.status === "withdrawn").length;
-  const shown = showWithdrawn ? closed : closed.filter((q) => q.status !== "withdrawn");
-  return (
-    <section aria-label="Questions" className="space-y-2">
-      <h3 className="heading-section">Questions</h3>
-      {questions.isPending && <Loading />}
-      {shown.map((q) => (
-        <QuestionCard key={q.id} question={q} />
-      ))}
-      {withdrawn > 0 && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-11 text-muted-foreground sm:h-8"
-          aria-expanded={showWithdrawn}
-          onClick={() => setShowWithdrawn((v) => !v)}
-        >
-          {showWithdrawn
-            ? `Hide ${withdrawn} withdrawn`
-            : `Show ${withdrawn} withdrawn ${withdrawn === 1 ? "question" : "questions"}`}
-        </Button>
-      )}
-      <AskQuestionForm {...path} />
-    </section>
-  );
-}
-
-/**
- * What refine decided without asking (ADR-0075): one click makes any of them a question. A held
- * gap (AI-75) keeps the ticket out of Ready until it is asked or accepted.
- */
-function Assumptions({ ticket }: { ticket: Ticket }) {
-  const promote = usePromoteAssumption(pathOf(ticket));
-  const accept = useAcceptAssumption(pathOf(ticket));
-  const canPromote = ticket.stage === "backlog" || ticket.stage === "ready";
-  if (ticket.refineAssumptions.length === 0) return null;
-  return (
-    <section aria-label="Assumptions" className="space-y-2">
-      <h3 className="heading-section">Assumptions</h3>
-      {promote.error && <QueryError error={promote.error} />}
-      {accept.error && <QueryError error={accept.error} />}
-      <ul className="space-y-2">
-        {ticket.refineAssumptions.map((a) => (
-          <li key={a.id} className="space-y-1 rounded-md border border-border p-3 text-sm">
-            <Markdown>{a.text}</Markdown>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <InlineMarkdown>{a.question}</InlineMarkdown>
-              {a.demotedBy && <Badge variant="attention">Over the question cap</Badge>}
-              {isHeld(a) && <Badge variant="attention">Holds the ticket</Badge>}
-              {a.status !== "assumed" && <Badge>{a.status}</Badge>}
-              {a.status === "assumed" && canPromote && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={promote.isPending}
-                  onClick={() => promote.mutate(a.id)}
-                >
-                  Ask me instead
-                </Button>
-              )}
-              {isHeld(a) && ticket.stage === "backlog" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={accept.isPending}
-                  onClick={() => accept.mutate(a.id)}
-                >
-                  Accept as an assumption
-                </Button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function Timeline({ path, ticket }: { path: TicketPath; ticket: Ticket }) {
   const events = useEvents(path);

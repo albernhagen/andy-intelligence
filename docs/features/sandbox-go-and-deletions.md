@@ -6,4 +6,6 @@ Build, sync and fix agents can run `go build` and `go test`, and delete tracked 
 - **Deletes:** the agent lists the paths in its result's `deletePaths`. After it finishes, the executor deletes the files tracked under them, unless one is protected (workflows, CODEOWNERS paths, `infra/`, ...). Then the change fails with the reason, shown on the ticket.
 - **Test reporters:** the sandbox unsets `GITHUB_STEP_SUMMARY` and the other runner file variables, so a reporter that writes the job summary skips it instead of failing.
 
-**How to use:** nothing to turn on. Not on the local runner yet.
+**How it works:** the executor on GitHub Actions does the network and delete steps outside the sandbox, before and after the agent runs; the agent itself keeps the same limits.
+
+**How to use:** nothing to turn on: it runs on its own in every build, sync and fix task on Actions. Not on the local runner yet.

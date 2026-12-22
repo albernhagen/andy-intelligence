@@ -61,6 +61,8 @@ export function baselineRecord(r: {
 export interface RecordOverrides {
   paths: Record<string, { state: "off" | "keep-local"; reason: string | null }>;
   rules: Record<string, { state: "off" | "keep-local"; reason: string | null }>;
+  /** AI-795: the project's own required checks; absent when none. */
+  requiredChecks?: string[];
 }
 export function deployFlags(p: { deployKind?: DeployKind; environments?: Environments }): string;
 

@@ -1,11 +1,14 @@
 import { useState, type ReactNode } from "react";
 import type { Stage, Ticket } from "@andy/contracts";
 import { isForwardMove } from "@andy/domain";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { PanelSelect } from "@/components/PanelSelect";
 import { QueryError } from "@/components/Status";
-import { useMoveTicket, useProjects, useSetUpNext } from "@/lib/queries";
+import { useProjects } from "@/lib/queries";
+import { useMoveTicket } from "@/lib/ticket-queries";
+import { useSetUpNext } from "@/lib/idea-queries";
 import { STAGE_LABELS, moveOptions } from "@/lib/tickets";
 
 /**
@@ -18,10 +21,11 @@ export function nextMove(stage: Stage, deploys = true): Stage | null {
 }
 
 /**
- * Stage moves (ARCHITECTURE §4.1). The page's one filled button is the workflow strip's (AI-909):
- * every move here sits under "Move…": the allowed moves (Ready only once the Ready checklist is
- * met), Up next, and Andy's forced move to any other stage (ADR-0057, optional reason; history
- * marks it forced). The API enforces the rules (e.g. DoR for Backlog → Ready); its errors show here.
+ * Stage moves (ARCHITECTURE §4.1). The page's one filled button is the workflow strip's (AI-909).
+ * Andy steers four stages (AI-910, ADR-0361): his one move is Ideas to Up next (and back), under
+ * "Move…"; Ready, In progress, review and the post-deploy check are steps the pipeline takes, so
+ * there is no plain "Move to Ready" or other stage move here, only reopening a cancelled one. Exceptions go through Force
+ * move to any stage (ADR-0057, optional reason; history marks it forced). Its errors show here.
  */
 export function MoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNode }) {
   return ticket.type === "epic" ? (
@@ -43,15 +47,17 @@ function EpicMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNode
       <div className="flex flex-wrap items-center gap-2">
         {waiting ? (
           // Outline: the workflow strip's "Check it and move it to Done" is the filled one (AI-909).
-          <Button
+          <ActionButton
+            mutation={move}
+            variables={{ to: "done", force: false, reason: null }}
+            pending="Closing…"
+            done={false}
             size="sm"
             variant="outline"
             className="max-sm:w-full"
-            disabled={move.isPending}
-            onClick={() => move.mutate({ to: "done", force: false, reason: null })}
           >
             Close epic
-          </Button>
+          </ActionButton>
         ) : (
           <span className="text-xs text-muted-foreground">
             Its state follows its tickets; it closes itself when the last one is Done.
@@ -59,7 +65,6 @@ function EpicMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNode
         )}
         {aside}
       </div>
-      {move.error && <QueryError error={move.error} />}
     </section>
   );
 }
@@ -68,15 +73,12 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
   const move = useMoveTicket({ projectId: ticket.projectId, ticketId: ticket.id });
   const upNext = useSetUpNext(ticket.projectId);
   const inUpNext = ticket.upNextRank !== null;
-  // AI-181: Verifying is a normal move only where the project deploys.
+  // AI-181: Verifying (a post-deploy check) is offered only where the project deploys.
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const deploys = (project?.deployKind ?? "none") !== "none";
   const { allowed, forced } = moveOptions(ticket.stage, deploys);
-  // AI-909: Backlog → Ready is offered only once the Ready checklist is met (the API refuses it
-  // otherwise); refine fills it, or Force move overrides it.
-  const others = allowed.filter(
-    (s) => !(ticket.stage === "backlog" && s === "ready" && ticket.dorStatus !== "met"),
-  );
+  // Reopening a cancelled ticket stays a plain move: it returns to Ideas, where nothing runs.
+  const reopen = ticket.stage === "cancelled" ? allowed : [];
   const [more, setMore] = useState(false);
   const [forcing, setForcing] = useState(false);
   const [to, setTo] = useState<Stage | "">("");
@@ -104,26 +106,32 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
 
       {more && (
         <div id={`more-moves-${ticket.id}`} className="flex flex-wrap gap-2">
-          {others.map((s) => (
-            <Button
+          {reopen.map((s) => (
+            // The force form shares this write, so its error shows once, below.
+            <ActionButton
               key={s}
+              mutation={move}
+              variables={{ to: s, force: false, reason: null }}
+              pending="Moving…"
+              done={false}
+              showError={false}
               size="sm"
               variant="outline"
-              disabled={move.isPending}
-              onClick={() => move.mutate({ to: s, force: false, reason: null })}
             >
               Move to {STAGE_LABELS[s]}
-            </Button>
+            </ActionButton>
           ))}
           {ticket.stage === "backlog" && (
-            <Button
+            <ActionButton
+              mutation={upNext}
+              variables={{ ticketId: ticket.id, upNext: !inUpNext }}
+              pending="Moving…"
+              done={false}
               size="sm"
               variant="outline"
-              disabled={upNext.isPending}
-              onClick={() => upNext.mutate({ ticketId: ticket.id, upNext: !inUpNext })}
             >
               {inUpNext ? "Back to Ideas" : "Move to Up next"}
-            </Button>
+            </ActionButton>
           )}
           {!forcing && (
             <Button size="sm" variant="ghost" onClick={() => setForcing(true)}>
@@ -133,7 +141,6 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
         </div>
       )}
 
-      {upNext.error && <QueryError error={upNext.error} />}
       {more && forcing && (
         <form
           className="space-y-2 rounded-md border border-border p-3"

@@ -11,11 +11,15 @@ import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { showsError } from "@/lib/live";
+import { planChangeApprovalRunning } from "@andy/domain";
 import {
+  planApprovalProgress,
+  usePlanApprovalFinished,
   usePlanChange,
   usePlanChangeWrites,
   useWaitingPlanChanges,
@@ -44,6 +48,7 @@ type Writes = ReturnType<typeof usePlanChangeWrites>;
 export function PlanChangeBody({ projectId }: { projectId: string }) {
   const read = usePlanChange(projectId);
   const writes = usePlanChangeWrites(projectId);
+  usePlanApprovalFinished(projectId, read.data?.planChange);
   if (read.isPending) return <ListSkeleton rows={6} />;
   if (showsError(read) || !read.data)
     return (
@@ -51,12 +56,13 @@ export function PlanChangeBody({ projectId }: { projectId: string }) {
     );
   const view = read.data;
   const pc = view.planChange;
+  // Every write's error shows here, under the page, so its ActionButtons pass showError={false}.
   const errors = [writes.draft, writes.answer, writes.approve, writes.sendBack, writes.discard]
     .map((m) => m.error)
     .filter(Boolean);
   return (
     <div className="max-w-3xl space-y-4 pt-4">
-      <Body view={view} pc={pc} writes={writes} />
+      <Body projectId={projectId} view={view} pc={pc} writes={writes} />
       {errors.map((e, i) => (
         <QueryError key={i} error={e} />
       ))}
@@ -65,10 +71,12 @@ export function PlanChangeBody({ projectId }: { projectId: string }) {
 }
 
 function Body({
+  projectId,
   view,
   pc,
   writes,
 }: {
+  projectId: string;
   view: PlanChangeView;
   pc: PlanChange | null;
   writes: Writes;
@@ -79,15 +87,16 @@ function Body({
         <p role="status" className="mr-auto text-sm">
           Drafting…
         </p>
-        <Button
-          type="button"
+        <ActionButton
+          mutation={writes.discard}
+          pending="Discarding…"
+          done={false}
+          showError={false}
           variant="ghost"
           className="h-11 sm:h-8"
-          disabled={writes.discard.isPending}
-          onClick={() => writes.discard.mutate()}
         >
           Cancel draft
-        </Button>
+        </ActionButton>
       </FooterBar>
     );
   if (pc?.status === "failed")
@@ -101,49 +110,75 @@ function Body({
         )}
         <p className="text-sm text-muted-foreground">Your edits are kept.</p>
         <FooterBar line="Try again drafts the plan change from your edits.">
-          <Button
-            type="button"
+          <ActionButton
+            mutation={writes.discard}
+            pending="Discarding…"
+            done={false}
+            showError={false}
             variant="ghost"
             className="h-11 sm:h-8"
-            disabled={writes.discard.isPending}
-            onClick={() => writes.discard.mutate()}
           >
             Discard
-          </Button>
-          <Button
-            type="button"
+          </ActionButton>
+          <ActionButton
+            mutation={writes.draft}
+            pending="Drafting…"
+            done={false}
+            showError={false}
             className="ml-auto h-11 sm:h-8"
-            onClick={() => writes.draft.mutate(undefined)}
           >
             Try again
-          </Button>
+          </ActionButton>
         </FooterBar>
       </section>
     );
-  if (pc && (pc.status === "approved" || pc.status === "approving")) return <Receipt pc={pc} />;
+  if (pc && (pc.status === "approved" || pc.status === "approving"))
+    return <Receipt pc={pc} writes={writes} />;
   if (pc?.status === "proposed" && pc.proposal)
     return <Proposal view={view} pc={pc} proposal={pc.proposal} writes={writes} />;
   // None yet, or discarded: offer Plan this change while edits wait.
-  if (view.pendingEdits === 0)
-    return (
-      <EmptyState
-        title="No edits to plan."
-        description="Edit a section on the Product or Architecture page; it waits here to be planned."
-      />
-    );
+  if (view.pendingEdits === 0) return <NoEdits projectId={projectId} />;
   return (
     <EmptyState
       title={`${view.pendingEdits} ${view.pendingEdits === 1 ? "edit" : "edits"} not planned yet.`}
       description={view.blocked ?? "Plan this change drafts milestones, epics and first tickets."}
       action={
-        <Button
-          type="button"
+        <ActionButton
+          mutation={writes.draft}
+          pending="Drafting…"
+          done={false}
+          showError={false}
           className="h-11 sm:h-9"
           disabled={view.blocked !== null}
-          onClick={() => writes.draft.mutate(undefined)}
         >
           Plan this change
-        </Button>
+        </ActionButton>
+      }
+    />
+  );
+}
+
+/** Nothing to plan (AI-1009): the empty state's main button is the page where edits start. */
+function NoEdits({ projectId }: { projectId: string }) {
+  return (
+    <EmptyState
+      title="No edits to plan."
+      description="Edit a section on the Product or Architecture page; it waits here to be planned."
+      action={
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button asChild className="h-11 sm:h-9">
+            <Link to="/p/$projectId/product" params={{ projectId }}>
+              Open the Product page
+            </Link>
+          </Button>
+          <Link
+            to="/p/$projectId/architecture"
+            params={{ projectId }}
+            className="text-sm underline"
+          >
+            Architecture
+          </Link>
+        </div>
       }
     />
   );
@@ -227,15 +262,17 @@ function Proposal({
         </form>
       )}
       <FooterBar line={line}>
-        <Button
-          type="button"
+        <ActionButton
+          mutation={writes.discard}
+          pending="Discarding…"
+          done={false}
+          showError={false}
           variant="ghost"
           className="h-11 sm:h-8"
           disabled={busy}
-          onClick={() => writes.discard.mutate()}
         >
           Discard
-        </Button>
+        </ActionButton>
         {note === null && (
           <Button
             type="button"
@@ -248,23 +285,27 @@ function Proposal({
           </Button>
         )}
         {view.outOfDate ? (
-          <Button
-            type="button"
+          <ActionButton
+            mutation={writes.draft}
+            pending="Drafting…"
+            done={false}
+            showError={false}
             className={note === null ? "h-11 sm:h-8" : "ml-auto h-11 sm:h-8"}
             disabled={busy}
-            onClick={() => writes.draft.mutate(undefined)}
           >
             Redraft
-          </Button>
+          </ActionButton>
         ) : (
-          <Button
-            type="button"
+          <ActionButton
+            mutation={writes.approve}
+            pending="Approving…"
+            done={false}
+            showError={false}
             className={note === null ? "h-11 sm:h-8" : "ml-auto h-11 sm:h-8"}
             disabled={busy || view.openRequired > 0}
-            onClick={() => writes.approve.mutate()}
           >
             Approve plan change
-          </Button>
+          </ActionButton>
         )}
       </FooterBar>
     </>
@@ -272,7 +313,7 @@ function Proposal({
 }
 
 /** One question: required ones start unpicked, optional ones show the recommendation picked. */
-function Question({
+export function Question({
   question,
   answer,
   pending,
@@ -290,7 +331,7 @@ function Question({
         <Badge variant={question.required ? "attention" : "default"}>
           {question.required ? "Required" : "Optional"}
         </Badge>
-        <span className="font-medium">{question.question}</span>
+        <InlineMarkdown className="font-medium">{question.question}</InlineMarkdown>
       </div>
       <ul aria-label="Answers" className="space-y-1">
         {question.options.map((o) => {
@@ -393,16 +434,32 @@ function TicketList({ proposal }: { proposal: PlanChangeProposal }) {
   );
 }
 
-/** After approval: what was created, with the docs PR's link. */
-function Receipt({ pc }: { pc: PlanChange }) {
+/**
+ * After approval: what was created, with the docs PR's link. AI-896: while an approval runs (in
+ * the background, or another tab's) its progress; one that stopped part way offers Finish
+ * approval, which resumes it.
+ */
+function Receipt({ pc, writes }: { pc: PlanChange; writes: Writes }) {
   const created = pc.created;
   const pr = created?.pullRequest ?? null;
   const href = pr ? safeUrl(pr.url) : null;
+  const approving = pc.status === "approving";
+  const running = approving && planChangeApprovalRunning(pc, new Date());
   return (
     <section aria-label="Approved" className="space-y-2 text-sm">
       <h3 className="heading-section">
-        {pc.status === "approving" ? "Approving…" : "Plan change approved"}
+        {running
+          ? "Approving in the background"
+          : approving
+            ? "Approval stopped part way"
+            : "Plan change approved"}
       </h3>
+      {approving && (
+        <p role="status" className="tabular-nums text-muted-foreground">
+          {planApprovalProgress(pc)}
+          {running ? ". You can leave this page." : "."}
+        </p>
+      )}
       <ul className="space-y-1">
         {pr && (
           <li>
@@ -416,17 +473,34 @@ function Receipt({ pc }: { pc: PlanChange }) {
             )}
           </li>
         )}
-        <li className="tabular-nums">
-          {created?.milestoneIds.length ?? 0}{" "}
-          {plural(created?.milestoneIds.length ?? 0, "milestone")}
-        </li>
-        <li className="tabular-nums">
-          {created?.epicIds.length ?? 0} {plural(created?.epicIds.length ?? 0, "epic")}
-        </li>
-        <li className="tabular-nums">
-          {created?.ticketIds.length ?? 0} {plural(created?.ticketIds.length ?? 0, "ticket")}
-        </li>
+        {!approving && (
+          <>
+            <li className="tabular-nums">
+              {created?.milestoneIds.length ?? 0}{" "}
+              {plural(created?.milestoneIds.length ?? 0, "milestone")}
+            </li>
+            <li className="tabular-nums">
+              {created?.epicIds.length ?? 0} {plural(created?.epicIds.length ?? 0, "epic")}
+            </li>
+            <li className="tabular-nums">
+              {created?.ticketIds.length ?? 0} {plural(created?.ticketIds.length ?? 0, "ticket")}
+            </li>
+          </>
+        )}
       </ul>
+      {approving && !running && (
+        <FooterBar line="Finish approval carries on from the last record created.">
+          <ActionButton
+            mutation={writes.approve}
+            pending="Approving…"
+            done={false}
+            showError={false}
+            className="ml-auto h-11 sm:h-8"
+          >
+            Finish approval
+          </ActionButton>
+        </FooterBar>
+      )}
     </section>
   );
 }

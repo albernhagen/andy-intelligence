@@ -5,7 +5,7 @@ import {
   type ReleaseNoteStore,
   type ReleaseNoteWindow,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * ReleaseNoteStore on Firestore (AI-159, ADR-0121): `projects/{projectId}/releaseNotes/pr-<n>`,

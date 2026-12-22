@@ -15,6 +15,7 @@ import {
   deployWorkflowRef,
   registerDeploymentCallbacks,
   releaseWorkflowRef,
+  reportingRunUrl,
 } from "./deployments";
 import type { ActionsClaims } from "./github/token";
 
@@ -38,7 +39,11 @@ function setup(
   projects: Record<string, Project> = { [REPO]: project },
   tickMs = 60_000,
   releaseRequests?: InMemoryReleaseRequestStore,
-  onFinished?: (deployment: Deployment, project: Project) => Promise<unknown>,
+  onFinished?: (
+    deployment: Deployment,
+    project: Project,
+    run: { repo: string; runId: string } | null,
+  ) => Promise<unknown>,
 ) {
   const app = new Hono<AuthEnv>();
   const deployments = new InMemoryDeploymentStore();
@@ -96,6 +101,8 @@ describe("deployment reports (AI-180: M6.4)", () => {
       status: "started",
       actor: "system",
       previousDeploymentId: null,
+      // AI-659: the reporting run's page, from the token.
+      runUrl: `https://github.com/${REPO}/actions/runs/42`,
     });
 
     const done = await finish(deploymentId, {
@@ -108,6 +115,12 @@ describe("deployment reports (AI-180: M6.4)", () => {
       revision: "control-plane-00042-abc",
     });
     expect((await deployments.latestGood("ai", "prod"))?.id).toBe(deploymentId);
+  });
+
+  it("GivenATokenWithoutAPlainRunId_WhenBuildingTheRunPage_ThenNone", () => {
+    expect(reportingRunUrl(claims())).toBe(`https://github.com/${REPO}/actions/runs/42`);
+    expect(reportingRunUrl(claims({ run_id: undefined }))).toBeNull();
+    expect(reportingRunUrl(claims({ run_id: "42/../x" }))).toBeNull();
   });
 
   it("GivenAnEarlierGoodDeploy_WhenTheNextStarts_ThenItNamesThePreviousOne", async () => {
@@ -188,9 +201,9 @@ describe("deployment reports (AI-180: M6.4)", () => {
 
 describe("verification hook (AI-188: M6.7)", () => {
   it("GivenAFinishedDeploy_WhenRecorded_ThenTheHookGetsTheFinishedDeploymentAndItsProjectOnce", async () => {
-    const seen: [Deployment, Project][] = [];
-    const { start, finish } = setup(undefined, undefined, undefined, async (d, p) =>
-      seen.push([d, p]),
+    const seen: [Deployment, Project, { repo: string; runId: string } | null][] = [];
+    const { start, finish } = setup(undefined, undefined, undefined, async (d, p, r) =>
+      seen.push([d, p, r]),
     );
     const id = await idOf(await start());
 
@@ -200,6 +213,8 @@ describe("verification hook (AI-188: M6.7)", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]![0]).toMatchObject({ id, status: "succeeded" });
     expect(seen[0]![1].id).toBe("ai");
+    // AI-867: the reporting run, from the verified token, for a failed deploy's fix build.
+    expect(seen[0]![2]).toEqual({ repo: REPO, runId: "42" });
   });
 
   it("GivenAHookThatThrows_WhenTheDeployFinishes_ThenTheFinishIsStillRecordedAnd200", async () => {

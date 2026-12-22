@@ -13,7 +13,7 @@ import {
   type MembershipInput,
   type MembershipStore,
 } from "@andy/contracts";
-import { zodConverter } from "./index";
+import { zodConverter } from "./firestore";
 
 export const MEMBERSHIPS_COLLECTION = "memberships";
 
@@ -50,10 +50,12 @@ export class FirestoreMembershipStore implements MembershipStore {
   }
 
   async listForEmail(email: string): Promise<Membership[]> {
+    // bounded-by: ofEmail caps the query at MEMBERSHIPS_MAX
     return (await this.ofEmail(email).get()).docs.map((d) => d.data()).sort(byMembershipProject);
   }
 
   async listForProject(projectId: string): Promise<Membership[]> {
+    // bounded-by: ofProject caps the query at MEMBERS_PER_PROJECT_MAX
     return (await this.ofProject(projectId).get()).docs.map((d) => d.data()).sort(byMemberEmail);
   }
 

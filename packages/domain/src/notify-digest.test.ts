@@ -193,10 +193,11 @@ describe("composeDigest", () => {
     };
     const notice = composeDigest([notReady(1), notReady(2), merge, summaryItem], APP)!;
     const body = notice.body;
+    // AI-872: the merge is listed under To merge, outside the summary's count.
     expect(body).toContain(
-      "1 needs your judgement; 2 are routine.\nNeeds your judgement: 1 PR ready to merge.\nRoutine: 2 tickets not ready to build.",
+      "0 need your judgement; 2 are routine.\nRoutine: 2 tickets not ready to build.",
     );
-    expect(body.indexOf("Routine:")).toBeLessThan(body.indexOf("Ready to merge (1)"));
+    expect(body.indexOf("Routine:")).toBeLessThan(body.indexOf("To merge (1)"));
   });
 
   it("GivenOnlyAWeeklySummary_WhenComposed_ThenSentAsNewsNotAsAThingWaiting", () => {
@@ -293,7 +294,7 @@ describe("composeDigest", () => {
     expect(notice.body.indexOf("Blocking all work")).toBeLessThan(
       notice.body.indexOf("Answer and approve"),
     );
-    expect(notice.body).not.toContain("Ready to merge");
+    expect(notice.body).not.toContain("To merge");
   });
 
   it("GivenASummaryAndATicket_WhenComposed_ThenOnlyTheTicketCountsAsWaiting", () => {
@@ -316,11 +317,11 @@ describe("composeDigest", () => {
           link: `${APP}/p/ai/t/AI-9`,
         },
         {
-          kind: "brief",
+          kind: "breakdown",
           project: "MEDI",
-          label: "Brief",
-          line: "2 open questions (1 required)",
-          link: `${APP}/p/medi/brief`,
+          label: "MEDI-3: Sign in",
+          line: "Breakdown waiting: 2 drafted tickets to approve or send back",
+          link: `${APP}/p/medi/t/MEDI-3`,
         },
       ],
       APP,
@@ -329,10 +330,10 @@ describe("composeDigest", () => {
     const body = notice.body;
     expect(body).toContain("3 things wait on you across 2 projects.");
     const at = (title: string) => body.indexOf(`${title} (`);
-    expect(at("Ready to merge")).toBeGreaterThan(-1);
-    expect(at("Ready to merge")).toBeLessThan(at("Answer and approve"));
+    expect(at("To merge")).toBeGreaterThan(-1);
+    expect(at("To merge")).toBeLessThan(at("Answer and approve"));
     expect(at("Answer and approve")).toBeLessThan(at("Platform problems"));
-    expect(body).toContain(`${APP}/p/medi/brief`);
+    expect(body).toContain(`${APP}/p/medi/t/MEDI-3`);
     expect(body).toContain(`${APP}/p/ai/t/AI-1`);
     expect(body).toContain(`${APP}/settings/email`);
   });

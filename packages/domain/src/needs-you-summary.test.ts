@@ -66,7 +66,6 @@ describe("needs-you summary", () => {
   it("GivenMixedRows_WhenSummarized_ThenPartsAddUpToTheCountPerScope", () => {
     const tickets = [
       flagged("blocker", system("platform_fix"), "ai", "Fix platform: limit"),
-      flagged("hold", system("merge_hold")),
       flagged("failed", failed),
       flagged("nr1", system("not_ready")),
       flagged("nr2", system("not_ready"), "medi"),
@@ -96,7 +95,6 @@ describe("needs-you summary", () => {
     expect(all.judgement + all.routine).toBe(counts.total);
     expect(all.lines.map((l) => l.text)).toEqual([
       "1 item blocking all work",
-      "2 PRs ready to merge",
       "1 answer or approval",
       "1 failed task to look into",
       "2 tickets not ready to build",
@@ -105,7 +103,8 @@ describe("needs-you summary", () => {
       "2 config proposals",
       "1 finished ticket with questions left",
     ]);
-    expect(all.headline).toBe("5 need your judgement; 7 are routine.");
+    // AI-872: the PR to merge is listed under To merge, in no part of the summary.
+    expect(all.headline).toBe("3 need your judgement; 7 are routine.");
     expect(summaryText(all)[2]).toMatch(/^Routine: 2 tickets not ready to build, /);
 
     const medi = summaryIn(counts, "medi");

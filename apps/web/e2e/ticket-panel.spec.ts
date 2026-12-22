@@ -24,7 +24,7 @@ test("a click on the board outside the ticket panel closes it", async ({ page })
 });
 
 test("a click on another card switches the panel to that ticket", async ({ page }) => {
-  const card = page.getByRole("region", { name: "Backlog" }).getByRole("link").first();
+  const card = page.getByRole("region", { name: "Ideas" }).getByRole("link").first();
   const key = ((await card.textContent()) ?? "").match(/[A-Z]+-\d+/)![0];
   expect(key).not.toBe("AI-1");
   await card.click();

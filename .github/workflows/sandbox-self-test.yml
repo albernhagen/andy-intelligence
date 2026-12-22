@@ -8,7 +8,7 @@ name: Sandbox self-test
 # the pnpm checks inside the sandbox at once (scripts/sandbox-lab/probe.sh), not as matrix parts.
 # `sandbox-self-test` is the required check. It also runs the agent-evals plumbing (AI-555; was the
 # `agent-evals-plumbing` check): the PR's eval runner against a stub model, which also must never
-# hold a secret, so it shares this job and not agent-evals.yml's, which holds the model credential.
+# hold a secret. (agent-evals.yml, which held the model credential, is retired: AI-945, ADR-0470.)
 
 on:
   pull_request:

@@ -20,6 +20,7 @@ export type Section =
   | "plan"
   | "list"
   | "in-flight"
+  | "ideas"
   | "insights"
   | "metrics"
   | "releases";
@@ -29,7 +30,8 @@ export type Destination = "inbox" | "product" | "architecture" | "board" | "insi
 
 /** The link a section sits under: Plan and List under Board, Metrics and Releases under Insights. */
 export function destinationOf(section: Section): Destination {
-  if (section === "plan" || section === "list" || section === "in-flight") return "board";
+  if (section === "plan" || section === "list" || section === "in-flight" || section === "ideas")
+    return "board";
   if (section === "metrics" || section === "releases") return "insights";
   return section;
 }
@@ -43,6 +45,7 @@ const SECTION_PATHS: Readonly<Record<Section, string>> = {
   plan: "board/plan",
   list: "board/list",
   "in-flight": "board/in-flight",
+  ideas: "board/ideas",
   insights: "insights",
   metrics: "insights/metrics",
   releases: "insights/releases",
@@ -78,9 +81,11 @@ export function sectionFromPath(pathname: string): Section | null {
   const doc = /^\/(product|architecture)(\/|$)/.exec(rest)?.[1];
   if (doc) return doc as Section;
   if (rest === "/inbox") return "inbox";
+  if (rest === "/plan") return "product"; // The plan change (AI-1009), reached from Product.
   if (rest === "/board/plan") return "plan";
   if (rest === "/board/list") return "list";
   if (rest === "/board/in-flight") return "in-flight";
+  if (rest === "/board/ideas") return "ideas";
   if (rest === "/insights") return "insights";
   if (rest === "/insights/metrics") return "metrics";
   if (pathname.startsWith("/p/") && rest === "/insights/releases") return "releases";

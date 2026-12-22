@@ -251,35 +251,11 @@ export class EmailNotifications {
       const outcome = await this.deps.ledger.update((s) => addPending(s, item, now));
       log("INFO", "needs-you item queued for email", { key: ticket.key, outcome: outcome.kind });
       if (outcome.kind === "opened") await this.scheduleFlushOrTimer(outcome.flushAt);
-      if (outcome.kind === "overdue") await this.flush();
+      // AI-1083: the send must not hold up the ticket write that called this (often a user's
+      // move), as for epics below: an overdue batch goes to the flush queue to send now.
+      if (outcome.kind === "overdue") await this.scheduleFlushOrTimer(now.toISOString());
     } catch (err) {
       log("ERROR", "email notification failed", { key: ticket.key, error: String(err) });
-    }
-  }
-
-  /**
-   * A new project's plan waits for Andy (AI-108): one item per project, linked to its settings
-   * page where the plan is decided. Never throws, like `ticketNeedsYou`.
-   */
-  async planNeedsYou(projectId: string, milestones: number): Promise<void> {
-    try {
-      const project = await this.deps.tracker.getProject(projectId);
-      if (!project?.emailNotifications) return;
-      const item: PendingNotice = {
-        projectId,
-        ticketId: `plan-${projectId}`,
-        key: `${project.key}-plan`,
-        title: "Project plan",
-        line: `Plan waiting: ${milestones} milestone${milestones === 1 ? "" : "s"} to approve or reject.`,
-        link: `${this.deps.appUrl}/p/${encodeURIComponent(projectId)}/settings`,
-      };
-      const now = this.now();
-      const outcome = await this.deps.ledger.update((s) => addPending(s, item, now));
-      log("INFO", "needs-you item queued for email", { key: item.key, outcome: outcome.kind });
-      if (outcome.kind === "opened") await this.scheduleFlushOrTimer(outcome.flushAt);
-      if (outcome.kind === "overdue") await this.flush();
-    } catch (err) {
-      log("ERROR", "email notification failed", { projectId, error: String(err) });
     }
   }
 

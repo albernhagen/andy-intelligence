@@ -38,7 +38,7 @@ import {
   type TicketFilter,
   type WorkTracker,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /** Stored stage values that read as Done: `monitoring` until ADR-0069's upgrader rewrites it. */
 const STORED_AS_DONE = ["done", "monitoring"];
@@ -109,6 +109,7 @@ export class FirestoreWorkTracker implements WorkTracker {
   }
 
   async listProjects(): Promise<Project[]> {
+    // bounded-by: one document per project; projects are added by hand
     return (await this.projects().get()).docs.map((d) => d.data());
   }
 
@@ -480,11 +481,48 @@ export class FirestoreWorkTracker implements WorkTracker {
     });
   }
 
+  async reopenQuestion(questionId: string, actor: EventActor): Promise<Question> {
+    return this.db.runTransaction(async (tx) => {
+      const ref = this.questions().doc(questionId);
+      const question = (await tx.get(ref)).data();
+      if (!question) throw notFound("question", questionId);
+      if (question.status !== "answered") {
+        throw new WorkTrackerError("conflict", `question is ${question.status}: ${questionId}`);
+      }
+      const ticketRef = this.tickets(question.projectId).doc(question.ticketId);
+      const ticket = (await tx.get(ticketRef)).data();
+      if (!ticket) throw notFound("ticket", question.ticketId);
+      const reopened: Question = {
+        ...question,
+        status: "open",
+        answer: null,
+        answeredVia: null,
+        answeredAt: null,
+      };
+      const e = event(ticket, "question_reopened", actor, this.now(), null, { questionId });
+      tx.set(ref, reopened);
+      tx.create(this.events(ticket.projectId, ticket.id).doc(e.id), e);
+      return reopened;
+    });
+  }
+
   async getQuestion(questionId: string): Promise<Question | null> {
     return (await this.questions().doc(questionId).get()).data() ?? null;
   }
 
   async listQuestions(filter: QuestionFilter = {}): Promise<Question[]> {
+    // AI-949: a range on `createdAt` alone (single-field index; with an equality it would need a
+    // composite one), the other filters in memory: a day's questions across projects are few.
+    if (filter.createdSince !== undefined) {
+      const found = (
+        await this.questions().where("createdAt", ">=", filter.createdSince).get()
+      ).docs.map((d) => d.data());
+      return found
+        .filter((q) => filter.projectId === undefined || q.projectId === filter.projectId)
+        .filter((q) => filter.ticketId === undefined || q.ticketId === filter.ticketId)
+        .filter((q) => filter.status === undefined || q.status === filter.status)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
     let query: Query<Question> = this.questions();
     if (filter.projectId !== undefined) query = query.where("projectId", "==", filter.projectId);
     if (filter.ticketId !== undefined) query = query.where("ticketId", "==", filter.ticketId);

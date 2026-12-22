@@ -262,6 +262,17 @@ describe("ticket API", () => {
     expect(res.json.archived).toBe(false);
   });
 
+  it("GivenACallerSentCost_WhenAsked_ThenItIsDroppedSoAutopilotWontAnswerIt", async () => {
+    const t = await projectWithTicket(readyFields);
+    const asked = await call("POST", `/api/projects/ai/tickets/${t.id}/questions`, {
+      text: "Kanban or list?",
+      suggestedAnswer: "kanban",
+      cost: "reversible",
+    });
+    expect(asked.status).toBe(201);
+    expect((asked.json as unknown as Question).cost).toBeNull();
+  });
+
   it("GivenAQuestion_WhenAskedAndAnswered_ThenNeedsYouInboxFillsAndClears", async () => {
     const t = await projectWithTicket(readyFields);
     const base = `/api/projects/ai/tickets/${t.id}`;
@@ -292,6 +303,7 @@ describe("ticket API", () => {
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
       criticalBlockers: [],
+      sectionProposals: [],
     });
     expect((await call("GET", base)).json).toMatchObject({
       needsAttention: false,

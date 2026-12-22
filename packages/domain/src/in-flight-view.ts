@@ -1,6 +1,8 @@
 import {
   DIGEST_NEXT_UP_MAX,
   notFound,
+  type FileLease,
+  type InFlightLease,
   type InFlightPr,
   type InFlightRun,
   type InFlightView,
@@ -13,6 +15,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
+import { leaseBlocks } from "./file-leases";
 import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import { nextUp, type DispatchFactsReader } from "./next-up";
 import { ProjectTickets } from "./ticket-snapshots";
@@ -21,9 +24,24 @@ import { ProjectTickets } from "./ticket-snapshots";
  * The In flight view (AI-902): everything moving in a project that isn't waiting on Andy. One
  * rule for Board → In flight and MCP `list_in_flight`. It composes reads that already exist:
  * agent tasks in flight (`RunService.inFlight`, ADR-0080), what each in-review PR waits on
- * (`PrWaitReader`, AI-549: its host reads are capped and cached there), and auto-build's dry run
- * over Ready (`nextUp`, AI-385). Reads only; starts nothing.
+ * (`PrWaitReader`, AI-549: its host reads are capped and cached there), auto-build's dry run
+ * over Ready (`nextUp`, AI-385), and the file leases dispatch checks (AI-1002). Reads only;
+ * starts nothing.
  */
+
+/** The held leases with their tickets' titles, as In flight lists them (AI-1002). */
+export function inFlightLeases(
+  leases: readonly FileLease[],
+  titles: ReadonlyMap<string, string>,
+): InFlightLease[] {
+  return leases.map((l) => ({
+    ticketKey: l.ticketKey,
+    ticketTitle: titles.get(l.ticketKey) ?? "",
+    paths: [...l.paths],
+    takenAt: l.takenAt,
+    blocks: leaseBlocks(l),
+  }));
+}
 
 /** The words for an agent task working on a PR, by step and status. */
 const PR_TASK_WORDS: Partial<Record<Run["step"], Record<InFlightRun["status"], string>>> = {
@@ -59,10 +77,21 @@ export function inFlightPrs(
 }
 
 /**
- * In-review tickets whose agent tasks one read loads for the PRs-waiting cap: twice the cap, so
- * the count reaches it unless most of them have no build PR (session PRs).
+ * In-review tickets whose agent tasks one read loads for the open-PR cap: twice the cap. Those
+ * that may count are read first (`capReadRank`), so the count reaches the cap whenever it should.
  */
 export const IN_REVIEW_READS_MAX = 2 * MAX_PRS_WAITING_PER_PROJECT;
+
+/**
+ * Read order for the open-PR cap: a PR the gate left for Andy first, then one not judged yet
+ * (agent PRs the gate hasn't reached, and session PRs), then the rest, which never count.
+ */
+function capReadRank(waits: readonly PrWait[], ticketKey: string): number {
+  const kind = waits.find((w) => w.ticketKey === ticketKey)?.kind;
+  if (kind === "your_merge") return 0;
+  if (kind === "not_judged" || kind === undefined) return 1;
+  return 2;
+}
 
 export class InFlightViewReader {
   constructor(
@@ -71,7 +100,11 @@ export class InFlightViewReader {
       "getProject" | "listProjects" | "listQuestions" | "listTickets"
     >,
     private readonly runStore: Pick<RunStore, "listActive" | "listForTicket">,
-    private readonly runs: { inFlight(projectId: string): Promise<InFlightRun[]> },
+    private readonly runs: {
+      inFlight(projectId: string): Promise<InFlightRun[]>;
+      /** AI-847: the project's live file leases; absent: none are read. */
+      heldLeases?(projectId: string): Promise<FileLease[]>;
+    },
     private readonly prWaits: { read(projectId: string): Promise<PrWaits> },
     /** Null until dispatch is wired: the queue then lists no reasons past the ticket's own. */
     private readonly dispatch: Pick<DispatchFactsReader, "facts"> | null,
@@ -84,20 +117,44 @@ export class InFlightViewReader {
     const projects = await this.tracker.listProjects();
     const project = projects.find((p) => p.id === projectId);
     if (!project) throw notFound("project", projectId);
-    const [tasks, waits, tickets, active] = await Promise.all([
+    const [tasks, waits, tickets, active, leases] = await Promise.all([
       this.runs.inFlight(projectId),
       this.prWaits.read(projectId),
       this.tickets.list(projectId),
       this.runStore.listActive(projectId),
+      this.leases(projectId),
     ]);
     const titles = new Map(tickets.map((t) => [t.key, t.title]));
-    const queue = await this.queue(project, projects, tickets, active);
+    const queue = await this.queue(project, projects, tickets, active, {
+      leases,
+      waits: waits.waits,
+    });
     return {
       tasks,
       prs: inFlightPrs(waits.waits, tasks, titles),
       prsTruncated: waits.truncated,
       ...queue,
+      leases: inFlightLeases(leases ?? [], titles),
     };
+  }
+
+  /** The held leases; null when they couldn't be read (the queue then says so). */
+  private async leases(projectId: string): Promise<FileLease[] | null> {
+    if (!this.runs.heldLeases) return [];
+    try {
+      return await this.runs.heldLeases(projectId);
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "in-flight view: file leases unreadable",
+          component: "in-flight-view",
+          projectId,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return null;
+    }
   }
 
   /**
@@ -110,19 +167,26 @@ export class InFlightViewReader {
     projects: readonly Project[],
     tickets: readonly Ticket[],
     active: readonly Run[],
-  ): Promise<Pick<InFlightView, "queue" | "queueTruncated" | "idle">> {
+    held: { leases: readonly FileLease[] | null; waits: readonly PrWait[] },
+  ): Promise<Pick<InFlightView, "queue" | "queueTruncated" | "idle" | "idleCap">> {
     const ready = tickets
       .filter((t) => t.stage === "ready" && t.type !== "epic" && !t.archived)
       .sort((a, b) => a.rank.localeCompare(b.rank) || a.key.localeCompare(b.key));
-    if (!this.dispatch) {
-      return { queue: [], queueTruncated: ready.length > 0, idle: null };
+    const { leases, waits } = held;
+    // Without the leases the dry run could say "starts now" for a ticket dispatch skips.
+    if (!this.dispatch || leases === null) {
+      return { queue: [], queueTruncated: ready.length > 0, idle: null, idleCap: null };
     }
     const first = ready.slice(0, DIGEST_NEXT_UP_MAX);
-    // The PRs-waiting cap counts in-review tickets whose build opened a PR, so read theirs too,
-    // capped (ADR-0191): past `IN_REVIEW_READS_MAX` the rest aren't counted.
+    // The open-PR cap counts in-review agent PRs waiting on Andy or the gate (ADR-0461), so read
+    // theirs too, capped (ADR-0191). Those the PR waits say may count are read first, so the cap
+    // is reached within the reads whenever the dispatcher, which reads them all, reaches it.
     const inReview = tickets
       .filter((t) => t.stage === "ready_for_review" && !t.archived)
-      .slice(0, IN_REVIEW_READS_MAX);
+      .map((t, i) => ({ t, i, rank: capReadRank(waits, t.key) }))
+      .sort((a, b) => a.rank - b.rank || a.i - b.i)
+      .slice(0, IN_REVIEW_READS_MAX)
+      .map(({ t }) => t);
     const holds = new MilestoneHolds(
       this.milestones,
       project.id,
@@ -130,7 +194,7 @@ export class InFlightViewReader {
     );
     try {
       const [facts, questions, runs, reasons] = await Promise.all([
-        this.dispatch.facts(project.id, { projects, active }),
+        this.dispatch.facts(project.id, { projects, active, leases }),
         first.length > 0
           ? this.tracker.listQuestions({ projectId: project.id, status: "open" })
           : Promise.resolve([]),
@@ -157,7 +221,12 @@ export class InFlightViewReader {
         facts,
         now: this.now(),
       });
-      return { queue: next.items, queueTruncated: next.truncated, idle: next.idle };
+      return {
+        queue: next.items,
+        queueTruncated: next.truncated,
+        idle: next.idle,
+        idleCap: next.idleCap,
+      };
     } catch (err) {
       // Tasks and PRs still show; the queue says it couldn't be read.
       console.error(
@@ -169,7 +238,7 @@ export class InFlightViewReader {
           error: err instanceof Error ? err.message : String(err),
         }),
       );
-      return { queue: [], queueTruncated: ready.length > 0, idle: null };
+      return { queue: [], queueTruncated: ready.length > 0, idle: null, idleCap: null };
     }
   }
 }

@@ -1,16 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import type { Milestone, NewWorkSort, Ticket } from "@andy/contracts";
+import type { NewWorkSort, Ticket } from "@andy/contracts";
 import { fallbackSort } from "@andy/domain";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 import { saveLastProject, useProjectChoice } from "@/components/NewProjectField";
-import {
-  BreakdownStep,
-  DescribeEpic,
-  DescribeMilestone,
-  InterviewStep,
-  useToastMilestone,
-} from "@/components/NewPlanSteps";
 import { RefineStep, StartStep, useToastCreated } from "@/components/NewTicketSteps";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
@@ -24,11 +17,9 @@ import {
 } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
-import { Segmented } from "@/components/ui/segmented";
 import { ApiError } from "@/lib/api";
 import { useCreateTicket, useSortNewWork, useTickets } from "@/lib/queries";
 import type { Scope } from "@/lib/scope";
-import type { NewKind, NewStart } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 /**
@@ -67,41 +58,13 @@ export function openEpics(tickets: readonly Ticket[]): Ticket[] {
 
 const keyNumber = (key: string) => Number(key.split("-").pop());
 
-type Step = "describe" | "confirm" | "refine" | "start" | "plan";
-const STEPS: Record<NewKind, readonly { id: Step; label: string }[]> = {
-  ticket: [
-    { id: "describe", label: "Describe" },
-    { id: "confirm", label: "Confirm" },
-    { id: "refine", label: "Refine" },
-    { id: "start", label: "Start" },
-  ],
-  milestone: [
-    { id: "describe", label: "Describe" },
-    { id: "confirm", label: "Confirm" },
-    { id: "plan", label: "Interview" },
-  ],
-  epic: [
-    { id: "describe", label: "Describe" },
-    { id: "confirm", label: "Confirm" },
-    { id: "plan", label: "Breakdown" },
-  ],
-};
-const KINDS = [
-  { value: "ticket", label: "Ticket" },
-  { value: "epic", label: "Epic" },
-  { value: "milestone", label: "Milestone" },
-] as const satisfies readonly { value: NewKind; label: string }[];
-const TITLES: Record<NewKind, string> = {
-  ticket: "New ticket",
-  milestone: "New milestone",
-  epic: "New epic",
-};
-/** What each kind means, under the switch: the glossary's sizes, in a line. */
-const KIND_HINTS: Record<NewKind, string> = {
-  ticket: "One change an agent builds in one pull request.",
-  epic: "One outcome that takes several tickets.",
-  milestone: "A larger goal that spans several epics.",
-};
+type Step = "describe" | "confirm" | "refine" | "start";
+const STEPS: readonly { id: Step; label: string }[] = [
+  { id: "describe", label: "Describe" },
+  { id: "confirm", label: "Confirm" },
+  { id: "refine", label: "Refine" },
+  { id: "start", label: "Start" },
+];
 
 /** The description, sorted (AI-916): its project and Claude's draft, or the fallback. */
 interface Sorted {
@@ -110,82 +73,55 @@ interface Sorted {
 }
 
 /**
- * New (AI-632, AI-682, AI-916), from any screen. Andy describes the work once; one chat turn
- * sorts it into a ticket, an epic or a milestone and drafts its fields (`sort_new_work`). The
- * next step says which kind and why, with a one-click switch, over that kind's own short form,
- * prefilled; from there each kind goes into the planning step it already has. Every write is a
- * call MCP also makes.
- * - Ticket: confirm (a title is enough, ADR-0058; **Save to Ideas** ends there), then the refine
- *   chat on the new ticket, still in Ideas so auto-refine can't race it (ADR-0233), then where it
- *   goes next, defaulted from the project's automation settings (`create_ticket`, `refine_chat`,
- *   `refine_chat_apply`, `promote`, `build`).
- * - Milestone: confirm and approve (`create_milestone`, `set_milestone_status`), then its
- *   interview with Claude, which proposes its epics and tickets (`milestone_interview*`).
- * - Epic: confirm and pick its milestone (`create_ticket` type epic, `set_epic_milestone`), then
- *   its breakdown (`start_epic_breakdown`, `approve_epic_breakdown`).
- * `m` and `e` open straight on a milestone or an epic, skipping the description.
+ * New ticket (AI-632, AI-916; tickets only since AI-1005), from any screen. Andy describes the
+ * work once; one chat turn drafts the ticket's title and description (`sort_new_work`). Then:
+ * confirm (a title is enough, ADR-0058; **Save to Ideas** ends there), the refine chat on the new
+ * ticket, still in Ideas so auto-refine can't race it (ADR-0233), then where it goes next,
+ * defaulted from the project's automation settings (`create_ticket`, `refine_chat`,
+ * `refine_chat_apply`, `promote`, `build`). Every write is a call MCP also makes. Epics and
+ * milestones come from Plan this change on the Product page (AI-959, AI-1005).
  */
 export function NewDialog({
   open,
   onOpenChange,
   scope,
-  initialKind = "any",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   scope: Scope;
-  initialKind?: NewStart;
 }) {
-  const startKind: NewKind = initialKind === "any" ? "ticket" : initialKind;
-  const startStep: Step = initialKind === "any" ? "describe" : "confirm";
-  const [kind, setKind] = useState<NewKind>(startKind);
-  const [step, setStep] = useState<Step>(startStep);
+  const [step, setStep] = useState<Step>("describe");
   const [sorted, setSorted] = useState<Sorted | null>(null);
   const [created, setCreated] = useState<Ticket | null>(null);
-  const [milestone, setMilestone] = useState<Milestone | null>(null);
   const toastCreated = useToastCreated();
-  const toastMilestone = useToastMilestone();
-  // Each open starts fresh, on the description or the kind it was opened for.
+  // Each open starts fresh, on the description.
   useEffect(() => {
     if (open) {
-      setKind(startKind);
-      setStep(startStep);
+      setStep("describe");
       setSorted(null);
       setCreated(null);
-      setMilestone(null);
     }
-  }, [open, startKind, startStep]);
+  }, [open]);
 
   const finish = () => onOpenChange(false);
-  // Closed after the ticket, epic or milestone exists: say where it is.
+  // Closed after the ticket exists: say where it is.
   const changeOpen = (next: boolean) => {
     if (!next && created) toastCreated(created);
-    if (!next && milestone) toastMilestone(milestone);
     onOpenChange(next);
   };
-  const steps = STEPS[kind];
   const heading =
-    step === "describe"
-      ? "New"
-      : created
-        ? `${TITLES[kind]} · ${created.key}`
-        : milestone
-          ? `${TITLES[kind]} · ${milestone.name}`
-          : TITLES[kind];
-  const wide = step === "plan";
+    step === "describe" ? "New" : created ? `New ticket · ${created.key}` : "New ticket";
   const draft = sorted?.draft;
   const project = sorted?.projectId;
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent
-        className={cn("max-h-[90vh] overflow-y-auto", wide ? "sm:max-w-3xl" : "sm:max-w-2xl")}
-      >
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{heading}</DialogTitle>
           <DialogDescription asChild>
             <ol aria-label="Steps" className="flex gap-3 text-xs">
-              {(step === "describe" ? steps.slice(0, 1) : steps).map((s, i) => (
+              {(step === "describe" ? STEPS.slice(0, 1) : STEPS).map((s, i) => (
                 <li
                   key={s.id}
                   aria-current={s.id === step ? "step" : undefined}
@@ -203,20 +139,16 @@ export function NewDialog({
             cancel={finish}
             onSorted={(next) => {
               setSorted(next);
-              setKind(next.draft.kind);
               setStep("confirm");
             }}
           />
         )}
+        {open && step === "confirm" && draft && <DraftNote draft={draft} />}
         {open && step === "confirm" && (
-          <KindChoice kind={kind} draft={draft ?? null} onChange={setKind} />
-        )}
-        {open && step === "confirm" && kind === "ticket" && (
           <DescribeStep
-            key={kind}
             scope={scope}
             project={project}
-            initial={draft && { title: draft.title, body: draft.body || draft.outcome }}
+            initial={draft && { title: draft.title, body: draft.body }}
             cancel={finish}
             onSaved={(ticket) => {
               toastCreated(ticket, "In Ideas.");
@@ -228,69 +160,18 @@ export function NewDialog({
             }}
           />
         )}
-        {open && step === "confirm" && kind === "milestone" && (
-          <DescribeMilestone
-            key={kind}
-            scope={scope}
-            project={project}
-            initial={draft && { title: draft.title, outcome: draft.outcome }}
-            cancel={finish}
-            onCreated={(m) => {
-              if (m.status === "approved") {
-                setMilestone(m);
-                setStep("plan");
-              } else {
-                toastMilestone(m, "Not reviewed: approve it on its page to plan it.");
-                finish();
-              }
-            }}
-          />
-        )}
-        {open && step === "confirm" && kind === "epic" && (
-          <DescribeEpic
-            key={kind}
-            scope={scope}
-            project={project}
-            initial={draft && { title: draft.title, outcome: draft.outcome }}
-            cancel={finish}
-            onCreated={(epic) => {
-              setCreated(epic);
-              setStep("plan");
-            }}
-          />
-        )}
         {open && step === "refine" && created && (
           <RefineStep created={created} onNext={() => setStep("start")} />
         )}
         {open && step === "start" && created && <StartStep created={created} onDone={finish} />}
-        {open && step === "plan" && milestone && (
-          <InterviewStep
-            milestone={milestone}
-            onDone={() => {
-              toastMilestone(milestone);
-              setMilestone(null);
-              finish();
-            }}
-          />
-        )}
-        {open && step === "plan" && created && kind === "epic" && (
-          <BreakdownStep
-            created={created}
-            onDone={() => {
-              toastCreated(created);
-              setCreated(null);
-              finish();
-            }}
-          />
-        )}
       </DialogContent>
     </Dialog>
   );
 }
 
 /**
- * Step 1 (AI-916): the project and one box. Continue sorts it with one chat turn; if the call
- * itself fails, it goes on as a ticket and says why, so New never blocks on Claude.
+ * Step 1 (AI-916): the project and one box. Continue drafts the ticket with one chat turn; if the
+ * call itself fails, it goes on with Andy's own text and says why, so New never blocks on Claude.
  */
 function DescribeWork(props: {
   scope: Scope;
@@ -315,12 +196,12 @@ function DescribeWork(props: {
           {
             onSuccess: (draft) => props.onSorted({ projectId, draft }),
             // A refusal (no access, no project, bad text) stays here with its error; a network
-            // or server failure goes on as a ticket, so New never blocks on Claude.
+            // or server failure goes on with Andy's text, so New never blocks on Claude.
             onError: (err) => {
               if (err instanceof ApiError && err.status < 500) return;
               props.onSorted({
                 projectId,
-                draft: fallbackSort(typed, `couldn't sort it (${errorText(err)}).`),
+                draft: fallbackSort(typed, `couldn't draft it (${errorText(err)}).`),
               });
             },
           },
@@ -333,14 +214,14 @@ function DescribeWork(props: {
           required
           autoFocus
           rows={5}
-          placeholder="A bug, a feature, or a bigger goal, in your own words"
+          placeholder="A bug, a fix or a small feature, in your own words"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
       </Field>
       <p className="text-xs text-muted-foreground">
-        Claude decides whether it&apos;s a ticket, an epic or a milestone, then takes you through
-        only what that needs.
+        Claude drafts the ticket for you to check. Bigger goals go on the Product page: Plan this
+        change turns them into milestones and epics.
       </p>
       {error}
       {sort.error instanceof ApiError && sort.error.status < 500 && (
@@ -351,7 +232,7 @@ function DescribeWork(props: {
           Cancel
         </Button>
         <Button type="submit" disabled={!canSubmit}>
-          {sort.isPending ? "Sorting…" : "Continue"}
+          {sort.isPending ? "Drafting…" : "Continue"}
         </Button>
       </DialogFooter>
     </form>
@@ -360,37 +241,14 @@ function DescribeWork(props: {
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : "request failed");
 
-/**
- * Step 2's head (AI-916): what Claude decided and why, and the switch that overrides it in one
- * click. Opened on a kind (`m`, `e`): the switch alone.
- */
-function KindChoice(props: {
-  kind: NewKind;
-  draft: NewWorkSort | null;
-  onChange: (kind: NewKind) => void;
-}) {
-  const { draft, kind } = props;
+/** Step 2's head: who drafted the ticket, or why it is Andy's own text (AI-916). */
+function DraftNote({ draft }: { draft: NewWorkSort }) {
   return (
-    <div className="grid gap-2">
-      {draft && (
-        <p aria-label="Why this kind" className="text-sm">
-          {draft.by === "claude" ? (
-            <>
-              <span className="font-medium">Claude sorted this as {article(draft.kind)}</span>
-              <span className="text-muted-foreground">: {draft.reason}</span>
-            </>
-          ) : (
-            <span className="text-muted-foreground">{draft.reason}</span>
-          )}
-        </p>
-      )}
-      <Segmented label="Kind" value={kind} options={KINDS} onChange={props.onChange} />
-      <p className="text-xs text-muted-foreground">{KIND_HINTS[kind]}</p>
-    </div>
+    <p aria-label="About this draft" className="text-sm text-muted-foreground">
+      {draft.by === "claude" ? "Claude drafted this ticket from your description." : draft.reason}
+    </p>
   );
 }
-
-const article = (kind: NewKind) => (kind === "epic" ? "an epic" : `a ${kind}`);
 
 /** Ticket step 2: project (unless step 1 picked it), title, description, epic; creates it in Ideas. */
 function DescribeStep(props: {

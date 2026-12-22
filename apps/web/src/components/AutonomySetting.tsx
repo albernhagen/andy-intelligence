@@ -11,9 +11,9 @@ import {
 } from "@andy/domain";
 import { SaveError, SettingHeading } from "@/components/SettingRow";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { OptionCards } from "@/components/ui/option-cards";
-import { useSetAutonomy } from "@/lib/queries";
+import { useSetAutonomy } from "@/lib/project-settings-queries";
 import { MERGE_MODE_OPTIONS, SETTING_LABELS } from "@/lib/settings-labels";
 
 /** A switch's value by name: on/off, or the merge mode's name. */
@@ -58,14 +58,17 @@ export function AutonomySetting({ project }: { project: Project }) {
         state={set}
         aside={
           custom && (
-            <Button
+            <ActionButton
+              mutation={set}
+              variables={state.basedOn}
+              pending="Resetting…"
+              done={false}
+              showError={false}
               size="sm"
               variant="outline"
-              disabled={set.isPending}
-              onClick={() => set.mutate(state.basedOn)}
             >
               Reset to {AUTONOMY_TEXT[state.basedOn].label}
-            </Button>
+            </ActionButton>
           )
         }
       />

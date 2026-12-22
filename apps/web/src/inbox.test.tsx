@@ -114,8 +114,11 @@ describe("inbox v2", () => {
   it("GivenAutopilotOn_WhenATicketWithQuestionsIsPicked_ThenItsDetailSaysWhyYou", async () => {
     await twoTickets();
     await card("AI-1: Board");
-    const why = await screen.findByText(/Autopilot answers no ticket's questions/);
-    expect(why.closest("[data-why-you]")?.getAttribute("data-why-you")).toBe("answer_needed");
+    // AI-1015: an unscored ticket counts as above the Tolerance, and the line says so.
+    const why = await screen.findByText(
+      /Refine hasn't scored the ticket's size, risk and confidence/,
+    );
+    expect(why.closest("[data-why-you]")?.getAttribute("data-why-you")).toBe("unscored");
   });
 
   it("GivenAutopilotOff_WhenATicketIsPicked_ThenNoWhyYouLine", async () => {
@@ -379,9 +382,17 @@ describe("inbox v2", () => {
       within(onTicket).getByText("The platform failed before the build agent ran"),
     ).toBeTruthy();
     expect(
-      within(onTicket).getByText(/Not your ticket's fault: the platform needs a fix\./),
+      within(onTicket).getByText(/Not your ticket's fault: the platform needs a fix,/),
     ).toBeTruthy();
     expect(within(onTicket).queryByRole("button", { name: /Start build task/ })).toBeNull();
+    // AI-952: the button files a platform fix and the ticket waits on it.
+    await h.user.click(within(onTicket).getByRole("button", { name: "Have the platform fix it" }));
+    expect(await within(onTicket).findByText(/Platform fix AI-\d+ is filed/)).toBeTruthy();
+    const held = (await h.tracker.getTicket("ai", t.id))!;
+    expect(held).toMatchObject({
+      needsAttention: false,
+      blockedBy: [expect.stringMatching(/^AI-/)],
+    });
   });
 
   // AI-473 (ADR-0189): a system flag says why and what to do, and a stuck Verifying ticket
@@ -630,9 +641,27 @@ describe("inbox v2", () => {
 
     expect(await screen.findByRole("article", { name: "AI-1: Board" })).toBeTruthy();
     expect(screen.getByText("1 of 2")).toBeTruthy();
+    // AI-1007: the place counts the rows listed, which differs from the Needs-you number
+    // (To merge and Stale rows are listed; a ticket's questions are one row), so it says so.
+    expect(screen.getByText("in this list")).toBeTruthy();
+    expect(
+      screen.getByText(/Stale rows and PRs under To merge are listed but not counted/),
+    ).toBeTruthy();
     expect(screen.getByRole("progressbar", { name: "Place in the inbox" })).toBeTruthy();
     // Opening steals no focus.
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("GivenAcceptAll_WhenItAnswersTwoQuestions_ThenTheCacheRefetchesOnceNotPerAnswer", async () => {
+    const h = await twoTickets();
+    const invalidate = vi.spyOn(h.queryClient, "invalidateQueries");
+    await h.user.click(
+      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole("article", { name: "AI-1: Board" })).toBeNull());
+    // AI-898: one refetch for the batch.
+    expect(invalidate).toHaveBeenCalledTimes(1);
   });
 
   it("GivenThePickedItemIsSettled_WhenItLeaves_ThenTheNextIsPickedAndFocusedSoKeysCarryOn", async () => {
@@ -670,6 +699,10 @@ describe("inbox v2", () => {
 
     const board = await screen.findByRole("article", { name: "AI-1: Board" });
     expect(screen.getByText("1 of 2 · question 1 of 2")).toBeTruthy();
+    expect(screen.getByText("in this list")).toBeTruthy();
+    expect(
+      screen.getByText(/Stale rows and PRs under To merge are listed but not counted/),
+    ).toBeTruthy();
     // One decision: the first question only, and no list of rows.
     expect(within(board).getAllByRole("listitem", { name: /^Question:/ })).toHaveLength(1);
     expect(rows()).toEqual([]);
@@ -735,6 +768,34 @@ describe("inbox v2", () => {
       expect(answered?.answer).toBe("API key");
     });
 
+    it("GivenARecommendationNamingATicket_WhenTheInboxShowsIt_ThenTheKeyIsATicketLink", async () => {
+      // AI-1037: keys in recommendations and option consequences link, with the hover card.
+      const h = renderApp("/all/board");
+      await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+      const t = await h.service.create("ai", readyStory, "andy", { upNext: true });
+      await askAsRun(h, t.id, "run1", [
+        {
+          ...formatted,
+          choices: [
+            { label: "API key", consequence: "Waits for AI-1 (the board) to land." },
+            { label: "Subscription", consequence: "No new spend; shares the weekly quota." },
+          ],
+          recommendation: { answer: "Leave billing to AI-1 (the board)", reason: "Smaller." },
+        },
+      ]);
+      await open(h, "/p/ai/inbox");
+
+      const item = within(await card("AI-1: Board")).getByRole("listitem", {
+        name: `Question: ${formatted.text}`,
+      });
+      const recommendation = within(item).getByLabelText("Recommendation");
+      expect(within(recommendation).getByRole("link", { name: "AI-1" }).getAttribute("href")).toBe(
+        "/p/ai/t/AI-1",
+      );
+      const answers = within(item).getByRole("list", { name: "Answers" });
+      expect(within(answers).getByRole("link", { name: "AI-1" })).toBeTruthy();
+    });
+
     it("GivenAFormattedQuestion_WhenTheTicketPageShowsIt_ThenContextOptionsWithConsequencesAndRecommendation", async () => {
       const h = renderApp("/all/board");
       await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
@@ -771,5 +832,23 @@ describe("inbox v2", () => {
       expect(within(item).queryByLabelText("Recommendation")).toBeNull();
       expect(within(item).getByRole("group", { name: "Answers" })).toBeTruthy();
     });
+  });
+});
+
+describe("Attention badge in the inbox (AI-1048)", () => {
+  it("GivenAScoredTicket_WhenPicked_ThenItsCardShowsTheBadgeAndAnUnscoredOneDoesNot", async () => {
+    await twoTickets("/p/ai/inbox", async (h) => {
+      const board = (await h.tracker.listTickets("ai", {})).find((t) => t.title === "Board")!;
+      await h.tracker.updateTicket(
+        "ai",
+        board.id,
+        { fields: { risk: "high", riskReason: "touches auth" } },
+        "system",
+      );
+    });
+    const scored = await card("AI-1: Board");
+    expect(within(scored).getByRole("button", { name: "high attention" })).toBeTruthy();
+    const unscored = await card("AI-2: Panel");
+    expect(unscored.querySelector("[data-attention]")).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { errorText } from "@/lib/api";
-import { usePromote, useReleaseRequests, useReleaseTargets } from "@/lib/queries";
+import { usePromote, useReleaseRequests, useReleaseTargets } from "@/lib/release-queries";
 
 /**
  * Promote on the Releases page (AI-199: M6.12, ADR-0160): the button opens a confirm step naming

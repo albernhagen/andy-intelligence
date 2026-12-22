@@ -305,6 +305,10 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
   riskReason: null,
   confidence: null,
   confidenceReason: null,
+  productImpact: null,
+  productImpactReason: null,
+  architectureImpact: null,
+  architectureImpactReason: null,
   ...over,
 });
 

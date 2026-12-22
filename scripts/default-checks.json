@@ -1,0 +1,6 @@
+[
+  "pnpm run --if-present lint",
+  "pnpm run --if-present typecheck",
+  "pnpm run --if-present test",
+  "pnpm run --if-present build"
+]

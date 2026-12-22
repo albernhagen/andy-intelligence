@@ -127,15 +127,23 @@ describe("get_project_settings", () => {
       mergeMode: "low-risk",
       suggestedMergeMode: null,
       runsAtOnce: 3,
+      parallelBuilds: false,
+      epicRunsAtOnce: 3,
       paused: true,
       milestonesInOrder: true,
       autoBuildMaxSize: "S",
+      tolerance: "Size up to S · low risk · fairly confident or better",
+      toleranceRisk: "low",
+      toleranceConfidence: "medium",
       defaultWorker: "ask",
       emailNotifications: false,
       environments: "dev-and-prod",
       deployKind: "cloud-run",
       checkCommands: [],
       checksRun: [...DEFAULT_CHECK_COMMANDS],
+      checksSource: "default",
+      e2eCommand: "",
+      e2eWarning: "e2e command missing",
       logoUpdatedAt: null,
       lastDispatch: { decision: "paused", at: "2026-11-09T12:00:00.000Z" },
     });
@@ -190,10 +198,46 @@ describe("set_setting milestonesInOrder (AI-482)", () => {
   });
 });
 
-describe("set_setting autoBuildMaxSize (AI-725)", () => {
-  it("GivenAnyByDefault_WhenSetOverMcpAndOverTheRoute_ThenSavedAndLoggedAndAutoBuildUntouched", async () => {
+describe("set_setting parallelBuilds and epicRunsAtOnce (AI-846)", () => {
+  it("GivenTheSwitchOff_WhenSetOnAndTheLimitSet_ThenSavedAndLogged", async () => {
     const ctx = await setup();
-    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull();
+    const on = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "parallelBuilds",
+      value: true,
+    });
+    expect(on.isError).toBe(false);
+    const two = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "epicRunsAtOnce",
+      value: 2,
+    });
+    expect(two.isError).toBe(false);
+    const project = await ctx.tracker.getProject("ai");
+    expect(project?.parallelBuilds).toBe(true);
+    expect(project?.epicRunsAtOnce).toBe(2);
+    const logged = await ctx.configChanges.listForProject("ai");
+    expect(logged.map((c) => c.diff)).toContainEqual({ epicRunsAtOnce: { from: 3, to: 2 } });
+  });
+
+  it("GivenALimitOfZero_WhenSetOverMcp_ThenRefusedNamingTheLimitAndNotSaved", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "epicRunsAtOnce",
+      value: 0,
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("epicRunsAtOnce");
+    expect((await ctx.tracker.getProject("ai"))?.epicRunsAtOnce).toBe(3);
+  });
+});
+
+describe("set_setting autoBuildMaxSize (AI-725)", () => {
+  it("GivenMByDefault_WhenSetOverMcpAndOverTheRoute_ThenSavedAndLoggedAndAutoBuildUntouched", async () => {
+    const ctx = await setup();
+    // AI-1015: a new project's Tolerance starts at size M.
+    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBe("M");
 
     const res = await ctx.call("set_setting", {
       project: "ai",
@@ -206,7 +250,7 @@ describe("set_setting autoBuildMaxSize (AI-725)", () => {
     expect((await ctx.rest("/api/projects/ops", { autoBuildMaxSize: "M" })).status).toBe(200);
     expect((await ctx.tracker.getProject("ops"))?.autoBuildMaxSize).toBe("M");
     const logged = await ctx.configChanges.listForProject("ai");
-    expect(logged.map((c) => c.diff)).toContainEqual({ autoBuildMaxSize: { from: null, to: "S" } });
+    expect(logged.map((c) => c.diff)).toContainEqual({ autoBuildMaxSize: { from: "M", to: "S" } });
 
     const cleared = await ctx.call("set_setting", {
       project: "ai",
@@ -224,7 +268,36 @@ describe("set_setting autoBuildMaxSize (AI-725)", () => {
       value: "XL",
     });
     expect(res.isError).toBe(true);
-    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull();
+    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBe("M");
+  });
+});
+
+describe("set_setting Tolerance (AI-1015)", () => {
+  it("GivenTheDefault_WhenRiskAndConfidenceAreSet_ThenSavedLoggedAndReadBackAsOneLine", async () => {
+    const ctx = await setup();
+    const risk = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "toleranceRisk",
+      value: "medium",
+    });
+    expect(risk.data).toEqual({ project: "AI", toleranceRisk: "medium" });
+    await ctx.call("set_setting", { project: "ai", setting: "toleranceConfidence", value: "high" });
+    const logged = await ctx.configChanges.listForProject("ai");
+    expect(logged.map((c) => c.diff)).toContainEqual({
+      toleranceRisk: { from: "low", to: "medium" },
+    });
+    const read = await ctx.call("get_project_settings", { project: "ai" });
+    expect(read.data).toMatchObject({
+      tolerance: "Size up to M · up to medium risk · confident",
+      toleranceRisk: "medium",
+      toleranceConfidence: "high",
+    });
+    const bad = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "toleranceRisk",
+      value: "extreme",
+    });
+    expect(bad.isError).toBe(true);
   });
 });
 
@@ -298,6 +371,7 @@ describe("set_setting checkCommands (AI-670)", () => {
       project: "AI",
       checkCommands: ["go vet ./...", "go test ./..."],
       checksRun: ["go vet ./...", "go test ./..."],
+      checksSource: "own",
     });
     expect((await ctx.tracker.getProject("ops"))?.checkCommands).toEqual([]);
     expect(await ctx.configChanges.listForProject("ai")).toContainEqual(
@@ -327,6 +401,30 @@ describe("set_setting checkCommands (AI-670)", () => {
       expect((await ctx.rest("/api/projects/ai", { checkCommands: commands })).status).toBe(400);
     }
     expect((await ctx.tracker.getProject("ai"))?.checkCommands).toEqual([]);
+  });
+
+  it("GivenChecksDetectedFromTheRepo_WhenRead_ThenShownAsDetectedUntilOwnAreSaved", async () => {
+    const ctx = await setup();
+    await ctx.tracker.updateProject("ai", {
+      detectedChecks: {
+        repo: "acme/ai",
+        commands: ["go vet ./...", "go test ./...", "go build ./..."],
+        readFailed: false,
+        at: "2026-12-01T00:00:00.000Z",
+      },
+    });
+    expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
+      checkCommands: [],
+      checksRun: ["go vet ./...", "go test ./...", "go build ./..."],
+      checksSource: "detected",
+    });
+
+    await ctx.call("set_setting", { project: "AI", setting: "checkCommands", value: ["make"] });
+
+    expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
+      checksRun: ["make"],
+      checksSource: "own",
+    });
   });
 });
 
@@ -722,5 +820,30 @@ describe("set_setting: one tool for every setting (AI-780)", () => {
     await ctx.call("set_setting", { project: "OPS", setting: "runsAtOnce", value: 4 });
     expect((await ctx.tracker.getProject("ops"))?.runsAtOnce).toBe(4);
     expect((await ctx.tracker.getProject("ai"))?.runsAtOnce).toBe(2);
+  });
+});
+
+describe("set_setting e2eCommand (AI-856)", () => {
+  it("GivenAnE2eCommand_WhenSet_ThenSavedWithAnAuditEntryAndTheWarningClears", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "e2eCommand",
+      value: "pnpm run test:e2e",
+    });
+    expect(res.isError).toBe(false);
+    expect((await ctx.tracker.getProject("ai"))?.e2eCommand).toBe("pnpm run test:e2e");
+    expect(await ctx.configChanges.listForProject("ai")).toContainEqual(
+      expect.objectContaining({ diff: { e2eCommand: { from: "", to: "pnpm run test:e2e" } } }),
+    );
+    expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
+      e2eWarning: null,
+    });
+    const bad = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "e2eCommand",
+      value: "x; id",
+    });
+    expect(bad.isError).toBe(true);
   });
 });

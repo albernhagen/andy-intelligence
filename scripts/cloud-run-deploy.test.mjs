@@ -254,6 +254,47 @@ describe("runChecks", () => {
     );
     expect(calls).toBe(3);
   });
+
+  // AI-889: a preview's smoke list may expect the app's own 401; Cloud Run IAM's must never pass.
+  const iam401 = {
+    status: 401,
+    headers: new Map([["www-authenticate", 'Bearer error="invalid_token"']]),
+  };
+  const iam403 = {
+    status: 403,
+    headers: new Map(),
+    text: async () => "<h2>Your client does not have permission to get URL <code>/</code></h2>",
+  };
+  const app401 = { status: 401, headers: new Map([["www-authenticate", "Basic"]]) };
+  const app403 = { status: 403, headers: new Map(), text: async () => '{"error":"forbidden"}' };
+
+  it.each([
+    ["401", iam401, "Cloud Run IAM refused the identity token"],
+    ["403", iam403, "Cloud Run IAM refused the caller"],
+  ])("GivenIamGuardAndCloudRunIam%s_WhenTheListExpectsIt_ThenFails", async (code, reply, why) => {
+    const fetchImpl = async () => reply;
+    const list = [{ url: "https://t/api", status: Number(code) }];
+    await expect(
+      runChecks(list, { ...quiet, fetchImpl, attempts: 2, iamGuard: true }),
+    ).rejects.toThrow(`got HTTP ${code} (${why}) (attempt 2/2)`);
+  });
+
+  it.each([
+    ["401", app401],
+    ["403", app403],
+  ])("GivenIamGuardAndTheApps%s_WhenTheListExpectsIt_ThenPasses", async (code, reply) => {
+    const fetchImpl = async () => reply;
+    const list = [{ url: "https://t/api", status: Number(code) }];
+    await expect(
+      runChecks(list, { ...quiet, fetchImpl, attempts: 1, iamGuard: true }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("GivenNoIamGuard_WhenCloudRunIamAnswersTheExpectedStatus_ThenPassesAsBefore", async () => {
+    const fetchImpl = async () => iam403;
+    const list = [{ url: "https://t/api", status: 403 }];
+    await expect(runChecks(list, { ...quiet, fetchImpl, attempts: 1 })).resolves.toBeUndefined();
+  });
 });
 
 describe("keepTag (AI-389: M6.23)", () => {

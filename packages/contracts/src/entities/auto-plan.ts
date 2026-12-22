@@ -3,8 +3,8 @@ import { Timestamp } from "./common";
 
 /**
  * Auto-plan (AI-546, ADR-0209): with a project's `autoPlan` on, planning chains itself. Each
- * current approved milestone with no epics gets its epics drafted (a milestone interview turn),
- * and each of its epics with no tickets and no breakdown gets its breakdown drafted. Drafts wait
+ * epic with no tickets and no breakdown in a current approved milestone gets its breakdown drafted
+ * (milestones with no epics got a milestone interview turn until AI-959 removed it). Drafts wait
  * in Needs-you for Andy's answers and approval; nothing is created before he approves.
  */
 
@@ -15,7 +15,7 @@ export const AUTO_PLAN_LIMITS = {
   windowMs: 24 * 60 * 60_000,
 } as const;
 
-/** What one automatic start drafted: `interview:<milestoneId>` or `breakdown:<epicId>`. */
+/** What one automatic start drafted: `breakdown:<epicId>` (`interview:<milestoneId>` before AI-959). */
 export const AutoPlanTarget = z.string().regex(/^(interview|breakdown):[A-Za-z0-9_-]{1,64}$/);
 export type AutoPlanTarget = z.infer<typeof AutoPlanTarget>;
 
@@ -54,5 +54,12 @@ export const AutoPlanSweepResult = z.object({
   failed: z.array(z.object({ target: AutoPlanTarget, label: z.string(), reason: z.string() })),
   /** Drafts the daily cap held back this sweep. */
   held: z.number().int().min(0),
+  /**
+   * AI-817: epics not drafted because open epics in their milestone already cover every
+   * Done-when line (`by`: those epics' keys).
+   */
+  covered: z
+    .array(z.object({ target: AutoPlanTarget, label: z.string(), by: z.array(z.string()) }))
+    .default([]),
 });
 export type AutoPlanSweepResult = z.infer<typeof AutoPlanSweepResult>;

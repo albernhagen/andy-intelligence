@@ -13,6 +13,7 @@ import type {
 } from "@andy/contracts";
 import { CappedChatTurns, ChartCard } from "@/components/DashboardCards";
 import { DoraPanel } from "@/components/DoraPanel";
+import { UsagePanel } from "@/components/UsagePanel";
 import { SpendPanel } from "@/components/spend/SpendPanel";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
@@ -34,6 +35,7 @@ import {
 import { unwrap, useApi } from "@/lib/api";
 import { RunTickets } from "@/components/RunTickets";
 import { unknownCostText } from "@/lib/dashboard-text";
+import { ProjectActivity } from "@/components/ProjectActivity";
 import { durationText } from "@andy/domain";
 
 /**
@@ -103,15 +105,18 @@ export function DashboardsPage() {
 
   return (
     <section className="space-y-4">
-      <PageHeader title="Insights">
-        <ViewTabs under="insights" />
-        <Segmented
-          label="Weeks"
-          value={weeks}
-          options={WINDOWS.map((w) => ({ value: w, label: `${w} weeks` }))}
-          onChange={setWeeks}
-        />
-      </PageHeader>
+      <PageHeader
+        title="Insights"
+        tabs={<ViewTabs under="insights" />}
+        toolbar={
+          <Segmented
+            label="Weeks"
+            value={weeks}
+            options={WINDOWS.map((w) => ({ value: w, label: `${w} weeks` }))}
+            onChange={setWeeks}
+          />
+        }
+      />
       {dashboard.isPending ? (
         <CardsSkeleton />
       ) : dashboard.isError ? (
@@ -121,7 +126,11 @@ export function DashboardsPage() {
           onRetry={() => void dashboard.refetch()}
         />
       ) : (
-        <DashboardBody data={dashboard.data} weeks={weeks} projectId={projectId} />
+        <>
+          <DashboardBody data={dashboard.data} weeks={weeks} projectId={projectId} />
+          {/* AI-1060: the last 14 days whatever the weeks, also when the weeks are empty. */}
+          <UsagePanel data={dashboard.data} />
+        </>
       )}
       {projectId && <DoraPanel projectId={projectId} />}
       <SpendPanel projectId={projectId} />
@@ -139,6 +148,7 @@ function DashboardBody({
   projectId: string | undefined;
 }) {
   const projects = "projects" in data ? data.projects : null;
+  const idle = "idle" in data ? data.idle : null;
   if (isEmpty(data)) {
     return (
       <EmptyState
@@ -178,6 +188,7 @@ function DashboardBody({
       <CappedChatTurns weeks={data.weeks} partial={partial} />
       <ExpensiveRuns runs={data.expensiveRuns} partial={partial} />
       {projects && <ProjectBreakdown projects={projects} />}
+      {idle && idle.length > 0 && <ProjectActivity idle={idle} />}
     </>
   );
 }

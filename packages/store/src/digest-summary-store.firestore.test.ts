@@ -1,7 +1,7 @@
 import { digestSummaryStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
 import { FirestoreDigestSummaryStore } from "./digest-summary-store";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's
 // `firestore-suite` job (ADR-0048).

@@ -1,6 +1,6 @@
 ---
 title: Build sandbox gets Go modules and deletions from outside
-status: proposed
+status: proposed, amended by 0405 (stack registries on the sandbox allowlist, AI-964)
 date: 2026-12-08
 amends: 0072 (dependencies installed outside the sandbox)
 ---

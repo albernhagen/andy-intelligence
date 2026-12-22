@@ -6,10 +6,12 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import type { AutopilotLog } from "@andy/contracts";
-import { MOVE_REASON } from "./autopilot-tasks";
+import { MOVE_REASON } from "./autopilot-moves";
 import { isHaltingTicket } from "./critical-blockers";
 import { DomainError } from "./errors";
-import { CAUSE_ADVICE } from "./needs-you-reason";
+import { CAUSE_ADVICE } from "./needs-you-advice";
+import { freshBuildSpentNote } from "./fresh-build-marks";
+import { onlyToMerge } from "./needs-you-reason";
 
 /**
  * The weekly Needs-you report (AI-864): per project, the Needs-you rows raised in the last 7 days
@@ -101,6 +103,10 @@ export function autopilotRuleCovers(
   if (isHaltingTicket({ needsAttention: true, needsYouReason: reason, title: ticket.title })) {
     return false;
   }
+  // AI-866: a first `fix_cap` gets one fresh build.
+  if (reason.kind === "system" && reason.cause === "fix_cap") {
+    return !freshBuildSpentNote(reason.note);
+  }
   if (reason.kind === "system") return MOVE_REASON[reason.cause] !== undefined;
   return (
     reason.kind === "task_failed" &&
@@ -133,8 +139,12 @@ export function needsYouRaises(
     const wasFlagged = flagged;
     if (flag) flagged = flag.to === true;
     if (!flagged) continue;
-    // Raised: the flag went up, or a new reason replaced the old while it stayed up.
-    if (!wasFlagged || reason) {
+    // Raised: the flag went up, or a new reason replaced the old while it stayed up. AI-872: a
+    // merge only Andy makes is a To merge row, never a Needs-you one. On purpose this reads the
+    // reason alone, not runs: the gate raises `merge_hold` only for a build's PR that is ready
+    // for Andy's merge (`GateService.flagOnce`), so at the raise it is on the To merge list. A
+    // flag that goes stale later is no new raise; the live inbox shows it (`listedToMerge`).
+    if ((!wasFlagged || reason) && !(reason && onlyToMerge({ needsYouReason: reason }))) {
       raises.push({
         ticketId: ticket.id,
         cause: causeOf(reason),
@@ -151,7 +161,11 @@ const TICKET_ACTIONS: ReadonlySet<AutopilotAction["kind"]> = new Set([
   "restart_task",
   "end_no_change",
   "send_back_no_change",
+  "send_back_timeout",
   "move_to_done",
+  "recompute_epic_stage",
+  "fresh_build",
+  "deploy_fix_build",
 ]);
 
 type LoggedTicketAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt"> &

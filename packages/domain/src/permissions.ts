@@ -20,7 +20,6 @@ export const OWNER_ACTIONS = {
   accept_assumption: "accept a held gap",
   decide_plan: "approve or reject a plan",
   decide_breakdown: "approve or send back an epic breakdown",
-  accept_interview: "accept a milestone interview's draft",
   set_worker: "choose who works a ticket",
   change_project_settings: "change project settings",
   decide_config_change: "accept or reject a config proposal",
@@ -38,6 +37,7 @@ export const OWNER_ACTIONS = {
   release: "promote or roll back a release",
   reserve_adr_number: "reserve an ADR number",
   epic_check: "turn an epic's check on or off, or close an epic waiting for it",
+  recompute_epic_stage: "recompute an epic's stage from its tickets",
   update_baseline: "open a platform files update PR",
   start_bump: "start a security bump ticket by hand",
   start_catch_up: "open a platform manual update ticket by hand",
@@ -59,16 +59,19 @@ export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>(
   "decide_config_change",
   // AI-718 (ADR-0258): restart a failed task after a change (automatic, so the per-ticket run
   // caps and spend caps hold), and end a manual update whose build found nothing to change.
+  // AI-943: `start_run` also lets it ticket a weekly review's finding (`SystemReviewsPage.decide`).
   "start_run",
   "force_move",
   // AI-720: approve an epic breakdown with no open required question after its grace period.
   // Never `decide_plan`, `submit_brief` or `change_milestones`: plans, briefs and milestones
   // stay Andy's.
   "decide_breakdown",
-  // AI-758 (ADR-0269): accept a milestone interview's draft with no open required question
-  // after its grace period. Only the accept's own milestone writes (the epics' milestone, the
-  // spec and settled answers) run under it; every other milestone change stays `change_milestones`.
-  "accept_interview",
+  // AI-865: press an `epic_sync` flag's button once: the epic's stage recomputed from its tickets.
+  "recompute_epic_stage",
+  // AI-1015 (ADR-0428): take the recommended answer on a ticket within the project's Tolerance,
+  // an open question answered or a held question accepted. Undo reopens it.
+  "answer_question",
+  "accept_assumption",
 ]);
 
 /** The stored actor before AI-19; read as the owner forever (no migration). */

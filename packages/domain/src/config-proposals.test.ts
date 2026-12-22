@@ -563,6 +563,30 @@ describe("ConfigProposals", () => {
       { ...CONFIG_PROPOSAL_LIMITS, minSweepIntervalMs: 0, ...limits },
     );
 
+  it("GivenMorePendingWithoutARecommendationThanASweepProposes_WhenSwept_ThenEachBackedOneGetsARecommendation", async () => {
+    const s = await setup();
+    const ids = { n: 0 };
+    const kinds = Array.from(
+      { length: CONFIG_PROPOSAL_LIMITS.maxNewPerSweep + 2 },
+      (_, i) => `k-${i}`,
+    );
+    for (const kind of kinds) s.findings.add(...s.repeated(kind));
+    await restarted(s, { maxNewPerSweep: 25 }, ids).sweep(s.projectId);
+    // Stored before AI-631: no impact, so no recommendation.
+    for (const c of await s.changes.listPending(s.projectId)) {
+      await s.changes.refreshDiff(c.id, { ...c.diff, impact: null });
+    }
+
+    const swept = await restarted(s, {}, ids).sweep(s.projectId);
+
+    expect(swept.created).toEqual([]);
+    const pending = await s.changes.listPending(s.projectId);
+    expect(pending).toHaveLength(kinds.length);
+    for (const c of pending) {
+      expect(FindingProposalDiff.parse(c.diff).impact?.recommendation).toBeTruthy();
+    }
+  });
+
   it("GivenMoreRepeatedKindsThanTheLookupCap_WhenSweptAcrossRestarts_ThenEveryKindIsProposedWithinBoundedSweepsAndLookupsStayCapped", async () => {
     const s = await setup();
     const ids = { n: 0 };
@@ -774,6 +798,65 @@ describe("ConfigProposals", () => {
     expect(decided).toMatchObject({ status: "accepted", pullRequest: null });
   });
 
+  it("GivenAgentsMdAtItsWordBudget_WhenAccepted_ThenRefusedUpFrontWithTheReasonAndNoPr", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.files.set(
+      "context-budget.json",
+      JSON.stringify({ budgets: [{ pattern: "AGENTS.md", maxLines: 100, maxWords: 900 }] }),
+    );
+    host.files.set("AGENTS.md", `# Agent rules\n\n${"word ".repeat(894).trim()}\n`);
+
+    const refused = service.decide("cc-1", "accepted", "user:uid-1");
+
+    await expect(refused).rejects.toMatchObject({ code: "not_acceptable" });
+    await expect(refused).rejects.toThrow(
+      /context budget check \(AGENTS\.md would grow 33 words, from 897 to 930 of its 900.*Trim AGENTS\.md/,
+    );
+    expect(host.proposals).toEqual([]);
+    expect((await changes.get("cc-1"))?.status).toBe("pending");
+  });
+
+  it("GivenNoBudgetFileAndAgentsMdNear200Lines_WhenAccepted_ThenTheDefaultBudgetRefusesIt", async () => {
+    const { service, findings, host, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.files.set("AGENTS.md", `${"- rule\n".repeat(195)}`);
+
+    await expect(service.decide("cc-1", "accepted", "user:uid-1")).rejects.toThrow(
+      /from 195 to 199 of its 200;.*at most half the room left, 2 lines/,
+    );
+    expect(host.proposals).toEqual([]);
+  });
+
+  it("GivenAnUnreadableBudgetFile_WhenAccepted_ThenRefusedAndPending", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.files.set("context-budget.json", "{ not json");
+
+    await expect(service.decide("cc-1", "accepted", "user:uid-1")).rejects.toThrow(
+      /context-budget\.json can't be read/,
+    );
+    expect(host.proposals).toEqual([]);
+    expect((await changes.get("cc-1"))?.status).toBe("pending");
+  });
+
+  it("GivenAManagedProjectWithRoom_WhenAccepted_ThenThePrOpensWithinItsBudget", async () => {
+    const { service, findings, host, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.files.set(
+      "context-budget.json",
+      JSON.stringify({ budgets: [{ pattern: "AGENTS.md", maxLines: 100, maxWords: 900 }] }),
+    );
+
+    await service.decide("cc-1", "accepted", "user:uid-1");
+
+    expect(host.proposals).toHaveLength(1);
+  });
+
   it("GivenThePrCannotOpen_WhenAccepted_ThenTheChangeStaysPending", async () => {
     const { service, findings, host, changes, projectId, repeated } = await setup();
     findings.add(...repeated("missing-test"));
@@ -910,6 +993,7 @@ describe("ConfigProposals", () => {
         scopeReason: null,
         scopeLocked: false,
         platformTicket: null,
+        prOpening: null,
       },
       10,
     );

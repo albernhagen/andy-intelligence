@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { needsYouSummary, emptyRoutine } from "@andy/domain";
 import { groupSectionId, InboxSummary } from "./InboxSummary";
 
-const groups = { critical: 1, merge: 3, decide: 12, act: 0, security: 0, failed: 7, platform: 0 };
+const groups = { critical: 1, merge: 0, decide: 12, act: 3, security: 0, failed: 7, platform: 0 };
 const summary = needsYouSummary({
   total: 23,
   byGroup: groups,
@@ -16,7 +16,7 @@ describe("InboxSummary", () => {
     render(<InboxSummary summary={summary} />);
     const region = screen.getByRole("region", { name: "Summary" });
     expect(region.textContent).toContain(
-      "Needs your judgement 4 · 1 item blocking all work · 3 PRs ready to merge",
+      "Needs your judgement 4 · 1 item blocking all work · 3 checks or steps for you",
     );
     expect(region.textContent).toContain(
       "Routine 19 · 12 tickets not ready to build · 7 tasks that couldn't start",
@@ -53,5 +53,18 @@ describe("InboxSummary", () => {
       />,
     );
     expect(container.innerHTML).toBe("");
+  });
+
+  it("GivenDoAll_WhenShown_ThenOnlyRoutineClustersOneActionSettlesGetAButton", () => {
+    const onDoAll = vi.fn();
+    render(<InboxSummary summary={summary} onDoAll={onDoAll} />);
+    const buttons = screen.getAllByRole("button", { name: /^Do all/ });
+    // Both routine clusters here have Do all; no judgement group (merges, blockers) has one.
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Do all: Refine again for 12 tickets not ready to build",
+      "Do all: Start again for 7 tasks that couldn't start",
+    ]);
+    fireEvent.click(buttons[0]!);
+    expect(onDoAll).toHaveBeenCalledWith("not_ready");
   });
 });

@@ -1,13 +1,18 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ConfigProposalDiff, type ConfigChange, type ConfigDecisionResult } from "@andy/contracts";
+import {
+  ConfigProposalDiff,
+  prOpeningState,
+  type ConfigChange,
+  type ConfigDecisionResult,
+} from "@andy/contracts";
 import { proposalChange } from "@andy/domain";
 import { ProposalImpact } from "@/components/ProposalImpact";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { WhyYou } from "@/components/inbox/WhyYou";
-import { errorText } from "@/lib/api";
 import {
+  useConfigChange,
   useConfigChanges,
   useDecideConfigChange,
   useProjects,
@@ -15,9 +20,10 @@ import {
   useSetConfigChangeScope,
   useSweepConfigProposals,
 } from "@/lib/queries";
+import { ActionButton } from "@/components/ui/action-button";
 
 const button =
-  "rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11";
+  "h-auto rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11";
 
 /**
  * Pending config changes from repeated review findings (ADR-0097) and repeated agent-task
@@ -179,17 +185,19 @@ function SentRow({ change, showProject }: { change: ConfigChange; showProject: b
         <span className="text-xs text-muted-foreground">ticket not linked</span>
       )}
       {!change.scopeLocked && (
-        <button
-          type="button"
+        <ActionButton
+          mutation={setScope}
+          variables={{ id: change.id, scope: "project" }}
+          pending="Moving…"
+          done={false}
+          variant="outline"
+          size="sm"
           className={button}
-          disabled={setScope.isPending}
           title="Reopen it as this project's own rule; the platform ticket gets a comment"
-          onClick={() => setScope.mutate({ id: change.id, scope: "project" })}
         >
           Keep in {key ?? "project"}
-        </button>
+        </ActionButton>
       )}
-      {setScope.error && <span className="text-destructive">{errorText(setScope.error)}</span>}
     </li>
   );
 }
@@ -238,6 +246,8 @@ type OnDecided = (result: ConfigDecisionResult | null) => void;
 
 /** The PR the last accept opened (AI-540), or that its rules were already in the file. */
 function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
+  const first = result.changes[0];
+  if (result.queued && first) return <OpeningPullRequest id={first.id} result={result} />;
   const pr = result.pullRequest;
   const file = result.changes[0]?.entityId ?? "the file";
   const filed = result.changes.flatMap((c) => (c.platformTicket ? [c.platformTicket.key] : []));
@@ -266,21 +276,127 @@ function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
       </p>
     );
   }
+  // AI-1043: an accept links a rule an open PR already adds to that PR instead of opening one, so
+  // the line names each PR and how many rules it adds, not "Opened".
+  const prs = rulesByPr(result.changes, pr);
   return (
     <p role="status" className="rounded-md border border-border bg-muted p-2 text-sm">
-      Opened{" "}
-      <a
-        href={pr.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="font-medium underline underline-offset-2"
-      >
-        PR #{pr.number}
-      </a>{" "}
-      adding {result.changes.length === 1 ? "the rule" : `${result.changes.length} rules`} to {file}
-      . Review and merge it on GitHub: {file} is an owner-merge file, so it never merges on its own.
+      {prs.map(({ pr: p, count }, i) => (
+        <span key={p.number}>
+          {i > 0 && "; "}
+          <a
+            href={p.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium underline underline-offset-2"
+          >
+            PR #{p.number}
+          </a>{" "}
+          adds {count === 1 ? "the rule" : `${count} rules`} to {file}
+        </span>
+      ))}
+      . Review and merge {prs.length === 1 ? "it" : "them"} on GitHub: {file} is an owner-merge
+      file, so it never merges on its own.
       {result.failed.length > 0 && ` ${failedText(result.failed.length)}`}
     </p>
+  );
+}
+
+type PrLink = NonNullable<ConfigDecisionResult["pullRequest"]>;
+
+/** Each PR the accepted changes link to, with how many of them it adds (AI-1043). */
+function rulesByPr(
+  changes: ConfigDecisionResult["changes"],
+  fallback: PrLink,
+): { pr: PrLink; count: number }[] {
+  const byNumber = new Map<number, { pr: PrLink; count: number }>();
+  for (const change of changes) {
+    const pr = change.pullRequest ?? fallback;
+    const entry = byNumber.get(pr.number) ?? { pr, count: 0 };
+    entry.count += 1;
+    byNumber.set(pr.number, entry);
+  }
+  if (byNumber.size === 0) byNumber.set(fallback.number, { pr: fallback, count: 1 });
+  return [...byNumber.values()];
+}
+
+/**
+ * AI-897: an accept whose PR opens in the background. Says so, then shows the PR once its first
+ * change is accepted, or why it failed (the card keeps Retry).
+ */
+function OpeningPullRequest({ id, result }: { id: string; result: ConfigDecisionResult }) {
+  const read = useConfigChange(id);
+  const change = read.data;
+  if (read.error) {
+    return (
+      <QueryError
+        error={read.error}
+        what="the accepted config change"
+        onRetry={() => void read.refetch()}
+      />
+    );
+  }
+  if (change?.status === "accepted") {
+    const accepted = result.changes.map((c) => ({ ...c, status: change.status }));
+    return (
+      <OpenedPullRequest
+        result={{ changes: accepted, pullRequest: change.pullRequest, failed: [] }}
+      />
+    );
+  }
+  if (change && prOpeningState(change, new Date()) === "failed") {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {prFailedText(change)} Retry from its card.
+      </p>
+    );
+  }
+  return (
+    <p role="status" className="text-xs text-muted-foreground">
+      Opening PR adding{" "}
+      {result.changes.length === 1 ? "the rule" : `${result.changes.length} rules`} to{" "}
+      {fileOf(result)}…
+    </p>
+  );
+}
+
+const fileOf = (result: ConfigDecisionResult) => result.changes[0]?.entityId ?? "the file";
+
+/** Why a background accept's PR didn't open (AI-897). */
+function prFailedText(change: ConfigChange): string {
+  const why = change.prOpening?.error ?? "it didn't open within 10 minutes";
+  return `Couldn't open the PR: ${why}.`;
+}
+
+/** AI-897: the card's PR state while its accept runs in the background, or why it failed. */
+function PrOpeningLine({ change, onDecided }: { change: ConfigChange; onDecided: OnDecided }) {
+  const state = prOpeningState(change, new Date());
+  const decide = useDecideConfigChange();
+  if (state === "opening") {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Opening PR…
+      </p>
+    );
+  }
+  if (state !== "failed") return null;
+  const ids = change.prOpening?.ids ?? [change.id];
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-destructive">{prFailedText(change)}</span>
+      <ActionButton
+        mutation={decide}
+        variables={{ ids, decision: "accept" }}
+        pending="Retrying…"
+        done={false}
+        onDone={onDecided}
+        variant="outline"
+        size="sm"
+        className={button}
+      >
+        Retry
+      </ActionButton>
+    </div>
   );
 }
 
@@ -295,34 +411,35 @@ function DecideButtons({
   ids,
   all,
   onDecided,
+  opening = false,
 }: {
   ids: string[];
   all: boolean;
   onDecided: OnDecided;
+  /** AI-897: a PR is opening for one of them: neither decision is taken until it ends. */
+  opening?: boolean;
 }) {
   const decide = useDecideConfigChange();
   return (
     <div className="flex items-center gap-2">
       {(["accept", "reject"] as const).map((decision) => (
-        <button
+        <ActionButton
           key={decision}
-          type="button"
+          mutation={decide}
+          variables={{ ids, decision }}
+          pending={decision === "accept" ? "Accepting…" : "Rejecting…"}
+          done={false}
+          onDone={(result) => onDecided(decision === "accept" ? result : null)}
+          variant="outline"
+          size="sm"
           className={button}
           data-nav-choice
-          disabled={decide.isPending}
-          onClick={() =>
-            decide.mutate(
-              { ids, decision },
-              { onSuccess: (result) => onDecided(decision === "accept" ? result : null) },
-            )
-          }
+          disabled={opening}
         >
           {decision === "accept" ? "Accept" : "Reject"}
           {all ? " all" : ""}
-        </button>
+        </ActionButton>
       ))}
-      {decide.isPending && <span className="text-xs text-muted-foreground">Working…</span>}
-      {decide.error && <span className="text-destructive">{errorText(decide.error)}</span>}
     </div>
   );
 }
@@ -368,7 +485,12 @@ function ConfigChangeGroup({
             : `${group.changes.length} proposed rules. Accept all opens one PR adding every rule.`}
         </span>
       </p>
-      <DecideButtons ids={group.changes.map((c) => c.id)} all onDecided={onDecided} />
+      <DecideButtons
+        ids={group.changes.map((c) => c.id)}
+        all
+        onDecided={onDecided}
+        opening={group.changes.some((c) => prOpeningState(c, new Date()) === "opening")}
+      />
       {group.changes.map((c) => (
         <ConfigChangeCard key={c.id} change={c} onDecided={onDecided} />
       ))}
@@ -434,7 +556,13 @@ function ConfigChangeCard({
           </details>
         </>
       )}
-      <DecideButtons ids={[change.id]} all={false} onDecided={onDecided} />
+      <PrOpeningLine change={change} onDecided={onDecided} />
+      <DecideButtons
+        ids={[change.id]}
+        all={false}
+        onDecided={onDecided}
+        opening={prOpeningState(change, new Date()) === "opening"}
+      />
     </article>
   );
 }
@@ -458,23 +586,23 @@ function ScopeLine({ change }: { change: ConfigChange }) {
       </span>
       {change.scopeReason && <span>{change.scopeReason}</span>}
       {!change.scopeLocked && (
-        <button
-          type="button"
+        <ActionButton
+          mutation={setScope}
+          variables={{ id: change.id, scope: platform ? "project" : "platform" }}
+          pending="Moving…"
+          done={false}
+          variant="outline"
+          size="sm"
           className={button}
-          disabled={setScope.isPending}
           title={
             platform
               ? `Make it ${key}'s own rule: Accept then opens a PR in its repo`
               : "File it now as a ticket in project AI instead; nothing changes in the project"
           }
-          onClick={() =>
-            setScope.mutate({ id: change.id, scope: platform ? "project" : "platform" })
-          }
         >
           {platform ? `Keep in ${key}` : "Send to platform"}
-        </button>
+        </ActionButton>
       )}
-      {setScope.error && <span className="text-destructive">{errorText(setScope.error)}</span>}
     </p>
   );
 }

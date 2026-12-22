@@ -6,12 +6,13 @@ import {
   newestFirst,
   notFound,
   type NewRun,
+  type RunStep,
   type Run,
   type RunPatch,
   type RunStatus,
   type RunStore,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * RunStore on Firestore: one document per run in `runs`. Status changes run in a transaction,
@@ -40,11 +41,11 @@ export class FirestoreRunStore implements RunStore {
     return (await this.runs().doc(runId).get()).data() ?? null;
   }
 
-  async listForTicket(projectId: string, ticketId: string): Promise<Run[]> {
-    const snap = await this.runs()
-      .where("projectId", "==", projectId)
-      .where("ticketId", "==", ticketId)
-      .get();
+  async listForTicket(projectId: string, ticketId: string, step?: RunStep): Promise<Run[]> {
+    // Equality filters only (AI-949 adds `step`): merged single-field indexes, no composite one.
+    let query = this.runs().where("projectId", "==", projectId).where("ticketId", "==", ticketId);
+    if (step !== undefined) query = query.where("step", "==", step);
+    const snap = await query.get();
     return snap.docs.map((d) => d.data()).sort(newestFirst);
   }
 

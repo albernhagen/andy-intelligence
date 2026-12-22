@@ -1,4 +1,4 @@
-import type { ProjectVersions, RunStore, WorkTracker } from "@andy/contracts";
+import type { LiveSignals, ProjectVersions, RunStore, WorkTracker } from "@andy/contracts";
 
 /**
  * Change counters and the read cache behind them (AI-222: Firestore reads grow with project
@@ -31,6 +31,7 @@ const TRACKER_WRITES = {
   askQuestions: "arg",
   answerQuestion: "result",
   withdrawQuestion: "result",
+  reopenQuestion: "result",
 } as const satisfies Partial<Record<keyof WorkTracker, Source>>;
 
 type Source = "arg" | "result" | "all";
@@ -110,6 +111,35 @@ export function bumpAllOnWrite<T extends object>(
       };
     },
   });
+}
+
+/**
+ * `versions` with each project bump also publishing that project's live signal (AI-841,
+ * ADR-0363), once per bump, after the counter moved, so a browser listening to the signal
+ * refetches. The all-projects counter has no signal. A failed publish is logged and the bump
+ * stands: the browser's polling still sees the change.
+ */
+export function withLiveSignals(versions: ProjectVersions, signals: LiveSignals): ProjectVersions {
+  return {
+    get: (projectId) => versions.get(projectId),
+    async bump(projectId) {
+      await versions.bump(projectId);
+      if (projectId === ALL_PROJECTS) return;
+      try {
+        await signals.publish(projectId);
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            severity: "ERROR",
+            message: "live signal publish failed; browsers see the change on their next poll",
+            component: "live-signals",
+            projectId,
+            error: String(err),
+          }),
+        );
+      }
+    },
+  };
 }
 
 /** Longest a cached all-projects view is served with no change counted (AI-707, ADR-0028). */

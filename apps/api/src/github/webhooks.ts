@@ -19,6 +19,7 @@ import {
   PrSummaryCards,
   PullRequestGate,
   PullRequestSweep,
+  PrTouchesCheck,
   PullRequestTickets,
   ReleaseNoteRecorder,
   projectForRepo,
@@ -26,14 +27,17 @@ import {
   sessionPrsToOffer,
   type SystemReviewService,
   type PrOutcomes,
+  type TaskEvalCandidates,
   type DeployFixes,
   type UnownedPullRequests,
+  type FileLeases,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
 import {
   WebhookPayloadError,
   isBranchPush,
+  PLATFORM_REPO,
   isRecordedEvent,
   toCodeHostEvent,
   verifySignature,
@@ -41,20 +45,17 @@ import {
 } from "@andy/github";
 import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
-import { asCaller, noteCaller } from "../read-meter";
-import type { RouteModule, Services } from "../services";
+import { asCaller, noteCaller, noteProject } from "../read-meter";
+import type { RouteModule } from "../services";
 import { gitHubQuotaLow } from "./call-meter";
-import { bounded, bumpCheck } from "./webhook-bounded";
+import { autoOffer, bounded, bumpCheck, hourlySweeps, writeCard } from "./webhook-bounded";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { BaselineSettingsService } from "./baseline-settings";
 import { NewProjectSetup } from "./new-project-setup";
-import {
-  MERGE_DELIVERY_BUDGET_MS,
-  MERGE_FOLLOW_UP_DEADLINE_MS,
-  SettingsRollout,
-  updateBranchSha,
-} from "./settings-rollout";
+import { defaultBranchMergeFollowUps } from "./merge-follow-ups";
+import { type EvalRunDeps, evalRunOnPrUpdate, evalRunsOnPrs } from "./webhook-task-evals";
+import { MERGE_DELIVERY_BUDGET_MS, SettingsRollout, updateBranchSha } from "./settings-rollout";
 
 /**
  * GitHub App webhook receiver (ADR-0041, ADR-0043: secret read from the connection). Order of checks: body cap → HMAC → rate cap →
@@ -73,7 +74,8 @@ export const WEBHOOK_RATE_LIMIT = 300;
 /** How long the repo → project map is reused; a new registration applies within this time. */
 export const REPO_INDEX_TTL_MS = 60_000;
 
-export interface WebhookDeps {
+/** AI-884: `onPullRequestForEvals` starts a task eval run on a platform PR (`EvalRunDeps`). */
+export interface WebhookDeps extends EvalRunDeps {
   /** The webhook secret, or null before GitHub is connected (deliveries then get 503). */
   secret: () => Promise<string | null>;
   /**
@@ -105,6 +107,8 @@ export interface WebhookDeps {
     check: { headSha: string; pullRequestNumbers: readonly number[]; headBranch?: string | null },
     checksRunning: ChecksRunning | null,
   ) => Promise<void>;
+  /** AI-974: the hourly fix sweep (`CiFixRuns.maybeSweep`) for missed check deliveries. */
+  onFixSweep?: ((project: Project) => Promise<unknown>) | null;
   /** Release notes (AI-159): a PR merged into the default branch stores one. Off when unset. */
   releaseNotes?: ReleaseNoteStore;
   /**
@@ -132,6 +136,8 @@ export interface WebhookDeps {
     repo: string;
     number: number;
     headRef: string;
+    /** The PR's head commit when it merged (AI-882: a task eval run counts only if it ran this). */
+    headSha: string;
     mergeSha: string;
     /** What is left of the delivery's time budget (`MERGE_DELIVERY_BUDGET_MS`), never below 0. */
     budgetMs: number;
@@ -170,6 +176,8 @@ export interface WebhookDeps {
   prCards?: Pick<PrSummaryCards, "refresh"> | null;
   /** AI-626: each PR's failed checks and its merge, for the dashboards; absent: not recorded. */
   prOutcomes?: Pick<PrOutcomes, "checkCompleted" | "merged"> | null;
+  /** AI-944: a linked PR's merge records an eval case; never throws. Off when unset. */
+  evalCandidates?: Pick<TaskEvalCandidates, "ticketMerged"> | null;
   /**
    * AI-726 (ADR-0251): a finished workflow run (first delivery only); a failed deploy on the
    * default branch files its fix ticket, a good one notes it. Never throws. Off when unset.
@@ -180,6 +188,8 @@ export interface WebhookDeps {
    * naming no ticket cancels its owner ticket. Never throws. Off when unset.
    */
   unownedPrs?: Pick<UnownedPullRequests, "maybeSweep" | "closed"> | null;
+  /** AI-847 (ADR-0307): file leases a merged or closed PR releases. Off when unset. */
+  fileLeases?: Pick<FileLeases, "release"> | null;
   now?: () => Date;
 }
 
@@ -215,7 +225,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   const limiter = new FixedWindowLimiter(WEBHOOK_RATE_LIMIT, 60_000, () => now().getTime());
   const repos = new RepoIndex(deps.tracker, () => now().getTime());
   // AI-181: the Verifying switch is `VERIFYING_SWITCH` (off); files only read once it's on.
-  const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, { files: deps.codeHost });
+  const prTicketOptions = { files: deps.codeHost, leases: deps.fileLeases ?? null };
+  const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, prTicketOptions);
   // AI-537: tickets whose merge or close delivery was missed catch up, hourly per project.
   const sweep = new PullRequestSweep(deps.tracker, deps.codeHost, prTickets, now);
   const gate = new PullRequestGate(
@@ -230,6 +241,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     deps.onDefaultBranchMoved ?? null,
   );
   const queue = deps.mergeQueue ?? null;
+  const touchesCheck = new PrTouchesCheck(deps.codeHost, deps.tracker, deps.runs);
   const notes = deps.releaseNotes
     ? new ReleaseNoteRecorder(deps.codeHost, deps.tracker, deps.releaseNotes, now, deps.runs)
     : null;
@@ -267,6 +279,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           record.receivedAt,
           outcome.ticket ?? null,
         );
+        // AI-944: a ticket whose build failed or needed a fix task becomes an eval case.
+        await deps.evalCandidates?.ticketMerged(project, record.repo, pr, outcome.ticket);
       }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
@@ -288,6 +302,20 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
       const error = err instanceof Error ? err : new Error(String(err));
       log("ERROR", "webhook gate failed", { deliveryId: record.deliveryId, error: error.message });
       return false;
+    }
+  }
+
+  /** AI-854: a warning on the ticket, never a hold. Logged, never retried: the next push checks again. */
+  async function checkTouches(record: CodeHostEvent, project: Project) {
+    if (record.kind !== "pull_request") return;
+    const fields = { deliveryId: record.deliveryId, pr: record.pullRequest.number };
+    try {
+      const outcome = await touchesCheck.check(record, project);
+      if (outcome.result !== "ignored")
+        log("INFO", "webhook touches check", { ...fields, ...outcome });
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      log("ERROR", "webhook touches check failed", { ...fields, error: error.message });
     }
   }
 
@@ -406,6 +434,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         repo: record.repo,
         number: pr.number,
         headRef: pr.headRef,
+        headSha: pr.headSha,
         mergeSha: pr.mergeSha,
         budgetMs: Math.max(0, MERGE_DELIVERY_BUDGET_MS - (Date.now() - receivedMs)),
       });
@@ -553,15 +582,14 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           payload,
         );
         // Pushes to other branches (every agent push) aren't stored: only main moving matters.
-        if (record.kind === "push" && !record.push.defaultBranch) {
+        if (record.kind === "push" && !record.push.defaultBranch)
           return c.json({ result: "ignored", reason: "branch" }, 202);
-        }
         const result = await deps.events.record(record);
         // AI-917: GitHub calls below are counted per event and step (`github calls` lines).
         const delivery = `webhook ${event}${record.action ? `.${record.action}` : ""}`;
         noteCaller(delivery);
-        const step = <T>(name: string, fn: () => Promise<T>) =>
-          asCaller(`${delivery}: ${name}`, fn);
+        noteProject(project.id); // AI-1060: its calls count for the repo's project.
+        const step = <T>(n: string, fn: () => Promise<T>) => asCaller(`${delivery}: ${n}`, fn);
         log("INFO", "webhook recorded", {
           event,
           action: record.action,
@@ -611,12 +639,14 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
               deps.deployFixes?.workflowRunCompleted(project, record.repo, run),
             );
           }
+          if (!low) await step("touches check", () => checkTouches(record, project));
           await recordNote(record, project);
           // AI-786: a push to a PR checks its stale update-from-main flag, waited on ≤ 3 s.
           if (record.kind === "pull_request" && record.action === "synchronize") {
             const check = deps.onPullRequestPushed?.(project, record.repo, record.pullRequest);
             if (check) await bounded("stale update-from-main flag check", check, project.id);
           }
+          await evalRunOnPrUpdate(deps.onPullRequestForEvals, record, project.id, step);
         }
         // AI-583: on a redelivery too, so a failed read is retried (a recorded merge reads nothing).
         if (deps.systemReviews && movesDefaultBranch(record)) {
@@ -643,21 +673,9 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         const isSource = record.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase();
         if (result === "recorded" || isSource) await afterMerge(record, receivedMs);
         if (result === "recorded") await afterUpdateClosed(record, receivedMs);
-        // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
+        // AI-537: any delivery from the project may start its hourly sweeps, each waited on ≤ 3 s.
         if (result === "recorded" && !(deps.gitHubQuotaLow?.() ?? false)) {
-          await bounded(
-            "pull request sweep",
-            step("pr sweep", () => sweep.maybeSweep(project)),
-            project.id,
-          );
-          const unowned = deps.unownedPrs;
-          if (unowned) {
-            await bounded(
-              "unowned PR sweep",
-              step("unowned sweep", () => unowned.maybeSweep(project)),
-              project.id,
-            );
-          }
+          await hourlySweeps(project, step, sweep, deps.onFixSweep, deps.unownedPrs);
         }
         if (!synced) {
           return c.json({ error: "update-from-main queueing failed; redeliver to retry" }, 500);
@@ -696,18 +714,6 @@ function movesDefaultBranch(record: CodeHostEvent): boolean {
   );
 }
 
-/** AI-665: the card write, logged with its outcome. */
-async function writeCard(
-  cards: Pick<PrSummaryCards, "refresh">,
-  record: CodeHostEvent,
-  project: Project,
-): Promise<void> {
-  const outcome = await cards.refresh(record, project);
-  if (outcome.result !== "ignored" || outcome.reason === "skipped") {
-    log("INFO", "webhook pr summary card", { deliveryId: record.deliveryId, ...outcome });
-  }
-}
-
 /** Listed in `public-routes.ts` (AI-145): GitHub signs webhooks (HMAC). Needs the GitHub App. */
 export const publicRoutes: RouteModule = (app, s) => {
   const { connection } = s;
@@ -738,12 +744,16 @@ export const publicRoutes: RouteModule = (app, s) => {
               projectId,
             )
           : null,
+        // AI-741: once per project, a first fill drafts the sections with no text.
+        s.firstFill ? bounded("first fill", s.firstFill.auto(projectId), projectId) : null,
       ]);
       return synced;
     },
     onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
+    ...evalRunsOnPrs(s.taskEvals),
     onCheckCompleted: (project, check, checksRunning) =>
       s.fixer.checkCompleted(project, check, checksRunning),
+    onFixSweep: (project) => s.fixer.maybeSweep(project),
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>
       new SettingsRollout(
@@ -751,6 +761,7 @@ export const publicRoutes: RouteModule = (app, s) => {
         s.tracker,
         undefined,
         s.baselineConfigs,
+        s.settingsRetry,
       ).rollOut(sha, tag),
     onBaselinePrMerged: (project, repo, headRef) =>
       new NewProjectSetup(new ConnectedCodeHost(connection), s.tracker).baselineMerged(
@@ -759,20 +770,16 @@ export const publicRoutes: RouteModule = (app, s) => {
         headRef,
       ),
     onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
-    onDefaultBranchMerge: (pr) => {
-      const rollout = new SettingsRollout(
-        new ConnectedCodeHost(connection),
-        s.tracker,
-        Math.min(MERGE_FOLLOW_UP_DEADLINE_MS, pr.budgetMs),
-        s.baselineConfigs,
-      );
-      return pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()
-        ? rollout.afterSourceMerge(pr)
-        : rollout.afterUpdateMerge(pr);
-    },
+    onDefaultBranchMerge: defaultBranchMergeFollowUps(s, connection),
     onUpdatePrClosed: ({ repo, budgetMs }) => {
       const host = new ConnectedCodeHost(connection);
-      const rollout = new SettingsRollout(host, s.tracker, budgetMs, s.baselineConfigs);
+      const rollout = new SettingsRollout(
+        host,
+        s.tracker,
+        budgetMs,
+        s.baselineConfigs,
+        s.settingsRetry,
+      );
       return new BaselineSettingsService(s.tracker, host, rollout).afterUpdateClosed(repo);
     },
     reviewFindings: s.deps.reviewFindings,
@@ -780,8 +787,10 @@ export const publicRoutes: RouteModule = (app, s) => {
     mergeQueue: s.mergeQueue,
     systemReviews: s.systemReviews,
     prOutcomes: s.prOutcomes,
+    evalCandidates: s.evalCandidates,
     deployFixes: s.deployFixes,
     unownedPrs: s.unownedPrs,
+    fileLeases: s.fileLeases,
     prCards: new PrSummaryCards({
       tracker: s.tracker,
       runs: s.deps.runs,
@@ -789,13 +798,8 @@ export const publicRoutes: RouteModule = (app, s) => {
       codeHost: new ConnectedCodeHost(connection),
       // PUBLIC_URL: the API and the web UI share the origin (as Needs-you email links).
       appUrl: github.publicUrl.replace(/\/+$/, ""),
+      evals: s.deps.taskEvals ? { store: s.deps.taskEvals, repo: PLATFORM_REPO } : null,
     }),
     now: s.now,
   });
 };
-
-/** ADR-0223: the automatic merge queue offer, when `merge_pr`'s service exists. */
-function autoOffer(merges: Services["merges"]): Pick<WebhookDeps, "autoOfferSessionPr"> {
-  if (!merges) return {};
-  return { autoOfferSessionPr: (project, repo, n) => merges.autoOffer(project, repo, n) };
-}

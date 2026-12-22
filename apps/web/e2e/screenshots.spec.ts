@@ -1,12 +1,7 @@
 import { type Page, type Route } from "@playwright/test";
 import { SEED_NOW, test } from "./test";
 import { expect } from "./screen-expect";
-import type {
-  IdeateChatView,
-  MilestoneInterviewView,
-  RefineChatView,
-  Ticket,
-} from "@andy/contracts";
+import type { RefineChatView, Ticket } from "@andy/contracts";
 import { cancelDrag, holdMidDrag } from "./drag";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
@@ -53,25 +48,26 @@ test("board: every card marker, Done as a strip", async ({ page }) => {
   await expect(page).toShowScreen("board.png", { fullPage: true });
 });
 
-/** AI-396: the dragged card is drawn under the pointer, its slot a placeholder, Ready lit. */
-test("board: a card mid-drag over Ready", async ({ page }) => {
+/** AI-396: the dragged card is drawn under the pointer, its slot a placeholder, Up next lit. */
+test("board: a card mid-drag over Up next", async ({ page }) => {
   await open(page, "/p/ai", "Building · 12 min");
-  const card = page.locator('[data-ticket="AI-3"]');
-  const ready = (await page.locator("section[data-stage=ready]").boundingBox())!;
+  const card = page.locator('[data-ticket="AI-4"]');
+  const upNext = (await page.locator("section[data-stage=up_next]").boundingBox())!;
   const from = (await card.boundingBox())!;
-  await holdMidDrag(page, card, ready.x + ready.width / 2 - (from.x + from.width / 2), 40);
+  await holdMidDrag(page, card, upNext.x + upNext.width / 2 - (from.x + from.width / 2), 40);
   await expect(page.locator("[data-drag-overlay]")).toBeVisible();
-  await expect(page.locator("section[data-stage=ready][data-drop-over]")).toBeVisible();
+  await expect(page.locator("section[data-stage=up_next][data-drop-over]")).toBeVisible();
   await expect(page).toShowScreen("board-drag.png");
   await cancelDrag(page);
 });
 
 /**
- * AI-181: a project that deploys shows the Verifying lane before Done. The seed's projects don't
+ * AI-181, AI-910: a project that deploys shows its Verifying tickets in Working, as Post-deploy
+ * check. The seed's projects don't
  * deploy, so this page's reads say AI does and its PR in review merged into Verifying (the shared
  * fake server is left as it is).
  */
-test("board: Verifying lane for a project that deploys", async ({ page }) => {
+test("board: a post-deploy check in Working for a project that deploys", async ({ page }) => {
   await page.route("**/api/projects", async (route) => {
     const projects = (await (await route.fetch()).json()) as { id: string }[];
     await route.fulfill({
@@ -85,7 +81,8 @@ test("board: Verifying lane for a project that deploys", async ({ page }) => {
     });
   });
   await open(page, "/p/ai", "Building · 12 min");
-  await expect(page.getByRole("region", { name: "Verifying" })).toBeVisible();
+  const working = page.getByRole("region", { name: "Working" });
+  await expect(working.getByText("Post-deploy check").first()).toBeVisible();
   await expect(page).toShowScreen("board-verifying.png", { fullPage: true });
 });
 
@@ -109,81 +106,6 @@ test("work under All projects, Assigned to agents", async ({ page }) => {
   await open(page, "/all/board/list", "Story side panel");
   await expect(page).toShowScreen("work-all-projects.png", { fullPage: true });
 });
-
-/** AI-299: the board's Ideate form, open with an idea typed. */
-test("board: Ideate form open", async ({ page }) => {
-  await open(page, "/p/ai", "Building · 12 min");
-  await page.getByRole("button", { name: "Shape an idea" }).click();
-  await page.getByRole("textbox", { name: "Idea" }).fill("A weekly summary email of what shipped");
-  await expect(page.getByRole("button", { name: "Shape the idea" })).toBeEnabled();
-  await expect(page).toShowScreen("board-ideate.png");
-});
-
-/** AI-433: the same form with chat on, one round done: the conversation and the proposal to record. */
-for (const phone of [false, true]) {
-  test(`board: Ideate with Claude, a proposal ready${phone ? " on a phone" : ""}`, async ({
-    page,
-  }) => {
-    if (phone) await page.setViewportSize({ width: 390, height: 844 });
-    await page.route("**/api/projects/ai/ideate/chat", (route) =>
-      route.request().method() === "GET" ? route.fulfill({ json: IDEATE_ROUND }) : route.fallback(),
-    );
-    await open(page, "/p/ai", phone ? "Story side panel" : "Building · 12 min");
-    if (phone) await page.getByRole("button", { name: "Options" }).click();
-    await page.getByRole("button", { name: "Shape an idea" }).click();
-    await page.getByLabel("Ask Claude for changes").fill("Send it on Monday morning");
-    await expect(page.getByRole("button", { name: "Record epic" })).toBeEnabled();
-    if (phone) {
-      await expectPageFits(page);
-      await expectTouchTargets(page.getByRole("form", { name: "Shape an idea with Claude" }));
-    }
-    await expect(page).toShowScreen(`${phone ? "phone-" : ""}board-ideate-chat.png`, {
-      fullPage: phone,
-    });
-  });
-}
-
-/** AI-434, AI-485: an approved milestone's interview, one round done: a required question open, an optional one answered, and the proposal so far. */
-for (const phone of [false, true]) {
-  test(`milestone: Interview with Claude, a round done${phone ? " on a phone" : ""}`, async ({
-    page,
-  }) => {
-    // A tall desktop window, not a full-page capture: that remounts the page and empties the form.
-    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 1700 });
-    await page.route("**/api/projects/ops/milestones/m1/interview", (route) =>
-      route.request().method() === "GET"
-        ? route.fulfill({ json: INTERVIEW_ROUND })
-        : route.fallback(),
-    );
-    await open(page, "/p/ops/m/m1", "Every service has a timed, rehearsed restore");
-    const form = page.getByRole("form", { name: "Interview with Claude" });
-    // AI-485: each question with Required or Optional, its options and Claude's pick.
-    const asked = form.getByRole("region", { name: "Claude's questions" });
-    await expect(
-      asked.getByText("1 required question waits for you", { exact: false }),
-    ).toBeVisible();
-    await expect(asked.getByText("Answered: Every quarter")).toBeVisible();
-    await asked
-      .getByLabel("Your own answer to question 1")
-      .fill("The API, its database and the file store");
-    await expect(asked.getByRole("button", { name: "Answer" }).first()).toBeEnabled();
-    // AI-637: an epic's Done when folds; its tickets are rows, the first opened.
-    await form.getByText("Done when (2)").first().click();
-    const firstRow = form
-      .getByRole("list", { name: /^Tickets of 1\. / })
-      .getByRole("button")
-      .first();
-    await firstRow.click();
-    await expect(firstRow).toHaveAttribute("aria-expanded", "true");
-    if (phone) {
-      await expectPageFits(page);
-      await expectTouchTargets(form);
-    }
-    await expect(page).toShowScreen(`${phone ? "phone-" : ""}milestone-interview.png`, {
-      fullPage: phone,
-    });
-  });
-}
 
 /** AI-436: a ticket's refine chat, one round done: a gap to answer and the proposal so far. */
 for (const phone of [false, true]) {
@@ -253,6 +175,10 @@ const REFINE_ROUND: RefineChatView = {
       riskReason: "One area (the shell); a revert undoes it.",
       confidence: "medium",
       confidenceReason: "Whether search covers bodies changes the API work.",
+      productImpact: "low",
+      productImpactReason: "no user notices it",
+      architectureImpact: "low",
+      architectureImpactReason: "inside one component",
       outOfScope: ["Running actions from the palette"],
       touches: ["apps/web/src/components/shell/**", "apps/api/src/tickets.ts"],
       body: null,
@@ -279,173 +205,6 @@ const REFINE_ROUND: RefineChatView = {
         },
       ],
     },
-  },
-};
-
-const drillStory = (title: string, body: string, blockedBy: number[] = []) => ({
-  title,
-  type: "chore" as const,
-  size: "S" as const,
-  sizeReason: "One runbook and one timed run.",
-  body,
-  acceptanceCriteria: ["WHEN the drill runs the system shall record how long the restore took"],
-  touches: [],
-  blockedBy,
-});
-
-/** One round of a milestone's interview: Claude's reply, two open questions and a first proposal. */
-const INTERVIEW_ROUND: MilestoneInterviewView = {
-  status: { on: true },
-  busyWith: null,
-  accepting: null,
-  chat: {
-    messages: [
-      {
-        role: "user",
-        text: "Start the interview.",
-        at: "2026-11-04T14:55:00.000Z",
-        runId: null,
-        fetched: [],
-      },
-      {
-        role: "assistant",
-        text: "I read this as: every service can be restored from backup by following a runbook, and each restore has been timed once. I drafted two epics on that reading. Two answers would change them.",
-        at: "2026-11-04T14:55:30.000Z",
-        runId: "run-milestone-chat-1",
-        fetched: [],
-      },
-    ],
-    spentMicroUsd: 62_000,
-    startedAt: "2026-11-04T14:55:00.000Z",
-    updatedAt: "2026-11-04T14:55:30.000Z",
-    rev: "rev-1",
-  },
-  draft: {
-    runId: "run-milestone-chat-1",
-    draftedAt: "2026-11-04T14:55:30.000Z",
-    settled: [],
-    answers: [
-      {
-        question: "How often should a drill repeat?",
-        answer: "Every quarter",
-        answeredAt: "2026-11-04T14:56:00.000Z",
-        answeredVia: "ui",
-      },
-    ],
-    proposal: {
-      overview: {
-        what: "Every service in scope can be restored from its runbook, and each restore has been timed in a drill.",
-        why: "Backups nobody has restored are a guess. Timed drills show how long an outage really lasts.",
-        how: "First a runbook and one drill per service, then the timings kept visible so slow restores stand out.",
-      },
-      summary:
-        "Two epics: write and rehearse a restore per service, then keep the timings visible. Open: which services, and how often drills repeat.",
-      spec: "## Goal\n\nEvery service has a timed, rehearsed restore.\n\n## In scope\n\nA runbook and one timed drill per service.\n\n## Out of scope\n\nNew backup tooling (M2: Backups).",
-      questions: [
-        {
-          question: "Which services are in scope?",
-          required: true,
-          context:
-            "Each service in scope gets a runbook and a timed drill. More services mean more stories in the first epic.",
-          options: [
-            { label: "The API and its database", consequence: "Two runbooks; the rest later." },
-            { label: "Every service", consequence: "Five runbooks; the milestone takes longer." },
-          ],
-          recommendation: {
-            answer: "The API and its database",
-            reason: "They hold the data; the rest restart from images.",
-          },
-        },
-        {
-          question: "How often should a drill repeat?",
-          required: false,
-          context: "A repeat keeps the timings honest; each drill takes about an hour.",
-          options: [
-            { label: "Every quarter", consequence: "Four drills a year per service." },
-            { label: "Every month", consequence: "Twelve drills a year per service." },
-          ],
-          recommendation: { answer: "Every quarter", reason: "Enough to catch drift." },
-        },
-      ],
-      epics: [
-        {
-          title: "Restore any service from its runbook",
-          outcome: "Anyone on call can restore each service by following its runbook.",
-          body: "Restores live in people's heads. Write one runbook per service and rehearse it once.",
-          acceptanceCriteria: [
-            "WHEN a service's runbook is followed the system shall be restored from last night's backup",
-            "IF a step fails THEN the runbook shall say how to roll back",
-          ],
-          stories: [
-            drillStory("Restore runbook for the API", "Write the steps and rehearse them once."),
-            drillStory(
-              "Restore runbook for the database",
-              "Point-in-time restore, rehearsed.",
-              [0],
-            ),
-          ],
-        },
-        {
-          title: "See how long each restore takes",
-          outcome: "Each service shows its last drill's date and restore time.",
-          body: "A restore nobody timed is a guess. Record each drill and show the latest.",
-          acceptanceCriteria: ["WHEN a drill ends the system shall store its date and duration"],
-          stories: [drillStory("Record a drill's timing", "Store date, service and minutes.")],
-        },
-      ],
-    },
-  },
-};
-
-/** One round of the ideate chat: Andy's idea, Claude's reply and the proposal it handed back. */
-const IDEATE_ROUND: IdeateChatView = {
-  status: { on: true },
-  chat: {
-    messages: [
-      {
-        role: "user",
-        text: "A weekly summary email of what shipped",
-        at: "2026-11-04T14:58:00.000Z",
-        runId: null,
-        fetched: [],
-      },
-      {
-        role: "assistant",
-        text: "This fits the brief's goal of knowing what changed without opening the app. I kept it to one email a week, built from merged PRs' release notes. Open: which day it goes out; I assumed Friday.",
-        at: "2026-11-04T14:58:20.000Z",
-        runId: "run-ideate-chat-1",
-        fetched: [],
-      },
-    ],
-    spentMicroUsd: 41_000,
-    startedAt: "2026-11-04T14:58:00.000Z",
-    updatedAt: "2026-11-04T14:58:20.000Z",
-    rev: "rev-1",
-  },
-  draft: {
-    idea: "A weekly summary email of what shipped",
-    proposal: {
-      summary: "One email a week listing what shipped, from release notes.",
-      epic: {
-        title: "Get a weekly email of what shipped",
-        outcome: "Andy reads what shipped last week in one email, without opening the app.",
-        body: "Shipped work is easy to miss. Send one email a week built from release notes.",
-        acceptanceCriteria: [
-          "WHEN it is Friday 16:00 the system shall email the week's release notes",
-          "IF nothing shipped THEN the system shall send no email",
-        ],
-        slices: [
-          { title: "Collect the week's release notes", summary: "Read merged PRs' notes." },
-          { title: "Send the email", summary: "One email, grouped by project." },
-        ],
-      },
-      spec: {
-        path: "specs/weekly-shipped-email.md",
-        markdown: "## Problem\n\nShipped work is easy to miss.",
-      },
-    },
-    runId: "run-ideate-chat-1",
-    draftedAt: "2026-11-04T14:58:20.000Z",
   },
 };
 
@@ -520,8 +279,10 @@ test("ticket panel: the platform failed before the agent ran (AI-444)", async ({
   await flagFailedTask(page, "platform_failed");
   await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
   const why = page.getByRole("region", { name: "Why it needs you" });
-  await expect(why.getByText("Not your ticket's fault: the platform needs a fix.")).toBeVisible();
+  await expect(why.getByText(/Not your ticket's fault: the platform needs a fix,/)).toBeVisible();
   await expect(why.getByRole("button", { name: /Start build task/ })).toHaveCount(0);
+  // AI-952: the platform gets a fix instead of a restart.
+  await expect(why.getByRole("button", { name: "Have the platform fix it" })).toBeVisible();
   await expect(page).toShowScreen("ticket-platform-failed.png");
 });
 

@@ -1,6 +1,8 @@
 # Markdown everywhere
 
-All free text in the web app renders as markdown (AI-543): ticket descriptions, comments, questions and answers, drafts (refine, ideate, epic breakdown, project plan, milestone interview), briefs, chat, release notes, Needs-you reasons and next steps. `` `code` ``, **bold**, lists, tables and links format instead of showing raw.
+All free text in the web app renders as markdown (AI-543): ticket descriptions, comments, questions and answers, drafts (refine, epic breakdown, plan change), briefs, chat, release notes, Needs-you reasons and next steps. `` `code` ``, **bold**, lists, tables and links format instead of showing raw.
+
+**How it works:** the web app renders free text in the browser with one shared component, `Markdown` or `InlineMarkdown`, using `remark-gfm`. Stored text stays as typed; only the display changes.
 
 **How to use:** write markdown in any text box; press **Preview markdown** to check it before sending.
 

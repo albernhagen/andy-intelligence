@@ -57,6 +57,14 @@ describe("check", () => {
   });
 });
 
+describe("code names (AI-1006)", () => {
+  it("GivenACodeIdentifier_WhenChecked_ThenFailsNamingTheWord", () => {
+    const result = check(event(GOOD.replace("A route.", "Sets epicRunsAtOnce.")));
+    expect(result.ok).toBe(false);
+    expect(result.lines.join("\n")).toContain("epicRunsAtOnce");
+  });
+});
+
 describe("catch-up line (AI-522)", () => {
   const ctx = { source: "albernhagen/andy-intelligence", catchUpIds: ["vitest-isolate-false"] };
   const inSource = (body) => ({

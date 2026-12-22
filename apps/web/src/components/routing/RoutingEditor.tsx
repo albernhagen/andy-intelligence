@@ -4,7 +4,7 @@ import { alwaysOnProviders, withAlwaysOn, routeSkipReason } from "@andy/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
-import { useSaveRouting } from "@/lib/queries";
+import { useSaveRouting } from "@/lib/routing-queries";
 import { PROVIDER_LABELS } from "@/lib/settings-labels";
 import { ProviderSettings } from "./ProviderSettings";
 import { SizeTiers } from "./SizeTiers";
@@ -137,7 +137,7 @@ export function RoutingEditor({
       {changedElsewhere && (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-2 rounded-md bg-attention/15 p-2 text-sm text-attention"
+          className="flex flex-wrap items-center gap-2 rounded-md bg-attention/20 p-2 text-sm text-attention"
         >
           Routing changed since you opened it; saving from here will be refused until you reload.
           <Button

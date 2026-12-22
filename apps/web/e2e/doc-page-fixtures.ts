@@ -1,10 +1,10 @@
 import type { Page } from "@playwright/test";
-import type { SectionsView, SectionView } from "@andy/contracts";
+import type { FeatureDoc, SectionsView, SectionView } from "@andy/contracts";
 
 /**
  * AI-739: the Product and Architecture pages. The fake API (e2e/fake-api.ts) has no GitHub, so
- * the sections read (AI-738) is served here: a brief, a long features folder that folds, an
- * empty section, and decisions as rows.
+ * the sections read (AI-738) is served here: a brief, feature docs that fold and filter (AI-1010),
+ * the glossary's terms, an empty section, and decisions as rows.
  */
 
 const PROJECT = "ai";
@@ -25,6 +25,42 @@ const section = (
 
 const missing = (id: SectionView["id"], title: string, path: string) =>
   section({ id, title, path, kind: "file", state: "missing" });
+
+/** Ten feature docs, one not in the expected format (no title line), so the list folds. */
+const FEATURES: FeatureDoc[] = [
+  ["autopilot.md", "Autopilot", "Builds Ready tickets on its own.", "Settings, Autopilot."],
+  ["board-work-views.md", "Board", "Stages, Plan and List views of the work.", "Open Board."],
+  [
+    "daily-digest-email.md",
+    "Daily digest email",
+    "One email a day of what needs you.",
+    "On by default.",
+  ],
+  ["merge-queue.md", "Merge queue", "Merges clean PRs one at a time.", "Open Merges."],
+  [
+    "needs-you-inbox.md",
+    "Needs-you inbox",
+    "Everything waiting on you, in one list.",
+    "Open Inbox.",
+  ],
+  ["notes.md", null, "Loose notes without a title line.", ""],
+  ["releases-page.md", "Releases page", "Each deploy and what it shipped.", "Insights, Releases."],
+  ["reviews-page.md", "Reviews page", "Weekly reviews and their findings.", "Insights, Reviews."],
+  ["ticket-panel.md", "Ticket panel", "A ticket's text, plan and runs.", "Press a ticket."],
+  [
+    "weekly-reviews.md",
+    "Weekly reviews",
+    "A weekly look at drift in the docs.",
+    "Runs on its own.",
+  ],
+].map(([name, title, howItWorks, howToUse]) => ({
+  path: `docs/features/${name}`,
+  name: name as string,
+  title: title ?? null,
+  howItWorks: howItWorks as string,
+  howToUse: howToUse as string,
+  wellFormed: title !== null && howToUse !== "",
+}));
 
 const PRODUCT: SectionView[] = [
   section({
@@ -57,27 +93,51 @@ const PRODUCT: SectionView[] = [
     title: "Features",
     path: "docs/features/",
     kind: "folder",
-    entries: [
-      "autopilot.md",
-      "board-work-views.md",
-      "daily-digest-email.md",
-      "merge-queue.md",
-      "needs-you-inbox.md",
-      "new.md",
-      "releases-page.md",
-      "reviews-page.md",
-      "ticket-panel.md",
-      "weekly-reviews.md",
-    ].map((name) => ({ name, path: `docs/features/${name}` })),
+    entries: FEATURES.map((f) => ({ name: f.name, path: f.path })),
+    features: FEATURES,
+    skipped: ["docs/features/new.md"],
   }),
   section({
     id: "product.glossary",
     title: "Glossary",
-    path: "docs/architecture/glossary/README.md",
-    kind: "file",
-    markdown: "Terms live one per file, grouped by area: planning, stages, merging.",
+    path: "docs/architecture/glossary/",
+    kind: "folder",
+    entries: [{ name: "README.md", path: "docs/architecture/glossary/README.md" }],
+    glossary: [
+      {
+        title: "Planning",
+        intro: "",
+        path: "docs/architecture/glossary/planning/",
+        terms: [
+          {
+            term: "Ticket",
+            meaning: "One unit of work: a feature, chore or bug.",
+            path: "docs/architecture/glossary/planning/ticket.md",
+          },
+          {
+            term: "Epic",
+            meaning: "A group of tickets that ship one outcome.",
+            path: "docs/architecture/glossary/planning/epic.md",
+          },
+        ],
+      },
+      {
+        title: "Merging",
+        intro: "",
+        path: "docs/architecture/glossary/merging/",
+        terms: [
+          {
+            term: "Merge queue",
+            meaning: "Clean PRs merge one at a time, rebased on the latest `main`.",
+            path: "docs/architecture/glossary/merging/merge-queue.md",
+          },
+        ],
+      },
+    ],
+    skipped: [],
   }),
   missing("product.questions", "Open questions", "docs/product/questions.md"),
+  missing("product.future", "Future ideas", "docs/product/future-ideas.md"),
 ];
 
 const ARCHITECTURE: SectionView[] = [
@@ -135,6 +195,8 @@ const view = (page: "product" | "architecture", sections: SectionView[]): Sectio
   mapProblem: null,
   sections,
   pullRequest: null,
+  firstFill: null,
+  draftable: 0,
 });
 
 export async function mockDocPages(page: Page) {

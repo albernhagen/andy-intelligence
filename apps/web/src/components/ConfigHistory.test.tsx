@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { ConfigChange } from "@andy/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { renderApp } from "@/test/harness";
 
@@ -89,10 +90,37 @@ describe("settings Changes list", () => {
       scopeReason: null,
       scopeLocked: false,
       platformTicket: null,
+      prOpening: null,
     });
     await h.queryClient.invalidateQueries();
     const row = (await within(await changes()).findByText("Routing: tiers changed")).closest("li")!;
     // AI-275: a routing change reverts from here too, through routing settings.
     expect(within(row).getByRole("button", { name: "Revert" })).toBeTruthy();
+  });
+
+  it("GivenAProjectRequiredChecksChange_WhenListed_ThenItShowsTheListBeforeAndAfter", async () => {
+    const { h, changes } = await settingsPage();
+    const at = "2026-12-22T15:00:00.000Z";
+    await h.configChanges.append(
+      ConfigChange.parse({
+        id: "c-checks",
+        entity: "baseline",
+        entityId: "ai",
+        projectId: "ai",
+        diff: { "checks:required": { from: [], to: ["check-go", "lint-go"] } },
+        actor: "andy",
+        reason: "",
+        status: "applied",
+        createdAt: at,
+        appliedAt: at,
+      }),
+    );
+    await h.queryClient.invalidateQueries();
+    const list = await changes();
+    expect(
+      await within(list).findByText(
+        "Required checks from ci-project.yml: none → check-go, lint-go",
+      ),
+    ).toBeTruthy();
   });
 });

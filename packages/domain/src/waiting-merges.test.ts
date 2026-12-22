@@ -112,9 +112,19 @@ describe("waiting merges", () => {
         },
         queue: null,
         evidence: null,
+        protectedFiles: [],
       },
     ]);
     expect(details).toHaveBeenCalledWith("albernhagen/andy-intelligence", 1);
+  });
+
+  // AI-733: the card lists the files the gate recorded on the build's agent task.
+  it("GivenARunWithProtectedFiles_WhenRead_ThenTheMergeCarriesThem", async () => {
+    await inReview("Infra", ["kept_path"], { protectedFiles: ["infra/a.tf", ".github/x.yml"] });
+
+    const { merges } = await reader.read();
+
+    expect(merges.map((m) => m.protectedFiles)).toEqual([["infra/a.tf", ".github/x.yml"]]);
   });
 
   it("GivenAPrInItsRepoMergeQueue_WhenRead_ThenItShowsItsPlaceAndWhatTheQueueWaitsFor", async () => {
@@ -172,6 +182,31 @@ describe("waiting merges", () => {
     const { merges } = await reader.read();
 
     expect(merges.map((m) => m.ticketTitle)).toEqual(["Andy's"]);
+  });
+
+  // AI-872: a PR the gate holds only for a protected path is listed under To merge, files named.
+  it("GivenAGreenPrTheGateHoldsForAProtectedPath_WhenRead_ThenItIsListedWithItsFiles", async () => {
+    await inReview("Hooks", ["gate_not_clean", "kept_path"], {
+      gateReasons: ["protected_path"],
+      protectedFiles: [".github/workflows/ci.yml"],
+    });
+
+    const { merges } = await reader.read();
+
+    expect(merges.map((m) => [m.ticketTitle, m.reasons, m.protectedFiles])).toEqual([
+      ["Hooks", ["gate_not_clean", "kept_path"], [".github/workflows/ci.yml"]],
+    ]);
+  });
+
+  it("GivenAProtectedPathPrStillBeingFixed_WhenRead_ThenItIsNotListed", async () => {
+    await inReview("Red", ["gate_not_clean", "kept_path"], {
+      gateReasons: ["protected_path", "checks_failed"],
+    });
+    await inReview("Conflicts", ["gate_not_clean", "conflicts_with_default_branch"], {
+      gateReasons: ["protected_path"],
+    });
+
+    expect((await reader.read()).merges).toEqual([]);
   });
 
   it("GivenAListedPr_WhenAndyMergesIt_ThenItLeavesTheList", async () => {

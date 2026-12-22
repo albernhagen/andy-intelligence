@@ -2,6 +2,8 @@
 
 A managed project adds its own CI jobs and git hooks in two files the platform files never write, so an update can't remove them (AI-772, ADR-0283).
 
+**How it works:** GitHub runs `ci-project.yml` next to `ci.yml`, and the platform `lefthook.yml` pulls in `lefthook-project.yml` with `extends`. `planBaselinePr` checks both files for name clashes before the App opens a platform files PR.
+
 **How to use:**
 
 - **CI jobs:** `.github/workflows/ci-project.yml`, a normal workflow. GitHub runs it next to `ci.yml`. Example: a `check-go` job running `go vet` and `go test`.

@@ -1,4 +1,5 @@
 // Part of the run service (AI-727: split from runs.ts).
+import { applyIntegrateVerdict, integrateResult } from "../integrate";
 import {
   ACTIVE_RUN_STATUSES,
   resultBlockers,
@@ -14,8 +15,10 @@ import {
   type Run,
   type SyncRunRecord,
 } from "@andy/contracts";
+import { fileHandOffs } from "./hand-offs";
 import { needsYouReasonOf, systemReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
+import { mergedPrSentence } from "../conflict-source";
 import { costRatesOf, runCost } from "../cost";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor, isPullRequestOf } from "../builds";
@@ -140,6 +143,42 @@ export abstract class RunReports extends RunWatchdog {
         summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
       }
     }
+    // AI-857: the integrator's verdict becomes the summary (the epic's comment), or the rejected
+    // result fails the run.
+    if (run.step === "integrate" && status === "succeeded") {
+      const checked = integrateResult(result.output);
+      if ("error" in checked) {
+        status = "failed";
+        error = checked.error;
+        log("WARNING", "integrate result rejected", { runId: run.id, error });
+      } else {
+        // AI-858: a pass closes the epic; a fail opens its bug tickets and holds it open.
+        try {
+          const { note } = await applyIntegrateVerdict(
+            this.tracker,
+            run,
+            checked.output,
+            this.now(),
+          );
+          summary = `${checked.summary.slice(0, RUN_SUMMARY_MAX - note.length)}${note}`;
+        } catch (err) {
+          status = "failed";
+          error = `couldn't record the e2e verdict on the epic: ${String(err).slice(0, 300)}`;
+          log("ERROR", "integrate verdict not applied", { runId: run.id, error });
+        }
+      }
+    }
+    // AI-879: the verdict is kept on the run, or the rejected result fails it.
+    const preview =
+      run.step === "preview-check" && status === "succeeded"
+        ? await this.previewVerdictOf(run, result.output)
+        : null;
+    if (preview && "error" in preview) {
+      status = "failed";
+      error = preview.error;
+    } else if (preview) {
+      summary = preview.summary.slice(0, RUN_SUMMARY_MAX);
+    }
     if (run.step === "build") {
       built = await this.checkBuild(run, result);
       if (status === "succeeded" && built.error) {
@@ -181,6 +220,7 @@ export abstract class RunReports extends RunWatchdog {
             verification: built?.verification ?? [],
             outcome: synced?.outcome ?? fixed?.outcome ?? null,
             blockers,
+            deniedEdits: result.deniedEdits ?? [],
           })
         : null;
     const usage = result.usage ?? null;
@@ -216,6 +256,7 @@ export abstract class RunReports extends RunWatchdog {
             : {}),
           ...(synced ? { syncRun: synced, toolingFiles: toolingOf(result) } : {}),
           ...(fixed ? { fixRun: fixed, toolingFiles: toolingOf(result) } : {}),
+          ...(preview && "verdict" in preview ? { previewVerdict: preview.verdict } : {}),
         },
         ACTIVE_RUN_STATUSES,
       );
@@ -232,7 +273,14 @@ export abstract class RunReports extends RunWatchdog {
       costUsd: cost.costUsd,
     });
     await this.closeSpend(run, usage);
-    if (done.ticketId) {
+    // AI-989: a standing build's hand-off steps become follow-up tickets; after the run is
+    // recorded, so a replayed report (returned above as a duplicate) never files them twice.
+    const handOffs =
+      built && status === "succeeded" ? await this.fileBuildHandOffs(done, built) : "";
+    // AI-880: an accepted preview verdict shows as the PR's table and its own ticket comment.
+    const shown = preview && "verdict" in preview ? preview.verdict : null;
+    if (shown) await this.showPreviewVerdict(done, shown);
+    if (done.ticketId && !shown) {
       const asks = asked > 0 ? `\n\nAsked ${asked} question(s): answer them in Needs you.` : "";
       const pr = built?.pullRequest ? `\n\nPull request: ${built.pullRequest}` : "";
       const tooling =
@@ -257,7 +305,7 @@ export abstract class RunReports extends RunWatchdog {
         : fixed
           ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
           : status === "succeeded"
-            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}`
+            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
             : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
       await this.tracker.addComment(done.projectId, done.ticketId, body, `agent:${run.id}`);
     }
@@ -319,6 +367,7 @@ export abstract class RunReports extends RunWatchdog {
             summary: result.summary,
             platformFailure: result.platformFailure === true,
             blockers,
+            deniedEdits: result.deniedEdits ?? [],
           })
         : null;
     const usage = result.usage ?? null;
@@ -365,7 +414,7 @@ export abstract class RunReports extends RunWatchdog {
   }
 
   /**
-   * A run its executor stopped on its own (the local runner after a cancel): ended `cancelled`,
+   * A run its executor stopped on its own: ended `cancelled`,
    * never retried or flagged. Usually the cancel already ended it and the report is a duplicate.
    */
   protected async recordCancelled(run: Run): Promise<"recorded" | "duplicate"> {
@@ -406,6 +455,19 @@ export abstract class RunReports extends RunWatchdog {
       { fields: { needsAttention: true, needsYouReason } },
       "system",
     );
+  }
+
+  /** AI-989: files the build's hand-off steps; logs and returns "" when that fails. */
+  private async fileBuildHandOffs(run: Run, built: BuildRecord): Promise<string> {
+    if (!run.ticketId || built.handOffs.length === 0) return "";
+    try {
+      const source = await this.tracker.getTicket(run.projectId, run.ticketId);
+      if (!source) return "";
+      return await fileHandOffs(this.tracker, source, run.id, built.handOffs, this.now());
+    } catch (err) {
+      log("ERROR", "hand-off tickets not filed", { runId: run.id, error: String(err) });
+      return "";
+    }
   }
 
   /**
@@ -455,6 +517,7 @@ export abstract class RunReports extends RunWatchdog {
       toolingFiles,
       verification,
       neededPackages,
+      handOffs: parsed.success ? parsed.data.handOffs : [],
     };
   }
 
@@ -506,7 +569,9 @@ export abstract class RunReports extends RunWatchdog {
         ? "checks failed after merging main"
         : "a conflict it couldn't resolve";
     const said = synced.reason ? ` ${synced.reason}` : "";
-    const note = `Update from main stopped on PR #${synced.number} (${why}).${said}${named}`;
+    // AI-853: and the merged PR the conflict likely came from, so Andy knows whose change met it.
+    const merged = mergedPrSentence(synced.mergedPr);
+    const note = `Update from main stopped on PR #${synced.number} (${why}).${said}${named}${merged}`;
     await this.tracker.updateTicket(
       run.projectId,
       run.ticketId,

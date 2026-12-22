@@ -6,9 +6,9 @@ You never handle the App's private key or webhook secret: GitHub hands them to t
 
 The App's URLs come from `PUBLIC_URL` (`https://ai.andybernhagen.com`, ADR-0044). If you connected before the custom domain, change the App's Homepage, Setup and Webhook URLs by hand (runbook `custom-domain.md` §6).
 
-| App                                                      | Permissions                                                                                                                                                 | Webhook events                                                   | Credentials                                                                                            |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Control plane (default name `andy-intelligence-control`) | read: metadata, checks, Dependabot alerts (§9) · write: contents, pull requests, actions (agent tasks, [`agent-runs.md`](agent-runs.md) §1), workflows (§7) | `pull_request`, `check_run`, `workflow_run` → `/webhooks/github` | Secret Manager (`github-app-private-key`, `github-webhook-secret`); IDs in Firestore `config/codeHost` |
+| App                                                      | Permissions                                                                                                                                                       | Webhook events                                                   | Credentials                                                                                            |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Control plane (default name `andy-intelligence-control`) | read: metadata, Dependabot alerts (§9) · write: contents, pull requests, checks (§13), actions (agent tasks, [`agent-runs.md`](agent-runs.md) §1), workflows (§7) | `pull_request`, `check_run`, `workflow_run` → `/webhooks/github` | Secret Manager (`github-app-private-key`, `github-webhook-secret`); IDs in Firestore `config/codeHost` |
 
 ## 1. Apply Terraform (`infra/control-plane`)
 
@@ -91,7 +91,7 @@ Andy, 2026-12-01. Lets the App apply the baseline GitHub settings to every manag
    - **Issues** → **Read and write** (labels)
    - **Code scanning alerts** → **Read and write** (default setup)
 2. **Save changes**, then accept on the installation as in §7 step 3.
-3. Check: after a new repo's baseline PR merges, its setup steps read done (or Needs-you shows "New repo setup not finished" with the reason). The next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each project gets one Needs-you ticket "Platform GitHub settings not applied" (403).
+3. Check: after a new repo's baseline PR merges, its setup steps read done (or Needs-you shows "New repo setup not finished" with the reason). The next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each project gets one Needs-you ticket "Platform GitHub settings not applied" (403); its note names the Administration permission and links the installations page. A 403 or 429 that names GitHub's API limit is not this: the App retries on its own after GitHub's reset (AI-966, see `docs/features/project-baseline.md`), and the ticket appears only if 5 tries all hit the limit.
 
 To revoke, set the three back to **No access**; repos then need `apply` with your login again.
 
@@ -142,6 +142,15 @@ Needs-you reads main's container image scan findings from its `image-scan-packag
 1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events** → **Repository permissions** → **Actions** → **Read and write** → **Save changes**.
 2. Accept it on the installation (as §7 step 3).
 3. Check: the row goes within a minute.
+
+## 13. Grant Checks write for the `task-evals` check (AI-885)
+
+The control plane posts a `task-evals` check on each ready platform PR (ADR-0401, [`task-evals.md`](../features/task-evals.md)). It needs **Checks: Read and write**; with read only, each post fails with a `403` in the logs (`component="task-evals"`, message "task-evals check not posted") and the eval run carries on.
+
+1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events** → **Repository permissions** → **Checks** → **Read and write** → **Save changes**.
+2. Accept it on the installation (as §7 step 3).
+3. Check: push to a ready platform PR; its checks list shows `task-evals`.
+4. Then, if wanted, require `task-evals` on `main` (branch rules): every ready PR gets it, as "not an agent tool change" when it changes no harness file. A draft PR has none until it is marked ready. Pin the required check's source to `andy-intelligence-control` (the rule's "expected source" app, not "any source"), so a workflow job named `task-evals` can't satisfy it.
 
 ## Troubleshooting
 

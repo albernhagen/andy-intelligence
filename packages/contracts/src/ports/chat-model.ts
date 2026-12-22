@@ -1,4 +1,4 @@
-import { BRIEF_DRAFT_LIMITS, FetchHost } from "../entities/brief-draft";
+import { FETCH_HOSTS_MAX, FetchHost } from "../entities/fetch-host";
 import type { Effort } from "../entities/common";
 
 // ── ChatModel ────────────────────────────────────────────────────────────────
@@ -102,7 +102,7 @@ export const CHAT_LIMITS = {
   /** Characters across a turn's system prompt and messages (~100k tokens). */
   maxInputChars: 400_000,
   /** Hosts a turn may fetch from: the same cap as the draft-brief task (ADR-0167). */
-  maxFetchHosts: BRIEF_DRAFT_LIMITS.fetchHosts,
+  maxFetchHosts: FETCH_HOSTS_MAX,
   /** Pages one turn may fetch. */
   maxFetches: 5,
   /** Tokens one fetched page may add to the context. */

@@ -6,9 +6,11 @@ import {
   InMemoryTaskEvalStore,
   InMemoryWorkTracker,
   RoutingConfig,
+  StartTaskEvalsRequest,
   TASK_EVAL_LIMITS,
   type Run,
   type TaskEvalCase,
+  type TaskEvalRun,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
@@ -16,12 +18,13 @@ import { RunService, STEP_LIMITS } from "./runs";
 import {
   TASK_EVAL_CASES_DIR,
   TaskEvalService,
-  aliasEvalView,
+  mainBaselineOf,
   parseCase,
   resultOf,
   routeKeyOf,
   verdictOf,
 } from "./task-evals";
+import { aliasEvalView } from "./task-eval-alias-view";
 import { refineReadyProblem } from "./task-eval-runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -96,6 +99,29 @@ describe("parseCase", () => {
     expect(
       parseCase("x", JSON.stringify(buildCase("x", { hiddenTests: ["../etc/passwd"] }))),
     ).toMatchObject({ problem: expect.stringContaining("hiddenTests") });
+  });
+});
+
+describe("StartTaskEvalsRequest (AI-883)", () => {
+  it("GivenBranchNames_WhenParsed_ThenOnlyPlainSameRepoBranchesPass", () => {
+    const ok = (branch: string) => StartTaskEvalsRequest.safeParse({ branch }).success;
+    expect(ok("AI-883/procedures")).toBe(true);
+    expect(ok("claude/try.1")).toBe(true);
+    // A fork's `owner:branch`, a full ref, and names git refuses.
+    for (const bad of [
+      "andy:main",
+      "refs/heads/x",
+      "a..b",
+      "a//b",
+      "a/",
+      "x.lock",
+      "/a",
+      "",
+      "a b",
+    ]) {
+      expect(ok(bad)).toBe(false);
+    }
+    expect(StartTaskEvalsRequest.parse({})).toEqual({ cases: [] });
   });
 });
 
@@ -238,6 +264,10 @@ describe("refineReadyProblem", () => {
     riskReason: "r",
     confidence: "high",
     confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
     outOfScope: [],
     touches: [],
     body: null,
@@ -300,6 +330,69 @@ describe("verdictOf", () => {
         { caseId: "a", model: "sonnet", effort: null },
       ] as never),
     ).toBe("a=sonnet/-,b=opus/high");
+  });
+});
+
+describe("mainBaselineOf (AI-882)", () => {
+  const run = (id: string, over: Partial<TaskEvalRun> = {}): TaskEvalRun =>
+    ({
+      id,
+      status: "finished",
+      routeKey: "a=opus/-",
+      pullRequest: null,
+      mergedAt: null,
+      testsChange: true,
+      createdAt: "2026-12-10T01:00:00.000Z",
+      endedAt: "2026-12-10T02:00:00.000Z",
+      ...over,
+    }) as TaskEvalRun;
+
+  it("GivenMainAndPrRuns_WhenAMainOrBranchRunFinishes_ThenTheNewestMainRunOnItsRoutesIsItsBaseline", () => {
+    const recent = [
+      run("pr-open", { pullRequest: 7, endedAt: "2026-12-10T05:00:00.000Z" }),
+      run("other-routes", { routeKey: "a=sonnet/-", endedAt: "2026-12-10T04:00:00.000Z" }),
+      run("main-running", { status: "running", endedAt: null }),
+      run("main-new", { endedAt: "2026-12-10T03:00:00.000Z" }),
+      run("main-old"),
+    ];
+    // A branch run and a main run both compare with main: never an unmerged PR run.
+    expect(mainBaselineOf("branch", "a=opus/-", recent)?.id).toBe("main-new");
+    expect(mainBaselineOf("main-now", "a=opus/-", recent)?.id).toBe("main-new");
+    // Never itself.
+    expect(mainBaselineOf("main-new", "a=opus/-", recent)?.id).toBe("main-old");
+  });
+
+  it("GivenABranchProceduresRun_WhenJudged_ThenItIsNeverMainsBaseline", () => {
+    const recent = [
+      run("branch-run", { branch: "AI-883/try", endedAt: "2026-12-10T05:00:00.000Z" }),
+      run("main-old"),
+    ];
+    expect(mainBaselineOf("next", "a=opus/-", recent)?.id).toBe("main-old");
+  });
+
+  it("GivenNoMainRunOnTheSameRoutes_WhenJudged_ThenNoBaseline", () => {
+    const recent = [run("pr-open", { pullRequest: 7 }), run("other", { routeKey: "b=opus/-" })];
+    expect(mainBaselineOf("branch", "a=opus/-", recent)).toBeNull();
+    expect(verdictOf([], mainBaselineOf("branch", "a=opus/-", recent)).state).toBe("no_baseline");
+  });
+
+  it("GivenAPrRunMergedAfterTheLastMainRun_WhenJudged_ThenItIsMainsBaseline", () => {
+    const recent = [
+      run("main-new", { endedAt: "2026-12-10T03:00:00.000Z" }),
+      run("pr-merged", {
+        pullRequest: 7,
+        mergedAt: "2026-12-10T04:00:00.000Z",
+        verdict: { state: "passed" } as TaskEvalRun["verdict"],
+      }),
+    ];
+    expect(mainBaselineOf("next", "a=opus/-", recent)?.id).toBe("pr-merged");
+    // A PR run marked merged while it ran, then failed: never main's.
+    const failed = run("pr-failed", {
+      pullRequest: 8,
+      mergedAt: "2026-12-10T05:00:00.000Z",
+      verdict: { state: "failed" } as TaskEvalRun["verdict"],
+    });
+    expect(mainBaselineOf("next", "a=opus/-", [...recent, failed])?.id).toBe("pr-merged");
   });
 });
 
@@ -649,6 +742,193 @@ describe("TaskEvalService", () => {
       baselineRunId: first.id,
       baselinePassRate: 100,
     });
+  });
+
+  it("GivenARunStarts_ThenItStoresThePlatformCommitOnMainAsItsHarnessCommit", async () => {
+    putCase(buildCase("a-build"));
+    host.branches.set(`${PLATFORM.fullName}#main`, sha("c"));
+    const run = await evals.start(ANDY, { cases: [] });
+    expect((await store.get(run.id))!).toMatchObject({
+      harnessSha: sha("c"),
+      pullRequest: null,
+      mergedAt: null,
+    });
+  });
+
+  it("GivenASameRepoBranch_WhenARunStartsOnIt_ThenEachCaseReadsItsProcedureAtTheBranchTipAndTheCasesComeFromMain", async () => {
+    putCase(buildCase("a-build"));
+    host.branches.set(`${PLATFORM.fullName}#main`, sha("c"));
+    host.branches.set(`${PLATFORM.fullName}#AI-883/try`, sha("d"));
+    runs.setProcedureSha(sha("e"));
+    const readFile = vi.spyOn(host, "readFile");
+
+    const run = await evals.start(ANDY, { cases: [], branch: "AI-883/try" });
+
+    expect(run).toMatchObject({ status: "running", branch: "AI-883/try", harnessSha: sha("d") });
+    // The case files are read from the default branch, never the named one.
+    // (The fake's readFile ignores its ref, so the call's third argument is read untyped.)
+    const refs = readFile.mock.calls.map((call) => (call as unknown[])[2]);
+    expect(refs.length).toBeGreaterThan(0);
+    expect(refs.every((ref) => ref === "main")).toBe(true);
+    const t = await task(run.cases[0]!.runId!);
+    expect(t.evalCase?.procedureSha).toBe(sha("d"));
+    const context = await runs.context(t.id, t.executor!);
+    expect(context).toMatchObject({ procedureSha: sha("d"), eval: { baseSha: sha("a") } });
+  });
+
+  it("GivenNoBranchOrTheDefaultBranch_WhenARunStarts_ThenItIsAMainRunOnTheControlPlanesProcedures", async () => {
+    putCase(buildCase("a-build"));
+    runs.setProcedureSha(sha("e"));
+    const run = await evals.start(ANDY, { cases: [], branch: "main" });
+    expect(run.branch).toBeNull();
+    const t = await task(run.cases[0]!.runId!);
+    expect(t.evalCase?.procedureSha).toBeNull();
+    expect((await runs.context(t.id, t.executor!)).procedureSha).toBe(sha("e"));
+  });
+
+  it("GivenABranchTheRepoHasNot_WhenARunStarts_ThenRefusedSayingWhyAndNothingRuns", async () => {
+    putCase(buildCase("a-build"));
+    // A fork's branch is never a branch of the platform repo, so it reads as missing.
+    await expect(evals.start(ANDY, { cases: [], branch: "fork-only" })).rejects.toThrow(
+      /no branch fork-only on albernhagen\/andy-intelligence.*never one from a fork/,
+    );
+    expect(await evals.list(ANDY)).toEqual([]);
+    expect(await runStore.listActive(ai)).toEqual([]);
+  });
+
+  it("GivenTheCodeHostFailsToNameTheCommit_WhenARunStarts_ThenItStartsWithNoHarnessCommit", async () => {
+    putCase(buildCase("a-build"));
+    vi.spyOn(host, "branchSha").mockRejectedValueOnce(new Error("GitHub is down"));
+    const run = await evals.start(ANDY, { cases: [] });
+    expect(run).toMatchObject({ status: "running", harnessSha: null });
+  });
+
+  it("GivenABranchRunThatPassed_WhenItsPrMerges_ThenTheNextRunIsJudgedAgainstIt", async () => {
+    putCase(buildCase("a-build"));
+    const main = await evals.start(ANDY, { cases: [] });
+    await report(await task(main.cases[0]!.runId!), { costUsd: 1 });
+    // A PR run, compared with main: it holds up, so it passes.
+    now = new Date(now.getTime() + 60_000);
+    const branch = await evals.start(ANDY, { cases: [] });
+    const stored = (await store.get(branch.id))!;
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
+    await report(await task(branch.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(branch.id))!.verdict).toMatchObject({
+      state: "passed",
+      baselineRunId: main.id,
+    });
+
+    // Another repo's PR 42, and an unmerged PR, change nothing.
+    expect(await evals.pullRequestMerged(MEDI.fullName, 42, sha("b"), now.toISOString())).toBe(
+      false,
+    );
+    now = new Date(now.getTime() + 60_000);
+    const next = await evals.start(ANDY, { cases: [] });
+    await report(await task(next.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(next.id))!.verdict?.baselineRunId).toBe(main.id);
+
+    now = new Date(now.getTime() + 60_000);
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), now.toISOString())).toBe(
+      true,
+    );
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), now.toISOString())).toBe(
+      false,
+    );
+    expect((await store.get(branch.id))!.mergedAt).toBe(now.toISOString());
+    now = new Date(now.getTime() + 60_000);
+    const after = await evals.start(ANDY, { cases: [] });
+    await report(await task(after.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(after.id))!.verdict?.baselineRunId).toBe(branch.id);
+  });
+
+  it("GivenABranchRunThatFailed_WhenItsPrMerges_ThenItIsNotMainsBaseline", async () => {
+    putCase(buildCase("a-build"));
+    const main = await evals.start(ANDY, { cases: [] });
+    await report(await task(main.cases[0]!.runId!), { costUsd: 1 });
+    now = new Date(now.getTime() + 60_000);
+    const branch = await evals.start(ANDY, { cases: [] });
+    const stored = (await store.get(branch.id))!;
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
+    await report(await task(branch.cases[0]!.runId!), {
+      evalGrade: { ...GOOD_GRADE, criteria: [{ met: false, why: "No cost line." }] },
+    });
+    expect((await store.get(branch.id))!.verdict?.state).toBe("failed");
+
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), now.toISOString())).toBe(
+      false,
+    );
+    expect((await store.get(branch.id))!.mergedAt).toBeNull();
+  });
+
+  it("GivenABranchRunThatPassed_WhenItsPrMergesAtALaterCommit_ThenItIsNotMainsBaseline", async () => {
+    putCase(buildCase("a-build"));
+    const main = await evals.start(ANDY, { cases: [] });
+    await report(await task(main.cases[0]!.runId!), { costUsd: 1 });
+    now = new Date(now.getTime() + 60_000);
+    const branch = await evals.start(ANDY, { cases: [] });
+    const stored = (await store.get(branch.id))!;
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
+    await report(await task(branch.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(branch.id))!.verdict?.state).toBe("passed");
+
+    // A push after the run: the PR merges at a head the run never tested.
+    const at = now.toISOString();
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("d"), at)).toBe(false);
+    expect((await store.get(branch.id))!.mergedAt).toBeNull();
+    now = new Date(now.getTime() + 60_000);
+    const after = await evals.start(ANDY, { cases: [] });
+    await report(await task(after.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(after.id))!.verdict?.baselineRunId).toBe(main.id);
+  });
+
+  it("GivenABranchRunStillGoing_WhenItsPrMergesAndThenItPasses_ThenTheNextRunIsJudgedAgainstIt", async () => {
+    putCase(buildCase("a-build"));
+    const main = await evals.start(ANDY, { cases: [] });
+    await report(await task(main.cases[0]!.runId!), { costUsd: 1 });
+    now = new Date(now.getTime() + 60_000);
+    const branch = await evals.start(ANDY, { cases: [] });
+    const stored = (await store.get(branch.id))!;
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
+
+    const mergedAt = now.toISOString();
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), mergedAt)).toBe(true);
+    now = new Date(now.getTime() + 60_000);
+    await report(await task(branch.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(branch.id))!).toMatchObject({
+      status: "finished",
+      verdict: { state: "passed", baselineRunId: main.id },
+      mergedAt,
+    });
+
+    now = new Date(now.getTime() + 60_000);
+    const after = await evals.start(ANDY, { cases: [] });
+    await report(await task(after.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(after.id))!.verdict?.baselineRunId).toBe(branch.id);
+  });
+
+  it("GivenABranchRunStillGoing_WhenItsPrMergesAndThenItFails_ThenItIsNotMainsBaseline", async () => {
+    putCase(buildCase("a-build"));
+    const main = await evals.start(ANDY, { cases: [] });
+    await report(await task(main.cases[0]!.runId!), { costUsd: 1 });
+    now = new Date(now.getTime() + 60_000);
+    const branch = await evals.start(ANDY, { cases: [] });
+    const stored = (await store.get(branch.id))!;
+    await store.put({ ...stored, pullRequest: 42, harnessSha: sha("b") }, stored.updatedAt);
+
+    const at = now.toISOString();
+    expect(await evals.pullRequestMerged(PLATFORM.fullName, 42, sha("b"), at)).toBe(true);
+    await report(await task(branch.cases[0]!.runId!), {
+      evalGrade: { ...GOOD_GRADE, criteria: [{ met: false, why: "No cost line." }] },
+    });
+    expect((await store.get(branch.id))!).toMatchObject({
+      verdict: { state: "failed" },
+      mergedAt: at,
+    });
+
+    now = new Date(now.getTime() + 60_000);
+    const after = await evals.start(ANDY, { cases: [] });
+    await report(await task(after.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(after.id))!.verdict?.baselineRunId).toBe(main.id);
   });
 
   it("GivenMoreCasesThanTheCap_WhenStarted_ThenOnlyTheFirstFiveByIdRun", async () => {

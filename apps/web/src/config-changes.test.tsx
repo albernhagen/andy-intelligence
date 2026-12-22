@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import { ReviewFinding } from "@andy/contracts";
+import { type CodeHost, InMemoryWatchdogQueue, ReviewFinding } from "@andy/contracts";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 
 /** ADR-0097 (AI-100): pending config changes in the inbox, against the in-process API. */
@@ -21,8 +21,11 @@ const finding = (pullNumber: number, title = "No test for the error path"): Revi
 
 const REPO = "albernhagen/andy-intelligence";
 
-async function open() {
-  const h = renderApp("/p/ai/inbox", { githubConnected: true });
+async function open(watchdogQueue?: InMemoryWatchdogQueue) {
+  const h = renderApp("/p/ai/inbox", {
+    githubConnected: true,
+    ...(watchdogQueue ? { watchdogQueue } : {}),
+  });
   // Autopilot off (AI-717): these tests decide proposals by hand.
   await h.tracker.updateProject(
     (await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] })).id,
@@ -88,6 +91,92 @@ describe("config proposals in the inbox", () => {
     expect(within(section).getByRole("button", { name: "Find repeated problems" })).toBeTruthy();
     // AI-515: what it does is a visible line, not only a tooltip.
     expect(within(section).getByText(/problems seen 3 or more times/)).toBeTruthy();
+  });
+
+  it("GivenAQueue_WhenAndyAccepts_ThenOpeningPrThenTheLinkOnceTheQueueOpensIt", async () => {
+    const { h, section } = await open(new InMemoryWatchdogQueue());
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+    const card = await within(section).findByRole("article", {
+      name: "Config change for AGENTS.md",
+    });
+
+    await h.user.click(within(card).getByRole("button", { name: "Accept" }));
+
+    // AI-897: the accept returned before GitHub was called; the card can't be decided again.
+    expect(
+      await within(section).findByText(/^Opening PR adding the rule to AGENTS\.md/),
+    ).toBeTruthy();
+    expect(h.codeHost.proposals).toEqual([]);
+    expect(within(card).getByText("Opening PR…")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Reject" })).toHaveProperty("disabled", true);
+
+    expect(await h.deliverQueued(new Date(Date.now() + 60_000))).toEqual([200]);
+    await h.queryClient.invalidateQueries();
+
+    const link = await within(section).findByRole("link", { name: /PR #/ });
+    expect(link.getAttribute("href")).toBe(h.codeHost.proposals[0]!.opened.url);
+    await waitFor(() => expect(within(section).queryByRole("article")).toBeNull());
+  });
+
+  it("GivenAQueuedAcceptThatFails_WhenShown_ThenTheCardSaysWhyAndRetryOpensIt", async () => {
+    const { h, section } = await open(new InMemoryWatchdogQueue());
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+    const card = await within(section).findByRole("article", {
+      name: "Config change for AGENTS.md",
+    });
+    await h.user.click(within(card).getByRole("button", { name: "Accept" }));
+    await within(card).findByText("Opening PR…");
+    h.codeHost.failPropose = new Error("Reference already exists");
+
+    await h.deliverQueued(new Date(Date.now() + 60_000));
+    await h.queryClient.invalidateQueries();
+
+    expect(
+      await within(card).findByText(/^Couldn't open the PR: branch .* already exists/),
+    ).toBeTruthy();
+    h.codeHost.failPropose = null;
+    await h.user.click(within(card).getByRole("button", { name: "Retry" }));
+    await within(card).findByText("Opening PR…");
+    await h.deliverQueued(new Date(Date.now() + 120_000));
+    await h.queryClient.invalidateQueries();
+    expect(await within(section).findByRole("link", { name: /PR #/ })).toBeTruthy();
+  });
+
+  it("GivenAnOpenPrAddingTheRule_WhenAndyAccepts_ThenTheLineNamesThatPrAndNeverSaysOpened", async () => {
+    // AI-1043: the accept links the open PR instead of opening one; the line must not claim it.
+    const { h, section } = await open();
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+    const card = await within(section).findByRole("article", {
+      name: "Config change for AGENTS.md",
+    });
+    const [pending] = await h.configChanges.listPending();
+    const diff = pending!.diff as { proposedText: string };
+    const earlier = (await h.codeHost.proposeFile(REPO, {
+      branch: "agent-rules/old-11111111",
+      path: "AGENTS.md",
+      content: `# Agent rules\n\n${diff.proposedText}\n`,
+      title: "AI: Add a rule to AGENTS.md",
+      message: "AI: Add a rule to AGENTS.md",
+      body: "Earlier accept.",
+    }))!;
+    // Like the real host: the open PR's branch holds its file.
+    const readDefault = h.codeHost.readFile.bind(h.codeHost);
+    vi.spyOn(h.codeHost as CodeHost, "readFile").mockImplementation(async (fullName, path, ref) =>
+      ref === "agent-rules/old-11111111"
+        ? `# Agent rules\n\n${diff.proposedText}\n`
+        : readDefault(fullName, path),
+    );
+
+    await h.user.click(within(card).getByRole("button", { name: "Accept" }));
+
+    await waitFor(() => expect(within(section).queryByRole("article")).toBeNull());
+    expect(h.codeHost.proposals).toHaveLength(1);
+    const status = within(section).getByRole("status").textContent;
+    expect(status).toMatch(new RegExp(`^PR #${earlier.number} adds the rule to AGENTS\\.md`));
+    expect(status).not.toMatch(/Opened/);
+    expect(within(section).getByRole("link", { name: /PR #/ }).getAttribute("href")).toBe(
+      earlier.url,
+    );
   });
 
   it("GivenAPendingProposal_WhenAndyRejectsIt_ThenItLeavesTheInbox", async () => {

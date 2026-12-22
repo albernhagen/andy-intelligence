@@ -1,6 +1,7 @@
 // Dead-code check (AI-497): unused files, exports and dependencies. Runs in `pnpm lint`.
 // ignoreIssues and ignoreDependencies are the baseline of findings that predate the check: delete
-// an entry when you fix it; never add one for new code (export only what another module uses).
+// an entry when you fix it. The ratchet (scripts/ratchet.mjs, AI-823) fails a PR that adds any
+// `ignore*` entry; only Andy's ratchet-accepted label allows one.
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
@@ -34,10 +35,6 @@
     "apps/web": {
       "entry": ["scripts/*.ts", "e2e/fake-api.ts", "public/sw.js"],
     },
-    "apps/local-runner": {
-      "entry": ["src/main.ts", "test/stub-claude.mjs"],
-      "ignoreDependencies": ["zod"],
-    },
     "packages/contracts": {
       "ignoreDependencies": ["vitest"],
     },
@@ -49,15 +46,6 @@
     "apps/api/src/fix-epic-stages.ts": ["files"],
     "apps/api/src/mcp/index.ts": ["exports"],
     "apps/api/src/mcp/tools-scores.ts": ["exports"],
-    "apps/local-runner/src/git.ts": ["exports"],
-    "apps/web/src/components/MilestoneControls.tsx": ["exports"],
-    "apps/web/src/components/SavedCue.tsx": ["files"],
-    "apps/web/src/components/ui/select.tsx": ["exports"],
-    "apps/web/src/components/ui/sheet.tsx": ["exports"],
-    "apps/web/src/lib/needs-you.ts": ["exports"],
-    "apps/web/src/lib/queries.ts": ["exports"],
-    "packages/contracts/src/entities/brief-chat.ts": ["exports"],
-    "packages/contracts/src/entities/brief-draft.ts": ["exports"],
     "packages/contracts/src/entities/brief.ts": ["exports", "types"],
     "packages/contracts/src/entities/build.ts": ["exports"],
     "packages/contracts/src/entities/ci-fix.ts": ["exports"],
@@ -66,18 +54,13 @@
     "packages/contracts/src/entities/dashboard.ts": ["exports"],
     "packages/contracts/src/entities/digest-summary.ts": ["exports"],
     "packages/contracts/src/entities/dispatch-caps.ts": ["exports"],
-    "packages/contracts/src/entities/ideate-chat.ts": ["exports"],
     "packages/contracts/src/entities/in-flight.ts": ["types"],
-    "packages/contracts/src/entities/milestone-interview.ts": ["exports"],
     "packages/contracts/src/entities/model-catalog.ts": ["exports"],
     "packages/contracts/src/entities/notify-email.ts": ["exports"],
     "packages/contracts/src/entities/onboarding.ts": ["exports"],
-    "packages/contracts/src/entities/plan-chat.ts": ["exports"],
-    "packages/contracts/src/entities/project-plan.ts": ["exports"],
     "packages/contracts/src/entities/refine-chat.ts": ["exports"],
     "packages/contracts/src/entities/release-request.ts": ["exports"],
     "packages/contracts/src/entities/route-layers.ts": ["exports"],
-    "packages/contracts/src/entities/runner.ts": ["exports"],
     "packages/contracts/src/entities/scores.ts": ["exports"],
     "packages/contracts/src/entities/spend-caps.ts": ["types"],
     "packages/contracts/src/entities/spend.ts": ["exports"],
@@ -86,7 +69,6 @@
     "packages/contracts/src/fakes/events-and-evals.ts": ["exports"],
     "packages/contracts/src/fakes/project-versions.ts": ["exports"],
     "packages/contracts/src/fakes/release-notes.ts": ["exports"],
-    "packages/contracts/src/fakes/runner.ts": ["exports"],
     "packages/contracts/src/ports/digest.ts": ["exports"],
     "packages/contracts/src/ports/model-gateway.ts": ["exports"],
     "packages/contracts/src/ports/release-notes.ts": ["exports"],
@@ -107,7 +89,6 @@
     "packages/contracts/src/testing/release-notes.ts": ["exports"],
     "packages/contracts/src/testing/release-requests.ts": ["exports"],
     "packages/contracts/src/testing/routing.ts": ["exports"],
-    "packages/contracts/src/testing/runner.ts": ["exports"],
     "packages/contracts/src/testing/spend-caps.ts": ["exports"],
     "packages/contracts/src/testing/spend-notices.ts": ["exports"],
     "packages/contracts/src/testing/spend.ts": ["exports"],
@@ -119,12 +100,11 @@
     "packages/domain/src/digest-summary.ts": ["exports"],
     "packages/domain/src/model-catalog.ts": ["exports"],
     "packages/domain/src/night-merge.ts": ["exports"],
-    "packages/domain/src/plan-chat.ts": ["exports"],
     "packages/domain/src/ready-list.ts": ["exports"],
     "packages/domain/src/spend-estimate.ts": ["exports"],
     "packages/domain/src/work-views.ts": ["exports"],
-    "packages/store/src/code-event-log.ts": ["exports"],
+    // Kept (AI-1097): SecretManagerVersions is used only by apps/api/src/main.ts, which knip does
+    // not count as a user of @andy/store exports, and it talks to Secret Manager, so no test uses it.
     "packages/store/src/code-host-connection-store.ts": ["exports"],
-    "packages/store/src/oauth-grant-store.ts": ["exports"],
   },
 }

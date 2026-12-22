@@ -11,6 +11,7 @@ import {
   DATA_NOTE,
   FIRST_ADR_PATH,
   OVERVIEW_PATH,
+  OWN_ARCHITECTURE_PATH,
   briefFacts,
   renderFirstAdr,
   renderOverview,
@@ -179,6 +180,39 @@ describe("ArchitectureSeedService", () => {
     expect(host.proposals[0]!.proposal.extraFiles).toBeUndefined();
   });
 
+  it("GivenTheRepoHasItsOwnArchitectureDoc_WhenProposed_ThenNoOverviewAndNoAgentsBlock", async () => {
+    const { host, project, service } = await setup();
+    host.files.set(BRIEF_PATH, brief());
+    host.files.set(OWN_ARCHITECTURE_PATH, "# Architecture\n");
+    host.files.set("docs/architecture/adr/0001-mine.md", "---\ntitle: Mine\n---\n");
+    host.files.set(AGENTS_PATH, "# Agent rules\n");
+    expect(await service.status(project.id, OWNER)).toMatchObject({
+      blocked: "nothing is missing",
+      files: [
+        { path: OWN_ARCHITECTURE_PATH, state: "present" },
+        { path: "docs/architecture/adr", state: "present" },
+        { path: AGENTS_PATH, state: "present" },
+      ],
+    });
+    expect(await service.propose(project.id, OWNER)).toMatchObject({ status: "nothing_to_do" });
+    expect(host.proposals).toHaveLength(0);
+  });
+
+  it("GivenItsOwnArchitectureDocAndNoAdrs_WhenProposed_ThenNoFirstAdr", async () => {
+    const { host, project, service } = await setup();
+    host.files.set(BRIEF_PATH, brief());
+    host.files.set(OWN_ARCHITECTURE_PATH, "# Architecture\n");
+    host.files.set(AGENTS_PATH, "# Agent rules\n");
+    expect(await service.status(project.id, OWNER)).toMatchObject({
+      blocked: "nothing is missing",
+      files: [
+        { path: OWN_ARCHITECTURE_PATH, state: "present" },
+        { path: AGENTS_PATH, state: "present" },
+      ],
+    });
+    expect(await service.propose(project.id, OWNER)).toMatchObject({ status: "nothing_to_do" });
+  });
+
   it("GivenNoBrief_WhenProposedOrRead_ThenNoPrAndTheReasonSaysMergeIt", async () => {
     const { host, project, service } = await setup();
     host.files.set(AGENTS_PATH, "# Agent rules\n");
@@ -290,26 +324,5 @@ describe("ArchitectureSeedService", () => {
     tick(60_001);
     await service.status(project.id, OWNER);
     expect(read.mock.calls.length).toBeGreaterThan(calls);
-  });
-
-  it("GivenAPlanApproval_WhenProposingFails_ThenItNeverThrows", async () => {
-    const { host, project, service } = await setup();
-    host.files.set(BRIEF_PATH, brief());
-    host.failPropose = new Error("boom");
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    expect(() => service.afterPlanApproved(project.id, OWNER)).not.toThrow();
-    await vi.waitFor(() =>
-      expect(log.mock.calls.some((c) => String(c[0]).includes("architecture PR failed"))).toBe(
-        true,
-      ),
-    );
-    log.mockRestore();
-  });
-
-  it("GivenAPlanApproval_WhenSomethingIsMissing_ThenThePrOpens", async () => {
-    const { host, project, service } = await setup();
-    host.files.set(BRIEF_PATH, brief());
-    service.afterPlanApproved(project.id, OWNER);
-    await vi.waitFor(() => expect(host.proposals).toHaveLength(1));
   });
 });

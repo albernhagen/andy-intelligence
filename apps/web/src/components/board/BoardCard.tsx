@@ -1,7 +1,10 @@
+import type { MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useSortable } from "@dnd-kit/sortable";
+import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import {
   Bug,
+  Check,
   CircleDashed,
   FlaskConical,
   Lightbulb,
@@ -9,8 +12,25 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import type { BoardTicket, PrWait, Stage, Ticket, TicketType, Worker } from "@andy/contracts";
-import { scoreMarkers, startScore } from "@andy/domain";
+import type {
+  BoardTicket,
+  EpicCardWait,
+  PrWait,
+  Stage,
+  Ticket,
+  TicketType,
+  Worker,
+} from "@andy/contracts";
+import {
+  WORKING_STEP_LABELS,
+  isNewTicket,
+  isOpenTicket,
+  isRefining,
+  scoreMarkers,
+  startScore,
+  workingStep,
+} from "@andy/domain";
+import { AttentionBadge } from "@/components/AttentionBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
@@ -18,9 +38,9 @@ import { DRAG_PREVIEW_CLASS, MOVE_TRANSITION } from "@/components/DragPreview";
 import { QueryError } from "@/components/Status";
 import { formatCostShort, formatCostTotals } from "@/components/TicketCostLine";
 import { WorkerBadges } from "@/components/WorkerControls";
-import { plural, runLabel } from "@/lib/board";
+import { epicWaitMarker, mergeQueueMarker, plural, runLabel } from "@/lib/board";
 import { workerStatus } from "@/lib/needs-you";
-import { typeLabel } from "@/lib/tickets";
+import { STAGE_TONES, typeLabel } from "@/lib/tickets";
 import { InlineMarkdown } from "@/components/Markdown";
 
 export const TYPE_ICONS: Record<TicketType, LucideIcon> = {
@@ -60,12 +80,25 @@ export interface CardProps {
   error: Error | null;
   /** What its open PR waits on in Ready for review (AI-549); null: unknown or none. */
   prWait?: PrWait | null;
+  /** A ticket of an epic: what it waits on and its merge queue place (AI-861); null: neither. */
+  epicWait?: EpicCardWait | null;
+  /** Ideas cards only (AI-999): picking it to move to Up next with others. */
+  select?: CardSelect;
+}
+
+/** An Ideas card's part in a multi-select (AI-999). */
+export interface CardSelect {
+  selected: boolean;
+  /** Selecting is on (something picked, or Select pressed): a click picks instead of opening. */
+  active: boolean;
+  /** `range`: Shift was held, so every card from the last pick joins. */
+  onToggle: (range: boolean) => void;
 }
 
 /**
  * A compact card (apps/web/design.md "Status markers"): type and key, the title, then one line
  * of markers. The whole card is the ticket's link and the drag handle; a drop never follows the
- * link (AI-25, `useDropClickSuppression` in BoardPage).
+ * link (AI-25, `useDropClickSuppression` in `board-drag.ts`).
  */
 export function BoardCard({
   ticket: t,
@@ -76,6 +109,8 @@ export function BoardCard({
   now,
   error,
   prWait = null,
+  epicWait,
+  select,
 }: CardProps) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: t.id,
@@ -87,7 +122,7 @@ export function BoardCard({
   };
 
   return (
-    <li className="space-y-1">
+    <li className="group/card relative space-y-1">
       <Link
         ref={setNodeRef}
         {...listeners}
@@ -100,14 +135,17 @@ export function BoardCard({
         search={true}
         style={style}
         data-ticket={t.key}
+        data-ticket-id={t.id}
         data-nav-item
         data-dragging={isDragging || undefined}
+        data-selected={select?.selected ? true : undefined}
+        onClick={select ? (e) => pickOnClick(e, select) : undefined}
         // While dragged, the card stays as a placeholder of its size: a dashed outline with its
         // text hidden but still read out; the copy under the pointer is BoardCardPreview.
         className={`${CARD_CLASS} focus-visible:outline-2 focus-visible:outline-ring ${
           isDragging
             ? "border-dashed border-foreground/30 bg-transparent [&>*]:opacity-0"
-            : "border-border bg-raised hover:border-foreground/30"
+            : `${cardLook(select)} ${STAGE_TONES[t.stage].edge}`
         }`}
       >
         <CardBody
@@ -117,16 +155,69 @@ export function BoardCard({
           next={next}
           now={now}
           prWait={prWait}
+          epicWait={epicWait}
         />
         <span className="sr-only">{typeLabel(t.type)}</span>
+        {select?.selected && <span className="sr-only">Selected</span>}
       </Link>
+      {select && !isDragging && <SelectBox ticketKey={t.key} select={select} />}
       {prWait?.kind === "your_merge" && <MergeLink projectId={projectId} wait={prWait} />}
       {error && <QueryError error={error} />}
     </li>
   );
 }
 
-type BodyProps = Pick<CardProps, "ticket" | "blockers" | "position" | "next" | "now" | "prWait">;
+/** A card's border and fill: picked (AI-999), or the plain card with room for its checkbox. */
+function cardLook(select: CardSelect | undefined): string {
+  if (select?.selected) return "border-primary bg-selected ring-1 ring-primary pr-11 sm:pr-8";
+  return `border-border bg-raised hover:border-foreground/30 ${select ? "pr-11 sm:pr-8" : ""}`;
+}
+
+/**
+ * While selecting (AI-999), a click picks the card and Shift-click a range, even before
+ * selecting starts; ⌘/Ctrl-click still opens a new tab.
+ */
+function pickOnClick(e: MouseEvent, select: CardSelect) {
+  if (e.metaKey || e.ctrlKey) return;
+  if (!select.active && !e.shiftKey) return;
+  e.preventDefault();
+  select.onToggle(e.shiftKey);
+}
+
+/**
+ * An Ideas card's checkbox (AI-999). Off a phone it shows on hover; a keyboard picks with `x`,
+ * so it is no tab stop until selecting is on.
+ */
+function SelectBox({ ticketKey, select }: { ticketKey: string; select: CardSelect }) {
+  const shown = select.active || select.selected;
+  // The target is 44 px on a phone (design.md "Phone"); the box drawn inside it stays small.
+  return (
+    <CheckboxPrimitive.Root
+      aria-label={`Select ${ticketKey}`}
+      checked={select.selected}
+      tabIndex={select.active ? 0 : -1}
+      data-select-ticket={ticketKey}
+      onClick={(e) => {
+        e.preventDefault();
+        select.onToggle(e.shiftKey);
+      }}
+      className={`group/box absolute top-0 right-0 flex size-11 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-ring sm:top-1 sm:right-1 sm:size-7 ${
+        shown ? "" : "opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100"
+      }`}
+    >
+      <span className="flex size-5 items-center justify-center rounded-sm border border-border bg-raised text-primary-foreground group-data-[state=checked]/box:border-primary group-data-[state=checked]/box:bg-primary sm:size-4">
+        <CheckboxPrimitive.Indicator>
+          <Check className="size-3" aria-hidden />
+        </CheckboxPrimitive.Indicator>
+      </span>
+    </CheckboxPrimitive.Root>
+  );
+}
+
+type BodyProps = Pick<
+  CardProps,
+  "ticket" | "blockers" | "position" | "next" | "now" | "prWait" | "epicWait"
+>;
 
 /**
  * Under a card whose PR waits for Andy's merge (AI-549): its merge card in the inbox, or the PR
@@ -151,9 +242,19 @@ function MergeLink({ projectId, wait }: { projectId: string; wait: PrWait }) {
 }
 
 /** What a card shows, on the board and in its dragged copy. */
-function CardBody({ ticket: t, blockers, position, next, now, prWait = null }: BodyProps) {
+function CardBody({
+  ticket: t,
+  blockers,
+  position,
+  next,
+  now,
+  prWait = null,
+  epicWait = null,
+}: BodyProps) {
   const Icon = t.type ? TYPE_ICONS[t.type] : CircleDashed;
   const { openQuestions, run, pullRequest, cost } = t.summary;
+  // AI-910: a Working card names its sub-step (Refining, Ready, Building, In review, ...).
+  const step = workingStep({ stage: t.stage, upNextRank: t.upNextRank, refining: isRefining(run) });
   return (
     <>
       <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
@@ -169,6 +270,14 @@ function CardBody({ ticket: t, blockers, position, next, now, prWait = null }: B
           <Icon className="size-3.5" aria-hidden />
         </span>
         <span className="font-mono">{t.key}</span>
+        {step && (
+          <>
+            <span aria-hidden>·</span>
+            <span data-working-step={step} className="text-foreground">
+              {WORKING_STEP_LABELS[step]}
+            </span>
+          </>
+        )}
         {next ? (
           <Badge variant="success" className="ml-auto">
             Next
@@ -191,6 +300,7 @@ function CardBody({ ticket: t, blockers, position, next, now, prWait = null }: B
         run={run ? runLabel(run, now) : null}
         pullRequest={pullRequest}
         prWait={prWait}
+        epicWait={epicWait}
         blockers={blockers}
         archived={t.archived}
         worker={t.summary.worker}
@@ -217,7 +327,13 @@ function CardBody({ ticket: t, blockers, position, next, now, prWait = null }: B
  */
 export function BoardCardPreview(props: BodyProps) {
   return (
-    <div aria-hidden data-drag-overlay className={`${CARD_CLASS} bg-raised ${DRAG_PREVIEW_CLASS}`}>
+    // inert: the copy's Attention badge (AI-1048) is no focus stop.
+    <div
+      aria-hidden
+      inert
+      data-drag-overlay
+      className={`${CARD_CLASS} bg-raised ${DRAG_PREVIEW_CLASS}`}
+    >
       <CardBody {...props} />
     </div>
   );
@@ -231,6 +347,7 @@ export function Markers({
   run,
   pullRequest,
   prWait = null,
+  epicWait = null,
   blockers,
   archived,
   sentBack,
@@ -245,6 +362,8 @@ export function Markers({
   pullRequest: BoardTicket["summary"]["pullRequest"];
   /** What the open PR waits on (AI-549): its words replace "open" on the PR marker. */
   prWait?: PrWait | null;
+  /** What a ticket of an epic waits on and its merge queue place (AI-861). */
+  epicWait?: EpicCardWait | null;
   blockers: Pick<Ticket, "key">[];
   archived: boolean;
   sentBack: string | null;
@@ -261,6 +380,8 @@ export function Markers({
     pullRequest?.state === "open" &&
     pullRequest.number === prWait.prNumber;
   const score = scoreMarkers(ticket);
+  const wait = stage === "ready" ? epicWaitMarker(epicWait?.wait, blockers) : null;
+  const queued = mergeQueueMarker(epicWait?.queue);
   const label = startScore(ticket);
   const markers = [
     score.size && (
@@ -268,20 +389,8 @@ export function Markers({
         {score.size}
       </Badge>
     ),
-    score.risk && (
-      <Badge key="risk" title={label} variant={ticket.risk === "high" ? "danger" : "default"}>
-        {score.risk}
-      </Badge>
-    ),
-    score.confidence && (
-      <Badge
-        key="confidence"
-        title={label}
-        variant={ticket.confidence === "low" ? "attention" : "default"}
-      >
-        {score.confidence}
-      </Badge>
-    ),
+    // AI-1048: one badge; its popover lists each part of the score with its reason.
+    score.attention && <AttentionBadge key="attention" ticket={ticket} />,
     (mine || needsWorker) && (
       <WorkerBadges key="worker" worker={worker} stage={stage} type={type} />
     ),
@@ -299,6 +408,24 @@ export function Markers({
     run && (
       <Badge key="run" variant="running">
         {run}
+      </Badge>
+    ),
+    // AI-986: a Backlog card with nothing else to say says whether refine has finished with it:
+    // questions or a flag show above, a refine task as the run marker.
+    stage === "backlog" && type !== "epic" && openQuestions === 0 && !needsAttention && !run && (
+      <Badge
+        key="refine"
+        variant={ticket.dorStatus === "met" ? "success" : "default"}
+        data-refine={ticket.dorStatus === "met" ? "refined" : "not-refined"}
+        title={
+          ticket.dorStatus === "met"
+            ? "Refined: its Ready checklist is met"
+            : ticket.upNextRank === null
+              ? "Not refined: refine starts when it moves to Up next"
+              : "Not refined yet: refine runs in Up next"
+        }
+      >
+        {ticket.dorStatus === "met" ? "Refined" : "Not refined"}
       </Badge>
     ),
     pullRequest && (
@@ -325,7 +452,23 @@ export function Markers({
         {blockers.length > 1 && ` +${blockers.length - 1}`}
       </Badge>
     ),
+    wait && (
+      <Badge key="wait" variant={wait.variant} title={wait.title} data-epic-wait>
+        {wait.text}
+      </Badge>
+    ),
+    queued && (
+      <Badge key="queue" title={queued.title} data-merge-queue>
+        {queued.text}
+      </Badge>
+    ),
     archived && <Badge key="archived">Archived</Badge>,
+    // AI-986: fresh arrivals stand out among old ideas (the New chip lists them).
+    isOpenTicket(ticket) && isNewTicket(ticket) && (
+      <Badge key="new" title="Created in the last 7 days" data-new>
+        New
+      </Badge>
+    ),
     sentBack && (
       <Badge key="sent-back" variant="attention" title={sentBack}>
         Sent back

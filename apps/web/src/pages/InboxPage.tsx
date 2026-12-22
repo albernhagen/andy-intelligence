@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
 import type {
   CriticalBlocker,
+  DoAllCluster,
   DependencyAlert,
   DependencyAlertGroup,
   DependencyAlertProblem,
@@ -18,6 +19,7 @@ import {
   type WhyYouItem,
 } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
+import { SectionProposalsWaiting } from "@/components/inbox/SectionProposals";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import {
   AlertGroupDetail,
@@ -27,6 +29,8 @@ import {
 } from "@/components/inbox/DependencyAlerts";
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
+import { DoAllDialog, MergeAllButton } from "@/components/inbox/DoAllDialog";
+import { OpenAtTop } from "@/components/inbox/OpenAtTop";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
 import { PlanChangesWaiting } from "@/pages/PlanChangePage";
@@ -34,9 +38,7 @@ import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
-import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
-import { ProjectPlansWaiting } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
 import { AutoPlanHolds, EpicsToBreakDown, useAutoPlanHolds } from "@/components/setup/FirstStories";
 import { useAutoPlanOnMount } from "@/lib/auto-plan";
@@ -94,9 +96,9 @@ const DETAIL_ID = "inbox-detail";
 
 /**
  * Needs-you inbox, the home screen (ARCHITECTURE §7.5; AI-371: list beside detail). The list:
- * PRs waiting for Andy's merge, then one row per ticket with its open questions, most unblocking
- * first (order and counts from `lib/needs-you.ts`), Done, Cancelled and archived tickets last
- * under "Stale"; under `/all/inbox` grouped by project. The picked row's decisions show beside
+ * PRs waiting for Andy's merge (To merge, outside the Needs-you count: AI-872), then one row per
+ * ticket with its open questions, most unblocking first (order and counts from
+ * `lib/needs-you.ts`), Done, Cancelled and archived tickets last under "Stale"; under `/all/inbox` grouped by project. The picked row's decisions show beside
  * it. On a phone, one decision at a time with its place in the queue.
  *
  * A queue (AI-544): the first row is picked on open, the detail says its place ("2 of 7"), and
@@ -121,6 +123,9 @@ export function InboxPage() {
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(
     item ? { id: item, index: 0 } : null,
   );
+  // AI-925: the routine group whose Do all dialog is open.
+  const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   if (needsYou.isPending) return <Loading />;
   if (needsYou.data === undefined || showsError(needsYou))
     return (
@@ -143,6 +148,9 @@ export function InboxPage() {
   const reviews = needsYou.data.systemReviewAlerts.filter(
     (r) => !projectId || r.projectId === projectId,
   );
+  const sectionProposals = needsYou.data.sectionProposals.filter(
+    (r) => !projectId || r.projectId === projectId,
+  );
   // AI-901: a global blocker (quota) shows in every project's inbox too.
   const blockers = needsYou.data.criticalBlockers.filter(
     (b) => !projectId || b.projectId === null || b.projectId === projectId,
@@ -162,7 +170,12 @@ export function InboxPage() {
   // AI-923: judgement versus routine, above the list; on a phone (a queue, no group sections)
   // the parts are plain text.
   const summary = counts ? (
-    <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} />
+    <>
+      <InboxSummary summary={summaryIn(counts, projectId)} linked={!phone} onDoAll={setDoAll} />
+      {doAll && (
+        <DoAllDialog cluster={doAll} projectId={projectId ?? null} onClose={() => setDoAll(null)} />
+      )}
+    </>
   ) : null;
   // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
   const breakdownsFailed = breakdowns.error ? (
@@ -172,7 +185,9 @@ export function InboxPage() {
       onRetry={() => void breakdowns.refetch()}
     />
   ) : null;
-  const nothing = count === 0 && holds.shown.length === 0 && !breakdownsFailed;
+  // AI-872: PRs to merge are outside the count, so the inbox isn't empty while one is listed.
+  const nothing =
+    count === 0 && merges.length === 0 && holds.shown.length === 0 && !breakdownsFailed;
   const found = entries.findIndex((e) => e.id === picked?.id);
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
   const current = entries[index];
@@ -195,23 +210,28 @@ export function InboxPage() {
       n: entries.filter((e) => e.group === "stale").length,
     },
   ].map((s) => ({ ...s, n: Math.max(s.n, s.rows.length) }));
-  // Plans, interviews, epics to break down and config proposals are decisions:
+  // Plan changes, epics to break down and config proposals are decisions:
   // listed under "Answer and approve" with the breakdown and question rows.
   const decideBlocks = (
     <>
-      <ProjectPlansWaiting projectId={projectId} />
       <PlanChangesWaiting projectId={projectId} />
-      <MilestoneInterviewsWaiting projectId={projectId} />
       <AutoPlanHolds projectId={projectId} />
       <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
       <ConfigChanges projectId={projectId} />
+      <SectionProposalsWaiting rows={sectionProposals} showProject={!projectId} />
     </>
   );
 
   const heading = (
-    <h2 className="heading-section">
-      Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
-    </h2>
+    <div>
+      <h2 className="heading-section">
+        Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
+      </h2>
+      <p className="text-xs text-muted-foreground">
+        Rows with an action, as the sidebar counts them. Stale rows and PRs under To merge are
+        listed but not counted.
+      </p>
+    </div>
   );
 
   if (phone)
@@ -225,6 +245,7 @@ export function InboxPage() {
         {nothing && <InboxAllClear projectId={projectId} />}
         {/* AI-683: the queue runs in group order, merges first; the decisions with their own
             cards follow it. */}
+        <MergeAllButton merges={merges} projectId={projectId} />
         {current && (
           <PhoneDecision
             entry={current}
@@ -243,13 +264,15 @@ export function InboxPage() {
     <div className="space-y-3">
       <NowStrip projectId={projectId} />
       {summary}
-      <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-hidden rounded-lg border border-border">
+      {/* overflow-clip, not hidden: hidden makes the section a scroll box, so the detail's
+          sticky would stick to it instead of to the window. */}
+      <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-clip rounded-lg border border-border">
         <div className="space-y-4 border-r border-border p-3">
           {heading}
           {breakdownsFailed}
           {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
           {sections.map(({ group, title, note, n, rows }) =>
-            // "Answer and approve" always renders: its plan, interview and proposal blocks keep
+            // "Answer and approve" always renders: its plan and proposal blocks keep
             // their own state, so they never remount when its count reaches 0. With nothing
             // counted it has no heading and no name.
             n === 0 && group !== "decide" ? null : (
@@ -265,6 +288,7 @@ export function InboxPage() {
                   </h3>
                 )}
                 {n > 0 && note && <p className="px-2 text-xs text-muted-foreground">{note}</p>}
+                {group === "merge" && <MergeAllButton merges={merges} projectId={projectId} />}
                 {group === "decide" && decideBlocks}
                 {rows.length > 0 && (
                   <ul className="space-y-0.5">
@@ -293,20 +317,31 @@ export function InboxPage() {
           )}
           <ModelPricesToConfirm />
         </div>
-        <div id={DETAIL_ID} data-nav-detail-root className="space-y-3 bg-raised px-6 py-4">
-          {current ? (
-            <>
-              <QueuePlace index={index} count={entries.length} />
-              {/* Keyed: the next item never inherits the settled one's typed answer. */}
-              <Detail key={current.id} entry={current} />
-            </>
-          ) : nothing ? (
-            <InboxAllClear projectId={projectId} />
-          ) : (
-            <p className="text-muted-foreground">
-              The items on the left open their own page: j / k to move, Enter to open.
-            </p>
-          )}
+        {/* AI-1045: the detail stays in view however far the list is scrolled, and opens at its
+            top on every pick. */}
+        <div className="bg-raised">
+          <div
+            id={DETAIL_ID}
+            ref={detailRef}
+            data-nav-detail-root
+            data-testid="inbox-detail-pane"
+            className="sticky top-0 max-h-dvh space-y-3 overflow-y-auto px-6 py-4"
+          >
+            {current ? (
+              <>
+                <OpenAtTop key={current.id} pane={detailRef} />
+                <QueuePlace index={index} count={entries.length} />
+                {/* Keyed: the next item never inherits the settled one's typed answer. */}
+                <Detail key={current.id} entry={current} />
+              </>
+            ) : nothing ? (
+              <InboxAllClear projectId={projectId} />
+            ) : (
+              <p className="text-muted-foreground">
+                The items on the left open their own page: j / k to move, Enter to open.
+              </p>
+            )}
+          </div>
         </div>
       </section>
     </div>
@@ -468,7 +503,7 @@ function QueuePlace({ index, count }: { index: number; count: number }) {
   return (
     <div className="flex items-center gap-3">
       <p className="shrink-0 text-xs text-muted-foreground tabular-nums">
-        {index + 1} of {count}
+        {index + 1} of {count} <span>in this list</span>
       </p>
       <div
         role="progressbar"
@@ -563,12 +598,10 @@ function whyItem(entry: Entry): { projectId: string; item: WhyYouItem | null } {
     case "review":
       return { projectId: entry.review.projectId, item: { type: "security" } };
     case "ticket": {
-      const { ticket } = entry.card;
+      const { ticket, questions: qs } = entry.card;
       return {
         projectId: entry.card.projectId,
-        item: ticket
-          ? { type: "ticket", ticket, openQuestions: entry.card.questions.length }
-          : null,
+        item: ticket ? { type: "ticket", ticket, openQuestions: qs.length, questions: qs } : null,
       };
     }
   }
@@ -620,7 +653,7 @@ function PhoneDecision(props: {
         </div>
         <p className="text-xs text-muted-foreground tabular-nums">
           {index + 1} of {count}
-          {questions > 1 && ` · question 1 of ${questions}`}
+          {questions > 1 && ` · question 1 of ${questions}`} <span>in this list</span>
         </p>
       </div>
       <Detail key={entry.id} entry={entry} only />

@@ -2,7 +2,6 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   Run,
   RunUsage,
-  RUN_REPORT_MAX_BYTES,
   RunReportRequest,
   type QuotaDelta,
   type QuotaReading,
@@ -87,6 +86,50 @@ const routes = {
       503: ok(ErrorBody, "Nowhere to run it: GitHub isn't connected"),
     },
   }),
+  // AI-952: "Have the platform fix it" on a ticket flagged for a platform failure.
+  fixPlatform: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/tickets/{ticketId}/platform-fix",
+    request: { params: TicketParams },
+    responses: {
+      201: ok(z.object({ fix: z.string() }), "The platform fix ticket filed or reused"),
+      403: ok(ErrorBody, "Not allowed"),
+      404: ok(ErrorBody, "Not found"),
+      409: ok(ErrorBody, "Not waiting on a platform failure"),
+    },
+  }),
+  // AI-866: "Close the PR and build fresh" on a ticket whose PR's fix tasks ran out.
+  freshBuild: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/tickets/{ticketId}/fresh-build",
+    request: { params: TicketParams },
+    responses: {
+      201: ok(Run, "The PR closed and the fresh build started"),
+      202: ok(QueuedStartBody, "The PR closed; no agent task slot is free, so the build queued"),
+      403: ok(ErrorBody, "Not allowed"),
+      404: ok(ErrorBody, "Not found"),
+      409: ok(ErrorBody, "Not waiting on used-up fix tasks, or its fresh build is spent"),
+      422: ok(ErrorBody, "Rule violation"),
+      503: ok(ErrorBody, "GitHub isn't connected"),
+    },
+  }),
+  // AI-658: "Start an update from main" on a ticket flagged `sync_cap`.
+  updateStart: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/tickets/{ticketId}/update-start",
+    request: { params: TicketParams },
+    responses: {
+      201: ok(Run, "The update-from-main task started"),
+      403: ok(ErrorBody, "Not allowed"),
+      404: ok(ErrorBody, "Not found"),
+      409: ok(ErrorBody, "Not waiting on the update cap, or an agent task is already running"),
+      422: ok(ErrorBody, "Rule violation"),
+      503: ok(ErrorBody, "GitHub isn't connected"),
+    },
+  }),
 };
 
 export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): void {
@@ -114,6 +157,26 @@ export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): 
     if (outcome.queued) return c.json({ queued: outcome.queued }, 202);
     return c.json(outcome.run, 201);
   });
+
+  app.openapi(routes.freshBuild, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    const outcome = await runs.requestFreshBuild(projectId, ticketId, actorOf(c.get("identity")));
+    if (outcome.queued) return c.json({ queued: outcome.queued }, 202);
+    return c.json(outcome.run, 201);
+  });
+
+  app.openapi(routes.updateStart, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    return c.json(await runs.requestUpdate(projectId, ticketId, actorOf(c.get("identity"))), 201);
+  });
+
+  app.openapi(routes.fixPlatform, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    return c.json(
+      await runs.requestPlatformFix(projectId, ticketId, actorOf(c.get("identity"))),
+      201,
+    );
+  });
 }
 
 // ── Callbacks from the run ───────────────────────────────────────────────────
@@ -122,7 +185,8 @@ export const RUN_CONTEXT_PATH = "/runs/:runId/context";
 export const RUN_REPORT_PATH = "/runs/:runId/report";
 /** Verified callbacks per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_CALLBACK_RATE_LIMIT = 60;
-export { RUN_REPORT_MAX_BYTES };
+/** Report body cap: a 20,000-character summary plus the step's capped structured output. */
+export const RUN_REPORT_MAX_BYTES = 96 * 1024;
 const RunId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 
 /** Who called back, for logs: the workflow run's id. */

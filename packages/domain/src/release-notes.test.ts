@@ -17,6 +17,8 @@ import {
   isDrift,
   mergedByText,
   milestoneStatus,
+  packageCodeLines,
+  packageOf,
   releaseNoteLinks,
   renderWhatChangedLines,
   renderWhatsNewText,
@@ -108,6 +110,11 @@ describe("buildReleaseNote", () => {
     });
   });
 
+  it("GivenACatchUpLineAfterTheNote_WhenBuilt_ThenHowItWorksOmitsIt", () => {
+    const body = "What changed: Andy sees a page.\nHow it works: A route.\nCatch-up: none";
+    expect(buildReleaseNote(input(body)).howItWorks).toBe("A route.");
+  });
+
   it("GivenNoBlock_WhenBuilt_ThenNoNoteWithTheTitleKept", () => {
     expect(buildReleaseNote(input("## Summary\nStuff."))).toMatchObject({
       source: "no_note",
@@ -189,6 +196,26 @@ describe("ReleaseNoteRecorder", () => {
       readError: "502 Bad Gateway",
     });
     expect(await notes.get(project.id, "pr-70")).toMatchObject({ source: "no_note", links: [] });
+  });
+
+  it("GivenChangedFilesWithLineCounts_WhenRecorded_ThenTheNoteHasCodeLinesPerPackage", async () => {
+    host.pullRequests.get(70)!.files = {
+      items: [
+        { path: "packages/domain/src/a.ts", previousPath: null, additions: 5, deletions: 20 },
+        { path: "packages/domain/src/a.test.ts", previousPath: null, additions: 90, deletions: 0 },
+      ],
+      complete: true,
+    };
+    await recorder.record(merged(), project);
+    expect((await notes.get(project.id, "pr-70"))?.codeLines).toEqual([
+      { package: "packages/domain", added: 5, removed: 20 },
+    ]);
+  });
+
+  it("GivenTheHostReadsFail_WhenRecorded_ThenCodeLinesAreUnknownNotEmpty", async () => {
+    vi.spyOn(host, "listChangedFiles").mockRejectedValue(new Error("502 Bad Gateway"));
+    await recorder.record(merged(), project);
+    expect((await notes.get(project.id, "pr-70"))?.codeLines).toBeNull();
   });
 
   it("GivenTheGateMergedThePr_WhenRecorded_ThenTheNoteNamesTheMode", async () => {
@@ -464,6 +491,11 @@ describe("whatChangedOf (AI-784)", () => {
     });
   });
 
+  it("GivenAStoredNoteEndingInCatchUp_WhenGrouped_ThenTheDetailOmitsIt", () => {
+    const stored = { ...note(1, ["docs/features/a.md"]), howItWorks: "A route. Catch-up: none" };
+    expect(whatChangedOf([stored]).product[0]?.detail).toBe("A route.");
+  });
+
   it("GivenManyEntries_WhenRenderedForTheEmail_ThenThreeEachAndACount", () => {
     const changes = whatChangedOf([1, 2, 3, 4, 5].map((n) => note(n, [`docs/features/f${n}.md`])));
     const lines = renderWhatChangedLines(changes, 3);
@@ -471,5 +503,76 @@ describe("whatChangedOf (AI-784)", () => {
     expect(lines).toContain("- and 2 more");
     expect(lines).toContain("Tech changes (0)");
     expect(lines.filter((l) => l.startsWith("- Feature:"))).toHaveLength(3);
+  });
+});
+
+describe("code lines per package (AI-1034)", () => {
+  const file = (
+    path: string,
+    additions?: number,
+    deletions?: number,
+    previousPath = null as string | null,
+  ) => ({
+    path,
+    previousPath,
+    ...(additions === undefined ? {} : { additions, deletions }),
+  });
+
+  it("GivenPaths_WhenPackaged_ThenWorkspaceChildTopFolderOrRoot", () => {
+    expect(packageOf("packages/domain/src/a.ts")).toBe("packages/domain");
+    expect(packageOf("apps/web/src/main.tsx")).toBe("apps/web");
+    expect(packageOf("scripts/x.mjs")).toBe("scripts");
+    expect(packageOf("packages/x.ts")).toBe("packages");
+    expect(packageOf("vite.config.ts")).toBe(".");
+    expect(packageOf("/odd.ts")).toBe(".");
+  });
+
+  it("GivenSourceTestsAndDocs_WhenCounted_ThenOnlyNonTestSourceSummedPerPackage", () => {
+    const lines = packageCodeLines({
+      items: [
+        file("packages/domain/src/a.ts", 10, 3),
+        file("packages/domain/src/b.ts", 1, 40),
+        file("packages/domain/src/a.test.ts", 100, 0),
+        file("apps/api/src/c.ts", 7, 0),
+        file("docs/features/x.md", 50, 0),
+      ],
+      complete: true,
+    });
+    expect(lines).toEqual([
+      { package: "apps/api", added: 7, removed: 0 },
+      { package: "packages/domain", added: 11, removed: 43 },
+    ]);
+  });
+
+  it("GivenASourceFileWithoutCounts_WhenCounted_ThenItsPackageIsUnknownNotZero", () => {
+    const lines = packageCodeLines({
+      items: [
+        file("packages/domain/src/a.ts", 10, 3),
+        file("packages/domain/src/b.ts"),
+        file("apps/api/src/c.ts", 2, 1),
+      ],
+      complete: true,
+    });
+    expect(lines).toEqual([
+      { package: "apps/api", added: 2, removed: 1 },
+      { package: "packages/domain", added: null, removed: null },
+    ]);
+  });
+
+  it("GivenASourceFileMovedBetweenPackages_WhenCounted_ThenBothPackagesAreUnknown", () => {
+    const lines = packageCodeLines({
+      items: [file("packages/b/src/x.ts", 0, 0, "packages/a/src/x.ts")],
+      complete: true,
+    });
+    expect(lines).toEqual([
+      { package: "packages/a", added: null, removed: null },
+      { package: "packages/b", added: null, removed: null },
+    ]);
+  });
+
+  it("GivenAPartialListOrTooManyPackages_WhenCounted_ThenNull", () => {
+    expect(packageCodeLines({ items: [file("apps/api/a.ts", 1, 1)], complete: false })).toBeNull();
+    const many = Array.from({ length: 51 }, (_, i) => file(`top${i}/a.ts`, 1, 0));
+    expect(packageCodeLines({ items: many, complete: true })).toBeNull();
   });
 });

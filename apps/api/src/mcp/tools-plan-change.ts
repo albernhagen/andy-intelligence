@@ -62,7 +62,7 @@ export function registerPlanChangeTools(
     "approve_plan_change",
     {
       description:
-        "Owner only. Approves the waiting plan change: opens (or updates) the one docs PR with the pending edits, adds, changes or parks the milestones it lists, creates their new epics and the first epic's tickets, then sends each ticket on (Ready when it meets the Ready checklist, else Up next). Resumable: calling again after a failure carries on. Refused while a required question is open or a section changed since the draft.",
+        "Owner only. Approves the waiting plan change: opens (or updates) the one docs PR with the pending edits, adds, changes or parks the milestones it lists, creates their new epics and the first epic's tickets, then sends each ticket on (Ready when it meets the Ready checklist, else Up next). With the task queue it returns at once with queued true and the plan change approving: the rest is created in the background (read_plan_change shows its progress). Resumable: calling again after a failure carries on. Refused while a required question is open or a section changed since the draft.",
       inputSchema: { project: ProjectKey },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },

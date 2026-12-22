@@ -31,9 +31,7 @@ describe("heading styles", () => {
     );
     // PageHeader's top-bar title, a question count and a split notice are not section headings.
     expect(
-      offenders.filter(
-        (o) => !/^(components\/(PageHeader|DraftQuestions|BreakdownDraft)\.tsx)/.test(o),
-      ),
+      offenders.filter((o) => !/^(components\/(PageHeader|BreakdownDraft)\.tsx)/.test(o)),
     ).toEqual([]);
   });
 

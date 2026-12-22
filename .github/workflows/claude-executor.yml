@@ -70,9 +70,6 @@ jobs:
       max_budget_usd: ${{ steps.context.outputs.max_budget_usd }}
       verify_host: ${{ steps.context.outputs.verify_host }}
       verify_sha: ${{ steps.context.outputs.verify_sha }}
-      fetch_hosts: ${{ steps.context.outputs.fetch_hosts }}
-      fetch_allow: ${{ steps.context.outputs.fetch_allow }}
-      fetch_deny: ${{ steps.context.outputs.fetch_deny }}
       checks: ${{ steps.context.outputs.checks }}
       eval_sha: ${{ steps.context.outputs.eval_sha }}
       eval_known_good: ${{ steps.context.outputs.eval_known_good }}
@@ -166,12 +163,7 @@ jobs:
             and (.step != "verify" or ((.verify.url | ltrimstr("https://") | split("/") | .[0])
               | test("[.](internal|local|localhost|localdomain|lan|home[.]arpa|intranet|corp)$") | not))
             and (.step == "verify" or ((.verify // null) == null))
-            and ((.fetchHosts // []) | type == "array" and length <= 50 and all(.[];
-              type == "string" and length <= 253
-              and test("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
-              and (test("[.](internal|local|localhost|localdomain|lan|home[.]arpa|intranet|corp)$") | not)))
-            and (.step == "draft-brief" or ((.fetchHosts // []) | length == 0))
-            and (.step != "draft-brief" or ((.ticket == null) and (.branch == null)))
+            and ((.fetchHosts // []) | type == "array" and length == 0)
             and ((.baseBranch // null) == null)
             and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
               type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z")))
@@ -213,23 +205,7 @@ jobs:
           no_tools=false
           verify_host=""
           verify_sha=""
-          fetch_hosts=""
-          fetch_allow=""
-          fetch_deny=""
           case "$step" in
-            draft-brief)
-              # AI-412, ADR-0167: read-only, plus WebFetch of the hosts Andy's notes link (checked
-              # above, at most 20); none: no WebFetch at all. No Bash or WebSearch.
-              read_only=true
-              fetch_hosts=$(jq -r '(.fetchHosts // []) | join(",")' "$body")
-              # Length checked apart: macOS bash 3.2 regex caps {m,n} at 255, so {0,12750} never matches.
-              [[ "$fetch_hosts" =~ ^[a-z0-9.,-]*$ && ${#fetch_hosts} -le 12750 ]] || fail "unexpected fetch hosts"
-              if [ -n "$fetch_hosts" ]; then
-                fetch_allow=$(jq -r '(.fetchHosts // []) | map(",WebFetch(domain:\(.))") | join("")' "$body")
-              else
-                fetch_deny=",WebFetch"
-              fi
-              ;;
             summarize) read_only=true no_tools=true ;;
             verify)
               read_only=true
@@ -250,9 +226,6 @@ jobs:
             echo "no_tools=$no_tools"
             echo "verify_host=$verify_host"
             echo "verify_sha=$verify_sha"
-            echo "fetch_hosts=$fetch_hosts"
-            echo "fetch_allow=$fetch_allow"
-            echo "fetch_deny=$fetch_deny"
             echo "platform_sha=$platform_sha"
             # AI-729: the commit the control plane was built from, checked above; empty: unknown.
             echo "procedure_sha=$(jq -r '.procedureSha // ""' "$body")"
@@ -378,7 +351,6 @@ jobs:
         env:
           STEP: ${{ needs.context.outputs.step }}
           VERIFY_HOST: ${{ needs.context.outputs.verify_host }}
-          FETCH_HOSTS: ${{ needs.context.outputs.fetch_hosts }}
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
           codeowners=""
@@ -387,7 +359,7 @@ jobs:
           done
           node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --step "$STEP" \
             --root "$GITHUB_WORKSPACE" --codeowners "$codeowners" --verify-host "$VERIFY_HOST" \
-            --fetch-hosts "$FETCH_HOSTS" --out "$RUNNER_TEMP/managed-settings.json"
+            --out "$RUNNER_TEMP/managed-settings.json"
           # Managed settings are Claude Code's top-precedence source: the project's .claude/
           # can't loosen them. Root-owned, and the only managed source on the runner.
           sudo rm -rf /etc/claude-code
@@ -453,15 +425,15 @@ jobs:
       # Fix only (AI-443, ADR-0178), before the agent: git alone (hooks, fsmonitor and global
       # config off), no project code. The dependency install below runs outside the sandbox, from
       # the checkout's manifests, lockfile and .npmrc, which here are the PR head's. So a PR head
-      # whose install inputs differ from the default branch's stops here, before any install or
-      # agent, as a sync does: a fix run installs only what the default branch has.
+      # whose install inputs differ from the default-branch commit it left from stops here, before
+      # any install or agent: a fix run installs only what the default branch had. AI-1091: at the
+      # merge base, so only files the PR changed count, not main's own bumps since.
       - name: Guard the install (fix)
         id: fixguard
         if: needs.context.outputs.step == 'fix'
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ needs.context.outputs.head_sha }}
-          EVAL_SHA: ${{ needs.context.outputs.eval_sha }}
         run: |
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
@@ -473,14 +445,12 @@ jobs:
             echo "::error title=claude-executor::The default branch wasn't fetched."
             exit 1
           }
-          # AI-700: an eval fix replays an old red head; its install inputs are compared with the
-          # default-branch commit it left from, not today's tip.
-          if [ -n "$EVAL_SHA" ]; then
-            main_sha=$(git merge-base "$main_sha" HEAD) || {
-              echo "::error title=claude-executor::The eval case's PR head shares no history with the default branch."
-              exit 1
-            }
-          fi
+          # AI-700, AI-1091: compare with the default-branch commit the head left from (an eval
+          # fix replays an old red head), so main's own dependency bumps don't count as the PR's.
+          main_sha=$(git merge-base "$main_sha" HEAD) || {
+            echo "::error title=claude-executor::The PR head shares no history with the default branch."
+            exit 1
+          }
           drift=$(git diff --name-only -z --no-renames "$main_sha" HEAD \
             | node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" install-drift) || {
             echo "::error title=claude-executor::Couldn't compare the install inputs with the default branch."
@@ -536,6 +506,8 @@ jobs:
       - name: Prepare the sandbox (build)
         id: prepare
         if: steps.mode.outputs.edits == 'true'
+        env:
+          CHECKS: ${{ needs.context.outputs.checks }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap socat > /dev/null
@@ -548,6 +520,12 @@ jobs:
           bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent --new-session true \
             || { echo "::error title=claude-executor::bubblewrap can't isolate on this runner; refusing to run Bash"; exit 1; }
           mkdir -p /tmp/agent
+          # AI-983: a project on the default checks gets the platform's changed-file selector at
+          # $TMPDIR/changed-checks.mjs; the procedures run it in place of the four default commands.
+          if [ "$(jq -c '.' <<<"${CHECKS:-[]}")" = '[]' ] \
+            || [ "$(jq -c '.' <<<"$CHECKS")" = "$(jq -c '.' "$RUNNER_TEMP/platform/scripts/default-checks.json")" ]; then
+            cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /tmp/agent/changed-checks.mjs
+          fi
           # The profile write-denies the .git paths that steer git (ADR-0071). Each must exist
           # first, so the sandbox binds it read-only instead of an empty placeholder (git refuses
           # an empty commondir). "." keeps commondir pointing at .git itself.
@@ -721,6 +699,7 @@ jobs:
           RUN_PROMPT: ${{ needs.context.outputs.prompt }}
           PLATFORM_SHA: ${{ needs.context.outputs.platform_sha }}
           PROCEDURE_SHA: ${{ needs.context.outputs.procedure_sha }}
+          EVAL_SHA: ${{ needs.context.outputs.eval_sha }}
           SYNC_CONFLICTS_FILE: ${{ runner.temp }}/sync-conflicts
         run: |
           dir="$RUNNER_TEMP/platform/platform/procedures"
@@ -742,6 +721,11 @@ jobs:
             fi
             if [ "$ok" = true ]; then
               dir="$deployed" used="$PROCEDURE_SHA"
+            elif [ -n "$EVAL_SHA" ]; then
+              # AI-883: an eval run scores the procedures at PROCEDURE_SHA (maybe a branch's); main's
+              # text in their place would record a verdict for procedures it never ran. Fail closed.
+              echo "::error title=claude-executor::Couldn't read the procedures at $PROCEDURE_SHA for this eval task; it fails rather than score $used's."
+              exit 1
             else
               echo "::warning title=claude-executor::Couldn't read the deployed procedures at $PROCEDURE_SHA; using $used's, which the control plane may not accept."
             fi
@@ -789,8 +773,7 @@ jobs:
           # model, max_turns, effort (AI-675) and max_budget_usd (pay_per_use only, AI-260) were validated in `context`. The managed profile already holds
           # the step's allow/deny rules (allowManagedPermissionRulesOnly ignores --allowedTools);
           # the flags repeat them for read-only steps as a second layer (summarize: no tools at all,
-          # AI-323; verify: WebFetch of the deployed host only, AI-188; draft-brief: WebFetch of the notes'
-          # linked hosts only, AI-412). With a schema, the run
+          # AI-323; verify: WebFetch of the deployed host only, AI-188). With a schema, the run
           # must end in structured output matching it (the report sends it as `output`).
           claude_args: |
             --model ${{ needs.context.outputs.model }}
@@ -798,7 +781,7 @@ jobs:
             ${{ needs.context.outputs.effort != '' && format('--effort {0}', needs.context.outputs.effort) || '' }}
             ${{ needs.context.outputs.max_budget_usd != '' && format('--max-budget-usd {0}', needs.context.outputs.max_budget_usd) || '' }}
             ${{ steps.procedure.outputs.schema_args }}
-            ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'draft-brief' && format('--allowedTools "Read,Glob,Grep{0}" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task{1}"', needs.context.outputs.fetch_allow, needs.context.outputs.fetch_deny)) || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || '')) }}
+            ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || '')) }}
 
       # AI-655 (ADR-0235): the tracked paths the sandbox kept read-only (IDE folders) that the
       # agent listed in `deletePaths`, deleted here, outside the sandbox, from the platform's
@@ -956,7 +939,8 @@ jobs:
 
       # Sync only (AI-72, ADR-0083): the agent's word that the checks pass isn't enough to push.
       # The executor runs them itself, as the sandbox check runs its command: one command, the
-      # project's check commands joined with && (AI-670, ADR-0240; none: the default pnpm scripts),
+      # project's check commands joined with && (AI-670, ADR-0240; the default ones: the
+      # changed-file selector, AI-983),
       # through Claude Code's sandbox (same managed settings, scrub and env as the agent; Haiku,
       # 3 turns), judged from the execution log (that exact command, one Bash call, no error) and a
       # marker only the command's success writes, holding a nonce the agent never saw. Every
@@ -967,6 +951,7 @@ jobs:
         env:
           CHECKS: ${{ needs.context.outputs.checks }}
           EVAL_SHA: ${{ needs.context.outputs.eval_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           rm -f /tmp/agent/sync-checks-passed /tmp/agent/eval-checks-progress
           # AI-670: the project's commands, checked again here (no shell syntax: letters, digits,
@@ -980,8 +965,22 @@ jobs:
           [ "${#checks[@]}" -le 8 ] || { echo "::error title=claude-executor::too many check commands"; exit 1; }
           # One line per command: a newline inside one would have split it in two above.
           [ "${#checks[@]}" -eq "$(jq 'length' <<<"${CHECKS:-[]}")" ] || { echo "::error title=claude-executor::a check command holds a newline"; exit 1; }
-          if [ "${#checks[@]}" -eq 0 ]; then
-            checks=("pnpm run --if-present lint" "pnpm run --if-present typecheck" "pnpm run --if-present test" "pnpm run --if-present build")
+          # AI-983: none set (a control plane before AI-670) or the default four: one changed-file
+          # selection, from the platform's own copy of the selector, copied afresh so nothing the
+          # agent left in /tmp/agent stands in for it. Its base is the merge base read from the
+          # pre-agent .git copy, so refs the agent moved can't narrow it; none found: all four.
+          if [ "${#checks[@]}" -eq 0 ] \
+            || [ "$(jq -c '.' <<<"$CHECKS")" = "$(jq -c '.' "$RUNNER_TEMP/platform/scripts/default-checks.json")" ]; then
+            base=$(GIT_DIR="$RUNNER_TEMP/pristine.git" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+              git -c core.hooksPath=/dev/null merge-base HEAD "refs/remotes/origin/$DEFAULT_BRANCH" 2>/dev/null) || base=""
+            if [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
+              mkdir -p /tmp/agent
+              rm -rf /tmp/agent/changed-checks.mjs
+              cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /tmp/agent/changed-checks.mjs
+              checks=("node /tmp/agent/changed-checks.mjs --base $base")
+            else
+              mapfile -t checks < <(jq -r '.[]' "$RUNNER_TEMP/platform/scripts/default-checks.json")
+            fi
           fi
           joined=""
           n=0

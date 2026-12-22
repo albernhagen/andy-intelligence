@@ -10,51 +10,18 @@ import {
   ChevronsRightLeft,
   ListFilter,
 } from "lucide-react";
-import { Confidence, Risk, type Milestone, type ReadyFilters, type Stage } from "@andy/contracts";
+import { Confidence, Risk, type Milestone, type ReadyFilters } from "@andy/contracts";
+import { SHOWN_STAGE_LABELS, type ShownStage } from "@andy/domain";
 import { Segmented } from "@/components/ui/segmented";
 import {
   MilestoneChip,
   MilestoneChipLink,
   MilestonePageLink,
 } from "@/components/MilestoneControls";
-import { STAGE_LABELS } from "@/lib/tickets";
+import { COLUMN_TONES } from "@/lib/tickets";
 import { progressText } from "@/lib/format";
 import type { OpenSizes } from "@/lib/board-groups";
 import { Progress } from "@/components/roadmap/RoadmapParts";
-
-/**
- * A labelled part of a lane (Backlog's Up next and Ideas); a drop on it lands in that part. `hint`
- * shows under the label while the part is empty, e.g. what a drop there does.
- */
-export function LaneZone({
-  id,
-  label,
-  count,
-  hint,
-}: {
-  id: string;
-  label: string;
-  count: number;
-  hint?: string;
-}) {
-  const { setNodeRef, isOver } = useDroppable({ id });
-  return (
-    <li
-      ref={setNodeRef}
-      data-zone={id}
-      className={`flex flex-col rounded-md px-1 py-0.5 ${isOver ? "bg-selected" : ""}`}
-    >
-      <span className="flex h-6 items-center gap-1 text-xs font-medium text-muted-foreground">
-        <span>{label}</span>
-        <span aria-hidden>·</span>
-        <span className="tabular-nums">{count}</span>
-      </span>
-      {hint && count === 0 && (
-        <span className="pb-1 text-xs text-muted-foreground max-sm:hidden">{hint}</span>
-      )}
-    </li>
-  );
-}
 
 type EpicRef = { key: string; title: string };
 type Done = { done: number; total: number };
@@ -405,13 +372,15 @@ export function ReadyFilterMenu({
 }
 
 /**
- * One swim lane per stage: a header with the count, then the cards in rank order (the order is
- * the priority, ADR-0058). A collapsed lane is a narrow strip with its count; it still takes
- * drops. `onToggle` makes the header (or the strip) expand or collapse it. `fill` is the phone
- * board's one lane (AI-337): full width, no header, since the stage tabs above name it.
+ * One column per stage Andy sees (AI-910: Ideas, Up next, Working, Done): a header with the
+ * count, then the cards in rank order (the order is the priority, ADR-0058). `id` is its drop
+ * target. A collapsed lane is a narrow strip with its count; it still takes drops. `onToggle`
+ * makes the header (or the strip) expand or collapse it. `fill` is the phone board's one lane
+ * (AI-337): full width, no header, since the stage tabs above name it.
  */
 export function Lane({
-  stage,
+  column,
+  id,
   ids,
   collapsed,
   onToggle,
@@ -421,7 +390,8 @@ export function Lane({
   count = ids.length,
   children,
 }: {
-  stage: Stage;
+  column: ShownStage;
+  id: string;
   ids: string[];
   collapsed: boolean;
   onToggle?: () => void;
@@ -433,18 +403,20 @@ export function Lane({
   count?: number;
   children: ReactNode;
 }) {
-  const { setNodeRef } = useDroppable({ id: stage });
-  const label = STAGE_LABELS[stage];
-  // Sunken lanes under raised cards (design-details.md); the lane under a dragged card takes the
-  // selected state, edge and fill (AI-396).
-  const surface = `border ${highlight ? "border-selected-edge bg-selected" : "border-border bg-muted"}`;
+  const { setNodeRef } = useDroppable({ id });
+  const label = SHOWN_STAGE_LABELS[column];
+  const tone = COLUMN_TONES[column];
+  // Lanes tinted in their stage's colour under raised cards (AI-936, design-details.md); the lane
+  // under a dragged card takes the selected state, edge and fill (AI-396).
+  const surface = `border ${highlight ? "border-selected-edge bg-selected" : tone.lane}`;
+  const dot = <span aria-hidden className={`size-2 shrink-0 rounded-full ${tone.dot}`} />;
 
   if (collapsed) {
     return (
       <section
         ref={setNodeRef}
         aria-label={label}
-        data-stage={stage}
+        data-stage={column}
         data-drop-over={highlight || undefined}
         className={`w-10 shrink-0 rounded-lg ${surface}`}
       >
@@ -456,7 +428,8 @@ export function Lane({
           className="flex h-full w-full flex-col items-center gap-2 rounded-lg py-3 text-sm hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring"
         >
           <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
-          <span className="font-medium [writing-mode:vertical-rl]">{label}</span>
+          {dot}
+          <span className={`font-medium [writing-mode:vertical-rl] ${tone.text}`}>{label}</span>
           <ChevronsLeftRight className="size-3.5 text-muted-foreground" aria-hidden />
         </button>
       </section>
@@ -467,13 +440,14 @@ export function Lane({
     <section
       ref={setNodeRef}
       aria-label={label}
-      data-stage={stage}
+      data-stage={column}
       data-drop-over={highlight || undefined}
       className={`flex shrink-0 flex-col gap-1.5 rounded-lg p-2 ${fill ? "w-full" : "w-64 xl:w-auto xl:min-w-44 xl:flex-1 xl:shrink"} ${surface}`}
     >
       <h3
-        className={`${fill ? "sr-only" : "flex"} h-6 items-center gap-1.5 px-1 text-sm font-medium`}
+        className={`${fill ? "sr-only" : "flex"} h-6 items-center gap-1.5 px-1 text-sm font-medium ${tone.text}`}
       >
+        {dot}
         {label} <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
         {onToggle && (
           <button
@@ -488,7 +462,7 @@ export function Lane({
         )}
       </h3>
       {top}
-      <SortableContext id={stage} items={ids} strategy={verticalListSortingStrategy}>
+      <SortableContext id={id} items={ids} strategy={verticalListSortingStrategy}>
         <ol className="flex min-h-8 flex-col gap-1.5">{children}</ol>
       </SortableContext>
     </section>

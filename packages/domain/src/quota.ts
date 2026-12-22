@@ -184,6 +184,61 @@ export function quotaStatus(
   return { provider, ...thresholds, level, windows };
 }
 
+/**
+ * A subscription's level for dispatch (every dispatcher's global cap): its fresh readings (the
+ * last 6 hours, ADR-0079) against `thresholds`, as in `quotaStatus`, with one exception (AI-1123,
+ * ADR-0434): a window that has never had a reading at all, while every other window reads fresh
+ * at `ok`, reads `ok`. Claude Code reports a window's use only in a warning and checks the 5-hour
+ * window first, so a 5-hour window that never reported while the weekly one does has raised no
+ * warning. A stale or discarded reading still reads `unknown`. `readings` are the latest per
+ * window, unfiltered, so a window with no reading at all can be told from a stale one.
+ */
+export function dispatchLevel(
+  provider: ProviderKey,
+  readings: QuotaReading[],
+  now: Date,
+  thresholds: QuotaThresholds = CLAUDE_SUB_THRESHOLDS,
+  windowsExpected: QuotaWindow[] = CLAUDE_SUB_WINDOWS,
+): QuotaLevel {
+  const fresh = readingsForDispatch(readings, now);
+  const status = quotaStatus(provider, fresh, now, thresholds, windowsExpected);
+  if (status.level !== "unknown") return status.level;
+  const neverRead = (w: QuotaWindow) => !readings.some((r) => r.window === w);
+  const silentOrOk = status.windows.every((w) => w.level === "ok" || neverRead(w.window));
+  return silentOrOk && status.windows.some((w) => w.level === "ok") ? "ok" : "unknown";
+}
+
+/**
+ * Whether the quota reading shows the usage limit reset since a task failed on it (AI-869,
+ * ADR-0326): no window is at the pause level, and some window shows a reset after the failure:
+ * its reset time passed after the failure, or a fresh reading taken after it is below the warn
+ * level while no window is at the warn level. A stale reading never counts. A reading merely under the pause level is no proof: readings lag the real limit, so 79%
+ * just after a failure at the limit is still the same window. No readings: false, so a failure
+ * with nothing to read waits for Andy.
+ */
+export function quotaResetSince(status: QuotaStatus, failedAt: Date, now: Date): boolean {
+  if (status.windows.some((w) => w.level === "pause")) return false;
+  const after = failedAt.getTime();
+  // A low reading proves a reset only when no other window is near the limit: the failure may
+  // have been on that other window, and windows are read together.
+  const nearLimit = status.windows.some((w) => w.level === "warn");
+  return status.windows.some((w) => {
+    const reset = w.resetsAt ? Date.parse(w.resetsAt) : null;
+    if (reset !== null && reset > after && reset <= now.getTime()) return true;
+    const taken = w.takenAt ? Date.parse(w.takenAt) : null;
+    // `ok` is only ever set on a fresh reading (windowStatus), so a stale one never counts.
+    return !nearLimit && w.level === "ok" && taken !== null && taken > after;
+  });
+}
+
+/** The soonest window reset still ahead (AI-869): when to look at the quota again; null: none. */
+export function nextQuotaReset(status: QuotaStatus, now: Date): Date | null {
+  const ahead = status.windows
+    .map((w) => (w.resetsAt ? Date.parse(w.resetsAt) : NaN))
+    .filter((ms) => Number.isFinite(ms) && ms > now.getTime());
+  return ahead.length > 0 ? new Date(Math.min(...ahead)) : null;
+}
+
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "quota", ...fields }));
 }

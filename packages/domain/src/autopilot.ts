@@ -28,8 +28,8 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); AI-719 moves
  * move-to-Done flags and settles reasonless ones; AI-720 approves complete epic breakdowns
  * (`AutopilotDrafts`); AI-721 says on every other item why it waits (`autopilot-why.ts`) and
- * lists the day's actions in the digests (`autopilot-digest.ts`); AI-758 accepts complete
- * milestone interviews (`AutopilotInterviews`).
+ * lists the day's actions in the digests (`autopilot-digest.ts`); AI-758 accepted complete
+ * milestone interviews until AI-959 removed the interview.
  */
 
 /** Caps on automatic actions (ADR-0191: automatic work is capped). */
@@ -38,7 +38,31 @@ export const AUTOPILOT_LIMITS = {
   perDay: 10,
   /** Actions one pass takes at most. */
   perPass: 5,
+  /**
+   * AI-1045: repair refines (`refine_again`) for gaps refine fills itself (EARS wording, a size
+   * reason) per project per rolling 24 hours, apart from `perDay`, so a batch of not-ready
+   * tickets never reaches Andy for want of the shared cap. One refine costs cents.
+   */
+  repairsPerDay: 40,
+  /** AI-1045: repair refines one ticket gets before it waits for Andy. */
+  repairTries: 2,
+  /**
+   * AI-1015: tickets whose recommended answers Autopilot takes per project per rolling 24 hours,
+   * apart from `perDay`, so a pile of held questions (103 on 64 tickets on Dec 22) never waits on
+   * the shared cap. An answer spends nothing itself; the refine or build it frees is capped by
+   * its own dials.
+   */
+  answersPerDay: 50,
+  /** AI-1015: tickets one pass answers at most, apart from `perPass`. */
+  answersPerPass: 10,
 } as const;
+
+/** Kinds with their own daily cap, so they use none of the shared `perDay` (AI-1045, AI-1015). */
+export const OWN_CAP_KINDS: ReadonlySet<AutopilotActionKind> = new Set([
+  "refine_again",
+  "accept_recommendation",
+  "file_review_ticket",
+]);
 
 /** Why Autopilot left an item for Andy, as one sentence for the item (AI-721: "Why you"). */
 export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
@@ -56,7 +80,7 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   restarted_once:
     "Autopilot already started this task again once in the last 24 hours after a change, and it failed again, so it waits for you: read the task log for why.",
   sent_back_once:
-    "Its build found nothing to change again after refine re-read it, so it waits for you: close it or say what should change.",
+    "Its build was already sent back to refine once and failed the same way again, so it waits for you: read the task log, then narrow it, close it or say what should change.",
   hand_step:
     "It is a step only you can do by hand (a grant, an apply, a secret); it closes once done, or move it to Done yourself.",
   required_question:
@@ -64,11 +88,25 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   adds_epics:
     "It proposes further epics for the milestone, which changes the milestone's plan, so you decide it.",
   answer_needed:
-    "It asks a question about what to build; Autopilot answers no ticket's questions, so the answer is yours.",
+    "It asks a question about what to build with no recommended answer Autopilot can take, so the answer is yours.",
   waits_for_change:
     "Starting it again now would fail the same way; Autopilot starts it again once, after the next deploy or commit on main, unless you do first.",
   platform_fault:
     "The platform is at fault, so starting it again won't help until the platform is fixed.",
+  above_tolerance_size:
+    "The ticket is larger than the project's Tolerance, so its questions are yours; raise the Tolerance in Settings → Automation to let Autopilot answer tickets this size.",
+  above_tolerance_risk:
+    "The ticket's risk is above the project's Tolerance, so its questions are yours; raise the Tolerance in Settings → Automation to let Autopilot answer them.",
+  below_tolerance_confidence:
+    "Refine's confidence in the ticket is below the project's Tolerance, so its questions are yours; lower the Tolerance in Settings → Automation to let Autopilot answer them.",
+  unscored:
+    "Refine hasn't scored the ticket's size, risk and confidence yet, so Autopilot treats it as above the Tolerance and leaves its questions to you.",
+  costly_answer:
+    "A wrong answer would change scope, trust or spend, so only you decide it, whatever the Tolerance.",
+  sensitive_answer:
+    "It is about security, spending, merge rules or the project's goal, so only you decide it, whatever the Tolerance.",
+  no_cost_rating:
+    "It was asked before refine's cost of a wrong guess was kept, so Autopilot can't tell whether it may answer it.",
   in_grace:
     "Autopilot approves it once it has waited 6 hours with no required question open; until then it is yours to look at first.",
   next_pass:
@@ -83,11 +121,31 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   held_questions:
     "Its held questions wait to be asked when the question caps allow; answer or accept them to finish it sooner.",
   fix_route:
-    "No model route could start its task; fix the project's model settings or the ticket's model pin, then start it.",
+    "No model route could start its task; once you fix the project's model settings or the ticket's model pin, Autopilot starts it once on its next pass, unless you do first.",
+  builds_off:
+    "Its build couldn't start because the project's builds are off; once you turn them on, Autopilot starts it once on its next pass, unless you do first.",
+  waits_for_cap:
+    "Its task couldn't start at a cap (a full agent task slot, the spend cap or the quota reserve); Autopilot starts it again once an hour has passed, unless you do first.",
   refined_once:
     "Autopilot already refined it once for what the Ready checklist misses, and it is still not ready: refine it with Claude.",
   answers_pending:
     "You answered some of its questions and the draft hasn't been redrafted with them yet: send them, or answer the rest.",
+  acted_already:
+    "Autopilot or Do all already acted on it since it was flagged: its task or move is under way.",
+  waits_for_quota:
+    "Its task stopped at the usage limit; Autopilot starts it again once, when the quota reading shows the limit reset, unless you do first.",
+  timed_out:
+    "Its build timed out on both attempts, so it is likely too big. Auto-refine is off: refine it to narrow or split it, or turn auto-refine on.",
+  paused:
+    "The project is paused, so nothing starts or moves there until you resume it (Settings → Automation).",
+  fresh_build_once:
+    "This ticket already had its one fresh build from main, and its PR's fix tasks ran out again, so it waits for you: fix the PR's branch by hand or close it.",
+  deploy_fix_once:
+    "Autopilot already started one fix build for this ticket's failed deploy, so it waits for you: read the deploy run and the fix build's result, then start a fix build again or move the ticket by hand.",
+  recomputed_once:
+    "Autopilot already recomputed this epic's stage once in the last 24 hours, so it waits for you: read the note, then recompute it again.",
+  replaces_tickets:
+    "Its questions propose closing, replacing or duplicating existing tickets, which changes the plan, so you decide it.",
   cant_accept:
     "Its draft can't be accepted as it stands (no epics yet, the milestone isn't approved, or a ticket fails its check), so it waits for you.",
 };
@@ -139,10 +197,105 @@ function ownerMerged(file: string): boolean {
 
 const DAY_MS = 86_400_000;
 
-/** Actions in the 24 hours before `now`, undone ones included (they were spent). */
+/**
+ * Autopilot's own actions in the 24 hours before `now`, undone ones included (they were spent).
+ * Andy's Do all (AI-925, `askedBy`) is his choice, capped per click, so it uses none of them.
+ */
 export function actionsInLastDay(state: AutopilotLogState | null, now: Date): number {
   const since = now.getTime() - DAY_MS;
-  return (state?.actions ?? []).filter((a) => Date.parse(a.at) > since).length;
+  return (state?.actions ?? []).filter(
+    (a) => !a.askedBy && !OWN_CAP_KINDS.has(a.kind) && Date.parse(a.at) > since,
+  ).length;
+}
+
+/** What the repair caps read of a logged action. */
+type RepairEntry = Pick<AutopilotAction, "kind" | "at" | "askedBy"> & {
+  subject: Pick<AutopilotAction["subject"], "id">;
+};
+
+/**
+ * Autopilot's own repair refines in the 24 hours before `now` (AI-1045): their cap is
+ * `repairsPerDay`, apart from `perDay`. Andy's Do all uses none of it.
+ */
+export function repairsInLastDay(actions: readonly RepairEntry[], now: Date): number {
+  const since = now.getTime() - DAY_MS;
+  return actions.filter((a) => a.kind === "refine_again" && !a.askedBy && Date.parse(a.at) > since)
+    .length;
+}
+
+/** Tickets with all `repairTries` repair refines spent, undone and asked ones included. */
+export function repairsSpent(actions: readonly RepairEntry[]): Set<string> {
+  const tries = new Map<string, number>();
+  for (const a of actions) {
+    if (a.kind === "refine_again") tries.set(a.subject.id, (tries.get(a.subject.id) ?? 0) + 1);
+  }
+  return new Set([...tries].filter(([, n]) => n >= AUTOPILOT_LIMITS.repairTries).map(([id]) => id));
+}
+
+/**
+ * The context of a rule when Andy asks with Do all (AI-925): his click is the switch, an earlier
+ * Undo of his doesn't hold him back, and the daily cap is Autopilot's own, not his. Every other
+ * check of the rule holds.
+ */
+export const askedContext = (): AutopilotContext => ({
+  enabled: true,
+  undone: new Set(),
+  lastDay: 0,
+});
+
+/** One row of a Do all (AI-925): the action taken, why the rule left it, or what failed. */
+export type DoAllOutcome =
+  | { outcome: "done"; action: AutopilotAction }
+  | { outcome: "skipped"; why: AutopilotAskReason }
+  | { outcome: "failed"; error: string };
+
+/** The ticket comment an action leaves: whose it was, what it did, where its Undo is. */
+export const actionComment = (action: Pick<AutopilotAction, "reason" | "askedBy">): string =>
+  `${action.askedBy ? "Do all in Needs-you, by Autopilot's rule" : "Autopilot"}: ${action.reason} Undo it in Settings → Automation.`;
+
+/** The `askedBy` field of an action Andy asked for; nothing for Autopilot's own. */
+export const askedField = (asked: EventActor | null) => (asked ? { askedBy: asked } : {});
+
+/** Kinds whose entries the rules remember for good: once per ticket, never again. */
+const REMEMBERED: ReadonlySet<AutopilotActionKind> = new Set([
+  "refine_again",
+  "send_back_no_change",
+  "send_back_timeout",
+]);
+
+/**
+ * The log with `action` added, at most `AUTOPILOT_LOG_MAX` (ADR-0028). Past the cap the oldest
+ * entry the rules don't need goes first; an undone action or a once-per-ticket kind goes only
+ * when nothing else is left, so a busy day of Do all (AI-925) can't make Autopilot forget Andy's
+ * Undo or refine a ticket twice.
+ */
+export function withAction(
+  actions: readonly AutopilotAction[],
+  action: AutopilotAction,
+): AutopilotAction[] {
+  const next = [...actions, action];
+  while (next.length > AUTOPILOT_LOG_MAX) {
+    const i = next.findIndex((a) => a.undoneAt === null && !REMEMBERED.has(a.kind));
+    next.splice(i === -1 || i === next.length - 1 ? 0 : i, 1);
+  }
+  return next;
+}
+
+/**
+ * Whether any action on the subject was taken at or after `since` (its flag or failure). With
+ * `live`, an undone one doesn't count (AI-925): its Undo put the flag back as it was, so Andy's
+ * Do all may act on it again.
+ */
+export function actedSince(
+  state: AutopilotLogState,
+  subjectId: string,
+  since: number,
+  live = false,
+): boolean {
+  return state.actions.some(
+    (a) =>
+      a.subject.id === subjectId && Date.parse(a.at) >= since && !(live && a.undoneAt !== null),
+  );
 }
 
 /** Subject ids Andy undid an action on. */
@@ -153,7 +306,7 @@ export function undoneSubjects(state: AutopilotLogState | null): Set<string> {
 }
 
 /** The one-line title of a proposal, from its stored rule's first line. */
-function proposalTitle(change: ConfigChange): string {
+export function proposalTitle(change: ConfigChange): string {
   const diff = ConfigProposalDiff.safeParse(change.diff);
   const first = diff.success ? diff.data.proposedText.split("\n")[0] : "";
   const title = (first ?? "").replace(/^#+\s*/, "").trim() || `Config proposal ${change.id}`;
@@ -179,21 +332,29 @@ export class Autopilot {
   ) {}
 
   /**
-   * Decides the project's pending config proposals by their recommendation (after each sweep).
-   * At most `perPass` per call and `perDay` per project; each takes its log slot first, so two
-   * instances can't both pass the cap, and gives it back when the decision fails. Never throws:
-   * the sweep that called it must not fail on it. Returns the actions taken.
+   * Decides the project's pending config proposals by their recommendation, after each sweep
+   * and on every other Autopilot pass (AI-1041), so what a pass's cap left waits for the next
+   * pass, not the next sweep. At most `budget` per call (default `perPass`) and `perDay` per
+   * project; each takes its log slot first, so two instances can't both pass the cap, and gives
+   * it back when the decision fails. Never throws: the sweep or pass that called it must not
+   * fail on it. Returns the actions taken.
    */
-  async decideConfigChanges(projectId: string): Promise<AutopilotAction[]> {
+  async decideConfigChanges(
+    projectId: string,
+    budget: number = AUTOPILOT_LIMITS.perPass,
+  ): Promise<AutopilotAction[]> {
     try {
+      if (budget <= 0) return [];
       const project = await this.tracker.getProject(projectId);
       if (!project?.autopilot) return [];
       const pending = await this.proposals.listPending(projectId);
       const taken: AutopilotAction[] = [];
       for (const change of pending) {
-        if (taken.length >= AUTOPILOT_LIMITS.perPass) break;
-        const action = await this.decideOne(projectId, change);
-        if (action) taken.push(action);
+        if (taken.length >= Math.min(budget, AUTOPILOT_LIMITS.perPass)) break;
+        const result = await this.decideOne(projectId, change, null);
+        if (result.outcome === "done") taken.push(result.action);
+        // The cap is the project's: no later proposal can pass it this pass.
+        if (result.outcome === "skipped" && result.why === "daily_cap") break;
       }
       return taken;
     } catch (err) {
@@ -202,38 +363,62 @@ export class Autopilot {
     }
   }
 
+  /**
+   * Andy's Do all on one pending proposal (AI-925): decided by the same rule, as Autopilot,
+   * logged as asked by him with its Undo. Never throws.
+   */
+  async decideNow(projectId: string, changeId: string, asked: EventActor): Promise<DoAllOutcome> {
+    try {
+      const change = (await this.proposals.listPending(projectId)).find((c) => c.id === changeId);
+      if (!change) return { outcome: "skipped", why: "acted_already" };
+      return await this.decideOne(projectId, change, asked);
+    } catch (err) {
+      return { outcome: "failed", error: String(err) };
+    }
+  }
+
   private async decideOne(
     projectId: string,
     change: ConfigChange,
-  ): Promise<AutopilotAction | null> {
+    asked: EventActor | null,
+  ): Promise<DoAllOutcome> {
     const at = this.now();
     const id = this.newId();
     // Choose and take the slot in one atomic step, from the log as stored now.
-    const reserved = await this.store.update(projectId, (state) => {
-      const current = state ?? { actions: [] };
-      const choice = configChangeChoice(change, {
-        enabled: true,
-        undone: undoneSubjects(current),
-        lastDay: actionsInLastDay(current, at),
-      });
-      if (!choice.act) return { state: current, result: null };
-      const action = AutopilotAction.parse({
-        id,
-        projectId,
-        kind: choice.kind,
-        subject: { type: "config_change", id: change.id, title: proposalTitle(change) },
-        reason: choice.reason,
-        at: at.toISOString(),
-        pullRequest: null,
-        undoneAt: null,
-        undoneBy: null,
-      });
-      return {
-        state: { actions: [...current.actions, action].slice(-AUTOPILOT_LOG_MAX) },
-        result: action,
-      };
-    });
-    if (!reserved) return null;
+    const reserved = await this.store.update<AutopilotAction | AutopilotAskReason>(
+      projectId,
+      (state) => {
+        const current = state ?? { actions: [] };
+        const choice = configChangeChoice(
+          change,
+          asked
+            ? askedContext()
+            : {
+                enabled: true,
+                undone: undoneSubjects(current),
+                lastDay: actionsInLastDay(current, at),
+              },
+        );
+        if (!choice.act) return { state: current, result: choice.why };
+        const action = AutopilotAction.parse({
+          id,
+          projectId,
+          kind: choice.kind,
+          subject: { type: "config_change", id: change.id, title: proposalTitle(change) },
+          reason: choice.reason,
+          at: at.toISOString(),
+          pullRequest: null,
+          undoneAt: null,
+          undoneBy: null,
+          ...askedField(asked),
+        });
+        return {
+          state: { actions: withAction(current.actions, action) },
+          result: action,
+        };
+      },
+    );
+    if (typeof reserved === "string") return { outcome: "skipped", why: reserved };
     const decision = reserved.kind === "accept_config_change" ? "accepted" : "rejected";
     let pullRequest: AutopilotAction["pullRequest"];
     try {
@@ -252,7 +437,7 @@ export class Autopilot {
         change: change.id,
         error: String(err),
       });
-      return null;
+      return { outcome: "failed", error: String(err) };
     }
     // Decided: the action stays in the log whatever happens next, so it can be undone.
     const done = { ...reserved, pullRequest };
@@ -274,8 +459,9 @@ export class Autopilot {
       change: change.id,
       decision,
       pullRequest: pullRequest?.number ?? null,
+      askedBy: asked,
     });
-    return done;
+    return { outcome: "done", action: done };
   }
 
   private async replace(projectId: string, action: AutopilotAction): Promise<void> {
@@ -372,17 +558,6 @@ export class Autopilot {
     this.breakdownUndo = undo;
   }
 
-  /** Undo of a milestone interview accept (AI-758): `AutopilotInterviews.putBack`, set where both are built. */
-  private interviewUndo:
-    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
-    null;
-
-  onInterviewUndo(
-    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
-  ): void {
-    this.interviewUndo = undo;
-  }
-
   /** Puts the item back for Andy; see `undo`. */
   private async putBack(
     projectId: string,
@@ -390,10 +565,11 @@ export class Autopilot {
     actor: EventActor,
   ): Promise<void> {
     if (action.subject.type === "milestone_interview") {
-      if (!this.interviewUndo) {
-        throw new DomainError("not_acceptable", "Undo of this action is off");
-      }
-      return this.interviewUndo(projectId, action, actor);
+      // AI-959: the milestone interview was removed; its past accepts still read in the log.
+      throw new DomainError(
+        "not_acceptable",
+        "The milestone interview was removed: undo its tickets by hand",
+      );
     }
     if (action.subject.type === "epic_breakdown") {
       if (!this.breakdownUndo) {

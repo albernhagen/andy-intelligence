@@ -161,6 +161,7 @@ export function HandStep({
       Mark done
     </MainButton>
   ) : (
+    // eslint-disable-next-line no-restricted-syntax -- the step's main button (with its keyboard shortcut) also runs from the card's submit, and the card shows this write's error below
     <MainButton onClick={() => again.mutate()} disabled={again.isPending}>
       Check again
     </MainButton>

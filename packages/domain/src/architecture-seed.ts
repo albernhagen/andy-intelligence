@@ -19,7 +19,13 @@ import { requireCan } from "./permissions";
  * as instructions, and a brief can be drafted from web pages.
  */
 
+const ARCHITECTURE_DIR = "docs/architecture";
 export const OVERVIEW_PATH = "docs/architecture/overview.md";
+/**
+ * A repo's own architecture doc (andy-intelligence's layout). Its presence means the repo already
+ * has an architecture and its own agent rules: no overview and no AGENTS.md block (AI-1095).
+ */
+export const OWN_ARCHITECTURE_PATH = "docs/architecture/ARCHITECTURE.md";
 export const FIRST_ADR_PATH = `${ADR_DIR}/0001-architecture-from-the-brief.md`;
 export const AGENTS_PATH = "AGENTS.md";
 
@@ -357,27 +363,7 @@ export class ArchitectureSeedService {
     return { status: "opened", pullRequest, files: writes.map((w) => w.path) };
   }
 
-  /**
-   * After a plan is approved (AI-494): opens the PR when something is missing. Never throws and
-   * never holds up the approval; a failure is logged.
-   */
-  afterPlanApproved(projectId: string, actor: EventActor): void {
-    void this.propose(projectId, actor).then(
-      (r) => {
-        if (r.status === "nothing_to_do") {
-          log("architecture PR skipped", { projectId, reason: r.reason });
-        }
-      },
-      (err: unknown) =>
-        log(
-          "architecture PR failed",
-          { projectId, error: err instanceof Error ? err.message : String(err) },
-          "WARNING",
-        ),
-    );
-  }
-
-  /** At most five code-host reads: the repo, the brief, the overview, the ADR folder, AGENTS.md. */
+  /** At most five code-host reads: the repo, the brief, the architecture folder, the ADR folder, AGENTS.md. */
   private async plan(projectId: string): Promise<Plan> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
@@ -393,9 +379,9 @@ export class ArchitectureSeedService {
       const repo = await this.codeHost.getRepo(repoName);
       if (!repo) return unreadable(`the App isn't installed on ${repoName}`);
       const ref = repo.defaultBranch;
-      const [brief, overview, adrs, agents] = await Promise.all([
+      const [brief, archDocs, adrs, agents] = await Promise.all([
         this.codeHost.readFile(repo.fullName, BRIEF_PATH, ref),
-        this.codeHost.readFile(repo.fullName, OVERVIEW_PATH, ref),
+        this.codeHost.listFiles(repo.fullName, ARCHITECTURE_DIR, ref),
         this.codeHost.listFiles(repo.fullName, ADR_DIR, ref),
         this.codeHost.readFile(repo.fullName, AGENTS_PATH, ref),
       ]);
@@ -403,17 +389,22 @@ export class ArchitectureSeedService {
       const facts = hasBrief ? briefFacts(brief) : null;
       const writes: { path: string; content: string }[] = [];
       const files: ArchitectureFileStatus[] = [];
-      if (overview === null) {
+      const ownArchitecture = (archDocs ?? []).includes(basename(OWN_ARCHITECTURE_PATH));
+      if (ownArchitecture) files.push({ path: OWN_ARCHITECTURE_PATH, state: "present" });
+      else if (!(archDocs ?? []).includes(basename(OVERVIEW_PATH))) {
         files.push({ path: OVERVIEW_PATH, state: "missing" });
         if (facts) writes.push({ path: OVERVIEW_PATH, content: renderOverview(facts) });
       } else files.push({ path: OVERVIEW_PATH, state: "present" });
       const hasAdr = (adrs ?? []).some((n) => /^\d{4}-.*\.md$/.test(n));
-      if (!hasAdr) {
+      // A repo with its own architecture doc numbers its own ADRs; ours links overview.md.
+      if (hasAdr) files.push({ path: ADR_DIR, state: "present" });
+      else if (!ownArchitecture) {
         files.push({ path: FIRST_ADR_PATH, state: "missing" });
         const date = this.now().toISOString().slice(0, 10);
         if (facts) writes.push({ path: FIRST_ADR_PATH, content: renderFirstAdr(facts, date) });
-      } else files.push({ path: ADR_DIR, state: "present" });
-      const agentsNext = agents === null ? null : withArchitectureBlock(agents);
+      }
+      // The block points agents at overview.md; a repo with its own architecture doc keeps its rules.
+      const agentsNext = agents === null || ownArchitecture ? null : withArchitectureBlock(agents);
       if (agents === null) {
         files.push({ path: AGENTS_PATH, state: "missing" });
       } else if (agentsNext !== null) {
@@ -454,6 +445,10 @@ export class ArchitectureSeedService {
     }
     this.opened.push(nowMs);
   }
+}
+
+function basename(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
 }
 
 function log(message: string, fields: Record<string, unknown>, severity = "INFO") {

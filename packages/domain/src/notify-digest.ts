@@ -50,9 +50,6 @@ export const DIGEST_SECTION_MAX = 25;
 
 export type DigestItemKind =
   | "ticket"
-  | "brief"
-  | "plan"
-  | "interview"
   | "breakdown"
   | "system-review"
   | "summary"
@@ -94,9 +91,6 @@ export interface DigestItem {
 
 /** The group a non-ticket item is listed under (AI-683): the inbox's own. */
 const KIND_GROUP: Record<Exclude<DigestItemKind, NewsKind | "ticket">, NeedsYouGroup> = {
-  brief: "decide",
-  plan: "decide",
-  interview: "decide",
   breakdown: "decide",
   "system-review": "security",
   merge: "merge",
@@ -147,14 +141,16 @@ export function digestSummary(asks: readonly DigestItem[]) {
     number
   >;
   const byRoutine = emptyRoutine();
-  for (const item of asks) {
+  // AI-872: To merge items are listed, but outside the Needs-you number the summary splits.
+  const counted = asks.filter((item) => sectionOf(item) !== "merge");
+  for (const item of counted) {
     const section = sectionOf(item);
     if (section !== "summary" && section !== "autopilot" && section !== "needs-you-week") {
       byGroup[section]++;
     }
     if (item.routine) byRoutine[item.routine]++;
   }
-  return needsYouSummary({ total: asks.length, byGroup, byRoutine });
+  return needsYouSummary({ total: counted.length, byGroup, byRoutine });
 }
 
 /** The digest's settings, with the defaults for a record stored before AI-558. */

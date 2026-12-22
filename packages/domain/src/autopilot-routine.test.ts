@@ -3,6 +3,7 @@ import {
   InMemoryWatchdogQueue,
   InMemoryWorkTracker,
   type Run,
+  type StartRefusal,
   type Ticket,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,10 +12,12 @@ import {
   AutopilotRoutine,
   ROUTINE_ACTIONS,
   isRoutineKind,
+  routineAskedChoice,
   routineChoice,
+  routineContext,
   type RoutineContext,
 } from "./autopilot-routine";
-import { DomainError } from "./errors";
+import { BuildsOff, DomainError } from "./errors";
 import { CAUSE_RULES, systemReasonOf } from "./needs-you-reason";
 import { READY_REPAIR_PREFIX, isReadyRepair } from "./refine-gate";
 import { DISPATCH_FAILED_TEXT, START_RETRY_WAIT_MS } from "./runs";
@@ -49,6 +52,19 @@ const notReady = (over: Partial<Ticket> = {}) =>
     needsYouReason: systemReasonOf("not_ready", "Misses size justification.", FLAGGED_AT),
     ...over,
   });
+
+/** A logged repair refine of t1 (AI-1045). */
+const repairEntry = () => ({
+  id: "a1",
+  projectId: "ai",
+  kind: "refine_again" as const,
+  subject: { type: "ticket" as const, id: "t1", title: "AI-1: Thing" },
+  reason: "Refined it again.",
+  at: NOW.toISOString(),
+  pullRequest: null,
+  undoneAt: null,
+  undoneBy: null,
+});
 
 const ctx: RoutineContext = {
   enabled: true,
@@ -106,6 +122,69 @@ describe("routineChoice", () => {
     });
   });
 
+  it("GivenAFlagWrittenWithNoneOfTheFiveRefusals_WhenChosen_ThenItNeverStartsAgain", () => {
+    const unknown = {
+      ...systemReasonOf("start_failed", "Couldn't start a build task: no repo.", FLAGGED_AT),
+      startRecorded: true as const,
+    };
+    expect(
+      routineChoice(flagged({ needsYouReason: unknown }), { ...ctx, cleared: new Set(["t1"]) }),
+    ).toEqual({ act: false, why: "no_rule" });
+  });
+
+  // AI-868: the stored refusal decides when Autopilot starts it again.
+  const refused = (refusedBy: StartRefusal) =>
+    flagged({
+      needsYouReason: systemReasonOf("start_failed", "Couldn't start.", FLAGGED_AT, undefined, {
+        start: { refusedBy, step: "build" },
+      }),
+    });
+
+  it.each([
+    ["routing", "fix_route"],
+    ["model_pin", "fix_route"],
+    ["builds_off", "builds_off"],
+  ] as const)("GivenA%sRefusalNotYetCleared_WhenChosen_ThenItAsks", (refusedBy, why) => {
+    expect(routineChoice(refused(refusedBy), ctx)).toEqual({ act: false, why });
+    expect(AUTOPILOT_ASK_TEXT[why]).toMatch(/Autopilot starts it once/);
+  });
+
+  it.each(["routing", "model_pin", "builds_off"] as const)(
+    "GivenA%sRefusalThatCleared_WhenChosen_ThenItStartsAtOnceWithoutTheHourWait",
+    (refusedBy) => {
+      const justNow = new Date(FLAGGED_AT.getTime() + 1);
+      const choice = routineChoice(refused(refusedBy), {
+        ...ctx,
+        now: justNow,
+        cleared: new Set(["t1"]),
+      });
+      expect(choice).toMatchObject({ act: true, kind: "retry_start", step: "build" });
+    },
+  );
+
+  it("GivenACapRefusal_WhenChosen_ThenItWaitsAnHourThenStartsAgain", () => {
+    const soon = new Date(FLAGGED_AT.getTime() + START_RETRY_WAIT_MS - 1);
+    expect(routineChoice(refused("cap"), { ...ctx, now: soon })).toEqual({
+      act: false,
+      why: "waits_for_cap",
+    });
+    expect(routineChoice(refused("cap"), ctx)).toMatchObject({
+      act: true,
+      kind: "retry_start",
+      reason: expect.stringContaining("a cap refused it"),
+    });
+  });
+
+  it("GivenAClearedRefusalAlreadyRetriedToday_WhenChosen_ThenOnceOnly", () => {
+    expect(
+      routineChoice(refused("routing"), {
+        ...ctx,
+        cleared: new Set(["t1"]),
+        retried: new Set(["t1"]),
+      }),
+    ).toEqual({ act: false, why: "restarted_once" });
+  });
+
   it("GivenANotReadyUpNextTicket_WhenChosen_ThenItRefinesAgain", () => {
     expect(routineChoice(notReady(), ctx)).toMatchObject({ act: true, kind: "refine_again" });
   });
@@ -122,10 +201,33 @@ describe("routineChoice", () => {
     ["undone", flagged(), { ...ctx, undone: new Set(["t1"]) }],
     ["restarted_once", flagged(), { ...ctx, retried: new Set(["t1"]) }],
     ["refined_once", notReady(), { ...ctx, refined: new Set(["t1"]) }],
-    ["daily_cap", notReady(), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+    ["daily_cap", notReady(), { ...ctx, repairsLastDay: AUTOPILOT_LIMITS.repairsPerDay }],
   ] as const)("GivenAutopilotMustLeaveIt_WhenChosen_ThenItAsksWith%s", (why, ticket, c) => {
     expect(routineChoice(ticket, c)).toEqual({ act: false, why });
     expect(AUTOPILOT_ASK_TEXT[why]).toMatch(/\.$/);
+  });
+
+  it("GivenOneRepairRefineSpent_WhenANewNotReadyFlagIsChosen_ThenItIsRefinedOnceMore", () => {
+    const earlier = { ...repairEntry(), at: new Date(NOW.getTime() - DAY * 2).toISOString() };
+    const c = routineContext({ actions: [earlier] }, NOW);
+    expect(routineChoice(notReady(), c)).toMatchObject({ act: true, kind: "refine_again" });
+    const spent = routineContext({ actions: [earlier, { ...earlier, id: "a2" }] }, NOW);
+    expect(routineChoice(notReady(), spent)).toEqual({ act: false, why: "refined_once" });
+  });
+
+  it("GivenEveryRepairSpent_WhenAndyAsksWithDoAll_ThenItIsRefinedAgain", () => {
+    const earlier = { ...repairEntry(), at: new Date(NOW.getTime() - DAY * 2).toISOString() };
+    const state = { actions: [earlier, { ...earlier, id: "a2" }] };
+    expect(routineAskedChoice(notReady(), state, NOW)).toMatchObject({
+      act: true,
+      kind: "refine_again",
+    });
+  });
+
+  // AI-1045: repair refines have their own cap, so a used-up shared cap doesn't hold one back.
+  it("GivenTheSharedDailyCapUsedUp_WhenANotReadyTicketIsChosen_ThenItIsStillRefined", () => {
+    const c = { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay };
+    expect(routineChoice(notReady(), c)).toMatchObject({ act: true, kind: "refine_again" });
   });
 
   it.each([
@@ -148,6 +250,7 @@ describe("AutopilotRoutine", () => {
     start: ReturnType<typeof vi.fn<() => Promise<{ id: string }>>>;
     activeForTicket: ReturnType<typeof vi.fn>;
     cancelForTicket: ReturnType<typeof vi.fn>;
+    startCleared: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
   };
   let routine: AutopilotRoutine;
   let queue: InMemoryWatchdogQueue;
@@ -199,6 +302,7 @@ describe("AutopilotRoutine", () => {
         return { id: "run2" };
       }),
       activeForTicket: vi.fn(async () => active),
+      startCleared: vi.fn(async () => false),
       cancelForTicket: vi.fn(async () => {
         active = [];
         return [];
@@ -328,6 +432,172 @@ describe("AutopilotRoutine", () => {
       active = [];
       await expect(autopilot.undo("ai", action!.id, OWNER)).rejects.toThrow(/already ended/);
       expect((await autopilot.view("ai")).actions[0]?.undoneAt).toBeNull();
+    });
+  });
+
+  // AI-868: a refusal that waits on Andy's change is started once that change clears it.
+  describe("a task a routing or builds-off refusal stopped", () => {
+    beforeEach(() =>
+      setUp(
+        {
+          needsAttention: true,
+          needsYouReason: systemReasonOf(
+            "start_failed",
+            "Couldn't start a build task: no usable route for the m tier.",
+            NOW,
+            undefined,
+            { start: { refusedBy: "routing", step: "build" } },
+          ),
+        },
+        "ready",
+      ),
+    );
+
+    it("GivenTheRouteStillFails_WhenPassed_ThenNothingStartsAndItStaysFlagged", async () => {
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.startCleared).toHaveBeenCalledWith(
+        "ai",
+        expect.objectContaining({ id: ticket.id }),
+        { refusedBy: "routing", step: "build" },
+      );
+      expect(runs.start).not.toHaveBeenCalled();
+      expect((await current()).needsAttention).toBe(true);
+    });
+
+    it("GivenTheSettingsWereFixed_WhenPassed_ThenItStartsOnceLoggedWithUndo", async () => {
+      runs.startCleared.mockResolvedValue(true);
+      const [action] = await routine.pass("ai", 5);
+      expect(runs.start).toHaveBeenCalledWith("ai", ticket.id, "build");
+      expect(action).toMatchObject({
+        kind: "retry_start",
+        runId: "run2",
+        reason: expect.stringContaining("now one resolves"),
+        restore: { stage: "ready", needsYouReason: { cause: "start_failed" } },
+      });
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+      await autopilot.undo("ai", action!.id, OWNER);
+      expect(runs.cancelForTicket).toHaveBeenCalled();
+      expect((await current()).needsYouReason).toMatchObject({
+        cause: "start_failed",
+        start: { refusedBy: "routing" },
+      });
+    });
+
+    it("GivenTheCheckFails_WhenPassed_ThenItReadsAsNotClearedAndNothingStarts", async () => {
+      runs.startCleared.mockRejectedValue(new Error("store down"));
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).not.toHaveBeenCalled();
+    });
+
+    it("GivenACapRefusesTheClearedRetry_WhenPassed_ThenTheAttemptCountsAndTheFlagSaysCap", async () => {
+      runs.startCleared.mockResolvedValue(true);
+      runs.start.mockRejectedValue(new DomainError("spend_cap", "the spend cap is reached"));
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect((await autopilot.view("ai")).actions).toHaveLength(1);
+      expect((await current()).needsYouReason).toMatchObject({
+        start: { refusedBy: "cap", step: "build" },
+      });
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenTheClearedRetryIsRefusedForNoneOfTheFive_WhenPassedAgain_ThenItIsNotStartedAgain", async () => {
+      runs.startCleared.mockResolvedValue(true);
+      runs.start.mockRejectedValue(new DomainError("invalid_repo", "the repo is gone"));
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect((await autopilot.view("ai")).actions).toHaveLength(1);
+      const reason = (await current()).needsYouReason;
+      expect(reason).toMatchObject({ cause: "start_failed", startRecorded: true });
+      expect(reason).not.toHaveProperty("start");
+      expect(queue.queued.size).toBe(0);
+      clock += 2 * DAY;
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenBuildsOffRefusesTheClearedRetry_WhenPassedAgain_ThenTheAttemptCountsAndTheFlagSaysBuildsOff", async () => {
+      runs.startCleared.mockResolvedValue(true);
+      runs.start.mockRejectedValue(new BuildsOff("AI"));
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect((await current()).needsYouReason).toMatchObject({
+        start: { refusedBy: "builds_off", step: "build" },
+      });
+      clock += 60 * 60_000;
+      expect(await routine.pass("ai", 5)).toEqual([]);
+      expect(runs.start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Do all (AI-925)", () => {
+    beforeEach(() =>
+      setUp(
+        {
+          needsAttention: true,
+          needsYouReason: systemReasonOf("start_failed", LIMIT_NOTE, FLAGGED_AT),
+        },
+        "ready",
+      ),
+    );
+
+    it("GivenAutopilotIsOff_WhenAndyAsks_ThenItStartsAgainLoggedAsHisWithUndo", async () => {
+      await tracker.updateProject("ai", { autopilot: false });
+      const result = await routine.actNow("ai", ticket.id, OWNER);
+      expect(result).toMatchObject({
+        outcome: "done",
+        action: { kind: "retry_start", askedBy: OWNER, runId: "run2" },
+      });
+      const view = await autopilot.view("ai");
+      // His click isn't Autopilot's: its daily cap is untouched.
+      expect(view.lastDay).toBe(0);
+      expect(view.actions[0]?.askedBy).toBe(OWNER);
+      if (result.outcome !== "done") throw new Error("not done");
+      await autopilot.undo("ai", result.action.id, OWNER);
+      expect(runs.cancelForTicket).toHaveBeenCalled();
+      expect((await current()).needsAttention).toBe(true);
+    });
+
+    it("GivenTheDailyCapIsUsed_WhenAndyAsks_ThenItStillActs", async () => {
+      await store.update("ai", () => ({
+        state: {
+          actions: Array.from({ length: AUTOPILOT_LIMITS.perDay }, (_, i) => ({
+            id: `a${i}`,
+            projectId: "ai",
+            kind: "move_to_done" as const,
+            subject: { type: "ticket" as const, id: `other${i}`, title: "AI-9: Other" },
+            reason: "Moved.",
+            at: NOW.toISOString(),
+            pullRequest: null,
+            undoneAt: null,
+            undoneBy: null,
+          })),
+        },
+        result: null,
+      }));
+      expect((await routine.actNow("ai", ticket.id, OWNER)).outcome).toBe("done");
+    });
+
+    it("GivenAutopilotAlreadyRetriedThisFlag_WhenAndyAsks_ThenItIsSkippedAsActedAlready", async () => {
+      await routine.pass("ai", 5);
+      await setUp(
+        {
+          needsAttention: true,
+          needsYouReason: systemReasonOf("start_failed", LIMIT_NOTE, FLAGGED_AT),
+        },
+        null,
+      );
+      expect(await routine.actNow("ai", ticket.id, OWNER)).toEqual({
+        outcome: "skipped",
+        why: "acted_already",
+      });
+    });
+
+    it("GivenGitHubRefusesTheStart_WhenAndyAsks_ThenTheRowFailsWithTheError", async () => {
+      runs.start.mockRejectedValueOnce(new DomainError("dispatch_failed", "limit again"));
+      expect(await routine.actNow("ai", ticket.id, OWNER)).toEqual({
+        outcome: "failed",
+        error: "limit again",
+      });
     });
   });
 

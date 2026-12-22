@@ -43,6 +43,13 @@ export const SCREENS: Screen[] = [
   },
   { route: "/all/board/list", name: "all-work", url: "/all/board/list", ready: "Story side panel" },
   { route: "/all/board/plan", name: "all-roadmap", url: "/all/board/plan", ready: "M2: Backups" },
+  // AI-1081: Ideas shows one project, so under All projects it asks which.
+  {
+    route: "/all/board/ideas",
+    name: "all-ideas",
+    url: "/all/board/ideas",
+    ready: "Ideas shows one project",
+  },
   // AI-902: In flight shows one project, so under All projects it asks which.
   {
     route: "/all/board/in-flight",
@@ -99,6 +106,13 @@ export const SCREENS: Screen[] = [
     url: "/p/ops/board/plan",
     ready: "M2: Backups",
   },
+  // AI-1081: every idea in one list, with Up next, Keep and Drop per row.
+  {
+    route: "/p/$projectId/board/ideas",
+    name: "ideas",
+    url: "/p/ai/board/ideas",
+    ready: "to review",
+  },
   // AI-902: tasks, in-review PRs and the Ready queue.
   {
     route: "/p/$projectId/board/in-flight",
@@ -134,7 +148,7 @@ export const SCREENS: Screen[] = [
     route: "/p/$projectId/setup",
     name: "setup",
     url: "/p/ai/setup",
-    ready: "Start from your notes",
+    ready: "Write the brief on the Product page",
     dark: true,
   },
   // AI-189: M6.10: listings served (coverage.spec.ts) as the fake has no GitHub; the newest prod

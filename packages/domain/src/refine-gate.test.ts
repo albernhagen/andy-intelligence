@@ -1,6 +1,7 @@
 import {
   Assumption,
   InMemoryWorkTracker,
+  compareRanks,
   type RefineGap,
   type RefineOutput,
   type Run,
@@ -10,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_OPEN_QUESTIONS_PER_TICKET,
   RefineGate,
+  earsFills,
   isReadyRepair,
   planGaps,
   readyRepairFills,
@@ -18,6 +20,7 @@ import {
   refineFills,
   shouldAsk,
 } from "./refine-gate";
+import { keptTouches, touchesOnlyProtected } from "./protected-route";
 
 const gap = (question: string, over: Partial<RefineGap> = {}): RefineGap => ({
   question,
@@ -95,12 +98,20 @@ describe("refineFills scores", () => {
     riskReason: null,
     confidence: null,
     confidenceReason: null,
+    productImpact: null,
+    productImpactReason: null,
+    architectureImpact: null,
+    architectureImpactReason: null,
   } as unknown as Ticket;
   const output = {
     risk: "high",
     riskReason: "touches auth",
     confidence: "medium",
     confidenceReason: "one guess",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
   } as RefineOutput;
 
   it("GivenNoScores_WhenFilled_ThenRiskAndConfidenceComeWithTheirReasons", () => {
@@ -109,6 +120,10 @@ describe("refineFills scores", () => {
       riskReason: "touches auth",
       confidence: "medium",
       confidenceReason: "one guess",
+      productImpact: "low",
+      productImpactReason: "no user notices it",
+      architectureImpact: "low",
+      architectureImpactReason: "inside one component",
     });
   });
 
@@ -239,6 +254,123 @@ describe("readyRepairFills (AI-924)", () => {
   });
 });
 
+describe("RefineGate criteria not in EARS form (AI-818)", () => {
+  const at = "2026-12-10T09:00:00.000Z";
+  const output = (acceptanceCriteria: string[], gaps: RefineGap[] = []): RefineOutput => ({
+    summary: "s",
+    type: "feature",
+    size: "S",
+    sizeReason: "One module.",
+    risk: "low",
+    riskReason: "r",
+    confidence: "high",
+    confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
+    outOfScope: [],
+    touches: [],
+    body: null,
+    acceptanceCriteria,
+    postDeployCriteria: null,
+    epicOutcome: null,
+    outcome: "ready",
+    reason: "Nothing more to ask",
+    children: [],
+    gaps,
+  });
+
+  async function setup() {
+    let ms = Date.parse(at);
+    const clock = () => new Date(ms++);
+    const tracker = new InMemoryWorkTracker(clock);
+    const project = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    await tracker.updateProject(project.id, { dailyQuestionCap: 5 });
+    const made = await tracker.createTicket(
+      project.id,
+      { title: "Board", type: "feature" },
+      "andy",
+    );
+    await tracker.updateTicket(
+      project.id,
+      made.id,
+      {
+        fields: {
+          upNextRank: "0000000001",
+          size: "S",
+          sizeReason: "Mine.",
+          body: "Log each use.",
+          acceptanceCriteria: ["It logs", "WHEN used, the app shall work"],
+        },
+      },
+      "system",
+    );
+    const run = { id: "run-1", projectId: project.id, ticketId: made.id, createdAt: at } as Run;
+    const gate = new RefineGate(tracker, clock);
+    const ticket = async () => (await tracker.getTicket(project.id, made.id))!;
+    return { tracker, gate, run, ticket };
+  }
+
+  beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  it("GivenNonEarsCriteriaAndNothingToAsk_WhenRefineEnds_ThenTheyAreRewrittenAndTheTicketIsReady", async () => {
+    const t = await setup();
+    const rewritten = ["WHEN used, the app shall log it", "WHEN used, the app shall work"];
+    await t.gate.apply(t.run, output(rewritten));
+    expect(await t.ticket()).toMatchObject({
+      stage: "ready",
+      acceptanceCriteria: rewritten,
+      needsAttention: false,
+      dorStatus: "met",
+    });
+    // Andy's old wording stays recoverable in the ticket's history.
+    const events = await t.tracker.listEvents((await t.ticket()).projectId, (await t.ticket()).id);
+    expect(events.some((e) => JSON.stringify(e.data).includes("It logs"))).toBe(true);
+  });
+
+  it("GivenFewerProposedCriteriaThanTheTicketHas_WhenRefineEnds_ThenTheOriginalsStay", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output(["WHEN used, the app shall log it"]));
+    expect((await t.ticket()).acceptanceCriteria).toEqual([
+      "It logs",
+      "WHEN used, the app shall work",
+    ]);
+  });
+
+  it("GivenAPostDeployMarkOnARewrittenCriterion_WhenRefineEnds_ThenItIsMatchedToTheNewWording", async () => {
+    const t = await setup();
+    const rewritten = ["WHEN used, the app shall log it", "WHEN used, the app shall work"];
+    await t.gate.apply(t.run, { ...output(rewritten), postDeployCriteria: [rewritten[1]!] });
+    expect((await t.ticket()).postDeployCriteria).toEqual([rewritten[1]]);
+  });
+
+  it("GivenRewrittenCriteriaThatAreNotAllEars_WhenRefineEnds_ThenTheOriginalsStayAndItIsNotReady", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output(["Still vague"]));
+    expect(await t.ticket()).toMatchObject({
+      stage: "backlog",
+      acceptanceCriteria: ["It logs", "WHEN used, the app shall work"],
+    });
+  });
+
+  it("GivenACriterionRefineCannotKeepInEars_WhenItAsksOne_ThenTheTicketWaitsOnTheQuestion", async () => {
+    const t = await setup();
+    await t.gate.apply(
+      t.run,
+      output(["Still vague"], [gap("What must it log?", { cost: "scope" })]),
+    );
+    expect(
+      await t.tracker.listQuestions({ ticketId: (await t.ticket()).id, status: "open" }),
+    ).toHaveLength(1);
+    expect((await t.ticket()).needsYouReason?.kind).not.toBe("not_ready");
+    expect((await t.ticket()).acceptanceCriteria).toEqual([
+      "It logs",
+      "WHEN used, the app shall work",
+    ]);
+  });
+});
+
 describe("RefineGate.askHeld (AI-75)", () => {
   const at = "2026-11-11T09:00:00.000Z";
   const held = (n: number, over: Partial<Assumption> = {}): Assumption =>
@@ -289,6 +421,34 @@ describe("RefineGate.askHeld (AI-75)", () => {
     expect(after).toMatchObject({ needsAttention: true, dorStatus: "not_met" });
     // The asked ones count against the cap: asking again finds no room.
     expect(await t.gate.askHeld(after)).toBe(0);
+  });
+
+  it("GivenManyOldAnsweredQuestions_WhenTheCapIsChecked_ThenNoneOfThemIsRead", async () => {
+    // AI-949: the cap read every question the project ever had (about 840) on each dispatch.
+    let ms = Date.parse(at) - 3 * 24 * 60 * 60_000;
+    const clock = () => new Date(ms++);
+    const tracker = new InMemoryWorkTracker(clock);
+    const project = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    await tracker.updateProject(project.id, { dailyQuestionCap: 2 });
+    const old = await tracker.createTicket(project.id, { title: "Old" }, "andy");
+    for (let i = 0; i < 20; i++) {
+      const q = await tracker.askQuestion(project.id, old.id, { text: `Old ${i}?` }, "system");
+      await tracker.answerQuestion(q.id, "yes", "ui", "andy");
+    }
+    ms = Date.parse(at);
+    const made = await tracker.createTicket(project.id, { title: "Board" }, "andy");
+    await tracker.updateTicket(
+      project.id,
+      made.id,
+      { fields: { upNextRank: "0000000001", refineAssumptions: [held(1), held(2), held(3)] } },
+      "system",
+    );
+    const listed = vi.spyOn(tracker, "listQuestions");
+    expect(
+      await new RefineGate(tracker, clock).askHeld((await tracker.getTicket(project.id, made.id))!),
+    ).toBe(2);
+    const read = await Promise.all(listed.mock.results.map((r) => r.value as Promise<unknown[]>));
+    expect(read.flat()).toEqual([]);
   });
 
   it("GivenACheapOrUndemotedGap_WhenAsked_ThenNothingIsAsked", async () => {
@@ -384,6 +544,10 @@ describe("RefineGate split of an epic (AI-115)", () => {
     riskReason: "r",
     confidence: "high",
     confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
     outOfScope: [],
     touches: [],
     body: null,
@@ -436,14 +600,15 @@ describe("RefineGate split of an epic (AI-115)", () => {
 
   beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}));
 
-  it("GivenAnEpicSplit_WhenApplied_ThenChildrenAreIdeasUnderTheEpicWithSiblingKeysAndTouches", async () => {
+  it("GivenAnEpicSplit_WhenApplied_ThenChildrenAreInUpNextUnderTheEpicWithSiblingKeysAndTouches", async () => {
     const t = await setup("epic");
     const applied = await t.gate.apply(t.run, result(slices));
     const epic = await t.ticket();
     const [schema, api, ui] = await t.children();
     expect([schema?.title, api?.title, ui?.title]).toEqual(["Schema", "API", "UI"]);
     for (const kid of [schema, api, ui]) {
-      expect(kid).toMatchObject({ parentId: epic.id, stage: "backlog", upNextRank: null });
+      expect(kid).toMatchObject({ parentId: epic.id, stage: "backlog", sentBackReason: null });
+      expect(kid?.upNextRank).not.toBeNull();
     }
     expect(api?.blockedBy).toEqual([schema!.key, ui!.key]);
     expect(schema?.blockedBy).toEqual([]);
@@ -508,6 +673,65 @@ describe("RefineGate split of an epic (AI-115)", () => {
     expect("notice" in applied && applied.notice).toContain("already existed");
   });
 
+  it("GivenAnUpNextTicketBeforeAnother_WhenSplit_ThenChildrenTakeItsPlaceInOrderBeforeTheNext", async () => {
+    const t = await setup("feature");
+    const next = await t.tracker.createTicket(t.grand.projectId, { title: "Next" }, "andy");
+    await t.tracker.updateTicket(
+      next.projectId,
+      next.id,
+      { fields: { upNextRank: "0000000002", upNextAt: at } },
+      "andy",
+    );
+    const applied = await t.gate.apply(t.run, result(slices));
+    const lane = (await t.tracker.listTickets(t.grand.projectId))
+      .filter((k) => k.upNextRank !== null)
+      .sort((a, b) => compareRanks(a.upNextRank!, b.upNextRank!))
+      .map((k) => k.title);
+    expect(lane).toEqual(["Schema", "API", "UI", "Next"]);
+    expect("notice" in applied && applied.notice).toContain("in Up next");
+  });
+
+  it("GivenATicketAnAgentCreated_WhenSplit_ThenChildrenStayInIdeas", async () => {
+    const t = await setup("feature");
+    const made = await t.tracker.createTicket(
+      t.grand.projectId,
+      { title: "Piece", parentId: t.grand.id },
+      "agent:run-0",
+    );
+    await t.tracker.updateTicket(
+      made.projectId,
+      made.id,
+      { fields: { upNextRank: "0000000001", upNextAt: at } },
+      "system",
+    );
+    const run = { ...t.run, ticketId: made.id } as Run;
+    const applied = await t.gate.apply(run, result(slices));
+    const kids = (await t.tracker.listTickets(t.grand.projectId)).filter((k) =>
+      ["Schema", "API", "UI"].includes(k.title),
+    );
+    expect(kids).toHaveLength(3);
+    for (const kid of kids) expect(kid.upNextRank).toBeNull();
+    expect("notice" in applied && applied.notice).toContain("in Ideas");
+  });
+
+  it("GivenAnEpicResplitKeepingAStoryAndyMovedToIdeas_WhenApplied_ThenThatStoryStaysInIdeas", async () => {
+    const t = await setup("epic");
+    await t.gate.apply(t.run, result(slices));
+    const ui = (await t.children()).find((k) => k.title === "UI")!;
+    await t.tracker.updateTicket(
+      ui.projectId,
+      ui.id,
+      { fields: { upNextRank: null, upNextAt: null } },
+      "andy",
+    );
+    await t.enterUpNext();
+    const second = { ...t.run, id: "run-2", createdAt: new Date().toISOString() } as Run;
+    await t.gate.apply(second, result([...slices, child("Docs")]));
+    const kids = await t.children();
+    expect(kids.find((k) => k.id === ui.id)!.upNextRank).toBeNull();
+    expect(kids.find((k) => k.title === "Docs")!.upNextRank).not.toBeNull();
+  });
+
   it("GivenANonEpicSplit_WhenApplied_ThenChildrenGoUnderItsEpicAndIgnoreSiblingLinksAndTouches", async () => {
     const t = await setup("feature");
     await t.gate.apply(t.run, result(slices));
@@ -516,6 +740,324 @@ describe("RefineGate split of an epic (AI-115)", () => {
     for (const kid of kids) {
       expect(kid).toMatchObject({ parentId: t.grand.id, blockedBy: [], touches: [] });
     }
-    expect((await t.ticket()).sentBackReason).toBe("Three slices");
+  });
+
+  it("GivenANonEpicSplit_WhenApplied_ThenTheParentIsCancelledWithTheLinksAndNoSentBackLabel", async () => {
+    const t = await setup("feature");
+    const applied = await t.gate.apply(t.run, result(slices));
+    const parent = await t.ticket();
+    expect(parent).toMatchObject({ stage: "cancelled", sentBackReason: null, upNextRank: null });
+    const keys = (await t.children()).map((k) => k.key).join(", ");
+    const events = await t.tracker.listEvents(parent.projectId, parent.id);
+    const stage = events.find((e) => e.kind === "stage_changed");
+    expect(stage?.body).toBe(`Split into ${keys}: Three slices`);
+    expect("notice" in applied && applied.notice).toContain(`${parent.key} cancelled`);
+  });
+
+  it("GivenASplitTicketInAChainOfBlockers_WhenSplit_ThenItsPiecesTakeItsPlaceInTheChain", async () => {
+    const t = await setup("feature");
+    const first = await t.ticket();
+    const parent = await t.tracker.updateTicket(
+      first.projectId,
+      first.id,
+      { fields: { blockedBy: ["AI-50"] } },
+      "andy",
+    );
+    const other = await t.tracker.createTicket(
+      parent.projectId,
+      { title: "Later", blockedBy: ["AI-99", parent.key] },
+      "andy",
+    );
+    await t.gate.apply(t.run, result(slices));
+    const keys = (await t.children()).filter((k) => k.id !== other.id).map((k) => k.key);
+    const after = (await t.tracker.getTicket(other.projectId, other.id))!;
+    expect(after.blockedBy).toEqual(["AI-99", ...keys]);
+    // The pieces wait on what the parent waited on.
+    for (const kid of await t.children()) {
+      if (kid.id !== other.id) expect(kid.blockedBy).toEqual(["AI-50"]);
+    }
+  });
+
+  it("GivenAnEpicSplit_WhenApplied_ThenTheEpicStaysInIdeasWithoutASentBackLabel", async () => {
+    const t = await setup("epic");
+    await t.gate.apply(t.run, result(slices));
+    expect(await t.ticket()).toMatchObject({ stage: "backlog", sentBackReason: null });
+  });
+});
+
+describe("RefineGate protected-path routing (AI-832)", () => {
+  const at = "2026-12-21T09:00:00.000Z";
+  const output = (touches: string[]): RefineOutput => ({
+    summary: "s",
+    type: "bug",
+    size: "S",
+    sizeReason: "One file.",
+    risk: "low",
+    riskReason: "r",
+    confidence: "high",
+    confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
+    outOfScope: [],
+    touches,
+    body: null,
+    acceptanceCriteria: ["WHEN used, the app shall work"],
+    postDeployCriteria: null,
+    epicOutcome: null,
+    outcome: "ready",
+    reason: "Nothing more to ask",
+    children: [],
+    gaps: [],
+  });
+
+  async function setup(ticketTouches: string[] = [], type: "bug" | "epic" = "bug") {
+    let ms = Date.parse(at);
+    const clock = () => new Date(ms++);
+    const tracker = new InMemoryWorkTracker(clock);
+    const project = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    await tracker.updateProject(project.id, { dailyQuestionCap: 5 });
+    const made = await tracker.createTicket(project.id, { title: "Fix CI", type }, "andy");
+    await tracker.updateTicket(
+      project.id,
+      made.id,
+      {
+        fields: {
+          upNextRank: "0000000001",
+          size: "S",
+          sizeReason: "Mine.",
+          body: "Edit the workflow.",
+          acceptanceCriteria: ["WHEN used, the app shall work"],
+          touches: ticketTouches,
+        },
+      },
+      "system",
+    );
+    const run = { id: "run-1", projectId: project.id, ticketId: made.id, createdAt: at } as Run;
+    const gate = new RefineGate(tracker, clock);
+    const ticket = async () => (await tracker.getTicket(project.id, made.id))!;
+    return { tracker, gate, run, ticket };
+  }
+
+  beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  it("GivenTouchesOnlyOnProtectedPaths_WhenRefineEnds_ThenTheWorkerIsMeAndTheTicketIsFlaggedWithWhy", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml", "infra/main.tf"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBe("me");
+    expect(ticket.needsAttention).toBe(true);
+    expect(ticket.needsYouReason).toMatchObject({ kind: "system", cause: "todo" });
+    expect(JSON.stringify(ticket.needsYouReason)).toContain("session");
+  });
+
+  it("GivenTouchesOnProtectedAndOrdinaryPaths_WhenRefineEnds_ThenTheWorkerIsNotChanged", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output(["scripts/a.mjs", "packages/domain/src/a.ts"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBeUndefined();
+    expect(ticket.needsAttention).toBe(false);
+  });
+
+  it("GivenTouchesOnAKeptPath_WhenRefineEnds_ThenItSaysSoAndRoutesTheTicketToASessionWithTheKeptPaths", async () => {
+    const t = await setup();
+    const applied = await t.gate.apply(
+      t.run,
+      output(["platform/baseline/baseline.mjs", "packages/domain/src/a.ts"]),
+    );
+    const ticket = await t.ticket();
+    expect(ticket.stage).toBe("ready");
+    expect(ticket.overrides.assignee).toBe("me");
+    expect(ticket.needsAttention).toBe(true);
+    expect(ticket.needsYouReason).toMatchObject({ kind: "system", cause: "todo" });
+    const note = JSON.stringify(ticket.needsYouReason);
+    expect(note).toContain("platform/baseline/baseline.mjs");
+    expect(note).not.toContain("packages/domain/src/a.ts");
+    expect(note).toContain("session");
+    expect(JSON.stringify(applied)).toContain("platform/baseline/baseline.mjs");
+  });
+
+  it("GivenAWorkerAndyAlreadyPicked_WhenTouchesAreProtected_ThenHisPickStays", async () => {
+    const t = await setup([".github/workflows/ci.yml"]);
+    const own = await t.ticket();
+    await t.tracker.updateTicket(
+      own.projectId,
+      own.id,
+      { fields: { overrides: { assignee: "agent" } } },
+      "andy",
+    );
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    expect((await t.ticket()).overrides.assignee).toBe("agent");
+  });
+
+  it("GivenAnOpenQuestion_WhenTouchesAreProtected_ThenTheQuestionsFlagStays", async () => {
+    const t = await setup();
+    const own = await t.ticket();
+    await t.tracker.askQuestions(own.projectId, own.id, [{ text: "Which job?" }], "agent:r0", "r0");
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBeUndefined();
+    expect(ticket.needsYouReason).toMatchObject({ cause: "questions" });
+  });
+
+  it("GivenItsEpicPicksTheAgent_WhenTouchesAreProtected_ThenTheEpicsPickStays", async () => {
+    const t = await setup();
+    const own = await t.ticket();
+    const epic = await t.tracker.createTicket(own.projectId, { title: "CI", type: "epic" }, "andy");
+    await t.tracker.updateTicket(
+      own.projectId,
+      epic.id,
+      { fields: { overrides: { assignee: "agent" } } },
+      "andy",
+    );
+    await t.tracker.updateTicket(own.projectId, own.id, { fields: { parentId: epic.id } }, "andy");
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBeUndefined();
+    expect(ticket.needsAttention).toBe(false);
+  });
+
+  it("GivenAnEpicWithProtectedTouches_WhenRefineEnds_ThenItsWorkerIsNotChanged", async () => {
+    const t = await setup([], "epic");
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    expect((await t.ticket()).overrides.assignee).toBeUndefined();
+  });
+});
+
+describe("keptTouches (AI-1035)", () => {
+  it("GivenTouches_WhenChecked_ThenOnlyTheKeptOnesComeBackOnce", () => {
+    expect(
+      keptTouches([
+        "platform/procedures/adversarial-review.md",
+        "README.md",
+        "packages/domain/src/merge-verdict.ts",
+        "README.md",
+        "platform/procedures/adversarial-review.md",
+      ]),
+    ).toEqual([
+      "platform/procedures/adversarial-review.md",
+      "packages/domain/src/merge-verdict.ts",
+    ]);
+    expect(keptTouches(["platform/procedures/refine.md", "scripts/a.mjs"])).toEqual([]);
+  });
+});
+
+describe("touchesOnlyProtected (AI-832)", () => {
+  it("GivenNoTouches_WhenChecked_ThenItIsFalse", () => {
+    expect(touchesOnlyProtected([])).toBe(false);
+  });
+  it("GivenProtectedAndOrdinaryPaths_WhenChecked_ThenItIsTrueOnlyWhenAllAreProtected", () => {
+    expect(touchesOnlyProtected([".github/workflows/x.yml", "scripts/a.mjs"])).toBe(true);
+    expect(touchesOnlyProtected([".github/workflows/x.yml", "README.md"])).toBe(false);
+  });
+});
+
+describe("mechanical gaps refine fills itself (AI-1045)", () => {
+  const ticket = (over: Partial<Ticket>) =>
+    ({
+      type: "feature",
+      size: "M",
+      sizeReason: null,
+      acceptanceCriteria: ["WHEN used, the app shall log it", "The runner refuses it."],
+      postDeployCriteria: null,
+      risk: "low",
+      confidence: "high",
+      outOfScope: ["x"],
+      touches: ["y"],
+      body: "b",
+      outcome: null,
+      ...over,
+    }) as unknown as Ticket;
+  const output = (over: Partial<RefineOutput> = {}) =>
+    ({
+      size: "M",
+      sizeReason: "Two modules and their tests.",
+      acceptanceCriteria: [
+        "WHEN used, the app shall log every call",
+        "WHEN a preview-check step arrives, the runner shall refuse it.",
+      ],
+      postDeployCriteria: null,
+      ...over,
+    }) as RefineOutput;
+
+  it("GivenOneNonEarsCriterionAndASameCountProposal_WhenFilled_ThenOnlyThatOneIsRewritten", () => {
+    const proposal = output({
+      acceptanceCriteria: [
+        "Logs it",
+        "WHEN a preview-check step arrives, the runner shall refuse it.",
+      ],
+    });
+    expect(earsFills(ticket({}), proposal).acceptanceCriteria).toEqual([
+      "WHEN used, the app shall log it",
+      "WHEN a preview-check step arrives, the runner shall refuse it.",
+    ]);
+  });
+
+  it("GivenAReorderedProposal_WhenFilled_ThenNoCriterionIsReplacedByAnothersRewrite", () => {
+    const proposal = output({
+      acceptanceCriteria: [
+        "WHEN a preview-check step arrives, the runner shall refuse it.",
+        "WHEN used, the app shall log every call",
+      ],
+    });
+    // Same count, all EARS: the whole list is taken, both criteria kept.
+    expect(earsFills(ticket({}), proposal).acceptanceCriteria).toEqual(proposal.acceptanceCriteria);
+    const mixed = output({
+      acceptanceCriteria: ["Refuses it.", "WHEN used, the app shall log every call"],
+    });
+    expect(earsFills(ticket({}), mixed)).toEqual({});
+  });
+
+  it("GivenARewriteInOtherTenses_WhenFilled_ThenItStillReplacesItsCriterion", () => {
+    const board = ticket({
+      acceptanceCriteria: ["WHEN the user opens the board, the app shall show it", "Cards drag"],
+    });
+    const proposal = output({
+      acceptanceCriteria: ["Shows it", "WHEN a user drags a card, the app shall move the card"],
+    });
+    expect(earsFills(board, proposal).acceptanceCriteria).toEqual([
+      "WHEN the user opens the board, the app shall show it",
+      "WHEN a user drags a card, the app shall move the card",
+    ]);
+  });
+
+  it("GivenAProposalSharingOnlyEarsWords_WhenFilled_ThenItReplacesNothing", () => {
+    const board = ticket({ acceptanceCriteria: ["WHEN x, the app shall y", "The app exports"] });
+    const proposal = output({ acceptanceCriteria: ["y", "WHEN asked, the app shall import"] });
+    expect(earsFills(board, proposal)).toEqual({});
+  });
+
+  it("GivenNoEarsProposalForTheGap_WhenFilled_ThenNothingChanges", () => {
+    const proposal = output({
+      acceptanceCriteria: ["WHEN used, the app shall log it", "Refuses."],
+    });
+    expect(earsFills(ticket({}), proposal)).toEqual({});
+  });
+
+  it("GivenAllCriteriaInEars_WhenFilled_ThenNothingChanges", () => {
+    const ready = ticket({ acceptanceCriteria: ["WHEN x, it shall y"] });
+    expect(earsFills(ready, output())).toEqual({});
+  });
+
+  it("GivenABug_WhenFilled_ThenItsCriteriaStayInAnyWording", () => {
+    expect(earsFills(ticket({ type: "bug" }), output())).toEqual({});
+  });
+
+  it("GivenASizeWithNoReasonAndTheSameSizeProposed_WhenFilled_ThenOnlyTheReasonIsFilled", () => {
+    const fills = refineFills(ticket({ acceptanceCriteria: ["x"] }), output());
+    expect(fills).toMatchObject({ sizeReason: "Two modules and their tests." });
+    expect(fills).not.toHaveProperty("size");
+  });
+
+  it("GivenASizeWithNoReasonAndADifferentSizeProposed_WhenFilled_ThenNeitherChanges", () => {
+    const fills = refineFills(ticket({ acceptanceCriteria: ["x"] }), output({ size: "L" }));
+    expect(fills).not.toHaveProperty("size");
+    expect(fills).not.toHaveProperty("sizeReason");
+  });
+
+  it("GivenASizeWithItsReason_WhenFilled_ThenTheReasonStays", () => {
+    const fills = refineFills(ticket({ sizeReason: "Mine.", acceptanceCriteria: ["x"] }), output());
+    expect(fills).not.toHaveProperty("sizeReason");
   });
 });

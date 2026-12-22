@@ -139,6 +139,7 @@ describe("baseline settings", () => {
         rules: {},
         catchUpSkips: {},
         autoUpdatePausedUntil: null,
+        requiredChecks: [],
         updatedAt: at,
       },
       null,

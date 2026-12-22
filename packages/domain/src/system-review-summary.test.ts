@@ -328,6 +328,36 @@ describe("SystemReviewSummaryService", () => {
     expect(await service.undigested()).toEqual([]);
   });
 
+  it("GivenAWrittenHook_WhenASummaryIsWritten_ThenItGetsTheDoneSummaryOnce", async () => {
+    const { service } = await setup();
+    const hook = vi.fn(async () => undefined);
+    service.onWritten(hook);
+    await service.pass();
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(hook).toHaveBeenCalledWith(expect.objectContaining({ status: "done", projectId: "p1" }));
+    await service.pass();
+    expect(hook).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenAWrittenHookThatRejects_WhenASummaryIsWritten_ThenTheSummaryIsStillWritten", async () => {
+    const { service, summaries } = await setup();
+    service.onWritten(async () => {
+      throw new Error("filing down");
+    });
+    expect(await service.pass()).toEqual([{ projectId: "p1", outcome: "written" }]);
+    expect(await summaries.get("p1", WEEK)).toMatchObject({ status: "done" });
+  });
+
+  it("GivenAWrittenHookAndAFailedTurn_WhenPassed_ThenTheHookIsNotCalled", async () => {
+    const { service } = await setup({
+      turn: async () => ({ kind: "failed", runId: "run-1", reason: "spend cap reached" }),
+    });
+    const hook = vi.fn(async () => undefined);
+    service.onWritten(hook);
+    await service.pass();
+    expect(hook).not.toHaveBeenCalled();
+  });
+
   it("GivenAFailedTurn_WhenPassed_ThenStoredAsFailedAndRetriedOnceMore", async () => {
     const { service, summaries, turn } = await setup({
       turn: async () => ({ kind: "failed", runId: "run-1", reason: "spend cap reached" }),

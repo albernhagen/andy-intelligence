@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { appPrBody, ensurePrFormat } from "./app-pr-note";
-import { briefPrBody } from "./brief";
 import { parseReleaseNote, prSectionProblems } from "./release-note";
 
 const passes = (body: string) => [...parseReleaseNote(body).problems, ...prSectionProblems(body)];
@@ -80,18 +79,6 @@ describe("ensurePrFormat", () => {
       ["T", `What changed: ${"x ".repeat(30)}\nHow it works: y.`],
     ] as const) {
       expect(passes(ensurePrFormat(title, body))).toEqual([]);
-    }
-  });
-});
-
-describe("briefPrBody", () => {
-  it("GivenEveryKind_WhenRendered_ThenItPasses", () => {
-    for (const [kind, isNew] of [
-      ["onboarding", true],
-      ["onboarding", false],
-      ["edit", false],
-    ] as const) {
-      expect(passes(briefPrBody(kind, isNew))).toEqual([]);
     }
   });
 });

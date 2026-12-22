@@ -1,4 +1,4 @@
-import { whyContext, whyYou, type WhyYouItem } from "@andy/domain";
+import { toleranceOf, whyContext, whyYou, type WhyYouItem } from "@andy/domain";
 import { useAutopilot, useProjects } from "@/lib/queries";
 
 /**
@@ -12,7 +12,10 @@ export function useWhyYou(projectId: string, item: WhyYouItem | null) {
   const on = !!project?.autopilot;
   const log = useAutopilot(projectId, on);
   if (!on || !item || !log.data) return null;
-  return whyYou(item, whyContext(log.data.enabled, log.data, new Date()));
+  return whyYou(
+    item,
+    whyContext(log.data.enabled, log.data, new Date(), project.autoRefine, toleranceOf(project)),
+  );
 }
 
 export function WhyYou({ projectId, item }: { projectId: string; item: WhyYouItem | null }) {

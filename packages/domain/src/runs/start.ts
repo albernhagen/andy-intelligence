@@ -1,6 +1,5 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
-  checkCommandsOf,
   JUDGE_MODEL_ID,
   FIX_LIMITS,
   notFound,
@@ -12,7 +11,7 @@ import {
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
 import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
-import { DomainError, SlotFull } from "../errors";
+import { BuildsOff, DomainError, SlotFull } from "../errors";
 import { requireCan } from "../permissions";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
 import {
@@ -34,11 +33,61 @@ import {
   skippedNote,
   type RouteFallback,
   routeSkips,
+  log,
+  type StartOutcome,
 } from "./shared";
 import { RunTicketChecks } from "./ticket-checks";
 
 /** Starting refine, build, sync and fix runs on a ticket. */
 export abstract class RunStarts extends RunTicketChecks {
+  /**
+   * Andy's "Have the platform fix it" on a ticket flagged for a platform failure (AI-952): files
+   * or reuses its platform fix and starts that fix's build. Checks `start_run` on the ticket's
+   * project only; the fix is filed in the platform's project as `system` (one owner today). The
+   * fix ticket's key.
+   */
+  async requestPlatformFix(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<{ fix: string }> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.platformFixer) {
+      throw new DomainError("not_acceptable", "platform fixes aren't available on this server");
+    }
+    return { fix: await this.platformFixer.requested(projectId, ticketId) };
+  }
+
+  /**
+   * Andy's "Close the PR and build fresh" on a ticket flagged `fix_cap` (AI-866): closes its PR
+   * and starts (or queues) one build from main with the failed checks' log ends. Checks
+   * `start_run`; refused when the ticket isn't waiting on used-up fix tasks or had its one already.
+   */
+  async requestFreshBuild(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+  ): Promise<StartOutcome> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.freshBuilder) {
+      throw new DomainError("not_acceptable", "fresh builds aren't available on this server");
+    }
+    return this.freshBuilder.request(projectId, ticketId, actor);
+  }
+
+  /**
+   * Andy's "Start an update from main" on a ticket flagged `sync_cap` (AI-658): one more update from main
+   * on its PR, outside the daily cap. Checks `start_run`; refused when a task is already running
+   * on the ticket or the ticket isn't waiting on the cap.
+   */
+  async requestUpdate(projectId: string, ticketId: string, actor: EventActor): Promise<Run> {
+    requireCan(actor, "start_run", projectId);
+    if (!this.updateStarter) {
+      throw new DomainError("not_acceptable", "updates from main aren't available on this server");
+    }
+    return this.updateStarter.requestStart(projectId, ticketId, actor);
+  }
+
   /**
    * A run the owner asks for (UI, API, MCP): owner-only (`start_run`, AI-19), then `start`. The
    * dispatchers and the watchdog's retry call `start` directly: those are the
@@ -94,7 +143,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (startable === "refine") await this.checkRefinable(ticket, capped);
     else {
       if (!project.buildEnabled) {
-        throw new DomainError("not_buildable", `builds are off for project ${project.key}`, [
+        throw new BuildsOff(project.key, [
           "Andy turns them on in /projects after the live sandbox proof (runbook agent-runs.md §9)",
         ]);
       }
@@ -142,7 +191,7 @@ export abstract class RunStarts extends RunTicketChecks {
       repo,
       questions,
       reservedAdr,
-      checkCommandsOf(project),
+      await this.checksAtStart(project, startable),
       // AI-673: an automatic retry's failed run, else the step's latest task if it failed (Andy's
       // start or the dispatcher's after a flag), so no start repeats a failure blind.
       retryOf ?? (await this.lastFailed(projectId, ticketId, startable)),
@@ -161,7 +210,6 @@ export abstract class RunStarts extends RunTicketChecks {
       retryOf: retryOf?.id ?? null,
       touches,
       reservedAdr,
-      localRun: null,
     });
 
     // Check again now that this run exists: two concurrent starts both pass the first check,
@@ -199,15 +247,36 @@ export abstract class RunStarts extends RunTicketChecks {
         `global cap: ${cap}`,
       ]);
     }
+    // AI-847 (ADR-0307): a build holds a file lease on its touches until its PR merges or closes.
+    const leased = startable === "build" ? await this.takeLease(run, ticket.key, opts) : null;
     const started = retryOf
       ? `Retrying the ${startable} task (attempt ${run.attempt} of ${MAX_RUN_ATTEMPTS})`
       : `Started a ${startable} task (${run.route.model})${skippedNote(resolved)}`;
-    const budget = await this.reserveSpend(run);
+    // A start that fails from here on gives back the lease it took, never one it only renewed:
+    // a rework build's ticket still needs the lease its open PR holds.
+    const dropLease = async () => {
+      if (leased?.taken && !leased.renewed)
+        await this.fileLeases?.release(projectId, ticketId).catch(() => false);
+    };
+    let budget: number | null;
+    try {
+      budget = await this.reserveSpend(run);
+    } catch (err) {
+      await dropLease();
+      throw err;
+    }
     let dispatched: Run;
     try {
-      dispatched = await this.dispatchRun(run, ticket, repo, started, budget);
+      dispatched = await this.dispatchRun(
+        run,
+        ticket,
+        repo,
+        leased?.refused ? `${started}. No file lease: ${leased.refused}` : started,
+        budget,
+      );
     } catch (err) {
       await this.closeSpend(run);
+      await dropLease();
       throw err;
     }
     if (startable === "build") await this.markInProgress(ticket);
@@ -219,18 +288,60 @@ export abstract class RunStarts extends RunTicketChecks {
   }
 
   /**
+   * AI-847 (ADR-0307): takes the build's file lease on its touches. A lease another ticket holds
+   * on an overlapping path refuses it: a dispatcher's start (`avoidOverlap`) then fails like a
+   * lost race; Andy's start and a retry run without one (ADR-0080: overlap is Andy's call), and
+   * the start comment says why. Null when no leases are kept.
+   */
+  private async takeLease(
+    run: Run,
+    ticketKey: string,
+    opts: { avoidOverlap?: boolean },
+  ): Promise<{ taken: boolean; renewed: boolean; refused: string | null } | null> {
+    if (!this.fileLeases || !run.ticketId) return null;
+    let outcome;
+    try {
+      outcome = await this.fileLeases.acquire(run.projectId, {
+        ticketId: run.ticketId,
+        ticketKey,
+        paths: run.touches,
+      });
+    } catch (err) {
+      await this.fail(run.id, `its file lease couldn't be taken: ${String(err)}`);
+      throw err;
+    }
+    if (outcome.taken) return { taken: true, renewed: outcome.renewed, refused: null };
+    log("WARNING", "file lease refused", {
+      runId: run.id,
+      ticket: ticketKey,
+      reason: outcome.reason,
+    });
+    if (opts.avoidOverlap === true) {
+      await this.fail(run.id, `file lease refused: ${outcome.reason}`);
+      throw new DomainError("run_limit", `${ticketKey} can't start: ${outcome.reason}`);
+    }
+    return { taken: false, renewed: false, refused: outcome.reason };
+  }
+
+  /**
    * AI-700 (ADR-0245): one eval case's agent task, on the case's project: the step's own prompt
    * builder, route (with its effort), limits, sandbox and checks, on a ticket that lives only in
    * the case. The executor checks out the case's commit and publishes nothing. Subscription
    * routes on the cloud executor only: no money is spent (Andy, Dec 9). Inside the global cap and,
    * for build and refine, the project's dial; never retried.
    */
-  async startEvalCase(evalRunId: string, c: TaskEvalCase, project: Project): Promise<Run> {
+  async startEvalCase(
+    evalRunId: string,
+    c: TaskEvalCase,
+    project: Project,
+    /** AI-883: a branch run's branch tip, whose procedure the task reads; null: main's. */
+    procedureSha: string | null = null,
+  ): Promise<Run> {
     if (!this.executor) {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     if (c.step !== "refine" && !project.buildEnabled) {
-      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+      throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
@@ -248,7 +359,7 @@ export abstract class RunStarts extends RunTicketChecks {
         `its ${c.step} route (${chosen.route.provider}) bills per use; task evals run on the subscription only`,
       );
     }
-    const checks = checkCommandsOf(project);
+    const checks = await this.checksAtStart(project, c.step);
     const limits = c.step === "fix" ? FIX_RUN_LIMITS : STEP_LIMITS[c.step];
     const fix = c.fix;
     const prompt = fix
@@ -299,17 +410,8 @@ export abstract class RunStarts extends RunTicketChecks {
         ticketTitle: c.ticket.title,
         pullRequest: fix?.pullRequest ?? null,
         branch: fix?.branch ?? null,
-        // AI-701: the graders' inputs. The judge runs on the project's cheap tier, on the
-        // subscription and Claude Code only; with none, the case can't pass its judged criteria.
-        knownGoodSha: c.step === "refine" ? null : c.knownGoodSha,
-        hiddenTests: c.step === "refine" ? [] : c.hiddenTests,
-        criteria:
-          c.step === "build"
-            ? c.ticket.acceptanceCriteria
-            : c.step === "refine"
-              ? (c.expect?.acceptanceCriteria ?? [])
-              : [],
-        judgeModel: c.step === "fix" ? null : await this.judgeModelFor(project.id),
+        ...(await this.evalGraderInputs(c, project.id)),
+        procedureSha,
       },
     });
     const after = await this.inFlightEverywhere();
@@ -326,6 +428,24 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     return this.dispatchRun(run, null, repo, `Started an eval task (${run.route.model})`);
+  }
+
+  /**
+   * AI-701: an eval case's graders' inputs. The judge runs on the project's cheap tier, on the
+   * subscription and Claude Code only; with none, the case can't pass its judged criteria.
+   */
+  private async evalGraderInputs(c: TaskEvalCase, projectId: string) {
+    return {
+      knownGoodSha: c.step === "refine" ? null : c.knownGoodSha,
+      hiddenTests: c.step === "refine" ? [] : c.hiddenTests,
+      criteria:
+        c.step === "build"
+          ? c.ticket.acceptanceCriteria
+          : c.step === "refine"
+            ? (c.expect?.acceptanceCriteria ?? [])
+            : [],
+      judgeModel: c.step === "fix" ? null : await this.judgeModelFor(projectId),
+    };
   }
 
   /** AI-701: the eval judge's model, the project's first cheap-tier subscription route on Claude Code. */
@@ -353,7 +473,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (!project) throw notFound("project", projectId);
     const ticket = await this.requireTicket(projectId, ticketId);
     if (!project.buildEnabled) {
-      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+      throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
@@ -373,7 +493,7 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const build = await this.routeFor(await this.withEpic(ticket), "sync");
-    const prompt = syncPrompt(ticket, repo, target, checkCommandsOf(project));
+    const prompt = syncPrompt(ticket, repo, target, await this.checksAtStart(project, "sync"));
     const run = await this.runs.create({
       projectId,
       ticketId,
@@ -396,12 +516,17 @@ export abstract class RunStarts extends RunTicketChecks {
       },
     });
     const after = await this.inFlightEverywhere();
-    const won =
-      after.slice(0, cap).some((r) => r.id === run.id) &&
+    // AI-658: two starts at once on one ticket both pass the check above; the older task wins.
+    const firstOnTicket =
       after.find((r) => r.projectId === projectId && r.ticketId === ticketId)?.id === run.id;
-    if (!won) {
+    if (!firstOnTicket || !after.slice(0, cap).some((r) => r.id === run.id)) {
       await this.fail(run.id, "another agent task started at the same time");
-      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
+      throw new DomainError(
+        "run_limit",
+        firstOnTicket
+          ? "the cap on agent tasks across all projects is reached"
+          : `${ticket.key} already has an agent task in flight`,
+      );
     }
     const budget = await this.reserveSpend(run);
     let started: Run;
@@ -473,7 +598,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (!project) throw notFound("project", projectId);
     const ticket = await this.requireTicket(projectId, ticketId);
     if (!project.buildEnabled) {
-      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+      throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
@@ -499,7 +624,14 @@ export abstract class RunStarts extends RunTicketChecks {
       deadline: new Date(
         this.now().getTime() + FIX_RUN_LIMITS.timeoutMinutes * 60_000,
       ).toISOString(),
-      prompt: fixPrompt(ticket, repo, target, failures, checkCommandsOf(project), reviews),
+      prompt: fixPrompt(
+        ticket,
+        repo,
+        target,
+        failures,
+        await this.checksAtStart(project, "fix"),
+        reviews,
+      ),
       maxTurns: FIX_RUN_LIMITS.maxTurns,
       attempt: 1,
       retryOf: null,

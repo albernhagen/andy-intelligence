@@ -22,14 +22,18 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { REVIEW_CHECKS } from "./gate";
-import { quotaStatus, readingsForDispatch } from "./quota";
+import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
-import { flagForAndy } from "./needs-you-reason";
+import { flagFixCap, type CapListeners } from "./fix-cap-flag";
+import { fixCapNote, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { missingRequiredChecks } from "./missing-checks";
+import { settleMissing } from "./missing-check-flag";
 
 /**
  * Fix runs (AI-443, ADR-0178). When every required CI check of an open agent PR has finished on
@@ -49,12 +53,21 @@ import { PLAIN_WRITING_RULE } from "./plain-writing";
  *
  * State lives on the PR's build run (`prFix`): a wanted fix that has to wait records the head
  * and why, and every dispatch tick tries those again.
+ *
+ * AI-974: a check delivery can be missed (a deploy mid-delivery, an earlier webhook step that
+ * threw, the GitHub-limit skip), and then nothing recorded the PR as wanting a fix, so it sat red
+ * in review with no fix task and no Needs-you (MEDI-16, Dec 13). An hourly fix sweep per project
+ * (`maybeSweep`, started by the webhook beside the PR sweep) runs the same look on open agent PRs.
  */
 
 /** A check can name several PRs; each costs host reads (ADR-0028). */
 export const MAX_PRS_PER_CHECK_EVENT = 3;
 /** Waiting PRs one tick tries again (three host reads each, ADR-0028). */
 export const MAX_FIX_PRS_PER_TICK = 10;
+/** PRs one fix sweep looks at, rotating (three host reads each, ADR-0028, AI-974). */
+export const MAX_FIX_SWEEP_PRS = 5;
+/** One automatic fix sweep per project per instance in this window, like the PR sweep (AI-537). */
+export const FIX_SWEEP_INTERVAL_MS = 60 * 60_000;
 
 /** Stages with an open agent PR: in review, or back in progress for rework. */
 const PR_STAGES = new Set<Stage>(["ready_for_review", "in_progress"]);
@@ -95,14 +108,17 @@ export const REVIEW_MARKERS: Record<string, string> = {
  * running, or a review check is still running: more results are coming, and one run should see
  * every failure. A review check that isn't on the head at all is left out, so a repo without
  * review workflows still gets CI fixes. A check of the right name from a reporter the branch
- * rules don't trust is ignored, as the gate does.
+ * rules don't trust is ignored, as the gate does. AI-994: given `now`, an unsettled head also names
+ * the required CI checks that never reported while the rest finished (`missing`).
  */
 export function failedRequiredChecks(
   required: readonly RequiredCheck[],
   checks: Listing<HeadCheck>,
-): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[] } {
-  const none = { settled: false, failed: [], reviewFailed: [] };
+  now?: Date,
+): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[]; missing: string[] } {
   const wanted = required.filter((r) => !REVIEW_CHECKS.includes(r.name));
+  const missing = missingRequiredChecks(wanted, checks, now);
+  const none = { settled: false, failed: [], reviewFailed: [], missing };
   if (!checks.complete || wanted.length === 0) return none;
   const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   const from = (want: RequiredCheck) =>
@@ -124,7 +140,7 @@ export function failedRequiredChecks(
     const bad = found.find((c) => FAILED.has(c.conclusion ?? ""));
     if (bad) reviewFailed.push(bad);
   }
-  return { settled: true, failed, reviewFailed };
+  return { settled: true, failed, reviewFailed, missing: [] };
 }
 
 /**
@@ -165,12 +181,6 @@ export function reviewHasFindings(comment: string, headSha: string): boolean {
   return (
     reviewed === headSha && /^### ❌ /m.test(comment) && !/^### ❌ .*: not reviewed/m.test(comment)
   );
-}
-
-/** A fix run started for review findings alone (none of its checks is a CI check). */
-export function isReviewFix(run: Run): boolean {
-  const names = run.fixRun?.checks ?? [];
-  return names.length > 0 && names.every((n) => REVIEW_CHECKS.includes(n));
 }
 
 /** Fix runs of the PR that reached the executor. */
@@ -300,6 +310,16 @@ type Host = Pick<
 >;
 
 export class CiFixRuns {
+  /**
+   * AI-866: told when a ticket is flagged `fix_cap` with its fresh build still unspent, so
+   * Autopilot can press the button once (set after construction); null: nobody listens.
+   */
+  onCapFlagged: ((projectId: string, ticketId: string) => Promise<unknown>) | null = null;
+  /** AI-1063: file leases a spent `fix_cap` flag releases (set after construction). */
+  leases: CapListeners["leases"] = null;
+  private readonly lastSweep = new Map<string, number>();
+  private readonly sweepCursor = new Map<string, number>();
+
   constructor(
     private readonly tracker: WorkTracker,
     private readonly runStore: RunStore,
@@ -355,7 +375,7 @@ export class CiFixRuns {
       let first: Run | null = null;
       const due = (await this.waiting(project)).slice(0, MAX_FIX_PRS_PER_TICK);
       for (const { run, ticket, headSha } of due) {
-        const number = Number(/\/pull\/(\d{1,9})$/.exec(run.links.pullRequest ?? "")?.[1]);
+        const number = prNumberOf(run);
         const pr = number ? await this.host.getPullRequest(repo, number) : null;
         if (!pr || pr.headSha !== headSha) {
           // Closed or moved on: the new head's own check results decide. An answered head that
@@ -375,6 +395,56 @@ export class CiFixRuns {
       log("ERROR", "fix dispatch failed", { projectId, error: String(err) });
       return null;
     }
+  }
+
+  /**
+   * AI-974: the automatic trigger, at most hourly per project per instance; the webhook calls it
+   * on any recorded delivery from the project, as it does the PR sweep. Never throws.
+   */
+  async maybeSweep(project: Project): Promise<Run | null> {
+    const at = this.now().getTime();
+    const last = this.lastSweep.get(project.id);
+    if (last !== undefined && at - last < FIX_SWEEP_INTERVAL_MS) return null;
+    this.lastSweep.set(project.id, at);
+    return this.sweep(project);
+  }
+
+  /**
+   * Looks at up to `MAX_FIX_SWEEP_PRS` open agent PRs, rotating through them by ticket key, with
+   * the same look a finished check gets: a settled red head with no fix on it starts one (within
+   * the caps), or records why it waits; a used-up cap flags Andy once per head. PRs already
+   * waiting are the dispatch tick's (`next`). One PR's failed read is logged; the rest go on.
+   */
+  async sweep(project: Project): Promise<Run | null> {
+    const repo = project.repos[0];
+    if (!this.host || !repo) return null;
+    let first: Run | null = null;
+    try {
+      const candidates = (await agentPrRuns(this.tracker, this.runStore, project, PR_STAGES))
+        .filter(({ run }) => !run.prFix?.wantedHeadSha)
+        .sort((a, b) => a.ticket.key.localeCompare(b.ticket.key));
+      if (candidates.length === 0) return null;
+      const start = (this.sweepCursor.get(project.id) ?? 0) % candidates.length;
+      const count = Math.min(MAX_FIX_SWEEP_PRS, candidates.length);
+      this.sweepCursor.set(project.id, start + count);
+      for (const { run, ticket } of rotate(candidates, start, count)) {
+        try {
+          const number = prNumberOf(run);
+          const pr = number ? await this.host.getPullRequest(repo, number) : null;
+          if (!pr || pr.headSha === run.prFix?.capFlaggedHeadSha) continue;
+          const started = await this.consider(project, repo, pr, run, ticket);
+          if (started) {
+            log("INFO", "fix sweep started a fix", { ticket: ticket.key, pr: pr.number });
+            first ??= started;
+          }
+        } catch (err) {
+          log("WARNING", "fix sweep look failed", { ticket: ticket.key, error: String(err) });
+        }
+      }
+    } catch (err) {
+      log("ERROR", "fix sweep failed", { projectId: project.id, error: String(err) });
+    }
+    return first;
   }
 
   /** Starts a fix run for the PR if its required checks failed and the caps allow. */
@@ -412,7 +482,13 @@ export class CiFixRuns {
       host.listRequiredChecks(repo, pr.baseRef),
       host.listHeadChecks(repo, pr.headSha),
     ]);
-    const { settled, failed, reviewFailed } = failedRequiredChecks(required, checks);
+    const looked = failedRequiredChecks(required, checks, this.now());
+    const { settled, failed, reviewFailed } = looked;
+    // AI-994: a fix task can't make an unrun check report; Andy is told once per head.
+    await settleMissing(this.tracker, ticket, pr, looked.missing, {
+      state,
+      set: (patch) => this.setState(run, patch),
+    });
     if (!settled) return null;
     if (failed.length === 0 && reviewFailed.length === 0) return clear();
 
@@ -451,7 +527,15 @@ export class CiFixRuns {
     const used = fixes.filter((f) => isReviewFix(f) === reviewOnly).length;
     const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
     if (used >= cap) {
-      await this.flagCap(run, ticket, state, pr, names, cap, reviews);
+      const findings = findingsLine(reviews);
+      await this.flagCap(run, ticket, state, pr, {
+        number: pr.number,
+        cap,
+        names,
+        findings,
+        fixes,
+        reviewOnly,
+      });
       return null;
     }
     // The caller's project may be a cached copy: pause and Builds are read fresh before a start.
@@ -521,28 +605,17 @@ export class CiFixRuns {
     await this.setState(run, { wantedHeadSha: headSha, waiting: reason });
   }
 
-  /** The cap is used up and the checks still fail: Needs-you, once per head. */
+  /** The cap is used up and the checks still fail: Needs-you, once per head (AI-996: its note). */
   private async flagCap(
     run: Run,
     ticket: Ticket,
     state: PrFixState,
     pr: PullRequest,
-    names: readonly string[],
-    cap: number,
-    reviews: readonly ReviewFindings[],
+    note: Omit<FixCapNoteInput, "spent">,
   ): Promise<void> {
     if (state.capFlaggedHeadSha === pr.headSha) return;
-    await this.setState(run, {
-      wantedHeadSha: null,
-      waiting: null,
-      capFlaggedHeadSha: pr.headSha,
-    });
-    await flagForAndy(
-      this.tracker,
-      ticket,
-      "fix_cap",
-      `Needs you: checks still fail on PR #${pr.number} after ${cap} fix tasks (${names.join(", ")}).${findingsLine(reviews)} No more fix tasks start for this PR; fix the branch by hand or close the PR.`,
-    );
+    await this.setState(run, { wantedHeadSha: null, waiting: null, capFlaggedHeadSha: pr.headSha });
+    await flagFixCap(this.tracker, ticket, (spent) => fixCapNote({ ...note, spent }), this);
   }
 
   /**
@@ -590,11 +663,12 @@ export class CiFixRuns {
     const what = refused
       ? "the review checks couldn't be re-run to read them"
       : "the review still fails after reading them";
-    await flagForAndy(
+    await flagFixCap(
       this.tracker,
       ticket,
-      "fix_cap",
-      `Needs you: the fix task answered the review findings on PR #${pr.number}, but ${what}.${findingsLine(reviews)} No more fix tasks start for this head.`,
+      () =>
+        `the fix task answered the review findings on PR #${pr.number}, but ${what}.${findingsLine(reviews)} No more fix tasks start for this head.`,
+      this,
     );
   }
 
@@ -641,18 +715,13 @@ export class CiFixRuns {
   private async waiting(
     project: Project,
   ): Promise<{ run: Run; ticket: Ticket; headSha: string }[]> {
-    const tickets = (
-      await Promise.all(
-        [...PR_STAGES].map((stage) => this.tracker.listTickets(project.id, { stage })),
-      )
-    ).flat();
     const out: { run: Run; ticket: Ticket; headSha: string }[] = [];
-    for (const ticket of tickets) {
-      const runs = await this.runStore.listForTicket(project.id, ticket.id);
-      const run = runs.find(
-        (r) => r.step === "build" && r.status === "succeeded" && !!r.links.pullRequest,
-      );
-      if (!run?.branch || run.outcome !== null) continue;
+    for (const { run, ticket, runs } of await agentPrRuns(
+      this.tracker,
+      this.runStore,
+      project,
+      PR_STAGES,
+    )) {
       if (run.prFix?.wantedHeadSha) {
         out.push({ run, ticket, headSha: run.prFix.wantedHeadSha });
         continue;
@@ -680,7 +749,7 @@ export class CiFixRuns {
   private async quotaLevel(): Promise<QuotaLevel> {
     if (!this.quota) return "unknown";
     const now = this.now();
-    const readings = readingsForDispatch(await this.quota.latest("claude-sub"), now);
-    return quotaStatus("claude-sub", readings, now).level;
+    // AI-1123: the same rule as build dispatch, so a never-read window doesn't hold these at 4.
+    return dispatchLevel("claude-sub", await this.quota.latest("claude-sub"), now);
   }
 }

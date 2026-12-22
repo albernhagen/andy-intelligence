@@ -11,6 +11,7 @@ import {
 } from "@andy/contracts";
 import { refineChatReply, shouldAsk } from "@andy/domain";
 import { QueryError } from "@/components/Status";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/input";
 import { queuedMessage, useStartRun } from "@/lib/queries";
@@ -69,17 +70,19 @@ export function RefineChat({ ticket }: { ticket: Ticket }) {
             />{" "}
             is under way. Apply it or start it over first: one refine chat at a time.
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={`mt-2 ${BUTTON}`}
-            disabled={clear.isPending}
-            onClick={() => clear.mutate(data.busyWith!.ticketId)}
-          >
-            Discard that chat
-          </Button>
-          {clear.error && <QueryError error={clear.error} />}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <ActionButton
+              mutation={clear}
+              variables={data.busyWith.ticketId}
+              pending="Discarding…"
+              done={false}
+              variant="outline"
+              size="sm"
+              className={BUTTON}
+            >
+              Discard that chat
+            </ActionButton>
+          </div>
         </div>
       ) : !data.status.on && !data.chat ? (
         <ChatOff ticket={ticket} reason={data.status.reason} />
@@ -105,23 +108,24 @@ function RefineTask({ ticket }: { ticket: Ticket }) {
       </p>
     );
   return (
-    <>
-      <Button
-        type="button"
+    <div className="flex flex-wrap items-center gap-2">
+      <ActionButton
+        mutation={start}
+        variables={{ step: "refine" }}
+        pending="Starting…"
+        done={false}
         variant="outline"
         size="sm"
         className={BUTTON}
-        disabled={start.isPending || start.isSuccess}
-        onClick={() => start.mutate({ step: "refine" })}
+        disabled={start.isSuccess}
       >
         {start.isSuccess
           ? queuedMessage(start.data)
             ? "Refine task queued"
             : "Refine task started"
           : "Start refine task instead"}
-      </Button>
-      {start.error && <QueryError error={start.error} />}
-    </>
+      </ActionButton>
+    </div>
   );
 }
 
@@ -157,6 +161,9 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
   const failed = chat.result && chat.result.kind !== "done" ? chat.result.reason : null;
   const problem = chat.result?.kind === "done" ? chat.result.draftProblem : null;
   const gaps = view.draft?.proposal.gaps ?? [];
+  // AI-950: with nothing left to ask, applying is the next step, so it leads; not after a failed
+  // turn or a refused draft, where the stored proposal may miss Andy's last message.
+  const settled = Boolean(view.draft) && gaps.length === 0 && !chat.sending && !failed && !problem;
   const runId = view.draft?.runId ?? null;
   const edited = edits.runId === runId ? edits.values : [];
   const answers = gaps.map((g, i) => edited[i] ?? g.assumption);
@@ -268,6 +275,12 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
         Each message is one paid Claude turn, within your spend caps. Nothing changes on the ticket
         until you apply the proposal.
       </p>
+      {settled && (
+        <p role="status" className="rounded-md border border-primary bg-background p-2">
+          <span className="font-medium">Nothing left to ask.</span> The ticket hasn&apos;t changed
+          yet: press Apply to the ticket to write this proposal, or send Claude a change first.
+        </p>
+      )}
       {view.draft && (
         <p className="text-xs text-muted-foreground">
           Apply writes the proposed fields over the ticket&apos;s own.
@@ -277,7 +290,13 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className={BUTTON} disabled={!composed || tooLong || busy}>
+        <Button
+          type="submit"
+          size="sm"
+          variant={settled ? "outline" : "default"}
+          className={BUTTON}
+          disabled={!composed || tooLong || busy}
+        >
           {chat.sending
             ? "Claude is answering…"
             : !started
@@ -287,33 +306,34 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
                 : "Send to Claude"}
         </Button>
         {view.draft && (
-          <Button
-            type="button"
-            variant="outline"
+          <ActionButton
+            mutation={apply}
+            pending="Applying…"
+            done={false}
+            variant={settled ? "default" : "outline"}
             size="sm"
             className={BUTTON}
             disabled={busy}
-            onClick={() => apply.mutate()}
           >
-            {apply.isPending ? "Applying…" : "Apply to the ticket"}
-          </Button>
+            Apply to the ticket
+          </ActionButton>
         )}
         {view.chat && (
-          <Button
-            type="button"
+          <ActionButton
+            mutation={clear}
+            variables={ticket.id}
+            pending="Clearing…"
+            done={false}
             variant="ghost"
             size="sm"
             className={BUTTON}
             disabled={busy}
-            onClick={() => clear.mutate(ticket.id)}
           >
             Start over
-          </Button>
+          </ActionButton>
         )}
       </div>
       {chat.error ? <QueryError error={chat.error} /> : null}
-      {clear.error && <QueryError error={clear.error} />}
-      {apply.error ? <QueryError error={apply.error} /> : null}
     </form>
   );
 }
@@ -340,7 +360,7 @@ function Applied({ result }: { result: RefineChatApplyResult }) {
 }
 
 /** One gap: the question, its context, options and default, and a place to answer it. */
-function Gap({
+export function Gap({
   index,
   gap,
   value,
@@ -378,13 +398,14 @@ function Gap({
           <ul className="mt-1 list-disc break-words pl-5">
             {gap.options.map((o, i) => (
               <li key={i}>
-                {o.label}: <InlineMarkdown>{o.consequence}</InlineMarkdown>
+                <InlineMarkdown>{o.label}</InlineMarkdown>:{" "}
+                <InlineMarkdown>{o.consequence}</InlineMarkdown>
               </li>
             ))}
           </ul>
         )}
         <p className="mt-1 break-words">
-          Claude recommends: {gap.recommendation.answer}.{" "}
+          Claude recommends: <InlineMarkdown>{gap.recommendation.answer}</InlineMarkdown>.{" "}
           <InlineMarkdown>{gap.recommendation.reason}</InlineMarkdown>
         </p>
       </details>
@@ -480,6 +501,18 @@ function Proposal({ draft, ticket }: { draft: RefineChatDraft; ticket: Ticket })
           {p.confidence}
           <Now value={ticket.confidence} proposed={p.confidence} />:{" "}
           <InlineMarkdown>{p.confidenceReason}</InlineMarkdown>
+        </dd>
+        <dt className="text-muted-foreground">Product impact</dt>
+        <dd>
+          {p.productImpact}
+          <Now value={ticket.productImpact} proposed={p.productImpact} />:{" "}
+          <InlineMarkdown>{p.productImpactReason}</InlineMarkdown>
+        </dd>
+        <dt className="text-muted-foreground">Architecture impact</dt>
+        <dd>
+          {p.architectureImpact}
+          <Now value={ticket.architectureImpact} proposed={p.architectureImpact} />:{" "}
+          <InlineMarkdown>{p.architectureImpactReason}</InlineMarkdown>
         </dd>
       </dl>
       <Items label="Acceptance criteria" items={p.acceptanceCriteria} open />

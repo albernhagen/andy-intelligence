@@ -2,6 +2,7 @@ import {
   InMemoryConfigChangeStore,
   InMemoryEpicBreakdownStore,
   InMemoryMilestoneStore,
+  InMemoryStallStore,
   InMemorySystemReviewStore,
   InMemoryWatchdogQueue,
 } from "@andy/contracts";
@@ -10,7 +11,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
 import { Hono } from "hono";
 import type { AuthEnv } from "./auth";
-import { GITHUB_LIMIT_PATH, invokerTokenVerifier, registerRunWatchdog } from "./watchdog";
+import {
+  GITHUB_LIMIT_PATH,
+  OPEN_PR_PASS_PATH,
+  STALL_CHECK_PATH,
+  invokerTokenVerifier,
+  registerRunWatchdog,
+} from "./watchdog";
 
 const INVOKER = "tasks-invoker@p.iam.gserviceaccount.com";
 const START = new Date("2026-11-04T12:00:00.000Z");
@@ -182,7 +189,18 @@ describe("Verifying check endpoint (AI-181)", () => {
 
   it("GivenAMoveIntoVerifying_WhenMade_ThenItsCheckIsQueuedTwoHoursLater", async () => {
     const { queue, project, ticket } = await setup();
-    expect([...queue.queued.values()]).toEqual([
+    // AI-981: the boot also queues the hourly open PR pass. AI-1012: the hand move into Ready
+    // for review queued its one-hour no-PR check on the same kind and route.
+    // AI-1082: each move also queued its project's dispatch tick.
+    expect(
+      [...queue.queued.values()].filter((c) => c.kind !== "open_pr_pass" && c.kind !== "dispatch"),
+    ).toEqual([
+      {
+        kind: "verifying",
+        projectId: project.id,
+        ticketId: ticket.id,
+        at: "2026-11-04T13:00:00.000Z",
+      },
       {
         kind: "verifying",
         projectId: project.id,
@@ -285,70 +303,6 @@ describe("Autopilot draft check endpoint (AI-720)", () => {
   });
 });
 
-describe("autopilot interview check route (AI-758)", () => {
-  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
-
-  function setup() {
-    const t = githubApp(
-      {},
-      {
-        configChanges: new InMemoryConfigChangeStore(),
-        milestones: new InMemoryMilestoneStore(),
-        epicBreakdowns: new InMemoryEpicBreakdownStore(),
-        watchdog: {
-          queue: new InMemoryWatchdogQueue(),
-          publicUrl: PUBLIC_URL,
-          invokerEmail: INVOKER,
-          verifyInvokerToken: async (jwt) => {
-            if (jwt !== "invoker") throw new Error("bad token");
-          },
-        },
-      },
-    );
-    const check = (token: string | null = "invoker", milestone = "m_1") =>
-      t.call(`/projects/ai/milestones/${milestone}/autopilot-check`, { method: "POST" }, token);
-    return { check };
-  }
-
-  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
-    const { check } = setup();
-    expect((await check(null)).status).toBe(401);
-    expect((await check("andy")).status).toBe(401);
-  });
-
-  it("GivenNoWaitingInterview_WhenTheCheckArrives_ThenNotWaiting", async () => {
-    const res = await setup().check();
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ outcome: "not_waiting" });
-  });
-
-  it("GivenAMalformedMilestoneId_WhenCalled_Then404", async () => {
-    expect((await setup().check("invoker", "a.b")).status).toBe(404);
-  });
-
-  it.each([
-    ["accepted", 200],
-    ["early", 503],
-  ] as const)("GivenTheCheckOutcome%s_WhenItArrives_ThenStatus%s", async (outcome, status) => {
-    const app = new Hono<AuthEnv>();
-    const check = vi.fn(async () => outcome);
-    registerRunWatchdog(app, {
-      runs: {} as never,
-      verify: async (jwt) => {
-        if (jwt !== "invoker") throw new Error("bad token");
-      },
-      autopilotInterviews: { check },
-    });
-    const res = await app.request("/projects/ai/milestones/m1/autopilot-check", {
-      method: "POST",
-      headers: { authorization: "Bearer invoker" },
-    });
-    expect(res.status).toBe(status);
-    expect(await res.json()).toEqual({ outcome });
-    expect(check).toHaveBeenCalledWith("ai", "m1");
-  });
-});
-
 describe("Autopilot retry check route (AI-924)", () => {
   beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
 
@@ -387,54 +341,160 @@ describe("Autopilot retry check route (AI-924)", () => {
   });
 });
 
-describe("queued milestone interview accept (AI-893)", () => {
-  beforeEach(() => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-  });
+describe("dispatch check route (AI-1082)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
 
-  function setup(finish = vi.fn(async () => "accepted" as const)) {
+  function setup() {
     const app = new Hono<AuthEnv>();
+    const dispatch = vi.fn(async () => null);
     registerRunWatchdog(app, {
       runs: {} as never,
       verify: async (jwt) => {
         if (jwt !== "invoker") throw new Error("bad token");
       },
-      interviewAccepts: { finish },
+      dispatch,
     });
-    const call = (token: string | null = "invoker", milestone = "m_1") =>
-      app.request(`/projects/ai/milestones/${milestone}/accept-finish`, {
+    const call = (token: string | null = "invoker", project = "ai") =>
+      app.request(`/projects/${project}/dispatch`, {
         method: "POST",
         headers: token ? { authorization: `Bearer ${token}` } : {},
       });
-    return { call, finish };
+    return { call, dispatch };
   }
 
-  it("GivenNoOrAWrongToken_WhenCalled_Then401_AndNothingRuns", async () => {
-    const { call, finish } = setup();
-    expect((await call(null)).status).toBe(401);
-    expect((await call("andy")).status).toBe(401);
-    expect(finish).not.toHaveBeenCalled();
-  });
-
-  it("GivenTheInvokerToken_WhenCalled_ThenTheAcceptFinishes", async () => {
-    const { call, finish } = setup();
+  it("GivenTheInvokersToken_WhenTheCheckArrives_ThenTheProjectsTickRuns", async () => {
+    const { call, dispatch } = setup();
     const res = await call();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ outcome: "accepted" });
-    expect(finish).toHaveBeenCalledWith("ai", "m_1");
+    expect(await res.json()).toEqual({ dispatched: true });
+    expect(dispatch).toHaveBeenCalledWith("ai");
   });
 
-  it("GivenAMalformedMilestoneId_WhenCalled_Then404", async () => {
-    expect((await setup().call("invoker", "a.b")).status).toBe(404);
+  it("GivenNoOrAWrongTokenOrABadProject_WhenCalled_ThenNothingRuns", async () => {
+    const { call, dispatch } = setup();
+    expect((await call(null)).status).toBe(401);
+    expect((await call("andy")).status).toBe(401);
+    expect((await call("invoker", "a.b")).status).toBe(404);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("settings retry route (AI-966)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  function setup() {
+    const app = new Hono<AuthEnv>();
+    const retry = vi.fn(async (_projectId: string, _attempt: number) => [
+      { repo: "albernhagen/medi", result: "applied" as const, sections: [] },
+    ]);
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      settingsRetry: { retry },
+    });
+    const call = (token: string | null = "invoker", project = "medi", attempt = "2") =>
+      app.request(`/projects/${project}/settings-retry/${attempt}`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+    return { call, retry };
+  }
+
+  it("GivenTheInvokersToken_WhenTheRetryArrives_ThenTheProjectsSettingsAreAppliedAgain", async () => {
+    const { call, retry } = setup();
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      results: [{ repo: "albernhagen/medi", result: "applied" }],
+    });
+    expect(retry).toHaveBeenCalledWith("medi", 2);
   });
 
-  it("GivenTheAcceptFailsPartWay_WhenCalled_ThenNot2xx_SoTheQueueDeliversItAgain", async () => {
-    const { call } = setup(
-      vi.fn(async () => {
-        throw new Error("firestore unavailable");
-      }),
+  it("GivenNoTokenABadProjectOrABadAttempt_WhenCalled_ThenNothingRuns", async () => {
+    const { call, retry } = setup();
+    expect((await call(null)).status).toBe(401);
+    expect((await call("invoker", "a.b")).status).toBe(404);
+    expect((await call("invoker", "medi", "0")).status).toBe(404);
+    expect((await call("invoker", "medi", "99")).status).toBe(404);
+    expect(retry).not.toHaveBeenCalled();
+  });
+});
+
+describe("hourly open PR pass (AI-981)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  async function setup() {
+    const queue = new InMemoryWatchdogQueue();
+    const t = githubApp(
+      {},
+      {
+        watchdog: {
+          queue,
+          publicUrl: PUBLIC_URL,
+          invokerEmail: INVOKER,
+          verifyInvokerToken: async (jwt) => {
+            if (jwt !== "invoker") throw new Error("bad token");
+          },
+        },
+      },
     );
-    expect((await call()).status).toBeGreaterThanOrEqual(500);
+    await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
+    const project = await t.tracker.createProject({ name: "Trail", key: "TRL", repos: [REPO] });
+    const pass = (token: string | null = "invoker") =>
+      t.call(OPEN_PR_PASS_PATH, { method: "POST" }, token);
+    return { ...t, queue, project, pass };
+  }
+
+  it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
+    const { queue } = await setup();
+    await vi.waitFor(() =>
+      expect([...queue.queued.values()].map((c) => c.kind)).toContain("open_pr_pass"),
+    );
+  });
+
+  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
+    const { pass } = await setup();
+    expect((await pass(null)).status).toBe(401);
+    expect((await pass("andy")).status).toBe(401);
+  });
+
+  it("GivenTheInvoker_WhenThePassArrives_ThenEachProjectIsReportedAndTheNextPassQueued", async () => {
+    const { pass, project } = await setup();
+    const res = await pass();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { next: string; projects: { projectId: string }[] };
+    expect(body.next).toEqual(expect.any(String));
+    // Builds are off for a new project: skipped, nothing read.
+    expect(body.projects).toEqual([
+      expect.objectContaining({ projectId: project.id, skipped: "builds_off", prs: [] }),
+    ]);
+  });
+
+  it("GivenTheInvoker_WhenAProjectsPassArrives_ThenOnlyThatProjectIsPassedAndNothingQueued", async () => {
+    // AI-995: queued after a settings apply; it doesn't chain the hourly pass.
+    const { call, project, queue } = await setup();
+    await vi.waitFor(() => expect(queue.queued.size).toBeGreaterThan(0));
+    const before = queue.queued.size;
+    const res = await call(`/projects/${project.id}/open-pr-pass`, { method: "POST" }, "invoker");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      result: expect.objectContaining({ projectId: project.id, skipped: "builds_off", prs: [] }),
+    });
+    expect(queue.queued.size).toBe(before);
+  });
+
+  it("GivenNoTokenOrABadProject_WhenAProjectsPassIsCalled_ThenNothingRuns", async () => {
+    const { call, project } = await setup();
+    expect(
+      (await call(`/projects/${project.id}/open-pr-pass`, { method: "POST" }, null)).status,
+    ).toBe(401);
+    expect((await call("/projects/a.b/open-pr-pass", { method: "POST" }, "invoker")).status).toBe(
+      404,
+    );
   });
 });
 
@@ -469,7 +529,11 @@ describe("weekly system reviews pass (AI-588)", () => {
   it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
     const { queue } = await setup();
     await vi.waitFor(() =>
-      expect([...queue.queued.values()].map((c) => c.kind)).toEqual(["weekly_reviews"]),
+      // AI-981: the hourly open PR pass is queued at boot too.
+      expect([...queue.queued.values()].map((c) => c.kind).sort()).toEqual([
+        "open_pr_pass",
+        "weekly_reviews",
+      ]),
     );
   });
 
@@ -561,5 +625,56 @@ describe("dispatch after GitHub's limit resets (AI-917)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ projects: 2 });
     expect(dispatchAll).toHaveBeenCalledOnce();
+  });
+});
+
+describe("hourly stall check (AI-987)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  async function setup() {
+    const queue = new InMemoryWatchdogQueue();
+    const stalls = new InMemoryStallStore();
+    const t = githubApp(
+      {},
+      {
+        stalls,
+        watchdog: {
+          queue,
+          publicUrl: PUBLIC_URL,
+          invokerEmail: INVOKER,
+          verifyInvokerToken: async (jwt) => {
+            if (jwt !== "invoker") throw new Error("bad token");
+          },
+        },
+      },
+    );
+    const project = await t.tracker.createProject({ name: "Trail", key: "TRL", repos: [REPO] });
+    const check = (token: string | null = "invoker") =>
+      t.call(STALL_CHECK_PATH, { method: "POST" }, token);
+    return { queue, project, check };
+  }
+
+  it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextCheckIsQueued", async () => {
+    const { queue } = await setup();
+    await vi.waitFor(() =>
+      expect([...queue.queued.values()].map((c) => c.kind)).toContain("stall_check"),
+    );
+  });
+
+  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
+    const { check } = await setup();
+    expect((await check(null)).status).toBe(401);
+    expect((await check("andy")).status).toBe(401);
+  });
+
+  it("GivenTheInvoker_WhenTheCheckArrives_ThenEachProjectIsReportedAndTheNextCheckQueued", async () => {
+    const { check, project } = await setup();
+    const res = await check();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { next: string; projects: unknown[] };
+    expect(body.next).toEqual(expect.any(String));
+    expect(body.projects).toEqual([{ projectId: project.id, stalls: 0, capped: false }]);
   });
 });

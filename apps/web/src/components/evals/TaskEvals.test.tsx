@@ -3,7 +3,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
 import type { TaskEvalCaseResult } from "@andy/contracts";
-import { caseFacts, verdictLine } from "./TaskEvals";
+import { taskEvalCandidate } from "@andy/contracts/testing";
+import { caseFacts, commitLine, verdictLine } from "./TaskEvals";
 
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
 stubResizeObserver();
@@ -57,10 +58,72 @@ describe("Task evals", () => {
     expect((await h.taskEvals.listRecent(5))[0]?.cases[0]?.state).toBe("running");
   });
 
+  it("GivenABranch_WhenAndyStartsARunOnIt_ThenTheRunRecordsTheBranchAndItsCommit", async () => {
+    const { h, panel } = await modelsPage(true);
+    h.codeHost.branches.set("albernhagen/andy-intelligence#AI-883/try", sha("d"));
+
+    await h.user.type(
+      within(panel).getByRole("textbox", { name: "Branch whose procedures to run (empty: main)" }),
+      "AI-883/try",
+    );
+    await h.user.click(within(panel).getByRole("button", { name: "Start eval run" }));
+
+    await waitFor(() =>
+      expect(
+        within(panel).getByText("Platform commit ddddddd on branch AI-883/try (procedures only)"),
+      ).toBeTruthy(),
+    );
+    expect((await h.taskEvals.listRecent(5))[0]).toMatchObject({
+      branch: "AI-883/try",
+      harnessSha: sha("d"),
+    });
+  });
+
+  it("GivenABranchTheRepoHasNot_WhenAndyStartsARunOnIt_ThenTheRefusalShows", async () => {
+    const { h, panel } = await modelsPage(true);
+    await h.user.type(
+      within(panel).getByRole("textbox", { name: "Branch whose procedures to run (empty: main)" }),
+      "nope",
+    );
+    await h.user.click(within(panel).getByRole("button", { name: "Start eval run" }));
+    expect((await within(panel).findByRole("alert")).textContent).toMatch(/no branch nope/);
+  });
+
   it("GivenNoCaseFile_WhenAndyStartsARun_ThenTheRefusalShows", async () => {
     const { h, panel } = await modelsPage(false);
     await h.user.click(within(panel).getByRole("button", { name: "Start eval run" }));
     expect((await within(panel).findByRole("alert")).textContent).toMatch(/no usable eval case/);
+  });
+
+  it("GivenCasesFromFixedFailures_ThenEachShowsItsStateFactsAndReason", async () => {
+    const { h, panel } = await modelsPage(false);
+    expect(within(panel).getByText("No case recorded yet.")).toBeTruthy();
+    await h.taskEvals.putCandidate(
+      taskEvalCandidate({ id: "ai_AI-5", ticketKey: "AI-5", ticketTitle: "Fix the board" }),
+    );
+    await h.taskEvals.putCandidate(
+      taskEvalCandidate({
+        id: "ai_AI-6",
+        ticketKey: "AI-6",
+        ticketTitle: "Fix the list",
+        failure: "fix_task",
+        state: "dropped",
+        stateReason: "The merged PR changed no test file.",
+        acceptedBy: null,
+        createdAt: "2026-12-11T01:00:00.000Z",
+      }),
+    );
+    await h.queryClient.invalidateQueries();
+    const cases = await within(panel).findByRole("group", { name: "Cases from fixed failures" });
+    await waitFor(() => expect(within(cases).getByText("AI-5: Fix the board")).toBeTruthy());
+    expect(within(cases).getByText("Active")).toBeTruthy();
+    expect(within(cases).getByText("Dropped")).toBeTruthy();
+    expect(within(cases).getByText("The merged PR changed no test file.")).toBeTruthy();
+    expect(
+      within(cases).getByText(
+        "build failed · PR #7 · base aaaaaaa · known good bbbbbbb · 1 test file",
+      ),
+    ).toBeTruthy();
   });
 });
 
@@ -133,6 +196,33 @@ describe("verdictLine", () => {
         baselineCostPerCompletedUsd: 2,
         reasons: ["Pass rate fell 40 points."],
       }),
-    ).toBe("40% passed · no case passed (last run: 80% passed · ~$2.00 per passed case)");
+    ).toBe("40% passed · no case passed (main's last run: 80% passed · ~$2.00 per passed case)");
+  });
+});
+
+describe("commitLine (AI-882)", () => {
+  const sha = "abcdef1".padEnd(40, "0");
+  it("GivenEachKindOfRun_ThenTheCommitAndWhereItRan", () => {
+    expect(
+      commitLine({ harnessSha: null, pullRequest: null, mergedAt: null, branch: null }),
+    ).toBeNull();
+    expect(commitLine({ harnessSha: sha, pullRequest: null, mergedAt: null, branch: null })).toBe(
+      "Platform commit abcdef1 on main",
+    );
+    expect(commitLine({ harnessSha: sha, pullRequest: 42, mergedAt: null, branch: null })).toBe(
+      "Platform commit abcdef1 on PR #42",
+    );
+    expect(
+      commitLine({
+        harnessSha: sha,
+        pullRequest: 42,
+        mergedAt: "2026-12-20T00:00:00.000Z",
+        branch: null,
+      }),
+    ).toBe("Platform commit abcdef1 on PR #42, merged");
+    // AI-883: a branch run names its branch.
+    expect(
+      commitLine({ harnessSha: sha, pullRequest: null, mergedAt: null, branch: "AI-883/try" }),
+    ).toBe("Platform commit abcdef1 on branch AI-883/try (procedures only)");
   });
 });

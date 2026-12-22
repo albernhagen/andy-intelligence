@@ -6,6 +6,10 @@ import {
   CatchUpId,
   CheckCommands,
   checkCommandsOf,
+  checksRunOf,
+  E2E_COMMAND_MISSING,
+  E2eCommand,
+  e2eCommandWarning,
   DEFAULT_CHECK_COMMANDS,
   DeployKind,
   EnvironmentPolicy,
@@ -20,6 +24,8 @@ import {
   RUNS_AT_ONCE_MAX,
   Route,
   Size,
+  Risk,
+  Confidence,
   SpendCaps,
   StepGroup,
   StepTier,
@@ -182,7 +188,17 @@ export const SETTINGS = {
   autoBuildMaxSize: field(
     "autoBuildMaxSize",
     Size.nullable().describe("S, M or L; null: any size."),
-    "The largest ticket size auto-build starts on its own; a larger or unsized Ready ticket waits for Andy.",
+    "The Tolerance's size part (AI-1015): the largest ticket auto-build starts on its own (a larger or unsized Ready ticket waits for Andy), and the largest whose questions Autopilot answers.",
+  ),
+  toleranceRisk: field(
+    "toleranceRisk",
+    Risk.describe("low, medium or high."),
+    "The Tolerance's risk part (AI-1015): the highest ticket risk at which Autopilot takes the recommended answer on its questions. Scope, trust and spend questions always wait for Andy.",
+  ),
+  toleranceConfidence: field(
+    "toleranceConfidence",
+    Confidence.describe("high, medium or low."),
+    "The Tolerance's confidence part (AI-1015): the lowest refine confidence at which Autopilot takes the recommended answer on a ticket's questions.",
   ),
   autoRefine: field(
     "autoRefine",
@@ -220,6 +236,21 @@ export const SETTINGS = {
     "runsAtOnce",
     Project.shape.runsAtOnce.unwrap().describe(`1 to ${RUNS_AT_ONCE_MAX}.`),
     "Agent tasks the project may have in flight at once (default 2); the global cap still applies.",
+  ),
+  parallelBuilds: field(
+    "parallelBuilds",
+    onOff("tickets of one epic may build at once, up to epicRunsAtOnce."),
+    "Parallel builds (default off).",
+  ),
+  epicRunsAtOnce: field(
+    "epicRunsAtOnce",
+    z
+      .number()
+      .int()
+      .describe(
+        "1 up to runsAtOnce, the project's dial; refused outside it (the default 3 is always allowed).",
+      ),
+    "Runs at once per epic (default 3); refused above the project's agent tasks at once.",
   ),
   milestonesInOrder: field(
     "milestonesInOrder",
@@ -274,10 +305,18 @@ export const SETTINGS = {
   checkCommands: field(
     "checkCommands",
     CheckCommands.describe(
-      `At most ${CHECK_COMMAND_LIMITS.commands} commands of up to ${CHECK_COMMAND_LIMITS.chars} characters, one command each (no ; | & $ quotes, brackets or redirects). []: the default, ${DEFAULT_CHECK_COMMANDS.join(", ")}.`,
+      `At most ${CHECK_COMMAND_LIMITS.commands} commands of up to ${CHECK_COMMAND_LIMITS.chars} characters, one command each (no ; | & $ quotes, brackets or redirects). []: the checks detected from the repo's root files (go.mod: go vet, test and build; pnpm-lock.yaml or package.json: the pnpm scripts), else the default, ${DEFAULT_CHECK_COMMANDS.join(", ")}.`,
     ),
     "The commands build, fix and update-from-main tasks run as the project's checks.",
-    (p) => ({ checksRun: checkCommandsOf(p) }),
+    (p) => ({ checksRun: checkCommandsOf(p), checksSource: checksRunOf(p).source }),
+  ),
+  e2eCommand: field(
+    "e2eCommand",
+    E2eCommand.describe(
+      `One command of up to ${CHECK_COMMAND_LIMITS.chars} characters (no ; | & $ quotes, brackets or redirects). "": none set; the project shows "${E2E_COMMAND_MISSING}".`,
+    ),
+    "The end-to-end test command the integrator runs.",
+    (p) => ({ warning: e2eCommandWarning(p) }),
   ),
   systemReviews: def({
     scope: "project",
@@ -400,9 +439,9 @@ export const SETTINGS = {
     value: z
       .strictObject({ group: StepGroup, tier: StepTier })
       .describe(
-        "{group, tier}: group chat, planning, building or reviewing; tier frontier, strong, fast, cheap or by_size.",
+        "{group, tier}: group chat, planning, building, reviewing or weekly-reviews; tier frontier, strong, fast, cheap or by_size.",
       ),
-    text: `Which tier a step group uses, for every step in it (AI-777): chat (the chat box, refining a new ticket), planning (plans, briefs, epics, refine), building (build, fix, update from main), reviewing (PR review, post-deploy checks, the weekly reviews and summaries). by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
+    text: `Which tier a step group uses, for every step in it (AI-777): chat (the chat box, refining a new ticket), planning (plans, briefs, epics, refine), building (build, fix, update from main), reviewing (PR review, post-deploy checks, the integrator, the daily digest summary), weekly-reviews (the weekly architecture, design, product and system security reviews and their summary; frontier by default, AI-1046). by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
     available: hasRouting,
     apply: async ({ deps, projectId, reason }, { group, tier }) =>
       routingView(await routing(deps).setGroupTier(projectId, group, tier, deps.actor, reason)),
@@ -439,6 +478,24 @@ export const SETTINGS = {
         projectOf(call),
         { kind, id, state, reason: reason ?? call.reason ?? null },
         call.deps.actor,
+      ),
+  }),
+  requiredChecks: def({
+    scope: "project",
+    value: z
+      .array(z.string().max(200))
+      .max(100)
+      .describe(
+        "The whole list of job names (or job IDs) from the project's .github/workflows/ci-project.yml; [] clears it.",
+      ),
+    text: "The project's own required checks: its main ruleset requires these after the platform's, so applying platform settings keeps them. Refused, naming the problem, for an empty, malformed or repeated name, a platform required check (`platformChecks` in `get_baseline_config`) or more than 20. A name no job reports blocks every merge until removed. Returns the config.",
+    available: (deps) => Boolean(deps.baselineConfig),
+    apply: (call, checks) =>
+      need(call.deps.baselineConfig, "platform files").setRequiredChecks(
+        projectOf(call),
+        checks,
+        call.deps.actor,
+        call.reason,
       ),
   }),
   catchUpSkip: def({

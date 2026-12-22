@@ -20,7 +20,6 @@ import { projectDispatchFields } from "./dispatch-caps";
 import { projectCheckCommandFields } from "./check-commands";
 import { projectAutoPlanFields } from "./auto-plan";
 import { projectNotifyFields } from "./notify-email";
-import { projectPlanFields } from "./project-plan";
 import { projectOnboardingFields } from "./onboarding";
 import { configChangeProposalFields } from "./config-proposals";
 import { RunCostFields } from "./cost";
@@ -28,18 +27,18 @@ import { runInFlightFields } from "./in-flight";
 import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { BLOCKER_LIMITS, ResultBlockers, RunBlocker } from "./blockers";
-import { runLocalFields } from "./runner";
+import { ResultHandOffs } from "./hand-offs";
+import { EpicE2e } from "./integrate";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
-import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
-import { projectBriefChatFields } from "./brief-chat";
+import { PreviewCheckRequest, runPreviewCheckFields } from "./preview-check";
+import { runFetchHostFields } from "./fetch-host";
 import { projectSectionFields } from "./sections";
+import { projectSectionChatFields } from "./section-chat";
 import { projectPlanChangeFields } from "./plan-change";
-import { projectPlanChatFields } from "./plan-chat";
-import { projectIdeateChatFields } from "./ideate-chat";
-import { projectMilestoneInterviewFields } from "./milestone-interview";
 import { projectRefineChatFields } from "./refine-chat";
+import { TouchesOutput } from "./touches";
 import { GapConfidence, GapCost } from "./gap";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
@@ -153,18 +152,14 @@ export const Project = z.object({
   mergeMode: MergeMode.nullable().default(null),
   ...projectDispatchFields,
   ...projectNotifyFields,
-  ...projectPlanFields,
-  ...projectBriefDraftFields,
-  ...projectBriefChatFields,
-  ...projectPlanChatFields,
-  ...projectIdeateChatFields,
-  ...projectMilestoneInterviewFields,
   ...projectRefineChatFields,
   ...projectOnboardingFields,
   /** When each product and architecture section was last confirmed (AI-738, ADR-0272). */
   ...projectSectionFields,
   /** The plan change drafted from pending section edits (AI-774, ADR-0311). */
   ...projectPlanChangeFields,
+  /** Ask for changes: the conversation and its proposed edits (AI-742, ADR-0318). */
+  ...projectSectionChatFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
   // `executor` (ADR-0089, removed by AI-767): stored projects may still carry it; reads drop it.
@@ -232,8 +227,9 @@ export const FAILURE_EVIDENCE_MAX = 200;
  * `setup_failed`: the executor failed before the agent ran (context, credential, packages).
  * `checks_failed`: the project's checks fail on its code. `turn_limit`: it used all its turns.
  * `timeout`: it passed its deadline. `quota`: a usage, rate or budget limit stopped it.
- * `result_rejected`: the control plane rejected its result. `runner_lost`: a local runner went
- * away. `unknown`: no rule matched.
+ * `result_rejected`: the control plane rejected its result. `runner_lost`: history only, a local
+ * runner went away (the local runner was removed, ADR-0376; old failures still read). `unknown`:
+ * no rule matched.
  */
 export const FailureCause = z.enum([
   "executor_limit",
@@ -275,7 +271,8 @@ export const RunNeedsYouReason = z.object({
   /**
    * `task_failed`: the task ran and failed (or its result was rejected). `platform_failed`: the
    * executor failed before the agent ran (sandbox check, setup, credential), so starting it again
-   * won't help. `task_lost`: a local task's runner went away.
+   * won't help. `task_lost`: history only, a local task's runner went away (the local runner was
+   * removed, ADR-0376; old reasons still read).
    */
   kind: z.enum(["task_failed", "platform_failed", "task_lost"]),
   step: RunStep,
@@ -306,8 +303,12 @@ export const NeedsYouCause = z.enum([
   "not_ready",
   /** 2 hours in Verifying. */
   "verifying_stuck",
+  /** AI-879: its PR head had every preview check it may get (`PREVIEW_CHECKS_PER_HEAD`). */
+  "preview_check_cap",
   /** 2 hours in Verifying after a hand move in, so no verify task watches it. */
   "verifying_moved_by_hand",
+  /** An hour in Ready for review with no open PR, so no merge will move it on (AI-1012). */
+  "review_no_pr",
   /** The verify task failed it, or its fix couldn't be queued. */
   "verify_failed",
   /** Verify tasks ended without a verdict too often. */
@@ -318,7 +319,7 @@ export const NeedsYouCause = z.enum([
   "refine_cap",
   /** Build or plan tasks gave up. */
   "build_cap",
-  /** A task couldn't start (routing, dispatch). */
+  /** A task couldn't start: `SystemNeedsYouReason.start` says what refused it (AI-868). */
   "start_failed",
   /** CI fix tasks used up on its PR. */
   "fix_cap",
@@ -328,6 +329,8 @@ export const NeedsYouCause = z.enum([
   "sync_stopped",
   /** Its PR was closed unmerged. */
   "pr_closed",
+  /** A required check never reported on its PR's head while every other check finished (AI-994). */
+  "required_check_missing",
   /** The PR is one only Andy merges (kept or protected paths). */
   "merge_hold",
   /** A merge (queue, auto-merge, epic bookkeeping) failed or was held. */
@@ -354,8 +357,27 @@ export const NeedsYouCause = z.enum([
   "pr_unowned",
   /** A bot's red PR filed this fix and its task couldn't start (cap, builds off) (AI-730). */
   "bot_pr_fix",
+  /** Tickets block each other in a `blockedBy` cycle, so none of them can start (AI-848). */
+  "blocker_cycle",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
+
+/**
+ * What refused a task's start (AI-868, ADR-0355): `routing`: no route of the project's model
+ * settings is usable; `model_pin`: the ticket's model pin is one of the unusable routes; `cap`: a
+ * cap on agent tasks or spend (a full slot, the spend cap, the quota reserve, the API limit);
+ * `builds_off`: the project's builds are turned off; `dispatch`: the executor refused the agent
+ * task.
+ */
+export const StartRefusal = z.enum(["routing", "model_pin", "cap", "builds_off", "dispatch"]);
+export type StartRefusal = z.infer<typeof StartRefusal>;
+
+/** A `start_failed` flag's refusal and the task it was for (AI-868). */
+export const StartFailure = z.object({
+  refusedBy: StartRefusal,
+  step: z.enum(["refine", "build"]),
+});
+export type StartFailure = z.infer<typeof StartFailure>;
 
 /**
  * Why the system flagged a ticket (ADR-0189): the cause and the note it wrote on the timeline,
@@ -369,6 +391,22 @@ export const SystemNeedsYouReason = z.object({
   at: Timestamp,
   /** The agent task the flag is about, when there is one (AI-542): linked by its step, never shown as an id. */
   run: z.object({ id: Id, step: RunStep }).optional(),
+  /**
+   * `start_failed` only (AI-868): what refused the start, so the action and Autopilot's retry
+   * match it. Absent on flags stored before it (the note decides: dispatch or routing).
+   */
+  start: StartFailure.optional(),
+  /**
+   * `start_failed` only (AI-868): set on every flag written since `start` exists. With it and no
+   * `start`, the refusal was none of the five (no repo, the ticket changed): Autopilot never
+   * starts it again. Without it, the flag predates the field and its note decides.
+   */
+  startRecorded: z.literal(true).optional(),
+  /**
+   * `start_failed` only (AI-660): the code of the error that refused the start (`dor_not_met`,
+   * `paused`, …). It picks the action when the refusal was none of the five.
+   */
+  startCode: z.string().max(40).optional(),
 });
 export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
 
@@ -439,6 +477,10 @@ export const TicketVerification = z.enum(["verified", "not_verified"]);
 export type TicketVerification = z.infer<typeof TicketVerification>;
 
 /** The control plane is the system of record for tickets (ADR-0016). */
+/** The starts a ticket may wait on (`queuedStep`, AI-899, AI-857, AI-879). */
+export const QueuedStep = z.enum(["refine", "build", "integrate", "preview-check"]);
+export type QueuedStep = z.infer<typeof QueuedStep>;
+
 export const Ticket = z.object({
   id: Id,
   projectId: Id,
@@ -489,9 +531,11 @@ export const Ticket = z.object({
   /**
    * A start Andy asked for that waits for a free agent task slot (AI-899, ADR-0298): the step,
    * or null. Dispatch starts it first when a slot frees, by Andy's start rules; starting it, Done
-   * and Cancelled clear it. Null on older documents.
+   * and Cancelled clear it. Null on older documents. `integrate` (AI-857, epics only): the
+   * integrator's start a cap held; the next scheduler pass tries it again. `preview-check`
+   * (AI-879): a preview check a cap, pause or quota held; it starts when a task ends.
    */
-  queuedStep: z.enum(["refine", "build"]).nullable().default(null),
+  queuedStep: QueuedStep.nullable().default(null),
   /** When that start was queued: the oldest starts first. */
   queuedAt: Timestamp.nullable().default(null),
   /** Refine's one line when it sent the ticket back to Ideas; cleared on the next entry. */
@@ -511,11 +555,22 @@ export const Ticket = z.object({
    */
   needsCheck: z.boolean().default(false),
   /**
+   * Epics only (AI-858, ADR-0367): the integrator's last pass or fail verdict and its run. A fail
+   * keeps the epic from closing until a later run passes. Absent or null on older documents and
+   * every other ticket; only the system writes it.
+   */
+  e2e: EpicE2e.nullable().optional(),
+  /**
    * How it reached Done through the verify task (ADR-0239): `verified` when the task checked a
    * criterion and none failed, `not_verified` when it was deployed but nothing was checked. Null
    * otherwise and on older documents; only the system sets it, and any stage move clears it.
    */
   verification: TicketVerification.nullable().default(null),
+  /**
+   * AI-879 (ADR-0458): the latest preview deploy of its agent PR and the checks that head had.
+   * Only the system writes it; absent or null on older documents and tickets with no preview.
+   */
+  previewCheck: PreviewCheckRequest.nullable().optional(),
   /**
    * The acceptance criteria a post-deploy check can see on the live app without signing in
    * (ADR-0270), copied word for word; refine judges them, Andy can change them. Null: not judged
@@ -541,6 +596,7 @@ export const TicketEventKind = z.enum([
   "question_asked",
   "question_answered",
   "question_withdrawn",
+  "question_reopened",
   "run_linked",
   "pr_linked",
 ]);
@@ -572,7 +628,8 @@ export type TicketEvent = z.infer<typeof TicketEvent>;
 
 export const QuestionStatus = z.enum(["open", "answered", "withdrawn"]);
 export type QuestionStatus = z.infer<typeof QuestionStatus>;
-export const AnsweredVia = z.enum(["ui", "mcp"]);
+/** How an answer came in; `autopilot` (AI-1015): Autopilot took the recommended answer. */
+export const AnsweredVia = z.enum(["ui", "mcp", "autopilot"]);
 export type AnsweredVia = z.infer<typeof AnsweredVia>;
 
 export const Question = z.object({
@@ -591,6 +648,12 @@ export const Question = z.object({
   answeredAt: Timestamp.nullable(),
   /** The agent run that asked it (M1.7: Refinement); null when Andy or the system asked. */
   runId: Id.nullable().default(null),
+  /**
+   * Refine's rating of what a wrong guess would cost (ADR-0075), kept so Autopilot can tell a
+   * question it may answer under the Tolerance (AI-1015). Null: asked before it was kept, or not
+   * by refine; Autopilot leaves those to Andy.
+   */
+  cost: GapCost.nullable().default(null),
   ...questionFormatFields,
 });
 export type Question = z.infer<typeof Question>;
@@ -658,7 +721,7 @@ export const RefineChild = z.strictObject({
     )
     .max(REFINE_LIMITS.maxChildren - 1)
     .default([]),
-  touches: z.array(capped(REFINE_LIMITS.scopeItem)).max(REFINE_LIMITS.maxScopeItems).default([]),
+  touches: TouchesOutput.default([]),
 });
 export type RefineChild = z.infer<typeof RefineChild>;
 
@@ -675,7 +738,7 @@ export const RefineOutput = z
     sizeReason: capped(REFINE_LIMITS.sizeReason),
     ...RefineScores,
     outOfScope: z.array(capped(REFINE_LIMITS.scopeItem)).max(REFINE_LIMITS.maxScopeItems),
-    touches: z.array(capped(REFINE_LIMITS.scopeItem)).max(REFINE_LIMITS.maxScopeItems),
+    touches: TouchesOutput,
     /** Written only where the ticket has none, like the proposals above. */
     body: capped(REFINE_LIMITS.body).nullable(),
     acceptanceCriteria: z.array(capped(REFINE_LIMITS.criterion)).max(REFINE_LIMITS.maxCriteria),
@@ -769,6 +832,7 @@ export type BuildCheck = z.infer<typeof BuildCheck>;
 export const BuildReleaseNote = z.strictObject({
   whatChanged: capped(BUILD_LIMITS.releaseNoteField),
   howItWorks: capped(BUILD_LIMITS.releaseNoteField),
+  /** Results before AI-1129 only: the line now comes from the Andy-only `handOffs`. */
   needsYou: capped(BUILD_LIMITS.releaseNoteField).optional(),
 });
 export type BuildReleaseNote = z.infer<typeof BuildReleaseNote>;
@@ -807,6 +871,11 @@ export const BuildOutput = z.strictObject({
   selfReview: BuildSelfReview.optional(),
   /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
   blockers: ResultBlockers,
+  /**
+   * AI-989: steps left over for a later task or for Andy, each marked who can do it; read
+   * leniently, absent (results written before it) reads as none.
+   */
+  handOffs: ResultHandOffs,
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;
 
@@ -831,6 +900,8 @@ export const GateReason = z.enum([
   "sync_pending",
   // A spike's PR changes files outside docs/ (AI-99): a deviation for Andy.
   "spike_outside_docs",
+  // AI-994: a required check never reported on the head while every other check finished.
+  "required_check_missing",
 ]);
 
 /**
@@ -978,6 +1049,10 @@ export const Run = z.object({
   outsideDocs: z.array(z.string().max(300)).max(50).default([]),
   /** When the gate flagged the ticket for a protected path or missing output; flags once. */
   gateFlaggedAt: Timestamp.nullable().default(null),
+  /** AI-854: the last touches check of the PR's changed files; null before the first one. */
+  touchesCheck: z.enum(["ok", "outside", "unavailable"]).nullable().default(null),
+  /** Changed paths outside the run's touches, capped. Never holds the merge. */
+  touchesOutside: z.array(z.string().max(300)).max(50).default([]),
   /** The head commit of the last merge attempt, set before the call: one attempt per head. */
   mergeAttemptedSha: z.string().max(64).nullable().default(null),
   /** Why the merge call failed. */
@@ -991,10 +1066,10 @@ export const Run = z.object({
   ...runInFlightFields,
   ...runSyncFields,
   ...runFixFields,
-  ...runLocalFields,
   ...runIdeaFields,
   ...runRouteFields,
   ...runVerifyFields,
+  ...runPreviewCheckFields,
   ...runFetchHostFields,
   ...runMilestoneFields,
   ...runEvalFields,
@@ -1183,6 +1258,11 @@ export const ConfigDecisionResult = z.object({
    * a store error); they are in the PR, so wait for it before accepting them again.
    */
   failed: z.array(z.string()).default([]),
+  /**
+   * AI-897: the accept was recorded and its PR opens in the background; `changes` are still
+   * pending with `prOpening` set, and `pullRequest` is null until then.
+   */
+  queued: z.boolean().optional(),
 });
 export type ConfigDecisionResult = z.infer<typeof ConfigDecisionResult>;
 
@@ -1241,6 +1321,12 @@ export const PullRequest = z.object({
   headRef: z.string().min(1),
   headSha: z.string().min(1),
   baseRef: z.string().min(1),
+  /** The base branch's commit the PR was last compared with (AI-944: an eval case's base); absent when unknown. */
+  baseSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .nullable()
+    .optional(),
   url: z.url(),
   /** The commit a merge made on the base branch (AI-188); absent or null when not merged or unknown. */
   mergeSha: z
@@ -1597,6 +1683,9 @@ export type CheckRun = z.infer<typeof CheckRun>;
 export const ChangedFile = z.object({
   path: z.string().min(1),
   previousPath: z.string().min(1).nullable(),
+  /** Lines the file adds and removes (AI-825: the PR card's net code lines); absent when not read. */
+  additions: z.number().int().nonnegative().optional(),
+  deletions: z.number().int().nonnegative().optional(),
 });
 export type ChangedFile = z.infer<typeof ChangedFile>;
 
@@ -1615,6 +1704,34 @@ export const HeadCheck = z.object({
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
 
+/** The one check name the control plane posts (AI-885). */
+export const TASK_EVALS_CHECK = "task-evals";
+
+/**
+ * A check the control plane posts on a commit (AI-885: the `task-evals` check). In progress with
+ * no conclusion, or completed with `success` or `failure`. Each post adds a new run of that name;
+ * the code host shows the newest.
+ */
+export const CommitCheck = z
+  .object({
+    /**
+     * Only `task-evals`: the App may write checks on every installed repo, so a check under
+     * another name (a required CI check's, say) could pass a merge gate it doesn't own.
+     */
+    name: z.literal(TASK_EVALS_CHECK),
+    status: z.enum(["in_progress", "completed"]),
+    /** AI-945: `neutral` for a run skipped on a person's PR: it passes a required check. */
+    conclusion: z.enum(["success", "neutral", "failure"]).nullable(),
+    title: z.string().min(1).max(200),
+    summary: z.string().max(4000),
+    /** The control plane's page for it; https only. */
+    detailsUrl: z.url().startsWith("https://").nullable(),
+  })
+  .refine((c) => (c.status === "completed") === (c.conclusion !== null), {
+    message: "a completed check has a conclusion; one in progress has none",
+  });
+export type CommitCheck = z.infer<typeof CommitCheck>;
+
 /** One note a check left on its run (AI-548: CI's changed-line coverage). Untrusted, capped. */
 export const CheckAnnotation = z.object({
   title: z.string().max(256),
@@ -1629,10 +1746,15 @@ export const RequiredCheck = z.object({
 });
 export type RequiredCheck = z.infer<typeof RequiredCheck>;
 
-/** A commit on a pull request; `author` is the host login, else the git author name. */
+/**
+ * A commit on a pull request; `author` is the host login, else the git author name. `verified`
+ * (AI-978): the code host checked the commit's signature and linked its author to an account, so
+ * `author` is not a free-text name anyone can write; absent means no.
+ */
 export const PullRequestCommit = z.object({
   sha: z.string().min(1),
   author: z.string().nullable(),
+  verified: z.boolean().optional(),
 });
 export type PullRequestCommit = z.infer<typeof PullRequestCommit>;
 

@@ -4,8 +4,10 @@ name: Preview
 # "PR previews"). Managed: the baseline rewrites this file, so change it there. On a same-repo PR:
 # build the PR's image, push it to the preview registry, deploy it to `<service>-preview` as a
 # no-traffic revision tagged `pr-<n>` (at most 10 per service, oldest removed first) and comment its
-# URL. On close: remove the tag. Forks and Dependabot PRs never run a job, so they never get a GCP
-# credential. Repo variables: docs/features/deploy-caller.md in andy-intelligence.
+# URL. Then smoke test it with deploy.yml's checks: the `preview` job fails on a failed check and the
+# comment names the path (AI-889). Then, with the preview-check identity set up, report the preview
+# to the control plane, which may start a preview check of an agent PR's head (AI-879). On close:
+# remove the tag. Forks and Dependabot PRs never run a job, so they never get a GCP credential. Repo variables: docs/features/deploy-caller.md in andy-intelligence.
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
@@ -21,8 +23,13 @@ concurrency:
 
 permissions: {}
 
+env:
+  # The control plane's public URL (also the OIDC audience for deployment reports). Not secret.
+  CONTROL_PLANE_URL: https://ai.andybernhagen.com
+
 jobs:
-  deploy:
+  # The job id is the PR's check name: `preview` fails when the deploy or its smoke test does (AI-889).
+  preview:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -81,7 +88,8 @@ jobs:
           cache-from: type=gha,scope=preview
           cache-to: type=gha,mode=max,scope=preview
 
-      - uses: ./platform/actions/cloud-run-preview
+      - id: preview
+        uses: ./platform/actions/cloud-run-preview
         with:
           mode: deploy
           service: ${{ steps.config.outputs.preview-service }}
@@ -90,6 +98,23 @@ jobs:
           pr: ${{ github.event.pull_request.number }}
           image: ${{ steps.config.outputs.preview-image }}@${{ steps.build.outputs.digest }}
           github-token: ${{ github.token }}
+          # Smoke test with deploy.yml's checks (AI-889); no list set: `skipped`, the check passes.
+          wif-provider: ${{ steps.config.outputs.wif-provider }}
+          service-account: ${{ steps.config.outputs.preview-deployer-sa }}
+          smoke-checks: ${{ vars.DEPLOY_SMOKE_CHECKS }}
+          smoke-checks-other-hosts: ${{ vars.DEPLOY_SMOKE_CHECKS_OTHER_HOSTS }}
+
+      # AI-879 (ADR-0458): a deployed, smoke-tested preview may get a preview check. Only once the
+      # repo has the check's identity (`GCP_PREVIEW_CHECK_SA`, runbook preview-check.md); the
+      # control plane starts one only for an agent PR at this head. Never fails the job.
+      - if: vars.GCP_PREVIEW_CHECK_SA != '' && steps.preview.outputs.url != ''
+        uses: ./platform/actions/report-deployment
+        with:
+          control-plane-url: ${{ env.CONTROL_PLANE_URL }}
+          phase: preview
+          pr: ${{ github.event.pull_request.number }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          url: ${{ steps.preview.outputs.url }}
 
   remove:
     runs-on: ubuntu-latest

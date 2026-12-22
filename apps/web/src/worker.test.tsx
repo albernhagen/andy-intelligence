@@ -21,7 +21,7 @@ describe("worker markers", () => {
     const { harness, ticket } = await boardWithReady("me");
 
     await harness.router.navigate({ to: "/p/ai" });
-    const ready = await screen.findByRole("region", { name: "Ready" });
+    const ready = await screen.findByRole("region", { name: "Working" });
     const card = (await within(ready).findByText(ticket.key)).closest("[data-ticket]");
 
     expect(within(card as HTMLElement).getByText("Mine")).toBeTruthy();
@@ -37,7 +37,7 @@ describe("worker markers", () => {
     const { harness, ticket } = await boardWithReady("ask");
 
     await harness.router.navigate({ to: "/p/ai" });
-    const ready = await screen.findByRole("region", { name: "Ready" });
+    const ready = await screen.findByRole("region", { name: "Working" });
     const card = (await within(ready).findByText(ticket.key)).closest("[data-ticket]");
 
     expect(within(card as HTMLElement).getByText("Needs a worker")).toBeTruthy();

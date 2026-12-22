@@ -8,10 +8,13 @@ import {
 import { parseWorkView, type WorkView } from "@andy/domain";
 import { AppShell } from "@/components/AppShell";
 import { NotFound } from "@/components/NotFound";
-import { loadScope, scopePath, type Section } from "@/lib/scope";
+import { boardScrollKey, watchBoardViews } from "@/lib/board-scroll";
+import { loadScope, scopeFromPath, scopePath, type Section } from "@/lib/scope";
+import { parseIdeaSort, type IdeaSort } from "@/lib/ideas-review";
 import { BoardPage } from "@/pages/BoardPage";
 import { DashboardsPage } from "@/pages/DashboardsPage";
 import { InFlightPage } from "@/pages/InFlightPage";
+import { IdeasPage } from "@/pages/IdeasPage";
 import { PickProjectPage } from "@/pages/PickProjectPage";
 import { GitHubCallbackPage, GitHubPage } from "@/pages/GitHubPage";
 import { InboxPage } from "@/pages/InboxPage";
@@ -37,6 +40,7 @@ import { WorkPage } from "@/pages/WorkPage";
 const BARE_SECTIONS: Readonly<Record<string, Section>> = {
   inbox: "inbox",
   board: "board",
+  ideas: "ideas", // AI-1081
   insights: "insights",
   roadmap: "plan",
   work: "list",
@@ -58,10 +62,23 @@ const rootRoute = createRootRoute({
   notFoundComponent: NotFound,
 });
 
+/**
+ * AI-1081: Board → Ideas replaced the Can pick chip, so an old `?view=can-pick` link on Stages or
+ * List opens Ideas in the same scope.
+ */
+function canPickToIdeas({ location }: { location: { pathname: string; search: unknown } }) {
+  const view = (location.search as { view?: unknown } | null)?.view;
+  const scope = scopeFromPath(location.pathname);
+  if (view === "can-pick" && scope)
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack redirects are thrown
+    throw redirect({ href: scopePath(scope, "ideas"), replace: true });
+}
+
 const boardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/p/$projectId",
   component: BoardPage,
+  beforeLoad: canPickToIdeas,
   // The Ready lane's sort (AI-37) and filters (AI-343), the work view chip (AI-187) and the filter
   // box's text (AI-400); unknown values read as unset.
   validateSearch: (
@@ -82,6 +99,12 @@ const boardRoute = createRoute({
 function workSearch(search: Record<string, unknown>): { view?: WorkView } {
   const view = parseWorkView(search.view);
   return view ? { view } : {};
+}
+
+/** Board → Ideas (AI-1081): the sort; newest when absent. */
+function ideasSearch(search: Record<string, unknown>): { sort?: IdeaSort } {
+  const sort = parseIdeaSort(search.sort);
+  return sort === "newest" ? {} : { sort };
 }
 
 /** The inbox row to open (AI-549): a board card's link to its merge card names it. */
@@ -155,9 +178,16 @@ const routeTree = rootRoute.addChildren([
     path: "/all/board/list",
     component: WorkPage,
     validateSearch: workSearch,
+    beforeLoad: canPickToIdeas,
   }),
   // The board's Plan view (was Roadmap, AI-202): milestones and their epics, both scopes.
   createRoute({ getParentRoute: () => rootRoute, path: "/all/board/plan", component: RoadmapPage }),
+  // Ideas (AI-1081) shows one project, so under All projects it asks which.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/all/board/ideas",
+    component: PickProjectPage,
+  }),
   // In flight (AI-902) shows one project, so under All projects it asks which.
   createRoute({
     getParentRoute: () => rootRoute,
@@ -200,6 +230,7 @@ const routeTree = rootRoute.addChildren([
     path: "/p/$projectId/board/list",
     component: WorkPage,
     validateSearch: workSearch,
+    beforeLoad: canPickToIdeas,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -207,6 +238,13 @@ const routeTree = rootRoute.addChildren([
     component: RoadmapPage,
     // AI-622: the decision pane's selection: `m:<milestone id>` or an epic's key.
     validateSearch: roadmapSearch,
+  }),
+  // Ideas (AI-1081): every idea in one list, to choose what goes to Up next.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/board/ideas",
+    component: IdeasPage,
+    validateSearch: ideasSearch,
   }),
   // In flight (AI-902): tasks, in-review PRs with their state, and the Ready queue.
   createRoute({
@@ -321,7 +359,15 @@ const routeTree = rootRoute.addChildren([
 
 /** Code-based routes (no router codegen plugin). Tests pass a memory history. */
 export function makeRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, ...(history ? { history } : {}) });
+  return watchBoardViews(
+    createRouter({
+      routeTree,
+      ...(history ? { history } : {}),
+      // AI-998: a ticket panel opens and closes without moving the board under it.
+      scrollRestoration: true,
+      getScrollRestorationKey: boardScrollKey,
+    }),
+  );
 }
 
 declare module "@tanstack/react-router" {

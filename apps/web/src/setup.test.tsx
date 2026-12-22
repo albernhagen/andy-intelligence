@@ -1,49 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { Toaster, resetToasts } from "@/components/ui/toast";
-import { SHOWN_CHECK_MS } from "@/lib/query-client";
-import { BASELINE_FILES, BRIEF_PATH, DISCOVERY_PATH, renderBrief } from "@andy/domain";
-import {
-  AGENT_TOKEN_SECRET_PATHS,
-  DEFAULT_ROUTING,
-  InMemoryChatModel,
-  type BriefAnswers,
-  type BriefDraftOutput,
-  type ProjectPlan,
-} from "@andy/contracts";
-import { readyStory, renderApp } from "@/test/harness";
+import { screen, waitFor, within } from "@testing-library/react";
+import { BASELINE_FILES, BRIEF_PATH } from "@andy/domain";
+import { AGENT_TOKEN_SECRET_PATHS, DEFAULT_ROUTING, type InMemoryChatModel } from "@andy/contracts";
+import { PAGE_LOAD, readyStory, renderApp } from "@/test/harness";
 import { optionsOf, pick } from "@/test/pick";
 
 /** AI-373: a new project's setup path, against the in-process API with the GitHub fake. */
 
 const REPO = "albernhagen/andy-intelligence";
-
-const plan: ProjectPlan = {
-  status: "proposed",
-  proposal: {
-    summary: "Smallest slice first.",
-    milestones: [
-      {
-        title: "Sign-in and one run",
-        goal: "You sign in and see one run.",
-        doneWhen: ["One run shows"],
-        slices: ["Sign-in", "Import"],
-        case: { serves: "Andy", expectedReturn: "No copying.", cheapestTest: "Import once." },
-      },
-      { title: "Weekly summary", goal: "Monday totals.", doneWhen: ["Totals"], slices: ["Totals"] },
-      { title: "Share", goal: "Friends see runs.", doneWhen: ["Invite"], slices: ["Invites"] },
-    ],
-    questions: [],
-  },
-  proposedBy: "user:andy",
-  proposedAt: "2026-11-12T10:00:00.000Z",
-  decidedBy: null,
-  decidedAt: null,
-  reason: null,
-  epicIds: [],
-  answers: [],
-  settled: [],
-};
 
 /**
  * AI-381: the GitHub and terminal steps done, as the App reads them (platform files, ruleset,
@@ -97,7 +61,6 @@ async function project(
   path: string,
   opts: {
     brief?: boolean;
-    plan?: ProjectPlan;
     chatModel?: InMemoryChatModel;
     /** False: the project still runs on the global defaults (AI-439). */
     routingConfirmed?: boolean;
@@ -107,34 +70,9 @@ async function project(
   await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
   await onboard(h, opts.routingConfirmed);
   if (opts.brief) h.codeHost.files.set(BRIEF_PATH, "# Project brief");
-  if (opts.plan) await h.tracker.updateProject("trl", { projectPlan: opts.plan });
   await h.queryClient.invalidateQueries();
   return h;
 }
-
-/** Types into the labelled field on the current brief page. */
-async function fill(h: Awaited<ReturnType<typeof project>>, label: string, text: string) {
-  const field = await screen.findByLabelText(label);
-  await h.user.clear(field);
-  await h.user.type(field, text);
-}
-
-/** Leaves the brief's notes page (AI-412) for the form. */
-async function skipNotes(h: Awaited<ReturnType<typeof project>>) {
-  await h.user.click(await screen.findByRole("button", { name: "Skip, fill in by hand" }));
-}
-
-/** An optional draft question (AI-502) whose recommendation is GCP. */
-const question = (line: string) => ({
-  question: line,
-  required: false,
-  context: "The notes don't say.",
-  options: [
-    { label: "GCP", consequence: "Cloud Run." },
-    { label: "AWS", consequence: "Lambda." },
-  ],
-  recommendation: { answer: "GCP", reason: "Your other projects run there." },
-});
 
 describe("setup path", () => {
   it("GivenAddProject_WhenItOpens_ThenTheFormLeadsWithNoTerminalCommand", async () => {
@@ -241,107 +179,13 @@ describe("setup path", () => {
     expect(progress.queryByRole("button")).toBeNull();
   });
 
-  it("GivenTheBriefForm_WhenAndySubmitsIt_ThenTheProposedBriefIsWhatSubmitBriefStores", async () => {
-    const h = await project("/p/trl/setup");
-    await skipNotes(h);
-    await fill(h, "The idea", "A log of trail runs.");
-    await fill(h, "The problem it solves", "Runs hide in a watch app.");
-    await fill(h, "Who uses it", "Andy.");
-    await fill(h, "Business", "None.");
-    await h.user.click(screen.getByRole("button", { name: /^Next/ }));
-    await fill(h, "Vision", "Monday totals without typing.");
-    await fill(h, "Goals, most important first", "Weekly totals{Enter}Zero typing");
-    await h.user.click(screen.getByRole("button", { name: /^Next/ }));
-    await fill(h, "Stack", "TypeScript.");
-    await fill(h, "Cloud", "GCP.");
-    await fill(h, "Environments", "Dev and prod.");
-    await fill(h, "Quality bar", "Tests pass.");
-    await h.user.click(screen.getByRole("button", { name: /^Next/ }));
-    await fill(h, "Constraints", "Free tier only.");
-    await h.user.click(screen.getByRole("button", { name: /^Propose the brief/ }));
-
-    expect(await screen.findByText("Merge the brief to go on")).toBeTruthy();
-    const expected: BriefAnswers = {
-      projectName: "Trail log",
-      idea: "A log of trail runs.",
-      problem: "Runs hide in a watch app.",
-      users: "Andy.",
-      business: "None.",
-      vision: "Monday totals without typing.",
-      goals: ["Weekly totals", "Zero typing"],
-      nonGoals: [],
-      stack: "TypeScript.",
-      cloud: "GCP.",
-      environments: "Dev and prod.",
-      constraints: "Free tier only.",
-      qualityBar: "Tests pass.",
-      openQuestions: [],
-    };
-    const rendered = renderBrief(expected);
-    const proposal = h.codeHost.proposals.find((p) => p.proposal.path === BRIEF_PATH);
-    expect(proposal?.proposal.content).toBe(rendered.ok ? rendered.markdown : "");
-  });
-
-  it("GivenAnAgentDraft_WhenAndyAnswersAQuestionAndUsesIt_ThenTheAnswerIsStoredAndTheFormHoldsTheDraft", async () => {
-    const h = await project("/p/trl/setup");
-    await h.tracker.updateProject("trl", {
-      briefDraft: {
-        runId: "run-1",
-        draftedAt: "2026-11-30T12:00:00.000Z",
-        output: {
-          answers: {
-            idea: "A log of trail runs.",
-            problem: "",
-            users: "",
-            business: "",
-            vision: "",
-            goals: ["Weekly totals", "Zero typing"],
-            nonGoals: [],
-            stack: "",
-            cloud: "",
-            environments: "",
-            constraints: "",
-            qualityBar: "",
-            design: "",
-            openQuestions: [],
-          },
-          research: "## Ideas",
-          sources: [],
-          questions: [question("Which cloud?"), question("Which quality bar?")],
-        },
-        answers: [],
-        settled: [],
-      },
-    });
-    await h.queryClient.invalidateQueries();
-    expect(await screen.findByText("Which cloud?")).toBeTruthy();
-    const redraft = screen.getByRole("button", { name: "Redraft" });
-    expect(redraft.hasAttribute("disabled")).toBe(true);
-    await fill(h, "Your notes", "A trail log.");
-    expect(redraft.hasAttribute("disabled")).toBe(false);
-    // AI-502: one click on an option answers; one optional question left, so no redraft yet.
-    const cloud = within(screen.getByRole("listitem", { name: "Question: Which cloud?" }));
-    await h.user.click(cloud.getByRole("button", { name: /^GCP/ }));
-    expect(await cloud.findByLabelText("Your answer")).toBeTruthy();
-    const stored = (await h.tracker.getProject("trl"))?.briefDraft;
-    expect(stored?.answers.map((a) => [a.question, a.answer])).toEqual([[0, "GCP"]]);
-    await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
-    expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();
-  });
-
-  it("GivenNotesWithALink_WhenTyped_ThenTheStepNamesTheOnlySiteTheAgentMayOpen", async () => {
-    const h = await project("/p/trl/setup");
-    await fill(h, "Your notes", "See https://docs.example.com/api");
-    const link = await screen.findByRole("link", { name: "docs.example.com" });
-    expect(link.getAttribute("href")).toBe("https://docs.example.com");
-    expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
-  });
-
   it("GivenAProjectWithoutItsOwnRouting_WhenSetupOpens_ThenTheDefaultsAreSavedAndTheBriefStepIsNext", async () => {
     // AI-541: the setup read saves the global defaults as the project's own; no click.
     await project("/p/trl/setup", { routingConfirmed: false });
 
-    expect(await screen.findByRole("button", { name: "Skip, fill in by hand" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Model routing" })).toBeNull();
   });
 
@@ -360,14 +204,17 @@ describe("setup path", () => {
     await h.queryClient.invalidateQueries();
 
     const card = within(await screen.findByRole("region", { name: "Model routing" }));
-    expect(card.getByText("Step 5 of 9", { exact: false })).toBeTruthy();
-    // AI-777: the four groups, each with its tier and first route, then the steps it covers.
+    expect(card.getByText("Step 5 of 8", { exact: false })).toBeTruthy();
+    // AI-777: the groups, each with its tier and first route, then the steps it covers.
     const chat = within(await card.findByRole("group", { name: "Chat" }));
     expect(chat.getByText("Refine chat")).toBeTruthy();
     expect(chat.getByText(/chat is off until it is on/)).toBeTruthy();
     const building = within(card.getByRole("group", { name: /^Building/ }));
     expect(building.getByText("Build")).toBeTruthy();
     expect(building.getByText("By ticket size")).toBeTruthy();
+    // AI-1046: the weekly reviews on Frontier (Fable).
+    const weekly = within(card.getByRole("group", { name: /^Weekly reviews/ }));
+    expect(weekly.getByText("Frontier: Fable, Claude subscription")).toBeTruthy();
     expect(card.getByRole("link", { name: "Change the routing" }).getAttribute("href")).toBe(
       "/p/trl/settings#models",
     );
@@ -378,27 +225,10 @@ describe("setup path", () => {
 
     await waitFor(async () => expect(await h.routing.getProject("trl")).not.toBeNull());
     // The step ticks itself off and the brief step, the first to use the routing, opens.
-    expect(await screen.findByRole("button", { name: "Skip, fill in by hand" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Model routing" })).toBeNull();
-  });
-
-  it("GivenAPageWithAnUnansweredQuestion_WhenShown_ThenNextIsDisabled", async () => {
-    await skipNotes(await project("/p/trl/setup"));
-    expect(await screen.findByText("What are you building, and for whom?")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Next/ }).hasAttribute("disabled")).toBe(true);
-  });
-
-  it("GivenADiscoveryDoc_WhenTheBriefStepOpens_ThenItsAnswersPreFillTheForm", async () => {
-    const h = renderApp("/p/trl/setup", { githubConnected: true });
-    h.codeHost.files.set(
-      DISCOVERY_PATH,
-      "## Brief answers\n\n| Id | Answer |\n|---|---|\n| `idea` | Trail runs from the watch. |\n",
-    );
-    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
-    await onboard(h);
-    await h.queryClient.invalidateQueries();
-    await skipNotes(h);
-    expect(await screen.findByDisplayValue("Trail runs from the watch.")).toBeTruthy();
   });
 
   it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenNoWhatsNextCardShows", async () => {
@@ -410,22 +240,84 @@ describe("setup path", () => {
     expect(screen.queryByRole("region", { name: "What's next" })).toBeNull();
   });
 
+  it("GivenTheBriefNotMerged_WhenSetupOpens_ThenTheStepLinksToTheProductPage", async () => {
+    // AI-960: the Product page writes the brief; setup sends Andy there.
+    await project("/p/trl/setup");
+    const link = await screen.findByRole("link", { name: "Open the Product page" });
+    expect(link.getAttribute("href")).toBe("/p/trl/product");
+    expect(screen.queryByRole("button", { name: /Propose the brief/ })).toBeNull();
+  });
+
   it("GivenTheBriefNotMerged_WhenSetupOpens_ThenThePlanStepCannotBeOpenedYet", async () => {
     await project("/p/trl/setup");
-    expect(await screen.findByText("Start from your notes")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Plan milestones/ }).hasAttribute("disabled")).toBe(
-      true,
+    expect(
+      await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Plan the first change/ }).hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("GivenTheBriefMerged_WhenSetupOpens_ThenThePlanStepSendsAndyToPlanThisChange", async () => {
+    // AI-961: the first plan is a plan change, started from the Product page.
+    await project("/p/trl/setup", { brief: true });
+    expect(await screen.findByRole("heading", { name: "Plan the first change" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the Product page" }).getAttribute("href")).toBe(
+      "/p/trl/product",
+    );
+    expect(screen.getByRole("link", { name: "Open the plan change" }).getAttribute("href")).toBe(
+      "/p/trl/plan",
     );
   });
 
-  it("GivenTheBriefMerged_WhenSetupOpens_ThenThePlanStepIsCurrentWithItsOneButton", async () => {
-    await project("/p/trl/setup", { brief: true });
-    expect(await screen.findByRole("heading", { name: "Plan milestones" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
+  it("GivenAPlanChangeApprovingInTheBackground_WhenSetupOpens_ThenThePlanStepShowsItsProgress", async () => {
+    // AI-896: a queued approval creates its records in the background; the step shows how far.
+    const h = await project("/p/trl/setup", { brief: true });
+    const at = new Date().toISOString();
+    await h.tracker.updateProject("trl", {
+      planChange: {
+        status: "approving",
+        proposal: {
+          overview: { what: "Runs by week.", why: "Andy plans weekly.", how: "A chart." },
+          summary: "Adds a milestone.",
+          milestones: [
+            {
+              action: "add",
+              milestoneId: null,
+              name: "M1: Weekly runs",
+              outcome: "Andy sees runs by week.",
+              epics: [{ title: "Weekly chart", outcome: "A chart." }],
+            },
+          ],
+          ticketsFor: null,
+          tickets: [],
+          questions: [],
+        },
+        sections: [],
+        answers: {},
+        reason: null,
+        proposedBy: "system",
+        proposedAt: at,
+        decidedBy: "user:andy",
+        decidedAt: at,
+        created: null,
+        approvalLeaseUntil: null,
+        approvalQueuedAt: at,
+        updatedAt: at,
+      },
+    });
+    await h.queryClient.invalidateQueries();
+
+    expect(
+      await screen.findByRole("heading", { name: "Approving the plan change" }, PAGE_LOAD),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/0 of 1 milestones, 0 of 1 epics, 0 of 0 tickets created/),
+    ).toBeTruthy();
   });
 
-  it("GivenMilestonesOnTheRoadmapAndNoPlan_WhenSetupOpens_ThenPlanAndApproveAreDone", async () => {
-    // AI-747: a project planned before this path has milestones and no stored plan.
+  it("GivenAnApprovedMilestone_WhenSetupOpens_ThenThePlanStepIsDone", async () => {
+    // AI-747, AI-961: an approved milestone (a plan change's, or one from before this path).
     const h = await project("/p/trl/setup", { brief: true });
     for (const [id, order, status] of [
       ["m1", 1, "approved"],
@@ -445,166 +337,14 @@ describe("setup path", () => {
 
     const nav = within(await screen.findByRole("navigation", { name: "Set up Trail log" }));
     await waitFor(() =>
-      expect(nav.getByRole("button", { name: /Done:\s*Plan milestones/ })).toBeTruthy(),
+      expect(nav.getByRole("button", { name: /Done:\s*Plan the first change/ })).toBeTruthy(),
     );
-    expect(nav.getByRole("button", { name: /Done:\s*Approve the plan/ })).toBeTruthy();
-    await h.user.click(nav.getByRole("button", { name: /Plan milestones/ }));
-    expect(
-      await screen.findByRole("heading", { name: "Milestones are on the roadmap" }),
-    ).toBeTruthy();
+    await h.user.click(nav.getByRole("button", { name: /Plan the first change/ }));
+    expect(await screen.findByRole("heading", { name: "Milestones are approved" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open the roadmap" }).getAttribute("href")).toBe(
       "/p/trl/board/plan",
     );
-    await h.user.click(nav.getByRole("button", { name: /Approve the plan/ }));
-    expect(await screen.findByText("1 of 2 milestones on the roadmap are approved.")).toBeTruthy();
-  });
-
-  it("GivenAProposedPlan_WhenAndyParksOneAndApproves_ThenTwoAreApprovedAndOneParked", async () => {
-    const h = await project("/p/trl/setup", { brief: true, plan });
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    expect(screen.getByText(/Serves: Andy\. Expected return: No copying\./)).toBeTruthy();
-    await h.user.click(
-      within(await screen.findByRole("group", { name: "M3: Share" })).getByRole("button", {
-        name: "Park",
-      }),
-    );
-    await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
-    await waitFor(async () =>
-      expect((await h.milestones.list("trl")).map((m) => [m.name, m.status])).toEqual([
-        ["M1: Sign-in and one run", "approved"],
-        ["M2: Weekly summary", "approved"],
-        ["M3: Share", "parked"],
-      ]),
-    );
-  });
-
-  it("GivenAParkThatFails_WhenAndyApproves_ThenAToastNamesTheMilestoneAfterTheStepMovesOn", async () => {
-    resetToasts();
-    render(<Toaster />);
-    const h = renderApp("/p/trl/setup", {
-      githubConnected: true,
-      beforeFetch: async (request) => {
-        if (request.method === "PATCH" && request.url.includes("/milestones/"))
-          throw new Error("network down");
-      },
-    });
-    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
-    await onboard(h);
-    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
-    await h.tracker.updateProject("trl", { projectPlan: plan });
-    await h.queryClient.invalidateQueries();
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    await h.user.click(
-      within(await screen.findByRole("group", { name: "M3: Share" })).getByRole("button", {
-        name: "Park",
-      }),
-    );
-    await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
-    // Within the toast list: Radix also puts a hidden copy of a new toast at the body's end for
-    // about a second, for screen readers, so a page-wide query found two once it rendered.
-    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
-    expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
-    // AI-566: auto-refine starts the first refine; Turn builds on waits for it.
-    expect(
-      await screen.findByRole("heading", { name: "Waiting on: Prove one refine" }),
-    ).toBeTruthy();
-    // Past the net's check (query-client.ts): the hook's toast is the only one that says it.
-    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
-    expect(toasts.getAllByText(/couldn't park M3: Share/)).toHaveLength(1);
-  });
-
-  it("GivenMilestonesThatFailToLoadAfterApproval_WhenAndyParksOne_ThenOneToastSaysIt", async () => {
-    resetToasts();
-    render(<Toaster />);
-    let decided = false;
-    const h = renderApp("/p/trl/setup", {
-      githubConnected: true,
-      beforeFetch: async (request) => {
-        if (request.method === "POST" && request.url.includes("/plan/decision")) decided = true;
-        else if (decided && request.method === "GET" && request.url.endsWith("/milestones"))
-          throw new Error("network down");
-      },
-    });
-    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
-    await onboard(h);
-    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
-    await h.tracker.updateProject("trl", { projectPlan: plan });
-    await h.queryClient.invalidateQueries();
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    await h.user.click(
-      within(await screen.findByRole("group", { name: "M3: Share" })).getByRole("button", {
-        name: "Park",
-      }),
-    );
-    await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
-    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
-    expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
-    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
-    expect(toasts.getAllByText(/couldn't load milestones to park/)).toHaveLength(1);
-  });
-
-  it("GivenAnApprovalThatFails_WhenAndyApproves_ThenTheStepSaysItOnceAndNoParkToast", async () => {
-    resetToasts();
-    render(<Toaster />);
-    const h = renderApp("/p/trl/setup", {
-      githubConnected: true,
-      beforeFetch: async (request) => {
-        if (request.method === "POST" && request.url.includes("/plan/decision"))
-          throw new Error("network down");
-      },
-    });
-    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
-    await onboard(h);
-    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
-    await h.tracker.updateProject("trl", { projectPlan: plan });
-    await h.queryClient.invalidateQueries();
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    await h.user.click(screen.getByRole("button", { name: /^Approve 3/ }));
-    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "network down");
-    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
-    expect(screen.getByRole("heading", { name: "Approve the plan" })).toBeTruthy();
-    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
-    expect(toasts.queryByText(/network down/)).toBeNull();
-  });
-
-  it("GivenASubmittedBrief_WhenAndyReloadsAndEditsIt_ThenEveryAnswerIsStillThere", async () => {
-    const draft = { idea: "Trail runs.", vision: "Monday totals." };
-    localStorage.setItem("brief-draft:trl", JSON.stringify(draft));
-    localStorage.setItem(
-      "brief-pr:trl",
-      JSON.stringify({ number: 7, url: "https://github.com/albernhagen/andy-intelligence/pull/7" }),
-    );
-    const h = await project("/p/trl/setup");
-    await h.user.click(await screen.findByRole("button", { name: "Edit the brief" }));
-    expect(await screen.findByDisplayValue("Trail runs.")).toBeTruthy();
-  });
-
-  it("GivenTheBriefMerged_WhenSetupOpens_ThenTheDraftInThisBrowserIsCleared", async () => {
-    localStorage.setItem("brief-draft:trl", JSON.stringify({ idea: "Old." }));
-    await project("/p/trl/setup", { brief: true });
-    await screen.findByRole("heading", { name: "Plan milestones" });
-    await waitFor(() => expect(localStorage.getItem("brief-draft:trl")).toBeNull());
-  });
-
-  it("GivenAProposedPlan_WhenAndyPressesCmdEnter_ThenTheMainButtonsActionRuns", async () => {
-    const h = await project("/p/trl/setup", { brief: true, plan });
-    const heading = await screen.findByRole("heading", { name: "Approve the plan" });
-    fireEvent.keyDown(heading, { key: "Enter", metaKey: true });
-    await waitFor(async () => expect(await h.milestones.list("trl")).toHaveLength(3));
-  });
-
-  it("GivenAProposedPlan_WhenSentBackWithANote_ThenThePlanIsRejectedWithThatNote", async () => {
-    const h = await project("/p/trl/setup", { brief: true, plan });
-    await screen.findByRole("heading", { name: "Approve the plan" });
-    await h.user.click(screen.getByRole("button", { name: "Send back with a note" }));
-    await h.user.type(screen.getByLabelText("What should the next plan change?"), "Fewer steps.");
-    await h.user.click(screen.getByRole("button", { name: "Send back" }));
-    await waitFor(async () =>
-      expect((await h.tracker.getProject("trl"))?.projectPlan).toMatchObject({
-        status: "rejected",
-        reason: "Fewer steps.",
-      }),
-    );
+    expect(screen.getByText("1 of 2 milestones on the roadmap are approved.")).toBeTruthy();
   });
 
   it("GivenAHandStepTheAppCantRead_WhenAndyMarksItDone_ThenItShowsMarkedByHandAndTheNextStepOpens", async () => {
@@ -623,7 +363,7 @@ describe("setup path", () => {
 
     expect(await screen.findByRole("heading", { name: "Reviewer token" })).toBeTruthy();
     expect(
-      screen.getByText(`npx -y github:albernhagen/andy-intelligence#v1.3.0 token ${REPO}`),
+      screen.getByText(`npx -y github:albernhagen/andy-intelligence#v1.6.1 token ${REPO}`),
     ).toBeTruthy();
     const stored = (await h.tracker.getProject("trl"))?.setupMarks.reusable_workflows;
     expect(stored?.by).toBe("andy@example.com");
@@ -648,243 +388,9 @@ describe("setup path", () => {
 
     await h.user.click(within(card).getByRole("button", { name: /^Mark done/ }));
 
-    expect(await screen.findByText("Start from your notes")).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Write the brief on the Product page" }),
+    ).toBeTruthy();
     expect((await h.tracker.getProject("trl"))?.setupMarks.repo_settings).toBeTruthy();
-  });
-
-  describe("brief chat (AI-421)", () => {
-    const answers: BriefDraftOutput["answers"] = {
-      idea: "A log of trail runs.",
-      problem: "",
-      users: "",
-      business: "",
-      vision: "",
-      goals: ["Weekly totals"],
-      nonGoals: [],
-      stack: "",
-      cloud: "",
-      environments: "",
-      constraints: "",
-      qualityBar: "",
-      design: "",
-      openQuestions: [],
-    };
-    const usage = {
-      inputTokens: 1_000,
-      outputTokens: 200,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      fetches: 0,
-    };
-
-    async function chatOn(h: Awaited<ReturnType<typeof project>>) {
-      await projectRouting(h, true);
-      await h.queryClient.invalidateQueries();
-    }
-
-    it("GivenChatOn_WhenAndySendsNotesAndAnswersTheRequiredQuestion_ThenClaudeRedraftsInPlace", async () => {
-      const model = new InMemoryChatModel({
-        chunks: ["I drafted ", "the idea."],
-        usage,
-        fetched: ["https://trails.example.com/"],
-        toolInput: {
-          answers,
-          questions: [{ ...question("Which cloud?"), required: true }],
-          research: "## Ideas",
-        },
-      });
-      const h = await project("/p/trl/setup", { chatModel: model });
-      await chatOn(h);
-      const draftIt = await screen.findByRole("button", { name: /^Draft it with Claude/ });
-      await fill(h, "Your notes", "A trail log. https://trails.example.com");
-      await h.user.click(draftIt);
-      expect(await screen.findByText("I drafted the idea.")).toBeTruthy();
-      expect(await screen.findByText("1 required question before the brief is right")).toBeTruthy();
-      expect(model.calls[0]).toMatchObject({ fetchHosts: ["trails.example.com"] });
-
-      // AI-502: answering the last required question redrafts at once, with the answer.
-      model.answer = {
-        chunks: ["Cloud settled."],
-        usage,
-        toolInput: {
-          answers: { ...answers, cloud: "GCP" },
-          questions: [question("Who uses it?")],
-        },
-      };
-      const cloud = within(screen.getByRole("listitem", { name: "Question: Which cloud?" }));
-      await h.user.click(cloud.getByRole("button", { name: /^GCP/ }));
-      expect(await screen.findByText("Claude redrafted the brief with your answers.")).toBeTruthy();
-      expect(await screen.findByText("Who uses it?")).toBeTruthy();
-      expect(model.calls[1]!.messages.at(-1)!.content).toContain('"answer":"GCP"');
-
-      await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
-      expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();
-    });
-
-    it("GivenAFailedTurn_WhenShown_ThenItSaysWhyAndOffersTheAgentDraft", async () => {
-      const model = new InMemoryChatModel({ status: 529 });
-      const h = await project("/p/trl/setup", { chatModel: model });
-      await chatOn(h);
-      const draftIt = await screen.findByRole("button", { name: /^Draft it with Claude/ });
-      await fill(h, "Your notes", "A trail log.");
-      await h.user.click(draftIt);
-      expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
-      await h.user.click(screen.getByRole("button", { name: "Use the agent draft instead" }));
-      expect(await screen.findByRole("button", { name: /^Draft it for me/ })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Back to the chat with Claude" })).toBeTruthy();
-    });
-
-    it("GivenChatOff_WhenTheNotesPageOpens_ThenItSaysWhyAndLinksToTheProjectsRouting", async () => {
-      await project("/p/trl/setup", { chatModel: new InMemoryChatModel() });
-      expect(
-        await screen.findByText(/Chat with Claude is off: the Claude API provider is off/),
-      ).toBeTruthy();
-      expect(
-        screen.getByRole("link", { name: "this project's model settings" }).getAttribute("href"),
-      ).toBe("/p/trl/settings#models");
-    });
-  });
-  describe("plan chat (AI-432)", () => {
-    const usage = {
-      inputTokens: 1_000,
-      outputTokens: 200,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      fetches: 0,
-    };
-    const milestone = (title: string) => ({
-      title,
-      goal: "You sign in and see one run.",
-      doneWhen: ["One run shows"],
-      slices: ["Sign-in"],
-      case: { serves: "Andy", expectedReturn: "No copying.", cheapestTest: "Import once." },
-    });
-    const proposed = (...titles: string[]) => ({
-      summary: "Smallest slice first.",
-      milestones: titles.map(milestone),
-    });
-
-    async function chatOn(h: Awaited<ReturnType<typeof project>>) {
-      await projectRouting(h, true);
-      await h.queryClient.invalidateQueries();
-    }
-
-    it("GivenChatOn_WhenAndyPlansAndAsksForAChange_ThenThePlanUpdatesInPlaceAndIsApprovable", async () => {
-      const model = new InMemoryChatModel({
-        chunks: ["Two milestones, skeleton first."],
-        usage,
-        toolInput: proposed("Walking skeleton", "Log a run"),
-      });
-      const h = await project("/p/trl/setup", { brief: true, chatModel: model });
-      await chatOn(h);
-      await h.user.type(
-        await screen.findByLabelText("Anything Claude should know first?"),
-        "Keep it small",
-      );
-      await h.user.click(screen.getByRole("button", { name: /^Plan with Claude/ }));
-      // The plan arrives and the path moves to the approve step by itself.
-      expect(await screen.findByRole("heading", { name: "Approve the plan" })).toBeTruthy();
-      expect(await screen.findByText("M2: Log a run")).toBeTruthy();
-      expect(screen.getByText("Two milestones, skeleton first.")).toBeTruthy();
-      expect(screen.getByText(/Claude proposed 2 milestones/)).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Send back with a note" })).toBeNull();
-      expect(model.calls[0]!.messages[0]!.content).toContain("Andy:\nKeep it small");
-
-      // Round two: a parked choice belongs to the old plan; the new one starts from Approve.
-      await h.user.click(
-        within(await screen.findByRole("group", { name: "M2: Log a run" })).getByRole("button", {
-          name: "Park",
-        }),
-      );
-      expect(screen.getByRole("button", { name: /^Approve 1, park 1/ })).toBeTruthy();
-      model.answer = {
-        chunks: ["Folded logging in."],
-        usage,
-        toolInput: proposed("Walking skeleton with logging"),
-      };
-      await h.user.type(screen.getByLabelText("Ask Claude for changes"), "Fold M2 into M1");
-      await h.user.click(screen.getByRole("button", { name: "Send to Claude" }));
-      expect(await screen.findByText("M1: Walking skeleton with logging")).toBeTruthy();
-      expect(screen.getByText("Folded logging in.")).toBeTruthy();
-      expect(screen.queryByText("M2: Log a run")).toBeNull();
-      expect((screen.getByLabelText("Ask Claude for changes") as HTMLTextAreaElement).value).toBe(
-        "",
-      );
-
-      await h.user.click(screen.getByRole("button", { name: /^Approve 1/ }));
-      await waitFor(async () =>
-        expect((await h.milestones.list("trl")).map((m) => m.name)).toEqual([
-          "M1: Walking skeleton with logging",
-        ]),
-      );
-    });
-
-    it("GivenAFailedTurn_WhenShown_ThenItSaysWhyAndOffersThePlanAgent", async () => {
-      const model = new InMemoryChatModel({ status: 529 });
-      const h = await project("/p/trl/setup", { brief: true, chatModel: model });
-      await chatOn(h);
-      await h.user.click(await screen.findByRole("button", { name: /^Plan with Claude/ }));
-      expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
-      await h.user.click(screen.getByRole("button", { name: "Use the plan agent instead" }));
-      expect(await screen.findByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
-      await h.user.click(screen.getByRole("button", { name: "Back to planning with Claude" }));
-      expect(await screen.findByRole("button", { name: /^Plan with Claude/ })).toBeTruthy();
-    });
-
-    it("GivenATurnWithoutAPlan_WhenItEnds_ThenTheReplyAndWhyShowAndAndyCanSendAgain", async () => {
-      const model = new InMemoryChatModel({ chunks: ["The brief has no goals."], usage });
-      const h = await project("/p/trl/setup", { brief: true, chatModel: model });
-      await chatOn(h);
-      await h.user.click(await screen.findByRole("button", { name: /^Plan with Claude/ }));
-      expect(
-        await screen.findByText(/The brief has no goals\. \(Claude didn.t hand back a plan/),
-      ).toBeTruthy();
-      expect(
-        screen.getByRole("button", { name: /^Plan with Claude/ }).hasAttribute("disabled"),
-      ).toBe(false);
-    });
-
-    it("GivenChatOff_WhenThePlanStepOpens_ThenTheAgentStepSaysWhyAndLinksToRouting", async () => {
-      await project("/p/trl/setup", { brief: true, chatModel: new InMemoryChatModel() });
-      expect(await screen.findByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
-      expect(screen.getByText(/Chat with Claude is off: .*provider is off/)).toBeTruthy();
-      expect(
-        screen.getByRole("link", { name: "this project's model settings" }).getAttribute("href"),
-      ).toBe("/p/trl/settings#models");
-    });
-
-    it("GivenAPlanTheOwnerSubmittedWithNoChat_WhenApproveOpens_ThenItIsNotCalledClaudes", async () => {
-      const h = await project("/p/trl/setup", {
-        brief: true,
-        chatModel: new InMemoryChatModel(),
-        plan,
-      });
-      await chatOn(h);
-      await screen.findByRole("heading", { name: "Approve the plan" });
-      await screen.findByLabelText("Ask Claude for changes");
-      expect(screen.getByText(/3 milestones proposed from your brief/)).toBeTruthy();
-      expect(screen.queryByText(/Claude proposed/)).toBeNull();
-    });
-
-    it("GivenAnAgentsPlanAndChatOn_WhenATurnFails_ThenSendBackIsOfferedAgain", async () => {
-      const model = new InMemoryChatModel({ status: 529 });
-      const h = await project("/p/trl/setup", {
-        brief: true,
-        chatModel: model,
-        plan: { ...plan, proposedBy: "agent:run-1" },
-      });
-      await chatOn(h);
-      await screen.findByRole("heading", { name: "Approve the plan" });
-      expect(screen.getByText(/the plan agent proposed 3 milestones/)).toBeTruthy();
-      await h.user.type(await screen.findByLabelText("Ask Claude for changes"), "Fewer");
-      await h.user.click(screen.getByRole("button", { name: "Send to Claude" }));
-      expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Send back with a note" })).toBeTruthy();
-      // A failed billed turn stores a conversation with no messages: the plan is still the agent's.
-      expect(screen.getByText(/the plan agent proposed 3 milestones/)).toBeTruthy();
-      expect((screen.getByLabelText("Ask Claude for changes") as HTMLTextAreaElement).value).toBe(
-        "Fewer",
-      );
-    });
   });
 });

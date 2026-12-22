@@ -3,12 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { AUTOPILOT_KIND_TEXT } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
-import { errorText } from "@/lib/api";
+import { ActionButton } from "@/components/ui/action-button";
 import { useAutopilot, useUndoAutopilotAction } from "@/lib/queries";
 import { dateTime } from "@/lib/format";
-
-const button =
-  "rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11 max-sm:px-3";
 
 /** What each kind of action did, in words (shared with the digests, AI-721). */
 const KIND_TEXT = AUTOPILOT_KIND_TEXT;
@@ -61,7 +58,6 @@ export function AutopilotActivity({ projectId }: { projectId: string }) {
           onRetry={() => void autopilot.refetch()}
         />
       )}
-      {undo.error && <p className="text-xs text-destructive">{errorText(undo.error)}</p>}
       {data && (
         <p className="text-xs text-muted-foreground">
           {data.lastDay} of {data.perDay} actions used in the last 24 hours.
@@ -96,20 +92,24 @@ export function AutopilotActivity({ projectId }: { projectId: string }) {
                   )}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {dateTime(a.at)} · {a.reason}
+                  {dateTime(a.at)}
+                  {a.askedBy && " · asked by you with Do all"} · {a.reason}
                 </p>
               </div>
               {a.undoneAt ? (
                 <span className="text-xs text-muted-foreground">Undone</span>
               ) : (
-                <button
-                  type="button"
-                  className={button}
-                  disabled={undo.isPending}
-                  onClick={() => undo.mutate(a.id)}
+                <ActionButton
+                  mutation={undo}
+                  variables={a.id}
+                  pending="Undoing…"
+                  done={false}
+                  variant="outline"
+                  size="sm"
+                  className="h-auto bg-background px-2 py-0.5 text-xs max-sm:min-h-11 max-sm:px-3"
                 >
                   Undo
-                </button>
+                </ActionButton>
               )}
             </li>
           ))}

@@ -3,7 +3,7 @@ import {
   RefineChatProposal,
   WorkTrackerError,
   refineChatProposalJsonSchema,
-  type BriefChat,
+  type StoredChat,
   type ChatMessage,
   type ChatOutputTool,
   ACTIVE_RUN_STATUSES,
@@ -22,7 +22,7 @@ import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import type { RefineGate } from "./refine-gate";
 import { ONE_IN_ONE_OUT_RULE } from "./one-in-one-out";
-import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE, TICKET_KEY_RULE } from "./plain-writing";
 
 /**
  * The refine chat's rules (AI-436, ADR-0187): the fixed prompt, the conversation as the model
@@ -40,7 +40,7 @@ const L = REFINE_CHAT_LIMITS;
 export const PROPOSE_REFINEMENT_TOOL: ChatOutputTool = {
   name: "propose_refinement",
   description:
-    "Hand back the whole updated proposal every round: the summary, the ticket's fields (type, size, risk, confidence, each with its reason, scope, acceptance criteria, and a rewritten body or null) and the gaps still open (none when everything is settled). Call it once, after your reply.",
+    "Hand back the whole updated proposal every round: the summary, the ticket's fields (type, size, risk, confidence, product impact, architecture impact, each with its reason, scope, acceptance criteria, and a rewritten body or null) and the gaps still open (none when everything is settled). Call it once, after your reply.",
   inputSchema: refineChatProposalJsonSchema(),
 };
 
@@ -52,7 +52,7 @@ export const REFINE_CHAT_SYSTEM = [
   "You are the refine chat of andy-intelligence. Andy, the owner, is refining one ticket of one of his projects with you, a round at a time, before a build agent works on it. Find what stops this ticket from being built right the first time. You propose the ticket's fields and name what is still a guess; he answers and asks for changes; he applies the proposal himself in a separate step. You change nothing anywhere.",
   "",
   "Each turn:",
-  "1. Reply to Andy in plain text, at most 120 words: what you now understand or changed, and what he should decide. Don't repeat the fields or the questions in the reply; they are shown from the tool.",
+  "1. Reply to Andy in plain text, at most 120 words: what you now understand or changed. Every decision you need from him is a gap, never a question asked only in the reply: the panel shows gaps as questions to answer and offers Apply when there are none. Don't repeat the fields or the questions in the reply; they are shown from the tool.",
   `2. Then call ${PROPOSE_REFINEMENT_TOOL.name} once with the whole proposal, starting from the current proposal (shown before his latest message) and changing only what his messages settle or ask for.`,
   "",
   "The proposal (the ticket's Ready checklist):",
@@ -61,7 +61,7 @@ export const REFINE_CHAT_SYSTEM = [
   "- postDeployCriteria: the acceptance criteria, copied word for word, that a check could see on the live app over plain HTTP without signing in (a public page, a response to an anonymous request, a refusal of one). Leave out what needs sign-in, a write, or is internal (jobs, data, docs, CI). Empty when none can: the ticket then gets only the deploy's health check.",
   "- size: S, M or L, with a one-line sizeReason that fits the files you expect to change.",
   "- outOfScope: what must not change. touches: the areas or path globs it edits, from the file list.",
-  "- risk: how much a bad change could break. high: protected paths (.github/, infra/, platform/), auth, secrets, IAM, migrating stored data, or a paid or external service. medium: a shared contract, behaviour other code relies on, or several packages. low: one area, and a revert undoes it. confidence: how sure you are of the ticket and the plan: low when you guess what is wanted, medium when an assumption could change the plan, high when nothing open would. Each with a one-line reason naming the concrete file, path or doubt.",
+  "- risk: how much a bad change could break. high: protected paths (.github/, infra/, platform/), auth, secrets, IAM, migrating stored data, or a paid or external service. medium: a shared contract, behaviour other code relies on, or several packages. low: one area, and a revert undoes it. confidence: how sure you are of the ticket and the plan: low when you guess what is wanted, medium when an assumption could change the plan, high when nothing open would. productImpact: does a user notice it, or does it change scope or the brief: high when it changes scope or the brief, medium when a user notices it, low when no user would. architectureImpact: does it change a component, the data model, a trust boundary or infra: high for a trust boundary, the data model or infra, medium for a component or a shared contract, low when none. Each with a one-line reason naming the concrete file, path or doubt.",
   "- body: null to keep the ticket's own; a rewritten body (markdown: the problem and who has it, then the change) only when Andy asks or the ticket's is empty.",
   `- ${ONE_IN_ONE_OUT_RULE} A ticket that adds one and names neither is a gap, cost scope: ask what it replaces, with your pick as the assumption. Once settled, hand back the body with that line added.`,
   "- Where the ticket already has a value Andy set, keep it unless he asks for a change; when you think one is wrong, say so in the reply and wait for his answer.",
@@ -78,6 +78,8 @@ export const REFINE_CHAT_SYSTEM = [
   "- You can't read file contents or reach the web: you see only file paths. A file list marked cut shows the shallowest paths, and <folders> then names every folder with its file count: name a folder glob in touches where you can't see the files. No facts you can't trace to what you were sent or Andy's messages. What only the code can settle is a gap, or a note in the summary.",
   "- If the ticket is too big for one pull request or too vague to build, say so in the reply and tell Andy to split it or send it back himself; still hand back your best proposal.",
   `- ${PLAIN_WRITING_RULE}`,
+  `- ${BIG_PICTURE_RULE}`,
+  `- ${TICKET_KEY_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 
@@ -123,7 +125,7 @@ export function recommendedRefineReply(
 }
 
 /** Why a new message can't be sent now, or null. */
-export function refineChatTurnRefusal(chat: BriefChat | null, message: string): string | null {
+export function refineChatTurnRefusal(chat: StoredChat | null, message: string): string | null {
   if (!chat) return null;
   const rounds = chat.messages.filter((m) => m.role === "user").length;
   if (rounds >= L.rounds) {
@@ -192,6 +194,8 @@ function ticketForChat(context: RefineChatContext): Record<string, unknown> {
     size: t.size,
     risk: t.risk,
     confidence: t.confidence,
+    productImpact: t.productImpact,
+    architectureImpact: t.architectureImpact,
     outOfScope: t.outOfScope,
     touches: t.touches,
     epic: context.epic,
@@ -245,7 +249,7 @@ export function folderCounts(paths: string[], max: number): string[] {
  * The context is read fresh each turn and sent only with the newest message.
  */
 export function refineChatMessages(
-  chat: BriefChat | null,
+  chat: StoredChat | null,
   context: RefineChatContext,
   proposal: RefineChatProposal | null,
   message: string,
@@ -356,7 +360,7 @@ export class RefineChats {
     projectId: string,
     ticketId: string,
     expectedRev: string | null,
-    chat: BriefChat | null,
+    chat: StoredChat | null,
     draft: { proposal: RefineChatProposal; runId: string; ticketUpdatedAt: string } | null,
   ): Promise<{ stored: boolean; draft: RefineChatDraft | null }> {
     const project = await this.tracker.getProject(projectId);

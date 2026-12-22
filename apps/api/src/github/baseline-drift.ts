@@ -41,12 +41,14 @@ import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import {
   addOpenPr,
+  autoUpdateStart,
   configTag,
   driftOf,
   listDeviations,
+  missingRequiredChecks,
   parseRecord,
-  updateBody,
   updateFiles,
+  updatePrBody,
   type RenderedAt,
 } from "./baseline-update";
 import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } from "./registration";
@@ -438,7 +440,7 @@ export class BaselineDriftService {
         files,
         message: title,
         title,
-        body: updateBody(repo, sha, files, read.status.drift, project, via, read.status.deviations),
+        body: await updatePrBody(this.host(), { ...read.status, repo, sha, files, project, via }),
       });
     } catch (err) {
       // Only the branch-exists answer ("Reference already exists", 422); any other error is
@@ -584,6 +586,7 @@ export class BaselineDriftService {
       upToDate: drift.length === 0,
       behind: record !== null && record.version !== sourceSha,
       drift,
+      missingChecks: missingRequiredChecks(resolved.addedChecks, have),
       deviations: await listDeviations(
         (from, ref) => host.readFile(BASELINE_SOURCE, from, ref),
         project,
@@ -640,12 +643,6 @@ export class BaselineDriftService {
     }
     return at;
   }
-}
-
-/** Where an automatic run starts among `count` repos: from the source commit, so runs differ. */
-export function autoUpdateStart(sha: string, count: number): number {
-  const n = Number.parseInt(sha.slice(0, 8), 16);
-  return count > 0 && Number.isFinite(n) ? n % count : 0;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();

@@ -300,6 +300,31 @@ export function configChangeStoreContract(
       });
     });
 
+    it("GivenAPendingChange_WhenItsPrOpeningIsSet_ThenOnlyWhileTheClaimIsTheOneExpected", async () => {
+      const store = await make();
+      const change = pendingConfigChange();
+      await store.createPending(change, 10);
+      const claim = { ids: [change.id], by: "andy", at, error: null };
+
+      const claimed = await store.setPrOpening(change.id, claim, null);
+
+      expect(claimed).toEqual({ ...change, prOpening: claim });
+      expect(await store.get(change.id)).toEqual(claimed);
+      // A second accept read no claim, but one is there now: refused.
+      await expect(store.setPrOpening(change.id, claim, null)).rejects.toMatchObject({
+        code: "conflict",
+      });
+      const failed = await store.setPrOpening(change.id, { ...claim, error: "no" }, at);
+      expect(failed.prOpening?.error).toBe("no");
+      await store.decide(change.id, "rejected", "andy", at);
+      await expect(store.setPrOpening(change.id, null, at)).rejects.toMatchObject({
+        code: "conflict",
+      });
+      await expect(store.setPrOpening(crypto.randomUUID(), null, null)).rejects.toMatchObject({
+        code: "not_found",
+      });
+    });
+
     it("GivenAPendingChange_WhenRoutedThenUnrouted_ThenItIsListedOnlyWhileRouted", async () => {
       const store = await make();
       const change = pendingConfigChange({ projectId: "medi" });
@@ -503,6 +528,45 @@ export function reviewFindingLogContract(
       }
       expect((await log.recent("ai", all)).map((f) => f.pullNumber)).toEqual([3, 2]);
       expect(await log.recent("other", all)).toHaveLength(1);
+    });
+
+    it("GivenAFullLog_WhenOneMoreIsRecorded_ThenItIsPrunedAFifthBelowTheCap", async () => {
+      // AI-957: pruning reads the whole project, so it makes room for the next writes.
+      const log = await make();
+      for (let n = 1; n <= 11; n++) {
+        await log.recordVerdict(reviewVerdict({ pullNumber: n, recordedAt: at(n) }), 10);
+      }
+      expect((await log.recent("ai", all)).map((f) => f.pullNumber)).toEqual([
+        11, 10, 9, 8, 7, 6, 5, 4,
+      ]);
+    });
+
+    it("GivenVerdictsOnSeveralPulls_WhenOnePullIsAsked_ThenOnlyItsReviewersFindingsComeBack", async () => {
+      const log = await make();
+      await log.recordVerdict(
+        reviewVerdict({ recordedAt: at(1), reviewer: "security" }, [
+          { severity: "low", kind: "authz" },
+        ]),
+        100,
+      );
+      await log.recordVerdict(
+        reviewVerdict({ recordedAt: at(2) }, [{ kind: "missing-test" }]),
+        100,
+      );
+      await log.recordVerdict(
+        reviewVerdict({ recordedAt: at(3), pullNumber: 99 }, [{ kind: "authz" }]),
+        100,
+      );
+      await log.recordVerdict(
+        reviewVerdict({ recordedAt: at(4), projectId: "other" }, [{ kind: "authz" }]),
+        100,
+      );
+      const read = await log.forPull("ai", "ALBERNHAGEN/andy-intelligence", 1);
+      expect(read.map((f) => `${f.reviewer}:${f.kind}`).sort()).toEqual([
+        "adversarial:missing-test",
+        "security:authz",
+      ]);
+      expect(await log.forPull("ai", "albernhagen/andy-intelligence", 7)).toEqual([]);
     });
   });
 }

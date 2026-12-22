@@ -33,7 +33,6 @@ import {
 import { epicChildren } from "./epic-rollup";
 import { epicStateOf, type EpicState } from "./epic-state";
 import { childGroup } from "./milestone-map";
-import { milestoneAcceptRunning } from "./milestone-interview";
 import { milestoneDone } from "./milestones";
 import type { BoardSource } from "./work-list";
 import { workViews } from "./work-views";
@@ -47,11 +46,7 @@ import {
   type WorkflowSettings,
 } from "./workflow";
 import { treeOf, type RoadmapEpicTree, type TreeContext } from "./roadmap-tree";
-import {
-  interviewDraftFact,
-  milestoneWorkflow,
-  type MilestoneEpicFact,
-} from "./workflow-milestone";
+import { milestoneWorkflow, type MilestoneEpicFact } from "./workflow-milestone";
 
 /**
  * The roadmap (AI-193: M4.25, ADR-0108 decisions 1 and 2): a project's top-level epics in rank
@@ -158,8 +153,6 @@ export interface RoadmapMilestone {
   spec: string | null;
   /** Derived, never stored (ADR-0149): its tickets that aren't Cancelled, and their sizes. */
   effort: RoadmapEffort;
-  /** Derived (AI-453): the one step that moves it on through its interview with Claude, or null. */
-  nextStep: MilestoneNextStep | null;
   /**
    * Derived (AI-536): its workflow strip: steps, the current one, who acts next, what runs now
    * (drafting turns and tasks, with since when), open questions and Andy's one next move. Null
@@ -176,59 +169,6 @@ export interface RoadmapWorkflowFacts {
   active: readonly Run[];
   breakdowns: readonly EpicBreakdown[];
   openQuestionIds: ReadonlySet<string>;
-}
-
-/**
- * A milestone's next step (AI-453), so the roadmap and its page lead into the interview
- * (ADR-0181, ADR-0182). Null when there is none: not approved, done, chat off or not known, or
- * it has epics while another milestone's interview is under way.
- */
-export type MilestoneNextStep =
-  /** Approved, no epics, chat on, no interview in the project: start its interview. */
-  | { kind: "start_interview" }
-  /**
-   * Its interview is under way: reopen it. `proposal`: epics wait for Andy's accept.
-   * `accepting`: an accept started and hasn't finished.
-   */
-  | { kind: "continue_interview"; proposal: boolean; accepting: boolean }
-  /**
-   * Approved, has epics, chat on, no interview in the project (AI-517): its interview can still
-   * refine it, asking questions and proposing only the epics and stories it lacks.
-   */
-  | { kind: "refine_interview" }
-  /** Approved, no epics, and another milestone's interview is under way (one per project). */
-  | { kind: "interview_busy"; milestoneId: string; name: string }
-  /** Approved, no epics, chat off: why; add an epic and break it down with the agent task instead. */
-  | { kind: "chat_off"; reason: string };
-
-/** Whether the project's chat is on, as the roadmap needs it; null: not known (no next step from it). */
-export type RoadmapChat = { on: true } | { on: false; reason: string } | null;
-
-/** The next step for one milestone row. Pure. */
-export function milestoneNextStep(
-  m: Pick<RoadmapMilestone, "id" | "status" | "done" | "epicKeys">,
-  interview: Project["milestoneInterview"],
-  names: ReadonlyMap<string, string>,
-  chat: RoadmapChat,
-): MilestoneNextStep | null {
-  if (m.status !== "approved" || m.done) return null;
-  if (interview?.milestoneId === m.id) {
-    return {
-      kind: "continue_interview",
-      proposal: (interview.draft?.proposal.epics.length ?? 0) > 0,
-      accepting: interview.accept !== null,
-    };
-  }
-  if (m.epicKeys.length > 0) return !interview && chat?.on ? { kind: "refine_interview" } : null;
-  if (interview) {
-    return {
-      kind: "interview_busy",
-      milestoneId: interview.milestoneId,
-      name: names.get(interview.milestoneId) ?? "another milestone",
-    };
-  }
-  if (!chat) return null;
-  return chat.on ? { kind: "start_interview" } : { kind: "chat_off", reason: chat.reason };
 }
 
 /** A milestone's effort: its tickets (not epics, not Cancelled) and how many of each size. */
@@ -420,7 +360,6 @@ function milestoneEntry(
     case: m.case ?? null,
     spec: m.spec ?? null,
     effort: effortOf(tickets),
-    nextStep: null,
     workflow: null,
   };
 }
@@ -434,8 +373,6 @@ export function buildRoadmap(
   project: Pick<Project, "id" | "key" | "name"> & Partial<Pick<Project, RoadmapProjectField>>,
   tickets: readonly BoardTicket[],
   milestones: readonly Milestone[] = [],
-  /** Whether the project's chat is on (AI-453); null: not known, so no step depends on it. */
-  chat: RoadmapChat = null,
   /** Each size's cost range (AI-457); without it nothing is estimated. */
   model: EstimateModel = NO_ESTIMATES,
   /** Runs, breakdowns and open questions for the workflow strips (AI-536); null: no strips. */
@@ -450,7 +387,6 @@ export function buildRoadmap(
     projectId: project.id,
     milestones,
     project,
-    deploys: (project.deployKind ?? "none") !== "none",
     settings: settingsOf(project, now),
     facts: facts && facts.breakdowns.length < WAITING_BREAKDOWNS_MAX ? facts : null,
     now,
@@ -460,7 +396,6 @@ export function buildRoadmap(
     .map((e) => entry(e, tickets, byId, cut, model, tree));
   const ordered = [...milestones].sort(byMilestoneOrder);
   const known = new Set(ordered.map((m) => m.id));
-  const names = new Map(ordered.map((m) => [m.id, m.name]));
   // A list at the store's cap may have been cut: an epic naming an unlisted milestone may belong
   // to one past it, so it isn't called "no milestone" and the roadmap says it is partial.
   const listCut = milestones.length >= MILESTONES_PER_PROJECT_MAX;
@@ -490,23 +425,14 @@ export function buildRoadmap(
     projectKey: project.key,
     projectName: project.name,
     milestones: rows.map(({ own, row }) => {
-      const withStep = {
-        ...row,
-        nextStep: milestoneNextStep(row, project.milestoneInterview ?? null, names, chat),
-      };
       // A waiting-breakdown read at its cap may have left drafts out: an epic missing from it
       // would read as "Draft tickets", so no strip rather than a wrong move.
       return facts && facts.breakdowns.length < WAITING_BREAKDOWNS_MAX
         ? {
-            ...withStep,
-            workflow: workflowOf(project, withStep, own, facts, {
-              names,
-              chat,
-              now,
-              current: isCurrent(row.id),
-            }),
+            ...row,
+            workflow: workflowOf(project, row, own, facts, { now, current: isCurrent(row.id) }),
           }
-        : withStep;
+        : row;
     }),
     noMilestone: top
       .filter((e) => e.milestoneId === null || (unlisted(e) && !listCut))
@@ -520,7 +446,6 @@ export function buildRoadmap(
 /** The project settings a roadmap's workflow strips read. */
 type RoadmapProjectField =
   | "deployKind"
-  | "milestoneInterview"
   | "autoRefine"
   | "autoBuild"
   | "mergeMode"
@@ -552,12 +477,7 @@ function workflowOf(
   row: RoadmapMilestone,
   own: readonly { epic: Ticket; fields: RoadmapEpicFields }[],
   facts: RoadmapWorkflowFacts,
-  {
-    names,
-    chat,
-    now,
-    current,
-  }: { names: ReadonlyMap<string, string>; chat: RoadmapChat; now: Date; current: boolean },
+  { now, current }: { now: Date; current: boolean },
 ): Workflow {
   const epics: MilestoneEpicFact[] = own.map(({ epic, fields }) => {
     const breakdown = facts.breakdowns.find((b) => b.epicId === epic.id) ?? null;
@@ -575,7 +495,6 @@ function workflowOf(
       ),
     };
   });
-  const iv = project.milestoneInterview ?? null;
   return milestoneWorkflow(
     {
       projectId: project.id,
@@ -583,21 +502,6 @@ function workflowOf(
       epics,
       counts: row.counts,
       progress: row.progress,
-      interview: !iv
-        ? null
-        : iv.milestoneId === row.id
-          ? {
-              kind: "mine",
-              draft: interviewDraftFact(iv.draft),
-              turn: runningOf(facts.active, ["milestone-chat"], now),
-              accepting: milestoneAcceptRunning(iv.accept, now),
-            }
-          : {
-              kind: "other",
-              milestoneId: iv.milestoneId,
-              name: names.get(iv.milestoneId) ?? "another milestone",
-            },
-      chat,
       settings: settingsOf(project, now),
       current,
     },
@@ -612,11 +516,6 @@ export class RoadmapReader {
     private readonly board: BoardSource,
     /** AI-305: one list read per project; without it every epic is under `noMilestone`. */
     private readonly milestones: Pick<MilestoneStore, "list"> | null = null,
-    /**
-     * AI-453: whether a project's milestone interview can run now, and why not. Asked only for
-     * a project with an approved milestone that has no epics and no interview under way.
-     */
-    private readonly chatStatus: ((projectId: string) => Promise<RoadmapChat>) | null = null,
     /** AI-457: each size's cost range; without it nothing is estimated. */
     private readonly estimates: Pick<CostEstimates, "pool"> | null = null,
     /**
@@ -640,7 +539,7 @@ export class RoadmapReader {
     return this.estimates ? this.estimates.pool(canRead) : null;
   }
 
-  /** The project's roadmap, with the chat-dependent next steps filled in when any row needs one. */
+  /** The project's roadmap, with the workflow strips filled in when any row needs them. */
   private async build(
     project: Project,
     tickets: readonly BoardTicket[],
@@ -648,21 +547,16 @@ export class RoadmapReader {
     pool: EstimatePool | null,
   ): Promise<ProjectRoadmap> {
     const model = await this.modelOf(project.id, tickets, pool);
-    const roadmap = buildRoadmap(project, tickets, milestones, null, model);
+    const roadmap = buildRoadmap(project, tickets, milestones, model);
     const open = roadmap.milestones.some((m) => m.status === "approved" && !m.done);
-    const asks = this.chatStatus && !project.milestoneInterview && open;
-    // A failed read costs the hint or the strips, never the roadmap.
-    const [chat, facts] = await Promise.all([
-      asks ? this.chatStatus!(project.id).catch(() => null) : Promise.resolve(null),
-      // Only a milestone being planned or built needs them; the others' strips need none.
-      !this.workflowSources
-        ? Promise.resolve(null)
-        : open
-          ? readWorkflowFacts(this.workflowSources, project.id).catch(() => null)
-          : Promise.resolve(NO_FACTS),
-    ]);
-    if (!chat && !facts) return roadmap;
-    return buildRoadmap(project, tickets, milestones, chat, model, facts);
+    if (!this.workflowSources) return roadmap;
+    // A failed read costs the strips, never the roadmap. Only a milestone being planned or built
+    // needs them; the others' strips need none.
+    const facts = open
+      ? await readWorkflowFacts(this.workflowSources, project.id).catch(() => null)
+      : NO_FACTS;
+    if (!facts) return roadmap;
+    return buildRoadmap(project, tickets, milestones, model, facts);
   }
 
   private async milestonesOf(projectId: string): Promise<Milestone[]> {

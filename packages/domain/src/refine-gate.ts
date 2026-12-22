@@ -16,6 +16,10 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { checkDor, heldGaps, isEars } from "./dor";
+import { scoreFills } from "./scores";
+import { sessionRoute } from "./protected-route";
+import { closeSplitParent } from "./split-parent";
+import { splitToUpNext, takeParentsPlace } from "./split-up-next";
 import { linkSiblingBlockers } from "./sibling-links";
 import { questionsReason, questionsFlag, systemReasonOf } from "./needs-you-reason";
 
@@ -80,10 +84,15 @@ export function refineFills(ticket: Ticket, output: RefineOutput): TicketFields 
   return {
     ...(ticket.type === null ? { type: output.type } : {}),
     ...(ticket.size === null ? { size: output.size, sizeReason: output.sizeReason } : {}),
-    ...(ticket.risk === null ? { risk: output.risk, riskReason: output.riskReason } : {}),
-    ...(ticket.confidence === null
-      ? { confidence: output.confidence, confidenceReason: output.confidenceReason }
+    // AI-1045: a size with no reason is a gap refine fills itself when it judges the same size;
+    // the size stays as set.
+    ...(ticket.size !== null &&
+    !ticket.sizeReason?.trim() &&
+    output.size === ticket.size &&
+    output.sizeReason.trim()
+      ? { sizeReason: output.sizeReason }
       : {}),
+    ...scoreFills(ticket, output),
     ...(ticket.outOfScope.length === 0 ? { outOfScope: output.outOfScope } : {}),
     ...(ticket.touches.length === 0 ? { touches: output.touches } : {}),
     ...(ticket.body.trim() === "" && output.body ? { body: output.body } : {}),
@@ -157,23 +166,92 @@ export const isReadyRepair = (sentBackReason: string | null, runId: string): boo
  * is. Nothing else is overwritten; Undo in the Autopilot log puts these back.
  */
 export function readyRepairFills(ticket: Ticket, output: RefineOutput): TicketFields {
-  const proposed = output.acceptanceCriteria.filter((c) => c.trim() !== "");
-  const rewrite =
-    ticket.type === "feature" &&
-    ticket.acceptanceCriteria.some((c) => c.trim() !== "" && !isEars(c)) &&
-    proposed.length > 0 &&
-    proposed.every(isEars);
   return {
     ...(!ticket.sizeReason?.trim() && output.sizeReason.trim()
       ? { size: output.size, sizeReason: output.sizeReason }
       : {}),
-    ...(rewrite ? { acceptanceCriteria: proposed } : {}),
-    // The marks refineFills matched against the old criteria, matched against the new ones.
-    ...(rewrite && ticket.postDeployCriteria === null && output.postDeployCriteria !== null
-      ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, proposed) }
-      : {}),
+    ...earsFills(ticket, output),
     sentBackReason: null,
   };
+}
+
+/**
+ * A feature's criteria rewritten into EARS form (AI-818): refine owns that wording, so when some
+ * criteria aren't in EARS form and every proposed one is, the proposed ones replace them. With the
+ * same count but some proposals still not in EARS form, each non-EARS criterion takes its EARS
+ * proposal one for one, only where the proposal shares its wording (AI-1045). A shorter proposal changes nothing; refine then asks (see
+ * refine.md). The old wording stays in the ticket's history (the `fields_changed` event keeps
+ * `from`).
+ */
+export function earsFills(ticket: Ticket, output: RefineOutput): TicketFields {
+  const proposed = output.acceptanceCriteria.filter((c) => c.trim() !== "");
+  const current = ticket.acceptanceCriteria.filter((c) => c.trim() !== "");
+  if (ticket.type !== "feature" || current.every(isEars)) return {};
+  // A proposal with fewer criteria than the ticket has would drop some: refine asks instead.
+  const whole = proposed.length >= current.length && proposed.every(isEars);
+  // AI-1045: the same count, one for one: each non-EARS criterion takes its EARS proposal and the
+  // rest stay as written, so one proposal still not in EARS form no longer blocks the others.
+  const merged =
+    !whole && proposed.length === current.length
+      ? current.map((c, i) => {
+          const p = proposed[i] ?? c;
+          return isEars(c) || !isEars(p) || !rewrites(p, i, current) ? c : p;
+        })
+      : null;
+  const next = whole ? proposed : merged;
+  if (!next || next.every((c, i) => c === current[i])) return {};
+  return {
+    acceptanceCriteria: next,
+    // The marks refineFills matched against the old criteria, matched against the new ones.
+    ...(ticket.postDeployCriteria === null && output.postDeployCriteria !== null
+      ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, next) }
+      : {}),
+  };
+}
+
+/** EARS template words, which every rewrite shares, so they never count as a match. */
+const EARS_WORDS = new Set([
+  "when",
+  "while",
+  "where",
+  "then",
+  "shall",
+  "the",
+  "and",
+  "app",
+  "system",
+]);
+
+/** A word's rough stem ("drags", "dragged", "dragging" → "drag"), so a rewrite's tense still matches. */
+const stem = (word: string): string => word.replace(/(ing|ed|es|s)$/, "").replace(/(.)\1$/, "$1");
+
+/** A criterion's content words, stemmed, for matching a rewrite to the criterion it rewrites. */
+const wordsOf = (text: string): Set<string> =>
+  new Set(
+    (text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !EARS_WORDS.has(w)).map(stem),
+  );
+
+/** Shared words over the shorter text's words (0 when either has none). */
+function overlap(a: Set<string>, b: Set<string>): number {
+  const small = a.size <= b.size ? a : b;
+  const large = small === a ? b : a;
+  if (small.size === 0) return 0;
+  return [...small].filter((w) => large.has(w)).length / small.size;
+}
+
+/** How much of a criterion's wording its rewrite must keep. */
+const REWRITE_OVERLAP = 0.3;
+
+/**
+ * Whether `proposal` rewrites the criterion at `index` (AI-1045 review): it shares enough words
+ * with it, and with no other criterion more, so a reordered proposal never replaces one criterion
+ * with another's rewrite.
+ */
+function rewrites(proposal: string, index: number, current: readonly string[]): boolean {
+  const words = wordsOf(proposal);
+  const scores = current.map((c) => overlap(words, wordsOf(c)));
+  const own = scores[index] ?? 0;
+  return own >= REWRITE_OVERLAP && scores.every((s, j) => j === index || s < own);
 }
 
 /**
@@ -185,10 +263,7 @@ export function refineChatFills(output: RefineOutput): TicketFields {
     type: output.type,
     size: output.size,
     sizeReason: output.sizeReason,
-    risk: output.risk,
-    riskReason: output.riskReason,
-    confidence: output.confidence,
-    confidenceReason: output.confidenceReason,
+    ...scoreFills(null, output),
     outOfScope: output.outOfScope,
     touches: output.touches,
     acceptanceCriteria: output.acceptanceCriteria,
@@ -221,6 +296,8 @@ const toQuestion = (gap: RefineGap): NewQuestion => ({
   suggestedAnswer: gap.recommendation.answer,
   assumptions: [gap.assumption],
   urgency: gap.urgency,
+  // AI-1015: kept so Autopilot can tell a question it may answer under the Tolerance.
+  cost: gap.cost,
   ...formatOf(gap),
 });
 
@@ -310,9 +387,11 @@ export class RefineGate {
   }
 
   /**
-   * Too big: children land in Ideas under the same epic; the parent goes back with the links.
+   * Too big: children land under the same epic, in Up next in the parent's place (AI-1080) or in
+   * Ideas when an agent made the parent. A split epic goes back to Ideas with the links; any other
+   * parent closes as Cancelled with them (AI-1085).
    * An epic's children land under the epic itself, with `touches` and with `blockedBy` naming
-   * the sibling keys its indexes point at (AI-115); a non-epic's ignore both fields.
+   * the sibling keys its indexes point at (AI-115); a non-epic's ignore both and take the parent's `blockedBy`.
    */
   private async split(run: Run, ticket: Ticket, output: RefineOutput): Promise<RefineApplied> {
     const epic = ticket.type === "epic";
@@ -352,7 +431,8 @@ export class RefineGate {
               title: child.title,
               body: child.body,
               parentId,
-              ...(epic ? { touches: child.touches } : {}),
+              // A split non-epic's pieces wait on what it waited on (AI-1085).
+              ...(epic ? { touches: child.touches } : { blockedBy: ticket.blockedBy }),
             },
             actor,
           )),
@@ -360,22 +440,47 @@ export class RefineGate {
     }
     const keys = made.map((t) => t.key);
     if (epic) await linkSiblingBlockers(this.tracker, output.children, made, kept, actor);
-    await this.toIdeas(ticket, epic ? null : output.reason);
+    const upNext = await splitToUpNext(this.tracker, ticket);
+    if (upNext) {
+      const fresh = made.filter((t) => !kept.has(t.id));
+      await takeParentsPlace(this.tracker, ticket, all, fresh, this.now());
+    }
+    if (epic) await this.toIdeas(ticket, null);
+    else await closeSplitParent(this.tracker, ticket, all, keys, output.reason);
     log("INFO", "refine split a ticket", {
       ticket: ticket.key,
       children: keys,
       epic,
       kept: kept.size,
+      upNext,
     });
     const already = made.filter((t) => kept.has(t.id)).map((t) => t.key);
+    const where = upNext ? "in Up next" : "in Ideas";
     return {
       summary: output.summary,
       asked: 0,
-      notice: `Split into ${keys.join(", ")}; back to Ideas: ${output.reason}${
+      notice: `Split into ${keys.join(", ")} (${where}); ${ticket.key} ${epic ? "back to Ideas" : "cancelled"}: ${output.reason}${
         already.length > 0
           ? ` (${already.join(", ")} already existed and were kept as they are)`
           : ""
       }`,
+    };
+  }
+
+  /**
+   * Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
+   * ADR-0189: open questions are the ask; with none, the missing fields are.
+   */
+  private readinessFlag(readyNow: boolean, open: number, missing: readonly string[]) {
+    if (readyNow) return { needsAttention: false as const };
+    if (open > 0) return questionsFlag(true, this.now());
+    return {
+      needsAttention: true as const,
+      needsYouReason: systemReasonOf(
+        "not_ready",
+        `Refine has nothing more to ask, but the Ready checklist still misses: ${missing.join(", ")}.`,
+        this.now(),
+      ),
     };
   }
 
@@ -441,32 +546,28 @@ export class RefineGate {
       ? {}
       : chat
         ? refineChatFills(output)
-        : { ...refineFills(ticket, output), ...(repair ? readyRepairFills(ticket, output) : {}) };
+        : {
+            ...refineFills(ticket, output),
+            ...earsFills(ticket, output),
+            ...(repair ? readyRepairFills(ticket, output) : {}),
+          };
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
     const dor = checkDor({ ...ticket, ...fills, refineAssumptions }, open);
     const readyNow = open === 0 && dor.met;
+    const epic = ticket.parentId
+      ? await this.tracker.getTicket(ticket.projectId, ticket.parentId)
+      : null;
+    const session = refocus ? null : sessionRoute(ticket, fills, epic, readyNow, this.now());
     // ADR-0164: an epic's stage follows its tickets, so refine never moves it.
     const toReady = readyNow && ticket.type !== "epic";
-    // Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
-    // ADR-0189: open questions are the ask; with none, the missing fields are.
-    const flag = readyNow
-      ? { needsAttention: false as const }
-      : open > 0
-        ? questionsFlag(true, this.now())
-        : {
-            needsAttention: true as const,
-            needsYouReason: systemReasonOf(
-              "not_ready",
-              `Refine has nothing more to ask, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
-              this.now(),
-            ),
-          };
+    const flag = session?.flag ?? this.readinessFlag(readyNow, open, dor.missing);
     await this.tracker.updateTicket(
       ticket.projectId,
       ticket.id,
       {
         fields: {
           ...fills,
+          ...session?.fields,
           refineAssumptions,
           ...flag,
           dorStatus: dor.met ? "met" : "not_met",
@@ -480,6 +581,8 @@ export class RefineGate {
       chat?.actor ?? "system",
     );
     const notices = [capNotice(assumptions)];
+    // AI-1035: say in the result why the ticket goes to a session, not a build.
+    if (session) notices.push(session.note);
     if (open === 0 && !dor.met) {
       notices.push(`The Ready checklist still misses: ${dor.missing.join(", ")}.`);
     }
@@ -507,17 +610,11 @@ export class RefineGate {
     const mine = await this.tracker.listQuestions({ ticketId: ticket.id });
     const exists = new Set(mine.map((q) => q.id));
     // Claimed earlier, never asked: re-ask with the claimed id, no new slot.
-    const lost = ticket.refineAssumptions.filter(
-      (a) =>
-        a.status === "promoted" &&
-        a.questionId !== null &&
-        a.questionId.startsWith(`${a.id}-h`) &&
-        !exists.has(a.questionId),
-    );
+    const lost = heldClaims(ticket).filter((a) => !exists.has(a.questionId));
     const claims = await this.claimHeld(ticket, mine, lost.length);
     const asking = [...lost, ...claims];
     for (const a of asking) {
-      const runId = a.questionId!.replace(/-q1$/, "");
+      const runId = (a.questionId ?? "").replace(/-q1$/, "");
       await this.tracker.askQuestions(
         ticket.projectId,
         ticket.id,
@@ -560,9 +657,10 @@ export class RefineGate {
       const tries = mine.filter((q) => q.runId?.startsWith(`${a.id}-h`)).length;
       claimed.set(a.id, runQuestionId(`${a.id}-h${tries + 1}`, 0));
     }
-    const refineAssumptions = ticket.refineAssumptions.map((a) =>
-      claimed.has(a.id) ? { ...a, status: "promoted" as const, questionId: claimed.get(a.id)! } : a,
-    );
+    const refineAssumptions = ticket.refineAssumptions.map((a) => {
+      const questionId = claimed.get(a.id);
+      return questionId ? { ...a, status: "promoted" as const, questionId } : a;
+    });
     try {
       await this.tracker.updateTicket(
         ticket.projectId,
@@ -587,18 +685,39 @@ export class RefineGate {
     return refineAssumptions.filter((a) => claimed.has(a.id));
   }
 
+  /**
+   * Refine's questions the project may still ask today (AI-1040): the daily cap less those asked
+   * in the window, read once per dispatch event instead of once per Up next ticket.
+   */
+  async dailyRoom(projectId: string): Promise<number> {
+    const since = new Date(this.now().getTime() - QUESTION_CAP_WINDOW_MS).toISOString();
+    const [project, today] = await Promise.all([
+      this.tracker.getProject(projectId),
+      this.tracker.listQuestions({ projectId, createdSince: since }),
+    ]);
+    const asked = today.filter((q) => q.runId !== null).length;
+    return (project?.dailyQuestionCap ?? 0) - asked;
+  }
+
   /** How much room the caps leave, not counting this run's own questions (a replay). */
   private async room(ticket: Ticket, runId: string | null): Promise<CapRoom> {
-    const [project, questions] = await Promise.all([
-      this.tracker.getProject(ticket.projectId),
-      this.tracker.listQuestions({ projectId: ticket.projectId }),
-    ]);
-    const others = runId === null ? questions : questions.filter((q) => q.runId !== runId);
     const since = new Date(this.now().getTime() - QUESTION_CAP_WINDOW_MS).toISOString();
+    // AI-949: the ticket's open questions and the project's last day of questions, not every
+    // question the project ever had (about 840 documents on each dispatch while one was held).
+    const [project, openOnTicket, today] = await Promise.all([
+      this.tracker.getProject(ticket.projectId),
+      this.tracker.listQuestions({
+        projectId: ticket.projectId,
+        ticketId: ticket.id,
+        status: "open",
+      }),
+      this.tracker.listQuestions({ projectId: ticket.projectId, createdSince: since }),
+    ]);
+    const notThisRun = (q: { runId: string | null }) => runId === null || q.runId !== runId;
     return {
-      openOnTicket: others.filter((q) => q.ticketId === ticket.id && isOpen(q)).length,
+      openOnTicket: openOnTicket.filter(notThisRun).length,
       // Refine's own questions: one Andy asked or promoted is his to spend.
-      openedToday: others.filter((q) => q.runId !== null && q.createdAt >= since).length,
+      openedToday: today.filter((q) => notThisRun(q) && q.runId !== null).length,
       dailyCap: project?.dailyQuestionCap ?? 0,
     };
   }
@@ -610,6 +729,16 @@ export class RefineGate {
 
 const isOpen = (q: { status: string }) => q.status === "open";
 
+/** Held gaps already claimed as questions (`<assumption id>-h<try>`, ADR-0087). */
+export function heldClaims(
+  ticket: Pick<Ticket, "refineAssumptions">,
+): (Assumption & { questionId: string })[] {
+  return ticket.refineAssumptions.filter(
+    (a): a is Assumption & { questionId: string } =>
+      a.status === "promoted" && a.questionId?.startsWith(`${a.id}-h`) === true,
+  );
+}
+
 /** An assumption as a question, in the words refine wrote for it (ADR-0075, AI-73). */
 export function assumptionQuestion(a: Assumption): NewQuestion {
   return {
@@ -617,6 +746,7 @@ export function assumptionQuestion(a: Assumption): NewQuestion {
     options: a.options,
     suggestedAnswer: a.recommendation?.answer ?? a.text.slice(0, REFINE_LIMITS.option),
     assumptions: [a.text],
+    cost: a.cost,
     context: a.context,
     choices: a.choices,
     recommendation: a.recommendation,

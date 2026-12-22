@@ -12,7 +12,7 @@ import { firstSentence } from "@/lib/tickets";
  * Many tickets at once as scannable rows (AI-636): number, title, type, size, a one-line preview
  * and badges on one row; the rest (body, acceptance criteria, touches, questions) opens per row.
  * Above the list, the totals (how many, by size and type) and Open all / Close all. The epic
- * breakdown, the milestone interview's proposal, an epic's tickets and a milestone's epics use it
+ * breakdown, an epic's tickets and a milestone's epics use it
  * (AI-637). Text is untrusted agent output: safe markdown only (`InlineMarkdown`).
  */
 

@@ -5,7 +5,8 @@ import { CatalogAlias, type CatalogModel, type ModelPrice } from "@andy/contract
 import { aliasEvalView, aliasesOf, formatModelPrice, provisionalModels } from "@andy/domain";
 import { useTaskEvals } from "@/components/evals/TaskEvals";
 import { QueryError } from "@/components/Status";
-import { errorText, unwrap, useApi } from "@/lib/api";
+import { ActionButton } from "@/components/ui/action-button";
+import { unwrap, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
 
@@ -41,8 +42,7 @@ const FIELDS: { field: keyof ModelPrice; label: string }[] = [
 
 const input =
   "h-7 w-20 rounded-md border border-border bg-background px-2 text-sm tabular-nums disabled:opacity-50 max-sm:h-11 max-sm:text-base";
-const button =
-  "rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11 max-sm:px-3";
+const button = "h-auto bg-background px-2 py-0.5 text-xs max-sm:min-h-11 max-sm:px-3";
 
 /** A non-negative dollar amount with at most four decimals; else undefined. */
 export function parsePrice(text: string): number | undefined {
@@ -85,7 +85,7 @@ export function ModelCatalogSection() {
                 </span>
               )}
               {model?.provisional && (
-                <span className="rounded bg-attention/15 px-1.5 text-xs">price to confirm</span>
+                <span className="rounded bg-attention/20 px-1.5 text-xs">price to confirm</span>
               )}
             </li>
           );
@@ -177,15 +177,20 @@ function ConfirmPrice(props: {
           {invalid.map((f) => f.label).join(", ")}: dollars with at most four decimals.
         </p>
       )}
-      {save.error && <p className="text-xs text-destructive">{errorText(save.error)}</p>}
-      <button
-        type="button"
-        className={button}
-        disabled={save.isPending || invalid.length > 0}
-        onClick={() => save.mutate(parsed as ModelPrice)}
-      >
-        Confirm price
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <ActionButton
+          mutation={save}
+          variables={parsed as ModelPrice}
+          pending="Confirming…"
+          done={false}
+          variant="outline"
+          size="sm"
+          className={button}
+          disabled={invalid.length > 0}
+        >
+          Confirm price
+        </ActionButton>
+      </div>
     </div>
   );
 }

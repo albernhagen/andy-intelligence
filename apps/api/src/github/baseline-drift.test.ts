@@ -11,12 +11,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderFiles, type Manifest } from "../../../../platform/baseline/files.mjs";
 import { pathsToRead } from "../../../../platform/baseline/plan.mjs";
 import {
-  autoUpdateStart,
   BaselineDriftService,
   diffUrl,
   MAX_AUTO_UPDATE_REPOS,
   parseRecord,
 } from "./baseline-drift";
+import { autoUpdateStart } from "./baseline-update";
 import { BASELINE_SOURCE } from "./registration";
 
 const ROOT = new URL("../../../../", import.meta.url);
@@ -173,6 +173,48 @@ describe("BaselineDriftService", () => {
     ]);
     const pr = await service.openUpdate(project.id, TARGET, OWNER);
     expect(pr.files).toEqual([".andy/baseline.json"]);
+  });
+
+  describe("who merges, in the PR body (AI-978)", () => {
+    const recordOnly = async () => {
+      await service.openUpdate(project.id, TARGET, OWNER);
+      merge();
+      target.delete(".andy/baseline.json");
+      host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    };
+    const body = () => host.baselineProposals.at(-1)!.proposal.body;
+
+    it("GivenAnUpdateOutsideOwnerPathsUnderMergeWhenGreen_WhenOpened_ThenTheBodySaysItMergesOnItsOwn", async () => {
+      await recordOnly();
+      project = await tracker.updateProject(project.id, { mergeMode: "all-clean" });
+      await service.openUpdate(project.id, TARGET, OWNER);
+      expect(body()).toContain("It merges on its own once its checks and reviews pass");
+      expect(body()).not.toContain("Andy merges it");
+    });
+
+    it("GivenAnUpdateOutsideOwnerPathsUnderAStricterMode_WhenOpened_ThenTheBodySaysTheModeLeavesItToAndy", async () => {
+      await recordOnly();
+      project = await tracker.updateProject(project.id, { mergeMode: "low-risk" });
+      await service.openUpdate(project.id, TARGET, OWNER);
+      expect(body()).toContain("the project's merge mode leaves merges to him");
+    });
+
+    it("GivenAnUpdateOnACodeOwnerPath_WhenOpened_ThenTheBodySaysAndyMergesItAndNamesThePath", async () => {
+      await recordOnly();
+      target.set("CODEOWNERS", "/.andy/ @albernhagen\n");
+      project = await tracker.updateProject(project.id, { mergeMode: "all-clean" });
+      await service.openUpdate(project.id, TARGET, OWNER);
+      expect(body()).toContain(
+        "Andy merges it, because it changes workflows or other files only he merges (`.andy/baseline.json`)",
+      );
+    });
+
+    it("GivenAnUpdateThatWritesWorkflows_WhenOpened_ThenTheBodySaysAndyMergesIt", async () => {
+      project = await tracker.updateProject(project.id, { mergeMode: "all-clean" });
+      await service.openUpdate(project.id, TARGET, OWNER);
+      expect(body()).toContain("Andy merges it, because it changes workflows");
+      expect(body()).toMatch(/`\.github\/workflows\/[^`]+`.* and \d+ more\)/);
+    });
   });
 
   it("GivenARecordOfAnOlderCommit_WhenFilesMatch_ThenItIsBehindButNotDrift", async () => {
@@ -562,6 +604,50 @@ describe("BaselineDriftService with a platform files configuration (AI-585)", ()
     expect(back.files).toEqual([".andy/baseline.json"]);
     const branches = host.baselineProposals.map((p) => p.proposal.branch);
     expect(new Set(branches).size).toBe(branches.length);
+  });
+
+  it("GivenProjectChecks_WhenRead_ThenOnesNoCiProjectJobNamesAreShownAndTheRecordMirrorsThem", async () => {
+    // `vet` has a name, so GitHub reports "Vet Go", never "vet": listing the ID is missing too.
+    await configure({ requiredChecks: ["check-go", "Lint Go", "gone", "vet"] });
+    target.set(
+      ".github/workflows/ci-project.yml",
+      [
+        "name: ci-project",
+        "on: pull_request",
+        "jobs:",
+        "  check-go:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: go test ./...",
+        "  lint:",
+        "    name: Lint Go",
+        "    runs-on: ubuntu-latest",
+        "  vet:",
+        "    name: Vet Go",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: go vet ./...",
+        "",
+      ].join("\n"),
+    );
+    expect((await repoStatus()).missingChecks).toEqual(["gone", "vet"]);
+
+    await service.openUpdate(project.id, TARGET, OWNER);
+    const { proposal } = host.baselineProposals.at(-1)!;
+    const record = JSON.parse(
+      proposal.files.find((f) => f.path === ".andy/baseline.json")!.content,
+    );
+    expect(record.overrides).toEqual({
+      paths: {},
+      rules: {},
+      requiredChecks: ["check-go", "Lint Go", "gone", "vet"],
+    });
+  });
+
+  it("GivenProjectChecksAndNoCiProjectFile_WhenRead_ThenEveryOneIsMissing", async () => {
+    expect((await repoStatus()).missingChecks).toEqual([]);
+    await configure({ requiredChecks: ["check-go"] });
+    expect((await repoStatus()).missingChecks).toEqual(["check-go"]);
   });
 
   it("GivenAKeptFileWhoseBaselineChangedSince_WhenRead_ThenItIsFlaggedWithADiffLink", async () => {

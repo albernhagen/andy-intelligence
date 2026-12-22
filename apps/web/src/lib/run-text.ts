@@ -1,0 +1,208 @@
+import type { Run, RunOutcome, RunStep } from "@andy/contracts";
+import { count, elapsed } from "@/lib/format";
+
+/**
+ * The words an agent task page shows: its summary line, status badge, step titles and error
+ * reason. Split from `RunPage.tsx` (AI-1099).
+ */
+
+/** The harness's own wall time, else ended minus started; null while either is missing. */
+export function wallMs(run: Pick<Run, "usage" | "startedAt" | "endedAt">): number | null {
+  if (run.usage?.wallMs != null) return run.usage.wallMs;
+  if (!run.startedAt || !run.endedAt) return null;
+  return Math.max(0, Date.parse(run.endedAt) - Date.parse(run.startedAt));
+}
+
+/** The gate's verdict on a build's PR in words; null when the gate hasn't looked at it. */
+export function gateText(run: Pick<Run, "wouldAutoMerge" | "gateReasons">): string | null {
+  if (run.wouldAutoMerge === null) return null;
+  if (run.wouldAutoMerge) return "would merge on its own";
+  return run.gateReasons.length
+    ? `waits for you: ${run.gateReasons.map(words).join(", ")}`
+    : "waits for you";
+}
+
+const words = (code: string) => code.replaceAll("_", " ");
+
+export const OUTCOME_TEXT: Record<RunOutcome, string> = {
+  merged_clean: "merged with no rework",
+  reworked: "merged after rework",
+  reverted: "reverted",
+  failed: "failed",
+};
+
+/** "Building", "Built"… for the summary line, by step and whether it is still going. */
+export const STEP_VERBS: Record<RunStep, [going: string, done: string]> = {
+  refine: ["Refining", "Refined"],
+  plan: ["Planning", "Planned"],
+  build: ["Building", "Built"],
+  review: ["Reviewing", "Reviewed"],
+  verify: ["Checking the deploy", "Deploy checked"],
+  scout: ["Checking models", "Models checked"],
+  sync: ["Updating from main", "Updated from main"],
+  fix: ["Fixing", "Fixed"],
+  "plan-project": ["Planning the project", "Planned the project"],
+  ideate: ["Shaping an idea", "Idea shaped"],
+  summarize: ["Summarizing", "Summarized"],
+  "plan-epic": ["Drafting tickets", "Drafted tickets"],
+  "draft-brief": ["Drafting the brief", "Drafted the brief"],
+  "first-fill": ["Drafting empty sections", "Drafted empty sections"],
+  integrate: ["Running the e2e command", "Ran the e2e command"],
+  "preview-check": ["Checking the preview", "Checked the preview"],
+  "brief-chat": ["Chatting about the brief", "Chatted about the brief"],
+  "plan-chat": ["Chatting about the plan", "Chatted about the plan"],
+  "ideate-chat": ["Chatting about an idea", "Chatted about an idea"],
+  "milestone-chat": ["Interviewing about a milestone", "Interviewed about a milestone"],
+  "refine-chat": ["Chatting about a ticket", "Chatted about a ticket"],
+  "epic-chat": ["Drafting an epic's tickets", "Drafted an epic's tickets"],
+  "milestone-review": ["Reviewing a milestone", "Reviewed a milestone"],
+  "architecture-review": ["Reviewing the architecture", "Reviewed the architecture"],
+  "design-review": ["Reviewing the design", "Reviewed the design"],
+  "product-review": ["Reviewing the product", "Reviewed the product"],
+  "summary-chat": ["Writing the weekly summary", "Wrote the weekly summary"],
+  chat: ["Chatting with Andy Intelligence", "Chatted with Andy Intelligence"],
+};
+
+/** The page title per step: "Refine", "Build". */
+export const STEP_TITLE: Record<RunStep, string> = {
+  refine: "Refine",
+  plan: "Plan",
+  build: "Build",
+  review: "Review",
+  verify: "Post-deploy check",
+  scout: "Model check (removed)",
+  sync: "Update from main",
+  fix: "Fix",
+  "plan-project": "Plan the project",
+  ideate: "Shape an idea",
+  summarize: "Summarize",
+  "plan-epic": "Draft an epic's tickets",
+  "draft-brief": "Draft the brief",
+  "first-fill": "Draft empty sections",
+  integrate: "Integrator",
+  "preview-check": "Preview check",
+  "brief-chat": "Brief chat turn",
+  "plan-chat": "Plan chat turn",
+  "ideate-chat": "Shape an idea chat turn",
+  "milestone-chat": "Milestone interview turn",
+  "refine-chat": "Refine chat turn",
+  "epic-chat": "Epic draft turn",
+  "milestone-review": "Review a milestone",
+  "architecture-review": "Weekly architecture review",
+  "design-review": "Weekly design review",
+  "product-review": "Weekly product review",
+  "summary-chat": "Weekly state of the system",
+  chat: "Chat with Andy Intelligence turn",
+};
+
+const STATUS_WORD: Record<Run["status"], string> = {
+  queued: "Queued",
+  running: "Running",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+/** Whole minutes once past one: "1 min", "12 min"; seconds before that. */
+export const about = (ms: number) => elapsed(ms < 60_000 ? ms : Math.round(ms / 60_000) * 60_000);
+
+/** The badge: "Running · 1 min" while it runs (from when it started), "Succeeded · 12 min" after. */
+export function statusText(
+  run: Pick<Run, "status" | "createdAt" | "startedAt" | "endedAt" | "usage">,
+  now: Date,
+): string {
+  const word = STATUS_WORD[run.status];
+  if (run.status === "running") {
+    const since = run.startedAt ?? run.createdAt;
+    return since ? `${word} · ${about(now.getTime() - Date.parse(since))}` : word;
+  }
+  const wall = wallMs(run);
+  return run.status !== "queued" && wall !== null ? `${word} · ${about(wall)}` : word;
+}
+
+/** "It waits on your answer to one question." */
+export function waitingText(n: number): string {
+  return n === 1
+    ? "It waits on your answer to one question."
+    : `It waits on your answers to ${count(n)} questions.`;
+}
+
+/** "PR #72", or "Pull request" for a URL without a number. */
+export function prLabel(url: string): string {
+  const n = /\/pull\/(\d+)/.exec(url)?.[1];
+  return n ? `PR #${n}` : "Pull request";
+}
+
+/**
+ * One sentence on what the agent task did or is doing (AI-340), from fields the API already
+ * returns: "Refining AI-3 for 12 min on sonnet", "Built AI-7 in 10 min: PR #72, waits for you:
+ * protected path", "Failed after 3 min: <first line of the error>".
+ */
+export function runSummary(
+  run: Pick<
+    Run,
+    | "step"
+    | "status"
+    | "route"
+    | "createdAt"
+    | "startedAt"
+    | "endedAt"
+    | "usage"
+    | "links"
+    | "error"
+    | "wouldAutoMerge"
+    | "gateReasons"
+  >,
+  ticketKey: string | null,
+  now: Date,
+): string {
+  const [going, done] = STEP_VERBS[run.step];
+  // A sentence reads in whole minutes once past one ("10 min", not "10 min 10 s").
+  const about = (ms: number) => elapsed(ms < 60_000 ? ms : Math.round(ms / 60_000) * 60_000);
+  const what = ticketKey ? ` ${ticketKey}` : "";
+  const on = ` on ${run.route.model}`;
+  const wall = wallMs(run);
+  switch (run.status) {
+    case "queued":
+      return `Waiting to start: ${going.toLowerCase()}${what}${on}.`;
+    case "running": {
+      const since = run.startedAt ?? run.createdAt;
+      if (!since) return `${going}${what}${on}.`;
+      return `${going}${what} for ${about(now.getTime() - Date.parse(since))}${on}.`;
+    }
+    case "succeeded": {
+      const took = wall === null ? "" : ` in ${about(wall)}`;
+      const pr = run.links.pullRequest ? prLabel(run.links.pullRequest) : null;
+      const gate = gateText(run);
+      const tail = [pr, gate].filter(Boolean).join(", ");
+      return `${done}${what}${took}${tail ? `: ${tail}` : ""}.`;
+    }
+    case "failed": {
+      const after = wall === null ? "" : ` after ${about(wall)}`;
+      return `Failed${after}: ${reasonOr(run.error, `${going.toLowerCase()}${what}`)}`;
+    }
+    case "cancelled":
+      return `Cancelled: ${reasonOr(run.error, `${going.toLowerCase()}${what}`)}`;
+  }
+}
+
+/** The error's first non-blank line as a sentence, else `fallback`: "Checks failed." */
+function reasonOr(error: string | null | undefined, fallback: string): string {
+  const reason = errorReason(error)?.first ?? fallback;
+  return `${reason}${reason.endsWith(".") ? "" : "."}`;
+}
+
+/**
+ * An error split once for the summary line and the page: its first non-blank line, and whether
+ * more lines follow (then the page shows it in full). Null when it says nothing.
+ */
+export function errorReason(
+  error: string | null | undefined,
+): { first: string; more: boolean } | null {
+  const [first, ...rest] = (error ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (first === undefined) return null;
+  return { first, more: rest.length > 0 };
+}

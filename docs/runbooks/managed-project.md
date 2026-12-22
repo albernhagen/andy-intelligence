@@ -33,19 +33,19 @@ The setup path checks each one before the first step (Add project shows public a
 | 8   | Run one refine on a ticket in the new project (the setup path offers one on an Up-next ticket). In the repo's Actions run, the `agent` job shows environment `agent` and "Check the model credential" passes.                                                                                                                                                                       | Live: a refine task succeeded; by hand if the app can't see back far enough                                                                                         | [`agent-environment.md`](agent-environment.md) step 4       |
 | 9   | Turn **Builds** on in the project's settings (the app only, no MCP tool). The setup checklist shows Repo connected, Baseline merged and Threat model started done; Deploy proven and Budget caps set are hidden until M6 (`SHOW_M6_ITEMS`).                                                                                                                                         | Live: builds on                                                                                                                                                     | —                                                           |
 
-The setup path puts the brief, plan and approve steps between 7a and 8: the brief is a PR on the repo (its checks need steps 4 to 6), and the proving refine needs a ticket from the approved plan.
+The setup path puts the brief and plan steps between 7a and 8: the brief is a PR on the repo (its checks need steps 4 to 6), and the proving refine needs a ticket from the approved plan change.
 
 ### Commands
 
 ```sh
 # 1. Create the repo (a new one only), then onboard it: covers steps 4 to 7
 gh repo create <owner>/<name> --public
-npx -y github:albernhagen/andy-intelligence#v1.3.0 onboard <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.6.1 onboard <owner>/<name>
 
 # 4. Without onboard: merge the App's baseline PR, then the repo settings (your gh login; no checkout)
-npx -y github:albernhagen/andy-intelligence#v1.3.0 apply <owner>/<name> --dry-run
-npx -y github:albernhagen/andy-intelligence#v1.3.0 apply <owner>/<name>
-npx -y github:albernhagen/andy-intelligence#v1.3.0 check <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.6.1 apply <owner>/<name> --dry-run
+npx -y github:albernhagen/andy-intelligence#v1.6.1 apply <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.6.1 check <owner>/<name>
 
 # 4a. cloud-run only, in a clone of the repo, after infra/terraform.tfvars has real values
 gcloud storage buckets create gs://<prod project>-tfstate --project <prod project> --location us-central1 --uniform-bucket-level-access --public-access-prevention
@@ -57,7 +57,7 @@ terraform -chdir=infra output -json repo_variables > repo-vars.json
 jq -r 'keys[]' repo-vars.json | while read -r name; do gh variable set "$name" --repo <owner>/<name> --body "$(jq -r --arg n "$name" '.[$n]' repo-vars.json)"; done && rm repo-vars.json
 
 # 6 and 7. Without onboard: the repo secret and the agent environment (asks for the token hidden)
-npx -y github:albernhagen/andy-intelligence#v1.3.0 token <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.6.1 token <owner>/<name>
 ```
 
 ## If it fails

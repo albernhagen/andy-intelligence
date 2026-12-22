@@ -1,10 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { DraftedTicket, PlanChange, PlanChangeView } from "@andy/contracts";
 import { ApiContext, createApi } from "@/lib/api";
 import { makeQueryClient } from "@/lib/query-client";
 import { PlanChangeBody } from "@/pages/PlanChangePage";
+import { renderApp } from "@/test/harness";
 
 /** AI-774: the plan change page, against a fetch that answers the plan change read. */
 
@@ -127,5 +128,67 @@ describe("PlanChangePage", () => {
         fetch.mock.calls.some(([r]) => r.method === "POST" && r.url.endsWith("/plan-change/draft")),
       ).toBe(true),
     );
+  });
+
+  it("offers Finish approval for an approval that stopped part way, with its progress", async () => {
+    // AI-896: queued an hour ago, no lease: nothing runs it any more.
+    const fetch = renderPage(
+      view({
+        planChange: planChange({
+          status: "approving",
+          decidedBy: "user:andy",
+          decidedAt: "2026-12-14T00:00:00.000Z",
+          created: {
+            pullRequest: null,
+            milestoneIds: ["m1"],
+            epicIds: [],
+            ticketIds: [],
+            sentOn: false,
+          },
+          approvalQueuedAt: new Date(Date.now() - 60 * 60_000).toISOString(),
+        }),
+        openRequired: 0,
+      }),
+    );
+    expect(await screen.findByText("Approval stopped part way")).toBeTruthy();
+    expect(
+      screen.getByText(/1 of 1 milestones, 0 of 2 epics, 0 of 1 tickets created/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Finish approval" }));
+    await vi.waitFor(() =>
+      expect(
+        fetch.mock.calls.some(
+          ([r]) => r.method === "POST" && r.url.endsWith("/plan-change/decision"),
+        ),
+      ).toBe(true),
+    );
+  });
+});
+
+describe("PlanChangePage in the app (AI-1009)", () => {
+  async function open() {
+    const harness = renderApp("/");
+    await harness.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    await harness.router.navigate({ href: "/p/ai/plan" });
+    return harness;
+  }
+
+  it("GivenNoEdits_WhenOpened_ThenBoardIsNotHighlighted", async () => {
+    await open();
+    await screen.findByText("No edits to plan.");
+    const main = screen.getAllByRole("navigation", { name: "Main" })[0]!;
+    const selected = Array.from(main.querySelectorAll("a"))
+      .filter((a) => a.className.includes("bg-selected"))
+      .map((a) => a.textContent.trim());
+    expect(selected).toEqual(["Product"]);
+  });
+
+  it("GivenNoEdits_WhenOpened_ThenEmptyStateLinksToProductAndArchitecture", async () => {
+    await open();
+    const empty = (await screen.findByText("No edits to plan.")).parentElement!;
+    const product = within(empty).getByRole("link", { name: "Open the Product page" });
+    expect(product.getAttribute("href")).toBe("/p/ai/product");
+    const architecture = within(empty).getByRole("link", { name: "Architecture" });
+    expect(architecture.getAttribute("href")).toBe("/p/ai/architecture");
   });
 });

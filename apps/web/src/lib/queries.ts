@@ -7,26 +7,13 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type {
-  AutoMerge,
-  MergeMode,
-  Milestone,
   NewWorkSort,
   MilestoneCase,
   MilestoneStatus,
-  DeployKind,
-  EnvironmentPolicy,
-  ProjectAutonomy,
   Run,
-  Size,
-  Stage,
-  TicketOverrides,
-  TicketType,
-  Worker,
-  WorkerChoice,
-  WeeklyReviewSwitches,
   WeeklyReviewType,
 } from "@andy/contracts";
-import { DEFAULT_SIZE_TIERS, RoutingConfig } from "@andy/contracts";
+import { prOpeningState, type DoAllCluster } from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
@@ -122,6 +109,19 @@ export function usePrWaits(projectId: string, enabled = true) {
   });
 }
 
+/** What each ticket of an epic waits on and its merge queue place (AI-861), for the cards. */
+export function useEpicWaits(projectId: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll("slow"),
+    queryKey: ["epic-waits", projectId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/epic-waits", { params: { path: { projectId } } }),
+      ),
+  });
+}
+
 export function useTickets(projectId: string) {
   const api = useApi();
   return useQuery({
@@ -156,7 +156,7 @@ export function usePaletteTickets(projectIds: readonly string[], enabled: boolea
   });
 }
 
-type TicketPath = { projectId: string; ticketId: string };
+export type TicketPath = { projectId: string; ticketId: string };
 
 /** A project's milestones in roadmap order (ADR-0131, AI-304); slow, as they change by hand. */
 export function useMilestones(projectId: string, enabled = true) {
@@ -299,160 +299,6 @@ export function useCreateEpicInMilestone(projectId: string) {
   });
 }
 
-export const ticketQueryKey = (projectId: string, ref: string) => ["ticket", projectId, ref];
-
-/** The new milestone was created, but approving it was refused: it waits Not reviewed. */
-export class MilestoneApproveError extends ApiError {
-  constructor(
-    readonly milestone: Milestone,
-    status: number,
-    why: string,
-  ) {
-    super(
-      status,
-      `${milestone.name} was created but is still Not reviewed: ${why}. Approve it on its page.`,
-    );
-    this.name = "MilestoneApproveError";
-  }
-}
-
-/**
- * The New dialog's milestone (AI-682): creates it (`POST …/milestones`, as MCP
- * `create_milestone`), then, when `approve`, approves it with the logged status PATCH (as
- * `set_milestone_status`), which lets auto-plan draft for it. A refused approve leaves the
- * milestone Not reviewed and throws `MilestoneApproveError`, so no retry creates a second one.
- */
-export function useCreateMilestone() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useWrite(
-    async (input: { projectId: string; name: string; outcome: string; approve: boolean }) => {
-      const { projectId, approve, ...body } = input;
-      const created = unwrap(
-        await api.POST("/api/projects/{projectId}/milestones", {
-          params: { path: { projectId } },
-          body,
-        }),
-      );
-      if (!approve) return created;
-      try {
-        return unwrap(
-          await api.PATCH("/api/projects/{projectId}/milestones/{milestoneId}", {
-            params: { path: { projectId, milestoneId: created.id } },
-            body: { status: "approved", reason: "Approved in the New dialog" },
-          }),
-        );
-      } catch (e) {
-        void queryClient.invalidateQueries();
-        throw new MilestoneApproveError(
-          created,
-          e instanceof ApiError ? e.status : 500,
-          e instanceof ApiError ? e.message : "approving it failed",
-        );
-      }
-    },
-    (queryClient, { projectId, approve }) => {
-      if (approve) kickAutoPlan(api, queryClient, projectId);
-    },
-  );
-}
-
-/** A ticket by key (`AI-2`, readable links) or by id (older links). */
-export function useTicketByRef(projectId: string, ref: string) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("live"),
-    queryKey: ticketQueryKey(projectId, ref),
-    queryFn: async () =>
-      isTicketKey(ref)
-        ? unwrap(await api.GET("/api/tickets/{key}", { params: { path: { key: ref } } }))
-        : unwrap(
-            await api.GET("/api/projects/{projectId}/tickets/{ticketId}", {
-              params: { path: { projectId, ticketId: ref } },
-            }),
-          ),
-  });
-}
-
-export const isTicketKey = (ref: string) => /^[A-Z][A-Z0-9]{0,9}-\d+$/.test(ref);
-
-export function useReadiness(path: TicketPath) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("live"),
-    queryKey: ["readiness", path],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/tickets/{ticketId}/readiness", {
-          params: { path },
-        }),
-      ),
-  });
-}
-
-export function useEvents(path: TicketPath) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("live"),
-    queryKey: ["events", path],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/tickets/{ticketId}/events", { params: { path } }),
-      ),
-  });
-}
-
-export function useTicketQuestions(path: TicketPath) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("live"),
-    queryKey: ["questions", path],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/tickets/{ticketId}/questions", {
-          params: { path },
-        }),
-      ),
-  });
-}
-
-export function useWorker(path: TicketPath) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: ["worker", path],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/tickets/{ticketId}/worker", { params: { path } }),
-      ),
-  });
-}
-
-/** Its build worker, tier and route, and the layer that set each (AI-282: M9). */
-export function useTicketRouting(path: TicketPath) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: ["ticket-routing", path],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/tickets/{ticketId}/routing", { params: { path } }),
-      ),
-  });
-}
-
-export function useSetWorker(path: TicketPath) {
-  const api = useApi();
-  return useWrite(async (body: { worker: WorkerChoice | null }) =>
-    unwrap(
-      await api.PUT("/api/projects/{projectId}/tickets/{ticketId}/worker", {
-        params: { path },
-        body,
-      }),
-    ),
-  );
-}
-
 export const isActiveRun = (run: Pick<Run, "status">) =>
   run.status === "queued" || run.status === "running";
 
@@ -497,12 +343,16 @@ export function useNeedsYou() {
 
 /**
  * A mutation that refetches everything on success, so the board, detail and inbox agree.
- * `applied` patches the cache first, so a screen can change before the refetch lands.
+ * `applied` patches the cache first, so a screen can change before the refetch lands. The refetch
+ * is not awaited (AI-898): the button frees when the server answers. `refetch: false` leaves it to
+ * the caller, who batches several writes into one refetch. `awaitRefetch` keeps the wait for
+ * callers that drop an optimistic overlay when the write resolves (board drag).
  */
-function useWrite<V, R>(
+export function useWrite<V, R>(
   fn: (vars: V) => Promise<R>,
   applied?: (queryClient: QueryClient, vars: V) => void,
   mutationKey?: readonly unknown[],
+  { refetch = true, awaitRefetch = false }: { refetch?: boolean; awaitRefetch?: boolean } = {},
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -510,7 +360,10 @@ function useWrite<V, R>(
     mutationFn: fn,
     onSuccess: (_data, vars) => {
       applied?.(queryClient, vars);
-      return queryClient.invalidateQueries();
+      if (!refetch) return;
+      const refetched = queryClient.invalidateQueries();
+      // Board drags drop their optimistic card when the write resolves, so they wait (AI-898).
+      return awaitRefetch ? refetched : void refetched;
     },
   });
 }
@@ -568,164 +421,6 @@ export function useClearQuotaIdle() {
   return useWrite(async () => unwrap(await api.POST("/api/quota/clear")));
 }
 
-/**
- * Which tier each ticket size runs on in `projectId`'s routing (AI-634), for labels like "strong
- * (from size)". The defaults until the routing is read, or when it can't be.
- */
-export function useSizeTiers(projectId: string): RoutingConfig["sizeTiers"] {
-  const routing = useRouting(projectId);
-  return routing.data?.projects[0]?.effective.sizeTiers ?? DEFAULT_SIZE_TIERS;
-}
-
-/**
- * Model routing (AI-243: M9.8): global, and each project's own and effective routing. With
- * `projectId` (project settings → Models, AI-435) only that project is read.
- */
-export function useRouting(projectId?: string) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: projectId ? ["routing", projectId] : ["routing"],
-    // The generated types read enum-keyed records as partial; the contract's schema restores them.
-    queryFn: async () => {
-      const view = unwrap(
-        await api.GET("/api/routing", projectId ? { params: { query: { projectId } } } : {}),
-      );
-      return {
-        global: RoutingConfig.parse(view.global),
-        projects: view.projects.map((p) => ({
-          projectId: p.projectId,
-          config: p.config ? RoutingConfig.parse(p.config) : null,
-          effective: RoutingConfig.parse(p.effective),
-        })),
-        truncated: view.truncated,
-      };
-    },
-  });
-}
-
-type RoutingSaveBody = Pick<RoutingConfig, "providers" | "tiers" | "groups"> & {
-  ifUpdatedAt: string | null;
-  reason?: string;
-};
-
-/** Saves global (`projectId` null) or one project's routing; refusals carry the API's details. */
-export function useSaveRouting(projectId: string | null) {
-  const api = useApi();
-  return useWrite(async (body: RoutingSaveBody) =>
-    projectId === null
-      ? unwrap(await api.PUT("/api/routing", { body }))
-      : unwrap(
-          await api.PUT("/api/projects/{projectId}/routing", {
-            params: { path: { projectId } },
-            body,
-          }),
-        ),
-  );
-}
-
-/** Saves what a project runs on as its own routing (AI-439): the setup step and its settings. */
-export function useConfirmRouting(projectId: string) {
-  const api = useApi();
-  return useWrite(async () =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/routing/confirm", {
-        params: { path: { projectId } },
-      }),
-    ),
-  );
-}
-
-/** Global routing's changes, newest first (AI-275); a project's are in its settings log. */
-export function useRoutingChanges() {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: ["routing-changes"],
-    queryFn: async () => unwrap(await api.GET("/api/routing/changes")),
-  });
-}
-
-/** Reverts a routing change, global or a project's; refusals carry the API's reason. */
-export function useRevertRoutingChange() {
-  const api = useApi();
-  return useWrite(async (changeId: string) =>
-    unwrap(
-      await api.POST("/api/routing/changes/{changeId}/revert", {
-        params: { path: { changeId } },
-      }),
-    ),
-  );
-}
-
-export function useCreateProject() {
-  const api = useApi();
-  return useWrite(async (body: { name: string; key: string; repos: string[] }) =>
-    unwrap(await api.POST("/api/projects", { body })),
-  );
-}
-
-/** Project settings (ADR-0054: autoRefine; ADR-0063: autoBuild; ADR-0050: planApproval). */
-export function useUpdateProject(projectId: string) {
-  const api = useApi();
-  return useWrite(
-    async (body: {
-      autoRefine?: boolean;
-      autoBump?: boolean;
-      autopilot?: boolean;
-      autoCatchUp?: boolean;
-      autoPlan?: boolean;
-      systemReviews?: WeeklyReviewSwitches;
-      dailyQuestionCap?: number;
-      autoBuild?: boolean;
-      buildEnabled?: boolean;
-      autoMerge?: AutoMerge;
-      mergeMode?: MergeMode;
-      runsAtOnce?: number;
-      paused?: boolean;
-      milestonesInOrder?: boolean;
-      autoBuildMaxSize?: Size | null;
-      defaultWorker?: Worker;
-      emailNotifications?: boolean;
-      environments?: EnvironmentPolicy;
-      deployKind?: DeployKind;
-      checkCommands?: string[];
-    }) =>
-      unwrap(
-        await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),
-      ),
-  );
-}
-
-/**
- * Autonomy (AI-776, ADR-0277): puts the project on a level, every switch it covers in one
- * settings change. Same service as MCP `set_setting` `autonomy`, which may only tighten merge mode.
- */
-export function useSetAutonomy(projectId: string) {
-  const api = useApi();
-  return useWrite(async (level: ProjectAutonomy) =>
-    unwrap(
-      await api.PUT("/api/projects/{projectId}/autonomy", {
-        params: { path: { projectId } },
-        body: { level },
-      }),
-    ),
-  );
-}
-
-export type TicketInput = {
-  type: TicketType | null;
-  title: string;
-  body: string;
-  acceptanceCriteria: string[];
-  assumptions: string[];
-  size: Size | null;
-  sizeReason: string | null;
-  outOfScope: string[];
-  touches: string[];
-  overrides: TicketOverrides;
-};
-
 /** A new ticket: a title is enough (ADR-0058); refine fills the rest. Same call as MCP `create_ticket`. */
 export type NewTicketInput = {
   projectId: string;
@@ -772,135 +467,20 @@ export function useCreateTicket() {
   );
 }
 
-/** One in-place edit: only the changed fields, plus the `updatedAt` it was read at (409 if stale). */
-export type TicketPatch = Partial<
-  TicketInput & {
-    parentId: string | null;
-    blockedBy: string[];
-    outcome: string | null;
-    needsCheck: boolean;
-    postDeployCriteria: string[];
-  }
-> & {
-  ifUpdatedAt: string;
-};
-
-export function useUpdateTicket(path: TicketPath) {
-  const api = useApi();
-  return useWrite(async (body: TicketPatch) =>
-    unwrap(
-      await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", { params: { path }, body }),
-    ),
-  );
-}
-
-export function useMoveTicket(path: TicketPath) {
-  const api = useApi();
-  return useWrite(async (body: { to: Stage; force: boolean; reason: string | null }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
-        params: { path },
-        body,
-      }),
-    ),
-  );
-}
-
-export function useCancelTicket(path: TicketPath) {
-  const api = useApi();
-  return useWrite(async (body: { reason: string | null }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/cancel", {
-        params: { path },
-        body,
-      }),
-    ),
-  );
-}
-
-export function useArchiveTicket(path: TicketPath) {
-  const api = useApi();
-  return useWrite(async (body: { archived: boolean }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/archive", {
-        params: { path },
-        body,
-      }),
-    ),
-  );
-}
-
-/** Board drag-and-drop: one mutation for every card, so the ticket id comes with each call. */
-export function useBoardMove(projectId: string) {
-  const api = useApi();
-  return useWrite(async ({ ticketId, ...body }: { ticketId: string; to: Stage; force: boolean }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/stage", {
-        params: { path: { projectId, ticketId } },
-        body: { ...body, reason: null },
-      }),
-    ),
-  );
-}
-
 /** Sets a ticket's place in its lane (ADR-0058: order is priority); `rank` from `planDrop`. */
 export function useRankTicket(projectId: string) {
   const api = useApi();
-  return useWrite(async ({ ticketId, rank }: { ticketId: string; rank: string }) =>
-    unwrap(
-      await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", {
-        params: { path: { projectId, ticketId } },
-        body: { rank },
-      }),
-    ),
-  );
-}
-
-/** Moves a ticket between Ideas and Up next, or reorders Up next (ADR-0075). */
-export function useSetUpNext(projectId: string) {
-  const api = useApi();
   return useWrite(
-    async ({
-      ticketId,
-      upNext,
-      rank,
-    }: {
-      ticketId: string;
-      upNext: boolean;
-      rank?: string | null;
-    }) =>
+    async ({ ticketId, rank }: { ticketId: string; rank: string }) =>
       unwrap(
-        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/up-next", {
+        await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", {
           params: { path: { projectId, ticketId } },
-          body: { upNext, rank: rank ?? null },
+          body: { rank },
         }),
       ),
-  );
-}
-
-/** Turns one of refine's assumptions into an open question (ADR-0075). */
-export function usePromoteAssumption(path: TicketPath) {
-  const api = useApi();
-  return useWrite(async (assumptionId: string) =>
-    unwrap(
-      await api.POST(
-        "/api/projects/{projectId}/tickets/{ticketId}/assumptions/{assumptionId}/promote",
-        { params: { path: { ...path, assumptionId } } },
-      ),
-    ),
-  );
-}
-
-/** Andy lets a held gap stand as an assumption (AI-75); the ticket is re-checked for Ready. */
-export function useAcceptAssumption(path: TicketPath) {
-  const api = useApi();
-  return useWrite(async (assumptionId: string) =>
-    unwrap(
-      await api.POST(
-        "/api/projects/{projectId}/tickets/{ticketId}/assumptions/{assumptionId}/accept",
-        { params: { path: { ...path, assumptionId } } },
-      ),
-    ),
+    undefined,
+    undefined,
+    { awaitRefetch: true },
   );
 }
 
@@ -917,36 +497,11 @@ export function useQuickAdd(projectId: string) {
   );
 }
 
-export function useAddComment(path: TicketPath) {
-  const api = useApi();
-  return useWrite(async (body: { body: string }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/comments", {
-        params: { path },
-        body,
-      }),
-    ),
-  );
-}
-
-export function useAskQuestion(path: TicketPath) {
-  const api = useApi();
-  return useWrite(
-    async (body: { text: string; options: string[]; suggestedAnswer: string | null }) =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/questions", {
-          params: { path },
-          body,
-        }),
-      ),
-  );
-}
-
 /** Key of answers in flight on one ticket, so its inbox card can lock while any runs. */
 export const answerKey = (ticketId: string) => ["answer", ticketId] as const;
 
 /** An answered question leaves the inbox (and the header count) as soon as the API confirms it. */
-export function useAnswerQuestion(ticketId?: string) {
+export function useAnswerQuestion(ticketId?: string, opts?: { refetch?: boolean }) {
   const api = useApi();
   return useWrite(
     async ({ questionId, answer }: { questionId: string; answer: string }) =>
@@ -962,6 +517,7 @@ export function useAnswerQuestion(ticketId?: string) {
         (data) => data && withoutQuestion(data, questionId),
       ),
     ticketId ? answerKey(ticketId) : undefined,
+    opts,
   );
 }
 
@@ -979,22 +535,6 @@ export function useRun(projectId: string, runId: string) {
       ),
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 3,
   });
-}
-
-/**
- * Starts an ideate agent task on an idea (AI-299, the route AI-134 added): owner-only, refused
- * at the agent-task caps or while one is in flight, as MCP is. The result lands in Ideas.
- */
-export function useStartIdeate(projectId: string) {
-  const api = useApi();
-  return useWrite(async (idea: string) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/ideate/agent-task", {
-        params: { path: { projectId } },
-        body: { idea },
-      }),
-    ),
-  );
 }
 
 /**
@@ -1021,33 +561,15 @@ export function useStartRun(path: TicketPath) {
   );
 }
 
-/** GitHub App connection and installed repos (ADR-0043). Errors when GitHub isn't configured. */
-export function useGitHub() {
+/** "Have the platform fix it" (AI-952): files or reuses the platform fix and starts its build. */
+export function useFixPlatform(path: TicketPath) {
   const api = useApi();
-  return useQuery({
-    queryKey: ["github"],
-    queryFn: async () => unwrap(await api.GET("/api/github")),
-    retry: false,
-  });
-}
-
-/**
- * Add project's repo picker (AI-562): repos the GitHub App can see, with their project and
- * suggested name and key. Read when the form opens and on Refresh, never polled.
- */
-export function useRepoChoices() {
-  const api = useApi();
-  return useQuery({
-    queryKey: ["github", "repos"],
-    queryFn: async () => unwrap(await api.GET("/api/github/repos")),
-    retry: false,
-  });
-}
-
-export function useConnectGitHub() {
-  const api = useApi();
-  return useWrite(async (code: string) =>
-    unwrap(await api.POST("/api/github/connect", { body: { code } })),
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/platform-fix", {
+        params: { path },
+      }),
+    ),
   );
 }
 
@@ -1055,10 +577,32 @@ export function useConnectGitHub() {
 export function useConfigChanges(projectId?: string) {
   const api = useApi();
   return useQuery({
-    ...useLivePoll("slow"),
+    // AI-897: polled at 5 s while an accepted change's PR opens in the background.
+    ...useLivePoll("slow", (data: { status: string; prOpening: ConfigPrOpening }[]) =>
+      data.some((c) => prOpeningState(c, new Date()) === "opening"),
+    ),
     queryKey: ["config-changes", projectId ?? null],
     queryFn: async () =>
       unwrap(await api.GET("/api/config-changes", { params: { query: { projectId } } })),
+  });
+}
+
+type ConfigPrOpening = Parameters<typeof prOpeningState>[0]["prOpening"];
+
+/** One config change (AI-897): after an accept, until its background PR opened or failed. */
+export function useConfigChange(id: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll(
+      "slow",
+      (c: { status: string; prOpening: ConfigPrOpening }) =>
+        prOpeningState(c, new Date()) === "opening",
+    ),
+    queryKey: ["config-changes", "one", id],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/config-changes/{changeId}", { params: { path: { changeId: id } } }),
+      ),
   });
 }
 
@@ -1111,21 +655,6 @@ export function useDecideConfigChange() {
   );
 }
 
-/** A project's settings change log (M4.12), newest first. */
-export function useSettingsChanges(projectId: string) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: ["settings-changes", projectId],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/config-changes", {
-          params: { path: { projectId } },
-        }),
-      ),
-  });
-}
-
 /** A project's Autopilot (AI-717): its switch, the last day's count and its log, newest first. */
 export function useAutopilot(projectId: string, enabled = true) {
   const api = useApi();
@@ -1152,305 +681,46 @@ export function useUndoAutopilotAction(projectId: string) {
   );
 }
 
-/** Andy's revert of one settings change: before values back, logged as a new change. */
-export function useRevertSettingsChange(projectId: string) {
-  const api = useApi();
-  return useWrite(async (changeId: string) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/config-changes/{changeId}/revert", {
-        params: { path: { projectId, changeId } },
-      }),
-    ),
-  );
-}
-
 /**
- * One environment's deployments, newest first, each with its release notes (AI-189: M6.10, over
- * AI-183: M6.9's listing). Polled slowly, so a deploy that finishes shows up.
+ * Do all's rows on a routine Needs-you group (AI-925), read when its dialog opens: nothing runs.
+ * Not polled: the list Andy confirms stays the list he saw.
  */
-export function useReleases(projectId: string, env: "prod" | "dev") {
+export function useDoAllPreview(cluster: DoAllCluster | null, projectId: string | null) {
   const api = useApi();
   return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: ["releases", projectId, env],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/releases", {
-          params: { path: { projectId }, query: { env } },
-        }),
-      ),
-  });
-}
-
-/**
- * What promote would ship by default (AI-199: M6.12): the newest dev deployments from the
- * releases listing, which the component reads with the domain's rules. Only read when the project
- * has dev; rollback reads each environment's own listing (AI-550).
- */
-export function useReleaseTargets(projectId: string, withDev: boolean) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: ["release-targets", projectId],
-    enabled: withDev,
-    queryFn: async () => ({
-      dev: unwrap(
-        await api.GET("/api/projects/{projectId}/releases", {
-          params: { path: { projectId }, query: { env: "dev", limit: 20 } },
-        }),
-      ).items.map((i) => i.deployment),
-    }),
-  });
-}
-
-/** A project's recent promote and rollback requests, newest first (AI-199: M6.12). */
-export function useReleaseRequests(projectId: string) {
-  const api = useApi();
-  return useQuery({
-    ...useLivePoll("slow"),
-    queryKey: ["release-requests", projectId],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/releases/requests", {
-          params: { path: { projectId }, query: { limit: 5 } },
-        }),
-      ).requests,
-  });
-}
-
-/** Andy's promote to prod (AI-199: M6.12): records a request and starts release.yml. */
-export function usePromote(projectId: string) {
-  const api = useApi();
-  return useWrite(async (body: { digest?: string }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/releases/promote", {
-        params: { path: { projectId } },
-        body,
-      }),
-    ),
-  );
-}
-
-/** Andy's rollback (AI-199: M6.12): records a request and starts release.yml. */
-export function useRollback(projectId: string) {
-  const api = useApi();
-  return useWrite(async (body: { environment?: "prod" | "dev"; revision?: string }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/releases/rollback", {
-        params: { path: { projectId } },
-        body,
-      }),
-    ),
-  );
-}
-
-/**
- * A project's logo (AI-393), fetched only while it has one and once per `logoUpdatedAt`: the
- * stamp is in the key, so a new upload refetches and an unchanged one never does.
- */
-export function useProjectLogo(projectId: string, logoUpdatedAt: string | null) {
-  const api = useApi();
-  return useQuery({
-    queryKey: ["project-logo", projectId, logoUpdatedAt],
-    enabled: logoUpdatedAt !== null,
-    staleTime: Infinity,
-    queryFn: async () =>
-      unwrap(await api.GET("/api/projects/{projectId}/logo", { params: { path: { projectId } } })),
-  });
-}
-
-/** Uploads a logo (AI-393); the API refuses a bad file with its reason. */
-export function useSetProjectLogo(projectId: string) {
-  const api = useApi();
-  return useWrite(async (body: { format: "svg" | "png"; data: string }) =>
-    unwrap(
-      await api.PUT("/api/projects/{projectId}/logo", { params: { path: { projectId } }, body }),
-    ),
-  );
-}
-
-/** Removes the logo (AI-393): the default mark shows again. */
-export function useRemoveProjectLogo(projectId: string) {
-  const api = useApi();
-  return useWrite(async () =>
-    unwrap(await api.DELETE("/api/projects/{projectId}/logo", { params: { path: { projectId } } })),
-  );
-}
-
-/** The architecture foundation's state (AI-494): overview, first ADR, AGENTS.md block. */
-export function useArchitectureStatus(projectId: string) {
-  const api = useApi();
-  return useQuery({
-    queryKey: ["architecture", projectId],
-    staleTime: 60_000,
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/architecture", {
-          params: { path: { projectId } },
-        }),
-      ),
-  });
-}
-
-/** Opens the architecture PR with what is missing (AI-494); owner only. */
-export function useSeedArchitecture(projectId: string) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/architecture", {
-          params: { path: { projectId } },
-        }),
-      ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["architecture", projectId] }),
-  });
-}
-
-/**
- * Each repo's platform files: recorded version and drift (AI-496). Not polled: the API caches
- * the GitHub reads for 5 minutes; "Check again" reads afresh.
- */
-export function useBaselineStatus(projectId: string) {
-  const api = useApi();
-  return useQuery({
-    queryKey: ["baseline", projectId],
-    staleTime: 5 * 60_000,
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/baseline", {
-          params: { path: { projectId }, query: {} },
-        }),
-      ),
-  });
-}
-
-/** "Check again" for the platform files: reads GitHub afresh (the API allows it every 10 s at most). */
-export function useBaselineRecheck(projectId: string) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/baseline", {
-          params: { path: { projectId }, query: { refresh: "true" } },
-        }),
-      ),
-    onSuccess: (data) => queryClient.setQueryData(["baseline", projectId], data),
-  });
-}
-
-/**
- * Start catch-up (AI-522): opens a platform catch-up's ticket by hand, in the project's Up next.
- * The Baseline section refetches, so the row then links the ticket.
- */
-export function useStartCatchUp(projectId: string) {
-  const api = useApi();
-  return useWrite(async (entryId: string) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/catch-ups", {
-        params: { path: { projectId } },
-        body: { entryId },
-      }),
-    ),
-  );
-}
-
-/** "Open update PR" (AI-496): the App opens one PR bringing the repo to the platform files. */
-export function useOpenBaselineUpdate(projectId: string) {
-  const api = useApi();
-  return useWrite(async (repo: string) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/baseline/update", {
-        params: { path: { projectId } },
-        body: { repo },
-      }),
-    ),
-  );
-}
-
-/**
- * "Apply settings" (AI-694): the App applies the platform GitHub settings to one repo. Then the
- * repo status is read afresh (AI-705), so the card shows what GitHub holds now; that read is best
- * effort and never hides the apply's result.
- */
-export function useApplyBaselineSettings(projectId: string) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (repo: string) =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/baseline/settings", {
-          params: { path: { projectId } },
-          body: { repo },
-        }),
-      ),
-    onSuccess: async () => {
-      try {
-        const fresh = unwrap(
-          await api.GET("/api/projects/{projectId}/baseline", {
-            params: { path: { projectId }, query: { refresh: "true" } },
-          }),
-        );
-        queryClient.setQueryData(["baseline", projectId], fresh);
-      } catch {
-        // The apply's result still shows; Check again reads it later.
-      }
-      // A closed Needs-you ticket leaves the inbox and its count.
-      await queryClient.invalidateQueries({
-        predicate: (q) => q.queryKey[0] !== "baseline",
-      });
+    enabled: cluster !== null,
+    queryKey: ["do-all", cluster, projectId],
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async () => {
+      if (!cluster) throw new Error("no group picked");
+      return unwrap(
+        await api.POST("/api/needs-you/do-all/preview", { body: { cluster, projectId } }),
+      );
     },
   });
 }
 
-/**
- * The project's platform files configuration (AI-586, ADR-0217): every item's state, the deviation
- * count (Baseline's header and the settings nav) and catch-up skips. No GitHub reads.
- */
-export function useBaselineConfig(projectId: string, enabled = true) {
+/** Runs Do all on the rows the preview showed; one result per row. */
+export function useDoAllRun() {
   const api = useApi();
-  return useQuery({
-    queryKey: ["baseline-config", projectId],
-    enabled,
-    staleTime: 60_000,
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/projects/{projectId}/baseline-config", {
-          params: { path: { projectId } },
-        }),
-      ),
-  });
-}
-
-export type SetBaselineItem = {
-  kind: "path" | "rule";
-  id: string;
-  state: "follow" | "off" | "keep-local";
-  reason?: string | null;
-};
-
-/** One item's Follow / Off / Keep local (AI-586): off and keep-local carry a reason. */
-export function useSetBaselineItem(projectId: string) {
-  const api = useApi();
-  return useWrite(async (body: SetBaselineItem) =>
-    unwrap(
-      await api.PUT("/api/projects/{projectId}/baseline-config/items", {
-        params: { path: { projectId } },
-        body,
-      }),
-    ),
+  return useWrite(
+    async (vars: {
+      cluster: DoAllCluster;
+      projectId: string | null;
+      ids: string[];
+      pins?: Record<string, string>;
+    }) => unwrap(await api.POST("/api/needs-you/do-all/run", { body: vars })),
   );
 }
 
-/** Skip a platform catch-up here with a reason, or (null) stop skipping it (AI-586). */
-export function useSetCatchUpSkip(projectId: string) {
+/** Undo of one Do all row: its Autopilot log entry, in the row's own project. */
+export function useUndoDoAll() {
   const api = useApi();
-  return useWrite(async (body: { catchUpId: string; reason: string | null }) =>
+  return useWrite(async (vars: { projectId: string; actionId: string }) =>
     unwrap(
-      await api.PUT("/api/projects/{projectId}/baseline-config/catch-up-skips", {
-        params: { path: { projectId } },
-        body,
+      await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
+        params: { path: vars },
       }),
     ),
   );

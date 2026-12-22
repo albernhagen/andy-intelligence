@@ -1,7 +1,7 @@
 import type { DependencyBump, DependencyBumpLedger, DependencyBumpState } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { FirestoreDependencyBumpLedger } from "./dependency-bump-ledger";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 // The in-memory fake runs the same cases (packages/contracts/src/fakes/dependency-bumps.test.ts).
 const bump = (groupId: string): DependencyBump => ({

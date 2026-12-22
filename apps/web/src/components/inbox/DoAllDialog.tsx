@@ -1,0 +1,285 @@
+import { useState } from "react";
+import { InlineMarkdown } from "@/components/Markdown";
+import type { AutopilotSubject, DoAllCluster, DoAllPreview, DoAllResult } from "@andy/contracts";
+import { doAllLabel } from "@andy/domain";
+import { QueryError } from "@/components/Status";
+import { TicketKey } from "@/components/TicketKey";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { errorText } from "@/lib/api";
+import { useDoAllPreview, useDoAllRun, useUndoDoAll } from "@/lib/queries";
+import { cn } from "@/lib/utils";
+
+/** A ticket's subject title is `KEY: title`: the key is a link. */
+const KEYED = /^([A-Z][A-Z0-9]{0,9}-\d+): (.*)$/s;
+
+function Subject({ projectId, subject }: { projectId: string; subject: AutopilotSubject }) {
+  const keyed = subject.type === "ticket" ? KEYED.exec(subject.title) : null;
+  const [, key, title] = keyed ?? [];
+  if (!key) return <span className="font-medium">{subject.title}</span>;
+  return <TicketKey ticketKey={key} projectId={projectId} title={title ?? null} />;
+}
+
+const OUTCOME_TEXT: Record<DoAllResult["outcome"], string> = {
+  done: "Done",
+  skipped: "Left for you",
+  failed: "Failed",
+};
+
+const LIST_CLASS =
+  "max-h-[50vh] divide-y divide-border overflow-y-auto rounded-md border border-border text-sm";
+
+function PreviewList({ preview, label }: { preview: DoAllPreview; label: string }) {
+  return (
+    <>
+      {preview.rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nothing in this group now.</p>
+      ) : (
+        <ul aria-label="Rows Do all covers" className={LIST_CLASS}>
+          {preview.rows.map((r) => (
+            <li key={r.subject.id} className="space-y-0.5 px-3 py-2">
+              <p className={cn(!r.act && "text-muted-foreground")}>
+                <span className="mr-1 text-xs font-medium">{r.act ? label : "Left for you"}</span>
+                <Subject projectId={r.projectId} subject={r.subject} />
+              </p>
+              <p className="text-xs text-muted-foreground">
+                <InlineMarkdown>{r.text}</InlineMarkdown>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {preview.more > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {preview.more} more in this group wait for the next Do all.
+        </p>
+      )}
+    </>
+  );
+}
+
+function ResultRow({
+  result: r,
+  undone,
+  undoing,
+  onUndo,
+}: {
+  result: DoAllResult;
+  undone: boolean;
+  undoing: boolean;
+  onUndo: (actionId: string) => void;
+}) {
+  return (
+    <li className="flex items-start gap-2 px-3 py-2">
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p>
+          <span
+            className={cn(
+              "mr-1 text-xs font-medium",
+              r.outcome === "failed" && "text-destructive",
+              r.outcome === "skipped" && "text-muted-foreground",
+            )}
+          >
+            {undone ? "Undone" : OUTCOME_TEXT[r.outcome]}
+          </span>
+          <Subject projectId={r.projectId} subject={r.subject} />
+        </p>
+        <p className="text-xs text-muted-foreground">
+          <InlineMarkdown>{r.text}</InlineMarkdown>
+        </p>
+      </div>
+      {r.actionId && !undone && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={undoing}
+          onClick={() => r.actionId && onUndo(r.actionId)}
+        >
+          Undo
+        </Button>
+      )}
+    </li>
+  );
+}
+
+const PREVIEW_TEXT =
+  "Each row runs Autopilot's rule for it, as if Autopilot were on, and is logged in Settings → Automation with Undo. Rows the rule leaves stay in Needs-you.";
+const RESULTS_TEXT = "What happened to each row. Undo puts a row back in Needs-you.";
+// AI-979: Merge all merges in the order listed and skips any PR no longer green or conflict-free.
+const MERGE_PREVIEW_TEXT =
+  "Merges each PR in the order listed, through the merge queue. A PR that is no longer green or conflict-free when its turn comes is skipped, and the rest still merge.";
+const MERGE_RESULTS_TEXT = "What happened to each PR. A skipped PR says why; it stays in To merge.";
+
+/** The dialog's title, and the word on each row it will act on. */
+const titleOf = (cluster: DoAllCluster | null) =>
+  cluster === "merge" ? doAllLabel(cluster) : `Do all: ${cluster ? doAllLabel(cluster) : ""}`;
+const rowVerbOf = (cluster: DoAllCluster | null) =>
+  cluster === "merge" ? "Merge" : cluster ? doAllLabel(cluster) : "";
+
+/** The dialog's line under its title: the preview's, then the results'. */
+const descriptionOf = (merging: boolean, hasResults: boolean) =>
+  merging
+    ? hasResults
+      ? MERGE_RESULTS_TEXT
+      : MERGE_PREVIEW_TEXT
+    : hasResults
+      ? RESULTS_TEXT
+      : PREVIEW_TEXT;
+
+function Footer({
+  done,
+  label,
+  count,
+  running,
+  onClose,
+  onStart,
+}: {
+  done: boolean;
+  label: string;
+  count: number;
+  running: boolean;
+  onClose: () => void;
+  onStart: () => void;
+}) {
+  return (
+    <DialogFooter>
+      {done ? (
+        <Button onClick={onClose}>Close</Button>
+      ) : (
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={count === 0 || running || !label} onClick={onStart}>
+            {running ? "Running…" : `${label}: ${count}`}
+          </Button>
+        </>
+      )}
+    </DialogFooter>
+  );
+}
+
+/**
+ * Do all on a routine Needs-you group (AI-925, ADR-0317). Opens on the list of rows it covers and
+ * what happens to each (the rule Autopilot uses for it; a row it leaves says why), runs only
+ * those on confirm, then shows each row's result with Undo where it was done. At most 20 rows a
+ * click; the rest wait for the next one.
+ */
+export function DoAllDialog({
+  cluster,
+  projectId,
+  onClose,
+}: {
+  cluster: DoAllCluster | null;
+  projectId: string | null;
+  onClose: () => void;
+}) {
+  const preview = useDoAllPreview(cluster, projectId);
+  const run = useDoAllRun();
+  const undo = useUndoDoAll();
+  const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
+  const label = cluster ? doAllLabel(cluster) : "";
+  const merging = cluster === "merge";
+  const acting = (preview.data?.rows ?? []).filter((r) => r.act);
+  const results = run.data?.results ?? null;
+
+  const close = () => {
+    run.reset();
+    undo.reset();
+    setUndone(new Set());
+    onClose();
+  };
+  const undoOne = (projectOf: string, actionId: string) =>
+    undo.mutate(
+      { projectId: projectOf, actionId },
+      { onSuccess: () => setUndone((s) => new Set([...s, actionId])) },
+    );
+  const start = () => {
+    if (!cluster) return;
+    const pins: Record<string, string> = {};
+    for (const r of acting) if (r.pin) pins[r.subject.id] = r.pin;
+    const ids = acting.map((r) => r.subject.id);
+    run.mutate(
+      Object.keys(pins).length ? { cluster, projectId, ids, pins } : { cluster, projectId, ids },
+    );
+  };
+
+  return (
+    <Dialog open={cluster !== null} onOpenChange={(open) => !open && close()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{titleOf(cluster)}</DialogTitle>
+          <DialogDescription>{descriptionOf(merging, results !== null)}</DialogDescription>
+        </DialogHeader>
+        {preview.error && (
+          <QueryError
+            error={preview.error}
+            what="the rows Do all covers"
+            onRetry={() => void preview.refetch()}
+          />
+        )}
+        {preview.isPending && cluster && (
+          <p className="text-sm text-muted-foreground">Reading the rows…</p>
+        )}
+        {!results && preview.data && (
+          <PreviewList preview={preview.data} label={rowVerbOf(cluster)} />
+        )}
+        {results && (
+          <ul aria-label="Do all results" className={LIST_CLASS}>
+            {results.map((r) => (
+              <ResultRow
+                key={r.subject.id}
+                result={r}
+                undone={r.actionId !== null && undone.has(r.actionId)}
+                undoing={undo.isPending}
+                onUndo={(id) => undoOne(r.projectId, id)}
+              />
+            ))}
+          </ul>
+        )}
+        {run.error && <p className="text-sm text-destructive">{errorText(run.error)}</p>}
+        {undo.error && <p className="text-sm text-destructive">{errorText(undo.error)}</p>}
+        <Footer
+          done={results !== null}
+          label={label}
+          count={acting.length}
+          running={run.isPending}
+          onClose={close}
+          onStart={start}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Merge all (AI-979): shown over To merge when two or more PRs wait. It opens the merge group's
+ * list in this dialog, which merges them in order and says which it skipped.
+ */
+export function MergeAllButton({
+  merges,
+  projectId,
+}: {
+  merges: readonly unknown[];
+  projectId?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  if (merges.length < 2) return null;
+  return (
+    <div className="px-2">
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Merge all {merges.length}
+      </Button>
+      {open && (
+        <DoAllDialog cluster="merge" projectId={projectId ?? null} onClose={() => setOpen(false)} />
+      )}
+    </div>
+  );
+}

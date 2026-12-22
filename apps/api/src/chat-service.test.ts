@@ -56,7 +56,7 @@ describe("ChatService", () => {
 
   const call = (patch: Partial<ChatTurnCall> = {}): ChatTurnCall => ({
     projectId: "web",
-    step: "brief-chat",
+    step: "plan-chat",
     system: "You help Andy draft a project brief.",
     messages: [{ role: "user", content: "Read https://example.com and summarize it." }],
     fetchHosts: ["example.com"],
@@ -122,7 +122,7 @@ describe("ChatService", () => {
 
     const run = outcome.kind === "done" ? outcome.run : null;
     expect(run).toMatchObject({
-      step: "brief-chat",
+      step: "plan-chat",
       ticketId: null,
       status: "succeeded",
       route: { harness: "direct", provider: "claude-api", model: "claude-opus-5-5" },
@@ -299,15 +299,15 @@ describe("ChatService", () => {
 
   it("GivenProjectAIWithGlobalClaudeApiOff_WhenStatusIsAsked_ThenOn", async () => {
     // AI-435: project AI keeps the Claude API on whatever its routing says.
-    expect(await service().status("ai", "brief-chat")).toEqual({ on: true });
+    expect(await service().status("ai", "plan-chat")).toEqual({ on: true });
   });
 
   it("GivenChatOn_WhenStatusIsAsked_ThenOn", async () => {
-    expect(await service().status("web", "brief-chat")).toMatchObject({ on: false });
+    expect(await service().status("web", "plan-chat")).toMatchObject({ on: false });
     await claudeApiOn();
-    expect(await service().status("web", "brief-chat")).toEqual({ on: true });
+    expect(await service().status("web", "plan-chat")).toEqual({ on: true });
     model.enabled = false;
-    expect(await service().status("web", "brief-chat")).toEqual({
+    expect(await service().status("web", "plan-chat")).toEqual({
       on: false,
       reason: "the Claude API key is not set",
     });

@@ -66,6 +66,26 @@ export const DOC_COPY = {
   mapIgnored: (problem: string) =>
     `docs/sections.json was ignored: ${problem}. The default layout shows instead.`,
   unreadable: (page: string) => `Couldn't read the ${page} page.`,
+  fillLabel: "First fill",
+  fillEmpty: (n: number) =>
+    `${n} ${n === 1 ? "section has" : "sections have"} no text. An agent task can draft ${n === 1 ? "it" : "them"} from the repo; the drafts land here as pending changes and wait for your Send.`,
+  fillRunning:
+    "An agent task is drafting the empty sections from the repo. The drafts land here as pending changes.",
+  fillFailed: (why: string) => `The first fill failed: ${why}`,
+  fillStart: "Draft empty sections",
+  fillAgain: "Start again",
+  featuresFilter: "Filter features",
+  featuresFilterHint: "Filter by a word in the title or text",
+  noFeatureMatch: (word: string) => `No feature mentions "${word}".`,
+  howItWorks: "How it works",
+  howToUse: "How to use",
+  notFeatureFormat: "Not in the expected format",
+  notFeatureFormatHint: 'The file needs a "# title" first line and a "**How to use:**" line.',
+  cutDocs: (shown: number) =>
+    `Shows the first ${shown} by file name; the folder on GitHub has the rest.`,
+  cutGlossary: "Cut at the read limit: the glossary folder on GitHub has the rest.",
+  skipped: (paths: readonly string[]) =>
+    `Left out, couldn't be read or parsed: ${paths.join(", ")}.`,
 } as const;
 
 /** What an empty section is for, shown in its place until its file is written (AI-765). */
@@ -76,6 +96,8 @@ export const EMPTY_PROMPT: Readonly<Record<SectionId, string>> = {
   "product.features": "What does it do? One entry per feature: how it works and how to use it.",
   "product.glossary": "Which words mean one thing here?",
   "product.questions": "What is still undecided about the product?",
+  "product.future":
+    "What might come after version one? Written down, not planned until moved into Goals.",
   "architecture.overview": "How is it built, in a paragraph?",
   "architecture.components":
     "Which parts is it made of: what each owns, its tech and where it runs?",

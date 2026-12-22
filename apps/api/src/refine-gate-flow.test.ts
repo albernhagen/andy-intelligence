@@ -1,5 +1,6 @@
 import { CLAUDE_EXECUTOR_REF } from "@andy/github";
 import {
+  InMemoryConfigChangeStore,
   InMemoryOAuthGrantStore,
   type Assumption,
   type Digest,
@@ -31,6 +32,7 @@ const gap = (question: string, over: object = {}) => ({
   ...over,
 });
 const cheap = (q: string) => gap(q, { cost: "reversible", confidence: "sure" });
+const scope = (q: string) => gap(q, { cost: "scope" });
 const output = (over: object) => ({
   summary: "**Ask**: a board",
   type: "feature",
@@ -40,6 +42,10 @@ const output = (over: object) => ({
   riskReason: "one screen, no data",
   confidence: "high",
   confidenceReason: "the code answers it",
+  productImpact: "low",
+  productImpactReason: "no user notices it",
+  architectureImpact: "low",
+  architectureImpactReason: "inside one component",
   outOfScope: [],
   touches: [],
   body: "Andy can't see his tickets.",
@@ -59,11 +65,15 @@ interface RunBody {
   executor: { externalId: string } | null;
 }
 
-async function setup() {
+/** `autopilot`: wire the Autopilot log (it needs a config change store), as production does. */
+async function setup({ autopilot = false } = {}) {
   const grants = new InMemoryOAuthGrantStore();
   const t = githubApp(
     { verifyActionsToken: verify },
-    { mcp: { publicUrl: "https://cp.example", grants, clients: new ClientMetadataResolver() } },
+    {
+      mcp: { publicUrl: "https://cp.example", grants, clients: new ClientMetadataResolver() },
+      ...(autopilot ? { configChanges: new InMemoryConfigChangeStore() } : {}),
+    },
   );
   const mcp = () => mcpCaller(t.app, grants, "https://cp.example/mcp");
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
@@ -190,6 +200,7 @@ describe("refine gate flow", () => {
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
       criticalBlockers: [],
+      sectionProposals: [],
     });
   });
 
@@ -242,7 +253,7 @@ describe("refine gate flow", () => {
     expect((await t.ticket(created.id)).sentBackReason).toBeNull();
   });
 
-  it("GivenASplitReport_WhenReported_ThenChildrenAreIdeasUnderTheEpicAndTheParentLinksThem", async () => {
+  it("GivenASplitReport_WhenReported_ThenChildrenTakeItsPlaceInUpNextAndTheParentClosesWithLinks", async () => {
     const t = await setup();
     const epic = await t.create({ type: "epic", title: "Boards" });
     const created = await t.create({ parentId: epic.id, upNext: true });
@@ -261,24 +272,36 @@ describe("refine gate flow", () => {
     const kids = all.filter((x) => ["Lanes", "Drag"].includes(x.title));
     expect(kids).toHaveLength(2);
     for (const kid of kids) {
-      expect(kid).toMatchObject({ stage: "backlog", upNextRank: null, parentId: epic.id });
+      expect(kid).toMatchObject({ stage: "backlog", parentId: epic.id });
+      expect(kid.upNextRank).not.toBeNull();
     }
-    expect((await t.ticket(created.id)).upNextRank).toBeNull();
+    expect(await t.ticket(created.id)).toMatchObject({
+      stage: "cancelled",
+      upNextRank: null,
+      sentBackReason: null,
+    });
     const links = (await t.comments(created.id)).join();
     for (const kid of kids) expect(links).toContain(kid.key);
-    // Children cost nothing: no refine ran on them.
-    expect(await t.runs(kids[0]!.id)).toEqual([]);
+    // AI-1080: the split's end wakes refine, which takes the first piece.
+    expect(await t.runs(kids[0]!.id)).toHaveLength(1);
   });
 
   /** A project with a daily cap of 1 already spent, and a ticket whose costly gap it held. */
-  async function heldOnTheDailyCap(t: Awaited<ReturnType<typeof setup>>, gaps = [gap("B?")]) {
+  async function heldOnTheDailyCap(
+    t: Awaited<ReturnType<typeof setup>>,
+    gaps = [gap("B?")],
+    acceptanceCriteria?: string[],
+  ) {
     await t.call(t.base, { method: "PATCH", body: JSON.stringify({ dailyQuestionCap: 1 }) });
     const first = await t.create({ upNext: true });
-    await t.report(first.id, output({ gaps: [gap("A?")] }));
+    await t.report(first.id, output({ gaps: [scope("A?")] }));
     const second = await t.create({ upNext: true });
     const [q] = await t.questions(first.id);
     await t.answer(q!.id);
-    await t.report(second.id, output({ gaps }));
+    await t.report(
+      second.id,
+      output({ gaps, ...(acceptanceCriteria ? { acceptanceCriteria } : {}) }),
+    );
     return second;
   }
 
@@ -404,6 +427,78 @@ describe("refine gate flow", () => {
         { kind: string; actor: string; data: { diff?: Record<string, unknown> } }[]
       >(t.call(`${t.path(second.id)}/events`));
       expect(events.findLast((e) => e.data.diff?.refineAssumptions)?.actor).toMatch(/^user:/);
+    });
+
+    it("GivenAHeldGapAndCriteriaNotInEars_WhenAndyAcceptsIt_ThenARepairRefineStartsAndTheTicketLeavesNeedsYou", async () => {
+      const t = await setup({ autopilot: true });
+      // A scope question: Autopilot never takes its answer (AI-1015), so Andy accepts it.
+      const second = await heldOnTheDailyCap(t, [scope("B?")], ["Andy sees his tickets"]);
+      const [held] = (await t.ticket(second.id)).refineAssumptions;
+      const before = (await t.runs(second.id)).length;
+
+      const res = await t.post(`${t.path(second.id)}/assumptions/${held!.id}/accept`);
+      expect(res.status).toBe(200);
+      const after = await t.ticket(second.id);
+      expect(after).toMatchObject({ stage: "backlog", needsAttention: false });
+      expect(after.refineAssumptions[0]).toMatchObject({ status: "accepted" });
+      expect(after.sentBackReason).toContain("acceptance criterion/criteria in EARS form");
+      const runs = await t.runs(second.id);
+      expect(runs).toHaveLength(before + 1);
+      expect((await t.inbox()).tickets.map((x) => x.id)).not.toContain(second.id);
+
+      // The repair refine rewrites the criteria into EARS: the ticket reaches Ready.
+      await t.report(second.id, output({}));
+      expect(await t.ticket(second.id)).toMatchObject({
+        stage: "ready",
+        acceptanceCriteria: ["WHEN Andy opens the board THE SYSTEM SHALL list tickets"],
+      });
+    });
+
+    it("GivenAutopilotOnAndAHeldDirectionGapWithinTheTolerance_WhenRefineEnds_ThenAutopilotAcceptsIt", async () => {
+      const t = await setup({ autopilot: true });
+      const second = await heldOnTheDailyCap(t, [gap("B?")]);
+
+      // AI-1015: the run's end runs Autopilot's pass, which took the recommended answer.
+      const after = await t.ticket(second.id);
+      expect(after.refineAssumptions[0]).toMatchObject({ status: "accepted" });
+      expect(after).toMatchObject({ stage: "ready", needsAttention: false });
+      const log = await t.json<{ actions: { kind: string }[] }>(t.call(`${t.base}/autopilot`));
+      expect(log.actions.map((a) => a.kind)).toContain("accept_recommendation");
+    });
+
+    it("GivenAnotherHeldQuestionLeft_WhenAndyAcceptsOne_ThenNoRefineStartsAndTheFlagNamesWhatIsMissing", async () => {
+      const t = await setup({ autopilot: true });
+      const second = await heldOnTheDailyCap(
+        t,
+        [scope("B?"), scope("C?")],
+        ["Andy sees his tickets"],
+      );
+      const [first] = (await t.ticket(second.id)).refineAssumptions;
+      const before = (await t.runs(second.id)).length;
+
+      await t.post(`${t.path(second.id)}/assumptions/${first!.id}/accept`);
+      const after = await t.ticket(second.id);
+      // A held question is Andy's to settle: the repair refine would hold it again.
+      expect(await t.runs(second.id)).toHaveLength(before);
+      expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(after.needsYouReason?.kind === "system" && after.needsYouReason.note).toContain(
+        "1 held question(s) asked or accepted, 1 acceptance criterion/criteria in EARS form",
+      );
+    });
+
+    it("GivenNoRepairRefineCanStart_WhenAndyAcceptsAHeldGap_ThenTheFlagNamesWhatIsMissing", async () => {
+      // No Autopilot routine wired: nothing starts the repair refine.
+      const t = await setup();
+      const second = await heldOnTheDailyCap(t, [gap("B?")], ["Andy sees his tickets"]);
+      const [held] = (await t.ticket(second.id)).refineAssumptions;
+
+      await t.post(`${t.path(second.id)}/assumptions/${held!.id}/accept`);
+      const after = await t.ticket(second.id);
+      expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(after.needsYouReason).toMatchObject({ kind: "system", cause: "not_ready" });
+      expect(after.needsYouReason?.kind === "system" && after.needsYouReason.note).toContain(
+        "still misses: 1 acceptance criterion/criteria in EARS form",
+      );
     });
 
     it("GivenAHeldGap_WhenAndyAcceptsItOverMcp_ThenTheTicketIsReleasedToReadyAsTheSignedInUser", async () => {
@@ -612,6 +707,10 @@ describe("refine gate flow", () => {
       riskReason: "one screen, no data",
       confidence: "high",
       confidenceReason: "the code answers it",
+      productImpact: "low",
+      productImpactReason: "no user notices it",
+      architectureImpact: "low",
+      architectureImpactReason: "inside one component",
     });
     const events = await t.json<{ kind: string; data: { diff?: Record<string, unknown> } }[]>(
       t.call(`${t.path(created.id)}/events`),
@@ -632,6 +731,10 @@ describe("refine gate flow", () => {
         riskReason: "second opinion",
         confidence: "low",
         confidenceReason: "second opinion",
+        productImpact: "high",
+        productImpactReason: "second opinion",
+        architectureImpact: "high",
+        architectureImpactReason: "second opinion",
       }),
     );
     expect(await t.ticket(created.id)).toMatchObject({
@@ -640,6 +743,10 @@ describe("refine gate flow", () => {
       riskReason: "one screen, no data",
       confidence: "high",
       confidenceReason: "the code answers it",
+      productImpact: "low",
+      productImpactReason: "no user notices it",
+      architectureImpact: "low",
+      architectureImpactReason: "inside one component",
     });
   });
 
@@ -783,7 +890,7 @@ describe("refine gate flow", () => {
     expect(await t.runs(epic.id)).toHaveLength(1);
   });
 
-  it("GivenAnEpicSplitReport_WhenReported_ThenChildrenAreIdeasUnderTheEpicBlockedBySiblingKeys", async () => {
+  it("GivenAnEpicSplitReport_WhenReported_ThenChildrenAreInUpNextUnderTheEpicBlockedBySiblingKeys", async () => {
     const t = await setup();
     const epic = await t.create({ type: "epic", title: "Boards", upNext: true });
     await t.report(
@@ -801,7 +908,8 @@ describe("refine gate flow", () => {
     const all = await t.json<Ticket[]>(t.call(`${t.base}/tickets`));
     const lanes = all.find((x) => x.title === "Lanes")!;
     const drag = all.find((x) => x.title === "Drag")!;
-    expect(lanes).toMatchObject({ parentId: epic.id, upNextRank: null, touches: ["apps/web/**"] });
+    expect(lanes).toMatchObject({ parentId: epic.id, touches: ["apps/web/**"] });
+    expect(lanes.upNextRank).not.toBeNull();
     expect(drag).toMatchObject({ parentId: epic.id, blockedBy: [lanes.key] });
     expect(await t.ticket(epic.id)).toMatchObject({ stage: "backlog", upNextRank: null });
     expect((await t.comments(epic.id)).join()).toContain(drag.key);

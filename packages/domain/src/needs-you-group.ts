@@ -6,7 +6,8 @@ import { CAUSE_RULES, needsYouAdvice } from "./needs-you-reason";
  * The kind of ask an inbox row is (AI-683), in the order the inbox, MCP `list_needs_me` and the
  * daily digest list them: quick asks Andy settles in a click or two first, harder problems after.
  * - `critical`: a blocker that stops all work (AI-901, `HALTING_CAUSES`), pinned above the rest.
- * - `merge`: a PR waiting for his merge, or one only he merges.
+ * - `merge`: To merge, a PR waiting for his merge, or one only he merges. AI-872: listed, never
+ *   counted in the Needs-you number (`waitingCounts`).
  * - `decide`: a question to answer, a plan, breakdown, interview, review or proposal to decide.
  * - `act`: a check or move he makes (Verifying, a step for him, a PR to follow up).
  * - `security`: security alerts and review types that need him.
@@ -28,7 +29,11 @@ export const NEEDS_YOU_GROUPS: readonly {
     title: "Blocking all work",
     note: "Each stops all progress in its project until it is settled. Autopilot never settles these.",
   },
-  { id: "merge", title: "Ready to merge", note: null },
+  {
+    id: "merge",
+    title: "To merge",
+    note: "PRs only you merge. Not counted in Needs you.",
+  },
   { id: "decide", title: "Answer and approve", note: null },
   { id: "act", title: "Check and move", note: null },
   { id: "security", title: "Security and reviews", note: null },

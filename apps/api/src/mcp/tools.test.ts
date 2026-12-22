@@ -7,7 +7,7 @@ import {
   InMemoryRunStore,
   RUNS_AT_ONCE_MAX,
 } from "@andy/contracts";
-import { emptyRoutine, TicketService } from "@andy/domain";
+import { emptyRoutine, RunService, TicketService } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -93,6 +93,43 @@ async function withProject() {
   await ctx.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
   return ctx;
 }
+
+/** What list_needs_me returns when nothing needs Andy. */
+const emptyInbox = {
+  counts: {
+    total: 0,
+    tickets: 0,
+    stale: 0,
+    decisions: 0,
+    alerts: 0,
+    reviews: 0,
+    merges: 0,
+    configProposals: 0,
+    epicsToBreakDown: 0,
+    sectionProposals: 0,
+    blockers: 0,
+    byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
+    byProject: {},
+    byProjectGroup: {},
+    // AI-923: per routine cluster.
+    byRoutine: emptyRoutine(),
+    byProjectRoutine: {},
+  },
+  // AI-923: the summary the inbox and the daily email open with.
+  summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
+  cards: [],
+  questions: [],
+  tickets: [],
+  epicBreakdowns: [],
+  planChanges: [],
+  waitingMerges: { merges: [], truncated: false },
+  dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
+  systemReviewAlerts: [],
+  criticalBlockers: [],
+  sectionProposals: [],
+  configProposals: [],
+  epicsToBreakDown: [],
+};
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -208,6 +245,7 @@ describe("list_needs_me", () => {
           note: null,
           queue: null,
           evidence: null,
+          protectedFiles: [],
         },
       ],
       truncated: false,
@@ -218,39 +256,7 @@ describe("list_needs_me", () => {
   it("GivenNothingOpen_WhenListed_ThenTheInboxIsEmpty", async () => {
     const ctx = await withProject();
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: {
-        total: 0,
-        tickets: 0,
-        stale: 0,
-        decisions: 0,
-        alerts: 0,
-        reviews: 0,
-        merges: 0,
-        configProposals: 0,
-        epicsToBreakDown: 0,
-        blockers: 0,
-        byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
-        byProject: {},
-        byProjectGroup: {},
-        // AI-923: per routine cluster.
-        byRoutine: emptyRoutine(),
-        byProjectRoutine: {},
-      },
-      // AI-923: the summary the inbox and the daily email open with.
-      summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
-      cards: [],
-      questions: [],
-      tickets: [],
-      projectPlans: [],
-      epicBreakdowns: [],
-      milestoneInterviews: [],
-      planChanges: [],
-      waitingMerges: { merges: [], truncated: false },
-      dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
-      systemReviewAlerts: [],
-      criticalBlockers: [],
-      configProposals: [],
-      epicsToBreakDown: [],
+      ...emptyInbox,
     });
   });
 
@@ -295,39 +301,7 @@ describe("answer_question", () => {
     });
     expect(res.data.ticket).toMatchObject({ key: "AI-1", needsAttention: false, dorStatus: "met" });
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: {
-        total: 0,
-        tickets: 0,
-        stale: 0,
-        decisions: 0,
-        alerts: 0,
-        reviews: 0,
-        merges: 0,
-        configProposals: 0,
-        epicsToBreakDown: 0,
-        blockers: 0,
-        byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
-        byProject: {},
-        byProjectGroup: {},
-        // AI-923: per routine cluster.
-        byRoutine: emptyRoutine(),
-        byProjectRoutine: {},
-      },
-      // AI-923: the summary the inbox and the daily email open with.
-      summary: { judgement: 0, routine: 0, lines: [], headline: "Nothing needs you." },
-      cards: [],
-      questions: [],
-      tickets: [],
-      projectPlans: [],
-      epicBreakdowns: [],
-      milestoneInterviews: [],
-      planChanges: [],
-      waitingMerges: { merges: [], truncated: false },
-      dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
-      systemReviewAlerts: [],
-      criticalBlockers: [],
-      configProposals: [],
-      epicsToBreakDown: [],
+      ...emptyInbox,
     });
   });
 
@@ -403,12 +377,11 @@ describe("status", () => {
         merges: 0,
         configProposals: 0,
         epicsToBreakDown: 0,
+        sectionProposals: 0,
         blockers: 0,
         byGroup: { critical: 0, merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
         byRoutine: emptyRoutine(),
-        projectPlans: 0,
         epicBreakdowns: 0,
-        milestoneInterviews: 0,
         planChanges: 0,
       },
       mergeHolds: [],
@@ -499,6 +472,37 @@ describe("build tool", () => {
       isError: true,
       text: expect.stringContaining("connect GitHub"),
     });
+  });
+
+  it("GivenFreshOnATicketNotFlaggedFixCap_WhenBuildIsCalled_ThenTheFreshBuildPathRefusesIt (AI-866)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const result = await ctx.call("build", { ticket: "AI-1", fresh: true });
+    // The fresh path, not a plain build: it asks for GitHub to close a PR.
+    expect(result).toMatchObject({
+      isError: true,
+      text: expect.stringContaining("no PR can be closed"),
+    });
+  });
+
+  it("GivenUpdateFromMain_WhenBuildIsCalled_ThenItRefusesOrReturnsTheStartedTask (AI-658)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const both = await ctx.call("build", { ticket: "AI-1", fresh: true, updateFromMain: true });
+    expect(both).toMatchObject({ isError: true, text: expect.stringContaining("not both") });
+    const unflagged = await ctx.call("build", { ticket: "AI-1", updateFromMain: true });
+    expect(unflagged).toMatchObject({ isError: true });
+    const run = { id: "r9", step: "sync", route: { model: "m" }, links: {} };
+    vi.spyOn(RunService.prototype, "requestUpdate").mockResolvedValue(run as never);
+    const ok = await ctx.call("build", { ticket: "AI-1", updateFromMain: true });
+    expect(ok.data).toMatchObject({ queued: null, run: { id: "r9", step: "sync", model: "m" } });
+  });
+
+  it("GivenATicketNotWaitingOnAPlatformFailure_WhenFixPlatformIsCalled_ThenItIsRefused (AI-952)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const text = expect.stringContaining("isn't waiting on a platform failure");
+    expect(await ctx.call("fix_platform", { ticket: "AI-1" })).toMatchObject({ text });
   });
 });
 
@@ -887,6 +891,16 @@ describe("M1 flow from Claude desktop", () => {
 });
 
 describe("list_ready", () => {
+  const lowHigh = {
+    risk: "low",
+    riskReason: "small",
+    confidence: "high",
+    confidenceReason: "ok",
+    productImpact: "low",
+    productImpactReason: "no user notices",
+    architectureImpact: "low",
+    architectureImpactReason: "one component",
+  };
   /** Three Ready tickets in rank order, then one left in Backlog. */
   async function withQueue() {
     const ctx = await withProject();
@@ -899,12 +913,6 @@ describe("list_ready", () => {
         "system",
       );
       return t;
-    };
-    const lowHigh = {
-      risk: "low",
-      riskReason: "small",
-      confidence: "high",
-      confidenceReason: "ok",
     };
     await add("Risky", "ready", { ...lowHigh, risk: "high", riskReason: "auth" });
     await add("Easy", "ready", lowHigh);
@@ -922,16 +930,14 @@ describe("list_ready", () => {
       "Easy",
       "Old",
     ]);
-    expect(res.data.tickets[1]).toMatchObject({
-      key: "AI-2",
-      score: "S · low risk · confident",
-      size: "S",
-      risk: "low",
-      riskReason: "small",
-      confidence: "high",
-      confidenceReason: "ok",
+    const easy = { key: "AI-2", score: "S · low attention", size: "S", ...lowHigh };
+    expect(res.data.tickets[1]).toMatchObject(easy);
+    expect(res.data.tickets[2]).toMatchObject({
+      score: "S",
+      risk: null,
+      confidence: null,
+      productImpact: null,
     });
-    expect(res.data.tickets[2]).toMatchObject({ score: "S", risk: null, confidence: null });
   });
 
   it("GivenFilters_WhenListed_ThenOnlyMatchingTicketsAndUnscoredOnesDontMatch", async () => {
@@ -956,7 +962,7 @@ describe("list_ready", () => {
   it("GivenAScoredTicket_WhenStatusIsRead_ThenItCarriesTheFieldsAndTheLabel", async () => {
     const ctx = await withQueue();
     const res = await ctx.call("status", { ticket: "AI-2" });
-    expect(res.data.score).toBe("S · low risk · confident");
+    expect(res.data.score).toBe("S · low attention");
     expect(res.data.ticket).toMatchObject({ risk: "low", riskReason: "small", confidence: "high" });
   });
 });

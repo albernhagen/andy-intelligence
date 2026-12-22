@@ -1,6 +1,6 @@
 ---
 title: A milestone interview asks its open decisions as required or optional questions; the last required answer redrafts
-status: accepted
+status: superseded by 0338 (milestone interview removed, AI-959); was accepted
 date: 2026-12-03
 amends: 0181 (the interview's questions and where they show)
 ---

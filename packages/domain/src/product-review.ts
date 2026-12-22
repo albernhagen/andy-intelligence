@@ -6,7 +6,7 @@ import {
   type ReleaseNoteStore,
   type Ticket,
 } from "@andy/contracts";
-import { topEpic } from "./release-notes";
+import { topEpic, whatChangedOf } from "./release-notes";
 import type { MergedBrief } from "./brief";
 import type { WeeklyReviewKind } from "./weekly-reviews";
 
@@ -29,6 +29,8 @@ export const PRODUCT_REVIEW_LIMITS = {
   notes: 60,
   noteText: 300,
   stuck: 30,
+  /** Drift notes the review lists (AI-928); `driftTotal` counts them all. */
+  drift: 20,
   title: 200,
   /** A milestone's outcome and each case line: the stored caps, cut again in case a doc skips them. */
   milestoneText: 300,
@@ -87,6 +89,17 @@ export interface ProductReviewData {
     waitingOnAndy: boolean;
   }[];
   stuckTotal: number;
+  /**
+   * AI-928: notes in the window that changed code but no Product or Architecture section (the
+   * What changed page's drift, AI-784), newest first, capped; `driftTotal` counts them all.
+   */
+  drift: {
+    pr: number;
+    prTitle: string;
+    ticketKey: string | null;
+    mergedAt: string;
+  }[];
+  driftTotal: number;
 }
 
 export type ProductReviewPreparation =
@@ -125,7 +138,9 @@ export function prepareProductReview(input: ProductReviewInputs): ProductReviewP
   return { applicable: true, data: productReviewData({ ...input, brief: input.brief }) };
 }
 
-function productReviewData(input: ProductReviewInputs & { brief: { text: string } }) {
+type BriefedInputs = ProductReviewInputs & { brief: { text: string } };
+
+function productReviewData(input: BriefedInputs): ProductReviewData {
   const { tickets, now } = input;
   const live = tickets.filter((t) => !t.archived || t.stage === "done");
   const byId = new Map(live.map((t) => [t.id, t]));
@@ -216,7 +231,7 @@ function productReviewData(input: ProductReviewInputs & { brief: { text: string 
     waitingOnAndy: t.needsAttention,
   }));
 
-  const data: ProductReviewData = {
+  return {
     window: {
       from: new Date(now.getTime() - PRODUCT_REVIEW_WINDOW_DAYS * DAY_MS).toISOString(),
       to: now.toISOString(),
@@ -229,8 +244,22 @@ function productReviewData(input: ProductReviewInputs & { brief: { text: string 
     shippedTotal: input.notes.length,
     stuck,
     stuckTotal: stuckAll.length,
+    ...driftOf(input.notes),
   };
-  return data;
+}
+
+/** The window's drift notes, capped, and their full count (AI-928; same rule as What changed). */
+function driftOf(notes: readonly ReleaseNote[]): Pick<ProductReviewData, "drift" | "driftTotal"> {
+  const all = whatChangedOf(notes).drift;
+  return {
+    drift: all.slice(0, L.drift).map((d) => ({
+      pr: d.prNumber,
+      prTitle: cut(d.prTitle, L.title),
+      ticketKey: d.ticketKey,
+      mergedAt: d.mergedAt,
+    })),
+    driftTotal: all.length,
+  };
 }
 
 /**

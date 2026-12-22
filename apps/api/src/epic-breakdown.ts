@@ -49,6 +49,8 @@ export const BreakdownDecisionResult = z.object({
   tickets: z.array(Ticket),
   /** AI-638: the split epics approval created on the milestone. */
   epics: z.array(Ticket),
+  /** AI-894: the approval was queued; its tickets are created in the background. */
+  queued: z.literal(true).optional(),
 });
 
 const path = "/api/projects/{projectId}/tickets/{ticketId}/breakdown";
@@ -88,6 +90,10 @@ const routes = {
       200: json(
         BreakdownDecisionResult,
         "Decided; on approval, tickets created and sent on to Ready or Up next (or kept in Ideas), and kept split epics created on the milestone",
+      ),
+      202: json(
+        BreakdownDecisionResult,
+        "Approval claimed and queued (AI-894): the breakdown is approving and its tickets are created in the background",
       ),
       ...errors,
     },
@@ -185,10 +191,13 @@ export function registerEpicBreakdownRoutes(
   });
   app.openapi(routes.decide, async (c) => {
     const { projectId, ticketId } = c.req.valid("param");
-    return c.json(
-      await breakdowns.decide(projectId, ticketId, c.req.valid("json"), actorOf(c.get("identity"))),
-      200,
+    const decided = await breakdowns.decide(
+      projectId,
+      ticketId,
+      c.req.valid("json"),
+      actorOf(c.get("identity")),
     );
+    return decided.queued ? c.json(decided, 202) : c.json(decided, 200);
   });
   app.openapi(routes.waiting, async (c) => c.json(await breakdowns.waiting(), 200));
 }

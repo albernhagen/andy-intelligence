@@ -2,14 +2,16 @@
 // Executor permission profile (ADR-0040, ARCHITECTURE §7.2): builds the Claude Code managed
 // settings for one headless run from platform/executor/profile.json, the run's step and the
 // project's CODEOWNERS. Every CODEOWNERS path becomes an `Edit` deny, so the agent can't change
-// owned files; the workflow installs the result as /etc/claude-code/managed-settings.json.
+// owned files, except for the build step (AI-873, ADR-0413: KEPT_PATH_STEPS), whose kept-path
+// changes go on a PR only Andy merges; the profile's own denies hold for every step. The workflow
+// installs the result as /etc/claude-code/managed-settings.json.
 //
 // Usage: executor-profile.mjs --step <step> --out <file> [--codeowners <file>] [--root <dir>]
-//        [--profile <profile.json>] [--verify-host <host>] [--fetch-hosts <a,b,...>]
+//        [--profile <profile.json>] [--verify-host <host>]
 // --verify-host fills `${VERIFY_HOST}` in a step's rules (the verify step, AI-188); a step that
-// names it is refused without a valid host.
-// --fetch-hosts expands a `${FETCH_HOST}` rule into one rule per host (the draft-brief step,
-// AI-412); with none, the rule is dropped and WebFetch denied. A bad host is refused.
+// names it is refused without a valid host. --preview-host fills `${PREVIEW_HOST}` the same way for
+// the preview-check step (AI-878), which is also refused without its own profile entry or with one
+// that lets the agent edit, search the web or reach another host (previewCheckProblems).
 // --root is the project checkout (default: cwd); CODEOWNERS paths are anchored there.
 //
 // Usage: executor-profile.mjs --make-dirs --settings <managed-settings.json> [--root <dir>]
@@ -22,6 +24,9 @@
 // (`Read(//**/x)`, `Edit(//**/x/**)`) hold the Read and Edit tools but not sandboxed Bash. For a
 // step with a sandbox, each such rule is also anchored at every match in the checkout (scanned
 // before the agent), and an Edit rule with no glob at the checkout root even when absent.
+//
+// AI-964 (ADR-0405): the same scan adds the public registries the checkout's stack needs (Go,
+// PyPI, container images) to the sandbox's network allowlist; see STACK_REGISTRIES.
 import {
   existsSync,
   lstatSync,
@@ -100,6 +105,13 @@ function withRoot(value, root) {
 export const STEP_ALIASES = { sync: "build", fix: "build" };
 
 /**
+ * Steps whose agent may edit kept paths (CODEOWNERS, ADR-0124) that the profile itself doesn't
+ * deny (AI-873, ADR-0413): a build publishes them on a PR only Andy merges. Every other step,
+ * sync and fix included, keeps an Edit deny per CODEOWNERS pattern, as their publish refuses them.
+ */
+export const KEPT_PATH_STEPS = new Set(["build"]);
+
+/**
  * A lowercase DNS host name: labels of letters, digits and inner hyphens, at least one dot, and a
  * last label that starts with a letter, so no IP address (a metadata endpoint) gets through.
  */
@@ -124,30 +136,101 @@ function withVerifyHost(stepRules, verifyHost) {
   return JSON.parse(text.replaceAll("${VERIFY_HOST}", verifyHost));
 }
 
-/** The most hosts a `${FETCH_HOST}` rule expands to (ADR-0028, AI-412, AI-419). */
-export const MAX_FETCH_HOSTS = 50;
+/**
+ * AI-878 (ADR-0424): the preview check, an agent with a headless browser on one PR preview. Its
+ * rules must come from its own profile entry (never `unlistedStep`), its `${PREVIEW_HOST}` must be
+ * a valid host (the workflow's context job checks it is the project's `pr-<n>` preview first, with
+ * executor-preview-check.mjs --target), and the result is checked by previewCheckProblems.
+ */
+export const PREVIEW_CHECK_STEP = "preview-check";
 
-/** Expands `${FETCH_HOST}` rules, one per host; no host: the rule goes and WebFetch is denied. */
-function withFetchHosts(stepRules, fetchHosts) {
-  if (!JSON.stringify(stepRules).includes("${FETCH_HOST}")) return stepRules;
-  const hosts = fetchHosts ? fetchHosts.split(",") : [];
-  if (
-    hosts.length > MAX_FETCH_HOSTS ||
-    hosts.some((h) => h.length > 253 || !HOST.test(h) || INTERNAL_SUFFIX.test(h))
-  ) {
-    throw new Error(`--fetch-hosts needs at most ${MAX_FETCH_HOSTS} public host names`);
+/** Fills `${PREVIEW_HOST}` in the step's rules; refuses a step that needs it without a valid host. */
+function withPreviewHost(stepRules, previewHost) {
+  const text = JSON.stringify(stepRules);
+  if (!text.includes("${PREVIEW_HOST}")) return stepRules;
+  if (!isPublicHost(previewHost)) throw new Error("this step needs --preview-host <host>");
+  return JSON.parse(text.replaceAll("${PREVIEW_HOST}", previewHost));
+}
+
+function isPublicHost(host) {
+  return Boolean(host) && host.length <= 253 && HOST.test(host) && !INTERNAL_SUFFIX.test(host);
+}
+
+/** Tools the preview check must never have: it changes nothing and searches nothing (AI-878). */
+export const PREVIEW_CHECK_DENIED = [
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+  "WebFetch",
+  "WebSearch",
+  "Task",
+  "Read(//tmp/preview-check/token)",
+];
+
+/** The one Bash rule the preview check may allow: the browser runner (preview-browser.mjs). */
+export const PREVIEW_CHECK_BASH = "Bash(node /tmp/preview-check/preview-browser.mjs *)";
+
+/**
+ * Why the built settings are unsafe for a preview check, or [] when they hold: every rule in
+ * PREVIEW_CHECK_DENIED denied (edits, web, subagents, the Read tool on the token file), Bash
+ * allowed only by PREVIEW_CHECK_BASH and never auto-allowed, no unsandboxed or excluded commands,
+ * and a sandbox whose strict network allowlist is the preview host alone. The profile is Andy's to
+ * edit; this makes a loosened entry fail the run instead of starting it.
+ */
+export function previewCheckProblems(settings, previewHost) {
+  const deny = new Set(settings.permissions?.deny ?? []);
+  const problems = PREVIEW_CHECK_DENIED.filter((tool) => !deny.has(tool)).map(
+    (tool) => `${tool} is not denied`,
+  );
+  const sandbox = settings.sandbox ?? {};
+  return [...problems, ...bashProblems(settings.permissions?.allow ?? [], sandbox)].concat(
+    networkProblems(sandbox, previewHost),
+  );
+}
+
+/** Bash: only the runner's rule, never auto-allowed, held in the sandbox with nothing excluded. */
+function bashProblems(allow, sandbox) {
+  const problems = [];
+  const bash = allow.filter((rule) => /^Bash\b/.test(rule));
+  const onlyRunner = bash.every((rule) => rule === PREVIEW_CHECK_BASH);
+  if (!onlyRunner || sandbox.autoAllowBashIfSandboxed !== false) {
+    problems.push("Bash is allowed for more than the browser runner");
   }
-  const expand = (rules) =>
-    (rules ?? []).flatMap((rule) =>
-      rule.includes("${FETCH_HOST}")
-        ? hosts.map((h) => rule.replaceAll("${FETCH_HOST}", h))
-        : [rule],
-    );
-  return {
-    ...stepRules,
-    allow: expand(stepRules.allow),
-    deny: [...expand(stepRules.deny), ...(hosts.length === 0 ? ["WebFetch"] : [])],
-  };
+  const held = sandbox.enabled && sandbox.failIfUnavailable;
+  if (!held || sandbox.allowUnsandboxedCommands !== false) {
+    problems.push("Bash is not held in the sandbox");
+  }
+  const excluded = sandbox.excludedCommands ?? [];
+  if (!Array.isArray(excluded) || excluded.length > 0) {
+    problems.push("commands are excluded from the sandbox");
+  }
+  return problems;
+}
+
+function networkProblems(sandbox, previewHost) {
+  const network = sandbox.network ?? {};
+  if (network.strictAllowlist && onlyHost(network.allowedDomains, previewHost)) return [];
+  return ["the sandbox's network reaches more than the preview host"];
+}
+
+function requireSafePreview(settings, previewHost) {
+  const problems = previewCheckProblems(settings, previewHost);
+  if (problems.length > 0) {
+    throw new Error(`unsafe ${PREVIEW_CHECK_STEP} profile: ${problems.join("; ")}`);
+  }
+}
+
+function onlyHost(domains, host) {
+  return Array.isArray(domains) && domains.length === 1 && domains[0] === host;
+}
+
+/** Refuses a preview check before its rules are built: no entry of its own, or no valid host. */
+function requirePreviewStep(profile, step, previewHost) {
+  if (!Object.hasOwn(profile.steps, step)) {
+    throw new Error(`the ${step} step needs its own entry in the profile`);
+  }
+  if (!isPublicHost(previewHost)) throw new Error(`the ${step} step needs --preview-host <host>`);
 }
 
 /** The steps that edit the checkout: never read-only by default, and refused without their rules. */
@@ -260,30 +343,81 @@ export function anchoredRules(deny, root, entries, tracked = new Set()) {
   return rules;
 }
 
+/**
+ * AI-964 (ADR-0405): the public, read-only registries a stack needs, added to a sandboxed step's
+ * network allowlist when a file of that stack is in the checkout. npm is always on (profile.json).
+ * No credential goes with them: the sandbox unsets every token, and Docker Hub's and ghcr.io's
+ * pull tokens are anonymous. Docker Hub's image layers (its CDN) are left off: a digest needs the
+ * manifest only, and pulling images is out of scope.
+ */
+export const STACK_REGISTRIES = [
+  {
+    stack: "go",
+    file: /^go\.mod$/,
+    hosts: ["proxy.golang.org", "sum.golang.org"],
+  },
+  {
+    stack: "python",
+    file: /^(pyproject\.toml|requirements[^/]*\.txt|setup\.py|setup\.cfg|Pipfile|Pipfile\.lock|poetry\.lock|uv\.lock)$/,
+    hosts: ["pypi.org", "files.pythonhosted.org"],
+  },
+  {
+    stack: "containers",
+    file: /^(Dockerfile|Containerfile|[^/]+\.(Dockerfile|dockerfile)|(Dockerfile|Containerfile)\.[^/]+|(docker-)?compose(\.[^/]+)?\.ya?ml)$/,
+    hosts: ["registry-1.docker.io", "auth.docker.io", "gcr.io", "ghcr.io", "mcr.microsoft.com"],
+  },
+];
+
+/** The registry hosts the checkout's files call for (STACK_REGISTRIES), in table order. */
+export function stackRegistryHosts(entries) {
+  const names = new Set(entries.filter((e) => !e.dir).map((e) => e.path.split("/").pop()));
+  const hosts = [];
+  for (const { file, hosts: stackHosts } of STACK_REGISTRIES) {
+    if ([...names].some((name) => file.test(name))) hosts.push(...stackHosts);
+  }
+  return hosts;
+}
+
+/** Adds the checkout's stack registries to a sandbox's network allowlist, each host once. */
+function withStackRegistries(sandbox, entries) {
+  if (!sandbox.network) return;
+  const allowed = sandbox.network.allowedDomains ?? [];
+  sandbox.network.allowedDomains = [...new Set([...allowed, ...stackRegistryHosts(entries)])];
+}
+
+/** The step's own rules (or its alias's, or `unlistedStep`'s) with its hosts filled in. */
+function stepRulesFor(profile, step, { verifyHost, previewHost }) {
+  if (step === PREVIEW_CHECK_STEP) requirePreviewStep(profile, step, previewHost);
+  const rulesFor = Object.hasOwn(STEP_ALIASES, step) ? STEP_ALIASES[step] : step;
+  const found = Object.hasOwn(profile.steps, rulesFor)
+    ? profile.steps[rulesFor]
+    : unlistedRules(profile, step);
+  return withPreviewHost(withVerifyHost(found, verifyHost), previewHost);
+}
+
 export function buildProfile({
   profile,
   step,
   codeowners = "",
   root,
   verifyHost = "",
-  fetchHosts = "",
+  previewHost = "",
   scan = () => ({ entries: [], tracked: new Set() }),
 }) {
-  const rulesFor = Object.hasOwn(STEP_ALIASES, step) ? STEP_ALIASES[step] : step;
-  const found = Object.hasOwn(profile.steps, rulesFor)
-    ? profile.steps[rulesFor]
-    : unlistedRules(profile, step);
-  const stepRules = withFetchHosts(withVerifyHost(found, verifyHost), fetchHosts);
+  const preview = step === PREVIEW_CHECK_STEP;
+  const stepRules = stepRulesFor(profile, step, { verifyHost, previewHost });
   const settings = JSON.parse(JSON.stringify(profile.settings));
   const anchored = [];
   if (stepRules.sandbox) {
     settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());
     const { entries, tracked } = scan();
+    // The preview check's browser reaches the preview host only: no registry joins it.
+    if (!preview) withStackRegistries(settings.sandbox, entries);
     anchored.push(
       ...anchoredRules(settings.permissions.deny ?? [], root ?? process.cwd(), entries, tracked),
     );
   }
-  const ownedPaths = codeownersPatterns(codeowners)
+  const ownedPaths = codeownersPatterns(KEPT_PATH_STEPS.has(step) ? "" : codeowners)
     .filter((p) => !CATCH_ALL.has(p))
     .flatMap((p) => toRulePaths(p, root));
   const permissions = settings.permissions;
@@ -296,6 +430,7 @@ export function buildProfile({
       ...anchored,
     ]),
   ];
+  if (preview) requireSafePreview(settings, previewHost);
   return settings;
 }
 
@@ -421,7 +556,7 @@ function main() {
       root: { type: "string" },
       profile: { type: "string" },
       "verify-host": { type: "string" },
-      "fetch-hosts": { type: "string" },
+      "preview-host": { type: "string" },
     },
   });
   if (values["make-dirs"]) return makeDirsMain(values);
@@ -437,7 +572,7 @@ function main() {
     codeowners,
     root: values.root ?? process.cwd(),
     verifyHost: values["verify-host"] ?? "",
-    fetchHosts: values["fetch-hosts"] ?? "",
+    previewHost: values["preview-host"] ?? "",
     scan: () => scanCheckout(values.root ?? process.cwd()),
   });
   writeFileSync(values.out, `${JSON.stringify(settings, null, 2)}\n`);

@@ -45,10 +45,11 @@ type Waiting = readonly { projectId: string | null; epicId?: string }[];
 
 /**
  * The inbox's rows that aren't tickets (AI-539: each has its own action, so each counts).
- * `decisions`: epic breakdowns, project plans, milestone interviews and reviews waiting (AI-478);
+ * `decisions`: epic breakdowns, plan changes and reviews waiting (AI-478);
  * a waiting breakdown names its `epicId`, and that epic's own card is folded into it (AI-535);
  * `alerts`: security alert rows, one per repo and package, and repos that couldn't be checked
- * (AI-514); `merges`: PRs waiting for Andy's merge; `configProposals`: pending config changes;
+ * (AI-514); `merges`: PRs waiting for Andy's merge, the To merge list (AI-872: counted in their
+ * `merge` group and `merges`, never in the total); `configProposals`: pending config changes;
  * `epicsToBreakDown`: a new project's epics with no stories yet (AI-430); `reviews`: review types
  * gone stale, failed or with high/critical findings open over 7 days (AI-591); `blockers`: halting
  * blockers with no row of their own (AI-901, `criticalBlockers`), a global one with no project.
@@ -63,13 +64,16 @@ export interface WaitingParts {
   epicsToBreakDown?: Waiting;
   /** `cause`: a GitHub limit row is routine (AI-917, `blockerRoutine`). */
   blockers?: readonly { projectId: string | null; cause?: string }[];
+  /** AI-778: one row per project with weekly-review section proposals waiting. */
+  sectionProposals?: Waiting;
 }
 
 /**
  * What waits on the viewer: in total (header, sidebar, inbox heading, What's next) and per project
  * (picker). One inbox card = one ticket, however many questions it holds (AI-347); `stale` is the
  * part of `tickets` whose ticket is Done, listed last. Every other inbox row with an action counts
- * once (`WaitingParts`, AI-539), so the number never reads lower than the rows Andy sees.
+ * once (`WaitingParts`, AI-539), so the number never reads lower than the rows Andy sees; To
+ * merge rows (AI-872) are outside it.
  */
 export function waitingCounts(
   data: NeedsYou,
@@ -131,25 +135,29 @@ export function waitingCounts(
   const epicsToBreakDown = parts.epicsToBreakDown ?? [];
   const reviews = parts.reviews ?? [];
   const blockers = parts.blockers ?? [];
+  const sectionProposals = parts.sectionProposals ?? [];
+  // AI-872: a PR waiting for Andy's merge is a To merge row, outside the Needs-you number; one that
+  // fixes a red default branch or a failed deploy blocks all work, so it counts under `critical`.
+  const halting = merges.filter(
+    (r) => r.ticketTitle !== undefined && isHaltingMerge({ ticketTitle: r.ticketTitle }),
+  );
   const rest = [
     ...blockers,
     ...decisions,
     ...alerts,
     ...reviews,
-    ...merges,
+    ...halting,
     ...configProposals,
     ...epicsToBreakDown,
+    ...sectionProposals,
   ];
   for (const r of rest) if (r.projectId !== null) add(r.projectId);
-  for (const r of merges) {
-    const halts = r.ticketTitle !== undefined && isHaltingMerge({ ticketTitle: r.ticketTitle });
-    addTo(r.projectId, halts ? "critical" : "merge");
-  }
+  for (const r of merges) addTo(r.projectId, halting.includes(r) ? "critical" : "merge");
   for (const r of blockers) {
     addTo(r.projectId, "critical");
     addRoutine(r.projectId, blockerRoutine(r.cause));
   }
-  for (const r of [...decisions, ...configProposals, ...epicsToBreakDown])
+  for (const r of [...decisions, ...configProposals, ...epicsToBreakDown, ...sectionProposals])
     addTo(r.projectId, "decide");
   for (const r of [...alerts, ...reviews]) addTo(r.projectId, "security");
   for (const r of configProposals) addRoutine(r.projectId, "config_proposals");
@@ -165,6 +173,7 @@ export function waitingCounts(
     configProposals: configProposals.length,
     epicsToBreakDown: epicsToBreakDown.length,
     blockers: blockers.length,
+    sectionProposals: sectionProposals.length,
     byGroup,
     byProject,
     byProjectGroup,

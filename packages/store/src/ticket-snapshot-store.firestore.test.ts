@@ -1,6 +1,6 @@
 import { ticketSnapshotStoreContract } from "@andy/contracts/testing";
 import { describe, expect, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreTicketSnapshotStore, TICKET_SNAPSHOTS_COLLECTION } from "./ticket-snapshot-store";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's

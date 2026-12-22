@@ -8,7 +8,7 @@ import {
 } from "@andy/contracts";
 import { EPIC_TITLE_RULE } from "./epic-title";
 import { ONE_IN_ONE_OUT_RULE } from "./one-in-one-out";
-import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { BIG_PICTURE_RULE, PLAIN_WRITING_RULE, TICKET_KEY_RULE } from "./plain-writing";
 
 /**
  * Plan this change (AI-774, ADR-0311): the fixed prompt, the output tool and the one message a
@@ -45,6 +45,8 @@ export const PLAN_CHANGE_SYSTEM = [
   "- lastDraft (when present) is the plan change Andy is reviewing: start from it and change only what sentBackNote and answers ask for. answers are settled: fold each in, don't ask again.",
   "- overview: what, why, how, each two or three plain sentences. summary: markdown, at most 200 words.",
   `- ${PLAIN_WRITING_RULE}`,
+  `- ${BIG_PICTURE_RULE}`,
+  `- ${TICKET_KEY_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

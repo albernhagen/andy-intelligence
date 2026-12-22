@@ -6,7 +6,7 @@ import {
   type Run,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
+import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { RunService, checkSync, type RunResult } from "./runs";
 import {
   MAX_SESSION_LINK_READS_PER_TICK,
@@ -367,6 +367,50 @@ describe("SyncRuns", () => {
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
   });
 
+  it("GivenAConflictAfterAMergedPr_WhenTheTaskCantResolveIt_ThenNeedsYouNamesTheFilesAndThatPr", async () => {
+    // AI-853: the commits main has that the PR lacks name the merged PR the conflict came from.
+    const pr = await agentPr(40, sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
+    host.commitRanges.set(`${sha("a")}...main`, {
+      status: "diverged",
+      commits: {
+        items: [
+          { sha: sha("b"), title: "AI-10: Older change (#90)" },
+          { sha: sha("c"), title: "AI-11: Rename the queue store (#91)" },
+          { sha: sha("e"), title: "Direct push without a PR" },
+        ],
+        complete: true,
+      },
+    });
+    await sync.defaultBranchMoved(projectId);
+    const [run] = await syncRunsOf(pr.ticket.id);
+    expect(run!.syncRun?.mergedPr).toEqual({ number: 91, title: "AI-11: Rename the queue store" });
+
+    await reportSync(run!, { output: syncOutput("conflict_unresolved") });
+
+    const reason = (await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason;
+    expect(reason).toMatchObject({ cause: "sync_stopped" });
+    const note = reason?.kind === "system" ? reason.note : "";
+    expect(note).toContain("Files: packages/domain/src/a.ts.");
+    expect(note).toContain("PR #91: AI-11: Rename the queue store.");
+    const comments = (await tracker.listEvents(projectId, pr.ticket.id)).filter(
+      (e) => e.kind === "comment",
+    );
+    expect(comments.at(-1)!.body).toContain("PR #91: AI-11: Rename the queue store");
+  });
+
+  it("GivenARangeTooLongOrUnknown_WhenASyncStarts_ThenNoMergedPrIsNamed", async () => {
+    const pr = await agentPr(40, sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
+    host.commitRanges.set(`${sha("a")}...main`, {
+      status: "diverged",
+      commits: { items: [{ sha: sha("b"), title: "AI-10: Older (#90)" }], complete: false },
+    });
+    await sync.defaultBranchMoved(projectId);
+    const [run] = await syncRunsOf(pr.ticket.id);
+    expect(run!.syncRun?.mergedPr ?? null).toBeNull();
+  });
+
   it("GivenAStoppedAgentPrStillConflicting_When24HoursPass_ThenOneMoreSyncThenNone", async () => {
     const pr = await agentPr(40, sha("a"));
     host.conflictsWithDefault.add(sha("a"));
@@ -465,10 +509,18 @@ describe("SyncRuns", () => {
     );
     expect(capped).toHaveLength(1);
 
-    // 24 hours later the cap lifts.
+    // 24 hours later the cap lifts: the update starts again without Andy, and the flag goes (AI-866).
     now = new Date(now.getTime() + 24 * 3_600_000 + 1);
     await sync.next(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(4);
+    expect(await tracker.getTicket(projectId, pr.ticket.id)).toMatchObject({
+      needsAttention: false,
+      needsYouReason: null,
+    });
+    const reset = (await tracker.listEvents(projectId, pr.ticket.id)).filter((e) =>
+      e.body?.includes("cap on updates from main reset"),
+    );
+    expect(reset).toHaveLength(1);
   });
 
   describe("session PRs (AI-715)", () => {
@@ -508,6 +560,68 @@ describe("SyncRuns", () => {
         await sync.updateOwnedPr(project, owner, { ...read, headRef: "dependabot/npm/x" }),
       ).toBeNull();
       expect(await sync.updateOwnedPr({ ...project, paused: true }, owner, read)).toBeNull();
+    });
+
+    it("GivenAQueuedSessionPrsConflict_WhenTheQueueAsks_ThenOneTaskStartsAndARunningOneCounts", async () => {
+      // AI-853: the merge queue's conflict goes to one update-from-main task, not straight to Andy.
+      const { ticket } = await sessionPr(61, sha("a"));
+      const project = (await tracker.getProject(projectId))!;
+      const read = (await host.getPullRequest(REPO.fullName, 61))!;
+      const queued = now.toISOString();
+      expect(await sync.resolveQueuedConflict(project, ticket, read, queued)).toBe(true);
+      expect(await syncRunsOf(ticket.id)).toHaveLength(1);
+      // Asked again while it runs: still resolving, and no second task.
+      expect(await sync.resolveQueuedConflict(project, ticket, read, queued)).toBe(true);
+      expect(await syncRunsOf(ticket.id)).toHaveLength(1);
+      // No task can run on a branch off the list: the queue hands it to Andy.
+      const other = await sessionPr(62, sha("b"), { branch: "feature/x" });
+      const odd = (await host.getPullRequest(REPO.fullName, 62))!;
+      expect(await sync.resolveQueuedConflict(project, other.ticket, odd, queued)).toBe(false);
+    });
+
+    it("GivenTheTaskRanOnceWhileQueued_WhenANewHeadStillConflicts_ThenNoSecondTaskAndAndyGetsIt", async () => {
+      const { ticket } = await sessionPr(63, sha("a"));
+      const project = (await tracker.getProject(projectId))!;
+      const queued = now.toISOString();
+      const first = (await host.getPullRequest(REPO.fullName, 63))!;
+      expect(await sync.resolveQueuedConflict(project, ticket, first, queued)).toBe(true);
+      const [run] = await syncRunsOf(ticket.id);
+      await reportSync(run!, { output: syncOutput("conflict_unresolved") });
+      // A new head (a push) that still conflicts: the one try is spent for this queue stay.
+      host.pullRequests.get(63)!.pullRequest.headSha = sha("d");
+      const again = (await host.getPullRequest(REPO.fullName, 63))!;
+      expect(await sync.resolveQueuedConflict(project, ticket, again, queued)).toBe(false);
+      expect(await syncRunsOf(ticket.id)).toHaveLength(1);
+      // Queued again later (Andy's new ask): it gets its one try.
+      now = new Date(now.getTime() + 60_000);
+      const later = now.toISOString();
+      expect(await sync.resolveQueuedConflict(project, ticket, again, later)).toBe(true);
+    });
+
+    it("GivenAQueuedConflictInTheProjectsSecondRepo_WhenTheQueueAsks_ThenNoTaskStartsAndAndyGetsIt", async () => {
+      // The task runs on the first repo only: a PR elsewhere never reads the wrong repo's merges.
+      const { ticket } = await sessionPr(64, sha("a"));
+      const project = { ...(await tracker.getProject(projectId))!, repos: [REPO.fullName, "o/b"] };
+      const read = (await host.getPullRequest(REPO.fullName, 64))!;
+      const elsewhere = { ...read, url: "https://github.com/o/b/pull/64" };
+      const listed = vi.spyOn(host, "listCommitsBetween");
+      expect(await sync.resolveQueuedConflict(project, ticket, elsewhere, now.toISOString())).toBe(
+        false,
+      );
+      expect(await syncRunsOf(ticket.id)).toHaveLength(0);
+      expect(listed).not.toHaveBeenCalled();
+    });
+
+    it("GivenAQueuedConflictsTask_WhenItRunsThenEnds_ThenConflictTaskRunningFollowsIt", async () => {
+      const { ticket } = await sessionPr(65, sha("a"));
+      const project = (await tracker.getProject(projectId))!;
+      const read = (await host.getPullRequest(REPO.fullName, 65))!;
+      expect(await sync.conflictTaskRunning(project, ticket, read)).toBe(false);
+      expect(await sync.resolveQueuedConflict(project, ticket, read, now.toISOString())).toBe(true);
+      expect(await sync.conflictTaskRunning(project, ticket, read)).toBe(true);
+      const [run] = await syncRunsOf(ticket.id);
+      await reportSync(run!, { output: syncOutput("conflict_unresolved") });
+      expect(await sync.conflictTaskRunning(project, ticket, read)).toBe(false);
     });
 
     it("GivenAKeyBranchSessionPrInProgress_WhenMainMoves_ThenItSyncsToo", async () => {
@@ -810,6 +924,37 @@ describe("SyncRuns", () => {
     await sync.defaultBranchMoved(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toEqual([]);
     expect((await store.get(pr.build.id))!.prSync).toMatchObject({ waiting: "global_cap" });
+  });
+
+  it("GivenFourTasksInFlightAndOnlyTheWeeklyWindowRead_WhenMainMoves_ThenASyncStillStarts", async () => {
+    // AI-1123: a 5-hour window that never reported doesn't hold syncs at the unknown cap of 4.
+    runs.setQuota(quota); // the start's own cap check reads the same quota, as in production
+    await quota.save([
+      {
+        provider: "claude-sub",
+        window: "weekly",
+        usedPct: 24,
+        resetsAt: new Date(now.getTime() + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: now.toISOString(),
+        confidence: "high",
+      },
+    ]);
+    const pr = await agentPr(40, sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
+    const other = (await tracker.createProject({ name: "B", key: "B", repos: [REPO.fullName] })).id;
+    for (let i = 0; i < MAX_ACTIVE_RUNS_QUOTA_UNKNOWN; i++) {
+      await store.create({
+        projectId: other,
+        ticketId: null,
+        step: "build",
+        route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+        tier: "fast",
+        deadline: null,
+      });
+    }
+    await sync.defaultBranchMoved(projectId);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
   });
 
   it("GivenASyncInFlight_WhenTheProjectDialIsOne_ThenABuildStillStarts", async () => {

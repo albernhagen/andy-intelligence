@@ -39,7 +39,8 @@ const dispatches = (init?: RequestInit) =>
     : new Response(null, { status: 204 });
 
 const installed = {
-  "GET /repos/albernhagen/andy-intelligence/installation": () => json(200, { id: 42 }),
+  "GET /repos/albernhagen/andy-intelligence/installation": () =>
+    json(200, { id: 42, permissions: { contents: "write", metadata: "read" } }),
   "POST /app/installations/42/access_tokens": () =>
     json(201, {
       token: "ghs_test",
@@ -104,7 +105,11 @@ describe("GitHubCodeHost", () => {
     const token = (t: string) => () =>
       json(201, { token: t, expires_at: "2099-01-01T00:00:00Z", permissions: {} });
     const fetch = fakeGitHub({
-      "GET /app/installations": () => json(200, [{ id: 1 }, { id: 2 }]),
+      "GET /app/installations": () =>
+        json(200, [
+          { id: 1, permissions: { contents: "write" } },
+          { id: 2, permissions: { contents: "write" } },
+        ]),
       "POST /app/installations/1/access_tokens": token("t1"),
       "POST /app/installations/2/access_tokens": token("t2"),
       "GET /installation/repositories": () => json(200, { repositories: [repo("b/two")] }),
@@ -401,11 +406,18 @@ describe("GitHubCodeHost", () => {
       const full = Array.from({ length: 100 }, (_, i) => ({
         filename: `f${i}`,
         previous_filename: i === 0 ? "old" : undefined,
+        additions: 7,
+        deletions: 2,
       }));
       const fetch = fakeGitHub({ ...installed, [`GET ${R}/pulls/5/files`]: () => json(200, full) });
       const files = await host(fetch).listChangedFiles("albernhagen/andy-intelligence", 5);
       expect(files.complete).toBe(false);
-      expect(files.items[0]).toEqual({ path: "f0", previousPath: "old" });
+      expect(files.items[0]).toEqual({
+        path: "f0",
+        previousPath: "old",
+        additions: 7,
+        deletions: 2,
+      });
       expect(files.items).toHaveLength(300);
     });
 
@@ -610,6 +622,73 @@ describe("GitHubCodeHost", () => {
       await expect(host(fetch).rerunCheck("albernhagen/andy-intelligence", 9)).rejects.toThrow();
     });
 
+    it("GivenACheck_WhenPosted_ThenACheckRunIsCreatedOnTheCommit", async () => {
+      const bodies: unknown[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`POST ${R}/check-runs`]: (init) => {
+          bodies.push(JSON.parse(init?.body as string));
+          return json(201, { id: 1 });
+        },
+      });
+      const sha = "a".repeat(40);
+      const posted = await host(fetch).postCheck("albernhagen/andy-intelligence", sha, {
+        name: "task-evals",
+        status: "completed",
+        conclusion: "failure",
+        title: "Pass rate dropped",
+        summary: "Pass rate 60%.",
+        detailsUrl: "https://ai.example.com/settings/models",
+      });
+      expect(posted).toBe(true);
+      expect(bodies).toEqual([
+        {
+          name: "task-evals",
+          head_sha: sha,
+          status: "completed",
+          conclusion: "failure",
+          details_url: "https://ai.example.com/settings/models",
+          output: { title: "Pass rate dropped", summary: "Pass rate 60%." },
+        },
+      ]);
+      const running = { status: "in_progress" as const, conclusion: null, detailsUrl: null };
+      await host(fetch).postCheck("albernhagen/andy-intelligence", sha, {
+        name: "task-evals",
+        title: "Running",
+        summary: "",
+        ...running,
+      });
+      expect(bodies[1]).toEqual({
+        name: "task-evals",
+        head_sha: sha,
+        status: "in_progress",
+        output: { title: "Running", summary: "" },
+      });
+    });
+
+    it("GivenABadSha_WhenACheckIsPosted_ThenItThrowsBeforeAnyRequest", async () => {
+      const fetch = fakeGitHub({ ...installed });
+      const check = {
+        name: "task-evals" as const,
+        status: "in_progress" as const,
+        conclusion: null,
+        title: "Running",
+        summary: "",
+        detailsUrl: null,
+      };
+      await expect(
+        host(fetch).postCheck("albernhagen/andy-intelligence", "main", check),
+      ).rejects.toThrow(/sha/);
+      // Only `task-evals`: a required CI check's name is refused before any request.
+      await expect(
+        host(fetch).postCheck("albernhagen/andy-intelligence", "a".repeat(40), {
+          ...check,
+          name: "ci",
+        } as never),
+      ).rejects.toThrow();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
     it("GivenReviewComments_WhenTheReviewCommentIsRead_ThenTheNewestBotCommentWithTheMarkerReturns", async () => {
       const comment = (login: string, body: string) => ({ user: { login }, body });
       const fetch = fakeGitHub({
@@ -679,6 +758,29 @@ describe("GitHubCodeHost", () => {
         5,
       );
       expect(items.map((c) => c.author)).toEqual(["x-control[bot]", "albernhagen"]);
+    });
+
+    it("GivenSignedAndUnsignedCommits_WhenListed_ThenOnlyASignedLinkedAuthorIsVerified", async () => {
+      const signed = { verification: { verified: true } };
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/5/commits`]: () =>
+          json(200, [
+            { sha: "a", author: { login: "x[bot]" }, commit: { author: { name: "x" }, ...signed } },
+            { sha: "b", author: null, commit: { author: { name: "x[bot]" }, ...signed } },
+            {
+              sha: "c",
+              author: { login: "x[bot]" },
+              commit: { author: { name: "x" }, verification: { verified: false } },
+            },
+            { sha: "d", author: { login: "x[bot]" }, commit: { author: { name: "x" } } },
+          ]),
+      });
+      const { items } = await host(fetch).listPullRequestCommits(
+        "albernhagen/andy-intelligence",
+        5,
+      );
+      expect(items.map((c) => c.verified)).toEqual([true, false, false, false]);
     });
 
     it("GivenCommitsAcrossPages_WhenListed_ThenEveryPageIsReadAndComplete", async () => {
@@ -1611,6 +1713,52 @@ describe("GitHubCodeHost", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
+    it("GivenAGrantWithSettingsPermissions_WhenMinted_ThenOnlyTheSettingsCallsCarryThem", async () => {
+      // AI-448: the default token keeps the installation's grant (secrets by hand) minus three.
+      const granted = {
+        contents: "write",
+        secrets: "write",
+        administration: "write",
+        issues: "write",
+        security_events: "write",
+      };
+      const bodies: unknown[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        "GET /repos/albernhagen/andy-intelligence/installation": () =>
+          json(200, { id: 42, permissions: granted }),
+        "POST /app/installations/42/access_tokens": (init) => {
+          bodies.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+          return json(201, { token: "ghs_test", expires_at: "2099-01-01T00:00:00Z" });
+        },
+        [`GET ${R}/rulesets`]: () => json(200, []),
+      });
+      const h = host(fetch);
+      await h.getRepo("albernhagen/andy-intelligence");
+      await h.readRepoSetting("albernhagen/andy-intelligence", "rulesets");
+      expect(bodies[0]).toEqual({ permissions: { contents: "write", secrets: "write" } });
+      expect(bodies[1]).toEqual({});
+    });
+
+    it("GivenAnInstallationWithoutKnownPermissions_WhenMinted_ThenItFailsClosed", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        "GET /repos/albernhagen/andy-intelligence/installation": () => json(200, { id: 42 }),
+      });
+      await expect(host(fetch).getRepo("albernhagen/andy-intelligence")).rejects.toThrow(/unknown/);
+    });
+
+    it("GivenTheSourceRepoIsRefused_WhenWritten_ThenItThrowsWithoutCallingGitHub", async () => {
+      const fetch = fakeGitHub(installed);
+      const h = new GitHubCodeHost({ appId: "1", slug: "a", privateKey }, fetch, Date.now, {
+        settingsWriteRefused: "albernhagen/andy-intelligence",
+      });
+      await expect(
+        h.writeRepoSetting("Albernhagen/Andy-Intelligence", "PUT", "vulnerability-alerts"),
+      ).rejects.toThrow(/source repo/);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
     it("GivenTheAppIsNotInstalled_WhenWritten_ThenNull", async () => {
       const fetch = fakeGitHub({
         "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
@@ -1654,7 +1802,9 @@ describe("GitHubCodeHost", () => {
       const fetch = fakeGitHub({
         ...installed,
         [`GET ${R}/installation`]: () =>
-          installedNow ? json(200, { id: 42 }) : json(404, { message: "Not Found" }),
+          installedNow
+            ? json(200, { id: 42, permissions: { contents: "write", metadata: "read" } })
+            : json(404, { message: "Not Found" }),
       });
       const h = host(fetch);
       expect(await h.getRepo(NAME)).toBeNull();

@@ -66,7 +66,8 @@ export function plan({ body, only, base }) {
     { id: "lint", label: "Lint and format", cmd: ["pnpm", "lint"] },
     {
       id: "context",
-      label: base ? `Context budget (against ${base})` : "Context budget",
+      // The ratchet (AI-823) runs inside the context budget, against the same base.
+      label: base ? `Context budget and ratchet (against ${base})` : "Context budget",
       cmd: [node, "scripts/context-budget.mjs", ...(base ? ["--base", base] : [])],
     },
     { id: "typecheck", label: "Typecheck", cmd: ["pnpm", "typecheck"] },

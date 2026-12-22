@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Question, Ticket } from "@andy/contracts";
-import { countIn, inboxCards, inboxItems, waitingCounts, withoutQuestion } from "./inbox-order";
+import {
+  countIn,
+  groupCountIn,
+  inboxCards,
+  inboxItems,
+  waitingCounts,
+  withoutQuestion,
+} from "./inbox-order";
 
 const ticket = (id: string, projectId: string) => ({ id, projectId }) as Ticket;
 const question = (id: string, ticketId: string, projectId: string) =>
@@ -96,8 +103,9 @@ describe("needs you", () => {
         epicsToBreakDown: [{ projectId: "medi" }],
       },
     );
+    // AI-872: the two merges are To merge rows, outside the total.
     expect(counts).toMatchObject({
-      total: 11,
+      total: 9,
       tickets: 1,
       decisions: 1,
       alerts: 1,
@@ -106,10 +114,33 @@ describe("needs you", () => {
       epicsToBreakDown: 1,
     });
     // The global config change is in the total, in no project.
-    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 7, ops: 2, medi: 1 });
-    expect(countIn(counts)).toBe(11);
-    expect(countIn(counts, "ops")).toBe(2);
+    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 6, ops: 1, medi: 1 });
+    expect(countIn(counts)).toBe(9);
+    expect(countIn(counts, "ops")).toBe(1);
     expect(countIn(counts, "none")).toBe(0);
+  });
+
+  // AI-872: To merge rows are listed under their heading but never in the Needs-you number.
+  it("GivenOnlyPrsToMerge_WhenCounted_ThenTheNeedsYouCountIsZeroAndTheHeadingCountsThem", () => {
+    const counts = waitingCounts(
+      { questions: [], tickets: [] },
+      { merges: [{ projectId: "ai", ticketTitle: "Lanes" }, { projectId: "ai" }] },
+    );
+    expect(counts).toMatchObject({ total: 0, merges: 2 });
+    expect(countIn(counts, "ai")).toBe(0);
+    expect(groupCountIn(counts, "merge")).toBe(2);
+    expect(groupCountIn(counts, "merge", "ai")).toBe(2);
+  });
+});
+
+describe("section proposals (AI-778)", () => {
+  it("GivenOneRowPerProject_WhenCounted_ThenEachCountsOnceUnderDecide", () => {
+    const counts = waitingCounts(
+      { questions: [], tickets: [] },
+      { sectionProposals: [{ projectId: "ai" }, { projectId: "ops" }] },
+    );
+    expect(counts).toMatchObject({ total: 2, sectionProposals: 2 });
+    expect(counts.byProjectGroup.get("ai")?.decide).toBe(1);
   });
 });
 

@@ -1,5 +1,5 @@
 import { Stage, type Run, type Ticket, type TicketEvent, type TicketType } from "@andy/contracts";
-import { ARCHIVABLE_STAGES, TRANSITIONS, boardLanes, onBoard } from "@andy/domain";
+import { ARCHIVABLE_STAGES, TRANSITIONS, boardLanes, onBoard, type ShownStage } from "@andy/domain";
 
 export { sortQuestions } from "@andy/domain";
 
@@ -14,6 +14,74 @@ export const STAGE_LABELS: Record<Stage, string> = {
   verifying: "Verifying",
   done: "Done",
   cancelled: "Cancelled",
+};
+
+/**
+ * Each stage's colour (AI-936): its lane's tint and border, its header text and dot, and the
+ * 3px edge on its cards. Whole class names, so Tailwind sees them; tokens in index.css.
+ */
+export interface StageTone {
+  lane: string;
+  text: string;
+  dot: string;
+  edge: string;
+}
+
+export const STAGE_TONES: Record<Stage, StageTone> = {
+  backlog: {
+    lane: "bg-stage-backlog-tint border-stage-backlog/25",
+    text: "text-stage-backlog",
+    dot: "bg-stage-backlog",
+    edge: "shadow-[inset_3px_0_0_var(--stage-backlog)]",
+  },
+  ready: {
+    lane: "bg-stage-ready-tint border-stage-ready/25",
+    text: "text-stage-ready",
+    dot: "bg-stage-ready",
+    edge: "shadow-[inset_3px_0_0_var(--stage-ready)]",
+  },
+  in_progress: {
+    lane: "bg-stage-in-progress-tint border-stage-in-progress/25",
+    text: "text-stage-in-progress",
+    dot: "bg-stage-in-progress",
+    edge: "shadow-[inset_3px_0_0_var(--stage-in-progress)]",
+  },
+  ready_for_review: {
+    lane: "bg-stage-review-tint border-stage-review/25",
+    text: "text-stage-review",
+    dot: "bg-stage-review",
+    edge: "shadow-[inset_3px_0_0_var(--stage-review)]",
+  },
+  verifying: {
+    lane: "bg-stage-verifying-tint border-stage-verifying/25",
+    text: "text-stage-verifying",
+    dot: "bg-stage-verifying",
+    edge: "shadow-[inset_3px_0_0_var(--stage-verifying)]",
+  },
+  done: {
+    lane: "bg-stage-done-tint border-stage-done/25",
+    text: "text-stage-done",
+    dot: "bg-stage-done",
+    edge: "shadow-[inset_3px_0_0_var(--stage-done)]",
+  },
+  cancelled: {
+    lane: "bg-stage-backlog-tint border-stage-backlog/25",
+    text: "text-stage-backlog",
+    dot: "bg-stage-backlog",
+    edge: "shadow-[inset_3px_0_0_var(--stage-backlog)]",
+  },
+};
+
+/**
+ * Each board column's colour (AI-910): the four stages Andy sees borrow the stored stages' tones,
+ * so Working reads as work in flight and Done as finished.
+ */
+export const COLUMN_TONES: Record<ShownStage, StageTone> = {
+  ideas: STAGE_TONES.backlog,
+  up_next: STAGE_TONES.ready,
+  working: STAGE_TONES.in_progress,
+  done: STAGE_TONES.done,
+  cancelled: STAGE_TONES.cancelled,
 };
 
 /** Ticket types (ADR-0058: Ticket model). */
@@ -55,28 +123,16 @@ export function groupByStage<T extends Ticket>(tickets: readonly T[]): Record<St
 /**
  * Moves the domain allows from `stage`, and every stage Andy can force to. Forced
  * includes the allowed ones too, so Andy can e.g. force Backlog → Ready past an unmet DoR.
- * Cancelled is never a move: it has its own action, which stops runs first. Verifying is an
- * allowed move only in a project that deploys (AI-181); elsewhere only a forced one.
+ * Cancelled is never a move: it has its own action, which stops runs first. Verifying exists only
+ * in a project that deploys (AI-181): elsewhere it is neither allowed nor forced.
  */
 export function moveOptions(stage: Stage, deploys = true): { allowed: Stage[]; forced: Stage[] } {
   return {
     allowed: TRANSITIONS[stage].filter((s) => deploys || s !== "verifying"),
-    forced: STAGES.filter((s) => s !== stage && s !== "cancelled"),
+    forced: STAGES.filter(
+      (s) => s !== stage && s !== "cancelled" && (deploys || s !== "verifying"),
+    ),
   };
-}
-
-/**
- * What a board drop sends: a normal move when the domain allows `from → to`, else a forced one
- * (Andy only; ADR-0057). `null` when dropped back on its own column, or on Cancelled: cancelling
- * stops runs first, so it is done from the ticket page.
- */
-export function dropMove(
-  from: Stage,
-  to: Stage,
-  deploys = true,
-): { to: Stage; force: boolean } | null {
-  if (from === to || to === "cancelled") return null;
-  return { to, force: !moveOptions(from, deploys).allowed.includes(to) };
 }
 
 /** Textarea ↔ list: one item per non-blank line. */
@@ -95,6 +151,10 @@ const FIELD_WORDS: Record<string, string> = {
   sizeReason: "size reason",
   riskReason: "risk reason",
   confidenceReason: "confidence reason",
+  productImpact: "product impact",
+  productImpactReason: "product impact reason",
+  architectureImpact: "architecture impact",
+  architectureImpactReason: "architecture impact reason",
   blockedBy: "blocked by",
   parentId: "epic",
 };
@@ -127,6 +187,8 @@ export function describeEvent(event: TicketEvent): string {
       return "answered a question";
     case "question_withdrawn":
       return "withdrew a question";
+    case "question_reopened":
+      return "opened a question again";
     case "run_linked":
       return "linked an agent task";
     case "pr_linked":

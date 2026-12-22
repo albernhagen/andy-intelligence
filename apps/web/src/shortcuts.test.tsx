@@ -170,7 +170,7 @@ describe("go-to shortcuts and help", () => {
     const h = renderApp();
     await h.tracker.createProject({ name: "AI", key: "AI" });
     await h.router.navigate({ to: "/p/ai" });
-    await screen.findByRole("region", { name: "Backlog" });
+    await screen.findByRole("region", { name: "Ideas" });
     return h;
   }
 

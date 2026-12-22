@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BREAKDOWN_LIMITS,
   type EpicBreakdown,
@@ -10,16 +10,18 @@ import {
   type Run,
   type Ticket,
 } from "@andy/contracts";
-import { isInFlight } from "@andy/domain";
+import { breakdownApprovalRunning, isInFlight } from "@andy/domain";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
 import { WaitingDraft } from "@/components/BreakdownDraft";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { unwrap, useApi } from "@/lib/api";
+import { kickAutoPlan } from "@/lib/auto-plan-kick";
 import { useElapsedMs, useEpicDraft, type EpicDraft } from "@/lib/epic-draft";
 import { elapsed } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
-import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
+import { useMilestones, useRuns } from "@/lib/queries";
+import { useTicketQuestions } from "@/lib/ticket-queries";
 import { InlineMarkdown } from "@/components/Markdown";
 
 /**
@@ -37,11 +39,20 @@ import { InlineMarkdown } from "@/components/Markdown";
 
 type TicketPath = { projectId: string; ticketId: string };
 
+type ApprovalFields = Pick<EpicBreakdown, "status" | "approvalLeaseUntil" | "approvalQueuedAt">;
+
+/** AI-894: an approval is creating the breakdown's tickets (queued or under a worker's lease). */
+const approvalRunning = (breakdown: ApprovalFields | null | undefined) =>
+  !!breakdown && breakdownApprovalRunning(breakdown, new Date());
+
 export function useEpicBreakdown(path: TicketPath, enabled = true) {
   const api = useApi();
   return useQuery({
-    // Polled, so a draft a plan-epic task proposes shows without a reload.
-    ...useLivePoll("slow"),
+    // Polled, so a draft a plan-epic task proposes shows without a reload; at the live pace while
+    // an approval creates its tickets in the background (AI-894).
+    ...useLivePoll<{ breakdown: ApprovalFields | null }>("slow", (d) =>
+      approvalRunning(d.breakdown),
+    ),
     enabled,
     queryKey: ["epic-breakdown", path],
     queryFn: async () =>
@@ -95,7 +106,9 @@ export function useWaitingBreakdownQuestionIds(
 export function useWaitingBreakdowns(projectId?: string) {
   const api = useApi();
   const waiting = useQuery({
-    ...useLivePoll("slow"),
+    ...useLivePoll<{ breakdown: ApprovalFields }[]>("slow", (list) =>
+      list.some((w) => approvalRunning(w.breakdown)),
+    ),
     queryKey: ["epic-breakdowns-waiting"],
     queryFn: async () => unwrap(await api.GET("/api/epic-breakdowns/waiting")),
   });
@@ -141,9 +154,34 @@ export function EpicBreakdownPanel({ ticket }: { ticket: Ticket }) {
   return <TopLevelBreakdown ticket={ticket} />;
 }
 
+/**
+ * AI-894: when the poll sees a queued approval this view watched finish, everything reloads (the
+ * new tickets, the inbox row leaving) and auto-plan is kicked, as an inline approval does on
+ * return (an inline one kicks it itself, so only a queued one counts here).
+ */
+function useApprovalFinished(
+  projectId: string,
+  breakdown: Pick<EpicBreakdown, "status" | "approvalQueuedAt"> | null | undefined,
+) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const queued = breakdown?.status === "approving" && breakdown.approvalQueuedAt !== null;
+  const approved = breakdown?.status === "approved";
+  const wasQueued = useRef(queued);
+  useEffect(() => {
+    const was = wasQueued.current;
+    wasQueued.current = queued;
+    if (was && approved) {
+      kickAutoPlan(api, queryClient, projectId);
+      void queryClient.invalidateQueries();
+    }
+  }, [api, queryClient, projectId, queued, approved]);
+}
+
 function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
   const reads = useBreakdownPanelReads(ticket);
   const { path, breakdown, milestones, runs } = reads;
+  useApprovalFinished(ticket.projectId, breakdown.data?.breakdown);
   const questions = useTicketQuestions(path);
   const draft = useEpicDraft(path);
   // AI-438: never render nothing. A missing read shows why, a slow one says it is loading. A

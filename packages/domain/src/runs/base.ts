@@ -1,14 +1,16 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   DEFAULT_ROUTING,
-  RUNNER_LIMITS,
+  checkCommandsOf,
   notFound,
+  type Project,
   type CodeHost,
   type InFlightRun,
   type Executor,
   type RunUsage,
   type QuotaStore,
   type Run,
+  type RunStep,
   type RunStore,
   type RoutingConfigStore,
   type Ticket,
@@ -16,18 +18,31 @@ import {
   type WorkTracker,
   type NeedsYouReason,
   type ModelCatalog,
+  type FileLease,
+  type EventActor,
+  type Route,
+  type RoutedStep,
+  type TierKey,
+  type RouteSkip,
 } from "@andy/contracts";
+import type { FileLeases } from "../file-leases";
 import type { PlatformFixer } from "../platform-fixes";
 import { globalCap, isInFlight } from "../dispatch-caps";
 import { cascadesFrom, withEpicOverrides } from "../overrides";
 import { DEFAULT_MODEL_CATALOG } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
+import { detectChecks } from "../check-detection";
 import { RefineGate } from "../refine-gate";
 import { DomainError, GitHubLimited } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
 import type { WeeklyReviewService } from "../weekly-reviews";
-import { effectiveRouting, type EffectiveRouting } from "../route-resolver";
+import {
+  effectiveRouting,
+  resolveRoute,
+  skippedText,
+  type EffectiveRouting,
+} from "../route-resolver";
 import type { DigestSummaryResults } from "../digest-summary";
 import type { VerifyResults } from "../verify-dispatch";
 import type { ProjectTaskResults } from "../project-tasks";
@@ -38,13 +53,15 @@ import {
   helperAllowance,
   countsForDial,
   type RunCaller,
-  isLocalCaller,
   log,
+  type StartOutcome,
+  routeSkips,
+  EDITING_STEPS,
 } from "./shared";
 
 /**
  * The run service's state and the helpers every step shares: its ports and settings, run and
- * ticket reads, spend, failing a run, and queueing its watchdog and lease checks.
+ * ticket reads, spend, failing a run, and queueing its watchdog check.
  */
 export abstract class RunServiceBase {
   constructor(
@@ -64,12 +81,18 @@ export abstract class RunServiceBase {
      * Lists the repo's ADR folder to reserve build runs' ADR numbers (ADR-0080) and reads the
      * project brief for the prompt (AI-112); null: neither.
      */
-    protected readonly codeHost: Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> | null = null,
+    protected readonly codeHost:
+      | (Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> &
+          // AI-867: a fix build after a failed deploy reads the deploy run's failed jobs and log.
+          Partial<Pick<CodeHost, "listHeadChecks" | "checkLog">> &
+          // AI-880: an accepted preview verdict's table in the PR's description.
+          Partial<Pick<CodeHost, "getPullRequest" | "editPullRequestBody">>)
+      | null = null,
     /** Model routing (AI-238: M9.6), read once per start; null: `DEFAULT_ROUTING`. */
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
     /** AI-248: reserves pay_per_use tasks' spend; without it every pay_per_use start is refused. */
     protected readonly spendGate: SpendGate | null = null,
-    /** Stores plan-project and ideate results (AI-134); null: those tasks can't start. */
+    /** Stores project-level task results (AI-134); null: those tasks can't start. */
     protected readonly projectTasks: ProjectTaskResults | null = null,
     /** Stores and fails digest summaries (AI-323); null: summarize tasks can't start. */
     protected readonly digestSummaries: DigestSummaryResults | null = null,
@@ -96,6 +119,26 @@ export abstract class RunServiceBase {
   /** Wired after construction: the fixer starts its fix builds through this service. */
   setPlatformFixer(fixer: PlatformFixer | null): void {
     this.platformFixer = fixer;
+  }
+
+  /** AI-866: a `fix_cap` ticket's fresh build (close its PR, build from main); null: none. */
+  protected freshBuilder: {
+    request(projectId: string, ticketId: string, actor: EventActor): Promise<StartOutcome>;
+  } | null = null;
+
+  /** Wired after construction: the fresh build starts its build through this service. */
+  setFreshBuilder(builder: RunServiceBase["freshBuilder"]): void {
+    this.freshBuilder = builder;
+  }
+
+  /** AI-658: a `sync_cap` ticket's one more update from main, past the daily cap; null: none. */
+  protected updateStarter: {
+    requestStart(projectId: string, ticketId: string, actor: EventActor): Promise<Run>;
+  } | null = null;
+
+  /** Wired after construction: the update-from-main dispatcher starts its task through this service. */
+  setUpdateStarter(starter: RunServiceBase["updateStarter"]): void {
+    this.updateStarter = starter;
   }
 
   /** AI-700 (ADR-0245): told when an eval task ends, so its eval run moves on; null: none. */
@@ -178,6 +221,28 @@ export abstract class RunServiceBase {
     return run;
   }
 
+  /**
+   * A ticketless step's agent-task route under the project's routing, with the routes passed over
+   * (`Run.routeSkips`), or `no_route` with why (AI-1046).
+   */
+  protected async agentRoute(
+    projectId: string,
+    step: RoutedStep,
+    ticketTier: TierKey,
+  ): Promise<{ route: Route; tier: TierKey; skips: RouteSkip[] }> {
+    const resolved = resolveRoute(step, ticketTier, await this.routingOf(projectId));
+    if (resolved.route && resolved.route.harness !== "direct") {
+      return { route: resolved.route, tier: resolved.tier, skips: routeSkips(resolved) };
+    }
+    const why = resolved.route
+      ? "its route is direct, which isn't wired here"
+      : skippedText(resolved.skipped);
+    throw new DomainError(
+      "no_route",
+      `no usable ${step} route in the ${resolved.tier} tier: ${why}`,
+    );
+  }
+
   /** The project's routing (AI-435): its own config, else global's defaults. */
   async routingOf(projectId: string): Promise<EffectiveRouting> {
     if (!this.routing) return effectiveRouting(DEFAULT_ROUTING, null, projectId);
@@ -188,13 +253,57 @@ export abstract class RunServiceBase {
     return effectiveRouting(global, project, projectId);
   }
 
-  /** When a lease taken or renewed now runs out. */
-  protected leaseEnd(): string {
-    return new Date(this.now().getTime() + RUNNER_LIMITS.leaseSeconds * 1000).toISOString();
+  /** AI-847 (ADR-0307): file leases, taken when a build starts; null: none are kept. */
+  protected fileLeases: FileLeases | null = null;
+
+  /** Wired after construction, like the quota. */
+  setFileLeases(leases: FileLeases | null): void {
+    this.fileLeases = leases;
+  }
+
+  /** The project's live file leases; empty when none are kept. */
+  async heldLeases(projectId: string): Promise<FileLease[]> {
+    return this.fileLeases ? this.fileLeases.held(projectId) : [];
+  }
+
+  /**
+   * AI-847: a build that ended without opening a PR (failed, cancelled, or succeeded with none)
+   * releases its ticket's file lease, unless another build of the ticket is in flight (the
+   * watchdog's retry starts before this runs) or the ticket's PR is still open (it waits in Ready
+   * for review, or a rework runs In progress): its merge or close releases the lease. Logs, never throws: a lease left
+   * behind expires (`FILE_LEASE_MAX_AGE_MS`).
+   */
+  private async releaseLease(run: Run): Promise<void> {
+    if (!this.fileLeases || run.step !== "build") return;
+    if (run.status === "succeeded" && run.links.pullRequest) return;
+    const ticketId = run.ticketId;
+    if (!ticketId || run.evalCase) return;
+    try {
+      const active = await this.runs.listActive(run.projectId);
+      if (active.some((r) => r.id !== run.id && r.ticketId === ticketId && r.step === "build")) {
+        return;
+      }
+      const ticket = await this.tracker.getTicket(run.projectId, ticketId);
+      // An open PR keeps the lease whatever the stage: a rework runs In progress with its PR open.
+      if (ticket?.stage === "ready_for_review") return;
+      if (ticket) {
+        const events = await this.tracker.listEvents(run.projectId, ticketId);
+        if (events.findLast((e) => e.kind === "pr_linked")?.data.state === "open") return;
+      }
+      if (await this.fileLeases.release(run.projectId, ticketId)) {
+        log("INFO", "file lease released: build ended without a PR", {
+          runId: run.id,
+          ticketId,
+        });
+      }
+    } catch (err) {
+      log("ERROR", "file lease not released", { runId: run.id, error: String(err) });
+    }
   }
 
   /** Lets the next waiting ticket start (the refine dispatcher); logs, never throws. */
   protected async runEnded(run: Run): Promise<void> {
+    await this.releaseLease(run);
     // AI-700: an ended eval task moves its eval run on (the next case, or the end).
     if (run.evalCase && this.taskEvals) {
       await this.taskEvals.ended(run).catch((err: unknown) =>
@@ -215,6 +324,29 @@ export abstract class RunServiceBase {
     );
   }
 
+  /**
+   * The check commands a task of the project runs (AI-685, ADR-0446): its own, else those detected
+   * from its repo's root files (read at most once a day and stored on the project, so the run
+   * context reads the same list), else the default. A failed store is logged and the task starts
+   * with the stored list, the one the run context reads at claim, so prompt and executor agree.
+   */
+  protected async checksAtStart(project: Project, step: RunStep): Promise<string[]> {
+    // Only editing tasks run checks; a refine or review start reads nothing.
+    if (!this.codeHost || !EDITING_STEPS.has(step)) return checkCommandsOf(project);
+    const detected = await detectChecks(this.codeHost, project, this.now(), log);
+    if (!detected) return checkCommandsOf(project);
+    try {
+      await this.tracker.updateProject(project.id, { detectedChecks: detected });
+    } catch (err) {
+      log("WARNING", "detected agent checks not stored; the stored checks run", {
+        projectId: project.id,
+        error: String(err),
+      });
+      return checkCommandsOf(project);
+    }
+    return checkCommandsOf({ ...project, detectedChecks: detected });
+  }
+
   /** A doc on the repo's default branch; missing or unreadable: null, and the task starts. */
   protected async readRepoDoc(
     projectId: string,
@@ -232,26 +364,6 @@ export abstract class RunServiceBase {
         repo,
         error: String(err),
       });
-      return null;
-    }
-  }
-
-  /** Queues the run's next lease check at its lease's end; logs (doesn't throw) on failure. */
-  protected async scheduleLease(run: Run): Promise<"scheduled" | "duplicate" | null> {
-    if (!run.localRun) return null;
-    if (!this.watchdog) {
-      log("WARNING", "no watchdog queue: the local run's lease is unwatched", { runId: run.id });
-      return null;
-    }
-    try {
-      return await this.watchdog.scheduleCheck({
-        kind: "lease",
-        runId: run.id,
-        at: run.localRun.leaseExpiresAt,
-      });
-    } catch (err) {
-      // The deadline check still ends the run; only an early end of a lost run is missed.
-      log("ERROR", "lease check not queued", { runId: run.id, error: String(err) });
       return null;
     }
   }
@@ -367,13 +479,6 @@ export abstract class RunServiceBase {
       if (!this.spendGate) {
         throw new DomainError("spend_cap", "no paid agent task: no spend ledger is configured");
       }
-      // The local runner has no harness that enforces a budget yet: no paid task runs there.
-      if (run.localRun) {
-        throw new DomainError(
-          "spend_cap",
-          "no paid agent task: the local runner can't enforce a budget",
-        );
-      }
       return (await this.spendGate.reserve(run)).budgetMicroUsd;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -415,17 +520,11 @@ export abstract class RunServiceBase {
   }
 
   /**
-   * The run, if `caller` is the executor run it was dispatched as, or the local runner that
-   * claimed it; `forbidden` otherwise (a cloud caller never matches a local run, nor the reverse).
+   * The run, if `caller` is the executor run it was dispatched as; `forbidden` otherwise.
    */
   protected async requireCaller(runId: string, caller: RunCaller): Promise<Run> {
     const run = await this.runs.get(runId);
     if (!run) throw notFound("run", runId);
-    if (isLocalCaller(caller)) {
-      if (run.localRun?.runnerId === caller.runnerId) return run;
-      log("WARNING", "run callback from the wrong runner", { runId, runnerId: caller.runnerId });
-      throw new DomainError("forbidden", "this run was not claimed by the caller");
-    }
     const expected = run.executor;
     const matches =
       expected !== null &&

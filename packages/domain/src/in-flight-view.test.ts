@@ -1,5 +1,6 @@
 import {
   buildRun,
+  type FileLease,
   type InFlightRun,
   type PrWait,
   type Project,
@@ -137,7 +138,13 @@ describe("InFlightViewReader", () => {
 
   function reader(
     tickets: Ticket[],
-    over: { dispatch?: boolean; factsFail?: boolean; runsOf?: (ticketId: string) => Run[] } = {},
+    over: {
+      dispatch?: boolean;
+      factsFail?: boolean;
+      runsOf?: (ticketId: string) => Run[];
+      leases?: FileLease[] | "fail";
+      waits?: PrWait[];
+    } = {},
   ) {
     const tracker = {
       getProject: vi.fn(),
@@ -149,11 +156,18 @@ describe("InFlightViewReader", () => {
       listActive: vi.fn(() => Promise.resolve([] as Run[])),
       listForTicket: vi.fn((_p: string, id: string) => Promise.resolve(over.runsOf?.(id) ?? [])),
     };
-    const runs = { inFlight: vi.fn(() => Promise.resolve([task("AI-1", "fix")])) };
+    const runs = {
+      inFlight: vi.fn(() => Promise.resolve([task("AI-1", "fix")])),
+      heldLeases: vi.fn(() =>
+        over.leases === "fail"
+          ? Promise.reject(new Error("store down"))
+          : Promise.resolve(over.leases ?? []),
+      ),
+    };
     const prWaits = {
       read: vi.fn(() =>
         Promise.resolve({
-          waits: [wait("AI-1", "checks_failed", "checks failed")],
+          waits: over.waits ?? [wait("AI-1", "checks_failed", "checks failed")],
           truncated: false,
         }),
       ),
@@ -162,8 +176,10 @@ describe("InFlightViewReader", () => {
       over.dispatch === false
         ? null
         : {
-            facts: vi.fn(() =>
-              over.factsFail ? Promise.reject(new Error("quota down")) : Promise.resolve(facts),
+            facts: vi.fn((_p: string, known: { leases?: readonly FileLease[] }) =>
+              over.factsFail
+                ? Promise.reject(new Error("quota down"))
+                : Promise.resolve({ ...facts, leases: known.leases }),
             ),
           };
     const view = new InFlightViewReader(
@@ -197,6 +213,46 @@ describe("InFlightViewReader", () => {
     expect(runStore.listForTicket).toHaveBeenCalledTimes(3);
   });
 
+  it("GivenAFileLease_WhenRead_ThenItIsListedAndTheTicketItHoldsBackNamesIt", async () => {
+    // AI-1002: Dec 20, In flight said "starts now" while dispatch skipped every ticket on leases.
+    const leases: FileLease[] = [
+      {
+        ticketId: "t1",
+        ticketKey: "AI-1",
+        paths: [ticket(2).touches[0]!],
+        takenAt: NOW.toISOString(),
+      },
+      { ticketId: "t9", ticketKey: "AI-9", paths: [], takenAt: NOW.toISOString() },
+    ];
+    const { view } = reader([inReview, ticket(2), ticket(3)], { leases });
+    const v = await view.read("ai");
+    expect(v.leases).toEqual([
+      {
+        ticketKey: "AI-1",
+        ticketTitle: "Show it",
+        paths: leases[0]!.paths,
+        takenAt: NOW.toISOString(),
+        blocks: true,
+      },
+      { ticketKey: "AI-9", ticketTitle: "", paths: [], takenAt: NOW.toISOString(), blocks: false },
+    ]);
+    expect(v.queue.map((q) => `${q.ticketKey} ${q.status}`)).toEqual([
+      "AI-2 skipped",
+      "AI-3 starts_now",
+    ]);
+    expect(v.queue[0]?.reason).toMatch(/file lease AI-1: Show it holds/);
+  });
+
+  it("GivenLeasesUnreadable_WhenRead_ThenTheQueueSaysItCouldntBeRead", async () => {
+    const { view } = reader([inReview, ticket(2)], { leases: "fail" });
+    const v = await view.read("ai");
+    expect(v.prs).toHaveLength(1);
+    expect(v.leases).toEqual([]);
+    expect(v.queue).toEqual([]);
+    expect(v.queueTruncated).toBe(true);
+    expect(v.idle).toBeNull();
+  });
+
   it("GivenThePrsWaitingCapReached_WhenRead_ThenNothingStartsAndTheIdleLineSaysWhy", async () => {
     const reviews = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT }, (_, i) =>
       ticket(100 + i, { stage: "ready_for_review" }),
@@ -216,6 +272,9 @@ describe("InFlightViewReader", () => {
         ),
         status: "succeeded",
         links: { pullRequest: `https://github.com/a/b/pull/${id.slice(1)}` },
+        // ADR-0461: only PRs waiting on Andy fill the cap.
+        mergeVerdict: "wait",
+        verdictReasons: ["mode_manual"],
       },
     ];
     const { view } = reader([...reviews, ticket(2)], {
@@ -224,7 +283,58 @@ describe("InFlightViewReader", () => {
     const v = await view.read("ai");
 
     expect(v.queue.map((q) => `${q.ticketKey} ${q.status}`)).toEqual(["AI-2 next"]);
-    expect(v.idle).toMatch(/PRs wait for Andy/);
+    expect(v.idle).toMatch(/open PRs and tasks/);
+  });
+
+  it("GivenThePrsWaitingOnAndyListedAfterTheReadCap_WhenRead_ThenTheyAreReadFirstAndTheCapHolds", async () => {
+    const red = IN_REVIEW_READS_MAX;
+    const reviews = Array.from({ length: red + MAX_PRS_WAITING_PER_PROJECT }, (_, i) =>
+      ticket(100 + i, { stage: "ready_for_review" }),
+    );
+    const andys = (i: number) => i >= red;
+    const built = (id: string): Run[] => {
+      const i = Number(id.slice(1)) - 100;
+      return [
+        {
+          ...buildRun(
+            {
+              projectId: "ai",
+              ticketId: id,
+              step: "build",
+              route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+              tier: null,
+            },
+            `b-${id}`,
+            NOW,
+          ),
+          status: "succeeded",
+          links: { pullRequest: `https://github.com/a/b/pull/${id.slice(1)}` },
+          ...(andys(i)
+            ? { mergeVerdict: "wait", verdictReasons: ["mode_manual"] }
+            : {
+                mergeVerdict: "wait",
+                verdictReasons: ["gate_not_clean"],
+                gateReasons: ["checks_failed"],
+              }),
+        },
+      ];
+    };
+    const waits = reviews.map((t, i) =>
+      wait(
+        t.key,
+        andys(i) ? "your_merge" : "checks_failed",
+        andys(i) ? "your merge" : "checks failed",
+      ),
+    );
+    const { view, runStore } = reader([...reviews, ticket(2)], {
+      runsOf: (id) => (id === "t2" ? [] : built(id)),
+      waits,
+    });
+    const v = await view.read("ai");
+
+    expect(runStore.listForTicket).toHaveBeenCalledTimes(1 + IN_REVIEW_READS_MAX);
+    expect(v.queue.map((q) => `${q.ticketKey} ${q.status}`)).toEqual(["AI-2 next"]);
+    expect(v.idleCap).toMatchObject({ yourMerge: MAX_PRS_WAITING_PER_PROJECT, notJudged: 0 });
   });
 
   it("GivenMoreInReviewTicketsThanTheCap_WhenRead_ThenOnlyTheCapsAgentTasksAreRead", async () => {

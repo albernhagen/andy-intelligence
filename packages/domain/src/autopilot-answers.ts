@@ -1,0 +1,471 @@
+import {
+  AutopilotAction,
+  NeedsYouReason,
+  compareRanks,
+  configChangeId,
+  type Assumption,
+  type AutopilotAskReason,
+  type AutopilotLog,
+  type AutopilotLogState,
+  type EventActor,
+  type GapCost,
+  type Question,
+  type Ticket,
+  type WorkTracker,
+} from "@andy/contracts";
+import {
+  AUTOPILOT_LIMITS,
+  actionComment,
+  actedSince,
+  undoneSubjects,
+  withAction,
+  type AutopilotContext,
+} from "./autopilot";
+import { isHaltingTicket } from "./critical-blockers";
+import { heldGaps } from "./dor";
+import { DomainError } from "./errors";
+import { AUTOPILOT_ACTOR } from "./permissions";
+import { rankBetween } from "./ranks";
+import type { RunService } from "./runs";
+import type { TicketService } from "./tickets";
+import { answerHold, toleranceHold, toleranceOf, type Tolerance } from "./tolerance";
+
+/**
+ * Autopilot takes recommended answers (AI-1015, ADR-0428). On a ticket within the project's
+ * Tolerance (size, risk and confidence at or under it), it answers each open question and accepts
+ * each held question whose recommended answer a wrong guess can't make costly: refine rated it
+ * `reversible` or `direction`. Scope, trust and spend questions, unrated ones and tickets above
+ * the Tolerance wait for Andy and say which of those is why. One action per ticket, logged with
+ * Undo, which opens every answer it took again. Its own daily cap (`answersPerDay`), apart from
+ * the shared one, so a pile of held questions never waits on it.
+ */
+
+/** Flagged tickets one pass reads at most (ADR-0191). */
+export const ANSWERS_SCAN_MAX = 50;
+
+/** One answer Autopilot could take: an open question, or a held question (an assumption). */
+export interface AnswerItem {
+  kind: "question" | "held";
+  id: string;
+  question: string;
+  cost: GapCost | null;
+  /** The recommended answer; null: none to take. */
+  answer: string | null;
+}
+
+/** A ticket as far as the rule reads it (the inbox's "Why you" passes the same shape). */
+export type AnswersTicket = Pick<
+  Ticket,
+  "id" | "stage" | "archived" | "needsAttention" | "needsYouReason"
+> &
+  Partial<Pick<Ticket, "type" | "title" | "size" | "risk" | "confidence" | "refineAssumptions">>;
+
+/** An open question as far as the rule reads it. */
+export type AnswersQuestion = Pick<Question, "id" | "text" | "suggestedAnswer"> &
+  Partial<Pick<Question, "cost" | "recommendation">>;
+
+/**
+ * The answers Autopilot could take on the ticket: its open questions, then its held questions.
+ * A question asked from a held one (promoted, or asked once the cap allowed) has the cost refine
+ * gave the held one when the question itself has none.
+ */
+export function answerItems(
+  ticket: Pick<AnswersTicket, "refineAssumptions">,
+  open: readonly AnswersQuestion[],
+): AnswerItem[] {
+  const assumptions = ticket.refineAssumptions ?? [];
+  const asked = open.map<AnswerItem>((q) => ({
+    kind: "question",
+    id: q.id,
+    question: q.text,
+    cost: q.cost ?? assumptions.find((a) => a.questionId === q.id)?.cost ?? null,
+    answer: q.recommendation?.answer ?? q.suggestedAnswer ?? null,
+  }));
+  const held = heldGaps(ticket).map<AnswerItem>((a) => ({
+    kind: "held",
+    id: a.id,
+    question: a.question,
+    cost: a.cost,
+    answer: heldAnswer(a),
+  }));
+  return [...asked, ...held];
+}
+
+/** Accepting a held question lets refine's assumption stand: its recommendation, or its text. */
+const heldAnswer = (a: Pick<Assumption, "text" | "recommendation">): string =>
+  a.recommendation?.answer ?? a.text;
+
+/** Why one item waits for Andy; null: Autopilot may take its recommended answer. */
+export function itemHold(item: AnswerItem): AutopilotAskReason | null {
+  if (!item.answer) return "no_recommendation";
+  return answerHold(item.cost, `${item.question}\n${item.answer}`);
+}
+
+export interface AnswersContext extends AutopilotContext {
+  tolerance: Tolerance;
+  /** Tickets Autopilot answered in the last 24 hours (`answersPerDay`). */
+  answersLastDay: number;
+}
+
+export type AnswersChoice =
+  { act: true; items: AnswerItem[]; reason: string } | { act: false; why: AutopilotAskReason };
+
+/**
+ * Whether the ticket is one the rule reads: flagged, in Backlog, not halting, not an epic (an
+ * epic's questions belong to its breakdown, which `AutopilotDrafts` decides).
+ */
+function inScope(ticket: AnswersTicket): boolean {
+  return (
+    ticket.needsAttention &&
+    !ticket.archived &&
+    ticket.type !== "epic" &&
+    ticket.stage === "backlog" &&
+    !isHaltingTicket(ticket)
+  );
+}
+
+/**
+ * The act-or-ask rule (null: the ticket has nothing to answer, or isn't one the rule reads). Ask
+ * when Autopilot is off, Andy undid an earlier answer on it, the ticket is above the Tolerance
+ * (named by the score), every answer waits (named by the first one's reason), or the daily cap is
+ * used. Otherwise act on every answer that may be taken; the rest stay Andy's.
+ */
+export function answersChoice(
+  ticket: AnswersTicket,
+  items: readonly AnswerItem[],
+  ctx: AnswersContext,
+): AnswersChoice | null {
+  if (items.length === 0 || !inScope(ticket)) return null;
+  if (!ctx.enabled) return { act: false, why: "off" };
+  if (ctx.undone.has(ticket.id)) return { act: false, why: "undone" };
+  const above = toleranceHold(
+    { size: ticket.size ?? null, risk: ticket.risk ?? null, confidence: ticket.confidence ?? null },
+    ctx.tolerance,
+  );
+  if (above) return { act: false, why: above };
+  const takeable = items.filter((i) => itemHold(i) === null);
+  if (takeable.length === 0)
+    return { act: false, why: (items[0] && itemHold(items[0])) ?? "no_rule" };
+  if (ctx.answersLastDay >= AUTOPILOT_LIMITS.answersPerDay) {
+    return { act: false, why: "daily_cap" };
+  }
+  const reason =
+    `Took the recommended answer on ${takeable.length} question(s), within the project's Tolerance: ` +
+    takeable.map((i) => `"${i.answer}"`).join("; ");
+  return { act: true, items: takeable, reason: reason.slice(0, 500) };
+}
+
+const DAY_MS = 86_400_000;
+
+/** The rule's context for a project, from its stored log. */
+export function answersContext(
+  state: Pick<AutopilotLogState, "actions"> | null,
+  tolerance: Tolerance,
+  now: Date,
+): AnswersContext {
+  const since = now.getTime() - DAY_MS;
+  return {
+    enabled: true,
+    undone: undoneSubjects(state),
+    lastDay: 0,
+    tolerance,
+    answersLastDay: (state?.actions ?? []).filter(
+      (a) => a.kind === "accept_recommendation" && !a.askedBy && Date.parse(a.at) > since,
+    ).length,
+  };
+}
+
+function log(severity: "INFO" | "ERROR", message: string, fields: Record<string, unknown>) {
+  console.log(JSON.stringify({ severity, message, component: "autopilot-answers", ...fields }));
+}
+
+/** When the ticket's flag went up, or its creation when it has none stored. */
+const flaggedAt = (t: Pick<Ticket, "needsYouReason" | "createdAt">): string =>
+  t.needsYouReason?.at ?? t.createdAt;
+
+/** Assumptions it accepted are held again; those behind a question it answered are promoted again. */
+function heldAgain(
+  assumptions: Ticket["refineAssumptions"],
+  answers: { questionIds: readonly string[]; assumptionIds: readonly string[] },
+): Ticket["refineAssumptions"] {
+  const reopened = new Set(answers.questionIds);
+  const accepted = new Set(answers.assumptionIds);
+  return assumptions.map((a) => {
+    if (accepted.has(a.id) && a.status === "accepted") return { ...a, status: "assumed" as const };
+    if (a.questionId && reopened.has(a.questionId) && a.status !== "promoted") {
+      return { ...a, status: "promoted" as const, answeredAt: null, settledBy: null };
+    }
+    return a;
+  });
+}
+
+export class AutopilotAnswers {
+  constructor(
+    private readonly tracker: Pick<
+      WorkTracker,
+      | "getProject"
+      | "getTicket"
+      | "listTickets"
+      | "listQuestions"
+      | "updateTicket"
+      | "addComment"
+      | "reopenQuestion"
+      | "getQuestion"
+    >,
+    private readonly store: AutopilotLog,
+    private readonly tickets: Pick<TicketService, "answer" | "acceptAssumption" | "move">,
+    private readonly runs: Pick<RunService, "activeForTicket" | "cancelForTicket">,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /**
+   * Takes the recommended answers on the project's flagged tickets within its Tolerance, oldest
+   * flag first, at most `answersPerPass` tickets. Never throws.
+   */
+  async pass(projectId: string): Promise<AutopilotAction[]> {
+    try {
+      const project = await this.tracker.getProject(projectId);
+      if (!project?.autopilot || project.paused) return [];
+      const tolerance = toleranceOf(project);
+      const flagged = (await this.tracker.listTickets(projectId, { needsAttention: true }))
+        .filter((t) => inScope(t))
+        .sort((a, b) => flaggedAt(a).localeCompare(flaggedAt(b)))
+        .slice(0, ANSWERS_SCAN_MAX);
+      if (flagged.length === 0) return [];
+      const open = await this.tracker.listQuestions({ projectId, status: "open" });
+      const taken: AutopilotAction[] = [];
+      for (const ticket of flagged) {
+        if (taken.length >= AUTOPILOT_LIMITS.answersPerPass) break;
+        const items = answerItems(
+          ticket,
+          open.filter((q) => q.ticketId === ticket.id),
+        );
+        if (items.length === 0) continue;
+        const action = await this.actOn(projectId, ticket, items, tolerance);
+        if (action) taken.push(action);
+      }
+      return taken;
+    } catch (err) {
+      log("ERROR", "autopilot answers pass failed", { projectId, error: String(err) });
+      return [];
+    }
+  }
+
+  private async actOn(
+    projectId: string,
+    ticket: Ticket,
+    items: AnswerItem[],
+    tolerance: Tolerance,
+  ): Promise<AutopilotAction | null> {
+    const at = this.now();
+    const id = configChangeId();
+    const since = Date.parse(flaggedAt(ticket));
+    // Choose and take the slot in one atomic step, from the log as stored now.
+    const picked = await this.store.update<{
+      action: AutopilotAction;
+      items: AnswerItem[];
+    } | null>(projectId, (state) => {
+      const current = state ?? { actions: [] };
+      // Once per flag: a concurrent pass that already acted on it leaves it alone.
+      if (actedSince(current, ticket.id, since)) return { state: current, result: null };
+      const choice = answersChoice(ticket, items, answersContext(current, tolerance, at));
+      if (!choice?.act) return { state: current, result: null };
+      const action = AutopilotAction.parse({
+        id,
+        projectId,
+        kind: "accept_recommendation",
+        subject: {
+          type: "ticket",
+          id: ticket.id,
+          title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
+        },
+        reason: choice.reason,
+        at: at.toISOString(),
+        pullRequest: null,
+        undoneAt: null,
+        undoneBy: null,
+        restore: {
+          stage: "backlog",
+          needsYouReason: ticket.needsYouReason,
+          sentBackReason: ticket.sentBackReason,
+          answers: {
+            questionIds: choice.items.filter((i) => i.kind === "question").map((i) => i.id),
+            assumptionIds: choice.items.filter((i) => i.kind === "held").map((i) => i.id),
+          },
+        },
+      });
+      return {
+        state: { actions: withAction(current.actions, action) },
+        result: { action, items: choice.items },
+      };
+    });
+    if (!picked) return null;
+    const reserved = picked.action;
+    const settled = await this.perform(projectId, ticket, picked.items);
+    if (settled.questionIds.length + settled.assumptionIds.length === 0) {
+      // Nothing taken (answered or accepted meanwhile): give the slot back.
+      await this.store.update(projectId, (state) => ({
+        state: { actions: (state?.actions ?? []).filter((a) => a.id !== reserved.id) },
+        result: null,
+      }));
+      return null;
+    }
+    const done: AutopilotAction = {
+      ...reserved,
+      restore: {
+        needsYouReason: reserved.restore?.needsYouReason ?? null,
+        sentBackReason: reserved.restore?.sentBackReason ?? null,
+        ...reserved.restore,
+        answers: settled,
+      },
+    };
+    const failed = (what: string) => (err: unknown) =>
+      log("ERROR", `autopilot follow-up failed: ${what}`, {
+        projectId,
+        actionId: done.id,
+        error: String(err),
+      });
+    await this.store
+      .update(projectId, (state) => ({
+        state: { actions: (state?.actions ?? []).map((a) => (a.id === done.id ? done : a)) },
+        result: null,
+      }))
+      .catch(failed("answers logged"));
+    await this.tracker
+      .addComment(projectId, ticket.id, actionComment(done), AUTOPILOT_ACTOR)
+      .catch(failed("comment"));
+    log("INFO", "autopilot took recommended answers", {
+      projectId,
+      ticket: ticket.key,
+      questions: settled.questionIds.length,
+      held: settled.assumptionIds.length,
+    });
+    return done;
+  }
+
+  /**
+   * Takes each answer as Autopilot, held questions first (an answer may move the ticket to
+   * Ready, after which a held question can't be accepted). Returns what it settled; one that
+   * fails is left for Andy and logged.
+   */
+  private async perform(
+    projectId: string,
+    ticket: Ticket,
+    items: readonly AnswerItem[],
+  ): Promise<{ questionIds: string[]; assumptionIds: string[] }> {
+    const settled = { questionIds: [] as string[], assumptionIds: [] as string[] };
+    for (const { id: assumptionId } of items.filter((i) => i.kind === "held")) {
+      try {
+        await this.tickets.acceptAssumption(projectId, ticket.id, assumptionId, AUTOPILOT_ACTOR);
+        settled.assumptionIds.push(assumptionId);
+      } catch (err) {
+        // A later step may fail after the accept committed: log it anyway, so Undo can reach it.
+        const now = await this.tracker.getTicket(projectId, ticket.id).catch(() => null);
+        const a = now?.refineAssumptions.find((x) => x.id === assumptionId);
+        if (a?.status === "accepted") settled.assumptionIds.push(assumptionId);
+        log("ERROR", "autopilot couldn't accept a held question", {
+          projectId,
+          ticket: ticket.key,
+          assumptionId,
+          error: String(err),
+        });
+      }
+    }
+    for (const { id: questionId, answer } of items.filter((i) => i.kind === "question")) {
+      if (!answer) continue;
+      try {
+        await this.tickets.answer(questionId, answer, "autopilot", AUTOPILOT_ACTOR);
+        settled.questionIds.push(questionId);
+      } catch (err) {
+        // A later step may fail after the answer committed: log it anyway, so Undo can reach it.
+        const q = await this.tracker.getQuestion(questionId).catch(() => null);
+        if (q?.status === "answered" && q.answeredVia === "autopilot") {
+          settled.questionIds.push(questionId);
+        }
+        log("ERROR", "autopilot couldn't answer a question", {
+          projectId,
+          ticket: ticket.key,
+          questionId,
+          error: String(err),
+        });
+      }
+    }
+    return settled;
+  }
+
+  /**
+   * Undo (`Autopilot.undo` checked the owner and marked it undone): every question it answered is
+   * open again and every held question it accepted is held again, a refine it freed is cancelled,
+   * and the ticket goes back to Up next with its flag as it was. Refused once a build started.
+   */
+  async putBack(projectId: string, action: AutopilotAction, actor: EventActor): Promise<void> {
+    const ticket = await this.tracker.getTicket(projectId, action.subject.id);
+    if (!ticket) {
+      throw new DomainError("invalid_reference", `ticket ${action.subject.id} not found`);
+    }
+    if (ticket.stage !== "backlog" && ticket.stage !== "ready") {
+      throw new DomainError(
+        "not_acceptable",
+        `${ticket.key} moved on since Autopilot answered it: its build has started`,
+      );
+    }
+    await this.stopRefine(projectId, ticket);
+    const answers = action.restore?.answers ?? { questionIds: [], assumptionIds: [] };
+    await this.reopenAll(projectId, answers.questionIds, actor);
+    if (ticket.stage === "ready") {
+      await this.tickets.move(projectId, ticket.id, "backlog", actor, {
+        force: true,
+        reason: "Undo of an Autopilot action",
+      });
+    }
+    const now = await this.tracker.getTicket(projectId, ticket.id);
+    if (!now) return;
+    const refineAssumptions = heldAgain(now.refineAssumptions, answers);
+    const reason = NeedsYouReason.safeParse(action.restore?.needsYouReason);
+    const upNext = now.upNextRank === null ? await this.endOfUpNext(projectId) : {};
+    await this.tracker.updateTicket(
+      projectId,
+      ticket.id,
+      {
+        fields: {
+          ...upNext,
+          refineAssumptions,
+          needsAttention: true,
+          needsYouReason: reason.success ? reason.data : null,
+          sentBackReason: action.restore?.sentBackReason ?? null,
+          dorStatus: "not_met",
+        },
+      },
+      actor,
+    );
+  }
+
+  /** Refused once its build started; any other task on the ticket (its refine) is cancelled. */
+  private async stopRefine(projectId: string, ticket: Ticket): Promise<void> {
+    const active = await this.runs.activeForTicket(projectId, ticket.id);
+    if (active.some((r) => r.step === "build")) {
+      throw new DomainError("not_acceptable", `${ticket.key}'s build has started`);
+    }
+    if (active.length > 0) await this.runs.cancelForTicket(projectId, ticket.id);
+  }
+
+  private async reopenAll(projectId: string, questionIds: readonly string[], actor: EventActor) {
+    for (const questionId of questionIds) {
+      await this.tracker.reopenQuestion(questionId, actor).catch((err: unknown) =>
+        // Already open (or gone): nothing to open again.
+        log("INFO", "question not reopened", { projectId, questionId, error: String(err) }),
+      );
+    }
+  }
+
+  /** An Up next rank after the last one (a ticket moved back to Backlog lands in Ideas). */
+  private async endOfUpNext(projectId: string): Promise<{ upNextRank: string; upNextAt: string }> {
+    const ranks = (await this.tracker.listTickets(projectId, { upNext: true }))
+      .flatMap((t) => t.upNextRank ?? [])
+      .sort(compareRanks);
+    return {
+      upNextRank: rankBetween(ranks.at(-1) ?? null, null),
+      upNextAt: this.now().toISOString(),
+    };
+  }
+}

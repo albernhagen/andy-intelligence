@@ -13,6 +13,7 @@ import {
   DOCS_PR_MAX_CHARS,
   SectionEditService,
   renderDocsFile,
+  sectionProposalRow,
 } from "./section-edits";
 import { SECTION_MAP_PATH, SectionService } from "./sections";
 
@@ -55,7 +56,13 @@ async function setup() {
   host.files.set("docs/product/brief.md", BRIEF);
   let now = T0;
   const clock = () => now;
-  const edits = new SectionEditService(tracker, host, clock, () => "abc123");
+  const edits = new SectionEditService(
+    tracker,
+    host,
+    clock,
+    () => "abc123",
+    async () => InMemoryCodeHost.APP_LOGIN,
+  );
   const sections = new SectionService(tracker, host, clock, edits);
   /** Puts the docs PR in the fake host's PR list with `state`. */
   const setPr = (number: number, state: PullRequestState, mergedAt: string | null = null) =>
@@ -208,6 +215,46 @@ describe("SectionEditService", () => {
     expect(t.host.docsCommits[0]!.commit.files.map((f) => f.path)).toEqual([
       "docs/product/overview.md",
     ]);
+  });
+
+  it("GivenARepoWithNoBrief_WhenASectionItDrawsOnIsSent_ThenThePrCreatesTheBrief", async () => {
+    // AI-960: the Product page is the only way to write the brief, so it starts one.
+    const t = await setup();
+    t.host.files.delete("docs/product/brief.md");
+    await t.edits.edit("trl", "product.overview", "A trail log.", OWNER);
+    await t.edits.send("trl", OWNER);
+    const proposal = t.host.proposals[0]!.proposal;
+    expect(proposal.path).toBe("docs/product/brief.md");
+    expect(proposal.content.startsWith("# Project brief\n")).toBe(true);
+    expect(proposal.content).toContain("## Idea\n\nA trail log.\n");
+  });
+
+  it("GivenARepoWithNoBrief_WhenOnlyOtherSectionsAreSent_ThenNoBriefIsWritten", async () => {
+    const t = await setup();
+    t.host.files.delete("docs/product/brief.md");
+    await t.edits.edit("trl", "architecture.data", "Firestore.", OWNER);
+    await t.edits.send("trl", OWNER);
+    const paths = [
+      t.host.proposals[0]!.proposal.path,
+      ...t.host.docsCommits.flatMap((c) => c.commit.files.map((f) => f.path)),
+    ];
+    expect(paths).not.toContain("docs/product/brief.md");
+  });
+
+  it("GivenNoBriefAndAnOpenDocsPr_WhenTheOnlyChangeFeedingItIsDiscarded_ThenThePrDeletesTheBrief", async () => {
+    // The PR had created the brief from the discarded section; leaving it would merge that text.
+    const t = await setup();
+    t.host.files.delete("docs/product/brief.md");
+    await t.edits.edit("trl", "product.overview", "A trail log.", OWNER);
+    await t.edits.edit("trl", "architecture.data", "Firestore.", OWNER);
+    const sent = await t.edits.send("trl", OWNER);
+    if (sent.status !== "opened") throw new Error(sent.status);
+    t.setPr(sent.pullRequest.number, "open");
+    await t.edits.discard("trl", "product.overview", OWNER);
+    expect(t.host.docsCommits.at(-1)!.commit.files).toContainEqual({
+      path: "docs/product/brief.md",
+      content: null,
+    });
   });
 
   it("GivenPendingChangesAndNoPr_WhenSent_ThenOnePrHoldsThemAll", async () => {
@@ -368,6 +415,140 @@ describe("SectionEditService", () => {
     ]);
   });
 
+  it("GivenAnEditSavedWhileTheMergeIsReconciled_WhenItFinishes_ThenOnlyTheReadChangesClear", async () => {
+    const t = await setup();
+    await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+    const sent = await t.edits.send("trl", OWNER);
+    if (sent.status !== "opened") throw new Error(sent.status);
+    t.setPr(sent.pullRequest.number, "merged", "2026-12-10T09:00:00.000Z");
+    const real = t.host.getPullRequestDetails.bind(t.host);
+    // Another instance saves an edit while this one waits on the code host.
+    t.host.getPullRequestDetails = async (name, n) => {
+      const project = await t.project();
+      await t.tracker.updateProject("trl", {
+        pendingSectionChanges: [
+          ...project.pendingSectionChanges,
+          {
+            sectionId: "product.goals",
+            path: "docs/product/brief.md#goals",
+            markdown: "Log every trail.",
+            source: "owner",
+            at: T0.toISOString(),
+          },
+        ],
+      });
+      return real(name, n);
+    };
+    await t.edits.list("trl", OWNER);
+    const after = await t.project();
+    expect(after.pendingSectionChanges.map((c) => c.sectionId)).toEqual(["product.goals"]);
+    expect(after.docsPullRequest).toBeNull();
+    expect(after.sectionConfirmations["product.users"]?.at).toBe("2026-12-10T09:00:00.000Z");
+    expect(after.sectionConfirmations["product.goals"]).toBeUndefined();
+  });
+
+  it("GivenAnOpenDocsPrSomeoneElsePushedTo_WhenSentWithNoPrRecorded_ThenANewPrOpens", async () => {
+    const t = await setup();
+    await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+    // A lost write left an open docs PR that a person pushed to.
+    await t.host.proposeFile(REPO, {
+      branch: "docs/trl-old",
+      path: "docs/product/brief.md",
+      content: "x",
+      message: "m",
+      title: "t",
+      body: "b",
+    });
+    const [old] = [...t.host.proposals];
+    t.host.pushedCommits.set(old!.opened.number, [
+      { sha: "h2", author: "someone", verified: false },
+    ]);
+    const sent = await t.edits.send("trl", OWNER);
+    if (sent.status !== "opened") throw new Error(sent.status);
+    expect(sent.pullRequest.number).not.toBe(old!.opened.number);
+  });
+
+  it("GivenAnotherBotsCommitOnAnOpenDocsPr_WhenSentWithNoPrRecorded_ThenANewPrOpens", async () => {
+    const t = await setup();
+    await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+    await t.host.proposeFile(REPO, {
+      branch: "docs/trl-old",
+      path: "docs/product/brief.md",
+      content: "x",
+      message: "m",
+      title: "t",
+      body: "b",
+    });
+    const [old] = [...t.host.proposals];
+    t.host.pushedCommits.set(old!.opened.number, [
+      { sha: "h2", author: "dependabot[bot]", verified: false },
+    ]);
+    const sent = await t.edits.send("trl", OWNER);
+    if (sent.status !== "opened") throw new Error(sent.status);
+    expect(sent.pullRequest.number).not.toBe(old!.opened.number);
+  });
+
+  it("GivenTwoOpenDocsPrsTheNewestPushedTo_WhenSent_ThenTheAppsOwnOlderOneIsAdopted", async () => {
+    const t = await setup();
+    await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+    for (const branch of ["docs/trl-a", "docs/trl-b"]) {
+      await t.host.proposeFile(REPO, {
+        branch,
+        path: "docs/product/brief.md",
+        content: "x",
+        message: "m",
+        title: "t",
+        body: "b",
+      });
+    }
+    const [a, b] = [...t.host.proposals];
+    // The listing is newest first, so b is checked first and refused.
+    t.host.pushedCommits.set(b!.opened.number, [{ sha: "h2", author: "someone", verified: false }]);
+    const sent = await t.edits.send("trl", OWNER);
+    expect(sent.status).toBe("updated");
+    if (sent.status === "nothing_to_send") throw new Error(sent.status);
+    expect(sent.pullRequest.number).toBe(a!.opened.number);
+  });
+
+  it("GivenOpenDocsPrWithNoApp_WhenAppLoginUnknown_ThenANewPrOpens", async () => {
+    const t = await setup();
+    const edits = new SectionEditService(
+      t.tracker,
+      t.host,
+      () => T0,
+      () => "abc123",
+    );
+    await edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+    await t.host.proposeFile(REPO, {
+      branch: "docs/trl-old",
+      path: "docs/product/brief.md",
+      content: "x",
+      message: "m",
+      title: "t",
+      body: "b",
+    });
+    const sent = await edits.send("trl", OWNER);
+    expect(sent.status).toBe("opened");
+  });
+
+  it("GivenAnOpenDocsPrOnlyTheAppCommittedTo_WhenSentWithNoPrRecorded_ThenItIsAdopted", async () => {
+    const t = await setup();
+    await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+    await t.host.proposeFile(REPO, {
+      branch: "docs/trl-old",
+      path: "docs/product/brief.md",
+      content: "x",
+      message: "m",
+      title: "t",
+      body: "b",
+    });
+    const [old] = [...t.host.proposals];
+    const sent = await t.edits.send("trl", OWNER);
+    expect(sent.status).toBe("updated");
+    if (sent.status === "nothing_to_send") throw new Error(sent.status);
+    expect(sent.pullRequest.number).toBe(old!.opened.number);
+  });
+
   it("GivenSomeoneElsePushedToTheDocsPr_WhenTheLastChangeIsDiscarded_ThenItsFileIsRestoredAndThePrKept", async () => {
     const t = await setup();
     await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
@@ -387,5 +568,56 @@ describe("SectionEditService", () => {
     const last = t.host.docsCommits.at(-1)!.commit.files;
     expect(last.map((f) => f.path)).toEqual(["docs/product/brief.md"]);
     expect(last[0]!.content).not.toContain("Hikers and runners.");
+  });
+
+  describe("review proposals (AI-778)", () => {
+    it("GivenAProposal_WhenStored_ThenItIsPendingFromReviewAndOneInboxRow", async () => {
+      const t = await setup();
+      expect(await t.edits.propose("trl", "product.users", "Hikers, runners.")).toBe(true);
+      const project = await t.project();
+      expect(project.pendingSectionChanges).toMatchObject([
+        { sectionId: "product.users", source: "review", markdown: "Hikers, runners." },
+      ]);
+      await t.edits.propose("trl", "product.goals", "Log every trail.");
+      expect(sectionProposalRow(await t.project())).toMatchObject({
+        projectId: "trl",
+        sections: ["product.users", "product.goals"],
+      });
+    });
+
+    it("GivenAnOwnersPendingEdit_WhenAProposalComes_ThenTheOwnersTextStays", async () => {
+      const t = await setup();
+      await t.edits.edit("trl", "product.users", "Mine.", OWNER);
+      expect(await t.edits.propose("trl", "product.users", "Theirs.")).toBe(false);
+      expect((await t.project()).pendingSectionChanges[0]).toMatchObject({
+        markdown: "Mine.",
+        source: "owner",
+      });
+    });
+
+    it("GivenAnOpenDocsPr_WhenAProposalComes_ThenItWaits", async () => {
+      const t = await setup();
+      await t.edits.edit("trl", "product.users", "Mine.", OWNER);
+      const sent = await t.edits.send("trl", OWNER);
+      if (sent.status !== "opened") throw new Error(sent.status);
+      t.setPr(sent.pullRequest.number, "open");
+      expect(await t.edits.propose("trl", "product.goals", "Theirs.")).toBe(false);
+    });
+
+    it("GivenTextOverTheCapOrAFolderSection_WhenProposed_ThenRefused", async () => {
+      const t = await setup();
+      expect(
+        await t.edits.propose("trl", "product.users", "x".repeat(SECTION_EDIT_MAX_CHARS + 1)),
+      ).toBe(false);
+      expect(await t.edits.propose("trl", "architecture.decisions", "Text")).toBe(false);
+      expect((await t.project()).pendingSectionChanges).toEqual([]);
+    });
+
+    it("GivenAReviewProposal_WhenOwnerDiscardsIt_ThenItIsGone", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Text");
+      await t.edits.discard("trl", "product.users", OWNER);
+      expect(sectionProposalRow(await t.project())).toBeNull();
+    });
   });
 });

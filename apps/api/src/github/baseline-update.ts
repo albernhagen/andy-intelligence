@@ -9,8 +9,13 @@ import type {
   Project,
 } from "@andy/contracts";
 import {
+  CODEOWNERS_PATHS,
   appPrBody,
   baselineBranch,
+  baselineMerger,
+  baselineOwnerFiles,
+  codeownersGlobs,
+  type BaselineMerger,
   type BaselineOverrides,
   type ResolvedBaseline,
 } from "@andy/domain";
@@ -21,6 +26,7 @@ import {
   type Manifest,
   type Rendered,
 } from "../../../../platform/baseline/files.mjs";
+import { workflowCheckNames } from "../../../../platform/baseline/extensions.mjs";
 import { RECORD_PATH, type BaselinePlan } from "../../../../platform/baseline/plan.mjs";
 import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
 
@@ -61,6 +67,25 @@ export function parseRecord(text: string | null): BaselineRecord | null {
     updated: str(parsed?.updated),
     deployKind: str(parsed?.deployKind),
   };
+}
+
+/** The project's own CI workflow (AI-772), where its required checks (AI-795) must come from. */
+export const CI_PROJECT_PATH = ".github/workflows/ci-project.yml";
+
+/**
+ * AI-795: the project's required checks that no job in its `ci-project.yml` (from the repo's
+ * files read at its tip; missing = no jobs) reports: a job's `name:`, else its ID. GitHub waits forever for a
+ * required check no job reports, so each blocks every merge: shown as something to fix, while
+ * apply still requires it (a gate that quietly disappears is worse).
+ */
+export function missingRequiredChecks(
+  checks: readonly string[],
+  repoFiles: ReadonlyMap<string, string | null>,
+): string[] {
+  if (checks.length === 0) return [];
+  const ciProject = repoFiles.get(CI_PROJECT_PATH) ?? null;
+  const names = ciProject === null ? new Set<string>() : workflowCheckNames(ciProject);
+  return checks.filter((c) => !names.has(c));
 }
 
 /**
@@ -257,20 +282,98 @@ export async function listDeviations(
   return out;
 }
 
+const OWNER_FILES_SHOWN = 5;
+
+/**
+ * AI-978 (ADR-0372): who merges the update PR about to open, for its description: the merge
+ * queue's own rule (`baselineOwnerFiles`, CODEOWNERS on the default branch) over the files it
+ * writes. A failed read says Andy merges it, as the queue would leave it.
+ */
+async function updateMerger(
+  host: Pick<CodeHost, "getRepo" | "readFile">,
+  project: Pick<Project, "autopilot" | "mergeMode">,
+  repo: string,
+  files: { path: string }[],
+): Promise<{ by: BaselineMerger; files: string[] }> {
+  try {
+    const target = await host.getRepo(repo);
+    if (!target) return { by: "owner_files", files: [] };
+    const texts = await Promise.all(
+      CODEOWNERS_PATHS.map((p) => host.readFile(target.fullName, p, target.defaultBranch)),
+    );
+    const globs = texts.flatMap((t) => (t === null ? [] : codeownersGlobs(t)));
+    const changed = files.map((f) => ({ path: f.path, previousPath: null }));
+    const owner = baselineOwnerFiles(changed, globs, project.autopilot);
+    return { by: baselineMerger(owner, project.mergeMode), files: owner };
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        severity: "WARNING",
+        message: "baseline update: code owners unreadable",
+        component: "baseline-drift",
+        repo,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return { by: "owner_files", files: [] };
+  }
+}
+
+/**
+ * AI-978 (ADR-0372): who merges the update PR, as its description says it. Paths are shown as
+ * inline code; they come from the platform files' manifest, never the repo's text.
+ */
+function whoMerges(merger: { by: BaselineMerger; files: string[] }): string {
+  if (merger.by === "own") {
+    return "It merges on its own once its checks and reviews pass: it changes no workflow or other file only Andy merges, and the project's merge mode is Merge when green.";
+  }
+  if (merger.by === "mode") {
+    return "Andy merges it: it changes no workflow or other file only he merges, but the project's merge mode leaves merges to him.";
+  }
+  if (merger.files.length === 0) {
+    return "Andy merges it: the App couldn't read which of its files only he merges.";
+  }
+  const shown = merger.files.slice(0, OWNER_FILES_SHOWN).map((f) => `\`${f.replace(/`/g, "'")}\``);
+  const more =
+    merger.files.length > OWNER_FILES_SHOWN
+      ? ` and ${merger.files.length - OWNER_FILES_SHOWN} more`
+      : "";
+  return `Andy merges it, because it changes workflows or other files only he merges (${shown.join(", ")}${more}). GitHub asks for Andy's approval first: the App wrote this PR, and \`.github/**\` needs a code owner's review on any PR a code owner didn't write (agent PRs are pushed as Andy, so they skip it).`;
+}
+
+/** The update PR's description, with who merges it read from the repo (AI-978). */
+export async function updatePrBody(
+  host: Pick<CodeHost, "getRepo" | "readFile">,
+  pr: {
+    repo: string;
+    sha: string;
+    files: { path: string }[];
+    drift: BaselineDrift[];
+    deviations?: BaselineDeviation[];
+    project: Pick<Project, "deployKind" | "environments" | "autopilot" | "mergeMode">;
+    via: "button" | "auto";
+  },
+): Promise<string> {
+  const { repo, sha, files, project, via } = pr;
+  const merger = await updateMerger(host, project, repo, files);
+  return updateBody(repo, sha, files, pr, project, via, merger);
+}
+
 /** The update PR's description: what it writes, and the one command for what it can't. */
-export function updateBody(
+function updateBody(
   repo: string,
   sha: string,
   files: { path: string }[],
-  drift: BaselineDrift[],
+  read: { drift: BaselineDrift[]; deviations?: BaselineDeviation[] },
   project: Pick<Project, "deployKind" | "environments">,
   via: "button" | "auto" = "button",
-  deviations: BaselineDeviation[] = [],
+  merger: { by: BaselineMerger; files: string[] } = { by: "owner_files", files: [] },
 ): string {
+  const { drift, deviations = [] } = read;
   const note = new Map(drift.map((d) => [d.path, d.note]));
   const left = drift.filter((d) => d.fixer === "cli");
   const parts = [
-    `Updates this repo's copy of the platform files (the workflows, check configs and agent settings andy-intelligence keeps the same in every repo it manages) to \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`). Opened by the andy-intelligence GitHub App ${via === "auto" ? "on its own because the platform files changed" : "from the project's settings"}. Files the platform owns, workflows included, are replaced with the new version; starter files are only added, never changed. Andy merges it, because it changes workflows. GitHub asks for Andy's approval first: the App wrote this PR, and \`.github/**\` needs a code owner's review on any PR a code owner didn't write (agent PRs are pushed as Andy, so they skip it). If this PR renames required checks, the App already set the repo to require the new names, so this PR can pass and other PRs wait for it; the rest of the repo's settings follow the merge.`,
+    `Updates this repo's copy of the platform files (the workflows, check configs and agent settings andy-intelligence keeps the same in every repo it manages) to \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`). Opened by the andy-intelligence GitHub App ${via === "auto" ? "on its own because the platform files changed" : "from the project's settings"}. Files the platform owns, workflows included, are replaced with the new version; starter files are only added, never changed. ${whoMerges(merger)} If this PR renames required checks, the App already set the repo to require the new names, so this PR can pass and other PRs wait for it; the rest of the repo's settings follow the merge.`,
     `### Written (${files.length})`,
     files
       .map(
@@ -341,4 +444,10 @@ export async function addOpenPr(
   } catch {
     status.openPr = null;
   }
+}
+
+/** Where an automatic run starts among `count` repos: from the source commit, so runs differ. */
+export function autoUpdateStart(sha: string, count: number): number {
+  const n = Number.parseInt(sha.slice(0, 8), 16);
+  return count > 0 && Number.isFinite(n) ? n % count : 0;
 }

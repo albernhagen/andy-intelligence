@@ -46,6 +46,28 @@
       "maxLength": 300,
       "description": "One line: what you checked, or what you could not settle."
     },
+    "productImpact": {
+      "type": "string",
+      "enum": ["low", "medium", "high"],
+      "description": "Whether a user notices it or it changes scope or the brief, by the rubric in refine.md. Used only if the ticket has none."
+    },
+    "productImpactReason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "One line: what a user would notice, or why nothing."
+    },
+    "architectureImpact": {
+      "type": "string",
+      "enum": ["low", "medium", "high"],
+      "description": "Whether it changes a component, the data model, a trust boundary or infra, by the rubric in refine.md. Used only if the ticket has none."
+    },
+    "architectureImpactReason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "One line: the component, model, boundary or infra it changes, or why none."
+    },
     "outOfScope": {
       "type": "array",
       "maxItems": 20,
@@ -170,7 +192,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 800,
-            "description": "Two to four sentences: what the feature is in plain words, what happens today, why the answer is needed now."
+            "description": "Two to four sentences. First the big picture: what part of the product this is about and how the answer changes the product or the architecture. Then what happens today and why the answer is needed now."
           },
           "assumption": {
             "type": "string",
@@ -286,6 +308,10 @@
     "riskReason",
     "confidence",
     "confidenceReason",
+    "productImpact",
+    "productImpactReason",
+    "architectureImpact",
+    "architectureImpactReason",
     "outOfScope",
     "touches",
     "body",

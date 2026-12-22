@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { Ticket } from "@andy/contracts";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { QueryError } from "@/components/Status";
-import { useArchiveTicket, useCancelTicket } from "@/lib/queries";
+import { useArchiveTicket, useCancelTicket } from "@/lib/ticket-queries";
 import { canArchive } from "@/lib/tickets";
 
 /**
@@ -28,24 +29,30 @@ export function CancelArchiveControls({ ticket }: { ticket: Ticket }) {
           </Button>
         )}
         {ticket.archived ? (
-          <Button
+          <ActionButton
+            mutation={archive}
+            variables={{ archived: false }}
+            pending="Unarchiving…"
+            done={false}
             size="sm"
             variant="outline"
-            disabled={pending}
-            onClick={() => archive.mutate({ archived: false })}
+            disabled={cancel.isPending}
           >
             Unarchive
-          </Button>
+          </ActionButton>
         ) : (
           canArchive(ticket) && (
-            <Button
+            <ActionButton
+              mutation={archive}
+              variables={{ archived: true }}
+              pending="Archiving…"
+              done={false}
               size="sm"
               variant="outline"
-              disabled={pending}
-              onClick={() => archive.mutate({ archived: true })}
+              disabled={cancel.isPending}
             >
               Archive
-            </Button>
+            </ActionButton>
           )
         )}
       </div>
@@ -81,7 +88,6 @@ export function CancelArchiveControls({ ticket }: { ticket: Ticket }) {
       )}
 
       {cancel.error && <QueryError error={cancel.error} />}
-      {archive.error && <QueryError error={archive.error} />}
     </section>
   );
 }

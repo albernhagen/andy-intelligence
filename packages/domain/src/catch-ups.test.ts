@@ -204,6 +204,15 @@ describe("catch-ups", () => {
     expect(await catchUps.doneFor("medi", t!.id)).toBeNull();
   });
 
+  it("GivenATicketFromTheLedger_WhenAskedIfAManualUpdate_ThenTrueOnlyForIt", async () => {
+    entries = [entry("e")];
+    await catchUps.read("medi");
+    const [t] = await tracker.listTickets("medi");
+    expect(await catchUps.isManualUpdate("medi", t!.id)).toBe(true);
+    expect(await catchUps.isManualUpdate("medi", "not-a-manual-update")).toBe(false);
+    expect(t?.body).toContain('"Already present:"');
+  });
+
   it("GivenNoAppliesIfMatch_WhenRead_ThenNotApplicable", async () => {
     entries = [entry("e", { appliesIf: [{ path: "vitest.config.ts" }] })];
     const [v] = await catchUps.read("medi");

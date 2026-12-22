@@ -89,6 +89,14 @@ export class RoutingSettings {
     private readonly newId: () => string = () => configChangeId(),
   ) {}
 
+  /** Runs after a project's config is saved (AI-868: Autopilot starts what it unblocked). */
+  private projectSaved: ((projectId: string) => Promise<void>) | null = null;
+
+  /** Sets what runs after a project's save; it must not throw (a failure is logged). */
+  onProjectSaved(hook: ((projectId: string) => Promise<void>) | null): void {
+    this.projectSaved = hook;
+  }
+
   async global(): Promise<RoutingConfig> {
     return this.store.getGlobal();
   }
@@ -182,6 +190,17 @@ export class RoutingSettings {
     }
     const saved = await this.store.put(input, ifUpdatedAt);
     await this.record(projectId, before, saved, actor, reason);
+    await this.projectSaved?.(projectId).catch((err: unknown) =>
+      console.log(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "after routing save failed",
+          component: "routing-settings",
+          projectId,
+          error: String(err),
+        }),
+      ),
+    );
     return saved;
   }
 

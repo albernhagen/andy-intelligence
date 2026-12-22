@@ -1,5 +1,6 @@
 import {
   ACTIVE_RUN_STATUSES,
+  type ChangedFile,
   type CodeHost,
   type CodeHostEvent,
   type Milestone,
@@ -7,20 +8,27 @@ import {
   type Project,
   type Run,
   type RunStore,
+  type TaskEvalRun,
+  type TaskEvalStore,
+  TASK_EVAL_LIMITS,
   type Stage,
   type Ticket,
   type WorkTracker,
+  type Listing,
 } from "@andy/contracts";
 import { ticketCost } from "./cost";
+import { attention, attentionBreakdown, attentionLabel, type AttentionTicket } from "./scores";
 import { ticketKeyFor } from "./pull-requests";
+import { isNonTestSource } from "./release-notes";
 
 /**
  * The summary card on every pull request linked to a ticket (AI-665, ADR-0238): one renderer,
  * written by the control plane into the description of PRs in every registered repo, so build,
  * App and session PRs here and in managed projects show the same facts: the ticket deep-linked
  * to the web UI, its epic and milestone, the model and tier of its agent tasks, what they cost,
- * risk and acceptance criteria. Rewritten when a PR opens, reopens, turns ready or merges, so
- * stage and cost are current at review and final at merge; pushes and edits only restore it.
+ * net non-test source lines (AI-825), Attention (AI-1048) and acceptance criteria. Rewritten
+ * when a PR opens, reopens, turns ready or merges, so stage and cost are current at review and
+ * final at merge; pushes and edits only restore it.
  *
  * Text from tickets and milestones is untrusted: every piece is escaped (`cell`) so it can't
  * break the table, ping anyone, reference or close an issue, link out, add HTML or read as a
@@ -70,17 +78,35 @@ const TYPE_TEXT: Record<NonNullable<Ticket["type"]>, string> = {
 
 export type PrCardTicket = Pick<
   Ticket,
-  | "key"
-  | "title"
-  | "type"
-  | "size"
-  | "stage"
-  | "acceptanceCriteria"
-  | "risk"
-  | "riskReason"
-  | "confidence"
-  | "confidenceReason"
->;
+  "key" | "title" | "type" | "size" | "stage" | "acceptanceCriteria"
+> &
+  Partial<AttentionTicket>;
+
+/** The PR's non-test source lines (AI-825): what it adds and removes, over how many files. */
+export interface NetCodeLines {
+  added: number;
+  removed: number;
+  files: number;
+  /** False when the PR has more files than the host lists: the counts cover the listed ones. */
+  complete: boolean;
+}
+
+/**
+ * Net code lines from the PR's changed files: source files only, tests and docs left out
+ * (`isNonTestSource`). Null when a source file's line counts weren't read: a partial sum would
+ * read as the whole.
+ */
+export function netCodeLines(listing: Listing<ChangedFile>): NetCodeLines | null {
+  const source = listing.items.filter((f) => isNonTestSource(f.path));
+  let added = 0;
+  let removed = 0;
+  for (const f of source) {
+    if (f.additions === undefined || f.deletions === undefined) return null;
+    added += f.additions;
+    removed += f.deletions;
+  }
+  return { added, removed, files: source.length, complete: listing.complete };
+}
 
 export interface PrCardInput {
   /** The web UI's origin, e.g. https://ai.andybernhagen.com (no trailing slash). */
@@ -94,6 +120,49 @@ export interface PrCardInput {
     Run,
     "step" | "route" | "tier" | "status" | "costUsd" | "costIsEstimate" | "usage"
   >[];
+  /** Absent or null: not read, and the card leaves the row out. */
+  code?: NetCodeLines | null;
+  /** AI-886: the PR's newest task eval run; absent or null: it has none, and the card has no Eval row. */
+  evalRun?: PrCardEvalRun | null;
+}
+
+/** What the Eval row reads from a task eval run. */
+export type PrCardEvalRun = Pick<TaskEvalRun, "status" | "verdict" | "stopReason">;
+
+/**
+ * AI-886: "Passed: 80% pass rate · $0.42 per passed case · main run 85%, $0.40". The verdict is
+ * the run's own (AI-701): against the newest main run on the same models, it fails when the pass
+ * rate drops over 10 points or cost per passed case rises over 25%. Text is system-written, but
+ * escaped like all card text.
+ */
+function evalText(run: PrCardEvalRun, link: string): string {
+  const v = run.verdict;
+  if (run.status === "running") return `Running · [run](${link})`;
+  if (!v) {
+    const why = run.stopReason ? `: ${cell(run.stopReason)}` : "";
+    return `No result, the run ${run.status}${why} · [run](${link})`;
+  }
+  const label = { passed: "Passed", failed: "Failed", no_baseline: "No main run to compare" }[
+    v.state
+  ];
+  const baseline =
+    v.baselinePassRate === null
+      ? null
+      : `main run ${v.baselinePassRate}%${
+          v.baselineCostPerCompletedUsd === null ? "" : `, ${usd(v.baselineCostPerCompletedUsd)}`
+        }`;
+  return [
+    label,
+    `${v.passRate}% pass rate`,
+    v.costPerCompletedUsd === null
+      ? "no case passed"
+      : `${usd(v.costPerCompletedUsd)} per passed case`,
+    baseline,
+    ...v.reasons.map(cell),
+    `[run](${link})`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**
@@ -135,14 +204,47 @@ function tokens(n: number): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+const count = (n: number) => n.toLocaleString("en-US");
+
+/** "+120 net non-test source lines · 130 added, 10 removed in 4 files"; informs, never judges. */
+function codeText(code: NetCodeLines): string {
+  const net = code.added - code.removed;
+  const sign = net > 0 ? "+" : net < 0 ? "-" : "";
+  return [
+    `${sign}${count(Math.abs(net))} net non-test source lines`,
+    `${count(code.added)} added, ${count(code.removed)} removed in ${plural(code.files, "file")}`,
+    code.complete ? null : "the PR has more files than were listed: counts cover the listed ones",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 const ticketUrl = (appUrl: string, projectId: string, key: string) =>
   `${appUrl}/p/${encodeURIComponent(projectId)}/t/${encodeURIComponent(key)}`;
 
 const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/**
+ * The Attention row (AI-1048): the level, then each part with its escaped reason, "High
+ * attention · Size M: two screens · Risk high: touches auth"; null with no Attention.
+ */
+function attentionText(ticket: Partial<AttentionTicket>): string | null {
+  const level = attention({
+    risk: ticket.risk ?? null,
+    confidence: ticket.confidence ?? null,
+    productImpact: ticket.productImpact ?? null,
+    architectureImpact: ticket.architectureImpact ?? null,
+  });
+  if (!level) return null;
+  const parts = attentionBreakdown(ticket).map(
+    (p) => `${p.label} ${p.value}${p.reason ? `: ${cell(p.reason)}` : ""}`,
+  );
+  return [capitalised(attentionLabel(level)), ...parts].join(" · ");
+}
+
 /** The card, markers included. Pure: the same input always renders the same text. */
 export function renderPrCard(input: PrCardInput): string {
-  const { appUrl, projectId, ticket, epic, milestone, runs } = input;
+  const { appUrl, projectId, ticket, epic, milestone, runs, code, evalRun } = input;
   const facts = [
     ticket.type ? TYPE_TEXT[ticket.type] : null,
     ticket.size ? `Size ${ticket.size}` : null,
@@ -200,15 +302,12 @@ export function renderPrCard(input: PrCardInput): string {
         : `${costParts.join(" · ")} · agent tasks only: the code was not built by one, so its cost is not tracked`,
   ]);
 
-  if (ticket.risk || ticket.confidence) {
-    const risk = ticket.risk
-      ? `${capitalised(ticket.risk)} risk${ticket.riskReason ? `: ${cell(ticket.riskReason)}` : ""}`
-      : null;
-    const confidence = ticket.confidence
-      ? `${capitalised(ticket.confidence)} confidence${ticket.confidenceReason ? `: ${cell(ticket.confidenceReason)}` : ""}`
-      : null;
-    rows.push(["Risk", [risk, confidence].filter(Boolean).join(" · ")]);
-  }
+  if (code) rows.push(["Code", codeText(code)]);
+
+  if (evalRun) rows.push(["Eval", evalText(evalRun, `${appUrl}/settings/models`)]);
+
+  const attentionRow = attentionText(ticket);
+  if (attentionRow) rows.push(["Attention", attentionRow]);
 
   const lines = [
     PR_CARD_START,
@@ -337,11 +436,16 @@ export interface PrCardDeps {
   tracker: Pick<WorkTracker, "getTicketByKey" | "getTicket">;
   runs: Pick<RunStore, "listForTicket">;
   milestones: Pick<MilestoneStore, "get"> | null;
-  codeHost: Pick<CodeHost, "editPullRequestBody" | "getPullRequestDetails">;
+  codeHost: Pick<CodeHost, "editPullRequestBody" | "getPullRequestDetails" | "listChangedFiles">;
   appUrl: string;
+  /** AI-886: the task eval runs and the platform repo they test PRs of; null: no Eval row. */
+  evals?: { store: Pick<TaskEvalStore, "listRecent">; repo: string } | null;
 }
 
-/** Writes the card on PR events (AI-665). Reads: the ticket, its parents, milestone, runs, body. */
+/**
+ * Writes the card on PR events (AI-665). Reads: the ticket, its parents, milestone, runs, the PR's
+ * changed files (AI-825: line counts), its eval run (AI-886), body. Only when the card is written, never while it's there.
+ */
 export class PrSummaryCards {
   constructor(private readonly deps: PrCardDeps) {}
 
@@ -371,9 +475,11 @@ export class PrSummaryCards {
     const ticket = await this.deps.tracker.getTicketByKey(project.id, key);
     if (!ticket) return { result: "ignored", reason: "no_ticket", ticket: key };
 
-    const [chain, runs] = await Promise.all([
+    const [chain, runs, code, evalRun] = await Promise.all([
       this.parents(project.id, ticket),
       this.deps.runs.listForTicket(project.id, ticket.id),
+      this.codeLines(record.repo, pr.number),
+      this.evalRun(record.repo, pr.number),
     ]);
     const top = chain.at(-1) ?? ticket;
     const milestoneId = top.type === "epic" ? (top.milestoneId ?? null) : null;
@@ -388,6 +494,8 @@ export class PrSummaryCards {
       epic: chain[0] ?? null,
       milestone,
       runs,
+      code,
+      evalRun,
     });
     const outcome = await this.deps.codeHost.editPullRequestBody(record.repo, pr.number, (body) =>
       body.length > PR_BODY_MAX ? null : withPrCard(body, card),
@@ -396,6 +504,47 @@ export class PrSummaryCards {
       return { result: "ignored", reason: outcome, ticket: key };
     }
     return { result: outcome, ticket: key };
+  }
+
+  /** AI-886: the platform PR's newest eval run (`listRecent` is newest first); null if none. */
+  private async evalRun(repo: string, number: number): Promise<TaskEvalRun | null> {
+    const evals = this.deps.evals;
+    if (!evals || repo.toLowerCase() !== evals.repo.toLowerCase()) return null;
+    try {
+      const recent = await evals.store.listRecent(TASK_EVAL_LIMITS.listed);
+      return recent.find((r) => r.pullRequest === number) ?? null;
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "PR card written without its eval row: eval runs not read",
+          component: "pr-summary-card",
+          repo,
+          number,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return null;
+    }
+  }
+
+  /** The PR's net code lines; null when the file list can't be read, so the card still writes. */
+  private async codeLines(repo: string, number: number): Promise<NetCodeLines | null> {
+    try {
+      return netCodeLines(await this.deps.codeHost.listChangedFiles(repo, number));
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "PR card written without its code row: changed files not read",
+          component: "pr-summary-card",
+          repo,
+          number,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return null;
+    }
   }
 
   /** The ticket's parents, nearest first, at most `MAX_PARENT_HOPS`, stopping at a cycle. */

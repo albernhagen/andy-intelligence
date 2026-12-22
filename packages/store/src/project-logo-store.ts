@@ -1,6 +1,6 @@
 import type { Firestore } from "@google-cloud/firestore";
 import { ProjectLogo, type ProjectLogoStore } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * ProjectLogoStore on Firestore (AI-393): `projectLogos/{projectId}`, one document per project,

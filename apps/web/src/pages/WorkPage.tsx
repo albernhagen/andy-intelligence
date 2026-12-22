@@ -3,9 +3,9 @@ import { TicketKey } from "@/components/TicketKey";
 import { useQuery } from "@tanstack/react-query";
 import { CircleDashed } from "lucide-react";
 import type { Run } from "@andy/contracts";
-import { parseWorkView, WORK_VIEWS, WORK_VIEW_LABELS, type WorkView } from "@andy/domain";
+import { parseWorkView, WORK_VIEW_LABELS, type WorkView } from "@andy/domain";
 import { Markers, TYPE_ICONS } from "@/components/board/BoardCard";
-import { WorkViewChips } from "@/components/board/WorkViewChips";
+import { WEB_WORK_VIEWS, WorkViewChips } from "@/components/board/WorkViewChips";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
 import { ListSkeleton } from "@/components/PageSkeleton";
@@ -22,7 +22,7 @@ import { InlineMarkdown } from "@/components/Markdown";
 
 const DEFAULT_VIEW: WorkView = "agents";
 /** AI-545: Needs you lives in the inbox only; Work links there instead of repeating it. */
-const VIEWS = WORK_VIEWS.filter((v) => v !== "needs-me");
+const VIEWS = WEB_WORK_VIEWS.filter((v) => v !== "needs-me");
 /** AI-545: the count is tickets assigned to agents, not tasks running (shown beside it). */
 const LABELS: Partial<Record<WorkView, string>> = { agents: "Assigned to agents" };
 
@@ -70,33 +70,38 @@ export function WorkPage() {
 
   return (
     <section>
-      <PageHeader title="Board">
-        <ViewTabs under="board" />
-        {work.data && (
-          <>
-            <WorkViewChips
-              view={view}
-              counts={work.data.counts}
-              needsYou={work.data.needsYou}
-              total={null}
-              views={VIEWS}
-              labels={LABELS}
-              onChange={(next) =>
-                void navigate({ to: pathname, search: { view: next ?? undefined } })
-              }
-            />
-            <span className="text-sm text-muted-foreground">
-              Tasks running now{" "}
-              <span className="tabular-nums text-foreground">{work.data.running}</span>
-            </span>
-          </>
-        )}
-        <Button asChild variant="outline" size="sm" className="h-11 sm:h-8">
-          <Link to={scopePath(projectId ? { kind: "project", projectId } : ALL, "inbox")}>
-            Needs you: open the inbox
-          </Link>
-        </Button>
-      </PageHeader>
+      <PageHeader
+        title="Board"
+        tabs={<ViewTabs under="board" />}
+        actions={
+          <Button asChild variant="outline" size="sm" className="h-11 sm:h-8">
+            <Link to={scopePath(projectId ? { kind: "project", projectId } : ALL, "inbox")}>
+              Needs you: open the inbox
+            </Link>
+          </Button>
+        }
+        toolbar={
+          work.data && (
+            <>
+              <WorkViewChips
+                view={view}
+                counts={work.data.counts}
+                needsYou={work.data.needsYou}
+                total={null}
+                views={VIEWS}
+                labels={LABELS}
+                onChange={(next) =>
+                  void navigate({ to: pathname, search: { view: next ?? undefined } })
+                }
+              />
+              <span className="text-sm text-muted-foreground">
+                Tasks running now{" "}
+                <span className="tabular-nums text-foreground">{work.data.running}</span>
+              </span>
+            </>
+          )
+        }
+      />
       <div className="space-y-4">
         {work.isPending && <ListSkeleton />}
         {showsError(work) && (

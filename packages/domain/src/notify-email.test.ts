@@ -167,7 +167,7 @@ describe("needsYouLine", () => {
       },
     };
     expect(needsYouLine([], ticket)).toBe(
-      "The platform failed before the build agent ran: The sandbox check failed. Not your ticket's fault: the platform needs a fix. Starting the task again won't help until it is fixed.",
+      "The platform failed before the build agent ran: The sandbox check failed. Not your ticket's fault: the platform needs a fix, and starting the task again won't help. Have the platform fix it files a fix ticket that an agent builds; this ticket goes on when the fix is Done.",
     );
     expect(needsYouLine([q("Which board?")], ticket)).toBe("Question: Which board?");
   });
@@ -209,18 +209,6 @@ async function setup(notify?: (n: Notice) => Promise<void>) {
 }
 
 describe("EmailNotifications", () => {
-  it("GivenAProjectPlanWaits_WhenTheWindowFlushes_ThenOneEmailLinksToItsSettings", async () => {
-    const { notifications, sent, setNow } = await setup();
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    await notifications.planNeedsYou("ai", 3);
-    setNow(at(EMAIL_BATCH_WINDOW_MS));
-    expect(await notifications.flush()).toBe("sent");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.body).toContain("AI-plan: Project plan");
-    expect(sent[0]!.body).toContain("Plan waiting: 3 milestones to approve or reject.");
-    expect(sent[0]!.body).toContain(`${APP}/p/ai/settings`);
-  });
-
   it("GivenADraftedBreakdownWaits_WhenTheWindowFlushes_ThenTheEmailSaysWhyAndWhatToDo", async () => {
     const { notifications, sent, ticket, setNow } = await setup();
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -239,7 +227,8 @@ describe("EmailNotifications", () => {
     );
     vi.spyOn(console, "log").mockImplementation(() => {});
     const other = await tracker.createTicket("ai", { type: "epic", title: "Two" }, "andy");
-    await notifications.planNeedsYou("ai", 1);
+    const first = await tracker.createTicket("ai", { type: "epic", title: "One" }, "andy");
+    await notifications.breakdownNeedsYou(first, { tickets: 1, required: 0, optional: 0 });
     setNow(at(EMAIL_BATCH_WINDOW_MS * 2));
     const call = notifications.breakdownNeedsYou(other, { tickets: 2, required: 0, optional: 0 });
     const done = await Promise.race([
@@ -442,7 +431,8 @@ describe("EmailNotifications", () => {
       },
       "system",
     );
-    expect(sent).toHaveLength(1);
+    // AI-1083: the overdue send doesn't hold up the write; with the queue down, a timer sends it.
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.title).toBe("andy-intelligence: 2 items need you");
     spy.mockRestore();
   });

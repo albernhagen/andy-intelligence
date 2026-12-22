@@ -1,6 +1,6 @@
 ---
 title: Ideate shapes an idea into an epic in a chat with Claude over the merged brief; nothing is created until Andy records it
-status: accepted
+status: superseded by 0336 (Shape an idea removed, AI-779); was accepted
 date: 2026-12-01
 amends: 0050 (a third way to an ideate result), 0171 (a third chat step)
 ---

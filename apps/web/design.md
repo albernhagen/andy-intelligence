@@ -21,7 +21,7 @@ Stack: React, Tailwind v4, shadcn/ui components in `src/components/ui/`, icons f
 - At most seven destinations. Five (AI-775): Inbox, Product, Architecture, Board (views Stages, Plan, List) and Insights (views State, Metrics, Releases), plus New and the sidebar's Settings group (AI-528); theme and Sign out in the gear menu. A view is a tab beside the page title with its own URL (`ViewTabs`). A new screen goes under a destination or replaces one (AI-335); `lib/shell-routes.ts` lists it (a test checks every route).
 - The picker is the global scope: project screens under `/p/<project>/…`, cross-project under `/all/…`. A new screen gets both, or says why not (the board needs one project).
 - Every page uses one of three [page templates](design-details.md#page-templates) beside the sidebar: list with detail, settings with section nav, reading page (AI-371 to AI-378). A content-heavy page is a reading page, built on `ReadingLayout` (AI-739). Padding `px-4 sm:px-6 py-4`.
-- A page opens with `PageHeader` (`src/components/PageHeader.tsx`): title, view controls beside it, actions at the end, a border below.
+- A page opens with `PageHeader` (`src/components/PageHeader.tsx`): title, view controls beside it, actions at the end, a border below. A page with views passes its `ViewTabs` as `tabs`, so they sit straight after the title in the same place on every view, and the view's filters as `toolbar`, a row below (AI-975). On a phone the board's title gives way (`hideTitleOnPhone`) so View and Options fit beside the tabs.
 - A ticket opens as a panel over the board, led by its status line; prose uses `Markdown`.
 
 ## Phone
@@ -51,9 +51,9 @@ The mark (AI-392): an "A" drawn as a summit whose crossbar is a wave. `LogoMark`
 
 ## Surfaces and colour
 
-Cool neutrals tinted toward indigo; three surface levels (sunken `muted`, base `background`, raised `raised`), a selected state (`bg-selected`, never the `primary` fill) and role colours: [table](design-details.md#surfaces-and-colour-roles). `primary` (indigo) is the one main button on a screen.
+Cool neutrals tinted toward indigo; three surface levels (sunken `muted`, base `background`, raised `raised`), a selected state (`bg-selected`, never the `primary` fill) and role colours: [table](design-details.md#surfaces-and-colour-roles). `primary` (indigo) is the one main button on a screen. Each workflow stage has its own colour (`STAGE_TONES` in `src/lib/tickets.ts`): board lanes take its tint, lane headers its text and dot, cards a 3 px left edge, so a ticket's stage reads without the header (AI-936).
 
-- A role colour is text or a 15% tint behind text (`bg-attention/15 text-attention`), never a solid block. Colour never carries meaning alone: a marker always has a word or icon too.
+- A role colour is text or a 20% tint behind text (`bg-attention/20 text-attention`; a `Badge` adds a hairline edge in the same colour), never a solid block. Colour never carries meaning alone: a marker always has a word or icon too.
 
 ## Calls to action
 
@@ -86,7 +86,7 @@ The marker set: [`design-status-markers.md`](design-status-markers.md).
 
 ## Feedback
 
-Every write confirms where it happened: the changed row, card or field shows the new value, and a failure shows the API's message there (`QueryError`).
+Every write confirms where it happened: the changed row, card or field shows the new value, and a failure shows the API's message there (`QueryError`). A button that starts a write is `ActionButton` (lint-enforced): a pending label while it runs, a done line, the API's error beside it.
 
 ## Feedback components
 

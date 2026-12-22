@@ -16,7 +16,7 @@ import {
   failedDigestSummary,
   retriedDigestSummary,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * DigestSummaryStore on Firestore (AI-323, ADR-0137): `projects/{projectId}/digestSummaries/

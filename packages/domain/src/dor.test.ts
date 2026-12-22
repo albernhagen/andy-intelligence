@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkDor, isHeld, type DorInput } from "./dor";
+import { checkDor, checkDorToBuild, isHeld, type DorInput } from "./dor";
 
 const feature: DorInput = {
   type: "feature",
@@ -153,5 +153,34 @@ describe("held gaps (AI-75)", () => {
 
   it("GivenASpikeWithoutASize_WhenChecked_ThenTheSizeIsMissingAsItsTimebox", () => {
     expect(checkDor({ ...spike, size: null }, 0).missing).toEqual(["size"]);
+  });
+});
+
+describe("checkDor touches (AI-1131)", () => {
+  it("GivenAProseTouchesEntry_WhenChecked_ThenItIsAGapNamingTheEntry", () => {
+    const r = checkDor({ ...feature, touches: ["apps/api/src/**", "the weekly review"] }, 0);
+    expect(r.met).toBe(false);
+    expect(r.missing).toEqual(['touches entry "the weekly review" as a path or glob']);
+  });
+
+  it("GivenOnlyPaths_WhenChecked_ThenMet", () => {
+    expect(checkDor({ ...feature, touches: ["apps/api/src/**", "docs/x.md"] }, 0).met).toBe(true);
+  });
+
+  it("GivenAStoredPathWithATrailingNote_WhenChecked_ThenMet", () => {
+    expect(checkDor({ ...feature, touches: ["apps/api/** (weekly review hooks)"] }, 0).met).toBe(
+      true,
+    );
+  });
+
+  it("GivenATraversalEntry_WhenChecked_ThenItIsAGap", () => {
+    expect(checkDor({ ...feature, touches: ["docs/security/.."] }, 0).met).toBe(false);
+  });
+
+  it("GivenAStoredProseEntry_WhenCheckedToBuild_ThenItIsNotAGap", () => {
+    const t = { ...feature, touches: ["apps/api/**", "the weekly review"] };
+    expect(checkDor(t, 0).met).toBe(false);
+    expect(checkDorToBuild(t, 0)).toEqual({ met: true, missing: [] });
+    expect(checkDorToBuild({ ...t, size: null }, 0).missing).toEqual(["size"]);
   });
 });

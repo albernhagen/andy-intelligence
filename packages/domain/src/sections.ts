@@ -1,11 +1,13 @@
 import {
+  DocsFilePath,
   SectionId,
   SectionMapFile,
+  SectionPage,
   WorkTrackerError,
   type CodeHost,
   type EventActor,
+  type FirstFillView,
   type Project,
-  type SectionPage,
   type SectionView,
   type SectionsView,
   type WorkTracker,
@@ -14,6 +16,7 @@ import { ADR_DIR } from "./adr-numbers";
 import { briefTrimmed as briefTrimmedOf } from "./brief-trim";
 import { can } from "./permissions";
 import { OVERVIEW_PATH } from "./architecture-seed";
+import { readFeatureDocs, readGlossary } from "./section-docs";
 
 /**
  * Product and architecture sections (AI-738, ADR-0272): the fixed sections of each project's
@@ -64,6 +67,12 @@ export const SECTIONS: Readonly<Record<SectionId, SectionSpec>> = {
     title: "Open questions",
     defaultPath: "docs/product/open-questions.md",
   },
+  // AI-937: ideas for after version one; the brief keeps a short copy, marked out of scope.
+  "product.future": {
+    page: "product",
+    title: "Future ideas",
+    defaultPath: "docs/product/future-ideas.md",
+  },
   "architecture.overview": {
     page: "architecture",
     title: "Overview",
@@ -104,6 +113,26 @@ export const SECTIONS: Readonly<Record<SectionId, SectionSpec>> = {
 /** The sections of one page, in order. */
 export function sectionsOf(page: SectionPage): SectionId[] {
   return SectionId.options.filter((id) => SECTIONS[id].page === page);
+}
+
+/** AI-778: a section not confirmed for this many days is listed on the State page. */
+export const SECTION_STALE_DAYS = 30;
+
+/**
+ * Sections that are written but not confirmed in the last SECTION_STALE_DAYS (never confirmed
+ * counts), oldest first: the State page's "not confirmed" list. Missing and folder sections are
+ * left out: they have no text to confirm.
+ */
+export function staleSections(
+  views: readonly Pick<SectionView, "id" | "state" | "kind" | "lastConfirmed">[],
+  now: Date,
+): { id: SectionId; confirmedAt: string | null }[] {
+  const cutoff = now.getTime() - SECTION_STALE_DAYS * 86_400_000;
+  return views
+    .filter((v) => v.state === "present" && v.kind !== "folder")
+    .map((v) => ({ id: v.id, confirmedAt: v.lastConfirmed?.at ?? null }))
+    .filter((v) => v.confirmedAt === null || Date.parse(v.confirmedAt) < cutoff)
+    .sort((a, b) => (a.confirmedAt ?? "").localeCompare(b.confirmedAt ?? ""));
 }
 
 /** How a project's sections map to paths: the default layout overlaid with `docs/sections.json`. */
@@ -224,6 +253,15 @@ function capText(text: string): { text: string; truncated: boolean } {
 export const SECTIONS_CACHE_MS = 60_000;
 /** Pages cached per instance; past it the cache starts over. */
 const SECTIONS_CACHE_MAX = 200;
+/**
+ * AI-1010: how long a Features or Glossary folder's parsed docs are reused. Each read costs one
+ * code-host call per doc (up to 200), so it is kept longer than the page: a doc edit shows within
+ * ten minutes. A read that failed (threw or came back empty) isn't kept; a file that won't parse is.
+ */
+export const SECTION_DOCS_CACHE_MS = 10 * 60_000;
+
+/** The parsed docs a folder section shows (AI-1010). */
+type FolderDocs = Pick<SectionView, "features" | "glossary" | "skipped" | "truncated">;
 
 /**
  * Reads a project's Product or Architecture page (AI-738): each section's text or folder listing
@@ -232,6 +270,7 @@ const SECTIONS_CACHE_MAX = 200;
  */
 export class SectionService {
   private readonly cache = new Map<string, { at: number; view: SectionsView }>();
+  private readonly docsCache = new Map<string, { at: number; docs: FolderDocs }>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject">,
@@ -239,7 +278,29 @@ export class SectionService {
     private readonly now: () => Date,
     /** AI-740: notices a merged or closed docs PR before each read. */
     private readonly edits: { refresh(projectId: string): Promise<void> } | null = null,
+    /** AI-741: the project's last first-fill task, shown on both pages; absent: none shown. */
+    private readonly firstFill: {
+      view(project: Project): Promise<FirstFillView | null>;
+    } | null = null,
   ) {}
+
+  /**
+   * The sections a first fill may draft (AI-741): on either page, backed by a markdown file or a
+   * heading in one under `docs/`, with no text on the default branch (missing, or only blank
+   * lines). Folder sections are never drafted. Read fresh, never from the cache, so a section
+   * written a moment ago counts as written. Null when the repo can't be read.
+   */
+  async emptySections(project: Project): Promise<FirstFillSection[] | null> {
+    const out: FirstFillSection[] = [];
+    for (const page of SectionPage.options) {
+      const view = await this.readPage(project, page);
+      if (!view.readable) return null;
+      for (const sec of view.sections) {
+        if (isEmptySection(sec)) out.push({ id: sec.id, title: sec.title, path: sec.path });
+      }
+    }
+    return out;
+  }
 
   /**
    * Unsent text (`pending`) shows only to a caller who may edit sections: until it passes a docs
@@ -273,8 +334,22 @@ export class SectionService {
       lastConfirmed: project.sectionConfirmations[sec.id] ?? null,
       pending: pending.get(sec.id) ?? null,
     }));
+    const firstFill = (await this.firstFill?.view(project)) ?? null;
+    // The same rule the first fill applies (`emptySections`, less pending changes), so the page
+    // never offers a draft the server would refuse.
+    const allPending = new Set(project.pendingSectionChanges.map((c) => c.sectionId));
+    const draftable = editor
+      ? view.sections.filter((s) => isEmptySection(s) && !allPending.has(s.id)).length
+      : 0;
     const briefTrimmed = editor ? briefTrimmedOf(project.pendingSectionChanges) : [];
-    return { ...view, sections, pullRequest: project.docsPullRequest, briefTrimmed };
+    return {
+      ...view,
+      sections,
+      pullRequest: project.docsPullRequest,
+      firstFill,
+      draftable,
+      briefTrimmed,
+    };
   }
 
   private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {
@@ -297,6 +372,14 @@ export class SectionService {
         readAll([...files], (f) => host.readFile(repo.fullName, f, ref)),
         readAll([...folders], (f) => host.listFiles(repo.fullName, f, ref)),
       ]);
+      const docs = new Map<SectionId, FolderDocs>();
+      for (const id of ids) {
+        const p = parts.get(id);
+        const names = p?.kind === "folder" ? (folderNames.get(p.file) ?? null) : null;
+        if (!p || names === null) continue;
+        const read = await this.folderDocs(host, { repo: repo.fullName, ref }, id, p.file, names);
+        if (read) docs.set(id, read);
+      }
       const sections = ids.map((id): SectionView => {
         const p = parts.get(id) ?? pathParts(layout.paths[id]);
         const base = {
@@ -316,7 +399,8 @@ export class SectionService {
             .slice(0, SECTION_MAX_ENTRIES)
             .map((name) => ({ name, path: `${p.file}/${name}` }));
           const truncated = names.length > SECTION_MAX_ENTRIES;
-          return { ...base, state: "present", markdown: null, entries, truncated };
+          const read = docs.get(id);
+          return { ...base, state: "present", markdown: null, entries, truncated, ...read };
         }
         const text = fileTexts.get(p.file) ?? null;
         const body = text === null || p.anchor === null ? text : sliceHeading(text, p.anchor);
@@ -341,6 +425,8 @@ export class SectionService {
         mapProblem: layout.mapProblem,
         sections,
         pullRequest: null,
+        firstFill: null,
+        draftable: 0,
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -357,6 +443,67 @@ export class SectionService {
       return { readable: false, problem: `couldn't read ${repoName}: ${message.slice(0, 200)}` };
     }
   }
+
+  /**
+   * AI-1010: a Features folder's feature docs, or the glossary folder's groups and terms; null for
+   * any other folder section. A glossary folder whose file list can't be read is named skipped.
+   */
+  private async folderDocs(
+    host: CodeHost,
+    { repo, ref }: { repo: string; ref: string },
+    id: SectionId,
+    folder: string,
+    names: readonly string[],
+  ): Promise<FolderDocs | null> {
+    if (id !== "product.features" && id !== "product.glossary") return null;
+    const key = `${repo}:${ref}:${id}:${folder}`;
+    const nowMs = this.now().getTime();
+    const cached = this.docsCache.get(key);
+    if (cached && nowMs - cached.at < SECTION_DOCS_CACHE_MS) return cached.docs;
+    const read = (path: string) => host.readFile(repo, path, ref);
+    let docs: FolderDocs;
+    let failed: string[];
+    if (id === "product.features") {
+      const r = await readFeatureDocs(folder, names, read);
+      docs = { features: r.features, skipped: r.skipped, truncated: r.truncated };
+      failed = r.failed;
+    } else {
+      const tree = await host.listTree(repo, ref).catch(() => null);
+      if (!tree) return { glossary: [], skipped: [`${folder}/`], truncated: false };
+      const r = await readGlossary(folder, tree.paths, read);
+      docs = { glossary: r.glossary, skipped: r.skipped, truncated: r.truncated || tree.truncated };
+      failed = r.failed;
+    }
+    // A file that won't parse stays broken until it changes, so it is cached; a failed read isn't.
+    if (failed.length === 0) {
+      if (this.docsCache.size >= SECTIONS_CACHE_MAX) this.docsCache.clear();
+      this.docsCache.set(key, { at: nowMs, docs });
+    }
+    return docs;
+  }
+}
+
+/** A section a first fill may draft (AI-741): where it lives and what it is called. */
+export interface FirstFillSection {
+  id: SectionId;
+  title: string;
+  path: string;
+}
+
+/** Sections only Andy writes (AI-937): his future ideas are never drafted from the repo. */
+const OWNER_ONLY: ReadonlySet<SectionId> = new Set(["product.future"]);
+
+/**
+ * True for a file or heading section under `docs/` with no text: missing, or blank. A section
+ * with any text, a folder, one mapped outside a markdown file or one only Andy writes is never
+ * empty here.
+ */
+export function isEmptySection(
+  sec: Pick<SectionView, "id" | "kind" | "state" | "markdown" | "path">,
+) {
+  if (sec.kind === "folder" || OWNER_ONLY.has(sec.id)) return false;
+  if (!DocsFilePath.safeParse(pathParts(sec.path).file).success) return false;
+  return sec.state === "missing" || (sec.markdown ?? "").trim() === "";
 }
 
 async function readAll<T>(

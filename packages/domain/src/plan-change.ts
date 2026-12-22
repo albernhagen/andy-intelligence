@@ -13,12 +13,19 @@ import {
   type SectionSendResult,
   type Ticket,
   type WaitingPlanChange,
+  type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import {
+  planChangeApprovalRunning,
+  queuedClaim,
+  queuePlanApproval,
+  requeuePlanApproval,
+  type QueuedPlanApprovalOutcome,
+} from "./plan-change-queued";
 import type { MilestoneService } from "./milestone-service";
 import { requireCan } from "./permissions";
-import { sendOn } from "./send-on";
 import { linkSiblingBlockers } from "./sibling-links";
 import type { TicketService } from "./tickets";
 
@@ -31,9 +38,10 @@ import type { TicketService } from "./tickets";
  *
  * A level above the epic breakdown (ADR-0155): approval sends the edits as the one docs PR, then
  * adds, changes or parks milestones, creates the epics on them and the first epic's tickets, and
- * sends those on (Ready when they meet the Definition of Ready, else Up next: `sendOn`, as an
- * approved breakdown does). Later epics get their tickets from auto-plan when each comes up.
- * Approval records each step as it lands, so approving again after a failure resumes.
+ * sends those on (Ready when they meet the Definition of Ready, else Up next:
+ * `TicketService.sendOn`, as an approved breakdown does). Later epics get their tickets from auto-plan when each comes up.
+ * Approval records each step as it lands, so approving again after a failure resumes. With a
+ * queue it finishes in the background (AI-896, ADR-0300): see `approve` and `finishQueued`.
  *
  * Never approved by Autopilot at any level: it is the choice that changes the goal (AI-765).
  */
@@ -96,12 +104,22 @@ export class PlanChangeService {
       MilestoneService,
       "list" | "create" | "update" | "setEpicMilestone"
     >,
-    private readonly tickets: Pick<TicketService, "create" | "move" | "setUpNext">,
+    private readonly tickets: Pick<TicketService, "create" | "sendOn">,
     private readonly edits: {
       send(projectId: string, actor: EventActor): Promise<SectionSendResult>;
     },
-    private readonly now: () => Date = () => new Date(),
-  ) {}
+    options: {
+      now?: () => Date;
+      /** AI-896 (ADR-0300): where an approval queues its records' creation; null runs it inline. */
+      queue?: Pick<WatchdogQueue, "scheduleCheck"> | null;
+    } = {},
+  ) {
+    this.now = options.now ?? (() => new Date());
+    this.queue = options.queue ?? null;
+  }
+
+  private readonly now: () => Date;
+  private readonly queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
 
   /** The plan change and what the page needs to show its buttons. Owner only. */
   async view(projectId: string, actor: EventActor): Promise<PlanChangeView> {
@@ -307,15 +325,24 @@ export class PlanChangeService {
    * Approves: the docs PR, then the milestones, epics and first tickets, each recorded as it lands
    * so approving again resumes. Refused while a required question is open or the plan change is
    * out of date. Owner only; never Autopilot.
+   *
+   * AI-896 (ADR-0300): with a queue, approval records the claim (`approving`, `approvalQueuedAt`
+   * set, no lease), queues the rest (`finishQueued`) and returns the claim at once. No queue, or
+   * the queue call failed: the records are created before it returns.
    */
   async approve(projectId: string, actor: EventActor): Promise<PlanChange> {
     requireCan(actor, "edit_sections", projectId);
+    return this.exclusive(projectId, () => this.approveOnce(projectId, actor));
+  }
+
+  /** One approval per project at a time in this instance (a double click, two tabs, a callback). */
+  private async exclusive<T>(projectId: string, work: () => Promise<T>): Promise<T> {
     if (this.approving.has(projectId)) {
       throw new DomainError("plan_not_decidable", "an approval of this plan change is running");
     }
     this.approving.add(projectId);
     try {
-      return await this.approveOnce(projectId, actor);
+      return await work();
     } finally {
       this.approving.delete(projectId);
     }
@@ -329,66 +356,97 @@ export class PlanChangeService {
       throw new DomainError("plan_not_decidable", "no plan change waits for approval");
     }
     const now = this.now();
-    if (
-      resuming &&
-      stored.approvalLeaseUntil &&
-      Date.parse(stored.approvalLeaseUntil) > now.getTime()
-    ) {
-      throw new DomainError(
-        "plan_not_decidable",
-        "an approval of this plan change is running: try again in a few minutes",
-      );
-    }
-    if (!resuming) {
-      const open = openRequired(stored);
-      if (open > 0) {
-        throw new DomainError(
-          "plan_not_decidable",
-          `answer the ${open} required question${open === 1 ? "" : "s"} first`,
-        );
-      }
-      if (planChangeOutOfDate(project)) {
-        throw new DomainError(
-          "plan_not_decidable",
-          "a section changed since this was drafted: redraft it first",
-        );
-      }
-    }
-    const proposal = stored.proposal;
-    let done: PlanChangeCreated = stored.created ?? {
-      pullRequest: null,
-      milestoneIds: [],
-      epicIds: [],
-      ticketIds: [],
-      sentOn: false,
-    };
-    const by = stored.decidedBy ?? actor;
-    let current: PlanChange = {
+    refuseUnapprovable(project, stored, now);
+    const at = now.toISOString();
+    const claim: PlanChange = {
       ...stored,
       status: "approving",
-      decidedBy: by,
-      decidedAt: stored.decidedAt ?? now.toISOString(),
-      created: done,
-      approvalLeaseUntil: this.leaseUntil(),
-      updatedAt: now.toISOString(),
+      decidedBy: stored.decidedBy ?? actor,
+      decidedAt: stored.decidedAt ?? at,
+      created: stored.created ?? {
+        pullRequest: null,
+        milestoneIds: [],
+        epicIds: [],
+        ticketIds: [],
+        sentOn: false,
+      },
+      approvalQueuedAt: null,
+      updatedAt: at,
     };
-    // Every write is guarded on the plan change as last read or written: of two approvals racing
-    // (two servers), one takes the lease and the other is refused before it creates anything; an
-    // approval whose lease another took over stops at its next step.
-    const write = async (next: PlanChange, was: PlanChange) => {
-      try {
-        await this.tracker.updateProject(projectId, { planChange: next }, (p) =>
-          sameChange(p.planChange, was),
+    if (this.queue) {
+      // AI-896: the claim, with no lease (no worker yet): the callback takes one when it runs.
+      // A stamp-checked write only one caller wins, in any instance.
+      const queued: PlanChange = { ...claim, approvalQueuedAt: at, approvalLeaseUntil: null };
+      await this.write(projectId, queued, stored);
+      if (await queuePlanApproval(this.queue, projectId, at)) return queued;
+      // The queue call failed: the approval runs here, as it does with no queue.
+      return this.run(projectId, queued, { ...queued, approvalQueuedAt: null }, resuming);
+    }
+    return this.run(projectId, stored, claim, resuming);
+  }
+
+  /**
+   * AI-896: the queued approval's callback. Finishes the claimed approval as the actor who
+   * approved, whose access is checked again; it never creates a record twice (each is recorded as
+   * it lands, under the lease, and a resume reuses one created but not recorded). Nothing queued:
+   * nothing to do. A live lease (another worker, or a stopped one's) queues one more callback at
+   * its end, for 30 minutes after the approval was queued. A failure throws, so the queue retries.
+   */
+  async finishQueued(projectId: string): Promise<QueuedPlanApprovalOutcome> {
+    const stored = queuedClaim((await this.tracker.getProject(projectId))?.planChange);
+    if (!stored) return "not_queued";
+    const now = this.now().getTime();
+    const leaseEnd = stored.approvalLeaseUntil ? Date.parse(stored.approvalLeaseUntil) : 0;
+    if (leaseEnd > now || this.approving.has(projectId)) {
+      // At the lease's end; this instance's own run (no lease yet) gets a lease's length.
+      const at = leaseEnd > now ? leaseEnd : now + APPROVAL_LEASE_MS;
+      return requeuePlanApproval(this.queue, projectId, stored, at);
+    }
+    requireCan(stored.decidedBy, "edit_sections", projectId);
+    // Resuming: an earlier delivery may have created a record it didn't save.
+    await this.exclusive(projectId, () => this.run(projectId, stored, stored, true));
+    return "approved";
+  }
+
+  /**
+   * Every write is guarded on the plan change as last read or written: of two approvals racing
+   * (two servers), one takes the lease and the other is refused before it creates anything; an
+   * approval whose lease another took over stops at its next step.
+   */
+  private async write(projectId: string, next: PlanChange, was: PlanChange): Promise<void> {
+    try {
+      await this.tracker.updateProject(projectId, { planChange: next }, (p) =>
+        sameChange(p.planChange, was),
+      );
+    } catch (err) {
+      if (err instanceof WorkTrackerError && err.code === "conflict") {
+        throw new DomainError(
+          "plan_not_decidable",
+          "the plan change changed just now: reload and try again",
         );
-      } catch (err) {
-        if (err instanceof WorkTrackerError && err.code === "conflict") {
-          throw new DomainError(
-            "plan_not_decidable",
-            "the plan change changed just now: reload and try again",
-          );
-        }
-        throw err;
       }
+      throw err;
+    }
+  }
+
+  /**
+   * Takes the lease on `read` (written as `claim` plus the lease), then creates the docs PR,
+   * milestones, epics and first tickets, recording each as it lands.
+   */
+  private async run(
+    projectId: string,
+    read: PlanChange,
+    claim: PlanChange,
+    resuming: boolean,
+  ): Promise<PlanChange> {
+    const proposal = claim.proposal;
+    const by = claim.decidedBy;
+    if (!proposal || !by || !claim.created) throw new Error("plan change approval has no claim");
+    let done: PlanChangeCreated = claim.created;
+    let current: PlanChange = {
+      ...claim,
+      approvalLeaseUntil: this.leaseUntil(),
+      updatedAt: this.now().toISOString(),
     };
     const save = async (step: Partial<PlanChangeCreated>) => {
       done = { ...done, ...step };
@@ -399,12 +457,12 @@ export class PlanChangeService {
         approvalLeaseUntil: this.leaseUntil(),
         updatedAt: this.now().toISOString(),
       };
-      await write(current, was);
+      await this.write(projectId, current, was);
     };
-    await write(current, stored);
+    await this.write(projectId, current, read);
     // On resume, a record made just before a crash (before its step was saved) is reused, not
     // made again: one made since the approval began, with the same name, not yet recorded.
-    const since = resuming ? (stored.decidedAt ?? stored.updatedAt) : null;
+    const since = resuming ? (claim.decidedAt ?? claim.updatedAt) : null;
     const leftovers = since ? await this.leftovers(projectId, since) : null;
     try {
       // 1. The edits as the one docs PR.
@@ -440,12 +498,17 @@ export class PlanChangeService {
       );
       if (!done.sentOn) {
         await linkSiblingBlockers(this.tracker, proposal.tickets, made, new Set(), by);
-        await sendOn(this.tracker, this.tickets, made, by);
+        await this.tickets.sendOn(made, by);
         await save({ sentOn: true });
       }
       const was = current;
-      current = { ...current, status: "approved", approvalLeaseUntil: null };
-      await write(current, was);
+      current = {
+        ...current,
+        status: "approved",
+        approvalLeaseUntil: null,
+        approvalQueuedAt: null,
+      };
+      await this.write(projectId, current, was);
       log("plan change approved", {
         projectId,
         milestones: done.milestoneIds.length,
@@ -612,6 +675,34 @@ export class PlanChangeService {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     return project;
+  }
+}
+
+/**
+ * Why approving `stored` now is refused, thrown: a worker holds the lease or a queued approval
+ * hasn't started yet (AI-896); or, for a fresh approval, a required question is open or a section
+ * changed since the draft.
+ */
+function refuseUnapprovable(project: Project, stored: PlanChange, now: Date): void {
+  if (stored.status === "approving") {
+    if (!planChangeApprovalRunning(stored, now)) return;
+    throw new DomainError(
+      "plan_not_decidable",
+      "an approval of this plan change is running: try again in a few minutes",
+    );
+  }
+  const open = openRequired(stored);
+  if (open > 0) {
+    throw new DomainError(
+      "plan_not_decidable",
+      `answer the ${open} required question${open === 1 ? "" : "s"} first`,
+    );
+  }
+  if (planChangeOutOfDate(project)) {
+    throw new DomainError(
+      "plan_not_decidable",
+      "a section changed since this was drafted: redraft it first",
+    );
   }
 }
 

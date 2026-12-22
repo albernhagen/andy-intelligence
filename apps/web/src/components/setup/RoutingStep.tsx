@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/toast";
 import { Loading, QueryError } from "@/components/Status";
 import { RoutingSummary } from "@/components/routing/RoutingSummary";
 import { MainButton, StepCard } from "@/components/setup/StepCard";
-import { useConfirmRouting, useRouting } from "@/lib/queries";
+import { useConfirmRouting, useRouting } from "@/lib/routing-queries";
 
 /**
  * Setup's Model routing step (AI-439): the routing the project runs on, in the two step groups.

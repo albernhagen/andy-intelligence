@@ -1,11 +1,13 @@
 // Andy's starts that wait for a free agent task slot (AI-899, ADR-0298).
-import type { EventActor, Run } from "@andy/contracts";
+import type { EventActor, Run, StartFailure } from "@andy/contracts";
 import { DomainError, GitHubLimited, SlotFull } from "../errors";
-import { flagForAndy } from "../needs-you-reason";
+import { flagStartFailed } from "../needs-you-reason";
+import { startRefusalOf } from "../start-refusal";
 import {
   log,
   QUEUED_TEXT,
   type QueuedStart,
+  type QueuedStep,
   type StartableStep,
   type StartOutcome,
 } from "./shared";
@@ -18,6 +20,15 @@ export const LIMIT_RETRY_DELAY_MS = 30_000;
 export function limitQueuedText(step: StartableStep, until: Date): string {
   return `Queued: GitHub's API limit is used up, so the ${step} task starts after it resets at ${until.toISOString().slice(11, 16)} UTC`;
 }
+
+/** What refused a queued start (AI-868); undefined when it is none of the five. */
+function queuedRefusal(err: unknown, step: string): StartFailure | undefined {
+  const refusedBy = startRefusalOf(err);
+  return refusedBy && (step === "refine" || step === "build") ? { refusedBy, step } : undefined;
+}
+
+/** Starts the system holds for a cap (AI-857, AI-879): not Andy's answer to a flag, so it stays. */
+const SYSTEM_WAITS: ReadonlySet<string> = new Set(["integrate", "preview-check"]);
 
 /** Queueing Andy's start at a full slot, and starting queued starts when one frees. */
 export abstract class RunQueuedStarts extends RunStarts {
@@ -69,17 +80,58 @@ export abstract class RunQueuedStarts extends RunStarts {
     }
   }
 
-  /**
-   * Records a start that waits for a slot (AI-899): the step and when, the flag cleared with its
-   * reason, one comment. A ticket already queued keeps its place in line.
-   */
-  async queueStart(
+  /** The integrator's start (AI-857), in `RunAgentTasks`; queued starts call it on each pass. */
+  abstract integrateEpic(projectId: string, epicId: string): Promise<{ started: Run | null }>;
+
+  /** A ticket's held preview check (AI-879), in `RunPreviewChecks`; queued starts call it on each pass. */
+  abstract previewCheckTicket(
     projectId: string,
     ticketId: string,
-    step: StartableStep,
+  ): Promise<{ started: Run | null }>;
+
+  /** The tickets' held preview checks (AI-879), in order; the first task started, or null. */
+  private async startQueuedPreviewChecks(projectId: string, ids: string[]): Promise<Run | null> {
+    let first: Run | null = null;
+    for (const id of ids) {
+      const { started } = await this.previewCheckTicket(projectId, id);
+      first ??= started;
+    }
+    return first;
+  }
+
+  /** The system's held starts, integrators then preview checks (AI-857, AI-879); the first started. */
+  private async startSystemWaits(
+    projectId: string,
+    queued: { t: { id: string }; step: string }[],
+  ): Promise<Run | null> {
+    const of = (step: string) => queued.flatMap((q) => (q.step === step ? [q.t.id] : []));
+    const integrated = await this.startQueuedIntegrations(projectId, of("integrate"));
+    const checked = await this.startQueuedPreviewChecks(projectId, of("preview-check"));
+    return integrated ?? checked;
+  }
+
+  /** The epics' queued integrator starts (AI-857), in order; the first task started, or null. */
+  private async startQueuedIntegrations(projectId: string, epicIds: string[]): Promise<Run | null> {
+    let first: Run | null = null;
+    for (const epicId of epicIds) {
+      const { started } = await this.integrateEpic(projectId, epicId);
+      first ??= started;
+    }
+    return first;
+  }
+
+  /**
+   * Records a start that waits for a slot (AI-899): the step and when, the flag cleared with its
+   * reason, one comment. A ticket already queued keeps its place in line. The integrator's wait
+   * (AI-857) is the system's, not Andy's answer, so it leaves the epic's flag as it is.
+   */
+  async queueStart<S extends QueuedStep>(
+    projectId: string,
+    ticketId: string,
+    step: S,
     actor: EventActor,
     message: string = QUEUED_TEXT[step],
-  ): Promise<QueuedStart> {
+  ): Promise<QueuedStart<S>> {
     const ticket = await this.requireTicket(projectId, ticketId);
     const at =
       ticket.queuedStep === step && ticket.queuedAt ? ticket.queuedAt : this.now().toISOString();
@@ -90,7 +142,9 @@ export abstract class RunQueuedStarts extends RunStarts {
         fields: {
           queuedStep: step,
           queuedAt: at,
-          ...(ticket.needsAttention ? { needsAttention: false, needsYouReason: null } : {}),
+          ...(ticket.needsAttention && !SYSTEM_WAITS.has(step)
+            ? { needsAttention: false, needsYouReason: null }
+            : {}),
         },
       },
       actor,
@@ -124,7 +178,8 @@ export abstract class RunQueuedStarts extends RunStarts {
         .sort((a, b) => a.at.localeCompare(b.at));
       if (queued.length === 0) return null;
       const busy = new Set((await this.runs.listActive(projectId)).map((r) => r.ticketId));
-      for (const { t: ticket, step } of queued) {
+      let capped = false;
+      for (const { t: ticket, step } of queued.filter((q) => !SYSTEM_WAITS.has(q.step))) {
         if (busy.has(ticket.id)) {
           // Started some other way meanwhile (auto-build, a second press).
           await this.clearQueued(ticket);
@@ -135,10 +190,14 @@ export abstract class RunQueuedStarts extends RunStarts {
           first ??= run;
           log("INFO", "queued start started", { ticket: ticket.key, step, runId: run.id });
         } catch (err) {
-          if (err instanceof SlotFull) break;
+          if (err instanceof SlotFull) {
+            capped = true;
+            break;
+          }
           // AI-917: every start fails until GitHub's limit resets; they stay queued for then.
           if (err instanceof GitHubLimited) {
             await this.retryAfterLimit(err.until);
+            capped = true;
             break;
           }
           // A concurrent dispatch started it meanwhile: its run is the queued start.
@@ -150,12 +209,12 @@ export abstract class RunQueuedStarts extends RunStarts {
           log("WARNING", "queued start refused", { ticket: ticket.key, step, error: message });
           await this.clearQueued(ticket);
           if (err instanceof DomainError && !ticket.needsAttention) {
-            await flagForAndy(
+            await flagStartFailed(
               this.tracker,
               ticket,
-              "start_failed",
               `The queued ${step} task couldn't start: ${message}. Fix what it names, then start it again from the ticket.`,
               this.now(),
+              { start: queuedRefusal(err, step), code: err.code },
             ).catch((e: unknown) =>
               log("ERROR", "queued start flag not written", {
                 ticket: ticket.key,
@@ -164,6 +223,12 @@ export abstract class RunQueuedStarts extends RunStarts {
             );
           }
         }
+      }
+      // AI-857, AI-879: the system's waiting starts, after Andy's, whenever his didn't stop on a
+      // cap (a start of his that succeeded leaves them to try); a cap keeps each for the next pass.
+      if (!capped) {
+        const integrated = await this.startSystemWaits(projectId, queued);
+        first ??= integrated;
       }
     } catch (err) {
       log("ERROR", "queued starts failed", { projectId, error: String(err) });

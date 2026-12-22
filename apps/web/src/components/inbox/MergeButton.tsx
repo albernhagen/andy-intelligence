@@ -1,30 +1,10 @@
 import type { MergeWaitReason, WaitingMergeQueue } from "@andy/contracts";
-import { Button } from "@/components/ui/button";
+import { MERGE_BUTTON_TEXT } from "@andy/domain";
+import { ActionButton } from "@/components/ui/action-button";
 import { errorText } from "@/lib/api";
 import { useMergePr } from "@/lib/queries";
 
-/** Why a PR wasn't merged, in words (ADR-0124); the mode's reasons only show when not waived. */
-const WAIT_TEXT: Record<MergeWaitReason, string> = {
-  mode_not_set: "no merge mode saved",
-  mode_manual: "manual mode",
-  mode_epic: "epic mode",
-  kept_path: "touches an owner-merge file",
-  high_risk_path: "touches a high-risk path",
-  accepted_label: "a review finding you accepted",
-  gate_not_clean: "checks or reviews haven't all passed",
-  not_ready_for_review: "its ticket isn't in Ready for review",
-  files_incomplete: "its changed files couldn't all be read",
-  labels_unknown: "its labels couldn't be read",
-  behind_default_branch: "it lacks the latest main",
-  up_to_date_unknown: "whether it has the latest main couldn't be read",
-  conflicts_with_default_branch: "it conflicts with main",
-  review_findings_unknown: "its review findings couldn't be read",
-  open_review_findings: "a review finding is open",
-  main_red: "main is red",
-  main_checks_unknown: "main's checks couldn't be read",
-};
-
-const reasonText = (r: MergeWaitReason) => WAIT_TEXT[r] ?? r;
+const reasonText = (r: MergeWaitReason) => MERGE_BUTTON_TEXT[r] ?? r;
 
 /** `owner/repo` of a github.com pull request URL; null for anything else. */
 export function repoOfPullRequest(url: string): string | null {
@@ -74,16 +54,20 @@ export function MergeButton({
   const done = result?.merged === true;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Button
-        type="button"
+      {/* The status line beside it says what happened, or why not. */}
+      <ActionButton
+        mutation={merge}
+        variables={{ repo, number }}
+        pending="Merging…"
+        done={false}
+        showError={false}
         size="sm"
         variant={variant}
-        disabled={merge.isPending || done}
-        onClick={() => merge.mutate({ repo, number })}
+        disabled={done}
         className="max-sm:min-h-11 max-sm:w-full"
       >
-        {merge.isPending ? "Merging…" : `Merge PR #${number}`}
-      </Button>
+        Merge PR #{number}
+      </ActionButton>
       {line && (
         <p role="status" className="text-sm text-muted-foreground">
           {line}

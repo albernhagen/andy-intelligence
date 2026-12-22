@@ -68,6 +68,7 @@ function compliant() {
         data: { ...config.labels[0], color: "b60205" },
       },
       [`repos/${REPO}/labels/review-accepted`]: { status: 200, data: config.labels[1] },
+      [`repos/${REPO}/labels/ratchet-accepted`]: { status: 200, data: config.labels[2] },
       [`repos/${REPO}/rulesets?includes_parents=false`]: {
         status: 200,
         data: [
@@ -374,5 +375,65 @@ describe("project baseline config (AI-585)", () => {
     const { gh, writes } = fakeGitHub(state);
     await applySections(gh, REPO, managed, ["ruleset"]);
     expect(writes[0].body.rules.map((r) => r.type)).not.toContain("pull_request");
+  });
+});
+
+describe("project required checks (AI-795)", () => {
+  const SOURCE = "albernhagen/andy-intelligence";
+  const statusRule = (ruleset) => ruleset.rules.find((r) => r.type === "required_status_checks");
+  const checksOf = (ruleset) => statusRule(ruleset).parameters.required_status_checks;
+  const managed = (project) => configFor(config, REPO, SOURCE, { project });
+
+  it("GivenNoProjectChecks_WhenConfigured_ThenTheMainRulesetIsExactlyThePlatformOne", () => {
+    expect(managed({ addedChecks: [] })).toEqual(managed({}));
+    expect(managed({}).ruleset).toEqual(configFor(config, REPO, SOURCE).ruleset);
+  });
+
+  it("GivenProjectChecks_WhenConfigured_ThenEachIsRequiredAfterThePlatformChecksWithTheSameApp", () => {
+    const platform = checksOf(configFor(config, REPO, SOURCE).ruleset);
+    const added = checksOf(managed({ addedChecks: ["check-go", "lint go"] }).ruleset);
+    expect(added.slice(0, platform.length)).toEqual(platform);
+    const app = platform[0].integration_id;
+    expect(added.slice(platform.length)).toEqual([
+      { context: "check-go", integration_id: app },
+      { context: "lint go", integration_id: app },
+    ]);
+  });
+
+  it("GivenAProjectCheckThatIsAlreadyRequired_WhenConfigured_ThenItIsNotListedTwice", () => {
+    const added = checksOf(managed({ addedChecks: ["check"] }).ruleset).map((c) => c.context);
+    expect(added.filter((c) => c === "check")).toHaveLength(1);
+  });
+
+  it("GivenAnOffWorkflowAndAProjectCheck_WhenConfigured_ThenOnlyTheOffCheckGoes", () => {
+    const contexts = checksOf(
+      managed({ droppedChecks: ["e2e"], addedChecks: ["check-go"] }).ruleset,
+    ).map((c) => c.context);
+    expect(contexts).not.toContain("e2e");
+    expect(contexts).toContain("check-go");
+    expect(contexts).toContain("check");
+  });
+
+  it("GivenARepoThatRequiresTheProjectCheck_WhenCheckedAndApplied_ThenItIsNotDriftAndIsKept", async () => {
+    const config2 = managed({ addedChecks: ["check-go"] });
+    const state = compliant();
+    state.routes[`repos/${REPO}/rulesets/7`] = {
+      status: 200,
+      data: { id: 7, ...config2.ruleset },
+    };
+    const { gh, writes } = fakeGitHub(state);
+    const [result] = await checkSections(gh, REPO, config2, ["ruleset"]);
+    expect(result.status).toBe("ok");
+    await applySections(gh, REPO, config2, ["ruleset"]);
+    expect(writes).toHaveLength(0);
+  });
+
+  it("GivenARepoMissingTheProjectCheck_WhenApplied_ThenTheWrittenRulesetRequiresIt", async () => {
+    const config2 = managed({ addedChecks: ["check-go"] });
+    const { gh, writes } = fakeGitHub(compliant());
+    const [result] = await checkSections(gh, REPO, config2, ["ruleset"]);
+    expect(result.status).toBe("drift");
+    await applySections(gh, REPO, config2, ["ruleset"]);
+    expect(checksOf(writes[0].body).map((c) => c.context)).toContain("check-go");
   });
 });

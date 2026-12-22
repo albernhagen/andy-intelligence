@@ -12,7 +12,8 @@ import { ReleaseActions } from "@/components/releases/ReleaseActions";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
 import { showsError } from "@/lib/live";
-import { useProjects, useRollback } from "@/lib/queries";
+import { useProjects } from "@/lib/queries";
+import { useRollback } from "@/lib/release-queries";
 import { cn } from "@/lib/utils";
 
 /**
@@ -29,11 +30,7 @@ export function ReleasesPage() {
   // One rollback write for the page: the one-a-minute cap is per project, not per column.
   const rollback = useRollback(String(projectId));
 
-  const header = (
-    <PageHeader title="Insights">
-      <ViewTabs under="insights" />
-    </PageHeader>
-  );
+  const header = <PageHeader title="Insights" tabs={<ViewTabs under="insights" />} />;
 
   if (projects.isPending) return <Loading />;
   if (projects.data === undefined || showsError(projects))

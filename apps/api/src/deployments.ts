@@ -16,6 +16,9 @@ import {
   releaseSource,
   reportingWorkflow,
   reportingWorkflowRef,
+  runUrl,
+  SAFE_REPO,
+  SAFE_RUN_ID,
   type AutopilotTasks,
   type ReportingWorkflow,
 } from "@andy/domain";
@@ -82,8 +85,27 @@ export interface DeploymentCallbackDeps {
    * After a finish is recorded (AI-188: M6.7): the verification run acts on a deploy to the
    * project's first environment. Never throws; the answer doesn't wait on its outcome's success.
    */
-  onFinished?: (deployment: Deployment, project: Project) => Promise<unknown>;
+  onFinished?: (
+    deployment: Deployment,
+    project: Project,
+    /** AI-867: the reporting workflow run (repo and id), from the verified token; null when absent. */
+    run: { repo: string; runId: string } | null,
+  ) => Promise<unknown>;
   now?: () => Date;
+}
+
+/** AI-867: the reporting workflow run, from the verified token; null when it names none. */
+const reportingRun = (claims: ActionsClaims) =>
+  claims.run_id ? { repo: claims.repository, runId: claims.run_id } : null;
+
+/**
+ * The reporting run's page (AI-659): a failed deploy's Needs-you box links it. Built from the
+ * verified token's repository and run id; null when either isn't a plain name or number.
+ */
+export function reportingRunUrl(claims: ActionsClaims): string | null {
+  const run = reportingRun(claims);
+  if (!run || !SAFE_REPO.test(run.repo) || !SAFE_RUN_ID.test(run.runId)) return null;
+  return runUrl(run.repo, run.runId);
 }
 
 type Caller = {
@@ -253,6 +275,7 @@ export function registerDeploymentCallbacks(
         previousDeploymentId: previous?.id ?? null,
         url: body.data.url ?? null,
         request: body.data.request ?? null,
+        runUrl: reportingRunUrl(caller.claims),
       });
     } catch (err) {
       // Release the claim so the workflow's retry can match the request again, then fail.
@@ -324,12 +347,14 @@ export function registerDeploymentCallbacks(
         await followRequest(done.request, done.status, ["dispatched", "started"], {});
       }
       if (deps.onFinished) {
-        await deps.onFinished(done, caller.project).catch((err: unknown) =>
-          log("WARNING", "deployment finish hook failed", {
-            deploymentId: done.id,
-            error: String(err),
-          }),
-        );
+        await deps
+          .onFinished(done, caller.project, reportingRun(caller.claims))
+          .catch((err: unknown) =>
+            log("WARNING", "deployment finish hook failed", {
+              deploymentId: done.id,
+              error: String(err),
+            }),
+          );
       }
       return c.json({ deploymentId: done.id, status: done.status }, 200);
     } catch (err) {
@@ -380,8 +405,12 @@ export const publicRoutes: RouteModule = (app, s) => {
     now: s.now,
     ...(s.verification || s.autopilotTasks
       ? {
-          onFinished: async (deployment: Deployment, project: Project) => {
-            await s.verification?.deploymentFinished(deployment, project);
+          onFinished: async (
+            deployment: Deployment,
+            project: Project,
+            run: { repo: string; runId: string } | null,
+          ) => {
+            await s.verification?.deploymentFinished(deployment, project, run);
             if (s.autopilotTasks) {
               await autopilotAfterDeploy(s.autopilotTasks, deployment, project, () =>
                 s.deps.tracker.listProjects(),

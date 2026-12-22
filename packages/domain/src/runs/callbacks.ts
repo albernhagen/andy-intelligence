@@ -11,19 +11,11 @@ import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
 import { withTaskLimits } from "../task-limits";
 import { DomainError } from "../errors";
-import {
-  helperAllowance,
-  type RunContext,
-  EDITING_STEPS,
-  type LocalCaller,
-  type RunCaller,
-  isLocalCaller,
-  log,
-} from "./shared";
-import { RunAgentTasks } from "./tasks";
+import { helperAllowance, type RunContext, EDITING_STEPS, type RunCaller, log } from "./shared";
+import { RunPreviewChecks } from "./preview-checks";
 
 /** What a running task asks for: its instructions (context) and its one-time push grant. */
-export abstract class RunCallbacks extends RunAgentTasks {
+export abstract class RunCallbacks extends RunPreviewChecks {
   /** The run's instructions. The first call marks it running. */
   async context(runId: string, caller: RunCaller): Promise<RunContext> {
     let run = await this.requireCaller(runId, caller);
@@ -79,8 +71,8 @@ export abstract class RunCallbacks extends RunAgentTasks {
       billingType,
       maxBudgetUsd,
       verify: await this.verifyTargetOf(run),
-      // AI-412, ADR-0167: the only hosts a draft-brief task may fetch.
-      ...(run.step === "draft-brief" ? { fetchHosts: run.fetchHosts } : {}),
+      // AI-879: the preview a preview-check task opens.
+      previewCheck: run.step === "preview-check" ? run.previewCheck : null,
       // AI-670 (ADR-0240): what the executor runs itself before it pushes a sync or fix.
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
       // AI-675: the route's effort level, as Claude Code's --effort.
@@ -120,7 +112,9 @@ export abstract class RunCallbacks extends RunAgentTasks {
       verify: null,
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
       effort: run.route.effort ?? null,
-      procedureSha: this.procedureSha,
+      // AI-883 (ADR-0389): a branch run's task reads its step's procedure and result schema at
+      // the branch tip; the executor's profile, scripts and checks stay at its own commit.
+      procedureSha: c.procedureSha ?? this.procedureSha,
       eval: {
         baseSha: c.baseSha,
         knownGoodSha: c.knownGoodSha,
@@ -173,10 +167,9 @@ export abstract class RunCallbacks extends RunAgentTasks {
 
   /**
    * The publish step's one repo token per build run (ADR-0063): the caller must be the build
-   * run's own executor run, in a repo of the run's project (ADR-0096), or the local runner that
-   * claimed it (ADR-0089; its token is for the project's repo, never one it names), still in
-   * flight. Read-then-write, so two calls racing in the same instant could both pass; both come
-   * from the run's own executor.
+   * run's own executor run, in a repo of the run's project (ADR-0096), still in flight.
+   * Read-then-write, so two calls racing in the same instant could both pass; both come from the
+   * run's own executor.
    */
   async claimPushGrant(runId: string, caller: RunCaller): Promise<Run> {
     const run = await this.requireCaller(runId, caller);
@@ -202,29 +195,8 @@ export abstract class RunCallbacks extends RunAgentTasks {
     ]);
     log("INFO", "push token granted", {
       runId,
-      ...(isLocalCaller(caller) ? { runnerId: caller.runnerId } : { repo: caller.repo }),
+      repo: caller.repo,
     });
     return granted;
-  }
-
-  /**
-   * A local runner's push grant (ADR-0089): `claimPushGrant`, then the repo the token is for,
-   * the run's project repo (the claim named it to the runner). Local runs are build runs only
-   * (sync stays on Actions, ADR-0094).
-   */
-  async claimLocalPushGrant(runId: string, caller: LocalCaller): Promise<{ repo: string }> {
-    const claimed = await this.requireCaller(runId, caller);
-    if (claimed.step !== "build") {
-      throw new DomainError(
-        "forbidden",
-        `run ${runId} is a ${claimed.step} run; local runs push only builds`,
-      );
-    }
-    // The repo first, so a project without one doesn't spend the run's one grant.
-    const project = await this.tracker.getProject(claimed.projectId);
-    const repo = project?.repos[0];
-    if (!repo) throw new DomainError("invalid_repo", `run ${runId}'s project has no repo`);
-    await this.claimPushGrant(runId, caller);
-    return { repo };
   }
 }

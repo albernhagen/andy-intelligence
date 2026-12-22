@@ -8,11 +8,15 @@ The one step between Andy's edits to Product and Architecture (AI-740) and work 
 
 **Approve** does this, once: sends the edits as the one docs PR, adds (approved), changes or parks the milestones, creates the epics on them and the first epic's tickets, then sends each ticket on: **Ready** when it meets the Ready checklist, else **Up next**. Approving again after a failure resumes where it stopped, reusing a milestone, epic or ticket made just before the failure rather than making it twice. Two approvals at once (two servers): one runs, the other is refused. The page then shows the receipt.
 
+**Approval runs in the background (AI-896, ADR-0300):** with the task queue, **Approve plan change** records the decision and returns at once (REST `202`, `queued: true`; MCP `approve_plan_change` the same). The plan change page and the setup path's plan step show "X of N milestones, epics and tickets created" until the queued callback (`POST /projects/<p>/plan-change/approve-finish`, invoker token only) has done the steps above as the approver, never twice; then the page reloads and runs auto-plan. After 5 minutes with no worker the page offers **Finish approval**, which resumes it. No queue, or a failed queue call: it runs inline. ADR-0300 named the project plan's approval for this; that flow was removed (ADR-0344), so it applies to the plan change.
+
 **Failure.** A failed or cut-off turn is kept with its reason; the page says "Drafting stopped" with **Try again**, and the edits stay. Try again after a failed send-back redraft keeps Andy's note.
 
 **Autopilot** never approves a plan change, at any Autonomy level (the design's rule; it changes the goal).
 
 **Needs-you.** One inbox row per project while a plan change waits for Andy or its drafting stopped, counted under decisions in the header, sidebar and MCP `status`; listed as `planChanges` in MCP `list_needs_me`.
+
+**How it works:** the API stores one plan change per project, drafted by the chat gateway's model turn and kept with its answers until Andy approves, sends it back or discards it. The web page and the MCP tools below read and change that stored record; the steps are detailed above.
 
 **How to use:** on Product or Architecture, with edits waiting, press **Plan this change** (or open `/p/<project>/plan`); over MCP, `plan_this_change` then `read_plan_change`.
 

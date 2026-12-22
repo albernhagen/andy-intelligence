@@ -1,7 +1,7 @@
 import { Stage } from "@andy/contracts";
 import { workTrackerContract } from "@andy/contracts/testing";
 import { describe, expect, it } from "vitest";
-import { SCHEMA_VERSION, collections, createFirestore } from "./index";
+import { SCHEMA_VERSION, collections, createFirestore } from "./firestore";
 import { FirestoreWorkTracker } from "./work-tracker";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore` (needs Java), locally or in
