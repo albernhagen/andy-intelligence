@@ -137,6 +137,13 @@ export const isBotFixTicketFor = (t: Pick<Ticket, "title" | "body">, repo: strin
 export const isOwnerTicketFor = (t: Pick<Ticket, "title" | "body">, repo: string, n: number) =>
   forPr(t, UNOWNED_PREFIX, repo, n);
 
+/**
+ * An owner ticket for a PR no update from main can act on: a bot's or the App's (their branches
+ * are never sync branches). Session PR scans skip these so they don't spend their read cap.
+ */
+export const isNonSessionOwnerTicket = (t: Pick<Ticket, "title">) =>
+  t.title.startsWith(UNOWNED_PREFIX) && !t.title.endsWith(`: opened by ${who.session}`);
+
 /** The open ticket that owns PR `n` of `repo`, in any stage short of Done and Cancelled. */
 const isOpenOwnerFor = (t: Ticket, repo: string, n: number) =>
   !t.archived && !CLOSED.has(t.stage) && isOwnerTicketFor(t, repo, n);
