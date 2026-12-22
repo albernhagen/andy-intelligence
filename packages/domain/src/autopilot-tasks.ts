@@ -28,6 +28,7 @@ import {
   withAction,
 } from "./autopilot";
 import { moveChoice, moveFlag } from "./autopilot-moves";
+import { alreadyPresentReason } from "./already-present";
 import type { CatchUps } from "./catch-ups";
 import { DomainError } from "./errors";
 import { isHaltingTicket } from "./critical-blockers";
@@ -133,7 +134,7 @@ export class AutopilotTasks {
       "start" | "get" | "activeForTicket" | "cancelForTicket"
     >,
     private readonly tickets: Pick<TicketService, "move">,
-    private readonly catchUps: Pick<CatchUps, "doneFor"> | null,
+    private readonly catchUps: Pick<CatchUps, "doneFor" | "isManualUpdate"> | null,
     private readonly now: () => Date = () => new Date(),
     private readonly newId: () => string = () => configChangeId(),
   ) {}
@@ -398,7 +399,16 @@ export class AutopilotTasks {
     const catchUpDone = this.catchUps
       ? await this.catchUps.doneFor(projectId, ticket.id).catch(() => null)
       : null;
-    return { noChange: { catchUpDone }, timedOutTwice: false };
+    // AI-1056: a manual update's build that said the change is already present ends as Done.
+    const said = alreadyPresentReason(run.summary);
+    const manual =
+      said !== null && this.catchUps
+        ? await this.catchUps.isManualUpdate(projectId, ticket.id).catch(() => false)
+        : false;
+    return {
+      noChange: { catchUpDone, alreadyPresent: manual ? said : null },
+      timedOutTwice: false,
+    };
   }
 
   private async actOn(

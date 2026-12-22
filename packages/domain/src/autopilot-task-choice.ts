@@ -53,6 +53,11 @@ export interface FailedRun {
 /** A build that found nothing to change, and whether its manual update is done (null: not one). */
 export interface NoChange {
   catchUpDone: boolean | null;
+  /**
+   * AI-1056: a manual update's build said the change is already present: its reason (agent text,
+   * one line, capped). Null or absent: it didn't say so, or the ticket isn't a manual update.
+   */
+  alreadyPresent?: string | null;
 }
 
 /**
@@ -140,9 +145,13 @@ function restartChoice(ticket: Ticket, r: RunNeedsYouReason, ctx: TaskContext): 
   return { act: true, kind: "restart_task", reason: `Started the ${r.step} task again: ${why}` };
 }
 
-/** A build that found nothing to change: a done manual update ends; any other goes back once. */
+/**
+ * A build that found nothing to change: a manual update ends when its done check passes or its
+ * build said the change is already present (AI-1056); any other goes back once.
+ */
 function noChangeChoice(ticket: Ticket, noChange: NoChange, ctx: TaskContext): TaskChoice | null {
-  const done = noChange.catchUpDone === true;
+  const present = noChange.alreadyPresent ?? null;
+  const done = noChange.catchUpDone === true || present !== null;
   if (!done && !ctx.autoRefine) return null;
   const once = !done && (ctx.sentBack.has(ticket.id) || Boolean(ticket.sentBackReason));
   const asked = ask(ticket, ctx, once, "sent_back_once");
@@ -152,7 +161,9 @@ function noChangeChoice(ticket: Ticket, noChange: NoChange, ctx: TaskContext): T
         act: true,
         kind: "end_no_change",
         reason:
-          "Its build found nothing to change, and the repo already passes the manual update's done check.",
+          noChange.catchUpDone === true
+            ? "Its build found nothing to change, and the repo already passes the manual update's done check."
+            : `Its build found nothing to change: the manual update is already present. The build said: ${present}`,
       }
     : {
         act: true,

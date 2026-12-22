@@ -15,6 +15,7 @@ import {
   type WorkTracker,
   notFound,
 } from "@andy/contracts";
+import { ALREADY_PRESENT_PREFIX } from "./already-present";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import type { TicketService } from "./tickets";
@@ -68,7 +69,7 @@ export function catchUpTicket(entry: CatchUpEntry, repos: string[]): NewTicket {
     body: [
       `Platform manual update \`${entry.id}\` from ${entry.source} (AI-522). The platform changed in a way the platform files update PR can't copy, so ${repos.join(", ")} must adapt by hand.`,
       entry.body,
-      "Change only what this manual update needs. If the repo already does it, say so on the ticket and change nothing.",
+      `Change only what this manual update needs. If the repo already does it, change nothing and start the build's summary with "${ALREADY_PRESENT_PREFIX}" and the evidence: the ticket then closes as Done.`,
     ].join("\n\n"),
     acceptanceCriteria: entry.acceptanceCriteria,
   };
@@ -321,6 +322,12 @@ export class CatchUps {
     if (!project || !entry) return null;
     const fit = await this.fit(project, entry);
     return fit === "unknown" ? null : fit === "done";
+  }
+
+  /** AI-1056: whether `ticketId` was opened from the manual update ledger (a manual update). */
+  async isManualUpdate(projectId: string, ticketId: string): Promise<boolean> {
+    const state = await this.ledger.get(projectId);
+    return Boolean(state?.records.some((r) => r.ticketId === ticketId));
   }
 
   /** Whether the entry applies to the project's repos, is already done, or can't be told. */
