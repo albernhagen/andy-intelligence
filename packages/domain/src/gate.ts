@@ -108,11 +108,12 @@ export const PROTECTED_GLOBS = [
   "packages/domain/src/dispatch-caps*",
   "packages/domain/src/projects*",
   // Who can reach the API and which projects a caller may read (AI-1070): the public route index
-  // (a new public route is added here), project access, and the watchdog route, which checks its
-  // caller's OIDC token itself.
+  // (a new public route is added here), project access, and the watchdog routes, which check their
+  // caller's OIDC token themselves (watchdog.ts mounts watchdog-follow-ups.ts).
   "apps/api/src/public-routes.ts",
   "apps/api/src/project-access.ts",
   "apps/api/src/watchdog.ts",
+  "apps/api/src/watchdog-follow-ups.ts",
   // Auth, payment and migration code by its usual names, as files or directories.
   "**/auth/**",
   "**/auth.*",

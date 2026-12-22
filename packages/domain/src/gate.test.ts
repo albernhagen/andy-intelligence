@@ -141,6 +141,7 @@ describe("protected paths", () => {
     "apps/api/src/public-routes.ts",
     "apps/api/src/project-access.ts",
     "apps/api/src/watchdog.ts",
+    "apps/api/src/watchdog-follow-ups.ts",
   ])("GivenACorePath_%s_WhenOnAutopilot_ThenItIsStillProtected", (path) => {
     expect(protectedFiles([file(path)], [], true)).toEqual([path]);
   });
