@@ -78,13 +78,15 @@ const report = async (run: Run, passed = true) =>
     },
   } as never);
 
-const pr = (number: number, head: string) => ({
+/** A person's PR by default; an `agent/` head ref is an agent's (AI-945). */
+const pr = (number: number, head: string, headRef = `andy/pr-${number}`) => ({
   number,
   state: "open" as const,
   draft: false,
   fromFork: false,
   intoDefaultBranch: true,
   headSha: head,
+  headRef,
 });
 const hostPr = (p: ReturnType<typeof pr>, paths: string[]) =>
   host.pullRequests.set(p.number, {
@@ -92,7 +94,6 @@ const hostPr = (p: ReturnType<typeof pr>, paths: string[]) =>
       ...p,
       title: "A procedure change",
       bodyFirstLine: "",
-      headRef: `AI-1/pr-${p.number}`,
       baseRef: "main",
       url: `https://github.com/${PLATFORM.fullName}/pull/${p.number}`,
     },
@@ -222,23 +223,111 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
     expect(last.summary).toContain("Compared with: no main run.");
   });
 
-  it("GivenTheQuotaReserveMidRun_WhenTheRunStops_ThenTheCheckFailsNamingTheSkippedCases", async () => {
+  it.each([
+    ["an agent's", "agent/AI-1/x", "failure", "An agent wrote this PR"],
+    ["a person's", "andy/pr-7", "neutral", "A person wrote this PR"],
+  ])(
+    "GivenTheQuotaReserveMidRunOn %s PR_WhenTheRunStops_ThenTheCheckIs %s naming the skipped cases (AI-945)",
+    async (_who, headRef, conclusion, note) => {
+      const p = pr(7, sha("b"), headRef);
+      hostPr(p, ["platform/procedures/build.md"]);
+      await evals.pullRequestUpdated(PLATFORM.fullName, p);
+      const [run] = await evals.list(ANDY);
+      await atReserve();
+      later();
+      await report(await task(run!.cases[0]!.runId!));
+
+      expect((await store.get(run!.id))!.status).toBe("stopped");
+      const last = checks().at(-1)!;
+      expect(last).toMatchObject({
+        sha: sha("b"),
+        conclusion,
+        title: "Cases skipped at the quota reserve",
+      });
+      expect(last.summary).toContain("1 of 2 cases were skipped");
+      expect(last.summary).toContain(note);
+    },
+  );
+
+  it("GivenAPrRunWhosePrCantBeRead_WhenItStopsAtTheReserve_ThenTheCheckFails (AI-945)", async () => {
     const p = pr(7, sha("b"));
     hostPr(p, ["platform/procedures/build.md"]);
     await evals.pullRequestUpdated(PLATFORM.fullName, p);
     const [run] = await evals.list(ANDY);
+    host.pullRequests.delete(7);
     await atReserve();
     later();
     await report(await task(run!.cases[0]!.runId!));
 
-    expect((await store.get(run!.id))!.status).toBe("stopped");
-    const last = checks().at(-1)!;
-    expect(last).toMatchObject({
-      sha: sha("b"),
-      conclusion: "failure",
-      title: "Cases skipped at the quota reserve",
+    expect(checks().at(-1)).toMatchObject({ conclusion: "failure" });
+  });
+
+  it.each([
+    ["an agent's", "agent/AI-1/x", "failure"],
+    ["a session's", "claude/project-thread-x", "failure"],
+    ["a ticket-key branch's", "AI-1/pr-7", "failure"],
+    ["a person's", "andy/tweak", "neutral"],
+  ])(
+    "GivenTheReserve_WhenA %s harness PR is updated_ThenTheCheckIsSkippedAs %s (AI-945)",
+    async (_who, headRef, conclusion) => {
+      await atReserve();
+      const p = pr(7, sha("b"), headRef);
+      hostPr(p, ["platform/procedures/build.md"]);
+
+      expect(await evals.pullRequestUpdated(PLATFORM.fullName, p)).toBe(
+        "no run: the subscription is at its 80% quota reserve",
+      );
+      expect(checks()).toEqual([
+        expect.objectContaining({
+          sha: sha("b"),
+          status: "completed",
+          conclusion,
+          title: "Eval run skipped",
+          detailsUrl: LINK,
+        }),
+      ]);
+      expect(checks()[0]!.summary).toContain("80% quota reserve");
+    },
+  );
+
+  it("GivenARunInFlight_WhenAnotherHarnessPrIsUpdated_ThenItsCheckShowsItWaiting (AI-945)", async () => {
+    const first = pr(7, sha("b"));
+    hostPr(first, ["platform/procedures/build.md"]);
+    await evals.pullRequestUpdated(PLATFORM.fullName, first);
+    const [run] = await evals.list(ANDY);
+    const second = pr(8, sha("c"));
+    hostPr(second, ["platform/procedures/fix.md"]);
+
+    expect(await evals.pullRequestUpdated(PLATFORM.fullName, second)).toBe(`waiting on ${run!.id}`);
+    expect(checks().at(-1)).toMatchObject({
+      sha: sha("c"),
+      status: "in_progress",
+      conclusion: null,
+      title: "Waiting for another eval run",
     });
-    expect(last.summary).toContain("1 of 2 cases were skipped");
+  });
+
+  it("GivenWaitingPrs_WhenTheRunEndsAtTheReserve_ThenEachWaitingHeadGetsASkippedCheck (AI-945)", async () => {
+    const first = pr(7, sha("b"));
+    hostPr(first, ["platform/procedures/build.md"]);
+    await evals.pullRequestUpdated(PLATFORM.fullName, first);
+    const [run] = await evals.list(ANDY);
+    const agent = pr(8, sha("c"), "agent/AI-2/y");
+    hostPr(agent, ["platform/procedures/fix.md"]);
+    await evals.pullRequestUpdated(PLATFORM.fullName, agent);
+    await atReserve();
+    later();
+    await report(await task(run!.cases[0]!.runId!));
+
+    expect(
+      checks()
+        .filter((c) => c.sha === sha("c"))
+        .at(-1),
+    ).toMatchObject({
+      status: "completed",
+      conclusion: "failure",
+      title: "Eval run skipped",
+    });
   });
 
   it("GivenAPrChangingNoHarnessPath_WhenUpdated_ThenTheCheckSucceedsAsNotAnAgentToolChange", async () => {
@@ -297,7 +386,7 @@ describe("the task-evals check text (AI-885)", () => {
 
   it("GivenAPrRunThatReadNoneOfItsChange_WhenItEnds_ThenTheCheckSaysItMeasuredMain", () => {
     const run = taskEvalRun({ status: "finished", pullRequest: 7, testsChange: false });
-    const check = endedCheck(run, null);
+    const check = endedCheck(run, null, false);
     expect(CommitCheck.safeParse(check).success).toBe(true);
     expect(check.summary).toContain("measured main's agent tool");
     expect(check.summary).toContain(`Run: ${run.id}.`);
