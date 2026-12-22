@@ -70,6 +70,15 @@ jobs:
       max_budget_usd: ${{ steps.context.outputs.max_budget_usd }}
       verify_host: ${{ steps.context.outputs.verify_host }}
       verify_sha: ${{ steps.context.outputs.verify_sha }}
+      # AI-1144 (ADR-0424): a preview check's pinned target and the repo's own preview identity.
+      preview_host: ${{ steps.context.outputs.preview_host }}
+      preview_url: ${{ steps.context.outputs.preview_url }}
+      preview_sha: ${{ steps.context.outputs.preview_sha }}
+      preview_pr: ${{ steps.context.outputs.preview_pr }}
+      preview_service: ${{ steps.context.outputs.preview_service }}
+      preview_service_url: ${{ steps.context.outputs.preview_service_url }}
+      preview_check_sa: ${{ steps.context.outputs.preview_check_sa }}
+      preview_wif_provider: ${{ steps.context.outputs.preview_wif_provider }}
       checks: ${{ steps.context.outputs.checks }}
       eval_sha: ${{ steps.context.outputs.eval_sha }}
       eval_known_good: ${{ steps.context.outputs.eval_known_good }}
@@ -87,6 +96,10 @@ jobs:
           MAX_BUDGET_USD_CAP: 50 # USD per pay_per_use run (AI-260), whatever the control plane asks
           SUMMARIZE_MAX_TURNS: 3 # the digest summary is one answer, no tools (AI-323, ADR-0137)
           VERIFY_MAX_TURNS: 30 # a verify task reads pages of one deployment (AI-188, ADR-0159)
+          PREVIEW_CHECK_MAX_TURNS: 40 # a preview check (AI-879: PREVIEW_CHECK_RUN.maxTurns)
+          # AI-1144: the calling repo's own variables (not secret). A preview check is pinned to
+          # its preview service and identity, never to what the run context says.
+          REPO_VARS: ${{ toJSON(vars) }}
           MAX_PROMPT_CHARS: 200000
           MAX_CHECKS: 8 # the project's check commands (AI-670, ADR-0240), as CHECK_COMMAND_LIMITS
         run: |
@@ -120,6 +133,7 @@ jobs:
           fi
           jq -e --arg id "$RUN_ID" --argjson cap "$MAX_TURNS_CAP" --argjson max "$MAX_PROMPT_CHARS" \
             --argjson summarize_turns "$SUMMARIZE_MAX_TURNS" --argjson verify_turns "$VERIFY_MAX_TURNS" \
+            --argjson preview_turns "$PREVIEW_CHECK_MAX_TURNS" \
             --argjson budgetcap "$MAX_BUDGET_USD_CAP" \
             --argjson max_checks "$MAX_CHECKS" '
             (.runId == $id)
@@ -163,6 +177,14 @@ jobs:
             and (.step != "verify" or ((.verify.url | ltrimstr("https://") | split("/") | .[0])
               | test("[.](internal|local|localhost|localdomain|lan|home[.]arpa|intranet|corp)$") | not))
             and (.step == "verify" or ((.verify // null) == null))
+            # AI-1144: a preview check names its PR, head, service and URL (pinned below).
+            and (.step != "preview-check" or (
+              (.branch == null) and (.maxTurns <= $preview_turns)
+              and (.previewCheck.pr | type == "number" and . == floor and . >= 1 and . <= 9999999999)
+              and (.previewCheck.gitSha | type == "string" and test("^[0-9a-f]{40}$"))
+              and (.previewCheck.service | type == "string" and test("^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$"))
+              and (.previewCheck.url | type == "string" and length <= 512)))
+            and (.step == "preview-check" or ((.previewCheck // null) == null))
             and ((.fetchHosts // []) | type == "array" and length == 0)
             and ((.baseBranch // null) == null)
             and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
@@ -205,6 +227,8 @@ jobs:
           no_tools=false
           verify_host=""
           verify_sha=""
+          preview_host="" preview_url="" preview_sha="" preview_pr="" preview_service=""
+          preview_service_url="" preview_check_sa="" preview_wif_provider=""
           case "$step" in
             summarize) read_only=true no_tools=true ;;
             verify)
@@ -212,6 +236,35 @@ jobs:
               verify_host=$(jq -r '.verify.url | ltrimstr("https://") | split("/") | .[0]' "$body")
               verify_sha=$(jq -r .verify.gitSha "$body")
               [[ "$verify_host" =~ ^[a-z0-9.-]{1,253}$ && "$verify_sha" =~ ^[0-9a-f]{40}$ ]] || fail "unexpected verify target"
+              ;;
+            preview-check)
+              # AI-1144 (ADR-0424, R-AI-879): the URL came from a PR run's report, so it must be
+              # exactly the pr-<n> tag of this repo's own preview service: the service and its URL
+              # are the repo's variables (GCP_DEV_* when dev is first, as preview.yml picks them),
+              # so a same-named service in another GCP project has another host and stops here.
+              read_only=true
+              if [ -n "$(jq -r '.GCP_DEV_WIF_PROVIDER // ""' <<<"$REPO_VARS")" ]; then prefix=GCP_DEV_; else prefix=GCP_; fi
+              var() { jq -r --arg k "$prefix$1" '.[$k] // ""' <<<"$REPO_VARS"; }
+              preview_service=$(var PREVIEW_SERVICE)
+              preview_service_url=$(var PREVIEW_SERVICE_URL)
+              preview_check_sa=$(var PREVIEW_CHECK_SA)
+              preview_wif_provider=$(var WIF_PROVIDER)
+              for v in PREVIEW_SERVICE PREVIEW_SERVICE_URL PREVIEW_CHECK_SA WIF_PROVIDER; do
+                [ -n "$(var "$v")" ] || fail "a preview check needs the repo variable $prefix$v (runbook preview-check.md)"
+              done
+              # The context names the main service (`<svc>`); the preview service is `<svc>-preview`.
+              [ "$(jq -r .previewCheck.service "$body")-preview" = "$preview_service" ] || fail "the preview check's service isn't the repo's ${prefix}PREVIEW_SERVICE"
+              own_host=${preview_service_url#https://}
+              own_host=${own_host%/}
+              [[ "$own_host" =~ ^${preview_service}-[a-z0-9-]+[.](a|[a-z0-9-]+)[.]run[.]app$ ]] || fail "${prefix}PREVIEW_SERVICE_URL isn't $preview_service's run.app URL"
+              [[ "$preview_check_sa" =~ ^[a-z0-9-]+@[a-z0-9-]+[.]iam[.]gserviceaccount[.]com$ ]] || fail "${prefix}PREVIEW_CHECK_SA isn't a service account email"
+              [[ "$preview_wif_provider" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9-]+/providers/[a-z0-9-]+$ ]] || fail "${prefix}WIF_PROVIDER isn't a provider name"
+              preview_pr=$(jq -r .previewCheck.pr "$body")
+              preview_host="pr-${preview_pr}---${own_host}"
+              preview_url=$(jq -r .previewCheck.url "$body")
+              [[ "$preview_url" =~ ^https://([a-z0-9.-]+)(/[A-Za-z0-9._~/-]*)?$ && "${BASH_REMATCH[1]}" == "$preview_host" ]] \
+                || fail "the preview URL isn't the pr-$preview_pr tag of the repo's own preview service"
+              preview_sha=$(jq -r .previewCheck.gitSha "$body")
               ;;
             build | sync | fix) read_only=false ;;
             *) read_only=true ;;
@@ -226,6 +279,14 @@ jobs:
             echo "no_tools=$no_tools"
             echo "verify_host=$verify_host"
             echo "verify_sha=$verify_sha"
+            echo "preview_host=$preview_host"
+            echo "preview_url=$preview_url"
+            echo "preview_sha=$preview_sha"
+            echo "preview_pr=$preview_pr"
+            echo "preview_service=$preview_service"
+            echo "preview_service_url=$preview_service_url"
+            echo "preview_check_sa=$preview_check_sa"
+            echo "preview_wif_provider=$preview_wif_provider"
             echo "platform_sha=$platform_sha"
             # AI-729: the commit the control plane was built from, checked above; empty: unknown.
             echo "procedure_sha=$(jq -r '.procedureSha // ""' "$body")"
@@ -260,6 +321,8 @@ jobs:
   # taken before the agent started, and nothing from the checkout is executed.
   agent:
     needs: context
+    # AI-1144: a preview check runs in `preview`, the one job that may hold its ID token.
+    if: needs.context.outputs.step != 'preview-check'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ needs.context.outputs.step == 'build' && (needs.context.outputs.eval_sha != '' && 95 || 65) || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 80) || 30 }}
     # AI-106 (ADR-0096): the model credential lives in the calling repo's `agent` environment,
@@ -1211,6 +1274,225 @@ jobs:
   # same path checks), refuses leftover conflict markers and pushes the merge as a fast forward.
   # Fix (AI-443, ADR-0178): the same job and token rule; it checks out the PR head, applies the
   # agent's edits (the same path checks) as one commit on it and pushes it as a fast forward.
+  # AI-1144 (ADR-0424, ADR-0386): a preview check runs here, not in `agent`, because it needs an
+  # ID token that opens the PR's preview, and `agent` never holds an OIDC token. Only this job
+  # names the `preview-check` environment (deployable from `main`), the one the check identity
+  # `<service>-pr-check` federates from; its token's audience is the preview service, never the
+  # control plane. The agent gets Read, Glob, Grep and one Bash command (the browser runner),
+  # sandboxed with credentials unset and network to the preview host alone. The model credential
+  # comes from the `preview-check` environment or the repo secret, as in `agent`.
+  preview:
+    needs: context
+    if: needs.context.outputs.step == 'preview-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: preview-check
+    permissions:
+      contents: read
+      id-token: write # an ID token for the preview service (google-github-actions/auth), nothing else
+    outputs:
+      credential_error: ${{ steps.credential.outputs.error }}
+      report: ${{ steps.collect.outputs.report || steps.report.outputs.report }}
+    steps:
+      - name: Check the model credential
+        id: credential
+        env:
+          CREDENTIAL: ${{ inputs.credential }}
+          HAS_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          fail() {
+            echo "error=$1" >> "$GITHUB_OUTPUT"
+            echo "::error title=claude-executor::$1"
+            exit 1
+          }
+          case "$CREDENTIAL" in
+            subscription) [ "$HAS_OAUTH_TOKEN" = true ] || fail "credential=subscription but CLAUDE_CODE_OAUTH_TOKEN is empty (neither the preview-check environment nor the repo secret holds it)" ;;
+            api_key) [ "$HAS_API_KEY" = true ] || fail "credential=api_key but ANTHROPIC_API_KEY is empty (neither the preview-check environment nor the repo secret holds it)" ;;
+            *) fail "credential must be subscription or api_key" ;;
+          esac
+
+      # The PR head the preview was built from, read-only: the agent reads the code it checks.
+      - name: Check out the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.context.outputs.preview_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out the platform
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: albernhagen/andy-intelligence
+          ref: ${{ needs.context.outputs.platform_sha || 'main' }}
+          path: .executor-platform
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            platform/executor
+            platform/procedures
+
+      # The target again, with the platform's own check (`--service-url`: the exact pr-<n> tag of
+      # the repo's preview service), before any token exists; then the managed profile.
+      - name: Check the target and install the permission profile
+        env:
+          PREVIEW_URL: ${{ needs.context.outputs.preview_url }}
+          PREVIEW_HOST: ${{ needs.context.outputs.preview_host }}
+          PREVIEW_PR: ${{ needs.context.outputs.preview_pr }}
+          PREVIEW_SERVICE: ${{ needs.context.outputs.preview_service }}
+          PREVIEW_SERVICE_URL: ${{ needs.context.outputs.preview_service_url }}
+        run: |
+          mv .executor-platform "$RUNNER_TEMP/platform"
+          host=$(node "$RUNNER_TEMP/platform/scripts/executor-preview-check.mjs" --target \
+            --url "$PREVIEW_URL" --service "${PREVIEW_SERVICE%-preview}" --pr "$PREVIEW_PR" \
+            --service-url "$PREVIEW_SERVICE_URL")
+          [ "$host" = "$PREVIEW_HOST" ] || { echo "::error title=claude-executor::The preview target changed between jobs."; exit 1; }
+          node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --step preview-check \
+            --root "$GITHUB_WORKSPACE" --codeowners "" --preview-host "$PREVIEW_HOST" \
+            --out "$RUNNER_TEMP/managed-settings.json"
+          sudo rm -rf /etc/claude-code
+          sudo install -D -m 0644 -o root -g root "$RUNNER_TEMP/managed-settings.json" \
+            /etc/claude-code/managed-settings.json
+          echo "Preview check of $PREVIEW_HOST; managed settings:"
+          cat /etc/claude-code/managed-settings.json
+
+      # The sandbox (bubblewrap, as for build) and the browser: Playwright's pinned version in the
+      # runner's own folder, outside the checkout, before the agent; nothing from the project runs.
+      - name: Prepare the sandbox and the browser
+        env:
+          PLAYWRIGHT_VERSION: 1.65.2
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap socat > /dev/null
+          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+              'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' \
+              | sudo tee /etc/apparmor.d/bwrap > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          fi
+          bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent --new-session true \
+            || { echo "::error title=claude-executor::bubblewrap can't isolate on this runner; refusing to run Bash"; exit 1; }
+          mkdir -p /tmp/preview-check/shots /tmp/preview-check/tmp
+          cp "$RUNNER_TEMP/platform/scripts/preview-browser.mjs" /tmp/preview-check/
+          cd /tmp/preview-check
+          printf '{"private":true,"type":"module"}\n' > package.json
+          npm install --no-audit --no-fund --ignore-scripts --save-exact "playwright@$PLAYWRIGHT_VERSION" > /dev/null
+          node node_modules/playwright/cli.js install --with-deps chromium > /dev/null
+
+      - name: Load the step's procedure and result schema
+        id: procedure
+        env:
+          STEP: preview-check
+          RUN_PROMPT: ${{ needs.context.outputs.prompt }}
+          PLATFORM_SHA: ${{ needs.context.outputs.platform_sha }}
+        run: |
+          echo "Procedure and result schema from ${PLATFORM_SHA:-main}."
+          PROCEDURES_DIR="$RUNNER_TEMP/platform/platform/procedures" node "$RUNNER_TEMP/platform/scripts/executor-procedure.mjs"
+
+      # The check identity's ID token for the preview service (ADR-0386): no credentials file, no
+      # exported variables; the runner reads it from a file the Read tool is denied.
+      - name: Get the preview's ID token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ needs.context.outputs.preview_wif_provider }}
+          service_account: ${{ needs.context.outputs.preview_check_sa }}
+          token_format: id_token
+          id_token_audience: ${{ needs.context.outputs.preview_service_url }}
+          id_token_include_email: true
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Write the ID token
+        env:
+          ID_TOKEN: ${{ steps.auth.outputs.id_token }}
+        run: |
+          umask 077
+          printf '%s' "$ID_TOKEN" > /tmp/preview-check/token
+          chmod 600 /tmp/preview-check/token
+
+      - name: Claude Code
+        id: claude
+        continue-on-error: true # a failed agent is reported as a failed run, not a crashed job
+        timeout-minutes: 10 # PREVIEW_CHECK_CAP_MINUTES
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+          TMPDIR: /tmp/preview-check/tmp
+          PREVIEW_ORIGIN: https://${{ needs.context.outputs.preview_host }}
+          PREVIEW_ARTIFACTS_DIR: /tmp/preview-check/shots
+          PREVIEW_ID_TOKEN_FILE: /tmp/preview-check/token
+        with:
+          claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          anthropic_api_key: ${{ inputs.credential == 'api_key' && secrets.ANTHROPIC_API_KEY || '' }}
+          github_token: ${{ github.token }}
+          allowed_bots: andy-intelligence-control
+          settings: '{"disableAllHooks": true}'
+          prompt: ${{ steps.procedure.outputs.prompt }}
+          claude_args: |
+            --model ${{ needs.context.outputs.model }}
+            --max-turns ${{ needs.context.outputs.max_turns }}
+            ${{ needs.context.outputs.effort != '' && format('--effort {0}', needs.context.outputs.effort) || '' }}
+            ${{ needs.context.outputs.max_budget_usd != '' && format('--max-budget-usd {0}', needs.context.outputs.max_budget_usd) || '' }}
+            ${{ steps.procedure.outputs.schema_args }}
+            --allowedTools "Read,Glob,Grep,Bash(node /tmp/preview-check/preview-browser.mjs *)" --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"
+
+      - name: Build the run report
+        id: report
+        if: always()
+        env:
+          OUTCOME: ${{ steps.claude.outcome }}
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          REASON: ${{ steps.claude.outcome == 'skipped' && 'Executor setup failed before the agent ran' || '' }}
+          PLATFORM_FAILURE: ${{ steps.claude.outcome == 'skipped' }}
+        run: |
+          report=$(node "$RUNNER_TEMP/platform/scripts/executor-report.mjs")
+          if [ "$PLATFORM_FAILURE" = true ]; then
+            report=$(jq -c 'if .status == "failed" then .platformFailure = true else . end' <<<"$report")
+          fi
+          echo "status: $(jq -r .status <<<"$report")"
+          printf '%s' "$report" > "$RUNNER_TEMP/report.json"
+          delimiter="REPORT_$(openssl rand -hex 16)"
+          printf 'report<<%s\n%s\n%s\n' "$delimiter" "$report" "$delimiter" >> "$GITHUB_OUTPUT"
+
+      # The screenshots the verdict names, and no token in it: else the run fails here, with the
+      # token still on disk so the check can find it; it is deleted in the next step either way.
+      - name: Collect the screenshots
+        id: collect
+        if: always() && steps.report.outcome == 'success'
+        env:
+          PREVIEW_ID_TOKEN_FILE: /tmp/preview-check/token
+        run: |
+          report="$RUNNER_TEMP/report.json"
+          if ! jq -e '.status == "succeeded" and (.output | type == "object")' "$report" > /dev/null; then
+            echo "No verdict to collect screenshots for."
+            exit 0
+          fi
+          jq -c .output "$report" > "$RUNNER_TEMP/verdict.json"
+          if ! node "$RUNNER_TEMP/platform/scripts/executor-preview-check.mjs" --collect \
+            --dir /tmp/preview-check/shots --out "$RUNNER_TEMP/preview-shots" \
+            --verdict "$RUNNER_TEMP/verdict.json" 2> "$RUNNER_TEMP/collect.err"; then
+            why="The preview check's verdict was refused: $(head -c 500 "$RUNNER_TEMP/collect.err" | tr -d '\r\n')"
+            failed=$(jq -c --arg why "$why" '{status: "failed", summary: $why, executorError: $why, tokensIn, tokensOut, costUsd}' "$report")
+            delimiter="REPORT_$(openssl rand -hex 16)"
+            printf 'report<<%s\n%s\n%s\n' "$delimiter" "$failed" "$delimiter" >> "$GITHUB_OUTPUT"
+            echo "::error title=claude-executor::$why"
+          fi
+
+      - name: Delete the ID token
+        if: always()
+        run: rm -f /tmp/preview-check/token
+
+      - name: Upload the screenshots
+        if: always() && hashFiles(format('{0}/preview-shots/**', runner.temp)) != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-shots
+          path: ${{ runner.temp }}/preview-shots
+          retention-days: 14
+          if-no-files-found: ignore
+
   publish:
     needs: [context, agent]
     # AI-700 (ADR-0245): an eval task never publishes.
@@ -1340,7 +1622,7 @@ jobs:
             node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" fix
 
   report:
-    needs: [context, agent, publish]
+    needs: [context, agent, preview, publish]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1350,11 +1632,11 @@ jobs:
       - name: Report to the control plane
         env:
           RUN_ID: ${{ inputs.run_id }}
-          REPORT: ${{ needs.agent.outputs.report }}
+          REPORT: ${{ needs.agent.outputs.report || needs.preview.outputs.report }}
           CONTEXT_RESULT: ${{ needs.context.result }}
           CONTEXT_ERROR: ${{ needs.context.outputs.error }}
-          AGENT_RESULT: ${{ needs.agent.result }}
-          CREDENTIAL_ERROR: ${{ needs.agent.outputs.credential_error }}
+          AGENT_RESULT: ${{ needs.context.outputs.step == 'preview-check' && needs.preview.result || needs.agent.result }}
+          CREDENTIAL_ERROR: ${{ needs.agent.outputs.credential_error || needs.preview.outputs.credential_error }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
           CHANGE_ERROR: ${{ needs.agent.outputs.change_error }}
           PUBLISH_ERROR: ${{ needs.publish.outputs.error }}
