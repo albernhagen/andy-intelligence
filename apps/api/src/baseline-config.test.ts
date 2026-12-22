@@ -191,4 +191,43 @@ describe("baseline config (AI-586)", () => {
     });
     expect(r.isError).toBe(true);
   });
+
+  it("GivenProjectChecksOnTheWeb_WhenMcpReadsThem_ThenTheSameAndAPlatformCheckIsRefusedOnBoth", async () => {
+    const { app, grants } = await setup();
+    const res = await put(app, "required-checks", { checks: ["check-go"] });
+    expect(res.status).toBe(200);
+    const view = (await res.json()) as BaselineConfigView;
+    expect(view.requiredChecks).toEqual(["check-go"]);
+    expect(view.platformChecks).toContain("check");
+    expect(view.platformChecks).toEqual(BUNDLED_BASELINE_CATALOG.platformChecks);
+
+    const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
+    const mcp = (await call("get_baseline_config", { project: "MEDI" })).data as BaselineConfigView;
+    expect(mcp.requiredChecks).toEqual(["check-go"]);
+
+    const web = await put(app, "required-checks", { checks: ["check-go", "e2e"] });
+    expect(web.status).toBe(422);
+    expect(((await web.json()) as { error: string }).error).toMatch(/^e2e is a platform/);
+    const r = await call("set_setting", {
+      project: "MEDI",
+      setting: "requiredChecks",
+      value: ["check-go", "e2e"],
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("e2e is a platform required check");
+
+    const cleared = await call("set_setting", {
+      project: "MEDI",
+      setting: "requiredChecks",
+      value: [],
+    });
+    expect((cleared.data as BaselineConfigView).requiredChecks).toEqual([]);
+  });
+
+  it("GivenANonOwner_WhenTheySetProjectChecks_ThenForbidden", async () => {
+    const { app, configChanges } = await setup();
+    const res = await put(app, "required-checks", { checks: ["check-go"] }, "eve");
+    expect(res.status).toBe(403);
+    expect(await configChanges.listForProject("medi")).toEqual([]);
+  });
 });

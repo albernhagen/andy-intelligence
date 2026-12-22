@@ -13,12 +13,14 @@ import { TicketService } from "./tickets";
 import {
   BOT_FIX_DAILY_CAP,
   MAX_NEW_TICKETS,
+  MAX_RULES_CLOSES,
   UnownedPullRequests,
   botFixTicket,
   checksState,
   isBotFixTicketFor,
   isOwnerTicketFor,
   ownerTicket,
+  rulesCloseComment,
   unownedKind,
   waitingNote,
 } from "./unowned-prs";
@@ -401,6 +403,151 @@ describe("UnownedPullRequests", () => {
     list(...Array.from({ length: MAX_NEW_TICKETS + 2 }, (_, i) => open(200 + i)));
     await sweeper.sweep(project);
     expect(await tickets()).toHaveLength(MAX_NEW_TICKETS);
+  });
+
+  describe("config proposal PRs (AI-1042)", () => {
+    const rules = (n: number, over: Partial<OpenPullRequest> = {}) =>
+      open(n, {
+        authorKind: "app",
+        author: "andy-intelligence-control[bot]",
+        headRef: `agent-rules/agents-md-${n}`,
+        bodyFirstLine: "Adds a rule to AGENTS.md.",
+        createdAt: ago(48 * H),
+        ...over,
+      });
+    /** Lists the PRs with one App commit at their head each. */
+    const listRules = (...prs: OpenPullRequest[]) => {
+      list(...prs);
+      for (const p of prs) {
+        host.pullRequests.get(p.number)!.commits = {
+          items: [{ sha: p.headSha, author: InMemoryCodeHost.APP_LOGIN, verified: true }],
+          complete: true,
+        };
+      }
+    };
+    const logged = (message: string) =>
+      vi
+        .mocked(console.log)
+        .mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+        .filter((l) => l.message === message);
+
+    it("GivenARulesPrRedForOverADay_WhenSwept_ThenItClosesWithItsChecksAndItsOwnerIsCancelled", async () => {
+      listRules(rules(781));
+      setChecks(781, [check("ci", "failure", ago(20 * H))]);
+      // Red for 20 hours: flagged, not closed.
+      expect(await sweeper.sweep(project)).toMatchObject({ closed: [], flagged: [781] });
+      const [owner] = await tickets();
+      expect(owner).toMatchObject({ stage: "backlog", needsAttention: true });
+
+      clock = new Date(NOW.getTime() + 5 * H);
+      expect((await sweeper.sweep(project)).closed).toEqual([781]);
+      expect(host.closedWithComment).toEqual([
+        { fullName: REPO, number: 781, comment: rulesCloseComment(["ci"]) },
+      ]);
+      expect(rulesCloseComment(["ci"])).toContain("`ci` failed over a day ago");
+      expect(rulesCloseComment(["ci"])).toContain("stays accepted");
+      const [after] = await tickets();
+      expect(after).toMatchObject({ stage: "cancelled", needsAttention: false });
+      expect(logged("rules PR closed")).toEqual([
+        expect.objectContaining({ repo: REPO, pr: 781, failedChecks: ["ci"] }),
+      ]);
+    });
+
+    it("GivenUnsafeCheckNames_WhenClosing_ThenTheCommentNamesOnlyPlainOnes", () => {
+      expect(rulesCloseComment(["[x](https://evil.example)"])).not.toContain("evil");
+      expect(rulesCloseComment(["[x](https://evil.example)"])).toContain("`a required check`");
+    });
+
+    it("GivenAForeignCommitOrAMovedHead_WhenSwept_ThenThePrStaysOpenAndFlagged", async () => {
+      listRules(rules(782), rules(783));
+      host.pullRequests.get(782)!.commits.items.push({
+        sha: sha(9999),
+        author: "albernhagen",
+        verified: true,
+      });
+      // The head moved after the list read: the host's latest commit isn't the listed head.
+      host.pullRequests.get(783)!.commits.items[0]!.sha = sha(8888);
+      setChecks(782, [check("ci", "failure", ago(30 * H))]);
+      setChecks(783, [check("ci", "failure", ago(30 * H))]);
+      const result = await sweeper.sweep(project);
+      expect(result.closed).toEqual([]);
+      expect(result.flagged.sort()).toEqual([782, 783]);
+      expect(host.closedWithComment).toEqual([]);
+      expect((await tickets()).every((t) => t.stage === "backlog" && t.needsAttention)).toBe(true);
+    });
+
+    it("GivenMoreRedRulesPrsThanTheCap_WhenSwept_ThenOnlyTheCapCloseAndTheCapIsLogged", async () => {
+      const prs = Array.from({ length: MAX_RULES_CLOSES + 1 }, (_, i) => rules(790 + i));
+      listRules(...prs);
+      for (const p of prs) setChecks(p.number, [check("ci", "failure", ago(30 * H))]);
+      const result = await sweeper.sweep(project);
+      expect(result.closed).toHaveLength(MAX_RULES_CLOSES);
+      expect(host.closedWithComment).toHaveLength(MAX_RULES_CLOSES);
+      expect(logged("rules PR closes capped")).toEqual([
+        expect.objectContaining({ pr: 790 + MAX_RULES_CLOSES, cap: MAX_RULES_CLOSES }),
+      ]);
+      // The one past the cap keeps its Needs-you row.
+      expect(result.flagged).toEqual([790 + MAX_RULES_CLOSES]);
+    });
+
+    it("GivenTheCloseThrows_WhenSwept_ThenItWarnsLeavesTheOwnerAndGoesOn", async () => {
+      listRules(rules(800), open(801));
+      setChecks(800, [check("ci", "failure", ago(20 * H))]);
+      await sweeper.sweep(project);
+      const before = (await tickets()).find((t) => isOwnerTicketFor(t, REPO, 800))!;
+      setChecks(800, [check("ci", "failure", ago(30 * H))]);
+      host.failClose = new Error("GitHub 502");
+      const result = await sweeper.sweep(project);
+      expect(result.closed).toEqual([]);
+      expect(logged("rules PR close failed")).toEqual([
+        expect.objectContaining({ repo: REPO, pr: 800, error: "GitHub 502" }),
+      ]);
+      const after = (await tickets()).find((t) => t.id === before.id)!;
+      expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(after.updatedAt).toBe(before.updatedAt);
+      // The sweep went on to the next PR.
+      expect(result.prsRead).toBe(2);
+    });
+
+    it("GivenARulesPrNotRedForADayOrAnotherAppBranch_WhenSwept_ThenNothingCloses", async () => {
+      listRules(
+        rules(810),
+        rules(811),
+        rules(812),
+        rules(813, { headRef: "baseline/update-813" }),
+        rules(814, { headRef: "review/weekly-814" }),
+      );
+      setChecks(810, [check("ci", null)]);
+      setChecks(811, [check("ci", "success", ago(30 * H))]);
+      setChecks(812, [check("ci", "failure", ago(23 * H))]);
+      setChecks(813, [check("ci", "failure", ago(30 * H))]);
+      setChecks(814, [check("ci", "failure", ago(30 * H))]);
+      expect((await sweeper.sweep(project)).closed).toEqual([]);
+      expect(host.closedWithComment).toEqual([]);
+    });
+
+    it("GivenARulesPrWithAnOldFailureAndAnotherCheckStillRunning_WhenSwept_ThenItStaysOpen", async () => {
+      host.requiredChecks = [
+        { name: "ci", sourceId: null },
+        { name: "security", sourceId: null },
+      ];
+      listRules(rules(820), rules(821));
+      setChecks(820, [check("ci", "failure", ago(30 * H)), check("security", null)]);
+      // The failed check itself re-running.
+      setChecks(821, [
+        check("ci", "failure", ago(30 * H)),
+        check("ci", null),
+        check("security", "success", ago(30 * H)),
+      ]);
+      expect((await sweeper.sweep(project)).closed).toEqual([]);
+      expect(host.closedWithComment).toEqual([]);
+
+      setChecks(820, [
+        check("ci", "failure", ago(30 * H)),
+        check("security", "success", ago(29 * H)),
+      ]);
+      expect((await sweeper.sweep(project)).closed).toEqual([820]);
+    });
   });
 
   it("GivenARecentSweep_WhenTriggeredAgain_ThenItWaitsAnHour", async () => {

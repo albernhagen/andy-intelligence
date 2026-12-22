@@ -1,0 +1,124 @@
+// Executor publish (ADR-0063), the `sync` subcommand (AI-72, ADR-0083). Split out of
+// executor-publish.mjs (AI-1101), which re-exports `publishSync`.
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  GitError,
+  PublishRefused,
+  REPO,
+  RUN_ID,
+  SHA,
+  SYNC_BRANCH,
+  applyChange,
+  pushRef,
+  repoToken,
+  unresolvedFiles,
+} from "./executor-publish-git.mjs";
+import { checkChange, parseRaw, protectedGlobs, toolingFiles } from "./executor-publish-paths.mjs";
+
+/**
+ * A sync run's publish (AI-72, ADR-0083). In the project checkout at the PR head (with history),
+ * it repeats the executor's merge of the default branch commit, proves the result is the tree the
+ * agent started from (MERGE_TREE), applies the agent's patch (its conflict resolutions and fixes
+ * only) with the same path checks as a build, refuses leftover conflict markers, commits the merge
+ * with both parents and pushes it as a fast forward of the PR branch. Never rebases or forces.
+ */
+export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
+  const reasons = [];
+  const branch = env.BRANCH ?? "";
+  if (!SYNC_BRANCH.test(branch) || branch.includes("..") || branch.endsWith(".lock")) {
+    reasons.push("unexpected branch name");
+  }
+  if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
+  if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
+  for (const name of ["HEAD_SHA", "MAIN_SHA", "MERGE_TREE"]) {
+    if (!SHA.test(env[name] ?? "")) reasons.push(`unexpected ${name}`);
+  }
+  if (reasons.length > 0) throw new PublishRefused(reasons);
+  if (git(["rev-parse", "HEAD"]).trim() !== env.HEAD_SHA) {
+    throw new PublishRefused(["the checkout isn't the PR head the run started from"]);
+  }
+
+  git(["config", "user.name", "andy-intelligence-control[bot]"]);
+  git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
+  try {
+    git(["-c", "core.hooksPath=/dev/null", "merge", "--no-ff", "--no-commit", env.MAIN_SHA]);
+  } catch (err) {
+    // Exit 1 with conflicts is expected; anything else leaves no merge in progress.
+    if (!(err instanceof GitError)) throw err;
+  }
+  try {
+    git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  } catch {
+    throw new PublishRefused(["git couldn't start the merge of the default branch"]);
+  }
+  const conflicted = git(["diff", "--name-only", "--diff-filter=U", "-z"])
+    .split("\0")
+    .filter((p) => p !== "");
+  git(["add", "-A"]);
+  const base = git(["write-tree"]).trim();
+  if (base !== env.MERGE_TREE) {
+    throw new PublishRefused(["the merge didn't reproduce the tree the agent started from"]);
+  }
+
+  // Check before anything is applied: the patch goes into a scratch index seeded with the merge
+  // tree (never the checkout or the real index), and its paths, modes and the conflicted files'
+  // final text are judged there. Only a patch that passes is applied for real.
+  const scratch = {
+    GIT_INDEX_FILE: join(env.RUNNER_TEMP || tmpdir(), `sync-check-${env.RUN_ID}.index`),
+  };
+  git(["read-tree", base], scratch);
+  applyChange({ env, git, index: false, gitEnv: scratch });
+  const entries = parseRaw(
+    git(["diff-index", "--cached", "--raw", "-z", "--no-renames", base], scratch),
+  );
+  const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
+  let owners;
+  try {
+    owners = env.CODEOWNERS ? readFileSync(env.CODEOWNERS, "utf8") : "";
+  } catch {
+    owners = "";
+  }
+  // The agent's own edits meet the build's path checks; an empty change (a clean merge) is fine.
+  const refused = checkChange(entries, protectedGlobs(profile, owners)).filter(
+    (r) => r !== "the change is empty",
+  );
+  const stagedText = (path) => {
+    try {
+      return git(["show", `:${path}`], scratch);
+    } catch {
+      return null; // deleted in the resolution
+    }
+  };
+  for (const path of unresolvedFiles(conflicted, stagedText)) {
+    refused.push(`${path}: conflict markers left`);
+  }
+  if (refused.length > 0) throw new PublishRefused(refused);
+  // Allowed but flagged, as for a build (ADR-0063): the run records them and the gate vetoes them.
+  const tooling = toolingFiles(entries);
+  applyChange({ env, git, index: true });
+
+  const tree = git(["write-tree"]).trim();
+  const commit = git([
+    "commit-tree",
+    tree,
+    "-p",
+    env.HEAD_SHA,
+    "-p",
+    env.MAIN_SHA,
+    "-m",
+    `Merge the default branch into ${env.BRANCH}`,
+    "-m",
+    `Agent-Run: ${env.RUN_ID}`,
+  ]).trim();
+  const token = await repoToken({ env, fetchImpl, emit });
+  pushRef({ env, git, emit, token, source: commit });
+  output("branch", env.BRANCH);
+  output("head_sha", commit);
+  output("tooling_files", JSON.stringify(tooling));
+  emit(
+    `Pushed the merge to ${env.BRANCH}${conflicted.length ? ` (${conflicted.length} conflicted file(s) resolved)` : ""}.`,
+  );
+  return { branch: env.BRANCH, headSha: commit, conflicted, tooling };
+}

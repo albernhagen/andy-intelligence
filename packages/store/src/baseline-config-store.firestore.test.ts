@@ -27,6 +27,7 @@ const config: BaselineConfig = {
   },
   catchUpSkips: { "ai-520": { reason: "Not used", ...meta } },
   autoUpdatePausedUntil: "2026-12-20T00:00:00.000Z",
+  requiredChecks: ["check-go"],
   updatedAt: meta.updatedAt,
 };
 

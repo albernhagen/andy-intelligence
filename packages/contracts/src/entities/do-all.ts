@@ -5,10 +5,17 @@ import { Id } from "./common";
 /**
  * Do all on a routine Needs-you group (AI-925, ADR-0317): the inbox summary's routine clusters
  * whose rows one action settles the same way each time. Each row runs the rule Autopilot uses
- * for it, so Do all never takes an action Autopilot couldn't. Merges, blockers that stop all
- * work and failed tasks have no Do all.
+ * for it, so Do all never takes an action Autopilot couldn't. Blockers that stop all work and
+ * failed tasks have no Do all. `merge` (AI-979) is the To merge group's Merge all: green PRs only
+ * Andy merges, merged in queue order from the web app; over MCP it previews and merges nothing.
  */
-export const DoAllCluster = z.enum(["not_ready", "could_not_start", "to_done", "config_proposals"]);
+export const DoAllCluster = z.enum([
+  "not_ready",
+  "could_not_start",
+  "to_done",
+  "config_proposals",
+  "merge",
+]);
 export type DoAllCluster = z.infer<typeof DoAllCluster>;
 
 /** Rows one Do all acts on at most (ADR-0191); the rest wait for the next click. */
@@ -24,6 +31,8 @@ export const DoAllRow = z.object({
   why: AutopilotAskReason.nullable(),
   /** One line: what will happen, or why it is left. */
   text: z.string().max(600),
+  /** Merge all only: the PR's head commit the row was shown at; the run merges only that head. */
+  pin: z.string().max(64).nullable().optional(),
 });
 export type DoAllRow = z.infer<typeof DoAllRow>;
 
@@ -65,5 +74,7 @@ export const DoAllRequest = z.object({
   cluster: DoAllCluster,
   projectId: Id.nullable().default(null),
   ids: z.array(Id).min(1).max(DO_ALL_MAX).optional(),
+  /** Merge all: each id's `pin` from the preview. A PR whose head moved since is skipped. */
+  pins: z.record(Id, z.string().max(64)).optional(),
 });
 export type DoAllRequest = z.infer<typeof DoAllRequest>;
