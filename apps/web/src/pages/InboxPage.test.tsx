@@ -147,6 +147,10 @@ vi.mock("@/lib/queries", () => ({
   // AI-721: no project here, so no "Why you" line and no Autopilot read.
   useAutopilot: () => ({ data: undefined }),
   useMergePr: () => mergeMutation,
+  // AI-979: Merge all opens Do all's dialog on the merge group; nothing is listed here.
+  useDoAllPreview: () => ({ data: { rows: [], more: 0 }, isPending: false, error: null }),
+  useDoAllRun: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null }),
+  useUndoDoAll: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null }),
   useStartBump: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false }),
   useRunSystemReview: () => runReview,
   // AI-539: two of this project's config proposals, another project's and a global one.
@@ -272,6 +276,24 @@ describe("InboxPage", () => {
       "Failed: Architecture review failed",
       "AI-3: Finished",
     ]);
+  });
+
+  // AI-979: two or more waiting PRs get one Merge all action, which opens the merge group's list.
+  it("GivenTwoPrsWaiting_WhenRendered_ThenMergeAllShowsTheCountAndOpensTheMergeDialog", () => {
+    const merges = data.waitingMerges.merges;
+    try {
+      const one = render(<InboxPage />);
+      expect(screen.queryByRole("button", { name: /Merge all/ })).toBeNull();
+      one.unmount();
+      data.waitingMerges.merges = [...merges, merge("ai", "AI-13")];
+      render(<InboxPage />);
+      fireEvent.click(screen.getByRole("button", { name: "Merge all 2" }));
+      expect(screen.getByRole("dialog").textContent).toContain(
+        "Merges each PR in the order listed",
+      );
+    } finally {
+      data.waitingMerges.merges = merges;
+    }
   });
 
   // AI-901: blockers that stop all work are pinned above every other kind of ask.

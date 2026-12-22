@@ -33,7 +33,9 @@ import {
   AutopilotAnswers,
   AUTOPILOT_ACTOR,
   AutopilotEpicSync,
+  MergeAll,
   NeedsYouBatch,
+  pullRequestRef,
   isRoutineKind,
   ConfigRevert,
   DigestReader,
@@ -607,6 +609,7 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.quota ?? null,
   );
+  runs.setUpdateStarter(syncer); // AI-658: a `sync_cap` flag's button
   // AI-443 (ADR-0178): a fix run for an agent PR whose required checks failed; at most 2 per PR.
   const fixer = new CiFixRuns(
     deps.tracker,
@@ -1476,7 +1479,31 @@ export function createServices(raw: AppDeps): Services {
           deps.tracker,
           autopilotLog,
           configProposals,
-          { routine: autopilotRoutine, tasks: autopilotTasks, autopilot },
+          {
+            routine: autopilotRoutine,
+            tasks: autopilotTasks,
+            autopilot,
+            // AI-979: Merge all, through the same reads and Merge call as the inbox's button.
+            merges: new MergeAll({
+              waiting: async (projectId) =>
+                (await waitingMerges.read(projectId ?? undefined)).merges,
+              head: async (m) => {
+                const ref = pullRequestRef(m.prUrl);
+                if (!ref || !connection) return null;
+                return (
+                  (await new ConnectedCodeHost(connection).getPullRequest(ref.repo, ref.number))
+                    ?.headSha ?? null
+                );
+              },
+              merge: (actor, m) => {
+                const ref = pullRequestRef(m.prUrl);
+                if (!ref) throw new Error("its PR link isn't a GitHub pull request");
+                return merges.merge({ projectId: m.projectId, ...ref }, actor, {
+                  ownerApproval: true,
+                });
+              },
+            }),
+          },
           now,
         )
       : null,

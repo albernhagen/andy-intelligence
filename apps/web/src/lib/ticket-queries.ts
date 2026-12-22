@@ -200,6 +200,18 @@ export function useFreshBuild(path: TicketPath) {
   );
 }
 
+/** A `sync_cap` flag's button (AI-658): one more update from main on the PR, past the daily cap. */
+export function useUpdateStart(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/update-start", {
+        params: { path },
+      }),
+    ),
+  );
+}
+
 export function useArchiveTicket(path: TicketPath) {
   const api = useApi();
   return useWrite(async (body: { archived: boolean }) =>
