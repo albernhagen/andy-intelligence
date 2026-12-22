@@ -220,6 +220,18 @@ describe("Autopilot", () => {
     expect(await autopilot.decideConfigChanges("ai")).toHaveLength(AUTOPILOT_LIMITS.perPass);
   });
 
+  it("GivenWhatALaterPassLeft_WhenTheNextPassRuns_ThenItDecidesTheRestWithinItsBudget", async () => {
+    const { autopilot, changes } = setup();
+    for (let i = 0; i < AUTOPILOT_LIMITS.perPass + 2; i++) {
+      await changes.createPending(proposal("reject"), 20);
+    }
+    expect(await autopilot.decideConfigChanges("ai", 1)).toHaveLength(1);
+    expect(await autopilot.decideConfigChanges("ai", 0)).toEqual([]);
+    expect(await autopilot.decideConfigChanges("ai")).toHaveLength(AUTOPILOT_LIMITS.perPass);
+    expect(await autopilot.decideConfigChanges("ai")).toHaveLength(1);
+    expect(await changes.listPending("ai")).toEqual([]);
+  });
+
   it("GivenTheDailyCapUsed_WhenAPassRuns_ThenNothingMoreIsDecided", async () => {
     const { autopilot, changes, store } = setup();
     await store.update("ai", () => ({
