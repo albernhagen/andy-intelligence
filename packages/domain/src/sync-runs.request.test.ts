@@ -165,6 +165,25 @@ describe("SyncRuns.requestStart", () => {
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(MAX_SYNC_RUNS_PER_PR_PER_DAY + 1);
   });
 
+  it("GivenTwoPressesAtOnce_WhenBothPassTheInFlightCheck_ThenOnlyOneTaskStarts", async () => {
+    const pr = await cappedPr();
+
+    // Both read "nothing running" before either creates its task; `startSync` re-reads after
+    // creating, so the older task wins and the other fails before it is sent or spends.
+    const results = await Promise.allSettled([
+      sync.requestStart(projectId, pr.ticket.id, "andy"),
+      sync.requestStart(projectId, pr.ticket.id, "andy"),
+    ]);
+
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const refused = results.find((r) => r.status === "rejected");
+    expect(String(refused?.reason)).toMatch(/already has an agent task in flight/);
+    const live = (await syncRunsOf(pr.ticket.id)).filter(
+      (r) => r.status === "queued" || r.status === "running",
+    );
+    expect(live).toHaveLength(1);
+  });
+
   it("GivenATicketNotFlaggedSyncCap_WhenAndyStartsASyncTask_ThenItIsRefused", async () => {
     const pr = await agentPr(61, sha("a"));
     await expect(sync.requestStart(projectId, pr.ticket.id, "andy")).rejects.toThrow(

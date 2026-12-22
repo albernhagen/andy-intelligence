@@ -246,10 +246,10 @@ function Primary({
   onStart: (step: "refine" | "build") => void;
   onMove: () => void;
   onFixPlatform: () => void;
-}) {
+}): React.JSX.Element | null {
   const cls = "max-sm:w-full";
-  // Each of these calls the API for the ticket. A new action kind not handled here or in the
-  // switch fails typecheck: the function would no longer return on every path.
+  // Each of these calls the API for the ticket. A new action kind handled neither here nor in
+  // the switch fails typecheck at the switch's `never` check.
   if (callsApi(action))
     return <TicketActionButton ticket={ticket} action={action} className={cls} />;
   switch (action.kind) {
@@ -329,16 +329,20 @@ function Primary({
           </Link>
         </Button>
       );
+    default: {
+      const unhandled: never = action;
+      return unhandled;
+    }
   }
 }
 
-type ApiAction = Extract<
-  NeedsYouAction,
-  { kind: "recompute_epic" | "fresh_build" | "update_start" }
->;
+/** The action kinds whose button calls the API for the ticket; one list for the type and the check. */
+const API_ACTION_KINDS = ["recompute_epic", "fresh_build", "update_start"] as const;
+
+type ApiAction = Extract<NeedsYouAction, { kind: (typeof API_ACTION_KINDS)[number] }>;
 
 function callsApi(action: NeedsYouAction): action is ApiAction {
-  return ["recompute_epic", "fresh_build", "update_start"].includes(action.kind);
+  return (API_ACTION_KINDS as readonly string[]).includes(action.kind);
 }
 
 /** The buttons that call the API for the ticket: recompute an epic, build fresh, update from main. */

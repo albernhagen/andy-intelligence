@@ -517,12 +517,17 @@ export abstract class RunStarts extends RunTicketChecks {
       },
     });
     const after = await this.inFlightEverywhere();
-    const won =
-      after.slice(0, cap).some((r) => r.id === run.id) &&
+    // AI-658: two starts at once on one ticket both pass the check above; the older task wins.
+    const firstOnTicket =
       after.find((r) => r.projectId === projectId && r.ticketId === ticketId)?.id === run.id;
-    if (!won) {
+    if (!firstOnTicket || !after.slice(0, cap).some((r) => r.id === run.id)) {
       await this.fail(run.id, "another agent task started at the same time");
-      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
+      throw new DomainError(
+        "run_limit",
+        firstOnTicket
+          ? "the cap on agent tasks across all projects is reached"
+          : `${ticket.key} already has an agent task in flight`,
+      );
     }
     const budget = await this.reserveSpend(run);
     let started: Run;
