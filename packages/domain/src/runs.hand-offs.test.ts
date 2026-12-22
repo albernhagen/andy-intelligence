@@ -144,6 +144,28 @@ describe("AI-989: a build's hand-off steps", () => {
     expect(comment).toContain(`Platform: Step number ${HAND_OFF_TICKETS_MAX + 2}`);
   });
 
+  it("GivenTheSecondTicketFailsToFile_WhenTheBuildReports_ThenTheCommentListsTheFiledOneAndTheRest", async () => {
+    const { ticket, run } = await started();
+    const create = tracker.createTicket.bind(tracker);
+    let calls = 0;
+    vi.spyOn(tracker, "createTicket").mockImplementation(async (...args) => {
+      calls += 1;
+      if (calls === 2) throw new Error("store down");
+      return create(...args);
+    });
+    const steps = [platformStep, andyStep, { step: "Third step", onlyAndy: false, why: "" }];
+    await report(run, ticket, { output: { ...buildOutput, handOffs: steps } });
+    vi.mocked(tracker.createTicket).mockRestore();
+    const made = await others(ticket);
+    expect(made.map((t) => t.title)).toEqual([platformStep.step, "Third step"]);
+    const comment = (await tracker.listEvents(projectId, ticket.id)).at(-1)!.body!;
+    expect(comment).toContain(`${made[0]!.key}: ${platformStep.step}`);
+    expect(comment).toContain(`${made[1]!.key}: Third step`);
+    expect(comment).toContain(`Couldn't file these`);
+    expect(comment).toContain(`Only you: ${andyStep.step}`);
+    expect((await runs.get(run.id))!.status).toBe("succeeded");
+  });
+
   it("GivenAReplayedReport_WhenItArrivesAgain_ThenNoTicketIsFiledTwice", async () => {
     const { ticket, run } = await started();
     const output = { ...buildOutput, handOffs: [platformStep] };

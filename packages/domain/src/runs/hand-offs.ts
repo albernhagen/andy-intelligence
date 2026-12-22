@@ -1,6 +1,7 @@
 import type { HandOff, NewTicket, Ticket, WorkTracker } from "@andy/contracts";
 import { systemReasonOf } from "../needs-you-reason";
 import { runHref, ticketHref } from "../workflow";
+import { log } from "./shared";
 
 /**
  * AI-989: what a build's hand-off steps file. Each step becomes its own follow-up ticket, linked
@@ -79,20 +80,33 @@ export async function fileHandOffs(
   const filed = handOffs.slice(0, HAND_OFF_TICKETS_MAX);
   const over = handOffs.slice(HAND_OFF_TICKETS_MAX);
   const lines: string[] = [];
+  const unfiled: HandOff[] = [];
+  // One step's failed write never hides the tickets already filed or the steps after it.
   for (const h of filed) {
-    const made = await tracker.createTicket(
-      source.projectId,
-      handOffTicket(source, runId, h, at),
-      "system",
-    );
-    lines.push(`- ${made.key}: ${made.title} (${h.onlyAndy ? "yours, in Needs you" : "in Ideas"})`);
+    try {
+      const made = await tracker.createTicket(
+        source.projectId,
+        handOffTicket(source, runId, h, at),
+        "system",
+      );
+      lines.push(
+        `- ${made.key}: ${made.title} (${h.onlyAndy ? "yours, in Needs you" : "in Ideas"})`,
+      );
+    } catch (err) {
+      log("ERROR", "hand-off ticket not filed", { runId, error: String(err) });
+      unfiled.push(h);
+    }
   }
-  const rest = over.map((h) => `- ${h.onlyAndy ? "Only you" : "Platform"}: ${h.step}`);
+  const asText = (h: HandOff) => `- ${h.onlyAndy ? "Only you" : "Platform"}: ${h.step}`;
+  const rest = over.map(asText);
   return [
     "",
     "",
-    "Steps the build left over, each filed as a ticket:",
+    "Steps the build left over:",
     ...lines,
+    ...(unfiled.length > 0
+      ? ["", "Couldn't file these, so they are listed here:", ...unfiled.map(asText)]
+      : []),
     ...(rest.length > 0
       ? [
           "",
