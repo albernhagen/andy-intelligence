@@ -18,6 +18,7 @@ import {
   type TaskEvalVerdict,
   type WorkTracker,
 } from "@andy/contracts";
+import { reportOnly } from "./task-eval-report-only";
 import { DomainError } from "./errors";
 import { evalRunsLink } from "./task-eval-checks";
 import { harnessOf } from "./task-eval-harness";
@@ -121,6 +122,8 @@ export class TaskEvalService {
     private readonly tasks: Pick<RunStore, "get"> | null = null,
     /** AI-885: the web app's origin, for the `task-evals` check's link to the runs; https only. */
     private readonly appUrl: string | null = null,
+    /** AI-1146: whether the check holds PRs; off in production (`TASK_EVALS_HOLD_PRS`). */
+    private readonly holdPrs: boolean = true,
   ) {}
 
   /** The latest runs, newest first. Owner only: they name every project's tickets. */
@@ -508,7 +511,7 @@ export class TaskEvalService {
   private async postCheck(sha: string, check: CommitCheck): Promise<void> {
     if (!this.codeHost) return;
     try {
-      await this.codeHost.postCheck(this.casesRepo, sha, check);
+      await this.codeHost.postCheck(this.casesRepo, sha, this.holdPrs ? check : reportOnly(check));
     } catch (err) {
       console.log(
         JSON.stringify({

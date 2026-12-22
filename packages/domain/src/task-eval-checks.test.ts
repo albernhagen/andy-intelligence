@@ -113,6 +113,7 @@ const atReserve = () =>
       confidence: "high",
     },
   ]);
+let tracker: InMemoryWorkTracker;
 const checks = () => host.postedChecks.map((p) => ({ sha: p.sha, ...p.check }));
 const later = () => (now = new Date(now.getTime() + 60_000));
 
@@ -144,7 +145,7 @@ async function prRun(passed: (i: number) => boolean) {
 beforeEach(async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   now = new Date("2026-12-10T01:00:00.000Z");
-  const tracker = new InMemoryWorkTracker(clock);
+  tracker = new InMemoryWorkTracker(clock);
   runStore = new InMemoryRunStore(clock);
   host = new InMemoryCodeHost([PLATFORM], clock);
   quota = new InMemoryQuotaStore();
@@ -390,5 +391,37 @@ describe("the task-evals check text (AI-885)", () => {
     expect(CommitCheck.safeParse(check).success).toBe(true);
     expect(check.summary).toContain("measured main's agent tool");
     expect(check.summary).toContain(`Run: ${run.id}.`);
+  });
+});
+
+describe("the task-evals check when evals don't hold PRs (AI-1146)", () => {
+  beforeEach(() => {
+    evals = new TaskEvalService(
+      store,
+      runs,
+      tracker,
+      host,
+      quota,
+      PLATFORM.fullName,
+      clock,
+      () => `e${++ids}`,
+      runStore,
+      "https://ai.example.com/",
+      false,
+    );
+    runs.setTaskEvals(evals);
+  });
+
+  it("GivenAHarnessPrWithNoBaseline_WhenItsRunStartsAndFails_ThenEveryCheckIsCompletedAndNoneFails", async () => {
+    await prRun(() => false);
+
+    const posted = checks();
+    expect(posted.length).toBeGreaterThanOrEqual(2);
+    expect(posted.every((c) => c.status === "completed" && c.conclusion !== "failure")).toBe(true);
+    expect(posted[0]).toMatchObject({
+      conclusion: "neutral",
+      title: "Eval run in progress (not holding this PR)",
+    });
+    expect(posted.at(-1)!.summary).toContain("Pass rate: 0%");
   });
 });
