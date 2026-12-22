@@ -7,7 +7,9 @@ name: Adversarial review
 # owner's replies as context, to save quota. Same guardrails as the security review.
 # AI-982 (ADR-0481): `review-deferred`, added by the control App only after it filed the head's
 # leftover should-fix and question findings as follow-up tickets, passes the check without the
-# agent; review-gate.mjs re-checks the verdict and the App's comment. Removed on every push.
+# agent; review-gate.mjs re-checks the verdict and the App's comment. Removed on every push. The
+# job runs for anyone's label (a skipped job would count as a pass): agent-review-prepare fails the
+# check when the actor isn't the App.
 # Never `pull_request_target`: secrets stay away from fork code.
 
 on:
@@ -23,8 +25,8 @@ concurrency:
     adversarial-review-${{ github.event.pull_request.number }}-${{
     (github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
     github.event.label.name != 'review-accepted' &&
-    !(github.event.label.name == 'review-deferred' && github.event.action == 'labeled' &&
-    github.actor == 'andy-intelligence-control[bot]') && github.run_id || 'review' }}
+    !(github.event.label.name == 'review-deferred' && github.event.action == 'labeled') &&
+    github.run_id || 'review' }}
   cancel-in-progress: true
 
 jobs:
@@ -32,8 +34,7 @@ jobs:
     if: >-
       (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
       github.event.label.name == 'review-accepted' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'review-deferred' &&
-      github.actor == 'andy-intelligence-control[bot]')
+      (github.event.action == 'labeled' && github.event.label.name == 'review-deferred')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
