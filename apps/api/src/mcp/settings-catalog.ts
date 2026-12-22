@@ -6,6 +6,7 @@ import {
   CatchUpId,
   CheckCommands,
   checkCommandsOf,
+  checksRunOf,
   E2E_COMMAND_MISSING,
   E2eCommand,
   e2eCommandWarning,
@@ -304,10 +305,10 @@ export const SETTINGS = {
   checkCommands: field(
     "checkCommands",
     CheckCommands.describe(
-      `At most ${CHECK_COMMAND_LIMITS.commands} commands of up to ${CHECK_COMMAND_LIMITS.chars} characters, one command each (no ; | & $ quotes, brackets or redirects). []: the default, ${DEFAULT_CHECK_COMMANDS.join(", ")}.`,
+      `At most ${CHECK_COMMAND_LIMITS.commands} commands of up to ${CHECK_COMMAND_LIMITS.chars} characters, one command each (no ; | & $ quotes, brackets or redirects). []: the checks detected from the repo's root files (go.mod: go vet, test and build; pnpm-lock.yaml or package.json: the pnpm scripts), else the default, ${DEFAULT_CHECK_COMMANDS.join(", ")}.`,
     ),
     "The commands build, fix and update-from-main tasks run as the project's checks.",
-    (p) => ({ checksRun: checkCommandsOf(p) }),
+    (p) => ({ checksRun: checkCommandsOf(p), checksSource: checksRunOf(p).source }),
   ),
   e2eCommand: field(
     "e2eCommand",

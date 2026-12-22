@@ -1,13 +1,16 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   DEFAULT_ROUTING,
+  checkCommandsOf,
   notFound,
+  type Project,
   type CodeHost,
   type InFlightRun,
   type Executor,
   type RunUsage,
   type QuotaStore,
   type Run,
+  type RunStep,
   type RunStore,
   type RoutingConfigStore,
   type Ticket,
@@ -29,6 +32,7 @@ import { cascadesFrom, withEpicOverrides } from "../overrides";
 import { DEFAULT_MODEL_CATALOG } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
+import { detectChecks } from "../check-detection";
 import { RefineGate } from "../refine-gate";
 import { DomainError, GitHubLimited } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
@@ -52,6 +56,7 @@ import {
   log,
   type StartOutcome,
   routeSkips,
+  EDITING_STEPS,
 } from "./shared";
 
 /**
@@ -305,6 +310,27 @@ export abstract class RunServiceBase {
     await this.onRunEnded(run.projectId).catch((err: unknown) =>
       log("ERROR", "next run after a run ended failed", { runId: run.id, error: String(err) }),
     );
+  }
+
+  /**
+   * The check commands a task of the project runs (AI-685, ADR-0446): its own, else those detected
+   * from its repo's root files (read at most once a day and stored on the project, so the run
+   * context reads the same list), else the default. A failed store is logged; the task starts.
+   */
+  protected async checksAtStart(project: Project, step: RunStep): Promise<string[]> {
+    // Only editing tasks run checks; a refine or review start reads nothing.
+    if (!this.codeHost || !EDITING_STEPS.has(step)) return checkCommandsOf(project);
+    const detected = await detectChecks(this.codeHost, project, this.now(), log);
+    if (!detected) return checkCommandsOf(project);
+    try {
+      await this.tracker.updateProject(project.id, { detectedChecks: detected });
+    } catch (err) {
+      log("WARNING", "detected agent checks not stored", {
+        projectId: project.id,
+        error: String(err),
+      });
+    }
+    return checkCommandsOf({ ...project, detectedChecks: detected });
   }
 
   /** A doc on the repo's default branch; missing or unreadable: null, and the task starts. */

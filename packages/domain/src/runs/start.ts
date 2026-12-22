@@ -1,6 +1,5 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
-  checkCommandsOf,
   JUDGE_MODEL_ID,
   FIX_LIMITS,
   notFound,
@@ -179,7 +178,7 @@ export abstract class RunStarts extends RunTicketChecks {
       repo,
       questions,
       reservedAdr,
-      checkCommandsOf(project),
+      await this.checksAtStart(project, startable),
       // AI-673: an automatic retry's failed run, else the step's latest task if it failed (Andy's
       // start or the dispatcher's after a flag), so no start repeats a failure blind.
       retryOf ?? (await this.lastFailed(projectId, ticketId, startable)),
@@ -347,7 +346,7 @@ export abstract class RunStarts extends RunTicketChecks {
         `its ${c.step} route (${chosen.route.provider}) bills per use; task evals run on the subscription only`,
       );
     }
-    const checks = checkCommandsOf(project);
+    const checks = await this.checksAtStart(project, c.step);
     const limits = c.step === "fix" ? FIX_RUN_LIMITS : STEP_LIMITS[c.step];
     const fix = c.fix;
     const prompt = fix
@@ -481,7 +480,7 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const build = await this.routeFor(await this.withEpic(ticket), "sync");
-    const prompt = syncPrompt(ticket, repo, target, checkCommandsOf(project));
+    const prompt = syncPrompt(ticket, repo, target, await this.checksAtStart(project, "sync"));
     const run = await this.runs.create({
       projectId,
       ticketId,
@@ -607,7 +606,14 @@ export abstract class RunStarts extends RunTicketChecks {
       deadline: new Date(
         this.now().getTime() + FIX_RUN_LIMITS.timeoutMinutes * 60_000,
       ).toISOString(),
-      prompt: fixPrompt(ticket, repo, target, failures, checkCommandsOf(project), reviews),
+      prompt: fixPrompt(
+        ticket,
+        repo,
+        target,
+        failures,
+        await this.checksAtStart(project, "fix"),
+        reviews,
+      ),
       maxTurns: FIX_RUN_LIMITS.maxTurns,
       attempt: 1,
       retryOf: null,

@@ -141,6 +141,7 @@ describe("get_project_settings", () => {
       deployKind: "cloud-run",
       checkCommands: [],
       checksRun: [...DEFAULT_CHECK_COMMANDS],
+      checksSource: "default",
       e2eCommand: "",
       e2eWarning: "e2e command missing",
       logoUpdatedAt: null,
@@ -370,6 +371,7 @@ describe("set_setting checkCommands (AI-670)", () => {
       project: "AI",
       checkCommands: ["go vet ./...", "go test ./..."],
       checksRun: ["go vet ./...", "go test ./..."],
+      checksSource: "own",
     });
     expect((await ctx.tracker.getProject("ops"))?.checkCommands).toEqual([]);
     expect(await ctx.configChanges.listForProject("ai")).toContainEqual(
@@ -399,6 +401,30 @@ describe("set_setting checkCommands (AI-670)", () => {
       expect((await ctx.rest("/api/projects/ai", { checkCommands: commands })).status).toBe(400);
     }
     expect((await ctx.tracker.getProject("ai"))?.checkCommands).toEqual([]);
+  });
+
+  it("GivenChecksDetectedFromTheRepo_WhenRead_ThenShownAsDetectedUntilOwnAreSaved", async () => {
+    const ctx = await setup();
+    await ctx.tracker.updateProject("ai", {
+      detectedChecks: {
+        repo: "acme/ai",
+        commands: ["go vet ./...", "go test ./...", "go build ./..."],
+        readFailed: false,
+        at: "2026-12-01T00:00:00.000Z",
+      },
+    });
+    expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
+      checkCommands: [],
+      checksRun: ["go vet ./...", "go test ./...", "go build ./..."],
+      checksSource: "detected",
+    });
+
+    await ctx.call("set_setting", { project: "AI", setting: "checkCommands", value: ["make"] });
+
+    expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
+      checksRun: ["make"],
+      checksSource: "own",
+    });
   });
 });
 
