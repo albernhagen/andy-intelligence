@@ -257,8 +257,8 @@ export function routineAskedChoice(
 }
 
 /** A system reason without its stored start refusal. */
-function withoutStart(r: SystemNeedsYouReason): Omit<SystemNeedsYouReason, "start"> {
-  const { start: _start, ...rest } = r;
+function withoutStart(r: SystemNeedsYouReason): Omit<SystemNeedsYouReason, "start" | "startCode"> {
+  const { start: _start, startCode: _code, ...rest } = r;
   return rest;
 }
 
@@ -425,13 +425,10 @@ export class AutopilotRoutine {
       // (R-AI-924, R-AI-868). The flag stores this refusal, or none of the five.
       if (reserved.kind === "retry_start" && err instanceof DomainError) {
         const refusedBy = startRefusalOf(err);
-        await this.keepRefused(
-          projectId,
-          ticket,
-          reserved,
-          err.message,
-          refusedBy ? { refusedBy, step: flag.step } : null,
-        );
+        await this.keepRefused(projectId, ticket, reserved, err.message, {
+          start: refusedBy ? { refusedBy, step: flag.step } : null,
+          code: err.code,
+        });
         return { outcome: "failed", error: err.message };
       }
       // Not done (a refine again that failed, an unexpected error): give the slot back; the
@@ -484,8 +481,9 @@ export class AutopilotRoutine {
     ticket: Ticket,
     action: AutopilotAction,
     error: string,
-    start: StartFailure | null,
+    refusal: { start: StartFailure | null; code?: string },
   ): Promise<void> {
+    const { start, code } = refusal;
     const reason = `${action.reason} It couldn't start again: ${error}`.slice(0, 500);
     await this.store
       .update(projectId, (state) => ({
@@ -499,7 +497,7 @@ export class AutopilotRoutine {
     // retry through, and the 24-hour `retried` window holds it until then. Only while the ticket
     // still carries the flag Autopilot acted on: a start or a newer flag meanwhile wins.
     const at = new Date(Math.max(this.now().getTime(), Date.parse(action.at) + 1));
-    const refreshed = await this.refreshFlag(projectId, ticket, at, start).catch(() => false);
+    const refreshed = await this.refreshFlag(projectId, ticket, at, start, code).catch(() => false);
     // A pass once the 24 hours are up, so the retry comes even when nothing else wakes the project.
     if (refreshed && start && this.queue) {
       const due = new Date(at.getTime() + DAY_MS + 60_000).toISOString();
@@ -531,6 +529,7 @@ export class AutopilotRoutine {
     ticket: Ticket,
     at: Date,
     start: StartFailure | null,
+    code?: string,
   ): Promise<boolean> {
     const before = ticket.needsYouReason;
     const now = await this.tracker.getTicket(projectId, ticket.id);
@@ -553,6 +552,7 @@ export class AutopilotRoutine {
             ...withoutStart(flag),
             at: at.toISOString(),
             ...(start ? { start } : {}),
+            ...(code ? { startCode: code } : {}),
             startRecorded: true,
           },
         },
