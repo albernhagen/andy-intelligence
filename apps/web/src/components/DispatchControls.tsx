@@ -34,6 +34,10 @@ const DECISION_TEXT: Record<DispatchDecision, string> = {
 
 /** Why nothing is starting, or that a task started, in plain words (ADR-0079); nothing while auto-build is off. */
 export function DispatchStatus({ project }: { project: Project }) {
+  // A paused project says so whatever auto-build is, so a pause can't go unnoticed (AI-912).
+  if (project.paused) {
+    return <span className="ml-3 text-sm font-medium text-attention">{DECISION_TEXT.paused}</span>;
+  }
   if (!project.autoBuild || !project.lastDispatch) return null;
   const { decision, at } = project.lastDispatch;
   return (
@@ -49,7 +53,8 @@ export function DispatchStatus({ project }: { project: Project }) {
  */
 export function useBoardDispatchStatus(projectId: string): ReactNode {
   const project = useProjects().data?.find((p) => p.id === projectId);
-  if (!project?.autoBuild || !project.lastDispatch) return null;
+  if (!project) return null;
+  if (!project.paused && (!project.autoBuild || !project.lastDispatch)) return null;
   return <DispatchStatus project={project} />;
 }
 
@@ -101,6 +106,8 @@ export function DispatchControls({
         checked={project.paused}
         disabled={pause.isPending}
         onCheckedChange={(paused) => pause.mutate({ paused })}
+        // A click on the text must not pause: it is often the click that blurs the dial (AI-912).
+        textToggles={false}
         state={pause}
       />
     </>

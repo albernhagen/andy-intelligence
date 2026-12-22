@@ -124,6 +124,16 @@ export abstract class RunServiceBase {
     this.freshBuilder = builder;
   }
 
+  /** AI-658: a `sync_cap` ticket's one more update from main, past the daily cap; null: none. */
+  protected updateStarter: {
+    requestStart(projectId: string, ticketId: string, actor: EventActor): Promise<Run>;
+  } | null = null;
+
+  /** Wired after construction: the update-from-main dispatcher starts its task through this service. */
+  setUpdateStarter(starter: RunServiceBase["updateStarter"]): void {
+    this.updateStarter = starter;
+  }
+
   /** AI-700 (ADR-0245): told when an eval task ends, so its eval run moves on; null: none. */
   protected taskEvals: { ended(run: Run): Promise<void> } | null = null;
 

@@ -1676,6 +1676,33 @@ export const HeadCheck = z.object({
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
 
+/** The one check name the control plane posts (AI-885). */
+export const TASK_EVALS_CHECK = "task-evals";
+
+/**
+ * A check the control plane posts on a commit (AI-885: the `task-evals` check). In progress with
+ * no conclusion, or completed with `success` or `failure`. Each post adds a new run of that name;
+ * the code host shows the newest.
+ */
+export const CommitCheck = z
+  .object({
+    /**
+     * Only `task-evals`: the App may write checks on every installed repo, so a check under
+     * another name (a required CI check's, say) could pass a merge gate it doesn't own.
+     */
+    name: z.literal(TASK_EVALS_CHECK),
+    status: z.enum(["in_progress", "completed"]),
+    conclusion: z.enum(["success", "failure"]).nullable(),
+    title: z.string().min(1).max(200),
+    summary: z.string().max(4000),
+    /** The control plane's page for it; https only. */
+    detailsUrl: z.url().startsWith("https://").nullable(),
+  })
+  .refine((c) => (c.status === "completed") === (c.conclusion !== null), {
+    message: "a completed check has a conclusion; one in progress has none",
+  });
+export type CommitCheck = z.infer<typeof CommitCheck>;
+
 /** One note a check left on its run (AI-548: CI's changed-line coverage). Untrusted, capped. */
 export const CheckAnnotation = z.object({
   title: z.string().max(256),

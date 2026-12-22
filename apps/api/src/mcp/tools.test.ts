@@ -7,7 +7,7 @@ import {
   InMemoryRunStore,
   RUNS_AT_ONCE_MAX,
 } from "@andy/contracts";
-import { emptyRoutine, TicketService } from "@andy/domain";
+import { emptyRoutine, RunService, TicketService } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -483,6 +483,19 @@ describe("build tool", () => {
       isError: true,
       text: expect.stringContaining("no PR can be closed"),
     });
+  });
+
+  it("GivenUpdateFromMain_WhenBuildIsCalled_ThenItRefusesOrReturnsTheStartedTask (AI-658)", async () => {
+    const ctx = await withProject();
+    await ctx.call("create_ticket", { project: "AI", type: "feature", title: "Board" });
+    const both = await ctx.call("build", { ticket: "AI-1", fresh: true, updateFromMain: true });
+    expect(both).toMatchObject({ isError: true, text: expect.stringContaining("not both") });
+    const unflagged = await ctx.call("build", { ticket: "AI-1", updateFromMain: true });
+    expect(unflagged).toMatchObject({ isError: true });
+    const run = { id: "r9", step: "sync", route: { model: "m" }, links: {} };
+    vi.spyOn(RunService.prototype, "requestUpdate").mockResolvedValue(run as never);
+    const ok = await ctx.call("build", { ticket: "AI-1", updateFromMain: true });
+    expect(ok.data).toMatchObject({ queued: null, run: { id: "r9", step: "sync", model: "m" } });
   });
 
   it("GivenATicketNotWaitingOnAPlatformFailure_WhenFixPlatformIsCalled_ThenItIsRefused (AI-952)", async () => {

@@ -196,6 +196,16 @@ describe("control plane comparison (AI-627)", () => {
     ]);
     expect(mismatches({ overrides }, { overrides })).toEqual([]);
     expect(mismatches(null, { overrides: null })).toEqual([]);
+    // AI-795: the project's own required checks, compared as sets, counted not named.
+    const withChecks = (requiredChecks) => ({ overrides: { ...overrides, requiredChecks } });
+    expect(mismatches(withChecks(["b", "a"]), withChecks(["a", "b"]))).toEqual([]);
+    expect(mismatches(withChecks(["a"]), withChecks(["a", "b"]))).toEqual([
+      {
+        kind: "checks",
+        id: "requiredChecks",
+        issue: "the mirror lists 0 the control plane's config doesn't, and lacks 1 it requires",
+      },
+    ]);
   });
 
   it("lists the control plane's deviations and names each mirror mismatch as a finding", () => {

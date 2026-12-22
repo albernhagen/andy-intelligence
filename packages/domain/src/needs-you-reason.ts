@@ -297,6 +297,7 @@ export interface NeedsYouLink {
 const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set([
   "pr_closed",
   "fix_cap",
+  "sync_cap",
   "required_check_missing",
 ]);
 
@@ -343,7 +344,9 @@ export function needsYouLinks(
  * failure and start its build (AI-952, MCP `fix_platform`). `accept_assumption`: accept a held
  * question's recommendation, when held questions are all a not_ready ticket misses (AI-1000, MCP
  * `accept_assumption`). `fresh_build`: close a `fix_cap` ticket's PR and start one fresh build from
- * main with the failed checks' log ends (AI-866, MCP `build` with `fresh`).
+ * main with the failed checks' log ends (AI-866, MCP `build` with `fresh`). `update_start`: start one
+ * more update-from-main task on a `sync_cap` ticket's PR, past the daily cap (AI-658, MCP `build`
+ * with `updateFromMain`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
@@ -356,7 +359,11 @@ export type NeedsYouAction =
   | { kind: "fields"; label: string }
   | { kind: "recompute_epic"; label: string }
   | { kind: "platform_fix"; label: string }
-  | { kind: "fresh_build"; label: string };
+  | { kind: "fresh_build"; label: string }
+  | { kind: "update_start"; label: string };
+
+/** The `sync_cap` flag's button (AI-658). */
+export const UPDATE_START_LABEL = "Start an update from main";
 
 /** The platform failure's one action (AI-952): a restart repeats, so the platform gets fixed. */
 export const PLATFORM_FIX_LABEL = "Have the platform fix it";
@@ -385,6 +392,7 @@ export interface CauseRule {
     | { kind: "fields"; label: string }
     | { kind: "recompute_epic"; label: string }
     | { kind: "fresh_build"; label: string }
+    | { kind: "update_start"; label: string }
     // AI-994: the ticket's PR's repository branch rules, once its PR is known.
     | { kind: "branch_rules"; label: string };
   restart: RestartHelps;
@@ -448,7 +456,12 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   },
   // AI-866: a fresh build from main carries the failed checks' log ends; once per ticket.
   fix_cap: { action: FRESH_BUILD_ACTION, restart: "helps", group: "failed" },
-  sync_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
+  // AI-658: Andy's own start needs no cap (ADR-0191): one more update from main on the PR.
+  sync_cap: {
+    action: { kind: "update_start", label: UPDATE_START_LABEL },
+    restart: "may_repeat",
+    group: "failed",
+  },
   sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },

@@ -357,6 +357,7 @@ describe("handing waiting PRs on when their follow-up start loses (AI-884)", () 
     atQuotaReserve: async () => false,
     stamp: () => new Date(now.getTime() + 1000).toISOString(),
     now: clock,
+    postCheck: async () => {},
     start,
   });
 
