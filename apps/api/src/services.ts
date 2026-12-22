@@ -1344,7 +1344,17 @@ export function createServices(raw: AppDeps): Services {
   const passFreshBuild = autopilotFreshBuild;
   const passDeployFix = autopilotDeployFix;
   const passAnswers = autopilotAnswers;
-  if (passRoutine || passDrafts || passEpicSync || passFreshBuild || passDeployFix || passAnswers) {
+  // AI-1041: config proposals with a recommendation, on every pass, not only after a sweep.
+  const passConfig = autopilot;
+  if (
+    passRoutine ||
+    passDrafts ||
+    passEpicSync ||
+    passFreshBuild ||
+    passDeployFix ||
+    passAnswers ||
+    passConfig
+  ) {
     autopilotTasks?.onPass(async (projectId, budget) => {
       // AI-1015: recommended answers first, under their own caps (they spend none of `budget`);
       // a held question accepted may free the repair refine below.
@@ -1364,6 +1374,9 @@ export function createServices(raw: AppDeps): Services {
       }
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
+      }
+      if (passConfig && budget - taken.length > 0) {
+        taken.push(...(await passConfig.decideConfigChanges(projectId, budget - taken.length)));
       }
       return [...answered, ...taken];
     });
