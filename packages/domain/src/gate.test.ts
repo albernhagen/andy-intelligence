@@ -1,4 +1,4 @@
-import { Project } from "@andy/contracts";
+import { type HeadCheck, Project } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   TOOLING_GLOBS,
@@ -301,6 +301,56 @@ describe("decideGate", () => {
       complete: true,
     };
     expect(decideGate(facts({ checks })).reasons).toEqual(["checks_pending"]);
+  });
+
+  // AI-1090: PR 900's release-note failed twice, then passed on the same head.
+  const run = (name: string, id: number | null, over: Partial<HeadCheck> = {}): HeadCheck => ({
+    ...check(name, over.conclusion === undefined ? "success" : (over.conclusion as "failure")),
+    id,
+    ...over,
+  });
+  const reviews = [check("adversarial-review"), check("security-review")];
+
+  it("GivenAnOlderFailedRunAndANewerPass_WhenDecided_ThenTheCheckPasses", () => {
+    const items = [run("check", 7, { conclusion: "failure" }), run("check", 9), ...reviews];
+    expect(decideGate(facts({ checks: { items, complete: true } })).reasons).toEqual([]);
+  });
+
+  it("GivenANewerFailedRunAfterAPass_WhenDecided_ThenFailed", () => {
+    const items = [run("check", 9, { conclusion: "failure" }), run("check", 7), ...reviews];
+    expect(decideGate(facts({ checks: { items, complete: true } })).reasons).toEqual([
+      "checks_failed",
+    ]);
+  });
+
+  it("GivenTheNewestRunStillRunning_WhenDecided_ThenPending", () => {
+    const items = [
+      run("check", 7),
+      run("check", 9, { status: "in_progress", conclusion: null }),
+      ...reviews,
+    ];
+    expect(decideGate(facts({ checks: { items, complete: true } })).reasons).toEqual([
+      "checks_pending",
+    ]);
+  });
+
+  it("GivenARunWithoutAnId_WhenDecided_ThenEveryRunStillCounts", () => {
+    const items = [run("check", null, { conclusion: "failure" }), run("check", 9), ...reviews];
+    expect(decideGate(facts({ checks: { items, complete: true } })).reasons).toEqual([
+      "checks_failed",
+    ]);
+  });
+
+  it("GivenAReviewFailedOnceThenPassed_WhenDecided_ThenStillFailed", () => {
+    const items = [
+      check("check"),
+      run("adversarial-review", 7, { conclusion: "failure" }),
+      run("adversarial-review", 9),
+      check("security-review"),
+    ];
+    expect(decideGate(facts({ checks: { items, complete: true } })).reasons).toEqual([
+      "checks_failed",
+    ]);
   });
 
   it("GivenAFailingRequiredCheck_WhenDecided_ThenFailedAndCiFailedSet", () => {
