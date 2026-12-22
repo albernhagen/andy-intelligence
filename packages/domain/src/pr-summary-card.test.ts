@@ -171,7 +171,7 @@ describe("renderPrCard", () => {
       }),
     );
     expect(card).toContain(
-      "| **Attention** | High attention · Size M: two screens · Risk medium: touches webhooks · Confidence low · Product impact low: Andy sees a badge |",
+      "| **Attention** | High attention · Size M: two screens · Risk medium: touches webhooks · Product impact low: Andy sees a badge · Confidence low |",
     );
     expect(card).not.toContain("**Risk**");
     expect(card).not.toContain("Architecture impact");

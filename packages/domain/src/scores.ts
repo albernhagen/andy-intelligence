@@ -117,36 +117,47 @@ export type AttentionTicket = Pick<
   | "architectureImpactReason"
 >;
 
-/** One part of a ticket's Attention: "Risk", "high", and refine's reason (untrusted text). */
+/** One row of Attention's breakdown: "Risk", "high", and refine's reason (untrusted text). */
 export interface AttentionRow {
   label: string;
   value: string;
-  /** Null when the ticket has none: the part shows without one. */
+  /** Null when the ticket has none: the row shows without one. */
   reason: string | null;
 }
 
-const ATTENTION_ROWS = [
-  ["Size", "size", "sizeReason"],
-  ["Risk", "risk", "riskReason"],
-  ["Confidence", "confidence", "confidenceReason"],
-  ["Product impact", "productImpact", "productImpactReason"],
-  ["Architecture impact", "architectureImpact", "architectureImpactReason"],
-] as const;
+/** Each Attention part's display label, keyed by the part `attentionScore` returns. */
+const ATTENTION_PART_LABELS: Record<AttentionPartName, string> = {
+  risk: "Risk",
+  productImpact: "Product impact",
+  architectureImpact: "Architecture impact",
+  confidence: "Confidence",
+};
+
+/** The breakdown's rows: size, then Attention's parts from the one shared list. */
+const BREAKDOWN_ROWS: readonly (readonly [string, keyof AttentionTicket, keyof AttentionTicket])[] =
+  [
+    ["Size", "size", "sizeReason"],
+    ...ATTENTION_PARTS.map(
+      ([part, reason]) => [ATTENTION_PART_LABELS[part], part, reason] as const,
+    ),
+  ];
 
 /**
- * What the Attention badge's popover and the PR summary card list (AI-1048): size, risk,
- * confidence, product impact and architecture impact, each with its reason. A part the ticket
- * hasn't got is left out, and a blank reason is null, so no surface draws an empty row.
+ * What the Attention badge's popover and the PR summary card list (AI-1048): size, then
+ * Attention's parts in `ATTENTION_PARTS` order (the same list and order MCP's `attentionParts`
+ * returns), each with its reason. Size leads because those surfaces show the badge in place of
+ * the separate score rows; MCP returns size in its own field, so its parts leave size out. A part
+ * the ticket hasn't got is left out, and a blank reason is null, so no surface draws an empty row.
  */
-export function attentionParts(t: Partial<AttentionTicket>): AttentionRow[] {
-  const parts: AttentionRow[] = [];
-  for (const [label, field, reasonField] of ATTENTION_ROWS) {
+export function attentionBreakdown(t: Partial<AttentionTicket>): AttentionRow[] {
+  const out: AttentionRow[] = [];
+  for (const [label, field, reasonField] of BREAKDOWN_ROWS) {
     const value = t[field];
     if (!value) continue;
     const reason = t[reasonField]?.trim() ?? "";
-    parts.push({ label, value, reason: reason === "" ? null : reason });
+    out.push({ label, value, reason: reason === "" ? null : reason });
   }
-  return parts;
+  return out;
 }
 
 /** The markers a ticket has, in reading order: `{ size: "S", attention: "low attention" }`. */

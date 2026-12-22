@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RefineOutput } from "@andy/contracts";
 import {
   attention,
-  attentionParts,
+  attentionBreakdown,
   attentionScore,
   scoreFills,
   scoreMarkers,
@@ -190,9 +190,9 @@ describe("sortByStartScore", () => {
   });
 });
 
-describe("attentionParts", () => {
+describe("attentionBreakdown", () => {
   it("GivenEveryPart_WhenListed_ThenEachHasItsReasonInReadingOrder", () => {
-    const parts = attentionParts({
+    const parts = attentionBreakdown({
       size: "M",
       sizeReason: "two screens",
       risk: "high",
@@ -207,14 +207,14 @@ describe("attentionParts", () => {
     expect(parts).toEqual([
       { label: "Size", value: "M", reason: "two screens" },
       { label: "Risk", value: "high", reason: "touches auth" },
-      { label: "Confidence", value: "low", reason: "one guess" },
       { label: "Product impact", value: "medium", reason: "Andy sees it" },
       { label: "Architecture impact", value: "low", reason: "no new port" },
+      { label: "Confidence", value: "low", reason: "one guess" },
     ]);
   });
 
   it("GivenMissingPartsAndBlankReasons_WhenListed_ThenPartsLeftOutAndReasonsNull", () => {
-    const parts = attentionParts({
+    const parts = attentionBreakdown({
       size: null,
       sizeReason: "orphan reason",
       risk: "medium",
@@ -228,6 +228,6 @@ describe("attentionParts", () => {
   });
 
   it("GivenNoScores_WhenListed_ThenEmpty", () => {
-    expect(attentionParts({})).toEqual([]);
+    expect(attentionBreakdown({})).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type SyntheticEvent } from "react";
-import { ATTENTION, attention, attentionLabel, attentionParts } from "@andy/domain";
+import { ATTENTION, attention, attentionBreakdown, attentionLabel } from "@andy/domain";
 import type { AttentionTicket } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -17,8 +17,8 @@ function keepKeys(e: KeyboardEvent) {
 
 /**
  * A ticket's Attention as one badge (AI-1048) in place of separate risk and confidence markers.
- * Hover, focus or a click (a tap on a phone) opens a popover listing size, risk, confidence and
- * the two impacts, each with refine's reason; Esc, blur or a click elsewhere closes it. Reasons
+ * Hover, focus or a click (a tap on a phone) opens a popover listing size, risk, the two impacts and
+ * confidence, each with refine's reason; Esc, blur or a click elsewhere closes it. Reasons
  * are untrusted text, drawn as plain text. Nothing when the ticket has no Attention.
  *
  * It may sit inside a card that is a link and a drag handle (`BoardCard`): its events stop here.
@@ -28,7 +28,7 @@ export function AttentionBadge({ ticket }: { ticket: AttentionTicket }) {
   const level = attention(ticket);
   if (!level) return null;
   const label = attentionLabel(level);
-  const parts = attentionParts(ticket);
+  const parts = attentionBreakdown(ticket);
   return (
     <Tooltip open={open} onOpenChange={setOpen} delayDuration={OPEN_DELAY_MS}>
       <TooltipTrigger asChild>

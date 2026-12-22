@@ -17,7 +17,7 @@ import {
   type Listing,
 } from "@andy/contracts";
 import { ticketCost } from "./cost";
-import { attention, attentionLabel, attentionParts, type AttentionTicket } from "./scores";
+import { attention, attentionBreakdown, attentionLabel, type AttentionTicket } from "./scores";
 import { ticketKeyFor } from "./pull-requests";
 import { isNonTestSource } from "./release-notes";
 
@@ -236,7 +236,7 @@ function attentionText(ticket: Partial<AttentionTicket>): string | null {
     architectureImpact: ticket.architectureImpact ?? null,
   });
   if (!level) return null;
-  const parts = attentionParts(ticket).map(
+  const parts = attentionBreakdown(ticket).map(
     (p) => `${p.label} ${p.value}${p.reason ? `: ${cell(p.reason)}` : ""}`,
   );
   return [capitalised(attentionLabel(level)), ...parts].join(" · ");
