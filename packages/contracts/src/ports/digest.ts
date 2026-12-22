@@ -12,6 +12,7 @@ import {
 import { AutopilotActionKind } from "../entities/autopilot";
 import { DigestSummaryDate, DigestSummaryOutput } from "../entities/digest-summary";
 import { MergeMode } from "../entities/merge-mode";
+import { STALL_DONE_MAX, StallDone } from "../entities/stall";
 
 /**
  * The daily digest (AI-70, ADR-0081): a read model computed on read for a project and a window,
@@ -241,5 +242,7 @@ export const Digest = z.object({
    * null for a window that doesn't reach now, or where they weren't read.
    */
   openStalls: z.number().int().nonnegative().nullable().default(null),
+  /** AI-988: each open stall and what was done about it; empty where `openStalls` is null. */
+  stallsDone: z.array(StallDone).max(STALL_DONE_MAX).default([]),
 });
 export type Digest = z.infer<typeof Digest>;

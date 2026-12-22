@@ -48,6 +48,11 @@ export function idleReasonText(p: Pick<ProjectIdle, "reason" | "stalled">): stri
   return p.stalled ? "No reason recorded" : "Not idle";
 }
 
+/** AI-988: one line per open stall with what was done about it, every project in turn. */
+export function stallDoneLines(idle: readonly Pick<ProjectIdle, "key" | "stallsDone">[]): string[] {
+  return idle.flatMap((p) => p.stallsDone.map((s) => `${p.key} · ${s.ticketKey}: ${s.done}`));
+}
+
 /** AI-987: the open stall count, or "Not read" when the stall records weren't read. */
 export function openStallsText(p: Pick<ProjectIdle, "openStalls">): string {
   return p.openStalls === null ? "Not read" : String(p.openStalls);

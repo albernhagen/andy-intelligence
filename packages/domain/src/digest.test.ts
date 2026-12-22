@@ -717,4 +717,15 @@ describe("buildDigest: open stalls (AI-987)", () => {
     expect(d.openStalls).toBeNull();
     expect(d.text).not.toContain("open stall");
   });
+
+  it("GivenWhatWasDoneAboutEachStall_WhenShown_ThenEachStallHasALine", () => {
+    const stallsDone = [
+      { ticketKey: "MEDI-3", done: "Started its build" },
+      { ticketKey: "MEDI-4", done: "Waits on platform ticket AI-9" },
+    ];
+    const d = buildDigest(WINDOW, data({ openStalls: 2, stallsDone }));
+    expect(d.stallsDone).toEqual(stallsDone);
+    expect(d.text).toContain("MEDI-3: Started its build");
+    expect(d.text).toContain("MEDI-4: Waits on platform ticket AI-9");
+  });
 });

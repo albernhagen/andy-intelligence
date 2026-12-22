@@ -8,11 +8,11 @@ import {
   REUSED_FIX_COMMENT_CAP,
   findCauseTicket,
   findsCause,
-  inertLine,
   isPlatformFix,
   platformFixTicket,
   platformSignature,
 } from "./platform-fixes";
+import { inertLine } from "./platform-fix-text";
 import { BUILDABLE_STAGES } from "./builds";
 import { classifyFailure } from "./failure-cause";
 import { NO_PULL_REQUEST_ERROR } from "./runs/shared";

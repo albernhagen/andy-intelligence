@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Id, RunStep, Size, Stage, Timestamp } from "./common";
 import { QuotaDelta } from "./cost";
 import { DispatchDecision } from "./dispatch-caps";
+import { STALL_DONE_MAX, StallDone } from "./stall";
 
 /**
  * Dashboards data (AI-102, ADR-0045): delivery and cost per week, per project and overall.
@@ -165,6 +166,8 @@ export const ProjectIdle = z.object({
    * null when not read (no stall store, or the read failed).
    */
   openStalls: z.number().int().nonnegative().nullable().default(null),
+  /** AI-988: each open stall and what was done about it, at most `STALL_DONE_MAX`. */
+  stallsDone: z.array(StallDone).max(STALL_DONE_MAX).default([]),
 });
 export type ProjectIdle = z.infer<typeof ProjectIdle>;
 

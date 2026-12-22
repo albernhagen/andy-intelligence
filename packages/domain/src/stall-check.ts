@@ -8,12 +8,14 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import { rotated } from "./open-pr-pass";
+import type { StallActions } from "./stall-actions";
 import { movingWithoutReads, stallOf, withChains } from "./stalls";
 
 /**
  * The hourly stall check (AI-987): for each project, finds open tickets and PRs nothing is moving
  * (`stalls.ts`) and records them, one record per stall, so the dashboard and the daily digest can
- * count the open ones. Report-only: it starts, re-queues and flags nothing.
+ * count the open ones. AI-988: after recording, it acts on each due stall (`StallActions`): starts
+ * its matching step, or files a platform ticket and flags it with a plan.
  *
  * Reads per project: its tickets and its running or queued agent tasks (one read each), then one
  * agent-task read per open ticket that is idle with nothing running, at most
@@ -60,6 +62,8 @@ export interface StallCheckDeps {
    */
   resumesAt(): Promise<string | null>;
   queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
+  /** AI-988: what is done about each stall once recorded; absent: report-only. */
+  actions?: Pick<StallActions, "act"> | null;
   now: () => Date;
 }
 
@@ -166,6 +170,7 @@ export class StallCheck {
     }
     result.stalls = found.length;
     result.capped = unjudged.length > 0;
+    if (found.length > 0 && this.deps.actions) await this.deps.actions.act(project);
     log("INFO", "stall check", {
       projectId: project.id,
       stalls: found.map((s) => s.ticketKey),

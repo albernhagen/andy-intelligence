@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idleReasonText, lastMergeText, openStallsText } from "./dashboard-text";
+import { idleReasonText, lastMergeText, openStallsText, stallDoneLines } from "./dashboard-text";
 
 describe("lastMergeText (AI-1064)", () => {
   it("GivenAMerge_WhenShown_ThenItsTime", () => {
@@ -34,5 +34,16 @@ describe("openStallsText (AI-987)", () => {
     expect(openStallsText({ openStalls: 3 })).toBe("3");
     expect(openStallsText({ openStalls: 0 })).toBe("0");
     expect(openStallsText({ openStalls: null })).toBe("Not read");
+  });
+});
+
+describe("stallDoneLines (AI-988)", () => {
+  it("lists each project's stalls with what was done", () => {
+    expect(
+      stallDoneLines([
+        { key: "MEDI", stallsDone: [{ ticketKey: "MEDI-3", done: "Started its build" }] },
+        { key: "AI", stallsDone: [] },
+      ]),
+    ).toEqual(["MEDI · MEDI-3: Started its build"]);
   });
 });

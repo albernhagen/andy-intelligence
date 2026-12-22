@@ -1,13 +1,19 @@
 import { Link } from "@tanstack/react-router";
 import type { ProjectIdle } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
-import { idleReasonText, lastMergeText, openStallsText } from "@/lib/dashboard-text";
+import {
+  idleReasonText,
+  lastMergeText,
+  openStallsText,
+  stallDoneLines,
+} from "@/lib/dashboard-text";
 
 /**
  * All projects: each project's last merge, why it is idle, whether it stalled (AI-1064), and its
- * open stalls: open tickets and PRs nothing moves (AI-987).
+ * open stalls: open tickets and PRs nothing moves (AI-987), each with what was done (AI-988).
  */
 export function ProjectActivity({ idle }: { idle: ProjectIdle[] }) {
+  const done = stallDoneLines(idle);
   return (
     <section
       aria-label="Activity"
@@ -52,6 +58,15 @@ export function ProjectActivity({ idle }: { idle: ProjectIdle[] }) {
           </tbody>
         </table>
       </div>
+      {done.length > 0 && (
+        <ul aria-label="What was done about each stall" className="space-y-1 text-sm">
+          {done.map((line) => (
+            <li key={line} className="text-muted-foreground">
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

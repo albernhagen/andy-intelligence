@@ -95,6 +95,27 @@ describe("stall check", () => {
     expect(stall).toMatchObject({ ticketKey: t.key, prNumber: 7, stage: "ready_for_review" });
   });
 
+  it("GivenStallsRecordedAndActionsWired_WhenChecked_ThenTheProjectsStallsAreActedOn", async () => {
+    const act = vi.fn(async () => []);
+    const acting = new StallCheck({
+      tracker,
+      runs,
+      stalls,
+      resumesAt: async () => null,
+      queue: null,
+      actions: { act },
+      now: () => new Date(clock),
+    });
+    await ticket("in_progress");
+    await acting.pass();
+    expect(act).not.toHaveBeenCalled();
+    clock += 2 * HOUR + 60_000;
+
+    await acting.pass();
+
+    expect(act).toHaveBeenCalledWith(expect.objectContaining({ id: "medi" }));
+  });
+
   it("GivenWorkIdleUnderTwoHours_WhenChecked_ThenNoStall", async () => {
     await ticket("in_progress");
     clock += 2 * HOUR - 60_000;

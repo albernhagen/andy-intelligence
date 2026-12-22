@@ -8,6 +8,15 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import { fnv1a, hasLine, inertLine, projectLine, signatureLine } from "./platform-fix-text";
+import {
+  STALL_FIX_DAILY_CAP,
+  STALL_FIX_PREFIX,
+  type StallEvidence,
+  stageWords,
+  stallFixTicket,
+  stallSignature,
+} from "./stall-fixes";
 import { FAILURE_CAUSE_LABEL, flagForAndy } from "./needs-you-reason";
 import type { RunService } from "./runs";
 import type { TicketService } from "./tickets";
@@ -89,6 +98,7 @@ const DAILY_CAP: Record<FixKind, number> = {
   platform: PLATFORM_FIX_DAILY_CAP,
   grouped: GROUPED_FIX_DAILY_CAP,
   unknown: FIND_CAUSE_DAILY_CAP,
+  stall: STALL_FIX_DAILY_CAP,
 };
 /** Waiters a reused fix comments on, so one repeating failure can't flood it (AI-687). */
 export const REUSED_FIX_COMMENT_CAP = 5;
@@ -98,8 +108,6 @@ export const PLATFORM_FIX_PREFIX = "Fix platform: ";
 export const FIND_CAUSE_PREFIX = "Find why ";
 const DAY_MS = 24 * 60 * 60_000;
 const CLOSED = new Set(["done", "cancelled"]);
-/** Characters of the evidence line the fix ticket quotes (it is one line already, ≤ 200). */
-const EVIDENCE_MAX = 200;
 
 /** Blocker kinds a repeat may group into one platform fix (AI-669, ADR-0241). */
 export const GROUPED_BLOCKER_KINDS: ReadonlySet<BlockerKind> = new Set([
@@ -125,7 +133,7 @@ const UNKNOWN_INTRO =
  * of two tickets reported (`grouped`, AI-669), or a cause no rule recognized (`unknown`, AI-871).
  * Null: none. Kinds never share a fix ticket.
  */
-type FixKind = "platform" | "grouped" | "unknown";
+type FixKind = "platform" | "grouped" | "unknown" | "stall";
 function failureKind(failure: RunFailure | null | undefined): FixKind | null {
   if (!failure) return null;
   if (failure.platform) return "platform";
@@ -133,11 +141,13 @@ function failureKind(failure: RunFailure | null | undefined): FixKind | null {
   return failure.cause === "unknown" ? "unknown" : null;
 }
 const fixKind = (t: Pick<Ticket, "title" | "body">): FixKind =>
-  hasLine(t.body, GROUPED_INTRO)
-    ? "grouped"
-    : t.title.startsWith(FIND_CAUSE_PREFIX)
-      ? "unknown"
-      : "platform";
+  t.title.startsWith(STALL_FIX_PREFIX)
+    ? "stall"
+    : hasLine(t.body, GROUPED_INTRO)
+      ? "grouped"
+      : t.title.startsWith(FIND_CAUSE_PREFIX)
+        ? "unknown"
+        : "platform";
 
 /** How a fix names the failed task: "build", "update from main", "fix task" (AI-952). */
 export function stepWords(step: Run["step"]): string {
@@ -159,9 +169,6 @@ const RESTARTABLE = new Set<Run["step"]>(["refine", "build"]);
 export const findsCause = (run: Pick<Run, "step" | "failure">, final: boolean): boolean =>
   final && RESTARTABLE.has(run.step) && failureKind(run.failure) === "unknown";
 
-const signatureLine = (signature: string) => `Platform signature: ${signature}`;
-const projectLine = (projectId: string) => `Failed in project: ${projectId}`;
-
 /**
  * The failure's signature: its cause and its evidence with numbers, quotes and case folded, so
  * the same block on another ticket (another size, another run) finds the same fix. A short
@@ -174,30 +181,15 @@ export function platformSignature(failure: NonNullable<Run["failure"]>): string 
     .replace(/["'`]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < folded.length; i++) {
-    hash ^= folded.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return `${failure.cause}-${hash.toString(16).padStart(8, "0")}`;
+  return `${failure.cause}-${fnv1a(folded)}`;
 }
-
-/** The body holds `line` as a whole line, not inside another (task text sits on its own line). */
-const hasLine = (body: string, line: string) => body.split("\n").includes(line);
 
 /** A platform fix ticket filed by this feature (title prefix and signature line). */
 export const isPlatformFix = (t: Pick<Ticket, "title" | "body">) =>
-  (t.title.startsWith(PLATFORM_FIX_PREFIX) || t.title.startsWith(FIND_CAUSE_PREFIX)) &&
+  (t.title.startsWith(PLATFORM_FIX_PREFIX) ||
+    t.title.startsWith(FIND_CAUSE_PREFIX) ||
+    t.title.startsWith(STALL_FIX_PREFIX)) &&
   t.body.includes("Platform signature: ");
-
-/** One line of task text as inert prose: no backticks, brackets or angle brackets, capped. */
-export function inertLine(text: string): string {
-  const line = text
-    .replace(/[`<>[\]]/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-  return line.length > EVIDENCE_MAX ? `${line.slice(0, EVIDENCE_MAX - 1)}…` : line;
-}
 
 /** The fix ticket: a small bug in the platform, built by an agent; the evidence quoted as data. */
 export function platformFixTicket(
@@ -603,6 +595,101 @@ export class PlatformFixes implements PlatformFixer {
     );
   }
 
+  /**
+   * AI-988: no automatic step moved the stalled `ticket` (none fits, the daily start cap is
+   * reached, or its start was refused): files or reuses a ticket that finds why, under
+   * `STALL_FIX_DAILY_CAP`, flags it for Andy with the plan, and holds the stalled ticket on it.
+   * The filed ticket's key, or null when none was filed (past the cap): the caller flags the
+   * stalled ticket itself. Throws when a write fails.
+   */
+  async stalled(ticket: Ticket, evidence: StallEvidence): Promise<string | null> {
+    const tickets = this.tickets();
+    if (!tickets || isPlatformFix(ticket)) return null;
+    const signature = stallSignature(ticket.projectId, ticket.stage, evidence.step);
+    const mine = (await this.tracker.listTickets(this.platformProjectId)).filter(
+      (t) => isPlatformFix(t) && fixKind(t) === "stall",
+    );
+    const open = mine.find(
+      (t) =>
+        t.id !== ticket.id &&
+        !t.blockedBy.includes(ticket.key) &&
+        !t.archived &&
+        !CLOSED.has(t.stage) &&
+        hasLine(t.body, signatureLine(signature)),
+    );
+    if (open && ticket.blockedBy.includes(open.key)) return open.key;
+    if (open) {
+      const named = (await this.tracker.listEvents(this.platformProjectId, open.id)).filter(
+        (e) => e.kind === "comment" && e.actor === "system" && e.body?.endsWith(WAITS_TOO),
+      ).length;
+      if (named < REUSED_FIX_COMMENT_CAP) {
+        await this.tracker.addComment(
+          this.platformProjectId,
+          open.id,
+          `${ticket.key} stalled the same way in ${stageWords(ticket.stage)}; ${WAITS_TOO}`,
+          "system",
+        );
+      }
+      await this.holdStalled(ticket, open.key);
+      log("INFO", "stall ticket reused", { fix: open.key, ticket: ticket.key });
+      return open.key;
+    }
+    const since = this.now().getTime() - DAY_MS;
+    const filedToday = (list: Ticket[]) =>
+      list.filter(
+        (t) =>
+          isPlatformFix(t) &&
+          fixKind(t) === "stall" &&
+          hasLine(t.body, projectLine(ticket.projectId)) &&
+          Date.parse(t.createdAt) > since,
+      );
+    if (filedToday(mine).length >= STALL_FIX_DAILY_CAP) {
+      log("WARNING", "stall ticket capped", { ticket: ticket.key });
+      return null;
+    }
+    const fix = await tickets.create(
+      this.platformProjectId,
+      stallFixTicket(ticket, ticket.projectId, evidence),
+      "system",
+    );
+    if (await this.overCap(fix, filedToday, STALL_FIX_DAILY_CAP)) return null;
+    await this.holdStalled(ticket, fix.key);
+    // The platform's own records, but no step fitted: what to change is Andy's call, so the
+    // ticket waits flagged in Ready (the dispatcher skips it) for his start, like a grouped fix.
+    await flagForAndy(
+      this.tracker,
+      fix,
+      "platform_fix",
+      `Needs you: ${ticket.key} stalled in ${stageWords(ticket.stage)} and no automatic step moved it (${inertLine(evidence.why)}). Plan: read the evidence here, then start the fix build to make the platform move such tickets, or cancel this ticket and ${ticket.key} is handed back to you.`,
+      this.now(),
+    );
+    try {
+      await tickets.move(this.platformProjectId, fix.id, "ready", "system");
+    } catch (err) {
+      log("WARNING", "stall ticket not moved to Ready", { fix: fix.key, error: errorText(err) });
+    }
+    log("WARNING", "stall ticket filed", { fix: fix.key, ticket: ticket.key });
+    return fix.key;
+  }
+
+  /** AI-988: the stalled ticket waits on `fixKey`, with a comment naming it; its stage stays. */
+  private async holdStalled(ticket: Ticket, fixKey: string): Promise<void> {
+    // Already waiting on it (a later check after the cooldown): no second comment.
+    if (ticket.blockedBy.includes(fixKey)) return;
+    await this.tracker.updateTicket(
+      ticket.projectId,
+      ticket.id,
+      { fields: { blockedBy: [...ticket.blockedBy, fixKey] } },
+      "system",
+    );
+    await this.tracker.addComment(
+      ticket.projectId,
+      ticket.id,
+      `Waiting on ${fixKey}: this ticket stalled and no automatic step moved it, so ${fixKey} finds why. It is flagged for Andy with the plan.`,
+      "system",
+    );
+  }
+
   async closed(ticket: Ticket): Promise<void> {
     if (ticket.projectId !== this.platformProjectId || !isPlatformFix(ticket)) return;
     if (ticket.stage !== "done" && ticket.stage !== "cancelled") return;
@@ -651,6 +738,9 @@ export class PlatformFixes implements PlatformFixer {
    */
   private async restart(t: Ticket, fix: Ticket): Promise<void> {
     const fixKey = fix.key;
+    // AI-988: a stall's ticket restarts nothing; the stalled ticket's blocker is now Done, so the
+    // dispatcher and the next stall check take it from there.
+    if (fixKind(fix) === "stall") return;
     const findsUnknown = fixKind(fix) === "unknown";
     // Newest first: the ticket's last task the platform failed, so a later run of another step
     // doesn't hide it. Only that newest failure counts: an older failure of the matching kind was

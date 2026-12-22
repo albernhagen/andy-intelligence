@@ -3,6 +3,7 @@ import {
   STALL_OPEN_READ_MAX,
   Stall,
   type FoundStall,
+  type StallAction,
   type StallStore,
   recordedStalls,
 } from "@andy/contracts";
@@ -40,9 +41,40 @@ export class FirestoreStallStore implements StallStore {
       const open = (
         await tx.get(col.where("open", "==", true).limit(STALL_OPEN_READ_MAX))
       ).docs.map((d) => d.data());
-      for (const s of recordedStalls(projectId, open, found, unjudged, now)) {
+      // AI-988: a stall that comes back keeps its earlier record's last action (its cooldown).
+      const known = new Set(open.map((s) => s.ticketId));
+      const others = found.filter((f) => !known.has(f.ticketId)).map((f) => col.doc(f.ticketId));
+      const closed = others.length
+        ? (await tx.getAll(...others)).flatMap((d) => {
+            const s = d.data();
+            return s && !s.open ? [s] : [];
+          })
+        : [];
+      for (const s of recordedStalls(projectId, [...open, ...closed], found, unjudged, now)) {
         tx.set(col.doc(s.ticketId), s);
       }
     });
   }
+
+  async setAction(projectId: string, ticketId: string, action: StallAction): Promise<void> {
+    const ref = this.stalls(projectId).doc(ticketId);
+    await this.db.runTransaction(async (tx) => {
+      const row = (await tx.get(ref)).data();
+      if (row) tx.set(ref, { ...row, action });
+    });
+  }
+
+  async startedSince(projectId: string, since: string): Promise<number> {
+    // One single-field range query (a default index); the kind is filtered here.
+    const snap = await this.stalls(projectId)
+      .where("action.at", ">=", since)
+      .limit(STALL_ACTIONS_READ_MAX)
+      .get();
+    // A read at its cap counts as the cap reached: no start past an unread count.
+    if (snap.size >= STALL_ACTIONS_READ_MAX) return STALL_ACTIONS_READ_MAX;
+    return snap.docs.filter((d) => d.data().action?.kind === "started").length;
+  }
 }
+
+/** Stall actions one daily-cap count reads (ADR-0028). */
+export const STALL_ACTIONS_READ_MAX = 200;

@@ -3,10 +3,12 @@ import type {
   Project,
   ProjectIdle,
   RunStore,
+  StallDone,
   StallStore,
   StoredPrOutcome,
   Ticket,
 } from "@andy/contracts";
+import { stallsDone } from "@andy/contracts";
 import { STALL_AFTER_MS, projectStall } from "./project-stall";
 
 /**
@@ -43,10 +45,10 @@ export async function projectIdle(
   now: Date,
 ): Promise<ProjectIdle> {
   const since = new Date(now.getTime() - STALL_AFTER_MS).toISOString();
-  const [active, ended, openStalls] = await Promise.all([
+  const [active, ended, stalls] = await Promise.all([
     reads.runs.listActive(project.id),
     reads.runs.listEndedBetween(project.id, since, now.toISOString(), MAX_STALL_RUNS_READ),
-    openStallCount(reads, project.id),
+    openStallsOf(reads, project.id),
   ]);
   const newestStart =
     [...active, ...ended.runs]
@@ -72,16 +74,24 @@ export async function projectIdle(
     mergesReadBack:
       lastMergeAt === null && !merges.complete ? (merges.outcomes.at(-1)?.mergedAt ?? null) : null,
     readyTickets,
-    openStalls,
+    openStalls: stalls?.openStalls ?? null,
+    stallsDone: stalls?.stallsDone ?? [],
     ...projectStall({ project, readyTickets, lastTaskStartAt, lastMergeAt, now }),
   };
 }
 
-/** The project's open stalls (AI-987), or null when there is no store or the read failed. */
-async function openStallCount(reads: ProjectActivityReads, projectId: string) {
+/**
+ * The project's open stall count (AI-987) and what was done about each (AI-988), or null when
+ * there is no store or the read failed.
+ */
+async function openStallsOf(
+  reads: ProjectActivityReads,
+  projectId: string,
+): Promise<{ openStalls: number; stallsDone: StallDone[] } | null> {
   if (!reads.stalls) return null;
   try {
-    return (await reads.stalls.listOpen(projectId)).length;
+    const open = await reads.stalls.listOpen(projectId);
+    return { openStalls: open.length, stallsDone: stallsDone(open) };
   } catch (err) {
     console.log(
       JSON.stringify({

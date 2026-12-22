@@ -17,7 +17,10 @@ import {
   type QuotaStore,
   type AutopilotAction,
   type AutopilotLog,
+  type Stall,
+  type StallDone,
   type StallStore,
+  stallsDone,
   type Run,
   type RunStore,
   type Ticket,
@@ -89,6 +92,8 @@ export interface DigestData {
   autopilot?: readonly AutopilotAction[];
   /** AI-987: the project's open stalls now; absent or null: not read. */
   openStalls?: number | null;
+  /** AI-988: each open stall and what was done about it; absent: none read. */
+  stallsDone?: readonly StallDone[];
   /** A read cap was reached (`MAX_DIGEST_TICKET_READS` tickets or `MAX_DIGEST_RUNS` runs). */
   truncated: boolean;
   now: Date;
@@ -150,7 +155,7 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
   const totals = totalsOf(data.endedRuns, merged.length);
   const handover = live && data.handover ? handoverOf(data, data.handover) : null;
   const autopilot = autopilotDigest(data.project.id, data.autopilot ?? [], window);
-  const openStalls = live ? (data.openStalls ?? null) : null;
+  const { openStalls, stallsDone } = liveStalls(data, live);
 
   const quiet =
     exceptions.length === 0 &&
@@ -174,9 +179,22 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
     handover,
     autopilot,
     openStalls,
+    stallsDone,
   };
   return { ...digest, text: renderDigestText(digest, live) };
 }
+
+/** AI-987, AI-988: the open stall count and each stall's action, for a window reaching now. */
+function liveStalls(data: DigestData, live: boolean) {
+  const openStalls = live ? (data.openStalls ?? null) : null;
+  return { openStalls, stallsDone: openStalls === null ? [] : [...(data.stallsDone ?? [])] };
+}
+
+/** The digest data's stall fields from the open stalls read; null: not read. */
+const stallFields = (stalls: Stall[] | null) => ({
+  openStalls: stalls?.length ?? null,
+  stallsDone: stalls ? stallsDone(stalls) : [],
+});
 
 const label = (t: Pick<Ticket, "key" | "title"> | undefined) =>
   t ? { ticketKey: t.key, title: t.title } : { ticketKey: null, title: null };
@@ -575,6 +593,10 @@ export function renderDigestText(d: Omit<Digest, "text">, live: boolean): string
     ),
   ]);
   if (d.handover) lines.push(...handoverText(d.handover));
+  section(
+    "Stalls",
+    d.stallsDone.map((s) => `${s.ticketKey}: ${s.done}`),
+  );
   const t = d.totals;
   const totals = [
     `${plural(t.runs, "agent task")}${t.failedRuns ? ` (${t.failedRuns} failed)` : ""}`,
@@ -669,7 +691,7 @@ export class DigestReader {
         this.autopilotActions(projectId),
       ]);
     const live = window.to.getTime() >= now.getTime() - LIVE_SLACK_MS;
-    const openStalls = live ? await this.openStalls(projectId) : null;
+    const stalls = live ? await this.openStalls(projectId) : null;
 
     const openQuestions = new Map<string, number>();
     for (const q of questions)
@@ -715,7 +737,7 @@ export class DigestReader {
       quotaClears,
       mergeHolds,
       autopilot,
-      openStalls,
+      ...stallFields(stalls),
       ...(handoverData ? { handover: handoverData } : {}),
       truncated: toRead.length > read.length || !ended.complete,
       now,
@@ -741,11 +763,11 @@ export class DigestReader {
     }
   }
 
-  /** The project's open stalls (one capped read); an unreadable count is left out and logged. */
-  private async openStalls(projectId: string): Promise<number | null> {
+  /** The project's open stalls (one capped read); unreadable ones are left out and logged. */
+  private async openStalls(projectId: string): Promise<Stall[] | null> {
     if (!this.stalls) return null;
     try {
-      return (await this.stalls.listOpen(projectId)).length;
+      return await this.stalls.listOpen(projectId);
     } catch (err) {
       console.error(
         JSON.stringify({
