@@ -992,7 +992,42 @@ export class TicketService {
     await this.withdrawOpenQuestions(ticketId, actor);
     await this.reportCancelledRuns(projectId, ticketId, cancelled, "with the ticket");
     await this.closedHook(updated);
+    await this.releaseDependents(updated);
     return updated;
+  }
+
+  /**
+   * AI-1092: a cancelled ticket never finishes, so it leaves the `blockedBy` of every ticket in its
+   * project, each with a comment naming it, and the queue runs again. Never throws: the cancel stands.
+   */
+  private async releaseDependents(cancelled: Ticket): Promise<void> {
+    try {
+      const all = await this.tracker.listTickets(cancelled.projectId, {});
+      let released = false;
+      for (const t of all) {
+        const drop = (ref: string) => ref === cancelled.key || ref === cancelled.id;
+        if (t.id === cancelled.id || !t.blockedBy.some(drop)) continue;
+        await this.tracker.updateTicket(
+          t.projectId,
+          t.id,
+          { fields: { blockedBy: t.blockedBy.filter((ref) => !drop(ref)) } },
+          "system",
+        );
+        await this.tracker.addComment(
+          t.projectId,
+          t.id,
+          `Removed ${cancelled.key} from Blocked by: it was cancelled, so it can't finish.`,
+          "system",
+        );
+        released = true;
+      }
+      if (released) await this.dispatchNext?.(cancelled.projectId);
+    } catch (err) {
+      log("ERROR", "releasing a cancelled blocker failed", {
+        ticket: cancelled.key,
+        error: String(err),
+      });
+    }
   }
 
   /** A comment per cancelled run; a cancelled run frees the run slot, so the next refine starts. */
