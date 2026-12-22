@@ -1251,7 +1251,7 @@
       "count": 1
     },
     "max-params": {
-      "count": 5
+      "count": 4
     }
   },
   "packages/domain/src/config-proposals-impact.ts": {
