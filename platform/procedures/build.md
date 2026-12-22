@@ -34,9 +34,9 @@ End with the structured output (schema: `build.schema.json`, next to this file):
 - `verification`: at least one check, from step 4.
 - `failingTestFiles`: bug tickets only; empty otherwise.
 - `neededPackages`: packages you stopped for; empty otherwise.
-- `releaseNote` (opens the PR): `whatChanged` (≤ 25 words), `howItWorks` (≤ 45: the mechanism), `needsYou` only for a manual step; plain words, no code names.
+- `releaseNote` (opens the PR): `whatChanged` (≤ 25 words), `howItWorks` (≤ 45: the mechanism); plain words, no code names.
 - `selfReview`: step 5's `findings` and `fixed` counts, and each finding left `open` with the reason.
 - `blockers`: environment blocks only; never secrets or file contents.
-- `handOffs`: work left over (a check it couldn't run, a protected file, a credential): `step`, `onlyAndy` (true only if no agent task can do it) and `why`. Each becomes a ticket, never run. Not merging this PR.
+- `handOffs`: work left over (an unrun check, a protected file, a credential): `step`, `onlyAndy` (true only if no agent task can do it) and `why`. Each becomes a ticket, never run; Andy's fill the PR's Needs you line. Not merging this PR.
 
 A result that breaks the schema, or a run that opened no PR, fails.

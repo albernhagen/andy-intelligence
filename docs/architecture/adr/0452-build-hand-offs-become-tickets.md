@@ -22,4 +22,5 @@ Rejected: flagging the build's own ticket with a new `hand_off` cause (the refin
 ### Consequences
 
 - Good: leftover work is visible and tracked; Andy-only steps show in Needs-you with the step as the plan.
-- Bad: Andy reads agent-chosen text in Ideas and Needs-you. The PR's release-note "Needs you" line is still written by the agent apart from `handOffs`; deriving it from the Andy-only steps waits until the publish script's split (AI-1101) merges.
+- Bad: Andy reads agent-chosen text in Ideas and Needs-you.
+- The PR's release-note "Needs you" line is now written from the Andy-only steps (AI-1129); agents no longer write `releaseNote.needsYou`, which is still read on older results.

@@ -133,9 +133,10 @@ export function defuseNoteLabels(text) {
  * The release-note block (ADR-0121, AI-663) a managed repo's required `release-note` check reads:
  * the agent's `releaseNote`, flattened to one line per field, code names split into plain words
  * (AI-1108) and cut to the word caps, so it always passes. Without one (older runs, or no
- * structured result) a note from the ticket title.
+ * structured result) a note from the ticket title. `Needs you` comes from the build's Andy-only
+ * hand-off steps (AI-1129, ADR-0452); a result written before them falls back to `note.needsYou`.
  */
-export function releaseNoteBlock({ ticketKey, ticketTitle, note }) {
+export function releaseNoteBlock({ ticketKey, ticketTitle, note, handOffs }) {
   // The two required lines may not name code (plain-writing rule): rewrite before the word cut.
   let whatChanged = noteField(plainWords(note?.whatChanged), RELEASE_NOTE_CAPS.whatChanged);
   let howItWorks = noteField(plainWords(note?.howItWorks), RELEASE_NOTE_CAPS.howItWorks);
@@ -147,7 +148,15 @@ export function releaseNoteBlock({ ticketKey, ticketTitle, note }) {
     howItWorks =
       "A build run wrote this change from the ticket; its summary, plan and checks are below.";
   }
-  const needsYou = noteField(note?.needsYou, RELEASE_NOTE_CAPS.needsYou);
+  const andySteps = Array.isArray(handOffs)
+    ? handOffs
+        .filter((h) => h?.onlyAndy === true && typeof h.step === "string" && h.step.trim())
+        .map((h) => h.step.trim().replace(/[.;\s]+$/, ""))
+    : [];
+  const needsYou = noteField(
+    andySteps.length > 0 ? `${andySteps.join("; ")}.` : note?.needsYou,
+    RELEASE_NOTE_CAPS.needsYou,
+  );
   return [
     `What changed: ${whatChanged}`,
     `How it works: ${howItWorks}`,
@@ -284,7 +293,12 @@ export function pullRequest({
       : []),
     // AI-663: the block the managed repo's required release-note check reads (ADR-0121), after the
     // tooling warning.
-    ...releaseNoteBlock({ ticketKey, ticketTitle, note: output?.releaseNote }),
+    ...releaseNoteBlock({
+      ticketKey,
+      ticketTitle,
+      note: output?.releaseNote,
+      handOffs: output?.handOffs,
+    }),
     "",
   ];
   // Agent text below: a label line in it would be read as the note (the check takes each label's

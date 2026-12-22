@@ -65,7 +65,12 @@ describe("BuildOutput", () => {
     expect([...plan.required].sort()).toEqual(Object.keys(BuildPlan.shape).sort());
     expect([...check.required].sort()).toEqual(Object.keys(BuildCheck.shape).sort());
     const note = schema.properties.releaseNote;
-    expect(Object.keys(note.properties).sort()).toEqual(Object.keys(BuildReleaseNote.shape).sort());
+    // AI-1129: agents no longer write needsYou (it comes from Andy-only handOffs); old results keep it.
+    expect(Object.keys(note.properties).sort()).toEqual(
+      Object.keys(BuildReleaseNote.shape)
+        .filter((k) => k !== "needsYou")
+        .sort(),
+    );
     expect([...note.required].sort()).toEqual(["howItWorks", "whatChanged"]);
     for (const field of Object.values<{ maxLength: number }>(note.properties)) {
       expect(field.maxLength).toBe(BUILD_LIMITS.releaseNoteField);

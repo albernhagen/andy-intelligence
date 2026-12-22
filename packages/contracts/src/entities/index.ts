@@ -816,6 +816,7 @@ export type BuildCheck = z.infer<typeof BuildCheck>;
 export const BuildReleaseNote = z.strictObject({
   whatChanged: capped(BUILD_LIMITS.releaseNoteField),
   howItWorks: capped(BUILD_LIMITS.releaseNoteField),
+  /** Results before AI-1129 only: the line now comes from the Andy-only `handOffs`. */
   needsYou: capped(BUILD_LIMITS.releaseNoteField).optional(),
 });
 export type BuildReleaseNote = z.infer<typeof BuildReleaseNote>;

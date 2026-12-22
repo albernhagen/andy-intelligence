@@ -184,12 +184,6 @@
           "minLength": 1,
           "maxLength": 400,
           "description": "At most 45 words: the mechanism."
-        },
-        "needsYou": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 400,
-          "description": "Only when a person must take a step by hand (at most 25 words); leave it out otherwise. The same step also goes in handOffs."
         }
       },
       "required": ["whatChanged", "howItWorks"]
