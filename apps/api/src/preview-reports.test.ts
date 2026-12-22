@@ -5,6 +5,7 @@ import type { AuthEnv } from "./auth";
 import type { ActionsClaims } from "./github/token";
 import {
   PREVIEW_REPORT_PATH,
+  PREVIEW_REPORT_PER_PR_LIMIT,
   PREVIEW_REPORT_RATE_LIMIT,
   previewWorkflowPr,
   registerPreviewReports,
@@ -129,10 +130,22 @@ describe("preview deploy reports", () => {
     expect(reported).not.toHaveBeenCalled();
   });
 
+  const prRun = (pr: number) =>
+    claims({ workflow_ref: `${REPO}/.github/workflows/preview.yml@refs/pull/${pr}/merge` });
+
   it("GivenAFloodOfReports_ThenTheInstanceCapsThem", async () => {
     const { post } = setup();
     for (let i = 0; i < PREVIEW_REPORT_RATE_LIMIT; i++)
-      expect((await post(body())).status).toBe(202);
-    expect((await post(body())).status).toBe(429);
+      expect((await post(body(100 + i), prRun(100 + i))).status).toBe(202);
+    expect((await post(body(), prRun(7))).status).toBe(429);
+  });
+
+  it("GivenOnePrFloodingReports_ThenOnlyThatPrIsCapped", async () => {
+    const { post } = setup();
+    for (let i = 0; i < PREVIEW_REPORT_PER_PR_LIMIT; i++)
+      expect((await post(body(8), prRun(8))).status).toBe(202);
+    for (let i = 0; i < PREVIEW_REPORT_RATE_LIMIT; i++)
+      expect((await post(body(8), prRun(8))).status).toBe(429);
+    expect((await post(body(9), prRun(9))).status).toBe(202);
   });
 });

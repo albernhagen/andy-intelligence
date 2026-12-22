@@ -23,6 +23,10 @@ export const PREVIEW_REPORT_PATH = "/deployments/preview";
 export const PREVIEW_WORKFLOW = "preview.yml";
 /** Verified reports per instance per minute (max 2 instances; ADR-0028). One per preview deploy. */
 export const PREVIEW_REPORT_RATE_LIMIT = 20;
+/** Verified reports per PR per instance per minute, so one looping PR run can't use up the instance cap. */
+export const PREVIEW_REPORT_PER_PR_LIMIT = 3;
+/** PR limiters kept per instance; past this the map starts again (each entry only lasts a minute). */
+const PR_LIMITERS_KEPT = 500;
 /** Report bodies are three fields; anything larger is refused before parsing. */
 export const PREVIEW_REPORT_MAX_BYTES = 1024;
 
@@ -51,7 +55,20 @@ export interface PreviewReportDeps {
 
 export function registerPreviewReports(app: Hono<AuthEnv>, deps: PreviewReportDeps): void {
   const now = deps.now ?? (() => new Date());
-  const limiter = new FixedWindowLimiter(PREVIEW_REPORT_RATE_LIMIT, 60_000, () => now().getTime());
+  const clock = () => now().getTime();
+  const limiter = new FixedWindowLimiter(PREVIEW_REPORT_RATE_LIMIT, 60_000, clock);
+  const prLimiters = new Map<string, FixedWindowLimiter>();
+  /** The caller's own PR cap first, so a refused flood doesn't count against other repos. */
+  const tryTake = (repo: string, pr: number): boolean => {
+    const key = `${repo.toLowerCase()}#${pr}`;
+    let own = prLimiters.get(key);
+    if (!own) {
+      if (prLimiters.size >= PR_LIMITERS_KEPT) prLimiters.clear();
+      own = new FixedWindowLimiter(PREVIEW_REPORT_PER_PR_LIMIT, 60_000, clock);
+      prLimiters.set(key, own);
+    }
+    return own.tryTake() && limiter.tryTake();
+  };
   const limit = bodyLimit({
     maxSize: PREVIEW_REPORT_MAX_BYTES,
     onError: (c) => c.json({ error: "request body too large" }, 413),
@@ -87,7 +104,7 @@ export function registerPreviewReports(app: Hono<AuthEnv>, deps: PreviewReportDe
     if (caller === 401) return c.json({ error: "unauthenticated" }, 401);
     if (caller === 403) return c.json({ error: "forbidden" }, 403);
     // After verification, so unauthenticated floods can't use up the cap.
-    if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+    if (!tryTake(caller.repo, caller.pr)) return c.json({ error: "rate limited" }, 429);
     const body = PreviewDeployReport.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "invalid request" }, 400);
     // The token's PR, not the body's: a run reports only its own PR's preview.

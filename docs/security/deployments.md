@@ -14,7 +14,7 @@ Detail on the deployment record's entry point (AI-180: M6.4, widened by AI-190: 
 | What             | Cap                                                                                                                                                  |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Body             | 1 KB, refused before parsing (`413`)                                                                                                                 |
-| Verified reports | 30 a minute per instance, after verification, so forged tokens can't use it up (`429`); preview reports: 20 a minute per instance                    |
+| Verified reports | 30 a minute per instance, after verification, so forged tokens can't use it up (`429`); preview reports: 3 a minute per PR and 20 per instance       |
 | Writes           | One document per start, one update per finish; reads: the deployment, the latest good one and, for a release, one listing of at most 100 deployments |
 
 ## Credentials
