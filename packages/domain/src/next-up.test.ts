@@ -325,6 +325,45 @@ describe("nextUp", () => {
     expect(r.idleCap?.failing.map((f) => f.prNumber)).toEqual([101, 102, 106, 107]);
   });
 
+  it("GivenTasksRunningAndAWouldStartTicket_WhenCapReached_ThenOnlyRunningTasksAreCounted", () => {
+    const review = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT - 2 }, (_, i) =>
+      ticket(100 + i, { stage: "ready_for_review" }),
+    );
+    const ticketRuns = new Map(
+      review.map((t) => [
+        t.id,
+        [
+          run(t.id, {
+            status: "succeeded",
+            links: { pullRequest: "https://github.com/o/r/pull/1" },
+          }),
+        ],
+      ]),
+    );
+    const prWaits = review.map((t, i) => ({
+      projectId: "p",
+      ticketKey: t.key,
+      prNumber: 100 + i,
+      prUrl: `https://github.com/o/r/pull/${100 + i}`,
+      kind: "your_merge",
+      text: "x",
+      inInbox: false,
+      judgedAt: null,
+    })) as PrWait[];
+    const r = nextUp(
+      input({
+        project: { ...project, runsAtOnce: 9 },
+        tickets: [...review, ticket(1)],
+        activeRuns: [run("t900", { status: "running" }), run("t901", { status: "running" })],
+        ticketRuns,
+        prWaits: [...prWaits, prWaits[0]!],
+      }),
+    );
+    expect(r.idleCap?.tasks).toBe(2);
+    expect(r.idleCap?.yourMerge).toBe(review.length);
+    expect(r.idleCap?.other).toBe(0);
+  });
+
   it("GivenNoReadyTicket_WhenDryRun_ThenTheLineSaysNothingIsInReady", () => {
     expect(nextUp(input()).idle).toBe("Nothing more starts: no ticket is in Ready");
   });

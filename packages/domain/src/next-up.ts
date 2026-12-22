@@ -178,7 +178,12 @@ function capBreakdown(
       )
       .map((t) => t.key),
   );
-  const mine = waits.filter((w) => counted.has(w.ticketKey));
+  const seen = new Set<string>();
+  const mine = waits.filter((w) => {
+    if (!counted.has(w.ticketKey) || seen.has(w.ticketKey)) return false;
+    seen.add(w.ticketKey);
+    return true;
+  });
   const yourMerge = mine.filter((w) => w.kind === "your_merge").length;
   const running = mine.filter((w) => w.kind === "checks_running").length;
   const failing = mine
@@ -188,7 +193,7 @@ function capBreakdown(
     prs: counted.size,
     yourMerge,
     running,
-    other: counted.size - yourMerge - running - failing.length,
+    other: Math.max(0, counted.size - yourMerge - running - failing.length),
     tasks,
     failing,
   };
@@ -267,7 +272,12 @@ export function nextUp(input: NextUpInput): NextUp {
 
   const idleCap =
     !off && verdict === "prs_waiting_cap" && input.prWaits
-      ? capBreakdown(tickets, input.ticketRuns, input.prWaits, counts.projectActive)
+      ? capBreakdown(
+          tickets,
+          input.ticketRuns,
+          input.prWaits,
+          counts.projectActive - wouldStart.size,
+        )
       : null;
   return {
     items,

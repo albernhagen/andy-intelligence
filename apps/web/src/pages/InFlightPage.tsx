@@ -157,7 +157,7 @@ function leaseText(l: InFlightLease): string {
 }
 
 /** Why nothing more starts; when the open-PR cap is why, each failing PR is linked (AI-1084). */
-function IdleNote({ view }: { view: InFlightView }) {
+export function IdleNote({ view }: { view: InFlightView }) {
   if (!view.idle) return view.queueTruncated ? "Why Ready tickets wait couldn't be read." : null;
   const failing = view.idleCap?.failing ?? [];
   return (
