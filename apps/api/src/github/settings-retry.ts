@@ -1,4 +1,5 @@
-import { SETTINGS_RETRY_ATTEMPTS_MAX, type WatchdogQueue } from "@andy/contracts";
+import { SETTINGS_RETRY_ATTEMPTS_MAX, type Project, type WatchdogQueue } from "@andy/contracts";
+import { projectForRepo, queueOpenPrProjectPass } from "@andy/domain";
 
 /**
  * AI-966: what a platform settings apply does when GitHub refuses it. GitHub's API limit is a
@@ -62,6 +63,26 @@ export async function queueSettingsRetry(
     log("ERROR", "settings apply retry not queued", { projectId, attempt, error: String(err) });
     return null;
   }
+}
+
+/**
+ * AI-995: an applied repo may have new required checks, and no PR event follows: queue one open
+ * PR pass per project of the applied repos (on the retry's queue), so their open PRs are judged
+ * again for merge and fix. A failure is logged (the hourly pass still comes). Returns `outcomes`
+ * unchanged. Never throws.
+ */
+export async function rejudgeOpenPrs<T extends { repo: string; result: string }>(
+  retry: SettingsRetry | null,
+  projects: Project[],
+  outcomes: T[],
+): Promise<T[]> {
+  const projectIds = outcomes
+    .filter((o) => o.result === "applied")
+    .flatMap((o) => projectForRepo(projects, o.repo)?.id ?? []);
+  if (projectIds.length === 0 || !retry) return outcomes;
+  const now = (retry.now ?? (() => new Date()))();
+  await queueOpenPrProjectPass(retry.queue, projectIds, now);
+  return outcomes;
 }
 
 type Failure = { repo: string; error: string; limited?: boolean };

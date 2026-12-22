@@ -167,6 +167,33 @@ describe("Autopilot", () => {
     });
   });
 
+  it("GivenReviewFilings_WhenTheDayIsCounted_ThenTheyUseNoneOfTheSharedCap", async () => {
+    const { autopilot, store } = setup();
+    for (let i = 0; i < 5; i++) {
+      await store.update("ai", (state) => ({
+        state: {
+          actions: [
+            ...(state?.actions ?? []),
+            {
+              id: `f${i}`,
+              projectId: "ai",
+              kind: "file_review_ticket",
+              subject: { type: "ticket", id: `t${i}`, title: `AI-${i}: x` },
+              reason: "A review finding.",
+              at: NOW.toISOString(),
+              pullRequest: null,
+              undoneAt: null,
+              undoneBy: null,
+              restore: null,
+            },
+          ],
+        },
+        result: null,
+      }));
+    }
+    expect((await autopilot.view("ai")).lastDay).toBe(0);
+  });
+
   it("GivenAutopilotOff_WhenAndyAsksWithDoAll_ThenItDecidesByTheRuleLoggedAsHis", async () => {
     const { autopilot, changes } = setup({ autopilot: false });
     const reject = proposal("reject");

@@ -340,6 +340,13 @@ export class WeeklyReviewService {
     return this.deps.kinds ?? WEEKLY_REVIEW_KINDS;
   }
 
+  private recorded: ((run: SystemReviewRun) => Promise<unknown>) | null = null;
+
+  /** AI-943: called with each weekly run once stored; set where Autopilot is built. */
+  onRecorded(hook: (run: SystemReviewRun) => Promise<unknown>): void {
+    this.recorded = hook;
+  }
+
   /**
    * Queues the next pass (idempotent per pass time): at boot and after every pass, so the chain
    * restarts with the next deploy if a delivery is ever lost. Never throws.
@@ -664,6 +671,8 @@ export class WeeklyReviewService {
     );
     const proposed = await this.proposeEdits(run.projectId, type, checked.data);
     const filed = type === "audit" ? await this.fileFindings(stored) : 0;
+    // AI-943: Autopilot files the run's high and critical findings; it never throws.
+    await this.recorded?.(stored).catch(() => undefined);
     log("INFO", "weekly review recorded", {
       proposedEdits: proposed,
       filedTickets: filed,

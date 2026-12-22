@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { TaskEvalCaseResult, TaskEvalRun, TaskEvalVerdict } from "@andy/contracts";
+import type {
+  TaskEvalCandidate,
+  TaskEvalCaseResult,
+  TaskEvalRun,
+  TaskEvalVerdict,
+} from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { unwrap, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
@@ -149,6 +154,61 @@ function CaseRow({ c }: { c: TaskEvalCaseResult }) {
   );
 }
 
+const CASE_STATE_LABEL: Record<TaskEvalCandidate["state"], string> = {
+  candidate: "Candidate",
+  active: "Active",
+  dropped: "Dropped",
+  retired: "Retired",
+};
+
+const CASE_STATE_TONE: Record<TaskEvalCandidate["state"], string> = {
+  candidate: "text-foreground",
+  active: "text-success",
+  dropped: "text-muted-foreground",
+  retired: "text-muted-foreground",
+};
+
+/** AI-944: what failed before the fix, and what the case replays with. */
+export function recordedCaseFacts(c: TaskEvalCandidate): string {
+  const failed = c.failure === "build_failed" ? "build failed" : "needed a fix task";
+  const tests = `${c.hiddenTests.length} test file${c.hiddenTests.length === 1 ? "" : "s"}`;
+  return `${failed} · PR #${c.pullRequest} · base ${c.baseSha.slice(0, 7)} · known good ${c.knownGoodSha.slice(0, 7)} · ${tests}`;
+}
+
+/** AI-944: cases recorded from fixed failures, newest first. Autopilot accepts candidates. */
+function RecordedCases({ cases }: { cases: TaskEvalCandidate[] }) {
+  return (
+    <div role="group" aria-label="Cases from fixed failures" className="space-y-1">
+      <h4 className="heading-group">Cases from fixed failures</h4>
+      <p className="text-xs text-muted-foreground">
+        When a ticket whose build failed, or that needed a fix task, has its pull request merged,
+        its base commit, merged commit and changed tests become a candidate. Autopilot accepts it;
+        each project keeps at most 20 active cases, retiring the oldest.
+      </p>
+      {cases.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No case recorded yet.</p>
+      ) : (
+        <ul className="divide-y divide-border rounded-md border border-border text-sm">
+          {cases.map((c) => (
+            <li key={c.id} className="flex flex-col gap-0.5 px-3 py-2">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <span className={`w-16 text-xs font-medium ${CASE_STATE_TONE[c.state]}`}>
+                  {CASE_STATE_LABEL[c.state]}
+                </span>
+                <span className="text-xs">
+                  {c.ticketKey}: {c.ticketTitle}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">{recordedCaseFacts(c)}</p>
+              {c.stateReason && <p className="text-xs">{c.stateReason}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** The panel: Start eval run, and the latest runs, newest first. */
 export function TaskEvalsSection() {
   const api = useApi();
@@ -233,6 +293,7 @@ export function TaskEvalsSection() {
           </div>
         ))
       )}
+      <RecordedCases cases={evals.data.cases} />
     </section>
   );
 }

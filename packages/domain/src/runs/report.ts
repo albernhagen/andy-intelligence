@@ -15,6 +15,7 @@ import {
   type Run,
   type SyncRunRecord,
 } from "@andy/contracts";
+import { fileHandOffs } from "./hand-offs";
 import { needsYouReasonOf, systemReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
 import { mergedPrSentence } from "../conflict-source";
@@ -260,6 +261,10 @@ export abstract class RunReports extends RunWatchdog {
       costUsd: cost.costUsd,
     });
     await this.closeSpend(run, usage);
+    // AI-989: a standing build's hand-off steps become follow-up tickets; after the run is
+    // recorded, so a replayed report (returned above as a duplicate) never files them twice.
+    const handOffs =
+      built && status === "succeeded" ? await this.fileBuildHandOffs(done, built) : "";
     if (done.ticketId) {
       const asks = asked > 0 ? `\n\nAsked ${asked} question(s): answer them in Needs you.` : "";
       const pr = built?.pullRequest ? `\n\nPull request: ${built.pullRequest}` : "";
@@ -285,7 +290,7 @@ export abstract class RunReports extends RunWatchdog {
         : fixed
           ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
           : status === "succeeded"
-            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}`
+            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
             : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
       await this.tracker.addComment(done.projectId, done.ticketId, body, `agent:${run.id}`);
     }
@@ -437,6 +442,19 @@ export abstract class RunReports extends RunWatchdog {
     );
   }
 
+  /** AI-989: files the build's hand-off steps; logs and returns "" when that fails. */
+  private async fileBuildHandOffs(run: Run, built: BuildRecord): Promise<string> {
+    if (!run.ticketId || built.handOffs.length === 0) return "";
+    try {
+      const source = await this.tracker.getTicket(run.projectId, run.ticketId);
+      if (!source) return "";
+      return await fileHandOffs(this.tracker, source, run.id, built.handOffs, this.now());
+    } catch (err) {
+      log("ERROR", "hand-off tickets not filed", { runId: run.id, error: String(err) });
+      return "";
+    }
+  }
+
   /**
    * Checks a build run's report: the branch must be the run's own, the PR must be in the run's
    * repo (anything else is dropped and logged), and a success needs a valid BuildOutput and a PR.
@@ -484,6 +502,7 @@ export abstract class RunReports extends RunWatchdog {
       toolingFiles,
       verification,
       neededPackages,
+      handOffs: parsed.success ? parsed.data.handOffs : [],
     };
   }
 

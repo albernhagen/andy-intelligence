@@ -556,6 +556,8 @@ export class PullRequestGate {
       ticketType: ticket.type,
       // ADR-0296: on Autopilot only the core protected paths hold the PR for Andy.
       autopilot: project.autopilot,
+      // AI-994: a required check silent long after the rest finished is named missing.
+      now: this.now(),
     });
     return { decision, files, required, checks };
   }

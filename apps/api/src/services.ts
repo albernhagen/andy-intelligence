@@ -33,6 +33,7 @@ import {
   AutopilotAnswers,
   AUTOPILOT_ACTOR,
   AutopilotEpicSync,
+  AutopilotReviewFiling,
   MergeAll,
   NeedsYouBatch,
   pullRequestRef,
@@ -113,6 +114,7 @@ import {
   DashboardRunDays,
   DashboardStageMoves,
   PrOutcomes,
+  TaskEvalCandidates,
   TicketCosts,
   AdrNumbers,
   FileLeases,
@@ -239,6 +241,8 @@ export interface Services extends Required<ToolServices> {
   systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
   prOutcomes: PrOutcomes | null;
+  /** AI-944: eval cases from fixed failures; null without GitHub or the task eval store. */
+  evalCandidates: TaskEvalCandidates | null;
   /** AI-718 (ADR-0258): Autopilot on failed tasks after a deploy or a commit on main; null without Autopilot. */
   autopilotTasks: AutopilotTasks | null;
   /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
@@ -290,7 +294,14 @@ export const METERED_READS = {
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
-  taskEvals: ["get", "listRecent"],
+  taskEvals: [
+    "get",
+    "listRecent",
+    "getCandidate",
+    "listCandidates",
+    "listActiveCandidates",
+    "listWaitingCandidates",
+  ],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
   deployments: ["get", "list", "latestGood"],
@@ -301,6 +312,7 @@ export const METERED_READS = {
   modelCatalogStore: ["get"],
   ticketCosts: ["list", "listUpdatedSince", "getBuild"],
   dashboardDays: ["list"],
+  codeHostCallDays: ["list"],
   stageMoves: ["get"],
   ticketSnapshots: ["get"],
   prOutcomes: ["listMergedBetween", "listLatestMerged"],
@@ -709,6 +721,7 @@ export function createServices(raw: AppDeps): Services {
     const { value, reads, collections } = await measureReads(
       () => dispatchOnce(projectId, wakeWaiters),
       "dispatch",
+      projectId,
     );
     console.log(
       JSON.stringify({
@@ -1302,6 +1315,23 @@ export function createServices(raw: AppDeps): Services {
   epicSyncFlagged.press = autopilotEpicSync
     ? (projectId, epicId) => autopilotEpicSync.onFlagged(projectId, epicId)
     : null;
+  // AI-943 (ADR-0463): Autopilot files a weekly review's high and critical findings and the weekly
+  // summary's recommended next tickets as Ideas tickets, as each lands.
+  const autopilotReviewFiling =
+    autopilot && deps.systemReviews && systemReviewsPage
+      ? new AutopilotReviewFiling({
+          tracker: deps.tracker,
+          store: autopilotLog,
+          reviews: deps.systemReviews,
+          page: systemReviewsPage,
+          tickets: service,
+          now,
+        })
+      : null;
+  if (autopilotReviewFiling) {
+    weeklyReviews?.onRecorded((run) => autopilotReviewFiling.onRun(run));
+    systemReviewSummaries?.onWritten((summary) => autopilotReviewFiling.onSummary(summary));
+  }
   // AI-866: Autopilot presses a `fix_cap` flag's button once per ticket, as soon as it is raised.
   const autopilotFreshBuild = autopilot
     ? new AutopilotFreshBuild(deps.tracker, autopilotLog, freshBuilds, runs, now)
@@ -1324,6 +1354,9 @@ export function createServices(raw: AppDeps): Services {
     autopilot.onTicketUndo((projectId, action, actor) => {
       if (autopilotAnswers && action.kind === "accept_recommendation") {
         return autopilotAnswers.putBack(projectId, action, actor);
+      }
+      if (autopilotReviewFiling && action.kind === "file_review_ticket") {
+        return autopilotReviewFiling.putBack(projectId, action, actor);
       }
       if (autopilotEpicSync && action.kind === "recompute_epic_stage") {
         return autopilotEpicSync.putBack(projectId, action, actor);
@@ -1481,6 +1514,16 @@ export function createServices(raw: AppDeps): Services {
       connection && deps.prOutcomes
         ? new PrOutcomes(deps.prOutcomes, new ConnectedCodeHost(connection), (projectId, at) =>
             dashboardDays.markDay(projectId, at),
+          )
+        : null,
+    evalCandidates:
+      connection && deps.taskEvals
+        ? new TaskEvalCandidates(
+            deps.taskEvals,
+            deps.runs,
+            synced.tracker,
+            new ConnectedCodeHost(connection),
+            now,
           )
         : null,
     weeklyReviews,
@@ -1662,6 +1705,7 @@ export function createServices(raw: AppDeps): Services {
       tickets,
       {
         cache: readCache ?? undefined,
+        calls: notified.codeHostCallDays ?? null,
         // AI-1064: each project's last merge and idle reason, from runs and stored PR outcomes.
         activity: deps.prOutcomes ? { runs: deps.runs, prs: deps.prOutcomes } : undefined,
       },
