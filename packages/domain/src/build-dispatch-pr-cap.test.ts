@@ -15,7 +15,7 @@ const REPO = {
 type Gate = Pick<Run, "mergeVerdict" | "verdictReasons" | "gateReasons">;
 
 /** What the merge gate recorded on the build that opened each PR. */
-const GATE: Record<"your_merge" | "checks_failed" | "checks_running", Gate> = {
+const GATE: Record<"your_merge" | "checks_failed" | "checks_running" | "not_judged", Gate> = {
   your_merge: { mergeVerdict: "wait", verdictReasons: ["mode_manual"], gateReasons: [] },
   checks_failed: {
     mergeVerdict: "wait",
@@ -23,9 +23,13 @@ const GATE: Record<"your_merge" | "checks_failed" | "checks_running", Gate> = {
     gateReasons: ["checks_failed"],
   },
   checks_running: { mergeVerdict: null, verdictReasons: [], gateReasons: ["checks_pending"] },
+  not_judged: { mergeVerdict: null, verdictReasons: [], gateReasons: [] },
 };
 
-/** ADR-0461: the open-PR cap counts only agent PRs that wait on Andy, plus tasks in flight. */
+/**
+ * ADR-0461: the open-PR cap counts only agent PRs that wait on Andy or that the gate hasn't judged
+ * yet, plus tasks in flight.
+ */
 describe("BuildDispatcher open-PR cap (AI-1130)", () => {
   let tracker: InMemoryWorkTracker;
   let runStore: InMemoryRunStore;
@@ -124,6 +128,16 @@ describe("BuildDispatcher open-PR cap (AI-1130)", () => {
     expect(await builds(a.id)).toHaveLength(1);
     expect(await builds(b.id)).toHaveLength(1);
     expect(await builds(c.id)).toEqual([]);
+    expect(await decision()).toBe("prs_waiting_cap");
+  });
+
+  it("GivenBuildsFinishedBeforeTheGateJudgedTheirPrs_WhenNext_ThenTheyCountAndNothingStarts", async () => {
+    for (let i = 0; i < MAX_PRS_WAITING_PER_PROJECT; i++) {
+      await inReview(`Fresh ${i}`, i < 3 ? "your_merge" : "not_judged");
+    }
+    const waiting = await ticket("Waiting", "ready");
+    await dispatcher.next(projectId);
+    expect(await builds(waiting.id)).toEqual([]);
     expect(await decision()).toBe("prs_waiting_cap");
   });
 });
