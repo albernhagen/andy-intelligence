@@ -1,4 +1,10 @@
-import { StallActions, StallCheck, nextQuotaReset, type StallStarter } from "@andy/domain";
+import {
+  StallActions,
+  StallCheck,
+  isOwnedPrBranch,
+  nextQuotaReset,
+  type StallStarter,
+} from "@andy/domain";
 import { gitHubLimit } from "./github/call-meter";
 import type { Services } from "./services";
 
@@ -6,26 +12,29 @@ import type { Services } from "./services";
  * AI-988: starts a stall's step through the paths that already start it: the build and refine
  * starts (`RunService.start`, under the per-ticket and per-project caps), and a session PR's
  * update from main (`SyncRuns.updateOwnedPr`, under its own caps). A refusal throws, so the
- * stall goes to a platform ticket instead.
+ * stall goes to a platform ticket instead. A PR on a build's `agent/` branch (or any branch
+ * `updateOwnedPr` never updates) returns false: no step fits it, which isn't a refusal.
  */
 export function stallStarter(s: Services): StallStarter {
   return {
     async start(project, ticket, step, prNumber) {
       if (step !== "sync") {
         await s.runs.start(project.id, ticket.id, step);
-        return;
+        return true;
       }
       const repo = project.repos[0];
       const host = s.connection ? await s.connection.codeHost() : null;
       if (!repo || !host || prNumber === null) throw new Error("GitHub isn't connected");
       const pr = await host.getPullRequest(repo, prNumber);
       if (!pr) throw new Error(`PR #${prNumber} couldn't be read`);
+      if (!isOwnedPrBranch(pr.headRef)) return false;
       const started = await s.syncer.updateOwnedPr(project, ticket, pr);
       if (!started) {
         throw new Error(
-          `no update from main may start on PR #${prNumber} (not a session branch, a draft, or its caps)`,
+          `no update from main may start on PR #${prNumber} (a draft, builds off, or its caps)`,
         );
       }
+      return true;
     },
   };
 }

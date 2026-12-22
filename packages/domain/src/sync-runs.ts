@@ -126,6 +126,15 @@ export function isSyncBranch(branch: string): boolean {
   return SYNC_BRANCH.test(branch) && !branch.includes("..") && !branch.endsWith(".lock");
 }
 
+/**
+ * Whether `updateOwnedPr` may update a PR on `branch` from main: a session branch on the list,
+ * never a build's `agent/` branch (its own fix and sync paths move those). AI-988: the stall
+ * check reads it to tell "no step fits" from a refused start.
+ */
+export function isOwnedPrBranch(branch: string): boolean {
+  return !branch.startsWith("agent/") && isSyncBranch(branch);
+}
+
 /** Linked-PR reads (one store query each) one tick spends looking for session PRs (ADR-0191). */
 export const MAX_SESSION_LINK_READS_PER_TICK = 40;
 
@@ -457,7 +466,7 @@ export class SyncRuns {
    */
   async updateOwnedPr(project: Project, ticket: Ticket, pr: PullRequest): Promise<Run | null> {
     if (pr.state !== "open" || pr.draft || pr.fromFork || !pr.intoDefaultBranch) return null;
-    if (pr.headRef.startsWith("agent/") || !isSyncBranch(pr.headRef)) return null;
+    if (!isOwnedPrBranch(pr.headRef)) return null;
     if (!project.buildEnabled || project.paused) return null;
     return this.startSessionSync(project, ticket, pr, await this.quotaLevel());
   }

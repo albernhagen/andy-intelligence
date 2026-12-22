@@ -1,4 +1,5 @@
 import type {
+  NeedsYouCause,
   Project,
   Run,
   RunStore,
@@ -37,9 +38,36 @@ export const STALL_ACTION_COOLDOWN_MS = 12 * 3_600_000;
 export const STALL_ACTIONS_MAX_PER_CHECK = 5;
 const DAY_MS = 24 * 3_600_000;
 
-/** Starts a stall's step through an existing start path; throws with the refusal. */
+/**
+ * Starts a stall's step through an existing start path; throws with the refusal. False, with
+ * nothing started, when the step turns out not to fit once its target is read (a PR on a build's
+ * `agent/` branch: no update from main is started there), so the stall counts as having no step.
+ */
 export interface StallStarter {
-  start(project: Project, ticket: Ticket, step: StallStep, prNumber: number | null): Promise<void>;
+  start(
+    project: Project,
+    ticket: Ticket,
+    step: StallStep,
+    prNumber: number | null,
+  ): Promise<boolean>;
+}
+
+/**
+ * The Needs-you cause a stalled ticket is flagged with past the platform-ticket cap: one whose
+ * web action fits it (AI-656). A build or no step in In progress: Start build again; a refine:
+ * Refine with Claude; an update from main: Start an update from main; Verifying: move it on;
+ * Ready for review with no PR: move it on.
+ */
+export function stallFlagCause(
+  stall: Pick<Stall, "stage" | "prNumber">,
+  step: StallStep | null,
+): NeedsYouCause {
+  if (step === "refine") return "refine_cap";
+  if (step === "sync") return "sync_cap";
+  if (step === "build") return "build_cap";
+  if (stall.stage === "verifying") return "verifying_stuck";
+  if (stall.stage === "ready_for_review" && stall.prNumber === null) return "review_no_pr";
+  return "build_cap";
 }
 
 /**
@@ -129,7 +157,7 @@ export class StallActions {
     // Gone, or already in Needs-you: nothing to add.
     if (!ticket || ticket.needsAttention) return null;
     const runs = await this.deps.runs.listForTicket(project.id, ticket.id);
-    const step = stallStep(stall, runs[0]?.step ?? null);
+    let step = stallStep(stall, runs[0]?.step ?? null);
     const now = this.deps.now();
     let refusal: string | null = null;
     if (step) {
@@ -137,16 +165,20 @@ export class StallActions {
       const capped =
         (await this.deps.stalls.startedSince(project.id, since)) >= STALL_STARTS_DAILY_CAP;
       if (!capped) {
+        // Recorded before the start: a failed write starts nothing, so a start always holds its
+        // cooldown and counts against the daily cap. A refused or unfitting start is then
+        // recorded over it and still counts (the cap errs low).
+        const started = await this.record(stall, {
+          kind: "started",
+          step,
+          at: now.toISOString(),
+          fixKey: null,
+          refusal: null,
+          note: `Stalled since ${stall.idleSince}: started its ${STEP_WORDS[step]}.`,
+        });
         try {
-          await this.deps.starter.start(project, ticket, step, stall.prNumber);
-          return this.record(stall, {
-            kind: "started",
-            step,
-            at: now.toISOString(),
-            fixKey: null,
-            refusal: null,
-            note: `Stalled since ${stall.idleSince}: started its ${STEP_WORDS[step]}.`,
-          });
+          if (await this.deps.starter.start(project, ticket, step, stall.prNumber)) return started;
+          step = null;
         } catch (err) {
           refusal = errorText(err);
         }
@@ -172,7 +204,7 @@ export class StallActions {
       await flagForAndy(
         this.deps.tracker,
         ticket,
-        "build_cap",
+        stallFlagCause(stall, step),
         `Needs you: ${ticket.key} has stalled since ${stall.idleSince} and nothing moves it: ${why}. No platform ticket was filed: today's cap for them is reached. Plan: ${plan}.`,
         now,
       );

@@ -17,8 +17,10 @@ import {
   StallActions,
   type StallStarter,
   stallDue,
+  stallFlagCause,
   stallStep,
 } from "./stall-actions";
+import { isOwnedPrBranch } from "./sync-runs";
 import { TicketService } from "./tickets";
 
 /** AI-988: each stall gets its matching step started, or a platform ticket and a flag. */
@@ -40,6 +42,26 @@ describe("stallStep", () => {
     expect(stallStep({ stage: "verifying", prNumber: null }, "build")).toBeNull();
     expect(stallStep({ stage: "verifying", prNumber: 7 }, "build")).toBeNull();
     expect(stallStep({ stage: "ready_for_review", prNumber: null }, "build")).toBeNull();
+  });
+});
+
+describe("isOwnedPrBranch", () => {
+  it("GivenABuildsAgentBranch_ThenNo_GivenASessionBranch_ThenYes", () => {
+    expect(isOwnedPrBranch("agent/AI-988/TmNvNihsLDzeERUNY9V2")).toBe(false);
+    expect(isOwnedPrBranch("claude/fix-stalls")).toBe(true);
+    expect(isOwnedPrBranch("main")).toBe(false);
+  });
+});
+
+describe("stallFlagCause", () => {
+  it("GivenEachStepOrStage_ThenACauseWhoseActionFitsIt", () => {
+    const at = (stage: Stage, prNumber: number | null = null) => ({ stage, prNumber });
+    expect(stallFlagCause(at("in_progress"), "build")).toBe("build_cap");
+    expect(stallFlagCause(at("in_progress"), "refine")).toBe("refine_cap");
+    expect(stallFlagCause(at("ready_for_review", 7), "sync")).toBe("sync_cap");
+    expect(stallFlagCause(at("verifying", 7), null)).toBe("verifying_stuck");
+    expect(stallFlagCause(at("ready_for_review"), null)).toBe("review_no_pr");
+    expect(stallFlagCause(at("ready_for_review", 7), null)).toBe("build_cap");
   });
 });
 
@@ -92,7 +114,7 @@ describe("StallActions", () => {
       ai,
       now,
     );
-    start = vi.fn<StallStarter["start"]>(async () => {});
+    start = vi.fn<StallStarter["start"]>(async () => true);
     actions = new StallActions({
       stalls,
       tracker,
@@ -190,6 +212,43 @@ describe("StallActions", () => {
       fixKey: fix!.key,
       refusal: "the ticket's build cap is reached",
     });
+  });
+
+  it("GivenAPrOnABuildsBranch_WhenTheStarterFindsNoStepFits_ThenItIsFiledAsNoStepNotARefusal", async () => {
+    start.mockResolvedValueOnce(false);
+    const t = await stalled("ready_for_review", 7);
+
+    await actions.act(medi);
+
+    const [fix] = await fixTickets();
+    expect(fix!.body).toContain("no automatic step fits");
+    expect(await actionOf(t)).toMatchObject({
+      kind: "flagged",
+      step: null,
+      fixKey: fix!.key,
+      refusal: null,
+    });
+  });
+
+  it("GivenTheActionCannotBeRecorded_WhenActed_ThenNothingStarts", async () => {
+    await stalled("in_progress");
+    vi.spyOn(stalls, "setAction").mockRejectedValue(new Error("firestore down"));
+
+    await actions.act(medi);
+
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenARefusedStart_ThenItStillCountsAgainstTheDailyCap", async () => {
+    start.mockRejectedValue(new Error("refused"));
+    for (let i = 0; i < STALL_STARTS_DAILY_CAP; i++) await stalled("in_progress");
+    await actions.act(medi);
+    expect(start).toHaveBeenCalledTimes(STALL_STARTS_DAILY_CAP);
+
+    await stalled("in_progress");
+    await actions.act(medi);
+
+    expect(start).toHaveBeenCalledTimes(STALL_STARTS_DAILY_CAP);
   });
 
   it("GivenTheDailyStartCapReached_WhenActed_ThenTheNextStallIsFiledAndFlaggedInstead", async () => {
