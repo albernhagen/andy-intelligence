@@ -14,6 +14,7 @@ import {
   type Question,
   type RoutingConfigStore,
   type Run,
+  type RunStore,
   type Ticket,
   type TicketVerification,
   type TicketEvent,
@@ -36,6 +37,8 @@ import {
   type FlagWhy,
 } from "./needs-you-reason";
 import { requireCan } from "./permissions";
+import { mergeHoldFor } from "./merge-hold-flags";
+import { pullRequestRef, waitingRun } from "./waiting-merges";
 import { inboxCards, waitingCounts, type NeedsYou } from "./inbox-order";
 import {
   blockerKeys,
@@ -216,6 +219,29 @@ export class TicketService {
   /** Wired after construction: the Autopilot routine is built with the runs. */
   setHeldAccepted(hook: HeldAcceptedHook | null): void {
     this.heldAccepted = hook;
+  }
+
+  /**
+   * AI-872: the build runs the To merge list reads (`WaitingMergesReader`). A `merge_hold` flag
+   * leaves Needs-you only when they put its PR on that list; null keeps every flag in Needs-you.
+   */
+  private toMergeRuns: Pick<RunStore, "listForTicket"> | null = null;
+
+  /** Wired after construction: the run store is built with the runs. */
+  setToMergeRuns(runs: Pick<RunStore, "listForTicket"> | null): void {
+    this.toMergeRuns = runs;
+  }
+
+  /**
+   * Whether the To merge list shows this ticket's `merge_hold` PR, read as `WaitingMergesReader`
+   * does (in review, latest build PR left for Andy alone). Anything else keeps the flag a
+   * Needs-you row, so a stale or session-PR flag never drops out of both lists.
+   */
+  private async listedToMerge(t: Ticket): Promise<boolean> {
+    if (!this.toMergeRuns || !onlyToMerge(t) || t.stage !== "ready_for_review") return false;
+    const run = waitingRun(await this.toMergeRuns.listForTicket(t.projectId, t.id, "build"));
+    const ref = run ? pullRequestRef(run.links.pullRequest) : null;
+    return ref !== null && mergeHoldFor(t, ref.number);
   }
 
   /** Runs the closed hook; logs, never throws: the move stands either way. */
@@ -1365,11 +1391,19 @@ export class TicketService {
     // (the inbox lists those under Stale). A ticket with an open question comes back even without
     // its flag, so every card has its ticket and a Done one counts as stale (AI-347). AI-872: a
     // flag that only asks for Andy's merge is his To merge list's row, not a Needs-you one.
+    // Only when that list really shows its PR (`listedToMerge`); a merge_hold is rare, so its
+    // run read is too.
     const asked = new Set(visible.map((q) => q.ticketId));
+    const holds = tickets.filter((t) => !hidden.has(t.id) && !asked.has(t.id) && onlyToMerge(t));
+    const listed = new Set(
+      (
+        await Promise.all(holds.map(async (t) => ((await this.listedToMerge(t)) ? t.id : null)))
+      ).filter((id): id is string => id !== null),
+    );
     const flagged = tickets.filter(
       (t) =>
         !hidden.has(t.id) &&
-        (asked.has(t.id) || (t.needsAttention && t.stage !== "done" && !onlyToMerge(t))),
+        (asked.has(t.id) || (t.needsAttention && t.stage !== "done" && !listed.has(t.id))),
     );
     // Every reader gets the inbox's order (AI-40).
     const { active, stale } = inboxCards({ questions: visible, tickets: flagged });

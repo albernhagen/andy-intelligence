@@ -1,4 +1,4 @@
-import { InMemoryWorkTracker, type NewTicket, type Run } from "@andy/contracts";
+import { InMemoryRunStore, InMemoryWorkTracker, type NewTicket, type Run } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError, RECENT_EVENTS, TicketService, type RunCanceller } from "./tickets";
 import { waitingCounts } from "./inbox-order";
@@ -310,22 +310,89 @@ describe("TicketService", () => {
     expect(inbox.tickets.map((x) => x.id)).toEqual([t.id]);
   });
 
-  // AI-872: the gate's flag for a PR only Andy merges is his To merge row, not a Needs-you one.
-  it("GivenAMergeHoldFlag_WhenTheInboxIsRead_ThenTheTicketIsNotInNeedsYou", async () => {
-    const held = await service.create(projectId, { type: "chore", title: "Hooks" }, "andy");
-    await service.flag(projectId, held.id, "system", {
-      cause: "merge_hold",
-      note: "PR #7 is green and only you merge it (protected_path): .github/x.yml.",
+  // AI-872: the gate's flag for a PR only Andy merges is his To merge row, not a Needs-you one,
+  // but only while the To merge list really shows that PR.
+  describe("merge_hold flags", () => {
+    let runs: InMemoryRunStore;
+
+    beforeEach(() => {
+      runs = new InMemoryRunStore();
+      service.setToMergeRuns(runs);
     });
-    const other = await service.create(projectId, { type: "chore", title: "Stuck" }, "andy");
-    await service.flag(projectId, other.id, "system", { cause: "todo", note: "Look at it." });
 
-    expect((await service.needsYou()).tickets.map((x) => x.id)).toEqual([other.id]);
+    /** A ticket in review held for PR #<n>, and (unless `run` is false) its build's PR left for Andy. */
+    async function held(title: string, n: number, run = true) {
+      const t = await service.create(projectId, { type: "chore", title }, "andy");
+      await tracker.updateTicket(
+        projectId,
+        t.id,
+        { stage: { to: "ready_for_review", forced: true, reason: null } },
+        "andy",
+      );
+      await service.flag(projectId, t.id, "system", {
+        cause: "merge_hold",
+        note: `PR #${n} is green and only you merge it (protected_path): .github/x.yml.`,
+      });
+      if (run) {
+        const r = await runs.create({
+          projectId,
+          ticketId: t.id,
+          step: "build",
+          route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
+          tier: null,
+          deadline: null,
+          prompt: null,
+          maxTurns: null,
+        });
+        await runs.update(
+          r.id,
+          {
+            status: "succeeded",
+            links: { pullRequest: `https://github.com/o/r/pull/${n}` },
+            mergeMode: "all-clean",
+            mergeVerdict: "wait",
+            verdictReasons: ["kept_path"],
+          },
+          ["queued"],
+        );
+      }
+      return t;
+    }
 
-    const q = await service.ask(projectId, held.id, { text: "Which hook?" }, "agent:r1");
-    const inbox = await service.needsYou();
-    expect(inbox.questions.map((x) => x.id)).toEqual([q.id]);
-    expect(inbox.tickets.map((x) => x.id)).toContain(held.id);
+    it("GivenAMergeHoldFlagWhosePrIsToMerge_WhenTheInboxIsRead_ThenTheTicketIsNotInNeedsYou", async () => {
+      const hold = await held("Hooks", 7);
+      const other = await service.create(projectId, { type: "chore", title: "Stuck" }, "andy");
+      await service.flag(projectId, other.id, "system", { cause: "todo", note: "Look at it." });
+
+      expect((await service.needsYou()).tickets.map((x) => x.id)).toEqual([other.id]);
+
+      const q = await service.ask(projectId, hold.id, { text: "Which hook?" }, "agent:r1");
+      const inbox = await service.needsYou();
+      expect(inbox.questions.map((x) => x.id)).toEqual([q.id]);
+      expect(inbox.tickets.map((x) => x.id)).toContain(hold.id);
+    });
+
+    it("GivenAMergeHoldFlagTheToMergeListDoesNotShow_WhenTheInboxIsRead_ThenItStaysInNeedsYou", async () => {
+      // No build run waiting (a stale flag, or a session PR): the To merge list is empty.
+      const stale = await held("Stale", 8, false);
+      // The build's PR is another one than the flag names.
+      const moved = await held("Moved", 9);
+      await service.flag(projectId, moved.id, "system", {
+        cause: "merge_hold",
+        note: "PR #10 is green and only you merge it (protected_path): .github/x.yml.",
+      });
+
+      expect((await service.needsYou()).tickets.map((x) => x.id).sort()).toEqual(
+        [stale.id, moved.id].sort(),
+      );
+    });
+
+    it("GivenNoRunStoreWired_WhenTheInboxIsRead_ThenAMergeHoldFlagStaysInNeedsYou", async () => {
+      const hold = await held("Hooks", 7);
+      service.setToMergeRuns(null);
+
+      expect((await service.needsYou()).tickets.map((x) => x.id)).toEqual([hold.id]);
+    });
   });
 
   it("GivenAnEpic_WhenCreatedInOrMovedToUpNext_ThenItIsAccepted", async () => {
