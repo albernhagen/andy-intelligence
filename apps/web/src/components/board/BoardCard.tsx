@@ -26,11 +26,11 @@ import {
   isNewTicket,
   isOpenTicket,
   isRefining,
-  attention,
   scoreMarkers,
   startScore,
   workingStep,
 } from "@andy/domain";
+import { AttentionBadge } from "@/components/AttentionBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
@@ -327,7 +327,13 @@ function CardBody({
  */
 export function BoardCardPreview(props: BodyProps) {
   return (
-    <div aria-hidden data-drag-overlay className={`${CARD_CLASS} bg-raised ${DRAG_PREVIEW_CLASS}`}>
+    // inert: the copy's Attention badge (AI-1048) is no focus stop.
+    <div
+      aria-hidden
+      inert
+      data-drag-overlay
+      className={`${CARD_CLASS} bg-raised ${DRAG_PREVIEW_CLASS}`}
+    >
       <CardBody {...props} />
     </div>
   );
@@ -383,15 +389,8 @@ export function Markers({
         {score.size}
       </Badge>
     ),
-    score.attention && (
-      <Badge
-        key="attention"
-        title={label}
-        variant={attention(ticket) === "high" ? "attention" : "default"}
-      >
-        {score.attention}
-      </Badge>
-    ),
+    // AI-1048: one badge; its popover lists each part of the score with its reason.
+    score.attention && <AttentionBadge key="attention" ticket={ticket} />,
     (mine || needsWorker) && (
       <WorkerBadges key="worker" worker={worker} stage={stage} type={type} />
     ),

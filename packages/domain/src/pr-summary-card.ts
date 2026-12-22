@@ -17,6 +17,7 @@ import {
   type Listing,
 } from "@andy/contracts";
 import { ticketCost } from "./cost";
+import { attention, attentionLabel, attentionParts, type AttentionTicket } from "./scores";
 import { ticketKeyFor } from "./pull-requests";
 import { isNonTestSource } from "./release-notes";
 
@@ -25,9 +26,9 @@ import { isNonTestSource } from "./release-notes";
  * written by the control plane into the description of PRs in every registered repo, so build,
  * App and session PRs here and in managed projects show the same facts: the ticket deep-linked
  * to the web UI, its epic and milestone, the model and tier of its agent tasks, what they cost,
- * net non-test source lines (AI-825), risk and acceptance criteria. Rewritten when a PR opens,
- * reopens, turns ready or merges, so
- * stage and cost are current at review and final at merge; pushes and edits only restore it.
+ * net non-test source lines (AI-825), Attention (AI-1048) and acceptance criteria. Rewritten
+ * when a PR opens, reopens, turns ready or merges, so stage and cost are current at review and
+ * final at merge; pushes and edits only restore it.
  *
  * Text from tickets and milestones is untrusted: every piece is escaped (`cell`) so it can't
  * break the table, ping anyone, reference or close an issue, link out, add HTML or read as a
@@ -77,17 +78,9 @@ const TYPE_TEXT: Record<NonNullable<Ticket["type"]>, string> = {
 
 export type PrCardTicket = Pick<
   Ticket,
-  | "key"
-  | "title"
-  | "type"
-  | "size"
-  | "stage"
-  | "acceptanceCriteria"
-  | "risk"
-  | "riskReason"
-  | "confidence"
-  | "confidenceReason"
->;
+  "key" | "title" | "type" | "size" | "stage" | "acceptanceCriteria"
+> &
+  Partial<AttentionTicket>;
 
 /** The PR's non-test source lines (AI-825): what it adds and removes, over how many files. */
 export interface NetCodeLines {
@@ -231,6 +224,24 @@ const ticketUrl = (appUrl: string, projectId: string, key: string) =>
 
 const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/**
+ * The Attention row (AI-1048): the level, then each part with its escaped reason, "High
+ * attention · Size M: two screens · Risk high: touches auth"; null with no Attention.
+ */
+function attentionText(ticket: Partial<AttentionTicket>): string | null {
+  const level = attention({
+    risk: ticket.risk ?? null,
+    confidence: ticket.confidence ?? null,
+    productImpact: ticket.productImpact ?? null,
+    architectureImpact: ticket.architectureImpact ?? null,
+  });
+  if (!level) return null;
+  const parts = attentionParts(ticket).map(
+    (p) => `${p.label} ${p.value}${p.reason ? `: ${cell(p.reason)}` : ""}`,
+  );
+  return [capitalised(attentionLabel(level)), ...parts].join(" · ");
+}
+
 /** The card, markers included. Pure: the same input always renders the same text. */
 export function renderPrCard(input: PrCardInput): string {
   const { appUrl, projectId, ticket, epic, milestone, runs, code, evalRun } = input;
@@ -295,15 +306,8 @@ export function renderPrCard(input: PrCardInput): string {
 
   if (evalRun) rows.push(["Eval", evalText(evalRun, `${appUrl}/settings/models`)]);
 
-  if (ticket.risk || ticket.confidence) {
-    const risk = ticket.risk
-      ? `${capitalised(ticket.risk)} risk${ticket.riskReason ? `: ${cell(ticket.riskReason)}` : ""}`
-      : null;
-    const confidence = ticket.confidence
-      ? `${capitalised(ticket.confidence)} confidence${ticket.confidenceReason ? `: ${cell(ticket.confidenceReason)}` : ""}`
-      : null;
-    rows.push(["Risk", [risk, confidence].filter(Boolean).join(" · ")]);
-  }
+  const attentionRow = attentionText(ticket);
+  if (attentionRow) rows.push(["Attention", attentionRow]);
 
   const lines = [
     PR_CARD_START,

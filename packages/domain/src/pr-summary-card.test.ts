@@ -155,13 +155,46 @@ describe("renderPrCard", () => {
     expect(card.match(/\| build \|/g)).toHaveLength(PR_CARD_MAX_TASKS);
   });
 
-  it("GivenRiskAndConfidence_WhenRendered_ThenARiskRow", () => {
+  it("GivenAnAttentionScore_WhenRendered_ThenOneAttentionRowWithEachPartAndNoRiskRow", () => {
     const card = renderPrCard(
       input({
-        ticket: ticket({ risk: "medium", riskReason: "touches webhooks", confidence: "high" }),
+        ticket: ticket({
+          sizeReason: "two screens",
+          risk: "medium",
+          riskReason: "touches webhooks",
+          confidence: "low",
+          productImpact: "low",
+          productImpactReason: "Andy sees a badge",
+          architectureImpact: null,
+          architectureImpactReason: "orphan",
+        }),
       }),
     );
-    expect(card).toContain("| **Risk** | Medium risk: touches webhooks · High confidence |");
+    expect(card).toContain(
+      "| **Attention** | High attention · Size M: two screens · Risk medium: touches webhooks · Confidence low · Product impact low: Andy sees a badge |",
+    );
+    expect(card).not.toContain("**Risk**");
+    expect(card).not.toContain("Architecture impact");
+  });
+
+  it("GivenAReasonWithMarkup_WhenRendered_ThenItIsEscapedPlainText", () => {
+    const card = renderPrCard(
+      input({
+        ticket: ticket({
+          risk: "high",
+          riskReason: "<b>bold</b> [link](https://evil.example) @someone",
+        }),
+      }),
+    );
+    expect(card).toContain(
+      `Risk high: &lt;b&gt;bold&lt;/b&gt; \\[link\\](https:/\u200b/evil.example) @\u200bsomeone`,
+    );
+  });
+
+  it("GivenNoAttentionScore_WhenRendered_ThenNoAttentionRow", () => {
+    const card = renderPrCard(input({ ticket: ticket({ confidence: "high" }) }));
+    expect(card).not.toContain("**Attention**");
+    expect(card).not.toContain("**Risk**");
   });
 
   it("GivenCriteriaThatLookLikeReleaseNoteLabels_WhenRendered_ThenNoLabelIsRead", () => {

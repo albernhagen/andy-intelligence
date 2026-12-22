@@ -70,6 +70,58 @@ const ATTENTION_LABELS: Record<AttentionLevel, string> = {
   high: `high ${ATTENTION.toLowerCase()}`,
 };
 
+/** "high attention": the label the Attention badge shows. */
+export function attentionLabel(level: AttentionLevel): string {
+  return ATTENTION_LABELS[level];
+}
+
+/** The fields Attention's breakdown reads: each part and its reason. */
+export type AttentionTicket = Pick<
+  Ticket,
+  | "size"
+  | "sizeReason"
+  | "risk"
+  | "riskReason"
+  | "confidence"
+  | "confidenceReason"
+  | "productImpact"
+  | "productImpactReason"
+  | "architectureImpact"
+  | "architectureImpactReason"
+>;
+
+/** One part of a ticket's Attention: "Risk", "high", and refine's reason (untrusted text). */
+export interface AttentionPart {
+  label: string;
+  value: string;
+  /** Null when the ticket has none: the part shows without one. */
+  reason: string | null;
+}
+
+const ATTENTION_PARTS = [
+  ["Size", "size", "sizeReason"],
+  ["Risk", "risk", "riskReason"],
+  ["Confidence", "confidence", "confidenceReason"],
+  ["Product impact", "productImpact", "productImpactReason"],
+  ["Architecture impact", "architectureImpact", "architectureImpactReason"],
+] as const;
+
+/**
+ * What the Attention badge's popover and the PR summary card list (AI-1048): size, risk,
+ * confidence, product impact and architecture impact, each with its reason. A part the ticket
+ * hasn't got is left out, and a blank reason is null, so no surface draws an empty row.
+ */
+export function attentionParts(t: Partial<AttentionTicket>): AttentionPart[] {
+  const parts: AttentionPart[] = [];
+  for (const [label, field, reasonField] of ATTENTION_PARTS) {
+    const value = t[field];
+    if (!value) continue;
+    const reason = t[reasonField]?.trim() ?? "";
+    parts.push({ label, value, reason: reason === "" ? null : reason });
+  }
+  return parts;
+}
+
 /** The markers a ticket has, in reading order: `{ size: "S", attention: "low attention" }`. */
 export function scoreMarkers(t: Scored): { size?: Size; attention?: string } {
   const level = attention(t);
