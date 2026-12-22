@@ -11,6 +11,7 @@ import { AGENT_BRANCH } from "./check-delivery";
 import { readMainChecks } from "./merge-facts";
 import { repoOfPullRequestUrl } from "./pull-request-sweep";
 import { isSyncBranch } from "./sync-runs";
+import { UNOWNED_PREFIX } from "./unowned-prs";
 
 /**
  * The hourly open PR pass (AI-981). The merge queue, updates from main and fix tasks all act on
@@ -430,7 +431,9 @@ export class OpenPrPass {
       )
     )
       .flat()
-      .filter((t) => !t.archived && t.type !== "epic")
+      // AI-990: an unowned PR's owner ticket waits in review too; the unowned PR sweep works its
+      // PR, so it doesn't spend this pass's PR reads.
+      .filter((t) => !t.archived && t.type !== "epic" && !t.title.startsWith(UNOWNED_PREFIX))
       .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
     const out: { ticket: string; pr: PullRequest; kind: "agent" | "session" }[] = [];
     const seen = new Set<number>();

@@ -1,6 +1,6 @@
 ---
 title: PRs no ticket owns get a fix task or an owner ticket
-status: proposed
+status: proposed, amended by 0475 (the owner ticket is the agent's, every kind gets one and a red App or session PR a fix)
 date: 2026-12-10
 amends: 0246 (a ticket-less session PR's owner ticket takes its update from main)
 ---

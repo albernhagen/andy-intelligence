@@ -133,6 +133,21 @@ describe("tickets and notes", () => {
     expect(isBotFixTicketFor({ title: t.title, body: t.body! }, "a/b", 640)).toBe(false);
   });
 
+  it("GivenAnAppOrSessionPr_WhenItsFixIsBuilt_ThenItNamesTheKindAndNeverPushesToTheBranch", () => {
+    const session = open(9, { authorKind: "user", author: "someone-else", headRef: "claude/x" });
+    const t = botFixTicket(REPO, session, [{ name: "ci", url: url(9) }], "session");
+    expect(t.body).toContain("opened by a Claude session");
+    expect(t.body).toContain("Don't push to the PR's branch");
+    expect(t.body).not.toContain("someone-else");
+    const app = botFixTicket(REPO, open(10, { authorKind: "app" }), [], "app");
+    expect(app.body).toContain("opened by the Andy Intelligence App");
+    expect(isBotFixTicketFor({ title: app.title, body: app.body! }, REPO, 10)).toBe(true);
+  });
+
+  it("GivenAnUnownedPr_WhenItsOwnerIsWritten_ThenTheAgentOwnsIt", () => {
+    expect(ownerTicket(REPO, open(5), "bot").overrides).toEqual({ assignee: "agent" });
+  });
+
   it("GivenUnsafeNames_WhenWritten_ThenOnlyPlainNamesReachTheTicket", () => {
     const pr = open(7, { author: "[x](https://evil.example)", headRef: "a/../b" });
     const t = botFixTicket(REPO, pr, [{ name: "[x](https://evil.example)", url: url(7) }]);
@@ -155,7 +170,7 @@ describe("tickets and notes", () => {
     ).toMatch(/fix belongs in project AI/);
     expect(
       note("bot", { conflicts: false, checks: { ...none, failed: ["ci"] }, fixClosed: true }),
-    ).toMatch(/fix ticket closed without settling it/);
+    ).toMatch(/fix ticket closed and the PR is still open: if the fix merged, close this PR/);
     expect(
       note("bot", { conflicts: false, checks: { ...none, waiting: ["review"] }, fixClosed: false }),
     ).toMatch(/review haven't passed .* re-run them/);
@@ -226,9 +241,13 @@ describe("UnownedPullRequests", () => {
     setChecks(640, [check("ci", "failure", ago(3 * H))]);
     const result = await sweeper.sweep(project);
     expect(result.fixes).toEqual([640]);
-    const [fix, ...more] = await tickets();
-    expect(more).toEqual([]);
+    expect(result.owned).toEqual([640]);
+    const all = await tickets();
+    expect(all).toHaveLength(2);
+    const fix = all.find((t) => isBotFixTicketFor(t, REPO, 640));
     expect(fix).toMatchObject({ title: "Fix bot PR #640: ci is red", stage: "ready" });
+    // Built from main in its own PR: nothing is ever pushed to the Dependabot branch.
+    expect(fix!.body).toContain("Don't push to the bot's branch");
     expect(start).toHaveBeenCalledWith(project.id, fix!.id, "build");
 
     // Never a second fix for the same PR, even once the first is closed.
@@ -261,16 +280,61 @@ describe("UnownedPullRequests", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
-  it("GivenARecentFailureOrTheAppsPr_WhenSwept_ThenNoFixStarts", async () => {
+  it("GivenARecentFailureOrARulesPr_WhenSwept_ThenNoFixStarts", async () => {
     list(
       open(1, { createdAt: ago(5 * H) }),
-      open(2, { createdAt: ago(5 * H), authorKind: "app", author: "andy-intelligence[bot]" }),
+      open(2, {
+        createdAt: ago(5 * H),
+        authorKind: "app",
+        author: "andy-intelligence[bot]",
+        headRef: "agent-rules/agents-md-2",
+      }),
     );
     setChecks(1, [check("ci", "failure", ago(1 * H))]);
     setChecks(2, [check("ci", "failure", ago(3 * H))]);
-    expect((await sweeper.sweep(project)).fixes).toEqual([]);
-    expect(await tickets()).toEqual([]);
+    const result = await sweeper.sweep(project);
+    expect(result.fixes).toEqual([]);
+    expect(result.owned).toEqual([1, 2]);
+    expect((await tickets()).every((t) => t.title.startsWith("Unowned PR #"))).toBe(true);
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenARedAppOrSessionPr_WhenSwept_ThenEachGetsOneFixFromMain", async () => {
+    list(
+      open(2, { createdAt: ago(5 * H), authorKind: "app", headRef: "baseline/update-2" }),
+      open(3, { createdAt: ago(5 * H), authorKind: "user", author: "a", headRef: "claude/y" }),
+    );
+    setChecks(2, [check("ci", "failure", ago(3 * H))]);
+    setChecks(3, [check("ci", "failure", ago(3 * H))]);
+    expect((await sweeper.sweep(project)).fixes).toEqual([2, 3]);
+    expect(start).toHaveBeenCalledTimes(2);
+    const fixes = (await tickets()).filter((t) => t.title.startsWith("Fix bot PR #"));
+    expect(fixes.map((t) => t.overrides.assignee)).toEqual(["agent", "agent"]);
+    // The session's PR gets its fix in a new PR, not an update from main on its branch.
+    expect(updateOwnedPr).not.toHaveBeenCalled();
+  });
+
+  it("GivenUnownedPrsOfEachKind_WhenSwept_ThenEachGetsAnAgentOwnerInReviewLinkedToItsPr", async () => {
+    list(
+      open(11, { createdAt: ago(3 * H) }),
+      open(12, { createdAt: ago(3 * H), authorKind: "app", headRef: "baseline/update-12" }),
+      open(13, { createdAt: ago(3 * H), authorKind: "user", author: "a", headRef: "claude/z" }),
+    );
+    for (const n of [11, 12, 13]) setChecks(n, [check("ci", "success")]);
+    const result = await sweeper.sweep(project);
+    expect(result.owned).toEqual([11, 12, 13]);
+    for (const n of [11, 12, 13]) {
+      const owner = (await tickets()).find((t) => isOwnerTicketFor(t, REPO, n))!;
+      expect(owner).toMatchObject({ stage: "ready_for_review", needsAttention: false });
+      expect(owner.overrides).toMatchObject({ assignee: "agent" });
+      expect(await tracker.getLatestPullRequest(project.id, owner.id)).toMatchObject({
+        number: n,
+        state: "open",
+      });
+    }
+    // Owned now: the next sweep files nothing more.
+    expect((await sweeper.sweep(project)).owned).toEqual([]);
+    expect(await tickets()).toHaveLength(3);
   });
 
   it("GivenTheDailyCap_WhenAnotherBotPrIsRed_ThenItsFixIsFlaggedNotStarted", async () => {
@@ -279,10 +343,15 @@ describe("UnownedPullRequests", () => {
     );
     list(...prs);
     for (const p of prs) setChecks(p.number, [check("ci", "failure")]);
+    // Owner and fix tickets share the per-run cap: the rest come on later sweeps.
+    await sweeper.sweep(project);
     await sweeper.sweep(project);
     expect(start).toHaveBeenCalledTimes(BOT_FIX_DAILY_CAP);
     const capped = (await tickets()).find((t) => t.needsAttention);
     expect(capped?.needsYouReason).toMatchObject({ kind: "system", cause: "bot_pr_fix" });
+    expect(capped?.needsYouReason).toMatchObject({
+      note: expect.stringContaining(`cap of ${BOT_FIX_DAILY_CAP} automatic fix tasks`),
+    });
     expect(needsYouAction(needsYouAdvice(capped!)!, null)).toMatchObject({
       kind: "start",
       step: "build",
@@ -295,9 +364,9 @@ describe("UnownedPullRequests", () => {
     const result = await sweeper.sweep(project);
     expect(result.flagged).toEqual([664]);
     const [owner] = await tickets();
-    expect(owner).toMatchObject({ stage: "backlog", needsAttention: true });
+    expect(owner).toMatchObject({ stage: "ready_for_review", needsAttention: true });
     expect(isOwnerTicketFor(owner!, REPO, 664)).toBe(true);
-    expect(owner!.overrides).toMatchObject({ assignee: "me" });
+    expect(owner!.overrides).toMatchObject({ assignee: "agent" });
     expect(owner!.needsYouReason).toMatchObject({ cause: "pr_unowned" });
     const link = await tracker.getLatestPullRequest(project.id, owner!.id);
     expect(link).toMatchObject({ number: 664, url: url(664), state: "open" });
@@ -311,7 +380,8 @@ describe("UnownedPullRequests", () => {
     expect((await sweeper.sweep(project)).flagged).toEqual([]);
     await service.unflag(project.id, owner!.id, "system");
     expect((await sweeper.sweep(project)).flagged).toEqual([]);
-    setChecks(664, [check("ci", "failure")]);
+    setChecks(664, [check("ci", "waiting" as never)]);
+    host.pullRequests.get(664)!.checks.items[0]!.conclusion = "cancelled";
     expect((await sweeper.sweep(project)).flagged).toEqual([664]);
     expect(await tickets()).toHaveLength(1);
   });
@@ -321,7 +391,11 @@ describe("UnownedPullRequests", () => {
     setChecks(640, [check("ci", "failure")]);
     await sweeper.sweep(project);
     await sweeper.sweep(project);
-    expect((await tickets()).map((t) => t.title)).toEqual(["Fix bot PR #640: ci is red"]);
+    expect((await tickets()).map((t) => t.title).sort()).toEqual([
+      "Fix bot PR #640: ci is red",
+      "Unowned PR #640: opened by dependabot[bot]",
+    ]);
+    expect((await tickets()).some((t) => t.needsAttention)).toBe(false);
   });
 
   it("GivenATicketlessSessionPrInConflict_WhenSwept_ThenAnOwnerTicketTakesTheUpdateFromMain", async () => {
@@ -336,12 +410,30 @@ describe("UnownedPullRequests", () => {
     const result = await sweeper.sweep(project);
     expect(result.synced).toEqual([9]);
     const [owner] = await tickets();
-    expect(owner).toMatchObject({ stage: "backlog", needsAttention: false });
+    expect(owner).toMatchObject({ stage: "ready_for_review", needsAttention: false });
     expect(updateOwnedPr).toHaveBeenCalledWith(
       expect.objectContaining({ id: project.id }),
       expect.objectContaining({ id: owner!.id }),
       expect.objectContaining({ number: 9, conflicts: true }),
     );
+
+    // A day on, the update from main still owns it (its stop or cap flags the owner itself).
+    clock = new Date(NOW.getTime() + 24 * H);
+    const later = await sweeper.sweep(project);
+    expect(later.flagged).toEqual([]);
+    expect(updateOwnedPr).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenAConflictingAppOrBotPr_WhenSwept_ThenNoUpdateFromMainRunsOnIt", async () => {
+    const app = open(21, { authorKind: "app", headRef: "baseline/update-21" });
+    const bot = open(22);
+    list(app, bot);
+    host.conflictsWithDefault.add(app.headSha);
+    host.conflictsWithDefault.add(bot.headSha);
+    const result = await sweeper.sweep(project);
+    expect(updateOwnedPr).not.toHaveBeenCalled();
+    // Open over a day and nothing the platform can do: Andy's row, as before.
+    expect(result.flagged).toEqual([21, 22]);
   });
 
   it("GivenAConflictingSessionPrInASecondRepo_WhenSwept_ThenNoUpdateFromMainStarts", async () => {
@@ -399,10 +491,46 @@ describe("UnownedPullRequests", () => {
     expect(all.every((t) => !t.needsAttention)).toBe(true);
   });
 
-  it("GivenManyUnownedPrs_WhenSwept_ThenTicketsPerRunAreCapped", async () => {
+  it("GivenAnOwnerInAnyOpenStage_WhenItsPrMergesOrCloses_ThenItIsDoneOrCancelled", async () => {
+    list(open(7), open(8));
+    await sweeper.sweep(project);
+    const owner = async (n: number) => (await tickets()).find((t) => isOwnerTicketFor(t, REPO, n))!;
+    // Moved on by hand or by a task: In progress, and a legacy Backlog owner (AI-730).
+    for (const [n, to] of [
+      [7, "in_progress"],
+      [8, "backlog"],
+    ] as const) {
+      await tracker.updateTicket(
+        project.id,
+        (await owner(n)).id,
+        { stage: { to, forced: true, reason: null } },
+        "system",
+      );
+    }
+    await sweeper.closed(project, REPO, 7, true);
+    host.pullRequests.get(8)!.pullRequest.state = "closed";
+    list();
+    expect((await sweeper.sweep(project)).settled).toEqual([(await owner(8)).key]);
+    expect((await owner(7)).stage).toBe("done");
+    expect((await owner(8)).stage).toBe("cancelled");
+  });
+
+  it("GivenAPrWithNoOwner_WhenItCloses_ThenOnlyOpenStagesAreRead (AI-1147)", async () => {
+    const read = vi.spyOn(tracker, "listTickets");
+    await sweeper.closed(project, REPO, 99, false);
+    const stages = read.mock.calls.map(([, filter]) => filter?.stage);
+    expect(stages).toEqual(["ready_for_review", "in_progress", "ready", "backlog", "verifying"]);
+  });
+
+  it("GivenManyUnownedPrs_WhenSwept_ThenTicketsPerRunAreCappedAndTheCapIsLogged", async () => {
     list(...Array.from({ length: MAX_NEW_TICKETS + 2 }, (_, i) => open(200 + i)));
     await sweeper.sweep(project);
     expect(await tickets()).toHaveLength(MAX_NEW_TICKETS);
+    const capped = vi
+      .mocked(console.log)
+      .mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .filter((l) => l.message === "unowned PR tickets capped");
+    expect(capped[0]).toMatchObject({ cap: MAX_NEW_TICKETS });
   });
 
   describe("config proposal PRs (AI-1042)", () => {
@@ -437,7 +565,7 @@ describe("UnownedPullRequests", () => {
       // Red for 20 hours: flagged, not closed.
       expect(await sweeper.sweep(project)).toMatchObject({ closed: [], flagged: [781] });
       const [owner] = await tickets();
-      expect(owner).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(owner).toMatchObject({ stage: "ready_for_review", needsAttention: true });
 
       clock = new Date(NOW.getTime() + 5 * H);
       expect((await sweeper.sweep(project)).closed).toEqual([781]);
@@ -473,7 +601,9 @@ describe("UnownedPullRequests", () => {
       expect(result.closed).toEqual([]);
       expect(result.flagged.sort()).toEqual([782, 783]);
       expect(host.closedWithComment).toEqual([]);
-      expect((await tickets()).every((t) => t.stage === "backlog" && t.needsAttention)).toBe(true);
+      expect(
+        (await tickets()).every((t) => t.stage === "ready_for_review" && t.needsAttention),
+      ).toBe(true);
     });
 
     it("GivenMoreRedRulesPrsThanTheCap_WhenSwept_ThenOnlyTheCapCloseAndTheCapIsLogged", async () => {
@@ -503,7 +633,7 @@ describe("UnownedPullRequests", () => {
         expect.objectContaining({ repo: REPO, pr: 800, error: "GitHub 502" }),
       ]);
       const after = (await tickets()).find((t) => t.id === before.id)!;
-      expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(after).toMatchObject({ stage: "ready_for_review", needsAttention: true });
       expect(after.updatedAt).toBe(before.updatedAt);
       // The sweep went on to the next PR.
       expect(result.prsRead).toBe(2);

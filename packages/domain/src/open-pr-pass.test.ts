@@ -266,6 +266,19 @@ describe("OpenPrPass", () => {
     expect(deps.host.branchSha).not.toHaveBeenCalled();
   });
 
+  it("GivenAnUnownedPrsOwnerTicketInReview_WhenPassed_ThenItsPrIsNotRead", async () => {
+    const t = await linked(909, () => "claude/no-ticket");
+    await tracker.updateTicket(
+      project.id,
+      t.id,
+      { fields: { title: "Unowned PR #909: opened by a Claude session" } },
+      "system",
+    );
+    const [result] = await pass.pass();
+    expect(result!.prs).toEqual([]);
+    expect(deps.host.getPullRequest).not.toHaveBeenCalled();
+  });
+
   it("GivenMorePrsThanTheCap_WhenPassed_ThenAtMostTheCapIsRead", async () => {
     for (let i = 0; i < OPEN_PR_PASS_MAX_PRS + 3; i++) {
       await linked(1000 + i, (k) => `agent/${k}/abc`);
