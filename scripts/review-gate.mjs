@@ -188,7 +188,9 @@ function deferredVerdict(role, previous, deferral, sha) {
   if (severities.some((s) => !role.deferrable.includes(s))) return refuse("a blocker is open");
   if (!severities.includes("should-fix")) return refuse("no should-fix finding");
   if (severities.length > MAX_DEFERRED) return refuse(`more than ${MAX_DEFERRED} findings`);
-  const text = String(deferral ?? "");
+  // Only the newest deferral comment counts (the finish step reads one; this holds if it read more).
+  const all = String(deferral ?? "");
+  const text = all.slice(Math.max(0, all.lastIndexOf("<!-- review-deferred -->")));
   if (!text.includes(`<!-- deferred-sha: ${sha} -->`)) {
     return refuse("no deferral comment for this commit");
   }

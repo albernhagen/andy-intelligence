@@ -87,9 +87,11 @@ runs:
         DEFERRAL_FILE="$RUNNER_TEMP/$ROLE-deferral.md"
         : > "$DEFERRAL_FILE"
         if [ "$MODE" = deferred ] && [ -n "$DEFERRAL_BOT" ]; then
-          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
-            --jq "[.[] | select(.user.login == \"$DEFERRAL_BOT\" and (.body | startswith(\"<!-- review-deferred -->\")))] | last | .body // empty" \
-            | tail -c 20000 > "$DEFERRAL_FILE"
+          # All pages as one array, so only the single newest matching comment is kept.
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate --slurp \
+            | jq -r --arg bot "$DEFERRAL_BOT" \
+              '[.[][] | select(.user.login == $bot and (.body | startswith("<!-- review-deferred -->")))] | last | .body // empty' \
+            | head -c 20000 > "$DEFERRAL_FILE"
         fi
         export MODE REASON PREVIOUS_FILE DEFERRAL_FILE
         body="$RUNNER_TEMP/$ROLE-review.md"

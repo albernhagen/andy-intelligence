@@ -102,9 +102,19 @@ export function deferrableFindings(
 
 const TITLE_MAX = 90;
 
-/** One line of plain text: no HTML, mentions or newlines (the row is already table-safe). */
+/**
+ * One line of plain text: no HTML, mentions, links or newlines (the row is already table-safe).
+ * Links and URLs go, so a reviewer steered by the PR's code can't plant one in a ticket that
+ * builds on its own.
+ */
 function plain(text: string): string {
-  return text.replace(/[<>]/g, "").replace(/@/g, "@\u200b").replace(/\s+/g, " ").trim();
+  return text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\b(?:https?|ftp):\/\/\S+/gi, "(link removed)")
+    .replace(/[<>]/g, "")
+    .replace(/@/g, "@\u200b")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** The follow-up ticket for one leftover finding, in the PR ticket's epic. */

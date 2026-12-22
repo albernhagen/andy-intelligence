@@ -121,6 +121,20 @@ describe("deferred tickets and the PR comment", () => {
     expect(made.body).toContain("**Failing scenario:** breaks when x");
   });
 
+  it("GivenLinksInTheFindingText_WhenFiled_ThenTheyAreRemoved", () => {
+    const row = {
+      severity: "should-fix",
+      title: "See [docs](https://evil.example/x)",
+      where: "",
+      scenario: "fetch http://evil.example/run now",
+      fix: "",
+    };
+    const made = deferredTicket(source, pr, row);
+    expect(made.title).toBe("Review follow-up: See docs");
+    expect(made.body).toContain("**Failing scenario:** fetch (link removed) now");
+    expect(made.body).not.toContain("evil.example");
+  });
+
   it("GivenALongTitle_WhenFiled_ThenItIsCut", () => {
     const row = {
       severity: "should-fix",

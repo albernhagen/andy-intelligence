@@ -354,6 +354,14 @@ describe("evaluate (deferred)", () => {
     expect(deferred("", comment(["AI-1"])).pass).toBe(false);
   });
 
+  it("GivenAnOlderDeferralCommentBeforeTheNewest_WhenDeferred_ThenOnlyTheNewestKeysCount", () => {
+    const stale = comment(["AI-1", "AI-2"]);
+    const newest = comment(["AI-3"], "d".repeat(40));
+    const result = deferred(reviewed(["should-fix", "question"]), `${stale}\n${newest}`);
+    expect(result.pass).toBe(false);
+    expect(result.body).toContain("no deferral comment for this commit");
+  });
+
   it("GivenTheSecurityRole_WhenDeferred_ThenNothingPasses", () => {
     const result = evaluate({ role: "security", mode: "deferred", previous: "x", sha: SHA });
     expect(result.pass).toBe(false);
