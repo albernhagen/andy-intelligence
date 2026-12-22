@@ -1,7 +1,6 @@
 import {
   DEFAULT_ROUTING,
   NewTicket,
-  QueuedActor,
   Stage,
   compareRanks,
   TicketKey,
@@ -630,7 +629,7 @@ export class TicketService {
     if (next === "promote" && upNext) return void (await this.promote(ticket));
     if (next === "repair" && upNext && this.heldAccepted) {
       // AI-1088: the refine starts through GitHub, so it runs after the accept answered.
-      if (await this.queueHeldAccept(ticket, actor)) return;
+      if (await this.queueHeldAccept(ticket)) return;
       // Not started (held questions left, refined once, a cap): the flag stays, naming the gaps.
       if (await this.heldAccepted(ticket.projectId, ticket.id, actor)) return;
       log("INFO", "no repair refine after accept", { ticket: ticket.key });
@@ -638,27 +637,35 @@ export class TicketService {
     if (open === 0) await this.dispatchNext?.(ticket.projectId);
   }
 
-  /** Queues the repair refine `finishHeldAccept` starts; false when it must run inline. */
-  private async queueHeldAccept(ticket: Ticket, actor: EventActor): Promise<boolean> {
-    if (!QueuedActor.safeParse(actor).success) return false;
+  /**
+   * Queues the repair refine `finishHeldAccept` starts; false when it must run inline. The check
+   * names only the ticket: the actor is read back from the accept's stored event, never carried in
+   * the request (packages/contracts/AGENTS.md).
+   */
+  private async queueHeldAccept(ticket: Ticket): Promise<boolean> {
     return queuedSoon(this.followUps, {
       kind: "held_accept",
       projectId: ticket.projectId,
       ticketId: ticket.id,
-      actor,
       at: dispatchCheckAt(this.now()),
     });
   }
 
   /**
-   * AI-1088: the queued part of a held accept: the repair refine as `actor`'s own Do all; when it
-   * doesn't start, the dispatcher's next run once no question is open, as the inline accept does.
+   * AI-1088: the queued part of a held accept: the repair refine as the accepting actor's own Do
+   * all; when it doesn't start, the dispatcher's next run once no question is open, as the inline
+   * accept does. The actor is the one on the ticket's latest held accept event; with none, nothing
+   * starts.
    */
   async finishHeldAccept(
     projectId: string,
     ticketId: string,
-    actor: EventActor,
   ): Promise<"started" | "dispatched" | "not_started"> {
+    const actor = await this.heldAcceptActor(projectId, ticketId);
+    if (!actor) {
+      log("INFO", "no held accept to finish", { projectId, ticketId });
+      return "not_started";
+    }
     if (this.heldAccepted && (await this.heldAccepted(projectId, ticketId, actor))) {
       return "started";
     }
@@ -666,6 +673,15 @@ export class TicketService {
     if ((await this.openQuestionCount(ticketId)) > 0) return "not_started";
     await this.dispatchNext?.(projectId);
     return "dispatched";
+  }
+
+  /** Who made the ticket's latest held accept: the newest edit that accepted an assumption. */
+  private async heldAcceptActor(projectId: string, ticketId: string): Promise<EventActor | null> {
+    const events = await this.tracker.listEvents(projectId, ticketId);
+    const accept = events
+      .filter((e) => e.kind === "fields_changed" && acceptsAssumption(e.data))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    return accept?.actor ?? null;
   }
 
   /** The MCP form of `promoteAssumption`. */
@@ -1664,4 +1680,16 @@ function checkEpicMove(epic: Ticket, to: Stage, actor: EventActor, force = false
     "invalid_transition",
     `${epic.key} is an epic: its state follows its tickets, so it can't be moved`,
   );
+}
+
+/** Whether a `fields_changed` event's data turned an assumption to accepted (AI-1088). */
+function acceptsAssumption(data: Record<string, unknown>): boolean {
+  const change = (data.diff as Record<string, { from?: unknown; to?: unknown }> | undefined)
+    ?.refineAssumptions;
+  if (!change) return false;
+  const accepted = (list: unknown) =>
+    Array.isArray(list)
+      ? list.filter((a) => (a as { status?: unknown } | null)?.status === "accepted").length
+      : 0;
+  return accepted(change.to) > accepted(change.from);
 }

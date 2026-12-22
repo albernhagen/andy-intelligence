@@ -61,14 +61,9 @@ export const configAcceptUrl = (publicUrl: string, projectId: string, changeId: 
 export const baselineUrl = (publicUrl: string, projectId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/baseline`;
 
-/** A held accept's repair refine, as `actor` (apps/api `HELD_ACCEPT_PATH`, AI-1088). */
-export const heldAcceptUrl = (
-  publicUrl: string,
-  projectId: string,
-  ticketId: string,
-  actor: string,
-) =>
-  `${publicUrl}/projects/${encodeURIComponent(projectId)}/tickets/${encodeURIComponent(ticketId)}/held-accept/${encodeURIComponent(actor)}`;
+/** A held accept's repair refine (apps/api `HELD_ACCEPT_PATH`, AI-1088). */
+export const heldAcceptUrl = (publicUrl: string, projectId: string, ticketId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/tickets/${encodeURIComponent(ticketId)}/held-accept`;
 
 /** A closed ticket's follow-ups (apps/api `TICKET_CLOSED_PATH`, AI-1088); `own` wakes its project too. */
 export const ticketClosedUrl = (
@@ -125,7 +120,7 @@ const CHECK_URLS: {
   autopilot_pass: (base, c) => autopilotRetryUrl(base, c.projectId),
   dispatch: (base, c) => dispatchCheckUrl(base, c.projectId),
   baseline: (base, c) => baselineUrl(base, c.projectId),
-  held_accept: (base, c) => heldAcceptUrl(base, c.projectId, c.ticketId, c.actor),
+  held_accept: (base, c) => heldAcceptUrl(base, c.projectId, c.ticketId),
   ticket_closed: (base, c) => ticketClosedUrl(base, c.projectId, c.ticketId, c.wakeOwn),
   github_limit: (base) => gitHubLimitUrl(base),
   open_pr_pass: (base) => openPrPassUrl(base),

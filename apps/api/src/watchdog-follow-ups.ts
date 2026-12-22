@@ -1,6 +1,5 @@
 import type { Hono } from "hono";
 import type { ProjectService, TicketService } from "@andy/domain";
-import { QueuedActor } from "@andy/contracts";
 import { z } from "@hono/zod-openapi";
 import type { AuthEnv } from "./auth";
 
@@ -11,8 +10,8 @@ import type { AuthEnv } from "./auth";
 
 /** A new project's baseline PRs, after the create answered. */
 export const BASELINE_PATH = "/projects/:projectId/baseline";
-/** A held accept's repair refine, started as the accepting actor's own Do all. */
-export const HELD_ACCEPT_PATH = "/projects/:projectId/tickets/:ticketId/held-accept/:actor";
+/** A held accept's repair refine, started as the accepting actor (read from the ticket's events). */
+export const HELD_ACCEPT_PATH = "/projects/:projectId/tickets/:ticketId/held-accept";
 /** A closed ticket's follow-ups; `own` wakes its own project too, `others` only the rest. */
 export const TICKET_CLOSED_PATH = "/projects/:projectId/tickets/:ticketId/closed/:wake";
 
@@ -57,11 +56,8 @@ export function registerFollowUps(app: Hono<AuthEnv>, deps: FollowUpDeps, gate: 
     if (pass !== "ok") return c.json({ error: pass.replace("_", " ") }, REFUSED[pass]);
     const projectId = Id.safeParse(c.req.param("projectId"));
     const ticketId = Id.safeParse(c.req.param("ticketId"));
-    const actor = QueuedActor.safeParse(c.req.param("actor"));
-    if (!projectId.success || !ticketId.success || !actor.success) {
-      return c.json({ error: "not found" }, 404);
-    }
-    const outcome = await tickets.finishHeldAccept(projectId.data, ticketId.data, actor.data);
+    if (!projectId.success || !ticketId.success) return c.json({ error: "not found" }, 404);
+    const outcome = await tickets.finishHeldAccept(projectId.data, ticketId.data);
     log("queued held accept done", { projectId: projectId.data, ticketId: ticketId.data, outcome });
     return c.json({ outcome }, 200);
   });

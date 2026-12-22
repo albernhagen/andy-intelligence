@@ -173,7 +173,6 @@ describe("CloudTasksWatchdogQueue", () => {
       kind: "held_accept",
       projectId: "ai",
       ticketId: "t1",
-      actor: "user:uid-1",
       at,
     });
     await queue.scheduleCheck({
@@ -188,27 +187,13 @@ describe("CloudTasksWatchdogQueue", () => {
       [`${QUEUE}/tasks/baseline-ai-${seconds}`, `${PUBLIC_URL}/projects/ai/baseline`],
       [
         `${QUEUE}/tasks/held-accept-t1-${seconds}`,
-        `${PUBLIC_URL}/projects/ai/tickets/t1/held-accept/user%3Auid-1`,
+        `${PUBLIC_URL}/projects/ai/tickets/t1/held-accept`,
       ],
       [
         `${QUEUE}/tasks/ticket-closed-t1-${seconds}`,
         `${PUBLIC_URL}/projects/ai/tickets/t1/closed/others`,
       ],
     ]);
-  });
-
-  it("GivenAHeldAcceptByAnActorWithNoShortForm_WhenScheduled_ThenItIsRefused", async () => {
-    const client = new FakeCloudTasks();
-    await expect(
-      make(client).scheduleCheck({
-        kind: "held_accept",
-        projectId: "ai",
-        ticketId: "t1",
-        actor: "user:someone@example.com",
-        at: "2026-12-22T10:00:01.000Z",
-      }),
-    ).rejects.toThrow();
-    expect(client.tasks).toEqual([]);
   });
 
   it("GivenCloudTasksFails_WhenScheduled_ThenTheErrorSurfaces", async () => {

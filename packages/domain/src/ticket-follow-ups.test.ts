@@ -83,10 +83,8 @@ describe("TicketService follow-ups (AI-1088)", () => {
 
       expect(repair).not.toHaveBeenCalled();
       expect(dispatchNext).not.toHaveBeenCalled();
-      expect(queued()).toEqual([
-        { kind: "held_accept", projectId, ticketId: t.id, actor: "user:u1", at: AT },
-      ]);
-      expect(await service.finishHeldAccept(projectId, t.id, "user:u1")).toBe("started");
+      expect(queued()).toEqual([{ kind: "held_accept", projectId, ticketId: t.id, at: AT }]);
+      expect(await service.finishHeldAccept(projectId, t.id)).toBe("started");
       expect(repair).toHaveBeenCalledWith(projectId, t.id, "user:u1");
     });
 
@@ -102,25 +100,35 @@ describe("TicketService follow-ups (AI-1088)", () => {
       expect(queued()).toEqual([]);
     });
 
-    it("GivenAnActorWithNoShortForm_WhenItAccepts_ThenTheRepairRefineStartsInline", async () => {
+    it("GivenAnyAcceptingActor_WhenQueued_ThenTheCheckNamesNoActorAndTheStepRunsAsTheAccepter", async () => {
       const repair = vi.fn(async () => true);
       service.setHeldAccepted(repair);
       const t = await heldTicket();
 
-      await service.acceptAssumption(projectId, t.id, "run1-a1", "andy");
-      expect(queued()).toHaveLength(1);
-      queue.queued.clear();
+      await service.acceptAssumption(projectId, t.id, "run1-a1", "user:a@b.example");
 
-      const other = await heldTicket();
-      await service.acceptAssumption(projectId, other.id, "run1-a1", "user:a@b.example");
-      expect(repair).toHaveBeenCalledWith(projectId, other.id, "user:a@b.example");
-      expect(queued()).toEqual([]);
+      expect(queued()).toEqual([{ kind: "held_accept", projectId, ticketId: t.id, at: AT }]);
+      expect(repair).not.toHaveBeenCalled();
+      await service.finishHeldAccept(projectId, t.id);
+      expect(repair).toHaveBeenCalledWith(projectId, t.id, "user:a@b.example");
+    });
+
+    it("GivenNoHeldAcceptOnTheTicket_WhenTheQueuedAcceptRuns_ThenNothingStarts", async () => {
+      const repair = vi.fn(async () => true);
+      service.setHeldAccepted(repair);
+      const t = await heldTicket();
+
+      expect(await service.finishHeldAccept(projectId, t.id)).toBe("not_started");
+      expect(repair).not.toHaveBeenCalled();
+      expect(dispatchNext).not.toHaveBeenCalled();
     });
 
     it("GivenTheRepairRefineDoesNotStart_WhenTheQueuedAcceptRuns_ThenTheDispatcherRuns", async () => {
       service.setHeldAccepted(async () => false);
       const t = await heldTicket();
-      expect(await service.finishHeldAccept(projectId, t.id, "user:u1")).toBe("dispatched");
+      await service.acceptAssumption(projectId, t.id, "run1-a1", "user:u1");
+      dispatchNext.mockClear();
+      expect(await service.finishHeldAccept(projectId, t.id)).toBe("dispatched");
       expect(dispatchNext).toHaveBeenCalledWith(projectId);
     });
   });

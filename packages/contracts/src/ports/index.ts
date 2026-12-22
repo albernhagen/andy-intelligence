@@ -673,12 +673,6 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * accept's repair refine and a closed ticket's follow-ups, each after the user's action answered.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
-/**
- * AI-1088: who a queued step acts as. It travels in the check's URL path, so only actors with a
- * short, URL-safe form: Andy, Autopilot, the system and a signed-in user (`user:<uid>`, never an
- * email). Any other actor's step runs inline.
- */
-export const QueuedActor = z.string().regex(/^(andy|autopilot|system|user:[A-Za-z0-9_-]{1,128})$/);
 /** AI-966: the most tries a settings apply gets after GitHub's API limit, the first included. */
 export const SETTINGS_RETRY_ATTEMPTS_MAX = 5;
 export const QueuedCheck = z.discriminatedUnion("kind", [
@@ -714,13 +708,13 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // AI-1088: a new project's baseline PRs, opened after the create answered. One per project and
   // second of `at`.
   z.object({ kind: z.literal("baseline"), projectId: CheckSubject, at: Timestamp }),
-  // AI-1088: the repair refine after a held question's accept answered, started as `actor`'s own
-  // Do all. One per ticket and second of `at`.
+  // AI-1088: the repair refine after a held question's accept answered, started as the accepting
+  // actor's own Do all. No actor here: the step reads it from the accept's stored event. One per
+  // ticket and second of `at`.
   z.object({
     kind: z.literal("held_accept"),
     projectId: CheckSubject,
     ticketId: CheckSubject,
-    actor: QueuedActor,
     at: Timestamp,
   }),
   // AI-1088: what follows a ticket reaching Done or Cancelled (a platform fix's waiters, other

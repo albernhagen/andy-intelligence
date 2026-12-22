@@ -36,12 +36,18 @@ describe("follow-up routes (AI-1088)", () => {
     expect(finishRegistered).toHaveBeenCalledWith("ai");
   });
 
-  it("GivenTheInvokersToken_WhenAHeldAcceptArrives_ThenTheRepairRefineStartsAsTheActor", async () => {
+  it("GivenTheInvokersToken_WhenAHeldAcceptArrives_ThenTheRepairRefineStartsForTheTicket", async () => {
     const { call, finishHeldAccept } = setup();
-    const res = await call("/projects/ai/tickets/t1/held-accept/user%3Auid-1");
+    const res = await call("/projects/ai/tickets/t1/held-accept");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ outcome: "started" });
-    expect(finishHeldAccept).toHaveBeenCalledWith("ai", "t1", "user:uid-1");
+    expect(finishHeldAccept).toHaveBeenCalledWith("ai", "t1");
+  });
+
+  it("GivenAnActorInTheHeldAcceptPath_WhenCalled_ThenNoRouteTakesIt", async () => {
+    const { call, finishHeldAccept } = setup();
+    expect((await call("/projects/ai/tickets/t1/held-accept/andy")).status).toBe(404);
+    expect(finishHeldAccept).not.toHaveBeenCalled();
   });
 
   it("GivenTheInvokersToken_WhenATicketClosedCheckArrives_ThenItsFollowUpsRunWithItsWake", async () => {
@@ -57,7 +63,7 @@ describe("follow-up routes (AI-1088)", () => {
   it("GivenNoOrAWrongToken_WhenCalled_ThenNothingRuns", async () => {
     const { call, finishRegistered, finishHeldAccept, finishClosed } = setup();
     expect((await call("/projects/ai/baseline", null)).status).toBe(401);
-    expect((await call("/projects/ai/tickets/t1/held-accept/andy", "andy")).status).toBe(401);
+    expect((await call("/projects/ai/tickets/t1/held-accept", "andy")).status).toBe(401);
     expect((await call("/projects/ai/tickets/t1/closed/own", null)).status).toBe(401);
     expect(finishRegistered).not.toHaveBeenCalled();
     expect(finishHeldAccept).not.toHaveBeenCalled();
@@ -67,10 +73,7 @@ describe("follow-up routes (AI-1088)", () => {
   it("GivenABadPath_WhenCalledWithTheToken_ThenNotFoundAndNothingRuns", async () => {
     const { call, finishRegistered, finishHeldAccept, finishClosed } = setup();
     expect((await call("/projects/a.b/baseline")).status).toBe(404);
-    expect((await call("/projects/ai/tickets/t1/held-accept/agent%3Arun-1")).status).toBe(404);
-    expect(
-      (await call("/projects/ai/tickets/t1/held-accept/user%3Asomeone%40example.com")).status,
-    ).toBe(404);
+    expect((await call("/projects/ai/tickets/t.1/held-accept")).status).toBe(404);
     expect((await call("/projects/ai/tickets/t1/closed/all")).status).toBe(404);
     expect(finishRegistered).not.toHaveBeenCalled();
     expect(finishHeldAccept).not.toHaveBeenCalled();
