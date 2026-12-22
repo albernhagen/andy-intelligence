@@ -33,7 +33,10 @@ export const DROP_NO_TESTS =
 export const DROP_SAME_TESTS =
   "Every test the merged PR changed is the same at its base commit, so the replay can't show the failure there.";
 export const CHECK_UNREAD =
-  "The replay check couldn't read the repo, so this candidate waits; nothing retries it.";
+  "The replay check couldn't read the repo's full change, so this candidate waits; the project's next merged ticket checks it again.";
+
+/** Waiting candidates one merge re-checks: a cap on reads before fan-out (ADR-0191). */
+export const RETRY_PER_MERGE = 3;
 
 /** The merged PR, as the webhook saw it. */
 export type MergedTicketPr = Pick<
@@ -66,7 +69,7 @@ export class TaskEvalCandidates {
   constructor(
     private readonly store: Pick<
       TaskEvalStore,
-      "getCandidate" | "putCandidate" | "listActiveCandidates"
+      "getCandidate" | "putCandidate" | "listCandidates" | "listActiveCandidates"
     >,
     private readonly runs: Pick<RunStore, "listForTicket">,
     private readonly tracker: Pick<WorkTracker, "getTicketByKey">,
@@ -103,6 +106,7 @@ export class TaskEvalCandidates {
         error: err instanceof Error ? err.message : String(err),
       });
     }
+    await this.retryWaiting(project, `${project.id}_${ticketKey}`);
   }
 
   private async record(
@@ -111,7 +115,9 @@ export class TaskEvalCandidates {
     ticketKey: string,
   ): Promise<TaskEvalCandidate | null> {
     const id = `${project.id}_${ticketKey}`;
-    if (await this.store.getCandidate(id)) return null;
+    // A waiting candidate is checked again on a redelivered merge; a settled case never is.
+    const prior = await this.store.getCandidate(id);
+    if (prior && prior.state !== "candidate") return null;
     const ticket = await this.tracker.getTicketByKey(project.id, ticketKey);
     if (!ticket) return null;
     const failure = failureOf(await this.runs.listForTicket(project.id, ticket.id));
@@ -133,15 +139,50 @@ export class TaskEvalCandidates {
       state: "candidate",
       stateReason: null,
       acceptedBy: null,
-      createdAt: at,
+      createdAt: prior?.createdAt ?? at,
       updatedAt: at,
     };
-    const checked = await this.replayCheck(base);
+    return this.settle(project, await this.replayCheck(base));
+  }
+
+  /** Stores a checked case; Autopilot accepts a kept one when on. */
+  private async settle(project: Project, checked: TaskEvalCandidate): Promise<TaskEvalCandidate> {
     const candidate = TaskEvalCandidate.parse(checked);
     if (candidate.state === "candidate" && !candidate.stateReason && project.autopilot) {
       return this.accept(candidate);
     }
     return this.store.putCandidate(candidate);
+  }
+
+  /**
+   * Each linked merge in the project also re-checks a few of its waiting candidates (at most
+   * `RETRY_PER_MERGE`, from the latest `casesListed`): one whose repo couldn't be read is read
+   * again, and Autopilot, turned on since, accepts a kept one. Never throws.
+   */
+  private async retryWaiting(project: Project, skipId: string): Promise<void> {
+    try {
+      const waiting = (await this.store.listCandidates(TASK_EVAL_LIMITS.casesListed))
+        .filter((c) => c.projectId === project.id && c.state === "candidate" && c.id !== skipId)
+        .filter((c) => c.stateReason !== null || project.autopilot)
+        .slice(0, RETRY_PER_MERGE);
+      for (const c of waiting) {
+        const at = this.now().toISOString();
+        const checked = c.stateReason
+          ? await this.replayCheck({ ...c, hiddenTests: [], stateReason: null, updatedAt: at })
+          : { ...c, updatedAt: at };
+        const settled = await this.settle(project, checked);
+        log("INFO", "eval case re-checked", {
+          projectId: project.id,
+          ticket: c.ticketKey,
+          state: settled.state,
+        });
+      }
+    } catch (err) {
+      log("ERROR", "eval case re-check failed", {
+        projectId: project.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   /**
@@ -152,6 +193,8 @@ export class TaskEvalCandidates {
   private async replayCheck(c: TaskEvalCandidate): Promise<TaskEvalCandidate> {
     try {
       const listing = await this.codeHost.listChangedFiles(c.repo, c.pullRequest);
+      // A cut-short listing may miss test files: wait rather than drop or keep part of them.
+      if (!listing.complete) return { ...c, stateReason: CHECK_UNREAD };
       const tests: string[] = [];
       let changed = false;
       for (const path of hiddenTestsOf(listing.items.map((f) => f.path))) {

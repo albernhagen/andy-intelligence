@@ -11,6 +11,7 @@ import {
   CHECK_UNREAD,
   DROP_NO_TESTS,
   DROP_SAME_TESTS,
+  RETRY_PER_MERGE,
   TaskEvalCandidates,
   failureOf,
   hiddenTestsOf,
@@ -40,6 +41,7 @@ function setup(opts: {
   changed?: string[];
   files?: Record<string, string>;
   readFails?: boolean;
+  incomplete?: boolean;
 }) {
   const store = new InMemoryTaskEvalStore();
   const runs = { listForTicket: vi.fn(async () => opts.runs ?? [run("build", "failed")]) };
@@ -58,7 +60,7 @@ function setup(opts: {
           path,
           previousPath: null,
         })),
-        complete: true,
+        complete: !opts.incomplete,
       };
     }),
     readFile: vi.fn(
@@ -174,6 +176,74 @@ describe("TaskEvalCandidates", () => {
       state: "candidate",
       stateReason: CHECK_UNREAD,
     });
+  });
+
+  it("GivenACutShortFileListing_WhenRecorded_ThenACandidateWaitsInsteadOfBeingDropped", async () => {
+    const { store, candidates, codeHost } = setup({ incomplete: true });
+    await candidates.ticketMerged(project(), "o/r", pr, "AI-5");
+    expect(await store.getCandidate("ai_AI-5")).toMatchObject({
+      state: "candidate",
+      stateReason: CHECK_UNREAD,
+      hiddenTests: [],
+    });
+    expect(codeHost.readFile).not.toHaveBeenCalled();
+  });
+
+  it("GivenAWaitingCandidate_WhenThePrMergeIsDeliveredAgain_ThenItIsCheckedAgainAndAccepted", async () => {
+    const { store, candidates, codeHost } = setup({});
+    codeHost.listChangedFiles.mockRejectedValueOnce(new Error("GitHub is down"));
+    await candidates.ticketMerged(project(), "o/r", pr, "AI-5");
+    const waiting = await store.getCandidate("ai_AI-5");
+    expect(waiting?.stateReason).toBe(CHECK_UNREAD);
+
+    await candidates.ticketMerged(project(), "o/r", pr, "AI-5");
+
+    expect(codeHost.listChangedFiles).toHaveBeenCalledTimes(2);
+    expect(await store.getCandidate("ai_AI-5")).toMatchObject({
+      state: "active",
+      stateReason: null,
+      hiddenTests: ["src/board.test.ts"],
+      createdAt: waiting?.createdAt,
+    });
+  });
+
+  it("GivenWaitingCandidates_WhenAnotherTicketMerges_ThenAutopilotAcceptsThemAndAnUnreadOneIsReadAgain", async () => {
+    const { store, candidates, codeHost } = setup({});
+    await candidates.ticketMerged(project(false), "o/r", pr, "AI-5");
+    codeHost.listChangedFiles.mockRejectedValueOnce(new Error("GitHub is down"));
+    await candidates.ticketMerged(project(false), "o/r", { ...pr, number: 8 }, "AI-6");
+    expect((await store.getCandidate("ai_AI-5"))?.state).toBe("candidate");
+    expect((await store.getCandidate("ai_AI-6"))?.stateReason).toBe(CHECK_UNREAD);
+
+    await candidates.ticketMerged(project(true), "o/r", { ...pr, number: 9 }, "AI-7");
+
+    for (const id of ["ai_AI-5", "ai_AI-6", "ai_AI-7"]) {
+      expect(await store.getCandidate(id)).toMatchObject({
+        state: "active",
+        stateReason: null,
+        acceptedBy: "autopilot",
+        hiddenTests: ["src/board.test.ts"],
+      });
+    }
+  });
+
+  it("GivenManyWaitingCandidates_WhenAnotherTicketMerges_ThenAtMostTheCapAreReChecked", async () => {
+    const { store, candidates } = setup({});
+    for (let i = 0; i < RETRY_PER_MERGE + 2; i++) {
+      await store.putCandidate(
+        taskEvalCandidate({
+          id: `ai_AI-${100 + i}`,
+          ticketKey: `AI-${100 + i}`,
+          state: "candidate",
+          acceptedBy: null,
+          stateReason: CHECK_UNREAD,
+        }),
+      );
+    }
+    await candidates.ticketMerged(project(), "o/r", pr, "AI-5");
+    const all = await store.listCandidates(50);
+    const waiting = all.filter((c) => c.state === "candidate");
+    expect(waiting).toHaveLength(2);
   });
 
   it("GivenTheProjectHasTheMostActiveCases_WhenANewOneIsAccepted_ThenTheOldestRetires", async () => {
