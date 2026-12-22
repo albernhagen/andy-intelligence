@@ -39,7 +39,8 @@ const dispatches = (init?: RequestInit) =>
     : new Response(null, { status: 204 });
 
 const installed = {
-  "GET /repos/albernhagen/andy-intelligence/installation": () => json(200, { id: 42 }),
+  "GET /repos/albernhagen/andy-intelligence/installation": () =>
+    json(200, { id: 42, permissions: { contents: "write", metadata: "read" } }),
   "POST /app/installations/42/access_tokens": () =>
     json(201, {
       token: "ghs_test",
@@ -104,7 +105,11 @@ describe("GitHubCodeHost", () => {
     const token = (t: string) => () =>
       json(201, { token: t, expires_at: "2099-01-01T00:00:00Z", permissions: {} });
     const fetch = fakeGitHub({
-      "GET /app/installations": () => json(200, [{ id: 1 }, { id: 2 }]),
+      "GET /app/installations": () =>
+        json(200, [
+          { id: 1, permissions: { contents: "write" } },
+          { id: 2, permissions: { contents: "write" } },
+        ]),
       "POST /app/installations/1/access_tokens": token("t1"),
       "POST /app/installations/2/access_tokens": token("t2"),
       "GET /installation/repositories": () => json(200, { repositories: [repo("b/two")] }),
@@ -1708,6 +1713,52 @@ describe("GitHubCodeHost", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
+    it("GivenAGrantWithSettingsPermissions_WhenMinted_ThenOnlyTheSettingsCallsCarryThem", async () => {
+      // AI-448: the default token keeps the installation's grant (secrets by hand) minus three.
+      const granted = {
+        contents: "write",
+        secrets: "write",
+        administration: "write",
+        issues: "write",
+        security_events: "write",
+      };
+      const bodies: unknown[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        "GET /repos/albernhagen/andy-intelligence/installation": () =>
+          json(200, { id: 42, permissions: granted }),
+        "POST /app/installations/42/access_tokens": (init) => {
+          bodies.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+          return json(201, { token: "ghs_test", expires_at: "2099-01-01T00:00:00Z" });
+        },
+        [`GET ${R}/rulesets`]: () => json(200, []),
+      });
+      const h = host(fetch);
+      await h.getRepo("albernhagen/andy-intelligence");
+      await h.readRepoSetting("albernhagen/andy-intelligence", "rulesets");
+      expect(bodies[0]).toEqual({ permissions: { contents: "write", secrets: "write" } });
+      expect(bodies[1]).toEqual({});
+    });
+
+    it("GivenAnInstallationWithoutKnownPermissions_WhenMinted_ThenItFailsClosed", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        "GET /repos/albernhagen/andy-intelligence/installation": () => json(200, { id: 42 }),
+      });
+      await expect(host(fetch).getRepo("albernhagen/andy-intelligence")).rejects.toThrow(/unknown/);
+    });
+
+    it("GivenTheSourceRepoIsRefused_WhenWritten_ThenItThrowsWithoutCallingGitHub", async () => {
+      const fetch = fakeGitHub(installed);
+      const h = new GitHubCodeHost({ appId: "1", slug: "a", privateKey }, fetch, Date.now, {
+        settingsWriteRefused: "albernhagen/andy-intelligence",
+      });
+      await expect(
+        h.writeRepoSetting("Albernhagen/Andy-Intelligence", "PUT", "vulnerability-alerts"),
+      ).rejects.toThrow(/source repo/);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
     it("GivenTheAppIsNotInstalled_WhenWritten_ThenNull", async () => {
       const fetch = fakeGitHub({
         "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
@@ -1751,7 +1802,9 @@ describe("GitHubCodeHost", () => {
       const fetch = fakeGitHub({
         ...installed,
         [`GET ${R}/installation`]: () =>
-          installedNow ? json(200, { id: 42 }) : json(404, { message: "Not Found" }),
+          installedNow
+            ? json(200, { id: 42, permissions: { contents: "write", metadata: "read" } })
+            : json(404, { message: "Not Found" }),
       });
       const h = host(fetch);
       expect(await h.getRepo(NAME)).toBeNull();

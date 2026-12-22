@@ -356,6 +356,29 @@ describe("weekly system reviews (AI-588)", () => {
       ]);
     });
 
+    it("GivenARecordedHook_WhenAReviewLands_ThenItGetsTheStoredRunOnce", async () => {
+      const hook = vi.fn(async () => undefined);
+      weekly.onRecorded(hook);
+      await weekly.pass();
+      await land((await activeRun()).id, output);
+
+      expect(hook).toHaveBeenCalledTimes(1);
+      expect(hook).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "weekly-architecture-2026-12-07", projectId: project.id }),
+      );
+    });
+
+    it("GivenARecordedHookThatRejects_WhenAReviewLands_ThenTheReviewIsStillStored", async () => {
+      weekly.onRecorded(async () => {
+        throw new Error("filing down");
+      });
+      await weekly.pass();
+      const run = await land((await activeRun()).id, output);
+
+      expect(run.status).toBe("succeeded");
+      expect(await store.get(project.id, "weekly-architecture-2026-12-07")).not.toBeNull();
+    });
+
     it("GivenATaskThatCrossesMondayMidnight_WhenItLands_ThenItCountsForTheNewWeekAndNoSecondStarts", async () => {
       now = new Date("2026-12-13T23:55:00.000Z");
       await weekly.pass();

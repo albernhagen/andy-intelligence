@@ -27,6 +27,7 @@ import {
   sessionPrsToOffer,
   type SystemReviewService,
   type PrOutcomes,
+  type TaskEvalCandidates,
   type DeployFixes,
   type UnownedPullRequests,
   type FileLeases,
@@ -44,7 +45,7 @@ import {
 } from "@andy/github";
 import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
-import { asCaller, noteCaller } from "../read-meter";
+import { asCaller, noteCaller, noteProject } from "../read-meter";
 import type { RouteModule } from "../services";
 import { gitHubQuotaLow } from "./call-meter";
 import { autoOffer, bounded, bumpCheck, hourlySweeps, writeCard } from "./webhook-bounded";
@@ -175,6 +176,8 @@ export interface WebhookDeps extends EvalRunDeps {
   prCards?: Pick<PrSummaryCards, "refresh"> | null;
   /** AI-626: each PR's failed checks and its merge, for the dashboards; absent: not recorded. */
   prOutcomes?: Pick<PrOutcomes, "checkCompleted" | "merged"> | null;
+  /** AI-944: a linked PR's merge records an eval case; never throws. Off when unset. */
+  evalCandidates?: Pick<TaskEvalCandidates, "ticketMerged"> | null;
   /**
    * AI-726 (ADR-0251): a finished workflow run (first delivery only); a failed deploy on the
    * default branch files its fix ticket, a good one notes it. Never throws. Off when unset.
@@ -276,6 +279,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           record.receivedAt,
           outcome.ticket ?? null,
         );
+        // AI-944: a ticket whose build failed or needed a fix task becomes an eval case.
+        await deps.evalCandidates?.ticketMerged(project, record.repo, pr, outcome.ticket);
       }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
@@ -584,6 +589,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         // AI-917: GitHub calls below are counted per event and step (`github calls` lines).
         const delivery = `webhook ${event}${record.action ? `.${record.action}` : ""}`;
         noteCaller(delivery);
+        noteProject(project.id); // AI-1060: its calls count for the repo's project.
         const step = <T>(name: string, fn: () => Promise<T>) =>
           asCaller(`${delivery}: ${name}`, fn);
         log("INFO", "webhook recorded", {
@@ -783,6 +789,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     mergeQueue: s.mergeQueue,
     systemReviews: s.systemReviews,
     prOutcomes: s.prOutcomes,
+    evalCandidates: s.evalCandidates,
     deployFixes: s.deployFixes,
     unownedPrs: s.unownedPrs,
     fileLeases: s.fileLeases,

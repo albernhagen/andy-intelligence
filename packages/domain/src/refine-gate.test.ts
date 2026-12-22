@@ -98,12 +98,20 @@ describe("refineFills scores", () => {
     riskReason: null,
     confidence: null,
     confidenceReason: null,
+    productImpact: null,
+    productImpactReason: null,
+    architectureImpact: null,
+    architectureImpactReason: null,
   } as unknown as Ticket;
   const output = {
     risk: "high",
     riskReason: "touches auth",
     confidence: "medium",
     confidenceReason: "one guess",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
   } as RefineOutput;
 
   it("GivenNoScores_WhenFilled_ThenRiskAndConfidenceComeWithTheirReasons", () => {
@@ -112,6 +120,10 @@ describe("refineFills scores", () => {
       riskReason: "touches auth",
       confidence: "medium",
       confidenceReason: "one guess",
+      productImpact: "low",
+      productImpactReason: "no user notices it",
+      architectureImpact: "low",
+      architectureImpactReason: "inside one component",
     });
   });
 
@@ -253,6 +265,10 @@ describe("RefineGate criteria not in EARS form (AI-818)", () => {
     riskReason: "r",
     confidence: "high",
     confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
     outOfScope: [],
     touches: [],
     body: null,
@@ -528,6 +544,10 @@ describe("RefineGate split of an epic (AI-115)", () => {
     riskReason: "r",
     confidence: "high",
     confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
     outOfScope: [],
     touches: [],
     body: null,
@@ -776,6 +796,10 @@ describe("RefineGate protected-path routing (AI-832)", () => {
     riskReason: "r",
     confidence: "high",
     confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
     outOfScope: [],
     touches,
     body: null,

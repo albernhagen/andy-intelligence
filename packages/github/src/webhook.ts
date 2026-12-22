@@ -79,7 +79,7 @@ const PullRequestPayload = z.object({
       // null when the fork was deleted
       repo: z.object({ full_name: z.string() }).nullish(),
     }),
-    base: z.object({ ref: z.string() }),
+    base: z.object({ ref: z.string(), sha: z.string().nullish() }),
     html_url: z.string(),
   }),
 });
@@ -180,6 +180,8 @@ function build(event: RecordedEvent, base: { repo: string }, payload: unknown): 
           headRef: pr.head.ref,
           headSha: pr.head.sha,
           baseRef: pr.base.ref,
+          // AI-944: the base commit an eval case recorded from this PR starts from.
+          ...(/^[0-9a-f]{40}$/.test(pr.base.sha ?? "") ? { baseSha: pr.base.sha } : {}),
           url: pr.html_url,
           // Only a merge's commit (AI-188); GitHub also fills it with a test merge while open.
           ...(pr.merged && /^[0-9a-f]{40}$/.test(pr.merge_commit_sha ?? "")

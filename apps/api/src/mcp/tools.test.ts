@@ -891,6 +891,16 @@ describe("M1 flow from Claude desktop", () => {
 });
 
 describe("list_ready", () => {
+  const lowHigh = {
+    risk: "low",
+    riskReason: "small",
+    confidence: "high",
+    confidenceReason: "ok",
+    productImpact: "low",
+    productImpactReason: "no user notices",
+    architectureImpact: "low",
+    architectureImpactReason: "one component",
+  };
   /** Three Ready tickets in rank order, then one left in Backlog. */
   async function withQueue() {
     const ctx = await withProject();
@@ -903,12 +913,6 @@ describe("list_ready", () => {
         "system",
       );
       return t;
-    };
-    const lowHigh = {
-      risk: "low",
-      riskReason: "small",
-      confidence: "high",
-      confidenceReason: "ok",
     };
     await add("Risky", "ready", { ...lowHigh, risk: "high", riskReason: "auth" });
     await add("Easy", "ready", lowHigh);
@@ -926,16 +930,14 @@ describe("list_ready", () => {
       "Easy",
       "Old",
     ]);
-    expect(res.data.tickets[1]).toMatchObject({
-      key: "AI-2",
-      score: "S · low risk · confident",
-      size: "S",
-      risk: "low",
-      riskReason: "small",
-      confidence: "high",
-      confidenceReason: "ok",
+    const easy = { key: "AI-2", score: "S · low attention", size: "S", ...lowHigh };
+    expect(res.data.tickets[1]).toMatchObject(easy);
+    expect(res.data.tickets[2]).toMatchObject({
+      score: "S",
+      risk: null,
+      confidence: null,
+      productImpact: null,
     });
-    expect(res.data.tickets[2]).toMatchObject({ score: "S", risk: null, confidence: null });
   });
 
   it("GivenFilters_WhenListed_ThenOnlyMatchingTicketsAndUnscoredOnesDontMatch", async () => {
@@ -960,7 +962,7 @@ describe("list_ready", () => {
   it("GivenAScoredTicket_WhenStatusIsRead_ThenItCarriesTheFieldsAndTheLabel", async () => {
     const ctx = await withQueue();
     const res = await ctx.call("status", { ticket: "AI-2" });
-    expect(res.data.score).toBe("S · low risk · confident");
+    expect(res.data.score).toBe("S · low attention");
     expect(res.data.ticket).toMatchObject({ risk: "low", riskReason: "small", confidence: "high" });
   });
 });

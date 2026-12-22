@@ -36,6 +36,7 @@ import {
   type ModelCatalogStore,
   type TicketCostStore,
   type DashboardDayStore,
+  type CodeHostCallDayStore,
   type StageMoveStore,
   type TicketSnapshotStore,
   type PrOutcomeStore,
@@ -197,6 +198,11 @@ export interface AppDeps {
    * Absent: kept in memory, rebuilt from the agent tasks on each instance's first read.
    */
   dashboardDays?: DashboardDayStore;
+  /**
+   * GitHub calls per project and day (AI-1060), added by the call meter, read by Insights.
+   * Absent: none are read (the meter keeps none either).
+   */
+  codeHostCallDays?: CodeHostCallDayStore;
   /**
    * Each changed ticket's stage moves (AI-625, ADR-0228), read by the dashboards. Absent: kept
    * in memory per instance.

@@ -184,12 +184,6 @@
           "minLength": 1,
           "maxLength": 400,
           "description": "At most 45 words: the mechanism."
-        },
-        "needsYou": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 400,
-          "description": "Only when a person must take a step by hand (at most 25 words); leave it out otherwise."
         }
       },
       "required": ["whatChanged", "howItWorks"]
@@ -252,6 +246,34 @@
         },
         "required": ["kind", "detail"]
       }
+    },
+    "handOffs": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Steps left over that your run could not do, one entry each: a check you could not run, a file you could not edit, a setting or credential to add. The platform files a ticket for each; it never runs them. Empty when nothing is left over. Never list merging this PR: the platform asks for that.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "step": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "What has to be done, in plain words, e.g. \"Add the staticcheck step to ci-project.yml\". Text only: it is never run as a command."
+          },
+          "onlyAndy": {
+            "type": "boolean",
+            "description": "true only when no agent task can do it: a credential or account only Andy holds, a decision only he makes. false when a later agent task can do it."
+          },
+          "why": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 300,
+            "description": "Why your run left it over, and when onlyAndy is true, why only Andy can do it."
+          }
+        },
+        "required": ["step", "onlyAndy", "why"]
+      }
     }
   },
   "required": [
@@ -264,6 +286,7 @@
     "deletePaths",
     "releaseNote",
     "selfReview",
-    "blockers"
+    "blockers",
+    "handOffs"
   ]
 }

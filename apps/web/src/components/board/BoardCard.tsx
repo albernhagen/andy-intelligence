@@ -26,6 +26,7 @@ import {
   isNewTicket,
   isOpenTicket,
   isRefining,
+  attention,
   scoreMarkers,
   startScore,
   workingStep,
@@ -382,18 +383,13 @@ export function Markers({
         {score.size}
       </Badge>
     ),
-    score.risk && (
-      <Badge key="risk" title={label} variant={ticket.risk === "high" ? "danger" : "default"}>
-        {score.risk}
-      </Badge>
-    ),
-    score.confidence && (
+    score.attention && (
       <Badge
-        key="confidence"
+        key="attention"
         title={label}
-        variant={ticket.confidence === "low" ? "attention" : "default"}
+        variant={attention(ticket) === "high" ? "attention" : "default"}
       >
-        {score.confidence}
+        {score.attention}
       </Badge>
     ),
     (mine || needsWorker) && (
