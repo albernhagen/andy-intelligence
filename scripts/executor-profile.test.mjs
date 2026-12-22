@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PROFILE,
@@ -329,6 +330,124 @@ describe("buildProfile", () => {
   it("GivenTwoBuilds_WhenBuilt_ThenBaseProfileIsNotMutated", () => {
     build("build", "*.ts @andy");
     expect(build("refine").permissions.deny.some((r) => r.includes("*.ts"))).toBe(false);
+  });
+});
+
+describe("buildProfile: the preview-check step (AI-878, ADR-0424)", () => {
+  // The entry docs/runbooks/preview-check.md asks Andy to add to profile.json (a kept path).
+  const previewEntry = {
+    allow: ["Read", "Glob", "Grep", "Bash(node /tmp/preview-check/preview-browser.mjs *)"],
+    deny: [
+      "Edit",
+      "Write",
+      "MultiEdit",
+      "NotebookEdit",
+      "WebFetch",
+      "WebSearch",
+      "Task",
+      "Read(//tmp/preview-check/token)",
+    ],
+    sandbox: {
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      autoAllowBashIfSandboxed: false,
+      excludedCommands: [],
+      network: {
+        allowedDomains: ["${PREVIEW_HOST}"],
+        strictAllowlist: true,
+        allowManagedDomainsOnly: true,
+      },
+    },
+  };
+  const HOSTNAME = "pr-3---shop-preview-abc123-uc.a.run.app";
+  const withEntry = (entry) => ({
+    ...profile,
+    steps: { ...profile.steps, "preview-check": entry },
+  });
+  const preview = (entry = previewEntry, previewHost = HOSTNAME, scanEntries = []) =>
+    buildProfile({
+      profile: withEntry(entry),
+      step: "preview-check",
+      codeowners: "/infra/ @andy",
+      root: ROOT,
+      previewHost,
+      scan: () => ({ entries: scanEntries, tracked: new Set() }),
+    });
+
+  it("GivenThePreviewCheckEntry_WhenBuilt_ThenEditWriteAndWebSearchAreDenied", () => {
+    const { allow, deny } = preview().permissions;
+    for (const tool of ["Edit", "Write", "MultiEdit", "WebSearch", "WebFetch"]) {
+      expect(deny).toContain(tool);
+      expect(allow).not.toContain(tool);
+    }
+    expect(allow).not.toContain("Bash");
+  });
+
+  it("GivenThePreviewCheckEntry_WhenBuilt_ThenTheSandboxReachesThePreviewHostOnly", () => {
+    const settings = preview(previewEntry, HOSTNAME, [
+      { path: "go.mod", dir: false },
+      { path: "Dockerfile", dir: false },
+    ]);
+    expect(settings.sandbox.network.allowedDomains).toEqual([HOSTNAME]);
+    expect(settings.sandbox.network.strictAllowlist).toBe(true);
+    expect(settings.sandbox.allowUnsandboxedCommands).toBe(false);
+  });
+
+  it("GivenNoPreviewCheckEntry_WhenBuilt_ThenThrowsRatherThanRunReadOnly", () => {
+    expect(() =>
+      buildProfile({ profile, step: "preview-check", root: ROOT, previewHost: HOSTNAME }),
+    ).toThrow(/needs its own entry/);
+  });
+
+  it("GivenNoOrABadPreviewHost_WhenBuilt_ThenThrows", () => {
+    for (const host of ["", "10.0.0.1", "metadata.google.internal", "localhost"]) {
+      expect(() => preview(previewEntry, host)).toThrow(/--preview-host/);
+    }
+  });
+
+  it("GivenALoosenedPreviewCheckEntry_WhenBuilt_ThenThrows", () => {
+    const loosened = [
+      { ...previewEntry, deny: previewEntry.deny.filter((t) => t !== "Write") },
+      { ...previewEntry, deny: previewEntry.deny.filter((t) => t !== "WebSearch") },
+      { ...previewEntry, allow: [...previewEntry.allow, "Bash"] },
+      { ...previewEntry, sandbox: { ...previewEntry.sandbox, autoAllowBashIfSandboxed: true } },
+      { ...previewEntry, sandbox: { ...previewEntry.sandbox, allowUnsandboxedCommands: true } },
+      {
+        ...previewEntry,
+        sandbox: {
+          ...previewEntry.sandbox,
+          network: {
+            ...previewEntry.sandbox.network,
+            allowedDomains: ["${PREVIEW_HOST}", "x.com"],
+          },
+        },
+      },
+      {
+        ...previewEntry,
+        sandbox: {
+          ...previewEntry.sandbox,
+          network: { ...previewEntry.sandbox.network, strictAllowlist: false },
+        },
+      },
+      { ...previewEntry, sandbox: undefined },
+    ];
+    for (const entry of loosened) expect(() => preview(entry)).toThrow(/unsafe preview-check/);
+  });
+
+  it("GivenThePreviewHostFlag_WhenRun_ThenTheCliFillsIt", () => {
+    const dir = mkdtempSync(join(tmpdir(), "preview-profile-"));
+    const file = join(dir, "profile.json");
+    writeFileSync(file, JSON.stringify(withEntry(previewEntry)));
+    const out = join(dir, "out.json");
+    const script = fileURLToPath(import.meta.resolve("./executor-profile.mjs"));
+    const args = ["--step", "preview-check", "--out", out, "--root", dir, "--profile", file];
+    const ok = spawnSync(process.execPath, [script, ...args, "--preview-host", HOSTNAME]);
+    expect(ok.stderr.toString()).toBe("");
+    const settings = JSON.parse(readFileSync(out, "utf8"));
+    expect(settings.sandbox.network.allowedDomains).toEqual([HOSTNAME]);
+    const missing = spawnSync(process.execPath, [script, ...args]);
+    expect(missing.status).toBe(1);
   });
 });
 
