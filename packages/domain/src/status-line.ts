@@ -302,6 +302,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "architecture-review": "Reviewing the architecture",
   "design-review": "Reviewing the design",
   "product-review": "Reviewing the product",
+  "merged-pr-audit": "Auditing merged PRs",
   "summary-chat": "Writing the weekly summary",
   chat: "Chatting with Andy Intelligence",
 };

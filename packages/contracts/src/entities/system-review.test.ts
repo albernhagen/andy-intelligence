@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { systemReviewRun, systemReviewSummary } from "../testing/system-review-store";
 import {
@@ -79,7 +82,30 @@ describe("weekly reviews (AI-588)", () => {
       expect(weeklyReviewTypeOf(step)).toBe(type);
     }
     expect(weeklyReviewTypeOf("milestone-review")).toBeNull();
-    expect(LIVE_WEEKLY_REVIEW_TYPES).toEqual(["architecture", "design", "product"]);
+    expect(LIVE_WEEKLY_REVIEW_TYPES).toEqual(["architecture", "design", "product", "audit"]);
+  });
+
+  it("GivenEachLiveWeeklyType_WhenItsProcedureIsLooked_ThenItAndItsSchemaShipAndTheSchemaHasNoQuote", () => {
+    const dir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../platform/procedures");
+    for (const type of LIVE_WEEKLY_REVIEW_TYPES) {
+      const step = WEEKLY_REVIEW_STEPS[type];
+      expect(existsSync(join(dir, `${step}.md`)), step).toBe(true);
+      const schema = readFileSync(join(dir, `${step}.schema.json`), "utf8");
+      // The executor passes the schema on a shell-like line that refuses single quotes.
+      expect(JSON.stringify(JSON.parse(schema)), step).not.toContain("'");
+    }
+  });
+
+  it("GivenAnAuditFinding_WhenParsed_ThenItsAuditedTicketMustBeATicketKey", () => {
+    const finding = { title: "t", severity: "high", evidence: "e", auditedTicket: "AI-12" };
+    const out = (f: object) => ({ summary: "s", notApplicable: null, findings: [f] });
+    expect(WeeklyReviewOutput.parse(out(finding)).findings[0]?.auditedTicket).toBe("AI-12");
+    expect(WeeklyReviewOutput.safeParse(out({ ...finding, auditedTicket: "ai 12" })).success).toBe(
+      false,
+    );
+    expect(
+      systemReviewRunId({ kind: "weekly_review", week: "2026-12-21", runId: null }, "audit"),
+    ).toBe("weekly-audit-2026-12-21");
   });
 
   it("GivenAWeeklySource_WhenItsIdIsTaken_ThenItIsOnePerTypeAndWeek", () => {

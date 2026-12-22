@@ -51,6 +51,7 @@ const TYPE_TITLE: Record<SystemReviewType, string> = {
   security: "Security",
   design: "Design",
   product: "Product",
+  audit: "Merged PR audit",
 };
 
 const VERDICT: Record<

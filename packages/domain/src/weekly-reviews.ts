@@ -31,11 +31,12 @@ import { DomainError } from "./errors";
 import { milestoneDone, milestoneEpics } from "./milestones";
 import { requireCan } from "./permissions";
 import { SECTIONS } from "./sections";
+import { carryDecisions } from "./system-review-decisions";
 
 /**
  * Weekly system reviews (AI-588, ADR-0221): every enabled project gets one read-only review agent
- * task per review type per week (architecture and design today; product once its procedure
- * ships: AI-590), started by the control plane, so managed projects need no file of their
+ * task per review type per week (architecture, design, product, and the merged-PR audit:
+ * AI-1068), started by the control plane, so managed projects need no file of their
  * own. A result lands in the system review record (ADR-0218) as that week's run of its type.
  *
  * - **When:** a pass every `WEEKLY_REVIEW_PASS_HOURS` (a queued check on the watchdog queue,
@@ -53,6 +54,8 @@ import { SECTIONS } from "./sections";
  *   type's previous run (or in the last 7 days) is named in the prompt's `finishedMilestones`,
  *   with its outcome and epics, so the week's review covers what it shipped. This replaced the
  *   separate milestone-end review.
+ * - **Merged-PR audit (AI-1068):** its findings are filed as tickets in Ideas by the control plane
+ *   (`fileFinding`), each naming the merged ticket it is about; the agent stays read-only.
  */
 
 /** Hours between passes; a refused start (dial full) is tried again on the next one. */
@@ -212,12 +215,18 @@ export const designReviewKind: WeeklyReviewKind = {
 /**
  * Each type's part, with no stores. Architecture needs nothing beyond the repo here; the API
  * swaps in `architectureReviewKind` (AI-1034: the week's net code lines). Design (AI-589) passes
- * where the screens are; product (AI-590) fills in its own (brief and roadmap).
+ * where the screens are; product (AI-590) fills in its own (brief and roadmap). The audit
+ * (AI-1068) needs the merged PRs: the API swaps in `mergedPrAuditKind`; without them it never
+ * starts a task.
  */
 export const WEEKLY_REVIEW_KINDS: Readonly<Record<WeeklyReviewType, WeeklyReviewKind>> = {
   architecture: { prepare: always },
   design: designReviewKind,
   product: { prepare: always },
+  audit: {
+    prepare: () =>
+      Promise.resolve({ applicable: false, reason: "merged PRs aren't recorded for this project" }),
+  },
 };
 
 /** Starts a weekly review's agent task (`RunService.requestWeeklyReview`). */
@@ -292,6 +301,7 @@ export function weeklyReviewRun(input: {
       status: "open",
       ticketKey: null,
       reason: null,
+      ...(f.auditedTicket ? { auditedTicket: f.auditedTicket } : {}),
     })),
     findingsTotal: findings.length,
     sourceVersion: input.at,
@@ -316,6 +326,11 @@ export class WeeklyReviewService {
       sections?: {
         propose(projectId: string, sectionId: SectionId, markdown: string): Promise<boolean>;
       } | null;
+      /**
+       * AI-1068: files one finding of a stored merged-PR audit run as a ticket in Ideas (the
+       * Reviews page's own "ticket" decision, with the task's actor); null: findings stay open.
+       */
+      fileFinding?: ((run: SystemReviewRun, findingId: string) => Promise<unknown>) | null;
       /** Test seam: the types that run (default LIVE_WEEKLY_REVIEW_TYPES). */
       live?: readonly WeeklyReviewType[];
     },
@@ -590,6 +605,33 @@ export class WeeklyReviewService {
   }
 
   /**
+   * AI-1068: each open finding of a merged-PR audit run becomes a ticket in Ideas, worst first (the
+   * run stores them so). At most the run's findings (WEEKLY_REVIEW_FINDINGS_MAX per result). One
+   * that fails stays open on the Reviews page for Andy to decide (logged). Never throws. Returns
+   * how many were filed.
+   */
+  private async fileFindings(run: SystemReviewRun): Promise<number> {
+    const file = this.deps.fileFinding;
+    if (!file || run.verdict === "not_applicable") return 0;
+    let filed = 0;
+    for (const f of run.findings) {
+      if (f.status !== "open") continue;
+      try {
+        await file(run, f.id);
+        filed++;
+      } catch (err) {
+        log("WARNING", "audit finding not filed", {
+          projectId: run.projectId,
+          runId: run.id,
+          findingId: f.id,
+          error: errorText(err),
+        });
+      }
+    }
+    return filed;
+  }
+
+  /**
    * A weekly review task's result: checked against the contract and stored as the run of the week
    * it lands in, so a task that crosses Monday 00:00 UTC counts for the new week and the pass
    * doesn't start a second one hours later. A rejected result fails the run; nothing is recorded.
@@ -606,19 +648,24 @@ export class WeeklyReviewService {
       return { error: `Its result was rejected (${issues}); nothing was recorded.` };
     }
     const at = this.deps.now().toISOString();
-    const stored = await this.deps.store.put(
-      weeklyReviewRun({
-        projectId: run.projectId,
-        type,
-        week: weekOf(at),
-        runId: run.id,
-        output: checked.data,
-        at,
-      }),
-    );
+    const built = weeklyReviewRun({
+      projectId: run.projectId,
+      type,
+      week: weekOf(at),
+      runId: run.id,
+      output: checked.data,
+      at,
+    });
+    // AI-1068: a replayed report of the same task keeps the tickets its findings already became,
+    // so the audit never files one twice.
+    const prior = type === "audit" ? await this.deps.store.get(run.projectId, built.id) : null;
+    const sameTask = prior?.source.kind === "weekly_review" && prior.source.runId === run.id;
+    const stored = await this.deps.store.put(sameTask ? carryDecisions(built, prior) : built);
     const proposed = await this.proposeEdits(run.projectId, type, checked.data);
+    const filed = type === "audit" ? await this.fileFindings(stored) : 0;
     log("INFO", "weekly review recorded", {
       proposedEdits: proposed,
+      filedTickets: filed,
       projectId: run.projectId,
       type,
       runId: run.id,

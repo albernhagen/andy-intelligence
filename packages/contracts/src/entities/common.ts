@@ -77,7 +77,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * `fix` (AI-443, ADR-0178) fixes failed required checks on an open agent PR; an editing step like sync.
  * `architecture-review`, `design-review` and `product-review` (AI-588, ADR-0221) are the weekly
  * system reviews: read-only, project-level (no ticket); one step per review type, so each loads its
- * own procedure and has its own tier.
+ * own procedure and has its own tier. `merged-pr-audit` (AI-1068) joined them: it reads a sample
+ * of the week's merged PRs against their tickets.
  * `chat` (AI-644, ADR-0234) is one turn of Chat with Andy Intelligence, the drawer opened from any
  * item or the project; its runs carry no ticket, as every chat step's.
  * `first-fill` (AI-741, ADR-0297) is project-level and read-only: it drafts every empty product
@@ -122,6 +123,7 @@ export const RunStep = z.enum([
   "chat",
   "first-fill",
   "integrate",
+  "merged-pr-audit",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

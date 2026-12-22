@@ -56,6 +56,7 @@ const LABEL: Record<SystemReviewType, string> = {
   security: "Security",
   design: "Design",
   product: "Product",
+  audit: "Merged PR audit",
 };
 
 const WEEKLY = new Set<string>(LIVE_WEEKLY_REVIEW_TYPES);

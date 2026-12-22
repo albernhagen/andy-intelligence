@@ -121,7 +121,7 @@ describe("get_project_settings", () => {
       autopilot: true,
       autoPlan: true,
       autoPlanHold: null,
-      systemReviews: { architecture: true, design: true, product: true },
+      systemReviews: { architecture: true, design: true, product: true, audit: true },
       autoRefine: false,
       dailyQuestionCap: 7,
       mergeMode: "low-risk",
@@ -600,7 +600,7 @@ describe("set_setting systemReviews (AI-588)", () => {
 
     expect(res.data).toEqual({
       project: "AI",
-      systemReviews: { architecture: false, design: true, product: true },
+      systemReviews: { architecture: false, design: true, product: true, audit: true },
     });
     expect((await ctx.tracker.getProject("ops"))?.systemReviews.architecture).toBe(true);
   });
@@ -630,7 +630,7 @@ describe("set_setting systemReviews (AI-588)", () => {
 
   it("GivenTheSettingsPageRoute_WhenPatched_ThenTheSameFieldIsSavedWhole", async () => {
     const ctx = await setup();
-    const on = { architecture: true, design: false, product: true };
+    const on = { architecture: true, design: false, product: true, audit: true };
     expect((await ctx.rest("/api/projects/ai", { systemReviews: on })).status).toBe(200);
     expect((await ctx.tracker.getProject("ai"))?.systemReviews).toEqual(on);
     expect(
