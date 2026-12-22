@@ -4,7 +4,6 @@ import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
 import {
   AgentTokenTarget,
   type AgentTokenWrite,
-  CodeHostConnection,
   RELEASE_TAG_PATTERN,
   FileProposal,
   BaselineProposal,
@@ -57,7 +56,6 @@ import {
   WorkTrackerError,
   type CodeHost,
   type ReleaseTagResult,
-  type CodeHostConnectionStore,
   type Executor,
   type NewProject,
   type NewQuestion,
@@ -371,6 +369,25 @@ export class InMemoryWorkTracker implements WorkTracker {
       .get(ticket.id)
       ?.push(event(ticket, "question_withdrawn", actor, this.now(), null, { questionId }));
     return structuredClone(withdrawn);
+  }
+
+  async reopenQuestion(questionId: string, actor: EventActor): Promise<Question> {
+    const q = this.questions.get(questionId);
+    if (!q) throw notFound("question", questionId);
+    if (q.status !== "answered") throw new WorkTrackerError("conflict", `question is ${q.status}`);
+    const open: Question = {
+      ...q,
+      status: "open",
+      answer: null,
+      answeredVia: null,
+      answeredAt: null,
+    };
+    this.questions.set(questionId, open);
+    const t = this.requireTicket(q.projectId, q.ticketId);
+    this.events
+      .get(t.id)
+      ?.push(event(t, "question_reopened", actor, this.now(), null, { questionId }));
+    return structuredClone(open);
   }
 
   async getQuestion(questionId: string): Promise<Question | null> {
@@ -1165,21 +1182,6 @@ export interface FakePullRequest {
   details?: PullRequestDetails;
   /** `diffDigest`'s answer (AI-388); unset: derived from `files`. Null: the host can't say. */
   diffDigest?: string | null;
-}
-
-/** In-memory CodeHostConnectionStore. */
-export class InMemoryCodeHostConnectionStore implements CodeHostConnectionStore {
-  private connection: CodeHostConnection | null = null;
-
-  async get(): Promise<CodeHostConnection | null> {
-    return this.connection ? structuredClone(this.connection) : null;
-  }
-
-  async save(connection: CodeHostConnection): Promise<"saved" | "exists"> {
-    if (this.connection) return "exists";
-    this.connection = CodeHostConnection.parse(connection);
-    return "saved";
-  }
 }
 
 export * from "./exports.gen";

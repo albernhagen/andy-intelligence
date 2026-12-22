@@ -31,6 +31,7 @@ const TRACKER_WRITES = {
   askQuestions: "arg",
   answerQuestion: "result",
   withdrawQuestion: "result",
+  reopenQuestion: "result",
 } as const satisfies Partial<Record<keyof WorkTracker, Source>>;
 
 type Source = "arg" | "result" | "all";

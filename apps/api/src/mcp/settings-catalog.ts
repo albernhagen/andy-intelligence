@@ -23,6 +23,8 @@ import {
   RUNS_AT_ONCE_MAX,
   Route,
   Size,
+  Risk,
+  Confidence,
   SpendCaps,
   StepGroup,
   StepTier,
@@ -185,7 +187,17 @@ export const SETTINGS = {
   autoBuildMaxSize: field(
     "autoBuildMaxSize",
     Size.nullable().describe("S, M or L; null: any size."),
-    "The largest ticket size auto-build starts on its own; a larger or unsized Ready ticket waits for Andy.",
+    "The Tolerance's size part (AI-1015): the largest ticket auto-build starts on its own (a larger or unsized Ready ticket waits for Andy), and the largest whose questions Autopilot answers.",
+  ),
+  toleranceRisk: field(
+    "toleranceRisk",
+    Risk.describe("low, medium or high."),
+    "The Tolerance's risk part (AI-1015): the highest ticket risk at which Autopilot takes the recommended answer on its questions. Scope, trust and spend questions always wait for Andy.",
+  ),
+  toleranceConfidence: field(
+    "toleranceConfidence",
+    Confidence.describe("high, medium or low."),
+    "The Tolerance's confidence part (AI-1015): the lowest refine confidence at which Autopilot takes the recommended answer on a ticket's questions.",
   ),
   autoRefine: field(
     "autoRefine",

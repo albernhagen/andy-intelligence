@@ -224,8 +224,9 @@ export class AutopilotTasks {
         if (result.outcome === "done") taken.push(result.action);
       }
       // AI-720: drafts whose grace period ended, within what is left of this pass's cap.
-      const left = AUTOPILOT_LIMITS.perPass - taken.length;
-      if (this.afterPass && left > 0) taken.push(...(await this.afterPass(projectId, left)));
+      // AI-1015: called with nothing left too, for the rules with their own caps.
+      const left = Math.max(0, AUTOPILOT_LIMITS.perPass - taken.length);
+      if (this.afterPass) taken.push(...(await this.afterPass(projectId, left)));
       return taken;
     } catch (err) {
       log("ERROR", "autopilot task pass failed", { projectId, change, error: String(err) });

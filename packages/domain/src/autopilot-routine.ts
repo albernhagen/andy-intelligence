@@ -368,6 +368,20 @@ export class AutopilotRoutine {
     }
   }
 
+  /**
+   * Autopilot's own repair refine on one ticket, now (AI-1015: after it accepted the ticket's held
+   * questions), under its own rule and caps. Never throws.
+   */
+  async actOwn(projectId: string, ticketId: string): Promise<DoAllOutcome> {
+    try {
+      const ticket = await this.tracker.getTicket(projectId, ticketId);
+      if (!ticket) return { outcome: "failed", error: `ticket ${ticketId} not found` };
+      return await this.actOn(projectId, ticket, null);
+    } catch (err) {
+      return { outcome: "failed", error: String(err) };
+    }
+  }
+
   private async actOn(
     projectId: string,
     ticket: Ticket,
