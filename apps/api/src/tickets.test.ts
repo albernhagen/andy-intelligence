@@ -304,6 +304,7 @@ describe("ticket API", () => {
       systemReviewAlerts: [],
       criticalBlockers: [],
       sectionProposals: [],
+      waitingBehind: {},
     });
     expect((await call("GET", base)).json).toMatchObject({
       needsAttention: false,
