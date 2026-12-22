@@ -90,7 +90,8 @@ function setUp(
 describe("Do all groups", () => {
   it("GivenTheContractsGroups_WhenRead_ThenEachIsARoutineClusterWithALabel", () => {
     const clusters = new Set(ROUTINE_CLUSTERS.map((c) => c.id));
-    for (const c of DoAllCluster.options) {
+    // Merge all (AI-979) is the one group that isn't a routine cluster: it has its own tests.
+    for (const c of DoAllCluster.options.filter((o) => o !== "merge")) {
       expect(clusters.has(c)).toBe(true);
       expect(DO_ALL_LABELS[c]).toBeTruthy();
     }
