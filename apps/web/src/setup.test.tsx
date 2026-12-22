@@ -363,7 +363,7 @@ describe("setup path", () => {
 
     expect(await screen.findByRole("heading", { name: "Reviewer token" })).toBeTruthy();
     expect(
-      screen.getByText(`npx -y github:albernhagen/andy-intelligence#v1.6.0 token ${REPO}`),
+      screen.getByText(`npx -y github:albernhagen/andy-intelligence#v1.6.1 token ${REPO}`),
     ).toBeTruthy();
     const stored = (await h.tracker.getProject("trl"))?.setupMarks.reusable_workflows;
     expect(stored?.by).toBe("andy@example.com");

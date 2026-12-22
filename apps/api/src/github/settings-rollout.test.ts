@@ -486,6 +486,12 @@ describe("SettingsRollout after a merge (AI-577)", () => {
     expect(tickets[0]!.needsAttention).toBe(true);
     expect(tickets[0]!.body).toContain(`#${MERGE} apply ${BASELINE_SOURCE}`);
     expect(tickets[0]!.body).toContain(`https://github.com/${BASELINE_SOURCE}/settings/rules`);
+    // AI-945: the Checks grant comes first, or the required task-evals check blocks every PR.
+    expect(tickets[0]!.body.startsWith("**First:**")).toBe(true);
+    expect(tickets[0]!.body).toContain("Checks: Read and write");
+    expect(tickets[0]!.body).toContain(
+      `https://github.com/${BASELINE_SOURCE}/blob/${MERGE}/platform/baseline/github/ruleset-main.json`,
+    );
     // The App still writes nothing on the source.
     expect(host.settingWrites).toEqual([]);
     // A second ruleset merge updates the same ticket with the newer commit.

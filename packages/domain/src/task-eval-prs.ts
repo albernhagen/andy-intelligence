@@ -8,7 +8,15 @@ import {
   type TaskEvalStore,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
-import { TASK_EVALS_CHECK, notHarnessCheck } from "./task-eval-checks";
+import {
+  TASK_EVALS_CHECK,
+  endedCheck,
+  isAgentPr,
+  notHarnessCheck,
+  runningCheck,
+  skippedCheck,
+  waitingCheck,
+} from "./task-eval-checks";
 import { changeReadFromHead, changesHarness, prEvalRefusal } from "./task-eval-runs";
 import type { CaseReader } from "./task-evals";
 
@@ -19,6 +27,10 @@ import type { CaseReader } from "./task-evals";
  * (`waitingPullRequests`) and starts on its newest head when it ends. A start that loses to
  * another run hands its PRs to that run. At the 80% quota reserve, or once a PR started
  * `prRunsPerDay` runs in 24 hours, nothing starts.
+ *
+ * AI-945 (ADR-0470): every outcome for a PR that changes a harness path shows on its `task-evals`
+ * check, so the check can be required: waiting is in progress, and a skip (the reserve, the
+ * daily cap, a full waiting list) is neutral on a person's PR and a failure on an agent's.
  */
 
 /** What a run started by a platform PR also reads: the PR and its changed files. */
@@ -28,7 +40,7 @@ export type EvalCodeHost = CaseReader &
 /** A platform PR as the webhook delivers it. */
 export type EvalPullRequest = Pick<
   PullRequest,
-  "number" | "state" | "draft" | "fromFork" | "intoDefaultBranch" | "headSha"
+  "number" | "state" | "draft" | "fromFork" | "intoDefaultBranch" | "headSha" | "headRef"
 >;
 
 /** What the PR run rules read and write; `start` is `TaskEvalService`'s own start of a PR run. */
@@ -42,6 +54,8 @@ export interface PrRunDeps {
   now: () => Date;
   /** AI-885: posts the `task-evals` check on a PR head; never throws. */
   postCheck: (headSha: string, check: CommitCheck) => Promise<void>;
+  /** AI-945: the runs page the check links to; null without one. */
+  link: string | null;
   /** `testsChange`: whether the run reads any of the PR's changed files from its head. */
   start: (
     pr: number,
@@ -52,6 +66,43 @@ export interface PrRunDeps {
 }
 
 const SHA = /^[0-9a-f]{40}$/;
+
+/** AI-884: a run's PR fields: its PR, the PRs waiting on it, and whether it reads the change. */
+export function prFieldsOf(
+  pr: { number: number; waiting: number[]; testsChange: boolean } | null,
+): Pick<TaskEvalRun, "pullRequest" | "waitingPullRequests" | "testsChange"> {
+  return pr
+    ? { pullRequest: pr.number, waitingPullRequests: pr.waiting, testsChange: pr.testsChange }
+    : { pullRequest: null, waitingPullRequests: [], testsChange: true };
+}
+
+/** A PR run's `task-evals` check: running, or ended (AI-945: a skip's conclusion is by author). */
+export async function runCheck(
+  deps: Pick<PrRunDeps, "codeHost" | "repo" | "link">,
+  run: TaskEvalRun,
+  ended: boolean,
+): Promise<CommitCheck> {
+  if (!ended || run.pullRequest === null) return runningCheck(run, deps.link);
+  const agent = await agentWrotePr(deps.codeHost, deps.repo, run.pullRequest);
+  return endedCheck(run, deps.link, agent);
+}
+
+/**
+ * AI-945: whether an agent wrote the PR (`isAgentPr`). When the PR can't be read, yes: a skip
+ * then fails, so an agent's change never merges unmeasured by mistake.
+ */
+async function agentWrotePr(
+  codeHost: EvalCodeHost | null,
+  repo: string,
+  pr: number,
+): Promise<boolean> {
+  try {
+    const found = await codeHost?.getPullRequest(repo, pr);
+    return found ? isAgentPr(found.headRef) : true;
+  } catch {
+    return true;
+  }
+}
 
 /** A PR run's trigger, as the panel shows it. */
 export const prTrigger = (pr: number) => `Platform PR #${pr} changed agent tool or procedure files`;
@@ -116,19 +167,31 @@ async function prRefusal(
 export async function prUpdated(deps: PrRunDeps, pr: EvalPullRequest): Promise<string> {
   const checked = await prRefusal(deps, pr);
   if ("refusal" in checked) return `no run: ${checked.refusal}`;
+  const skip = async (why: string) => {
+    await deps.postCheck(pr.headSha, skippedCheck(why, isAgentPr(pr.headRef), deps.link));
+    return `no run: ${why}`;
+  };
   for (let attempt = 0; attempt < 2; attempt++) {
     const recent = await deps.store.listRecent(TASK_EVAL_LIMITS.listed);
     if (headHasRun(recent, pr.number, pr.headSha)) return "no run: this head already has one";
     const capped = overDailyCap(deps, recent, pr.number);
-    if (capped) return `no run: ${capped}`;
+    if (capped) return skip(capped);
     const running = recent.find((r) => r.status === "running");
-    const outcome = running
-      ? (await waitOn(deps, running, [pr.number]))?.outcome
-      : await startNow(deps, pr, checked.testsChange);
+    if (running) {
+      const waited = await waitOn(deps, running, [pr.number]);
+      if (!waited) continue;
+      if (waited.dropped.length > 0) return skip(waited.outcome.slice("no run: ".length));
+      await deps.postCheck(pr.headSha, waitingCheck(running.id, deps.link));
+      return waited.outcome;
+    }
+    const outcome = await startNow(deps, pr, checked.testsChange);
+    if (outcome === RESERVE) return skip(RESERVE);
     if (outcome) return outcome;
   }
   return "no run: the eval runs kept changing; the next push tries again";
 }
+
+const RESERVE = "the subscription is at its 80% quota reserve";
 
 /** Starts the PR's run; null when another run started first (the caller waits on it). */
 async function startNow(
@@ -136,7 +199,7 @@ async function startNow(
   pr: EvalPullRequest,
   testsChange: boolean,
 ): Promise<string | null> {
-  if (await deps.atQuotaReserve()) return "no run: the subscription is at its 80% quota reserve";
+  if (await deps.atQuotaReserve()) return RESERVE;
   try {
     const run = await deps.start(pr.number, pr.headSha, [], testsChange);
     if (neverStarted(run) && !(await deps.atQuotaReserve())) return null; // lost a start race
@@ -191,36 +254,86 @@ export async function startWaitingPr(deps: PrRunDeps, ended: TaskEvalRun): Promi
   const waiting = [...ended.waitingPullRequests];
   const codeHost = deps.codeHost;
   if (waiting.length === 0 || !codeHost) return;
+  // AI-945: the PRs whose "Waiting" check is still open; any exit that starts none of them
+  // completes it with the reason, so a required check never stays pending.
+  let carried = [...waiting];
   try {
-    if (await deps.atQuotaReserve()) return;
+    if (await deps.atQuotaReserve()) return await skipAll(deps, codeHost, carried, RESERVE);
     const recent = await deps.store.listRecent(TASK_EVAL_LIMITS.listed);
     for (let number = waiting.shift(); number !== undefined; number = waiting.shift()) {
+      carried = [number, ...waiting];
       const pr = await codeHost.getPullRequest(deps.repo, number);
-      if (!pr || headHasRun(recent, number, pr.headSha) || overDailyCap(deps, recent, number)) {
+      if (!pr || headHasRun(recent, number, pr.headSha)) continue;
+      const capped = overDailyCap(deps, recent, number);
+      if (capped) {
+        await skipOne(deps, pr, capped);
         continue;
       }
       const checked = await prRefusal(deps, pr);
       if ("refusal" in checked) continue;
-      const carried = [number, ...waiting];
-      try {
-        const run = await deps.start(number, pr.headSha, waiting, checked.testsChange);
-        if (!neverStarted(run) || (await deps.atQuotaReserve())) return;
-      } catch (err) {
-        if (!(err instanceof DomainError && err.code === "run_limit")) throw err;
-      }
-      await handOff(deps, carried);
+      await startOrHandOff(deps, { codeHost, ended }, pr, waiting, checked.testsChange);
       return;
     }
   } catch (err) {
     warn(ended, err);
+    await skipAll(deps, codeHost, carried, NOT_STARTED).catch((e: unknown) => warn(ended, e));
   }
 }
 
 /**
- * Another run started first: the PRs wait on it instead. One retry on a write conflict. Throws,
- * so the caller logs a warning, when any PR didn't fit on its waiting list.
+ * Starts the first waiting PR's run, carrying the rest; when another run started first, hands
+ * them all to it. AI-945: a PR left without a run gets its skip check.
  */
-async function handOff(deps: PrRunDeps, prs: readonly number[]): Promise<void> {
+async function startOrHandOff(
+  deps: PrRunDeps,
+  { codeHost, ended }: { codeHost: EvalCodeHost; ended: TaskEvalRun },
+  pr: EvalPullRequest,
+  waiting: number[],
+  testsChange: boolean,
+): Promise<void> {
+  const carried = [pr.number, ...waiting];
+  try {
+    const run = await deps.start(pr.number, pr.headSha, waiting, testsChange);
+    if (!neverStarted(run)) return;
+    if (await deps.atQuotaReserve()) return await skipAll(deps, codeHost, carried, RESERVE);
+  } catch (err) {
+    if (!(err instanceof DomainError && err.code === "run_limit")) throw err;
+  }
+  const dropped = await handOff(deps, carried);
+  if (dropped.length === 0) return;
+  warn(
+    ended,
+    new Error(`no room on the run in flight for PR ${dropped.map((n) => `#${n}`).join(", ")}`),
+  );
+  await skipAll(deps, codeHost, dropped, "the run in flight has no room for it to wait");
+}
+
+const NOT_STARTED = "its eval run couldn't start after the run it waited on ended";
+
+/** AI-945: a waiting PR that gets no run shows why on its head, if it still changes the harness. */
+async function skipOne(deps: PrRunDeps, pr: EvalPullRequest, why: string): Promise<void> {
+  if (prEvalRefusal(pr) || !SHA.test(pr.headSha)) return;
+  await deps.postCheck(pr.headSha, skippedCheck(why, isAgentPr(pr.headRef), deps.link));
+}
+
+/** AI-945: the run ended at the reserve, so none of the PRs waiting on it starts (at most 5). */
+async function skipAll(
+  deps: PrRunDeps,
+  codeHost: EvalCodeHost,
+  prs: readonly number[],
+  why: string,
+): Promise<void> {
+  for (const number of prs) {
+    const pr = await codeHost.getPullRequest(deps.repo, number);
+    if (pr) await skipOne(deps, pr, why);
+  }
+}
+
+/**
+ * Another run started first: the PRs wait on it instead. One retry on a write conflict. Returns
+ * the PRs that didn't fit on its waiting list; throws when the PRs can't wait at all.
+ */
+async function handOff(deps: PrRunDeps, prs: readonly number[]): Promise<number[]> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const running = (await deps.store.listRecent(TASK_EVAL_LIMITS.listed)).find(
       (r) => r.status === "running",
@@ -228,11 +341,7 @@ async function handOff(deps: PrRunDeps, prs: readonly number[]): Promise<void> {
     if (!running) throw new Error("the run that started first ended before the PRs could wait");
     const waited = await waitOn(deps, running, prs);
     if (!waited) continue;
-    if (waited.dropped.length > 0) {
-      const dropped = waited.dropped.map((pr) => `#${pr}`).join(", ");
-      throw new Error(`no room on ${running.id}'s waiting list for PR ${dropped}`);
-    }
-    return;
+    return waited.dropped;
   }
   throw new Error("the runs kept changing; the PRs' next push tries again");
 }

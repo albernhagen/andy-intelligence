@@ -17,6 +17,7 @@ import {
   type QuotaStore,
   type AutopilotAction,
   type AutopilotLog,
+  type StallStore,
   type Run,
   type RunStore,
   type Ticket,
@@ -86,6 +87,8 @@ export interface DigestData {
   };
   /** AI-721: the project's Autopilot log (oldest first); absent: none read. */
   autopilot?: readonly AutopilotAction[];
+  /** AI-987: the project's open stalls now; absent or null: not read. */
+  openStalls?: number | null;
   /** A read cap was reached (`MAX_DIGEST_TICKET_READS` tickets or `MAX_DIGEST_RUNS` runs). */
   truncated: boolean;
   now: Date;
@@ -147,6 +150,7 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
   const totals = totalsOf(data.endedRuns, merged.length);
   const handover = live && data.handover ? handoverOf(data, data.handover) : null;
   const autopilot = autopilotDigest(data.project.id, data.autopilot ?? [], window);
+  const openStalls = live ? (data.openStalls ?? null) : null;
 
   const quiet =
     exceptions.length === 0 &&
@@ -155,6 +159,7 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
     inFlight.length === 0 &&
     readyForReview.length === 0 &&
     totals.runs === 0 &&
+    !openStalls &&
     !data.truncated;
   const digest: Omit<Digest, "text"> = {
     projectKey: data.project.key,
@@ -168,6 +173,7 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
     summary: null,
     handover,
     autopilot,
+    openStalls,
   };
   return { ...digest, text: renderDigestText(digest, live) };
 }
@@ -575,6 +581,7 @@ export function renderDigestText(d: Omit<Digest, "text">, live: boolean): string
     `${usd(t.costUsd)} estimated${t.unknownCostRuns ? ` (${t.unknownCostRuns} unknown)` : ""}`,
     quotaText(t.quotaDelta),
     `${t.merged} merged`,
+    d.openStalls === null ? "" : plural(d.openStalls, "open stall"),
   ].filter(Boolean);
   lines.push("", "Totals", `- ${totals.join(" · ")}`);
   if (d.truncated) {
@@ -633,6 +640,8 @@ export class DigestReader {
     private readonly milestones: MilestoneReader | null = null,
     /** AI-721: the Autopilot log, for its choices in the window; null: none shown. */
     private readonly autopilot: Pick<AutopilotLog, "get"> | null = null,
+    /** AI-987: the stall check's records, for the open stall count; null: not shown. */
+    private readonly stalls: Pick<StallStore, "listOpen"> | null = null,
   ) {}
 
   async digest(projectId: string, window: DigestWindow): Promise<Digest> {
@@ -659,6 +668,8 @@ export class DigestReader {
         this.holds ? this.holds.forRepos(project.repos) : Promise.resolve([]),
         this.autopilotActions(projectId),
       ]);
+    const live = window.to.getTime() >= now.getTime() - LIVE_SLACK_MS;
+    const openStalls = live ? await this.openStalls(projectId) : null;
 
     const openQuestions = new Map<string, number>();
     for (const q of questions)
@@ -704,6 +715,7 @@ export class DigestReader {
       quotaClears,
       mergeHolds,
       autopilot,
+      openStalls,
       ...(handoverData ? { handover: handoverData } : {}),
       truncated: toRead.length > read.length || !ended.complete,
       now,
@@ -726,6 +738,25 @@ export class DigestReader {
         }),
       );
       return [];
+    }
+  }
+
+  /** The project's open stalls (one capped read); an unreadable count is left out and logged. */
+  private async openStalls(projectId: string): Promise<number | null> {
+    if (!this.stalls) return null;
+    try {
+      return (await this.stalls.listOpen(projectId)).length;
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "digest: open stalls unreadable",
+          component: "digest",
+          projectId,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return null;
     }
   }
 

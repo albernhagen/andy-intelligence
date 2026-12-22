@@ -13,7 +13,7 @@ import { stepOwner } from "@andy/domain";
 
 const REPO = "albernhagen/widgets";
 const gh = (path: string) => `https://github.com/${REPO}${path}`;
-const cmd = (c: string) => `npx -y github:albernhagen/andy-intelligence#v1.6.0 ${c}`;
+const cmd = (c: string) => `npx -y github:albernhagen/andy-intelligence#v1.6.1 ${c}`;
 
 type Base = Omit<Onboarding["steps"][number], "status" | "marked" | "checks" | "owner">;
 

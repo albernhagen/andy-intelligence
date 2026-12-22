@@ -11,6 +11,7 @@ import type {
   WeeklyReviewService,
   SystemReviewSummaryService,
   OpenPrPass,
+  StallCheck,
 } from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
@@ -20,6 +21,7 @@ import type { BaselineSettingsService } from "./github/baseline-settings";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
 import { openPrPass } from "./open-pr-pass";
+import { stallCheck } from "./stall-check";
 
 /**
  * Run watchdog endpoint (M1.6b, ARCHITECTURE §7.1, §9). The watchdog queue calls it once per
@@ -53,6 +55,8 @@ export const BREAKDOWN_APPROVE_PATH = "/projects/:projectId/epics/:epicId/approv
 export const PLAN_APPROVE_PATH = "/projects/:projectId/plan-change/approve-finish";
 /** An accepted config change's PR, opened after Andy's accept returned (AI-897, ADR-0300). */
 export const CONFIG_ACCEPT_PATH = "/projects/:projectId/config-changes/:changeId/accept-finish";
+/** The hourly stall check, which queues the next one (AI-987). */
+export const STALL_CHECK_PATH = "/stalls/check";
 /** A project's platform settings applied again after GitHub's API limit resets (AI-966). */
 export const SETTINGS_RETRY_PATH = "/projects/:projectId/settings-retry/:attempt";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
@@ -116,6 +120,8 @@ export interface RunWatchdogDeps {
    * their routes are absent when unset.
    */
   openPrs?: Pick<OpenPrPass, "pass" | "scheduleNext" | "projectPass">;
+  /** AI-987: the hourly stall check; its route is absent when unset. */
+  stalls?: Pick<StallCheck, "pass" | "scheduleNext"> | null;
   /** AI-966: a project's settings apply after GitHub's limit resets; its route is absent when unset. */
   settingsRetry?: Pick<BaselineSettingsService, "retry">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
@@ -253,6 +259,24 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
         fixStarted: result?.fixStarted ?? null,
       });
       return c.json({ result }, 200);
+    });
+  }
+
+  const stalls = deps.stalls;
+  if (stalls) {
+    app.post(STALL_CHECK_PATH, async (c) => {
+      if (!(await verified(c.req.header("authorization"), "stall-check"))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      // Queued first, so a check that dies midway still has a next one.
+      const next = await stalls.scheduleNext();
+      const projects = await stalls.pass();
+      log("INFO", "stall check delivered", {
+        next,
+        stalls: projects.reduce((n, p) => n + (p.stalls ?? 0), 0),
+      });
+      return c.json({ next, projects }, 200);
     });
   }
 
@@ -419,8 +443,10 @@ export const publicRoutes: RouteModule = (app, s) => {
   const watchdog = s.deps.watchdog;
   if (!watchdog) return;
   const openPrs = openPrPass(s);
+  const stalls = stallCheck(s);
   registerRunWatchdog(app, {
     ...(openPrs ? { openPrs } : {}),
+    stalls,
     runs: s.runs,
     verifying: s.verifying,
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
@@ -455,4 +481,6 @@ export const publicRoutes: RouteModule = (app, s) => {
   void s.weeklyReviews?.scheduleNext();
   // AI-981: and the next hourly open PR pass (idempotent per pass time).
   void openPrs?.scheduleNext();
+  // AI-987: and the next hourly stall check (idempotent per check time).
+  void stalls?.scheduleNext();
 };
