@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,7 +56,7 @@ describe("executor context step: eval tasks (AI-700)", () => {
       build({ eval: { baseSha: `${sha("a")}\nmain` } }),
       build({ eval: { baseSha: sha("A") } }),
       build({ eval: {} }),
-      build({ step: "plan-project", branch: null, eval: { baseSha: sha("a") } }),
+      build({ step: "plan-epic", branch: null, eval: { baseSha: sha("a") } }),
       build({ eval: { baseSha: sha("a") }, baseBranch: "epic/AI-1" }),
       // A fix replays the PR head it names, nothing else.
       build({
@@ -78,8 +78,9 @@ describe("executor context step: eval tasks (AI-700)", () => {
     expect(checkout).toContain("needs.context.outputs.eval_sha != '') && '0' || '1'");
     const publish = WORKFLOW.split("\n  publish:\n")[1].split("\n    runs-on:")[0];
     expect(publish).toContain("always() && needs.context.outputs.eval_sha == '' && (");
+    // AI-1091: every fix (an eval's too) compares install inputs at the merge base.
     expect(stepBlock("Guard the install (fix)").join("\n")).toContain(
-      "EVAL_SHA: ${{ needs.context.outputs.eval_sha }}",
+      'main_sha=$(git merge-base "$main_sha" HEAD)',
     );
   });
 });
@@ -126,6 +127,59 @@ function runEvalCheck(cwd) {
   );
   return { status: res.status, log: res.stdout + res.stderr };
 }
+
+/**
+ * Runs the procedure step with a `curl` that always fails (the procedures at PROCEDURE_SHA can't
+ * be read) and a `node` stub that records the procedures directory it was given.
+ */
+function runProcedureStep(evalSha) {
+  const dir = mkdtempSync(join(tmpdir(), "procedure-step-"));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "curl"), "#!/usr/bin/env bash\nexit 22\n");
+  writeFileSync(join(bin, "node"), '#!/usr/bin/env bash\necho "node ran with $PROCEDURES_DIR"\n');
+  chmodSync(join(bin, "curl"), 0o755);
+  chmodSync(join(bin, "node"), 0o755);
+  const res = spawnSync(
+    "bash",
+    [
+      "--noprofile",
+      "--norc",
+      "-eo",
+      "pipefail",
+      "-c",
+      stepScript("Load the step's procedure and result schema"),
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        RUNNER_TEMP: dir,
+        STEP: "build",
+        PLATFORM_SHA: sha("a"),
+        PROCEDURE_SHA: sha("b"),
+        EVAL_SHA: evalSha,
+      },
+    },
+  );
+  return { status: res.status, log: res.stdout + res.stderr };
+}
+
+describe("executor agent job: procedures for an eval task (AI-883)", () => {
+  it("GivenAnEvalTask_WhenItsProceduresCantBeRead_ThenTheStepFailsBeforeTheAgent", () => {
+    const r = runProcedureStep(sha("c"));
+    expect(r.status, r.log).not.toBe(0);
+    expect(r.log).toContain("fails rather than score");
+    expect(r.log).not.toContain("node ran");
+  });
+
+  it("GivenAnOrdinaryRun_WhenItsProceduresCantBeRead_ThenItWarnsAndUsesThePlatformCopy", () => {
+    const r = runProcedureStep("");
+    expect(r.status, r.log).toBe(0);
+    expect(r.log).toContain("::warning");
+    expect(r.log).toContain("/platform/platform/procedures\n");
+  });
+});
 
 describe("executor agent job: eval commit check (AI-700)", () => {
   it("GivenAnOldDefaultBranchCommit_WhenChecked_ThenTheJobGoesOn", () => {

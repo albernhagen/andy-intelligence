@@ -32,6 +32,7 @@ import {
   limitedError,
   limitedRow,
   queueSettingsRetry,
+  rejudgeOpenPrs,
   retryOrFlag,
   settingsNeedsYouNote,
   type SettingsRetry,
@@ -232,7 +233,7 @@ export class SettingsRollout {
     private readonly deadlineMs = ROLLOUT_DEADLINE_MS,
     /** AI-585: the projects' baseline configs; null: every repo gets the full baseline. */
     private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
-    /** AI-966: where a rate-limited apply queues its retry; null: it goes on Needs-you. */
+    /** AI-966: where a rate-limited apply queues its retry (else Needs-you); AI-995: and the pass. */
     private readonly retry: SettingsRetry | null = null,
   ) {}
 
@@ -271,7 +272,7 @@ export class SettingsRollout {
       tag,
       results: results.map((r) => ({ repo: r.repo, result: r.result })),
     });
-    return results;
+    return rejudgeOpenPrs(this.retry, projects, results);
   }
 
   /**
@@ -358,7 +359,7 @@ export class SettingsRollout {
 
   /**
    * One repo's outcome to Needs-you: a failure goes on the project's ticket; success takes the
-   * repo off it, and closes it when no repo is left (AI-694).
+   * repo off it, closes it when no repo is left (AI-694), and queues an open PR pass (AI-995).
    */
   private async settle(
     projects: Project[],
@@ -370,6 +371,7 @@ export class SettingsRollout {
       const [result] = await this.afterFailures(projects, label, [outcome], attempt);
       return result ?? { ...outcome, ticket: null };
     }
+    await rejudgeOpenPrs(this.retry, projects, [outcome]);
     const project = projectForRepo(projects, outcome.repo);
     if (!project) return outcome;
     try {
@@ -467,7 +469,8 @@ export class SettingsRollout {
       if (!project) return null;
       const cli = `npx -y github:${BASELINE_SOURCE}#${pr.mergeSha}`;
       const steps = [
-        `PR #${pr.number} changed the platform ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their platform files update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.`,
+        // AI-945: main requires the App's `task-evals` check; without Checks write nothing posts it.
+        `**First:** check that recent PRs show a \`task-evals\` check. If none do, grant the App **Checks: Read and write** first (runbook \`docs/runbooks/github-app.md\` §13): applying without it blocks every PR.\n\nPR #${pr.number} changed the platform ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their platform files update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.\n\n**From the web:** on [the rulesets page](${SOURCE_RULES_URL}), edit **protect-main** so it matches [\`ruleset-main.json\` at this merge](https://github.com/${BASELINE_SOURCE}/blob/${pr.mergeSha}/platform/baseline/github/ruleset-main.json) (a required check's source app is its \`integration_id\`), and save. **Or** run, from any folder:`,
         "",
         "```bash",
         `${cli} apply ${BASELINE_SOURCE} --dry-run   # differences only in the ruleset; anything else: stop`,

@@ -3,11 +3,13 @@ import type {
   CodeHost,
   CodeHostConnection,
   CodeHostConnectionStore,
+  CommitCheck,
   BaselineProposal,
   DocsCommit,
   FileProposal,
   RepoSettingMethod,
 } from "@andy/contracts";
+import { BASELINE_SOURCE_REPO } from "@andy/domain";
 import { GitHubCodeHost } from "@andy/github";
 import { countGitHubCall, gitHubLimit } from "./call-meter";
 import { commitDocsChecked, prepareBaselineProposal, proposeFileChecked } from "./pre-pr";
@@ -25,7 +27,7 @@ export const gitHubCodeHost: CodeHostFactory = (c) =>
     undefined,
     Date.now,
     // AI-917: one limit state per server, and every call counted per caller.
-    { limit: gitHubLimit, onCall: countGitHubCall },
+    { limit: gitHubLimit, onCall: countGitHubCall, settingsWriteRefused: BASELINE_SOURCE_REPO },
   );
 
 /**
@@ -140,6 +142,10 @@ export class ConnectedCodeHost implements CodeHost {
 
   async rerunCheck(fullName: string, checkId: number) {
     return (await this.connection.codeHost())?.rerunCheck(fullName, checkId) ?? false;
+  }
+
+  async postCheck(fullName: string, sha: string, check: CommitCheck) {
+    return (await this.connection.codeHost())?.postCheck(fullName, sha, check) ?? false;
   }
 
   async listRequiredChecks(fullName: string, branch: string) {

@@ -20,6 +20,7 @@ import {
   refineFills,
   shouldAsk,
 } from "./refine-gate";
+import { keptTouches, touchesOnlyProtected } from "./protected-route";
 
 const gap = (question: string, over: Partial<RefineGap> = {}): RefineGap => ({
   question,
@@ -97,12 +98,20 @@ describe("refineFills scores", () => {
     riskReason: null,
     confidence: null,
     confidenceReason: null,
+    productImpact: null,
+    productImpactReason: null,
+    architectureImpact: null,
+    architectureImpactReason: null,
   } as unknown as Ticket;
   const output = {
     risk: "high",
     riskReason: "touches auth",
     confidence: "medium",
     confidenceReason: "one guess",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
   } as RefineOutput;
 
   it("GivenNoScores_WhenFilled_ThenRiskAndConfidenceComeWithTheirReasons", () => {
@@ -111,6 +120,10 @@ describe("refineFills scores", () => {
       riskReason: "touches auth",
       confidence: "medium",
       confidenceReason: "one guess",
+      productImpact: "low",
+      productImpactReason: "no user notices it",
+      architectureImpact: "low",
+      architectureImpactReason: "inside one component",
     });
   });
 
@@ -252,6 +265,10 @@ describe("RefineGate criteria not in EARS form (AI-818)", () => {
     riskReason: "r",
     confidence: "high",
     confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
     outOfScope: [],
     touches: [],
     body: null,
@@ -527,6 +544,10 @@ describe("RefineGate split of an epic (AI-115)", () => {
     riskReason: "r",
     confidence: "high",
     confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
     outOfScope: [],
     touches: [],
     body: null,
@@ -761,6 +782,174 @@ describe("RefineGate split of an epic (AI-115)", () => {
     const t = await setup("epic");
     await t.gate.apply(t.run, result(slices));
     expect(await t.ticket()).toMatchObject({ stage: "backlog", sentBackReason: null });
+  });
+});
+
+describe("RefineGate protected-path routing (AI-832)", () => {
+  const at = "2026-12-21T09:00:00.000Z";
+  const output = (touches: string[]): RefineOutput => ({
+    summary: "s",
+    type: "bug",
+    size: "S",
+    sizeReason: "One file.",
+    risk: "low",
+    riskReason: "r",
+    confidence: "high",
+    confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
+    outOfScope: [],
+    touches,
+    body: null,
+    acceptanceCriteria: ["WHEN used, the app shall work"],
+    postDeployCriteria: null,
+    epicOutcome: null,
+    outcome: "ready",
+    reason: "Nothing more to ask",
+    children: [],
+    gaps: [],
+  });
+
+  async function setup(ticketTouches: string[] = [], type: "bug" | "epic" = "bug") {
+    let ms = Date.parse(at);
+    const clock = () => new Date(ms++);
+    const tracker = new InMemoryWorkTracker(clock);
+    const project = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    await tracker.updateProject(project.id, { dailyQuestionCap: 5 });
+    const made = await tracker.createTicket(project.id, { title: "Fix CI", type }, "andy");
+    await tracker.updateTicket(
+      project.id,
+      made.id,
+      {
+        fields: {
+          upNextRank: "0000000001",
+          size: "S",
+          sizeReason: "Mine.",
+          body: "Edit the workflow.",
+          acceptanceCriteria: ["WHEN used, the app shall work"],
+          touches: ticketTouches,
+        },
+      },
+      "system",
+    );
+    const run = { id: "run-1", projectId: project.id, ticketId: made.id, createdAt: at } as Run;
+    const gate = new RefineGate(tracker, clock);
+    const ticket = async () => (await tracker.getTicket(project.id, made.id))!;
+    return { tracker, gate, run, ticket };
+  }
+
+  beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  it("GivenTouchesOnlyOnProtectedPaths_WhenRefineEnds_ThenTheWorkerIsMeAndTheTicketIsFlaggedWithWhy", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml", "infra/main.tf"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBe("me");
+    expect(ticket.needsAttention).toBe(true);
+    expect(ticket.needsYouReason).toMatchObject({ kind: "system", cause: "todo" });
+    expect(JSON.stringify(ticket.needsYouReason)).toContain("session");
+  });
+
+  it("GivenTouchesOnProtectedAndOrdinaryPaths_WhenRefineEnds_ThenTheWorkerIsNotChanged", async () => {
+    const t = await setup();
+    await t.gate.apply(t.run, output(["scripts/a.mjs", "packages/domain/src/a.ts"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBeUndefined();
+    expect(ticket.needsAttention).toBe(false);
+  });
+
+  it("GivenTouchesOnAKeptPath_WhenRefineEnds_ThenItSaysSoAndRoutesTheTicketToASessionWithTheKeptPaths", async () => {
+    const t = await setup();
+    const applied = await t.gate.apply(
+      t.run,
+      output(["platform/baseline/baseline.mjs", "packages/domain/src/a.ts"]),
+    );
+    const ticket = await t.ticket();
+    expect(ticket.stage).toBe("ready");
+    expect(ticket.overrides.assignee).toBe("me");
+    expect(ticket.needsAttention).toBe(true);
+    expect(ticket.needsYouReason).toMatchObject({ kind: "system", cause: "todo" });
+    const note = JSON.stringify(ticket.needsYouReason);
+    expect(note).toContain("platform/baseline/baseline.mjs");
+    expect(note).not.toContain("packages/domain/src/a.ts");
+    expect(note).toContain("session");
+    expect(JSON.stringify(applied)).toContain("platform/baseline/baseline.mjs");
+  });
+
+  it("GivenAWorkerAndyAlreadyPicked_WhenTouchesAreProtected_ThenHisPickStays", async () => {
+    const t = await setup([".github/workflows/ci.yml"]);
+    const own = await t.ticket();
+    await t.tracker.updateTicket(
+      own.projectId,
+      own.id,
+      { fields: { overrides: { assignee: "agent" } } },
+      "andy",
+    );
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    expect((await t.ticket()).overrides.assignee).toBe("agent");
+  });
+
+  it("GivenAnOpenQuestion_WhenTouchesAreProtected_ThenTheQuestionsFlagStays", async () => {
+    const t = await setup();
+    const own = await t.ticket();
+    await t.tracker.askQuestions(own.projectId, own.id, [{ text: "Which job?" }], "agent:r0", "r0");
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBeUndefined();
+    expect(ticket.needsYouReason).toMatchObject({ cause: "questions" });
+  });
+
+  it("GivenItsEpicPicksTheAgent_WhenTouchesAreProtected_ThenTheEpicsPickStays", async () => {
+    const t = await setup();
+    const own = await t.ticket();
+    const epic = await t.tracker.createTicket(own.projectId, { title: "CI", type: "epic" }, "andy");
+    await t.tracker.updateTicket(
+      own.projectId,
+      epic.id,
+      { fields: { overrides: { assignee: "agent" } } },
+      "andy",
+    );
+    await t.tracker.updateTicket(own.projectId, own.id, { fields: { parentId: epic.id } }, "andy");
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    const ticket = await t.ticket();
+    expect(ticket.overrides.assignee).toBeUndefined();
+    expect(ticket.needsAttention).toBe(false);
+  });
+
+  it("GivenAnEpicWithProtectedTouches_WhenRefineEnds_ThenItsWorkerIsNotChanged", async () => {
+    const t = await setup([], "epic");
+    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    expect((await t.ticket()).overrides.assignee).toBeUndefined();
+  });
+});
+
+describe("keptTouches (AI-1035)", () => {
+  it("GivenTouches_WhenChecked_ThenOnlyTheKeptOnesComeBackOnce", () => {
+    expect(
+      keptTouches([
+        "platform/procedures/adversarial-review.md",
+        "README.md",
+        "packages/domain/src/merge-verdict.ts",
+        "README.md",
+        "platform/procedures/adversarial-review.md",
+      ]),
+    ).toEqual([
+      "platform/procedures/adversarial-review.md",
+      "packages/domain/src/merge-verdict.ts",
+    ]);
+    expect(keptTouches(["platform/procedures/refine.md", "scripts/a.mjs"])).toEqual([]);
+  });
+});
+
+describe("touchesOnlyProtected (AI-832)", () => {
+  it("GivenNoTouches_WhenChecked_ThenItIsFalse", () => {
+    expect(touchesOnlyProtected([])).toBe(false);
+  });
+  it("GivenProtectedAndOrdinaryPaths_WhenChecked_ThenItIsTrueOnlyWhenAllAreProtected", () => {
+    expect(touchesOnlyProtected([".github/workflows/x.yml", "scripts/a.mjs"])).toBe(true);
+    expect(touchesOnlyProtected([".github/workflows/x.yml", "README.md"])).toBe(false);
   });
 });
 

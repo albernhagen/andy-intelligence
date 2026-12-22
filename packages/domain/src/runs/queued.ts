@@ -27,6 +27,9 @@ function queuedRefusal(err: unknown, step: string): StartFailure | undefined {
   return refusedBy && (step === "refine" || step === "build") ? { refusedBy, step } : undefined;
 }
 
+/** Starts the system holds for a cap (AI-857, AI-879): not Andy's answer to a flag, so it stays. */
+const SYSTEM_WAITS: ReadonlySet<string> = new Set(["integrate", "preview-check"]);
+
 /** Queueing Andy's start at a full slot, and starting queued starts when one frees. */
 export abstract class RunQueuedStarts extends RunStarts {
   /**
@@ -80,6 +83,33 @@ export abstract class RunQueuedStarts extends RunStarts {
   /** The integrator's start (AI-857), in `RunAgentTasks`; queued starts call it on each pass. */
   abstract integrateEpic(projectId: string, epicId: string): Promise<{ started: Run | null }>;
 
+  /** A ticket's held preview check (AI-879), in `RunPreviewChecks`; queued starts call it on each pass. */
+  abstract previewCheckTicket(
+    projectId: string,
+    ticketId: string,
+  ): Promise<{ started: Run | null }>;
+
+  /** The tickets' held preview checks (AI-879), in order; the first task started, or null. */
+  private async startQueuedPreviewChecks(projectId: string, ids: string[]): Promise<Run | null> {
+    let first: Run | null = null;
+    for (const id of ids) {
+      const { started } = await this.previewCheckTicket(projectId, id);
+      first ??= started;
+    }
+    return first;
+  }
+
+  /** The system's held starts, integrators then preview checks (AI-857, AI-879); the first started. */
+  private async startSystemWaits(
+    projectId: string,
+    queued: { t: { id: string }; step: string }[],
+  ): Promise<Run | null> {
+    const of = (step: string) => queued.flatMap((q) => (q.step === step ? [q.t.id] : []));
+    const integrated = await this.startQueuedIntegrations(projectId, of("integrate"));
+    const checked = await this.startQueuedPreviewChecks(projectId, of("preview-check"));
+    return integrated ?? checked;
+  }
+
   /** The epics' queued integrator starts (AI-857), in order; the first task started, or null. */
   private async startQueuedIntegrations(projectId: string, epicIds: string[]): Promise<Run | null> {
     let first: Run | null = null;
@@ -112,7 +142,7 @@ export abstract class RunQueuedStarts extends RunStarts {
         fields: {
           queuedStep: step,
           queuedAt: at,
-          ...(ticket.needsAttention && step !== "integrate"
+          ...(ticket.needsAttention && !SYSTEM_WAITS.has(step)
             ? { needsAttention: false, needsYouReason: null }
             : {}),
         },
@@ -149,7 +179,7 @@ export abstract class RunQueuedStarts extends RunStarts {
       if (queued.length === 0) return null;
       const busy = new Set((await this.runs.listActive(projectId)).map((r) => r.ticketId));
       let capped = false;
-      for (const { t: ticket, step } of queued.filter((q) => q.step !== "integrate")) {
+      for (const { t: ticket, step } of queued.filter((q) => !SYSTEM_WAITS.has(q.step))) {
         if (busy.has(ticket.id)) {
           // Started some other way meanwhile (auto-build, a second press).
           await this.clearQueued(ticket);
@@ -184,7 +214,7 @@ export abstract class RunQueuedStarts extends RunStarts {
               ticket,
               `The queued ${step} task couldn't start: ${message}. Fix what it names, then start it again from the ticket.`,
               this.now(),
-              queuedRefusal(err, step),
+              { start: queuedRefusal(err, step), code: err.code },
             ).catch((e: unknown) =>
               log("ERROR", "queued start flag not written", {
                 ticket: ticket.key,
@@ -194,13 +224,10 @@ export abstract class RunQueuedStarts extends RunStarts {
           }
         }
       }
-      // AI-857: the integrator's waiting starts, after Andy's, whenever his didn't stop on a cap
-      // (a start of his that succeeded leaves them to try); a cap keeps each for the next pass.
+      // AI-857, AI-879: the system's waiting starts, after Andy's, whenever his didn't stop on a
+      // cap (a start of his that succeeded leaves them to try); a cap keeps each for the next pass.
       if (!capped) {
-        const integrated = await this.startQueuedIntegrations(
-          projectId,
-          queued.flatMap((q) => (q.step === "integrate" ? [q.t.id] : [])),
-        );
+        const integrated = await this.startSystemWaits(projectId, queued);
         first ??= integrated;
       }
     } catch (err) {

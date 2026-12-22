@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BaselineConfig } from "@andy/contracts";
 import { FirestoreBaselineConfigStore } from "./baseline-config-store";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's
 // `firestore-suite` job (ADR-0048).
@@ -27,6 +27,7 @@ const config: BaselineConfig = {
   },
   catchUpSkips: { "ai-520": { reason: "Not used", ...meta } },
   autoUpdatePausedUntil: "2026-12-20T00:00:00.000Z",
+  requiredChecks: ["check-go"],
   updatedAt: meta.updatedAt,
 };
 

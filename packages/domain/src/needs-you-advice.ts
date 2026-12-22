@@ -69,11 +69,17 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "Close the PR and build fresh: one new build starts from the latest main with the failed checks' log ends. Or fix the PR's branch by hand; for review findings you judge not real, add the review's override label with your reason.",
   },
+  // AI-879: the head's preview checks are used up; a new push gets new checks.
+  preview_check_cap: {
+    headline: "Preview checks are used up for this PR head",
+    nextStep:
+      "Open the PR and read the last preview check's result. A new push to the PR gets new checks and clears this flag; nothing else needs pressing.",
+  },
   // AI-866: the update from main starts again on its own once the 24 hours pass.
   sync_cap: {
     headline: "Update-from-main tasks are used up for today",
     nextStep:
-      "Nothing to press: the update from main starts again on its own once the 24-hour cap resets, and this flag clears. To go sooner, merge main into the PR by hand.",
+      "Start an update from main to run one more update from main now, or wait: it starts again on its own once the 24-hour cap resets, and this flag clears. Or merge main into the PR by hand.",
   },
   sync_stopped: {
     headline: "Its PR conflicts with main and the update from main couldn't fix it",
@@ -83,6 +89,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   pr_closed: {
     headline: "Its PR was closed without merging",
     nextStep: "Start a build again, move the ticket back to Backlog, or cancel it.",
+  },
+  required_check_missing: {
+    headline: "A required check never reported on its PR",
+    nextStep:
+      "Open the repository's branch rules and remove or rename the check no workflow runs; the merge check passes on its next read. If a workflow should have run it, re-run that workflow on the PR.",
   },
   merge_hold: {
     headline: "Its PR is green and only you merge it",

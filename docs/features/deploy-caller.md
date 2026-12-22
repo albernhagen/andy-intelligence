@@ -10,4 +10,4 @@ Repo variables, from `infra/modules/project-env` (`GCP_*` prod, `GCP_DEV_*` dev;
 
 **How it works:** the baseline adds `deploy.yml` and `release.yml` to a `cloud-run` project. They are GitHub workflows: `deploy.yml` runs on push to `main` and `release.yml` runs when the control plane dispatches a promote or rollback, both reading repo variables.
 
-**How to use:** `npx -y github:albernhagen/andy-intelligence#v1.3.0 files <owner/repo> --deploy-kind cloud-run`, then set the variables ([runbook](../runbooks/project-env.md) "After")
+**How to use:** `npx -y github:albernhagen/andy-intelligence#v1.6.1 files <owner/repo> --deploy-kind cloud-run`, then set the variables ([runbook](../runbooks/project-env.md) "After")

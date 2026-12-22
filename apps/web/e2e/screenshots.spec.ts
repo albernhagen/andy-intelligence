@@ -48,25 +48,26 @@ test("board: every card marker, Done as a strip", async ({ page }) => {
   await expect(page).toShowScreen("board.png", { fullPage: true });
 });
 
-/** AI-396: the dragged card is drawn under the pointer, its slot a placeholder, Ready lit. */
-test("board: a card mid-drag over Ready", async ({ page }) => {
+/** AI-396: the dragged card is drawn under the pointer, its slot a placeholder, Up next lit. */
+test("board: a card mid-drag over Up next", async ({ page }) => {
   await open(page, "/p/ai", "Building · 12 min");
-  const card = page.locator('[data-ticket="AI-3"]');
-  const ready = (await page.locator("section[data-stage=ready]").boundingBox())!;
+  const card = page.locator('[data-ticket="AI-4"]');
+  const upNext = (await page.locator("section[data-stage=up_next]").boundingBox())!;
   const from = (await card.boundingBox())!;
-  await holdMidDrag(page, card, ready.x + ready.width / 2 - (from.x + from.width / 2), 40);
+  await holdMidDrag(page, card, upNext.x + upNext.width / 2 - (from.x + from.width / 2), 40);
   await expect(page.locator("[data-drag-overlay]")).toBeVisible();
-  await expect(page.locator("section[data-stage=ready][data-drop-over]")).toBeVisible();
+  await expect(page.locator("section[data-stage=up_next][data-drop-over]")).toBeVisible();
   await expect(page).toShowScreen("board-drag.png");
   await cancelDrag(page);
 });
 
 /**
- * AI-181: a project that deploys shows the Verifying lane before Done. The seed's projects don't
+ * AI-181, AI-910: a project that deploys shows its Verifying tickets in Working, as Post-deploy
+ * check. The seed's projects don't
  * deploy, so this page's reads say AI does and its PR in review merged into Verifying (the shared
  * fake server is left as it is).
  */
-test("board: Verifying lane for a project that deploys", async ({ page }) => {
+test("board: a post-deploy check in Working for a project that deploys", async ({ page }) => {
   await page.route("**/api/projects", async (route) => {
     const projects = (await (await route.fetch()).json()) as { id: string }[];
     await route.fulfill({
@@ -80,7 +81,8 @@ test("board: Verifying lane for a project that deploys", async ({ page }) => {
     });
   });
   await open(page, "/p/ai", "Building · 12 min");
-  await expect(page.getByRole("region", { name: "Verifying" })).toBeVisible();
+  const working = page.getByRole("region", { name: "Working" });
+  await expect(working.getByText("Post-deploy check").first()).toBeVisible();
   await expect(page).toShowScreen("board-verifying.png", { fullPage: true });
 });
 
@@ -173,6 +175,10 @@ const REFINE_ROUND: RefineChatView = {
       riskReason: "One area (the shell); a revert undoes it.",
       confidence: "medium",
       confidenceReason: "Whether search covers bodies changes the API work.",
+      productImpact: "low",
+      productImpactReason: "no user notices it",
+      architectureImpact: "low",
+      architectureImpactReason: "inside one component",
       outOfScope: ["Running actions from the palette"],
       touches: ["apps/web/src/components/shell/**", "apps/api/src/tickets.ts"],
       body: null,

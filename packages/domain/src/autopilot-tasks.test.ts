@@ -115,6 +115,26 @@ describe("failedTaskChoice", () => {
     expect(choice).toMatchObject({ act: true, kind: "end_no_change" });
   });
 
+  it("GivenANoChangeManualUpdateItsBuildSaidIsPresent_WhenChosen_ThenItEndsWithThatReason", () => {
+    const choice = failedTaskChoice(
+      flagged({ sentBackReason: "earlier" }),
+      { catchUpDone: false, alreadyPresent: "ci.yml already runs it." },
+      { ...ctx, change: null, autoRefine: false },
+    );
+    expect(choice).toMatchObject({ act: true, kind: "end_no_change" });
+    expect(choice?.act && choice.reason).toMatch(/already present.*ci\.yml already runs it\.$/);
+    expect(
+      failedTaskChoice(
+        flagged(),
+        { catchUpDone: null, alreadyPresent: "x" },
+        {
+          ...ctx,
+          enabled: false,
+        },
+      ),
+    ).toEqual({ act: false, why: "off" });
+  });
+
   it("GivenAnyOtherNoChangeBuild_WhenChosen_ThenItGoesBackToRefineOnce", () => {
     expect(failedTaskChoice(flagged(), { catchUpDone: null }, ctx)).toMatchObject({
       act: true,
@@ -264,6 +284,7 @@ describe("AutopilotTasks", () => {
     cancelForTicket: ReturnType<typeof vi.fn>;
   };
   let catchUpDone: boolean | null;
+  let manualUpdate: boolean;
   let tasks: AutopilotTasks;
   let autopilot: Autopilot;
   let ticket: Ticket;
@@ -298,6 +319,7 @@ describe("AutopilotTasks", () => {
     failedRun = { id: "run1", step: "build", error: "Checks failed.", branch: "ai-1/x" };
     active = [];
     catchUpDone = null;
+    manualUpdate = false;
     runs = {
       start: vi.fn(async () => {
         await tracker.updateTicket(
@@ -322,7 +344,7 @@ describe("AutopilotTasks", () => {
       store,
       runs as unknown as ConstructorParameters<typeof AutopilotTasks>[2],
       tickets,
-      { doneFor: async () => catchUpDone },
+      { doneFor: async () => catchUpDone, isManualUpdate: async () => manualUpdate },
       now,
     );
     autopilot = new Autopilot(
@@ -463,6 +485,60 @@ describe("AutopilotTasks", () => {
     it("GivenABuildThatPushedABranch_WhenATaskEnds_ThenItIsLeftForAndy", async () => {
       failedRun = { ...failedRun, branch: "ai-1/x" };
       expect(await tasks.pass("ai", null)).toEqual([]);
+    });
+
+    describe("whose build said the change is already present (AI-1056)", () => {
+      const said = "Already present: vitest.config.ts already sets isolate: false.";
+
+      beforeEach(() => {
+        failedRun = { ...failedRun, summary: said };
+        catchUpDone = false;
+      });
+
+      it("GivenAManualUpdate_WhenATaskEnds_ThenItMovesToDoneWithTheReasonAsAComment", async () => {
+        manualUpdate = true;
+        const comment = vi.spyOn(tracker, "addComment");
+        const [action] = await tasks.pass("ai", null);
+        expect(action?.kind).toBe("end_no_change");
+        expect(action?.reason).toContain("vitest.config.ts already sets isolate: false.");
+        expect(await current()).toMatchObject({
+          stage: "done",
+          needsAttention: false,
+          needsYouReason: null,
+        });
+        expect(comment).toHaveBeenCalledWith(
+          "ai",
+          ticket.id,
+          expect.stringContaining("the manual update is already present"),
+          expect.anything(),
+        );
+        expect(runs.start).not.toHaveBeenCalled();
+      });
+
+      it("GivenAManualUpdateThatPushedABranch_WhenATaskEnds_ThenItKeepsItsFlag", async () => {
+        manualUpdate = true;
+        failedRun = { ...failedRun, branch: "ai-1/x" };
+        expect(await tasks.pass("ai", null)).toEqual([]);
+        expect(await current()).toMatchObject({ stage: "in_progress", needsAttention: true });
+      });
+
+      it("GivenAManualUpdateWhoseBuildStoppedForPackages_WhenATaskEnds_ThenItKeepsItsFlag", async () => {
+        manualUpdate = true;
+        const error = "It stopped: it needs packages the repo doesn't have (zod).";
+        failedRun = { ...failedRun, error };
+        await flag(reason({ reason: error }));
+        expect(await tasks.pass("ai", null)).toEqual([]);
+        expect(await current()).toMatchObject({ stage: "in_progress", needsAttention: true });
+      });
+
+      it("GivenATicketNotFromTheManualUpdateLedger_WhenATaskEnds_ThenItGoesBackToRefineAsToday", async () => {
+        const [action] = await tasks.pass("ai", null);
+        expect(action?.kind).toBe("send_back_no_change");
+        expect(await current()).toMatchObject({
+          stage: "backlog",
+          sentBackReason: NO_CHANGE_SENT_BACK,
+        });
+      });
     });
   });
 

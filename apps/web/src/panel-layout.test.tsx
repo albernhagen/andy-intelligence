@@ -120,7 +120,7 @@ describe("ticket panel layout", () => {
     );
   });
 
-  it("GivenAReadyTicket_WhenMoveIsOpened_ThenEveryMoveAndForceAreThereAsOutline", async () => {
+  it("GivenAReadyTicket_WhenMoveIsOpened_ThenOnlyForceMoveIsThereAsOutline", async () => {
     const { open, service, ticket, user } = await seeded();
     await service.move("ai", ticket.id, "ready", "andy");
     const panel = await open();
@@ -129,8 +129,9 @@ describe("ticket panel layout", () => {
     expect(within(panel).queryByRole("button", { name: "Move to In progress" })).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "Move…" }));
 
-    expect(within(panel).getByRole("button", { name: "Move to In progress" })).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: "Move to Backlog" })).toBeTruthy();
+    // AI-910: Working's steps are never plain moves; Force move stays for exceptions.
+    expect(within(panel).queryByRole("button", { name: "Move to In progress" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Move to Backlog" })).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "Force move…" }));
     expect(primaries(panel).length).toBeLessThanOrEqual(1);
 

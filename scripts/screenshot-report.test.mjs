@@ -1,23 +1,24 @@
 import { Buffer } from "node:buffer";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cleanGitEnv } from "./git-env.mjs";
 import {
   MAX_IMAGES,
   MAX_IMAGE_BYTES,
+  MAX_SCREENS,
   ReportError,
   Skip,
   checkPull,
   findRun,
+  ghArtifacts,
+  isOurReport,
   isSafeBranch,
   pickImages,
   pickScreens,
   report,
 } from "./screenshot-report.mjs";
-import { END, START } from "./screenshot-table.mjs";
+import { END, START, buildLink } from "./screenshot-table.mjs";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const png = (text) => Buffer.concat([PNG, Buffer.from(text)]);
@@ -136,13 +137,7 @@ describe("checkPull", () => {
   const check = (pull) => checkPull(pull, { repo: "O/r", renderedSha: HEAD });
 
   it("GivenAnOpenSameRepoPrAtTheRenderedHead_ThenItsNumberHeadAndBody", () => {
-    expect(check(pullOf())).toEqual({
-      number: 7,
-      headSha: HEAD,
-      isPrivate: false,
-      defaultBranch: "main",
-      body: "What changed: x",
-    });
+    expect(check(pullOf())).toEqual({ number: 7, headSha: HEAD, body: "What changed: x" });
   });
 
   it("GivenAClosedPrOrAFork_ThenSkipped", () => {
@@ -163,66 +158,21 @@ describe("checkPull", () => {
     expect(() => check(pullOf({ number: "7; rm" }))).toThrow(ReportError);
   });
 
-  it("GivenNoPrivacyFlag_ThenTreatedAsPrivate", () => {
-    const base = { ...pullOf().base, repo: { default_branch: "main" } };
-    expect(check(pullOf({ base, body: null }))).toMatchObject({ isPrivate: true, body: "" });
+  it("GivenNoDescription_ThenAnEmptyBody", () => {
+    expect(check(pullOf({ body: null }))).toMatchObject({ body: "" });
   });
 });
 
 describe("report", () => {
-  /** A bare "GitHub" repo with main, and optionally a storage branch holding other PRs' images. */
-  function setup({ stored } = {}) {
-    const root = temp();
-    const remote = join(root, "remote.git");
-    const seed = join(root, "seed");
-    const run = (cwd, ...args) =>
-      execFileSync("git", args, { cwd, encoding: "utf8", env: cleanGitEnv() }).trim();
-    mkdirSync(seed);
-    run(root, "init", "-q", "--bare", "-b", "main", remote);
-    // A fetch without blobs, as the script does against GitHub.
-    // A bare repo is named with --git-dir, never found from its folder: the build sandbox sets
-    // safe.bareRepository=explicit, which refuses that (AI-785).
-    const remoteGit = (...args) => run(root, "--git-dir", remote, ...args);
-    remoteGit("config", "uploadpack.allowFilter", "true");
-    run(seed, "init", "-q", "-b", "main");
-    run(seed, "config", "user.name", "t");
-    run(seed, "config", "user.email", "t@example.com");
-    writeFileSync(join(seed, "README.md"), "base");
-    run(seed, "add", "-A");
-    run(seed, "commit", "-q", "-m", "base");
-    run(seed, "push", "-q", remote, "main");
-    if (stored) {
-      run(seed, "checkout", "-q", "--orphan", "screenshots");
-      run(seed, "rm", "-rfq", ".");
-      for (const [path, data] of Object.entries(stored)) {
-        mkdirSync(join(seed, path, ".."), { recursive: true });
-        writeFileSync(join(seed, path), data);
-      }
-      run(seed, "add", "-A");
-      run(seed, "commit", "-q", "-m", "stored");
-      run(seed, "push", "-q", remote, "screenshots");
-    }
-    const tip = (branch = "screenshots") => {
-      try {
-        return remoteGit("rev-parse", "--verify", "-q", `refs/heads/${branch}`);
-      } catch {
-        return null;
-      }
-    };
-    const files = () =>
-      remoteGit("ls-tree", "-r", "--name-only", "screenshots").split("\n").filter(Boolean);
-    const blob = (path) => remoteGit("show", `screenshots:${path}`);
-    return { remote, remoteGit, tip, files, blob };
-  }
-
   /** A fake GitHub API over the PR; records the PATCH. */
-  function api({ pull = pullOf(), guarded = [{ name: "main" }], moveAfter = Infinity } = {}) {
+  function api({ pull = pullOf(), moveAfter = Infinity, patchFails = 0 } = {}) {
     const calls = [];
     let reads = 0;
     const gh = (args, input) => {
       calls.push(args.join(" "));
       const path = args.find((a) => a.startsWith("repos/"));
       if (args.includes("PATCH")) {
+        if (patchFails-- > 0) throw new Error("HTTP 503");
         gh.patched = JSON.parse(input).body;
         return {};
       }
@@ -230,18 +180,43 @@ describe("report", () => {
         reads++;
         return reads > moveAfter ? pullOf({ head: { ...pull.head, sha: "c".repeat(40) } }) : pull;
       }
-      if (path.startsWith("repos/o/r/branches?protected=true")) return guarded;
       throw new Error(`unexpected call: ${args.join(" ")}`);
     };
     gh.calls = calls;
     return gh;
   }
 
-  const envOf = (remote, imagesDir, over = {}) => ({
+  /** A fake artifacts client; records what was published (with the staged files) and deleted. */
+  function artifactsFake({ number = 12, publishFails, removeFails, removed = "deleted" } = {}) {
+    const fake = {
+      published: [],
+      removed: [],
+      publish({ repo, pr, dir, file, commit, attach }) {
+        if (publishFails) throw new Error(publishFails);
+        fake.published.push({
+          repo,
+          pr,
+          commit,
+          attach,
+          body: readFileSync(join(dir, file), "utf8"),
+          bytes: attach.map((f) => readFileSync(join(dir, f), "utf8")),
+        });
+        return number;
+      },
+      remove({ repo, pr, number: n }) {
+        if (removeFails) throw new Error(removeFails);
+        fake.removed.push({ repo, pr, number: n });
+        return removed;
+      },
+    };
+    return fake;
+  }
+
+  const envOf = (imagesDir, over = {}) => ({
     GH_REPO: "o/r",
     PR: "7",
     RENDERED_SHA: HEAD,
-    REMOTE_URL: remote,
+    RUN_URL: "https://github.com/o/r/actions/runs/42",
     ...(imagesDir ? { IMAGES_DIR: imagesDir } : {}),
     ...over,
   });
@@ -250,146 +225,289 @@ describe("report", () => {
       before: { "board.png": png("old") },
       after: { "board.png": png("new"), "inbox.png": png("n") },
     });
+  const withLink = (number = 12) =>
+    pullOf({
+      body: `What changed: x\n\n${buildLink({ owner: "o", repo: "r", pr: 7, sha: HEAD, number, count: 1 })}`,
+    });
 
-  it("GivenChangedScreensAndNoStorageBranch_WhenReported_ThenTheBranchIsCreatedAndTheTableWritten", () => {
-    const repo = setup();
+  it("GivenChangedScreens_WhenReported_ThenTheArtifactIsPublishedAtTheRenderedCommitAndOneLineWritten", () => {
     const gh = api();
-    const out = report({ env: envOf(repo.remote, changed()), gh });
-    expect(out).toMatchObject({ screens: 2, table: "updated", sha: repo.tip() });
-    expect(repo.files()).toEqual([
-      "pr-7/after/board.png",
-      "pr-7/after/inbox.png",
-      "pr-7/before/board.png",
-    ]);
-    expect(repo.blob("pr-7/before/board.png")).toBe(png("old").toString());
-    expect(repo.remoteGit("log", "--format=%an|%s", "screenshots")).toBe(
-      "github-actions[bot]|Screenshots of PR #7 at bbbbbbb",
+    const artifacts = artifactsFake();
+    const out = report({ env: envOf(changed()), gh, artifacts });
+    expect(out).toEqual({ screens: 2, artifact: 12, link: "updated" });
+    const [published] = artifacts.published;
+    expect(published).toMatchObject({ repo: "o/r", pr: 7, commit: HEAD });
+    expect(published.attach).toEqual(["before-board.png", "after-board.png", "after-inbox.png"]);
+    expect(published.bytes[0]).toContain("old");
+    expect(published.bytes[1]).toContain("new");
+    expect(published.body).toContain(
+      "| `board.png` | ![before](before-board.png) | ![after](after-board.png) |",
     );
+    expect(published.body).toContain("| `inbox.png` | new | ![after](after-inbox.png) |");
     expect(gh.patched).toContain("What changed: x");
-    expect(gh.patched).toContain(
-      `![before](https://raw.githubusercontent.com/o/r/${out.sha}/pr-7/before/board.png)`,
-    );
-    expect(gh.patched).toContain("| `inbox.png` | new |");
-    expect(gh.patched).toContain("fails no check");
+    expect(gh.patched).toContain("[Artifacts tab](https://github.com/o/r/pull/7/artifacts)");
+    expect(gh.patched).toContain("<!-- before-after:artifact 12 -->");
+    expect(gh.patched).not.toContain("![");
+    expect(gh.calls.join("\n")).not.toMatch(/git|branches|contents/);
   });
 
-  it("GivenAStorageBranchWithOtherPrsAndOldImagesOfThisOne_ThenOnlyThisPrsFolderIsReplaced", () => {
-    const repo = setup({
-      stored: { "pr-3/after/x.png": png("other"), "pr-7/after/gone.png": png("stale") },
-    });
-    const before = repo.tip();
-    const out = report({ env: envOf(repo.remote, changed()), gh: api() });
-    expect(repo.files()).toEqual([
-      "pr-3/after/x.png",
-      "pr-7/after/board.png",
-      "pr-7/after/inbox.png",
-      "pr-7/before/board.png",
-    ]);
-    expect(repo.blob("pr-3/after/x.png")).toBe(png("other").toString());
-    // On top of the old head: a plain push, nothing rewritten.
-    expect(repo.remoteGit("rev-parse", `${out.sha}^`)).toBe(before);
+  it("GivenAnOldTableInTheDescription_WhenReported_ThenTheLineReplacesIt", () => {
+    const old = `${START}\n## Before and after\n| a | ![x](https://raw.githubusercontent.com/o/r/s/p.png) |\n${END}`;
+    const gh = api({ pull: pullOf({ body: `Top\n\n${old}` }) });
+    report({ env: envOf(changed()), gh, artifacts: artifactsFake() });
+    expect(gh.patched).not.toContain("raw.githubusercontent.com");
+    expect(gh.patched.match(new RegExp(START, "g"))).toHaveLength(1);
   });
 
-  it("GivenTheSameScreensAgain_WhenReported_ThenNoNewCommitAndNoEdit", () => {
-    const repo = setup();
-    const dir = changed();
-    const first = api();
-    const out = report({ env: envOf(repo.remote, dir), gh: first });
-    const again = api({ pull: pullOf({ body: first.patched }) });
-    expect(report({ env: envOf(repo.remote, dir), gh: again })).toMatchObject({
-      sha: out.sha,
-      table: "unchanged",
-    });
-    expect(again.patched).toBeUndefined();
-    expect(repo.tip()).toBe(out.sha);
+  it("GivenMoreScreensThanOneReportHolds_ThenTheFirstOnesAndANote", () => {
+    const after = {};
+    for (let i = 0; i < MAX_SCREENS + 3; i++)
+      after[`s${String(i).padStart(2, "0")}.png`] = png("n");
+    const artifacts = artifactsFake();
+    const out = report({ env: envOf(artifact({ after })), gh: api(), artifacts });
+    expect(out.screens).toBe(MAX_SCREENS + 3);
+    expect(artifacts.published[0].attach).toHaveLength(MAX_SCREENS);
+    expect(artifacts.published[0].body).toContain("3 more changed screen(s) are not shown");
   });
 
-  it("GivenNoChangedScreenAndAnOldTable_WhenReported_ThenTheTableIsRemovedAndNothingPushed", () => {
-    const repo = setup();
-    const gh = api({ pull: pullOf({ body: `Note\n\n${START}\nold\n${END}` }) });
-    expect(report({ env: envOf(repo.remote, ""), gh })).toEqual({
-      screens: 0,
-      sha: null,
-      table: "removed",
-    });
-    expect(gh.patched).toBe("Note");
-    expect(repo.tip()).toBeNull();
-  });
-
-  it("GivenNoChangedScreenAndNoTable_WhenReported_ThenNothingIsEdited", () => {
-    const repo = setup();
-    const gh = api();
-    expect(report({ env: envOf(repo.remote, ""), gh }).table).toBe("unchanged");
+  it("GivenTheSameLinkAlready_WhenReported_ThenTheDescriptionIsNotEdited", () => {
+    const pull = withLink(12);
+    // The line the first publish of these two screens wrote.
+    pull.body = pull.body.replace("1 screen looks", "2 screens look");
+    const gh = api({ pull });
+    const out = report({ env: envOf(changed()), gh, artifacts: artifactsFake({ number: 12 }) });
+    expect(out).toMatchObject({ link: "unchanged" });
     expect(gh.patched).toBeUndefined();
   });
 
-  it("GivenAProtectedOrDefaultStorageBranch_WhenReported_ThenNothingIsPushed", () => {
-    const repo = setup();
-    const guarded = api({ guarded: [{ name: "main" }, { name: "screenshots" }] });
-    expect(() => report({ env: envOf(repo.remote, changed()), gh: guarded })).toThrow(/protected/);
-    for (const STORAGE_BRANCH of ["main", "a..b"]) {
-      expect(() =>
-        report({ env: envOf(repo.remote, changed(), { STORAGE_BRANCH }), gh: api() }),
-      ).toThrow(ReportError);
-    }
-    expect(() =>
-      report({ env: envOf(repo.remote, changed()), gh: api({ guarded: null }) }),
-    ).toThrow(/protected/);
-    expect(repo.tip()).toBeNull();
-    expect(repo.tip("main")).not.toBeNull();
+  it("GivenAPublishGitHubRefuses_WhenReported_ThenAWarningAndALineLinkingTheRun", () => {
+    const gh = api();
+    const out = report({
+      env: envOf(changed()),
+      gh,
+      artifacts: artifactsFake({
+        publishFails: "HTTP 503: Artifact storage is temporarily unavailable",
+      }),
+    });
+    expect(out).toMatchObject({ artifact: null, link: "updated" });
+    expect(out.warning).toMatch(/not published: HTTP 503/);
+    expect(gh.patched).toContain(
+      "could not be published; see [the report run](https://github.com/o/r/actions/runs/42)",
+    );
   });
 
-  it("GivenAPrivateRepoAForkOrAPrThatMovedOn_WhenReported_ThenSkippedWithNothingPushed", () => {
-    const repo = setup();
-    const base = { ...pullOf().base, repo: { default_branch: "main", private: true } };
+  it("GivenNoChangedScreenAndAnEarlierArtifact_WhenReported_ThenItIsDeletedAndTheLineRemoved", () => {
+    const gh = api({ pull: withLink(9) });
+    const artifacts = artifactsFake();
+    expect(report({ env: envOf(""), gh, artifacts })).toEqual({
+      screens: 0,
+      artifact: null,
+      link: "removed",
+    });
+    expect(artifacts.removed).toEqual([{ repo: "o/r", pr: 7, number: 9 }]);
+    expect(gh.patched).toBe("What changed: x");
+  });
+
+  it("GivenTheDescriptionNamesAnArtifactThatIsNotTheReport_ThenAWarningAndTheLineRemoved", () => {
+    const gh = api({ pull: withLink(9) });
+    const out = report({ env: envOf(""), gh, artifacts: artifactsFake({ removed: "not ours" }) });
+    expect(out).toMatchObject({
+      link: "removed",
+      warning: expect.stringMatching(/not this report/),
+    });
+  });
+
+  it("GivenAFailedPublishAfterAnEarlierOne_ThenTheEarlierNumberIsKeptForALaterDelete", () => {
+    const gh = api({ pull: withLink(9) });
+    report({ env: envOf(changed()), gh, artifacts: artifactsFake({ publishFails: "HTTP 503" }) });
+    expect(gh.patched).toContain("could not be published");
+    expect(gh.patched).toContain("<!-- before-after:artifact 9 -->");
+  });
+
+  it("GivenTheDescriptionEditFailsOnce_ThenItIsTriedAgain", () => {
+    const gh = api({ patchFails: 1 });
+    const artifacts = artifactsFake();
+    expect(report({ env: envOf(changed()), gh, artifacts })).toMatchObject({ link: "updated" });
+    expect(artifacts.removed).toEqual([]);
+  });
+
+  it("GivenTheDescriptionEditKeepsFailing_ThenTheNewArtifactIsDeletedAndAWarning", () => {
+    const gh = api({ patchFails: 3 });
+    const artifacts = artifactsFake({ number: 12 });
+    const out = report({ env: envOf(changed()), gh, artifacts });
+    expect(out).toMatchObject({ link: "skipped", artifact: 12 });
+    expect(out.warning).toMatch(/could not be edited.*artifact 12 deleted/);
+    expect(artifacts.removed).toEqual([{ repo: "o/r", pr: 7, number: 12 }]);
+  });
+
+  it("GivenADeleteGitHubRefuses_WhenReported_ThenAWarningAndTheLineKeptForTheNextTry", () => {
+    const gh = api({ pull: withLink(9) });
+    const out = report({
+      env: envOf(""),
+      gh,
+      artifacts: artifactsFake({ removeFails: "HTTP 503" }),
+    });
+    expect(out).toMatchObject({
+      link: "unchanged",
+      warning: "artifact 9 was not deleted: HTTP 503",
+    });
+    expect(gh.patched).toBeUndefined();
+  });
+
+  it("GivenNoChangedScreenAndNoLink_WhenReported_ThenNothingIsCalledOrEdited", () => {
+    const gh = api();
+    const artifacts = artifactsFake();
+    expect(report({ env: envOf(""), gh, artifacts })).toMatchObject({ link: "unchanged" });
+    expect(artifacts.removed).toEqual([]);
+    expect(gh.patched).toBeUndefined();
+  });
+
+  it("GivenAForkOrAPrThatMovedOn_WhenReported_ThenSkippedWithNothingPublished", () => {
     const fork = { ...pullOf().head, repo: { full_name: "evil/r" } };
     const moved = { ...pullOf().head, sha: "c".repeat(40) };
-    for (const pull of [pullOf({ base }), pullOf({ head: fork }), pullOf({ head: moved })]) {
-      const gh = api({ pull });
-      expect(() => report({ env: envOf(repo.remote, changed()), gh })).toThrow(Skip);
-      expect(gh.patched).toBeUndefined();
+    for (const pull of [pullOf({ head: fork }), pullOf({ head: moved })]) {
+      const artifacts = artifactsFake();
+      expect(() => report({ env: envOf(changed()), gh: api({ pull }), artifacts })).toThrow(Skip);
+      expect(artifacts.published).toEqual([]);
     }
-    expect(repo.tip()).toBeNull();
   });
 
-  it("GivenThePrMovedOnWhileTheImagesWereStored_ThenTheDescriptionIsNotEdited", () => {
-    const repo = setup();
+  it("GivenThePrMovedOnWhileTheReportWasPublished_ThenTheDescriptionIsNotEdited", () => {
     const gh = api({ moveAfter: 1 });
-    expect(() => report({ env: envOf(repo.remote, changed()), gh })).toThrow(/moved on/);
+    expect(() => report({ env: envOf(changed()), gh, artifacts: artifactsFake() })).toThrow(
+      /moved on/,
+    );
     expect(gh.patched).toBeUndefined();
   });
 
-  it("GivenADescriptionThatWouldPassTheLimit_ThenTheTableIsSkipped", () => {
-    const repo = setup();
+  it("GivenADescriptionThatWouldPassTheLimit_ThenTheLineIsSkipped", () => {
     const gh = api({ pull: pullOf({ body: "x".repeat(65500) }) });
-    expect(report({ env: envOf(repo.remote, changed()), gh })).toMatchObject({ table: "skipped" });
+    expect(report({ env: envOf(changed()), gh, artifacts: artifactsFake() })).toMatchObject({
+      link: "skipped",
+    });
     expect(gh.patched).toBeUndefined();
   });
 
   it("GivenABadArtifact_WhenReported_ThenRefusedBeforeAnyCall", () => {
-    const repo = setup();
     const gh = api();
+    const artifacts = artifactsFake();
     const bad = artifact({ after: { "a.png": "#!/bin/sh" } });
-    expect(() => report({ env: envOf(repo.remote, bad), gh })).toThrow(/not a PNG/);
+    expect(() => report({ env: envOf(bad), gh, artifacts })).toThrow(/not a PNG/);
     expect(gh.calls).toEqual([]);
-    expect(repo.tip()).toBeNull();
+    expect(artifacts.published).toEqual([]);
   });
 
   it("GivenBadInputs_WhenReported_ThenRefusedBeforeAnyCall", () => {
     const gh = api();
-    const env = envOf("unused", "");
-    expect(() => report({ env: { ...env, GH_REPO: "o/r;x" }, gh })).toThrow(/owner\/repo/);
-    expect(() => report({ env: { ...env, PR: "7 --x" }, gh })).toThrow(/number/);
-    expect(() => report({ env: { ...env, RENDERED_SHA: "abc" }, gh })).toThrow(/commit SHA/);
+    const env = envOf("");
+    const artifacts = artifactsFake();
+    expect(() => report({ env: { ...env, GH_REPO: "o/r;x" }, gh, artifacts })).toThrow(
+      /owner\/repo/,
+    );
+    expect(() => report({ env: { ...env, PR: "7 --x" }, gh, artifacts })).toThrow(/number/);
+    expect(() => report({ env: { ...env, RENDERED_SHA: "abc" }, gh, artifacts })).toThrow(
+      /commit SHA/,
+    );
     expect(gh.calls).toEqual([]);
   });
+});
 
-  it("GivenARemoteThatCannotBeRead_WhenReported_ThenItSaysSo", () => {
-    const gh = api();
-    expect(() => report({ env: envOf(join(temp(), "none.git"), changed()), gh })).toThrow(
-      /could not read the storage branch/,
-    );
-    expect(gh.patched).toBeUndefined();
+describe("ghArtifacts", () => {
+  /** A fake `gh`: answers by the first matching rule; records each call. */
+  const runner = (answer) => {
+    const calls = [];
+    const run = (cmd, args, opts) => {
+      calls.push({ cmd, args, cwd: opts?.cwd });
+      return answer(args);
+    };
+    run.calls = calls;
+    return run;
+  };
+  const ours = JSON.stringify({
+    name: "before-and-after",
+    creator: { login: "github-actions[bot]" },
+  });
+  const failure = (stderr) => Object.assign(new Error("exit 1"), { stderr });
+
+  it("GivenAPublish_ThenTheExtensionGetsTheFileNameCommitAndImagesAndItsNumberIsRead", () => {
+    const run = runner(() => "created\t12\tbefore-and-after\treport.md\t\n");
+    const number = ghArtifacts(run).publish({
+      repo: "o/r",
+      pr: 7,
+      dir: "/tmp/x",
+      file: "report.md",
+      commit: HEAD,
+      attach: ["before-a.png", "after-a.png"],
+    });
+    expect(number).toBe(12);
+    expect(run.calls[0]).toEqual({
+      cmd: "gh",
+      args: [
+        "pr-artifact",
+        "publish",
+        "7",
+        "report.md#before-and-after",
+        "--repo",
+        "o/r",
+        "--commit",
+        HEAD,
+        "--attach",
+        "before-a.png",
+        "--attach",
+        "after-a.png",
+      ],
+      cwd: "/tmp/x",
+    });
+  });
+
+  it("GivenAFailedPublishLine_ThenItThrows", () => {
+    const run = runner(() => "failed\t\tbefore-and-after\treport.md\tHTTP 503\n");
+    const call = () =>
+      ghArtifacts(run).publish({
+        repo: "o/r",
+        pr: 7,
+        dir: "/",
+        file: "r.md",
+        commit: HEAD,
+        attach: [],
+      });
+    expect(call).toThrow(/unexpected publish output/);
+  });
+
+  it("GivenOurArtifact_WhenRemoved_ThenReadThenDeletedByNumber", () => {
+    const run = runner((args) => (args.includes("DELETE") ? "" : ours));
+    expect(ghArtifacts(run).remove({ repo: "o/r", pr: 7, number: 9 })).toBe("deleted");
+    expect(run.calls.map((c) => c.args.join(" "))).toEqual([
+      "api repos/o/r/pulls/7/artifacts/9",
+      "api -X DELETE repos/o/r/pulls/7/artifacts/9",
+    ]);
+  });
+
+  it("GivenSomeoneElsesArtifact_WhenRemoved_ThenNotDeleted", () => {
+    const run = runner(() => JSON.stringify({ name: "coverage", creator: { login: "x" } }));
+    expect(ghArtifacts(run).remove({ repo: "o/r", pr: 7, number: 9 })).toBe("not ours");
+    expect(run.calls).toHaveLength(1);
+  });
+
+  it("GivenAGoneArtifactOrAnotherError_WhenRemoved_ThenMissingOrItThrows", () => {
+    const gone = runner(() => {
+      throw failure("gh: Not Found (HTTP 404)");
+    });
+    expect(ghArtifacts(gone).remove({ repo: "o/r", pr: 7, number: 9 })).toBe("missing");
+    const down = runner(() => {
+      throw failure("gh: unavailable (HTTP 503)");
+    });
+    expect(() => ghArtifacts(down).remove({ repo: "o/r", pr: 7, number: 9 })).toThrow(/HTTP 503/);
+  });
+});
+
+describe("isOurReport", () => {
+  it("GivenTheReportsNameAndTheActionsBot_ThenOurs", () => {
+    const creator = { login: "github-actions[bot]" };
+    expect(isOurReport({ name: "before-and-after", creator })).toBe(true);
+    expect(isOurReport({ name: "coverage", creator })).toBe(false);
+    expect(isOurReport({ name: "before-and-after", creator: { login: "someone" } })).toBe(false);
+    expect(isOurReport(null)).toBe(false);
   });
 });
 

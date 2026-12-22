@@ -14,21 +14,25 @@ import {
 import { nextMove } from "@/components/MoveControls";
 import { REFINE_CHAT_ID } from "@/components/RefineChat";
 import { QueryError } from "@/components/Status";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import {
   isActiveRun,
-  useEvents,
-  useMoveTicket,
   queuedMessage,
   useProjects,
-  useRecomputeEpicStage,
-  useFreshBuild,
   useRuns,
   useStartRun,
   useFixPlatform,
+} from "@/lib/queries";
+import {
+  useEvents,
+  useMoveTicket,
+  useRecomputeEpicStage,
+  useFreshBuild,
+  useUpdateStart,
   useAcceptAssumption,
   usePromoteAssumption,
-} from "@/lib/queries";
+} from "@/lib/ticket-queries";
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
 
 /**
@@ -193,31 +197,33 @@ function HeldList({
               <InlineMarkdown>{h.recommendation}</InlineMarkdown>
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
+              <ActionButton
+                mutation={accept}
+                variables={h.id}
+                pending="Accepting…"
+                done={false}
                 size="sm"
                 variant={h.id === primary?.assumptionId ? "default" : "outline"}
                 className="max-sm:w-full"
                 disabled={busy}
-                onClick={() => accept.mutate(h.id)}
               >
                 {h.id === primary?.assumptionId ? primary.label : "Accept"}
-              </Button>
-              <Button
-                type="button"
+              </ActionButton>
+              <ActionButton
+                mutation={promote}
+                variables={h.id}
+                pending="Asking…"
+                done={false}
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                onClick={() => promote.mutate(h.id)}
               >
                 Ask me instead
-              </Button>
+              </ActionButton>
             </div>
           </li>
         ))}
       </ul>
-      {accept.error && <QueryError error={accept.error} />}
-      {promote.error && <QueryError error={promote.error} />}
     </>
   );
 }
@@ -240,8 +246,12 @@ function Primary({
   onStart: (step: "refine" | "build") => void;
   onMove: () => void;
   onFixPlatform: () => void;
-}) {
+}): React.JSX.Element | null {
   const cls = "max-sm:w-full";
+  // Each of these calls the API for the ticket. A new action kind handled neither here nor in
+  // the switch fails typecheck at the switch's `never` check.
+  if (callsApi(action))
+    return <TicketActionButton ticket={ticket} action={action} className={cls} />;
   switch (action.kind) {
     case "start":
       return (
@@ -272,10 +282,6 @@ function Primary({
           {action.label}
         </Button>
       );
-    case "recompute_epic":
-      return <RecomputeButton ticket={ticket} label={action.label} className={cls} />;
-    case "fresh_build":
-      return <FreshBuildButton ticket={ticket} label={action.label} className={cls} />;
     case "link":
       return (
         <Button asChild size="sm" className={cls}>
@@ -323,7 +329,36 @@ function Primary({
           </Link>
         </Button>
       );
+    default: {
+      const unhandled: never = action;
+      return unhandled;
+    }
   }
+}
+
+/** The action kinds whose button calls the API for the ticket; one list for the type and the check. */
+const API_ACTION_KINDS = ["recompute_epic", "fresh_build", "update_start"] as const;
+
+type ApiAction = Extract<NeedsYouAction, { kind: (typeof API_ACTION_KINDS)[number] }>;
+
+function callsApi(action: NeedsYouAction): action is ApiAction {
+  return (API_ACTION_KINDS as readonly string[]).includes(action.kind);
+}
+
+/** The buttons that call the API for the ticket: recompute an epic, build fresh, update from main. */
+function TicketActionButton({
+  ticket,
+  action,
+  className,
+}: {
+  ticket: Ticket;
+  action: ApiAction;
+  className: string;
+}) {
+  const props = { ticket, label: action.label, className };
+  if (action.kind === "recompute_epic") return <RecomputeButton {...props} />;
+  if (action.kind === "fresh_build") return <FreshBuildButton {...props} />;
+  return <UpdateStartButton {...props} />;
 }
 
 /** A `fix_cap` flag's button (AI-866): closes the PR and starts one fresh build from main. */
@@ -338,18 +373,39 @@ function FreshBuildButton({
 }) {
   const fresh = useFreshBuild({ projectId: ticket.projectId, ticketId: ticket.id });
   return (
-    <>
-      <Button
-        type="button"
-        size="sm"
-        className={className}
-        disabled={fresh.isPending}
-        onClick={() => fresh.mutate()}
-      >
-        {label}
-      </Button>
-      {fresh.error && <QueryError error={fresh.error} />}
-    </>
+    <ActionButton
+      mutation={fresh}
+      pending="Starting…"
+      done="Fresh build started"
+      size="sm"
+      className={className}
+    >
+      {label}
+    </ActionButton>
+  );
+}
+
+/** A `sync_cap` flag's button (AI-658): starts one more update from main on the PR. */
+function UpdateStartButton({
+  ticket,
+  label,
+  className,
+}: {
+  ticket: Ticket;
+  label: string;
+  className: string;
+}) {
+  const update = useUpdateStart({ projectId: ticket.projectId, ticketId: ticket.id });
+  return (
+    <ActionButton
+      mutation={update}
+      pending="Starting…"
+      done="Update from main started"
+      size="sm"
+      className={className}
+    >
+      {label}
+    </ActionButton>
   );
 }
 
@@ -365,17 +421,14 @@ function RecomputeButton({
 }) {
   const recompute = useRecomputeEpicStage({ projectId: ticket.projectId, ticketId: ticket.id });
   return (
-    <>
-      <Button
-        type="button"
-        size="sm"
-        className={className}
-        disabled={recompute.isPending}
-        onClick={() => recompute.mutate()}
-      >
-        {label}
-      </Button>
-      {recompute.error && <QueryError error={recompute.error} />}
-    </>
+    <ActionButton
+      mutation={recompute}
+      pending="Recomputing…"
+      done="Stage recomputed"
+      size="sm"
+      className={className}
+    >
+      {label}
+    </ActionButton>
   );
 }

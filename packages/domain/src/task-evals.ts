@@ -4,12 +4,14 @@ import {
   TaskEvalCase,
   WorkTrackerError,
   type CodeHost,
+  type CommitCheck,
   type EventActor,
   type Project,
   type QuotaSource,
   type Run,
   type RunStore,
   type StartTaskEvalsRequest,
+  type TaskEvalCandidate,
   type TaskEvalCaseResult,
   type TaskEvalRun,
   type TaskEvalStore,
@@ -17,6 +19,18 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import { evalRunsLink } from "./task-eval-checks";
+import { harnessOf } from "./task-eval-harness";
+import {
+  type EvalCodeHost,
+  type EvalPullRequest,
+  type PrRunDeps,
+  prFieldsOf,
+  prTrigger,
+  prUpdated,
+  runCheck,
+  startWaitingPr,
+} from "./task-eval-prs";
 import { requireCan } from "./permissions";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
@@ -97,7 +111,7 @@ export class TaskEvalService {
     private readonly store: TaskEvalStore,
     private readonly runs: Pick<RunService, "startEvalCase">,
     private readonly tracker: Pick<WorkTracker, "listProjects" | "getProject">,
-    private readonly codeHost: CaseReader | null,
+    private readonly codeHost: EvalCodeHost | null,
     private readonly quota: QuotaSource | null,
     /** The repo whose default branch holds the case files (the platform's own). */
     private readonly casesRepo: string,
@@ -105,12 +119,20 @@ export class TaskEvalService {
     private readonly newId: () => string = () => crypto.randomUUID(),
     /** Reads a case's agent task, so a run whose end was never recorded can be settled. */
     private readonly tasks: Pick<RunStore, "get"> | null = null,
+    /** AI-885: the web app's origin, for the `task-evals` check's link to the runs; https only. */
+    private readonly appUrl: string | null = null,
   ) {}
 
   /** The latest runs, newest first. Owner only: they name every project's tickets. */
   async list(actor: EventActor): Promise<TaskEvalRun[]> {
     requireCan(actor, "start_task_evals", null);
     return this.store.listRecent(TASK_EVAL_LIMITS.listed);
+  }
+
+  /** AI-944: the cases recorded from fixed failures, newest first. Owner only, as `list`. */
+  async listCases(actor: EventActor): Promise<TaskEvalCandidate[]> {
+    requireCan(actor, "start_task_evals", null);
+    return this.store.listCandidates(TASK_EVAL_LIMITS.casesListed);
   }
 
   /**
@@ -156,6 +178,8 @@ export class TaskEvalService {
     actor: EventActor,
     request: StartTaskEvalsRequest,
     trigger: string,
+    /** AI-884: a PR run's PR and head, and the PRs it holds for after it ends. */
+    pr: { number: number; headSha: string; waiting: number[]; testsChange: boolean } | null = null,
   ): Promise<TaskEvalRun> {
     if (!this.codeHost) {
       throw new DomainError(
@@ -185,7 +209,9 @@ export class TaskEvalService {
         `no usable eval case in ${TASK_EVAL_CASES_DIR}${why ? ` (${why})` : ""}`,
       );
     }
-    const harnessSha = await this.harnessCommit(this.codeHost);
+    const harness = pr
+      ? { branch: null, harnessSha: pr.headSha }
+      : await harnessOf(this.codeHost, this.casesRepo, request.branch ?? null);
     const at = this.now().toISOString();
     const run = await this.store.put(
       {
@@ -216,8 +242,8 @@ export class TaskEvalService {
         stopReason: null,
         routeKey: null,
         verdict: null,
-        harnessSha,
-        pullRequest: null,
+        ...harness, // harnessSha, and branch (AI-883)
+        ...prFieldsOf(pr),
         mergedAt: null,
         createdAt: at,
         updatedAt: at,
@@ -248,6 +274,7 @@ export class TaskEvalService {
         run.updatedAt,
       );
     }
+    await this.postRunCheck(run, false);
     return this.advance(run);
   }
 
@@ -332,7 +359,7 @@ export class TaskEvalService {
           await this.store.listRecent(TASK_EVAL_LIMITS.listed),
         );
         const at = this.stamp(current);
-        return this.store.put(
+        const ended = await this.store.put(
           {
             ...current,
             status: "finished",
@@ -343,10 +370,14 @@ export class TaskEvalService {
           },
           current.updatedAt,
         );
+        await this.postRunCheck(ended, true);
+        await startWaitingPr(this.prRuns(), ended);
+        return ended;
       }
       if (await this.atQuotaReserve()) {
         const at = this.stamp(current);
-        return this.store.put(
+        // At the reserve no PR run waiting on this one starts either: the reserve applies to all.
+        const stopped = await this.store.put(
           {
             ...current,
             status: "stopped",
@@ -359,11 +390,18 @@ export class TaskEvalService {
           },
           current.updatedAt,
         );
+        await this.postRunCheck(stopped, true);
+        await startWaitingPr(this.prRuns(), stopped); // at the reserve: each waiting PR's skip check
+        return stopped;
       }
       let patch: Partial<TaskEvalCaseResult>;
       try {
         const { evalCase, project } = await this.caseToStart(next.caseId, next.project);
-        const task = await this.runs.startEvalCase(current.id, evalCase, project);
+        // AI-883: a branch run's cases read their procedure at the branch tip it started with;
+        // AI-884: a PR run's, at the PR head it started with.
+        const procedureSha =
+          current.branch || current.pullRequest !== null ? current.harnessSha : null;
+        const task = await this.runs.startEvalCase(current.id, evalCase, project, procedureSha);
         patch = {
           state: "running",
           runId: task.id,
@@ -387,6 +425,34 @@ export class TaskEvalService {
     }
   }
 
+  /** AI-884: a platform PR was opened, reopened, marked ready or pushed (`prUpdated`). */
+  async pullRequestUpdated(repo: string, pr: EvalPullRequest): Promise<string> {
+    if (repo.toLowerCase() !== this.casesRepo.toLowerCase()) return "not the platform repo";
+    await this.settleEndedCases();
+    return prUpdated(this.prRuns(), pr);
+  }
+
+  /** AI-884: what the PR run rules read and write, with this service's own start. */
+  private prRuns(): PrRunDeps {
+    return {
+      store: this.store,
+      codeHost: this.codeHost,
+      repo: this.casesRepo,
+      atQuotaReserve: () => this.atQuotaReserve(),
+      stamp: (run) => this.stamp(run),
+      now: () => this.now(),
+      postCheck: (headSha, check) => this.postCheck(headSha, check),
+      link: evalRunsLink(this.appUrl),
+      start: (number, headSha, waiting, testsChange) =>
+        this.begin("system", { cases: [] }, prTrigger(number), {
+          number,
+          headSha,
+          waiting,
+          testsChange,
+        }),
+    };
+  }
+
   /** The case, read again from the default branch, and its project by key. */
   private async caseToStart(
     id: string,
@@ -408,20 +474,6 @@ export class TaskEvalService {
   }
 
   /**
-   * AI-882: the harness commit a run starts with: the platform repo's default-branch tip, the ref
-   * the executor workflow runs from. Null when the code host can't say; the run still starts.
-   */
-  private async harnessCommit(codeHost: CaseReader): Promise<string | null> {
-    try {
-      const info = await codeHost.getRepo(this.casesRepo);
-      const tip = info ? await codeHost.branchSha(this.casesRepo, info.defaultBranch) : null;
-      return tip && SHA.test(tip) ? tip : null;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
    * AI-882: a platform PR merged at head commit `headSha`. Its newest run, if it tested that head
    * (a push after the run leaves it out), counts as main's from `at` once its verdict passed; a
    * run still going is marked now and counts only if it passes (`onMainSince`). Idempotent;
@@ -440,6 +492,33 @@ export class TaskEvalService {
       } catch (err) {
         if (attempt > 0 || !(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
       }
+    }
+  }
+
+  /** AI-885: a PR run's `task-evals` check on its head; an ended one's reads the author (AI-945). */
+  private async postRunCheck(run: TaskEvalRun, ended: boolean): Promise<void> {
+    if (run.pullRequest === null || !run.harnessSha) return;
+    await this.postCheck(run.harnessSha, await runCheck(this.prRuns(), run, ended));
+  }
+
+  /**
+   * Posts a check on a platform repo commit. Never throws: a check that can't be posted (no
+   * Checks write grant, the host down) is logged, and the eval run carries on.
+   */
+  private async postCheck(sha: string, check: CommitCheck): Promise<void> {
+    if (!this.codeHost) return;
+    try {
+      await this.codeHost.postCheck(this.casesRepo, sha, check);
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "task-evals check not posted",
+          component: "task-evals",
+          sha,
+          error: String(err).slice(0, 300),
+        }),
+      );
     }
   }
 
@@ -555,15 +634,18 @@ export function routeKeyOf(cases: readonly TaskEvalCaseResult[]): string {
     .slice(0, 2000);
 }
 
-const SHA = /^[0-9a-f]{40}$/;
-
 /**
- * AI-882: when a run counts as main's: a main run (no PR) from when it ended, or a PR run from
- * when its PR merged at the run's commit and its run passed. Null: not a main run. Runs from
+ * AI-882: when a run counts as main's: a main run (no PR, no branch) from when it ended, or a PR
+ * run from when its PR merged at the run's commit and its run passed. Null: not a main run (a
+ * branch run, AI-883, never is). Runs from
  * before AI-882 have no PR, so they count: the executor only ever ran main's harness.
  */
 function onMainSince(r: TaskEvalRun): string | null {
+  // AI-883: a branch run ran a branch's procedures, never main's.
+  if (r.branch && r.pullRequest === null) return null;
   if (r.pullRequest === null) return r.endedAt ?? r.createdAt;
+  // AI-884: a PR run that read none of its PR's changes measured main's harness, not the merge.
+  if (!r.testsChange) return null;
   return r.verdict?.state === "passed" ? r.mergedAt : null;
 }
 
@@ -635,85 +717,5 @@ export function verdictOf(
     baselinePassRate: base.passRate,
     baselineCostPerCompletedUsd: before,
     reasons,
-  };
-}
-
-/** AI-703: an alias move's eval, as the price-confirm item (web and MCP) shows it. */
-export interface AliasEvalView {
-  state: "not_started" | "running" | "stopped" | "finished" | "gone";
-  runId: string | null;
-  /** One plain line: the comparison, or why there is none yet. */
-  line: string;
-  passRate: number | null;
-  costPerPassedUsd: number | null;
-  /** The last finished run on the same models from before the move; null when there was none. */
-  before: { runId: string; passRate: number | null; costPerPassedUsd: number | null } | null;
-}
-
-const perPassed = (n: number | null) =>
-  n === null ? "no case passed" : `~$${n.toFixed(2)} per passed case`;
-
-/**
- * The price-confirm item's eval line (AI-703) from the note the refresh stored and the run it
- * names (null when the run is gone from the recent list). Null when the move started nothing.
- */
-export function aliasEvalView(
-  note: CatalogModelEval | null,
-  run: TaskEvalRun | null,
-): AliasEvalView | null {
-  if (!note) return null;
-  const empty = { passRate: null, costPerPassedUsd: null, before: null };
-  if (!note.runId) {
-    return {
-      state: "not_started",
-      runId: null,
-      line: note.note ?? "No eval run started.",
-      ...empty,
-    };
-  }
-  if (!run) {
-    return {
-      state: "gone",
-      runId: note.runId,
-      line: "The eval run is no longer in the recent list.",
-      ...empty,
-    };
-  }
-  if (run.status === "running") {
-    const done = run.cases.filter((c) => c.state !== "waiting" && c.state !== "running").length;
-    return {
-      state: "running",
-      runId: run.id,
-      line: `Eval run in progress: ${done} of ${run.cases.length} cases done.`,
-      ...empty,
-    };
-  }
-  if (run.status === "stopped" || !run.verdict) {
-    return {
-      state: "stopped",
-      runId: run.id,
-      line: `The eval run stopped: ${run.stopReason ?? "no result"}`,
-      ...empty,
-    };
-  }
-  const v = run.verdict;
-  const now = `New version: ${v.passRate}% passed, ${perPassed(v.costPerCompletedUsd)}`;
-  const before =
-    v.baselineRunId === null
-      ? null
-      : {
-          runId: v.baselineRunId,
-          passRate: v.baselinePassRate,
-          costPerPassedUsd: v.baselineCostPerCompletedUsd,
-        };
-  return {
-    state: "finished",
-    runId: run.id,
-    line: before
-      ? `${now}. Before the move: ${before.passRate}% passed, ${perPassed(before.costPerPassedUsd)}.`
-      : `${now}. No earlier eval run on these models to compare with.`,
-    passRate: v.passRate,
-    costPerPassedUsd: v.costPerCompletedUsd,
-    before,
   };
 }

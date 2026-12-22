@@ -128,13 +128,14 @@ describe("classifyFailure (AI-653)", () => {
       );
     });
 
-    it("a protected path refused at publish after a refused edit is the sandbox block too", () => {
+    it("AI-874: a protected path refused at publish after a refused edit is the ticket's, not the platform's", () => {
       const f = classifyFailure({
         ...build,
         error: "The publish job failure: (AGENTS.md: protected (AGENTS.md))",
         deniedEdits: ["AGENTS.md"],
       });
-      expect(f).toMatchObject({ cause: "sandbox_blocked", platform: true });
+      expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+      expect(f.evidence).toContain("AGENTS.md: protected (AGENTS.md)");
     });
 
     it("the executor's other causes still win: a quota or a deadline is not a sandbox block", () => {
@@ -379,7 +380,7 @@ describe("classifyFailure (AI-653)", () => {
     ).toBe("sandbox_blocked");
   });
 
-  it("the watchdog's deadline is a timeout; a lost runner is runner_lost", () => {
+  it("the watchdog's deadline is a timeout", () => {
     expect(
       classifyFailure({ ...build, error: "the agent task passed its deadline", timedOut: true }),
     ).toEqual({
@@ -388,9 +389,6 @@ describe("classifyFailure (AI-653)", () => {
       platform: false,
     });
     expect(classifyFailure({ ...build, timedOut: true }).evidence).toBe("passed its deadline");
-    expect(classifyFailure({ ...build, error: "lease_lost: gone", lost: true }).cause).toBe(
-      "runner_lost",
-    );
   });
 
   it("nothing matched is unknown, quoting the first line or saying there was none", () => {

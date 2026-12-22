@@ -32,6 +32,7 @@ const note = (n: number, over: Partial<ReleaseNote>): ReleaseNote => ({
   needsYou: null,
   links: [],
   drift: false,
+  codeLines: null,
   recordedAt: daysAgo(1),
   ...over,
 });

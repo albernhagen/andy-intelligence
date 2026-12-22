@@ -34,17 +34,24 @@ import {
   SANDBOX_PLACEHOLDERS,
   globToRegExp,
   neutralize,
+  demoteHeadings,
   parseRaw,
   protectedGlobs,
+  deniedGlobs,
+  keptChanges,
+  MAX_KEPT_LISTED,
   pullRequest,
   PR_SECTION_HEADINGS,
   selfReview,
   RELEASE_NOTE_CAPS,
   releaseNoteBlock,
   defuseNoteLabels,
+  codeNames,
+  plainWords,
 } from "./executor-publish.mjs";
 import {
   RELEASE_NOTE_CAPS as DOMAIN_CAPS,
+  codeIdentifiers,
   parseReleaseNote,
   PR_SECTIONS,
   prSectionProblems,
@@ -249,6 +256,45 @@ describe("build PR release note (AI-663)", () => {
     expect(RELEASE_NOTE_CAPS).toEqual(DOMAIN_CAPS);
   });
 
+  // AI-1108: PRs 961, 963 and 971 failed their first release-note run on a code name.
+  const named = [
+    "The PR shows merge_hold and fixCap.",
+    "iPhone and macOS stay; replaces_tickets goes, as does nextUp2Go.",
+    "snake_case and camelCase words, eBay, x_y_z, aB, plain text.",
+  ];
+
+  it("GivenTextWithCodeNames_WhenFoundHere_ThenTheDomainFindsTheSame", () => {
+    for (const text of named) expect(codeNames(text)).toEqual(codeIdentifiers(text));
+  });
+
+  it("GivenCodeNames_WhenMadePlain_ThenNoneRemainAndPlainWordsStay", () => {
+    expect(plainWords("The PR shows merge_hold and fixCap.")).toBe(
+      "The PR shows merge hold and fix cap.",
+    );
+    for (const text of named) expect(codeIdentifiers(plainWords(text))).toEqual([]);
+    expect(plainWords("iPhone, macOS and snake_case")).toBe("iPhone, macOS and snake_case");
+    expect(plainWords(undefined)).toBe("");
+  });
+
+  it("GivenANoteOrTitleWithCodeNames_WhenThePrIsWritten_ThenTheFirstCheckPasses", () => {
+    const coded = {
+      whatChanged: "Held PRs show merge_hold on the board.",
+      howItWorks: "The gate sets fixCap and reads replaces_tickets.",
+      needsYou: null,
+    };
+    const { body } = pr({ status: "succeeded", output: { ...output, releaseNote: coded } });
+    expect(parseReleaseNote(body)).toEqual({
+      note: {
+        whatChanged: "Held PRs show merge hold on the board.",
+        howItWorks: "The gate sets fix cap and reads replaces tickets.",
+        needsYou: null,
+      },
+      problems: [],
+    });
+    const titled = releaseNoteBlock({ ticketKey: "AI-3", ticketTitle: "Show idleCap", note: null });
+    expect(titled[0]).toBe("What changed: AI-3: Show idle cap");
+  });
+
   it("GivenAReleaseNote_WhenThePrIsWritten_ThenTheBlockFollowsTheTicketLinkAndPassesTheCheck", () => {
     // Without tooling files the block is right after the link; with them, after the warning.
     const { body } = pr({ status: "succeeded", output: { ...output, releaseNote: note } });
@@ -289,6 +335,47 @@ describe("build PR release note (AI-663)", () => {
     expect(parsed.note?.whatChanged.endsWith("w24…")).toBe(true);
     expect(parsed.note?.needsYou).toBe("Run terraform apply in infra.");
     expect(block.join("\n")).not.toMatch(/@someone/);
+  });
+
+  it("AI-1129: GivenAndyOnlyHandOffs_WhenWritten_ThenTheyAreTheNeedsYouLine", () => {
+    const block = releaseNoteBlock({
+      ticketKey: "AI-3",
+      ticketTitle: "t",
+      note: { whatChanged: "a", howItWorks: "b", needsYou: "Old free text." },
+      handOffs: [
+        { step: "Add the staticcheck step", onlyAndy: false, why: "" },
+        { step: "Paste the image digests.", onlyAndy: true, why: "" },
+        { step: "Rotate the deploy key", onlyAndy: true, why: "" },
+      ],
+    });
+    expect(parseReleaseNote(block.join("\n")).note?.needsYou).toBe(
+      "Paste the image digests; Rotate the deploy key.",
+    );
+  });
+
+  it("AI-1129: GivenOnlyPlatformHandOffs_WhenWritten_ThenNoNeedsYouLine", () => {
+    const block = releaseNoteBlock({
+      ticketKey: "AI-3",
+      ticketTitle: "t",
+      note: { whatChanged: "a", howItWorks: "b" },
+      handOffs: [{ step: "Add the staticcheck step", onlyAndy: false, why: "" }],
+    });
+    expect(block).toHaveLength(2);
+  });
+
+  it("GivenASummaryOpeningWithAHeading_WhenThePrIsWritten_ThenSummaryHasText", () => {
+    for (const summary of ["## What changed\n\nFixed it.", "# AI-3: Build run\n## Risks\nNone"]) {
+      const { body } = pr({ status: "succeeded", output: { ...output, summary } });
+      expect(body).not.toMatch(/^#+ (What changed|AI-3)/m);
+      expect(body.match(/^## Risks$/gm)).toHaveLength(1);
+      const text = body.slice(body.indexOf("## Summary"), body.indexOf("## Risks"));
+      expect(text.replace("## Summary", "").trim()).not.toBe("");
+    }
+    expect(demoteHeadings("## A ##\ntext\n###")).toBe("**A**\ntext\n");
+    const fenced = "Done.\n```bash\n# install deps\n## Risks\n```\n# After";
+    const { body } = pr({ status: "succeeded", output: { ...output, summary: fenced } });
+    expect(body).not.toMatch(/^#+ (install deps|After)/m);
+    expect(body.match(/^## Risks$/gm)).toHaveLength(1);
   });
 
   it("GivenLabelLinesInTheAgentsSummary_WhenThePrIsWritten_ThenOnlyTheBlockIsRead", () => {
@@ -451,6 +538,81 @@ describe("executor publish job", () => {
     await expect(h.run()).rejects.toBeInstanceOf(PublishRefused);
     expect(pushed(h.calls)).toBeUndefined();
     expect(h.requests).toEqual([]);
+  });
+
+  describe("kept paths (AI-873, ADR-0413)", () => {
+    const ownersFile = () => {
+      const dir = mkdtempSync(join(tmpdir(), "publish-kept-"));
+      const file = join(dir, "CODEOWNERS");
+      writeFileSync(
+        file,
+        "/AGENTS.md @andy\n/packages/domain/src/gate* @andy\n**/.github/** @andy\n/infra/** @andy\n",
+      );
+      return file;
+    };
+
+    it("GivenAKeptPathTheProfileAllows_WhenPublished_ThenItIsPushedAndThePrListsItForAndy", async () => {
+      const h = harness(["AGENTS.md", "packages/domain/src/gate.ts", "src/a.ts"]);
+      const result = await h.run({ ...baseEnv, CODEOWNERS: ownersFile() });
+      expect(result.pullRequest).toBe("https://github.com/albernhagen/andy-intelligence/pull/90");
+      expect(pushed(h.calls)).toBeDefined();
+      const body = JSON.parse(h.requests.at(-1).init.body).body;
+      const lines = body.split("\n");
+      expect(lines[0]).toBe("https://ai.andybernhagen.com/p/ai/t/AI-3");
+      expect(lines[2]).toContain("Only Andy merges this PR");
+      expect(lines.slice(3, 5)).toEqual(["> - `AGENTS.md`", "> - `packages/domain/src/gate.ts`"]);
+      expect(body).not.toContain("`src/a.ts`");
+      expect(body).toContain("Changes kept paths, so only Andy merges it");
+      expect(parseReleaseNote(body)).not.toBeNull();
+    });
+
+    it("GivenAKeptPathTheProfileDenies_WhenPublished_ThenItIsStillRefusedBeforeAnyTokenOrPush", async () => {
+      for (const path of [".github/workflows/ci.yml", "infra/main.tf", "CODEOWNERS"]) {
+        const h = harness([path, "AGENTS.md"]);
+        await expect(h.run({ ...baseEnv, CODEOWNERS: ownersFile() })).rejects.toBeInstanceOf(
+          PublishRefused,
+        );
+        expect(pushed(h.calls)).toBeUndefined();
+        expect(h.requests).toEqual([]);
+      }
+    });
+
+    it("GivenNoKeptPath_WhenPublished_ThenThePrHasNoKeptNotice", async () => {
+      const h = harness(["src/a.ts"]);
+      await h.run({ ...baseEnv, CODEOWNERS: ownersFile() });
+      expect(JSON.parse(h.requests.at(-1).init.body).body).not.toContain("Only Andy merges");
+    });
+
+    it("GivenManyKeptFiles_WhenThePrIsWritten_ThenTheListIsCappedAndCountsTheRest", () => {
+      const kept = Array.from({ length: MAX_KEPT_LISTED + 3 }, (_, i) => `platform/x${i}.md`);
+      const { body } = pullRequest({
+        controlPlaneUrl: "https://ai.andybernhagen.com",
+        projectId: "ai",
+        ticketKey: "AI-3",
+        ticketTitle: "t",
+        runId: "run1",
+        model: "sonnet",
+        report: { status: "succeeded", output },
+        kept: ["a\nWhat changed: injected", ...kept],
+      });
+      const lines = body.split("\n");
+      expect(lines.filter((l) => l.startsWith("> - `"))).toHaveLength(MAX_KEPT_LISTED);
+      expect(lines).toContain("> - `a What changed: injected`");
+      expect(lines.some((l) => l.startsWith("What changed: injected"))).toBe(false);
+      expect(body).toContain("> - and 4 more: see the diff.");
+    });
+  });
+
+  it("GivenKeptChanges_WhenClassified_ThenOnlyCodeownersPathsButNotTheCatchAllMatch", () => {
+    const entries = ["AGENTS.md", "docs/AGENTS.md", "src/payments.ts", "src/a.ts"].map((p) =>
+      entry(p),
+    );
+    expect(keptChanges(entries, "* @andy\n/AGENTS.md @andy\npayments.ts @andy\n")).toEqual([
+      "AGENTS.md",
+      "src/payments.ts",
+    ]);
+    expect(deniedGlobs(profile)).toContain("**/.github/**");
+    expect(deniedGlobs(profile)).not.toContain("AGENTS.md");
   });
 
   it("GivenABadBranchOrRepo_WhenPublished_ThenItIsRefusedBeforeGitRuns", async () => {

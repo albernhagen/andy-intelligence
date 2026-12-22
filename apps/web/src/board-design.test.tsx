@@ -3,7 +3,7 @@ import { render, renderHook, screen, waitFor, within } from "@testing-library/re
 import { DROP_ANIMATION, useDropAnimation } from "@/components/DragPreview";
 import { Markers, MOVE_TRANSITION } from "@/components/board/BoardCard";
 import { WorkViewMenu } from "@/components/board/WorkViewChips";
-import { BoardSkeleton, KeyHints } from "@/pages/BoardPage";
+import { BoardSkeleton, KeyHints } from "@/components/board/BoardChrome";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { emulateWidth } from "@/test/phone";
 
@@ -14,7 +14,7 @@ async function boardWith(titles: string[]) {
   await harness.tracker.createProject({ name: "AI", key: "AI" });
   for (const title of titles) await harness.service.create("ai", { title }, "andy");
   await harness.router.navigate({ to: "/p/ai" });
-  await screen.findByRole("region", { name: "Backlog" }, PAGE_LOAD);
+  await screen.findByRole("region", { name: "Ideas" }, PAGE_LOAD);
   return harness;
 }
 
@@ -43,8 +43,8 @@ describe("board on direction A", () => {
   it("GivenAnEmptyUpNext_WhenTheBoardShows_ThenItSaysWhatADropThereDoes", async () => {
     await boardWith(["One"]);
 
-    const backlog = screen.getByRole("region", { name: "Backlog" });
-    expect(within(backlog).getByText("Drag a ticket here to start refine.")).toBeTruthy();
+    const upNext = screen.getByRole("region", { name: "Up next" });
+    expect(within(upNext).getByText("Drag a ticket here to start refine.")).toBeTruthy();
   });
 
   it("GivenTheBoard_WhenItShows_ThenTheKeyHintsNameOnlyKeysThatWork", () => {

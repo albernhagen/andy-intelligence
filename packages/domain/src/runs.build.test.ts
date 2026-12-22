@@ -538,6 +538,46 @@ describe("RunService build runs", () => {
       });
     });
 
+    describe("AI-874: a protected path refused at publish", () => {
+      const why =
+        "The publish job failure: the change was not pushed or no PR was opened (AGENTS.md: protected (AGENTS.md); infra/main.tf: protected (infra/**))";
+      const refused = { status: "failed" as const, executorError: why, summary: why };
+
+      it("GivenTheFirstRefusal_WhenReported_ThenNoPlatformFixAndTheTicketGoesBackToUpNextNamingThePaths", async () => {
+        const failed = vi.fn(async () => "AI-900");
+        service.setPlatformFixer({
+          failed,
+          closed: async () => {},
+          requested: async () => "AI-900",
+        });
+        const { ticket, run } = await started();
+        await report(run, refused);
+        expect(failed).not.toHaveBeenCalled();
+        expect(await attempts(ticket.id)).toHaveLength(1);
+        const back = (await tracker.getTicket(projectId, ticket.id))!;
+        expect(back).toMatchObject({ stage: "backlog", needsAttention: false });
+        expect(back.sentBackReason).toContain("AGENTS.md: protected (AGENTS.md)");
+        expect(back.sentBackReason).toContain("infra/main.tf");
+      });
+
+      it("GivenItWasSentBackOnce_WhenAnotherBuildIsRefused_ThenNeedsYouWithThePaths", async () => {
+        const { ticket, run } = await started();
+        await report(run, refused);
+        await tracker.updateTicket(
+          projectId,
+          ticket.id,
+          { stage: { to: "ready", forced: false, reason: null } },
+          "andy",
+        );
+        const second = await service.start(projectId, ticket.id, "build");
+        await service.context(second.id, second.executor!);
+        await report(second, refused);
+        const flagged = (await tracker.getTicket(projectId, ticket.id))!;
+        expect(flagged).toMatchObject({ stage: "in_progress", needsAttention: true });
+        expect(JSON.stringify(flagged.needsYouReason)).toContain("AGENTS.md: protected");
+      });
+    });
+
     it("GivenAutoRefineIsOff_WhenSentBack_ThenItIsFlaggedToRunRefine", async () => {
       await tracker.updateProject(projectId, { autoRefine: false });
       const { ticket, run } = await started();
@@ -558,6 +598,21 @@ describe("RunService build runs", () => {
       await report(run, { status: "failed", executorError: why, summary: why });
       expect(failed).toHaveBeenCalledWith(expect.objectContaining({ id: run.id }));
       expect(await attempts(ticket.id)).toHaveLength(1);
+      expect((await tracker.getTicket(projectId, ticket.id))!.needsAttention).toBe(false);
+    });
+
+    it("AI-871: GivenABuildWithNoKnownCause_WhenItsRetryFailsToo_ThenTheFixerFilesOnlyThen", async () => {
+      const failed = vi.fn(async () => "AI-901");
+      service.setPlatformFixer({ failed, closed: async () => {}, requested: async () => "AI-901" });
+      const { ticket, run } = await started();
+      const odd = { status: "failed" as const, summary: "The agent stopped halfway." };
+      await report(run, odd);
+      expect((await runs.get(run.id))!.failure).toMatchObject({ cause: "unknown" });
+      expect(failed).not.toHaveBeenCalled();
+      const retry = (await attempts(ticket.id)).find((r) => r.attempt === 2)!;
+      await service.context(retry.id, retry.executor!);
+      await report(retry, odd);
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ id: retry.id }));
       expect((await tracker.getTicket(projectId, ticket.id))!.needsAttention).toBe(false);
     });
 

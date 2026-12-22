@@ -1,9 +1,9 @@
 import { useId, useState } from "react";
 import { E2eCommand, e2eCommandWarning, type Project } from "@andy/contracts";
 import { SettingRow } from "@/components/SettingRow";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Input } from "@/components/ui/input";
-import { useUpdateProject } from "@/lib/queries";
+import { useUpdateProject } from "@/lib/project-settings-queries";
 import { SETTING_LABELS } from "@/lib/settings-labels";
 
 /**
@@ -43,13 +43,18 @@ export function E2eCommandControl({ project }: { project: Project }) {
             {parsed.error.issues[0]?.message}
           </p>
         )}
-        <Button
+        {/* The row's own heading shows "Saved" and its error line shows a failure. */}
+        <ActionButton
+          mutation={update}
+          variables={{ e2eCommand: parsed.success ? parsed.data : text }}
+          pending="Saving…"
+          done={false}
+          showError={false}
           size="sm"
-          disabled={!parsed.success || parsed.data === project.e2eCommand || update.isPending}
-          onClick={() => parsed.success && update.mutate({ e2eCommand: parsed.data })}
+          disabled={!parsed.success || parsed.data === project.e2eCommand}
         >
           Save e2e command
-        </Button>
+        </ActionButton>
       </div>
     </SettingRow>
   );

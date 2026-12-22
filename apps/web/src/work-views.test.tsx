@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
-import { STAGES } from "@/lib/tickets";
+import { boardColumns } from "@andy/domain";
 import { readyStory, renderApp } from "@/test/harness";
 import { dragCopySource } from "@/test/drag-layout";
 
@@ -11,8 +11,8 @@ import { dragCopySource } from "@/test/drag-layout";
 const COLUMN_WIDTH = 200;
 const CARD_STEP = 60;
 
-/** The lanes a project that doesn't deploy shows: no Verifying lane (AI-181). */
-const LANES = STAGES.filter((s) => s !== "verifying");
+/** The board's columns in order (AI-910), then Cancelled when archived tickets show. */
+const LANES = boardColumns(true);
 
 function fakeRect(el: Element): DOMRect {
   const source = dragCopySource(el);

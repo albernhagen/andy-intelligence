@@ -793,6 +793,37 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       expect(kinds).toEqual(["created", "question_asked", "question_withdrawn"]);
     });
 
+    it("GivenAnAnsweredQuestion_WhenReopened_ThenItIsOpenAgainWithNoAnswer", async () => {
+      const { tracker, project, ticket } = await setup();
+      const q = await tracker.askQuestion(
+        project.id,
+        ticket.id,
+        { text: "Which?", cost: "direction" },
+        "system",
+      );
+      await rejectsWith(tracker.reopenQuestion(q.id, "andy"), "conflict");
+      await tracker.answerQuestion(q.id, "a", "ui", "autopilot");
+
+      const reopened = await tracker.reopenQuestion(q.id, "andy");
+      expect(reopened).toMatchObject({
+        id: q.id,
+        status: "open",
+        answer: null,
+        answeredVia: null,
+        answeredAt: null,
+        cost: "direction",
+      });
+      expect(await tracker.getQuestion(q.id)).toEqual(reopened);
+      await rejectsWith(tracker.reopenQuestion("nope", "andy"), "not_found");
+      const kinds = (await tracker.listEvents(project.id, ticket.id)).map((e) => e.kind);
+      expect(kinds).toEqual([
+        "created",
+        "question_asked",
+        "question_answered",
+        "question_reopened",
+      ]);
+    });
+
     // AI-73: the question format. Every store keeps context, choices and recommendation, on
     // questions and on refine's assumptions, and reads older questions back with the defaults.
     describe("question format (AI-73)", () => {
@@ -1614,29 +1645,6 @@ export function watchdogQueueContract(name: string, make: () => Promise<Watchdog
       await expect((await make()).schedule({ runId: "a/b", at })).rejects.toThrow();
     });
 
-    it("GivenALeaseCheck_WhenScheduledTwiceForOneTime_ThenDuplicate_AndANewTimeSchedules", async () => {
-      const queue = await make();
-      const id = runId();
-      expect(await queue.scheduleCheck({ kind: "lease", runId: id, at })).toBe("scheduled");
-      expect(await queue.scheduleCheck({ kind: "lease", runId: id, at })).toBe("duplicate");
-      expect(
-        await queue.scheduleCheck({ kind: "lease", runId: id, at: "2026-11-04T13:05:00.000Z" }),
-      ).toBe("scheduled");
-    });
-
-    it("GivenARunnerAwayCheck_WhenScheduledTwiceInOneMinute_ThenDuplicate", async () => {
-      const queue = await make();
-      const runnerId = runId();
-      expect(await queue.scheduleCheck({ kind: "runner_away", runnerId, at })).toBe("scheduled");
-      expect(
-        await queue.scheduleCheck({
-          kind: "runner_away",
-          runnerId,
-          at: "2026-11-04T13:00:30.000Z",
-        }),
-      ).toBe("duplicate");
-    });
-
     it("GivenAVerifyingCheck_WhenScheduledTwiceForOneTime_ThenDuplicate_AndANewTimeSchedules", async () => {
       const queue = await make();
       const ticketId = runId();
@@ -1650,7 +1658,7 @@ export function watchdogQueueContract(name: string, make: () => Promise<Watchdog
 
     it("GivenAnInvalidSubject_WhenACheckIsScheduled_ThenRejected", async () => {
       await expect(
-        (await make()).scheduleCheck({ kind: "lease", runId: "a/b", at }),
+        (await make()).scheduleCheck({ kind: "autopilot_retry", projectId: "a/b", at }),
       ).rejects.toThrow();
       await expect(
         (await make()).scheduleCheck({

@@ -26,11 +26,14 @@ import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { REVIEW_CHECKS } from "./gate";
-import { quotaStatus, readingsForDispatch } from "./quota";
+import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
-import { flagFixCap } from "./fix-cap-flag";
+import { flagFixCap, type CapListeners } from "./fix-cap-flag";
+import { fixCapNote, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { missingRequiredChecks } from "./missing-checks";
+import { settleMissing } from "./missing-check-flag";
 
 /**
  * Fix runs (AI-443, ADR-0178). When every required CI check of an open agent PR has finished on
@@ -105,14 +108,17 @@ export const REVIEW_MARKERS: Record<string, string> = {
  * running, or a review check is still running: more results are coming, and one run should see
  * every failure. A review check that isn't on the head at all is left out, so a repo without
  * review workflows still gets CI fixes. A check of the right name from a reporter the branch
- * rules don't trust is ignored, as the gate does.
+ * rules don't trust is ignored, as the gate does. AI-994: given `now`, an unsettled head also names
+ * the required CI checks that never reported while the rest finished (`missing`).
  */
 export function failedRequiredChecks(
   required: readonly RequiredCheck[],
   checks: Listing<HeadCheck>,
-): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[] } {
-  const none = { settled: false, failed: [], reviewFailed: [] };
+  now?: Date,
+): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[]; missing: string[] } {
   const wanted = required.filter((r) => !REVIEW_CHECKS.includes(r.name));
+  const missing = missingRequiredChecks(wanted, checks, now);
+  const none = { settled: false, failed: [], reviewFailed: [], missing };
   if (!checks.complete || wanted.length === 0) return none;
   const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   const from = (want: RequiredCheck) =>
@@ -134,7 +140,7 @@ export function failedRequiredChecks(
     const bad = found.find((c) => FAILED.has(c.conclusion ?? ""));
     if (bad) reviewFailed.push(bad);
   }
-  return { settled: true, failed, reviewFailed };
+  return { settled: true, failed, reviewFailed, missing: [] };
 }
 
 /**
@@ -175,12 +181,6 @@ export function reviewHasFindings(comment: string, headSha: string): boolean {
   return (
     reviewed === headSha && /^### ❌ /m.test(comment) && !/^### ❌ .*: not reviewed/m.test(comment)
   );
-}
-
-/** A fix run started for review findings alone (none of its checks is a CI check). */
-export function isReviewFix(run: Run): boolean {
-  const names = run.fixRun?.checks ?? [];
-  return names.length > 0 && names.every((n) => REVIEW_CHECKS.includes(n));
 }
 
 /** Fix runs of the PR that reached the executor. */
@@ -315,6 +315,8 @@ export class CiFixRuns {
    * Autopilot can press the button once (set after construction); null: nobody listens.
    */
   onCapFlagged: ((projectId: string, ticketId: string) => Promise<unknown>) | null = null;
+  /** AI-1063: file leases a spent `fix_cap` flag releases (set after construction). */
+  leases: CapListeners["leases"] = null;
   private readonly lastSweep = new Map<string, number>();
   private readonly sweepCursor = new Map<string, number>();
 
@@ -480,7 +482,13 @@ export class CiFixRuns {
       host.listRequiredChecks(repo, pr.baseRef),
       host.listHeadChecks(repo, pr.headSha),
     ]);
-    const { settled, failed, reviewFailed } = failedRequiredChecks(required, checks);
+    const looked = failedRequiredChecks(required, checks, this.now());
+    const { settled, failed, reviewFailed } = looked;
+    // AI-994: a fix task can't make an unrun check report; Andy is told once per head.
+    await settleMissing(this.tracker, ticket, pr, looked.missing, {
+      state,
+      set: (patch) => this.setState(run, patch),
+    });
     if (!settled) return null;
     if (failed.length === 0 && reviewFailed.length === 0) return clear();
 
@@ -519,7 +527,15 @@ export class CiFixRuns {
     const used = fixes.filter((f) => isReviewFix(f) === reviewOnly).length;
     const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
     if (used >= cap) {
-      await this.flagCap(run, ticket, state, pr, names, cap, reviews);
+      const findings = findingsLine(reviews);
+      await this.flagCap(run, ticket, state, pr, {
+        number: pr.number,
+        cap,
+        names,
+        findings,
+        fixes,
+        reviewOnly,
+      });
       return null;
     }
     // The caller's project may be a cached copy: pause and Builds are read fresh before a start.
@@ -589,29 +605,17 @@ export class CiFixRuns {
     await this.setState(run, { wantedHeadSha: headSha, waiting: reason });
   }
 
-  /** The cap is used up and the checks still fail: Needs-you, once per head. */
+  /** The cap is used up and the checks still fail: Needs-you, once per head (AI-996: its note). */
   private async flagCap(
     run: Run,
     ticket: Ticket,
     state: PrFixState,
     pr: PullRequest,
-    names: readonly string[],
-    cap: number,
-    reviews: readonly ReviewFindings[],
+    note: Omit<FixCapNoteInput, "spent">,
   ): Promise<void> {
     if (state.capFlaggedHeadSha === pr.headSha) return;
-    await this.setState(run, {
-      wantedHeadSha: null,
-      waiting: null,
-      capFlaggedHeadSha: pr.headSha,
-    });
-    await flagFixCap(
-      this.tracker,
-      ticket,
-      (spent) =>
-        `checks still fail on PR #${pr.number} after ${cap} fix tasks (${names.join(", ")}).${findingsLine(reviews)} No more fix tasks start for this PR; ${spent ? "fix the branch by hand or close the PR." : "close it and build fresh from main, or fix the branch by hand."}`,
-      this.onCapFlagged,
-    );
+    await this.setState(run, { wantedHeadSha: null, waiting: null, capFlaggedHeadSha: pr.headSha });
+    await flagFixCap(this.tracker, ticket, (spent) => fixCapNote({ ...note, spent }), this);
   }
 
   /**
@@ -664,7 +668,7 @@ export class CiFixRuns {
       ticket,
       () =>
         `the fix task answered the review findings on PR #${pr.number}, but ${what}.${findingsLine(reviews)} No more fix tasks start for this head.`,
-      this.onCapFlagged,
+      this,
     );
   }
 
@@ -745,7 +749,7 @@ export class CiFixRuns {
   private async quotaLevel(): Promise<QuotaLevel> {
     if (!this.quota) return "unknown";
     const now = this.now();
-    const readings = readingsForDispatch(await this.quota.latest("claude-sub"), now);
-    return quotaStatus("claude-sub", readings, now).level;
+    // AI-1123: the same rule as build dispatch, so a never-read window doesn't hold these at 4.
+    return dispatchLevel("claude-sub", await this.quota.latest("claude-sub"), now);
   }
 }

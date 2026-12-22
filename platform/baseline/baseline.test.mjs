@@ -4,8 +4,17 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   CLI,
+  CONFIG_SECTIONS,
+  NOT_COMPARED,
+  applyCommand,
+  checkCommand,
+  cliFreshness,
   cliTag,
   configFor,
+  configGuard,
+  guardSections,
+  repoGuard,
+  skippedNote,
   repoConfig,
   deployKindFor,
   loadConfig,
@@ -502,9 +511,19 @@ describe("baseline consistency", () => {
       .join("\n");
     const jobs = new Set([...workflows.matchAll(/^ {2}([\w-]+):\s*$/gm)].map((m) => m[1]));
     expect(config.sourceOnlyChecks.length).toBeGreaterThan(0);
+    // AI-945: a check the control plane App posts (task-evals) is pinned to the App, not a job.
+    const byApp = new Set(
+      config.ruleset.rules
+        .find((r) => r.type === "required_status_checks")
+        .parameters.required_status_checks.filter(
+          (c) => c.integration_id === config.releaseTagAppId,
+        )
+        .map((c) => c.context),
+    );
+    expect([...byApp]).toEqual(["task-evals"]);
     for (const check of config.sourceOnlyChecks) {
       expect(requiredChecks(config), check).toContain(check);
-      expect(jobs.has(check), check).toBe(true);
+      expect(jobs.has(check) || byApp.has(check), check).toBe(true);
     }
   });
 });
@@ -559,7 +578,7 @@ describe("configFor", () => {
   });
 
   it("GivenAManagedRepoWithoutTheJobs_WhenConfigured_ThenSandboxAndEvalChecksAreNotRequired", () => {
-    const evalChecks = ["sandbox-self-test", "agent-evals"];
+    const evalChecks = ["sandbox-self-test", "task-evals"];
     const base = loadConfig();
     const config = configFor(base, "albernhagen/managed", manifest.source);
     expect(requiredChecks(base)).toEqual(expect.arrayContaining(evalChecks));
@@ -838,5 +857,235 @@ describe("starter Dockerfile in the platform files", () => {
     expect(dockerfile()).toMatch(/^CMD \[.*"dist\/main\.js"\]$/m);
     expect(dockerfile()).toMatch(/^EXPOSE 8080$/m);
     expect(dockerfile()).toMatch(/^RUN pnpm build/m);
+  });
+});
+
+describe("baseline config guard (AI-603)", () => {
+  const record = (extra) =>
+    JSON.stringify({ source: "a/b", version: "abc1234", ref: "v1", deployKind: "none", ...extra });
+  const off = { state: "off", reason: "not used" };
+
+  it("lets a repo with no record, or one with no deviations, through", () => {
+    expect(configGuard(null).configured).toBe(false);
+    expect(configGuard(record({})).configured).toBe(false);
+    expect(configGuard(record({ overrides: null })).configured).toBe(false);
+    expect(configGuard(record({ overrides: { paths: {}, rules: {} } })).configured).toBe(false);
+  });
+
+  it("stops on a record with deviations, counting them, never listing them", () => {
+    const g = configGuard(
+      record({ overrides: { paths: { "a.yml": off }, rules: { "protect-main/x": off } } }),
+    );
+    expect(g.configured).toBe(true);
+    expect(g.why).toContain("records 2 items");
+    expect(g.why).not.toContain("a.yml");
+    expect(configGuard(record({ overrides: { paths: { "a.yml": off } } })).why).toContain(
+      "1 item ",
+    );
+  });
+
+  it("stops on a record with project required checks (AI-795), counting them", () => {
+    const g = configGuard(record({ overrides: { paths: {}, rules: {}, requiredChecks: ["go"] } }));
+    expect(g.configured).toBe(true);
+    expect(g.why).toBe(".andy/baseline.json records 1 required check of the project's own");
+    const both = configGuard(
+      record({ overrides: { paths: { "a.yml": off }, rules: {}, requiredChecks: ["go", "x"] } }),
+    );
+    expect(both.why).toBe(
+      ".andy/baseline.json records 1 item this project turned off or keeps local and 2 required checks of the project's own",
+    );
+    expect(configGuard(record({ overrides: { requiredChecks: "go" } })).configured).toBe(true);
+    expect(configGuard(record({ overrides: { requiredChecks: [1] } })).why).toContain("unreadable");
+    expect(both.checksOnly).toBeUndefined();
+  });
+
+  it("stops when the record can't rule a config out", () => {
+    expect(configGuard("{nope").configured).toBe(true);
+    expect(configGuard(record({ overrides: "x" })).configured).toBe(true);
+    expect(configGuard(record({ overrides: [] })).configured).toBe(true);
+    expect(configGuard(record({ overrides: { paths: [] } })).configured).toBe(true);
+  });
+
+  it("skips only the sections a config can change", () => {
+    const names = [
+      "repo",
+      "security",
+      "actions",
+      "labels",
+      "ruleset",
+      "tags",
+      "tag-create",
+      "files",
+    ];
+    expect(guardSections(names, { configured: false })).toEqual({ run: names, skipped: [] });
+    expect(guardSections(names, { configured: true, why: "w" })).toEqual({
+      run: ["repo", "security", "actions", "labels"],
+      skipped: CONFIG_SECTIONS,
+    });
+    expect(guardSections(["labels", "ruleset"], { configured: true, why: "w" })).toEqual({
+      run: ["labels"],
+      skipped: ["ruleset"],
+    });
+  });
+
+  it("reads main's record, and never for the baseline source", () => {
+    const reads = [];
+    const read = (repo, file) => {
+      reads.push(`${repo}:${file}`);
+      return record({ overrides: { rules: { "protect-main/x": off } } });
+    };
+    expect(repoGuard("A/Src", read, "a/src").configured).toBe(false);
+    expect(reads).toEqual([]);
+    expect(repoGuard("a/managed", read, "a/src").configured).toBe(true);
+    expect(reads).toEqual(["a/managed:.andy/baseline.json"]);
+  });
+
+  it("says why and where to apply instead", () => {
+    expect(skippedNote([], { configured: true, why: "w" })).toBeNull();
+    const note = skippedNote(["ruleset", "files"], { configured: true, why: "because" });
+    expect(note).toContain("ruleset: skipped (because)\nfiles: skipped (because)");
+    expect(note).toContain("Apply settings");
+    expect(note).toContain("/settings#baseline");
+  });
+
+  it("sends onboard to Apply settings when check skipped, not to fix drift", () => {
+    const text = nextSteps({ outcome: "pr", token: "set", checked: NOT_COMPARED }, "a/b");
+    expect(text).toContain("Apply settings");
+    expect(text).not.toContain("Fix the drift");
+  });
+
+  const configured = { configured: true, why: "records 1 item" };
+  const refused = () => {
+    const calls = [];
+    const gh = (method, apiPath) => {
+      calls.push(`${method} ${apiPath}`);
+      return { status: 403, data: null };
+    };
+    return { calls, gh };
+  };
+
+  it("check of only skipped sections reads nothing and exits not compared, never 0", async () => {
+    const { calls, gh } = refused();
+    const out = [];
+    const code = await checkCommand("a/managed", ["ruleset"], configured, gh, (l) => out.push(l));
+    expect(code).toBe(NOT_COMPARED);
+    expect(code).not.toBe(0);
+    expect(calls).toEqual([]);
+    expect(out.join("\n")).toMatch(/^ruleset: skipped \(records 1 item\)$/m);
+  });
+
+  it("check still reports the sections it ran, and drift wins over not compared", async () => {
+    const out = [];
+    const gh = (method, apiPath) =>
+      apiPath.includes("/labels/") ? { status: 404, data: null } : { status: 403, data: null };
+    const code = await checkCommand("a/managed", ["labels", "ruleset"], configured, gh, (l) =>
+      out.push(l),
+    );
+    expect(out.join("\n")).toMatch(/^labels: drift/m);
+    expect(code).toBe(1);
+  });
+
+  it("check of a record with only project checks compares the ruleset with them required (AI-795)", async () => {
+    const guard = configGuard(
+      JSON.stringify({
+        version: "abc1234",
+        overrides: { paths: {}, rules: {}, requiredChecks: ["check-go"] },
+      }),
+    );
+    expect(guard.checksOnly).toEqual(["check-go"]);
+    const live = { id: 7, ...repoConfig("a/managed").ruleset };
+    const gh = (method, apiPath) => {
+      if (apiPath === "repos/a/managed/rulesets?includes_parents=false")
+        return { status: 200, data: [{ id: 7, name: live.name }] };
+      if (apiPath === "repos/a/managed/rulesets/7") return { status: 200, data: live };
+      return { status: 403, data: null };
+    };
+    const out = [];
+    const code = await checkCommand("a/managed", ["ruleset"], guard, gh, (l) => out.push(l));
+    const text = out.join("\n");
+    expect(text).toMatch(/^ruleset: drift/m);
+    expect(text).toContain("check-go");
+    expect(text).not.toContain("skipped");
+    expect(code).toBe(1);
+    // apply still skips the rulesets on such a repo.
+    expect(guardSections(["ruleset"], guard).skipped).toEqual(["ruleset"]);
+  });
+
+  it("apply writes nothing to skipped sections and says so", async () => {
+    const { calls, gh } = refused();
+    const out = [];
+    expect(
+      await applyCommand("a/managed", true, { guard: configured, gh, log: (l) => out.push(l) }),
+    ).toBe(0);
+    expect(calls.some((c) => /rulesets|contents/.test(c))).toBe(false);
+    expect(out.join("\n")).toContain("tag-create: skipped");
+    expect(out.join("\n")).toContain("dry run: nothing changed");
+    const wet = refused();
+    expect(
+      await applyCommand("a/managed", false, { guard: configured, gh: wet.gh, log: () => {} }),
+    ).toBe(1);
+    expect(wet.calls.some((c) => /rulesets|contents/.test(c))).toBe(false);
+    expect(wet.calls.every((c) => c.startsWith("GET "))).toBe(true);
+  });
+});
+
+describe("cliFreshness (AI-973)", () => {
+  const sha = "a".repeat(40);
+  const record = JSON.stringify({ version: sha, ref: "main" });
+  const base = { source: "o/src", repo: "o/app", tag: "v1.4.0", readRecord: () => record };
+  const compare = (status, httpStatus = 200) => {
+    const calls = [];
+    const api = (method, url) => {
+      calls.push(`${method} ${url}`);
+      return { status: httpStatus, data: { status } };
+    };
+    return { api, calls };
+  };
+
+  it.each(["ahead", "diverged"])(
+    "GivenARecordThatIs%sOfTheCliTag_WhenApplying_ThenItRefusesNamingBoth",
+    (status) => {
+      const { api, calls } = compare(status);
+      const out = cliFreshness({ ...base, api });
+      expect(calls).toEqual([`GET repos/o/src/compare/v1.4.0...${sha}`]);
+      expect(out.refuse).toContain("v1.4.0");
+      expect(out.refuse).toContain("aaaaaaa");
+    },
+  );
+
+  it.each(["behind", "identical"])("GivenARecord%sTheCliTag_WhenApplying_ThenItRuns", (status) => {
+    expect(cliFreshness({ ...base, ...compare(status) })).toEqual({});
+  });
+
+  it("GivenNoRecord_WhenApplying_ThenItRunsWithoutComparing", () => {
+    const { api, calls } = compare("ahead");
+    expect(cliFreshness({ ...base, api, readRecord: () => null })).toEqual({});
+    expect(calls).toEqual([]);
+  });
+
+  it("GivenTheSourceRepo_WhenApplying_ThenItRunsWithoutComparing", () => {
+    const { api, calls } = compare("ahead");
+    expect(cliFreshness({ ...base, api, repo: "O/Src" })).toEqual({});
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["the compare fails", { ...compare("ahead", 404) }],
+    ["the CLI pins no tag", { ...compare("ahead"), tag: null }],
+    ["the record isn't JSON", { ...compare("ahead"), readRecord: () => "{" }],
+    ["the record names no commit", { ...compare("ahead"), readRecord: () => "{}" }],
+    [
+      "reading the record fails",
+      {
+        ...compare("ahead"),
+        readRecord: () => {
+          throw new Error("HTTP 500");
+        },
+      },
+    ],
+  ])("GivenThat%s_WhenApplying_ThenItWarnsAndRuns", (_, over) => {
+    const out = cliFreshness({ ...base, ...over });
+    expect(out.refuse).toBeUndefined();
+    expect(out.warn).toBeTruthy();
   });
 });

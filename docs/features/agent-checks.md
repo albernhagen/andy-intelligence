@@ -1,14 +1,25 @@
 # Agent checks
 
-Each project names the commands its agent tasks run as its checks (AI-670, ADR-0240). None set: the default pnpm checks (`pnpm run --if-present lint`, `typecheck`, `test`, `build`).
+Each project names the commands its agent tasks run as its checks (AI-670, ADR-0240). None set: the checks detected from the repo's root files (AI-685, ADR-0446), else the default pnpm checks (`pnpm run --if-present lint`, `typecheck`, `test`, `build`).
+
+**Detected checks:** at a build, sync or fix start, a project with none set has its default branch's root folder listed: `go.mod` gives `go vet ./...`, `go test ./...`, `go build ./...`; `pnpm-lock.yaml` or `package.json` gives the pnpm checks; both give Go first, then pnpm. The list is stored on the project and reused for a day (a failed read is logged, the default checks run, and the repo is read again after an hour). The prompt and the executor's check run use the same list.
 
 **How it works:** the list is a project setting stored in the control plane. Build, fix and sync tasks are told to run the commands in order; before a sync or fix is pushed, the executor runs them itself in the build sandbox and pushes only if they pass.
 
-**How to use:** Project settings → Defaults → **Agent checks**: one command per line (e.g. `go vet ./...`, `go test ./...`), **Save checks**; **Use the default checks** clears them. MCP: `set_setting` `checkCommands` (`value: []` for the default); `get_project_settings` shows `checkCommands` and `checksRun`. Owner only; each change is in Settings changes.
+**How to use:** Project settings → Defaults → **Agent checks**: one command per line (e.g. `go vet ./...`, `go test ./...`), **Save checks**; **Use the default checks** clears them. MCP: `set_setting` `checkCommands` (`value: []` for the default); `get_project_settings` shows `checkCommands`, `checksRun` and `checksSource` (`own`, `detected` or `default`). While none are saved, the settings row says "Detected from the repo" with the list. Owner only; each change is in Settings changes.
 
 **Rules:** at most 8 commands, each up to 200 characters of letters, digits, spaces and `. _ / : = @ + , -`, one command each (no `;`, `|`, `&`, `$`, quotes, brackets or redirects). Need a pipe or env expansion? Put it in a script or package script and name that. A refused command says which line and why.
 
-**Where it runs:** inside the build sandbox, offline (npm packages and Go modules come from the executor's install). CI's required checks still gate the merge.
+**Changed-file checks (AI-983):** on the default pnpm checks (none set, or detected as pnpm alone), build, fix and sync tasks run `node $TMPDIR/changed-checks.mjs` instead of the four commands, and so does the executor's own pass. It compares the checkout with the default branch (or the merge in progress) and runs lint first, then typecheck and build beside the tests:
+
+- Lint: the root's `lint:changed` over the changed files when it has one (here: knip, generated files, then ESLint and Prettier on those files), else the full `lint`.
+- Typecheck and build: only the changed packages and the packages that depend on them, when the root script runs `pnpm -r`; else the root's own.
+- Tests: `vitest related` on the changed code files when the root `test` ends in `vitest run`; every test when a changed file is one tests may read from disk (YAML, JSON, a deleted file); for docs, only the test files that read files from disk and name docs.
+- The full four: no base commit, or a root or install file changed. Never nothing.
+
+After self-review edits, `--since-last-pass` checks only what changed since the last pass. The executor runs the platform's own copy of the script, so a managed pnpm project gets it with no file of its own; `lint:changed` is optional. A domain change measured 2.1 minutes against 5.8 for the full four on the same machine. Risk: [R-AI-983](../security/risks/R-AI-983.md).
+
+**Where it runs:** inside the build sandbox, offline (npm packages and Go modules come from the executor's install). CI's required checks still run the full suite and gate the merge.
 
 ## E2E command (AI-856)
 

@@ -6,7 +6,7 @@ import {
   type Run,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
+import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { RunService, checkSync, type RunResult } from "./runs";
 import {
   MAX_SESSION_LINK_READS_PER_TICK,
@@ -924,6 +924,37 @@ describe("SyncRuns", () => {
     await sync.defaultBranchMoved(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toEqual([]);
     expect((await store.get(pr.build.id))!.prSync).toMatchObject({ waiting: "global_cap" });
+  });
+
+  it("GivenFourTasksInFlightAndOnlyTheWeeklyWindowRead_WhenMainMoves_ThenASyncStillStarts", async () => {
+    // AI-1123: a 5-hour window that never reported doesn't hold syncs at the unknown cap of 4.
+    runs.setQuota(quota); // the start's own cap check reads the same quota, as in production
+    await quota.save([
+      {
+        provider: "claude-sub",
+        window: "weekly",
+        usedPct: 24,
+        resetsAt: new Date(now.getTime() + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: now.toISOString(),
+        confidence: "high",
+      },
+    ]);
+    const pr = await agentPr(40, sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
+    const other = (await tracker.createProject({ name: "B", key: "B", repos: [REPO.fullName] })).id;
+    for (let i = 0; i < MAX_ACTIVE_RUNS_QUOTA_UNKNOWN; i++) {
+      await store.create({
+        projectId: other,
+        ticketId: null,
+        step: "build",
+        route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+        tier: "fast",
+        deadline: null,
+      });
+    }
+    await sync.defaultBranchMoved(projectId);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
   });
 
   it("GivenASyncInFlight_WhenTheProjectDialIsOne_ThenABuildStillStarts", async () => {

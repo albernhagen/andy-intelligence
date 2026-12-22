@@ -1,6 +1,6 @@
 import { modelCatalogStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreModelCatalogStore, MODEL_CATALOG_DOC } from "./model-catalog-store";
 import { SETTINGS_COLLECTION } from "./spend-caps-store";
 

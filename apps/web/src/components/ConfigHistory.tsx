@@ -1,7 +1,7 @@
 import type { ConfigChange } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { errorText } from "@/lib/api";
-import { useRevertSettingsChange, useSettingsChanges } from "@/lib/queries";
+import { useRevertSettingsChange, useSettingsChanges } from "@/lib/project-settings-queries";
 import { settingLabel, settingValue } from "@/lib/settings-labels";
 import { dateTime } from "@/lib/format";
 import { routingPartName } from "./routing/routing-diff";
@@ -104,13 +104,19 @@ const BASELINE_STATE: Record<string, string> = {
 
 /**
  * A platform files configuration change (AI-586) in words: `item:<path>` and `rule:<rule>` sides are a state
- * with its reason; `catchUp:<id>` sides are the skip reason or null.
+ * with its reason; `catchUp:<id>` sides are the skip reason or null; `checks:required` sides are
+ * the project's own required checks (AI-795).
  */
 function baselineText(key: string, value: unknown): string {
   const at = key.indexOf(":");
   const kind = key.slice(0, at);
   const id = key.slice(at + 1);
   const sides = (value ?? {}) as { from?: unknown; to?: unknown };
+  if (kind === "checks") {
+    const list = (v: unknown) =>
+      Array.isArray(v) && v.length > 0 ? v.map(String).join(", ") : "none";
+    return `Required checks from ci-project.yml: ${list(sides.from)} → ${list(sides.to)}`;
+  }
   if (kind === "catchUp") {
     const to = typeof sides.to === "string" ? sides.to : null;
     return to

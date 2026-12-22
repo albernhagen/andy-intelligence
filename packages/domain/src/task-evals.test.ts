@@ -6,6 +6,7 @@ import {
   InMemoryTaskEvalStore,
   InMemoryWorkTracker,
   RoutingConfig,
+  StartTaskEvalsRequest,
   TASK_EVAL_LIMITS,
   type Run,
   type TaskEvalCase,
@@ -17,13 +18,13 @@ import { RunService, STEP_LIMITS } from "./runs";
 import {
   TASK_EVAL_CASES_DIR,
   TaskEvalService,
-  aliasEvalView,
   mainBaselineOf,
   parseCase,
   resultOf,
   routeKeyOf,
   verdictOf,
 } from "./task-evals";
+import { aliasEvalView } from "./task-eval-alias-view";
 import { refineReadyProblem } from "./task-eval-runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -98,6 +99,29 @@ describe("parseCase", () => {
     expect(
       parseCase("x", JSON.stringify(buildCase("x", { hiddenTests: ["../etc/passwd"] }))),
     ).toMatchObject({ problem: expect.stringContaining("hiddenTests") });
+  });
+});
+
+describe("StartTaskEvalsRequest (AI-883)", () => {
+  it("GivenBranchNames_WhenParsed_ThenOnlyPlainSameRepoBranchesPass", () => {
+    const ok = (branch: string) => StartTaskEvalsRequest.safeParse({ branch }).success;
+    expect(ok("AI-883/procedures")).toBe(true);
+    expect(ok("claude/try.1")).toBe(true);
+    // A fork's `owner:branch`, a full ref, and names git refuses.
+    for (const bad of [
+      "andy:main",
+      "refs/heads/x",
+      "a..b",
+      "a//b",
+      "a/",
+      "x.lock",
+      "/a",
+      "",
+      "a b",
+    ]) {
+      expect(ok(bad)).toBe(false);
+    }
+    expect(StartTaskEvalsRequest.parse({})).toEqual({ cases: [] });
   });
 });
 
@@ -240,6 +264,10 @@ describe("refineReadyProblem", () => {
     riskReason: "r",
     confidence: "high",
     confidenceReason: "r",
+    productImpact: "low",
+    productImpactReason: "no user notices it",
+    architectureImpact: "low",
+    architectureImpactReason: "inside one component",
     outOfScope: [],
     touches: [],
     body: null,
@@ -313,6 +341,7 @@ describe("mainBaselineOf (AI-882)", () => {
       routeKey: "a=opus/-",
       pullRequest: null,
       mergedAt: null,
+      testsChange: true,
       createdAt: "2026-12-10T01:00:00.000Z",
       endedAt: "2026-12-10T02:00:00.000Z",
       ...over,
@@ -331,6 +360,14 @@ describe("mainBaselineOf (AI-882)", () => {
     expect(mainBaselineOf("main-now", "a=opus/-", recent)?.id).toBe("main-new");
     // Never itself.
     expect(mainBaselineOf("main-new", "a=opus/-", recent)?.id).toBe("main-old");
+  });
+
+  it("GivenABranchProceduresRun_WhenJudged_ThenItIsNeverMainsBaseline", () => {
+    const recent = [
+      run("branch-run", { branch: "AI-883/try", endedAt: "2026-12-10T05:00:00.000Z" }),
+      run("main-old"),
+    ];
+    expect(mainBaselineOf("next", "a=opus/-", recent)?.id).toBe("main-old");
   });
 
   it("GivenNoMainRunOnTheSameRoutes_WhenJudged_ThenNoBaseline", () => {
@@ -716,6 +753,47 @@ describe("TaskEvalService", () => {
       pullRequest: null,
       mergedAt: null,
     });
+  });
+
+  it("GivenASameRepoBranch_WhenARunStartsOnIt_ThenEachCaseReadsItsProcedureAtTheBranchTipAndTheCasesComeFromMain", async () => {
+    putCase(buildCase("a-build"));
+    host.branches.set(`${PLATFORM.fullName}#main`, sha("c"));
+    host.branches.set(`${PLATFORM.fullName}#AI-883/try`, sha("d"));
+    runs.setProcedureSha(sha("e"));
+    const readFile = vi.spyOn(host, "readFile");
+
+    const run = await evals.start(ANDY, { cases: [], branch: "AI-883/try" });
+
+    expect(run).toMatchObject({ status: "running", branch: "AI-883/try", harnessSha: sha("d") });
+    // The case files are read from the default branch, never the named one.
+    // (The fake's readFile ignores its ref, so the call's third argument is read untyped.)
+    const refs = readFile.mock.calls.map((call) => (call as unknown[])[2]);
+    expect(refs.length).toBeGreaterThan(0);
+    expect(refs.every((ref) => ref === "main")).toBe(true);
+    const t = await task(run.cases[0]!.runId!);
+    expect(t.evalCase?.procedureSha).toBe(sha("d"));
+    const context = await runs.context(t.id, t.executor!);
+    expect(context).toMatchObject({ procedureSha: sha("d"), eval: { baseSha: sha("a") } });
+  });
+
+  it("GivenNoBranchOrTheDefaultBranch_WhenARunStarts_ThenItIsAMainRunOnTheControlPlanesProcedures", async () => {
+    putCase(buildCase("a-build"));
+    runs.setProcedureSha(sha("e"));
+    const run = await evals.start(ANDY, { cases: [], branch: "main" });
+    expect(run.branch).toBeNull();
+    const t = await task(run.cases[0]!.runId!);
+    expect(t.evalCase?.procedureSha).toBeNull();
+    expect((await runs.context(t.id, t.executor!)).procedureSha).toBe(sha("e"));
+  });
+
+  it("GivenABranchTheRepoHasNot_WhenARunStarts_ThenRefusedSayingWhyAndNothingRuns", async () => {
+    putCase(buildCase("a-build"));
+    // A fork's branch is never a branch of the platform repo, so it reads as missing.
+    await expect(evals.start(ANDY, { cases: [], branch: "fork-only" })).rejects.toThrow(
+      /no branch fork-only on albernhagen\/andy-intelligence.*never one from a fork/,
+    );
+    expect(await evals.list(ANDY)).toEqual([]);
+    expect(await runStore.listActive(ai)).toEqual([]);
   });
 
   it("GivenTheCodeHostFailsToNameTheCommit_WhenARunStarts_ThenItStartsWithNoHarnessCommit", async () => {

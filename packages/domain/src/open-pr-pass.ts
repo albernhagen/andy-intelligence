@@ -38,6 +38,11 @@ import { isSyncBranch } from "./sync-runs";
  *
  * Automatic everywhere: the control plane queues the next pass on its watchdog queue at boot and
  * after every pass, so managed projects get it with no file of their own.
+ *
+ * AI-995: a settings apply can change a repo's required checks without any PR event (PR 123's
+ * checks had settled before the ruleset changed, so no fix was ever considered). After an apply
+ * the App queues one project's pass (`queueOpenPrProjectPass`) a minute or two out: the same
+ * judging, fix sweep and caps, for that project only, outside the hourly schedule.
  */
 
 /** GitHub PR reads per project per pass (ADR-0191). */
@@ -56,6 +61,49 @@ export const OPEN_PR_PASS_MINUTES = 60;
 export const OPEN_PR_PASS_BUDGET_MS = 40_000;
 /** Time after which no more PRs are judged in this pass; the rest is left for the repairs. */
 export const OPEN_PR_PASS_JUDGE_MS = 28_000;
+
+/**
+ * A triggered project pass runs at the whole minute after this delay, so the ruleset GitHub just
+ * stored is the one the gate reads, and applies of several repos in one minute share one pass.
+ */
+export const OPEN_PR_TRIGGER_DELAY_MS = 60_000;
+
+/** When a triggered project pass runs: the whole minute at least the delay after `now`. */
+export function triggeredOpenPrPassAt(now: Date): string {
+  const minute = 60_000;
+  return new Date(
+    Math.ceil((now.getTime() + OPEN_PR_TRIGGER_DELAY_MS) / minute) * minute,
+  ).toISOString();
+}
+
+/**
+ * AI-995: queues one open PR pass for each project (once each, however many of its repos were
+ * applied), so its open PRs are judged again for merge and fix under the new required checks.
+ * Returns the projects queued. A failure is logged and skipped: the hourly pass still comes.
+ * Never throws.
+ */
+export async function queueOpenPrProjectPass(
+  queue: Pick<WatchdogQueue, "scheduleCheck"> | null,
+  projectIds: readonly string[],
+  now: Date,
+): Promise<string[]> {
+  if (!queue) return [];
+  const at = triggeredOpenPrPassAt(now);
+  const queued: string[] = [];
+  for (const projectId of new Set(projectIds)) {
+    try {
+      await queue.scheduleCheck({ kind: "open_pr_project", projectId, at });
+      queued.push(projectId);
+      log("INFO", "open PR pass queued after a settings apply", { projectId, at });
+    } catch (err) {
+      log("ERROR", "open PR pass after a settings apply not queued", {
+        projectId,
+        error: errorText(err),
+      });
+    }
+  }
+  return queued;
+}
 
 /** What the pass did for one PR. */
 export type OpenPrAction =
@@ -208,6 +256,29 @@ export class OpenPrPass {
       this.startedAt = null;
     }
     return out;
+  }
+
+  /**
+   * AI-995: one project's pass, queued after its settings were applied: the same steps, skips and
+   * caps as the hourly pass, inside the same time budget. It runs on its own instance, so its
+   * clock never resets an hourly pass running beside it. Null when the project is gone. Never
+   * throws.
+   */
+  projectPass(projectId: string): Promise<OpenPrProjectResult | null> {
+    return new OpenPrPass(this.deps).onlyProject(projectId);
+  }
+
+  private async onlyProject(projectId: string): Promise<OpenPrProjectResult | null> {
+    this.startedAt = this.deps.now().getTime();
+    try {
+      const project = await this.deps.tracker.getProject(projectId);
+      return project ? await this.project(project) : null;
+    } catch (err) {
+      log("ERROR", "open PR pass failed for a project", { projectId, error: errorText(err) });
+      return null;
+    } finally {
+      this.startedAt = null;
+    }
   }
 
   /** One project's pass. */

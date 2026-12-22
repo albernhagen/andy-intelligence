@@ -1,7 +1,7 @@
-import type { StartFailure, StartRefusal, SystemNeedsYouReason } from "@andy/contracts";
+import type { Run, StartFailure, StartRefusal, SystemNeedsYouReason } from "@andy/contracts";
 import { BuildsOff, DomainError, NoRoute } from "./errors";
 import type { NeedsYouAction, RestartHelps } from "./needs-you-reason";
-import { DISPATCH_FAILED_TEXT } from "./runs/shared";
+import { DISPATCH_FAILED_TEXT, RUN_START_FAILED_TEXT } from "./runs/shared";
 
 /**
  * Why a task couldn't start (AI-868, ADR-0355): the `start_failed` flag stores what refused it,
@@ -39,11 +39,33 @@ export function startFailureOf(
   if (r.cause !== "start_failed") return null;
   if (r.start) return r.start;
   if (r.startRecorded) return null;
-  const head = r.note.split(":")[0] ?? "";
   return {
     refusedBy: r.note.includes(DISPATCH_FAILED_TEXT) ? "dispatch" : "routing",
-    step: /\brefine\b/i.test(head) ? "refine" : "build",
+    step: startStepOf(r.note),
   };
+}
+
+/** The step a start_failed note is about: its first clause names it ("Refine couldn't start: …"). */
+export function startStepOf(note: string): StartFailure["step"] {
+  return /\brefine\b/i.test(note.split(":")[0] ?? "") ? "refine" : "build";
+}
+
+/**
+ * Whether a dispatch refusal is the ticket's first in a row for this step (AI-931): GitHub 5xx
+ * and the like pass, so the next dispatch pass tries once more before the ticket is flagged.
+ * `runs` are the ticket's runs, newest first, with the one that just failed among them.
+ */
+export function firstDispatchFailure(
+  runs: readonly Pick<Run, "step" | "error" | "executor">[],
+  step: StartFailure["step"],
+): boolean {
+  let failures = 0;
+  for (const r of runs) {
+    if (r.step !== step) continue;
+    if (r.executor !== null || !r.error?.startsWith(RUN_START_FAILED_TEXT)) break;
+    failures++;
+  }
+  return failures <= 1;
 }
 
 /** How each refusal is settled: its one action, whether a start again helps, what to do. */
@@ -93,3 +115,51 @@ export const START_REFUSAL_RULES: Record<StartRefusal, StartRefusalRule> = {
       "GitHub refused the agent task, often for its hourly API limit. Start it again, or Autopilot tries once after an hour.",
   },
 };
+
+/**
+ * AI-660: the action for a start refused by an error none of the five covers, by its
+ * `DomainError` code. Every code a start can throw has one, so the box never sends Andy to model
+ * settings for an error the routing didn't cause (the test lists the codes).
+ */
+export const START_CODE_RULES: Record<string, Pick<StartRefusalRule, "action" | "nextStep">> = {};
+
+const startCodeRule = (
+  codes: readonly string[],
+  action: StartRefusalRule["action"],
+  nextStep: string,
+): void => {
+  for (const code of codes) START_CODE_RULES[code] = { action, nextStep };
+};
+
+startCodeRule(
+  ["dor_not_met", "invalid_step", "invalid_field", "not_refinable", "not_acceptable"],
+  () => ({ kind: "refine_chat", label: "Refine with Claude" }),
+  "The ticket isn't ready to run: finish it in Refine with Claude (the Ready checklist, the ticket's fields), then start it again.",
+);
+startCodeRule(
+  ["not_buildable", "invalid_transition", "forbidden"],
+  () => ({ kind: "fields", label: "Open the ticket's fields" }),
+  "The ticket can't be built as it stands (a blocker not Done, assigned to you, cancelled, or builds off). Fix what the note names on the ticket, then start it again.",
+);
+startCodeRule(
+  ["paused", "invalid_repo", "executor_unavailable", "code_host_unavailable"],
+  () => ({ kind: "settings", label: "Open automation settings", section: "automation" }),
+  "The project's worker switch, repo or GitHub link refused it. Fix it in the project's automation settings, then start it again.",
+);
+startCodeRule(
+  ["no_route"],
+  () => ({ kind: "settings", label: "Open model settings", section: "models" }),
+  START_REFUSAL_RULES.routing.nextStep,
+);
+startCodeRule(
+  [
+    "run_limit",
+    "spend_cap",
+    "quota_reserve",
+    "reservation_limit",
+    "rate_limited",
+    "dispatch_failed",
+  ],
+  startAgain,
+  START_REFUSAL_RULES.cap.nextStep,
+);

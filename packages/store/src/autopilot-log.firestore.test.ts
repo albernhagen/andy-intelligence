@@ -1,7 +1,7 @@
 import type { AutopilotAction, AutopilotLog, AutopilotLogState } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { FirestoreAutopilotLog } from "./autopilot-log";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 // The in-memory fake runs the same cases (packages/contracts/src/fakes/autopilot.test.ts).
 const act = (id: string): AutopilotAction => ({

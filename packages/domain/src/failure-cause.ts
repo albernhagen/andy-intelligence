@@ -26,8 +26,6 @@ export interface FailureInput {
   outcome?: string | null;
   /** The watchdog ended it at its deadline. */
   timedOut?: boolean;
-  /** A local task's runner went away. */
-  lost?: boolean;
   /** The blockers the task's result listed (AI-669): read before any pattern on its own words. */
   blockers?: readonly RunBlocker[];
   /**
@@ -92,7 +90,7 @@ const RULES: readonly {
   trusted?: true;
   /** The ticket's to fix: never the platform's, even when the executor wrote the report. */
   ticket?: true;
-  /** AI-965: no PR, or a refused path: a refused edit, when there was one, is the real cause. */
+  /** AI-965: no PR: a refused edit, when there was one, is the real cause. */
   refusal?: true;
 }[] = [
   // The control plane's own rejections first: their parentheses hold agent-chosen names (a
@@ -140,12 +138,12 @@ const RULES: readonly {
   },
   // AI-1003: a protected path (the kept paths in CODEOWNERS, `.github/`, `infra/`, ...) is the
   // ticket's to fix, not the platform's: no agent build may change it, so a fix ticket can't help.
+  // AI-874: even after a refused edit (the profile denies the same paths): the ticket's scope.
   {
     cause: "result_rejected",
     pattern: PROTECTED_PATH,
     trusted: true,
     ticket: true,
-    refusal: true,
   },
   {
     cause: "executor_limit",
@@ -229,7 +227,7 @@ function matchRules(lines: readonly string[], trusted: boolean) {
 
 /**
  * The cause of a failed agent task, by fixed rules (AI-653, ADR-0236): no model call. The order:
- * a lost runner, the watchdog's deadline, then the executor's or control plane's reason
+ * the watchdog's deadline, then the executor's or control plane's reason
  * (`error`, and the report when the executor wrote it: `platformFailure`; its own rejections before the looser words, since their parentheses can hold agent-chosen names), the agent's report
  * (`summary`) and the build's failed checks' output, each source in turn against the rules; a
  * failed check with no rule matching is `checks_failed`. Only the executor's own words, or its
@@ -242,12 +240,10 @@ function matchRules(lines: readonly string[], trusted: boolean) {
  * platform's on its own.
  *
  * AI-965: edits the task runner refused (`deniedEdits`) come right after the executor's reason,
- * and outrank its "no PR" and protected-path rejections: `sandbox_blocked`, the platform's.
+ * and outrank its "no PR" rejection: `sandbox_blocked`, the platform's.
  */
 export function classifyFailure(input: FailureInput): RunFailure {
   const before = input.platformFailure === true;
-  if (input.lost)
-    return result("runner_lost", input.error ?? "your computer (local runner) went away");
   const failed = (input.verification ?? []).filter((c) => !c.passed);
   const checkLines = failed.flatMap((c) => linesOf(c.output).map((l) => `${c.command}: ${l}`));
   // The executor writes the report itself when it failed before the agent ran.
@@ -259,9 +255,9 @@ export function classifyFailure(input: FailureInput): RunFailure {
     return result("timeout", trusted.find((l) => TIMEOUT.test(l)) ?? "passed its deadline");
   }
   const own = matchRules(trusted, true);
-  // AI-965: a build that opened no PR (or whose refused path stopped publishing) after the task
+  // AI-965: a build that opened no PR after the task
   // runner refused an edit failed on the sandbox's deny list: the platform's, since a restart is
-  // refused the same way. Only with the executor's own no-PR or protected-path line, and the
+  // refused the same way. Only with the executor's own no-PR line, and the
   // runner's own record, never the agent's words (ADR-0241).
   const denied = input.deniedEdits ?? [];
   if (input.step === "build" && denied.length > 0 && own?.refusal) {

@@ -1,6 +1,6 @@
 import { Timestamp, type Firestore } from "@google-cloud/firestore";
 import { OAuthGrant, type OAuthGrantStore } from "@andy/contracts";
-import { SCHEMA_VERSION, collections } from "./index";
+import { SCHEMA_VERSION, collections } from "./firestore";
 
 /** Firestore TTL policy field (Terraform `oauth_grant_ttl`): expired grants are deleted. */
 export const OAUTH_GRANT_TTL_FIELD = "ttl";

@@ -34,7 +34,7 @@ async function openStep(page: Page, onboarding = AT_REVIEWER_TOKEN, heading = "R
 test("setup: hand step at desktop", async ({ page }) => {
   await openStep(page);
   await expect(
-    page.getByText("npx -y github:albernhagen/andy-intelligence#v1.3.0 token albernhagen/widgets"),
+    page.getByText("npx -y github:albernhagen/andy-intelligence#v1.6.1 token albernhagen/widgets"),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: /Open Actions secrets/ })).toHaveAttribute(
     "href",
@@ -142,12 +142,12 @@ test("setup: the system's steps are progress lines, Andy's the cards", async ({ 
   await expect(page).toShowScreen("setup-system-progress.png", { fullPage: true });
 });
 
-test("setup: every step done links to the roadmap", async ({ page }) => {
+test("setup: every step done links to the plan", async ({ page }) => {
   await mockPlanStep(page, true);
   await mockOnboarding(page, onboardingFixture());
   await page.goto("/p/ai/setup");
   await expect(page.getByRole("heading", { name: /is set up$/ })).toBeVisible();
   await expectShellLoaded(page);
-  await page.getByRole("button", { name: /Open the roadmap/ }).click();
+  await page.getByRole("button", { name: /Open the plan/ }).click();
   await expect(page).toHaveURL(/\/p\/ai\/board\/plan$/);
 });

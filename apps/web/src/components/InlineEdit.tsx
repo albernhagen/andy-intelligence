@@ -9,7 +9,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Input, Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
-import { type TicketPatch, ticketQueryKey, useUpdateTicket } from "@/lib/queries";
+import { type TicketPatch, ticketQueryKey, useUpdateTicket } from "@/lib/ticket-queries";
 import { cn } from "@/lib/utils";
 
 /**

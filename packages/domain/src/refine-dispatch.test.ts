@@ -9,7 +9,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectService } from "./projects";
-import { RefineDispatcher } from "./refine-dispatch";
+import { RefineDispatcher, refineSlots } from "./refine-dispatch";
 import { MAX_REFINE_RUNS_PER_TICKET, RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService } from "./tickets";
@@ -43,6 +43,10 @@ const output = {
   riskReason: "small",
   confidence: "high",
   confidenceReason: "clear",
+  productImpact: "low",
+  productImpactReason: "no user notices it",
+  architectureImpact: "low",
+  architectureImpactReason: "inside one component",
   outOfScope: [],
   touches: ["apps/web/**"],
   body: null,
@@ -205,6 +209,64 @@ describe("RefineDispatcher", () => {
     await finish(runs, (await refines(second.id))[0]!);
     expect(await refines(third.id)).toHaveLength(1);
     expect((await refines(first.id)).length).toBe(1);
+  });
+
+  describe("free slots (AI-1094)", () => {
+    /** A build in flight on its own ticket, as the build dispatcher would leave it. */
+    const buildInFlight = async () => {
+      const t = await tracker.createTicket(projectId, { type: "feature", title: "Built" }, "andy");
+      return runStore.create({
+        projectId,
+        ticketId: t.id,
+        step: "build",
+        route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+        tier: "fast",
+        deadline: null,
+      });
+    };
+    const upNext = (tickets: TicketService, title: string) =>
+      tickets.create(projectId, { type: "feature", title }, "andy", { upNext: true });
+
+    it.each([
+      [1, 1],
+      [2, 1],
+      [3, 1],
+      [4, 2],
+      [8, 4],
+    ])("GivenADialOf%i_WhenAsked_ThenRefinesHoldAtMost%i", (dial, slots) => {
+      expect(refineSlots(dial)).toBe(slots);
+    });
+
+    it("GivenABuildInFlightAndAFreeSlot_WhenATicketEntersUpNext_ThenItsRefineStarts", async () => {
+      const { tickets } = wire();
+      await buildInFlight();
+      const ticket = await upNext(tickets, "Board");
+      expect(await refines(ticket.id)).toHaveLength(1);
+    });
+
+    it("GivenTheDialIsFull_WhenATicketEntersUpNext_ThenNoRefineStarts", async () => {
+      const { tickets } = wire();
+      await buildInFlight();
+      await buildInFlight();
+      const ticket = await upNext(tickets, "Board");
+      expect(await refines(ticket.id)).toEqual([]);
+    });
+
+    it("GivenADialOfFourAndThreeWaiting_WhenOneEventDispatches_ThenTwoRefinesStartOldestFirst", async () => {
+      const { tickets, projects, dispatcher } = wire();
+      await projects.update(projectId, { autoRefine: false }, OWNER);
+      const [a, b, c] = [
+        await upNext(tickets, "A"),
+        await upNext(tickets, "B"),
+        await upNext(tickets, "C"),
+      ];
+      await tracker.updateProject(projectId, { autoRefine: true, runsAtOnce: 4 });
+      const first = await dispatcher.next(projectId);
+      expect(first?.ticketId).toBe(a.id);
+      expect(await refines(a.id)).toHaveLength(1);
+      expect(await refines(b.id)).toHaveLength(1);
+      expect(await refines(c.id)).toEqual([]);
+    });
   });
 
   it("GivenManyTicketsInUpNext_WhenDispatched_ThenOpenQuestionsAreReadOnceAndOnlyRefineRunsPerTicket", async () => {
@@ -390,6 +452,10 @@ describe("RefineDispatcher", () => {
     const ticket = await tickets.create(projectId, { type: "feature", title: "Board" }, "andy", {
       upNext: true,
     });
+    // AI-931: the first dispatch error may be transient: not flagged, the next pass retries.
+    expect(await tracker.getTicket(projectId, ticket.id)).toMatchObject({ needsAttention: false });
+
+    await tickets.create(projectId, { type: "feature", title: "Two" }, "andy", { upNext: true });
     expect(await tracker.getTicket(projectId, ticket.id)).toMatchObject({
       needsAttention: true,
       // AI-868: a dispatch refusal, so its action is a start again.
@@ -401,8 +467,8 @@ describe("RefineDispatcher", () => {
     expect(last?.body).toMatch(/^Refine couldn't start/);
 
     // Flagged: the next event doesn't try it again.
-    await tickets.create(projectId, { type: "feature", title: "Two" }, "andy", { upNext: true });
-    expect(await refines(ticket.id)).toHaveLength(1);
+    await tickets.create(projectId, { type: "feature", title: "Three" }, "andy", { upNext: true });
+    expect(await refines(ticket.id)).toHaveLength(2);
   });
 
   it("GivenAStoreError_WhenDispatching_ThenItIsLoggedAndNotThrown", async () => {

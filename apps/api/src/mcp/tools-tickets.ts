@@ -35,9 +35,12 @@ import {
   requiredOpenOf,
   summaryIn,
   whyContext,
+  toleranceOf,
   whyYou,
   type WhyContext,
   type WhyYouItem,
+  isRefining,
+  shownStageFields,
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -74,6 +77,10 @@ const EditInput = {
     riskReason: true,
     confidence: true,
     confidenceReason: true,
+    productImpact: true,
+    productImpactReason: true,
+    architectureImpact: true,
+    architectureImpactReason: true,
   }).shape,
   outcome: TicketFields.shape.outcome.describe(
     "Epics only: what is true when the epic is done, at most 300 characters; null clears it.",
@@ -176,6 +183,12 @@ export async function statusLineOf<S extends TicketStatus>(
   // ADR-0164: the epic's state, as the roadmap and milestone page name it.
   return {
     ...status,
+    // AI-910: the stage Andy sees beside the stored one, and Working's sub-step.
+    ...shownStageFields({
+      stage: ticket.stage,
+      upNextRank: ticket.upNextRank,
+      refining: runs.some((r) => isRefining(r)),
+    }),
     statusLine: line,
     // AI-536: the workflow strip the ticket page shows: steps, who acts next, what runs now.
     workflow,
@@ -353,7 +366,12 @@ export async function listNeedsMe(deps: ToolDeps) {
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),
         ...(ticket
-          ? why(card.projectId, { type: "ticket", ticket, openQuestions: card.questions.length })
+          ? why(card.projectId, {
+              type: "ticket",
+              ticket,
+              openQuestions: card.questions.length,
+              questions: card.questions,
+            })
           : {}),
       };
     }),
@@ -464,7 +482,9 @@ async function whyYouReader(deps: ToolDeps) {
       projects.map(async (p) => {
         try {
           const view = await autopilot.view(p.id);
-          if (view.enabled) contexts.set(p.id, whyContext(true, view, now, p.autoRefine));
+          if (view.enabled) {
+            contexts.set(p.id, whyContext(true, view, now, p.autoRefine, toleranceOf(p)));
+          }
         } catch {
           // Left out: the item shows no "Why you" rather than a wrong one.
         }

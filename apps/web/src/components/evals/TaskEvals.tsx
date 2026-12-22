@@ -1,10 +1,17 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { TaskEvalCaseResult, TaskEvalRun, TaskEvalVerdict } from "@andy/contracts";
+import type {
+  TaskEvalCandidate,
+  TaskEvalCaseResult,
+  TaskEvalRun,
+  TaskEvalVerdict,
+} from "@andy/contracts";
 import { QueryError } from "@/components/Status";
-import { errorText, unwrap, useApi } from "@/lib/api";
+import { unwrap, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
+import { ActionButton } from "@/components/ui/action-button";
 
 /**
  * Task evals (AI-700, ADR-0245) on Settings → Default models: start a run of the eval cases and read the
@@ -12,6 +19,7 @@ import { useLivePoll } from "@/lib/live";
  * run stops at the 80% quota reserve. MCP: `task_evals`, `start_task_evals`. AI-701: each case
  * shows its grades (the check that failed, criteria met), and a finished run its verdict against
  * main's last run on the same models and effort levels (AI-882), and the platform commit it ran.
+ * AI-883: an optional branch of the platform repo runs the cases with that branch's procedures.
  */
 
 export function useTaskEvals() {
@@ -44,6 +52,9 @@ const RUN_LABEL: Record<TaskEvalRun["status"], string> = {
   finished: "Finished",
   stopped: "Stopped",
 };
+
+const input =
+  "h-7 w-56 rounded-md border border-border bg-background px-2 text-sm disabled:opacity-50 max-sm:h-11 max-sm:text-base";
 
 const button =
   "rounded-md border border-border bg-background px-3 py-1 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11";
@@ -87,13 +98,16 @@ export function verdictLine(v: TaskEvalVerdict): string {
 
 /**
  * AI-882: the platform commit the run's agent tool and procedures ran with, and whether it ran on
- * main or on a pull request (merged or not). Null on runs from before AI-882.
+ * main, on a pull request (merged or not), or with a branch's procedures (AI-883). Null on runs
+ * from before AI-882.
  */
 export function commitLine(
-  run: Pick<TaskEvalRun, "harnessSha" | "pullRequest" | "mergedAt">,
+  run: Pick<TaskEvalRun, "harnessSha" | "pullRequest" | "mergedAt" | "branch">,
 ): string | null {
   if (!run.harnessSha) return null;
   const at = `Platform commit ${run.harnessSha.slice(0, 7)}`;
+  if (run.pullRequest === null && run.branch)
+    return `${at} on branch ${run.branch} (procedures only)`;
   if (run.pullRequest === null) return `${at} on main`;
   return `${at} on PR #${run.pullRequest}${run.mergedAt ? ", merged" : ""}`;
 }
@@ -140,13 +154,73 @@ function CaseRow({ c }: { c: TaskEvalCaseResult }) {
   );
 }
 
+const CASE_STATE_LABEL: Record<TaskEvalCandidate["state"], string> = {
+  candidate: "Candidate",
+  active: "Active",
+  dropped: "Dropped",
+  retired: "Retired",
+};
+
+const CASE_STATE_TONE: Record<TaskEvalCandidate["state"], string> = {
+  candidate: "text-foreground",
+  active: "text-success",
+  dropped: "text-muted-foreground",
+  retired: "text-muted-foreground",
+};
+
+/** AI-944: what failed before the fix, and what the case replays with. */
+export function recordedCaseFacts(c: TaskEvalCandidate): string {
+  const failed = c.failure === "build_failed" ? "build failed" : "needed a fix task";
+  const tests = `${c.hiddenTests.length} test file${c.hiddenTests.length === 1 ? "" : "s"}`;
+  return `${failed} · PR #${c.pullRequest} · base ${c.baseSha.slice(0, 7)} · known good ${c.knownGoodSha.slice(0, 7)} · ${tests}`;
+}
+
+/** AI-944: cases recorded from fixed failures, newest first. Autopilot accepts candidates. */
+function RecordedCases({ cases }: { cases: TaskEvalCandidate[] }) {
+  return (
+    <div role="group" aria-label="Cases from fixed failures" className="space-y-1">
+      <h4 className="heading-group">Cases from fixed failures</h4>
+      <p className="text-xs text-muted-foreground">
+        When a ticket whose build failed, or that needed a fix task, has its pull request merged,
+        its base commit, merged commit and changed tests become a candidate. Autopilot accepts it;
+        each project keeps at most 20 active cases, retiring the oldest.
+      </p>
+      {cases.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No case recorded yet.</p>
+      ) : (
+        <ul className="divide-y divide-border rounded-md border border-border text-sm">
+          {cases.map((c) => (
+            <li key={c.id} className="flex flex-col gap-0.5 px-3 py-2">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <span className={`w-16 text-xs font-medium ${CASE_STATE_TONE[c.state]}`}>
+                  {CASE_STATE_LABEL[c.state]}
+                </span>
+                <span className="text-xs">
+                  {c.ticketKey}: {c.ticketTitle}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">{recordedCaseFacts(c)}</p>
+              {c.stateReason && <p className="text-xs">{c.stateReason}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** The panel: Start eval run, and the latest runs, newest first. */
 export function TaskEvalsSection() {
   const api = useApi();
   const queryClient = useQueryClient();
   const evals = useTaskEvals();
+  const [branch, setBranch] = useState("");
   const start = useMutation({
-    mutationFn: async () => unwrap(await api.POST("/api/task-evals", { body: { cases: [] } })),
+    mutationFn: async () => {
+      const name = branch.trim();
+      const body = name ? { cases: [], branch: name } : { cases: [] };
+      return unwrap(await api.POST("/api/task-evals", { body }));
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["task-evals"] }),
   });
   if (evals.error)
@@ -163,24 +237,30 @@ export function TaskEvalsSection() {
         Replays up to 5 past tickets as real build, refine and fix tasks at the commit each started
         from, one at a time, to compare models, effort and procedures. Subscription only: no money,
         and it stops at the 80% quota reserve. No pull request is opened. Cases live in{" "}
-        <code>platform/evals/tasks/</code>.
+        <code>platform/evals/tasks/</code>. Name a branch of this repo to run the cases with that
+        branch&apos;s procedures; the cases themselves still come from main.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className={button}
+        <input
+          aria-label="Branch whose procedures to run (empty: main)"
+          placeholder="Branch (optional)"
+          className={input}
+          value={branch}
           disabled={inFlight || start.isPending}
-          onClick={() => start.mutate()}
+          onChange={(e) => setBranch(e.target.value)}
+        />
+        <ActionButton
+          mutation={start}
+          pending="Starting…"
+          done={false}
+          variant="outline"
+          className={`h-auto ${button}`}
+          disabled={inFlight}
         >
-          {start.isPending ? "Starting…" : "Start eval run"}
-        </button>
+          Start eval run
+        </ActionButton>
         {inFlight && (
           <span className="text-xs text-muted-foreground">A run is in flight; one at a time.</span>
-        )}
-        {start.error && (
-          <span role="alert" className="text-xs text-destructive">
-            {errorText(start.error)}
-          </span>
         )}
       </div>
       {runs.length === 0 ? (
@@ -213,6 +293,7 @@ export function TaskEvalsSection() {
           </div>
         ))
       )}
+      <RecordedCases cases={evals.data.cases} />
     </section>
   );
 }

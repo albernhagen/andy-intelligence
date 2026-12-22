@@ -1,11 +1,13 @@
 import type { Ticket } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
+import { ALREADY_PRESENT_LINE } from "./already-present";
 import {
   branchFor,
   buildPrompt,
   buildRoute,
   DESIGN_FILE_LINE,
   isPullRequestOf,
+  SANDBOX_REGISTRIES_LINE,
   unfinishedBlockers,
   VERIFY_FINDINGS_MAX,
 } from "./builds";
@@ -49,6 +51,10 @@ const SAMPLE: Ticket = {
   riskReason: null,
   confidence: null,
   confidenceReason: null,
+  productImpact: null,
+  productImpactReason: null,
+  architectureImpact: null,
+  architectureImpactReason: null,
   createdAt: "2026-11-05T00:00:00.000Z",
   updatedAt: "2026-11-05T00:00:00.000Z",
 };
@@ -76,6 +82,14 @@ describe("build rules", () => {
       "AI-2",
       "AI-99",
     ]);
+  });
+
+  it("GivenACancelledBlocker_WhenChecked_ThenItDoesNotBlock", () => {
+    const stages = new Map([
+      ["AI-1", "cancelled" as const],
+      ["AI-2", "ready" as const],
+    ]);
+    expect(unfinishedBlockers({ blockedBy: ["AI-1", "AI-2"] }, stages)).toEqual(["AI-2"]);
   });
 
   it("GivenUrls_WhenCheckedAsPullRequestsOfTheRepo_ThenOnlyTheRepoOwnPullsPass", () => {
@@ -141,6 +155,10 @@ describe("build rules", () => {
         riskReason: null,
         confidence: null,
         confidenceReason: null,
+        productImpact: null,
+        productImpactReason: null,
+        architectureImpact: null,
+        architectureImpactReason: null,
         createdAt: "2026-11-05T00:00:00.000Z",
         updatedAt: "2026-11-05T00:00:00.000Z",
       },
@@ -177,5 +195,21 @@ describe("build rules", () => {
     const prompt = buildPrompt(SAMPLE, REPO, []);
     expect(prompt).toContain(DESIGN_FILE_LINE);
     expect(prompt.indexOf(DESIGN_FILE_LINE)).toBeLessThan(prompt.indexOf("<ticket>"));
+  });
+
+  it("GivenAnyTicket_WhenPrompted_ThenTheBuildIsToldHowToReachGoModulesAndImageDigests", () => {
+    // AI-964: an agent left `@sha256:REPLACE_WITH_DIGEST` and skipped staticcheck for lack of these.
+    const prompt = buildPrompt(SAMPLE, REPO, []);
+    expect(prompt).toContain(SANDBOX_REGISTRIES_LINE);
+    expect(prompt.indexOf(SANDBOX_REGISTRIES_LINE)).toBeLessThan(prompt.indexOf("<ticket>"));
+    expect(SANDBOX_REGISTRIES_LINE).toContain("GOPROXY=https://proxy.golang.org");
+    expect(SANDBOX_REGISTRIES_LINE).toContain("never leave a placeholder digest");
+  });
+
+  it("GivenAnyTicket_WhenPrompted_ThenAManualUpdateBuildIsToldHowToSayTheChangeIsPresent", () => {
+    // AI-1056: fixed text before the ticket, so the cached prefix stays the same for every build.
+    const prompt = buildPrompt(SAMPLE, REPO, []);
+    expect(prompt).toContain(ALREADY_PRESENT_LINE);
+    expect(prompt.indexOf(ALREADY_PRESENT_LINE)).toBeLessThan(prompt.indexOf("<ticket>"));
   });
 });

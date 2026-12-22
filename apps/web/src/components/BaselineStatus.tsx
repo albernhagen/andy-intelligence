@@ -1,11 +1,10 @@
 import type { BaselineDrift, BaselineRepoStatus, CatchUpView } from "@andy/contracts";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Markdown } from "@/components/Markdown";
 import { TicketKey } from "@/components/TicketKey";
 import { Loading, QueryError } from "@/components/Status";
-import { errorText } from "@/lib/api";
 import { dateOnly, dateTime } from "@/lib/format";
 import { showsError } from "@/lib/live";
 import {
@@ -14,7 +13,7 @@ import {
   useBaselineStatus,
   useOpenBaselineUpdate,
   useStartCatchUp,
-} from "@/lib/queries";
+} from "@/lib/baseline-queries";
 
 const short = (sha: string | null) => (sha ? sha.slice(0, 7) : "none");
 
@@ -53,17 +52,15 @@ export function BaselineStatus({ projectId }: { projectId: string }) {
   return (
     <section aria-label="Platform files" className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button
+        <ActionButton
+          mutation={recheck}
+          pending="Checking…"
+          done="Checked"
           variant="outline"
           size="sm"
-          disabled={recheck.isPending}
-          onClick={() => recheck.mutate()}
         >
-          {recheck.isPending ? "Checking…" : "Check again"}
-        </Button>
-        {recheck.error && (
-          <span className="text-xs text-destructive">{errorText(recheck.error)}</span>
-        )}
+          Check again
+        </ActionButton>
       </div>
       {repos.map((r) => (
         <RepoBaseline key={r.repo} projectId={projectId} status={r} cli={cli} />
@@ -176,13 +173,16 @@ function RepoBaseline({
       )}
       {status.appFixable > 0 && !status.openPr?.current && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button
+          <ActionButton
+            mutation={update}
+            variables={status.repo}
+            pending="Opening…"
+            done={false}
             size="sm"
-            disabled={update.isPending || update.isSuccess}
-            onClick={() => update.mutate(status.repo)}
+            disabled={update.isSuccess}
           >
-            {update.isPending ? "Opening…" : "Open update PR"}
-          </Button>
+            Open update PR
+          </ActionButton>
           {update.data && (
             <a
               className="text-xs underline"
@@ -192,9 +192,6 @@ function RepoBaseline({
             >
               PR #{update.data.number} opened ({update.data.files.length} files)
             </a>
-          )}
-          {update.error && (
-            <span className="text-xs text-destructive">{errorText(update.error)}</span>
           )}
           {status.openPr && !update.data && (
             <a
@@ -269,15 +266,16 @@ function ApplySettings({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Button
+        <ActionButton
+          mutation={apply}
+          variables={repo}
+          pending="Applying…"
+          done={false}
           size="sm"
           variant="outline"
-          disabled={apply.isPending}
-          onClick={() => apply.mutate(repo)}
         >
-          {apply.isPending ? "Applying…" : "Apply settings"}
-        </Button>
-        {apply.error && <span className="text-xs text-destructive">{errorText(apply.error)}</span>}
+          Apply settings
+        </ActionButton>
       </div>
       <p className="text-xs text-muted-foreground">
         Applies this repo's GitHub settings (ruleset, required checks, labels, security, Actions)
@@ -415,21 +413,21 @@ function CatchUpRow({ projectId, catchUp: c }: { projectId: string; catchUp: Cat
       {c.note && <p className="text-xs text-muted-foreground">{c.note}</p>}
       {c.canStart && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button
+          <ActionButton
+            mutation={start}
+            variables={c.id}
+            pending="Opening…"
+            done={false}
             size="sm"
             variant="outline"
-            disabled={start.isPending || start.isSuccess}
-            onClick={() => start.mutate(c.id)}
+            disabled={start.isSuccess}
           >
-            {start.isPending ? "Opening…" : "Start manual update"}
-          </Button>
+            Start manual update
+          </ActionButton>
           {start.data?.ticketKey && (
             <span role="status" className="text-xs text-muted-foreground">
               Opened {start.data.ticketKey}
             </span>
-          )}
-          {start.error && (
-            <span className="text-xs text-destructive">{errorText(start.error)}</span>
           )}
         </div>
       )}

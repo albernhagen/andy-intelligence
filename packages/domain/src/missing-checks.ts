@@ -1,0 +1,44 @@
+import type { GateReason, HeadCheck, Listing, RequiredCheck } from "@andy/contracts";
+
+/**
+ * AI-994: a required check that never reports on a PR head. Branch rules can name a check no
+ * workflow produces any more, or a workflow can skip the PR by a path filter; GitHub then waits
+ * for it forever (MEDI's PR #123 and #144 sat for days). Once every check that did report on the
+ * head has finished, and a required one still has no run `MISSING_CHECK_AFTER_MS` later, it is
+ * missing: the merge check names it and the fix sweep tells Andy, instead of a silent wait.
+ */
+
+/** How long after the head's last other check finished a required check counts as missing. */
+export const MISSING_CHECK_AFTER_MS = 30 * 60_000;
+
+/**
+ * The names of `wanted` checks (required CI checks, review checks left out by the caller) with no
+ * run from their reporter on the head, once every check on the head has completed and the newest
+ * finished at least `MISSING_CHECK_AFTER_MS` before `now`. Empty while anything still runs, the
+ * listing is incomplete, nothing reported at all, or a finish time can't be read: missing
+ * information never names a check missing, and nor does a caller with no clock (`now` absent).
+ */
+export function missingRequiredChecks(
+  wanted: readonly RequiredCheck[],
+  checks: Listing<HeadCheck>,
+  now?: Date,
+): string[] {
+  if (!now || !checks.complete || checks.items.length === 0) return [];
+  const missing = wanted.filter(
+    (want) =>
+      !checks.items.some(
+        (c) => c.name === want.name && (want.sourceId === null || c.sourceId === want.sourceId),
+      ),
+  );
+  if (missing.length === 0) return [];
+  if (checks.items.some((c) => c.status !== "completed")) return [];
+  const finished = checks.items.map((c) => Date.parse(c.completedAt ?? ""));
+  if (finished.some(Number.isNaN)) return [];
+  if (now.getTime() - Math.max(...finished) < MISSING_CHECK_AFTER_MS) return [];
+  return [...new Set(missing.map((m) => m.name))];
+}
+
+/** The merge check's reason for missing checks: `required_check_missing`, or none. */
+export function missingReason(missing: readonly string[]): GateReason[] {
+  return missing.length > 0 ? ["required_check_missing"] : [];
+}

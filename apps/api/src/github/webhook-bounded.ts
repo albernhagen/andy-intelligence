@@ -1,5 +1,5 @@
-import type { Project } from "@andy/contracts";
-import type { PullRequestSweep } from "@andy/domain";
+import type { CodeHostEvent, Project } from "@andy/contracts";
+import type { PrSummaryCards, PullRequestSweep } from "@andy/domain";
 import type { Services } from "../services";
 import type { WebhookDeps } from "./webhooks";
 
@@ -79,4 +79,16 @@ export async function hourlySweeps(
 export function autoOffer(merges: Services["merges"]): Pick<WebhookDeps, "autoOfferSessionPr"> {
   if (!merges) return {};
   return { autoOfferSessionPr: (project, repo, n) => merges.autoOffer(project, repo, n) };
+}
+
+/** AI-665: the card write, logged with its outcome. */
+export async function writeCard(
+  cards: Pick<PrSummaryCards, "refresh">,
+  record: CodeHostEvent,
+  project: Project,
+): Promise<void> {
+  const outcome = await cards.refresh(record, project);
+  if (outcome.result !== "ignored" || outcome.reason === "skipped") {
+    log("INFO", "webhook pr summary card", { deliveryId: record.deliveryId, ...outcome });
+  }
 }

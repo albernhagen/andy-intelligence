@@ -8,14 +8,9 @@ import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { OptionCards, type OptionCard } from "@/components/ui/option-cards";
 import { toast } from "@/components/ui/toast";
-import {
-  useProjects,
-  useReadiness,
-  useSetUpNext,
-  queuedMessage,
-  useStartRun,
-  useTicketByRef,
-} from "@/lib/queries";
+import { useProjects, queuedMessage, useStartRun } from "@/lib/queries";
+import { useReadiness, useTicketByRef } from "@/lib/ticket-queries";
+import { useSetUpNext } from "@/lib/idea-queries";
 
 /** The New ticket wizard's last word (AI-632): `Created KEY: title`, with Open. */
 export function useToastCreated() {

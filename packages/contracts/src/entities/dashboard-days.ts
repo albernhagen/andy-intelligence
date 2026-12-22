@@ -43,6 +43,11 @@ export const StoredRunDay = z.object({
   byStep: z.array(DashboardCost.extend({ step: RunStep })),
   /** One entry per size, by the ticket's size when the record was written. */
   bySize: z.array(DashboardCost.extend({ size: DashboardSize })),
+  /**
+   * AI-1060: minutes the day's ended tasks ran, start to end (a task with no start adds none).
+   * Null in records written before it: the day is rebuilt on its next read.
+   */
+  agentMinutes: z.number().nonnegative().nullable().default(null),
   /** The day's costliest tasks with a known cost, costliest first. */
   expensiveRuns: z.array(StoredDashboardRun).max(DASHBOARD_EXPENSIVE_RUNS),
 });

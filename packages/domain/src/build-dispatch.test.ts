@@ -17,6 +17,8 @@ import { MAX_BUILD_RUNS_PER_TICKET, branchFor } from "./builds";
 import { MAX_ACTIVE_RUNS_QUOTA_UNKNOWN, MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
 import { wakeAfterRunEnd } from "./dispatch-order";
 import { FileLeases } from "./file-leases";
+import { flagFixCap } from "./fix-cap-flag";
+import { FRESH_BUILD_PREFIX } from "./fresh-build-marks";
 import { ProjectService } from "./projects";
 import { RunService, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -40,7 +42,7 @@ const ready = (title: string, extra: Partial<NewTicket> = {}): NewTicket => ({
   acceptanceCriteria: ["WHEN Andy opens the board THE SYSTEM SHALL list his tickets"],
   size: "S",
   sizeReason: "one screen",
-  touches: [`areas/${title}/**`],
+  touches: [`areas/${title.replaceAll(" ", "-")}/**`],
   ...extra,
 });
 
@@ -148,7 +150,7 @@ describe("BuildDispatcher", () => {
     );
     await dispatcher.next(projectId);
     const [run] = await builds(t.id);
-    expect(run).toMatchObject({ step: "build", localRun: null });
+    expect(run).toMatchObject({ step: "build" });
     expect(run!.executor).not.toBeNull();
   });
 
@@ -301,7 +303,7 @@ describe("BuildDispatcher", () => {
 
   const decision = async (p = projectId) => (await tracker.getProject(p))?.lastDispatch?.decision;
 
-  /** A ticket in Ready for review; `agent`: a build run opened its PR. */
+  /** A ticket in Ready for review; `agent`: a build run opened its PR, waiting on Andy. */
   const inReview = async (title: string, agent: boolean) => {
     const t = await tracker.createTicket(projectId, ready(title), "andy");
     await tracker.updateTicket(
@@ -325,6 +327,9 @@ describe("BuildDispatcher", () => {
         status: "succeeded",
         endedAt: new Date(ms).toISOString(),
         links: { pullRequest: `https://github.com/${REPO.fullName}/pull/1` },
+        // ADR-0461: the gate left it for Andy's merge, so it counts toward the PR cap.
+        mergeVerdict: "wait",
+        verdictReasons: ["mode_manual"],
       },
       ["queued"],
     );
@@ -411,6 +416,24 @@ describe("BuildDispatcher", () => {
       expect(await builds(web.id)).toHaveLength(1);
     });
 
+    it("GivenARedPrsLeaseReleasedByASpentFixCap_WhenNext_ThenAReadyTicketOnTheSamePathsStarts", async () => {
+      // AI-1063: fix tasks and the fresh build are spent; the red PR stops holding paths.
+      const { dispatcher, runs } = wire();
+      const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
+      runs.setFileLeases(leases);
+      const red = await tracker.createTicket(projectId, { title: "Red" }, "andy");
+      const paths = ["apps/web/board"];
+      await leases.acquire(projectId, { ticketId: red.id, ticketKey: red.key, paths });
+      const web = await inReady("Web", { touches: ["apps/web"] });
+      await dispatcher.next(projectId);
+      expect(await builds(web.id)).toEqual([]);
+
+      await tracker.addComment(projectId, red.id, `${FRESH_BUILD_PREFIX} for PR #7's.`, "system");
+      await flagFixCap(tracker, red, () => "checks fail.", { onCapFlagged: null, leases });
+      await dispatcher.next(projectId);
+      expect(await builds(web.id)).toHaveLength(1);
+    });
+
     it("GivenTheProjectAtTheFileLeaseCap_WhenNext_ThenNoBuildRunIsCreatedAndTheTicketWaits", async () => {
       const { dispatcher, runs } = wire();
       const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
@@ -440,14 +463,14 @@ describe("BuildDispatcher", () => {
     });
 
     it("GivenLeasesOnTheWholeRepoAndKnownPaths_WhenTicketsWithProseTouchesWait_ThenOneStarts", async () => {
-      // AI-1002 (ADR-0335): the Dec 20 stall. Open PRs held leases; Ready tickets named prose
+      // AI-1002 (ADR-0335): the Dec 20 stall. Open PRs held leases; Ready tickets had unknown touches
       // ("merge path"), which overlapped every lease, so nothing started for hours.
       const { dispatcher, runs } = wire();
       const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
       runs.setFileLeases(leases);
       await leases.acquire(projectId, { ticketId: "a", ticketKey: "AI-8", paths: [] });
       await leases.acquire(projectId, { ticketId: "b", ticketKey: "AI-9", paths: ["docs/"] });
-      const prose = await inReady("Prose", { touches: ["merge path"] });
+      const prose = await inReady("Prose", { touches: [] });
       const docs = await inReady("Docs", { touches: ["docs/features/x.md"] });
       await dispatcher.next(projectId);
       expect(await builds(prose.id)).toHaveLength(1);

@@ -81,8 +81,9 @@ describe("needs-you groups", () => {
       failed: 1,
       platform: 1,
     });
-    // The groups add up to the total (no stale cards here).
-    expect(Object.values(counts.byGroup).reduce((a, b) => a + b, 0)).toBe(counts.total);
+    // The groups add up to the total (no stale cards here) and the To merge row, which is
+    // outside it (AI-872).
+    expect(Object.values(counts.byGroup).reduce((a, b) => a + b, 0)).toBe(counts.total + 1);
     expect(groupCountIn(counts, "merge", "ai")).toBe(1);
     expect(groupCountIn(counts, "merge", "ops")).toBe(1);
     expect(groupCountIn(counts, "decide", "ai")).toBe(1);
@@ -115,7 +116,8 @@ describe("needs-you groups", () => {
     expect(counts.byGroup.critical).toBe(3);
     expect(counts.byGroup.merge).toBe(1);
     expect(counts.blockers).toBe(2);
-    expect(counts.total).toBe(4);
+    // AI-872: the fix merge blocks all work, so it counts; the other is a To merge row.
+    expect(counts.total).toBe(3);
     expect(groupCountIn(counts, "critical", "ai")).toBe(2);
   });
 });

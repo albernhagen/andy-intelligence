@@ -46,7 +46,23 @@ export const AUTOPILOT_LIMITS = {
   repairsPerDay: 40,
   /** AI-1045: repair refines one ticket gets before it waits for Andy. */
   repairTries: 2,
+  /**
+   * AI-1015: tickets whose recommended answers Autopilot takes per project per rolling 24 hours,
+   * apart from `perDay`, so a pile of held questions (103 on 64 tickets on Dec 22) never waits on
+   * the shared cap. An answer spends nothing itself; the refine or build it frees is capped by
+   * its own dials.
+   */
+  answersPerDay: 50,
+  /** AI-1015: tickets one pass answers at most, apart from `perPass`. */
+  answersPerPass: 10,
 } as const;
+
+/** Kinds with their own daily cap, so they use none of the shared `perDay` (AI-1045, AI-1015). */
+export const OWN_CAP_KINDS: ReadonlySet<AutopilotActionKind> = new Set([
+  "refine_again",
+  "accept_recommendation",
+  "file_review_ticket",
+]);
 
 /** Why Autopilot left an item for Andy, as one sentence for the item (AI-721: "Why you"). */
 export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
@@ -72,11 +88,25 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   adds_epics:
     "It proposes further epics for the milestone, which changes the milestone's plan, so you decide it.",
   answer_needed:
-    "It asks a question about what to build; Autopilot answers no ticket's questions, so the answer is yours.",
+    "It asks a question about what to build with no recommended answer Autopilot can take, so the answer is yours.",
   waits_for_change:
     "Starting it again now would fail the same way; Autopilot starts it again once, after the next deploy or commit on main, unless you do first.",
   platform_fault:
     "The platform is at fault, so starting it again won't help until the platform is fixed.",
+  above_tolerance_size:
+    "The ticket is larger than the project's Tolerance, so its questions are yours; raise the Tolerance in Settings → Automation to let Autopilot answer tickets this size.",
+  above_tolerance_risk:
+    "The ticket's risk is above the project's Tolerance, so its questions are yours; raise the Tolerance in Settings → Automation to let Autopilot answer them.",
+  below_tolerance_confidence:
+    "Refine's confidence in the ticket is below the project's Tolerance, so its questions are yours; lower the Tolerance in Settings → Automation to let Autopilot answer them.",
+  unscored:
+    "Refine hasn't scored the ticket's size, risk and confidence yet, so Autopilot treats it as above the Tolerance and leaves its questions to you.",
+  costly_answer:
+    "A wrong answer would change scope, trust or spend, so only you decide it, whatever the Tolerance.",
+  sensitive_answer:
+    "It is about security, spending, merge rules or the project's goal, so only you decide it, whatever the Tolerance.",
+  no_cost_rating:
+    "It was asked before refine's cost of a wrong guess was kept, so Autopilot can't tell whether it may answer it.",
   in_grace:
     "Autopilot approves it once it has waited 6 hours with no required question open; until then it is yours to look at first.",
   next_pass:
@@ -114,6 +144,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Autopilot already started one fix build for this ticket's failed deploy, so it waits for you: read the deploy run and the fix build's result, then start a fix build again or move the ticket by hand.",
   recomputed_once:
     "Autopilot already recomputed this epic's stage once in the last 24 hours, so it waits for you: read the note, then recompute it again.",
+  replaces_tickets:
+    "Its questions propose closing, replacing or duplicating existing tickets, which changes the plan, so you decide it.",
   cant_accept:
     "Its draft can't be accepted as it stands (no epics yet, the milestone isn't approved, or a ticket fails its check), so it waits for you.",
 };
@@ -172,7 +204,7 @@ const DAY_MS = 86_400_000;
 export function actionsInLastDay(state: AutopilotLogState | null, now: Date): number {
   const since = now.getTime() - DAY_MS;
   return (state?.actions ?? []).filter(
-    (a) => !a.askedBy && a.kind !== "refine_again" && Date.parse(a.at) > since,
+    (a) => !a.askedBy && !OWN_CAP_KINDS.has(a.kind) && Date.parse(a.at) > since,
   ).length;
 }
 
@@ -300,21 +332,29 @@ export class Autopilot {
   ) {}
 
   /**
-   * Decides the project's pending config proposals by their recommendation (after each sweep).
-   * At most `perPass` per call and `perDay` per project; each takes its log slot first, so two
-   * instances can't both pass the cap, and gives it back when the decision fails. Never throws:
-   * the sweep that called it must not fail on it. Returns the actions taken.
+   * Decides the project's pending config proposals by their recommendation, after each sweep
+   * and on every other Autopilot pass (AI-1041), so what a pass's cap left waits for the next
+   * pass, not the next sweep. At most `budget` per call (default `perPass`) and `perDay` per
+   * project; each takes its log slot first, so two instances can't both pass the cap, and gives
+   * it back when the decision fails. Never throws: the sweep or pass that called it must not
+   * fail on it. Returns the actions taken.
    */
-  async decideConfigChanges(projectId: string): Promise<AutopilotAction[]> {
+  async decideConfigChanges(
+    projectId: string,
+    budget: number = AUTOPILOT_LIMITS.perPass,
+  ): Promise<AutopilotAction[]> {
     try {
+      if (budget <= 0) return [];
       const project = await this.tracker.getProject(projectId);
       if (!project?.autopilot) return [];
       const pending = await this.proposals.listPending(projectId);
       const taken: AutopilotAction[] = [];
       for (const change of pending) {
-        if (taken.length >= AUTOPILOT_LIMITS.perPass) break;
+        if (taken.length >= Math.min(budget, AUTOPILOT_LIMITS.perPass)) break;
         const result = await this.decideOne(projectId, change, null);
         if (result.outcome === "done") taken.push(result.action);
+        // The cap is the project's: no later proposal can pass it this pass.
+        if (result.outcome === "skipped" && result.why === "daily_cap") break;
       }
       return taken;
     } catch (err) {

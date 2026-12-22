@@ -6,6 +6,7 @@ import {
   editingRuns,
   globMatches,
   highestAdrNumber,
+  isSharedDoc,
   overlappingKey,
   overlaps,
   runTouches,
@@ -67,6 +68,25 @@ describe("untrusted touches (safe subset, no regular expressions)", () => {
     ["too deep", Array(40).fill("d").join("/")],
   ])("GivenAGlobWith_%s_WhenCompared_ThenTheListIsUnknownAndOverlaps", (_, glob) => {
     expect(overlaps([glob], ["elsewhere/x.ts"])).toBe(true);
+  });
+
+  it.each([
+    ["a parent segment hiding a code path", "docs/security/../../apps/api/src/x.ts"],
+    ["a leading parent segment", "../apps/api/src/x.ts"],
+    ["a current-directory segment", "apps/./api/src/x.ts"],
+    ["a trailing parent segment", "docs/security/.."],
+  ])("GivenAnEntryWith_%s_WhenCompared_ThenTheListIsUnknownAndOverlaps", (_, entry) => {
+    expect(overlaps([entry], ["apps/api/src/x.ts"])).toBe(true);
+    // AI-1131: only prose is skipped; a path-shaped unsafe entry still makes the list unknown.
+    expect(overlaps([entry, "apps/web/y.ts"], ["elsewhere/z.ts"])).toBe(true);
+  });
+
+  it.each([
+    ["more stars than the limit", "*a*a*a*a*a*a*a*a*a*b"],
+    ["too long", `src/${"a".repeat(300)}`],
+    ["too deep", Array(40).fill("d").join("/")],
+  ])("GivenKnownPathsAndAnEntryWith_%s_WhenCompared_ThenTheListIsStillUnknown", (_, entry) => {
+    expect(overlaps([entry, "apps/web/y.ts"], ["elsewhere/z.ts"])).toBe(true);
   });
 
   it("GivenMoreEntriesThanTheCap_WhenCompared_ThenTheListIsUnknown", () => {
@@ -145,6 +165,14 @@ describe("editingRuns", () => {
     ];
     expect(editingRuns(runs, now).map((r) => r.id)).toEqual(["build"]);
   });
+
+  // AI-1122: an eval case's empty touches overlapped every Ready ticket.
+  it("GivenATaskEvalCaseRunning_WhenFiltered_ThenItNeverBlocksABuild", () => {
+    const evalCase = { caseId: "build-ai-787" } as Run["evalCase"];
+    const runs = [run({ id: "eval", ticketId: null, touches: [], evalCase })];
+    expect(editingRuns(runs, now)).toEqual([]);
+    expect(blockingRun({ id: "t1", touches: ["a.ts"] }, editingRuns(runs, now))).toBeNull();
+  });
 });
 
 describe("runTouches", () => {
@@ -195,5 +223,111 @@ describe("overlappingKey", () => {
     const ticket = { key: "AI-12", touches: ["packages/domain/**"] };
     expect(overlappingKey(ticket, [view({})])).toBeNull();
     expect(overlappingKey({ key: "AI-13", touches: ["apps/**"] }, [view({})])).toBeNull();
+  });
+});
+
+describe("shared doc folders (AI-1089)", () => {
+  // The Dec 21 stall: AI-883's lease named ADR and security docs and held 9 of 10 Ready tickets.
+  const held = [
+    "apps/api/src/task-evals.ts",
+    "docs/architecture/adr/*",
+    "docs/security/**",
+    "docs/features/task-evals.md",
+  ];
+
+  it("GivenTouchesThatShareOnlyDocFolders_WhenCompared_ThenTheyDontOverlap", () => {
+    const other = ["packages/domain/src/x.ts", "docs/security/agents.md", "docs/architecture/adr/"];
+    expect(overlaps(other, held)).toBe(false);
+    expect(overlaps(["docs/build-log.md", "docs/build-log/x.md"], ["docs/build-log*"])).toBe(false);
+  });
+
+  it("GivenTouchesThatShareACodePath_WhenCompared_ThenTheyStillOverlap", () => {
+    expect(overlaps(["apps/api/src/task-evals.ts", "docs/security/x.md"], held)).toBe(true);
+  });
+
+  it("GivenADocsGlobWiderThanTheSharedFolders_WhenCompared_ThenItStillOverlaps", () => {
+    expect(overlaps(["docs/**"], ["docs/runbooks/x.md"])).toBe(true);
+    expect(overlaps(["docs/architecture/review-gate.md"], ["docs/architecture/**"])).toBe(true);
+  });
+
+  it("GivenOnlySharedDocsOnBothSides_WhenAsked_ThenNoRunOrLeaseHoldsTheTicket", () => {
+    const r = run({ touches: ["docs/features/a.md"] });
+    expect(
+      blockingRun({ id: "t9", touches: ["docs/features/b.md", "apps/web/x.ts"] }, [r]),
+    ).toBeNull();
+  });
+
+  it("GivenUnknownTouches_WhenCompared_ThenTheyStillOverlapEverything", () => {
+    expect(overlaps([], ["docs/security/x.md"])).toBe(true);
+  });
+
+  it.each([
+    ["docs/security", true],
+    ["docs/security/**", true],
+    ["docs/architecture/adr/0400-x.md", true],
+    ["docs/build-log*", true],
+    ["docs/build-log.md", true],
+    ["docs/**", false],
+    ["docs/architecture/**", false],
+    ["docs/securityx/a.md", false],
+    ["docs/runbooks/x.md", false],
+  ])("GivenTheEntry %s_WhenClassified_ThenSharedIs %s", (entry, shared) => {
+    expect(isSharedDoc(entry)).toBe(shared);
+  });
+});
+
+describe("a list with known paths and prose (AI-1131)", () => {
+  const building = [
+    "packages/domain/src/a.ts",
+    "apps/api/src/**",
+    "apps/api/src/** (weekly review and summary write hooks, autopilot undo)",
+  ];
+
+  it("GivenKnownPathsPlusProse_WhenAReadyTicketIsElsewhere_ThenItDoesNotOverlap", () => {
+    expect(overlaps(["apps/web/src/x.tsx"], building)).toBe(false);
+    expect(overlaps(building, ["apps/web/src/x.tsx"])).toBe(false);
+  });
+
+  it("GivenKnownPathsPlusProse_WhenAReadyTicketSharesAKnownPath_ThenItOverlaps", () => {
+    expect(overlaps(["apps/api/src/tickets.ts"], building)).toBe(true);
+  });
+
+  it("GivenOnlyProse_WhenCompared_ThenItStillOverlapsEverything", () => {
+    expect(overlaps(["the weekly review"], ["apps/web/src/x.tsx"])).toBe(true);
+    expect(overlaps(["apps/web/src/x.tsx"], ["the weekly review"])).toBe(true);
+  });
+});
+
+describe("shared hub files (AI-1137)", () => {
+  it("GivenOnlyAHubFileInCommon_WhenCompared_ThenTheyDoNotOverlap", () => {
+    expect(
+      overlaps(
+        ["packages/contracts/src/entities/index.ts", "apps/api/src/services.ts", "apps/web/a.tsx"],
+        ["apps/api/src/services.ts", "packages/contracts/src/entities/index.ts", "apps/api/b.ts"],
+      ),
+    ).toBe(false);
+  });
+
+  it("GivenAHubFileAndAnotherSharedPath_WhenCompared_ThenTheyOverlap", () => {
+    expect(
+      overlaps(
+        ["apps/api/src/services.ts", "packages/domain/src/a.ts"],
+        ["apps/api/src/services.ts", "packages/domain/src/a.ts"],
+      ),
+    ).toBe(true);
+  });
+
+  it("GivenAGlobOverTheHubFilesFolder_WhenCompared_ThenItOverlapsTheHubFileToo", () => {
+    expect(
+      overlaps(["packages/contracts/src/entities/*"], ["packages/contracts/src/entities/index.ts"]),
+    ).toBe(true);
+    expect(
+      overlaps(["packages/contracts/src/entities/*"], ["packages/contracts/src/entities/run.ts"]),
+    ).toBe(true);
+  });
+
+  it("GivenABroadGlobOverAHubFile_WhenAHubOnlyTicketIsCompared_ThenItStillOverlaps", () => {
+    expect(overlaps(["apps/api/src/services.ts"], ["apps/api/**"])).toBe(true);
+    expect(overlaps(["apps/api/**"], ["apps/api/src/services.ts"])).toBe(true);
   });
 });

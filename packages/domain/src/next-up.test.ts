@@ -2,7 +2,7 @@ import { buildRun, DIGEST_NEXT_UP_MAX, type Run, type Size, type Ticket } from "
 import { describe, expect, it } from "vitest";
 import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
-import { nextUp, readySkip, type DispatchFacts, type NextUpInput } from "./next-up";
+import { idleText, nextUp, readySkip, type DispatchFacts, type NextUpInput } from "./next-up";
 
 const NOW = new Date("2026-11-27T12:00:00.000Z");
 
@@ -29,6 +29,14 @@ const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
     updatedAt: NOW.toISOString(),
     ...over,
   }) as Ticket;
+
+/** What the merge gate recorded on a build: Andy's merge, or failed checks (ADR-0461). */
+const ANDYS: Partial<Run> = { mergeVerdict: "wait", verdictReasons: ["mode_manual"] };
+const RED: Partial<Run> = {
+  mergeVerdict: "wait",
+  verdictReasons: ["gate_not_clean"],
+  gateReasons: ["checks_failed"],
+};
 
 const run = (ticketId: string, over: Partial<Run> = {}): Run => ({
   ...buildRun(
@@ -262,6 +270,7 @@ describe("nextUp", () => {
           run(t.id, {
             status: "succeeded",
             links: { pullRequest: `https://github.com/o/r/pull/${t.id.slice(1)}` },
+            ...ANDYS,
           }),
         ],
       ]),
@@ -273,7 +282,122 @@ describe("nextUp", () => {
         ticketRuns,
       }),
     );
-    expect(r.idle).toBe("Auto-build is idle: 10 PRs wait for Andy");
+    expect(r.idle).toBe("Auto-build is idle: 10 open PRs and tasks (10 wait for your merge)");
+    expect(idleText("prs_waiting_cap", project)).toBe(
+      "Auto-build is idle: PRs waiting for your merge or the merge check, and agent tasks, fill the cap of 10",
+    );
+  });
+
+  it("GivenTenAgentPrsOnlySomeWaitingOnAndy_WhenDryRun_ThenABuildWouldStart", () => {
+    const review = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT }, (_, i) =>
+      ticket(100 + i, { stage: "ready_for_review" }),
+    );
+    const ticketRuns = new Map(
+      review.map((t, i) => [
+        t.id,
+        [
+          run(t.id, {
+            status: "succeeded",
+            links: { pullRequest: `https://github.com/o/r/pull/${t.id.slice(1)}` },
+            ...(i < 6 ? ANDYS : RED),
+          }),
+        ],
+      ]),
+    );
+    const r = nextUp(
+      input({
+        project: { ...project, runsAtOnce: 9 },
+        tickets: [...review, ticket(1)],
+        ticketRuns,
+      }),
+    );
+    expect(statuses(r)).toEqual(["AI-1 starts_now"]);
+    expect(r.idleCap).toBeNull();
+  });
+
+  it("GivenPrWaits_WhenCapReached_ThenOnlyPrsWaitingOnAndyAreCounted", () => {
+    const review = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT + 3 }, (_, i) =>
+      ticket(100 + i, { stage: "ready_for_review" }),
+    );
+    const ticketRuns = new Map(
+      review.map((t, i) => [
+        t.id,
+        [
+          run(t.id, {
+            status: "succeeded",
+            links: { pullRequest: `https://github.com/o/r/pull/${t.id.slice(1)}` },
+            ...(i < MAX_PRS_WAITING_PER_PROJECT ? ANDYS : RED),
+          }),
+        ],
+      ]),
+    );
+    const r = nextUp(
+      input({
+        project: { ...project, runsAtOnce: 9 },
+        tickets: [...review, ticket(1)],
+        ticketRuns,
+      }),
+    );
+    expect(r.idle).toBe("Auto-build is idle: 10 open PRs and tasks (10 wait for your merge)");
+    expect(r.idleCap).toEqual({ prs: 10, yourMerge: 10, notJudged: 0, tasks: 0 });
+  });
+
+  it("GivenTasksRunningAndAWouldStartTicket_WhenCapReached_ThenOnlyRunningTasksAreCounted", () => {
+    const review = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT - 2 }, (_, i) =>
+      ticket(100 + i, { stage: "ready_for_review" }),
+    );
+    const ticketRuns = new Map(
+      review.map((t) => [
+        t.id,
+        [
+          run(t.id, {
+            status: "succeeded",
+            links: { pullRequest: "https://github.com/o/r/pull/1" },
+            ...ANDYS,
+          }),
+        ],
+      ]),
+    );
+    const r = nextUp(
+      input({
+        project: { ...project, runsAtOnce: 9 },
+        tickets: [...review, ticket(1)],
+        activeRuns: [run("t900", { status: "running" }), run("t901", { status: "running" })],
+        ticketRuns,
+      }),
+    );
+    expect(r.idleCap?.tasks).toBe(2);
+    expect(r.idleCap?.yourMerge).toBe(review.length);
+    expect(r.idleCap?.notJudged).toBe(0);
+  });
+
+  it("GivenPrsTheGateHasNotJudged_WhenCapReached_ThenTheyCountAndTheLineSaysSo", () => {
+    const review = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT }, (_, i) =>
+      ticket(100 + i, { stage: "ready_for_review" }),
+    );
+    const ticketRuns = new Map(
+      review.map((t, i) => [
+        t.id,
+        [
+          run(t.id, {
+            status: "succeeded",
+            links: { pullRequest: `https://github.com/o/r/pull/${t.id.slice(1)}` },
+            ...(i < 4 ? ANDYS : { mergeVerdict: null, verdictReasons: [], gateReasons: [] }),
+          }),
+        ],
+      ]),
+    );
+    const r = nextUp(
+      input({
+        project: { ...project, runsAtOnce: 9 },
+        tickets: [...review, ticket(1)],
+        ticketRuns,
+      }),
+    );
+    expect(r.idleCap).toEqual({ prs: 10, yourMerge: 4, notJudged: 6, tasks: 0 });
+    expect(r.idle).toBe(
+      "Auto-build is idle: 10 open PRs and tasks (4 wait for your merge, 6 not yet judged by the merge check)",
+    );
   });
 
   it("GivenNoReadyTicket_WhenDryRun_ThenTheLineSaysNothingIsInReady", () => {
@@ -307,6 +431,33 @@ describe("readySkip", () => {
     const epic = ticket(1, { type: "epic", overrides: { assignee: "me" } });
     const child = ticket(2, { parentId: "t1" });
     expect(readySkip(child, [epic, child], project)).toBe("andys_work");
+  });
+
+  it("GivenTouchesOnlyOnProtectedPaths_WhenAsked_ThenProtectedOnlyUnlessAndyPickedTheAgent", () => {
+    const t = ticket(1, { touches: [".github/workflows/ci.yml"] });
+    expect(readySkip(t, [t], project)).toBe("protected_only");
+    const picked = ticket(2, {
+      touches: [".github/workflows/ci.yml"],
+      overrides: { assignee: "agent" },
+    });
+    expect(readySkip(picked, [picked], project)).toBeNull();
+    const mixed = ticket(3, { touches: ["scripts/a.mjs", "README.md"] });
+    expect(readySkip(mixed, [mixed], project)).toBeNull();
+  });
+
+  it("GivenTouchesOnAKeptPathBesideOrdinaryOnes_WhenAsked_ThenKeptPathsUnlessAndyPickedTheAgent", () => {
+    const t = ticket(1, { touches: ["platform/baseline/baseline.mjs", "README.md"] });
+    expect(readySkip(t, [t], project)).toBe("kept_paths");
+    const picked = ticket(2, { touches: t.touches, overrides: { assignee: "agent" } });
+    expect(readySkip(picked, [picked], project)).toBeNull();
+  });
+
+  it("GivenAKeptPathTicket_WhenTheDryRunLists_ThenItIsSkippedNamingThePathAndTheNextStep", () => {
+    const t = ticket(1, { touches: ["platform/procedures/build.md", "README.md"] });
+    const item = nextUp(input({ tickets: [t] })).items[0]!;
+    expect(item.status).toBe("skipped");
+    expect(item.reason).toContain("platform/procedures/build.md");
+    expect(item.reason).toContain("session");
   });
 
   it("GivenAPlainReadyTicket_WhenAsked_ThenNoSkip", () => {

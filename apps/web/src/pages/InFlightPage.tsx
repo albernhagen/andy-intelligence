@@ -105,9 +105,7 @@ function Lists({ projectId, view }: { projectId: string; view: InFlightView }) {
         title="Waiting to start"
         count={view.queue.length}
         empty="No ticket is in Ready."
-        note={
-          view.idle ?? (view.queueTruncated ? "Why Ready tickets wait couldn't be read." : null)
-        }
+        note={<IdleNote view={view} />}
       >
         {view.queue.map((q) => (
           <Row
@@ -156,6 +154,12 @@ function leaseText(l: InFlightLease): string {
       : `${l.paths.join(", ")} (not file paths: holds nothing back)`;
   }
   return l.paths.join(", ");
+}
+
+/** Why nothing more starts. */
+export function IdleNote({ view }: { view: InFlightView }) {
+  if (!view.idle) return view.queueTruncated ? "Why Ready tickets wait couldn't be read." : null;
+  return view.idle;
 }
 
 const QUEUE_WORDS = { starts_now: "Starts now", next: "Next", skipped: "Skipped" } as const;
@@ -214,7 +218,7 @@ function List({
   title: string;
   count: number;
   empty: string;
-  note?: string | null;
+  note?: ReactNode;
   children: ReactNode;
 }) {
   return (

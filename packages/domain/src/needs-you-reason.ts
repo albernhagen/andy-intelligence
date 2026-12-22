@@ -10,6 +10,7 @@ import {
   type RunStep,
   type StartFailure,
   type SystemNeedsYouReason,
+  type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
 import { type AdviceTicket, heldAction, refusedPath, rejStep, withHeld } from "./needs-you-held";
@@ -17,7 +18,12 @@ import type { HeldAsk } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
 import { FIX_CAP_SPENT_STEP, FRESH_BUILD_ACTION, spentFixCap } from "./fresh-build-marks";
 import { CAUSE_ADVICE } from "./needs-you-advice";
-import { START_REFUSAL_RULES, startFailureOf } from "./start-refusal";
+import {
+  START_CODE_RULES,
+  START_REFUSAL_RULES,
+  startFailureOf,
+  startStepOf,
+} from "./start-refusal";
 
 export type { AdviceTicket, HeldAsk } from "./needs-you-held";
 
@@ -64,6 +70,8 @@ export interface NeedsYouAdvice {
    * or null for any other cause.
    */
   start?: StartFailure | null;
+  /** A `start_failed` flag's stored error code (AI-660); settles the action when `start` is none. */
+  startCode?: string | null;
   /** They are all the Ready checklist misses: the action accepts the first (AI-1000). */
   heldOnly: boolean;
 }
@@ -82,8 +90,8 @@ const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
   task_failed: (step) => `Check the task's log, then start the ${step} task again.`,
   platform_failed: () =>
     `Not your ticket's fault: the platform needs a fix, and starting the task again won't help. ${PLATFORM_FIX_STEP}`,
-  task_lost: () =>
-    "Start it again once your computer is back, set the ticket's Runs on to GitHub Actions, or take it over.",
+  // History only (ADR-0376): the local runner is gone, so a restart runs on GitHub Actions.
+  task_lost: () => "Start it again: it runs on GitHub Actions now. Or take it over.",
 };
 
 /** A failure cause in plain words (AI-653): the label MCP and the web show beside it. */
@@ -222,6 +230,22 @@ export function needsYouAdvice(ticket: AdviceTicket): NeedsYouAdvice | null {
  */
 const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
 
+/** A deploy workflow run's page, as a deploy_failed note names it (AI-659). */
+const DEPLOY_RUN =
+  /\bhttps:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}\/actions\/runs\/[0-9]{1,20}(?![0-9A-Za-z/])/;
+
+/** The failed deploy's run a deploy_failed note names (AI-659), or null (notes from before it). */
+export function deployRunOf(note: string): string | null {
+  return DEPLOY_RUN.exec(note)?.[0] ?? null;
+}
+
+/** A system flag's link: only a deploy_failed note's run page (AI-659). */
+const systemLink = (r: Pick<SystemNeedsYouReason, "cause" | "note">) =>
+  r.cause === "deploy_failed" ? deployRunOf(r.note) : null;
+
+/** The deploy_failed box's link to the failed deploy's run (AI-659). */
+export const DEPLOY_RUN_LINK_LABEL = "Open the deploy run";
+
 /**
  * Flags of the removed plan approval (AI-769, ADR-0285). Nothing makes them any more; one left
  * stored is cleared and its build queued without Andy (AI-899, ADR-0298).
@@ -249,18 +273,28 @@ function systemAdvice(
     reason: LEGACY_PLAN_CAUSES.has(r.cause) ? "" : r.note,
     nextStep: start
       ? START_REFUSAL_RULES[start.refusedBy].nextStep
-      : spentFixCap(r.cause, r.note)
-        ? FIX_CAP_SPENT_STEP
-        : words.nextStep,
+      : (startCodeRule(r)?.nextStep ??
+        (spentFixCap(r.cause, r.note) ? FIX_CAP_SPENT_STEP : words.nextStep)),
     move: CAUSE_RULES[r.cause].action.kind === "move" ? "done" : null,
     step: r.run?.step ?? null,
     runId: r.run?.id ?? verifyRun,
-    logUrl: null,
+    logUrl: systemLink(r),
     epic,
     held: [],
     heldOnly: false,
     start,
+    startCode: r.startCode ?? null,
   };
+}
+
+/** The rule for a `start_failed` flag's stored error code, when its refusal was none of the five. */
+function startCodeRule(r: {
+  cause: NeedsYouCause;
+  start?: StartFailure | null;
+  startCode?: string | null;
+}) {
+  if (r.cause !== "start_failed" || r.start || !r.startCode) return null;
+  return START_CODE_RULES[r.startCode] ?? null;
 }
 
 /** The label of the link to the advice's task: the post-deploy check's report, or the failed task. */
@@ -276,7 +310,21 @@ export interface NeedsYouLink {
 }
 
 /** Causes settled on the ticket's pull request (its link leads the box), besides `pr` actions. */
-const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set(["pr_closed", "fix_cap"]);
+const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set([
+  "pr_closed",
+  "fix_cap",
+  "sync_cap",
+  "required_check_missing",
+]);
+
+/** A GitHub PR's URL, for its repository's branch rules page (AI-994). */
+const GITHUB_PR = /^(https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/\d+$/;
+
+/** The repository's branch rules page, from its PR's URL; null for any other URL. */
+export function branchRulesUrl(prUrl: string): string | null {
+  const m = GITHUB_PR.exec(prUrl);
+  return m ? `${m[1]}/settings/rules` : null;
+}
 
 /** Whether its links need the ticket's PR: read the history only then. */
 export function adviceNeedsPr(advice: NeedsYouAdvice): boolean {
@@ -296,7 +344,10 @@ export function needsYouLinks(
   if (pr && adviceNeedsPr(advice)) {
     links.push({ label: `Open PR #${pr.number}`, url: pr.url });
   }
-  if (advice.logUrl?.startsWith("https://")) links.push({ label: "Task log", url: advice.logUrl });
+  if (advice.logUrl?.startsWith("https://")) {
+    const label = advice.cause === "deploy_failed" ? DEPLOY_RUN_LINK_LABEL : "Task log";
+    links.push({ label, url: advice.logUrl });
+  }
   return links;
 }
 
@@ -312,7 +363,9 @@ export function needsYouLinks(
  * failure and start its build (AI-952, MCP `fix_platform`). `accept_assumption`: accept a held
  * question's recommendation, when held questions are all a not_ready ticket misses (AI-1000, MCP
  * `accept_assumption`). `fresh_build`: close a `fix_cap` ticket's PR and start one fresh build from
- * main with the failed checks' log ends (AI-866, MCP `build` with `fresh`).
+ * main with the failed checks' log ends (AI-866, MCP `build` with `fresh`). `update_start`: start one
+ * more update-from-main task on a `sync_cap` ticket's PR, past the daily cap (AI-658, MCP `build`
+ * with `updateFromMain`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
@@ -325,7 +378,11 @@ export type NeedsYouAction =
   | { kind: "fields"; label: string }
   | { kind: "recompute_epic"; label: string }
   | { kind: "platform_fix"; label: string }
-  | { kind: "fresh_build"; label: string };
+  | { kind: "fresh_build"; label: string }
+  | { kind: "update_start"; label: string };
+
+/** The `sync_cap` flag's button (AI-658). */
+export const UPDATE_START_LABEL = "Start an update from main";
 
 /** The platform failure's one action (AI-952): a restart repeats, so the platform gets fixed. */
 export const PLATFORM_FIX_LABEL = "Have the platform fix it";
@@ -353,7 +410,10 @@ export interface CauseRule {
     | { kind: "refine_chat"; label: string }
     | { kind: "fields"; label: string }
     | { kind: "recompute_epic"; label: string }
-    | { kind: "fresh_build"; label: string };
+    | { kind: "fresh_build"; label: string }
+    | { kind: "update_start"; label: string }
+    // AI-994: the ticket's PR's repository branch rules, once its PR is known.
+    | { kind: "branch_rules"; label: string };
   restart: RestartHelps;
   /**
    * The inbox group it is listed under (AI-683): quick asks first, harder problems after. A
@@ -415,11 +475,24 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   },
   // AI-866: a fresh build from main carries the failed checks' log ends; once per ticket.
   fix_cap: { action: FRESH_BUILD_ACTION, restart: "helps", group: "failed" },
-  sync_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
+  // AI-658: Andy's own start needs no cap (ADR-0191): one more update from main on the PR.
+  sync_cap: {
+    action: { kind: "update_start", label: UPDATE_START_LABEL },
+    restart: "may_repeat",
+    group: "failed",
+  },
+  // AI-879: the PR holds the last check's result; a new push resets the count and the flag.
+  preview_check_cap: { action: { kind: "pr" }, restart: "none", group: "act" },
   sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },
     restart: "may_repeat",
+    group: "act",
+  },
+  // AI-994: a stale check name in the branch rules; a fix task or re-run can't make it report.
+  required_check_missing: {
+    action: { kind: "branch_rules", label: "Open the branch rules" },
+    restart: "none",
     group: "act",
   },
   merge_hold: { action: { kind: "pr" }, restart: "none", group: "merge" },
@@ -525,6 +598,13 @@ export function needsYouAction(
   if (!advice.cause) return null;
   // AI-868: what refused the start decides what settles it.
   if (advice.start) return START_REFUSAL_RULES[advice.start.refusedBy].action(advice.start.step);
+  // AI-660: the stored error code of any other refusal picks its action, never model settings.
+  const byCode = startCodeRule({
+    cause: advice.cause,
+    startCode: advice.startCode,
+    start: advice.start,
+  });
+  if (byCode) return byCode.action(startStepOf(advice.reason));
   // AI-866: a spent fresh build leaves the PR to Andy.
   const spent = spentFixCap(advice.cause, advice.reason);
   const rule = spent ? ({ kind: "pr" } as const) : CAUSE_RULES[advice.cause].action;
@@ -535,6 +615,11 @@ export function needsYouAction(
       return { kind: "move", to: "done", label: "Move to Done" };
     case "pr":
       return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
+    case "branch_rules": {
+      const url = pr ? branchRulesUrl(pr.url) : null;
+      if (url) return { kind: "link", label: rule.label, url };
+      return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
+    }
     case "refine_chat":
       // AI-1000: the chat can't settle a held question; accepting its recommendation does.
       // An epic has no Refine with Claude chat: its fields are edited on its page.
@@ -608,9 +693,26 @@ export function questionsFlag(
     : { needsAttention: false };
 }
 
+/**
+ * AI-872: a flag whose only ask is a merge Andy makes himself (`merge_hold`, a PR the gate holds
+ * for a protected path). The inbox lists that PR under To merge instead, so the flag is no
+ * Needs-you row and isn't counted. Open questions replace the reason, so they still show.
+ */
+export function onlyToMerge(ticket: Pick<Ticket, "needsYouReason">): boolean {
+  const reason = ticket.needsYouReason;
+  return reason?.kind === "system" && reason.cause === "merge_hold";
+}
+
 /** The reason open questions leave: the questions are the ask. */
 export function questionsReason(at: Date): SystemNeedsYouReason {
   return systemReasonOf("questions", "Questions wait for your answer.", at);
+}
+
+/** What a `start_failed` flag stores about the refusal (AI-868, AI-660). */
+export interface StartRefusalInfo {
+  start?: StartFailure;
+  /** The start error's `DomainError` code. */
+  code?: string;
 }
 
 /** A system flag's stored reason (ADR-0189): the note without a leading "Needs you: ", cut. */
@@ -619,7 +721,7 @@ export function systemReasonOf(
   note: string,
   at: Date,
   run?: FlagWhy["run"],
-  start?: StartFailure,
+  refusal?: StartRefusalInfo,
 ): SystemNeedsYouReason {
   const text = note.replace(/^Needs you:\s*/i, "").trim() || CAUSE_ADVICE[cause].headline;
   return {
@@ -628,7 +730,10 @@ export function systemReasonOf(
     note: text.length > NEEDS_YOU_NOTE_MAX ? `${text.slice(0, NEEDS_YOU_NOTE_MAX - 1)}…` : text,
     at: at.toISOString(),
     ...(run ? { run: { id: run.id, step: run.step } } : {}),
-    ...(start ? { start: { refusedBy: start.refusedBy, step: start.step } } : {}),
+    ...(refusal?.start
+      ? { start: { refusedBy: refusal.start.refusedBy, step: refusal.start.step } }
+      : {}),
+    ...(refusal?.code ? { startCode: refusal.code } : {}),
   };
 }
 
@@ -656,10 +761,10 @@ export async function flagStartFailed(
   ticket: { projectId: string; id: string },
   note: string,
   at: Date,
-  start?: StartFailure,
+  refusal?: StartRefusalInfo,
 ): Promise<void> {
   await writeFlag(tracker, ticket, note, {
-    ...systemReasonOf("start_failed", note, at, undefined, start),
+    ...systemReasonOf("start_failed", note, at, undefined, refusal),
     startRecorded: true,
   });
 }

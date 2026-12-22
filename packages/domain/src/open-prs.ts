@@ -50,6 +50,8 @@ export const GATE_REASON_TEXT: Record<Exclude<GateReason, "protected_path">, str
   checks_failed:
     "A required check failed (the merge check records that one failed, not which: see the PR's checks)",
   checks_pending: "Its checks are still running",
+  required_check_missing:
+    "A required check never reported on its latest commit while the rest finished: the branch rules may name a check no workflow runs",
   draft: "It is a draft",
   not_default_branch: "It targets a branch other than main",
   sync_pending: "An update from main is queued or running for it",

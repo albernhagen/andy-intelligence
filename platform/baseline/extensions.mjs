@@ -83,6 +83,23 @@ export function workflowJobNames(text) {
 }
 
 /**
+ * AI-795: the check names a workflow's jobs report on a PR: a job's `name:` when it has one, else
+ * its job ID (GitHub shows only the name then). A matrix job reports `name (values)`, which this
+ * doesn't expand, so such a check is reported missing.
+ */
+export function workflowCheckNames(text) {
+  const lines = structure(text);
+  const names = new Set();
+  const jobs = childNamed(lines, -1, "jobs");
+  if (jobs === undefined) return names;
+  for (const j of children(lines, jobs)) {
+    const name = childNamed(lines, j, "name");
+    names.add(name !== undefined && lines[name].value ? lines[name].value : lines[j].key);
+  }
+  return names;
+}
+
+/**
  * A lefthook config's named steps per hook: `commands` and `scripts` keys and named `jobs`
  * (Map hook -> Set). Lefthook merges an extended file by these names, so a project step with a
  * platform step's name would replace it.

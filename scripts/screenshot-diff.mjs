@@ -66,7 +66,7 @@ export function diffScreens({ baseDir, headDir, outDir }) {
 export function summaryOf({ screens, more }) {
   if (screens.length === 0) return "Screenshots: no screen renders differently from the base.";
   return [
-    `Screenshots: ${screens.length + more} screen(s) render differently from the base. This is information, not a failure; the PR description gets the before-and-after table.`,
+    `Screenshots: ${screens.length + more} screen(s) render differently from the base. This is information, not a failure; the PR gets a before-and-after artifact.`,
     "",
     ...screens.map((s) => `- \`${s.name}\`${s.isNew ? " (new)" : ""}`),
     ...(more > 0 ? [`- and ${more} more`] : []),

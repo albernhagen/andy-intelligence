@@ -25,6 +25,7 @@ import {
 import { FeatureList, GlossaryList } from "@/components/SectionDocs";
 import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -217,19 +218,18 @@ function FirstFillBar({
               : DOC_COPY.fillEmpty(empty)}
           </p>
           {empty > 0 && (
-            <Button
-              type="button"
+            <ActionButton
+              mutation={start}
+              pending="Starting…"
+              done={false}
               size="sm"
               className="ml-auto h-11 sm:h-8"
-              disabled={start.isPending}
-              onClick={() => start.mutate()}
             >
               {failed ? DOC_COPY.fillAgain : DOC_COPY.fillStart}
-            </Button>
+            </ActionButton>
           )}
         </div>
       )}
-      {start.error && <QueryError error={start.error} />}
     </div>
   );
 }
@@ -287,19 +287,18 @@ function ChangesBar({
               Plan this change
             </Link>
           </Button>
-          <Button
-            type="button"
+          <ActionButton
+            mutation={send}
+            pending="Sending…"
+            done={false}
             size="sm"
             className="h-11 sm:h-8"
-            disabled={send.isPending}
-            onClick={() => send.mutate()}
           >
             {DOC_COPY.send}
-          </Button>
+          </ActionButton>
         </div>
       )}
       {briefTrimmed.length > 0 && <p>{DOC_COPY.briefTrimmed(briefTrimmed)}</p>}
-      {send.error && <QueryError error={send.error} />}
     </div>
   );
 }
@@ -378,16 +377,19 @@ function EditableSection({
           )}
           {s.pending && <Badge variant="attention">{DOC_COPY.pendingMark}</Badge>}
           {s.pending && !editing && (
-            <Button
-              type="button"
+            // Its error shows below the section's header, where the header has room.
+            <ActionButton
+              mutation={discard}
+              variables={s.id}
+              pending="Discarding…"
+              done={false}
+              showError={false}
               variant="outline"
               size="sm"
               className="h-11 sm:h-8"
-              disabled={discard.isPending}
-              onClick={() => discard.mutate(s.id)}
             >
               {DOC_COPY.discard}
-            </Button>
+            </ActionButton>
           )}
           {editable && !editing && (
             <Button

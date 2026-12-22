@@ -12,6 +12,8 @@ import type {
   RunContextResponse,
   RunStep,
 } from "@andy/contracts";
+import { PROTECTED_PATH } from "../failure-cause";
+import { MAX_RUN_ATTEMPTS } from "../watchdog";
 import { TIER_ROUTES } from "../tiers";
 import { skippedText, type ResolvedRoute } from "../route-resolver";
 
@@ -88,25 +90,8 @@ export type RunContext = RunContextResponse;
 /** The steps that edit a checkout and run the project's checks (AI-670). */
 export const EDITING_STEPS: ReadonlySet<RunStep> = new Set<RunStep>(["build", "sync", "fix"]);
 
-/** A local runner calling back with a per-run token it got from its claim (ADR-0089). */
-export interface LocalCaller {
-  runnerId: string;
-}
-
-/** Who calls back: the cloud executor's verified job, or a local runner. */
-export type RunCaller = RunExecutor | LocalCaller;
-
-export const isLocalCaller = (caller: RunCaller): caller is LocalCaller => "runnerId" in caller;
-
-/** Why a local run ended when its runner stopped heartbeating (ADR-0089). */
-export const LEASE_LOST_ERROR =
-  "lease_lost: Local agent task lost: your computer (local runner) went away";
-
-/**
- * What the lease check did. `renewed`: a heartbeat moved the lease, the next check is queued.
- * `early`: delivered before the lease's end with its check already queued (the queue retries).
- */
-export type LeaseOutcome = "unknown" | "settled" | "renewed" | "early" | "lost";
+/** Who calls back: the cloud executor's verified job (the only executor, ADR-0294). */
+export type RunCaller = RunExecutor;
 
 /**
  * What the watchdog did with a run at its deadline. `early`: delivered before the deadline,
@@ -117,7 +102,7 @@ export type WatchdogOutcome =
 
 /** What a run reports when it ends. Summary and output are untrusted agent text. */
 export interface RunResult {
-  /** `cancelled`: the local runner stopped after a heartbeat said so (ADR-0089). */
+  /** `cancelled`: the executor stopped the task on its own. */
   status: "succeeded" | "failed" | "cancelled";
   summary: string | null;
   /** The step's structured result, if it has one (refine: RefineOutput). Unchecked JSON. */
@@ -158,13 +143,62 @@ export const NO_PULL_REQUEST_ERROR =
  */
 export const DISPATCH_FAILED_TEXT = "couldn't start the agent task";
 
+/** How a run's error begins when the executor refused its dispatch (AI-931). */
+export const RUN_START_FAILED_TEXT = "starting it failed";
+
 /** How long after a failed dispatch Autopilot starts the task again: GitHub's limit window (AI-924). */
 export const START_RETRY_WAIT_MS = 60 * 60_000;
 
-/** Refine's `sentBackReason` after a build failed its checks twice (AI-654): ≤ 300 characters. */
-export function sentBackLine(evidence: string): string {
-  const line = `Its build failed its checks twice: ${evidence.replace(/\s+/g, " ").trim()}`;
-  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
+const oneLine = (text: string, max = 300) => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+};
+
+/**
+ * How a build goes back to Up next (AI-654, AI-874): `repeats` tells an earlier run of the same
+ * kind, so a ticket goes back once; `reason` is refine's `sentBackReason` (≤ 300 characters).
+ */
+interface SendBackKind {
+  stageReason: string;
+  repeats: (r: Pick<Run, "step" | "failure" | "attempt">) => boolean;
+  reason: (evidence: string) => string;
+  note: (runId: string, evidence: string) => string;
+}
+
+/** AI-654: its checks failed on both attempts. */
+const CHECKS_TWICE: SendBackKind = {
+  stageReason: "Its build failed its checks twice",
+  repeats: (r) =>
+    r.step === "build" && r.failure?.cause === "checks_failed" && r.attempt >= MAX_RUN_ATTEMPTS,
+  reason: (e) => oneLine(`Its build failed its checks twice: ${e}`),
+  note: (id, e) =>
+    `The build failed its checks on both attempts (${id}): ${e}. Back to Up next, so refine re-reads the ticket with the failure and narrows, splits or corrects it before the next build.`,
+};
+
+/** AI-874: the publish step refused a protected path: the ticket's scope, not the platform's. */
+const PROTECTED_REFUSAL: SendBackKind = {
+  stageReason: "Its build touched a protected path",
+  repeats: isProtectedRefusal,
+  reason: (e) =>
+    oneLine(`Its build was refused for a protected path, which no agent build may change: ${e}`),
+  note: (id, e) =>
+    `The build was refused for a protected path (${id}): ${e}. Back to Up next, so refine re-reads the ticket and drops those paths from its scope.`,
+};
+
+/** The send-back a failed build earns, or null: a protected refusal, else failed checks. */
+export function sendBackKind(run: Pick<Run, "step" | "failure">): SendBackKind | null {
+  if (run.step !== "build") return null;
+  if (isProtectedRefusal(run)) return PROTECTED_REFUSAL;
+  return run.failure?.cause === "checks_failed" ? CHECKS_TWICE : null;
+}
+
+/** AI-874: a build the publish step refused for a protected path (`path: protected (glob)`). */
+export function isProtectedRefusal(run: Pick<Run, "step" | "failure">): boolean {
+  return (
+    run.step === "build" &&
+    run.failure?.cause === "result_rejected" &&
+    PROTECTED_PATH.test(run.failure.evidence)
+  );
 }
 
 export function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -220,7 +254,7 @@ export type StartOutcome = { run: Run; queued: null } | { run: null; queued: Que
  * A start waiting on the ticket (`Ticket.queuedStep`): Andy's refine or build start (AI-899), or
  * the integrator's start on an epic that a cap held (AI-857, ADR-0352).
  */
-export type QueuedStep = StartableStep | "integrate";
+export type QueuedStep = StartableStep | "integrate" | "preview-check";
 
 /** The integrator's wait reason while a cap holds its start (AI-857). */
 export const INTEGRATE_WAIT_REASON = "cap";
@@ -230,4 +264,5 @@ export const QUEUED_TEXT: Record<QueuedStep, string> = {
   refine: "Queued: the refine task starts when an agent task slot frees",
   build: "Queued: the build task starts when an agent task slot frees",
   integrate: `Integrator waits: ${INTEGRATE_WAIT_REASON}`,
+  "preview-check": "Queued: the preview check starts when an agent task slot frees",
 };

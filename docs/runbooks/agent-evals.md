@@ -1,6 +1,6 @@
 # Runbook — agent evals
 
-The `agent-evals` check (AI-6: M1.17: Agent evals v1, ADR-0040, ADR-0086) tests the agent configuration like code. Workflow `.github/workflows/agent-evals.yml`, action `platform/actions/agent-evals`, runner `scripts/evals/`, cases `platform/evals/`.
+The `agent-evals` check (AI-6: M1.17: Agent evals v1, ADR-0040, ADR-0086) tested the agent configuration like code. **AI-945 (ADR-0470) retired its workflow, `.github/workflows/agent-evals.yml`:** the control plane's `task-evals` check gates agent tool changes now (§8). Still here: action `platform/actions/agent-evals`, runner `scripts/evals/`, cases `platform/evals/`, run on a stub model by `sandbox-self-test` and locally (§5). The `agent-evals` rows and the dispatch commands below describe the retired workflow.
 
 ## 1. What runs when
 
@@ -63,17 +63,7 @@ Inert until done; selecting `api-key` before then fails with "needs the AGENT_EV
 
 ## 5. Run it
 
-Dispatch (the workflow must be on `main`; `--ref` picks the code and cases):
-
-```bash
-gh workflow run agent-evals.yml --ref main -f source=default
-```
-
-Prove the check goes red with the weakened procedure fixture (drops the failing-scenario and injection rules):
-
-```bash
-gh workflow run agent-evals.yml --ref main -f procedure-override=adversarial-review=platform/evals/fixtures/adversarial-review.weakened.md
-```
+The dispatch workflow is retired (AI-945); run it locally.
 
 Locally, with your own Claude Code sign-in (no secret; your `~/.claude` memory loads too, so token counts don't compare with CI):
 
@@ -104,10 +94,12 @@ node scripts/evals/run.mjs --source local --cases adversarial-planted-off-by-one
 Task evals replay past tickets as real agent tasks (build, refine, fix) through the control plane and the executor, not this check. Feature: [task-evals.md](../features/task-evals.md).
 
 - **Start:** Settings → Default models → Task evals → **Start eval run**, or MCP `start_task_evals` (owner only); the panel and `task_evals` show the results. One run at a time, at most 5 cases, one case at a time.
+- **Try a procedure change before it merges (AI-883, ADR-0389):** push the change to a branch of this repo (no fork), type the branch name next to **Start eval run** (MCP: `start_task_evals` with `branch`). Each case reads its step's procedure and result schema at the branch tip; the cases come from main. The run shows `on branch <name>` and is compared with main's newest run.
+- **A harness PR starts its own run (AI-884, ADR-0401):** nothing to do. A ready (non-draft) PR of this repo into main that changes `platform/procedures/**`, `platform/evals/**`, `.github/workflows/claude-executor.yml` or `scripts/executor-*` starts a run on its head when it opens, reopens, turns ready or gets a push. A push during a run waits; one more run starts on the newest head when that run ends. A PR starts at most 3 runs in 24 hours. The panel shows `on PR #<n>`. Only the step procedure and result schema come from the head, as in a branch run.
 - **Money:** none. Each case runs on its project's route for its step and is refused if that route bills per use or isn't Claude Code. It uses subscription quota; before each case the 80% reserve is checked and the rest are skipped there.
 - **What a case task does:** the executor checks out the case's `baseSha`, installs, runs the agent in the build sandbox with the step's own limits and the project's checks, and reports; it pushes nothing and opens no PR.
 - **Add a case:** a PR adding `platform/evals/tasks/<id>.json` (`TaskEvalCase` in `packages/contracts/src/entities/task-evals.ts`): `id` (the file name), `step`, `project` (key), `why`, `baseSha` (for build and refine, a commit on the project's default branch history; for fix, the red PR head), `knownGoodSha`, `ticket` (key, title, body, acceptance criteria, size), `hiddenTests` (paths at `knownGoodSha`), and for a fix `fix` (PR number, branch, failed checks with the end of their logs). Public commits only, no secrets. Replace a case only by a PR that says why.
-- **The set (AI-702):** five AI cases: builds AI-788, AI-679 and AI-787 (hidden tests from each merge), refine AI-773 (graded against the criteria Andy rewrote after the first refine missed), and fix AI-692 (a glossary lint failure a merge from main brought in). No case is a past build failure yet: no AI agent build that failed was later fixed by hand in files an agent may edit. A MEDI thread may add MEDI-12 in place of one build.
+- **The set (AI-702):** five AI cases: builds AI-788, AI-679 and AI-787 (hidden tests from each merge), refine AI-773 (graded against criteria Andy rewrote after the first refine missed, trimmed on Dec 22 to what the ticket body supports), and fix AI-692 (a glossary lint failure a merge from main brought in; its log holds only the eslint output). Each is the only case for its step, so neither can be removed (AI-1125). No case is a past build failure yet: no AI agent build that failed was later fixed by hand in files an agent may edit. A MEDI thread may add MEDI-12 in place of one build.
 - **Grades (AI-701, ADR-0282):** build and fix run the project's checks with `hiddenTests` copied in from `knownGoodSha`; build criteria are the ticket's acceptance criteria, refine criteria are the case's `expect.acceptanceCriteria` (required for a refine case), judged by the first Claude Code subscription route in the project's `cheap` tier. No such route: the case fails with "No judge"; add one under Settings → Default models. The verdict compares with the newest finished main run on the same models and effort levels (AI-882, ADR-0327): a run on main's platform commit, or a passed PR run whose PR merged.
 - **On a model alias move (AI-703, ADR-0284):** the weekly refresh starts one run as the system, all cases, same limits. The new version's price-confirm item (Inbox, Settings → Default models, MCP `get_model_catalog`) shows it beside the last run from before the move. No run started (one in flight, no usable case, the reserve): the item says why; start one by hand.
 - **A case failed to start:** its `reason` says why (no such project, builds off, a paid route, the dial or global cap full, a bad case file); fix that and start a new run.

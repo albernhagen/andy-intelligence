@@ -1,0 +1,458 @@
+import {
+  InMemoryAutopilotLog,
+  InMemoryWorkTracker,
+  type Assumption,
+  type AutopilotAction,
+  type GapCost,
+  type Ticket,
+} from "@andy/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTOPILOT_LIMITS, Autopilot, actionsInLastDay } from "./autopilot";
+import {
+  AutopilotAnswers,
+  answerItems,
+  answersChoice,
+  answersContext,
+  type AnswersContext,
+} from "./autopilot-answers";
+import { whyContext, whyYouReason } from "./autopilot-why";
+import { systemReasonOf } from "./needs-you-reason";
+import { TicketService } from "./tickets";
+import { TOLERANCE_DEFAULT } from "./tolerance";
+
+const NOW = new Date("2026-12-22T12:00:00.000Z");
+const OWNER = "user:u1";
+
+function held(over: Partial<Assumption> = {}): Assumption {
+  return {
+    id: "run1-a1",
+    text: "Compute it when read.",
+    question: "Store it or compute it?",
+    options: ["Compute it when read", "Store it"],
+    cost: "direction",
+    confidence: "unsure",
+    demotedBy: "daily_cap",
+    runId: "run1",
+    status: "assumed",
+    questionId: null,
+    answeredAt: null,
+    settledBy: null,
+    createdAt: NOW.toISOString(),
+    context: "Why it matters.",
+    choices: [
+      { label: "Compute it when read", consequence: "No new store." },
+      { label: "Store it", consequence: "A new store." },
+    ],
+    recommendation: { answer: "Compute it when read", reason: "No new store." },
+    ...over,
+  };
+}
+
+const flaggedTicket = (over: Partial<Ticket> = {}): Ticket =>
+  ({
+    id: "t1",
+    key: "AI-1",
+    title: "Thing",
+    type: "feature",
+    stage: "backlog",
+    archived: false,
+    needsAttention: true,
+    needsYouReason: systemReasonOf("not_ready", "Held.", NOW),
+    size: "S",
+    risk: "low",
+    confidence: "medium",
+    upNextRank: "m",
+    refineAssumptions: [held()],
+    ...over,
+  }) as Ticket;
+
+const ctx = (over: Partial<AnswersContext> = {}): AnswersContext => ({
+  enabled: true,
+  undone: new Set(),
+  lastDay: 0,
+  tolerance: TOLERANCE_DEFAULT,
+  answersLastDay: 0,
+  ...over,
+});
+
+const question = (cost: GapCost | null, id = "run2-q1") => ({
+  id,
+  text: "Which approach?",
+  suggestedAnswer: "A",
+  cost,
+  recommendation: { answer: "A", reason: "Simplest." },
+});
+
+describe("answerItems", () => {
+  it("GivenOpenAndHeldQuestions_WhenListed_ThenQuestionsFirstWithTheirRecommendedAnswers", () => {
+    const items = answerItems(flaggedTicket(), [question("reversible")]);
+    expect(items).toEqual([
+      {
+        kind: "question",
+        id: "run2-q1",
+        question: "Which approach?",
+        cost: "reversible",
+        answer: "A",
+      },
+      {
+        kind: "held",
+        id: "run1-a1",
+        question: "Store it or compute it?",
+        cost: "direction",
+        answer: "Compute it when read",
+      },
+    ]);
+  });
+
+  it("GivenAQuestionAskedFromAHeldOne_WhenItHasNoCost_ThenTheHeldOnesCostIsUsed", () => {
+    const ticket = flaggedTicket({
+      refineAssumptions: [held({ status: "promoted", questionId: "run1-a1-h1", cost: "scope" })],
+    });
+    expect(answerItems(ticket, [question(null, "run1-a1-h1")])[0]?.cost).toBe("scope");
+  });
+});
+
+describe("answersChoice", () => {
+  it("GivenATicketWithinTheTolerance_WhenChosen_ThenItTakesEveryRecommendedAnswer", () => {
+    const ticket = flaggedTicket();
+    const choice = answersChoice(ticket, answerItems(ticket, [question("direction")]), ctx());
+    expect(choice).toMatchObject({ act: true });
+    expect(choice?.act && choice.items.map((i) => i.id)).toEqual(["run2-q1", "run1-a1"]);
+  });
+
+  it.each([
+    [{ size: "L" as const }, "above_tolerance_size"],
+    [{ risk: "medium" as const }, "above_tolerance_risk"],
+    [{ confidence: "low" as const }, "below_tolerance_confidence"],
+    [{ risk: null }, "unscored"],
+  ])("GivenTicket %o_WhenChosen_ThenItWaitsNamingTheScore %s", (over, why) => {
+    const ticket = flaggedTicket(over);
+    expect(answersChoice(ticket, answerItems(ticket, []), ctx())).toEqual({ act: false, why });
+  });
+
+  it("GivenOnlyScopeTrustOrSpendQuestions_WhenChosen_ThenTheyWaitAsCostly", () => {
+    const ticket = flaggedTicket({ refineAssumptions: [held({ cost: "trust" })] });
+    expect(answersChoice(ticket, answerItems(ticket, [question("spend")]), ctx())).toEqual({
+      act: false,
+      why: "costly_answer",
+    });
+  });
+
+  it("GivenAQuestionWithNoCostRating_WhenChosen_ThenItWaits", () => {
+    const ticket = flaggedTicket({ refineAssumptions: [] });
+    expect(answersChoice(ticket, answerItems(ticket, [question(null)]), ctx())).toEqual({
+      act: false,
+      why: "no_cost_rating",
+    });
+  });
+
+  it("GivenOneCostlyAndOneDirectionQuestion_WhenChosen_ThenOnlyTheDirectionOneIsTaken", () => {
+    const ticket = flaggedTicket({ refineAssumptions: [held({ cost: "scope" })] });
+    const choice = answersChoice(ticket, answerItems(ticket, [question("direction")]), ctx());
+    expect(choice?.act && choice.items.map((i) => i.id)).toEqual(["run2-q1"]);
+  });
+
+  it("GivenOffUndoneOrAtTheCap_WhenChosen_ThenItSaysWhy", () => {
+    const ticket = flaggedTicket();
+    const items = answerItems(ticket, []);
+    expect(answersChoice(ticket, items, ctx({ enabled: false }))).toEqual({
+      act: false,
+      why: "off",
+    });
+    expect(answersChoice(ticket, items, ctx({ undone: new Set(["t1"]) }))).toEqual({
+      act: false,
+      why: "undone",
+    });
+    expect(
+      answersChoice(ticket, items, ctx({ answersLastDay: AUTOPILOT_LIMITS.answersPerDay })),
+    ).toEqual({ act: false, why: "daily_cap" });
+  });
+
+  it("GivenTheSharedDailyCapIsUsed_WhenChosen_ThenAnswersStillAct", () => {
+    const ticket = flaggedTicket();
+    expect(
+      answersChoice(ticket, answerItems(ticket, []), ctx({ lastDay: AUTOPILOT_LIMITS.perDay })),
+    ).toMatchObject({ act: true });
+  });
+
+  it("GivenAnEpicAReadyTicketOrNothingToAnswer_WhenChosen_ThenTheRuleDoesntSpeak", () => {
+    const epic = flaggedTicket({ type: "epic" });
+    expect(answersChoice(epic, answerItems(epic, []), ctx())).toBeNull();
+    const ready = flaggedTicket({ stage: "ready" });
+    expect(answersChoice(ready, answerItems(ready, []), ctx())).toBeNull();
+    const none = flaggedTicket({ refineAssumptions: [] });
+    expect(answersChoice(none, answerItems(none, []), ctx())).toBeNull();
+  });
+});
+
+describe("answersContext and the shared cap", () => {
+  it("GivenAnswersInTheLog_WhenCounted_ThenTheyUseTheirOwnCapNotTheShared", () => {
+    const entry = {
+      id: "a1",
+      projectId: "ai",
+      kind: "accept_recommendation" as const,
+      subject: { type: "ticket" as const, id: "t9", title: "AI-9: x" },
+      reason: "Took it.",
+      at: NOW.toISOString(),
+      pullRequest: null,
+      undoneAt: null,
+      undoneBy: null,
+    };
+    const state = { actions: [entry] };
+    expect(answersContext(state, TOLERANCE_DEFAULT, NOW).answersLastDay).toBe(1);
+    expect(actionsInLastDay(state, NOW)).toBe(0);
+  });
+});
+
+describe("Why you", () => {
+  const log = { actions: [] };
+
+  it("GivenAHeldQuestionWithinTheTolerance_WhenAsked_ThenAutopilotTakesItNextPass", () => {
+    const item = { type: "ticket" as const, ticket: flaggedTicket(), openQuestions: 0 };
+    expect(whyYouReason(item, whyContext(true, log, NOW, true, TOLERANCE_DEFAULT))).toBe(
+      "next_pass",
+    );
+  });
+
+  it("GivenATicketAboveTheTolerance_WhenAsked_ThenItNamesTheScore", () => {
+    const item = {
+      type: "ticket" as const,
+      ticket: flaggedTicket({ risk: "high" }),
+      openQuestions: 1,
+      questions: [question("direction")],
+    };
+    expect(whyYouReason(item, whyContext(true, log, NOW, true, TOLERANCE_DEFAULT))).toBe(
+      "above_tolerance_risk",
+    );
+  });
+
+  it("GivenNoToleranceOrNoQuestionList_WhenAsked_ThenTheOldLineStands", () => {
+    const item = { type: "ticket" as const, ticket: flaggedTicket(), openQuestions: 1 };
+    expect(whyYouReason(item, whyContext(true, log, NOW))).toBe("answer_needed");
+    expect(whyYouReason(item, whyContext(true, log, NOW, true, TOLERANCE_DEFAULT))).toBe(
+      "answer_needed",
+    );
+  });
+});
+
+describe("AutopilotAnswers", () => {
+  let tracker: InMemoryWorkTracker;
+  let store: InMemoryAutopilotLog;
+  let tickets: TicketService;
+  let answers: AutopilotAnswers;
+  let autopilot: Autopilot;
+  let ticket: Ticket;
+  const runs = {
+    activeForTicket: vi.fn(async () => [] as { id: string; step: string }[]),
+    cancelForTicket: vi.fn(async () => []),
+  };
+  const now = () => NOW;
+
+  async function setUp(fields: Partial<Ticket>, project: Record<string, unknown> = {}) {
+    await tracker.updateProject("ai", project);
+    await tracker.updateTicket(
+      "ai",
+      ticket.id,
+      {
+        fields: {
+          size: "S",
+          sizeReason: "One function.",
+          risk: "low",
+          confidence: "medium",
+          upNextRank: "m",
+          needsAttention: true,
+          needsYouReason: systemReasonOf("not_ready", "Held.", NOW),
+          dorStatus: "not_met",
+          ...fields,
+        },
+      },
+      "system",
+    );
+  }
+
+  const read = async () => (await tracker.getTicket("ai", ticket.id))!;
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    tracker = new InMemoryWorkTracker(now);
+    await tracker.createProject({ name: "Andy", key: "AI", repos: ["o/r"] });
+    ticket = await tracker.createTicket(
+      "ai",
+      {
+        type: "feature",
+        title: "Thing",
+        body: "Why.",
+        acceptanceCriteria: ["WHEN it runs, the system shall work."],
+      },
+      OWNER,
+    );
+    store = new InMemoryAutopilotLog();
+    tickets = new TicketService(tracker, null, null, now);
+    answers = new AutopilotAnswers(
+      tracker,
+      store,
+      tickets,
+      runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
+      now,
+    );
+    autopilot = new Autopilot(
+      tracker,
+      store,
+      {
+        listPending: async () => [],
+        decideMany: async () => ({ changes: [], pullRequest: null, failed: [] }),
+      },
+      {
+        get: async () => null,
+        reopen: async () => undefined as never,
+        listPending: async () => [],
+      },
+      null,
+      now,
+    );
+    autopilot.onTicketUndo((p, a, actor) => answers.putBack(p, a, actor));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("GivenAHeldDirectionQuestionWithinTheTolerance_WhenPassed_ThenItIsAcceptedAndTheTicketIsReady", async () => {
+    await setUp({ refineAssumptions: [held()] });
+
+    const [action] = await answers.pass("ai");
+
+    expect(action).toMatchObject({
+      kind: "accept_recommendation",
+      subject: { type: "ticket", id: ticket.id },
+      restore: { stage: "backlog", answers: { questionIds: [], assumptionIds: ["run1-a1"] } },
+    });
+    const after = await read();
+    expect(after.refineAssumptions[0]?.status).toBe("accepted");
+    expect(after.stage).toBe("ready");
+    expect(after.needsAttention).toBe(false);
+    const comments = (await tracker.listEvents("ai", ticket.id)).filter(
+      (e) => e.kind === "comment",
+    );
+    expect(comments.at(-1)?.body).toContain("Autopilot: Took the recommended answer");
+    expect(await answers.pass("ai")).toEqual([]);
+  });
+
+  it("GivenAnOpenDirectionQuestion_WhenPassed_ThenItIsAnsweredAndUndoOpensItAgain", async () => {
+    await setUp({ refineAssumptions: [] });
+    const q = await tracker.askQuestion(
+      "ai",
+      ticket.id,
+      { ...question("direction"), text: "Which approach?" },
+      "system",
+    );
+
+    const [action] = await answers.pass("ai");
+
+    expect(action?.restore?.answers).toEqual({ questionIds: [q.id], assumptionIds: [] });
+    expect(await tracker.getQuestion(q.id)).toMatchObject({
+      status: "answered",
+      answer: "A",
+      answeredVia: "autopilot",
+    });
+
+    await autopilot.undo("ai", action!.id, OWNER);
+
+    expect(await tracker.getQuestion(q.id)).toMatchObject({ status: "open", answer: null });
+    const after = await read();
+    expect(after.stage).toBe("backlog");
+    expect(after.needsAttention).toBe(true);
+    // Undone: Autopilot leaves it to Andy from now on.
+    expect(await answers.pass("ai")).toEqual([]);
+  });
+
+  it("GivenAnAnswerWhoseFollowUpFails_WhenPassed_ThenItIsStillLoggedSoUndoReachesIt", async () => {
+    await setUp({ refineAssumptions: [] });
+    const q = await tracker.askQuestion("ai", ticket.id, question("direction"), "system");
+    vi.spyOn(tracker, "updateTicket").mockRejectedValueOnce(new Error("transient"));
+
+    const [action] = await answers.pass("ai");
+
+    expect(await tracker.getQuestion(q.id)).toMatchObject({ answeredVia: "autopilot" });
+    expect(action?.restore?.answers?.questionIds).toEqual([q.id]);
+  });
+
+  it("GivenAnAcceptedHeldQuestion_WhenUndone_ThenItIsHeldAgainInUpNext", async () => {
+    await setUp({ refineAssumptions: [held()] });
+    const [action] = await answers.pass("ai");
+
+    await autopilot.undo("ai", action!.id, OWNER);
+
+    const after = await read();
+    expect(after.stage).toBe("backlog");
+    expect(after.upNextRank).not.toBeNull();
+    expect(after.refineAssumptions[0]?.status).toBe("assumed");
+    expect(after.needsYouReason).toMatchObject({ cause: "not_ready" });
+    expect(after.dorStatus).toBe("not_met");
+  });
+
+  it("GivenABuildStarted_WhenUndone_ThenUndoIsRefused", async () => {
+    await setUp({ refineAssumptions: [held()] });
+    const [action] = await answers.pass("ai");
+    runs.activeForTicket.mockResolvedValueOnce([{ id: "r1", step: "build" }]);
+
+    await expect(autopilot.undo("ai", action!.id, OWNER)).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+  });
+
+  it("GivenATicketAboveTheTolerance_WhenPassed_ThenNothingIsAnswered", async () => {
+    await setUp({ refineAssumptions: [held()], risk: "medium" });
+    expect(await answers.pass("ai")).toEqual([]);
+    expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
+  });
+
+  it("GivenARaisedTolerance_WhenPassed_ThenTheMediumRiskTicketIsAnswered", async () => {
+    await setUp({ refineAssumptions: [held()], risk: "medium" }, { toleranceRisk: "medium" });
+    expect(await answers.pass("ai")).toHaveLength(1);
+  });
+
+  it("GivenAScopeHeldQuestion_WhenPassed_ThenItWaitsForAndy", async () => {
+    await setUp({ refineAssumptions: [held({ cost: "scope" })] });
+    expect(await answers.pass("ai")).toEqual([]);
+  });
+
+  it("GivenAutopilotOffOrPaused_WhenPassed_ThenNothingHappens", async () => {
+    await setUp({ refineAssumptions: [held()] }, { autopilot: false });
+    expect(await answers.pass("ai")).toEqual([]);
+    await tracker.updateProject("ai", { autopilot: true, paused: true });
+    expect(await answers.pass("ai")).toEqual([]);
+  });
+
+  it("GivenMoreTicketsThanAPass_WhenPassed_ThenAtMostAnswersPerPass", async () => {
+    await setUp({ refineAssumptions: [held()] });
+    for (let i = 0; i < AUTOPILOT_LIMITS.answersPerPass + 2; i++) {
+      const t = await tracker.createTicket(
+        "ai",
+        {
+          type: "feature",
+          title: `T${i}`,
+          body: "Why.",
+          acceptanceCriteria: ["WHEN it runs, the system shall work."],
+        },
+        OWNER,
+      );
+      await tracker.updateTicket(
+        "ai",
+        t.id,
+        {
+          fields: {
+            size: "S",
+            sizeReason: "Small.",
+            risk: "low",
+            confidence: "high",
+            upNextRank: `n${i}`,
+            needsAttention: true,
+            needsYouReason: systemReasonOf("not_ready", "Held.", NOW),
+            refineAssumptions: [held({ id: `r${i}-a1`, runId: `r${i}` })],
+          },
+        },
+        "system",
+      );
+    }
+    const taken: AutopilotAction[] = await answers.pass("ai");
+    expect(taken).toHaveLength(AUTOPILOT_LIMITS.answersPerPass);
+  });
+});

@@ -1,6 +1,6 @@
 import { membershipStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreMembershipStore, MEMBERSHIPS_COLLECTION } from "./membership-store";
 
 /** Filling a cap writes up to 100 documents and racing transactions back off: 60 s. */

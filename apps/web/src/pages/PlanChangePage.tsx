@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,7 @@ export function PlanChangeBody({ projectId }: { projectId: string }) {
     );
   const view = read.data;
   const pc = view.planChange;
+  // Every write's error shows here, under the page, so its ActionButtons pass showError={false}.
   const errors = [writes.draft, writes.answer, writes.approve, writes.sendBack, writes.discard]
     .map((m) => m.error)
     .filter(Boolean);
@@ -85,15 +87,16 @@ function Body({
         <p role="status" className="mr-auto text-sm">
           Drafting…
         </p>
-        <Button
-          type="button"
+        <ActionButton
+          mutation={writes.discard}
+          pending="Discarding…"
+          done={false}
+          showError={false}
           variant="ghost"
           className="h-11 sm:h-8"
-          disabled={writes.discard.isPending}
-          onClick={() => writes.discard.mutate()}
         >
           Cancel draft
-        </Button>
+        </ActionButton>
       </FooterBar>
     );
   if (pc?.status === "failed")
@@ -107,22 +110,25 @@ function Body({
         )}
         <p className="text-sm text-muted-foreground">Your edits are kept.</p>
         <FooterBar line="Try again drafts the plan change from your edits.">
-          <Button
-            type="button"
+          <ActionButton
+            mutation={writes.discard}
+            pending="Discarding…"
+            done={false}
+            showError={false}
             variant="ghost"
             className="h-11 sm:h-8"
-            disabled={writes.discard.isPending}
-            onClick={() => writes.discard.mutate()}
           >
             Discard
-          </Button>
-          <Button
-            type="button"
+          </ActionButton>
+          <ActionButton
+            mutation={writes.draft}
+            pending="Drafting…"
+            done={false}
+            showError={false}
             className="ml-auto h-11 sm:h-8"
-            onClick={() => writes.draft.mutate(undefined)}
           >
             Try again
-          </Button>
+          </ActionButton>
         </FooterBar>
       </section>
     );
@@ -137,14 +143,16 @@ function Body({
       title={`${view.pendingEdits} ${view.pendingEdits === 1 ? "edit" : "edits"} not planned yet.`}
       description={view.blocked ?? "Plan this change drafts milestones, epics and first tickets."}
       action={
-        <Button
-          type="button"
+        <ActionButton
+          mutation={writes.draft}
+          pending="Drafting…"
+          done={false}
+          showError={false}
           className="h-11 sm:h-9"
           disabled={view.blocked !== null}
-          onClick={() => writes.draft.mutate(undefined)}
         >
           Plan this change
-        </Button>
+        </ActionButton>
       }
     />
   );
@@ -254,15 +262,17 @@ function Proposal({
         </form>
       )}
       <FooterBar line={line}>
-        <Button
-          type="button"
+        <ActionButton
+          mutation={writes.discard}
+          pending="Discarding…"
+          done={false}
+          showError={false}
           variant="ghost"
           className="h-11 sm:h-8"
           disabled={busy}
-          onClick={() => writes.discard.mutate()}
         >
           Discard
-        </Button>
+        </ActionButton>
         {note === null && (
           <Button
             type="button"
@@ -275,23 +285,27 @@ function Proposal({
           </Button>
         )}
         {view.outOfDate ? (
-          <Button
-            type="button"
+          <ActionButton
+            mutation={writes.draft}
+            pending="Drafting…"
+            done={false}
+            showError={false}
             className={note === null ? "h-11 sm:h-8" : "ml-auto h-11 sm:h-8"}
             disabled={busy}
-            onClick={() => writes.draft.mutate(undefined)}
           >
             Redraft
-          </Button>
+          </ActionButton>
         ) : (
-          <Button
-            type="button"
+          <ActionButton
+            mutation={writes.approve}
+            pending="Approving…"
+            done={false}
+            showError={false}
             className={note === null ? "h-11 sm:h-8" : "ml-auto h-11 sm:h-8"}
             disabled={busy || view.openRequired > 0}
-            onClick={() => writes.approve.mutate()}
           >
             Approve plan change
-          </Button>
+          </ActionButton>
         )}
       </FooterBar>
     </>
@@ -476,14 +490,15 @@ function Receipt({ pc, writes }: { pc: PlanChange; writes: Writes }) {
       </ul>
       {approving && !running && (
         <FooterBar line="Finish approval carries on from the last record created.">
-          <Button
-            type="button"
+          <ActionButton
+            mutation={writes.approve}
+            pending="Approving…"
+            done={false}
+            showError={false}
             className="ml-auto h-11 sm:h-8"
-            disabled={writes.approve.isPending}
-            onClick={() => writes.approve.mutate()}
           >
             Finish approval
-          </Button>
+          </ActionButton>
         </FooterBar>
       )}
     </section>

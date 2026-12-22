@@ -374,6 +374,38 @@ describe("SettingsRollout after a merge (AI-577)", () => {
     expect(ticket?.body).toContain("https://github.com/settings/installations");
   });
 
+  it("GivenAProjectWithItsOwnRequiredChecks_WhenAnUpdateMergeIsFollowedUp_ThenTheRulesetRequiresThemWithThePlatformChecks", async () => {
+    // AI-795: the apply after an update merge requires the project's ci-project.yml jobs too.
+    host.repoFiles
+      .get(BASELINE_SOURCE.toLowerCase())!
+      .set(
+        "platform/baseline/manifest.json",
+        readFileSync(new URL("platform/baseline/manifest.json", ROOT), "utf8"),
+      );
+    const configs = new InMemoryBaselineConfigStore();
+    await configs.put(
+      BaselineConfig.parse({
+        projectId: "web",
+        requiredChecks: ["check-go"],
+        updatedAt: "2026-12-22T00:00:00.000Z",
+      }),
+      null,
+    );
+    await new SettingsRollout(host, tracker, undefined, configs).afterUpdateMerge(
+      merged(`baseline/update-${SHA.slice(0, 7)}`),
+    );
+    const main = host.settingWrites[0]!.body as {
+      name: string;
+      rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[];
+    };
+    expect(main.name).toBe("protect-main");
+    const checks = main.rules
+      .find((r) => r.type === "required_status_checks")!
+      .parameters!.required_status_checks!.map((c) => c.context);
+    expect(checks).toContain("check");
+    expect(checks).toContain("check-go");
+  });
+
   it("GivenAnyOtherBranchMerged_WhenFollowedUp_ThenNothingIsReadOrWritten", async () => {
     const rollout = new SettingsRollout(host, tracker);
     expect(await rollout.afterUpdateMerge(merged("m1.2/feature"))).toBeNull();
@@ -454,6 +486,12 @@ describe("SettingsRollout after a merge (AI-577)", () => {
     expect(tickets[0]!.needsAttention).toBe(true);
     expect(tickets[0]!.body).toContain(`#${MERGE} apply ${BASELINE_SOURCE}`);
     expect(tickets[0]!.body).toContain(`https://github.com/${BASELINE_SOURCE}/settings/rules`);
+    // AI-945: the Checks grant comes first, or the required task-evals check blocks every PR.
+    expect(tickets[0]!.body.startsWith("**First:**")).toBe(true);
+    expect(tickets[0]!.body).toContain("Checks: Read and write");
+    expect(tickets[0]!.body).toContain(
+      `https://github.com/${BASELINE_SOURCE}/blob/${MERGE}/platform/baseline/github/ruleset-main.json`,
+    );
     // The App still writes nothing on the source.
     expect(host.settingWrites).toEqual([]);
     // A second ruleset merge updates the same ticket with the newer commit.
@@ -625,6 +663,40 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
     expect(checks).toContain("check");
     expect(checks).toContain("scans");
     expect(checks).not.toContain("sandbox-self-test");
+  });
+
+  it("GivenAProjectCheckAndARetiredCheck_WhenTheUpdatePrOpens_ThenTheWriteKeepsTheProjectCheck", async () => {
+    // AI-795: a project's own check is never "retired" (the recorded platform files didn't have it).
+    host.repoFiles
+      .get(BASELINE_SOURCE.toLowerCase())!
+      .set(
+        "platform/baseline/manifest.json",
+        readFileSync(new URL("platform/baseline/manifest.json", ROOT), "utf8"),
+      );
+    const configs = new InMemoryBaselineConfigStore();
+    await configs.put(
+      BaselineConfig.parse({
+        projectId: "web",
+        requiredChecks: ["check-go"],
+        updatedAt: "2026-12-22T00:00:00.000Z",
+      }),
+      null,
+    );
+    liveRuleset(["actionlint", "check-go", "security-review"]);
+    await new SettingsRollout(host, tracker, undefined, configs).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    const body = host.settingWrites[0]!.body as {
+      rules: { type: string; parameters?: { required_status_checks: { context: string }[] } }[];
+    };
+    const checks = body.rules
+      .find((r) => r.type === "required_status_checks")!
+      .parameters!.required_status_checks.map((c) => c.context);
+    expect(checks).not.toContain("actionlint");
+    expect(checks).toContain("check-go");
+    expect(checks).toContain("check");
   });
 
   it("GivenOnlyCurrentChecks_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {

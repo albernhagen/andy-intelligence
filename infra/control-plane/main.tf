@@ -533,6 +533,16 @@ resource "google_firestore_field" "code_host_event_ttl" {
   index_config {} # not queried: no single-field indexes
 }
 
+# GitHub calls per project and day (codeHostCallDays, AI-1060) carry a `ttl` 90 days after their
+# day; Firestore deletes them after it passes (ADR-0028: bounded storage).
+resource "google_firestore_field" "code_host_call_day_ttl" {
+  database   = google_firestore_database.default.name
+  collection = "codeHostCallDays"
+  field      = "ttl"
+  ttl_config {}
+  index_config {} # not queried: no single-field indexes
+}
+
 # ── Logs (ADR-0028) ─────────────────────────────────────────────────────────
 # Retention stays at the _Default bucket's 30 days (no resource needed). Drop only the
 # noisiest entries: successful request logs for static assets and /health. Errors still log.

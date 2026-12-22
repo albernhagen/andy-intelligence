@@ -210,8 +210,9 @@ export const designReviewKind: WeeklyReviewKind = {
 };
 
 /**
- * Each type's part. Architecture needs nothing beyond the repo; design (AI-589) passes where the
- * screens are; product (AI-590) fills in its own (brief and roadmap).
+ * Each type's part, with no stores. Architecture needs nothing beyond the repo here; the API
+ * swaps in `architectureReviewKind` (AI-1034: the week's net code lines). Design (AI-589) passes
+ * where the screens are; product (AI-590) fills in its own (brief and roadmap).
  */
 export const WEEKLY_REVIEW_KINDS: Readonly<Record<WeeklyReviewType, WeeklyReviewKind>> = {
   architecture: { prepare: always },
@@ -322,6 +323,13 @@ export class WeeklyReviewService {
 
   private get kinds() {
     return this.deps.kinds ?? WEEKLY_REVIEW_KINDS;
+  }
+
+  private recorded: ((run: SystemReviewRun) => Promise<unknown>) | null = null;
+
+  /** AI-943: called with each weekly run once stored; set where Autopilot is built. */
+  onRecorded(hook: (run: SystemReviewRun) => Promise<unknown>): void {
+    this.recorded = hook;
   }
 
   /**
@@ -616,6 +624,8 @@ export class WeeklyReviewService {
       }),
     );
     const proposed = await this.proposeEdits(run.projectId, type, checked.data);
+    // AI-943: Autopilot files the run's high and critical findings; it never throws.
+    await this.recorded?.(stored).catch(() => undefined);
     log("INFO", "weekly review recorded", {
       proposedEdits: proposed,
       projectId: run.projectId,

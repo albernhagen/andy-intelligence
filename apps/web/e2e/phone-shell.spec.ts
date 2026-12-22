@@ -11,7 +11,7 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 test("phone shell: inbox", async ({ page }) => {
   await page.goto("/p/ai/inbox");
   await expect(page.getByText("Dropping a card opens the ticket").first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Needs you 6" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   const width = await page.evaluate(() => document.querySelector("header")!.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
@@ -23,14 +23,14 @@ test("phone shell: inbox, dark", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/p/ai/inbox");
   await expect(page.getByText("Dropping a card opens the ticket").first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Needs you 6" })).toBeVisible();
   await expect(page).toShowScreen("phone-shell-inbox-dark.png");
 });
 
 test("phone shell: the header menu open on the board", async ({ page }) => {
   await page.goto("/p/ai");
   await expect(page.getByText("Story side panel").first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Needs you 6" })).toBeVisible();
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Project settings" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();

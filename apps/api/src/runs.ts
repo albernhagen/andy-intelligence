@@ -2,7 +2,6 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   Run,
   RunUsage,
-  RUN_REPORT_MAX_BYTES,
   RunReportRequest,
   type QuotaDelta,
   type QuotaReading,
@@ -116,6 +115,21 @@ const routes = {
       503: ok(ErrorBody, "GitHub isn't connected"),
     },
   }),
+  // AI-658: "Start an update from main" on a ticket flagged `sync_cap`.
+  updateStart: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/tickets/{ticketId}/update-start",
+    request: { params: TicketParams },
+    responses: {
+      201: ok(Run, "The update-from-main task started"),
+      403: ok(ErrorBody, "Not allowed"),
+      404: ok(ErrorBody, "Not found"),
+      409: ok(ErrorBody, "Not waiting on the update cap, or an agent task is already running"),
+      422: ok(ErrorBody, "Rule violation"),
+      503: ok(ErrorBody, "GitHub isn't connected"),
+    },
+  }),
 };
 
 export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): void {
@@ -151,6 +165,11 @@ export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): 
     return c.json(outcome.run, 201);
   });
 
+  app.openapi(routes.updateStart, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    return c.json(await runs.requestUpdate(projectId, ticketId, actorOf(c.get("identity"))), 201);
+  });
+
   app.openapi(routes.fixPlatform, async (c) => {
     const { projectId, ticketId } = c.req.valid("param");
     return c.json(
@@ -166,7 +185,8 @@ export const RUN_CONTEXT_PATH = "/runs/:runId/context";
 export const RUN_REPORT_PATH = "/runs/:runId/report";
 /** Verified callbacks per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_CALLBACK_RATE_LIMIT = 60;
-export { RUN_REPORT_MAX_BYTES };
+/** Report body cap: a 20,000-character summary plus the step's capped structured output. */
+export const RUN_REPORT_MAX_BYTES = 96 * 1024;
 const RunId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 
 /** Who called back, for logs: the workflow run's id. */

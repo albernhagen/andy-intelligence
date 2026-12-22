@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PROFILE,
@@ -33,15 +34,30 @@ const build = (step, codeowners = "") =>
 
 describe("buildProfile", () => {
   it("GivenTheSyncStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
-    const codeowners = "* @andy\n/infra/ @andy\n";
-    expect(build("sync", codeowners)).toEqual(build("build", codeowners));
+    expect(build("sync")).toEqual(build("build"));
     expect(build("sync").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   });
 
   it("GivenTheFixStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
-    const codeowners = "* @andy\n/infra/ @andy\n";
-    expect(build("fix", codeowners)).toEqual(build("build", codeowners));
+    expect(build("fix")).toEqual(build("build"));
     expect(build("fix").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
+  });
+
+  it("GivenAKeptPathTheProfileAllows_WhenBuilt_ThenOnlyTheBuildStepMayEditIt", () => {
+    // AI-873 (ADR-0413): a build publishes kept-path changes on a PR only Andy merges.
+    const codeowners = "/AGENTS.md @andy\n/infra/ @andy\n";
+    expect(build("build", codeowners).permissions.deny).not.toContain(
+      "Edit(//work/proj/AGENTS.md)",
+    );
+    for (const step of ["sync", "fix", "verify"]) {
+      expect(build(step, codeowners).permissions.deny).toContain("Edit(//work/proj/AGENTS.md)");
+    }
+  });
+
+  it("GivenAKeptPathTheProfileDenies_WhenBuilt_ThenTheBuildStepStillCantEditIt", () => {
+    const { deny } = build("build", "/infra/ @andy\n/.github/ @andy\n").permissions;
+    expect(deny).toContain("Edit(//**/infra/**)");
+    expect(deny).toContain("Edit(//**/.github/**)");
   });
 
   it("GivenAnyStep_WhenBuilt_ThenEnvFileReadsAreDenied", () => {
@@ -165,9 +181,85 @@ describe("buildProfile", () => {
     }
   });
 
-  it("GivenBuild_WhenBuilt_ThenNoGoHostIsOnTheNetworkAllowlist", () => {
-    // AI-655: Go modules are downloaded before the agent; the sandbox reads them offline.
+  it("GivenACheckoutWithNoStackFile_WhenBuilt_ThenOnlyTheNpmRegistryIsOnTheNetworkAllowlist", () => {
     expect(build("build").sandbox.network.allowedDomains).toEqual(["registry.npmjs.org"]);
+  });
+
+  const withFiles = (step, paths) =>
+    buildProfile({
+      profile,
+      step,
+      root: ROOT,
+      scan: () => ({ entries: paths.map((path) => ({ path, dir: false })), tracked: new Set() }),
+    });
+
+  it("GivenAGoModule_WhenBuilt_ThenTheGoProxyAndChecksumDatabaseAreAllowed", () => {
+    // AI-964: `go run honnef.co/go/tools/cmd/staticcheck@<version>` downloads a new module.
+    expect(withFiles("build", ["svc/go.mod"]).sandbox.network.allowedDomains).toEqual([
+      "registry.npmjs.org",
+      "proxy.golang.org",
+      "sum.golang.org",
+    ]);
+  });
+
+  it("GivenADockerfile_WhenBuilt_ThenThePublicImageRegistriesAreAllowedForDigestLookups", () => {
+    for (const file of ["Dockerfile", "api/Dockerfile.prod", "web.Dockerfile", "compose.yaml"]) {
+      expect(withFiles("build", [file]).sandbox.network.allowedDomains).toEqual([
+        "registry.npmjs.org",
+        "registry-1.docker.io",
+        "auth.docker.io",
+        "gcr.io",
+        "ghcr.io",
+        "mcr.microsoft.com",
+      ]);
+    }
+  });
+
+  it("GivenAPythonProject_WhenBuilt_ThenPyPiIsAllowed", () => {
+    for (const file of ["pyproject.toml", "tools/requirements-dev.txt", "uv.lock"]) {
+      expect(withFiles("build", [file]).sandbox.network.allowedDomains).toEqual([
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org",
+      ]);
+    }
+  });
+
+  it("GivenSeveralStacks_WhenBuilt_ThenEachHostIsListedOnce", () => {
+    const { allowedDomains } = withFiles("fix", ["go.mod", "a/go.mod", "Dockerfile"]).sandbox
+      .network;
+    expect(allowedDomains).toEqual([...new Set(allowedDomains)]);
+    expect(allowedDomains).toEqual(expect.arrayContaining(["proxy.golang.org", "ghcr.io"]));
+  });
+
+  it("GivenLookalikeFiles_WhenBuilt_ThenNoRegistryIsAdded", () => {
+    const paths = ["go.mod.bak", "docs/Dockerfile-notes.md", "requirements.md", "my-go.mod"];
+    expect(withFiles("build", paths).sandbox.network.allowedDomains).toEqual([
+      "registry.npmjs.org",
+    ]);
+  });
+
+  it("GivenAFolderNamedLikeAStackFile_WhenBuilt_ThenNoRegistryIsAdded", () => {
+    const settings = buildProfile({
+      profile,
+      step: "build",
+      root: ROOT,
+      scan: () => ({ entries: [{ path: "Dockerfile", dir: true }], tracked: new Set() }),
+    });
+    expect(settings.sandbox.network.allowedDomains).toEqual(["registry.npmjs.org"]);
+  });
+
+  it("GivenAStackFileInAReadOnlyStep_WhenBuilt_ThenThereIsStillNoSandboxOrNetwork", () => {
+    expect(withFiles("refine", ["go.mod", "Dockerfile"]).sandbox).toBeUndefined();
+  });
+
+  it("GivenAStackFile_WhenBuilt_ThenTheCredentialsStayUnsetForBash", () => {
+    const names = withFiles("build", ["Dockerfile"]).sandbox.credentials.envVars.map(
+      (v) => `${v.name}:${v.mode}`,
+    );
+    for (const name of ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GITHUB_TOKEN"]) {
+      expect(names).toContain(`${name}:deny`);
+    }
   });
 
   it("GivenReadOnlySteps_WhenBuilt_ThenNoSandboxIsNeeded", () => {
@@ -238,6 +330,134 @@ describe("buildProfile", () => {
   it("GivenTwoBuilds_WhenBuilt_ThenBaseProfileIsNotMutated", () => {
     build("build", "*.ts @andy");
     expect(build("refine").permissions.deny.some((r) => r.includes("*.ts"))).toBe(false);
+  });
+});
+
+describe("buildProfile: the preview-check step (AI-878, ADR-0424)", () => {
+  // The entry docs/runbooks/preview-check.md asks Andy to add to profile.json (a kept path).
+  const previewEntry = {
+    allow: ["Read", "Glob", "Grep", "Bash(node /tmp/preview-check/preview-browser.mjs *)"],
+    deny: [
+      "Edit",
+      "Write",
+      "MultiEdit",
+      "NotebookEdit",
+      "WebFetch",
+      "WebSearch",
+      "Task",
+      "Read(//tmp/preview-check/token)",
+    ],
+    sandbox: {
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      autoAllowBashIfSandboxed: false,
+      excludedCommands: [],
+      network: {
+        allowedDomains: ["${PREVIEW_HOST}"],
+        strictAllowlist: true,
+        allowManagedDomainsOnly: true,
+      },
+    },
+  };
+  const HOSTNAME = "pr-3---shop-preview-abc123-uc.a.run.app";
+  const withEntry = (entry) => ({
+    ...profile,
+    steps: { ...profile.steps, "preview-check": entry },
+  });
+  const preview = (entry = previewEntry, previewHost = HOSTNAME, scanEntries = []) =>
+    buildProfile({
+      profile: withEntry(entry),
+      step: "preview-check",
+      codeowners: "/infra/ @andy",
+      root: ROOT,
+      previewHost,
+      scan: () => ({ entries: scanEntries, tracked: new Set() }),
+    });
+
+  it("GivenThePreviewCheckEntry_WhenBuilt_ThenEditWriteAndWebSearchAreDenied", () => {
+    const { allow, deny } = preview().permissions;
+    for (const tool of ["Edit", "Write", "MultiEdit", "WebSearch", "WebFetch"]) {
+      expect(deny).toContain(tool);
+      expect(allow).not.toContain(tool);
+    }
+    expect(allow).not.toContain("Bash");
+  });
+
+  it("GivenThePreviewCheckEntry_WhenBuilt_ThenTheSandboxReachesThePreviewHostOnly", () => {
+    const settings = preview(previewEntry, HOSTNAME, [
+      { path: "go.mod", dir: false },
+      { path: "Dockerfile", dir: false },
+    ]);
+    expect(settings.sandbox.network.allowedDomains).toEqual([HOSTNAME]);
+    expect(settings.sandbox.network.strictAllowlist).toBe(true);
+    expect(settings.sandbox.allowUnsandboxedCommands).toBe(false);
+  });
+
+  it("GivenNoPreviewCheckEntry_WhenBuilt_ThenThrowsRatherThanRunReadOnly", () => {
+    expect(() =>
+      buildProfile({ profile, step: "preview-check", root: ROOT, previewHost: HOSTNAME }),
+    ).toThrow(/needs its own entry/);
+  });
+
+  it("GivenNoOrABadPreviewHost_WhenBuilt_ThenThrows", () => {
+    for (const host of ["", "10.0.0.1", "metadata.google.internal", "localhost"]) {
+      expect(() => preview(previewEntry, host)).toThrow(/--preview-host/);
+    }
+  });
+
+  it("GivenALoosenedPreviewCheckEntry_WhenBuilt_ThenThrows", () => {
+    const loosened = [
+      { ...previewEntry, deny: previewEntry.deny.filter((t) => t !== "Write") },
+      { ...previewEntry, deny: previewEntry.deny.filter((t) => t !== "WebSearch") },
+      { ...previewEntry, allow: [...previewEntry.allow, "Bash"] },
+      { ...previewEntry, allow: [...previewEntry.allow, "Bash(*)"] },
+      { ...previewEntry, allow: [...previewEntry.allow, "Bash(curl *)"] },
+      { ...previewEntry, allow: [...previewEntry.allow, "Bash(cat /tmp/preview-check/*)"] },
+      { ...previewEntry, deny: previewEntry.deny.filter((t) => t !== "Task") },
+      {
+        ...previewEntry,
+        deny: previewEntry.deny.filter((t) => t !== "Read(//tmp/preview-check/token)"),
+      },
+      { ...previewEntry, sandbox: { ...previewEntry.sandbox, excludedCommands: ["curl"] } },
+      { ...previewEntry, sandbox: { ...previewEntry.sandbox, excludedCommands: ["node"] } },
+      { ...previewEntry, sandbox: { ...previewEntry.sandbox, autoAllowBashIfSandboxed: true } },
+      { ...previewEntry, sandbox: { ...previewEntry.sandbox, allowUnsandboxedCommands: true } },
+      {
+        ...previewEntry,
+        sandbox: {
+          ...previewEntry.sandbox,
+          network: {
+            ...previewEntry.sandbox.network,
+            allowedDomains: ["${PREVIEW_HOST}", "x.com"],
+          },
+        },
+      },
+      {
+        ...previewEntry,
+        sandbox: {
+          ...previewEntry.sandbox,
+          network: { ...previewEntry.sandbox.network, strictAllowlist: false },
+        },
+      },
+      { ...previewEntry, sandbox: undefined },
+    ];
+    for (const entry of loosened) expect(() => preview(entry)).toThrow(/unsafe preview-check/);
+  });
+
+  it("GivenThePreviewHostFlag_WhenRun_ThenTheCliFillsIt", () => {
+    const dir = mkdtempSync(join(tmpdir(), "preview-profile-"));
+    const file = join(dir, "profile.json");
+    writeFileSync(file, JSON.stringify(withEntry(previewEntry)));
+    const out = join(dir, "out.json");
+    const script = fileURLToPath(import.meta.resolve("./executor-profile.mjs"));
+    const args = ["--step", "preview-check", "--out", out, "--root", dir, "--profile", file];
+    const ok = spawnSync(process.execPath, [script, ...args, "--preview-host", HOSTNAME]);
+    expect(ok.stderr.toString()).toBe("");
+    const settings = JSON.parse(readFileSync(out, "utf8"));
+    expect(settings.sandbox.network.allowedDomains).toEqual([HOSTNAME]);
+    const missing = spawnSync(process.execPath, [script, ...args]);
+    expect(missing.status).toBe(1);
   });
 });
 
@@ -378,59 +598,9 @@ describe("buildProfile: verify host (AI-188)", () => {
   });
 });
 
-describe("buildProfile: fetch hosts (AI-412, ADR-0167)", () => {
-  it("GivenTheDraftBriefStepAndHosts_WhenBuilt_ThenWebFetchIsAllowedForEachHostOnly", () => {
-    const settings = buildProfile({
-      profile,
-      step: "draft-brief",
-      root: ROOT,
-      fetchHosts: "docs.example.com,github.com",
-    });
-    expect(settings.permissions.allow).toEqual(
-      expect.arrayContaining([
-        "Read",
-        "WebFetch(domain:docs.example.com)",
-        "WebFetch(domain:github.com)",
-      ]),
-    );
-    expect(JSON.stringify(settings)).not.toContain("${FETCH_HOST}");
-    expect(settings.permissions.deny).toEqual(
-      expect.arrayContaining(["Bash", "Write", "Edit", "WebSearch", "Task"]),
-    );
-    expect(settings.permissions.deny).not.toContain("WebFetch");
-    expect(settings.sandbox).toBeUndefined();
-  });
-
-  it("GivenTheDraftBriefStepWithNoHosts_WhenBuilt_ThenWebFetchIsDenied", () => {
-    const settings = buildProfile({ profile, step: "draft-brief", root: ROOT });
-    expect(settings.permissions.allow.some((r) => r.startsWith("WebFetch"))).toBe(false);
-    expect(settings.permissions.deny).toContain("WebFetch");
-  });
-
-  it("GivenABadOrTooManyHosts_WhenBuilt_ThenRefused", () => {
-    const many = Array.from({ length: 51 }, (_, i) => `h${i}.example.com`).join(",");
-    for (const fetchHosts of ["localhost", "169.254.169.254", "db.internal", "a.b/c", many]) {
-      expect(
-        () => buildProfile({ profile, step: "draft-brief", root: ROOT, fetchHosts }),
-        fetchHosts,
-      ).toThrow(/--fetch-hosts/);
-    }
-  });
-
-  it("GivenAnotherStepAndHosts_WhenBuilt_ThenTheHostsAreIgnored", () => {
-    const settings = buildProfile({
-      profile,
-      step: "plan-project",
-      root: ROOT,
-      fetchHosts: "x.example.com",
-    });
-    expect(JSON.stringify(settings)).not.toContain("x.example.com");
-  });
-});
-
 describe("denyDirs (AI-661)", () => {
   it("GivenCodeownersInfraFolder_WhenListed_ThenInfraIsListed", () => {
-    const dirs = denyDirs(build("build", "/infra/** @andy\n/ops/ @andy\n"), ROOT);
+    const dirs = denyDirs(build("sync", "/infra/** @andy\n/ops/ @andy\n"), ROOT);
     expect(dirs).toContain("infra");
     expect(dirs).toContain("ops");
   });
@@ -452,7 +622,7 @@ describe("denyDirs (AI-661)", () => {
 
   it("GivenCodeownersFolderAndFilePatterns_WhenListed_ThenOnlyTheFoldersAreListed", () => {
     const dirs = denyDirs(
-      build("build", "/ops/ @andy\n/AGENTS.md @andy\n/docs/adr-* @andy\n"),
+      build("sync", "/ops/ @andy\n/AGENTS.md @andy\n/docs/adr-* @andy\n"),
       ROOT,
     );
     expect(dirs).toContain("ops");

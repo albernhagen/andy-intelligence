@@ -1,14 +1,16 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   DEFAULT_ROUTING,
-  RUNNER_LIMITS,
+  checkCommandsOf,
   notFound,
+  type Project,
   type CodeHost,
   type InFlightRun,
   type Executor,
   type RunUsage,
   type QuotaStore,
   type Run,
+  type RunStep,
   type RunStore,
   type RoutingConfigStore,
   type Ticket,
@@ -30,6 +32,7 @@ import { cascadesFrom, withEpicOverrides } from "../overrides";
 import { DEFAULT_MODEL_CATALOG } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
+import { detectChecks } from "../check-detection";
 import { RefineGate } from "../refine-gate";
 import { DomainError, GitHubLimited } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
@@ -50,15 +53,15 @@ import {
   helperAllowance,
   countsForDial,
   type RunCaller,
-  isLocalCaller,
   log,
   type StartOutcome,
   routeSkips,
+  EDITING_STEPS,
 } from "./shared";
 
 /**
  * The run service's state and the helpers every step shares: its ports and settings, run and
- * ticket reads, spend, failing a run, and queueing its watchdog and lease checks.
+ * ticket reads, spend, failing a run, and queueing its watchdog check.
  */
 export abstract class RunServiceBase {
   constructor(
@@ -81,7 +84,9 @@ export abstract class RunServiceBase {
     protected readonly codeHost:
       | (Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> &
           // AI-867: a fix build after a failed deploy reads the deploy run's failed jobs and log.
-          Partial<Pick<CodeHost, "listHeadChecks" | "checkLog">>)
+          Partial<Pick<CodeHost, "listHeadChecks" | "checkLog">> &
+          // AI-880: an accepted preview verdict's table in the PR's description.
+          Partial<Pick<CodeHost, "getPullRequest" | "editPullRequestBody">>)
       | null = null,
     /** Model routing (AI-238: M9.6), read once per start; null: `DEFAULT_ROUTING`. */
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
@@ -124,6 +129,16 @@ export abstract class RunServiceBase {
   /** Wired after construction: the fresh build starts its build through this service. */
   setFreshBuilder(builder: RunServiceBase["freshBuilder"]): void {
     this.freshBuilder = builder;
+  }
+
+  /** AI-658: a `sync_cap` ticket's one more update from main, past the daily cap; null: none. */
+  protected updateStarter: {
+    requestStart(projectId: string, ticketId: string, actor: EventActor): Promise<Run>;
+  } | null = null;
+
+  /** Wired after construction: the update-from-main dispatcher starts its task through this service. */
+  setUpdateStarter(starter: RunServiceBase["updateStarter"]): void {
+    this.updateStarter = starter;
   }
 
   /** AI-700 (ADR-0245): told when an eval task ends, so its eval run moves on; null: none. */
@@ -238,11 +253,6 @@ export abstract class RunServiceBase {
     return effectiveRouting(global, project, projectId);
   }
 
-  /** When a lease taken or renewed now runs out. */
-  protected leaseEnd(): string {
-    return new Date(this.now().getTime() + RUNNER_LIMITS.leaseSeconds * 1000).toISOString();
-  }
-
   /** AI-847 (ADR-0307): file leases, taken when a build starts; null: none are kept. */
   protected fileLeases: FileLeases | null = null;
 
@@ -314,6 +324,29 @@ export abstract class RunServiceBase {
     );
   }
 
+  /**
+   * The check commands a task of the project runs (AI-685, ADR-0446): its own, else those detected
+   * from its repo's root files (read at most once a day and stored on the project, so the run
+   * context reads the same list), else the default. A failed store is logged and the task starts
+   * with the stored list, the one the run context reads at claim, so prompt and executor agree.
+   */
+  protected async checksAtStart(project: Project, step: RunStep): Promise<string[]> {
+    // Only editing tasks run checks; a refine or review start reads nothing.
+    if (!this.codeHost || !EDITING_STEPS.has(step)) return checkCommandsOf(project);
+    const detected = await detectChecks(this.codeHost, project, this.now(), log);
+    if (!detected) return checkCommandsOf(project);
+    try {
+      await this.tracker.updateProject(project.id, { detectedChecks: detected });
+    } catch (err) {
+      log("WARNING", "detected agent checks not stored; the stored checks run", {
+        projectId: project.id,
+        error: String(err),
+      });
+      return checkCommandsOf(project);
+    }
+    return checkCommandsOf({ ...project, detectedChecks: detected });
+  }
+
   /** A doc on the repo's default branch; missing or unreadable: null, and the task starts. */
   protected async readRepoDoc(
     projectId: string,
@@ -331,26 +364,6 @@ export abstract class RunServiceBase {
         repo,
         error: String(err),
       });
-      return null;
-    }
-  }
-
-  /** Queues the run's next lease check at its lease's end; logs (doesn't throw) on failure. */
-  protected async scheduleLease(run: Run): Promise<"scheduled" | "duplicate" | null> {
-    if (!run.localRun) return null;
-    if (!this.watchdog) {
-      log("WARNING", "no watchdog queue: the local run's lease is unwatched", { runId: run.id });
-      return null;
-    }
-    try {
-      return await this.watchdog.scheduleCheck({
-        kind: "lease",
-        runId: run.id,
-        at: run.localRun.leaseExpiresAt,
-      });
-    } catch (err) {
-      // The deadline check still ends the run; only an early end of a lost run is missed.
-      log("ERROR", "lease check not queued", { runId: run.id, error: String(err) });
       return null;
     }
   }
@@ -466,13 +479,6 @@ export abstract class RunServiceBase {
       if (!this.spendGate) {
         throw new DomainError("spend_cap", "no paid agent task: no spend ledger is configured");
       }
-      // The local runner has no harness that enforces a budget yet: no paid task runs there.
-      if (run.localRun) {
-        throw new DomainError(
-          "spend_cap",
-          "no paid agent task: the local runner can't enforce a budget",
-        );
-      }
       return (await this.spendGate.reserve(run)).budgetMicroUsd;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -514,17 +520,11 @@ export abstract class RunServiceBase {
   }
 
   /**
-   * The run, if `caller` is the executor run it was dispatched as, or the local runner that
-   * claimed it; `forbidden` otherwise (a cloud caller never matches a local run, nor the reverse).
+   * The run, if `caller` is the executor run it was dispatched as; `forbidden` otherwise.
    */
   protected async requireCaller(runId: string, caller: RunCaller): Promise<Run> {
     const run = await this.runs.get(runId);
     if (!run) throw notFound("run", runId);
-    if (isLocalCaller(caller)) {
-      if (run.localRun?.runnerId === caller.runnerId) return run;
-      log("WARNING", "run callback from the wrong runner", { runId, runnerId: caller.runnerId });
-      throw new DomainError("forbidden", "this run was not claimed by the caller");
-    }
     const expected = run.executor;
     const matches =
       expected !== null &&

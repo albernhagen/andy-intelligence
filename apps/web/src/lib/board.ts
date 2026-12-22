@@ -1,5 +1,5 @@
-import { Stage, compareRanks, type Ticket } from "@andy/contracts";
-import { openBlockers, rankBetween } from "@andy/domain";
+import { Stage, compareRanks, type EpicCardWait, type Ticket } from "@andy/contracts";
+import { openBlockers, rankBetween, type ShownStage } from "@andy/domain";
 
 export { openBlockers, runLabel } from "@andy/domain";
 
@@ -8,8 +8,8 @@ export { openBlockers, runLabel } from "@andy/domain";
  * on a card's markers (apps/web/design.md "Status markers").
  */
 
-/** Lanes that start as a narrow strip with a count; a click expands them. */
-export const COLLAPSED_STAGES: readonly Stage[] = ["done"];
+/** Columns that start as a narrow strip with a count; a click expands them. */
+export const COLLAPSED_STAGES: readonly ShownStage[] = ["done"];
 
 /** Where a dragged card lands and the rank that puts it there; `rank` null keeps its rank. */
 export interface DropPlan {
@@ -119,13 +119,72 @@ export function nextUp(ready: readonly Ticket[], byId: ReadonlyMap<string, Ticke
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
- * The stage a phone board opens on (AI-337): the first, in board order, holding a ticket that
- * needs you; else In progress.
+ * The column a phone board opens on (AI-337): the first, in board order, holding a ticket that
+ * needs you; else Working.
  */
-export function openingStage<T extends Pick<Ticket, "stage">>(
-  stages: readonly Stage[],
+export function openingStage<T>(
+  columns: readonly ShownStage[],
   tickets: readonly T[],
+  columnOf: (ticket: T) => ShownStage,
   needsYou: (ticket: T) => boolean,
-): Stage {
-  return stages.find((s) => tickets.some((t) => t.stage === s && needsYou(t))) ?? "in_progress";
+): ShownStage {
+  return columns.find((c) => tickets.some((t) => columnOf(t) === c && needsYou(t))) ?? "working";
+}
+
+/** A marker's words, hover text and look. */
+export interface CardMarker {
+  text: string;
+  title: string;
+  variant: "default" | "danger";
+}
+
+/**
+ * What a Ready ticket of an epic waits on (AI-861), or null when nothing holds it back. A blocker
+ * the card already names ("Blocked by") adds nothing; a missing or unknown reason says `unknown`.
+ */
+export function epicWaitMarker(
+  wait: EpicCardWait["wait"] | undefined,
+  blockers: readonly Pick<Ticket, "key">[],
+): CardMarker | null {
+  if (!wait) return null;
+  const by = wait.by;
+  switch (wait.reason) {
+    case "blocker":
+      if (blockers.length > 0) return null;
+      return {
+        text: `Blocked by ${by ?? "unknown"}`,
+        title: by ? `Waits until ${by} is done` : "Waits on a blocker the board couldn't name",
+        variant: "danger",
+      };
+    case "lease":
+      return {
+        text: by ? `Files held by ${by}` : "Files held",
+        title: `Waits until ${by ?? "another ticket"} releases the files this ticket touches`,
+        variant: "default",
+      };
+    case "cap":
+      return {
+        text: "Epic at its limit",
+        title: by
+          ? `Waits for a build of its epic to end (${by} is building)`
+          : "Waits for a build of its epic to end",
+        variant: "default",
+      };
+    default:
+      return {
+        text: "Waiting · unknown",
+        title: "Waits to start; the reason couldn't be read",
+        variant: "default",
+      };
+  }
+}
+
+/** Its PR's place in the merge queue (AI-861): "Merge queue 2 of 3"; null when not queued. */
+export function mergeQueueMarker(queue: EpicCardWait["queue"] | undefined): CardMarker | null {
+  if (!queue) return null;
+  return {
+    text: `Merge queue ${queue.position} of ${queue.of}`,
+    title: `Queued to merge: ${queue.position === 1 ? "merges next" : `${queue.position - 1} ahead`}`,
+    variant: "default",
+  };
 }

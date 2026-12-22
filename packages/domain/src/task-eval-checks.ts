@@ -1,0 +1,168 @@
+import { TASK_EVALS_CHECK, type CommitCheck, type TaskEvalRun } from "@andy/contracts";
+
+/**
+ * AI-885: the `task-evals` check on a platform PR's head, so a score can block a merge. In
+ * progress while the PR's eval run goes or waits on another run; success when its verdict passed,
+ * or when the PR changes no agent tool or procedure file; failure when the score dropped or there
+ * is no main run to compare with. AI-945 (ADR-0470): a run skipped or cut short (the quota
+ * reserve, the PR's daily cap, a full waiting list) is neutral on a person's PR, which passes a
+ * required check, and a failure on an agent's PR (`agent/` or `claude/` branch), so nothing an agent wrote
+ * merges unmeasured. Each post adds a newer check of the same name.
+ */
+
+export { TASK_EVALS_CHECK };
+
+/** Where the eval runs show: Settings → Default models → Task evals. Null without an https origin. */
+export function evalRunsLink(appUrl: string | null): string | null {
+  if (!appUrl?.startsWith("https://")) return null;
+  return `${appUrl.replace(/\/+$/, "")}/settings/models`;
+}
+
+const runLine = (run: TaskEvalRun, link: string | null) =>
+  link ? `Run: [${run.id}](${link}) (Settings → Default models → Task evals).` : `Run: ${run.id}.`;
+
+/** The run started on the PR's head. */
+export function runningCheck(run: TaskEvalRun, link: string | null): CommitCheck {
+  return {
+    name: TASK_EVALS_CHECK,
+    status: "in_progress",
+    conclusion: null,
+    title: "Eval run in progress",
+    summary: `${run.cases.length} cases run one at a time, then compared with main's newest run.\n\n${runLine(run, link)}`,
+    detailsUrl: link,
+  };
+}
+
+/** The PR changes no agent tool or procedure file: nothing to measure, so the check passes. */
+export function notHarnessCheck(): CommitCheck {
+  return {
+    name: TASK_EVALS_CHECK,
+    status: "completed",
+    conclusion: "success",
+    title: "Not an agent tool change",
+    summary: "This PR changes no agent tool or procedure file, so no eval run is needed.",
+    detailsUrl: null,
+  };
+}
+
+/**
+ * AI-945: whether an agent wrote the PR, by the branch names the agent rules give: the executor's
+ * builds push `agent/`, Claude sessions `claude/`, and an agent with no assigned branch
+ * `<KEY>/<short-name>` (AGENTS.md). PR authors can't tell them apart (sessions push as Andy), so
+ * only other branch names count as a person's.
+ */
+export const isAgentPr = (headRef: string) =>
+  /^(agent|claude)\//.test(headRef) || /^[A-Z][A-Z0-9]{0,9}-\d+\//.test(headRef);
+
+/** What a skipped run means for the PR: neutral for a person's, a failure for an agent's. */
+const skipConclusion = (agent: boolean) => (agent ? "failure" : "neutral");
+
+const skipNote = (agent: boolean) =>
+  agent
+    ? "An agent wrote this PR, so it can't merge until a run measures it. Push again, or start a run once quota frees up."
+    : "A person wrote this PR, so the check lets it through unmeasured. Start a run from Settings to measure it.";
+
+/** AI-945: the PR waits on another eval run; its own starts when that one ends. */
+export function waitingCheck(runId: string, link: string | null): CommitCheck {
+  return {
+    name: TASK_EVALS_CHECK,
+    status: "in_progress",
+    conclusion: null,
+    title: "Waiting for another eval run",
+    summary: `One eval run goes at a time. This PR's run starts on its newest commit when run ${runId} ends.${link ? `\n\nRuns: ${link}` : ""}`,
+    detailsUrl: link,
+  };
+}
+
+/** AI-945: the PR gets no run now (`why`, e.g. the quota reserve or its daily cap). */
+export function skippedCheck(why: string, agent: boolean, link: string | null): CommitCheck {
+  return {
+    name: TASK_EVALS_CHECK,
+    status: "completed",
+    conclusion: skipConclusion(agent),
+    title: "Eval run skipped",
+    summary: `No eval run: ${why}.\n\n${skipNote(agent)}`,
+    detailsUrl: link,
+  };
+}
+
+const usd = (n: number) => `$${n}`;
+
+/**
+ * The run ended: finished with a verdict, or stopped with cases skipped. `agent`: an agent wrote
+ * the PR (`isAgentPr`); decides a skip's conclusion.
+ */
+export function endedCheck(run: TaskEvalRun, link: string | null, agent: boolean): CommitCheck {
+  const { title, conclusion, why } = outcomeOf(run, agent);
+  const lines = [...why, ...scoreLines(run), runLine(run, link)];
+  if (!run.testsChange) {
+    lines.push(
+      "This run read none of the PR's changed files from its head, so it measured main's agent tool.",
+    );
+  }
+  return {
+    name: TASK_EVALS_CHECK,
+    status: "completed",
+    conclusion,
+    title,
+    summary: lines.join("\n\n").slice(0, 4000),
+    detailsUrl: link,
+  };
+}
+
+type Outcome = { title: string; conclusion: "success" | "neutral" | "failure"; why: string[] };
+
+function outcomeOf(run: TaskEvalRun, agent: boolean): Outcome {
+  const skipped = run.cases.filter((c) => c.state === "skipped").length;
+  if (run.status !== "finished" || skipped > 0) {
+    return {
+      title: "Cases skipped at the quota reserve",
+      conclusion: skipConclusion(agent),
+      why: [
+        `${skipped} of ${run.cases.length} cases were skipped: ${run.stopReason ?? "the run stopped."}`,
+        skipNote(agent),
+      ],
+    };
+  }
+  const v = run.verdict;
+  if (!v)
+    return {
+      title: "No verdict",
+      conclusion: "failure",
+      why: ["The run finished without a verdict."],
+    };
+  if (v.state === "no_baseline") {
+    return {
+      title: "No main run to compare with",
+      conclusion: "failure",
+      why: [
+        "No finished main run on the same models and effort levels to compare with. Start a main run from Settings, then push again.",
+      ],
+    };
+  }
+  if (v.state === "failed")
+    return { title: "Score dropped", conclusion: "failure", why: v.reasons };
+  return { title: `Passed: ${v.passRate}% of cases`, conclusion: "success", why: [] };
+}
+
+function scoreLines(run: TaskEvalRun): string[] {
+  const v = run.verdict;
+  if (!v) return [];
+  const passed = run.cases.filter((c) => c.state === "passed").length;
+  const cost =
+    v.costPerCompletedUsd === null ? "none passed" : `${usd(v.costPerCompletedUsd)} at API prices`;
+  const lines = [
+    `Pass rate: ${v.passRate}% (${passed} of ${run.cases.length} cases).`,
+    `Cost per passed case: ${cost}.`,
+  ];
+  if (v.baselineRunId !== null) {
+    const baseCost =
+      v.baselineCostPerCompletedUsd === null ? "none passed" : usd(v.baselineCostPerCompletedUsd);
+    lines.push(
+      `Compared with: main run ${v.baselineRunId}, ${v.baselinePassRate ?? 0}% pass rate, ${baseCost} per passed case.`,
+    );
+  } else {
+    lines.push("Compared with: no main run.");
+  }
+  return lines;
+}

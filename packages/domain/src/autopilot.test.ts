@@ -167,6 +167,33 @@ describe("Autopilot", () => {
     });
   });
 
+  it("GivenReviewFilings_WhenTheDayIsCounted_ThenTheyUseNoneOfTheSharedCap", async () => {
+    const { autopilot, store } = setup();
+    for (let i = 0; i < 5; i++) {
+      await store.update("ai", (state) => ({
+        state: {
+          actions: [
+            ...(state?.actions ?? []),
+            {
+              id: `f${i}`,
+              projectId: "ai",
+              kind: "file_review_ticket",
+              subject: { type: "ticket", id: `t${i}`, title: `AI-${i}: x` },
+              reason: "A review finding.",
+              at: NOW.toISOString(),
+              pullRequest: null,
+              undoneAt: null,
+              undoneBy: null,
+              restore: null,
+            },
+          ],
+        },
+        result: null,
+      }));
+    }
+    expect((await autopilot.view("ai")).lastDay).toBe(0);
+  });
+
   it("GivenAutopilotOff_WhenAndyAsksWithDoAll_ThenItDecidesByTheRuleLoggedAsHis", async () => {
     const { autopilot, changes } = setup({ autopilot: false });
     const reject = proposal("reject");
@@ -218,6 +245,18 @@ describe("Autopilot", () => {
       await changes.createPending(proposal("reject"), 20);
     }
     expect(await autopilot.decideConfigChanges("ai")).toHaveLength(AUTOPILOT_LIMITS.perPass);
+  });
+
+  it("GivenWhatALaterPassLeft_WhenTheNextPassRuns_ThenItDecidesTheRestWithinItsBudget", async () => {
+    const { autopilot, changes } = setup();
+    for (let i = 0; i < AUTOPILOT_LIMITS.perPass + 2; i++) {
+      await changes.createPending(proposal("reject"), 20);
+    }
+    expect(await autopilot.decideConfigChanges("ai", 1)).toHaveLength(1);
+    expect(await autopilot.decideConfigChanges("ai", 0)).toEqual([]);
+    expect(await autopilot.decideConfigChanges("ai")).toHaveLength(AUTOPILOT_LIMITS.perPass);
+    expect(await autopilot.decideConfigChanges("ai")).toHaveLength(1);
+    expect(await changes.listPending("ai")).toEqual([]);
   });
 
   it("GivenTheDailyCapUsed_WhenAPassRuns_ThenNothingMoreIsDecided", async () => {

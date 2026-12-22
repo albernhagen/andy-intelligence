@@ -1,7 +1,7 @@
 import type { Firestore } from "@google-cloud/firestore";
 import { SecretManagerServiceClient } from "@google-cloud/secret-manager";
 import { CodeHostConnection, type CodeHostConnectionStore } from "@andy/contracts";
-import { SCHEMA_VERSION, collections } from "./index";
+import { SCHEMA_VERSION, collections } from "./firestore";
 
 /** Secret Manager secret IDs (Terraform `google_secret_manager_secret.github`). */
 export const CODE_HOST_SECRETS = {

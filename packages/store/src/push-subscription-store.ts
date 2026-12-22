@@ -10,7 +10,7 @@ import {
   pushSubscriptionToEvict,
   type PushSubscriptionStore,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * A guard on one user's subscription query (ADR-0028). `save` keeps a user at
@@ -76,10 +76,12 @@ export class FirestorePushSubscriptionStore implements PushSubscriptionStore {
   }
 
   async listByUid(uid: string): Promise<PushSubscription[]> {
+    // bounded-by: ofUid caps the query at PUSH_SUBSCRIPTION_READ_MAX
     return (await this.ofUid(uid).get()).docs.map((d) => d.data()).sort(byPushSubscriptionAge);
   }
 
   async deleteAllForUid(uid: string): Promise<number> {
+    // bounded-by: ofUid caps the query at PUSH_SUBSCRIPTION_READ_MAX
     const snap = await this.ofUid(uid).get();
     if (snap.empty) return 0;
     const batch = this.db.batch();

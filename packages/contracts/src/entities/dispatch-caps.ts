@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Size, Timestamp } from "./common";
+import { Confidence, Risk } from "./scores";
 
 /** Project dispatch settings and the dispatcher's last decision (ADR-0079). */
 
@@ -82,6 +83,14 @@ export const projectDispatchFields = {
    * waits for Andy's start. Null (default): any size. Andy's own start is never held by it.
    */
   autoBuildMaxSize: Size.nullable().default(null),
+  /**
+   * The Tolerance's risk part (AI-1015, ADR-0428): the highest risk at which Autopilot accepts a
+   * recommended answer on its own. Its size part is `autoBuildMaxSize`, which also limits what
+   * auto-build starts; its confidence part is `toleranceConfidence`.
+   */
+  toleranceRisk: Risk.default("low"),
+  /** The Tolerance's confidence part (AI-1015): the lowest confidence Autopilot answers at. */
+  toleranceConfidence: Confidence.default("medium"),
   /** Written only by the build dispatcher; null until its first decision. */
   lastDispatch: LastDispatch.nullable().default(null),
 };
@@ -95,5 +104,7 @@ export const projectDispatchPatch = {
   paused: z.boolean().optional(),
   milestonesInOrder: z.boolean().optional(),
   autoBuildMaxSize: Size.nullable().optional(),
+  toleranceRisk: Risk.optional(),
+  toleranceConfidence: Confidence.optional(),
   lastDispatch: LastDispatch.nullable().optional(),
 };

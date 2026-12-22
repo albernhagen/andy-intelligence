@@ -75,7 +75,11 @@ export const BASELINE_FILES = [
  * `BASELINE_FILES` (not every repo has them), but still platform files a project can't change.
  * A domain test keeps this list equal to the manifest's `ifRepoHas` entries.
  */
-export const CONDITIONAL_BASELINE_FILES = ["scripts/eslint-split.mjs"] as const;
+export const CONDITIONAL_BASELINE_FILES = [
+  "scripts/eslint-split.mjs",
+  ".golangci.yml",
+  "scripts/go-lint.mjs",
+] as const;
 
 /**
  * The repo the platform files come from (`platform/baseline/manifest.json` `source`; a domain test

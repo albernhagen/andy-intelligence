@@ -14,9 +14,9 @@ import {
 } from "@andy/contracts";
 import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
-import { mayDispatch, waitsForSlot, wasDispatched } from "./dispatch-caps";
+import { mayDispatch, waitsForSlot, waitsOnAndyForCap, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
-import { checkDor } from "./dor";
+import { checkDorToBuild } from "./dor";
 import {
   blockerCycleMembers,
   epicBuildsInFlight,
@@ -28,8 +28,10 @@ import { dispatchQuotaLevel, quotaBrakeReached, subscriptionQuotaLevels } from "
 import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
 import { readySkip } from "./next-up";
+import { keptPathsNote, keptTouches } from "./protected-route";
 import { DomainError } from "./tickets";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
+import { firstDispatchFailure } from "./start-refusal";
 
 /** Whether the ticket is in Needs-you for a `blockedBy` cycle (AI-848). */
 function cycleFlagged(t: Ticket): boolean {
@@ -172,6 +174,8 @@ export class BuildDispatcher {
             maxSize: project.autoBuildMaxSize,
           });
         }
+        // AI-1035: flagged once with worker `me`; it is skipped as Andy's work after.
+        if (skip === "kept_paths") await this.flagKept(ticket);
         continue;
       }
       const hold = await holds.reasonFor(ticket, tickets);
@@ -260,7 +264,14 @@ export class BuildDispatcher {
         if (!(err instanceof DomainError)) throw err;
         // run_limit: another start won the race. not_buildable: the ticket changed meanwhile.
         log("WARNING", "build not started", { ticket: ticket.key, reason: err.message });
-        if (err.code === "dispatch_failed") {
+        // AI-931: a first dispatch error may be transient; the next pass tries once more.
+        if (
+          err.code === "dispatch_failed" &&
+          !firstDispatchFailure(
+            await this.runStore.listForTicket(projectId, ticket.id, "build"),
+            "build",
+          )
+        ) {
           await this.flag(
             ticket,
             `Build couldn't start: ${err.message}. Start it again from the ticket.`,
@@ -354,9 +365,7 @@ export class BuildDispatcher {
       tickets
         .filter((t) => t.stage === "ready_for_review")
         .map(async (t) =>
-          (await this.runStore.listForTicket(t.projectId, t.id)).some(
-            (r) => r.step === "build" && r.links.pullRequest,
-          ),
+          waitsOnAndyForCap(t, await this.runStore.listForTicket(t.projectId, t.id)),
         ),
     );
     return waiting.filter(Boolean).length;
@@ -429,7 +438,7 @@ export class BuildDispatcher {
   /** Why a Ready ticket can't build now, or null when it can. */
   private async waitReason(ticket: Ticket): Promise<BuildWait | null> {
     const open = await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" });
-    if (!checkDor(ticket, open.length).met) return "not_ready";
+    if (!checkDorToBuild(ticket, open.length).met) return "not_ready";
     if (unfinishedBlockers(ticket, await this.runs.blockerStages(ticket)).length > 0) {
       return "blocker";
     }
@@ -447,6 +456,31 @@ export class BuildDispatcher {
     return null;
   }
 
+  /**
+   * AI-1035: a Ready ticket whose touches name a kept path goes to Needs-you with the paths and
+   * the next step. A failed write is logged; the ticket still doesn't build on this pass.
+   */
+  private async flagKept(ticket: Ticket): Promise<void> {
+    const kept = keptTouches(ticket.touches);
+    log("INFO", "build waits: touches kept paths", { ticket: ticket.key, kept });
+    try {
+      // The flag first: if its write fails, the ticket is still the agent's, so the next pass
+      // flags it again instead of leaving it Ready with no flag.
+      await this.flag(ticket, keptPathsNote(kept), "todo");
+      // Then worker `me`, as refine's sessionRoute sets: one flag settles it, so clearing the
+      // flag doesn't bring the same flag back on the next pass.
+      const flagged = (await this.tracker.getTicket(ticket.projectId, ticket.id)) ?? ticket;
+      await this.tracker.updateTicket(
+        ticket.projectId,
+        ticket.id,
+        { fields: { overrides: { ...flagged.overrides, assignee: "me" } } },
+        "system",
+      );
+    } catch (err) {
+      log("ERROR", "kept-path flag not written", { ticket: ticket.key, error: String(err) });
+    }
+  }
+
   /** Puts the ticket in Needs-you with the reason as a comment; the flag keeps it skipped. */
   private async flag(
     ticket: Ticket,
@@ -454,7 +488,7 @@ export class BuildDispatcher {
     cause: NeedsYouCause,
     start?: StartFailure,
   ): Promise<void> {
-    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), start);
+    if (start) await flagStartFailed(this.tracker, ticket, reason, this.now(), { start });
     else await flagForAndy(this.tracker, ticket, cause, reason, this.now());
   }
 }

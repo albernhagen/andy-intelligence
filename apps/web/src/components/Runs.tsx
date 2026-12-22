@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import type { Run, RunStatus, Ticket } from "@andy/contracts";
 import { adrLabel, branchFor } from "@andy/domain";
-import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { formatQuotaDelta } from "@/components/TicketCostLine";
 import { isActiveRun, queuedMessage, useStartRun } from "@/lib/queries";
@@ -38,15 +38,18 @@ export function StartRuns({ path, runs }: { path: TicketPath; runs: Run[] | unde
     <div className="space-y-1">
       <div className="flex flex-wrap gap-2">
         {(["refine", "build"] as const).map((step) => (
-          <Button
+          <ActionButton
             key={step}
+            mutation={start}
+            variables={{ step }}
+            pending="Starting…"
+            done={false}
             size="sm"
             variant="outline"
-            disabled={start.isPending || inFlight}
-            onClick={() => start.mutate({ step })}
+            disabled={inFlight}
           >
             Start {step} task
-          </Button>
+          </ActionButton>
         ))}
       </div>
       {queuedMessage(start.data) && (
@@ -54,7 +57,6 @@ export function StartRuns({ path, runs }: { path: TicketPath; runs: Run[] | unde
           {queuedMessage(start.data)}.
         </p>
       )}
-      {start.error && <QueryError error={start.error} />}
     </div>
   );
 }

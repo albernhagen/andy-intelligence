@@ -1,4 +1,4 @@
-import { errorText } from "@/lib/api";
+import { ActionButton } from "@/components/ui/action-button";
 import { useClearQuotaIdle, useQuota } from "@/lib/queries";
 
 /**
@@ -12,17 +12,17 @@ export function ClearQuotaIdle() {
   if (quota.data?.level !== "pause") return null;
   return (
     <span className="ml-3 inline-flex flex-wrap items-center gap-1">
-      <button
-        type="button"
-        className="min-h-11 rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 md:min-h-0"
+      <ActionButton
+        mutation={clear}
+        pending="Clearing…"
+        done={false}
+        variant="outline"
+        size="sm"
+        className="min-h-11 bg-background px-2 py-0.5 text-xs md:min-h-0 md:h-auto"
         title="Discard the quota reading holding auto-build at the reserve, if you don't believe it. Quota reads unknown until the next agent task reports."
-        disabled={clear.isPending}
-        onClick={() => clear.mutate()}
       >
         Clear quota idle
-      </button>
-      {/* A span, not QueryError's <p>: this sits inside the banner's paragraph. */}
-      {clear.error && <span className="text-destructive">{errorText(clear.error)}</span>}
+      </ActionButton>
     </span>
   );
 }

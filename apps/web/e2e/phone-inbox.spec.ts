@@ -25,7 +25,7 @@ async function showQuestion(page: Page, text: string) {
 test("phone inbox: busy project", async ({ page }) => {
   await page.goto("/p/ops/inbox");
   await expect(page.getByText("1 of 4")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Needs you 6" })).toBeVisible();
   // AI-923: the summary splits the count into judgement and routine; the phone queue has no
   // group sections, so its parts are plain text, not links.
   const summary = page.getByRole("region", { name: "Summary" });

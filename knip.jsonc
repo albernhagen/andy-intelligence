@@ -46,12 +46,6 @@
     "apps/api/src/fix-epic-stages.ts": ["files"],
     "apps/api/src/mcp/index.ts": ["exports"],
     "apps/api/src/mcp/tools-scores.ts": ["exports"],
-    "apps/web/src/components/MilestoneControls.tsx": ["exports"],
-    "apps/web/src/components/SavedCue.tsx": ["files"],
-    "apps/web/src/components/ui/select.tsx": ["exports"],
-    "apps/web/src/components/ui/sheet.tsx": ["exports"],
-    "apps/web/src/lib/needs-you.ts": ["exports"],
-    "apps/web/src/lib/queries.ts": ["exports"],
     "packages/contracts/src/entities/brief.ts": ["exports", "types"],
     "packages/contracts/src/entities/build.ts": ["exports"],
     "packages/contracts/src/entities/ci-fix.ts": ["exports"],
@@ -67,7 +61,6 @@
     "packages/contracts/src/entities/refine-chat.ts": ["exports"],
     "packages/contracts/src/entities/release-request.ts": ["exports"],
     "packages/contracts/src/entities/route-layers.ts": ["exports"],
-    "packages/contracts/src/entities/runner.ts": ["exports"],
     "packages/contracts/src/entities/scores.ts": ["exports"],
     "packages/contracts/src/entities/spend-caps.ts": ["types"],
     "packages/contracts/src/entities/spend.ts": ["exports"],
@@ -110,8 +103,8 @@
     "packages/domain/src/ready-list.ts": ["exports"],
     "packages/domain/src/spend-estimate.ts": ["exports"],
     "packages/domain/src/work-views.ts": ["exports"],
-    "packages/store/src/code-event-log.ts": ["exports"],
+    // Kept (AI-1097): SecretManagerVersions is used only by apps/api/src/main.ts, which knip does
+    // not count as a user of @andy/store exports, and it talks to Secret Manager, so no test uses it.
     "packages/store/src/code-host-connection-store.ts": ["exports"],
-    "packages/store/src/oauth-grant-store.ts": ["exports"],
   },
 }

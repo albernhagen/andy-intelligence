@@ -1,10 +1,5 @@
 import type { DoAllCluster } from "@andy/contracts";
-import {
-  DO_ALL_LABELS,
-  hasDoAll,
-  type NeedsYouSummary,
-  type NeedsYouSummaryLine,
-} from "@andy/domain";
+import { doAllLabel, hasDoAll, type NeedsYouSummary, type NeedsYouSummaryLine } from "@andy/domain";
 import { scrollIntoViewGently } from "@/lib/motion";
 
 /** A group section's element id in the inbox list, where a summary line jumps (AI-923). */
@@ -82,7 +77,7 @@ function DoAllButton({
   return (
     <button
       type="button"
-      aria-label={`Do all: ${DO_ALL_LABELS[cluster]} for ${text}`}
+      aria-label={`Do all: ${doAllLabel(cluster)} for ${text}`}
       className="ml-1.5 rounded-md border border-border bg-background px-1.5 py-0.5 text-xs font-medium text-foreground hover:bg-muted max-sm:min-h-11 max-sm:px-3"
       onClick={() => onDoAll(cluster)}
     >

@@ -3,7 +3,11 @@ import { LOGO_LIMITS, type Project } from "@andy/contracts";
 import { KeyTile, logoSrc } from "@/components/ProjectMark";
 import { SaveError, SettingHeading } from "@/components/SettingRow";
 import { Button } from "@/components/ui/button";
-import { useProjectLogo, useRemoveProjectLogo, useSetProjectLogo } from "@/lib/queries";
+import {
+  useProjectLogo,
+  useRemoveProjectLogo,
+  useSetProjectLogo,
+} from "@/lib/project-settings-queries";
 
 /**
  * Settings → Logo (AI-393): a preview, Upload (SVG or PNG) and Remove. The browser checks type
@@ -82,6 +86,7 @@ export function LogoSettings({ project }: { project: Project }) {
             onClick={() => {
               setLocal(null);
               set.reset();
+              // eslint-disable-next-line no-restricted-syntax -- clears the upload's old error first; the heading and the shared error line show this write's state
               remove.mutate();
             }}
           >

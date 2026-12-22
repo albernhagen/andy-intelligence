@@ -563,6 +563,30 @@ describe("ConfigProposals", () => {
       { ...CONFIG_PROPOSAL_LIMITS, minSweepIntervalMs: 0, ...limits },
     );
 
+  it("GivenMorePendingWithoutARecommendationThanASweepProposes_WhenSwept_ThenEachBackedOneGetsARecommendation", async () => {
+    const s = await setup();
+    const ids = { n: 0 };
+    const kinds = Array.from(
+      { length: CONFIG_PROPOSAL_LIMITS.maxNewPerSweep + 2 },
+      (_, i) => `k-${i}`,
+    );
+    for (const kind of kinds) s.findings.add(...s.repeated(kind));
+    await restarted(s, { maxNewPerSweep: 25 }, ids).sweep(s.projectId);
+    // Stored before AI-631: no impact, so no recommendation.
+    for (const c of await s.changes.listPending(s.projectId)) {
+      await s.changes.refreshDiff(c.id, { ...c.diff, impact: null });
+    }
+
+    const swept = await restarted(s, {}, ids).sweep(s.projectId);
+
+    expect(swept.created).toEqual([]);
+    const pending = await s.changes.listPending(s.projectId);
+    expect(pending).toHaveLength(kinds.length);
+    for (const c of pending) {
+      expect(FindingProposalDiff.parse(c.diff).impact?.recommendation).toBeTruthy();
+    }
+  });
+
   it("GivenMoreRepeatedKindsThanTheLookupCap_WhenSweptAcrossRestarts_ThenEveryKindIsProposedWithinBoundedSweepsAndLookupsStayCapped", async () => {
     const s = await setup();
     const ids = { n: 0 };

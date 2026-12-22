@@ -2,6 +2,7 @@ import {
   InMemoryConfigChangeStore,
   InMemoryEpicBreakdownStore,
   InMemoryMilestoneStore,
+  InMemoryStallStore,
   InMemorySystemReviewStore,
   InMemoryWatchdogQueue,
 } from "@andy/contracts";
@@ -13,6 +14,7 @@ import type { AuthEnv } from "./auth";
 import {
   GITHUB_LIMIT_PATH,
   OPEN_PR_PASS_PATH,
+  STALL_CHECK_PATH,
   invokerTokenVerifier,
   registerRunWatchdog,
 } from "./watchdog";
@@ -471,6 +473,29 @@ describe("hourly open PR pass (AI-981)", () => {
       expect.objectContaining({ projectId: project.id, skipped: "builds_off", prs: [] }),
     ]);
   });
+
+  it("GivenTheInvoker_WhenAProjectsPassArrives_ThenOnlyThatProjectIsPassedAndNothingQueued", async () => {
+    // AI-995: queued after a settings apply; it doesn't chain the hourly pass.
+    const { call, project, queue } = await setup();
+    await vi.waitFor(() => expect(queue.queued.size).toBeGreaterThan(0));
+    const before = queue.queued.size;
+    const res = await call(`/projects/${project.id}/open-pr-pass`, { method: "POST" }, "invoker");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      result: expect.objectContaining({ projectId: project.id, skipped: "builds_off", prs: [] }),
+    });
+    expect(queue.queued.size).toBe(before);
+  });
+
+  it("GivenNoTokenOrABadProject_WhenAProjectsPassIsCalled_ThenNothingRuns", async () => {
+    const { call, project } = await setup();
+    expect(
+      (await call(`/projects/${project.id}/open-pr-pass`, { method: "POST" }, null)).status,
+    ).toBe(401);
+    expect((await call("/projects/a.b/open-pr-pass", { method: "POST" }, "invoker")).status).toBe(
+      404,
+    );
+  });
 });
 
 describe("weekly system reviews pass (AI-588)", () => {
@@ -600,5 +625,56 @@ describe("dispatch after GitHub's limit resets (AI-917)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ projects: 2 });
     expect(dispatchAll).toHaveBeenCalledOnce();
+  });
+});
+
+describe("hourly stall check (AI-987)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  async function setup() {
+    const queue = new InMemoryWatchdogQueue();
+    const stalls = new InMemoryStallStore();
+    const t = githubApp(
+      {},
+      {
+        stalls,
+        watchdog: {
+          queue,
+          publicUrl: PUBLIC_URL,
+          invokerEmail: INVOKER,
+          verifyInvokerToken: async (jwt) => {
+            if (jwt !== "invoker") throw new Error("bad token");
+          },
+        },
+      },
+    );
+    const project = await t.tracker.createProject({ name: "Trail", key: "TRL", repos: [REPO] });
+    const check = (token: string | null = "invoker") =>
+      t.call(STALL_CHECK_PATH, { method: "POST" }, token);
+    return { queue, project, check };
+  }
+
+  it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextCheckIsQueued", async () => {
+    const { queue } = await setup();
+    await vi.waitFor(() =>
+      expect([...queue.queued.values()].map((c) => c.kind)).toContain("stall_check"),
+    );
+  });
+
+  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
+    const { check } = await setup();
+    expect((await check(null)).status).toBe(401);
+    expect((await check("andy")).status).toBe(401);
+  });
+
+  it("GivenTheInvoker_WhenTheCheckArrives_ThenEachProjectIsReportedAndTheNextCheckQueued", async () => {
+    const { check, project } = await setup();
+    const res = await check();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { next: string; projects: unknown[] };
+    expect(body.next).toEqual(expect.any(String));
+    expect(body.projects).toEqual([{ projectId: project.id, stalls: 0, capped: false }]);
   });
 });

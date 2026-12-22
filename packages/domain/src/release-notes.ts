@@ -10,7 +10,9 @@ import {
   type ChangedFile,
   type CodeHost,
   type CodeHostEvent,
+  type Listing,
   type MergeMode,
+  type PackageCodeLines,
   type Project,
   type PullRequestDetails,
   type ReleaseNoteLink,
@@ -67,6 +69,56 @@ export function isNonTestSource(path: string): boolean {
   return CODE_FILE.test(path) && !TEST_FILE.test(path) && !path.startsWith("docs/");
 }
 
+/** Folders whose children are each a package (a monorepo's workspaces). */
+const WORKSPACE_DIRS = new Set(["packages", "apps", "services", "libs", "modules"]);
+
+/**
+ * The package a file belongs to (AI-1034): `packages/<name>` or `apps/<name>` (and the other
+ * workspace folders) in a monorepo, else the top-level folder; a file at the root is `.`.
+ */
+export function packageOf(path: string): string {
+  const [top, second] = path.split("/");
+  if (second === undefined || !top) return ".";
+  const nested = path.split("/").length > 2;
+  return nested && WORKSPACE_DIRS.has(top) && second ? `${top}/${second}` : top;
+}
+
+/** The packages a source file moved between packages leaves unknown; none for any other file. */
+function movedPackages(f: Pick<ChangedFile, "path" | "previousPath">): string[] {
+  const from = f.previousPath;
+  if (from === null || packageOf(from) === packageOf(f.path)) return [];
+  return [from, f.path].filter(isNonTestSource).map(packageOf);
+}
+
+/**
+ * A merge's non-test source lines per package (AI-1034), from its changed files. Null when the
+ * list is partial or names more than `RELEASE_NOTE_LIMITS.packages` packages: a package left out
+ * would read as zero. A package with a file that has no line counts, or a source file renamed
+ * into or out of it (the host counts only the edit, not the move), is unknown (null counts).
+ */
+export function packageCodeLines(listing: Listing<ChangedFile>): PackageCodeLines[] | null {
+  if (!listing.complete) return null;
+  const byPackage = new Map<string, { added: number | null; removed: number | null }>();
+  const unknown = (pkg: string) => byPackage.set(pkg, { added: null, removed: null });
+  for (const f of listing.items) {
+    const moved = movedPackages(f);
+    if (moved.length > 0) {
+      moved.forEach(unknown);
+      continue;
+    }
+    if (!isNonTestSource(f.path)) continue;
+    const pkg = packageOf(f.path);
+    const r = byPackage.get(pkg) ?? { added: 0, removed: 0 };
+    if (f.additions === undefined || f.deletions === undefined) unknown(pkg);
+    else if (r.added !== null && r.removed !== null)
+      byPackage.set(pkg, { added: r.added + f.additions, removed: r.removed + f.deletions });
+  }
+  if (byPackage.size > RELEASE_NOTE_LIMITS.packages) return null;
+  return [...byPackage]
+    .map(([pkg, r]) => ({ package: pkg.slice(0, RELEASE_NOTE_LIMITS.path), ...r }))
+    .sort((a, b) => a.package.localeCompare(b.package));
+}
+
 /**
  * AI-784: a feature ticket's PR that changed code but no Product or Architecture section file.
  * Only feature tickets count: a bug fix or chore changes code without changing what the product
@@ -114,6 +166,8 @@ export interface ReleaseNoteInput {
   recordedAt: string;
   /** The mode the gate merged it under (AI-218); null or absent: a person merged it. */
   mergedByMode?: MergeMode | null;
+  /** AI-1034: `packageCodeLines` of the changed files; null or absent: not read. */
+  codeLines?: PackageCodeLines[] | null;
   /** `backfill` takes "What changed" from the summary's first sentence when there is no block. */
   fallback?: { source: "backfill"; whatChanged: string };
 }
@@ -152,6 +206,7 @@ export function buildReleaseNote(input: ReleaseNoteInput): ReleaseNote {
     needsYou: cut(text.needsYou),
     links: releaseNoteLinks(input.files, repoUrlOf(pr.url)),
     drift: isDrift(ticket, input.files),
+    codeLines: input.codeLines ?? null,
     recordedAt: input.recordedAt,
   });
 }
@@ -190,6 +245,7 @@ export class ReleaseNoteRecorder {
     // A failed read (host outage, rate limit) still lists the PR: the delivery won't come again.
     let details: PullRequestDetails | null = null;
     let files: ChangedFile[] = [];
+    let codeLines: PackageCodeLines[] | null = null;
     let readError: string | undefined;
     try {
       const [d, f] = await Promise.all([
@@ -198,6 +254,7 @@ export class ReleaseNoteRecorder {
       ]);
       details = d;
       files = f.items;
+      codeLines = packageCodeLines(f);
     } catch (err) {
       readError = err instanceof Error ? err.message : String(err);
     }
@@ -210,6 +267,7 @@ export class ReleaseNoteRecorder {
       details: details ?? { body: "", mergedBy: null, mergedAt: event.receivedAt },
       ticket,
       files,
+      codeLines,
       recordedAt: this.now().toISOString(),
       mergedByMode: ticket ? await this.gateMode(project.id, ticket.id, pr) : null,
     });

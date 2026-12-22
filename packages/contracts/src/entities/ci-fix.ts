@@ -32,6 +32,11 @@ export const FixWaitReason = z.enum([
   "ticket_busy",
   /** Builds are off for the project, or no executor is connected. */
   "builds_off",
+  /**
+   * AI-994: a required check never reported on the head while every other check finished; a fix
+   * task can't make it report, so none starts and Andy is told once per head.
+   */
+  "required_check_missing",
 ]);
 export type FixWaitReason = z.infer<typeof FixWaitReason>;
 
@@ -123,6 +128,8 @@ export const PrFixState = z.object({
   capFlaggedHeadSha: Sha.nullable(),
   /** AI-831: the answered head whose failed review checks were re-run, so it happens once. */
   reviewRerunHeadSha: Sha.nullable().default(null),
+  /** AI-994: the head for which Andy was told a required check never reported, once per head. */
+  missingFlaggedHeadSha: Sha.nullable().default(null),
 });
 export type PrFixState = z.infer<typeof PrFixState>;
 
@@ -131,6 +138,7 @@ export const PR_FIX_EMPTY: PrFixState = {
   waiting: null,
   capFlaggedHeadSha: null,
   reviewRerunHeadSha: null,
+  missingFlaggedHeadSha: null,
 };
 
 /** Spread into `Run`. Defaults keep older documents readable (no schema version bump). */

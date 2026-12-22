@@ -9,6 +9,7 @@ A managed project's design for agents to follow and review agents to judge again
 | `AGENTS.md`                                                 | Block between `<!-- andy:architecture:start -->` and `…:end -->` added, or replaced when out of date; the rest untouched | Layering, testing, ADR, overview and conflict rules. Fixed text: brief text never enters `AGENTS.md`, which agents load as instructions |
 
 - No brief on the default branch, or nothing missing: no PR, with the reason.
+- A repo with its own `docs/architecture/ARCHITECTURE.md` (like andy-intelligence) already has its architecture and agent rules: no `overview.md`, first ADR or `AGENTS.md` block (AI-1095).
 - **Caps:** 5 PRs per instance per rolling hour; status reads cached a minute per project.
 - The PR touches `AGENTS.md`, a kept path (ADR-0124): Andy merges it.
 

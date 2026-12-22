@@ -10,6 +10,7 @@ import {
   parseSection,
   parseTerm,
   renderGlossary,
+  splitFile,
 } from "./glossary.mjs";
 
 const term = (fields, meaning = "What it means.") =>
@@ -57,6 +58,19 @@ describe("parseTerm", () => {
     expect(
       parseTerm(term(["term: Your computer", "banned: (?<!local )runners? => you"])).banned,
     ).toEqual([{ banned: "(?<!local )runners?", use: "you" }]);
+  });
+
+  it("GivenDashesMidLine_WhenParsed_ThenKeepsReadingFrontmatter", () => {
+    const parsed = parseTerm(term(["term: A", "banned: a---b => x", "banned: later => y"]));
+    expect(parsed.banned).toEqual([
+      { banned: "a---b", use: "x" },
+      { banned: "later", use: "y" },
+    ]);
+  });
+
+  it("GivenEmptyFrontmatter_WhenSplit_ThenHasNoFieldsAndKeepsBody", () => {
+    expect(splitFile("---\n---\n\nBody.\n")).toEqual({ fields: [], body: "Body." });
+    expect(() => parseTerm("---\n---\n\nBody.\n")).toThrow(/term:/);
   });
 
   it("GivenNoOrder_WhenParsed_ThenSortsLast", () => {

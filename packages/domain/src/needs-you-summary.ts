@@ -109,8 +109,10 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   start_failed: "could_not_start",
   fix_cap: null,
   sync_cap: null,
+  preview_check_cap: null,
   sync_stopped: "conflicts",
   pr_closed: null,
+  required_check_missing: null,
   merge_hold: null,
   merge_failed: "merge_failed",
   plan_rejected: "leftovers",
@@ -209,6 +211,8 @@ export function needsYouSummary(counts: SummaryCounts): NeedsYouSummary {
     routineIn.set(c.group, (routineIn.get(c.group) ?? 0) + counts.byRoutine[c.id]);
   const lines: NeedsYouSummaryLine[] = [];
   for (const g of NEEDS_YOU_GROUPS) {
+    // AI-872: To merge rows are outside the Needs-you number, so the summary leaves them out.
+    if (g.id === "merge") continue;
     const n = Math.max(0, counts.byGroup[g.id] - (routineIn.get(g.id) ?? 0));
     if (n > 0)
       lines.push({

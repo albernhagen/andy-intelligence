@@ -17,16 +17,18 @@ import {
   type WorkTracker,
   type Stage,
   type MergedPrRef,
+  type EventActor,
 } from "@andy/contracts";
 import { latestMergedPr } from "./conflict-source";
 import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
-import { quotaStatus, readingsForDispatch } from "./quota";
+import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 import { repoOfPullRequestUrl } from "./pull-request-sweep";
 import { SyncFlags } from "./sync-flag-clearer";
+import { requestUpdateFromMain } from "./sync-update-request";
 import { noLongerConflicts } from "./sync-flags";
 
 /**
@@ -591,6 +593,24 @@ export class SyncRuns {
     return out;
   }
 
+  /** AI-658: Andy's "Start an update from main" on a `sync_cap` ticket; see `requestUpdateFromMain`. */
+  requestStart(projectId: string, ticketId: string, actor: EventActor): Promise<Run> {
+    return requestUpdateFromMain(
+      {
+        tracker: this.tracker,
+        runStore: this.runStore,
+        runs: this.runs,
+        host: this.host,
+        now: this.now,
+        flags: this.flags,
+        openPr: (repo, run) => this.openPr(repo, run),
+      },
+      projectId,
+      ticketId,
+      actor,
+    );
+  }
+
   /** AI-786: a push to an open PR; see `SyncFlags.prPushed`. Never throws. */
   prPushed(project: Project, repo: string, event: PullRequest): Promise<boolean> {
     return this.flags.prPushed(project, repo, event);
@@ -696,7 +716,7 @@ export class SyncRuns {
   private async quotaLevel(): Promise<QuotaLevel> {
     if (!this.quota) return "unknown";
     const now = this.now();
-    const readings = readingsForDispatch(await this.quota.latest("claude-sub"), now);
-    return quotaStatus("claude-sub", readings, now).level;
+    // AI-1123: the same rule as build dispatch, so a never-read window doesn't hold these at 4.
+    return dispatchLevel("claude-sub", await this.quota.latest("claude-sub"), now);
   }
 }

@@ -147,6 +147,10 @@ vi.mock("@/lib/queries", () => ({
   // AI-721: no project here, so no "Why you" line and no Autopilot read.
   useAutopilot: () => ({ data: undefined }),
   useMergePr: () => mergeMutation,
+  // AI-979: Merge all opens Do all's dialog on the merge group; nothing is listed here.
+  useDoAllPreview: () => ({ data: { rows: [], more: 0 }, isPending: false, error: null }),
+  useDoAllRun: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null }),
+  useUndoDoAll: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null }),
   useStartBump: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false }),
   useRunSystemReview: () => runReview,
   // AI-539: two of this project's config proposals, another project's and a global one.
@@ -274,6 +278,24 @@ describe("InboxPage", () => {
     ]);
   });
 
+  // AI-979: two or more waiting PRs get one Merge all action, which opens the merge group's list.
+  it("GivenTwoPrsWaiting_WhenRendered_ThenMergeAllShowsTheCountAndOpensTheMergeDialog", () => {
+    const merges = data.waitingMerges.merges;
+    try {
+      const one = render(<InboxPage />);
+      expect(screen.queryByRole("button", { name: /Merge all/ })).toBeNull();
+      one.unmount();
+      data.waitingMerges.merges = [...merges, merge("ai", "AI-13")];
+      render(<InboxPage />);
+      fireEvent.click(screen.getByRole("button", { name: "Merge all 2" }));
+      expect(screen.getByRole("dialog").textContent).toContain(
+        "Merges each PR in the order listed",
+      );
+    } finally {
+      data.waitingMerges.merges = merges;
+    }
+  });
+
   // AI-901: blockers that stop all work are pinned above every other kind of ask.
   it("GivenARedMainAndAFixPrWaiting_WhenRendered_ThenBothArePinnedFirstUnderBlockingAllWork", () => {
     const merges = data.waitingMerges.merges;
@@ -318,8 +340,8 @@ describe("InboxPage", () => {
     expect(detail.textContent).toContain("no finished work lands");
     const link = within(detail).getByRole("link", { name: "Open its checks" });
     expect(link.getAttribute("href")).toBe("https://github.com/albernhagen/ai/commit/abc1234");
-    // The other merge stays under Ready to merge.
-    const merging = screen.getByRole("region", { name: "Ready to merge" });
+    // The other merge stays under To merge.
+    const merging = screen.getByRole("region", { name: "To merge" });
     expect(within(merging).getByRole("button", { name: "AI-9: AI-9 title" })).toBeTruthy();
   });
 
@@ -367,6 +389,30 @@ describe("InboxPage", () => {
     expect(detail.textContent).toContain("manual mode");
   });
 
+  // AI-872: a green PR the merge check holds for a protected path is a To merge row, files named.
+  it("GivenAPrHeldForAProtectedPath_WhenRendered_ThenItIsUnderToMergeWithItsFiles", () => {
+    const merges = data.waitingMerges.merges;
+    data.waitingMerges.merges = [
+      {
+        ...merge("ai", "AI-9"),
+        reasons: ["gate_not_clean", "kept_path"],
+        protectedFiles: [".github/workflows/ci.yml"],
+      },
+    ];
+    try {
+      render(<InboxPage />);
+    } finally {
+      data.waitingMerges.merges = merges;
+    }
+    const list = screen.getByRole("region", { name: "To merge" });
+    expect(within(list).getByRole("button", { name: "AI-9: AI-9 title" }).textContent).toContain(
+      "PR #9 · the merge check holds it for you, touches an owner-merge file",
+    );
+    const detail = screen.getByRole("article", { name: "AI-9: AI-9 title" });
+    const files = within(detail).getByRole("region", { name: "Protected files: Andy reviews" });
+    expect(files.textContent).toContain(".github/workflows/ci.yml");
+  });
+
   it("GivenWeeklyReviewProposals_WhenRendered_ThenOneRowForThisProjectOnly", () => {
     const row = (projectId: string): SectionProposalRow => ({
       projectId,
@@ -387,10 +433,13 @@ describe("InboxPage", () => {
 
   it("GivenAPrWaitingForAndysMerge_WhenRendered_ThenThisProjectsIsListedWithWhyAndItsNote", () => {
     render(<InboxPage />);
-    const list = screen.getByRole("region", { name: "Ready to merge" });
+    const list = screen.getByRole("region", { name: "To merge" });
     expect(within(list).getByRole("button", { name: "AI-9: AI-9 title" }).textContent).toContain(
       "PR #9 · touches an owner-merge file, manual mode",
     );
+    // AI-872: listed under its own heading, outside the Needs-you count.
+    expect(within(list).getByRole("heading").textContent).toBe("To merge 1");
+    expect(list.textContent).toContain("Not counted in Needs you.");
 
     // First in the list, so it is picked: the detail says why it is Andy's, with its note.
     const detail = screen.getByRole("article", { name: "AI-9: AI-9 title" });
@@ -402,9 +451,9 @@ describe("InboxPage", () => {
       "https://github.com/albernhagen/andy-intelligence/pull/9",
     );
     // Every row of this project with an action, as the side nav counts them (AI-539): three
-    // tickets, the alert row and the repo not checked, the review row (AI-591), the merge, two
-    // config proposals and the epic to break down.
-    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 10");
+    // tickets, the alert row and the repo not checked, the review row (AI-591), two config
+    // proposals and the epic to break down. The merge is a To merge row, not counted (AI-872).
+    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 9");
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenHeClicksMerge_ThenItAsksForThatRepoAndPr", () => {

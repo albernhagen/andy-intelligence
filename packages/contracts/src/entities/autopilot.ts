@@ -27,7 +27,10 @@ export const AUTOPILOT_LOG_MAX = 100;
  * `fresh_build` pressed a `fix_cap` flag's button once per ticket: its PR closed and one build
  * started from main with the failed checks' log ends. AI-867: `deploy_fix_build` started one fix
  * build once per ticket on a `deploy_failed` flag, its prompt carrying the failed deploy's jobs and
- * log end.
+ * log end. AI-1015 (ADR-0428): `accept_recommendation` took the recommended answer on a ticket
+ * within the project's Tolerance: its open questions answered, its held questions accepted.
+ * AI-943 (ADR-0463): `file_review_ticket` filed a weekly review's high or critical finding, or a
+ * weekly summary's recommended next ticket, as an Ideas ticket.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -44,6 +47,8 @@ export const AutopilotActionKind = z.enum([
   "send_back_timeout",
   "fresh_build",
   "deploy_fix_build",
+  "accept_recommendation",
+  "file_review_ticket",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -91,6 +96,23 @@ export const AutopilotAction = z.strictObject({
           size: z.enum(["S", "M", "L"]).nullable(),
           sizeReason: z.string().nullable(),
         })
+        .nullish(),
+      /**
+       * AI-1015: what an `accept_recommendation` settled, so Undo opens each again: the questions
+       * it answered and the held questions it accepted.
+       */
+      answers: z
+        .strictObject({
+          questionIds: z.array(Id).max(20),
+          assumptionIds: z.array(Id).max(20),
+        })
+        .nullish(),
+      /**
+       * AI-943: the review finding a `file_review_ticket` made a ticket of, so Undo opens it again
+       * and Autopilot never files it a second time. Absent for a summary's next ticket.
+       */
+      finding: z
+        .strictObject({ runId: z.string().min(1).max(200), findingId: z.string().min(1).max(60) })
         .nullish(),
     })
     .nullish(),
@@ -193,6 +215,22 @@ export const AutopilotAskReason = z.enum([
   "fresh_build_once",
   /** Autopilot already started one fix build for this ticket's failed deploy (AI-867). */
   "deploy_fix_once",
+  /** A breakdown's questions propose closing, replacing or duplicating existing tickets (AI-817). */
+  "replaces_tickets",
+  /** AI-1015: the ticket's size is above the project's Tolerance. */
+  "above_tolerance_size",
+  /** AI-1015: the ticket's risk is above the project's Tolerance. */
+  "above_tolerance_risk",
+  /** AI-1015: refine's confidence in the ticket is below the project's Tolerance. */
+  "below_tolerance_confidence",
+  /** AI-1015: the ticket has no size, risk or confidence yet, so it counts as above the Tolerance. */
+  "unscored",
+  /** AI-1015: a wrong answer would change scope, trust or spend, which only Andy decides. */
+  "costly_answer",
+  /** AI-1015: a question asked before refine's cost rating was kept, so Autopilot can't judge it. */
+  "no_cost_rating",
+  /** AI-1015: the question or answer names security, spend, merge rules or the goal (Andy, Dec 22). */
+  "sensitive_answer",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

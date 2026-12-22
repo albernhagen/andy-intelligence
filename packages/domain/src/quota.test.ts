@@ -13,6 +13,7 @@ import {
   quotaStatus,
   nextQuotaReset,
   quotaResetSince,
+  dispatchLevel,
 } from "./quota";
 
 /** The owner as owner-only rules take them (AI-19). */
@@ -145,6 +146,28 @@ describe("quotaStatus", () => {
   it("GivenBothWindowsOk_WhenSummarised_ThenOk", () => {
     const readings = [reading(), reading({ window: "weekly" })];
     expect(quotaStatus("claude-sub", readings, now).level).toBe("ok");
+  });
+});
+
+describe("dispatchLevel (AI-1123)", () => {
+  const weekly = (over: Partial<QuotaReading> = {}) =>
+    reading({ window: "weekly", usedPct: 24, ...over });
+
+  it("GivenOnlyTheWeeklyWindowReadAtOk_WhenAsked_ThenOk", () => {
+    expect(dispatchLevel("claude-sub", [weekly()], now)).toBe("ok");
+  });
+
+  it("GivenTheFiveHourWindowStale_WhenAsked_ThenUnknown", () => {
+    const old = new Date(now.getTime() - QUOTA_MAX_AGE_MS - 60_000).toISOString();
+    expect(dispatchLevel("claude-sub", [weekly(), reading({ takenAt: old })], now)).toBe("unknown");
+  });
+
+  it("GivenOnlyTheWeeklyWindowReadAtWarn_WhenAsked_ThenWarn", () => {
+    expect(dispatchLevel("claude-sub", [weekly({ usedPct: 75 })], now)).toBe("warn");
+  });
+
+  it("GivenNoReadings_WhenAsked_ThenUnknown", () => {
+    expect(dispatchLevel("claude-sub", [], now)).toBe("unknown");
   });
 });
 

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 /**
  * The Firestore rules (`packages/store/firestore.rules`, ADR-0363) as a browser meets them:
@@ -41,6 +41,34 @@ async function call(method: string, path: string, uid: string | null, body?: obj
   return res.status;
 }
 
+/** The web's All-projects listener query (AI-842): signals whose readers contain `reader`. */
+async function queryReaders(uid: string | null, reader: string) {
+  const res = await fetch(
+    `http://${host}/v1/projects/${PROJECT}/databases/(default)/documents:runQuery`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(uid ? { authorization: `Bearer ${idToken(uid)}` } : {}),
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: "liveSignals" }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: "readers" },
+              op: "ARRAY_CONTAINS",
+              value: { stringValue: reader },
+            },
+          },
+        },
+      }),
+    },
+  );
+  const rows = res.ok ? ((await res.json()) as { document?: { name: string } }[]) : [];
+  return { status: res.status, names: rows.flatMap((r) => (r.document ? [r.document.name] : [])) };
+}
+
 const doc = { fields: { version: { integerValue: "9" }, readers: { arrayValue: {} } } };
 
 if (host) {
@@ -67,6 +95,17 @@ if (host) {
 
     it("GivenNoSignIn_WhenTheSignalIsRead_ThenDenied", async () => {
       expect(await call("GET", "liveSignals/rulesai", null)).toBe(403);
+    });
+
+    it("GivenAReader_WhenItListsTheSignalsListingItself_ThenAllowed", async () => {
+      const { status, names } = await queryReaders("reader1", "reader1");
+      expect(status).toBe(200);
+      expect(names.some((n) => n.endsWith("/liveSignals/rulesai"))).toBe(true);
+    });
+
+    it("GivenAUid_WhenItListsSignalsListingSomeoneElse_ThenDenied", async () => {
+      expect((await queryReaders("stranger", "reader1")).status).toBe(403);
+      expect((await queryReaders(null, "reader1")).status).toBe(403);
     });
 
     it("GivenAReader_WhenItWritesTheSignal_ThenDenied", async () => {

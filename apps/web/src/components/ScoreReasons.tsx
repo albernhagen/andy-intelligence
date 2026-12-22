@@ -1,28 +1,21 @@
 import type { Ticket } from "@andy/contracts";
-import { startScore } from "@andy/domain";
+import { attention } from "@andy/domain";
+import { AttentionBadge } from "@/components/AttentionBadge";
+import { Badge } from "@/components/ui/badge";
 
-/** Why refine scored the ticket as it did; plain text, since refine's words are untrusted. */
+/**
+ * The ticket's Start score: its size and one Attention badge (AI-1048), whose popover lists each
+ * part with refine's reason. Nothing until refine has scored risk or an impact.
+ */
 export function ScoreReasons({ ticket: t }: { ticket: Ticket }) {
-  const rows = [
-    ["Risk", t.risk, t.riskReason],
-    ["Confidence", t.confidence, t.confidenceReason],
-  ].filter(([, value]) => value);
-  if (rows.length === 0) return null;
+  if (!attention(t)) return null;
   return (
     <section aria-label="Start score" className="space-y-2">
-      <h3 className="heading-section">
-        Start score <span className="font-normal text-muted-foreground">{startScore(t)}</span>
-      </h3>
-      <dl className="space-y-1 text-sm">
-        {rows.map(([label, value, reason]) => (
-          <div key={label} className="flex gap-2">
-            <dt className="shrink-0 text-muted-foreground">
-              {label}: {value}
-            </dt>
-            <dd className="min-w-0 break-words">{reason}</dd>
-          </div>
-        ))}
-      </dl>
+      <h3 className="heading-section">Start score</h3>
+      <p className="flex flex-wrap items-center gap-1">
+        {t.size && <Badge title="Size">{t.size}</Badge>}
+        <AttentionBadge ticket={t} />
+      </p>
     </section>
   );
 }

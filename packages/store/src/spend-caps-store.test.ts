@@ -1,6 +1,6 @@
 import { spendCapsStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreSpendCapsStore, SETTINGS_COLLECTION, SPEND_CAPS_DOC } from "./spend-caps-store";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's

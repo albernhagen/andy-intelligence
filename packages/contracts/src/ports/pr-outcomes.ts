@@ -34,4 +34,9 @@ export interface PrOutcomeStore {
     to: string,
     limit: number,
   ): Promise<{ outcomes: StoredPrOutcome[]; complete: boolean }>;
+  /**
+   * AI-1064: the newest merged PRs of every project, newest merge first, reading at most `limit`
+   * records; `complete` is false when `limit` was reached, so older merges went unread.
+   */
+  listLatestMerged(limit: number): Promise<{ outcomes: StoredPrOutcome[]; complete: boolean }>;
 }

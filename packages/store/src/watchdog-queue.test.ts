@@ -49,25 +49,6 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
-  it("GivenALeaseAndARunnerAwayCheck_WhenScheduled_ThenNamedTasksPostToTheirEndpoints", async () => {
-    const client = new FakeCloudTasks();
-    const queue = make(client);
-    await queue.scheduleCheck({ kind: "lease", runId: "abc", at: "2026-11-04T12:45:00.000Z" });
-    await queue.scheduleCheck({
-      kind: "runner_away",
-      runnerId: "r1",
-      at: "2026-11-04T12:45:30.000Z",
-    });
-    const seconds = Date.parse("2026-11-04T12:45:00.000Z") / 1000;
-    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
-      [`${QUEUE}/tasks/lease-abc-${seconds}`, `${PUBLIC_URL}/runs/abc/lease`],
-      [
-        `${QUEUE}/tasks/runner-away-r1-${Math.floor(seconds / 60)}`,
-        `${PUBLIC_URL}/runners/r1/away`,
-      ],
-    ]);
-  });
-
   it("GivenAVerifyingCheck_WhenScheduled_ThenANamedTaskPostsToTheTicketsCheck", async () => {
     const client = new FakeCloudTasks();
     await make(client).scheduleCheck({
@@ -110,6 +91,26 @@ describe("CloudTasksWatchdogQueue", () => {
     const seconds = Date.parse(check.at) / 1000;
     expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
       [`${QUEUE}/tasks/open-pr-pass-${seconds}`, `${PUBLIC_URL}/merge-queue/open-pr-pass`],
+    ]);
+  });
+
+  it("GivenAProjectsOpenPrPass_WhenScheduledTwiceInAMinute_ThenOneNamedTaskPostsToTheProjectsPass", async () => {
+    const client = new FakeCloudTasks();
+    const queue = make(client);
+    await queue.scheduleCheck({
+      kind: "open_pr_project",
+      projectId: "ai",
+      at: "2026-12-20T02:01:00.000Z",
+    });
+    const second = await queue.scheduleCheck({
+      kind: "open_pr_project",
+      projectId: "ai",
+      at: "2026-12-20T02:01:30.000Z",
+    });
+    const minute = Date.parse("2026-12-20T02:01:00.000Z") / 60_000;
+    expect(second).toBe("duplicate");
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [`${QUEUE}/tasks/open-pr-project-ai-${minute}`, `${PUBLIC_URL}/projects/ai/open-pr-pass`],
     ]);
   });
 

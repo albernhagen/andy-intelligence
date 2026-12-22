@@ -29,6 +29,16 @@ export const TASK_EVAL_LIMITS = {
   checkLog: 8000,
   summary: 2000,
   reason: 500,
+  /** AI-884: PRs one run holds to start after it ends, at most. */
+  waitingPullRequests: 5,
+  /** AI-884: runs one PR may start on its own in 24 hours, at most (ADR-0191 spend cap). */
+  prRunsPerDay: 3,
+  /** AI-944: active cases kept per project; the oldest retires when a newer one is accepted. */
+  activeCasesPerProject: 20,
+  /** AI-944: cases (candidates, active, dropped, retired) the list returns at most. */
+  casesListed: 50,
+  /** AI-944: a project's active cases one read returns at most (the cap plus room). */
+  activeCaseReads: 100,
 } as const;
 
 /** The steps a case can replay: the editing build and fix, and refine (ADR-0245). */
@@ -40,7 +50,8 @@ export const TaskEvalCaseId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const Sha = z.string().regex(/^[0-9a-f]{40}$/);
 const TicketKeyText = z.string().regex(/^[A-Z][A-Z0-9]{0,9}-\d+$/);
 const ProjectKeyText = z.string().regex(/^[A-Z][A-Z0-9]{0,9}$/);
-const RepoPath = z
+/** A repo-relative path a case may copy in: no `.`, `..` or `.git` segment (AI-944 reuses it). */
+export const TaskEvalRepoPath = z
   .string()
   .max(TASK_EVAL_LIMITS.path)
   .regex(/^[A-Za-z0-9_.@-]+(\/[A-Za-z0-9_.@-]+)*$/)
@@ -48,6 +59,7 @@ const RepoPath = z
     (p) => !p.split("/").some((s) => s === "." || s === ".." || s === ".git"),
     "no ., .. or .git segments",
   );
+const RepoPath = TaskEvalRepoPath;
 const Text = (max: number) => z.string().max(max);
 
 /**
@@ -147,6 +159,11 @@ export const RunEvalCase = z.object({
   criteria: z.array(Text(TASK_EVAL_LIMITS.criterion)).max(TASK_EVAL_LIMITS.criteria).default([]),
   /** The judge's model: the project's cheap tier on the subscription; null: no judge. */
   judgeModel: z.string().regex(JUDGE_MODEL_ID).nullable().default(null),
+  /**
+   * AI-883 (ADR-0389): the platform commit whose step procedure and result schema the task reads,
+   * a branch run's branch tip; null: the control plane's own (AI-729), as on a main run.
+   */
+  procedureSha: Sha.nullable().default(null),
 });
 export type RunEvalCase = z.infer<typeof RunEvalCase>;
 
@@ -271,20 +288,101 @@ export const TaskEvalRun = z.object({
    * a failed run never does. Null on main runs and on PR runs not merged.
    */
   mergedAt: Timestamp.nullable().default(null),
+  /**
+   * AI-883 (ADR-0389): a branch run's branch on the platform repo, whose procedures its cases ran
+   * with (`harnessSha` is that branch's tip when it started). Null: a main or PR run. A branch run
+   * is never main's baseline.
+   */
+  branch: z.string().max(200).nullable().default(null),
+  /**
+   * AI-884: platform PRs that changed harness files while this run was in flight, oldest first.
+   * When it ends, the first still open, ready and changing harness files starts a run on its
+   * newest head; the rest move to that run.
+   */
+  waitingPullRequests: z
+    .array(z.number().int().positive())
+    .max(TASK_EVAL_LIMITS.waitingPullRequests)
+    .default([]),
+  /**
+   * AI-884: false when a PR run read none of the PR's changed files from its head (it reads only
+   * `platform/procedures/**` there), so it measured main's harness. Such a run never becomes
+   * main's baseline. True for every other run.
+   */
+  testsChange: z.boolean().default(true),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   endedAt: Timestamp.nullable(),
 });
 export type TaskEvalRun = z.infer<typeof TaskEvalRun>;
 
-/** `POST /api/task-evals`: start a run; `cases` picks some by id (empty: all, up to the cap). */
+/**
+ * AI-883: a branch name on the platform repo itself. No `owner:branch` (a fork's), no `refs/`
+ * prefix, no `..`, `//`, trailing `/` or `.lock`: git's own rules, narrowed.
+ */
+export const TaskEvalBranch = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, "a branch name: letters, digits, . _ / -")
+  .refine(
+    (b) => !b.startsWith("refs/") && !/\.\.|\/\/|\/$|\.lock$|\/\./.test(b),
+    "not a branch name git accepts",
+  );
+
+/**
+ * `POST /api/task-evals`: start a run; `cases` picks some by id (empty: all, up to the cap).
+ * AI-883: `branch` names a branch of the platform repo whose procedures the cases run with; the
+ * cases still come from the default branch. Absent: main's procedures.
+ */
 export const StartTaskEvalsRequest = z.strictObject({
   cases: z.array(TaskEvalCaseId).max(TASK_EVAL_LIMITS.casesPerRun).default([]),
+  branch: TaskEvalBranch.optional(),
 });
 export type StartTaskEvalsRequest = z.infer<typeof StartTaskEvalsRequest>;
 
-/** `GET /api/task-evals`: the latest runs, newest first. */
+/**
+ * AI-944: where a recorded case stands. `candidate`: recorded, waiting for Autopilot to accept
+ * it. `active`: accepted, in the project's set (at most `activeCasesPerProject`). `dropped`: its
+ * replay check couldn't show the failure at the base commit (`stateReason` says why). `retired`:
+ * a newer accepted case took its place.
+ */
+export const TaskEvalCandidateState = z.enum(["candidate", "active", "dropped", "retired"]);
+export type TaskEvalCandidateState = z.infer<typeof TaskEvalCandidateState>;
+
+/**
+ * AI-944: an eval case recorded from a fixed failure. When a PR linked to a ticket merges into
+ * its repo's default branch and the ticket had a failed build or a fix task, the platform records
+ * the PR's base commit, the merge commit (known good) and the test files the PR changed (the
+ * hidden tests). One per ticket: `id` is `<projectId>_<ticketKey>`. Replays as a build.
+ */
+export const TaskEvalCandidate = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,140}$/),
+  projectId: Id,
+  project: ProjectKeyText,
+  ticketKey: TicketKeyText,
+  ticketTitle: z.string().min(1).max(TASK_EVAL_LIMITS.title),
+  /** What failed before the fix: a build task, or a fix task had to run. */
+  failure: z.enum(["build_failed", "fix_task"]),
+  repo: z.string().min(1).max(200),
+  pullRequest: z.number().int().positive(),
+  /** The commit the merged PR started from. */
+  baseSha: Sha,
+  /** The merge commit on the default branch. */
+  knownGoodSha: Sha,
+  /** Test files the merged PR added or changed, read from `knownGoodSha`. */
+  hiddenTests: z.array(RepoPath).max(TASK_EVAL_LIMITS.hiddenTests),
+  state: TaskEvalCandidateState,
+  /** Why it was dropped or retired; null otherwise. Plain text. */
+  stateReason: z.string().max(TASK_EVAL_LIMITS.reason).nullable(),
+  /** Who accepted it (`autopilot`); null until accepted. */
+  acceptedBy: Actor.nullable(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type TaskEvalCandidate = z.infer<typeof TaskEvalCandidate>;
+
+/** `GET /api/task-evals`: the latest runs, newest first; AI-944: the recorded cases, newest first. */
 export const TaskEvalsResponse = z.object({
   runs: z.array(TaskEvalRun).max(TASK_EVAL_LIMITS.listed),
+  cases: z.array(TaskEvalCandidate).max(TASK_EVAL_LIMITS.casesListed).default([]),
 });
 export type TaskEvalsResponse = z.infer<typeof TaskEvalsResponse>;

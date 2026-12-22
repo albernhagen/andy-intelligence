@@ -9,7 +9,7 @@ import { QueryError } from "@/components/Status";
 import { draftedTicketRow } from "@/components/tickets/DraftedTicketRow";
 import { WhatWhyHow } from "@/components/tickets/WhatWhyHow";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
@@ -496,14 +496,19 @@ function Decide({
             {backgroundProgress(breakdown)}. You can leave this page.
           </p>
         ) : (
-          <Button
+          // Send back shares this write, so its error shows once, below.
+          <ActionButton
+            mutation={decide}
+            variables={{ decision: "approved", upNext, split: kept }}
+            pending="Approving…"
+            done={false}
+            showError={false}
             size="sm"
             className="h-11 sm:h-8"
-            disabled={decide.isPending || busy}
-            onClick={() => decide.mutate({ decision: "approved", upNext, split: kept })}
+            disabled={busy}
           >
             {approveLabel(breakdown, kept.length)}
-          </Button>
+          </ActionButton>
         )}
         {!approving && (
           <RejectControls

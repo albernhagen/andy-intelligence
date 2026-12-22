@@ -13,7 +13,7 @@ async function boardWithIdeas(titles: string[]) {
   const ideas = [];
   for (const title of titles) ideas.push(await harness.service.create("ai", { title }, "andy"));
   await harness.router.navigate({ to: "/p/ai" });
-  const backlog = await screen.findByRole("region", { name: "Backlog" });
+  const backlog = await screen.findByRole("region", { name: "Ideas" });
   await within(backlog).findByText(ideas[0]!.key);
   return { harness, up, ideas, backlog };
 }

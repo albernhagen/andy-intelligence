@@ -114,8 +114,11 @@ describe("inbox v2", () => {
   it("GivenAutopilotOn_WhenATicketWithQuestionsIsPicked_ThenItsDetailSaysWhyYou", async () => {
     await twoTickets();
     await card("AI-1: Board");
-    const why = await screen.findByText(/Autopilot answers no ticket's questions/);
-    expect(why.closest("[data-why-you]")?.getAttribute("data-why-you")).toBe("answer_needed");
+    // AI-1015: an unscored ticket counts as above the Tolerance, and the line says so.
+    const why = await screen.findByText(
+      /Refine hasn't scored the ticket's size, risk and confidence/,
+    );
+    expect(why.closest("[data-why-you]")?.getAttribute("data-why-you")).toBe("unscored");
   });
 
   it("GivenAutopilotOff_WhenATicketIsPicked_ThenNoWhyYouLine", async () => {
@@ -638,6 +641,12 @@ describe("inbox v2", () => {
 
     expect(await screen.findByRole("article", { name: "AI-1: Board" })).toBeTruthy();
     expect(screen.getByText("1 of 2")).toBeTruthy();
+    // AI-1007: the place counts the rows listed, which differs from the Needs-you number
+    // (To merge and Stale rows are listed; a ticket's questions are one row), so it says so.
+    expect(screen.getByText("in this list")).toBeTruthy();
+    expect(
+      screen.getByText(/Stale rows and PRs under To merge are listed but not counted/),
+    ).toBeTruthy();
     expect(screen.getByRole("progressbar", { name: "Place in the inbox" })).toBeTruthy();
     // Opening steals no focus.
     expect(document.activeElement).toBe(document.body);
@@ -690,6 +699,10 @@ describe("inbox v2", () => {
 
     const board = await screen.findByRole("article", { name: "AI-1: Board" });
     expect(screen.getByText("1 of 2 · question 1 of 2")).toBeTruthy();
+    expect(screen.getByText("in this list")).toBeTruthy();
+    expect(
+      screen.getByText(/Stale rows and PRs under To merge are listed but not counted/),
+    ).toBeTruthy();
     // One decision: the first question only, and no list of rows.
     expect(within(board).getAllByRole("listitem", { name: /^Question:/ })).toHaveLength(1);
     expect(rows()).toEqual([]);
@@ -819,5 +832,23 @@ describe("inbox v2", () => {
       expect(within(item).queryByLabelText("Recommendation")).toBeNull();
       expect(within(item).getByRole("group", { name: "Answers" })).toBeTruthy();
     });
+  });
+});
+
+describe("Attention badge in the inbox (AI-1048)", () => {
+  it("GivenAScoredTicket_WhenPicked_ThenItsCardShowsTheBadgeAndAnUnscoredOneDoesNot", async () => {
+    await twoTickets("/p/ai/inbox", async (h) => {
+      const board = (await h.tracker.listTickets("ai", {})).find((t) => t.title === "Board")!;
+      await h.tracker.updateTicket(
+        "ai",
+        board.id,
+        { fields: { risk: "high", riskReason: "touches auth" } },
+        "system",
+      );
+    });
+    const scored = await card("AI-1: Board");
+    expect(within(scored).getByRole("button", { name: "high attention" })).toBeTruthy();
+    const unscored = await card("AI-2: Panel");
+    expect(unscored.querySelector("[data-attention]")).toBeNull();
   });
 });

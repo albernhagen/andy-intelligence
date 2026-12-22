@@ -41,7 +41,7 @@ async function setup(project: { autopilot: boolean; paused: boolean }) {
             "Build couldn't start: builds are off.",
             new Date("2026-12-14T10:00:00.000Z"),
             undefined,
-            { refusedBy: "builds_off", step: "build" },
+            { start: { refusedBy: "builds_off", step: "build" } },
           ),
           startRecorded: true,
         },

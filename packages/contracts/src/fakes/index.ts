@@ -1,10 +1,10 @@
 import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
 import { DocsCommit } from "../entities/sections";
 import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
+import { postFakeCheck, withPostedChecks, type PostedCheck } from "./posted-checks";
 import {
   AgentTokenTarget,
   type AgentTokenWrite,
-  CodeHostConnection,
   RELEASE_TAG_PATTERN,
   FileProposal,
   BaselineProposal,
@@ -18,6 +18,7 @@ import {
   Stage,
   type ChangedFile,
   type CheckAnnotation,
+  type CommitCheck,
   type HeadCheck,
   type Listing,
   type PullRequest,
@@ -57,7 +58,6 @@ import {
   WorkTrackerError,
   type CodeHost,
   type ReleaseTagResult,
-  type CodeHostConnectionStore,
   type Executor,
   type NewProject,
   type NewQuestion,
@@ -373,6 +373,25 @@ export class InMemoryWorkTracker implements WorkTracker {
     return structuredClone(withdrawn);
   }
 
+  async reopenQuestion(questionId: string, actor: EventActor): Promise<Question> {
+    const q = this.questions.get(questionId);
+    if (!q) throw notFound("question", questionId);
+    if (q.status !== "answered") throw new WorkTrackerError("conflict", `question is ${q.status}`);
+    const open: Question = {
+      ...q,
+      status: "open",
+      answer: null,
+      answeredVia: null,
+      answeredAt: null,
+    };
+    this.questions.set(questionId, open);
+    const t = this.requireTicket(q.projectId, q.ticketId);
+    this.events
+      .get(t.id)
+      ?.push(event(t, "question_reopened", actor, this.now(), null, { questionId }));
+    return structuredClone(open);
+  }
+
   async getQuestion(questionId: string): Promise<Question | null> {
     return clone(this.questions.get(questionId));
   }
@@ -508,7 +527,7 @@ export class InMemoryWatchdogQueue implements WatchdogQueue {
     return "scheduled";
   }
 
-  /** Lease and runner-away checks, by their key. */
+  /** The other queued checks, by their key. */
   readonly queued = new Map<string, QueuedCheck>();
 
   async scheduleCheck(check: QueuedCheck): Promise<"scheduled" | "duplicate"> {
@@ -789,12 +808,8 @@ export class InMemoryCodeHost implements CodeHost {
     names?: readonly string[],
   ): Promise<Listing<HeadCheck>> {
     const pr = [...this.pullRequests.values()].find((p) => p.pullRequest.headSha === sha);
-    const checks = structuredClone(
-      this.commitChecks.get(sha) ?? pr?.checks ?? { items: [], complete: true },
-    );
-    return names
-      ? { ...checks, items: checks.items.filter((c) => names.includes(c.name)) }
-      : checks;
+    const stored = this.commitChecks.get(sha) ?? pr?.checks;
+    return withPostedChecks(stored, this.postedChecks, sha, names);
   }
 
   /** Test seam: checks on a commit that is no PR's head (the default branch's tip), by sha. */
@@ -816,6 +831,13 @@ export class InMemoryCodeHost implements CodeHost {
     if (!(await this.getRepo(fullName)) || this.refuseRerun.has(checkId)) return false;
     this.reruns.push(checkId);
     return true;
+  }
+
+  /** Test seam (AI-885): checks `postCheck` posted, in order. */
+  readonly postedChecks: PostedCheck[] = [];
+
+  async postCheck(fullName: string, sha: string, check: CommitCheck): Promise<boolean> {
+    return postFakeCheck(this.postedChecks, await this.getRepo(fullName), sha, check);
   }
 
   /** Test seam (AI-831): comments per PR number, oldest first. */
@@ -1165,21 +1187,6 @@ export interface FakePullRequest {
   details?: PullRequestDetails;
   /** `diffDigest`'s answer (AI-388); unset: derived from `files`. Null: the host can't say. */
   diffDigest?: string | null;
-}
-
-/** In-memory CodeHostConnectionStore. */
-export class InMemoryCodeHostConnectionStore implements CodeHostConnectionStore {
-  private connection: CodeHostConnection | null = null;
-
-  async get(): Promise<CodeHostConnection | null> {
-    return this.connection ? structuredClone(this.connection) : null;
-  }
-
-  async save(connection: CodeHostConnection): Promise<"saved" | "exists"> {
-    if (this.connection) return "exists";
-    this.connection = CodeHostConnection.parse(connection);
-    return "saved";
-  }
 }
 
 export * from "./exports.gen";

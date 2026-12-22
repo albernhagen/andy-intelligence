@@ -29,7 +29,7 @@ import {
 } from "@/components/inbox/DependencyAlerts";
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail, blockerLabel } from "@/components/inbox/CriticalBlockers";
-import { DoAllDialog } from "@/components/inbox/DoAllDialog";
+import { DoAllDialog, MergeAllButton } from "@/components/inbox/DoAllDialog";
 import { OpenAtTop } from "@/components/inbox/OpenAtTop";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxSummary } from "@/components/inbox/InboxSummary";
@@ -96,9 +96,9 @@ const DETAIL_ID = "inbox-detail";
 
 /**
  * Needs-you inbox, the home screen (ARCHITECTURE §7.5; AI-371: list beside detail). The list:
- * PRs waiting for Andy's merge, then one row per ticket with its open questions, most unblocking
- * first (order and counts from `lib/needs-you.ts`), Done, Cancelled and archived tickets last
- * under "Stale"; under `/all/inbox` grouped by project. The picked row's decisions show beside
+ * PRs waiting for Andy's merge (To merge, outside the Needs-you count: AI-872), then one row per
+ * ticket with its open questions, most unblocking first (order and counts from
+ * `lib/needs-you.ts`), Done, Cancelled and archived tickets last under "Stale"; under `/all/inbox` grouped by project. The picked row's decisions show beside
  * it. On a phone, one decision at a time with its place in the queue.
  *
  * A queue (AI-544): the first row is picked on open, the detail says its place ("2 of 7"), and
@@ -185,7 +185,9 @@ export function InboxPage() {
       onRetry={() => void breakdowns.refetch()}
     />
   ) : null;
-  const nothing = count === 0 && holds.shown.length === 0 && !breakdownsFailed;
+  // AI-872: PRs to merge are outside the count, so the inbox isn't empty while one is listed.
+  const nothing =
+    count === 0 && merges.length === 0 && holds.shown.length === 0 && !breakdownsFailed;
   const found = entries.findIndex((e) => e.id === picked?.id);
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
   const current = entries[index];
@@ -221,9 +223,15 @@ export function InboxPage() {
   );
 
   const heading = (
-    <h2 className="heading-section">
-      Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
-    </h2>
+    <div>
+      <h2 className="heading-section">
+        Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
+      </h2>
+      <p className="text-xs text-muted-foreground">
+        Rows with an action, as the sidebar counts them. Stale rows and PRs under To merge are
+        listed but not counted.
+      </p>
+    </div>
   );
 
   if (phone)
@@ -237,6 +245,7 @@ export function InboxPage() {
         {nothing && <InboxAllClear projectId={projectId} />}
         {/* AI-683: the queue runs in group order, merges first; the decisions with their own
             cards follow it. */}
+        <MergeAllButton merges={merges} projectId={projectId} />
         {current && (
           <PhoneDecision
             entry={current}
@@ -279,6 +288,7 @@ export function InboxPage() {
                   </h3>
                 )}
                 {n > 0 && note && <p className="px-2 text-xs text-muted-foreground">{note}</p>}
+                {group === "merge" && <MergeAllButton merges={merges} projectId={projectId} />}
                 {group === "decide" && decideBlocks}
                 {rows.length > 0 && (
                   <ul className="space-y-0.5">
@@ -493,7 +503,7 @@ function QueuePlace({ index, count }: { index: number; count: number }) {
   return (
     <div className="flex items-center gap-3">
       <p className="shrink-0 text-xs text-muted-foreground tabular-nums">
-        {index + 1} of {count}
+        {index + 1} of {count} <span>in this list</span>
       </p>
       <div
         role="progressbar"
@@ -588,12 +598,10 @@ function whyItem(entry: Entry): { projectId: string; item: WhyYouItem | null } {
     case "review":
       return { projectId: entry.review.projectId, item: { type: "security" } };
     case "ticket": {
-      const { ticket } = entry.card;
+      const { ticket, questions: qs } = entry.card;
       return {
         projectId: entry.card.projectId,
-        item: ticket
-          ? { type: "ticket", ticket, openQuestions: entry.card.questions.length }
-          : null,
+        item: ticket ? { type: "ticket", ticket, openQuestions: qs.length, questions: qs } : null,
       };
     }
   }
@@ -645,7 +653,7 @@ function PhoneDecision(props: {
         </div>
         <p className="text-xs text-muted-foreground tabular-nums">
           {index + 1} of {count}
-          {questions > 1 && ` · question 1 of ${questions}`}
+          {questions > 1 && ` · question 1 of ${questions}`} <span>in this list</span>
         </p>
       </div>
       <Detail key={entry.id} entry={entry} only />

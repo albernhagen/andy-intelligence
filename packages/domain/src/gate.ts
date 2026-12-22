@@ -7,6 +7,7 @@ import type {
   Run,
   TicketType,
 } from "@andy/contracts";
+import { missingReason, missingRequiredChecks } from "./missing-checks";
 
 /**
  * The review gate's rules (workflow.md §4.5, ADR-0050): pure functions over facts the host reports.
@@ -87,6 +88,7 @@ export const PROTECTED_GLOBS = [
   // Data rules and the result schema the executor reads.
   "**/firestore.rules",
   "packages/store/src/index.ts",
+  "packages/store/src/firestore.ts",
   "packages/contracts/src/entities/executor.ts",
   // The code host, the API's token and MCP sign-in files, the gate, merge and settings rules.
   "packages/github/**",
@@ -282,6 +284,8 @@ export interface GateFacts {
   ticketType?: TicketType | null;
   /** The project's Autopilot is on: the shorter protected list applies (ADR-0296). */
   autopilot?: boolean;
+  /** When the facts were read: a required check silent long enough is missing (AI-994). */
+  now?: Date;
 }
 
 export interface GateDecision {
@@ -297,6 +301,8 @@ export interface GateDecision {
   ciFailed: boolean;
   /** Review checks with a `failure` conclusion on this commit. */
   failedReviews: string[];
+  /** Required CI checks that never reported on this commit (AI-994). */
+  missingChecks: string[];
 }
 
 const hostPasses = (c: HeadCheck) =>
@@ -306,17 +312,37 @@ const hostPasses = (c: HeadCheck) =>
 const reviewPasses = (c: HeadCheck) => c.status === "completed" && c.conclusion === "success";
 
 /**
+ * AI-1090: the runs of one CI check that the gate judges. A PR description edit starts a new
+ * check suite, so an older failed run of the same name stays on the head after a newer one
+ * passed. When every run has the host's id (given in creation order) and one known reporter, only
+ * the newest counts; otherwise all of them do, so a run that can't be placed, or another
+ * reporter's run of the same name, can't hide a failure. Review checks
+ * never use this: a re-run review agent can't clear a failed review.
+ */
+export function newestRuns(found: HeadCheck[]): HeadCheck[] {
+  const source = found[0]?.sourceId ?? null;
+  if (found.length < 2 || source === null) return found;
+  if (found.some((c) => !c.id || c.sourceId !== source)) return found;
+  return [found.reduce((a, b) => ((b.id ?? 0) > (a.id ?? 0) ? b : a))];
+}
+
+/**
  * The checks part of the gate: every required check and both review checks passed on the head,
  * from the trusted reporter. Exported for MCP `merge_pr` (AI-220), which judges session PRs.
+ * Given `now`, a required CI check that never reported while the rest finished is
+ * `required_check_missing` rather than pending (AI-994); it still blocks the merge.
  */
-export function assessChecks(required: RequiredCheck[], checks: Listing<HeadCheck>) {
+export function assessChecks(required: RequiredCheck[], checks: Listing<HeadCheck>, now?: Date) {
   const reasons: GateReason[] = [];
   if (!checks.complete) reasons.push("checks_incomplete");
   if (required.length === 0) reasons.push("no_required_checks");
   // A review check must come from the reporter the branch rules trust; none known means no pass.
   const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
+  const ci = required.filter((r) => !REVIEW_CHECKS.includes(r.name));
+  // AI-994: a CI check silent long after the rest finished is missing, not pending.
+  const missingChecks = missingRequiredChecks(ci, checks, now);
   const wanted: RequiredCheck[] = [
-    ...required.filter((r) => !REVIEW_CHECKS.includes(r.name)),
+    ...ci.filter((r) => !missingChecks.includes(r.name)),
     ...REVIEW_CHECKS.map((name) => ({
       name,
       sourceId: required.find((r) => r.name === name)?.sourceId ?? reporter,
@@ -330,13 +356,14 @@ export function assessChecks(required: RequiredCheck[], checks: Listing<HeadChec
     const isReview = REVIEW_CHECKS.includes(want.name);
     const passes = isReview ? reviewPasses : hostPasses;
     // A check of the right name from another reporter doesn't count; it can't be trusted to run.
-    const found = checks.items.filter(
+    const runs = checks.items.filter(
       (c) =>
         c.name === want.name &&
         (isReview
           ? c.sourceId === want.sourceId && c.sourceId !== null
           : want.sourceId === null || c.sourceId === want.sourceId),
     );
+    const found = isReview ? runs : newestRuns(runs);
     if (found.length === 0 || found.some((c) => c.status !== "completed")) {
       pending = true;
       continue;
@@ -348,7 +375,8 @@ export function assessChecks(required: RequiredCheck[], checks: Listing<HeadChec
   }
   if (failing) reasons.push("checks_failed");
   if (pending) reasons.push("checks_pending");
-  return { reasons, ciFailed, failedReviews };
+  reasons.push(...missingReason(missingChecks));
+  return { reasons, ciFailed, failedReviews, missingChecks };
 }
 
 /**
@@ -369,7 +397,7 @@ export function decideGate(facts: GateFacts): GateDecision {
   if (facts.syncPending) reasons.push("sync_pending");
   const stray = facts.ticketType === "spike" ? outsideDocs(facts.files.items) : [];
   if (stray.length > 0) reasons.push("spike_outside_docs");
-  const checks = assessChecks(facts.required, facts.checks);
+  const checks = assessChecks(facts.required, facts.checks, facts.now);
   reasons.push(...checks.reasons);
   return {
     wouldAutoMerge: reasons.length === 0,
@@ -379,5 +407,6 @@ export function decideGate(facts: GateFacts): GateDecision {
     flag: reasons.some((r) => FLAGGED_REASONS.includes(r)),
     ciFailed: checks.ciFailed,
     failedReviews: checks.failedReviews,
+    missingChecks: checks.missingChecks,
   };
 }

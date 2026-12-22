@@ -2,6 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
   RefineChats,
+  autopilotPassSoon,
   dispatchSoon,
   MilestoneService,
   BuildDispatcher,
@@ -29,8 +30,13 @@ import {
   AutopilotDrafts,
   AutopilotTasks,
   AutopilotRoutine,
+  AutopilotAnswers,
+  AUTOPILOT_ACTOR,
   AutopilotEpicSync,
+  AutopilotReviewFiling,
+  MergeAll,
   NeedsYouBatch,
+  pullRequestRef,
   isRoutineKind,
   ConfigRevert,
   DigestReader,
@@ -59,6 +65,7 @@ import {
   SystemReviewsPage,
   TaskEvalService,
   WEEKLY_REVIEW_KINDS,
+  architectureReviewKind,
   productReviewKind,
   ProjectTaskResults,
   TicketService,
@@ -106,6 +113,7 @@ import {
   DashboardRunDays,
   DashboardStageMoves,
   PrOutcomes,
+  TaskEvalCandidates,
   TicketCosts,
   AdrNumbers,
   FileLeases,
@@ -232,6 +240,8 @@ export interface Services extends Required<ToolServices> {
   systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
   prOutcomes: PrOutcomes | null;
+  /** AI-944: eval cases from fixed failures; null without GitHub or the task eval store. */
+  evalCandidates: TaskEvalCandidates | null;
   /** AI-718 (ADR-0258): Autopilot on failed tasks after a deploy or a commit on main; null without Autopilot. */
   autopilotTasks: AutopilotTasks | null;
   /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
@@ -283,7 +293,14 @@ export const METERED_READS = {
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
-  taskEvals: ["get", "listRecent"],
+  taskEvals: [
+    "get",
+    "listRecent",
+    "getCandidate",
+    "listCandidates",
+    "listActiveCandidates",
+    "listWaitingCandidates",
+  ],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
   deployments: ["get", "list", "latestGood"],
@@ -294,9 +311,10 @@ export const METERED_READS = {
   modelCatalogStore: ["get"],
   ticketCosts: ["list", "listUpdatedSince", "getBuild"],
   dashboardDays: ["list"],
+  codeHostCallDays: ["list"],
   stageMoves: ["get"],
   ticketSnapshots: ["get"],
-  prOutcomes: ["listMergedBetween"],
+  prOutcomes: ["listMergedBetween", "listLatestMerged"],
   projectLogos: ["get"],
   spendNotices: ["get"],
   dependencyBumps: ["get"],
@@ -556,6 +574,8 @@ export function createServices(raw: AppDeps): Services {
         // milestones and the week's release notes.
         kinds: {
           ...WEEKLY_REVIEW_KINDS,
+          // AI-1034: architecture sums the week's release notes into net code lines per package.
+          architecture: architectureReviewKind({ notes: deps.releaseNotes ?? null, now }),
           product: productReviewKind({
             brief: { merged: (projectId) => brief.merged(projectId) },
             milestones: deps.milestones ?? null,
@@ -601,6 +621,7 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.quota ?? null,
   );
+  runs.setUpdateStarter(syncer); // AI-658: a `sync_cap` flag's button
   // AI-443 (ADR-0178): a fix run for an agent PR whose required checks failed; at most 2 per PR.
   const fixer = new CiFixRuns(
     deps.tracker,
@@ -683,6 +704,7 @@ export function createServices(raw: AppDeps): Services {
     const { value, reads, collections } = await measureReads(
       () => dispatchOnce(projectId, wakeWaiters),
       "dispatch",
+      projectId,
     );
     console.log(
       JSON.stringify({
@@ -696,8 +718,17 @@ export function createServices(raw: AppDeps): Services {
     );
     return value;
   };
+  // AI-1082, AI-1083: what a user's change uses to wake the build queue: queued, never inline.
+  const wakeSoon = dispatchSoon(deps.watchdog?.queue ?? null, dispatchNext, now);
   // Built below, once Autopilot and the manual updates exist (AI-718).
   let autopilotTasks: AutopilotTasks | null = null;
+  // AI-1083: Autopilot's pass after a user's save, queued; the inline fallback (no queue) reads
+  // `autopilotTasks` when it runs.
+  const autopilotPass = autopilotPassSoon(
+    deps.watchdog?.queue ?? null,
+    async (projectId) => autopilotTasks?.pass(projectId, null),
+    now,
+  );
   const runEnded = async (projectId: string) => {
     // AI-188: a freed slot may let a waiting verification start; it never throws.
     if (verification) await verification.retryWaiting();
@@ -743,7 +774,7 @@ export function createServices(raw: AppDeps): Services {
     deps.tracker,
     runs,
     // AI-1082: a ticket change answers once saved; its build-queue tick runs on the queue.
-    dispatchSoon(deps.watchdog?.queue ?? null, dispatchNext, now),
+    wakeSoon,
     now,
     deps.routing ?? null,
     tickets,
@@ -799,6 +830,8 @@ export function createServices(raw: AppDeps): Services {
   // AI-847 (ADR-0307): builds take file leases on their touches; merged or closed PRs release them.
   const fileLeases = new FileLeases(deps.fileLeases ?? new InMemoryFileLeaseStore(), now);
   runs.setFileLeases(fileLeases);
+  // AI-1063: a `fix_cap` flag with the fresh build spent releases the ticket's lease.
+  fixer.leases = fileLeases;
   // AI-917: starts wait (Andy's queue) while GitHub's API limit for the App is used up.
   runs.setGitHubLimit(() => gitHubLimit.limitedUntil());
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
@@ -814,10 +847,14 @@ export function createServices(raw: AppDeps): Services {
         now,
         undefined,
         deps.runs,
+        // AI-885: the `task-evals` check links to the runs page; https only.
+        deps.email?.appUrl ?? (deps.publicHost ? `https://${deps.publicHost}` : null),
       )
     : null;
   runs.setTaskEvals(taskEvals);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
+  // AI-872: a merge_hold flag leaves Needs-you only while the To merge list shows its PR.
+  service.setToMergeRuns(deps.runs);
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
     deps.deployments && connection
@@ -831,6 +868,13 @@ export function createServices(raw: AppDeps): Services {
           ...(deps.healthProbe ? { health: deps.healthProbe } : {}),
           quotaLevels: async (projectId) =>
             subscriptionQuotaLevels(deps.quota ?? null, await runs.routingOf(projectId), now()),
+          // AI-659: a failed deploy run is left to its Fix deploy ticket and sends no ticket back.
+          ...(deployFixes
+            ? {
+                openDeployFix: (repo: string, runId: string | null) =>
+                  deployFixes.openFix(repo, runId),
+              }
+            : {}),
           now,
         })
       : null;
@@ -845,10 +889,11 @@ export function createServices(raw: AppDeps): Services {
     deps.tracker,
     projectHost,
     // AI-868: a settings save (builds turned on) may clear why a task couldn't start; Autopilot's
-    // pass starts it once. The pass reads the project's own switch and never throws.
+    // pass starts it once. The pass reads the project's own switch and never throws. AI-1083:
+    // both run on the background queue, so the save answers once it is written.
     async (projectId) => {
-      await dispatchNext(projectId);
-      if (autopilotTasks) await autopilotTasks.pass(projectId, null);
+      await wakeSoon(projectId);
+      if (autopilotTasks) await autopilotPass(projectId);
     },
     now,
     deps.configChanges ?? null,
@@ -859,12 +904,13 @@ export function createServices(raw: AppDeps): Services {
     routing ? (project) => routing.saveDefaults(project.id, "created") : null,
   );
   // AI-74: a clear wakes every project, as a settings change wakes one. AI-261: it clears at
-  // the lowest claude-sub pause level any project's routing dispatches under.
+  // the lowest claude-sub pause level any project's routing dispatches under. AI-1083: each
+  // project's tick is queued, so the clear answers without waiting on every project's dispatch.
   const quota = new QuotaClearer(
     deps.quota ?? null,
     now,
     async () => {
-      for (const p of await deps.tracker.listProjects()) await dispatchNext(p.id);
+      for (const p of await deps.tracker.listProjects()) await wakeSoon(p.id);
     },
     async () => {
       const projects = await deps.tracker.listProjects();
@@ -890,6 +936,7 @@ export function createServices(raw: AppDeps): Services {
     new DispatchFactsReader(runs, deps.runs, deps.quota ?? null, now),
     deps.milestones ?? null,
     autopilotLog,
+    deps.stalls ?? null,
   );
   // AI-323 (ADR-0137): Andy's first digest read after a day ends starts its summary task.
   const digestSummaries =
@@ -927,6 +974,11 @@ export function createServices(raw: AppDeps): Services {
     deps.tracker,
     connection ? new ConnectedCodeHost(connection) : null,
     now,
+    undefined,
+    async () => {
+      const slug = (await connection?.get())?.slug;
+      return slug ? `${slug}[bot]` : null;
+    },
   );
   // AI-738: product and architecture sections, read from the repo.
   const sections = new SectionService(
@@ -1232,21 +1284,19 @@ export function createServices(raw: AppDeps): Services {
       )
     : null;
   // AI-868: a project's model settings saved may let a task that couldn't start route now.
-  const routingTasks = autopilotTasks;
-  routing?.onProjectSaved(
-    routingTasks
-      ? async (projectId) => {
-          await routingTasks.pass(projectId, null);
-        }
-      : null,
-  );
+  // AI-1083: the pass runs on the background queue, so the save answers once it is written.
+  routing?.onProjectSaved(autopilotTasks ? autopilotPass : null);
   // AI-1024: Andy's accept of a held question also starts the repair refine for the fields the
   // Ready checklist still misses, as his own Do all, so the ticket leaves Needs-you.
   const repairRoutine = autopilotRoutine;
   service.setHeldAccepted(
     repairRoutine
       ? async (projectId, ticketId, actor) =>
-          (await repairRoutine.actNow(projectId, ticketId, actor)).outcome === "done"
+          // AI-1015: Autopilot's own accept runs the repair under its own rule and caps.
+          (actor === AUTOPILOT_ACTOR
+            ? await repairRoutine.actOwn(projectId, ticketId)
+            : await repairRoutine.actNow(projectId, ticketId, actor)
+          ).outcome === "done"
       : null,
   );
   // AI-865: Autopilot presses an `epic_sync` flag's button once, as soon as it is raised.
@@ -1256,6 +1306,23 @@ export function createServices(raw: AppDeps): Services {
   epicSyncFlagged.press = autopilotEpicSync
     ? (projectId, epicId) => autopilotEpicSync.onFlagged(projectId, epicId)
     : null;
+  // AI-943 (ADR-0463): Autopilot files a weekly review's high and critical findings and the weekly
+  // summary's recommended next tickets as Ideas tickets, as each lands.
+  const autopilotReviewFiling =
+    autopilot && deps.systemReviews && systemReviewsPage
+      ? new AutopilotReviewFiling({
+          tracker: deps.tracker,
+          store: autopilotLog,
+          reviews: deps.systemReviews,
+          page: systemReviewsPage,
+          tickets: service,
+          now,
+        })
+      : null;
+  if (autopilotReviewFiling) {
+    weeklyReviews?.onRecorded((run) => autopilotReviewFiling.onRun(run));
+    systemReviewSummaries?.onWritten((summary) => autopilotReviewFiling.onSummary(summary));
+  }
   // AI-866: Autopilot presses a `fix_cap` flag's button once per ticket, as soon as it is raised.
   const autopilotFreshBuild = autopilot
     ? new AutopilotFreshBuild(deps.tracker, autopilotLog, freshBuilds, runs, now)
@@ -1267,10 +1334,21 @@ export function createServices(raw: AppDeps): Services {
   const autopilotDeployFix = autopilot
     ? new AutopilotDeployFix(deps.tracker, autopilotLog, runs, now, deps.watchdog?.queue ?? null)
     : null;
+  // AI-1015 (ADR-0428): Autopilot takes the recommended answers on tickets within the project's
+  // Tolerance; every pass ends with it, under its own caps.
+  const autopilotAnswers = autopilot
+    ? new AutopilotAnswers(deps.tracker, autopilotLog, service, runs, now)
+    : null;
   if (autopilot && autopilotTasks) {
     const tasks = autopilotTasks;
     const routine = autopilotRoutine;
     autopilot.onTicketUndo((projectId, action, actor) => {
+      if (autopilotAnswers && action.kind === "accept_recommendation") {
+        return autopilotAnswers.putBack(projectId, action, actor);
+      }
+      if (autopilotReviewFiling && action.kind === "file_review_ticket") {
+        return autopilotReviewFiling.putBack(projectId, action, actor);
+      }
       if (autopilotEpicSync && action.kind === "recompute_epic_stage") {
         return autopilotEpicSync.putBack(projectId, action, actor);
       }
@@ -1311,8 +1389,22 @@ export function createServices(raw: AppDeps): Services {
   const passEpicSync = autopilotEpicSync;
   const passFreshBuild = autopilotFreshBuild;
   const passDeployFix = autopilotDeployFix;
-  if (passRoutine || passDrafts || passEpicSync || passFreshBuild || passDeployFix) {
+  const passAnswers = autopilotAnswers;
+  // AI-1041: config proposals with a recommendation, on every pass, not only after a sweep.
+  const passConfig = autopilot;
+  if (
+    passRoutine ||
+    passDrafts ||
+    passEpicSync ||
+    passFreshBuild ||
+    passDeployFix ||
+    passAnswers ||
+    passConfig
+  ) {
     autopilotTasks?.onPass(async (projectId, budget) => {
+      // AI-1015: recommended answers first, under their own caps (they spend none of `budget`);
+      // a held question accepted may free the repair refine below.
+      const answered = passAnswers ? await passAnswers.pass(projectId) : [];
       const taken = passRoutine ? await passRoutine.pass(projectId, budget) : [];
       // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
       if (passEpicSync && budget - taken.length > 0) {
@@ -1329,7 +1421,10 @@ export function createServices(raw: AppDeps): Services {
       if (passDrafts && budget - taken.length > 0) {
         taken.push(...(await passDrafts.pass(projectId, budget - taken.length)));
       }
-      return taken;
+      if (passConfig && budget - taken.length > 0) {
+        taken.push(...(await passConfig.decideConfigChanges(projectId, budget - taken.length)));
+      }
+      return [...answered, ...taken];
     });
   }
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
@@ -1412,6 +1507,16 @@ export function createServices(raw: AppDeps): Services {
             dashboardDays.markDay(projectId, at),
           )
         : null,
+    evalCandidates:
+      connection && deps.taskEvals
+        ? new TaskEvalCandidates(
+            deps.taskEvals,
+            deps.runs,
+            synced.tracker,
+            new ConnectedCodeHost(connection),
+            now,
+          )
+        : null,
     weeklyReviews,
     systemReviewsPage,
     systemReviewAlerts,
@@ -1425,7 +1530,31 @@ export function createServices(raw: AppDeps): Services {
           deps.tracker,
           autopilotLog,
           configProposals,
-          { routine: autopilotRoutine, tasks: autopilotTasks, autopilot },
+          {
+            routine: autopilotRoutine,
+            tasks: autopilotTasks,
+            autopilot,
+            // AI-979: Merge all, through the same reads and Merge call as the inbox's button.
+            merges: new MergeAll({
+              waiting: async (projectId) =>
+                (await waitingMerges.read(projectId ?? undefined)).merges,
+              head: async (m) => {
+                const ref = pullRequestRef(m.prUrl);
+                if (!ref || !connection) return null;
+                return (
+                  (await new ConnectedCodeHost(connection).getPullRequest(ref.repo, ref.number))
+                    ?.headSha ?? null
+                );
+              },
+              merge: (actor, m) => {
+                const ref = pullRequestRef(m.prUrl);
+                if (!ref) throw new Error("its PR link isn't a GitHub pull request");
+                return merges.merge({ projectId: m.projectId, ...ref }, actor, {
+                  ownerApproval: true,
+                });
+              },
+            }),
+          },
           now,
         )
       : null,
@@ -1565,7 +1694,18 @@ export function createServices(raw: AppDeps): Services {
       dashboardDays,
       new DashboardStageMoves(deps.tracker, deps.stageMoves ?? new InMemoryStageMoveStore()),
       tickets,
-      readCache,
+      {
+        cache: readCache ?? undefined,
+        calls: notified.codeHostCallDays ?? null,
+        // AI-1064: each project's last merge and idle reason, from runs and stored PR outcomes.
+        activity: deps.prOutcomes
+          ? {
+              runs: deps.runs,
+              prs: deps.prOutcomes,
+              ...(deps.stalls ? { stalls: deps.stalls } : {}),
+            }
+          : undefined,
+      },
     ),
     dora: new DoraReader(deps.tracker, deps.deployments ?? null, now, readCache),
     publicUrl: deps.mcp?.publicUrl ?? null,

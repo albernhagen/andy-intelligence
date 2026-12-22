@@ -21,6 +21,7 @@ import {
   RUN_RESTART,
   systemReasonOf,
   taskLinkLabel,
+  deployRunOf,
 } from "./needs-you-reason";
 import { linkedPullRequest } from "./linked-pull-request";
 import { CAUSE_ADVICE } from "./needs-you-advice";
@@ -77,13 +78,13 @@ describe("needsYouAdvice", () => {
     expect(advice.nextStep).toMatch(/Have the platform fix it files a fix ticket/);
   });
 
-  it("GivenALostLocalTask_WhenAdvised_ThenTheRunnerChoices", () => {
+  it("GivenALostLocalTaskFromBefore_WhenAdvised_ThenARestartOnActions", () => {
     const advice = needsYouAdvice({
       needsAttention: true,
       needsYouReason: reason({ kind: "task_lost", reason: "" }),
     })!;
     expect(adviceLine(advice)).toBe("The local build task was lost");
-    expect(advice.nextStep).toMatch(/once your computer is back/);
+    expect(advice.nextStep).toMatch(/runs on GitHub Actions now/);
   });
 
   it("GivenASystemFlag_WhenAdvised_ThenItsHeadlineNoteAndNextStep", () => {
@@ -688,5 +689,21 @@ describe("not_ready points at its held questions (AI-1000)", () => {
     })!;
     expect(advice.held).toHaveLength(1);
     expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
+  });
+});
+
+describe("deployRunOf (AI-659)", () => {
+  it("GivenADeployFailedNote_WhenRead_ThenOnlyAPlainRunPageIsTaken", () => {
+    const page = "https://github.com/albernhagen/trail-log/actions/runs/555";
+    expect(
+      deployRunOf(
+        `The dev deploy of abc failed: check the deploy workflow's run (${page}), then fix.`,
+      ),
+    ).toBe(page);
+    expect(
+      deployRunOf("The dev deploy of abc failed: check the deploy workflow's run, then fix."),
+    ).toBeNull();
+    expect(deployRunOf("see https://evil.example/actions/runs/5")).toBeNull();
+    expect(deployRunOf(`${page}/job/7`)).toBeNull();
   });
 });

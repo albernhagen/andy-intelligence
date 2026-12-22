@@ -6,7 +6,7 @@ import {
   nextSpendCapsStamp,
   type SpendCapsStore,
 } from "@andy/contracts";
-import { zodConverter } from "./index";
+import { zodConverter } from "./firestore";
 
 /**
  * `settings/spendCaps`: server-only, like every collection (the rules deny all client access).

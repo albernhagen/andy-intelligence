@@ -6,7 +6,8 @@ import { TicketKey } from "@/components/TicketKey";
 import { StageBadge, TypeMarker } from "@/components/TicketMarkers";
 import { InlineMarkdown } from "@/components/Markdown";
 import type { InboxCard } from "@/lib/needs-you";
-import { answerKey, useTicketByRef } from "@/lib/queries";
+import { answerKey } from "@/lib/queries";
+import { useTicketByRef } from "@/lib/ticket-queries";
 import { InboxQuestion } from "./InboxQuestion";
 
 /**

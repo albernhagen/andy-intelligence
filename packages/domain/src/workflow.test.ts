@@ -318,7 +318,6 @@ function ticket(over: Partial<TicketWorkflowInput> = {}): TicketWorkflowInput {
     run: null,
     pr: null,
     blockedBy: [],
-    deploys: false,
     settings: SETTINGS,
     ...over,
   };
@@ -343,22 +342,16 @@ describe("ticketWorkflow", () => {
   });
 
   it("GivenVerifyingWithAndWithoutCriteriaToCheck_WhenComputed_ThenTheNextLineSaysWhatHappens", () => {
-    const checked = ticketWorkflow(
-      ticket({ stage: "verifying", deploys: true, postDeployChecks: 2 }),
-      NOW,
-    );
-    expect(checked.headline).toBe("Verifying the deployed change.");
+    const checked = ticketWorkflow(ticket({ stage: "verifying", postDeployChecks: 2 }), NOW);
+    expect(checked.headline).toBe("Post-deploy check: looking at the deployed change.");
     expect(checked.next).toContain("looks at 2 criteria on the live app");
-    const none = ticketWorkflow(ticket({ stage: "verifying", deploys: true }), NOW);
+    const none = ticketWorkflow(ticket({ stage: "verifying" }), NOW);
     expect(none.headline).toBe("Waiting for its deploy.");
     expect(none.next).toContain("deployed, not verified");
   });
 
   it("GivenDoneButNotVerified_WhenComputed_ThenTheHeadlineSaysSoAndNamesTheNextStep", () => {
-    const w = ticketWorkflow(
-      ticket({ stage: "done", deploys: true, verification: "not_verified" }),
-      NOW,
-    );
+    const w = ticketWorkflow(ticket({ stage: "done", verification: "not_verified" }), NOW);
     expect(w.headline).toBe("Done: deployed, not verified.");
     expect(w.next).toContain("Check it yourself if it matters");
     expect(w.actor).toBe("nobody");
@@ -369,8 +362,27 @@ describe("ticketWorkflow", () => {
 
   it("GivenIdeas_WhenDerived_ThenAndyMovesItToUpNext", () => {
     const w = ticketWorkflow(ticket(), NOW);
-    expect(w).toMatchObject({ current: "refine", actor: "andy" });
-    expect(w.steps.map((s) => s.key)).not.toContain("verify");
+    expect(w).toMatchObject({ current: "ideas", actor: "andy" });
+  });
+
+  // AI-910: Andy sees four stages; the Working step names the sub-step.
+  it("GivenAnyTicket_WhenDerived_ThenTheStripShowsTheFourStages", () => {
+    const w = ticketWorkflow(ticket({ upNext: true }), NOW);
+    expect(w.steps.map((s) => s.label)).toEqual(["Ideas", "Up next", "Working", "Done"]);
+    expect(w.current).toBe("up_next");
+    expect(w.steps.find((s) => s.key === "working")?.detail).toBeUndefined();
+  });
+
+  it("GivenARefineRunOnAnUpNextTicket_WhenDerived_ThenWorkingNamesRefining", () => {
+    const w = ticketWorkflow(
+      ticket({ upNext: true, run: { runId: "r1", since: SINCE, step: "refine" } }),
+      NOW,
+    );
+    expect(w.current).toBe("working");
+    expect(w.steps.find((s) => s.key === "working")).toMatchObject({
+      state: "current",
+      detail: "Refining",
+    });
   });
 
   // AI-909: the button takes the step in place, so it never links back to the page it sits on.
@@ -416,9 +428,25 @@ describe("ticketWorkflow", () => {
     expect(w.next).not.toContain("PR merges");
   });
 
-  it("GivenAProjectThatDeploys_WhenDerived_ThenVerifyIsAStep", () => {
-    const w = ticketWorkflow(ticket({ stage: "verifying", deploys: true }), NOW);
-    expect(w.current).toBe("verify");
+  it("GivenAnUpNextTicketWhoseRefineEnded_WhenDerived_ThenItIsUpNextNotWorking", () => {
+    // As on the board (isRefining): only a queued or running refine makes it Working.
+    const run = { runId: "r1", since: SINCE, step: "refine" };
+    const ended = ticketWorkflow(ticket({ upNext: true, run: { ...run, status: "failed" } }), NOW);
+    expect(ended.current).toBe("up_next");
+    const live = ticketWorkflow(ticket({ upNext: true, run: { ...run, status: "running" } }), NOW);
+    expect(live.current).toBe("working");
+  });
+
+  it("GivenEachWorkingStage_WhenDerived_ThenWorkingIsCurrentWithItsSubStep", () => {
+    const detail = (stage: "ready" | "in_progress" | "ready_for_review" | "verifying") => {
+      const w = ticketWorkflow(ticket({ stage }), NOW);
+      expect(w.current).toBe("working");
+      return w.steps.find((s) => s.key === "working")?.detail;
+    };
+    expect(detail("ready")).toBe("Ready");
+    expect(detail("in_progress")).toBe("Building");
+    expect(detail("ready_for_review")).toBe("In review");
+    expect(detail("verifying")).toBe("Post-deploy check");
   });
 });
 
@@ -544,8 +572,9 @@ describe("helpers", () => {
       stage: "backlog",
       milestoneId: "m2",
       archived: false,
+      acceptanceCriteria: ["Andy steers a project from one page"],
     } as unknown as Ticket;
-    const input = (inOrder: boolean) => ({
+    const input = (inOrder: boolean, others: Ticket[] = []) => ({
       ticket: e,
       project: {
         id: "medi",
@@ -557,7 +586,7 @@ describe("helpers", () => {
         autoPlanState: null,
         milestonesInOrder: inOrder,
       },
-      tickets: [e],
+      tickets: [e, ...others],
       runs: [],
       questions: [],
       breakdown: null,
@@ -570,6 +599,13 @@ describe("helpers", () => {
     expect(subjectWorkflow(input(false), NOW).actor).toBe("system");
     // In order, M1 (no epics, not done) is the current one: Andy drafts M2's epic himself.
     expect(subjectWorkflow(input(true), NOW).action?.label).toBe("Draft tickets");
+
+    // AI-817: an open epic with tickets already says its Done when, so auto-plan skips it.
+    const covering = { ...e, id: "e2", key: "MEDI-2" };
+    const child = { ...e, id: "t1", key: "MEDI-5", type: "feature", parentId: "e2" } as Ticket;
+    const skipped = subjectWorkflow(input(false, [covering, child]), NOW);
+    expect(skipped).toMatchObject({ actor: "andy", action: { label: "Draft tickets" } });
+    expect(skipped.headline).toContain("MEDI-2 already covers its Done when");
   });
 });
 
@@ -610,5 +646,13 @@ describe("auto-plan in the strips (AI-546)", () => {
   it("GivenAutoPlanOn_WhenTheEpicPageHasNoTickets_ThenAutoPlanDraftsThem", () => {
     const w = epicWorkflow(epic({ settings: plan(), autoPlan: true }), NOW);
     expect(w).toMatchObject({ current: "draft", actor: "system", action: null });
+  });
+  it("GivenOpenEpicsCoverIt_WhenTheEpicPageHasNoTickets_ThenAndySeesWhyAutoPlanSkipsIt", () => {
+    // AI-817: auto-plan skips a covered epic; the strip names the epics and leaves the call to Andy.
+    const w = epicWorkflow(epic({ settings: plan(), coveredBy: ["MEDI-2", "MEDI-3"] }), NOW);
+    expect(w).toMatchObject({ actor: "andy", action: { label: "Draft tickets" } });
+    expect(w.headline).toContain(
+      "auto-plan skips it, as MEDI-2, MEDI-3 already cover its Done when",
+    );
   });
 });

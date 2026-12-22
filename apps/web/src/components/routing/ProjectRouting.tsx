@@ -3,8 +3,8 @@ import { useBlocker } from "@tanstack/react-router";
 import { alwaysOnProviders } from "@andy/domain";
 import { LayerOrderHint } from "@/components/RouteLayers";
 import { Loading, QueryError } from "@/components/Status";
-import { Button } from "@/components/ui/button";
-import { useConfirmRouting, useRouting } from "@/lib/queries";
+import { ActionButton } from "@/components/ui/action-button";
+import { useConfirmRouting, useRouting } from "@/lib/routing-queries";
 import { PROVIDER_LABELS } from "@/lib/settings-labels";
 import { RoutingEditor } from "./RoutingEditor";
 
@@ -51,20 +51,20 @@ export function ProjectRouting({ projectId }: { projectId: string }) {
       </p>
       {!project.config && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
+          <ActionButton
+            mutation={confirm}
+            pending="Keeping…"
+            done={false}
             variant="outline"
             className="h-11 sm:h-9"
-            disabled={confirm.isPending || dirty > 0}
-            onClick={() => confirm.mutate(undefined)}
+            disabled={dirty > 0}
           >
             Keep these as this project's routing
-          </Button>
+          </ActionButton>
           <span className="text-xs text-muted-foreground">
             Saves the routing shown without changes, so a later change to the global defaults
             doesn't move it.
           </span>
-          {confirm.error && <QueryError error={confirm.error} />}
         </div>
       )}
       <RoutingEditor

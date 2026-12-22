@@ -3,6 +3,7 @@ import {
   type DigestNextUpItem,
   type DispatchIdleReason,
   type FileLease,
+  type PrCapBreakdown,
   type Project,
   type QuotaLevel,
   type QuotaStore,
@@ -20,6 +21,8 @@ import {
   MAX_PRS_WAITING_PER_PROJECT,
   isInFlight,
   mayDispatch,
+  capWaitOf,
+  waitsOnAndyForCap,
   wasDispatched,
 } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
@@ -29,6 +32,7 @@ import { epicOf, withEpicOverrides } from "./overrides";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import { isDispatchable } from "./worker";
+import { keptPathsNote, keptTouches, touchesOnlyProtected } from "./protected-route";
 
 /**
  * What the build dispatcher would take next (AI-385), as a dry run: the same checks, in the same
@@ -41,7 +45,15 @@ import { isDispatchable } from "./worker";
  */
 
 /** Why the dispatcher passes over a Ready ticket before any read (`BuildDispatcher.dispatch`). */
-export type ReadySkip = "epic" | "andys_work" | "not_agent" | "archived" | "needs_you" | "size";
+export type ReadySkip =
+  | "epic"
+  | "andys_work"
+  | "not_agent"
+  | "archived"
+  | "needs_you"
+  | "size"
+  | "protected_only"
+  | "kept_paths";
 
 /** The fields of a project the dispatcher's selection reads. */
 export type DispatchProject = Pick<
@@ -59,7 +71,9 @@ export type DispatchProject = Pick<
 /**
  * The dispatcher's first filter, in its order: an epic never runs (ADR-0058), Andy's own work
  * never builds, the worker must be an agent (ADR-0082), and an archived or Needs-you ticket waits, and so does one above the project's largest auto-build
- * size or with no size (AI-725). Null: the ticket goes on to the holds and reads.
+ * size or with no size (AI-725). Unless Andy picked the worker, a ticket that touches only
+ * protected paths (AI-832) or any kept path (AI-1035) waits for a session. Null: the ticket goes
+ * on to the holds and reads.
  */
 export function readySkip(
   ticket: Ticket,
@@ -74,6 +88,12 @@ export function readySkip(
   if (ticket.archived) return "archived";
   if (ticket.needsAttention) return "needs_you";
   if (autoBuildSizeHold(ticket, project.autoBuildMaxSize)) return "size";
+  // AI-832: refine routes these to a session; a ticket moved straight to Ready is caught here.
+  // Andy's own pick of the agent still builds.
+  if (!effective.overrides.assignee && touchesOnlyProtected(ticket.touches))
+    return "protected_only";
+  // AI-1035: a build can't edit a kept path, so its PR could never meet the criteria.
+  if (!effective.overrides.assignee && keptTouches(ticket.touches).length > 0) return "kept_paths";
   return null;
 }
 
@@ -108,12 +128,18 @@ export interface NextUp {
   items: DigestNextUpItem[];
   truncated: boolean;
   idle: string;
+  /** AI-1084: the cap's parts when `idle` is the open-PR cap and the waits were read. */
+  idleCap: PrCapBreakdown | null;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** The idle reasons in plain words; the digest's exceptions use the same lines. */
-export function idleText(reason: DispatchIdleReason, project: Pick<Project, "runsAtOnce">): string {
+export function idleText(
+  reason: DispatchIdleReason,
+  project: Pick<Project, "runsAtOnce">,
+  cap?: PrCapBreakdown | null,
+): string {
   switch (reason) {
     case "paused":
       return "Auto-build is paused";
@@ -122,7 +148,9 @@ export function idleText(reason: DispatchIdleReason, project: Pick<Project, "run
     case "global_cap":
       return `Auto-build is at the global cap (${MAX_ACTIVE_RUNS_GLOBAL} agent tasks at once across projects, ${MAX_ACTIVE_RUNS_QUOTA_UNKNOWN} until a run reports quota)`;
     case "prs_waiting_cap":
-      return `Auto-build is idle: ${MAX_PRS_WAITING_PER_PROJECT} PRs wait for Andy`;
+      return cap
+        ? `Auto-build is idle: ${plural(cap.prs + cap.tasks, "open PR")} and tasks (${capParts(cap)})`
+        : `Auto-build is idle: PRs waiting for your merge or the merge check, and agent tasks, fill the cap of ${MAX_PRS_WAITING_PER_PROJECT}`;
     case "quota_reserve":
       return "Auto-build is idle: quota is at the reserve";
     case "quota_warn":
@@ -130,6 +158,31 @@ export function idleText(reason: DispatchIdleReason, project: Pick<Project, "run
     case "spend_cap":
       return "Auto-build is idle: a paid agent task would pass a spend cap";
   }
+}
+
+/** The cap's parts in plain words, zero parts left out. */
+function capParts(cap: PrCapBreakdown): string {
+  const parts = [
+    cap.yourMerge > 0 && `${cap.yourMerge} wait${cap.yourMerge === 1 ? "s" : ""} for your merge`,
+    cap.notJudged > 0 && `${cap.notJudged} not yet judged by the merge check`,
+    cap.tasks > 0 && `${plural(cap.tasks, "task")} running`,
+  ].filter((p): p is string => p !== false);
+  return parts.join(", ");
+}
+
+function capBreakdown(
+  tickets: readonly Ticket[],
+  ticketRuns: ReadonlyMap<string, readonly Run[]>,
+  tasks: number,
+): PrCapBreakdown {
+  let yourMerge = 0;
+  let notJudged = 0;
+  for (const t of tickets) {
+    const wait = capWaitOf(t, ticketRuns.get(t.id) ?? []);
+    if (wait === "your_merge") yourMerge += 1;
+    if (wait === "not_judged") notJudged += 1;
+  }
+  return { prs: yourMerge + notJudged, yourMerge, notJudged, tasks };
 }
 
 const STAGE_TEXT: Record<Stage, string> = {
@@ -203,10 +256,21 @@ export function nextUp(input: NextUpInput): NextUp {
     verdict = mayDispatch(project, counts);
   }
 
+  const idleCap =
+    !off && verdict === "prs_waiting_cap"
+      ? capBreakdown(tickets, input.ticketRuns, counts.projectActive - wouldStart.size)
+      : null;
   return {
     items,
     truncated: ready.length > DIGEST_NEXT_UP_MAX,
-    idle: idleLine(off, verdict, project, ready.length, wouldStart.size),
+    idle: idleLine(
+      off,
+      verdict,
+      project,
+      { ready: ready.length, started: wouldStart.size },
+      idleCap,
+    ),
+    idleCap,
   };
 }
 
@@ -235,12 +299,13 @@ function idleLine(
   off: string | null,
   verdict: "start" | DispatchIdleReason | null,
   project: DispatchProject,
-  readyCount: number,
-  started: number,
+  count: { ready: number; started: number },
+  cap: PrCapBreakdown | null,
 ): string {
+  const { ready: readyCount, started } = count;
   if (off) return off;
   if (verdict !== null && verdict !== "start") {
-    const why = idleText(verdict, project);
+    const why = idleText(verdict, project, cap);
     return started > 0 ? `${plural(started, "ticket")} would start; then: ${why}` : why;
   }
   if (readyCount === 0) return "Nothing more starts: no ticket is in Ready";
@@ -333,6 +398,10 @@ function readySkipText(
       return "Archived";
     case "needs_you":
       return "Waits on Andy (Needs-you)";
+    case "protected_only":
+      return "Every file it changes is protected: a session must do it";
+    case "kept_paths":
+      return keptPathsNote(keptTouches(ticket.touches));
     case "size": {
       const text = sizeHoldText(ticket, project.autoBuildMaxSize) ?? "auto-build skips it";
       return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
@@ -340,16 +409,12 @@ function readySkipText(
   }
 }
 
-/** Open PRs the system opened in the project, as the dispatcher counts them for its cap. */
+/** Agent PRs that wait on Andy, as the dispatcher counts them for its cap (ADR-0461). */
 function prsWaiting(
   tickets: readonly Ticket[],
   ticketRuns: ReadonlyMap<string, readonly Run[]>,
 ): number {
-  return tickets.filter(
-    (t) =>
-      t.stage === "ready_for_review" &&
-      (ticketRuns.get(t.id) ?? []).some((r) => r.step === "build" && r.links.pullRequest),
-  ).length;
+  return tickets.filter((t) => waitsOnAndyForCap(t, ticketRuns.get(t.id) ?? [])).length;
 }
 
 /** A stand-in for a build the dry run would start: only what the overlap check reads. */
