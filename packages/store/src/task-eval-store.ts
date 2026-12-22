@@ -85,10 +85,15 @@ export class FirestoreTaskEvalStore implements TaskEvalStore {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
-  async listWaitingCandidates(projectId: string): Promise<TaskEvalCandidate[]> {
+  async listWaitingCandidates(
+    projectId: string,
+    stateReason: string | null,
+  ): Promise<TaskEvalCandidate[]> {
+    // Three equality filters: still served without a composite index.
     const snap = await this.cases()
       .where("projectId", "==", projectId)
       .where("state", "==", "candidate")
+      .where("stateReason", "==", stateReason)
       .limit(TASK_EVAL_LIMITS.activeCaseReads)
       .get();
     return snap.docs

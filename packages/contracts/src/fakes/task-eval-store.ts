@@ -54,9 +54,15 @@ export class InMemoryTaskEvalStore implements TaskEvalStore {
       .map((c) => structuredClone(c));
   }
 
-  async listWaitingCandidates(projectId: string): Promise<TaskEvalCandidate[]> {
+  async listWaitingCandidates(
+    projectId: string,
+    stateReason: string | null,
+  ): Promise<TaskEvalCandidate[]> {
     return [...this.candidates.values()]
-      .filter((c) => c.projectId === projectId && c.state === "candidate")
+      .filter(
+        (c) =>
+          c.projectId === projectId && c.state === "candidate" && c.stateReason === stateReason,
+      )
       .slice(0, TASK_EVAL_LIMITS.activeCaseReads)
       .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
       .map((c) => structuredClone(c));

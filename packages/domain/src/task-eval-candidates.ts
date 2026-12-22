@@ -158,13 +158,18 @@ export class TaskEvalCandidates {
    * Each linked merge in the project also re-checks a few of its waiting candidates (at most
    * `RETRY_PER_MERGE`, least recently checked first, so a case that never becomes readable moves
    * to the back instead of blocking the rest): one whose repo couldn't be read is read again, and
-   * Autopilot, turned on since, accepts a kept one. Never throws.
+   * Autopilot, turned on since, accepts a kept one. Unread and kept ones are read separately, so
+   * kept ones piling up while Autopilot is off never fill the unread ones' read cap. Never throws.
    */
   private async retryWaiting(project: Project, skipId: string): Promise<void> {
     try {
-      const waiting = (await this.store.listWaitingCandidates(project.id))
+      const unread = await this.store.listWaitingCandidates(project.id, CHECK_UNREAD);
+      const kept = project.autopilot
+        ? await this.store.listWaitingCandidates(project.id, null)
+        : [];
+      const waiting = [...unread, ...kept]
         .filter((c) => c.id !== skipId)
-        .filter((c) => c.stateReason !== null || project.autopilot)
+        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
         .slice(0, RETRY_PER_MERGE);
       for (const c of waiting) {
         const at = this.now().toISOString();

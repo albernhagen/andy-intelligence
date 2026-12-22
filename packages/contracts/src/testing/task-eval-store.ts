@@ -121,7 +121,7 @@ export function taskEvalStoreContract(name: string, make: () => Promise<TaskEval
       expect(await store.getCandidate("ai_AI-1")).toBeNull();
       expect(await store.listCandidates(5)).toEqual([]);
       expect(await store.listActiveCandidates("ai")).toEqual([]);
-      expect(await store.listWaitingCandidates("ai")).toEqual([]);
+      expect(await store.listWaitingCandidates("ai", null)).toEqual([]);
     });
 
     it("GivenACase_WhenPutTwice_ThenTheLastIsStored", async () => {
@@ -178,10 +178,45 @@ export function taskEvalStoreContract(name: string, make: () => Promise<TaskEval
       await put("ai_AI-2", 2, 3);
       await put("ai_AI-3", 3, 4, { state: "active", acceptedBy: "autopilot" });
       await put("medi_MEDI-1", 4, 1, { projectId: "medi", project: "MEDI" });
-      expect((await store.listWaitingCandidates("ai")).map((c) => c.id)).toEqual([
+      expect((await store.listWaitingCandidates("ai", null)).map((c) => c.id)).toEqual([
         "ai_AI-2",
         "ai_AI-1",
       ]);
+    });
+
+    it("GivenMoreKeptWaitingCasesThanTheCap_WhenUnreadOnesListed_ThenEveryUnreadOneIsRead", async () => {
+      const store = await make();
+      const at = (m: number) => new Date(Date.UTC(2026, 11, 10, 0, m)).toISOString();
+      for (let i = 0; i < TASK_EVAL_LIMITS.activeCaseReads + 1; i++) {
+        await store.putCandidate(
+          taskEvalCandidate({
+            id: `ai_AI-${i}`,
+            ticketKey: `AI-${i}`,
+            state: "candidate",
+            acceptedBy: null,
+            createdAt: at(i),
+            updatedAt: at(i),
+          }),
+        );
+      }
+      // Last by id and by write order: a cap taken over every waiting case would miss it.
+      await store.putCandidate(
+        taskEvalCandidate({
+          id: "ai_ZZ-1",
+          ticketKey: "ZZ-1",
+          state: "candidate",
+          stateReason: "unread",
+          acceptedBy: null,
+          createdAt: at(500),
+          updatedAt: at(500),
+        }),
+      );
+      expect((await store.listWaitingCandidates("ai", "unread")).map((c) => c.id)).toEqual([
+        "ai_ZZ-1",
+      ]);
+      expect(await store.listWaitingCandidates("ai", null)).toHaveLength(
+        TASK_EVAL_LIMITS.activeCaseReads,
+      );
     });
   });
 }

@@ -246,6 +246,42 @@ describe("TaskEvalCandidates", () => {
     expect(waiting).toHaveLength(2);
   });
 
+  it("GivenAutopilotOffAndMoreKeptCandidatesThanTheReadCap_WhenAnotherTicketMerges_ThenAnUnreadOneIsStillReadAgain", async () => {
+    const { store, candidates, codeHost } = setup({});
+    for (let i = 0; i < TASK_EVAL_LIMITS.activeCaseReads + 5; i++) {
+      await store.putCandidate(
+        taskEvalCandidate({
+          id: `ai_AI-${100 + i}`,
+          ticketKey: `AI-${100 + i}`,
+          state: "candidate",
+          acceptedBy: null,
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        }),
+      );
+    }
+    await store.putCandidate(
+      taskEvalCandidate({
+        id: "ai_AI-9",
+        ticketKey: "AI-9",
+        pullRequest: 9,
+        baseSha: BASE,
+        knownGoodSha: MERGE,
+        state: "candidate",
+        acceptedBy: null,
+        stateReason: CHECK_UNREAD,
+      }),
+    );
+
+    await candidates.ticketMerged(project(false), "o/r", pr, "AI-5");
+
+    expect(codeHost.listChangedFiles).toHaveBeenCalledWith("o/r", 9);
+    expect(await store.getCandidate("ai_AI-9")).toMatchObject({
+      state: "candidate",
+      stateReason: null,
+      hiddenTests: ["src/board.test.ts"],
+    });
+  });
+
   it("GivenTheNewestWaitingCandidatesStayUnread_WhenMoreTicketsMerge_ThenAnOlderOneIsStillChecked", async () => {
     const store = new InMemoryTaskEvalStore();
     let minute = 0;
