@@ -400,12 +400,13 @@ describe("mainBaselineOf (AI-882)", () => {
       pullRequest: 7,
       mergedAt: "2026-12-10T04:00:00.000Z",
       verdict: { state: "no_baseline" } as TaskEvalRun["verdict"],
+      cases: [{ state: "failed" }, { state: "passed" }] as TaskEvalRun["cases"],
     });
     expect(mainBaselineOf("next", "a=opus/-", [seed])?.id).toBe("pr-first");
-    // Unmerged, or one that read none of the PR's changes: still not main's.
+    const zero = run("pr-zero", { ...seed, id: "pr-zero", cases: seed.cases.slice(0, 1) });
     const open = run("pr-open", { ...seed, id: "pr-open", mergedAt: null });
     const mainHarness = run("pr-main", { ...seed, id: "pr-main", testsChange: false });
-    expect(mainBaselineOf("next", "a=opus/-", [open, mainHarness])).toBeNull();
+    expect(mainBaselineOf("next", "a=opus/-", [zero, open, mainHarness])).toBeNull();
   });
 });
 

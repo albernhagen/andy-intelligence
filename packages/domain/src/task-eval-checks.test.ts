@@ -221,6 +221,13 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
     const last = checks().at(-1)!;
     expect(last).toMatchObject({ conclusion: "neutral", title: "No main run to compare with" });
     expect(last.summary).toContain("Start a main run from Settings");
+  });
+
+  it("GivenNoMainBaselineAndNoCasePassed_WhenThePrRunEnds_ThenTheCheckFails (AI-1142)", async () => {
+    await prRun(() => false);
+
+    const last = checks().at(-1)!;
+    expect(last).toMatchObject({ conclusion: "failure", title: "No case passed" });
     expect(last.summary).toContain("Compared with: no main run.");
   });
 

@@ -648,9 +648,10 @@ function onMainSince(r: TaskEvalRun): string | null {
   // AI-884: a PR run that read none of its PR's changes measured main's harness, not the merge.
   if (!r.testsChange) return null;
   // AI-1142 (ADR-0476): a run with no baseline is the first measurement of the harness that
-  // merged, so it seeds main's baseline.
+  // merged, so it seeds main's baseline, once at least one case passed.
   const state = r.verdict?.state;
-  return state === "passed" || state === "no_baseline" ? r.mergedAt : null;
+  const seeds = state === "no_baseline" && r.cases.some((c) => c.state === "passed");
+  return state === "passed" || seeds ? r.mergedAt : null;
 }
 
 /**

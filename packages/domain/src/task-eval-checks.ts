@@ -110,6 +110,10 @@ export function endedCheck(run: TaskEvalRun, link: string | null, agent: boolean
   };
 }
 
+/** AI-1142: the floor a run with no main run to compare with must clear: one case passed. */
+export const anyCasePassed = (run: Pick<TaskEvalRun, "cases">) =>
+  run.cases.some((c) => c.state === "passed");
+
 type Outcome = { title: string; conclusion: "success" | "neutral" | "failure"; why: string[] };
 
 function outcomeOf(run: TaskEvalRun, agent: boolean): Outcome {
@@ -131,7 +135,17 @@ function outcomeOf(run: TaskEvalRun, agent: boolean): Outcome {
       conclusion: "failure",
       why: ["The run finished without a verdict."],
     };
-  // AI-1142 (ADR-0476): neutral, so a required check never waits on a main run nothing starts.
+  // AI-1142 (ADR-0476): neutral, so a required check never waits on a main run nothing starts;
+  // a failure when the PR's own change passed no case, since nothing else would catch it.
+  if (v.state === "no_baseline" && run.testsChange && !anyCasePassed(run)) {
+    return {
+      title: "No case passed",
+      conclusion: "failure",
+      why: [
+        "No case passed with this PR's changes, and there is no main run to compare with. Fix the change, or start a main run from Settings, then push again.",
+      ],
+    };
+  }
   if (v.state === "no_baseline") {
     return {
       title: "No main run to compare with",
