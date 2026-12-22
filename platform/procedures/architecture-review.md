@@ -14,6 +14,10 @@ Procedure for the weekly architecture review (AI-588, ADR-0221). The control pla
 - `previous` in the block is last week's review: say in `summary` which of its findings still hold and which look fixed. Repeat one as a finding only if you saw it again this week.
 - `finishedMilestones` in the block (AI-770) lists milestones whose last epic reached Done since last week's review, each with its outcome and epics. When it isn't empty, open `summary` with `Covers milestone <name>.` and check what those epics shipped against the design first: new code that breaks an ADR or agent rule is this week's most useful finding.
 
+## Net code lines
+
+`context.codeLines` (AI-1034): this week's net non-test source lines per package; never a finding. Add one `summary` line, e.g. `Net code lines: packages/domain -160 (+50/-210); apps/web unread.` Null means unread, not 0. Note `mergesUncounted`, partial sums (`complete` false) and packages past `packagesTotal`. `unreadable` or missing: say unread and why.
+
 ## What to read
 
 1. `AGENTS.md` (or `CLAUDE.md`) and the nested ones: layering and engineering rules.
@@ -43,6 +47,6 @@ No architecture docs at all: set `notApplicable` to what is missing ("no archite
 End with the structured output the run asks for: `architecture-review.schema.json`, next to this file. A result that doesn't match it fails the run; nothing is recorded.
 
 - `findings`: a stale-docs finding about one architecture section also sets `section` (its id: `architecture.overview`, `.components`, `.data`, `.services`, `.decisions`, `.constraints`, `.questions`) and `proposedEdit`: that section's whole corrected markdown, from what you read, at most 20,000 characters. It becomes a pending change Andy reads and sends as a docs PR; nothing is applied. Never propose for a folder section (decisions are edited in the repo).
-- `summary`: markdown, at most 150 words: how the code holds up against its design, the one or two findings that matter most, last week's findings still open, and what you didn't get to (which areas you read and which you skipped).
+- `summary`: markdown, at most 150 words: how the code holds up against its design, the one or two findings that matter most, last week's findings still open, what you didn't get to (which areas you read and which you skipped), plus the net code lines line.
 - `notApplicable`: null, or what is missing for the review to apply (then `findings` is empty).
 - `findings`: each `title` (the problem, plain words), `severity`, `evidence` (the rule's doc or ADR, and the file that breaks it).

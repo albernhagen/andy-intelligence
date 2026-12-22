@@ -43,3 +43,13 @@ None new. Compares use the connected GitHub App; the agent gets the model creden
 
 - **Fetch back to the deployed host.** A page could steer the agent into a `GET` to the same host with repo text in the URL. The host is the project's own deployment, the checkout holds no secrets (credential files are Read-denied), and the agent has no other channel.
 - **The URL is the deploy workflow's report.** It isn't matched against a per-project host pattern; it comes only from the project's own `deploy.yml` on `main` (OIDC, ADR-0019), must be `https` with a public-style DNS name, and the runner is GitHub-hosted.
+
+## Preview check (AI-878, ADR-0424; risk [R-AI-878](risks/R-AI-878.md))
+
+The `preview-check` step opens a PR's preview in a headless browser before merge (procedure `platform/procedures/preview-check.md`). Not started by anything yet; its profile entry and workflow job wait on Andy (runbook `preview-check.md`).
+
+- **Entry point:** a `preview-check` executor task. The context job accepts only the project's `<service>-preview` URL on a `pr-<n>` tag, for the task's PR (`scripts/executor-preview-check.mjs --target`); anything else stops the run before a token exists.
+- **Tools:** Read, Glob, Grep and Bash only as the browser runner (`scripts/preview-browser.mjs`); Edit, Write, WebFetch, WebSearch and Task denied. `executor-profile.mjs` refuses the step with no entry of its own, without a valid `--preview-host`, or with an entry that loosens any of this.
+- **Network:** the sandbox's strict allowlist is the preview host alone (no registries); the runner also aborts other hosts' requests.
+- **Credential:** a one-hour ID token for `<service>-pr-check` (invoke the preview only, ADR-0386) in `/tmp/preview-check/token`; sent only to the preview host; the Read tool is denied it; deleted after the agent.
+- **Output:** only PNG screenshots (20 at most, 5 MB each, no symlinks) are uploaded as an artifact; a verdict naming an uncollected screenshot or carrying a token is refused before it leaves the runner.

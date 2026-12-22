@@ -30,6 +30,7 @@ import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { flagFixCap, type CapListeners } from "./fix-cap-flag";
+import { fixCapNote, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
@@ -175,12 +176,6 @@ export function reviewHasFindings(comment: string, headSha: string): boolean {
   return (
     reviewed === headSha && /^### ❌ /m.test(comment) && !/^### ❌ .*: not reviewed/m.test(comment)
   );
-}
-
-/** A fix run started for review findings alone (none of its checks is a CI check). */
-export function isReviewFix(run: Run): boolean {
-  const names = run.fixRun?.checks ?? [];
-  return names.length > 0 && names.every((n) => REVIEW_CHECKS.includes(n));
 }
 
 /** Fix runs of the PR that reached the executor. */
@@ -521,7 +516,15 @@ export class CiFixRuns {
     const used = fixes.filter((f) => isReviewFix(f) === reviewOnly).length;
     const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
     if (used >= cap) {
-      await this.flagCap(run, ticket, state, pr, names, cap, reviews);
+      const findings = findingsLine(reviews);
+      await this.flagCap(run, ticket, state, pr, {
+        number: pr.number,
+        cap,
+        names,
+        findings,
+        fixes,
+        reviewOnly,
+      });
       return null;
     }
     // The caller's project may be a cached copy: pause and Builds are read fresh before a start.
@@ -591,29 +594,17 @@ export class CiFixRuns {
     await this.setState(run, { wantedHeadSha: headSha, waiting: reason });
   }
 
-  /** The cap is used up and the checks still fail: Needs-you, once per head. */
+  /** The cap is used up and the checks still fail: Needs-you, once per head (AI-996: its note). */
   private async flagCap(
     run: Run,
     ticket: Ticket,
     state: PrFixState,
     pr: PullRequest,
-    names: readonly string[],
-    cap: number,
-    reviews: readonly ReviewFindings[],
+    note: Omit<FixCapNoteInput, "spent">,
   ): Promise<void> {
     if (state.capFlaggedHeadSha === pr.headSha) return;
-    await this.setState(run, {
-      wantedHeadSha: null,
-      waiting: null,
-      capFlaggedHeadSha: pr.headSha,
-    });
-    await flagFixCap(
-      this.tracker,
-      ticket,
-      (spent) =>
-        `checks still fail on PR #${pr.number} after ${cap} fix tasks (${names.join(", ")}).${findingsLine(reviews)} No more fix tasks start for this PR; ${spent ? "fix the branch by hand or close the PR." : "close it and build fresh from main, or fix the branch by hand."}`,
-      this,
-    );
+    await this.setState(run, { wantedHeadSha: null, waiting: null, capFlaggedHeadSha: pr.headSha });
+    await flagFixCap(this.tracker, ticket, (spent) => fixCapNote({ ...note, spent }), this);
   }
 
   /**

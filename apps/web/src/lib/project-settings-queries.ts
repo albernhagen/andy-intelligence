@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type {
   AutoMerge,
+  Confidence,
+  Risk,
   MergeMode,
   DeployKind,
   EnvironmentPolicy,
@@ -47,6 +49,8 @@ export function useUpdateProject(projectId: string) {
       paused?: boolean;
       milestonesInOrder?: boolean;
       autoBuildMaxSize?: Size | null;
+      toleranceRisk?: Risk;
+      toleranceConfidence?: Confidence;
       defaultWorker?: Worker;
       emailNotifications?: boolean;
       environments?: EnvironmentPolicy;

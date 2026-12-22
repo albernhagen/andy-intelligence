@@ -393,11 +393,15 @@ describe("project settings page", () => {
     });
   });
 
-  it("GivenAnyByDefault_WhenAndyPicksSmallOnlyThenAnySize_ThenTheLimitIsSavedThenCleared", async () => {
+  it("GivenMByDefault_WhenAndyPicksSmallOnlyThenAnySize_ThenTheToleranceSizeIsSavedThenCleared", async () => {
     const h = await withProjects("/p/ai/settings");
     const automation = await open(h, "Automation");
-    const group = automation.getByRole("radiogroup", { name: "Largest auto-build size" });
-    expect(picked(group)).toBe("Any size");
+    // AI-1015: the size part of the Tolerance, under Autonomy, replaced the auto-build size row.
+    expect(
+      automation.getByText("Size up to M · low risk · fairly confident or better"),
+    ).toBeTruthy();
+    const group = automation.getByRole("radiogroup", { name: "Tolerance: size" });
+    expect(picked(group)).toBe("Small and medium");
     expect(optionNames(group)).toEqual([
       "Any size",
       "Small only",
@@ -417,6 +421,23 @@ describe("project settings page", () => {
     );
     // The setting never turns auto-build on.
     expect((await h.tracker.getProject("ai"))?.autoBuild).toBe(false);
+  });
+
+  it("GivenTheTolerance_WhenAndyRaisesRiskAndConfidence_ThenBothAreSaved", async () => {
+    const h = await withProjects("/p/ai/settings");
+    const automation = await open(h, "Automation");
+    const risk = automation.getByRole("radiogroup", { name: "Tolerance: risk" });
+    expect(picked(risk)).toBe("Low risk only");
+    await h.user.click(within(risk).getByRole("radio", { name: /^Up to medium risk/ }));
+    await waitFor(async () =>
+      expect((await h.tracker.getProject("ai"))?.toleranceRisk).toBe("medium"),
+    );
+    const confidence = automation.getByRole("radiogroup", { name: "Tolerance: confidence" });
+    expect(picked(confidence)).toBe("Fairly confident or better");
+    await h.user.click(within(confidence).getByRole("radio", { name: /^Confident only/ }));
+    await waitFor(async () =>
+      expect((await h.tracker.getProject("ai"))?.toleranceConfidence).toBe("high"),
+    );
   });
 
   it("GivenANewProject_WhenAutomationOpens_ThenAutonomyShowsThreeLevelsWithAutopilotPicked", async () => {

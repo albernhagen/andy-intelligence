@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CodeHostConnection } from "../entities";
-import { InMemoryCodeHostConnectionStore } from "./index";
+import { InMemoryCodeHostConnectionStore } from "./code-host-connection-store";
 
 // One adapter besides this fake (GCP), so no shared contract suite: the adapter's own test
 // covers the same cases (AI-360; a shared suite comes with the second adapter).
