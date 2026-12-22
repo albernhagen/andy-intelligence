@@ -25,6 +25,13 @@ AI-877. How an agent checks a PR's preview ([`pr-previews.md`](pr-previews.md)) 
 - **Per ticket:** at most 10 in all, across heads (`MAX_PREVIEW_CHECKS_PER_TICKET`); past that a report starts nothing.
 - **Per head:** at most 3 (`PREVIEW_CHECKS_PER_HEAD`); the next report flags the ticket once (Needs-you "Preview checks are used up for this PR head", action: open the PR). A new push clears it.
 - **Failure:** not retried and not flagged; the ticket comment says why, and the next push asks again.
-- **Verdict:** checked against the ticket (`previewCheckVerdictFor`) and kept on the run (`previewVerdict`), its summary in the ticket comment; a rejected one fails the run. The PR table and ticket comment come with AI-880.
+- **Verdict:** checked against the ticket (`previewCheckVerdictFor`) and kept on the run (`previewVerdict`), a rejected one fails the run.
+
+**Where the results show (AI-880).** An accepted verdict (`showPreviewVerdict`, `packages/domain/src/preview-check-table.ts`):
+
+- **PR:** a "Preview check" table in the description, one row per criterion (ticket, criterion, pass, fail or skipped, and what the agent saw: evidence, screenshot captions or the skip reason), between its own markers. A newer head's check replaces it; text outside the markers stays. It is written only while the PR's head is still the one checked, so an older head's late verdict never replaces a newer one, and never past 60,000 characters.
+- **Ticket:** the same table as one comment, marked model-written, only when a criterion's result differs from the ticket's previous accepted verdict, so repeat pushes don't fill the ticket.
+- **Screenshots:** the table names them by caption and links the task's log, whose artifact holds the PNGs. Publishing them on the PR is AI-1139.
+- **Untrusted:** every model-written piece is escaped (`cell`): no table breaks, mentions, issue references, links or HTML.
 
 **How to use:** nothing to press. To turn it on for a project: Andy's kept steps in runbook [`preview-check.md`](../runbooks/preview-check.md), then set `GCP_PREVIEW_CHECK_SA` on the repo last. By hand: "follow platform/procedures/preview-check.md for this URL and these tickets".

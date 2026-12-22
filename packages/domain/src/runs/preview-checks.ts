@@ -4,6 +4,7 @@ import {
   type PreviewCheckRequest,
   type StoredPreviewVerdict,
   type Project,
+  type PreviewCheckTarget,
   type Run,
   type Ticket,
 } from "@andy/contracts";
@@ -16,6 +17,13 @@ import {
   previewCheckPrompt,
   previewCheckResult,
 } from "../preview-checks";
+import {
+  type PreviewResultsInput,
+  previewResultsKey,
+  renderPreviewResults,
+  renderPreviewTable,
+  withPreviewTable,
+} from "../preview-check-table";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { resolveRoute, skippedText } from "../route-resolver";
 import { subscriptionQuotaLevels } from "../route-fallback";
@@ -238,5 +246,56 @@ export abstract class RunPreviewChecks extends RunAgentTasks {
     const ticket = run.ticketId ? await this.tracker.getTicket(run.projectId, run.ticketId) : null;
     if (!ticket) return { error: "the preview check's ticket is gone" };
     return previewCheckResult(output, ticket.key);
+  }
+
+  /**
+   * Shows an accepted verdict (AI-880): the PR's preview-check table, rewritten only while the
+   * PR's head is still the one checked (an older head's late verdict never replaces a newer
+   * one's), and one model-written ticket comment when a criterion's result differs from the
+   * ticket's previous accepted verdict. Never throws: the verdict is already kept on the run.
+   */
+  protected async showPreviewVerdict(run: Run, verdict: StoredPreviewVerdict): Promise<void> {
+    const target = run.previewCheck;
+    if (!target || !run.ticketId) return;
+    const input: PreviewResultsInput = {
+      verdict,
+      gitSha: target.gitSha,
+      logUrl: run.links.executorRun ?? null,
+    };
+    try {
+      const written = await this.writePreviewTable(run.projectId, target, input);
+      log("INFO", "preview table", { runId: run.id, pr: target.pr, written });
+    } catch (err) {
+      log("WARNING", "preview table not written", { runId: run.id, error: String(err) });
+    }
+    try {
+      const earlier = (
+        await this.runs.listForTicket(run.projectId, run.ticketId, "preview-check")
+      ).find((r) => r.id !== run.id && r.previewVerdict);
+      const same =
+        earlier?.previewVerdict &&
+        previewResultsKey(earlier.previewVerdict) === previewResultsKey(verdict);
+      if (same) return;
+      const body = renderPreviewResults(input);
+      await this.tracker.addComment(run.projectId, run.ticketId, body, `agent:${run.id}`);
+    } catch (err) {
+      log("WARNING", "preview comment not posted", { runId: run.id, error: String(err) });
+    }
+  }
+
+  /** Writes the table into the PR's description; what happened, for the log. */
+  private async writePreviewTable(
+    projectId: string,
+    target: PreviewCheckTarget,
+    input: PreviewResultsInput,
+  ): Promise<string> {
+    const host = this.codeHost;
+    if (!host?.getPullRequest || !host.editPullRequestBody) return "no code host";
+    const repo = (await this.tracker.getProject(projectId))?.repos[0];
+    if (!repo) return "no repo";
+    const pr = await host.getPullRequest(repo, target.pr);
+    if (pr?.state !== "open" || pr.headSha !== target.gitSha) return "the PR moved on";
+    const table = renderPreviewTable(input);
+    return host.editPullRequestBody(repo, target.pr, (body) => withPreviewTable(body, table));
   }
 }

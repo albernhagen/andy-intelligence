@@ -84,7 +84,9 @@ export abstract class RunServiceBase {
     protected readonly codeHost:
       | (Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> &
           // AI-867: a fix build after a failed deploy reads the deploy run's failed jobs and log.
-          Partial<Pick<CodeHost, "listHeadChecks" | "checkLog">>)
+          Partial<Pick<CodeHost, "listHeadChecks" | "checkLog">> &
+          // AI-880: an accepted preview verdict's table in the PR's description.
+          Partial<Pick<CodeHost, "getPullRequest" | "editPullRequestBody">>)
       | null = null,
     /** Model routing (AI-238: M9.6), read once per start; null: `DEFAULT_ROUTING`. */
     protected readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
