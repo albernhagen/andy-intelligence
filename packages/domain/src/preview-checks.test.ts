@@ -16,6 +16,7 @@ import {
   previewRequestFor,
   previewServiceOf,
 } from "./preview-checks";
+import { DomainError } from "./errors";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 
@@ -359,6 +360,75 @@ describe("PreviewCheckReports", () => {
 
     expect(out.outcome).toBe("started");
     expect((await ticketOf(ticket.id)).needsAttention).toBe(false);
+  });
+
+  it("GivenTheSameHeadReportedWhileItsCheckRuns_ThenTheSecondWaitsAndStartsWhenTheFirstEnds", async () => {
+    const ticket = await prTicket(7);
+    await reports.reported(await project(), report(7));
+    const [first] = await checksOf(ticket.id);
+
+    expect((await reports.reported(await project(), report(7))).outcome).toBe("held");
+    expect(await checksOf(ticket.id)).toHaveLength(1);
+    await finish(first!);
+    await runs.startQueued(projectId);
+
+    expect(await checksOf(ticket.id)).toHaveLength(2);
+    expect((await ticketOf(ticket.id)).previewCheck).toMatchObject({ checks: 2 });
+  });
+
+  it("GivenTheSpendCapRefusesTheStart_ThenTheCheckWaitsAndUsesNoneOfTheHeadsChecks", async () => {
+    const ticket = await prTicket(7);
+    // As the real refusal does: the run is failed, then `spend_cap` thrown.
+    const reserve = vi
+      .spyOn(runs as unknown as { reserveSpend: (r: Run) => Promise<null> }, "reserveSpend")
+      .mockImplementation(async (r: Run) => {
+        await store.update(r.id, { status: "failed" }, ["queued"]);
+        throw new DomainError("spend_cap", "the daily cap is spent");
+      });
+
+    for (let i = 0; i < 4; i++) await reports.reported(await project(), report(7));
+    await runs.startQueued(projectId);
+
+    expect((await ticketOf(ticket.id)).previewCheck).toMatchObject({ checks: 0 });
+    expect((await ticketOf(ticket.id)).queuedStep).toBe("preview-check");
+    reserve.mockRestore();
+    await runs.startQueued(projectId);
+    expect((await ticketOf(ticket.id)).previewCheck).toMatchObject({ checks: 1 });
+  });
+
+  it("GivenANewerHeadReportedWhileAStartIsUnderWay_ThenTheOlderStartDoesNotOverwriteIt", async () => {
+    const ticket = await prTicket(7);
+    const original = runs.previewCheckTicket.bind(runs);
+    let raced = false;
+    const reserve = vi
+      .spyOn(runs as unknown as { reserveSpend: () => Promise<null> }, "reserveSpend")
+      .mockImplementation(async () => {
+        if (!raced) {
+          raced = true;
+          await tracker.updateTicket(
+            projectId,
+            ticket.id,
+            {
+              fields: {
+                previewCheck: {
+                  ...target(NEWER),
+                  checks: 0,
+                  at: NOW.toISOString(),
+                  cappedAt: null,
+                },
+              },
+            },
+            "system",
+          );
+        }
+        return null;
+      });
+
+    await original(projectId, ticket.id).catch(() => undefined);
+    await reports.reported(await project(), report(7));
+
+    expect((await ticketOf(ticket.id)).previewCheck).toMatchObject({ gitSha: NEWER, checks: 0 });
+    reserve.mockRestore();
   });
 
   it("GivenAPausedProject_WhenAPreviewDeploys_ThenTheCheckIsHeldNotDropped", async () => {

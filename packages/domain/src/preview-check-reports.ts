@@ -67,6 +67,8 @@ export class PreviewCheckReports {
     const { ticket, target } = found;
     const { request, action } = previewRequestFor(ticket.previewCheck, target, this.now());
     if (action === "capped") return { outcome: "capped" };
+    // Already flagged for something else: leave this head unflagged, so a later report flags it.
+    if (action === "flag" && ticket.needsAttention) return { outcome: "capped" };
     await this.deps.tracker.updateTicket(
       project.id,
       ticket.id,
@@ -74,15 +76,13 @@ export class PreviewCheckReports {
       "system",
     );
     if (action === "flag") {
-      if (!ticket.needsAttention) {
-        await flagForAndy(
-          this.deps.tracker,
-          ticket,
-          "preview_check_cap",
-          previewCapNote(target),
-          this.now(),
-        );
-      }
+      await flagForAndy(
+        this.deps.tracker,
+        ticket,
+        "preview_check_cap",
+        previewCapNote(target),
+        this.now(),
+      );
       return { outcome: "capped" };
     }
     if (request.checks === 0) await this.clearCapFlag(ticket);

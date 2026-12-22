@@ -164,16 +164,10 @@ export abstract class RunPreviewChecks extends RunAgentTasks {
       previewCheck,
     });
     await this.claimSlot(run, project, ticket, cap);
-    // Counted once it holds a slot: the per-head cap counts checks that started.
-    await this.tracker.updateTicket(
-      projectId,
-      ticket.id,
-      { fields: { previewCheck: { ...request, checks: request.checks + 1 } } },
-      "system",
-    );
     const budget = await this.reserveSpend(run);
+    let started: Run;
     try {
-      return await this.dispatchRun(
+      started = await this.dispatchRun(
         run,
         ticket,
         repo,
@@ -183,6 +177,29 @@ export abstract class RunPreviewChecks extends RunAgentTasks {
     } catch (err) {
       await this.closeSpend(run);
       throw err;
+    }
+    await this.countPreviewCheck(ticket, request.gitSha);
+    return started;
+  }
+
+  /**
+   * Counts a started check against its head (the per-head cap counts checks that reached the
+   * executor, never a start a cap refused). Read fresh: a newer head reported meanwhile keeps its
+   * own request and count. Logs, never throws: the task runs either way.
+   */
+  private async countPreviewCheck(ticket: Ticket, gitSha: string): Promise<void> {
+    try {
+      const fresh = await this.tracker.getTicket(ticket.projectId, ticket.id);
+      const current = fresh?.previewCheck;
+      if (current?.gitSha !== gitSha) return;
+      await this.tracker.updateTicket(
+        ticket.projectId,
+        ticket.id,
+        { fields: { previewCheck: { ...current, checks: current.checks + 1 } } },
+        "system",
+      );
+    } catch (err) {
+      log("ERROR", "preview check not counted", { ticket: ticket.key, error: String(err) });
     }
   }
 
