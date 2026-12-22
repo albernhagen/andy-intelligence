@@ -11,7 +11,7 @@ import {
 } from "@andy/contracts";
 import { z } from "zod";
 import { deploymentKey } from "./deployments-store";
-import { zodConverter } from "./index";
+import { zodConverter } from "./firestore";
 
 /** `releaseRequests/{id}`: server-only, like every collection (the rules deny all client access). */
 export const RELEASE_REQUESTS_COLLECTION = "releaseRequests";

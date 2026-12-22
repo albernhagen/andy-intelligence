@@ -33,15 +33,30 @@ const build = (step, codeowners = "") =>
 
 describe("buildProfile", () => {
   it("GivenTheSyncStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
-    const codeowners = "* @andy\n/infra/ @andy\n";
-    expect(build("sync", codeowners)).toEqual(build("build", codeowners));
+    expect(build("sync")).toEqual(build("build"));
     expect(build("sync").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   });
 
   it("GivenTheFixStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
-    const codeowners = "* @andy\n/infra/ @andy\n";
-    expect(build("fix", codeowners)).toEqual(build("build", codeowners));
+    expect(build("fix")).toEqual(build("build"));
     expect(build("fix").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
+  });
+
+  it("GivenAKeptPathTheProfileAllows_WhenBuilt_ThenOnlyTheBuildStepMayEditIt", () => {
+    // AI-873 (ADR-0413): a build publishes kept-path changes on a PR only Andy merges.
+    const codeowners = "/AGENTS.md @andy\n/infra/ @andy\n";
+    expect(build("build", codeowners).permissions.deny).not.toContain(
+      "Edit(//work/proj/AGENTS.md)",
+    );
+    for (const step of ["sync", "fix", "verify"]) {
+      expect(build(step, codeowners).permissions.deny).toContain("Edit(//work/proj/AGENTS.md)");
+    }
+  });
+
+  it("GivenAKeptPathTheProfileDenies_WhenBuilt_ThenTheBuildStepStillCantEditIt", () => {
+    const { deny } = build("build", "/infra/ @andy\n/.github/ @andy\n").permissions;
+    expect(deny).toContain("Edit(//**/infra/**)");
+    expect(deny).toContain("Edit(//**/.github/**)");
   });
 
   it("GivenAnyStep_WhenBuilt_ThenEnvFileReadsAreDenied", () => {
@@ -456,7 +471,7 @@ describe("buildProfile: verify host (AI-188)", () => {
 
 describe("denyDirs (AI-661)", () => {
   it("GivenCodeownersInfraFolder_WhenListed_ThenInfraIsListed", () => {
-    const dirs = denyDirs(build("build", "/infra/** @andy\n/ops/ @andy\n"), ROOT);
+    const dirs = denyDirs(build("sync", "/infra/** @andy\n/ops/ @andy\n"), ROOT);
     expect(dirs).toContain("infra");
     expect(dirs).toContain("ops");
   });
@@ -478,7 +493,7 @@ describe("denyDirs (AI-661)", () => {
 
   it("GivenCodeownersFolderAndFilePatterns_WhenListed_ThenOnlyTheFoldersAreListed", () => {
     const dirs = denyDirs(
-      build("build", "/ops/ @andy\n/AGENTS.md @andy\n/docs/adr-* @andy\n"),
+      build("sync", "/ops/ @andy\n/AGENTS.md @andy\n/docs/adr-* @andy\n"),
       ROOT,
     );
     expect(dirs).toContain("ops");

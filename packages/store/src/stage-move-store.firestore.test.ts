@@ -1,6 +1,6 @@
 import { stageMoveStoreContract } from "@andy/contracts/testing";
 import { describe, expect, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import {
   FirestoreStageMoveStore,
   STAGE_MOVES_COLLECTION,

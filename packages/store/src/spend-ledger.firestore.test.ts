@@ -1,6 +1,6 @@
 import { spendLedgerContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreSpendLedger, SPEND_COLLECTION, SPEND_TOTALS_COLLECTION } from "./spend-ledger";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's

@@ -87,6 +87,7 @@ export const PROTECTED_GLOBS = [
   // Data rules and the result schema the executor reads.
   "**/firestore.rules",
   "packages/store/src/index.ts",
+  "packages/store/src/firestore.ts",
   "packages/contracts/src/entities/executor.ts",
   // The code host, the API's token and MCP sign-in files, the gate, merge and settings rules.
   "packages/github/**",

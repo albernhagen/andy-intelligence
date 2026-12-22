@@ -5,7 +5,7 @@ import {
   emptyMergeQueue,
   type MergeQueueStore,
 } from "@andy/contracts";
-import { zodConverter } from "./index";
+import { zodConverter } from "./firestore";
 
 /**
  * `mergeQueues/{repo}` (AI-110, ADR-0150): one document per repo, keyed by the lower-cased

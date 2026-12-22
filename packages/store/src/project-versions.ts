@@ -1,6 +1,6 @@
 import { FieldValue, type Firestore } from "@google-cloud/firestore";
 import type { ProjectVersions } from "@andy/contracts";
-import { collections } from "./index";
+import { collections } from "./firestore";
 
 /**
  * ProjectVersions on Firestore (AI-222): `projectVersions/{projectId}` holds `{ version }`.

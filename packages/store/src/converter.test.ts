@@ -1,7 +1,8 @@
 import type { QueryDocumentSnapshot } from "@google-cloud/firestore";
 import type { Ticket } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { SCHEMA_VERSION, collections, upgrade, zodConverter } from "./index";
+import { SCHEMA_VERSION, collections, zodConverter } from "./firestore";
+import { upgrade } from "./upgrade";
 
 const ticket: Ticket = {
   id: "t1",
