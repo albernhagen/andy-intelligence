@@ -68,4 +68,14 @@ export class InMemoryPrOutcomeStore implements PrOutcomeStore {
       complete: inRange.length < limit,
     };
   }
+
+  async listLatestMerged(limit: number) {
+    const merged = [...this.records.values()]
+      .filter((r) => r.mergedAt !== null)
+      .sort((a, b) => (b.mergedAt ?? "").localeCompare(a.mergedAt ?? ""));
+    return {
+      outcomes: structuredClone(merged.slice(0, limit)),
+      complete: merged.length < limit,
+    };
+  }
 }

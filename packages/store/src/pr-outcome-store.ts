@@ -98,4 +98,18 @@ export class FirestorePrOutcomeStore implements PrOutcomeStore {
     });
     return { outcomes, complete: snap.size < limit };
   }
+
+  async listLatestMerged(limit: number) {
+    // `> ""` keeps only string merge times: an unmerged PR's null sorts outside a string range.
+    const snap = await this.col()
+      .where("mergedAt", ">", "")
+      .orderBy("mergedAt", "desc")
+      .limit(limit)
+      .get();
+    const outcomes = snap.docs.flatMap((d) => {
+      const r = parsed(d.data());
+      return r && r.mergedAt !== null ? [r] : [];
+    });
+    return { outcomes, complete: snap.size < limit };
+  }
 }
