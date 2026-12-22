@@ -2113,11 +2113,23 @@
       "count": 1
     }
   },
+  "scripts/executor-publish-body.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/executor-publish-fix.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/executor-publish-sync.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "scripts/executor-publish.mjs": {
     "complexity": {
-      "count": 4
-    },
-    "max-lines": {
       "count": 1
     }
   },
