@@ -34,7 +34,7 @@ Who sets a ticket's worker, tier and route; first match wins (`packages/domain/s
 claude-sub:  reserve 20% (5h and weekly windows) → warn at 70%, pause dispatch at 80%
 claude-api:  off by default; the same USD caps, a per-task budget, and the Console workspace limit (AI-260)
 ```
-Missing or stale quota reading ⇒ treat as **unknown**: warn in UI, prefer next route, never assume headroom.
+Missing or stale quota reading ⇒ treat as **unknown**: warn in UI, prefer next route, never assume headroom. One exception for dispatch (ADR-0434): a window that has never had a reading, while the subscription's other windows read fresh at ok, reads ok, because Claude Code reports the 5-hour window only once it warns.
 Dispatch walks a tier's routes in order (`chooseRoute`, AI-261: M10.14): it skips a subscription at its pause level and a paid route the spend gate would refuse, and keeps each skip and why on the run (`routeSkips`). An unknown reading runs only if no other route has room and no route before it hit its reserve. Nothing left: dispatch idles with `quota_reserve` or `spend_cap`. A start by hand takes the first usable route.
 
 Paid spend (ledger, caps, fail-closed rules): [`spend-and-caps.md`](spend-and-caps.md) (ADR-0129).

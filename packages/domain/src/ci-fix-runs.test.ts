@@ -24,7 +24,7 @@ import {
   openFindingTitles,
   reviewHasFindings,
 } from "./ci-fix-runs";
-import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
+import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { RunService, checkFix, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -325,6 +325,37 @@ describe("CiFixRuns", () => {
     expect(context.checks).toEqual([...DEFAULT_CHECK_COMMANDS]);
     expect(context.prompt).toContain("- `pnpm run --if-present lint`");
     expect((await comments(pr.ticket.id)).at(-1)).toContain("Started a fix task: ci failed");
+  });
+
+  it("GivenFourTasksInFlightAndOnlyTheWeeklyWindowRead_WhenChecksFinishRed_ThenAFixRunStillStarts", async () => {
+    // AI-1123: a 5-hour window that never reported doesn't hold fixes at the unknown cap of 4.
+    runs.setQuota(quota); // the start's own cap check reads the same quota, as in production
+    await quota.save([
+      {
+        provider: "claude-sub",
+        window: "weekly",
+        usedPct: 24,
+        resetsAt: new Date(now.getTime() + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: now.toISOString(),
+        confidence: "high",
+      },
+    ]);
+    const pr = await agentPr(40, sha("a"));
+    const other = (await tracker.createProject({ name: "B", key: "B", repos: [REPO.fullName] })).id;
+    for (let i = 0; i < MAX_ACTIVE_RUNS_QUOTA_UNKNOWN; i++) {
+      await store.create({
+        projectId: other,
+        ticketId: null,
+        step: "build",
+        route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+        tier: "fast",
+        deadline: null,
+      });
+    }
+    head(40, sha("a"), [check("ci", "failure", 11), check("e2e", "success", 12)]);
+    await completed(40, sha("a"));
+    expect(await fixRunsOf(pr.ticket.id)).toHaveLength(1);
   });
 
   it("GivenAProjectWithItsOwnCheckCommands_WhenAFixRunStarts_ThenItsPromptAndContextNameThemAndNotPnpm", async () => {
