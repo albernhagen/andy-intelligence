@@ -317,12 +317,17 @@ describe("shared hub files (AI-1137)", () => {
     ).toBe(true);
   });
 
-  it("GivenAGlobOverTheHubFilesFolder_WhenCompared_ThenOnlyItsOtherFilesOverlap", () => {
+  it("GivenAGlobOverTheHubFilesFolder_WhenCompared_ThenItOverlapsTheHubFileToo", () => {
     expect(
       overlaps(["packages/contracts/src/entities/*"], ["packages/contracts/src/entities/index.ts"]),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       overlaps(["packages/contracts/src/entities/*"], ["packages/contracts/src/entities/run.ts"]),
     ).toBe(true);
+  });
+
+  it("GivenABroadGlobOverAHubFile_WhenAHubOnlyTicketIsCompared_ThenItStillOverlaps", () => {
+    expect(overlaps(["apps/api/src/services.ts"], ["apps/api/**"])).toBe(true);
+    expect(overlaps(["apps/api/**"], ["apps/api/src/services.ts"])).toBe(true);
   });
 });
