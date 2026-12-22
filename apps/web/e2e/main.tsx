@@ -5,11 +5,13 @@ import { RouterProvider } from "@tanstack/react-router";
 import { HeaderEndContext } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { ApiContext, createApi } from "@/lib/api";
+import { LiveSignalSourceContext } from "@/lib/live";
 import { makeQueryClient } from "@/lib/query-client";
 import { makeRouter } from "@/router";
 import { Toaster } from "@/components/ui/toast";
 import { E2E_TOKEN } from "./token";
 import { exposeAppIdle } from "./app-idle";
+import { fakeLiveSignals } from "./live-signals";
 import "./e2e.css";
 
 /**
@@ -20,20 +22,23 @@ import "./e2e.css";
 const queryClient = makeQueryClient({ defaultOptions: { queries: { retry: false } } });
 exposeAppIdle(queryClient);
 const api = createApi({ baseUrl: window.location.origin, getToken: async () => E2E_TOKEN });
+const signals = fakeLiveSignals();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ApiContext.Provider value={api}>
-        <HeaderEndContext.Provider
-          value={
-            <Button variant="ghost" size="sm" className="h-11 sm:h-8">
-              Sign out
-            </Button>
-          }
-        >
-          <RouterProvider router={makeRouter()} />
-        </HeaderEndContext.Provider>
+        <LiveSignalSourceContext.Provider value={signals}>
+          <HeaderEndContext.Provider
+            value={
+              <Button variant="ghost" size="sm" className="h-11 sm:h-8">
+                Sign out
+              </Button>
+            }
+          >
+            <RouterProvider router={makeRouter()} />
+          </HeaderEndContext.Provider>
+        </LiveSignalSourceContext.Provider>
       </ApiContext.Provider>
     </QueryClientProvider>
     <Toaster />

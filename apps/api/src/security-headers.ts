@@ -4,7 +4,8 @@ import type { MiddlewareHandler } from "hono";
  * Security headers on every response (AI-492): the SPA, the OAuth consent page and the JSON API.
  * The built SPA has no inline scripts, so scripts come from 'self' only, plus Google's loader that
  * Firebase's sign-in popup needs. Styles allow 'unsafe-inline' because Radix and its scroll lock
- * inject <style> tags at runtime. Sign-in talks to Google's identity APIs and frames the auth domain.
+ * inject <style> tags at runtime. Sign-in talks to Google's identity APIs and frames the auth domain;
+ * the change-signal listener (AI-842) talks to Firestore.
  */
 export function contentSecurityPolicy(firebaseAuthDomain: string): string {
   const authOrigin = authDomainOrigin(firebaseAuthDomain);
@@ -21,6 +22,8 @@ export function contentSecurityPolicy(firebaseAuthDomain: string): string {
       "https://securetoken.googleapis.com",
       "https://www.googleapis.com",
       "https://apis.google.com",
+      // The web's change-signal listener (AI-842) reads `liveSignals` from Firestore.
+      "https://firestore.googleapis.com",
     ],
     ["frame-src", ...(authOrigin ? [authOrigin] : ["'none'"])],
     ["worker-src", "'self'"],
