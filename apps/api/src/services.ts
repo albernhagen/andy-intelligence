@@ -33,6 +33,7 @@ import {
   AutopilotAnswers,
   AUTOPILOT_ACTOR,
   AutopilotEpicSync,
+  AutopilotReviewFiling,
   MergeAll,
   NeedsYouBatch,
   pullRequestRef,
@@ -1285,6 +1286,23 @@ export function createServices(raw: AppDeps): Services {
   epicSyncFlagged.press = autopilotEpicSync
     ? (projectId, epicId) => autopilotEpicSync.onFlagged(projectId, epicId)
     : null;
+  // AI-943 (ADR-0463): Autopilot files a weekly review's high and critical findings and the weekly
+  // summary's recommended next tickets as Ideas tickets, as each lands.
+  const autopilotReviewFiling =
+    autopilot && deps.systemReviews && systemReviewsPage
+      ? new AutopilotReviewFiling({
+          tracker: deps.tracker,
+          store: autopilotLog,
+          reviews: deps.systemReviews,
+          page: systemReviewsPage,
+          tickets: service,
+          now,
+        })
+      : null;
+  if (autopilotReviewFiling) {
+    weeklyReviews?.onRecorded((run) => autopilotReviewFiling.onRun(run));
+    systemReviewSummaries?.onWritten((summary) => autopilotReviewFiling.onSummary(summary));
+  }
   // AI-866: Autopilot presses a `fix_cap` flag's button once per ticket, as soon as it is raised.
   const autopilotFreshBuild = autopilot
     ? new AutopilotFreshBuild(deps.tracker, autopilotLog, freshBuilds, runs, now)
@@ -1307,6 +1325,9 @@ export function createServices(raw: AppDeps): Services {
     autopilot.onTicketUndo((projectId, action, actor) => {
       if (autopilotAnswers && action.kind === "accept_recommendation") {
         return autopilotAnswers.putBack(projectId, action, actor);
+      }
+      if (autopilotReviewFiling && action.kind === "file_review_ticket") {
+        return autopilotReviewFiling.putBack(projectId, action, actor);
       }
       if (autopilotEpicSync && action.kind === "recompute_epic_stage") {
         return autopilotEpicSync.putBack(projectId, action, actor);
