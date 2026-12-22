@@ -70,6 +70,16 @@ describe("untrusted touches (safe subset, no regular expressions)", () => {
     expect(overlaps([glob], ["elsewhere/x.ts"])).toBe(true);
   });
 
+  it.each([
+    ["a parent segment hiding a code path", "docs/security/../../apps/api/src/x.ts"],
+    ["a leading parent segment", "../apps/api/src/x.ts"],
+    ["a current-directory segment", "apps/./api/src/x.ts"],
+    ["a trailing parent segment", "docs/security/.."],
+  ])("GivenAnEntryWith_%s_WhenCompared_ThenTheListIsUnknownAndOverlaps", (_, entry) => {
+    expect(overlaps([entry], ["apps/api/src/x.ts"])).toBe(true);
+    expect(overlaps([entry, "apps/web/y.ts"], ["elsewhere/z.ts"])).toBe(true);
+  });
+
   it("GivenMoreEntriesThanTheCap_WhenCompared_ThenTheListIsUnknown", () => {
     expect(
       overlaps(
