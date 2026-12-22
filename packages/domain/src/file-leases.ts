@@ -10,7 +10,8 @@ import { knownTouches, overlaps } from "./dispatch-conflicts";
  * File leases (AI-847, ADR-0307). A ticket whose build starts takes a lease on its `touches`;
  * a lease another ticket holds on an overlapping path (one a prefix of the other, or any glob
  * match: the dispatcher's `overlaps`, ADR-0080) refuses it. Empty touches lease the whole repo.
- * Released when the ticket's PR merges or closes, or its build task fails.
+ * Released when the ticket's PR merges or closes, its build task fails, or its PR's fix tasks and
+ * fresh build are spent (AI-1063, `fix-cap-flag.ts`).
  *
  * Taking a lease is a compare-and-set on the project's one record, so two schedulers (API
  * instances) can't both take overlapping leases: the second write fails, re-reads, and sees the
@@ -135,13 +136,19 @@ export class FileLeases {
 
   /** Drops the ticket's lease (and expired ones); true when the ticket held one. */
   async release(projectId: string, ticketId: string): Promise<boolean> {
+    return (await this.drop(projectId, ticketId)) !== null;
+  }
+
+  /** `release`, returning the dropped lease (for its paths), or null when the ticket held none. */
+  async drop(projectId: string, ticketId: string): Promise<FileLease | null> {
     for (let tries = 1; ; tries++) {
       const state = await this.store.get(projectId);
-      if (!state.leases.some((l) => l.ticketId === ticketId)) return false;
+      const held = state.leases.find((l) => l.ticketId === ticketId);
+      if (!held) return null;
       const leases = this.live(state.leases).filter((l) => l.ticketId !== ticketId);
       try {
         await this.store.put({ ...state, leases }, state.version);
-        return true;
+        return held;
       } catch (err) {
         if (!(err instanceof WorkTrackerError && err.code === "conflict") || tries >= MAX_TRIES) {
           throw err;

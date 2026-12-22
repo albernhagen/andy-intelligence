@@ -2,7 +2,9 @@
 // Executor permission profile (ADR-0040, ARCHITECTURE §7.2): builds the Claude Code managed
 // settings for one headless run from platform/executor/profile.json, the run's step and the
 // project's CODEOWNERS. Every CODEOWNERS path becomes an `Edit` deny, so the agent can't change
-// owned files; the workflow installs the result as /etc/claude-code/managed-settings.json.
+// owned files, except for the build step (AI-873, ADR-0413: KEPT_PATH_STEPS), whose kept-path
+// changes go on a PR only Andy merges; the profile's own denies hold for every step. The workflow
+// installs the result as /etc/claude-code/managed-settings.json.
 //
 // Usage: executor-profile.mjs --step <step> --out <file> [--codeowners <file>] [--root <dir>]
 //        [--profile <profile.json>] [--verify-host <host>]
@@ -99,6 +101,13 @@ function withRoot(value, root) {
  * (AI-443, ADR-0178) edits an open PR's branch and runs the checks: the same.
  */
 export const STEP_ALIASES = { sync: "build", fix: "build" };
+
+/**
+ * Steps whose agent may edit kept paths (CODEOWNERS, ADR-0124) that the profile itself doesn't
+ * deny (AI-873, ADR-0413): a build publishes them on a PR only Andy merges. Every other step,
+ * sync and fix included, keeps an Edit deny per CODEOWNERS pattern, as their publish refuses them.
+ */
+export const KEPT_PATH_STEPS = new Set(["build"]);
 
 /**
  * A lowercase DNS host name: labels of letters, digits and inner hyphens, at least one dot, and a
@@ -300,7 +309,7 @@ export function buildProfile({
       ...anchoredRules(settings.permissions.deny ?? [], root ?? process.cwd(), entries, tracked),
     );
   }
-  const ownedPaths = codeownersPatterns(codeowners)
+  const ownedPaths = codeownersPatterns(KEPT_PATH_STEPS.has(step) ? "" : codeowners)
     .filter((p) => !CATCH_ALL.has(p))
     .flatMap((p) => toRulePaths(p, root));
   const permissions = settings.permissions;

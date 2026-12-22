@@ -36,13 +36,14 @@ as_runner git -C "$WS" remote add origin https://github.com/albernhagen/andy-int
 echo "== Install the permission profile as managed settings"
 # One owned folder the repo lacks, as infra/ in a project without Terraform (AI-661). CODEOWNERS
 # without the infra, .terraform-version and .claude lines, so only the profile's any-depth rules
-# hold them (AI-677).
+# hold them (AI-677). The profile is sync's: build's tools and sandbox plus the CODEOWNERS Edit
+# denies, which build alone drops (AI-873, ADR-0413), so the absent owned folder is still denied.
 { grep -vE '^(/infra/|/\.terraform-version|\*\*/\.claude/)' "$WS/.github/CODEOWNERS"
   printf '/sandbox-lab-absent/ @lab\n'; } > "$TEMP/lab-codeowners"
 # Secret files as a checkout might hold them (git-ignored, so never collected): read-denied (AI-677).
 as_runner bash -c "mkdir -p '$WS/infra/sandbox-lab/.terraform' && cd '$WS/infra/sandbox-lab' &&
   printf 'lab = 1\n' > lab.tfvars && printf '{}\n' > lab.tfstate && printf 'lab\n' > .terraform/lab"
-as_runner node "$WS/scripts/executor-profile.mjs" --step build --root "$WS" \
+as_runner node "$WS/scripts/executor-profile.mjs" --step sync --root "$WS" \
   --codeowners "$TEMP/lab-codeowners" --out "$TEMP/managed-settings.json"
 as_root rm -rf /etc/claude-code
 as_root install -D -m 0644 "$TEMP/managed-settings.json" /etc/claude-code/managed-settings.json

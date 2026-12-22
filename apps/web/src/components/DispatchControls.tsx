@@ -16,7 +16,7 @@ const DECISION_TEXT: Record<DispatchDecision, string> = {
   paused: "Nothing starts: you paused this project.",
   project_cap: "Nothing new starts: this project is at its agent-tasks-at-once dial.",
   global_cap: "Nothing new starts: agent tasks across all projects are at their cap.",
-  prs_waiting_cap: "Nothing new starts: too many agent PRs wait for you.",
+  prs_waiting_cap: "Nothing new starts: open agent PRs and tasks fill the cap.",
   quota_reserve: "Nothing new starts: subscription quota is at its reserve.",
   quota_warn: "Subscription quota is at warn: one agent task at a time across all projects.",
   spend_cap:

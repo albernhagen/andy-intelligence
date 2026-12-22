@@ -36,6 +36,7 @@ import {
 import {
   WebhookPayloadError,
   isBranchPush,
+  PLATFORM_REPO,
   isRecordedEvent,
   toCodeHostEvent,
   verifySignature,
@@ -792,6 +793,7 @@ export const publicRoutes: RouteModule = (app, s) => {
       codeHost: new ConnectedCodeHost(connection),
       // PUBLIC_URL: the API and the web UI share the origin (as Needs-you email links).
       appUrl: github.publicUrl.replace(/\/+$/, ""),
+      evals: s.deps.taskEvals ? { store: s.deps.taskEvals, repo: PLATFORM_REPO } : null,
     }),
     now: s.now,
   });

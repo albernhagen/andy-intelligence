@@ -279,7 +279,8 @@ describe("InFlightViewReader", () => {
     const v = await view.read("ai");
 
     expect(v.queue.map((q) => `${q.ticketKey} ${q.status}`)).toEqual(["AI-2 next"]);
-    expect(v.idle).toMatch(/PRs wait for Andy/);
+    expect(v.idle).toMatch(/open PRs and tasks/);
+    expect(v.idle).not.toMatch(/wait for Andy/);
   });
 
   it("GivenMoreInReviewTicketsThanTheCap_WhenRead_ThenOnlyTheCapsAgentTasksAreRead", async () => {

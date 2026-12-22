@@ -8,6 +8,9 @@ import {
   type Project,
   type Run,
   type RunStore,
+  type TaskEvalRun,
+  type TaskEvalStore,
+  TASK_EVAL_LIMITS,
   type Stage,
   type Ticket,
   type WorkTracker,
@@ -126,6 +129,47 @@ export interface PrCardInput {
   >[];
   /** Absent or null: not read, and the card leaves the row out. */
   code?: NetCodeLines | null;
+  /** AI-886: the PR's newest task eval run; absent or null: it has none, and the card has no Eval row. */
+  evalRun?: PrCardEvalRun | null;
+}
+
+/** What the Eval row reads from a task eval run. */
+export type PrCardEvalRun = Pick<TaskEvalRun, "status" | "verdict" | "stopReason">;
+
+/**
+ * AI-886: "Passed: 80% pass rate · $0.42 per passed case · main run 85%, $0.40". The verdict is
+ * the run's own (AI-701): against the newest main run on the same models, it fails when the pass
+ * rate drops over 10 points or cost per passed case rises over 25%. Text is system-written, but
+ * escaped like all card text.
+ */
+function evalText(run: PrCardEvalRun, link: string): string {
+  const v = run.verdict;
+  if (run.status === "running") return `Running · [run](${link})`;
+  if (!v) {
+    const why = run.stopReason ? `: ${cell(run.stopReason)}` : "";
+    return `No result, the run ${run.status}${why} · [run](${link})`;
+  }
+  const label = { passed: "Passed", failed: "Failed", no_baseline: "No main run to compare" }[
+    v.state
+  ];
+  const baseline =
+    v.baselinePassRate === null
+      ? null
+      : `main run ${v.baselinePassRate}%${
+          v.baselineCostPerCompletedUsd === null ? "" : `, ${usd(v.baselineCostPerCompletedUsd)}`
+        }`;
+  return [
+    label,
+    `${v.passRate}% pass rate`,
+    v.costPerCompletedUsd === null
+      ? "no case passed"
+      : `${usd(v.costPerCompletedUsd)} per passed case`,
+    baseline,
+    ...v.reasons.map(cell),
+    `[run](${link})`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**
@@ -189,7 +233,7 @@ const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The card, markers included. Pure: the same input always renders the same text. */
 export function renderPrCard(input: PrCardInput): string {
-  const { appUrl, projectId, ticket, epic, milestone, runs, code } = input;
+  const { appUrl, projectId, ticket, epic, milestone, runs, code, evalRun } = input;
   const facts = [
     ticket.type ? TYPE_TEXT[ticket.type] : null,
     ticket.size ? `Size ${ticket.size}` : null,
@@ -248,6 +292,8 @@ export function renderPrCard(input: PrCardInput): string {
   ]);
 
   if (code) rows.push(["Code", codeText(code)]);
+
+  if (evalRun) rows.push(["Eval", evalText(evalRun, `${appUrl}/settings/models`)]);
 
   if (ticket.risk || ticket.confidence) {
     const risk = ticket.risk
@@ -388,11 +434,13 @@ export interface PrCardDeps {
   milestones: Pick<MilestoneStore, "get"> | null;
   codeHost: Pick<CodeHost, "editPullRequestBody" | "getPullRequestDetails" | "listChangedFiles">;
   appUrl: string;
+  /** AI-886: the task eval runs and the platform repo they test PRs of; null: no Eval row. */
+  evals?: { store: Pick<TaskEvalStore, "listRecent">; repo: string } | null;
 }
 
 /**
  * Writes the card on PR events (AI-665). Reads: the ticket, its parents, milestone, runs, the PR's
- * changed files (AI-825: line counts), body. Only when the card is written, never while it's there.
+ * changed files (AI-825: line counts), its eval run (AI-886), body. Only when the card is written, never while it's there.
  */
 export class PrSummaryCards {
   constructor(private readonly deps: PrCardDeps) {}
@@ -423,10 +471,11 @@ export class PrSummaryCards {
     const ticket = await this.deps.tracker.getTicketByKey(project.id, key);
     if (!ticket) return { result: "ignored", reason: "no_ticket", ticket: key };
 
-    const [chain, runs, code] = await Promise.all([
+    const [chain, runs, code, evalRun] = await Promise.all([
       this.parents(project.id, ticket),
       this.deps.runs.listForTicket(project.id, ticket.id),
       this.codeLines(record.repo, pr.number),
+      this.evalRun(record.repo, pr.number),
     ]);
     const top = chain.at(-1) ?? ticket;
     const milestoneId = top.type === "epic" ? (top.milestoneId ?? null) : null;
@@ -442,6 +491,7 @@ export class PrSummaryCards {
       milestone,
       runs,
       code,
+      evalRun,
     });
     const outcome = await this.deps.codeHost.editPullRequestBody(record.repo, pr.number, (body) =>
       body.length > PR_BODY_MAX ? null : withPrCard(body, card),
@@ -450,6 +500,28 @@ export class PrSummaryCards {
       return { result: "ignored", reason: outcome, ticket: key };
     }
     return { result: outcome, ticket: key };
+  }
+
+  /** AI-886: the platform PR's newest eval run (`listRecent` is newest first); null if none. */
+  private async evalRun(repo: string, number: number): Promise<TaskEvalRun | null> {
+    const evals = this.deps.evals;
+    if (!evals || repo.toLowerCase() !== evals.repo.toLowerCase()) return null;
+    try {
+      const recent = await evals.store.listRecent(TASK_EVAL_LIMITS.listed);
+      return recent.find((r) => r.pullRequest === number) ?? null;
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "PR card written without its eval row: eval runs not read",
+          component: "pr-summary-card",
+          repo,
+          number,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return null;
+    }
   }
 
   /** The PR's net code lines; null when the file list can't be read, so the card still writes. */
