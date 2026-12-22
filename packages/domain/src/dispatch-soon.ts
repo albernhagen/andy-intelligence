@@ -1,4 +1,4 @@
-import type { WatchdogQueue } from "@andy/contracts";
+import type { QueuedCheck, WatchdogQueue } from "@andy/contracts";
 
 function log(severity: "WARNING", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "dispatch-soon", ...fields }));
@@ -48,15 +48,30 @@ function runSoon(
   now: () => Date,
 ): (projectId: string) => Promise<void> {
   return async (projectId) => {
-    if (queue) {
-      try {
-        // "duplicate" is fine: one for this project already runs after this change.
-        await queue.scheduleCheck({ kind, projectId, at: dispatchCheckAt(now()) });
-        return;
-      } catch (err) {
-        log("WARNING", `${kind} not queued; running it now`, { projectId, error: String(err) });
-      }
-    }
+    if (await queuedSoon(queue, { kind, projectId, at: dispatchCheckAt(now()) })) return;
     await run(projectId);
   };
+}
+
+/**
+ * AI-1088: queues a step to run after the caller answered. True when it is queued ("duplicate" is
+ * fine: the same step already runs after this change); false with no queue, or when queueing
+ * failed (logged), so the caller runs the step inline as before. Never throws.
+ */
+export async function queuedSoon(
+  queue: Pick<WatchdogQueue, "scheduleCheck"> | null,
+  check: QueuedCheck,
+): Promise<boolean> {
+  if (!queue) return false;
+  try {
+    await queue.scheduleCheck(check);
+    return true;
+  } catch (err) {
+    const subject = "projectId" in check ? check.projectId : null;
+    log("WARNING", `${check.kind} not queued; running it now`, {
+      projectId: subject,
+      error: String(err),
+    });
+    return false;
+  }
 }

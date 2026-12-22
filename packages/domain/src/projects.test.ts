@@ -1,5 +1,5 @@
-import { InMemoryCodeHost, InMemoryWorkTracker } from "@andy/contracts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { InMemoryCodeHost, InMemoryWatchdogQueue, InMemoryWorkTracker } from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectService, projectForRepo } from "./projects";
 
 const repo = (fullName: string) => ({
@@ -170,6 +170,63 @@ describe("ProjectService", () => {
       "andy",
     );
     expect(await tracker.getProject(project.id)).toEqual(project);
+  });
+
+  describe("baseline PRs on the queue (AI-1088)", () => {
+    const at = new Date("2026-12-22T10:00:00.200Z");
+    const withQueue = () => {
+      const opened: string[] = [];
+      const hooked = new ProjectService(
+        tracker,
+        host,
+        null,
+        () => at,
+        null,
+        undefined,
+        undefined,
+        async (project) => void opened.push(project.id),
+      );
+      const queue = new InMemoryWatchdogQueue();
+      hooked.setFollowUpQueue(queue);
+      return { hooked, queue, opened };
+    };
+
+    it("GivenAQueue_WhenAProjectWithReposIsCreated_ThenItAnswersAndTheBaselinePrsAreQueued", async () => {
+      const { hooked, queue, opened } = withQueue();
+      const project = await hooked.register(
+        { name: "a", key: "A", repos: ["albernhagen/andy-intelligence"] },
+        "andy",
+      );
+      expect(opened).toEqual([]);
+      expect([...queue.queued.values()]).toEqual([
+        { kind: "baseline", projectId: project.id, at: "2026-12-22T10:00:02.000Z" },
+      ]);
+      expect(await hooked.finishRegistered(project.id)).toBe("opened");
+      expect(opened).toEqual([project.id]);
+    });
+
+    it("GivenAQueue_WhenAProjectWithoutReposIsCreated_ThenNothingIsQueued", async () => {
+      const { hooked, queue } = withQueue();
+      await hooked.register({ name: "a", key: "A" }, "andy");
+      expect(queue.queued.size).toBe(0);
+    });
+
+    it("GivenTheQueueFails_WhenAProjectIsCreated_ThenTheBaselinePrsOpenInline", async () => {
+      const { hooked, queue, opened } = withQueue();
+      vi.spyOn(queue, "scheduleCheck").mockRejectedValue(new Error("queue down"));
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const project = await hooked.register(
+        { name: "a", key: "A", repos: ["albernhagen/andy-intelligence"] },
+        "andy",
+      );
+      expect(opened).toEqual([project.id]);
+    });
+
+    it("GivenAGoneProject_WhenItsQueuedBaselineArrives_ThenNothingOpens", async () => {
+      const { hooked, opened } = withQueue();
+      expect(await hooked.finishRegistered("gone")).toBe("not_found");
+      expect(opened).toEqual([]);
+    });
   });
 
   it("GivenACreatedHook_WhenAnyProjectIsStored_ThenItRunsOnceWithTheStoredProject", async () => {

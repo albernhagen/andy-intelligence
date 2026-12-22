@@ -1,6 +1,6 @@
 import { InMemoryWatchdogQueue, type QueuedCheck } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { autopilotPassSoon, dispatchCheckAt, dispatchSoon } from "./dispatch-soon";
+import { autopilotPassSoon, dispatchCheckAt, dispatchSoon, queuedSoon } from "./dispatch-soon";
 
 describe("dispatchCheckAt", () => {
   it("is the start of the second after next, so it follows every write in the window", () => {
@@ -73,5 +73,24 @@ describe("autopilotPassSoon (AI-1083)", () => {
     const pass = vi.fn(async () => []);
     await autopilotPassSoon(null, pass)("p1");
     expect(pass).toHaveBeenCalledWith("p1");
+  });
+});
+
+describe("queuedSoon (AI-1088)", () => {
+  const check: QueuedCheck = { kind: "baseline", projectId: "p1", at: "2026-12-21T10:00:02.000Z" };
+
+  it("is true once the check is queued, or already was", async () => {
+    const queue = new InMemoryWatchdogQueue();
+    expect(await queuedSoon(queue, check)).toBe(true);
+    expect(await queuedSoon(queue, check)).toBe(true);
+    expect(queue.queued.size).toBe(1);
+  });
+
+  it("is false with no queue, or when queueing fails, so the caller runs the step inline", async () => {
+    expect(await queuedSoon(null, check)).toBe(false);
+    const queue = new InMemoryWatchdogQueue();
+    vi.spyOn(queue, "scheduleCheck").mockRejectedValue(new Error("queue down"));
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    expect(await queuedSoon(queue, check)).toBe(false);
   });
 });

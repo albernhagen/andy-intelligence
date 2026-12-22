@@ -855,6 +855,9 @@ export function createServices(raw: AppDeps): Services {
     : null;
   runs.setTaskEvals(taskEvals);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
+  // AI-1088: a closed ticket's follow-ups and a held accept's repair refine run on the queue, so
+  // the move, cancel or accept answers once it is saved.
+  service.setFollowUpQueue(deps.watchdog?.queue ?? null);
   // AI-872: a merge_hold flag leaves Needs-you only while the To merge list shows its PR.
   service.setToMergeRuns(deps.runs);
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
@@ -905,6 +908,8 @@ export function createServices(raw: AppDeps): Services {
     // AI-541: a new project saves global's routing defaults as its own, so setup needs no confirm.
     routing ? (project) => routing.saveDefaults(project.id, "created") : null,
   );
+  // AI-1088: the baseline PRs run on the queue, so a create answers once the project is saved.
+  projects.setFollowUpQueue(deps.watchdog?.queue ?? null);
   // AI-74: a clear wakes every project, as a settings change wakes one. AI-261: it clears at
   // the lowest claude-sub pause level any project's routing dispatches under. AI-1083: each
   // project's tick is queued, so the clear answers without waiting on every project's dispatch.
