@@ -1,7 +1,7 @@
-import type { StartFailure, StartRefusal, SystemNeedsYouReason } from "@andy/contracts";
+import type { Run, StartFailure, StartRefusal, SystemNeedsYouReason } from "@andy/contracts";
 import { BuildsOff, DomainError, NoRoute } from "./errors";
 import type { NeedsYouAction, RestartHelps } from "./needs-you-reason";
-import { DISPATCH_FAILED_TEXT } from "./runs/shared";
+import { DISPATCH_FAILED_TEXT, RUN_START_FAILED_TEXT } from "./runs/shared";
 
 /**
  * Why a task couldn't start (AI-868, ADR-0355): the `start_failed` flag stores what refused it,
@@ -44,6 +44,24 @@ export function startFailureOf(
     refusedBy: r.note.includes(DISPATCH_FAILED_TEXT) ? "dispatch" : "routing",
     step: /\brefine\b/i.test(head) ? "refine" : "build",
   };
+}
+
+/**
+ * Whether a dispatch refusal is the ticket's first in a row for this step (AI-931): GitHub 5xx
+ * and the like pass, so the next dispatch pass tries once more before the ticket is flagged.
+ * `runs` are the ticket's runs, newest first, with the one that just failed among them.
+ */
+export function firstDispatchFailure(
+  runs: readonly Pick<Run, "step" | "error" | "executor">[],
+  step: StartFailure["step"],
+): boolean {
+  let failures = 0;
+  for (const r of runs) {
+    if (r.step !== step) continue;
+    if (r.executor !== null || !r.error?.startsWith(RUN_START_FAILED_TEXT)) break;
+    failures++;
+  }
+  return failures <= 1;
 }
 
 /** How each refusal is settled: its one action, whether a start again helps, what to do. */

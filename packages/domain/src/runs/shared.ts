@@ -141,6 +141,9 @@ export const NO_PULL_REQUEST_ERROR =
  */
 export const DISPATCH_FAILED_TEXT = "couldn't start the agent task";
 
+/** How a run's error begins when the executor refused its dispatch (AI-931). */
+export const RUN_START_FAILED_TEXT = "starting it failed";
+
 /** How long after a failed dispatch Autopilot starts the task again: GitHub's limit window (AI-924). */
 export const START_RETRY_WAIT_MS = 60 * 60_000;
 
