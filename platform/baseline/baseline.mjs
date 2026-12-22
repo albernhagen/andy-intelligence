@@ -3,7 +3,7 @@
 // never in CI except `check --only labels,ruleset` in the system security review.
 // Runbook: docs/runbooks/onboard-a-repo.md. Needs no andy-intelligence checkout (AI-409):
 //
-//   npx -y github:albernhagen/andy-intelligence#v1.4.0 <command> ...
+//   npx -y github:albernhagen/andy-intelligence#v1.5.0 <command> ...
 //
 // It reads the baseline files at the ref through the GitHub API. <owner/repo> defaults to the
 // current folder's `origin`; --ref defaults to the CLI's pinned tag (`BASELINE_CLI`).
@@ -18,7 +18,10 @@
 //                        [--environments prod-only|dev-and-prod] for `cloud-run`: which
 //                        template Terraform root to seed in infra/ (AI-109). Default prod-only
 //   baseline.mjs apply   [owner/repo] [--dry-run]              GitHub config
-//   baseline.mjs check   [owner/repo] [--only a,b]             drift report; exit 1 on drift
+//   baseline.mjs check   [owner/repo] [--only a,b]             drift report; exit 1 on drift,
+//                        3 when it skipped a section and found none
+//                        apply and check skip rulesets and files on a repo whose
+//                        .andy/baseline.json records deviations (AI-603): the web applies those
 //   baseline.mjs token   [owner/repo]                          CLAUDE_CODE_OAUTH_TOKEN: repo secret and
 //                        the `agent` environment (main only) with its own copy
 //   baseline.mjs finish  [owner/repo] --ref <sha> --branch <baseline/x>
@@ -414,11 +417,11 @@ function finishCommand(repo, ref, branch, kindFlag) {
   console.log(`${repo}: pushed ${added.length} files to ${branch}:\n  ${added.join("\n  ")}`);
 }
 
-function printSections(results) {
+function printSections(results, log = console.log) {
   for (const r of results) {
-    console.log(`${r.section}: ${r.status}${r.error ? ` (${r.error})` : ""}`);
+    log(`${r.section}: ${r.status}${r.error ? ` (${r.error})` : ""}`);
     for (const d of r.diffs) {
-      console.log(
+      log(
         `  ${d.setting || "(whole)"}: want ${JSON.stringify(d.want)}, have ${JSON.stringify(d.have)}`,
       );
     }
@@ -437,6 +440,71 @@ export function repoConfig(repo, config = loadConfig(), source = manifest().sour
     throw new Error("source-only.json: release_tag_app_id must be the App's numeric id");
   }
   return configFor(config, repo, source, { tagAppId: id });
+}
+
+/**
+ * The sections a project's baseline config can change (ADR-0217): ruleset rules it turns off or
+ * keeps local, required checks its off workflows drop, and its managed files.
+ */
+export const CONFIG_SECTIONS = ["ruleset", "tags", "tag-create", "files"];
+
+/**
+ * AI-603: whether the repo's `.andy/baseline.json` says its project has a baseline config with
+ * deviations: `{ configured, why }`. This CLI's `gh` login can't read the control plane's config,
+ * so on such a repo `apply` would undo the deviations and `check` would report them as drift. The
+ * record is only a reason to stop: no deviation is ever taken from it (ADR-0217). A record that
+ * can't be read can't rule a config out, so it stops too.
+ */
+export function configGuard(recordText) {
+  if (recordText === null || recordText === undefined) return { configured: false, why: null };
+  let record;
+  try {
+    record = JSON.parse(recordText);
+  } catch {
+    return {
+      configured: true,
+      why: ".andy/baseline.json isn't JSON, so a baseline config can't be ruled out",
+    };
+  }
+  const o = record && typeof record === "object" ? record.overrides : undefined;
+  if (o === undefined || o === null) return { configured: false, why: null };
+  const isMap = (m) => m !== null && typeof m === "object" && !Array.isArray(m);
+  if (!isMap(o) || ![o.paths, o.rules].every((m) => m === undefined || isMap(m)))
+    return { configured: true, why: ".andy/baseline.json has unreadable overrides" };
+  const count = Object.keys(o.paths ?? {}).length + Object.keys(o.rules ?? {}).length;
+  if (count === 0) return { configured: false, why: null };
+  return {
+    configured: true,
+    why: `.andy/baseline.json records ${count} ${count === 1 ? "item" : "items"} this project turned off or keeps local`,
+  };
+}
+
+/** The guard for `repo`: the source repo has no record; others read it from `main`. */
+export function repoGuard(repo, read = readRemote, source = manifest().source) {
+  if (repo.toLowerCase() === source.toLowerCase()) return { configured: false, why: null };
+  return configGuard(read(repo, ".andy/baseline.json"));
+}
+
+/** Splits `names` by the guard: `{ run, skipped }`. */
+export function guardSections(names, guard) {
+  if (!guard.configured) return { run: names, skipped: [] };
+  return {
+    run: names.filter((n) => !CONFIG_SECTIONS.includes(n)),
+    skipped: names.filter((n) => CONFIG_SECTIONS.includes(n)),
+  };
+}
+
+/** `check`'s exit code when it skipped a section and found no drift: not compared, not ok. */
+export const NOT_COMPARED = 3;
+
+/** What `apply` and `check` print for the sections they skipped; null when none. */
+export function skippedNote(skipped, guard) {
+  if (skipped.length === 0) return null;
+  return [
+    ...skipped.map((n) => `${n}: skipped (${guard.why})`),
+    "  This CLI can't read the project's baseline config, so it would undo those items or report them as drift (AI-603).",
+    "  Use Apply settings and the status on the project's Settings → Platform files page instead: https://ai.andybernhagen.com/p/<project>/settings#baseline",
+  ].join("\n");
 }
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -473,41 +541,66 @@ export function cliFreshness({ api, source, repo, tag, readRecord }) {
   return {};
 }
 
-async function applyCommand(repo, dryRun, { guard = false } = {}) {
-  if (guard) {
-    const fresh = cliFreshness({
-      api: ghApi,
+/**
+ * `apply`. `fresh` checks the CLI's age first (AI-973); `guard` (AI-603), `gh` and `log` are for
+ * tests.
+ */
+export async function applyCommand(
+  repo,
+  dryRun,
+  { fresh = false, guard, gh = ghApi, log = console.log } = {},
+) {
+  if (fresh) {
+    const age = cliFreshness({
+      api: gh,
       source: manifest().source,
       repo,
       tag: cliTag(),
       readRecord: () => readRemote(repo, ".andy/baseline.json"),
     });
-    if (fresh.warn) console.log(`warning: ${fresh.warn}`);
-    if (fresh.refuse) {
-      console.error(fresh.refuse);
+    if (age.warn) log(`warning: ${age.warn}`);
+    if (age.refuse) {
+      console.error(age.refuse);
       return 1;
     }
   }
-  const names = SECTIONS.map((s) => s.name);
+  guard ??= repoGuard(repo);
+  const { run: names, skipped } = guardSections(
+    SECTIONS.map((s) => s.name),
+    guard,
+  );
   const config = repoConfig(repo);
+  const note = skippedNote(skipped, guard);
   if (dryRun) {
-    const results = await checkSections(ghApi, repo, config, names);
-    printSections(results);
-    console.log("dry run: nothing changed");
+    const results = await checkSections(gh, repo, config, names);
+    printSections(results, log);
+    if (note) log(note);
+    log("dry run: nothing changed");
     return 0;
   }
-  const results = await applySections(ghApi, repo, config, names);
-  printSections(results);
+  const results = await applySections(gh, repo, config, names);
+  printSections(results, log);
+  if (note) log(note);
   return results.some((r) => r.status !== "ok") ? 1 : 0;
 }
 
-async function checkCommand(repo, only) {
-  const names = only ?? ALL;
+/**
+ * `check`: exit 1 on drift, else `NOT_COMPARED` when it skipped a section (AI-603), else 0. `gh`
+ * and `log` are for tests.
+ */
+export async function checkCommand(
+  repo,
+  only,
+  guard = repoGuard(repo),
+  gh = ghApi,
+  log = console.log,
+) {
+  const { run: names, skipped } = guardSections(only ?? ALL, guard);
   let failed = false;
   const settings = names.filter((n) => n !== "files");
   if (settings.length > 0) {
-    const results = await checkSections(ghApi, repo, repoConfig(repo), settings);
-    printSections(results);
+    const results = await checkSections(gh, repo, repoConfig(repo), settings);
+    printSections(results, log);
     failed = results.some((r) => r.status === "drift");
   }
   if (names.includes("files")) {
@@ -539,7 +632,10 @@ async function checkCommand(repo, only) {
       }
     }
   }
-  return failed ? 1 : 0;
+  const note = skippedNote(skipped, guard);
+  if (note) log(note);
+  if (failed) return 1;
+  return skipped.length > 0 ? NOT_COMPARED : 0;
 }
 
 /** Parses argv into { command, repo, ref, branch, dryRun, only, deployKind, environments }. */
@@ -597,7 +693,11 @@ export function nextSteps({ outcome, token, agent, checked }, repo) {
     steps.push(
       `GitHub gave ${repo} no environments, so agent runs read the repo secret, which any branch's run can read: make the repo public or use GitHub Pro, then \`${CLI} token ${repo}\`.`,
     );
-  if (checked !== 0) steps.push(`Fix the drift above, then \`${CLI} check ${repo}\` exits 0.`);
+  if (checked === NOT_COMPARED)
+    steps.push(
+      "The project's baseline config covers the skipped settings: press Apply settings on its Settings → Platform files page.",
+    );
+  else if (checked !== 0) steps.push(`Fix the drift above, then \`${CLI} check ${repo}\` exits 0.`);
   if (outcome === "pushed") steps.push("Open a first PR so every check runs once.");
   if (steps.length === 0) return null;
   return ["Next:", ...steps.map((s, i) => `  ${i + 1}. ${s}`)].join("\n");
@@ -628,7 +728,7 @@ async function main(argv) {
     filesCommand(repo, ref(), o.deployKind, o.environments);
     return 0;
   }
-  if (o.command === "apply") return applyCommand(repo, o.dryRun, { guard: true });
+  if (o.command === "apply") return applyCommand(repo, o.dryRun, { fresh: true });
   if (o.command === "check") return checkCommand(repo, o.only);
   if (o.command === "finish") {
     finishCommand(repo, o.ref, o.branch, o.deployKind);
