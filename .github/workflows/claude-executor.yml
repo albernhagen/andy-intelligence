@@ -506,6 +506,8 @@ jobs:
       - name: Prepare the sandbox (build)
         id: prepare
         if: steps.mode.outputs.edits == 'true'
+        env:
+          CHECKS: ${{ needs.context.outputs.checks }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap socat > /dev/null
@@ -518,6 +520,12 @@ jobs:
           bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent --new-session true \
             || { echo "::error title=claude-executor::bubblewrap can't isolate on this runner; refusing to run Bash"; exit 1; }
           mkdir -p /tmp/agent
+          # AI-983: a project on the default checks gets the platform's changed-file selector at
+          # $TMPDIR/changed-checks.mjs; the procedures run it in place of the four default commands.
+          if [ "$(jq -c '.' <<<"${CHECKS:-[]}")" = '[]' ] \
+            || [ "$(jq -c '.' <<<"$CHECKS")" = "$(jq -c '.' "$RUNNER_TEMP/platform/scripts/default-checks.json")" ]; then
+            cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /tmp/agent/changed-checks.mjs
+          fi
           # The profile write-denies the .git paths that steer git (ADR-0071). Each must exist
           # first, so the sandbox binds it read-only instead of an empty placeholder (git refuses
           # an empty commondir). "." keeps commondir pointing at .git itself.
@@ -931,7 +939,8 @@ jobs:
 
       # Sync only (AI-72, ADR-0083): the agent's word that the checks pass isn't enough to push.
       # The executor runs them itself, as the sandbox check runs its command: one command, the
-      # project's check commands joined with && (AI-670, ADR-0240; none: the default pnpm scripts),
+      # project's check commands joined with && (AI-670, ADR-0240; the default ones: the
+      # changed-file selector, AI-983),
       # through Claude Code's sandbox (same managed settings, scrub and env as the agent; Haiku,
       # 3 turns), judged from the execution log (that exact command, one Bash call, no error) and a
       # marker only the command's success writes, holding a nonce the agent never saw. Every
@@ -955,8 +964,15 @@ jobs:
           [ "${#checks[@]}" -le 8 ] || { echo "::error title=claude-executor::too many check commands"; exit 1; }
           # One line per command: a newline inside one would have split it in two above.
           [ "${#checks[@]}" -eq "$(jq 'length' <<<"${CHECKS:-[]}")" ] || { echo "::error title=claude-executor::a check command holds a newline"; exit 1; }
-          if [ "${#checks[@]}" -eq 0 ]; then
-            checks=("pnpm run --if-present lint" "pnpm run --if-present typecheck" "pnpm run --if-present test" "pnpm run --if-present build")
+          # AI-983: none set (a control plane before AI-670) or the default four: one changed-file
+          # selection, from the platform's own copy of the selector, copied afresh so nothing the
+          # agent left in /tmp/agent stands in for it. It falls back to all four, never to none.
+          if [ "${#checks[@]}" -eq 0 ] \
+            || [ "$(jq -c '.' <<<"$CHECKS")" = "$(jq -c '.' "$RUNNER_TEMP/platform/scripts/default-checks.json")" ]; then
+            mkdir -p /tmp/agent
+            rm -rf /tmp/agent/changed-checks.mjs
+            cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /tmp/agent/changed-checks.mjs
+            checks=("node /tmp/agent/changed-checks.mjs")
           fi
           joined=""
           n=0

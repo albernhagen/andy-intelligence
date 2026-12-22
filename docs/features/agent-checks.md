@@ -8,7 +8,16 @@ Each project names the commands its agent tasks run as its checks (AI-670, ADR-0
 
 **Rules:** at most 8 commands, each up to 200 characters of letters, digits, spaces and `. _ / : = @ + , -`, one command each (no `;`, `|`, `&`, `$`, quotes, brackets or redirects). Need a pipe or env expansion? Put it in a script or package script and name that. A refused command says which line and why.
 
-**Where it runs:** inside the build sandbox, offline (npm packages and Go modules come from the executor's install). CI's required checks still gate the merge.
+**Changed-file checks (AI-983):** on the default checks, build, fix and sync tasks run `node $TMPDIR/changed-checks.mjs` instead of the four commands, and so does the executor's own pass. It compares the checkout with the default branch (or the merge in progress) and runs lint first, then typecheck and build beside the tests:
+
+- Lint: the root's `lint:changed` over the changed files when it has one (here: knip, generated files, then ESLint and Prettier on those files), else the full `lint`.
+- Typecheck and build: only the changed packages and the packages that depend on them, when the root script runs `pnpm -r`; else the root's own.
+- Tests: `vitest related` on the changed code files when the root `test` ends in `vitest run`; every test when a changed file is one tests may read from disk (YAML, JSON, a deleted file); none for docs only.
+- The full four: no base commit, or a root or install file changed. Never nothing.
+
+After self-review edits, `--since-last-pass` checks only what changed since the last pass. The executor runs the platform's own copy of the script, so a managed pnpm project gets it with no file of its own; `lint:changed` is optional. A domain change measured 2.1 minutes against 5.8 for the full four on the same machine. Risk: [R-AI-983](../security/risks/R-AI-983.md).
+
+**Where it runs:** inside the build sandbox, offline (npm packages and Go modules come from the executor's install). CI's required checks still run the full suite and gate the merge.
 
 ## E2E command (AI-856)
 
