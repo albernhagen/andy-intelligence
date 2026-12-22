@@ -3,15 +3,16 @@ import type {
   DependencyAlert,
   DependencyAlertGroup,
   DependencyAlertProblem,
+  Project,
   SystemReviewAlert,
   WaitingEpicBreakdown,
   WaitingMerge,
 } from "@andy/contracts";
-import { blockerRoutine, routineClusterOf, type DecisionRow } from "@andy/domain";
+import { blockerRoutine, isHaltingMerge, routineClusterOf, type DecisionRow } from "@andy/domain";
 import { blockerLabel } from "@/components/inbox/CriticalBlockers";
 import { groupLabel } from "@/components/inbox/DependencyAlerts";
 import { reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
-import type { InboxCard, NeedsYouGroup } from "@/lib/needs-you";
+import { NEEDS_YOU_GROUPS, type InboxCard, type NeedsYouGroup } from "@/lib/needs-you";
 
 /*
  * The inbox list's rows (`InboxPage`), their key and title, and each as the decisions above the
@@ -49,6 +50,97 @@ export type Entry =
 
 /** A row's heading: its kind of ask (AI-683), or Stale, listed last. */
 export type Group = NeedsYouGroup | "stale";
+
+/**
+ * The list's rows in order (AI-683): by kind of ask (`NEEDS_YOU_GROUPS`: merges, answers and
+ * decisions, checks and moves, security and reviews, failed work, platform problems), then Stale.
+ * Ticket cards come in the domain's order (`inboxCards`), already grouped. An epic whose breakdown
+ * waits is its breakdown's row only, with its own card folded in (AI-535). The server builds the
+ * same rows for the email and MCP (`inboxDecisionRows`); `inbox-entry.test.ts` keeps them equal.
+ */
+export function inboxEntries({
+  blockers,
+  merges,
+  breakdowns,
+  security,
+  reviews,
+  cards,
+  projects,
+}: {
+  blockers: CriticalBlocker[];
+  merges: WaitingMerge[];
+  breakdowns: WaitingEpicBreakdown[];
+  security: {
+    alerts: DependencyAlert[];
+    groups: DependencyAlertGroup[];
+    problems: DependencyAlertProblem[];
+  };
+  reviews: SystemReviewAlert[];
+  cards: { active: InboxCard[]; stale: InboxCard[] };
+  projects: Project[];
+}): Entry[] {
+  const epics = new Set(breakdowns.map((w) => w.epicId));
+  const active = cards.active.filter((c) => !epics.has(c.ticketId));
+  const stale = cards.stale.filter((c) => !epics.has(c.ticketId));
+  const cardOf = (epicId: string) =>
+    [...cards.active, ...cards.stale].find((c) => c.ticketId === epicId);
+  const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? id;
+  const ticket = (card: InboxCard, group: Group): Entry => ({
+    kind: "ticket",
+    id: card.ticketId,
+    group,
+    card,
+    projectName: projectName(card.projectId),
+  });
+  const rows: Entry[] = [
+    ...blockers.map((b): Entry => ({ kind: "blocker", id: b.id, group: "critical", blocker: b })),
+    // AI-901: a fix for a red default branch or a failed deploy stops all work until it lands.
+    ...merges.map((m): Entry => ({
+      kind: "merge",
+      id: m.prUrl,
+      group: isHaltingMerge(m) ? "critical" : "merge",
+      merge: m,
+    })),
+    ...breakdowns.map((w): Entry => ({
+      kind: "breakdown",
+      // The epic's id, as its ticket row had: a link or selection to the epic lands here.
+      id: w.epicId,
+      group: "decide",
+      waiting: w,
+      card: cardOf(w.epicId),
+      projectName: projectName(w.projectId),
+    })),
+    ...security.groups.map((g): Entry => ({
+      kind: "alert",
+      id: `alerts:${g.id}`,
+      group: "security",
+      alerts: g,
+      list: g.numbers.flatMap(
+        (n) =>
+          security.alerts.find(
+            (a) =>
+              a.projectId === g.projectId &&
+              a.repo === g.repo &&
+              (a.source ?? "dependabot") === g.source &&
+              a.number === n,
+          ) ?? [],
+      ),
+    })),
+    ...security.problems.map((p): Entry => ({
+      kind: "alert-problem",
+      id: `alert-problem:${p.source === "image-scan" ? "image:" : ""}${p.projectId}:${p.repo}`,
+      group: "security",
+      problem: p,
+    })),
+    ...reviews.map((r): Entry => ({ kind: "review", id: r.id, group: "security", review: r })),
+    ...active.map((c) => ticket(c, c.group)),
+  ];
+  // A stable sort by group keeps each group's own order (merges in board order, cards by
+  // `inboxCards`).
+  const rank = new Map<Group, number>(NEEDS_YOU_GROUPS.map((g, i) => [g.id, i]));
+  rows.sort((x, y) => (rank.get(x.group) ?? 0) - (rank.get(y.group) ?? 0));
+  return [...rows, ...stale.map((c) => ticket(c, "stale"))];
+}
 
 /** A row's key or short label: "AI-42", "Red main". */
 export function entryKey(entry: Entry): string {

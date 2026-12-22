@@ -16,6 +16,7 @@ import {
   nextDigestAt,
   nextRunAt,
   DIGEST_CLAIM_STALE_MS,
+  DIGEST_DECISIONS_TIMEOUT_MS,
   DIGEST_RUN_TIMEOUT_MS,
   DIGEST_SEND_NOW_PER_MINUTE,
   DIGEST_RETRY_MS,
@@ -480,6 +481,29 @@ describe("DailyDigest", () => {
     });
     expect(await digest.runIfDue()).toBe("sent");
     expect(sent[0]!.body).not.toContain("Decide first");
+  });
+
+  it("GivenTheDecisionsReadHangs_WhenRun_ThenTheDigestGoesWithoutThemBeforeTheRunTimeBox", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-05T15:00:00Z") });
+    try {
+      const sent: Notice[] = [];
+      const digest = new DailyDigest({
+        ledger: new InMemoryNotifyLedger(),
+        notifier: { notify: vi.fn(async (n: Notice) => void sent.push(n)) },
+        queue: new InMemoryNotifyFlushQueue(),
+        read: async () => [ticket(1)],
+        decisions: () => new Promise<NeedsYouDecisions>(() => undefined),
+        appUrl: APP,
+        now: () => new Date("2026-12-05T15:00:00Z"),
+      });
+      expect(DIGEST_DECISIONS_TIMEOUT_MS).toBeLessThan(DIGEST_RUN_TIMEOUT_MS);
+      const run = digest.runIfDue();
+      await vi.advanceTimersByTimeAsync(DIGEST_DECISIONS_TIMEOUT_MS + 1);
+      expect(await run).toBe("sent");
+      expect(sent[0]!.body).not.toContain("Decide first");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("GivenNothingPending_WhenRun_ThenNoEmailButTheDayIsDone", async () => {

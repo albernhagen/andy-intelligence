@@ -852,9 +852,6 @@
     },
     "max-lines-per-function": {
       "count": 1
-    },
-    "max-params": {
-      "count": 1
     }
   },
   "apps/web/src/pages/MilestonePage.tsx": {

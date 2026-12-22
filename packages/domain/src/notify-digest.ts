@@ -34,6 +34,11 @@ import { requireCan } from "./permissions";
 export const DIGEST_CLAIM_STALE_MS = 2 * 60_000;
 /** A run's reads and send must end within this, well before a claim goes stale. */
 export const DIGEST_RUN_TIMEOUT_MS = 45_000;
+/**
+ * The decisions read's own time box (AI-1052), well inside the run's: a slow read leaves the
+ * decisions out instead of timing out the whole digest.
+ */
+export const DIGEST_DECISIONS_TIMEOUT_MS = 20_000;
 /** After a failed send, the next try is queued this much later (up to `DIGEST_MAX_FAILURES`). */
 export const DIGEST_RETRY_MS = 15 * 60_000;
 
@@ -585,11 +590,14 @@ export class DailyDigest {
     return { sent: true, items: items.length };
   }
 
-  /** The decisions the email leads with; a failed read is logged and leaves them out. */
+  /**
+   * The decisions the email leads with; a failed read, or one past its own time box, is logged
+   * and leaves them out.
+   */
   private async readDecisions(): Promise<NeedsYouDecisions | null> {
     if (!this.deps.decisions) return null;
     try {
-      return await this.deps.decisions();
+      return await withTimeout(this.deps.decisions(), DIGEST_DECISIONS_TIMEOUT_MS);
     } catch (err) {
       log("WARNING", "digest decisions left out", { error: String(err) });
       return null;
