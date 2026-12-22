@@ -110,7 +110,10 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       billingType,
       maxBudgetUsd,
       verify: null,
-      ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
+      // AI-1154: the case's own checks when it names them, so the graders run what the agent ran.
+      ...(EDITING_STEPS.has(run.step)
+        ? { checks: c.checks ?? (await this.checksFor(run.projectId)) }
+        : {}),
       effort: run.route.effort ?? null,
       // AI-883 (ADR-0389): a branch run's task reads its step's procedure and result schema at
       // the branch tip; the executor's profile, scripts and checks stay at its own commit.

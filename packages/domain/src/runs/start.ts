@@ -359,7 +359,8 @@ export abstract class RunStarts extends RunTicketChecks {
         `its ${c.step} route (${chosen.route.provider}) bills per use; task evals run on the subscription only`,
       );
     }
-    const checks = await this.checksAtStart(project, c.step);
+    // AI-1154: a case may name its own checks, scoped to what it changes.
+    const checks = c.checks ?? (await this.checksAtStart(project, c.step));
     const limits = c.step === "fix" ? FIX_RUN_LIMITS : STEP_LIMITS[c.step];
     const fix = c.fix;
     const prompt = fix
@@ -411,6 +412,7 @@ export abstract class RunStarts extends RunTicketChecks {
         pullRequest: fix?.pullRequest ?? null,
         branch: fix?.branch ?? null,
         ...(await this.evalGraderInputs(c, project.id)),
+        checks: c.checks,
         procedureSha,
       },
     });

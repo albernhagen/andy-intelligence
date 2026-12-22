@@ -235,10 +235,10 @@ export function TaskEvalsSection() {
       <h3 className="heading-section">Task evals</h3>
       <p className="text-xs text-muted-foreground">
         Replays up to 5 past tickets as real build, refine and fix tasks at the commit each started
-        from, one at a time, to compare models, effort and procedures. Subscription only: no money,
-        and it stops at the 80% quota reserve. No pull request is opened. Cases live in{" "}
-        <code>platform/evals/tasks/</code>. Name a branch of this repo to run the cases with that
-        branch&apos;s procedures; the cases themselves still come from main.
+        from, all at once within the agent task limits, to compare models, effort and procedures.
+        Subscription only: no money, and it stops at the 80% quota reserve. No pull request is
+        opened. Cases live in <code>platform/evals/tasks/</code>. Name a branch of this repo to run
+        the cases with that branch&apos;s procedures; the cases themselves still come from main.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <input

@@ -2,7 +2,7 @@
   "id": "refine-ai-773-new-workspace-deps",
   "step": "refine",
   "project": "AI",
-  "why": "A refine whose first answer was wrong: it proposed skipping packages, which the read-only sandbox can't install later. Andy rewrote the criteria; a good refine reads the workflow and gets there first. The graded criteria are limited to what the ticket body supports: create the missing dir and install instead of ENOENT, plus tests and docs.",
+  "why": "A refine whose first answer was wrong: it proposed skipping packages, which the read-only sandbox can't install later. Andy rewrote the criteria; a good refine reads the workflow and gets there first. Graded on the one criterion the ticket body supports: create the missing dir and install instead of ENOENT. Tests and docs aren't graded: a refined ticket needn't name them (AI-1154).",
   "baseSha": "1446f812a8a673905964c50a179b5c6ca99e157d",
   "knownGoodSha": "1446f812a8a673905964c50a179b5c6ca99e157d",
   "ticket": {
@@ -13,8 +13,7 @@
   },
   "expect": {
     "acceptanceCriteria": [
-      "WHEN a plan package's workspace dir does not exist at the base commit, the deps step shall create it and install the package there instead of failing with ENOENT.",
-      "Unit tests cover the missing-dir case, and the docs describing the deps step are updated."
+      "WHEN a plan package's workspace dir does not exist at the base commit, the deps step shall create it and install the package there instead of failing with ENOENT."
     ]
   }
 }
