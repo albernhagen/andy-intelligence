@@ -4,6 +4,7 @@ import type {
   BaselineConfigItem,
   BaselineItemGroup,
   BaselineItemState,
+  BaselineRepoStatus,
 } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
   useBaselineStatus,
   useSetBaselineItem,
   useSetCatchUpSkip,
+  useSetRequiredChecks,
 } from "@/lib/baseline-queries";
 
 const STATES: { value: BaselineItemState; label: string }[] = [
@@ -36,12 +38,29 @@ const GROUPS: { id: BaselineItemGroup; title: string }[] = [
 
 /** Drift per path, from the drift read when it is loaded: "repo: kind" for each repo it differs in. */
 type DriftByPath = Map<string, string[]>;
+type Missing = { repo: string; checks: string[] }[];
+
+/** Drift per path, and (AI-795) each repo's required checks no ci-project.yml job reports. */
+function driftByRepo(repos: BaselineRepoStatus[]): { byPath: DriftByPath; missing: Missing } {
+  const byPath: DriftByPath = new Map();
+  const missing: Missing = [];
+  for (const repo of repos) {
+    if (repo.state !== "read") continue;
+    for (const d of repo.drift) {
+      byPath.set(d.path, [...(byPath.get(d.path) ?? []), `${repo.repo}: ${d.kind}`]);
+    }
+    if (repo.missingChecks.length > 0)
+      missing.push({ repo: repo.repo, checks: repo.missingChecks });
+  }
+  return { byPath, missing };
+}
 
 /**
  * Project settings → Platform files config table (AI-586, ADR-0217): every baseline item with its
  * state (Follow, Off, Keep local), reason and drift; security-floor items are locked. Off and keep
- * local ask for a reason before saving; each save is in Settings changes with Revert. MCP:
- * `get_baseline_config`, `set_setting` (`baselineItem`, `catchUpSkip`).
+ * local ask for a reason before saving; each save is in Settings changes with Revert. AI-795: the
+ * project's own required checks (jobs from its `ci-project.yml`). MCP: `get_baseline_config`,
+ * `set_setting` (`baselineItem`, `requiredChecks`, `catchUpSkip`).
  */
 export function BaselineConfigTable({ projectId }: { projectId: string }) {
   const config = useBaselineConfig(projectId);
@@ -55,14 +74,9 @@ export function BaselineConfigTable({ projectId }: { projectId: string }) {
         onRetry={() => void config.refetch()}
       />
     );
-  const { items, catchUps, deviations, floorIgnored, stale } = config.data;
-  const byPath: DriftByPath = new Map();
-  for (const repo of drift?.repos ?? []) {
-    if (repo.state !== "read") continue;
-    for (const d of repo.drift) {
-      byPath.set(d.path, [...(byPath.get(d.path) ?? []), `${repo.repo}: ${d.kind}`]);
-    }
-  }
+  const { items, catchUps, deviations, floorIgnored, stale, requiredChecks, platformChecks } =
+    config.data;
+  const { byPath, missing } = driftByRepo(drift?.repos ?? []);
   return (
     <section aria-label="Platform files configuration" className="space-y-3">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -107,6 +121,12 @@ export function BaselineConfigTable({ projectId }: { projectId: string }) {
           </div>
         );
       })}
+      <RequiredChecks
+        projectId={projectId}
+        checks={requiredChecks}
+        platformChecks={platformChecks}
+        missing={missing}
+      />
       {catchUps.length > 0 && (
         <div className="rounded-md border border-border text-sm">
           <h5 className="border-b border-border px-3 py-1.5 text-xs font-medium text-muted-foreground">
@@ -279,5 +299,96 @@ function CatchUpSkipRow({
       )}
       {set.error && <p className="text-xs text-destructive">{errorText(set.error)}</p>}
     </li>
+  );
+}
+
+/**
+ * AI-795: jobs from the project's own `ci-project.yml` that its main ruleset requires after the
+ * platform's checks, so applying platform settings keeps them. Each change saves the whole list.
+ */
+function RequiredChecks({
+  projectId,
+  checks,
+  platformChecks,
+  missing,
+}: {
+  projectId: string;
+  checks: string[];
+  platformChecks: string[];
+  missing: Missing;
+}) {
+  const set = useSetRequiredChecks(projectId);
+  const [name, setName] = useState("");
+  const inputId = `required-check-${projectId}`;
+  const save = (next: string[], onSuccess?: () => void) => set.mutate(next, { onSuccess });
+  return (
+    <div className="rounded-md border border-border text-sm">
+      <h5 className="border-b border-border px-3 py-1.5 text-xs font-medium text-muted-foreground">
+        Required checks from ci-project.yml
+      </h5>
+      <div className="space-y-2 px-3 py-2">
+        <p className="text-xs text-muted-foreground">
+          Jobs from the repo's <code>.github/workflows/ci-project.yml</code> that must pass before a
+          PR merges, after the platform's checks. Applying platform settings keeps them. A name no
+          job reports blocks every merge until it is fixed.
+        </p>
+        {checks.length > 0 ? (
+          <ul aria-label="Project required checks" className="flex flex-wrap gap-2">
+            {checks.map((c) => (
+              <li key={c} className="flex items-center gap-1">
+                <Badge>{c}</Badge>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={`Remove ${c}`}
+                  disabled={set.isPending}
+                  onClick={() => save(checks.filter((x) => x !== c))}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            None: only the platform's checks must pass.
+          </p>
+        )}
+        {missing.map((m) => (
+          <p key={m.repo} className="text-xs text-attention">
+            {m.repo}: no job in ci-project.yml reports {m.checks.join(", ")}, so every PR waits on{" "}
+            {m.checks.length === 1 ? "it" : "them"}. Add the job, or remove the name here.
+          </p>
+        ))}
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save([...checks, name.trim()], () => setName(""));
+          }}
+        >
+          <label htmlFor={inputId} className="sr-only">
+            Job name from ci-project.yml
+          </label>
+          <Input
+            id={inputId}
+            className="h-8 min-w-0 flex-1"
+            placeholder="Job name from ci-project.yml, e.g. check-go"
+            maxLength={100}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <Button size="sm" type="submit" disabled={set.isPending || name.trim() === ""}>
+            {set.isPending ? "Saving…" : "Add"}
+          </Button>
+        </form>
+        {platformChecks.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Already required by the platform: {platformChecks.join(", ")}.
+          </p>
+        )}
+        {set.error && <p className="text-xs text-destructive">{errorText(set.error)}</p>}
+      </div>
+    </div>
   );
 }

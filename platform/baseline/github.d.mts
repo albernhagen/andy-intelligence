@@ -30,6 +30,8 @@ export function configFor(
 /** A project's resolved baseline config, as the rollout applies it (AI-585). */
 export interface ProjectBaseline {
   droppedChecks?: string[];
+  /** AI-795: the project's own required checks, after the platform's. */
+  addedChecks?: string[];
   rulesOff?: string[];
   rulesKeptLocal?: string[];
 }

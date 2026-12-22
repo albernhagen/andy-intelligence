@@ -374,6 +374,38 @@ describe("SettingsRollout after a merge (AI-577)", () => {
     expect(ticket?.body).toContain("https://github.com/settings/installations");
   });
 
+  it("GivenAProjectWithItsOwnRequiredChecks_WhenAnUpdateMergeIsFollowedUp_ThenTheRulesetRequiresThemWithThePlatformChecks", async () => {
+    // AI-795: the apply after an update merge requires the project's ci-project.yml jobs too.
+    host.repoFiles
+      .get(BASELINE_SOURCE.toLowerCase())!
+      .set(
+        "platform/baseline/manifest.json",
+        readFileSync(new URL("platform/baseline/manifest.json", ROOT), "utf8"),
+      );
+    const configs = new InMemoryBaselineConfigStore();
+    await configs.put(
+      BaselineConfig.parse({
+        projectId: "web",
+        requiredChecks: ["check-go"],
+        updatedAt: "2026-12-22T00:00:00.000Z",
+      }),
+      null,
+    );
+    await new SettingsRollout(host, tracker, undefined, configs).afterUpdateMerge(
+      merged(`baseline/update-${SHA.slice(0, 7)}`),
+    );
+    const main = host.settingWrites[0]!.body as {
+      name: string;
+      rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[];
+    };
+    expect(main.name).toBe("protect-main");
+    const checks = main.rules
+      .find((r) => r.type === "required_status_checks")!
+      .parameters!.required_status_checks!.map((c) => c.context);
+    expect(checks).toContain("check");
+    expect(checks).toContain("check-go");
+  });
+
   it("GivenAnyOtherBranchMerged_WhenFollowedUp_ThenNothingIsReadOrWritten", async () => {
     const rollout = new SettingsRollout(host, tracker);
     expect(await rollout.afterUpdateMerge(merged("m1.2/feature"))).toBeNull();

@@ -26,6 +26,7 @@ import {
   type Manifest,
   type Rendered,
 } from "../../../../platform/baseline/files.mjs";
+import { workflowJobNames } from "../../../../platform/baseline/extensions.mjs";
 import { RECORD_PATH, type BaselinePlan } from "../../../../platform/baseline/plan.mjs";
 import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
 
@@ -66,6 +67,25 @@ export function parseRecord(text: string | null): BaselineRecord | null {
     updated: str(parsed?.updated),
     deployKind: str(parsed?.deployKind),
   };
+}
+
+/** The project's own CI workflow (AI-772), where its required checks (AI-795) must come from. */
+export const CI_PROJECT_PATH = ".github/workflows/ci-project.yml";
+
+/**
+ * AI-795: the project's required checks that no job in its `ci-project.yml` (from the repo's
+ * files read at its tip; missing = no jobs) names, by job ID or job `name:`. GitHub waits forever for a
+ * required check no job reports, so each blocks every merge: shown as something to fix, while
+ * apply still requires it (a gate that quietly disappears is worse).
+ */
+export function missingRequiredChecks(
+  checks: readonly string[],
+  repoFiles: ReadonlyMap<string, string | null>,
+): string[] {
+  if (checks.length === 0) return [];
+  const ciProject = repoFiles.get(CI_PROJECT_PATH) ?? null;
+  const names = ciProject === null ? new Set<string>() : workflowJobNames(ciProject);
+  return checks.filter((c) => !names.has(c));
 }
 
 /**
@@ -424,4 +444,10 @@ export async function addOpenPr(
   } catch {
     status.openPr = null;
   }
+}
+
+/** Where an automatic run starts among `count` repos: from the source commit, so runs differ. */
+export function autoUpdateStart(sha: string, count: number): number {
+  const n = Number.parseInt(sha.slice(0, 8), 16);
+  return count > 0 && Number.isFinite(n) ? n % count : 0;
 }

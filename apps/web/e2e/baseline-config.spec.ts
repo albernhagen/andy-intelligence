@@ -33,6 +33,8 @@ async function mockBaseline(page: Page) {
   ];
   let changes: ConfigChange[] = [];
   let skip: string | null = null;
+  let requiredChecks: string[] = [];
+  const platformChecks = ["check", "e2e"];
   const view = (): BaselineConfigView => ({
     projectId: "ops",
     updatedAt: null,
@@ -49,6 +51,8 @@ async function mockBaseline(page: Page) {
     deviations: items.filter((i) => i.state !== "follow").length,
     floorIgnored: [],
     stale: [],
+    requiredChecks,
+    platformChecks,
   });
   const log = (diff: ConfigChange["diff"]) => {
     changes = [
@@ -99,6 +103,20 @@ async function mockBaseline(page: Page) {
       });
     }
     set(body.id, body.state, body.state === "follow" ? null : (body.reason ?? null));
+    return route.fulfill({ json: view() });
+  });
+  await page.route("**/api/projects/ops/baseline-config/required-checks", (route) => {
+    const { checks } = route.request().postDataJSON() as { checks: string[] };
+    const clash = checks.find((c) => platformChecks.includes(c));
+    if (clash) {
+      return route.fulfill({
+        status: 422,
+        json: {
+          error: `${clash} is a platform required check already; name a job from ci-project.yml`,
+        },
+      });
+    }
+    requiredChecks = checks;
     return route.fulfill({ json: view() });
   });
   await page.route("**/api/projects/ops/baseline-config/catch-up-skips", (route) => {
@@ -232,4 +250,26 @@ test("platform files configuration: skipping a catch-up needs a reason, logs it,
   await catchUp.getByRole("button", { name: "Don't skip" }).click();
   await expect(catchUp.getByRole("button", { name: "Skip here" })).toBeVisible();
   await expect(catchUp.getByText("Skipped")).toHaveCount(0);
+});
+
+test("platform files configuration: a project adds and removes its own required check; a platform check is refused", async ({
+  page,
+}) => {
+  await mockBaseline(page);
+  await page.goto("/p/ops/settings#baseline");
+  const table = page.getByRole("region", { name: "Platform files configuration" });
+  const input = table.getByLabel("Job name from ci-project.yml");
+
+  await input.fill("check-go");
+  await table.getByRole("button", { name: "Add", exact: true }).click();
+  const list = table.getByRole("list", { name: "Project required checks" });
+  await expect(list.getByText("check-go")).toBeVisible();
+  await expect(input).toHaveValue("");
+
+  await input.fill("check");
+  await table.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(table.getByText(/check is a platform required check already/)).toBeVisible();
+
+  await list.getByRole("button", { name: "Remove check-go" }).click();
+  await expect(table.getByText(/None: only the platform's checks must pass/)).toBeVisible();
 });

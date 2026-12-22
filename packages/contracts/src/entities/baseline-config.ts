@@ -69,7 +69,22 @@ export const BaselineCatchUpSkip = z.object({
 export type BaselineCatchUpSkip = z.infer<typeof BaselineCatchUpSkip>;
 
 /** Caps (ADR-0028) on one stored document. */
-export const BASELINE_CONFIG_LIMITS = { items: 200, rules: 50, catchUpSkips: 200 } as const;
+export const BASELINE_CONFIG_LIMITS = {
+  items: 200,
+  rules: 50,
+  catchUpSkips: 200,
+  requiredChecks: 20,
+} as const;
+
+/**
+ * A check the project adds to its main ruleset's required checks (AI-795): a job ID or job
+ * `name:` from its own `.github/workflows/ci-project.yml` (AI-772), as GitHub reports the check.
+ * Letters, digits, spaces and `._-()/:`; no leading or trailing space.
+ */
+export const BaselineCheckName = z
+  .string()
+  .max(100)
+  .regex(/^[A-Za-z0-9._()/:-](?:[A-Za-z0-9 ._()/:-]*[A-Za-z0-9._()/:-])?$/);
 
 /** A manifest path, as `managed[].path` / `lines[].path` name it. */
 export const BaselinePath = z
@@ -98,6 +113,15 @@ export const BaselineConfig = z.object({
     .record(z.string().min(1).max(100), BaselineCatchUpSkip)
     .refine((r) => Object.keys(r).length <= BASELINE_CONFIG_LIMITS.catchUpSkips, "too many skips")
     .default({}),
+  /**
+   * AI-795: checks from the project's own `ci-project.yml` that its main ruleset also requires,
+   * after the platform's. Empty (the default) = the ruleset the platform files give, unchanged.
+   */
+  requiredChecks: z
+    .array(BaselineCheckName)
+    .max(BASELINE_CONFIG_LIMITS.requiredChecks)
+    .refine((c) => new Set(c).size === c.length, "duplicate required checks")
+    .default([]),
   /** Automatic update PRs (AI-520) wait until this time; null = on. Manual updates still open. */
   autoUpdatePausedUntil: Timestamp.nullable().default(null),
   updatedAt: Timestamp,
@@ -180,6 +204,10 @@ export const BaselineConfigView = z.object({
   floorIgnored: z.array(z.string()),
   /** Stored paths the manifest no longer has, ignored. */
   stale: z.array(z.string()),
+  /** AI-795: the project's own checks its main ruleset requires too (`ci-project.yml` jobs). */
+  requiredChecks: z.array(z.string()).default([]),
+  /** The platform's required checks on `main` (`ruleset-main.json`): a project check can't reuse one. */
+  platformChecks: z.array(z.string()).default([]),
 });
 export type BaselineConfigView = z.infer<typeof BaselineConfigView>;
 
@@ -196,6 +224,15 @@ export const SetBaselineItemRequest = z.strictObject({
     .optional(),
 });
 export type SetBaselineItemRequest = z.infer<typeof SetBaselineItemRequest>;
+
+/**
+ * AI-795: the project's own required checks, the whole list (an empty list clears it). The domain
+ * names the problem when a name is malformed, repeated, a platform check, or the list is too long.
+ */
+export const SetBaselineRequiredChecksRequest = z.strictObject({
+  checks: z.array(z.string().max(200)).max(100),
+});
+export type SetBaselineRequiredChecksRequest = z.infer<typeof SetBaselineRequiredChecksRequest>;
 
 /** Skip a catch-up here with a reason, or (reason null) stop skipping it. */
 export const SetCatchUpSkipRequest = z.strictObject({

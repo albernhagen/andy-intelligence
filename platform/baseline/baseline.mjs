@@ -3,7 +3,7 @@
 // never in CI except `check --only labels,ruleset` in the system security review.
 // Runbook: docs/runbooks/onboard-a-repo.md. Needs no andy-intelligence checkout (AI-409):
 //
-//   npx -y github:albernhagen/andy-intelligence#v1.5.0 <command> ...
+//   npx -y github:albernhagen/andy-intelligence#v1.6.0 <command> ...
 //
 // It reads the baseline files at the ref through the GitHub API. <owner/repo> defaults to the
 // current folder's `origin`; --ref defaults to the CLI's pinned tag (`BASELINE_CLI`).
@@ -43,6 +43,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { configGuard } from "./config-guard.mjs";
 import { applySections, checkSections, configFor, parseConfig, SECTIONS } from "./github.mjs";
 import {
   BASELINE_CLI,
@@ -86,7 +87,7 @@ function run(cmd, args, opts = {}) {
   return r;
 }
 
-export { configFor };
+export { configFor, configGuard };
 
 /** `gh api` with the status code: { status, data }. Never throws on HTTP errors. */
 export function ghApi(method, apiPath, body) {
@@ -447,37 +448,6 @@ export function repoConfig(repo, config = loadConfig(), source = manifest().sour
  * keeps local, required checks its off workflows drop, and its managed files.
  */
 export const CONFIG_SECTIONS = ["ruleset", "tags", "tag-create", "files"];
-
-/**
- * AI-603: whether the repo's `.andy/baseline.json` says its project has a baseline config with
- * deviations: `{ configured, why }`. This CLI's `gh` login can't read the control plane's config,
- * so on such a repo `apply` would undo the deviations and `check` would report them as drift. The
- * record is only a reason to stop: no deviation is ever taken from it (ADR-0217). A record that
- * can't be read can't rule a config out, so it stops too.
- */
-export function configGuard(recordText) {
-  if (recordText === null || recordText === undefined) return { configured: false, why: null };
-  let record;
-  try {
-    record = JSON.parse(recordText);
-  } catch {
-    return {
-      configured: true,
-      why: ".andy/baseline.json isn't JSON, so a baseline config can't be ruled out",
-    };
-  }
-  const o = record && typeof record === "object" ? record.overrides : undefined;
-  if (o === undefined || o === null) return { configured: false, why: null };
-  const isMap = (m) => m !== null && typeof m === "object" && !Array.isArray(m);
-  if (!isMap(o) || ![o.paths, o.rules].every((m) => m === undefined || isMap(m)))
-    return { configured: true, why: ".andy/baseline.json has unreadable overrides" };
-  const count = Object.keys(o.paths ?? {}).length + Object.keys(o.rules ?? {}).length;
-  if (count === 0) return { configured: false, why: null };
-  return {
-    configured: true,
-    why: `.andy/baseline.json records ${count} ${count === 1 ? "item" : "items"} this project turned off or keeps local`,
-  };
-}
 
 /** The guard for `repo`: the source repo has no record; others read it from `main`. */
 export function repoGuard(repo, read = readRemote, source = manifest().source) {

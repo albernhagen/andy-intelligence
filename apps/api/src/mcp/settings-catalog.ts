@@ -467,6 +467,24 @@ export const SETTINGS = {
         call.deps.actor,
       ),
   }),
+  requiredChecks: def({
+    scope: "project",
+    value: z
+      .array(z.string().max(200))
+      .max(100)
+      .describe(
+        "The whole list of job names (or job IDs) from the project's .github/workflows/ci-project.yml; [] clears it.",
+      ),
+    text: "The project's own required checks: its main ruleset requires these after the platform's, so applying platform settings keeps them. Refused, naming the problem, for an empty, malformed or repeated name, a platform required check (`platformChecks` in `get_baseline_config`) or more than 20. A name no job reports blocks every merge until removed. Returns the config.",
+    available: (deps) => Boolean(deps.baselineConfig),
+    apply: (call, checks) =>
+      need(call.deps.baselineConfig, "platform files").setRequiredChecks(
+        projectOf(call),
+        checks,
+        call.deps.actor,
+        call.reason,
+      ),
+  }),
   catchUpSkip: def({
     scope: "project",
     value: z

@@ -874,6 +874,19 @@ describe("baseline config guard (AI-603)", () => {
     );
   });
 
+  it("stops on a record with project required checks (AI-795), counting them", () => {
+    const g = configGuard(record({ overrides: { paths: {}, rules: {}, requiredChecks: ["go"] } }));
+    expect(g.configured).toBe(true);
+    expect(g.why).toBe(".andy/baseline.json records 1 required check of the project's own");
+    const both = configGuard(
+      record({ overrides: { paths: { "a.yml": off }, rules: {}, requiredChecks: ["go", "x"] } }),
+    );
+    expect(both.why).toBe(
+      ".andy/baseline.json records 1 item this project turned off or keeps local and 2 required checks of the project's own",
+    );
+    expect(configGuard(record({ overrides: { requiredChecks: "go" } })).configured).toBe(true);
+  });
+
   it("stops when the record can't rule a config out", () => {
     expect(configGuard("{nope").configured).toBe(true);
     expect(configGuard(record({ overrides: "x" })).configured).toBe(true);

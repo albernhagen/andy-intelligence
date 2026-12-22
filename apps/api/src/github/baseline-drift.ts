@@ -41,9 +41,11 @@ import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import {
   addOpenPr,
+  autoUpdateStart,
   configTag,
   driftOf,
   listDeviations,
+  missingRequiredChecks,
   parseRecord,
   updateFiles,
   updatePrBody,
@@ -584,6 +586,7 @@ export class BaselineDriftService {
       upToDate: drift.length === 0,
       behind: record !== null && record.version !== sourceSha,
       drift,
+      missingChecks: missingRequiredChecks(resolved.addedChecks, have),
       deviations: await listDeviations(
         (from, ref) => host.readFile(BASELINE_SOURCE, from, ref),
         project,
@@ -640,12 +643,6 @@ export class BaselineDriftService {
     }
     return at;
   }
-}
-
-/** Where an automatic run starts among `count` repos: from the source commit, so runs differ. */
-export function autoUpdateStart(sha: string, count: number): number {
-  const n = Number.parseInt(sha.slice(0, 8), 16);
-  return count > 0 && Number.isFinite(n) ? n % count : 0;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();

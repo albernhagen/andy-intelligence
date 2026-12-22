@@ -1,5 +1,6 @@
 import {
   BASELINE_CONFIG_LIMITS,
+  BaselineCheckName,
   BaselineConfig,
   BaselineReason,
   type BaselineItemSetting,
@@ -72,6 +73,8 @@ export interface ResolvedBaseline {
   keptLocal: { path: string; keptAtVersion: string | null }[];
   /** Required checks to drop from the project's ruleset: those of off workflows. */
   droppedChecks: string[];
+  /** AI-795: the project's own checks (`ci-project.yml` jobs) its main ruleset requires too. */
+  addedChecks: string[];
   /** Ruleset rules (`<ruleset>/<type>`) to leave out, and to leave as the repo has them. */
   rulesOff: string[];
   rulesKeptLocal: string[];
@@ -106,6 +109,7 @@ export function resolveBaseline(
     off: [],
     keptLocal: [],
     droppedChecks: [],
+    addedChecks: [...(config?.requiredChecks ?? [])],
     rulesOff: [],
     rulesKeptLocal: [],
     floorIgnored: [],
@@ -138,10 +142,15 @@ export function resolveBaseline(
   return out;
 }
 
-/** The ruleset's required checks for a project: the platform files', minus those of off workflows. */
+/**
+ * The ruleset's required checks for a project: the platform files', minus those of off workflows,
+ * then the project's own (AI-795).
+ */
 export function projectRequiredChecks(checks: readonly string[], resolved: ResolvedBaseline) {
   const dropped = new Set(resolved.droppedChecks);
-  return checks.filter((c) => !dropped.has(c));
+  const platform = checks.filter((c) => !dropped.has(c));
+  const have = new Set(platform);
+  return [...platform, ...resolved.addedChecks.filter((c) => !have.has(c))];
 }
 
 /** One mirrored override in `.andy/baseline.json` (AI-585): Andy's state and reason, as data. */
@@ -154,6 +163,8 @@ export interface BaselineOverride {
 export interface BaselineOverrides {
   paths: Record<string, BaselineOverride>;
   rules: Record<string, BaselineOverride>;
+  /** AI-795: the project's own required checks; absent when it names none. */
+  requiredChecks?: string[];
 }
 
 /**
@@ -174,8 +185,10 @@ export function baselineOverrides(
     ) as Record<string, BaselineOverride>;
   const paths = pick([...resolved.notDrift], config?.items ?? {});
   const rules = pick([...resolved.rulesOff, ...resolved.rulesKeptLocal], config?.rules ?? {});
-  if (Object.keys(paths).length === 0 && Object.keys(rules).length === 0) return null;
-  return { paths, rules };
+  const checks = [...resolved.addedChecks];
+  if (Object.keys(paths).length === 0 && Object.keys(rules).length === 0 && checks.length === 0)
+    return null;
+  return checks.length > 0 ? { paths, rules, requiredChecks: checks } : { paths, rules };
 }
 
 /** Whether automatic update PRs wait at `now`. */
@@ -324,6 +337,54 @@ export function setCatchUpSkip(
     capped(Object.keys(skips).length, BASELINE_CONFIG_LIMITS.catchUpSkips, "manual update skip");
   }
   return BaselineConfig.parse({ ...current, catchUpSkips: skips, updatedAt: now.toISOString() });
+}
+
+/**
+ * AI-795: sets the project's own required checks, the whole list in order (empty clears it).
+ * Refuses, naming the problem: a name that is empty or malformed, one named twice, one the
+ * platform's main ruleset already requires (`platformChecks`, every context in
+ * `ruleset-main.json`: a project adds checks, never renames or doubles a platform one), and more
+ * than the cap.
+ */
+export function setBaselineRequiredChecks(
+  projectId: string,
+  config: BaselineConfig | null,
+  platformChecks: readonly string[],
+  checks: readonly string[],
+  { actor, now }: BaselineChange,
+): BaselineConfig {
+  requireCan(actor, "change_baseline_config", projectId);
+  const current = config ?? empty(projectId, now);
+  const max = BASELINE_CONFIG_LIMITS.requiredChecks;
+  if (checks.length > max) {
+    throw new DomainError("invalid_field", `at most ${max} project required checks`);
+  }
+  const seen = new Set<string>();
+  const platform = new Set(platformChecks);
+  for (const name of checks) {
+    if (name.trim() === "") {
+      throw new DomainError("invalid_field", "a required check needs a name");
+    }
+    if (!BaselineCheckName.safeParse(name).success) {
+      throw new DomainError(
+        "invalid_field",
+        `"${name.slice(0, 100)}" isn't a check name: letters, digits, spaces and . _ - ( ) / : (at most 100 characters, no space at either end)`,
+      );
+    }
+    if (seen.has(name)) throw new DomainError("invalid_field", `${name} is listed twice`);
+    if (platform.has(name)) {
+      throw new DomainError(
+        "invalid_field",
+        `${name} is a platform required check already; name a job from ci-project.yml`,
+      );
+    }
+    seen.add(name);
+  }
+  return BaselineConfig.parse({
+    ...current,
+    requiredChecks: [...checks],
+    updatedAt: now.toISOString(),
+  });
 }
 
 /** Pauses automatic update PRs until `until` (in the future, at most 90 days), or resumes (null). */
