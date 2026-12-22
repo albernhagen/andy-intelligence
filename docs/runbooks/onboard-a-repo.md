@@ -52,7 +52,7 @@ npx -y github:albernhagen/andy-intelligence#v1.6.1 check albernhagen/andy-intell
 
 ### 1a. After a PR changes `github/ruleset-main.json` merges
 
-Since AI-577 you don't have to remember this: the merge puts a Needs-you ticket "Apply andy-intelligence's changed ruleset" on project AI with these commands at the merge commit and a link to the rulesets page; move it to Done once applied. The App never applies the source's own rules (ADR-0173; Andy kept that, 2026-12-06). Managed repos need nothing: see below.
+**First (AI-945):** `main` requires the App's `task-evals` check, so before applying, check that recent PRs show it; if none do, grant Checks write ([`github-app.md`](github-app.md) §13) first, or every PR blocks. Since AI-577 you don't have to remember this: the merge puts a Needs-you ticket "Apply andy-intelligence's changed ruleset" on project AI with these commands at the merge commit and a link to the rulesets page; move it to Done once applied. The App never applies the source's own rules (ADR-0173; Andy kept that, 2026-12-06). Managed repos need nothing: see below.
 
 Apply only the ruleset to andy-intelligence, then check it took effect (e.g. AI-352 adds `sandbox-self-test`, `agent-evals`):
 
