@@ -97,6 +97,69 @@ const ATTENTION_LABELS: Record<AttentionLevel, string> = {
   high: `high ${ATTENTION.toLowerCase()}`,
 };
 
+/** "high attention": the label the Attention badge shows. */
+export function attentionLabel(level: AttentionLevel): string {
+  return ATTENTION_LABELS[level];
+}
+
+/** The fields Attention's breakdown reads: each part and its reason. */
+export type AttentionTicket = Pick<
+  Ticket,
+  | "size"
+  | "sizeReason"
+  | "risk"
+  | "riskReason"
+  | "confidence"
+  | "confidenceReason"
+  | "productImpact"
+  | "productImpactReason"
+  | "architectureImpact"
+  | "architectureImpactReason"
+>;
+
+/** One row of Attention's breakdown: "Risk", "high", and refine's reason (untrusted text). */
+export interface AttentionRow {
+  label: string;
+  value: string;
+  /** Null when the ticket has none: the row shows without one. */
+  reason: string | null;
+}
+
+/** Each Attention part's display label, keyed by the part `attentionScore` returns. */
+const ATTENTION_PART_LABELS: Record<AttentionPartName, string> = {
+  risk: "Risk",
+  productImpact: "Product impact",
+  architectureImpact: "Architecture impact",
+  confidence: "Confidence",
+};
+
+/** The breakdown's rows: size, then Attention's parts from the one shared list. */
+const BREAKDOWN_ROWS: readonly (readonly [string, keyof AttentionTicket, keyof AttentionTicket])[] =
+  [
+    ["Size", "size", "sizeReason"],
+    ...ATTENTION_PARTS.map(
+      ([part, reason]) => [ATTENTION_PART_LABELS[part], part, reason] as const,
+    ),
+  ];
+
+/**
+ * What the Attention badge's popover and the PR summary card list (AI-1048): size, then
+ * Attention's parts in `ATTENTION_PARTS` order (the same list and order MCP's `attentionParts`
+ * returns), each with its reason. Size leads because those surfaces show the badge in place of
+ * the separate score rows; MCP returns size in its own field, so its parts leave size out. A part
+ * the ticket hasn't got is left out, and a blank reason is null, so no surface draws an empty row.
+ */
+export function attentionBreakdown(t: Partial<AttentionTicket>): AttentionRow[] {
+  const out: AttentionRow[] = [];
+  for (const [label, field, reasonField] of BREAKDOWN_ROWS) {
+    const value = t[field];
+    if (!value) continue;
+    const reason = t[reasonField]?.trim() ?? "";
+    out.push({ label, value, reason: reason === "" ? null : reason });
+  }
+  return out;
+}
+
 /** The markers a ticket has, in reading order: `{ size: "S", attention: "low attention" }`. */
 export function scoreMarkers(t: Scored): { size?: Size; attention?: string } {
   const level = attention(t);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RefineOutput } from "@andy/contracts";
 import {
   attention,
+  attentionBreakdown,
   attentionScore,
   scoreFills,
   scoreMarkers,
@@ -186,5 +187,47 @@ describe("sortByStartScore", () => {
     const before = structuredClone(input);
     sortByStartScore(input);
     expect(input).toEqual(before);
+  });
+});
+
+describe("attentionBreakdown", () => {
+  it("GivenEveryPart_WhenListed_ThenEachHasItsReasonInReadingOrder", () => {
+    const parts = attentionBreakdown({
+      size: "M",
+      sizeReason: "two screens",
+      risk: "high",
+      riskReason: "touches auth",
+      confidence: "low",
+      confidenceReason: "one guess",
+      productImpact: "medium",
+      productImpactReason: "Andy sees it",
+      architectureImpact: "low",
+      architectureImpactReason: "no new port",
+    });
+    expect(parts).toEqual([
+      { label: "Size", value: "M", reason: "two screens" },
+      { label: "Risk", value: "high", reason: "touches auth" },
+      { label: "Product impact", value: "medium", reason: "Andy sees it" },
+      { label: "Architecture impact", value: "low", reason: "no new port" },
+      { label: "Confidence", value: "low", reason: "one guess" },
+    ]);
+  });
+
+  it("GivenMissingPartsAndBlankReasons_WhenListed_ThenPartsLeftOutAndReasonsNull", () => {
+    const parts = attentionBreakdown({
+      size: null,
+      sizeReason: "orphan reason",
+      risk: "medium",
+      riskReason: "   ",
+      productImpact: "low",
+    });
+    expect(parts).toEqual([
+      { label: "Risk", value: "medium", reason: null },
+      { label: "Product impact", value: "low", reason: null },
+    ]);
+  });
+
+  it("GivenNoScores_WhenListed_ThenEmpty", () => {
+    expect(attentionBreakdown({})).toEqual([]);
   });
 });
