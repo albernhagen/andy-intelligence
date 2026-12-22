@@ -78,6 +78,7 @@ export const HIGH_RISK_PATHS: readonly string[] = [
   // Data: rules, the schema version, migrations.
   "**/firestore.rules",
   "packages/store/src/index.ts",
+  "packages/store/src/firestore.ts",
   "**/migration*",
   "**/migration*/**",
   // Review and merge, the executor sandbox, the schemas the executor reads.

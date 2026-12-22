@@ -38,5 +38,4 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - AI-627: after deploy, add the deviations fetch to `system-security-review-run.yml` (kept path; runbook `security-review.md`).
 - AI-857: The integrator starts, but runs read-only with no shell, so each task reports "didn't run": give the `integrate` step Bash in the build sandbox in `platform/executor/profile.json` and `claude-executor.yml`, with the context job re-checking `e2eCommand` (kept paths; R-AI-857).
 - AI-876: apply ADR-0386's Terraform in `infra/modules/project-env` (kept path); set `PREVIEW_CHECK_SA`.
-- AI-1097: Break the import cycles in packages/store: `SCHEMA_VERSION` and the collection layout moved from `packages/store/src/index.ts` to `packages/store/src/firestore.ts`. Add `"packages/store/src/firestore.ts"` next to the index.ts entry in `packages/domain/src/gate.ts` and `merge-paths.ts` (kept paths), so a schema version change still needs Andy's review.
 - AI-851: Merge queue ordered by dependencies and board order: the order logic (`queue-order.ts`) is wired into `merge-queue.ts`, `gate-service.ts` and `merge.ts` (kept paths: Andy merges).
