@@ -6,7 +6,7 @@ import type { AuthEnv } from "./auth";
 import { ConnectedCodeHost } from "./github/connection";
 import type { ActionsClaims, ActionsTokenVerifier } from "./github/token";
 import { RepoIndex } from "./github/webhooks";
-import { FixedWindowLimiter } from "./mcp/rate-limit";
+import { FixedWindowLimiter, KeyedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
 
 /**
@@ -57,20 +57,15 @@ export function registerPreviewReports(app: Hono<AuthEnv>, deps: PreviewReportDe
   const now = deps.now ?? (() => new Date());
   const clock = () => now().getTime();
   const limiter = new FixedWindowLimiter(PREVIEW_REPORT_RATE_LIMIT, 60_000, clock);
-  const prLimiters = new Map<string, FixedWindowLimiter>();
+  const prLimiter = new KeyedWindowLimiter(
+    PREVIEW_REPORT_PER_PR_LIMIT,
+    60_000,
+    PR_LIMITERS_KEPT,
+    clock,
+  );
   /** The caller's own PR cap first, so a refused flood doesn't count against other repos. */
-  const tryTake = (repo: string, pr: number): boolean => {
-    const key = `${repo.toLowerCase()}#${pr}`;
-    let own = prLimiters.get(key);
-    if (!own) {
-      // Drop the oldest PR (Map keeps insertion order), never reset every PR's count at once.
-      const oldest = prLimiters.size >= PR_LIMITERS_KEPT ? prLimiters.keys().next() : null;
-      if (oldest && !oldest.done) prLimiters.delete(oldest.value);
-      own = new FixedWindowLimiter(PREVIEW_REPORT_PER_PR_LIMIT, 60_000, clock);
-      prLimiters.set(key, own);
-    }
-    return own.tryTake() && limiter.tryTake();
-  };
+  const tryTake = (repo: string, pr: number): boolean =>
+    prLimiter.tryTake(`${repo.toLowerCase()}#${pr}`) && limiter.tryTake();
   const limit = bodyLimit({
     maxSize: PREVIEW_REPORT_MAX_BYTES,
     onError: (c) => c.json({ error: "request body too large" }, 413),

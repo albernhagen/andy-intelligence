@@ -34,3 +34,30 @@ export class FixedWindowLimiter {
     return this.refused === 1;
   }
 }
+
+/**
+ * One `FixedWindowLimiter` per key, at most `kept` keys: a new key drops the oldest one
+ * (insertion order), so no other key's count is reset.
+ */
+export class KeyedWindowLimiter {
+  private readonly byKey = new Map<string, FixedWindowLimiter>();
+
+  constructor(
+    private readonly limit: number,
+    private readonly windowMs: number,
+    private readonly kept: number,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** True if the key's call is within its cap (and counts it). */
+  tryTake(key: string): boolean {
+    let own = this.byKey.get(key);
+    if (!own) {
+      const oldest = this.byKey.size >= this.kept ? this.byKey.keys().next() : null;
+      if (oldest && !oldest.done) this.byKey.delete(oldest.value);
+      own = new FixedWindowLimiter(this.limit, this.windowMs, this.now);
+      this.byKey.set(key, own);
+    }
+    return own.tryTake();
+  }
+}
