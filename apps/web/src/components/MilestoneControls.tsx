@@ -5,7 +5,6 @@ import { MilestoneStatus, type Milestone, type Ticket } from "@andy/contracts";
 import { milestoneOf, topLevelOf } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
-import { Select } from "@/components/ui/input";
 import { PanelSelect } from "@/components/PanelSelect";
 import { cn } from "@/lib/utils";
 import {
@@ -116,43 +115,9 @@ export function MilestonePageLink({
   );
 }
 
-/** The owner's status pick for one milestone: saved on change, the API's refusal shown. */
-export function MilestoneStatusSelect({
-  projectId,
-  milestone: m,
-}: {
-  projectId: string;
-  milestone: Pick<Milestone, "id" | "name" | "status">;
-}) {
-  const set = useSetMilestoneStatus(projectId);
-  return (
-    <div className="space-y-1">
-      <label className="block space-y-1">
-        <span className="text-xs text-muted-foreground">Milestone status</span>
-        <Select
-          className="h-8"
-          aria-label={`Status of ${m.name}`}
-          value={m.status}
-          disabled={set.isPending}
-          onChange={(e) =>
-            set.mutate({ milestoneId: m.id, status: MilestoneStatus.parse(e.target.value) })
-          }
-        >
-          {MilestoneStatus.options.map((s) => (
-            <option key={s} value={s}>
-              {MILESTONE_STATUS[s].label}
-            </option>
-          ))}
-        </Select>
-      </label>
-      {set.error && <QueryError error={set.error} />}
-    </div>
-  );
-}
-
 /**
- * The epic panel's status pick (AI-375: no native select in the panel). Same write and refusal
- * as `MilestoneStatusSelect`, which the roadmap keeps until its own rebuild (AI-378).
+ * The epic panel's status pick (AI-375: no native select in the panel): saved on change, the
+ * API's refusal shown.
  */
 function MilestoneStatusPick({
   projectId,

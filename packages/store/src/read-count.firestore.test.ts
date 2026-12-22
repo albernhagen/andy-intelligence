@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import {
   billedReads,
   collectionOf,

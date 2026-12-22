@@ -4,7 +4,7 @@ import { SettingRow } from "@/components/SettingRow";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { parseCheckCommands } from "@/lib/check-commands";
-import { useUpdateProject } from "@/lib/queries";
+import { useUpdateProject } from "@/lib/project-settings-queries";
 import { SETTING_LABELS } from "@/lib/settings-labels";
 
 /**

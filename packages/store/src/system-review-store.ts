@@ -7,7 +7,7 @@ import {
   type SystemReviewStore,
   type SystemReviewSummaryStore,
 } from "@andy/contracts";
-import { collections, typedCollection } from "./index";
+import { collections, typedCollection } from "./firestore";
 
 /**
  * SystemReviewStore on Firestore (AI-583, ADR-0218), server-only (no client reads or writes):

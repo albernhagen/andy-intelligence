@@ -3,7 +3,7 @@ import { E2eCommand, e2eCommandWarning, type Project } from "@andy/contracts";
 import { SettingRow } from "@/components/SettingRow";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useUpdateProject } from "@/lib/queries";
+import { useUpdateProject } from "@/lib/project-settings-queries";
 import { SETTING_LABELS } from "@/lib/settings-labels";
 
 /**

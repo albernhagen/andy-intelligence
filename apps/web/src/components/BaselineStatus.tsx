@@ -14,7 +14,7 @@ import {
   useBaselineStatus,
   useOpenBaselineUpdate,
   useStartCatchUp,
-} from "@/lib/queries";
+} from "@/lib/baseline-queries";
 
 const short = (sha: string | null) => (sha ? sha.slice(0, 7) : "none");
 

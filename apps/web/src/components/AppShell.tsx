@@ -30,7 +30,8 @@ import { QuotaBanner } from "@/components/QuotaBanner";
 import { QuotaGauge, QuotaMeters } from "@/components/QuotaGauge";
 import { Kbd } from "@/components/ui/kbd";
 import { useWaitingCounts, waitingLabel } from "@/components/useWaitingCounts";
-import { useBaselineConfig, useProjects } from "@/lib/queries";
+import { useProjects } from "@/lib/queries";
+import { useBaselineConfig } from "@/lib/baseline-queries";
 import { tabTitle, waitingInScope } from "@/lib/tab-title";
 import {
   ALL,

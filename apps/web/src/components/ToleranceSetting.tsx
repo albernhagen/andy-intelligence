@@ -1,7 +1,7 @@
 import type { Project } from "@andy/contracts";
 import { toleranceOf, toleranceText } from "@andy/domain";
 import { PickerRow } from "@/components/SettingRow";
-import { useUpdateProject } from "@/lib/queries";
+import { useUpdateProject } from "@/lib/project-settings-queries";
 import {
   AUTO_BUILD_SIZE_OPTIONS,
   SETTING_LABELS,

@@ -1,7 +1,7 @@
 import type { ConfigChange } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
-import { useRevertRoutingChange, useRoutingChanges } from "@/lib/queries";
+import { useRevertRoutingChange, useRoutingChanges } from "@/lib/routing-queries";
 import { dateTime } from "@/lib/format";
 import { routingPartName } from "./routing-diff";
 

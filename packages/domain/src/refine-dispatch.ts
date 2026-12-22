@@ -21,6 +21,7 @@ import { heldClaims } from "./refine-gate";
 import { RefineRunsSeen } from "./refine-runs-seen";
 import { DomainError } from "./tickets";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
+import { firstDispatchFailure } from "./start-refusal";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "refine-dispatch", ...fields }));
@@ -125,7 +126,14 @@ export class RefineDispatcher {
       if (!(err instanceof DomainError)) throw err;
       // run_limit: another start won the race. not_refinable: the ticket changed meanwhile.
       log("WARNING", "refine not started", { ticket: ticket.key, reason: err.message });
-      if (err.code === "dispatch_failed") {
+      // AI-931: a first dispatch error may be transient; the next pass tries once more.
+      if (
+        err.code === "dispatch_failed" &&
+        !firstDispatchFailure(
+          await this.runStore.listForTicket(projectId, ticket.id, "refine"),
+          "refine",
+        )
+      ) {
         await this.flag(
           ticket,
           `Refine couldn't start: ${err.message}. Start it again from the ticket.`,

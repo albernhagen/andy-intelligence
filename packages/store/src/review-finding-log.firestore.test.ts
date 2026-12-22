@@ -1,7 +1,7 @@
 import { ReviewerRole, type ReviewVerdict } from "@andy/contracts";
 import { reviewFindingLogContract, reviewVerdict } from "@andy/contracts/testing";
 import { describe, expect, it, vi } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FirestoreReviewFindingLog, REVIEW_VERDICT_READ_MAX } from "./review-finding-log";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's

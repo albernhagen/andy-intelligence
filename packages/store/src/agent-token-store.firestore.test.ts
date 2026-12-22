@@ -1,7 +1,7 @@
 import type { AgentTokenSyncState } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { FirestoreAgentTokenSyncLedger } from "./agent-token-store";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 // Runs only against the Firestore emulator (`pnpm test:firestore`, CI's `firestore-suite`,
 // ADR-0048). The in-memory fake runs the same cases (contracts/src/fakes/agent-token.test.ts).

@@ -30,6 +30,7 @@ import type { RouteFallback, RunService } from "./runs";
 import { readySkip } from "./next-up";
 import { DomainError } from "./tickets";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
+import { firstDispatchFailure } from "./start-refusal";
 
 /** Whether the ticket is in Needs-you for a `blockedBy` cycle (AI-848). */
 function cycleFlagged(t: Ticket): boolean {
@@ -260,7 +261,14 @@ export class BuildDispatcher {
         if (!(err instanceof DomainError)) throw err;
         // run_limit: another start won the race. not_buildable: the ticket changed meanwhile.
         log("WARNING", "build not started", { ticket: ticket.key, reason: err.message });
-        if (err.code === "dispatch_failed") {
+        // AI-931: a first dispatch error may be transient; the next pass tries once more.
+        if (
+          err.code === "dispatch_failed" &&
+          !firstDispatchFailure(
+            await this.runStore.listForTicket(projectId, ticket.id, "build"),
+            "build",
+          )
+        ) {
           await this.flag(
             ticket,
             `Build couldn't start: ${err.message}. Start it again from the ticket.`,

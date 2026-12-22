@@ -90,7 +90,7 @@ const RULES: readonly {
   trusted?: true;
   /** The ticket's to fix: never the platform's, even when the executor wrote the report. */
   ticket?: true;
-  /** AI-965: no PR, or a refused path: a refused edit, when there was one, is the real cause. */
+  /** AI-965: no PR: a refused edit, when there was one, is the real cause. */
   refusal?: true;
 }[] = [
   // The control plane's own rejections first: their parentheses hold agent-chosen names (a
@@ -138,12 +138,12 @@ const RULES: readonly {
   },
   // AI-1003: a protected path (the kept paths in CODEOWNERS, `.github/`, `infra/`, ...) is the
   // ticket's to fix, not the platform's: no agent build may change it, so a fix ticket can't help.
+  // AI-874: even after a refused edit (the profile denies the same paths): the ticket's scope.
   {
     cause: "result_rejected",
     pattern: PROTECTED_PATH,
     trusted: true,
     ticket: true,
-    refusal: true,
   },
   {
     cause: "executor_limit",
@@ -240,7 +240,7 @@ function matchRules(lines: readonly string[], trusted: boolean) {
  * platform's on its own.
  *
  * AI-965: edits the task runner refused (`deniedEdits`) come right after the executor's reason,
- * and outrank its "no PR" and protected-path rejections: `sandbox_blocked`, the platform's.
+ * and outrank its "no PR" rejection: `sandbox_blocked`, the platform's.
  */
 export function classifyFailure(input: FailureInput): RunFailure {
   const before = input.platformFailure === true;
@@ -255,9 +255,9 @@ export function classifyFailure(input: FailureInput): RunFailure {
     return result("timeout", trusted.find((l) => TIMEOUT.test(l)) ?? "passed its deadline");
   }
   const own = matchRules(trusted, true);
-  // AI-965: a build that opened no PR (or whose refused path stopped publishing) after the task
+  // AI-965: a build that opened no PR after the task
   // runner refused an edit failed on the sandbox's deny list: the platform's, since a restart is
-  // refused the same way. Only with the executor's own no-PR or protected-path line, and the
+  // refused the same way. Only with the executor's own no-PR line, and the
   // runner's own record, never the agent's words (ADR-0241).
   const denied = input.deniedEdits ?? [];
   if (input.step === "build" && denied.length > 0 && own?.refusal) {

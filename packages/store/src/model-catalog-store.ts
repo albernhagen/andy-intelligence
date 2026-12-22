@@ -6,7 +6,7 @@ import {
   nextSpendCapsStamp,
   type ModelCatalogStore,
 } from "@andy/contracts";
-import { zodConverter } from "./index";
+import { zodConverter } from "./firestore";
 import { SETTINGS_COLLECTION } from "./spend-caps-store";
 
 /** `settings/modelCatalog` (AI-477): server-only; a new document, no SCHEMA_VERSION bump. */

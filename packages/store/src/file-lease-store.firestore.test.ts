@@ -1,6 +1,6 @@
 import { fileLeaseStoreContract } from "@andy/contracts/testing";
 import { describe, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 import { FILE_LEASES_COLLECTION, FirestoreFileLeaseStore } from "./file-lease-store";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore`, locally or in CI's

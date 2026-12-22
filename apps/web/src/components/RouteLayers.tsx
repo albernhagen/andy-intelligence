@@ -1,6 +1,6 @@
 import type { Route, RouteLayer, Ticket } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
-import { useTicketRouting } from "@/lib/queries";
+import { useTicketRouting } from "@/lib/ticket-queries";
 import { LAYER_ORDER_LINE, layerText } from "@/lib/route-layers";
 
 /**

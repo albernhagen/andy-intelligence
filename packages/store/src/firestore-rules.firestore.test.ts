@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 /**
  * The Firestore rules (`packages/store/firestore.rules`, ADR-0363) as a browser meets them:

@@ -1,7 +1,7 @@
 import type { CatchUpRecord, CatchUpLedger, CatchUpState } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { FirestoreCatchUpLedger } from "./catch-up-ledger";
-import { createFirestore } from "./index";
+import { createFirestore } from "./firestore";
 
 // The in-memory fake runs the same cases (packages/contracts/src/fakes/catch-ups.test.ts).
 const rec = (entryId: string): CatchUpRecord => ({

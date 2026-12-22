@@ -762,11 +762,6 @@
       "count": 6
     }
   },
-  "apps/web/src/lib/queries.ts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "apps/web/src/lib/refine-chat-queries.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
@@ -822,9 +817,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-lines": {
-      "count": 1
     },
     "max-lines-per-function": {
       "count": 3
@@ -946,9 +938,6 @@
     }
   },
   "apps/web/src/pages/RunPage.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
     },
@@ -960,9 +949,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-lines": {
-      "count": 1
     },
     "max-lines-per-function": {
       "count": 1
@@ -996,9 +982,6 @@
       "count": 3
     },
     "complexity": {
-      "count": 1
-    },
-    "max-lines": {
       "count": 1
     }
   },
@@ -1998,20 +1981,7 @@
       "count": 1
     }
   },
-  "packages/store/src/code-event-log.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/code-host-connection-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
   "packages/store/src/config-change-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    },
     "reads/bounded": {
       "count": 1
     }
@@ -2021,112 +1991,14 @@
       "count": 1
     }
   },
-  "packages/store/src/deployments-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/digest-summary-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/epic-breakdown-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/index.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/membership-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/merge-queue-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/milestone-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/model-catalog-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
   "packages/store/src/notify-flush-queue.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
-  "packages/store/src/notify-ledger.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/oauth-grant-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/project-logo-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/project-versions.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/push-subscription-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/quota-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/release-note-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/release-request-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/review-finding-log.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/routing-config-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
   "packages/store/src/run-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    },
     "reads/bounded": {
       "count": 2
-    }
-  },
-  "packages/store/src/spend-caps-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
     }
   },
   "packages/store/src/spend-ledger.ts": {
@@ -2135,24 +2007,6 @@
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 4
-    },
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/spend-notice-ledger.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/system-review-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/store/src/ticket-cost-store.ts": {
-    "import-x/no-cycle": {
-      "count": 1
     }
   },
   "packages/store/src/upgrade.ts": {
@@ -2167,9 +2021,6 @@
   },
   "packages/store/src/work-tracker.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "import-x/no-cycle": {
       "count": 1
     },
     "reads/bounded": {

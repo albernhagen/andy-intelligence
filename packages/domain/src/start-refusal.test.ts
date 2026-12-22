@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BuildsOff, DomainError, GitHubLimited, NoRoute, SlotFull } from "./errors";
 import { DISPATCH_FAILED_TEXT } from "./runs";
-import { startFailureOf, startRefusalOf } from "./start-refusal";
+import { firstDispatchFailure, startFailureOf, startRefusalOf } from "./start-refusal";
 
 describe("startRefusalOf (AI-868)", () => {
   it("GivenEachKindOfStartError_WhenClassified_ThenItsRefusal", () => {
@@ -65,5 +65,30 @@ describe("startFailureOf (AI-868)", () => {
 
   it("GivenAnotherCause_WhenRead_ThenNull", () => {
     expect(startFailureOf({ cause: "build_cap", note: "x" })).toBeNull();
+  });
+});
+
+describe("firstDispatchFailure (AI-931)", () => {
+  const failed = (step: "build" | "refine") => ({
+    step,
+    executor: null,
+    error: "starting it failed: GitHub 502",
+  });
+  const ended = { step: "build" as const, executor: null, error: "task failed" };
+
+  it("lets the first dispatch error retry on a later pass", () => {
+    expect(firstDispatchFailure([failed("build")], "build")).toBe(true);
+  });
+
+  it("flags the second in a row", () => {
+    expect(firstDispatchFailure([failed("build"), failed("build")], "build")).toBe(false);
+  });
+
+  it("counts only the step's own runs", () => {
+    expect(firstDispatchFailure([failed("build"), failed("refine")], "build")).toBe(true);
+  });
+
+  it("starts counting again after a run that ended another way", () => {
+    expect(firstDispatchFailure([failed("build"), ended, failed("build")], "build")).toBe(true);
   });
 });

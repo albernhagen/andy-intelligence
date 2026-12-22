@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { errorText } from "@/lib/api";
-import { useReleases, type useRollback } from "@/lib/queries";
+import { useReleases, type useRollback } from "@/lib/release-queries";
 import { DeploymentRow } from "./DeploymentRow";
 
 /** Set-up steps for a project's environments, linked when there is nothing to list. */
