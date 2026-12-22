@@ -77,10 +77,21 @@ export function inFlightPrs(
 }
 
 /**
- * In-review tickets whose agent tasks one read loads for the PRs-waiting cap: twice the cap, so
- * the count reaches it unless most of them have no build PR (session PRs).
+ * In-review tickets whose agent tasks one read loads for the open-PR cap: twice the cap. Those
+ * that may count are read first (`capReadRank`), so the count reaches the cap whenever it should.
  */
 export const IN_REVIEW_READS_MAX = 2 * MAX_PRS_WAITING_PER_PROJECT;
+
+/**
+ * Read order for the open-PR cap: a PR the gate left for Andy first, then one not judged yet
+ * (agent PRs the gate hasn't reached, and session PRs), then the rest, which never count.
+ */
+function capReadRank(waits: readonly PrWait[], ticketKey: string): number {
+  const kind = waits.find((w) => w.ticketKey === ticketKey)?.kind;
+  if (kind === "your_merge") return 0;
+  if (kind === "not_judged" || kind === undefined) return 1;
+  return 2;
+}
 
 export class InFlightViewReader {
   constructor(
@@ -167,11 +178,15 @@ export class InFlightViewReader {
       return { queue: [], queueTruncated: ready.length > 0, idle: null, idleCap: null };
     }
     const first = ready.slice(0, DIGEST_NEXT_UP_MAX);
-    // The PRs-waiting cap counts in-review tickets whose build opened a PR, so read theirs too,
-    // capped (ADR-0191): past `IN_REVIEW_READS_MAX` the rest aren't counted.
+    // The open-PR cap counts in-review agent PRs waiting on Andy or the gate (ADR-0461), so read
+    // theirs too, capped (ADR-0191). Those the PR waits say may count are read first, so the cap
+    // is reached within the reads whenever the dispatcher, which reads them all, reaches it.
     const inReview = tickets
       .filter((t) => t.stage === "ready_for_review" && !t.archived)
-      .slice(0, IN_REVIEW_READS_MAX);
+      .map((t, i) => ({ t, i, rank: capReadRank(waits, t.key) }))
+      .sort((a, b) => a.rank - b.rank || a.i - b.i)
+      .slice(0, IN_REVIEW_READS_MAX)
+      .map(({ t }) => t);
     const holds = new MilestoneHolds(
       this.milestones,
       project.id,
@@ -204,7 +219,6 @@ export class InFlightViewReader {
           reasons.filter((r): r is readonly [string, string] => r[1] !== null),
         ),
         facts,
-        prWaits: waits,
         now: this.now(),
       });
       return {

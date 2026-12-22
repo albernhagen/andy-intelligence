@@ -40,7 +40,7 @@ const L = REFINE_CHAT_LIMITS;
 export const PROPOSE_REFINEMENT_TOOL: ChatOutputTool = {
   name: "propose_refinement",
   description:
-    "Hand back the whole updated proposal every round: the summary, the ticket's fields (type, size, risk, confidence, each with its reason, scope, acceptance criteria, and a rewritten body or null) and the gaps still open (none when everything is settled). Call it once, after your reply.",
+    "Hand back the whole updated proposal every round: the summary, the ticket's fields (type, size, risk, confidence, product impact, architecture impact, each with its reason, scope, acceptance criteria, and a rewritten body or null) and the gaps still open (none when everything is settled). Call it once, after your reply.",
   inputSchema: refineChatProposalJsonSchema(),
 };
 
@@ -61,7 +61,7 @@ export const REFINE_CHAT_SYSTEM = [
   "- postDeployCriteria: the acceptance criteria, copied word for word, that a check could see on the live app over plain HTTP without signing in (a public page, a response to an anonymous request, a refusal of one). Leave out what needs sign-in, a write, or is internal (jobs, data, docs, CI). Empty when none can: the ticket then gets only the deploy's health check.",
   "- size: S, M or L, with a one-line sizeReason that fits the files you expect to change.",
   "- outOfScope: what must not change. touches: the areas or path globs it edits, from the file list.",
-  "- risk: how much a bad change could break. high: protected paths (.github/, infra/, platform/), auth, secrets, IAM, migrating stored data, or a paid or external service. medium: a shared contract, behaviour other code relies on, or several packages. low: one area, and a revert undoes it. confidence: how sure you are of the ticket and the plan: low when you guess what is wanted, medium when an assumption could change the plan, high when nothing open would. Each with a one-line reason naming the concrete file, path or doubt.",
+  "- risk: how much a bad change could break. high: protected paths (.github/, infra/, platform/), auth, secrets, IAM, migrating stored data, or a paid or external service. medium: a shared contract, behaviour other code relies on, or several packages. low: one area, and a revert undoes it. confidence: how sure you are of the ticket and the plan: low when you guess what is wanted, medium when an assumption could change the plan, high when nothing open would. productImpact: does a user notice it, or does it change scope or the brief: high when it changes scope or the brief, medium when a user notices it, low when no user would. architectureImpact: does it change a component, the data model, a trust boundary or infra: high for a trust boundary, the data model or infra, medium for a component or a shared contract, low when none. Each with a one-line reason naming the concrete file, path or doubt.",
   "- body: null to keep the ticket's own; a rewritten body (markdown: the problem and who has it, then the change) only when Andy asks or the ticket's is empty.",
   `- ${ONE_IN_ONE_OUT_RULE} A ticket that adds one and names neither is a gap, cost scope: ask what it replaces, with your pick as the assumption. Once settled, hand back the body with that line added.`,
   "- Where the ticket already has a value Andy set, keep it unless he asks for a change; when you think one is wrong, say so in the reply and wait for his answer.",
@@ -194,6 +194,8 @@ function ticketForChat(context: RefineChatContext): Record<string, unknown> {
     size: t.size,
     risk: t.risk,
     confidence: t.confidence,
+    productImpact: t.productImpact,
+    architectureImpact: t.architectureImpact,
     outOfScope: t.outOfScope,
     touches: t.touches,
     epic: context.epic,

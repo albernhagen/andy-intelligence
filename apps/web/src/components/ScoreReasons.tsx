@@ -6,6 +6,8 @@ export function ScoreReasons({ ticket: t }: { ticket: Ticket }) {
   const rows = [
     ["Risk", t.risk, t.riskReason],
     ["Confidence", t.confidence, t.confidenceReason],
+    ["Product impact", t.productImpact, t.productImpactReason],
+    ["Architecture impact", t.architectureImpact, t.architectureImpactReason],
   ].filter(([, value]) => value);
   if (rows.length === 0) return null;
   return (

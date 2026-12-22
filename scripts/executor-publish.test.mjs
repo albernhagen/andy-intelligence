@@ -337,6 +337,32 @@ describe("build PR release note (AI-663)", () => {
     expect(block.join("\n")).not.toMatch(/@someone/);
   });
 
+  it("AI-1129: GivenAndyOnlyHandOffs_WhenWritten_ThenTheyAreTheNeedsYouLine", () => {
+    const block = releaseNoteBlock({
+      ticketKey: "AI-3",
+      ticketTitle: "t",
+      note: { whatChanged: "a", howItWorks: "b", needsYou: "Old free text." },
+      handOffs: [
+        { step: "Add the staticcheck step", onlyAndy: false, why: "" },
+        { step: "Paste the image digests.", onlyAndy: true, why: "" },
+        { step: "Rotate the deploy key", onlyAndy: true, why: "" },
+      ],
+    });
+    expect(parseReleaseNote(block.join("\n")).note?.needsYou).toBe(
+      "Paste the image digests; Rotate the deploy key.",
+    );
+  });
+
+  it("AI-1129: GivenOnlyPlatformHandOffs_WhenWritten_ThenNoNeedsYouLine", () => {
+    const block = releaseNoteBlock({
+      ticketKey: "AI-3",
+      ticketTitle: "t",
+      note: { whatChanged: "a", howItWorks: "b" },
+      handOffs: [{ step: "Add the staticcheck step", onlyAndy: false, why: "" }],
+    });
+    expect(block).toHaveLength(2);
+  });
+
   it("GivenASummaryOpeningWithAHeading_WhenThePrIsWritten_ThenSummaryHasText", () => {
     for (const summary of ["## What changed\n\nFixed it.", "# AI-3: Build run\n## Risks\nNone"]) {
       const { body } = pr({ status: "succeeded", output: { ...output, summary } });

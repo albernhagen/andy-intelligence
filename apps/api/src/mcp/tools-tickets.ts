@@ -77,6 +77,10 @@ const EditInput = {
     riskReason: true,
     confidence: true,
     confidenceReason: true,
+    productImpact: true,
+    productImpactReason: true,
+    architectureImpact: true,
+    architectureImpactReason: true,
   }).shape,
   outcome: TicketFields.shape.outcome.describe(
     "Epics only: what is true when the epic is done, at most 300 characters; null clears it.",

@@ -6,7 +6,9 @@ import {
   type Project,
   type QuotaLevel,
   type Run,
+  type Ticket,
 } from "@andy/contracts";
+import { agentPrWait } from "./pr-wait";
 
 /** Dispatch caps (ADR-0079, ADR-0028). Pure: `BuildDispatcher` gathers the counts. */
 
@@ -31,12 +33,39 @@ export const MAX_ACTIVE_RUNS_AT_WARN = 1;
 /** Agent PRs a project may have waiting for Andy, counting the runs that may open one (ADR-0079). */
 export const MAX_PRS_WAITING_PER_PROJECT = 10;
 
+/**
+ * ADR-0461: what an in-review ticket's agent PR adds to the open-PR cap, or null when it adds
+ * nothing. Only the build that opened the ticket's latest PR is read (`agentPrWait`, no host
+ * read). `your_merge`: the merge gate left it for Andy. `not_judged`: the gate hasn't recorded a
+ * verdict yet, so it counts until it does; otherwise builds finishing before the gate runs could
+ * open PRs past the cap. A PR with failed or running checks, a review finding a fix task settles,
+ * a draft, an update from main or a red main adds nothing, so the fixes the platform runs on its
+ * own never idle auto-build. The dispatcher and the dry run (`nextUp`) both ask this.
+ */
+export function capWaitOf(
+  ticket: Pick<Ticket, "stage">,
+  runs: readonly Run[],
+): "your_merge" | "not_judged" | null {
+  if (ticket.stage !== "ready_for_review") return null;
+  // Newest first: only the build that opened the latest PR counts.
+  const latest = runs.find((r) => r.step === "build" && r.links.pullRequest);
+  if (latest === undefined) return null;
+  const wait = agentPrWait(latest);
+  if (wait === null) return "not_judged";
+  return wait.kind === "your_merge" ? "your_merge" : null;
+}
+
+/** Whether an in-review ticket's agent PR counts toward the open-PR cap (`capWaitOf`). */
+export function waitsOnAndyForCap(ticket: Pick<Ticket, "stage">, runs: readonly Run[]): boolean {
+  return capWaitOf(ticket, runs) !== null;
+}
+
 export interface DispatchCounts {
   /** Runs in flight in this project, of any step. */
   projectActive: number;
   /** Runs in flight across all projects, of any step. */
   globalActive: number;
-  /** Open, unmerged PRs the system opened in this project. */
+  /** Open agent PRs in this project that wait on Andy or the gate (`capWaitOf`, ADR-0461). */
   prsWaiting: number;
   /**
    * The subscription's worst quota level: `pause` stops dispatch, `warn` allows one run in flight

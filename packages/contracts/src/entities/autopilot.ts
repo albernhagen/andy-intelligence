@@ -29,6 +29,8 @@ export const AUTOPILOT_LOG_MAX = 100;
  * build once per ticket on a `deploy_failed` flag, its prompt carrying the failed deploy's jobs and
  * log end. AI-1015 (ADR-0428): `accept_recommendation` took the recommended answer on a ticket
  * within the project's Tolerance: its open questions answered, its held questions accepted.
+ * AI-943 (ADR-0463): `file_review_ticket` filed a weekly review's high or critical finding, or a
+ * weekly summary's recommended next ticket, as an Ideas ticket.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -46,6 +48,7 @@ export const AutopilotActionKind = z.enum([
   "fresh_build",
   "deploy_fix_build",
   "accept_recommendation",
+  "file_review_ticket",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -103,6 +106,13 @@ export const AutopilotAction = z.strictObject({
           questionIds: z.array(Id).max(20),
           assumptionIds: z.array(Id).max(20),
         })
+        .nullish(),
+      /**
+       * AI-943: the review finding a `file_review_ticket` made a ticket of, so Undo opens it again
+       * and Autopilot never files it a second time. Absent for a summary's next ticket.
+       */
+      finding: z
+        .strictObject({ runId: z.string().min(1).max(200), findingId: z.string().min(1).max(60) })
         .nullish(),
     })
     .nullish(),

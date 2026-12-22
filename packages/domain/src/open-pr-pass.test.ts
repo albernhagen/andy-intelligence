@@ -15,7 +15,9 @@ import {
   OpenPrPass,
   nextOpenPrPassAt,
   openPrKind,
+  queueOpenPrProjectPass,
   rotated,
+  triggeredOpenPrPassAt,
   type OpenPrPassDeps,
 } from "./open-pr-pass";
 import { TicketService } from "./tickets";
@@ -73,6 +75,45 @@ describe("nextOpenPrPassAt", () => {
   it("GivenATime_WhenNextPassAsked_ThenTheNextWholeHour", () => {
     expect(nextOpenPrPassAt(new Date("2026-12-20T01:59:00Z"))).toBe("2026-12-20T02:00:00.000Z");
     expect(nextOpenPrPassAt(new Date("2026-12-20T02:00:00Z"))).toBe("2026-12-20T03:00:00.000Z");
+  });
+});
+
+describe("triggeredOpenPrPassAt (AI-995)", () => {
+  it("GivenATime_WhenATriggeredPassIsTimed_ThenTheWholeMinuteAtLeastAMinuteOut", () => {
+    expect(triggeredOpenPrPassAt(new Date("2026-12-22T10:00:00Z"))).toBe(
+      "2026-12-22T10:01:00.000Z",
+    );
+    expect(triggeredOpenPrPassAt(new Date("2026-12-22T10:00:01Z"))).toBe(
+      "2026-12-22T10:02:00.000Z",
+    );
+  });
+});
+
+describe("queueOpenPrProjectPass (AI-995)", () => {
+  const now = new Date("2026-12-22T10:00:20Z");
+
+  it("GivenSeveralAppliedReposOfOneProject_WhenQueued_ThenOnePassPerProject", async () => {
+    const scheduled: QueuedCheck[] = [];
+    const queue = {
+      scheduleCheck: vi.fn(async (c: QueuedCheck) => (scheduled.push(c), "scheduled" as const)),
+    };
+    expect(await queueOpenPrProjectPass(queue, ["web", "web", "medi"], now)).toEqual([
+      "web",
+      "medi",
+    ]);
+    expect(scheduled).toEqual([
+      { kind: "open_pr_project", projectId: "web", at: "2026-12-22T10:02:00.000Z" },
+      { kind: "open_pr_project", projectId: "medi", at: "2026-12-22T10:02:00.000Z" },
+    ]);
+  });
+
+  it("GivenTheQueueFailsOrIsAbsent_WhenQueued_ThenItIsLoggedNotThrown", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const queue = { scheduleCheck: vi.fn(async () => Promise.reject(new Error("queue down"))) };
+    expect(await queueOpenPrProjectPass(queue, ["web"], now)).toEqual([]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("not queued"));
+    expect(await queueOpenPrProjectPass(null, ["web"], now)).toEqual([]);
+    log.mockRestore();
   });
 });
 
@@ -298,6 +339,42 @@ describe("OpenPrPass", () => {
   it("GivenTheQueue_WhenScheduled_ThenTheNextHourIsQueuedOnce", async () => {
     expect(await pass.scheduleNext()).toBe("2026-12-20T02:00:00.000Z");
     expect(scheduled).toEqual([{ kind: "open_pr_pass", at: "2026-12-20T02:00:00.000Z" }]);
+  });
+
+  it("GivenAProjectPass_WhenDelivered_ThenOnlyThatProjectIsJudgedAndSwept", async () => {
+    // AI-995: a settings apply queued it; another project's PRs wait for the hourly pass.
+    const other = await tracker.createProject({ name: "Web", key: "WEB", repos: ["a/web"] });
+    gateResult = "assessed";
+    deps.fixer.sweep = vi.fn(async () => run("fix-1"));
+    await linked(123, (k) => `agent/${k}/abc`);
+    const result = await pass.projectPass(project.id);
+    expect(result).toMatchObject({
+      projectId: project.id,
+      skipped: null,
+      fixStarted: "fix-1",
+      prs: [{ pr: 123, actions: ["judged"] }],
+    });
+    expect(deps.fixer.sweep).toHaveBeenCalledWith(expect.objectContaining({ id: project.id }));
+    expect(deps.fixer.sweep).not.toHaveBeenCalledWith(expect.objectContaining({ id: other.id }));
+    expect(scheduled).toEqual([]);
+  });
+
+  it("GivenAProjectPassUnderTheLimitGuardOrPaused_WhenDelivered_ThenItIsSkipped", async () => {
+    await linked(124, (k) => `agent/${k}/abc`);
+    limited = true;
+    expect((await pass.projectPass(project.id))!.skipped).toBe("github_limit");
+    limited = false;
+    await tracker.updateProject(project.id, { paused: true });
+    expect((await pass.projectPass(project.id))!.skipped).toBe("paused");
+    expect(deps.gate.recheck).not.toHaveBeenCalled();
+  });
+
+  it("GivenAProjectPassForAGoneProjectOrAFailingRead_WhenDelivered_ThenNullNotThrown", async () => {
+    expect(await pass.projectPass("gone")).toBeNull();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(tracker, "getProject").mockRejectedValueOnce(new Error("store down"));
+    expect(await pass.projectPass(project.id)).toBeNull();
+    log.mockRestore();
   });
 
   it("GivenNoQueue_WhenScheduled_ThenNothing", async () => {

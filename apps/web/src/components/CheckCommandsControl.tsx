@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { DEFAULT_CHECK_COMMANDS, type Project } from "@andy/contracts";
+import { DEFAULT_CHECK_COMMANDS, checksRunOf, type Project } from "@andy/contracts";
 import { SettingRow } from "@/components/SettingRow";
 import { ActionButton } from "@/components/ui/action-button";
 import { Textarea } from "@/components/ui/input";
@@ -10,7 +10,8 @@ import { SETTING_LABELS } from "@/lib/settings-labels";
 /**
  * The commands a project's agent tasks run as its checks (AI-670, ADR-0240): build, fix and sync
  * tasks are told to run them, and the platform runs them itself before it pushes an update from main or a fix.
- * One per line; empty goes back to the default pnpm checks.
+ * One per line; empty goes back to the checks detected from the repo (AI-685), else the default
+ * pnpm checks. While none are saved, the row says which list runs and where it came from.
  */
 export function CheckCommandsControl({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
@@ -19,6 +20,7 @@ export function CheckCommandsControl({ project }: { project: Project }) {
   const [text, setText] = useState(saved);
   const parsed = parseCheckCommands(text);
   const changed = text.trim() !== saved;
+  const running = checksRunOf(project);
   return (
     <SettingRow
       label={SETTING_LABELS.checkCommands}
@@ -27,8 +29,9 @@ export function CheckCommandsControl({ project }: { project: Project }) {
         <>
           What build, fix and update-from-main tasks run to check their change, one command per
           line, in order; the platform runs them itself in the sandbox before it pushes an update
-          from main or a fix. Empty: the default pnpm checks (
-          {DEFAULT_CHECK_COMMANDS.map((c) => `\`${c}\``).join(", ")}).
+          from main or a fix. Empty: the checks detected from the repo's root files (`go.mod`: Go
+          vet, test and build; `pnpm-lock.yaml` or `package.json`: the pnpm scripts), else the
+          default pnpm checks ({DEFAULT_CHECK_COMMANDS.map((c) => `\`${c}\``).join(", ")}).
         </>
       }
       state={update}
@@ -39,13 +42,19 @@ export function CheckCommandsControl({ project }: { project: Project }) {
           rows={4}
           spellCheck={false}
           className="font-mono text-xs max-sm:text-base"
-          placeholder={DEFAULT_CHECK_COMMANDS.join("\n")}
+          placeholder={running.commands.join("\n")}
           value={text}
           disabled={update.isPending}
           aria-invalid={"error" in parsed}
           aria-describedby={"error" in parsed ? `${id}-error` : undefined}
           onChange={(e) => setText(e.target.value)}
         />
+        {running.source === "detected" && (
+          <p className="text-xs text-muted-foreground">
+            Detected from the repo: {running.commands.map((c) => `\`${c}\``).join(", ")}. Save your
+            own to replace them.
+          </p>
+        )}
         {"error" in parsed && (
           <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
             {parsed.error}

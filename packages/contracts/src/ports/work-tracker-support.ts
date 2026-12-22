@@ -55,6 +55,7 @@ export function buildProject(input: NewProject): Project {
     deployKind: "none",
     checkCommands: [],
     e2eCommand: "",
+    detectedChecks: null,
     spendCaps: {},
     autoMerge: "s-and-m",
     // AI-776 (ADR-0277): new projects start on Autopilot, so PRs merge when green.
@@ -168,6 +169,10 @@ export function buildTicket(
     riskReason: null,
     confidence: null,
     confidenceReason: null,
+    productImpact: null,
+    productImpactReason: null,
+    architectureImpact: null,
+    architectureImpactReason: null,
     createdAt: now,
     updatedAt: now,
   };

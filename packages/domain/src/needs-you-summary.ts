@@ -112,6 +112,7 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   preview_check_cap: null,
   sync_stopped: "conflicts",
   pr_closed: null,
+  required_check_missing: null,
   merge_hold: null,
   merge_failed: "merge_failed",
   plan_rejected: "leftovers",

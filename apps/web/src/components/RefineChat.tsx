@@ -502,6 +502,18 @@ function Proposal({ draft, ticket }: { draft: RefineChatDraft; ticket: Ticket })
           <Now value={ticket.confidence} proposed={p.confidence} />:{" "}
           <InlineMarkdown>{p.confidenceReason}</InlineMarkdown>
         </dd>
+        <dt className="text-muted-foreground">Product impact</dt>
+        <dd>
+          {p.productImpact}
+          <Now value={ticket.productImpact} proposed={p.productImpact} />:{" "}
+          <InlineMarkdown>{p.productImpactReason}</InlineMarkdown>
+        </dd>
+        <dt className="text-muted-foreground">Architecture impact</dt>
+        <dd>
+          {p.architectureImpact}
+          <Now value={ticket.architectureImpact} proposed={p.architectureImpact} />:{" "}
+          <InlineMarkdown>{p.architectureImpactReason}</InlineMarkdown>
+        </dd>
       </dl>
       <Items label="Acceptance criteria" items={p.acceptanceCriteria} open />
       {/* ADR-0270: the criteria the post-deploy check would look at, once applied. */}

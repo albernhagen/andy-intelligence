@@ -90,6 +90,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     headline: "Its PR was closed without merging",
     nextStep: "Start a build again, move the ticket back to Backlog, or cancel it.",
   },
+  required_check_missing: {
+    headline: "A required check never reported on its PR",
+    nextStep:
+      "Open the repository's branch rules and remove or rename the check no workflow runs; the merge check passes on its next read. If a workflow should have run it, re-run that workflow on the PR.",
+  },
   merge_hold: {
     headline: "Its PR is green and only you merge it",
     nextStep: "Review the PR, then merge it yourself or send it back.",

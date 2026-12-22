@@ -42,6 +42,10 @@ const output = (over: object) => ({
   riskReason: "one screen, no data",
   confidence: "high",
   confidenceReason: "the code answers it",
+  productImpact: "low",
+  productImpactReason: "no user notices it",
+  architectureImpact: "low",
+  architectureImpactReason: "inside one component",
   outOfScope: [],
   touches: [],
   body: "Andy can't see his tickets.",
@@ -703,6 +707,10 @@ describe("refine gate flow", () => {
       riskReason: "one screen, no data",
       confidence: "high",
       confidenceReason: "the code answers it",
+      productImpact: "low",
+      productImpactReason: "no user notices it",
+      architectureImpact: "low",
+      architectureImpactReason: "inside one component",
     });
     const events = await t.json<{ kind: string; data: { diff?: Record<string, unknown> } }[]>(
       t.call(`${t.path(created.id)}/events`),
@@ -723,6 +731,10 @@ describe("refine gate flow", () => {
         riskReason: "second opinion",
         confidence: "low",
         confidenceReason: "second opinion",
+        productImpact: "high",
+        productImpactReason: "second opinion",
+        architectureImpact: "high",
+        architectureImpactReason: "second opinion",
       }),
     );
     expect(await t.ticket(created.id)).toMatchObject({
@@ -731,6 +743,10 @@ describe("refine gate flow", () => {
       riskReason: "one screen, no data",
       confidence: "high",
       confidenceReason: "the code answers it",
+      productImpact: "low",
+      productImpactReason: "no user notices it",
+      architectureImpact: "low",
+      architectureImpactReason: "inside one component",
     });
   });
 

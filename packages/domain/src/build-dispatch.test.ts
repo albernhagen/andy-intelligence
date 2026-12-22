@@ -303,7 +303,7 @@ describe("BuildDispatcher", () => {
 
   const decision = async (p = projectId) => (await tracker.getProject(p))?.lastDispatch?.decision;
 
-  /** A ticket in Ready for review; `agent`: a build run opened its PR. */
+  /** A ticket in Ready for review; `agent`: a build run opened its PR, waiting on Andy. */
   const inReview = async (title: string, agent: boolean) => {
     const t = await tracker.createTicket(projectId, ready(title), "andy");
     await tracker.updateTicket(
@@ -327,6 +327,9 @@ describe("BuildDispatcher", () => {
         status: "succeeded",
         endedAt: new Date(ms).toISOString(),
         links: { pullRequest: `https://github.com/${REPO.fullName}/pull/1` },
+        // ADR-0461: the gate left it for Andy's merge, so it counts toward the PR cap.
+        mergeVerdict: "wait",
+        verdictReasons: ["mode_manual"],
       },
       ["queued"],
     );
