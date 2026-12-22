@@ -161,6 +161,21 @@ class TtlCache<V> {
   }
 }
 
+/**
+ * AI-448: the permissions only the settings reader and writer may carry (ADR-0173, R-AI-429);
+ * the default installation token is minted without them.
+ */
+const SETTINGS_PERMISSIONS = ["administration", "issues", "security_events"];
+
+function grantedPermissions(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const out: Record<string, string> = {};
+  for (const [name, level] of Object.entries(raw)) {
+    if (typeof level === "string") out[name] = level;
+  }
+  return out;
+}
+
 type RepoClient = { octokit: Octokit; repo: { owner: string; repo: string } };
 type GitHubRepo = { full_name: string; default_branch: string; private: boolean; html_url: string };
 
@@ -271,6 +286,9 @@ export class GitHubCodeHost implements CodeHost {
   private readonly request: { fetch?: typeof fetch; timeout: number };
   // AI-574: reads that are safe to reuse, so a burst of CI webhooks spends less of the quota.
   private readonly installations: TtlCache<number>;
+  /** AI-448: each installation's granted permissions, refreshed with every installation read. */
+  private readonly grants = new Map<number, Record<string, string>>();
+  private readonly settingsWriteRefused: string | null;
   private readonly repos: TtlCache<Repo>;
   private readonly requiredChecks: TtlCache<RequiredCheck[]>;
   private readonly compares: TtlCache<boolean>;
@@ -292,8 +310,14 @@ export class GitHubCodeHost implements CodeHost {
      * AI-917: the installation limit's state (shared per server, so a limit seen by one caller
      * stops the others) and the per-call report for the call count.
      */
-    options: { limit?: GitHubApiLimit; onCall?: (call: GitHubCall) => void } = {},
+    options: {
+      limit?: GitHubApiLimit;
+      onCall?: (call: GitHubCall) => void;
+      /** AI-448: the baseline source repo (`owner/name`); `writeRepoSetting` refuses it. */
+      settingsWriteRefused?: string;
+    } = {},
   ) {
+    this.settingsWriteRefused = options.settingsWriteRefused?.toLowerCase() ?? null;
     this.installations = new TtlCache(now);
     this.repos = new TtlCache(now);
     this.requiredChecks = new TtlCache(now);
@@ -342,6 +366,8 @@ export class GitHubCodeHost implements CodeHost {
     });
     const repos: Repo[] = [];
     for (const installation of installations.data) {
+      const granted = grantedPermissions(installation.permissions);
+      if (granted) this.grants.set(installation.id, granted);
       const res = await (
         await this.asInstallation(installation.id)
       ).request("GET /installation/repositories", { per_page: MAX_REPOS });
@@ -1370,7 +1396,7 @@ export class GitHubCodeHost implements CodeHost {
 
   async readRepoSetting(fullName: string, subpath: string): Promise<RepoSettingRead | null> {
     assertSettingSubpath(subpath);
-    const client = await this.repoClient(fullName);
+    const client = await this.repoClient(fullName, "settings");
     if (!client) return null;
     const route = `GET /repos/{owner}/{repo}${subpath === "" ? "" : `/${subpath}`}`;
     try {
@@ -1394,7 +1420,10 @@ export class GitHubCodeHost implements CodeHost {
     body?: unknown,
   ): Promise<RepoSettingRead | null> {
     assertSettingWrite(method, subpath, body);
-    const client = await this.repoClient(fullName);
+    if (fullName.toLowerCase() === this.settingsWriteRefused) {
+      throw new Error("settings writes never target the baseline source repo");
+    }
+    const client = await this.repoClient(fullName, "settings");
     if (!client) return null;
     const route = `${method} /repos/{owner}/{repo}${subpath === "" ? "" : `/${subpath}`}`;
     try {
@@ -1553,11 +1582,14 @@ export class GitHubCodeHost implements CodeHost {
   }
 
   /** An installation client and owner/repo; null when the App isn't installed. */
-  private async repoClient(fullName: string): Promise<RepoClient | null> {
+  private async repoClient(
+    fullName: string,
+    scope: "default" | "settings" = "default",
+  ): Promise<RepoClient | null> {
     const installationId = await this.installationFor(fullName);
     if (installationId === null) return null;
     const [owner, repo] = fullName.split("/") as [string, string];
-    return { octokit: await this.asInstallation(installationId), repo: { owner, repo } };
+    return { octokit: await this.asInstallation(installationId, scope), repo: { owner, repo } };
   }
 
   /**
@@ -1575,11 +1607,36 @@ export class GitHubCodeHost implements CodeHost {
     );
     if (!res) return null;
     this.installations.set(key, res.data.id, INSTALLATION_CACHE_MS);
+    const granted = grantedPermissions(res.data.permissions);
+    if (granted) this.grants.set(res.data.id, granted);
     return res.data.id;
   }
 
-  private async asInstallation(installationId: number): Promise<Octokit> {
-    const { token } = (await this.octokit.auth({ type: "installation", installationId })) as {
+  /**
+   * An installation client. AI-448: the default token carries what the installation was granted
+   * minus `SETTINGS_PERMISSIONS`; only `scope: "settings"` (the settings reader and writer) mints
+   * one with the full grant. Never the hard-coded `APP_PERMISSIONS`: a grant Andy made by hand
+   * (secrets, environments) stays on the default token.
+   */
+  private async asInstallation(
+    installationId: number,
+    scope: "default" | "settings" = "default",
+  ): Promise<Octokit> {
+    const granted = this.grants.get(installationId);
+    if (scope === "default" && !granted) {
+      throw new Error(`the permissions granted to installation ${installationId} are unknown`);
+    }
+    const permissions =
+      scope === "default" && granted
+        ? Object.fromEntries(
+            Object.entries(granted).filter(([name]) => !SETTINGS_PERMISSIONS.includes(name)),
+          )
+        : undefined;
+    const { token } = (await this.octokit.auth({
+      type: "installation",
+      installationId,
+      ...(permissions ? { permissions } : {}),
+    })) as {
       token: string;
     };
     const client = new Octokit({ auth: token, request: this.request });

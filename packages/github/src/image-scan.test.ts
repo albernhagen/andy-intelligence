@@ -162,7 +162,8 @@ describe("listImageScanFindings", () => {
     ],
   });
   const routes = (over: Record<string, () => Response> = {}): Record<string, () => Response> => ({
-    [`GET ${R}/installation`]: () => json(200, { id: 42 }),
+    [`GET ${R}/installation`]: () =>
+      json(200, { id: 42, permissions: { contents: "write", metadata: "read" } }),
     "POST /app/installations/42/access_tokens": () =>
       json(201, { token: "ghs_test", expires_at: "2099-01-01T00:00:00Z", permissions: {} }),
     [`GET ${R}`]: () =>

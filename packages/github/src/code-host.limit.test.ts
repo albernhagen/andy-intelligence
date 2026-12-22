@@ -40,7 +40,8 @@ function fakeGitHub(routes: Record<string, Route>) {
 
 const REPO = "albernhagen/andy-intelligence";
 const installed: Record<string, Route> = {
-  "GET /repos/albernhagen/andy-intelligence/installation": () => json(200, { id: 42 }),
+  "GET /repos/albernhagen/andy-intelligence/installation": () =>
+    json(200, { id: 42, permissions: { contents: "write", metadata: "read" } }),
   "POST /app/installations/42/access_tokens": () =>
     json(201, {
       token: "ghs_test",
