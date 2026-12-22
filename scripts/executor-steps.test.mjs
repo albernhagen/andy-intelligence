@@ -5,7 +5,7 @@ import { ROOT, runContext, stepScript } from "./executor-workflow-testlib.mjs";
 
 /**
  * AI-134: the executor's step list. The context step of `.github/workflows/claude-executor.yml`
- * is run as written: build, sync and fix edit; every other step (plan-project, plan-epic and any new
+ * is run as written: build, sync and fix edit; every other step (plan-epic and any new
  * one) runs read-only by default (ADR-0224). A name that fails the shape check is refused.
  */
 
@@ -26,7 +26,6 @@ describe("executor context step: step list (AI-134)", () => {
     for (const step of [
       "refine",
       "review",
-      "plan-project",
       "plan-epic",
       "architecture-review",
       "design-review",
@@ -88,7 +87,6 @@ describe("executor context step: step list (AI-134)", () => {
       ...[
         "refine",
         "review",
-        "plan-project",
         "plan-epic",
         "architecture-review",
         "design-review",
@@ -223,48 +221,19 @@ describe("executor context step: verify (AI-188, ADR-0159)", () => {
   });
 });
 
-describe("executor context step: draft-brief (AI-412, ADR-0167)", () => {
-  it("GivenADraftBriefRunWithHosts_WhenTheContextIsRead_ThenItIsReadOnlyAndMayFetchOnlyThem", () => {
-    const r = runContext(
-      context("draft-brief", { fetchHosts: ["docs.example.com", "github.com"] }),
-    );
-
-    expect(r.status, r.log).toBe(0);
-    expect(r.value("read_only")).toBe("true");
-    expect(r.value("fetch_hosts")).toBe("docs.example.com,github.com");
-    expect(r.value("fetch_allow")).toBe(
-      ",WebFetch(domain:docs.example.com),WebFetch(domain:github.com)",
-    );
-    expect(r.value("fetch_deny")).toBe("");
-  });
-
-  it("GivenADraftBriefRunWithNoHosts_WhenTheContextIsRead_ThenWebFetchIsDenied", () => {
-    const r = runContext(context("draft-brief"));
-
-    expect(r.status, r.log).toBe(0);
-    expect(r.value("fetch_allow")).toBe("");
-    expect(r.value("fetch_deny")).toBe(",WebFetch");
-  });
-
-  it("GivenBadHostsOrAnotherStepWithHosts_WhenTheContextIsRead_ThenRefused", () => {
-    const many = Array.from({ length: 51 }, (_, i) => `h${i}.example.com`);
-    for (const c of [
-      context("draft-brief", { fetchHosts: ["169.254.169.254"] }),
-      context("draft-brief", { fetchHosts: ["db.internal"] }),
-      context("draft-brief", { fetchHosts: ["a.example.com/x"] }),
-      context("draft-brief", { fetchHosts: many }),
-      context("plan-project", { fetchHosts: ["docs.example.com"] }),
-    ]) {
-      const r = runContext(c);
-      expect(r.status, JSON.stringify(c.fetchHosts)).not.toBe(0);
-      expect(r.value("fetch_hosts")).toBeUndefined();
+describe("executor context step: fetch hosts (AI-1004)", () => {
+  it("GivenAnyStepWithFetchHosts_WhenTheContextIsRead_ThenRefused", () => {
+    // The draft-brief step that fetched Andy's linked hosts is gone (AI-960); no step may fetch.
+    for (const step of ["draft-brief", "plan-epic", "refine"]) {
+      const r = runContext(context(step, { fetchHosts: ["docs.example.com"] }));
+      expect(r.status, step).not.toBe(0);
+      expect(r.value("read_only"), step).toBeUndefined();
     }
   });
 
-  it("GivenTheAgentStep_WhenRead_ThenDraftBriefGetsReadToolsAndOnlyItsHostsWebFetch", () => {
-    const workflow = readFileSync(join(ROOT, ".github/workflows/claude-executor.yml"), "utf8");
-    expect(workflow).toContain(
-      `format('--allowedTools "Read,Glob,Grep{0}" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task{1}"', needs.context.outputs.fetch_allow, needs.context.outputs.fetch_deny)`,
-    );
+  it("GivenAnOldDraftBriefRunWithNoHosts_WhenTheContextIsRead_ThenItRunsReadOnly", () => {
+    const r = runContext(context("draft-brief"));
+    expect(r.status, r.log).toBe(0);
+    expect(r.value("read_only")).toBe("true");
   });
 });

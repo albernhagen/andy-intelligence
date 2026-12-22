@@ -4,9 +4,17 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   CLI,
+  CONFIG_SECTIONS,
+  NOT_COMPARED,
+  applyCommand,
+  checkCommand,
   cliFreshness,
   cliTag,
   configFor,
+  configGuard,
+  guardSections,
+  repoGuard,
+  skippedNote,
   repoConfig,
   deployKindFor,
   loadConfig,
@@ -839,6 +847,134 @@ describe("starter Dockerfile in the platform files", () => {
     expect(dockerfile()).toMatch(/^CMD \[.*"dist\/main\.js"\]$/m);
     expect(dockerfile()).toMatch(/^EXPOSE 8080$/m);
     expect(dockerfile()).toMatch(/^RUN pnpm build/m);
+  });
+});
+
+describe("baseline config guard (AI-603)", () => {
+  const record = (extra) =>
+    JSON.stringify({ source: "a/b", version: "abc1234", ref: "v1", deployKind: "none", ...extra });
+  const off = { state: "off", reason: "not used" };
+
+  it("lets a repo with no record, or one with no deviations, through", () => {
+    expect(configGuard(null).configured).toBe(false);
+    expect(configGuard(record({})).configured).toBe(false);
+    expect(configGuard(record({ overrides: null })).configured).toBe(false);
+    expect(configGuard(record({ overrides: { paths: {}, rules: {} } })).configured).toBe(false);
+  });
+
+  it("stops on a record with deviations, counting them, never listing them", () => {
+    const g = configGuard(
+      record({ overrides: { paths: { "a.yml": off }, rules: { "protect-main/x": off } } }),
+    );
+    expect(g.configured).toBe(true);
+    expect(g.why).toContain("records 2 items");
+    expect(g.why).not.toContain("a.yml");
+    expect(configGuard(record({ overrides: { paths: { "a.yml": off } } })).why).toContain(
+      "1 item ",
+    );
+  });
+
+  it("stops when the record can't rule a config out", () => {
+    expect(configGuard("{nope").configured).toBe(true);
+    expect(configGuard(record({ overrides: "x" })).configured).toBe(true);
+    expect(configGuard(record({ overrides: [] })).configured).toBe(true);
+    expect(configGuard(record({ overrides: { paths: [] } })).configured).toBe(true);
+  });
+
+  it("skips only the sections a config can change", () => {
+    const names = [
+      "repo",
+      "security",
+      "actions",
+      "labels",
+      "ruleset",
+      "tags",
+      "tag-create",
+      "files",
+    ];
+    expect(guardSections(names, { configured: false })).toEqual({ run: names, skipped: [] });
+    expect(guardSections(names, { configured: true, why: "w" })).toEqual({
+      run: ["repo", "security", "actions", "labels"],
+      skipped: CONFIG_SECTIONS,
+    });
+    expect(guardSections(["labels", "ruleset"], { configured: true, why: "w" })).toEqual({
+      run: ["labels"],
+      skipped: ["ruleset"],
+    });
+  });
+
+  it("reads main's record, and never for the baseline source", () => {
+    const reads = [];
+    const read = (repo, file) => {
+      reads.push(`${repo}:${file}`);
+      return record({ overrides: { rules: { "protect-main/x": off } } });
+    };
+    expect(repoGuard("A/Src", read, "a/src").configured).toBe(false);
+    expect(reads).toEqual([]);
+    expect(repoGuard("a/managed", read, "a/src").configured).toBe(true);
+    expect(reads).toEqual(["a/managed:.andy/baseline.json"]);
+  });
+
+  it("says why and where to apply instead", () => {
+    expect(skippedNote([], { configured: true, why: "w" })).toBeNull();
+    const note = skippedNote(["ruleset", "files"], { configured: true, why: "because" });
+    expect(note).toContain("ruleset: skipped (because)\nfiles: skipped (because)");
+    expect(note).toContain("Apply settings");
+    expect(note).toContain("/settings#baseline");
+  });
+
+  it("sends onboard to Apply settings when check skipped, not to fix drift", () => {
+    const text = nextSteps({ outcome: "pr", token: "set", checked: NOT_COMPARED }, "a/b");
+    expect(text).toContain("Apply settings");
+    expect(text).not.toContain("Fix the drift");
+  });
+
+  const configured = { configured: true, why: "records 1 item" };
+  const refused = () => {
+    const calls = [];
+    const gh = (method, apiPath) => {
+      calls.push(`${method} ${apiPath}`);
+      return { status: 403, data: null };
+    };
+    return { calls, gh };
+  };
+
+  it("check of only skipped sections reads nothing and exits not compared, never 0", async () => {
+    const { calls, gh } = refused();
+    const out = [];
+    const code = await checkCommand("a/managed", ["ruleset"], configured, gh, (l) => out.push(l));
+    expect(code).toBe(NOT_COMPARED);
+    expect(code).not.toBe(0);
+    expect(calls).toEqual([]);
+    expect(out.join("\n")).toMatch(/^ruleset: skipped \(records 1 item\)$/m);
+  });
+
+  it("check still reports the sections it ran, and drift wins over not compared", async () => {
+    const out = [];
+    const gh = (method, apiPath) =>
+      apiPath.includes("/labels/") ? { status: 404, data: null } : { status: 403, data: null };
+    const code = await checkCommand("a/managed", ["labels", "ruleset"], configured, gh, (l) =>
+      out.push(l),
+    );
+    expect(out.join("\n")).toMatch(/^labels: drift/m);
+    expect(code).toBe(1);
+  });
+
+  it("apply writes nothing to skipped sections and says so", async () => {
+    const { calls, gh } = refused();
+    const out = [];
+    expect(
+      await applyCommand("a/managed", true, { guard: configured, gh, log: (l) => out.push(l) }),
+    ).toBe(0);
+    expect(calls.some((c) => /rulesets|contents/.test(c))).toBe(false);
+    expect(out.join("\n")).toContain("tag-create: skipped");
+    expect(out.join("\n")).toContain("dry run: nothing changed");
+    const wet = refused();
+    expect(
+      await applyCommand("a/managed", false, { guard: configured, gh: wet.gh, log: () => {} }),
+    ).toBe(1);
+    expect(wet.calls.some((c) => /rulesets|contents/.test(c))).toBe(false);
+    expect(wet.calls.every((c) => c.startsWith("GET "))).toBe(true);
   });
 });
 

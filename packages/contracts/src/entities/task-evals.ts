@@ -29,6 +29,10 @@ export const TASK_EVAL_LIMITS = {
   checkLog: 8000,
   summary: 2000,
   reason: 500,
+  /** AI-884: PRs one run holds to start after it ends, at most. */
+  waitingPullRequests: 5,
+  /** AI-884: runs one PR may start on its own in 24 hours, at most (ADR-0191 spend cap). */
+  prRunsPerDay: 3,
 } as const;
 
 /** The steps a case can replay: the editing build and fix, and refine (ADR-0245). */
@@ -282,6 +286,21 @@ export const TaskEvalRun = z.object({
    * is never main's baseline.
    */
   branch: z.string().max(200).nullable().default(null),
+  /**
+   * AI-884: platform PRs that changed harness files while this run was in flight, oldest first.
+   * When it ends, the first still open, ready and changing harness files starts a run on its
+   * newest head; the rest move to that run.
+   */
+  waitingPullRequests: z
+    .array(z.number().int().positive())
+    .max(TASK_EVAL_LIMITS.waitingPullRequests)
+    .default([]),
+  /**
+   * AI-884: false when a PR run read none of the PR's changed files from its head (it reads only
+   * `platform/procedures/**` there), so it measured main's harness. Such a run never becomes
+   * main's baseline. True for every other run.
+   */
+  testsChange: z.boolean().default(true),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   endedAt: Timestamp.nullable(),
