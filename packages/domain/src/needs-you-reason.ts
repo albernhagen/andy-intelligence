@@ -18,7 +18,12 @@ import type { HeldAsk } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
 import { FIX_CAP_SPENT_STEP, FRESH_BUILD_ACTION, spentFixCap } from "./fresh-build-marks";
 import { CAUSE_ADVICE } from "./needs-you-advice";
-import { START_REFUSAL_RULES, startFailureOf } from "./start-refusal";
+import {
+  START_CODE_RULES,
+  START_REFUSAL_RULES,
+  startFailureOf,
+  startStepOf,
+} from "./start-refusal";
 
 export type { AdviceTicket, HeldAsk } from "./needs-you-held";
 
@@ -65,6 +70,8 @@ export interface NeedsYouAdvice {
    * or null for any other cause.
    */
   start?: StartFailure | null;
+  /** A `start_failed` flag's stored error code (AI-660); settles the action when `start` is none. */
+  startCode?: string | null;
   /** They are all the Ready checklist misses: the action accepts the first (AI-1000). */
   heldOnly: boolean;
 }
@@ -250,9 +257,8 @@ function systemAdvice(
     reason: LEGACY_PLAN_CAUSES.has(r.cause) ? "" : r.note,
     nextStep: start
       ? START_REFUSAL_RULES[start.refusedBy].nextStep
-      : spentFixCap(r.cause, r.note)
-        ? FIX_CAP_SPENT_STEP
-        : words.nextStep,
+      : (startCodeRule(r)?.nextStep ??
+        (spentFixCap(r.cause, r.note) ? FIX_CAP_SPENT_STEP : words.nextStep)),
     move: CAUSE_RULES[r.cause].action.kind === "move" ? "done" : null,
     step: r.run?.step ?? null,
     runId: r.run?.id ?? verifyRun,
@@ -261,7 +267,18 @@ function systemAdvice(
     held: [],
     heldOnly: false,
     start,
+    startCode: r.startCode ?? null,
   };
+}
+
+/** The rule for a `start_failed` flag's stored error code, when its refusal was none of the five. */
+function startCodeRule(r: {
+  cause: NeedsYouCause;
+  start?: StartFailure | null;
+  startCode?: string | null;
+}) {
+  if (r.cause !== "start_failed" || r.start || !r.startCode) return null;
+  return START_CODE_RULES[r.startCode] ?? null;
 }
 
 /** The label of the link to the advice's task: the post-deploy check's report, or the failed task. */
@@ -526,6 +543,13 @@ export function needsYouAction(
   if (!advice.cause) return null;
   // AI-868: what refused the start decides what settles it.
   if (advice.start) return START_REFUSAL_RULES[advice.start.refusedBy].action(advice.start.step);
+  // AI-660: the stored error code of any other refusal picks its action, never model settings.
+  const byCode = startCodeRule({
+    cause: advice.cause,
+    startCode: advice.startCode,
+    start: advice.start,
+  });
+  if (byCode) return byCode.action(startStepOf(advice.reason));
   // AI-866: a spent fresh build leaves the PR to Andy.
   const spent = spentFixCap(advice.cause, advice.reason);
   const rule = spent ? ({ kind: "pr" } as const) : CAUSE_RULES[advice.cause].action;
@@ -624,13 +648,20 @@ export function questionsReason(at: Date): SystemNeedsYouReason {
   return systemReasonOf("questions", "Questions wait for your answer.", at);
 }
 
+/** What a `start_failed` flag stores about the refusal (AI-868, AI-660). */
+export interface StartRefusalInfo {
+  start?: StartFailure;
+  /** The start error's `DomainError` code. */
+  code?: string;
+}
+
 /** A system flag's stored reason (ADR-0189): the note without a leading "Needs you: ", cut. */
 export function systemReasonOf(
   cause: NeedsYouCause,
   note: string,
   at: Date,
   run?: FlagWhy["run"],
-  start?: StartFailure,
+  refusal?: StartRefusalInfo,
 ): SystemNeedsYouReason {
   const text = note.replace(/^Needs you:\s*/i, "").trim() || CAUSE_ADVICE[cause].headline;
   return {
@@ -639,7 +670,10 @@ export function systemReasonOf(
     note: text.length > NEEDS_YOU_NOTE_MAX ? `${text.slice(0, NEEDS_YOU_NOTE_MAX - 1)}…` : text,
     at: at.toISOString(),
     ...(run ? { run: { id: run.id, step: run.step } } : {}),
-    ...(start ? { start: { refusedBy: start.refusedBy, step: start.step } } : {}),
+    ...(refusal?.start
+      ? { start: { refusedBy: refusal.start.refusedBy, step: refusal.start.step } }
+      : {}),
+    ...(refusal?.code ? { startCode: refusal.code } : {}),
   };
 }
 
@@ -667,10 +701,10 @@ export async function flagStartFailed(
   ticket: { projectId: string; id: string },
   note: string,
   at: Date,
-  start?: StartFailure,
+  refusal?: StartRefusalInfo,
 ): Promise<void> {
   await writeFlag(tracker, ticket, note, {
-    ...systemReasonOf("start_failed", note, at, undefined, start),
+    ...systemReasonOf("start_failed", note, at, undefined, refusal),
     startRecorded: true,
   });
 }

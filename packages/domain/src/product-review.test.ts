@@ -59,6 +59,7 @@ describe("prepareProductReview (AI-590)", () => {
     mergedBy: null,
     mergedByMode: null,
     drift: false,
+    codeLines: null,
     source: "note",
     whatChanged: "Andy sees <b>it</b>.",
     howItWorks: null,

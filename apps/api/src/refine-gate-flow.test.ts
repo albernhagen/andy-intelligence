@@ -32,6 +32,7 @@ const gap = (question: string, over: object = {}) => ({
   ...over,
 });
 const cheap = (q: string) => gap(q, { cost: "reversible", confidence: "sure" });
+const scope = (q: string) => gap(q, { cost: "scope" });
 const output = (over: object) => ({
   summary: "**Ask**: a board",
   type: "feature",
@@ -289,7 +290,7 @@ describe("refine gate flow", () => {
   ) {
     await t.call(t.base, { method: "PATCH", body: JSON.stringify({ dailyQuestionCap: 1 }) });
     const first = await t.create({ upNext: true });
-    await t.report(first.id, output({ gaps: [gap("A?")] }));
+    await t.report(first.id, output({ gaps: [scope("A?")] }));
     const second = await t.create({ upNext: true });
     const [q] = await t.questions(first.id);
     await t.answer(q!.id);
@@ -426,7 +427,8 @@ describe("refine gate flow", () => {
 
     it("GivenAHeldGapAndCriteriaNotInEars_WhenAndyAcceptsIt_ThenARepairRefineStartsAndTheTicketLeavesNeedsYou", async () => {
       const t = await setup({ autopilot: true });
-      const second = await heldOnTheDailyCap(t, [gap("B?")], ["Andy sees his tickets"]);
+      // A scope question: Autopilot never takes its answer (AI-1015), so Andy accepts it.
+      const second = await heldOnTheDailyCap(t, [scope("B?")], ["Andy sees his tickets"]);
       const [held] = (await t.ticket(second.id)).refineAssumptions;
       const before = (await t.runs(second.id)).length;
 
@@ -448,9 +450,25 @@ describe("refine gate flow", () => {
       });
     });
 
+    it("GivenAutopilotOnAndAHeldDirectionGapWithinTheTolerance_WhenRefineEnds_ThenAutopilotAcceptsIt", async () => {
+      const t = await setup({ autopilot: true });
+      const second = await heldOnTheDailyCap(t, [gap("B?")]);
+
+      // AI-1015: the run's end runs Autopilot's pass, which took the recommended answer.
+      const after = await t.ticket(second.id);
+      expect(after.refineAssumptions[0]).toMatchObject({ status: "accepted" });
+      expect(after).toMatchObject({ stage: "ready", needsAttention: false });
+      const log = await t.json<{ actions: { kind: string }[] }>(t.call(`${t.base}/autopilot`));
+      expect(log.actions.map((a) => a.kind)).toContain("accept_recommendation");
+    });
+
     it("GivenAnotherHeldQuestionLeft_WhenAndyAcceptsOne_ThenNoRefineStartsAndTheFlagNamesWhatIsMissing", async () => {
       const t = await setup({ autopilot: true });
-      const second = await heldOnTheDailyCap(t, [gap("B?"), gap("C?")], ["Andy sees his tickets"]);
+      const second = await heldOnTheDailyCap(
+        t,
+        [scope("B?"), scope("C?")],
+        ["Andy sees his tickets"],
+      );
       const [first] = (await t.ticket(second.id)).refineAssumptions;
       const before = (await t.runs(second.id)).length;
 

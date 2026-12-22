@@ -132,6 +132,9 @@ describe("get_project_settings", () => {
       paused: true,
       milestonesInOrder: true,
       autoBuildMaxSize: "S",
+      tolerance: "Size up to S · low risk · fairly confident or better",
+      toleranceRisk: "low",
+      toleranceConfidence: "medium",
       defaultWorker: "ask",
       emailNotifications: false,
       environments: "dev-and-prod",
@@ -230,9 +233,10 @@ describe("set_setting parallelBuilds and epicRunsAtOnce (AI-846)", () => {
 });
 
 describe("set_setting autoBuildMaxSize (AI-725)", () => {
-  it("GivenAnyByDefault_WhenSetOverMcpAndOverTheRoute_ThenSavedAndLoggedAndAutoBuildUntouched", async () => {
+  it("GivenMByDefault_WhenSetOverMcpAndOverTheRoute_ThenSavedAndLoggedAndAutoBuildUntouched", async () => {
     const ctx = await setup();
-    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull();
+    // AI-1015: a new project's Tolerance starts at size M.
+    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBe("M");
 
     const res = await ctx.call("set_setting", {
       project: "ai",
@@ -245,7 +249,7 @@ describe("set_setting autoBuildMaxSize (AI-725)", () => {
     expect((await ctx.rest("/api/projects/ops", { autoBuildMaxSize: "M" })).status).toBe(200);
     expect((await ctx.tracker.getProject("ops"))?.autoBuildMaxSize).toBe("M");
     const logged = await ctx.configChanges.listForProject("ai");
-    expect(logged.map((c) => c.diff)).toContainEqual({ autoBuildMaxSize: { from: null, to: "S" } });
+    expect(logged.map((c) => c.diff)).toContainEqual({ autoBuildMaxSize: { from: "M", to: "S" } });
 
     const cleared = await ctx.call("set_setting", {
       project: "ai",
@@ -263,7 +267,36 @@ describe("set_setting autoBuildMaxSize (AI-725)", () => {
       value: "XL",
     });
     expect(res.isError).toBe(true);
-    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull();
+    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBe("M");
+  });
+});
+
+describe("set_setting Tolerance (AI-1015)", () => {
+  it("GivenTheDefault_WhenRiskAndConfidenceAreSet_ThenSavedLoggedAndReadBackAsOneLine", async () => {
+    const ctx = await setup();
+    const risk = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "toleranceRisk",
+      value: "medium",
+    });
+    expect(risk.data).toEqual({ project: "AI", toleranceRisk: "medium" });
+    await ctx.call("set_setting", { project: "ai", setting: "toleranceConfidence", value: "high" });
+    const logged = await ctx.configChanges.listForProject("ai");
+    expect(logged.map((c) => c.diff)).toContainEqual({
+      toleranceRisk: { from: "low", to: "medium" },
+    });
+    const read = await ctx.call("get_project_settings", { project: "ai" });
+    expect(read.data).toMatchObject({
+      tolerance: "Size up to M · up to medium risk · confident",
+      toleranceRisk: "medium",
+      toleranceConfidence: "high",
+    });
+    const bad = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "toleranceRisk",
+      value: "extreme",
+    });
+    expect(bad.isError).toBe(true);
   });
 });
 
