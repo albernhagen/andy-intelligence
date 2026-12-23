@@ -202,7 +202,7 @@ describe("statusLine", () => {
         pr,
         prWait: { kind: "checks_running", text: "checks running" },
       }),
-    ).toEqual({ text: "Ready for review · PR #12 · checks running", tone: "running" });
+    ).toEqual({ text: "In review · PR #12 · checks running", tone: "running" });
     expect(
       line({
         stage: "ready_for_review",
@@ -210,7 +210,7 @@ describe("statusLine", () => {
         prWait: { kind: "your_merge", text: "waits for your merge (owner-merge file)" },
       }),
     ).toEqual({
-      text: "Ready for review · PR #12 · waits for your merge (owner-merge file)",
+      text: "In review · PR #12 · waits for your merge (owner-merge file)",
       tone: "attention",
     });
     expect(
@@ -223,12 +223,12 @@ describe("statusLine", () => {
         pr: { number: 12, state: "merged" },
         prWait: { kind: "checks_failed", text: "checks failed" },
       }).text,
-    ).toBe("Ready for review · PR #12 merged");
+    ).toBe("In review · PR #12 merged");
   });
 
   it("GivenLaterStages_WhenComputed_ThenThePrStateIsShown", () => {
     expect(line({ stage: "ready_for_review", pr: { number: 12, state: "open" } }).text).toBe(
-      "Ready for review · PR #12 open",
+      "In review · PR #12 open",
     );
     expect(line({ stage: "done", pr: { number: 12, state: "merged" } })).toEqual({
       text: "Done · PR #12 merged",
@@ -447,7 +447,7 @@ describe("syncWaiting", () => {
     expect(syncWaiting([build({ pendingSince: null, waiting: "global_cap" })])).toBeNull();
     expect(syncWaiting([build({ pendingSince: null, waiting: null })])).toBeNull();
     expect(line({ stage: "ready_for_review", syncWaiting: "auto-build is paused" }).text).toBe(
-      "Ready for review · update from main waits: auto-build is paused",
+      "In review · update from main waits: auto-build is paused",
     );
   });
 });

@@ -669,7 +669,7 @@ export class VerifyResults {
     const left = tickets.length - verdict.tickets.length;
     return {
       summary: clip(
-        `Post-deploy check ${verdict.verdict}: ${moved.join(", ") || "no ticket moved"}${left > 0 ? `; ${left} not in the verdict stay in Verifying` : ""}.\n\n${verdict.summary}`,
+        `Post-deploy check ${verdict.verdict}: ${moved.join(", ") || "no ticket moved"}${left > 0 ? `; ${left} not in the verdict stay in Post-deploy check` : ""}.\n\n${verdict.summary}`,
         VERIFY_LIMITS.summary + 500,
       ),
     };

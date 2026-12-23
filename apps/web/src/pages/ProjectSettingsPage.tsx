@@ -556,7 +556,7 @@ function DeployKindPicker({ project }: { project: Project }) {
   return (
     <PickerRow
       label={SETTING_LABELS.deployKind}
-      description="How this project ships. Cloud Run turns on the Verifying stage and promote or rollback."
+      description="How this project ships. Cloud Run turns on the Post-deploy check step and promote or rollback."
       value={project.deployKind}
       options={DEPLOY_KIND_OPTIONS}
       disabled={update.isPending}

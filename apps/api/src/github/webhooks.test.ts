@@ -574,7 +574,7 @@ describe("GitHub webhook receiver", () => {
       const written = host.pullRequests.get(31)?.details?.body ?? "";
       expect(written.startsWith("https://ai.andybernhagen.com/p/ai/t/AI-1\n")).toBe(true);
       expect(written).toContain(`](https://cp.example/p/ai/t/${t.key})`);
-      expect(written).toContain("Ready for review");
+      expect(written).toContain("In review");
       // The write's own `edited` echo finds the card and writes nothing.
       await deliver({ payload: keyed("edited"), id: "d-edit" });
       expect(edits).toHaveBeenCalledTimes(1);

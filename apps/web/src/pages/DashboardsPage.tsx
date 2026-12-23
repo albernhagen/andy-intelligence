@@ -63,11 +63,11 @@ const STAGES: { stage: Stage; label: string; color: string }[] = [
   { stage: "backlog", label: "Backlog", color: "var(--muted-foreground)" },
   { stage: "ready", label: "Ready", color: "var(--primary)" },
   { stage: "in_progress", label: "In progress", color: "var(--running)" },
-  { stage: "ready_for_review", label: "Ready for review", color: "var(--attention)" },
+  { stage: "ready_for_review", label: "In review", color: "var(--attention)" },
   // AI-181: between review and Done, so a mix of their two tokens.
   {
     stage: "verifying",
-    label: "Verifying",
+    label: "Post-deploy check",
     color: "color-mix(in oklch, var(--attention), var(--success))",
   },
   { stage: "done", label: "Done", color: "var(--success)" },
@@ -289,7 +289,7 @@ function ReworkAndBlockers({
       figures={["reworks", "reviewBlockers"]}
       partial={partial}
       empty={any ? null : "No rework or review blockers in these weeks."}
-      note="Reworks: moves from Ready for review back to In progress. Blockers: failed review checks."
+      note="Reworks: moves from In review back to In progress. Blockers: failed review checks."
     >
       <WeekChart config={config} rows={rows}>
         <Bar dataKey="reworks" fill={chartColor("reworks")} isAnimationActive={false} />

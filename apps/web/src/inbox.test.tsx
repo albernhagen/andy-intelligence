@@ -425,7 +425,7 @@ describe("inbox v2", () => {
     const flagged = await card("AI-1: Board");
     const row = screen.getByRole("button", { name: "AI-1: Board" });
     expect(row.textContent).toContain(
-      "Moved to Verifying by hand, so no post-deploy check checks it",
+      "Moved to Post-deploy check by hand, so no check looks at it",
     );
     const why = within(flagged).getByRole("region", { name: "Why it needs you" });
     expect(within(why).getByText(/after a hand move/)).toBeTruthy();

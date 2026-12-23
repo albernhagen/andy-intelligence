@@ -579,7 +579,7 @@ export function renderDigestText(d: Omit<Digest, "text">, live: boolean): string
   section("In progress", [
     ...d.inProgress.inFlight.map((r) => `In flight: ${who(r)} · ${r.label}`),
     ...d.inProgress.readyForReview.map(
-      (r) => `Ready for review: ${who(r)}${r.prNumber ? ` · PR #${r.prNumber}` : ""}`,
+      (r) => `In review: ${who(r)}${r.prNumber ? ` · PR #${r.prNumber}` : ""}`,
     ),
   ]);
   if (d.handover) lines.push(...handoverText(d.handover));

@@ -258,10 +258,10 @@ describe("Verifying on merge (AI-181)", () => {
     const t = await ticketAt("ready_for_review");
     await service.move(project.id, t.id, "verifying", "andy");
     await expect(service.moveBySession("AI-1", "ready_for_review", "agent:r1")).rejects.toThrow(
-      "to in_progress only",
+      "it can only go back to in_progress",
     );
     await expect(service.moveBySession("AI-1", "backlog", "agent:r1")).rejects.toThrow(
-      "to in_progress only",
+      "it can only go back to in_progress",
     );
     expect(await service.moveBySession("AI-1", "in_progress", "agent:r1")).toMatchObject({
       stage: "in_progress",
