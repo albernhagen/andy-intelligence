@@ -10,7 +10,7 @@ import {
   ItemChatStreamEvent,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PUBLIC_URL, REPO, githubApp } from "./github/test-app";
+import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
 import type { ProjectAccess } from "./project-access";
@@ -171,6 +171,76 @@ describe("chat with Andy Intelligence", () => {
     expect(String(second.messages.at(-1)!.content)).toContain("Add login v2");
   });
 
+  it("GivenAFailedTask_WhenTheOwnerChatsTwice_ThenItsLogTailIsInTheContextAndReadOnce", async () => {
+    const s = await setup();
+    await s.connections.save({ ...createdApp, connectedAt: "2026-12-23T00:00:00Z" });
+    const run = await s.runs.create({
+      projectId: "medi",
+      ticketId: s.ticket.id,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: "fast",
+      deadline: null,
+      prompt: "x",
+      maxTurns: 1,
+    });
+    await s.runs.update(
+      run.id,
+      { status: "failed", executor: { repo: REPO, ref: "w", externalId: "55" } },
+      ["queued"],
+    );
+    const lines = Array.from({ length: 300 }, (_, i) => `log line ${i}`);
+    s.host.runLogs.logs.set("55", lines.join("\n"));
+
+    await events(await s.send("Explain this and suggest a fix"));
+    await events(await s.send("and now?"));
+    for (const call of s.model.calls) {
+      const content = String(call.messages.at(-1)!.content);
+      expect(content).toContain("Agent task log (last 200 lines");
+      expect(content).toContain("log line 299");
+      expect(content).not.toContain("log line 99\n");
+    }
+    expect(s.host.runLogs.reads).toEqual(["55"]);
+    // The stored log stays on the server.
+    expect((await json(await s.view())).chat.taskLog).toBeUndefined();
+  });
+
+  it("GivenALogReadFailed_WhenTheOwnerChatsLater_ThenItIsReadAgainOnlyAfterTheWait", async () => {
+    const s = await setup();
+    await s.connections.save({ ...createdApp, connectedAt: "2026-12-23T00:00:00Z" });
+    const run = await s.runs.create({
+      projectId: "medi",
+      ticketId: s.ticket.id,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: "fast",
+      deadline: null,
+      prompt: "x",
+      maxTurns: 1,
+    });
+    await s.runs.update(
+      run.id,
+      { status: "failed", executor: { repo: REPO, ref: "w", externalId: "56" } },
+      ["queued"],
+    );
+
+    // No log yet: the read fails, and the next turn soon after doesn't read again.
+    await events(await s.send("Explain this"));
+    s.host.runLogs.logs.set("56", "late log line");
+    await events(await s.send("and now?"));
+    expect(s.host.runLogs.reads).toEqual(["56"]);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 5 * 60_000 + 1_000);
+      await events(await s.send("try again?"));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(s.host.runLogs.reads).toEqual(["56", "56"]);
+    expect(String(s.model.calls.at(-1)!.messages.at(-1)!.content)).toContain("late log line");
+  });
+
   it("GivenEachAnchor_WhenTheOwnerChats_ThenEachKeepsItsOwnConversation", async () => {
     const s = await setup();
     const m = await s.milestones.create({
@@ -310,6 +380,102 @@ describe("chat with Andy Intelligence", () => {
       cleared: true,
     });
     expect((await json(await s.view())).chat).toBeNull();
+  });
+});
+
+describe("chat read tools (AI-648)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("GivenATurn_ThenItOffersTheMcpReadToolsWithTheCaps", async () => {
+    const s = await setup();
+    await events(await s.send("why?"));
+    const sent = s.model.calls[0]!;
+    expect(sent.readTools!.tools.map((t) => t.name)).toEqual([
+      "status",
+      "get_run",
+      "ticket_history",
+      "list_needs_me",
+      "board",
+      "milestone_map",
+    ]);
+    // At most 8; the turn's spend reservation may afford fewer.
+    expect(sent.maxToolCalls).toBeGreaterThan(0);
+    expect(sent.maxToolCalls).toBeLessThanOrEqual(8);
+    expect(sent.readTools!.tools[0]!.inputSchema).toMatchObject({
+      type: "object",
+      properties: { ticket: { type: "string" } },
+    });
+  });
+
+  it("GivenTheModelCallsEachReadTool_ThenTheMcpHandlersRunAsAndyAndNothingStoredChanges", async () => {
+    const s = await setup();
+    const before = {
+      tickets: await s.tracker.listTickets("medi"),
+      events: await s.tracker.listEvents("medi", s.ticket.id),
+    };
+    // Two turns: the test's spend cap affords fewer than 8 calls a turn.
+    const turns = [
+      [
+        { name: "status", input: { ticket: s.ticket.key } },
+        { name: "ticket_history", input: { ticket: s.ticket.key } },
+        { name: "list_needs_me", input: {} },
+        { name: "board", input: { project: "MEDI" } },
+      ],
+      [
+        { name: "milestone_map", input: { project: "medi" } },
+        { name: "get_run", input: { project: "MEDI", runId: "nope" } },
+        { name: "status", input: { ticket: 42 } },
+      ],
+    ];
+    for (const reads of turns) {
+      s.model.answer = { chunks: ["Looked."], usage, reads };
+      const result = (await events(await s.send("what is going on?"))).at(-1);
+      expect(result).toMatchObject({ type: "result", result: { kind: "done", reply: "Looked." } });
+    }
+
+    const [status, history, needsMe, board, map, run, bad] = s.model.reads;
+    expect(status!.result).toMatchObject({ isError: false });
+    expect(JSON.parse(status!.result!.text)).toMatchObject({
+      ticket: { key: s.ticket.key, title: "Add login" },
+    });
+    expect(history!.result!.text).toContain("proxy.golang.org was blocked");
+    // The flagged ticket is in the inbox the model reads.
+    expect(needsMe!.result).toMatchObject({ isError: false });
+    expect(needsMe!.result!.text).toContain(s.ticket.key);
+    expect(board!.result).toMatchObject({ isError: false });
+    expect(map!.result).toMatchObject({ isError: false });
+    expect(run!.result).toMatchObject({ isError: true });
+    expect(bad!.result).toMatchObject({
+      isError: true,
+      text: expect.stringContaining("invalid input"),
+    });
+
+    // Read only: no ticket, event or bump changed or was added.
+    expect(await s.tracker.listTickets("medi")).toEqual(before.tickets);
+    expect(await s.tracker.listEvents("medi", s.ticket.id)).toEqual(before.events);
+  });
+
+  it("GivenAProjectAndyCantRead_WhenTheModelReadsIt_ThenNotFoundAsOverMcp", async () => {
+    const s = await setup({ access: { canRead: async (_, id) => id === "medi" } });
+    const other = await s.tracker.createProject({ name: "Other", key: "OTH", repos: [] });
+    const hidden = await s.tracker.createTicket(other.id, { title: "Secret plan" }, "andy");
+    s.model.answer = {
+      chunks: ["Can't see it."],
+      usage,
+      reads: [
+        { name: "status", input: { ticket: hidden.key } },
+        { name: "board", input: { project: "OTH" } },
+      ],
+    };
+    await events(await s.send("what about OTH?"));
+    for (const read of s.model.reads) {
+      expect(read.result).toMatchObject({ isError: true });
+      expect(read.result!.text).not.toContain("Secret plan");
+    }
   });
 });
 

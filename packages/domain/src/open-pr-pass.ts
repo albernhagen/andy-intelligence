@@ -10,6 +10,7 @@ import { PR_STAGES } from "./board";
 import { AGENT_BRANCH } from "./check-delivery";
 import { readMainChecks } from "./merge-facts";
 import { repoOfPullRequestUrl } from "./pull-request-sweep";
+import type { StallLadder } from "./stall-ladder";
 import { isSyncBranch } from "./sync-runs";
 import { UNOWNED_PREFIX } from "./unowned-prs";
 
@@ -28,6 +29,9 @@ import { UNOWNED_PREFIX } from "./unowned-prs";
  * - **Update from main:** when any PR conflicts with the default branch, one sync tick runs; it
  *   picks the PRs and applies its own caps (ADR-0083, ADR-0222: a PR only behind main merges as
  *   it is, so only a conflict wants an update).
+ *
+ * - **Repair ladder (AI-1065):** last, the stalled PRs among those found get their next repair
+ *   steps (`stall-ladder.ts`), each at most once per stall, before anything is raised to Andy.
  *
  * Starts nothing while the GitHub limit guard is on (AI-917) or the default branch's required
  * checks failed (ADR-0154: the red-main fix task owns that). A paused project or one with builds
@@ -137,6 +141,8 @@ export interface OpenPrProjectResult {
   fixStarted: string | null;
   /** The sync tick's first started update from main, if any. */
   syncStarted: string | null;
+  /** AI-1065: repair ladder steps recorded on stalled PRs in this pass. */
+  ladderSteps: number;
 }
 
 export interface OpenPrPassDeps {
@@ -157,6 +163,8 @@ export interface OpenPrPassDeps {
   syncer: { next(projectId: string): Promise<Run | null> };
   /** True while the App is low on GitHub calls (AI-917); the pass starts nothing then. */
   gitHubLimited(): boolean;
+  /** AI-1065: the repair ladder on stalled PRs; null or absent: off. */
+  ladder?: Pick<StallLadder, "project"> | null;
   queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
   now: () => Date;
 }
@@ -291,6 +299,7 @@ export class OpenPrPass {
       prs: [],
       fixStarted: null,
       syncStarted: null,
+      ladderSteps: 0,
     };
     const repo = project.repos[0];
     const skip = (why: NonNullable<OpenPrProjectResult["skipped"]>) => {
@@ -327,6 +336,7 @@ export class OpenPrPass {
       log("INFO", "open pr pass", { projectId: project.id, ...row });
     }
     await this.repair(project, result);
+    await this.ladder(project, repo, open, result);
     return result;
   }
 
@@ -368,6 +378,21 @@ export class OpenPrPass {
         syncStarted: result.syncStarted,
       });
     }
+  }
+
+  /** AI-1065: the repair ladder on the stalled PRs among those found, inside the budget. */
+  private async ladder(
+    project: Project,
+    repo: string,
+    open: readonly { ticket: string; pr: PullRequest }[],
+    result: OpenPrProjectResult,
+  ): Promise<void> {
+    if (!this.deps.ladder) return;
+    const may = () => !this.spent(OPEN_PR_PASS_BUDGET_MS) && !this.deps.gitHubLimited();
+    if (!may()) return;
+    const prs = new Map(open.map((o) => [o.ticket, o.pr]));
+    const steps = await this.deps.ladder.project(project, repo, prs, may);
+    result.ladderSteps = steps.length;
   }
 
   /** The id of the task a step started, or null; a failure is logged. */

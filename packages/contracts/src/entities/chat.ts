@@ -33,6 +33,10 @@ export const ITEM_CHAT_LIMITS = {
   events: 20,
   /** One text field of the context (a body, a run's report); longer is cut. */
   field: 6_000,
+  /** A failed agent task's log in its context (AI-647): its last lines, read once per chat. */
+  logLines: 200,
+  /** Characters of that log read from the code host; one line is cut past `field`/10. */
+  logChars: 40_000,
   /** Proposals one turn may hand back (AI-646); more are dropped. */
   proposalsPerTurn: 5,
   /** Proposals kept on one conversation, the newest. */

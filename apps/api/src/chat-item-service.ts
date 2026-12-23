@@ -5,13 +5,18 @@ import {
   type ChatEvent,
   type ChatProposal,
   type ChatProposalSettled,
+  type CodeHost,
+  type ChatReadTools,
   type EventActor,
   type ItemChatStore,
   type ItemStoredChat,
   type ItemChatTurnResult,
   type ItemChatView,
   type MilestoneStore,
+  type Run,
   type RunStore,
+  type StoredChat,
+  type StoredChatTaskLog,
   type WorkTracker,
 } from "@andy/contracts";
 import {
@@ -25,6 +30,7 @@ import {
   itemChatMessages,
   itemChatRefusal,
   requireCan,
+  wantsTaskLog,
   type ItemChatContextInput,
 } from "@andy/domain";
 import { randomUUID } from "node:crypto";
@@ -37,7 +43,8 @@ import { storedChatTurn } from "./stored-chat";
  * anchor (`project`, `ticket:<KEY>`, `run:<id>`, `milestone:<id>`). Each turn reads the anchor
  * again, builds its context pack (fields, why it needs Andy, the newest ticket events, the latest
  * agent task's report, the PR) and runs one inline turn through the chat gateway on step `chat`.
- * No reads inside a turn (AI-648). Owner only.
+ * Inside the turn the model may call read tools (AI-648: `chat-read-tools.ts`), run as the
+ * caller. Owner only.
  *
  * Actions (AI-646): the model can only propose, through the `propose_actions` output tool. Each
  * proposal is checked against the tool's own input schema and stored on the conversation
@@ -51,6 +58,11 @@ import { storedChatTurn } from "./stored-chat";
  *
  * Caps (ADR-0028): `ITEM_CHAT_LIMITS` per conversation (messages, characters, spend), the
  * gateway's per turn and one turn in flight per project. The turn itself is `storedChatTurn`.
+ *
+ * A failed agent task's log (AI-647): when the anchor's run failed on the code host, the first
+ * turn reads the end of its log (`ITEM_CHAT_LIMITS.logChars`) and stores it on the conversation;
+ * later turns reuse it, so each conversation reads the code host at most once (the App's hourly
+ * call limit is shared). A failed read is stored too, as no log. Start over reads it again.
  */
 
 const OFF_NO_GATEWAY = "chat needs the spend ledger and a chat model";
@@ -74,6 +86,12 @@ interface Resolved {
   version: string | null;
 }
 
+/** The conversation as the browser and MCP see it: the stored task log stays on the server. */
+/** How long a failed task log read waits before a later turn reads it again (AI-647). */
+const LOG_RETRY_MS = 5 * 60_000;
+
+const shown = <T extends StoredChat>({ taskLog: _log, ...chat }: T): Omit<T, "taskLog"> => chat;
+
 /** The chat actions for one caller (AI-646). */
 export type ChatActionsFor = (actor: EventActor) => ChatActionCatalog;
 
@@ -87,6 +105,8 @@ export interface ItemChatStores {
   /** Null: no milestone store in this deployment; a milestone anchor reads as not found. */
   milestones: Pick<MilestoneStore, "get"> | null;
   chats: ItemChatStore;
+  /** Null: no code host connected; a failed task's log isn't read. */
+  codeHost?: Pick<CodeHost, "workflowRunLog"> | null;
 }
 
 export class ItemChatService {
@@ -94,6 +114,7 @@ export class ItemChatService {
   private readonly runs: ItemChatStores["runs"];
   private readonly milestones: ItemChatStores["milestones"];
   private readonly store: ItemChatStore;
+  private readonly codeHost: Pick<CodeHost, "workflowRunLog"> | null;
 
   constructor(
     stores: ItemChatStores,
@@ -102,11 +123,14 @@ export class ItemChatService {
     private readonly now: () => Date = () => new Date(),
     /** Null: no actions; the chat only replies. */
     private readonly actions: ChatActionsFor | null = null,
+    /** AI-648: the read tools a turn may call, as `actor`; null: none. */
+    private readonly readTools: ((actor: EventActor) => ChatReadTools) | null = null,
   ) {
     this.tracker = stores.tracker;
     this.runs = stores.runs;
     this.milestones = stores.milestones;
     this.store = stores.chats;
+    this.codeHost = stores.codeHost ?? null;
   }
 
   /** The anchor's conversation and whether chat is on now (and why not). */
@@ -115,7 +139,12 @@ export class ItemChatService {
     const status = this.chat
       ? await this.chat.status(projectId, "chat")
       : { on: false as const, reason: OFF_NO_GATEWAY };
-    return { anchor, label, status, chat: await this.store.get(projectId, anchor) };
+    return {
+      anchor,
+      label,
+      status,
+      chat: await this.store.get(projectId, anchor).then((c) => c && shown(c)),
+    };
   }
 
   /** Throws what `turn` would refuse before any call, so a route can answer it as plain HTTP. */
@@ -143,8 +172,8 @@ export class ItemChatService {
     const stored = await this.store.get(projectId, anchor);
     const refused = itemChatRefusal(stored, message);
     if (refused) throw new DomainError("not_acceptable", refused);
-    const actions = this.actions?.(actor) ?? null;
-    const catalog = actions && actions.names().length > 0 ? actions : null;
+    const { taskLog, keep } = await this.taskLogFor(stored, context.run);
+    const catalog = this.catalogFor(actor);
     const proposals = stored?.proposals ?? [];
 
     const result = await storedChatTurn<{ input: unknown }, ItemStoredChat | null>({
@@ -153,9 +182,15 @@ export class ItemChatService {
       step: "chat",
       stored,
       message,
+      ...keep,
       system: ITEM_CHAT_SYSTEM,
       hosts: [],
-      messages: itemChatMessages(stored, itemChatContext({ ...context, proposals }), message),
+      ...(this.readTools ? { readTools: this.readTools(actor) } : {}),
+      messages: itemChatMessages(
+        stored,
+        itemChatContext({ ...context, taskLog, proposals }),
+        message,
+      ),
       ...(catalog ? { outputTool: proposeActionsTool(catalog.specs()) } : {}),
       limits: L,
       now: this.now,
@@ -163,18 +198,7 @@ export class ItemChatService {
       // Checked in `record`, once the turn's run id is known.
       parse: (input) => ({ output: input == null ? null : { input }, problem: null }),
       record: async (expectedRev, chat, output) => {
-        const checked =
-          output && catalog
-            ? checkChatProposals(output.output.input, catalog.checker(projectId), {
-                runId: output.runId,
-                anchorVersion: version,
-                now: this.now().toISOString(),
-                newId: randomUUID,
-              })
-            : [];
-        const added = catalog
-          ? await Promise.all(checked.map((p) => withTarget(catalog, projectId, p)))
-          : checked;
+        const added = await this.proposed(catalog, projectId, output, version);
         const next: ItemStoredChat | null = chat && {
           ...chat,
           proposals: [...proposals, ...added].slice(-L.proposals),
@@ -186,7 +210,62 @@ export class ItemChatService {
       changedReason: "the chat changed just now: send your message again",
     });
     if (result.kind !== "done" || !result.value) return result.kind === "done" ? FAILED : result;
-    return { kind: "done", reply: result.reply, stop: result.stop, chat: result.value };
+    return { kind: "done", reply: result.reply, stop: result.stop, chat: shown(result.value) };
+  }
+
+  /** The proposals one turn handed back, checked, with what each acts on read now. */
+  private async proposed(
+    catalog: ChatActionCatalog | null,
+    projectId: string,
+    output: { output: { input: unknown }; runId: string } | null,
+    version: string | null,
+  ): Promise<ChatProposal[]> {
+    if (!output || !catalog) return [];
+    const checked = checkChatProposals(output.output.input, catalog.checker(projectId), {
+      runId: output.runId,
+      anchorVersion: version,
+      now: this.now().toISOString(),
+      newId: randomUUID,
+    });
+    return Promise.all(checked.map((p) => withTarget(catalog, projectId, p)));
+  }
+
+  /**
+   * The conversation's task log, read on its first turn and kept from then on (AI-647). A failed
+   * read (no text) is kept too, but read again on a turn at least `LOG_RETRY_MS` later, so a
+   * passing GitHub error doesn't hide the log for the whole conversation.
+   */
+  private async taskLogFor(
+    stored: StoredChat | null,
+    run: Run | null | undefined,
+  ): Promise<{
+    taskLog: StoredChatTaskLog | null;
+    keep: { keep?: { taskLog: StoredChatTaskLog } };
+  }> {
+    const kept = stored?.taskLog;
+    const retry =
+      kept?.text === null && this.now().getTime() - Date.parse(kept.readAt) >= LOG_RETRY_MS;
+    if (kept && !retry) return { taskLog: kept, keep: {} };
+    const taskLog = await this.readTaskLog(run);
+    return { taskLog, keep: taskLog ? { keep: { taskLog } } : {} };
+  }
+
+  /** The chat actions offered to this caller; null when none (AI-646). */
+  private catalogFor(actor: EventActor): ChatActionCatalog | null {
+    const actions = this.actions?.(actor) ?? null;
+    return actions && actions.names().length > 0 ? actions : null;
+  }
+
+  /** The end of a failed task's log, read once (AI-647); null when the run wants none. */
+  private async readTaskLog(run: Run | null | undefined): Promise<StoredChatTaskLog | null> {
+    if (!this.codeHost || !wantsTaskLog(run)) return null;
+    const { repo, externalId } = run.executor;
+    const text = await this.codeHost.workflowRunLog(repo, externalId, L.logChars).catch(() => null);
+    return {
+      runId: run.id,
+      text: text?.slice(-L.logChars) ?? null,
+      readAt: this.now().toISOString(),
+    };
   }
 
   /**
@@ -198,6 +277,17 @@ export class ItemChatService {
    * lost) for over `CLAIM_TIMEOUT_MS` is closed as failed by the next Confirm or Dismiss.
    */
   async settle(
+    projectId: string,
+    actor: EventActor,
+    anchor: ChatAnchorRef,
+    proposalId: string,
+    decision: "confirm" | "dismiss",
+  ): Promise<ChatProposalSettled> {
+    const settled = await this.settleStored(projectId, actor, anchor, proposalId, decision);
+    return { ...settled, chat: settled.chat && shown(settled.chat) };
+  }
+
+  private async settleStored(
     projectId: string,
     actor: EventActor,
     anchor: ChatAnchorRef,

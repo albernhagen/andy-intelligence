@@ -96,3 +96,91 @@ describe("chat drawer", () => {
     expect((await comments()).map((c) => c.body)).toEqual(["Sandbox blocked Go"]);
   });
 });
+
+describe("chat about this (AI-647)", () => {
+  async function flagged(h: ReturnType<typeof renderApp>) {
+    const project = await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    const ticket = await h.tracker.createTicket(project.id, { title: "Add login" }, "andy");
+    await h.tracker.updateTicket(
+      project.id,
+      ticket.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "task_failed",
+            step: "build",
+            runId: "run1",
+            reason: "The build task failed",
+            logUrl: null,
+            at: "2026-12-23T10:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    return ticket;
+  }
+
+  it("GivenANeedsYouBox_WhenAndyClicksChatAboutThis_ThenTheDrawerOpensOnTheTicketAndSendsOnlyTheStarterClick", async () => {
+    const model = new InMemoryChatModel({ chunks: ["The sandbox blocked it."], usage });
+    const h = renderApp("/", { chatModel: model });
+    const ticket = await flagged(h);
+    await h.router.navigate({ href: `/p/ai/t/${ticket.key}` });
+    const box = await screen.findByRole("region", { name: "Why it needs you" }, PAGE_LOAD);
+    fireEvent.click(within(box).getByRole("button", { name: "Chat about this" }));
+    const drawer = await screen.findByRole("dialog", { name: "Chat with Andy Intelligence" });
+    expect(await within(drawer).findByText(`${ticket.key}: Add login`, {}, PAGE_LOAD)).toBeTruthy();
+    const starter = await within(drawer).findByRole(
+      "button",
+      { name: "Explain this and suggest a fix" },
+      PAGE_LOAD,
+    );
+    expect(model.calls).toHaveLength(0);
+
+    fireEvent.click(starter);
+    expect(await within(drawer).findByText("The sandbox blocked it.", {}, PAGE_LOAD)).toBeTruthy();
+    expect(model.calls).toHaveLength(1);
+    expect(String(model.calls[0]!.messages.at(-1)!.content)).toContain(
+      "Explain this and suggest a fix",
+    );
+    expect(
+      within(drawer).queryByRole("button", { name: "Explain this and suggest a fix" }),
+    ).toBeNull();
+  });
+
+  it("GivenANeedsYouEmailLinkWithChat1_WhenOpened_ThenTheDrawerOpensOnThatItemWithoutSending", async () => {
+    const model = new InMemoryChatModel({ chunks: ["x"], usage });
+    const h = renderApp("/", { chatModel: model });
+    const ticket = await flagged(h);
+    await h.router.navigate({ href: `/p/ai/t/${ticket.key}?chat=1` });
+    const drawer = await screen.findByRole(
+      "dialog",
+      { name: "Chat with Andy Intelligence" },
+      PAGE_LOAD,
+    );
+    expect(await within(drawer).findByText(`${ticket.key}: Add login`, {}, PAGE_LOAD)).toBeTruthy();
+    expect(
+      await within(drawer).findByRole(
+        "button",
+        { name: "Explain this and suggest a fix" },
+        PAGE_LOAD,
+      ),
+    ).toBeTruthy();
+    expect(model.calls).toHaveLength(0);
+  });
+
+  it("GivenAFlaggedTicketInTheInbox_WhenPicked_ThenItsCardShowsOneChatAboutThisOnTheTicket", async () => {
+    const h = renderApp("/", { chatModel: new InMemoryChatModel({ chunks: ["x"], usage }) });
+    const ticket = await flagged(h);
+    await h.router.navigate({ href: "/p/ai/inbox" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: `${ticket.key}: Add login` }, PAGE_LOAD),
+    );
+    const buttons = await screen.findAllByRole("button", { name: "Chat about this" }, PAGE_LOAD);
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    const drawer = await screen.findByRole("dialog", { name: "Chat with Andy Intelligence" });
+    expect(await within(drawer).findByText(`${ticket.key}: Add login`, {}, PAGE_LOAD)).toBeTruthy();
+  });
+});

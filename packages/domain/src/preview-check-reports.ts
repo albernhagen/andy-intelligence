@@ -32,7 +32,8 @@ export type PreviewReportOutcome =
 export interface PreviewCheckReportDeps {
   tracker: Pick<WorkTracker, "getTicketByKey" | "updateTicket" | "addComment">;
   runs: Pick<RunStore, "listForTicket">;
-  codeHost: Pick<CodeHost, "getPullRequest">;
+  /** `setPullRequestDraft` (AI-881): the PR is held as draft while its preview check runs. */
+  codeHost: Pick<CodeHost, "getPullRequest" | "setPullRequestDraft">;
   /** The run service's start (`RunService.previewCheckTicket`). */
   starts: {
     previewCheckTicket(
@@ -69,7 +70,7 @@ export class PreviewCheckReports {
       log("INFO", "preview report ignored", { project: project.key, pr: report.pr, why: found });
       return { outcome: "ignored", reason: found };
     }
-    const { ticket, target } = found;
+    const { ticket, target, draft } = found;
     const { request, action } = previewRequestFor(ticket.previewCheck, target, this.now());
     if (action === "capped") return { outcome: "capped" };
     // Already flagged for something else: leave this head unflagged, so a later report flags it.
@@ -92,6 +93,8 @@ export class PreviewCheckReports {
     }
     if (request.checks === 0) await this.clearCapFlag(ticket);
     const start = await this.deps.starts.previewCheckTicket(project.id, ticket.id);
+    // AI-881: a check will run on this head, so its proof comes before the merge queue's offer.
+    if ((start.started || start.waiting) && !draft) await this.holdAsDraft(repo, report.pr);
     if (start.started) return { outcome: "started", runId: start.started.id };
     if (start.waiting) return { outcome: "held", reason: start.waiting };
     return { outcome: "ignored", reason: start.skipped ?? "not started" };
@@ -102,7 +105,10 @@ export class PreviewCheckReports {
     project: Project,
     reporter: string,
     report: PreviewDeployReport,
-  ): Promise<{ ticket: Ticket; target: NonNullable<ReturnType<typeof previewTargetOf>> } | string> {
+  ): Promise<
+    | { ticket: Ticket; target: NonNullable<ReturnType<typeof previewTargetOf>>; draft: boolean }
+    | string
+  > {
     const target = previewTargetOf(report);
     if (!target) return "the URL isn't that PR's preview";
     // Tasks run on the project's first repo: a report from another of its repos checks nothing.
@@ -117,7 +123,23 @@ export class PreviewCheckReports {
     if (!ticket || ticket.archived) return "the PR names no ticket of the project";
     const runs = await this.deps.runs.listForTicket(project.id, ticket.id);
     if (!agentBuiltPr(runs, report.pr)) return "no agent build opened the PR";
-    return { ticket, target };
+    return { ticket, target, draft: pr.draft };
+  }
+
+  /**
+   * AI-881: turns the agent PR into a draft while its preview check runs, so the merge queue can't
+   * take it first (it skips drafts); a passing verdict marks it ready again. A failed call is
+   * logged, not thrown: the check still runs.
+   */
+  private async holdAsDraft(repo: string, pr: number): Promise<void> {
+    const set = this.deps.codeHost.setPullRequestDraft;
+    if (!set) return;
+    try {
+      const done = await set.call(this.deps.codeHost, repo, pr, true);
+      log("INFO", "agent PR held as draft for its preview check", { pr, done });
+    } catch (err) {
+      log("WARNING", "agent PR not turned to draft", { pr, error: String(err) });
+    }
   }
 
   /** A newer head gets new checks: the old head's cap flag no longer applies. */

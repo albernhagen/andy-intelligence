@@ -218,7 +218,7 @@ describe("EmailNotifications", () => {
     expect(sent[0]!.body).toContain(
       "6 tickets drafted. Answer 2 required questions; the last one redrafts it on its own.",
     );
-    expect(sent[0]!.body).toContain(`${APP}/p/ai/t/${ticket.key}#breakdown`);
+    expect(sent[0]!.body).toContain(`${APP}/p/ai/t/${ticket.key}?chat=1#breakdown`);
   });
 
   it("GivenAnOverdueWindowAndAHungMailer_WhenABreakdownWaits_ThenTheCallerIsNotHeldUp", async () => {
@@ -274,6 +274,8 @@ describe("EmailNotifications", () => {
     expect(await notifications.flush()).toBe("sent");
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body).toContain("Question: Which one?");
+    // AI-647: the link opens the chat drawer on the ticket.
+    expect(sent[0]?.body).toContain(`${APP}/p/ai/t/${ticket.key}?chat=1`);
     expect(await notifications.flush()).toBe("none");
   });
 

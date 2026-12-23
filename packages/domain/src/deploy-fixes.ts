@@ -48,6 +48,13 @@ import type { TicketService } from "./tickets";
  * AI-659: this ticket is the one fix for a failed deploy run: the verification run
  * (`VerificationService`) sends none of the deploy's tickets back, and reads `openFix` only to
  * name an earlier run's fix in the deployment's record.
+ *
+ * AI-1180: each failure also leaves a `**Failed deploy run**` system mark on the ticket
+ * (`deployRunComment`), so its build's prompt carries the failed jobs and log end
+ * (`deploy-failure-context.ts`): the build sandbox has no code-host token to read them itself.
+ * A later good deploy closes the ticket as Cancelled when no task runs on it and no PR is open
+ * (Backlog, Ready or In progress): the failure was transient or another change fixed it, so it
+ * no longer blocks all work. A running task or an open PR keeps it open, with a note.
  */
 
 /** The workflow file a deploy runs from, as the code host names it. */
@@ -62,6 +69,8 @@ const FAILED = new Set(["failure", "timed_out"]);
 const JOB_FAILED = new Set(["failure", "timed_out", "cancelled"]);
 /** Closed for a streak: a fix that merged (Verifying) and failed again needs a new fix. */
 const STREAK_OVER = new Set(["done", "cancelled", "verifying"]);
+/** Stages a good deploy may cancel the fix from: no PR is open on it yet (In progress: flagged). */
+const NO_PR_YET = new Set(["backlog", "ready", "in_progress"]);
 export const SAFE_RUN_ID = /^[0-9]{1,20}$/;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -90,6 +99,14 @@ export function deployOutcome(
 /** The run's own page: built from the repo and id, never taken from the event. */
 export const runUrl = (repo: string, runId: string) =>
   `https://github.com/${repo}/actions/runs/${runId}`;
+
+/** Starts the system comment that names a failed deploy's run; also how the prompt finds it. */
+export const DEPLOY_RUN_PREFIX = "**Failed deploy run**";
+/** The comment for a ticket a failed deploy sent back; null when a part isn't safe to write. */
+export function deployRunComment(repo: string, sha: string, runId: string): string | null {
+  if (!SAFE_REPO.test(repo) || !SAFE_SHA.test(sha) || !SAFE_RUN_ID.test(runId)) return null;
+  return `${DEPLOY_RUN_PREFIX}: ${runUrl(repo, runId)} (commit ${sha}). A fix build started from this ticket gets the run's failed jobs and the end of its log.`;
+}
 
 /** One failed job of the run, its page and (when the host says) its check run id. */
 export interface FailedJob {
@@ -271,6 +288,7 @@ export class DeployFixes {
       "system",
     );
     await this.record(repo, claim, ticket);
+    await this.markRun(ticket, repo, run);
     const where = `${runUrl(repo, run.id)}${jobs.length > 0 ? ` (${safeChecks(jobs.map((j) => j.name)).join(", ")})` : ""}`;
     await startFixBuild(
       { tracker: this.tracker, tickets, runs: this.runs, now: this.now },
@@ -315,10 +333,12 @@ export class DeployFixes {
     jobs: readonly FailedJob[],
   ): Promise<void> {
     const names = jobs.length > 0 ? ` (${safeChecks(jobs.map((j) => j.name)).join(", ")})` : "";
+    // The mark leads, so the next fix build reads this run's jobs and log end (AI-1180).
+    const mark = deployRunComment(repo, run.headSha, run.id);
     await this.tracker.addComment(
       ticket.projectId,
       ticket.id,
-      `The deploy failed again at ${run.headSha.slice(0, 12)}${names}: ${runUrl(repo, run.id)}. No second fix task starts while this ticket is open.`,
+      `${mark ? `${mark}\n\n` : ""}The deploy failed again at ${run.headSha.slice(0, 12)}${names}: ${runUrl(repo, run.id)}. No second fix task starts while this ticket is open.`,
       "system",
     );
     log("INFO", "deploy failed again: fix ticket open", {
@@ -326,6 +346,16 @@ export class DeployFixes {
       runId: run.id,
       ticket: ticket.key,
     });
+  }
+
+  /** The failed run's mark, which the fix build's prompt reads (AI-1180). */
+  private async markRun(
+    ticket: Pick<Ticket, "projectId" | "id">,
+    repo: string,
+    run: WorkflowRun,
+  ): Promise<void> {
+    const mark = deployRunComment(repo, run.headSha, run.id);
+    if (mark) await this.tracker.addComment(ticket.projectId, ticket.id, mark, "system");
   }
 
   /** Stores the filed (or reused) ticket over this filing's claim. */
@@ -337,10 +367,16 @@ export class DeployFixes {
     );
   }
 
-  /** A good deploy: the streak's fix ticket gets one note. One record read when there's none. */
+  /**
+   * A good deploy: the streak's fix ticket is cancelled when nothing works on it (AI-1180), else
+   * told once. One record read when there's none.
+   */
   private async succeeded(repo: string, run: WorkflowRun): Promise<void> {
     const fix = (await this.store.get(repo)).deployFix;
     if (!fix?.ticketId || fix.recovered) return;
+    // Run ids rise with time: a good run older than the failure that filed the fix says nothing
+    // about it (an earlier commit's deploy finishing late).
+    if (Number(run.id) < Number(fix.runId)) return;
     const marked = await this.write(repo, (q) =>
       q.deployFix?.ticketId === fix.ticketId && !q.deployFix.recovered
         ? { ...q, deployFix: { ...q.deployFix, recovered: true } }
@@ -350,13 +386,47 @@ export class DeployFixes {
     const ticket = await this.tracker.getTicket(fix.projectId, fix.ticketId);
     if (!ticket || ticket.archived) return;
     const where = `${run.headSha.slice(0, 12)}: ${runUrl(repo, run.id)}`;
-    const open = !STREAK_OVER.has(ticket.stage);
+    if (STREAK_OVER.has(ticket.stage)) {
+      await this.tracker.addComment(
+        fix.projectId,
+        fix.ticketId,
+        `The deploy succeeded at ${where}: main deploys again.`,
+        "system",
+      );
+      log("INFO", "deploy succeeded: fix ticket told", { repo, runId: run.id, ticket: ticket.key });
+      return;
+    }
+    // In progress counts only once flagged: its task ended without a PR (AI-1127). Unflagged, a
+    // task may be about to open one.
+    const idle =
+      NO_PR_YET.has(ticket.stage) &&
+      (ticket.stage !== "in_progress" || ticket.needsAttention) &&
+      (await this.runs.activeForTicket(fix.projectId, fix.ticketId)).length === 0;
+    if (idle) {
+      await this.tracker.updateTicket(
+        fix.projectId,
+        fix.ticketId,
+        {
+          fields: { needsAttention: false, needsYouReason: null },
+          stage: {
+            to: "cancelled",
+            forced: false,
+            reason: `A later deploy succeeded at ${where}, so main deploys again and nothing is left to fix. A new failure files a new fix.`,
+          },
+        },
+        "system",
+      );
+      log("INFO", "deploy succeeded: idle fix ticket cancelled", {
+        repo,
+        runId: run.id,
+        ticket: ticket.key,
+      });
+      return;
+    }
     await this.tracker.addComment(
       fix.projectId,
       fix.ticketId,
-      open
-        ? `The deploy succeeded at ${where}, before this fix merged. If nothing is left to fix, cancel this ticket and close its PR; if the failure can come back, keep it and fix the cause.`
-        : `The deploy succeeded at ${where}: main deploys again.`,
+      `The deploy succeeded at ${where}, before this fix merged. If nothing is left to fix, cancel this ticket and close its PR; if the failure can come back, keep it and fix the cause.`,
       "system",
     );
     log("INFO", "deploy succeeded: fix ticket told", { repo, runId: run.id, ticket: ticket.key });

@@ -6,6 +6,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) §6 (main went o
 |---|---|---|---|
 | `OAuthGrantStore` | OAuthGrant (code, access token, refresh token; keyed by token hash) | **Firestore** (ADR-0039) | Local store (ADR-0032) |
 | `ConfigChangeStore`, `ReviewFindingLog`, `ReleaseNoteStore` | ConfigChange, ReviewVerdict (ADR-0097), ReleaseNote | **Firestore** | — |
+| `ChangeRecordStore` | ChangeRecord (AI-941, ADR-0507): one per merged improvement, create once, list due (≤ 5 a pass) and per source project (≤ 20) | **Firestore** (`projects/{id}/changeRecords`, server-only) | — |
 | `DigestSummaryStore` | DigestSummary (AI-323, ADR-0137): one per project per day; claim, retry and each status change are atomic; writes started are capped per UTC day across projects | **Firestore** (server-only) | — |
 | `NightLaunchStore` | NightLaunch; one active per project, checked atomically | **Firestore** | — |
 | `DeploymentStore` | Deployment (AI-161: M6.3): record, finish once, list one environment newest first (≤ 100), latest good, keep a computed release once (AI-183: M6.9) | **Firestore** (`deployments`, server-only) | — |

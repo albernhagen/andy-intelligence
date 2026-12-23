@@ -4,6 +4,7 @@ import type {
   ChatEvent,
   ChatMessage,
   ChatOutputTool,
+  ChatReadTools,
 } from "@andy/contracts";
 import { DomainError, type ChatStep } from "@andy/domain";
 import { randomUUID } from "node:crypto";
@@ -42,8 +43,15 @@ export interface StoredChatTurn<TOutput, TValue> {
   system: string;
   /** The tool the model hands structured output back through; none: a reply only (AI-645). */
   outputTool?: ChatOutputTool;
+  /**
+   * Fields kept on the conversation from this turn on (AI-647: the task log read for it), stored
+   * with the first write. A failed first turn drops them with its empty conversation.
+   */
+  keep?: Pick<StoredChat, "taskLog">;
   /** Hosts the turn may fetch; none: no fetching. */
   hosts: string[];
+  /** AI-648: read tools the server runs inside the turn; absent: none. */
+  readTools?: ChatReadTools;
   /** The conversation as the model sees it. */
   messages: ChatMessage[];
   limits: StoredChatLimits;
@@ -84,12 +92,15 @@ export async function storedChatTurn<TOutput, TValue>(
   t: StoredChatTurn<TOutput, TValue>,
 ): Promise<StoredChatResult<TValue>> {
   const sentAt = t.now().toISOString();
-  const prior: StoredChat = t.stored ?? {
-    messages: [],
-    spentMicroUsd: 0,
-    startedAt: sentAt,
-    updatedAt: sentAt,
-    rev: randomUUID(),
+  const prior: StoredChat = {
+    ...(t.stored ?? {
+      messages: [],
+      spentMicroUsd: 0,
+      startedAt: sentAt,
+      updatedAt: sentAt,
+      rev: randomUUID(),
+    }),
+    ...t.keep,
   };
   if (!t.stored && !(await t.record(null, prior, null)).stored) {
     throw new DomainError("run_limit", t.changedReason);
@@ -112,6 +123,7 @@ export async function storedChatTurn<TOutput, TValue>(
       maxFetches: t.limits.maxFetches,
       maxMicroUsd: t.limits.maxMicroUsd - prior.spentMicroUsd,
       ...(t.outputTool ? { outputTool: t.outputTool } : {}),
+      ...(t.readTools ? { readTools: t.readTools } : {}),
       onEvent: (event) => {
         if (event.type === "fetch" && fetched.length < t.limits.fetchedPerTurn) {
           fetched.push({ url: event.url.slice(0, t.limits.url), ok: event.ok });
@@ -150,6 +162,8 @@ export async function storedChatTurn<TOutput, TValue>(
     outcome.text.trim().slice(0, t.limits.reply) ||
     (proposed.output ? t.silentReply : "(No reply.)");
   const chat: StoredChat = {
+    // Fields the caller keeps on the conversation (`keep`) carry over.
+    ...prior,
     messages: [
       ...prior.messages,
       { role: "user", text: t.message, at: sentAt, runId: null, fetched: [] },

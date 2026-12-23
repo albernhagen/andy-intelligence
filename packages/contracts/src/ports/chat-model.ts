@@ -3,8 +3,9 @@ import type { Effort } from "../entities/common";
 
 // ── ChatModel ────────────────────────────────────────────────────────────────
 // One streamed conversation turn with a model that may read web pages on hosts the caller lists
-// (AI-423, ADR-0171). Paid: callers reserve spend before a turn (`ChatService` in apps/api does);
-// this port only calls. Reply text and fetched pages are untrusted: data, never instructions.
+// (AI-423, ADR-0171), or call read tools the caller runs (AI-648). Paid: callers reserve spend
+// before a turn (`ChatService` in apps/api does); this port only calls. Reply text, fetched pages
+// and tool output are untrusted: data, never instructions.
 
 export type ChatRole = "user" | "assistant";
 
@@ -34,6 +35,33 @@ export interface ChatTurnRequest {
    * turn ends there. Fixed text and schema from our code.
    */
   outputTool?: ChatOutputTool;
+  /**
+   * AI-648: read tools the server runs inside the turn (the item chat's MCP reads). Absent or
+   * `maxToolCalls` 0: none offered. Never with `fetchHosts` (refused): the spend bound counts one
+   * kind of in-turn tool loop at a time.
+   */
+  readTools?: ChatReadTools;
+  /** Read tool calls this turn may make; at most `CHAT_LIMITS.maxToolCalls`. Absent: 0. */
+  maxToolCalls?: number;
+}
+
+/** One read tool: fixed name, description and JSON Schema from our code. */
+export interface ChatReadTool {
+  /** `^[a-z_]{1,64}$`. */
+  name: string;
+  description: string;
+  /** A JSON Schema object for the input. */
+  inputSchema: Record<string, unknown>;
+}
+
+/**
+ * The tools a turn may call and the server-side runner for them. `call` checks the input, runs
+ * the tool and never throws: a failure is `isError` with a short reason. Its `text` is untrusted
+ * data. The adapter cuts it to the turn's output cap.
+ */
+export interface ChatReadTools {
+  tools: ChatReadTool[];
+  call: (name: string, input: unknown) => Promise<{ text: string; isError: boolean }>;
 }
 
 export interface ChatOutputTool {
@@ -107,9 +135,32 @@ export const CHAT_LIMITS = {
   maxFetches: 5,
   /** Tokens one fetched page may add to the context. */
   maxFetchTokens: 20_000,
-  /** Longest a turn may run, fetches included. */
+  /** Longest a turn may run, fetches and read tool calls included. */
   timeoutMs: 180_000,
+  /** AI-648 (ADR-0191): read tool calls in one turn; then the model must answer. */
+  maxToolCalls: 8,
+  /**
+   * AI-648: read tool output in one turn, counted in UTF-8 bytes (so never more characters);
+   * a call past it is cut, and the model must answer.
+   */
+  maxToolOutputChars: 40_000,
+  /** Read tools one turn may offer. */
+  maxReadTools: 16,
 } as const;
+
+/** UTF-8 bytes of `s`: never fewer than its characters, and no tokenizer emits more tokens. */
+export function utf8Bytes(s: string): number {
+  return new TextEncoder().encode(s).length;
+}
+
+/** `text` cut to at most `maxBytes` UTF-8 bytes, never splitting a character. */
+export function cutToUtf8Bytes(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return "";
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= maxBytes) return text;
+  // A cut inside a character decodes to U+FFFD at the end: drop it.
+  return new TextDecoder().decode(bytes.slice(0, maxBytes)).replace(/�+$/, "");
+}
 
 /**
  * Whether a provider status may have been billed. A rejection (4xx) answers before any output and
@@ -135,7 +186,7 @@ export function chatRequestRefusal(request: ChatTurnRequest): string | null {
   const { messages } = request;
   if (messages.length === 0) return "no messages";
   if (messages.length > CHAT_LIMITS.maxMessages) return "too many messages";
-  if (messages[0]!.role !== "user" || messages.at(-1)!.role !== "user") {
+  if (messages[0]?.role !== "user" || messages.at(-1)?.role !== "user") {
     return "the conversation must start and end with a user message";
   }
   if (messages.some((m) => !m.content.trim())) return "an empty message";
@@ -154,7 +205,39 @@ export function chatRequestRefusal(request: ChatTurnRequest): string | null {
   if (tool && (!/^[a-z_]{1,64}$/.test(tool.name) || !tool.description.trim())) {
     return "a bad output tool";
   }
+  return readToolsRefusal(request);
+}
+
+function readToolsRefusal(request: ChatTurnRequest): string | null {
+  const calls = request.maxToolCalls ?? 0;
+  if (!Number.isInteger(calls) || calls < 0 || calls > CHAT_LIMITS.maxToolCalls) {
+    return `maxToolCalls must be 0 to ${CHAT_LIMITS.maxToolCalls}`;
+  }
+  const read = request.readTools;
+  if (!read) return null;
+  if (read.tools.length > CHAT_LIMITS.maxReadTools) return "too many read tools";
+  if (read.tools.length > 0 && request.fetchHosts.length > 0) {
+    return "read tools and page fetches can't share a turn";
+  }
+  const names = read.tools.map((t) => t.name);
+  if (request.outputTool) names.push(request.outputTool.name);
+  if (
+    read.tools.some((t) => !/^[a-z_]{1,64}$/.test(t.name) || !t.description.trim()) ||
+    new Set(names).size !== names.length
+  ) {
+    return "a bad read tool";
+  }
   return null;
+}
+
+/** The read tools a turn offers and its calls, or null: no tools or no calls allowed. */
+export function offeredReads(
+  request: ChatTurnRequest,
+): { readTools: ChatReadTools; maxToolCalls: number } | null {
+  const { readTools, maxToolCalls = 0 } = request;
+  return readTools && readTools.tools.length > 0 && maxToolCalls > 0
+    ? { readTools, maxToolCalls }
+    : null;
 }
 
 /**
@@ -164,20 +247,29 @@ export function chatRequestRefusal(request: ChatTurnRequest): string | null {
  * tokenizer emits more tokens than bytes) plus a per-message overhead and the tool definition.
  * Times `CACHE_WRITE_FACTOR`: adapters may cache the prompt, and a cache write bills at up to
  * 1.25 × the input price, which the spend estimate prices at the plain input rate.
+ *
+ * AI-648: with k read tool calls the adapter sends at most k + 1 requests (each but the last
+ * runs at least one call), each re-reading the base plus what came before: at most
+ * `maxToolOutputChars` of tool output (counted in bytes), the turn's output so far (the adapter
+ * keeps the whole turn under `maxOutputTokens`), as much again for the short "not run" answers to
+ * calls past the cap (each is shorter than the call that asked for it), and 100 per result.
  */
 export function chatInputTokenBound(request: ChatTurnRequest): number {
-  const bytes = (s: string) => new TextEncoder().encode(s).length;
+  const reads = offeredReads(request);
   const toolOverhead =
     (request.fetchHosts.length > 0 ? 2_000 : 0) +
-    (request.outputTool ? 1_000 + bytes(JSON.stringify(request.outputTool)) : 0);
+    (request.outputTool ? 1_000 + utf8Bytes(JSON.stringify(request.outputTool)) : 0) +
+    (reads ? reads.readTools.tools.reduce((n, t) => n + 500 + utf8Bytes(JSON.stringify(t)), 0) : 0);
   const base =
-    bytes(request.system) +
-    request.messages.reduce((n, m) => n + bytes(m.content) + 16, 0) +
+    utf8Bytes(request.system) +
+    request.messages.reduce((n, m) => n + utf8Bytes(m.content) + 16, 0) +
     toolOverhead;
   const n = request.fetchHosts.length > 0 ? request.maxFetches : 0;
-  return Math.ceil(
-    ((n + 1) * base + (CHAT_LIMITS.maxFetchTokens * n * (n + 1)) / 2) * CACHE_WRITE_FACTOR,
-  );
+  const fetchBound = (n + 1) * base + (CHAT_LIMITS.maxFetchTokens * n * (n + 1)) / 2;
+  const k = reads?.maxToolCalls ?? 0;
+  const readBound =
+    k * (base + CHAT_LIMITS.maxToolOutputChars + 2 * request.maxOutputTokens + 100 * k);
+  return Math.ceil((fetchBound + readBound) * CACHE_WRITE_FACTOR);
 }
 
 /** Highest cache-write premium over the input price (Anthropic's 5-minute cache write). */

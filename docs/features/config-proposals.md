@@ -24,3 +24,5 @@ Recommendation (fixed text, Andy decides): reject the generic kinds (`logic-erro
 **How it works:** one sweep ("Find repeated problems") in the control plane reads review findings and agent task records, with no model call, and stores pending proposals. It runs on its own when a PR review verdict is recorded or an agent task ends, and on every PR through the "Repeated problems" check.
 
 **How to use:** nothing to do: it runs on its own; decide proposals in the Inbox. The all-projects Inbox names each proposal's project, linked to that project's Inbox (AI-561). "Find repeated problems" in a project's Inbox runs it now; MCP `*_config_*` tools (`diff.source`: `review_findings` or `agent_tasks`; `set_config_change_scope`, `list_config_changes status=routed`)
+
+**Did it help? (AI-941):** once an accepted proposal's PR merges, its [change record](change-records.md) measures the finding kind or task cause it targets over 14 days before and after the merge, and stores a verdict.

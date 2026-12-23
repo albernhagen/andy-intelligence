@@ -315,6 +315,10 @@ export abstract class RunReports extends RunWatchdog {
     else if (result.status === "failed") {
       await this.retryOrFlag(done, "reported a failure", result.platformFailure === true);
     } else if (done.step === "sync" && status === "failed") await this.flagTicket(done, error);
+    // AI-881: a rejected verdict leaves the PR draft, as a reported failure does.
+    else if (done.step === "preview-check" && status === "failed") {
+      await this.retryOrFlag(done, "had its result rejected");
+    }
     // A fix that didn't push leaves red checks on a head no fix runs on again: Andy's (ADR-0178).
     // AI-831: an answer pushes nothing on purpose; the fixer re-runs the reviews to read it.
     else if (

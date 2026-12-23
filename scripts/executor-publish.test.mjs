@@ -650,6 +650,20 @@ describe("executor publish job", () => {
     );
   });
 
+  it("GivenAProjectWithPreviews_WhenPublished_ThenThePrOpensAsDraft", async () => {
+    const h = harness(["src/a.ts"]);
+    await h.run({ ...baseEnv, PREVIEWS: "true" });
+    expect(JSON.parse(h.requests.at(-1).init.body).draft).toBe(true);
+  });
+
+  it("GivenAProjectWithoutPreviews_WhenPublished_ThenThePrOpensAsBeforeWithNoDraftField", async () => {
+    for (const PREVIEWS of [undefined, "", "false", "1"]) {
+      const h = harness(["src/a.ts"]);
+      await h.run({ ...baseEnv, PREVIEWS });
+      expect(JSON.parse(h.requests.at(-1).init.body)).not.toHaveProperty("draft");
+    }
+  });
+
   it("GivenToolingFiles_WhenPublished_ThenThePrSaysSoRightAfterTheTicketLinkAndTheOutputListsThem", async () => {
     const h = harness(["package.json", "apps/web/vite.config.ts", "src/a.ts"]);
     await h.run();

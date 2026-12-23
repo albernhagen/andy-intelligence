@@ -28,6 +28,7 @@ import {
   type SystemReviewsPage,
   type WeeklyReviewService,
   type ConfigProposals,
+  type ChangeRecords,
   type Autopilot,
   type ConfigRevert,
   type RoutingSettings,
@@ -146,6 +147,8 @@ export interface ToolDeps {
   systemReviewAlerts?: SystemReviewAlertsReader | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
   configProposals?: ConfigProposals | null;
+  /** Change records (AI-941): shown by `list_config_changes` and `status`; absent: none. */
+  changeRecords?: ChangeRecords | null;
   /** Autopilot (AI-717): its log and Undo; absent or null: no autopilot tools. */
   autopilot?: Autopilot | null;
   /** Do all on routine Needs-you groups (AI-925): `act_on_group`; absent or null: no such tool. */

@@ -205,6 +205,18 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
     return decided[0] ?? null;
   }
 
+  async listAcceptedForPullRequest(url: string, limit: number): Promise<ConfigChange[]> {
+    const n = Math.max(0, limit);
+    if (n === 0) return [];
+    // Equality filters only (no composite index); sorted here.
+    const snap = await this.changes()
+      .where("pullRequest.url", "==", url)
+      .where("status", "==", "accepted")
+      .limit(n)
+      .get();
+    return snap.docs.map((d) => d.data()).sort(newestFirst);
+  }
+
   private cursors() {
     return typedCollection(this.db, collections.proposalLookupCursors.path(), ProposalLookupCursor);
   }
