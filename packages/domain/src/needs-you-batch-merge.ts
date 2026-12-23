@@ -33,6 +33,7 @@ export const MERGE_BUTTON_TEXT: Record<MergeWaitReason, string> = {
   kept_path: "touches an owner-merge file",
   high_risk_path: "touches a high-risk path",
   accepted_label: "a review finding you accepted",
+  bot_merge_class: "a bot's PR outside what merges on its own",
   gate_not_clean: "checks or reviews haven't all passed",
   not_ready_for_review: "its ticket isn't in Ready for review",
   files_incomplete: "its changed files couldn't all be read",

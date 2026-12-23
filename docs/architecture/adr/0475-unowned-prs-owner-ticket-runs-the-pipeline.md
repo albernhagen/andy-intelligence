@@ -1,6 +1,6 @@
 ---
 title: The owner ticket of an unowned PR is the agent's and runs the pipeline
-status: proposed (accepted when Andy merges AI-990's PR)
+status: proposed (accepted when Andy merges AI-990's PR), amended by 0485 (a clean PR merges through its owner ticket)
 date: 2026-12-22
 amends: 0253 (who owns an unowned PR, which PRs get a fix, when Needs-you shows), 0116 (a red Dependabot PR gets a fix ticket from main, never a push to its branch)
 ---

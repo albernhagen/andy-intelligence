@@ -25,7 +25,6 @@ import {
   openFindingsFor,
   isOwner,
   requireCan,
-  ticketKeyFor,
   ticketMergeMode,
   mainFactsFor,
   prFacts,
@@ -37,6 +36,16 @@ import {
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import { baselineHold } from "./merge-baseline";
+import { mergeRecord, namedTicketOf, recordedTicketOf } from "./merge-record";
+import {
+  UNOWNED_CONFLICT,
+  autoMerges,
+  none,
+  offerDecision,
+  offerable,
+  unownedSubject,
+  type AutoOffer,
+} from "./merge-unowned";
 
 /**
  * MCP `merge_pr` (AI-220, ADR-0124): a coordinator session asks the control plane to merge one
@@ -221,29 +230,32 @@ export class PullRequestMerger {
     project: Project,
     repo: string,
     number: number,
-  ): Promise<"skipped" | "capped" | "not_clean" | "merged" | "queued" | "dropped"> {
-    if (!this.host || !this.queue) return "skipped";
+  ): Promise<"skipped" | "capped" | "not_clean" | "merged" | "queued" | "dropped" | "andys_merge"> {
+    return (await this.offer(project, repo, number)).result;
+  }
+
+  /**
+   * `autoOffer`, with the owner-merge files that keep a clean PR naming no ticket for Andy
+   * (AI-992: `andys_merge`, which the unowned PR sweep flags on its owner ticket). Such a PR,
+   * judged through its owner ticket, joins under `low-risk` as well as `all-clean` (ADR-0485,
+   * ADR-0116); a ticket's session PR only under `all-clean`. Never under `manual`.
+   */
+  async offer(project: Project, repo: string, number: number): Promise<AutoOffer> {
+    if (!this.host || !this.queue) return none("skipped");
     // Cheap first: a ticket override can only be stricter, so no read unless the project allows it.
-    if (effectiveMergeMode(project) !== "all-clean") return "skipped";
+    if (effectiveMergeMode(project) === "manual") return none("skipped");
     const own = project.repos.find((r) => r.toLowerCase() === repo.toLowerCase());
-    if (!own) return "skipped";
+    if (!own) return none("skipped");
     if (!this.limiter(this.autoLimiters, project.id, AUTO_OFFER_HOURLY_CAP).tryTake()) {
       log("WARNING", "auto offer cap reached", { projectId: project.id, repo: own, pr: number });
-      return "capped";
+      return none("capped");
     }
     try {
       const pr = await this.host.getPullRequest(own, number);
-      if (!pr || pr.state !== "open" || pr.draft || pr.fromFork) return "skipped";
-      if (AGENT_BRANCH.test(pr.headRef)) return "skipped";
+      if (!pr || !offerable(project, pr)) return none("skipped");
       const judged = await this.evaluate(project, own, pr);
-      // The ticket's own mode: an epic or ticket override stricter than all-clean keeps it out.
-      // AI-978: an App baseline update PR has no ticket; the project's mode is its mode.
-      if (!(judged.ticket || judged.baseline) || judged.result.mode !== "all-clean") {
-        return "skipped";
-      }
-      if (judged.state !== "merge" && judged.state !== "behind" && judged.state !== "held") {
-        return "not_clean";
-      }
+      const decided = offerDecision(judged);
+      if (decided !== "offer") return decided;
       const offered = await this.queue.offer(own, {
         projectId: project.id,
         number: pr.number,
@@ -259,7 +271,7 @@ export class PullRequestMerger {
         headSha: pr.headSha,
         result: offered.result,
       });
-      return offered.result;
+      return none(offered.result);
     } catch (err) {
       log("WARNING", "auto offer failed", {
         projectId: project.id,
@@ -267,7 +279,7 @@ export class PullRequestMerger {
         pr: number,
         error: errorText(err),
       });
-      return "skipped";
+      return none("skipped");
     }
   }
 
@@ -390,7 +402,7 @@ export class PullRequestMerger {
     if (!this.conflicts) return false;
     const found = await this.queuedPr(repo, entry);
     if ("gone" in found || found.pr.headSha !== headSha) return false;
-    const ticket = await this.ticketOf(found.project, found.pr);
+    const ticket = await namedTicketOf(this.tracker, found.project, found.pr);
     if (!ticket) return false;
     const resolving = await this.conflicts.resolveQueuedConflict(
       found.project,
@@ -452,7 +464,7 @@ export class PullRequestMerger {
   /** The verdict for the PR's head, judged on the default branch's current tip. */
   private async evaluate(project: Project, repo: string, pr: PullRequest, ownerApproval = false) {
     const host = this.host!;
-    const ticket = await this.ticketOf(project, pr);
+    const ticket = await namedTicketOf(this.tracker, project, pr);
     const [files, required, checks, baseSha] = await Promise.all([
       host.listChangedFiles(repo, pr.number),
       host.listRequiredChecks(repo, pr.baseRef),
@@ -465,9 +477,18 @@ export class PullRequestMerger {
       ...assessChecks(required, checks, this.now()).reasons,
     ];
     const fork = pr.fromFork ? ["from_fork"] : [];
-    const mode = ticket ? await ticketMergeMode(this.tracker, project, ticket) : project.mergeMode;
     // AI-978 (ADR-0372): a ticketless baseline update PR the App alone wrote; null otherwise.
     const baseline = ticket ? null : await baselineHold(host, project, repo, pr, files);
+    // AI-992 (ADR-0485): any other PR naming no ticket is judged through its owner ticket.
+    const { owner, hold } =
+      ticket || baseline
+        ? { owner: null, hold: null }
+        : await unownedSubject({ host, tracker: this.tracker }, project, repo, pr, checks);
+    if (hold?.checks && !gateReasons.includes(hold.checks)) gateReasons.push(hold.checks);
+    const subject = ticket ?? owner;
+    const mode = subject
+      ? await ticketMergeMode(this.tracker, project, subject)
+      : project.mergeMode;
     const judgedVerdict = mergeVerdict(
       {
         gateClean: gateReasons.length === 0 && fork.length === 0,
@@ -475,7 +496,8 @@ export class PullRequestMerger {
         ...prFacts(pr), // labels and conflicts (AI-607: only a conflict waits, not being behind)
         upToDate: await upToDateFor(host, repo, pr, baseSha, "merge-pr"),
         openFindings: await openFindingsFor(this.findings, project.id, repo, pr, "merge-pr"),
-        readyForReview: ticket?.stage === "ready_for_review" || baseline !== null,
+        readyForReview: subject?.stage === "ready_for_review" || baseline !== null,
+        ...(hold ? { outsideBotClass: hold.outsideBotClass } : {}),
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(host, repo, pr, baseSha, { required, checks }, "merge-pr")),
       },
@@ -491,7 +513,7 @@ export class PullRequestMerger {
       number: pr.number,
       url: pr.url,
       headSha: pr.headSha,
-      ticket: ticket?.key ?? null,
+      ticket: subject?.key ?? null,
       mode,
       verdict: verdict.verdict,
       reasons: verdict.reasons,
@@ -509,8 +531,9 @@ export class PullRequestMerger {
       verdict,
       baseSha,
       state: queueStateOf(verdict, allGateReasons),
-      ticket,
+      ticket: subject,
       baseline: baseline !== null,
+      owned: owner !== null,
     };
   }
 
@@ -534,9 +557,13 @@ export class PullRequestMerger {
       ownerApproval = true;
     }
     const judged = await this.evaluate(project, repo, pr, ownerApproval);
-    // ADR-0223: an automatic entry stands only while its mode is still all-clean.
-    if (isAuto(entry) && judged.result.mode !== "all-clean") {
+    // ADR-0223: an automatic entry stands only while its mode still merges it on its own.
+    if (isAuto(entry) && !autoMerges(judged.result.mode, judged.owned)) {
       return { state: "ineligible", headSha: pr.headSha, reasons: [NOT_ALL_CLEAN] };
+    }
+    // AI-992: the queue never updates a bot's or the App's branch; the bot rebases its own PR.
+    if (judged.owned && judged.state === "behind") {
+      return { state: "ineligible", headSha: pr.headSha, reasons: [UNOWNED_CONFLICT] };
     }
     const reasons = [...judged.verdict.reasons, ...judged.result.gateReasons];
     if (judged.state === "merge") {
@@ -579,7 +606,7 @@ export class PullRequestMerger {
     const { project, pr } = found;
     if (pr.headSha !== headSha) return { merged: false, error: "head moved" };
     const actor = entry.enqueuedBy as EventActor;
-    const ticket = await this.ticketOf(project, pr);
+    const { ticket, owned } = await recordedTicketOf(this.tracker, project, repo, pr);
     const mode = ticket ? await ticketMergeMode(this.tracker, project, ticket) : project.mergeMode;
     // The caller is checked again at merge time: a queued merge runs later, from a webhook. An
     // automatic entry (ADR-0223) has no caller: its authority is the all-clean mode, checked again.
@@ -587,8 +614,8 @@ export class PullRequestMerger {
       if (isAuto(entry)) {
         // AI-978: a ticketless entry is a baseline update PR; the judge just found it the App's
         // alone at this head, and the merge is pinned to it.
-        const baseline = baselineBranch(pr.headRef)?.kind === "update";
-        if (!(ticket || baseline) || mode !== "all-clean") throw new Error(NOT_ALL_CLEAN);
+        const baseline = !owned && baselineBranch(pr.headRef)?.kind === "update";
+        if (!(ticket || baseline) || !autoMerges(mode, owned)) throw new Error(NOT_ALL_CLEAN);
       } else {
         requireCan(actor, "merge_pr", project.id);
       }
@@ -629,7 +656,10 @@ export class PullRequestMerger {
     note: "dropped" | "held" = "dropped",
   ) {
     const found = await this.queuedPr(repo, entry);
-    const ticket = "gone" in found ? null : await this.ticketOf(found.project, found.pr);
+    const ticket =
+      "gone" in found
+        ? null
+        : (await recordedTicketOf(this.tracker, found.project, repo, found.pr)).ticket;
     if (!ticket) {
       log("WARNING", "merge queue drop with no ticket to flag", {
         repo,
@@ -709,19 +739,6 @@ export class PullRequestMerger {
   }
 
   /**
-   * The ticket the PR names (head branch, then the description's first line), only when its
-   * latest linked PR is this one: PR text can name any ticket, but the link is recorded from
-   * GitHub's own PR events, so a PR can't borrow another PR's ticket in Ready for review.
-   */
-  private async ticketOf(project: Project, pr: PullRequest): Promise<Ticket | null> {
-    const key = ticketKeyFor(project.key, pr);
-    const ticket = key ? await this.tracker.getTicketByKey(project.id, key) : null;
-    if (!ticket) return null;
-    const linked = await this.tracker.getLatestPullRequest(project.id, ticket.id);
-    return linked?.number === pr.number && linked.url === pr.url ? ticket : null;
-  }
-
-  /**
    * ADR-0124 "Record": the merge, who asked, the mode and the verdict, on the PR's ticket. A
    * failed write is logged, never thrown: the merge already happened.
    */
@@ -742,20 +759,3 @@ export const NOT_ALL_CLEAN =
 /** An entry the control plane queued on its own (ADR-0223), not a caller's `merge_pr`. */
 const isAuto = (entry: MergeQueueEntry) =>
   entry.enqueuedBy === AUTO_ACTOR && entry.kind === "merge_pr" && entry.approval !== "owner";
-
-function mergeRecord(
-  pr: PullRequest,
-  mode: MergeMode | null,
-  actor: EventActor,
-  ownerApproval: boolean,
-): string {
-  const checked =
-    "verdict merge (every check and both reviews passed on that head, and it contains the latest default branch).";
-  if (actor === AUTO_ACTOR && !ownerApproval) {
-    return `The merge queue merged PR #${pr.number} at ${pr.headSha.slice(0, 12)} on its own under merge mode ${mode} (ADR-0223), with no merge_pr call: ${checked}`;
-  }
-  if (ownerApproval) {
-    return `Merged PR #${pr.number} at ${pr.headSha.slice(0, 12)} on Andy's Merge in the web app (ADR-0157), which waives what merge mode ${mode} keeps for him: ${checked}`;
-  }
-  return `merge_pr merged PR #${pr.number} at ${pr.headSha.slice(0, 12)}, asked by ${actor}, under merge mode ${mode}: ${checked}`;
-}

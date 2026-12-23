@@ -1,6 +1,6 @@
 ---
 title: Under all-clean, the merge queue takes every clean PR, whoever opened it
-status: proposed (Andy approved AI-614 on 2026-12-07; accepted when he merges its PR), amended by 0372 (the App's baseline update PRs, with no ticket)
+status: proposed (Andy approved AI-614 on 2026-12-07; accepted when he merges its PR), amended by 0372 (the App's baseline update PRs, with no ticket) and 0485 (PRs naming no ticket, through their owner ticket, also under low-risk)
 date: 2026-12-07
 amends: 0124 (who merges a session PR under all-clean), 0150 (a third way into the queue)
 ---
