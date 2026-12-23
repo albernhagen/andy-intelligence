@@ -3,8 +3,8 @@
  * spec drafts (`proposeFile`) and baseline PRs (`proposeFiles`). A managed repo's own checks run
  * `prettier --check .` and the `release-note` check, so before the App opens a PR:
  *
- * - every proposed Markdown and JavaScript file is formatted with Prettier, using the target repo's own Prettier
- *   options (read from its default branch, JSON or flat YAML; only plain formatting options and
+ * - every proposed Markdown file, and a root `eslint.config.js` (AI-828), is formatted with
+ *   Prettier, using the target repo's own Prettier options (read from its default branch, JSON or flat YAML; only plain formatting options and
  *   the overrides that set them, never plugins: the config is the repo's text, so nothing in it
  *   is loaded or run);
  * - the description gets a release-note block and the required sections (`PR_SECTIONS`, AI-666)
@@ -202,8 +202,11 @@ export async function repoPrettierOptions(
 
 const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path);
 
-/** A JavaScript file (AI-828: the layers PR writes `eslint.config.js`). */
-const isScript = (path: string) => /\.(c|m)?js$/i.test(path);
+/**
+ * The one JavaScript file formatted (AI-828: the layers PR writes the root `eslint.config.js`).
+ * Any other script is copied as it is.
+ */
+const isScript = (path: string) => path === "eslint.config.js";
 
 /** `content` formatted with `options` and `parser`; content Prettier can't parse is left as it is. */
 async function formatWith(content: string, options: Options, parser: "markdown" | "babel") {
@@ -221,8 +224,8 @@ export async function formatMarkdown(content: string, options: Options): Promise
 }
 
 /**
- * One proposed file formatted with the repo's options: Markdown, and JavaScript (parsed, never
- * run: Prettier's built-in parser, no plugins). Any other file is left as it is.
+ * One proposed file formatted with the repo's options: Markdown, and the root `eslint.config.js`
+ * (parsed, never run: Prettier's built-in parser, no plugins). Any other file is left as it is.
  */
 export async function formatProposed(
   path: string,
@@ -234,7 +237,7 @@ export async function formatProposed(
   return content;
 }
 
-/** The proposal with its Markdown and JavaScript files formatted and the PR format (note and sections) in its description. */
+/** The proposal with its Markdown files and root ESLint config formatted and the PR format (note and sections) in its description. */
 export async function prepareFileProposal(
   proposal: FileProposal,
   config: RepoPrettierConfig,

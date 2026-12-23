@@ -112,7 +112,10 @@ describe("EslintLayersService", () => {
     expect(result).toMatchObject({ status: "opened" });
     const { proposal } = host.proposals[0]!;
     expect(proposal.path).toBe(ESLINT_CONFIG_PATH);
-    expect(proposal.branch).toBe(`eslint-layers/${project.id}-20261221080000-tail0001`);
+    // `architecture/` is on the review agents' App-branch allowlist (agent-review-prepare).
+    expect(proposal.branch).toBe(
+      `architecture/eslint-layers-${project.id}-20261221080000-tail0001`,
+    );
     expect(proposal.title).toBe("TRL: ESLint layers from the architecture doc");
     expect(proposal.content).toBe(withProposedLayers(STARTER, LAYERS));
     expect(() => FileProposal.parse(proposal)).not.toThrow();

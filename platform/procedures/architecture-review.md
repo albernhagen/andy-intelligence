@@ -37,7 +37,7 @@ No architecture docs at all: set `notApplicable` to what is missing ("no archite
 
 ## ESLint layers
 
-Root `eslint.config.js` has `strictPreset` with `layers: []` (AI-828)? Doc layers (`overview.md` Layers) map to folders you saw: `medium` finding "ESLint config names no layer", plus `proposedLayers` (per layer: folders as `files`, what it may not import as `forbid`, short `message`), opened as an App PR. They don't map: `low` finding naming what is missing. Otherwise: nothing about layers.
+`eslint.config.js` has `strictPreset` with `layers: []`? Doc layers map to folders: `medium` finding "ESLint config names no layer" plus `proposedLayers` (`files`, `forbid`, one-line `message`). They don't: `low` finding naming the gap. Else nothing.
 
 ## Severity
 

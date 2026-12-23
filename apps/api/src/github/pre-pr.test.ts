@@ -296,6 +296,14 @@ describe("prepareFileProposal", () => {
     );
   });
 
+  it("GivenAnyOtherJavaScriptFile_WhenPrepared_ThenItIsCopiedAsItIs", async () => {
+    const js = 'export default [{ layers: ["src/a/**", "src/b/**"], message: "m" }];\n';
+    for (const path of ["scripts/tool.mjs", "app.js", "pkg/eslint.config.js"]) {
+      const out = await prepareFileProposal(proposal({ path, content: js }), { printWidth: 40 });
+      expect(out.content).toBe(js);
+    }
+  });
+
   it("GivenANonMarkdownFileAndAValidDescription_WhenPrepared_ThenBothAreUnchanged", async () => {
     const body =
       "What changed: A.\nHow it works: B.\n\n## Summary\n\nx\n\n## Risks\n\nNone.\n\n## How verified\n\nTests.";

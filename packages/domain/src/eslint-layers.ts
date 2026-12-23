@@ -15,8 +15,11 @@ import { appPrBody } from "./app-pr-note";
  */
 
 export const ESLINT_CONFIG_PATH = "eslint.config.js";
-/** Every layers PR's head branch starts with this; one open PR blocks a second. */
-export const LAYERS_BRANCH_PREFIX = "eslint-layers/";
+/**
+ * Every layers PR's head branch starts with this; one open PR blocks a second. Under `architecture/`
+ * because the review agents only review App PRs on their allowed prefixes (ADR-0206).
+ */
+export const LAYERS_BRANCH_PREFIX = "architecture/eslint-layers-";
 /** Layers PRs opened per instance per rolling hour (ADR-0028, ADR-0191). */
 export const LAYERS_PRS_PER_HOUR = 5;
 const HOUR_MS = 60 * 60_000;
