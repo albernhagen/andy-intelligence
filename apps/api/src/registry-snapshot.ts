@@ -40,6 +40,7 @@ export function fullAppDeps(
     systemReviews: new contracts.InMemorySystemReviewStore(),
     taskEvals: new contracts.InMemoryTaskEvalStore(),
     changeRecords: new contracts.InMemoryChangeRecordStore(),
+    improveRuns: new contracts.InMemoryImproveRunStore(),
     releaseNotes: new contracts.InMemoryReleaseNoteStore(),
     deployments: new contracts.InMemoryDeploymentStore(),
     releaseRequests: new contracts.InMemoryReleaseRequestStore(),

@@ -1,0 +1,75 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fixes"],
+  "properties": {
+    "fixes": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "At most 3 fixes, in the order the input ranked their problems; empty when no problem was ranked or none can be fixed (procedure improve.md). More than 3 fails the whole run.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "key",
+          "title",
+          "evidence",
+          "change",
+          "expectedSignal",
+          "scope",
+          "paths"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "failure_causes",
+              "blockers",
+              "review_finding_kinds",
+              "weekly_review_findings"
+            ],
+            "description": "The source of the problem, as given in the input."
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "description": "The key of the problem, as given in the input."
+          },
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "What the input showed: counts, ticket keys and PR numbers from it only."
+          },
+          "change": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "What the fix changes, and whether it is a gate (a check, lint rule, test helper)."
+          },
+          "expectedSignal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "What should fall if the fix works."
+          },
+          "scope": {
+            "type": "string",
+            "enum": ["platform", "project"],
+            "description": "platform: the fix changes andy-intelligence itself (a procedure, check or executor rule every project gets), so it goes to the platform repo. project: only this project repo."
+          },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "description": "The repo-relative paths the fix changes, in the repo its scope names.",
+            "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+          }
+        }
+      }
+    }
+  }
+}

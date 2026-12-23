@@ -31,6 +31,7 @@ import {
   TaskEvalRun,
   SystemReviewSummary,
   ChangeRecord,
+  ImproveRun,
   Release,
   ReleaseNote,
   Run,
@@ -126,6 +127,11 @@ export const collections = {
   changeRecords: {
     path: (projectId: string) => `projects/${projectId}/changeRecords`,
     schema: ChangeRecord,
+  },
+  /** AI-1117: one Improve run per project per week, keyed by the week's Monday (ADR-0513). */
+  improveRuns: {
+    path: (projectId: string) => `projects/${projectId}/improveRuns`,
+    schema: ImproveRun,
   },
   /** AI-593: one weekly "state of the system" summary per project, keyed by week (ADR-0230). */
   systemReviewSummaries: {

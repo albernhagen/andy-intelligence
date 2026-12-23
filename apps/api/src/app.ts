@@ -26,6 +26,7 @@ import {
   type SystemReviewSummaryStore,
   type TaskEvalStore,
   type ChangeRecordStore,
+  type ImproveRunStore,
   type DigestSummaryStore,
   type StallStore,
   type RoutingConfigStore,
@@ -159,6 +160,8 @@ export interface AppDeps {
   taskEvals?: TaskEvalStore | undefined;
   /** Change records (AI-941, ADR-0507). Absent: merges record none and no verdict pass runs. */
   changeRecords?: ChangeRecordStore | undefined;
+  /** Improve runs (AI-1117, ADR-0513): absent, no weekly Improve task starts. */
+  improveRuns?: ImproveRunStore | undefined;
   /**
    * Digest summaries (AI-323, ADR-0137): one per project per day. Needs `releaseNotes` too;
    * absent, the digest has no summary and the retry route answers 503.

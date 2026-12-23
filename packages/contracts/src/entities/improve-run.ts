@@ -9,6 +9,9 @@ import { Id, Timestamp } from "./common";
  * untrusted plain text, never instructions.
  */
 
+/** AI-1117: caps on one proposed fix's change list. */
+export const IMPROVE_FIX_LIMITS = { paths: 30, path: 300 } as const;
+
 /** Caps on one run record (ADR-0028, ADR-0191). */
 export const IMPROVE_RUN_LIMITS = {
   /** Problems one run chooses at most. */
@@ -64,6 +67,20 @@ export const ImproveProblemKey = z
   .max(IMPROVE_RUN_LIMITS.key)
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/);
 
+/**
+ * AI-1117: where a fix goes. `platform`: it fixes andy-intelligence itself (a procedure, a check,
+ * the executor), so its PR goes to the platform's repo. `project`: only this project's repo.
+ */
+export const ImproveFixScope = z.enum(["platform", "project"]);
+export type ImproveFixScope = z.infer<typeof ImproveFixScope>;
+
+/** A repo-relative path a fix changes: no leading slash, no `..` segment. */
+export const ImproveFixPath = z
+  .string()
+  .min(1)
+  .max(IMPROVE_FIX_LIMITS.path)
+  .regex(/^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._@/+-]+$/);
+
 /** The PR that carries a problem's change. */
 export const ImprovePullRequest = z.strictObject({
   repo: z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/),
@@ -83,8 +100,52 @@ export const ImproveProblem = z.strictObject({
   expectedSignal: z.string().min(1).max(IMPROVE_RUN_LIMITS.expectedSignal),
   /** Null until the PR opens, and when it never did. */
   pullRequest: ImprovePullRequest.nullable().default(null),
+  // AI-1117: where the fix goes and who merges it, set by the platform from the task's result.
+  /** Platform-wide or this project only; null on records written before AI-1117. */
+  scope: ImproveFixScope.nullable().default(null),
+  /** The repo its PR goes to (`owner/name`): the platform's repo or the project's. */
+  repo: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/)
+    .nullable()
+    .default(null),
+  /** The paths the change touches, as the task listed them. */
+  paths: z.array(ImproveFixPath).max(IMPROVE_FIX_LIMITS.paths).default([]),
+  /** Those of `paths` on the kept list (ADR-0124): non-empty means Andy merges the PR. */
+  keptPaths: z.array(ImproveFixPath).max(IMPROVE_FIX_LIMITS.paths).default([]),
 });
 export type ImproveProblem = z.infer<typeof ImproveProblem>;
+
+/**
+ * AI-1117: what the Improve task returns (`platform/procedures/improve.schema.json` mirrors it).
+ * More than `IMPROVE_RUN_LIMITS.problems` fixes, or any field out of bounds, fails the whole
+ * result: the run is recorded as failed and nothing is opened.
+ */
+export const ImproveFixOutput = z.strictObject({
+  source: ImproveInputKind,
+  key: ImproveProblemKey,
+  title: z.string().min(1).max(IMPROVE_RUN_LIMITS.title),
+  evidence: z.string().min(1).max(IMPROVE_RUN_LIMITS.evidence),
+  change: z.string().min(1).max(IMPROVE_RUN_LIMITS.change),
+  expectedSignal: z.string().min(1).max(IMPROVE_RUN_LIMITS.expectedSignal),
+  scope: ImproveFixScope,
+  paths: z.array(ImproveFixPath).min(1).max(IMPROVE_FIX_LIMITS.paths),
+});
+export type ImproveFixOutput = z.infer<typeof ImproveFixOutput>;
+
+export const ImproveOutput = z.strictObject({
+  fixes: z.array(ImproveFixOutput).max(IMPROVE_RUN_LIMITS.problems),
+});
+export type ImproveOutput = z.infer<typeof ImproveOutput>;
+
+/**
+ * AI-1117: where a week's run stands. `started`: its task was started (or is being started).
+ * `recorded`: the task's result was stored. `skipped`: the platform started nothing this week
+ * (`reason` says why: the dial, a cap, a paused, disabled or repo-less project). `failed`: the
+ * task's result was rejected or the task failed; nothing was opened.
+ */
+export const ImproveRunOutcome = z.enum(["started", "recorded", "skipped", "failed"]);
+export type ImproveRunOutcome = z.infer<typeof ImproveRunOutcome>;
 
 /** One project's Improve run for one week. The week is also its id: one run a week. */
 export const ImproveRun = z.object({
@@ -93,5 +154,11 @@ export const ImproveRun = z.object({
   inputs: z.array(ImproveInput).max(ImproveInputKind.options.length),
   problems: z.array(ImproveProblem).max(IMPROVE_RUN_LIMITS.problems),
   createdAt: Timestamp,
+  // AI-1117: the weekly start. Defaults read a record written before it as a stored result.
+  outcome: ImproveRunOutcome.default("recorded"),
+  /** Why the week was skipped or failed; null otherwise. */
+  reason: z.string().max(500).nullable().default(null),
+  /** The agent task the week started; null when none started. */
+  runId: Id.nullable().default(null),
 });
 export type ImproveRun = z.infer<typeof ImproveRun>;
