@@ -371,6 +371,33 @@ describe("DeployFixes", () => {
       expect(await fixes.openFix(REPO, "4299")).toBeNull();
     });
 
+    it("GivenAGoodRunOlderThanTheFailure_WhenItEnds_ThenTheFixIsKeptAndNotRecovered", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [ticket] = await fixTickets();
+      const older = deployRun({ id: "4100", headSha: NEXT, conclusion: "success" });
+      await fixes.workflowRunCompleted(project, REPO, older);
+      expect((await tracker.getTicket(project.id, ticket!.id))!.stage).toBe("ready");
+      expect((await store.get(REPO)).deployFix?.recovered).toBe(false);
+    });
+
+    it("GivenInProgressUnflagged_WhenADeploySucceeds_ThenTheFixIsKept", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [ticket] = await fixTickets();
+      await tracker.updateTicket(
+        project.id,
+        ticket!.id,
+        { fields: {}, stage: { to: "in_progress", forced: true, reason: null } },
+        "system",
+      );
+      await fixes.workflowRunCompleted(
+        project,
+        REPO,
+        deployRun({ id: "4250", headSha: NEXT, conclusion: "success" }),
+      );
+      expect((await tracker.getTicket(project.id, ticket!.id))!.stage).toBe("in_progress");
+      expect(await comments(ticket!.id)).toContain("before this fix merged");
+    });
+
     it("GivenAnIdleFixCancelled_WhenTheDeployFailsAgain_ThenANewFixIsFiled", async () => {
       await fixes.workflowRunCompleted(project, REPO, deployRun());
       const good = deployRun({ id: "4250", headSha: NEXT, conclusion: "success" });

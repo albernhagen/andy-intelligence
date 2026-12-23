@@ -69,7 +69,7 @@ const FAILED = new Set(["failure", "timed_out"]);
 const JOB_FAILED = new Set(["failure", "timed_out", "cancelled"]);
 /** Closed for a streak: a fix that merged (Verifying) and failed again needs a new fix. */
 const STREAK_OVER = new Set(["done", "cancelled", "verifying"]);
-/** Stages a good deploy may cancel the fix from: no PR is open on it yet. */
+/** Stages a good deploy may cancel the fix from: no PR is open on it yet (In progress: flagged). */
 const NO_PR_YET = new Set(["backlog", "ready", "in_progress"]);
 export const SAFE_RUN_ID = /^[0-9]{1,20}$/;
 
@@ -374,6 +374,9 @@ export class DeployFixes {
   private async succeeded(repo: string, run: WorkflowRun): Promise<void> {
     const fix = (await this.store.get(repo)).deployFix;
     if (!fix?.ticketId || fix.recovered) return;
+    // Run ids rise with time: a good run older than the failure that filed the fix says nothing
+    // about it (an earlier commit's deploy finishing late).
+    if (Number(run.id) < Number(fix.runId)) return;
     const marked = await this.write(repo, (q) =>
       q.deployFix?.ticketId === fix.ticketId && !q.deployFix.recovered
         ? { ...q, deployFix: { ...q.deployFix, recovered: true } }
@@ -393,8 +396,11 @@ export class DeployFixes {
       log("INFO", "deploy succeeded: fix ticket told", { repo, runId: run.id, ticket: ticket.key });
       return;
     }
+    // In progress counts only once flagged: its task ended without a PR (AI-1127). Unflagged, a
+    // task may be about to open one.
     const idle =
       NO_PR_YET.has(ticket.stage) &&
+      (ticket.stage !== "in_progress" || ticket.needsAttention) &&
       (await this.runs.activeForTicket(fix.projectId, fix.ticketId)).length === 0;
     if (idle) {
       await this.tracker.updateTicket(
