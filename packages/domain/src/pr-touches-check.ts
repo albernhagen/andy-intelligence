@@ -1,6 +1,7 @@
 import type { CodeHost, CodeHostEvent, Project, Run, RunStore, WorkTracker } from "@andy/contracts";
 import { AGENT_BRANCH } from "./check-delivery";
 import { knownTouches, pathsOutsideTouches } from "./dispatch-conflicts";
+import type { FileLeases } from "./file-leases";
 
 /**
  * AI-854: an agent PR's changed files against the `touches` its build recorded. Files outside
@@ -8,6 +9,9 @@ import { knownTouches, pathsOutsideTouches } from "./dispatch-conflicts";
  * (`touchesCheck`, `touchesOutside`). It never holds a merge: the PR keeps its place in the
  * queue and the rebase step catches a real conflict. Runs beside the gate, not in it, so a
  * failure here cannot stop a merge.
+ *
+ * AI-1168: a complete listing also narrows the ticket's file lease to the changed files, so a PR
+ * waiting for its merge holds back only builds that edit those files.
  */
 
 const MAX_LISTED = 20;
@@ -24,6 +28,7 @@ export class PrTouchesCheck {
     private readonly host: Pick<CodeHost, "listChangedFiles">,
     private readonly tracker: Pick<WorkTracker, "getTicket" | "addComment">,
     private readonly runs: Pick<RunStore, "get" | "update">,
+    private readonly leases: Pick<FileLeases, "narrow"> | null = null,
   ) {}
 
   async check(event: CodeHostEvent, project: Project): Promise<TouchesOutcome> {
@@ -33,7 +38,11 @@ export class PrTouchesCheck {
     const scan = await this.scan(repo, number, run.touches);
     // Prose or empty touches name no files: nothing to compare, so no warning.
     if (!scan) return { result: "ignored" };
-    const { state, outside } = scan;
+    const { state, outside, changed } = scan;
+    if (changed && this.leases) {
+      // A failed write keeps the lease as it was: it only delays other builds.
+      await this.leases.narrow(ticket.projectId, ticket.id, changed).catch(() => false);
+    }
     const shown = outside.slice(0, MAX_STORED);
     // One comment per change of result: later heads and rechecks of the same finding stay quiet.
     if (run.touchesCheck === state && run.touchesOutside.join("\n") === shown.join("\n")) {
@@ -63,12 +72,15 @@ export class PrTouchesCheck {
     return { run, ticket, repo: event.repo, number: pr.number };
   }
 
-  /** The files outside the touches and the result; null when the touches name no paths. */
+  /**
+   * The files outside the touches and the result, with every changed path when the listing is
+   * complete; null when the touches name no paths.
+   */
   private async scan(
     repo: string,
     number: number,
     touches: readonly string[],
-  ): Promise<{ state: State; outside: string[] } | null> {
+  ): Promise<{ state: State; outside: string[]; changed: string[] | null } | null> {
     // Nothing to compare against: skip the listing so a host error can't raise a warning.
     if (!knownTouches(touches)) return null;
     try {
@@ -81,9 +93,9 @@ export class PrTouchesCheck {
       const outside = [...new Set(found)];
       // A cut-short listing proves nothing about files it didn't show; outside ones still warn.
       const state = outside.length ? "outside" : files.complete ? "ok" : "unavailable";
-      return { state, outside };
+      return { state, outside, changed: files.complete ? paths : null };
     } catch {
-      return { state: "unavailable", outside: [] };
+      return { state: "unavailable", outside: [], changed: null };
     }
   }
 }
