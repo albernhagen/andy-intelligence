@@ -8,6 +8,7 @@ import type {
 } from "@andy/contracts";
 import { isHaltingMerge } from "./critical-blockers";
 import {
+  cardCluster,
   inboxCards,
   summaryIn,
   type InboxCard,
@@ -17,7 +18,7 @@ import {
 import { needsYouDecisions, type DecisionRow, type NeedsYouDecisions } from "./needs-you-decisions";
 import type { WaitingBehind } from "./needs-you-decisions-behind";
 import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
-import { blockerRoutine, routineClusterOf, type RoutineCluster } from "./needs-you-summary";
+import { blockerRoutine, type RoutineCluster } from "./needs-you-summary";
 import { recommendedOn } from "./needs-you-batch-questions";
 
 /**
@@ -87,7 +88,7 @@ export function inboxDecisionRows(s: DecisionSources): DecisionRow[] {
       title: c.ticket?.title ?? "Ticket",
       projectId: c.projectId,
       ticketId: c.ticketId,
-      cluster: group === "stale" ? "stale" : routineClusterOf(c.ticket, c.questions.length),
+      cluster: group === "stale" ? "stale" : cardCluster(c),
       since: flaggedAt(c),
       // AI-1053: its questions Apply recommended answers; a stale card's are never listed.
       ...(group === "stale" ? {} : recommendedOn(c.ticket, c.questions)),

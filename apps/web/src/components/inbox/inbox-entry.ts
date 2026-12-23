@@ -10,9 +10,9 @@ import type {
 } from "@andy/contracts";
 import {
   blockerRoutine,
+  cardCluster,
   isHaltingMerge,
   recommendedOn,
-  routineClusterOf,
   type DecisionRow,
 } from "@andy/domain";
 import { blockerLabel } from "@/components/inbox/CriticalBlockers";
@@ -52,7 +52,15 @@ export type Entry =
     }
   | { kind: "alert-problem"; id: string; group: Group; problem: DependencyAlertProblem }
   | { kind: "review"; id: string; group: Group; review: SystemReviewAlert }
-  | { kind: "ticket"; id: string; group: Group; card: InboxCard; projectName: string };
+  | {
+      kind: "ticket";
+      id: string;
+      group: Group;
+      card: InboxCard;
+      projectName: string;
+      /** AI-1058: a rollout row's project names, by project id. */
+      projectNames?: Record<string, string>;
+    };
 
 /** A row's heading: its kind of ask (AI-683), or Stale, listed last. */
 export type Group = NeedsYouGroup | "stale";
@@ -97,6 +105,13 @@ export function inboxEntries({
     group,
     card,
     projectName: projectName(card.projectId),
+    ...(card.rollout
+      ? {
+          projectNames: Object.fromEntries(
+            card.rollout.projects.map((p) => [p.projectId, projectName(p.projectId)]),
+          ),
+        }
+      : {}),
   });
   const rows: Entry[] = [
     ...blockers.map((b): Entry => ({ kind: "blocker", id: b.id, group: "critical", blocker: b })),
@@ -156,6 +171,8 @@ export function entryKey(entry: Entry): string {
   if (entry.kind === "alert-problem") return "Not checked";
   if (entry.kind === "review") return reviewAlertLabel(entry.review);
   if (entry.kind === "breakdown") return entry.waiting.epicKey;
+  // AI-1058: a rollout row is one row for all its projects.
+  if (entry.card.rollout) return `${entry.card.rollout.projects.length} projects`;
   return entry.card.ticket?.key ?? "";
 }
 
@@ -170,7 +187,7 @@ export function entryTitle(entry: Entry): string {
   if (entry.kind === "alert-problem") return entry.problem.headline;
   if (entry.kind === "review") return entry.review.headline;
   if (entry.kind === "breakdown") return entry.waiting.epicTitle;
-  return entry.card.ticket?.title ?? "Ticket";
+  return entry.card.rollout?.title ?? entry.card.ticket?.title ?? "Ticket";
 }
 
 /**
@@ -218,8 +235,7 @@ export function decisionRow(entry: Entry): DecisionRow | null {
         ...base,
         projectId: card.projectId,
         ticketId: card.ticketId,
-        cluster:
-          entry.group === "stale" ? "stale" : routineClusterOf(card.ticket, card.questions.length),
+        cluster: entry.group === "stale" ? "stale" : cardCluster(card),
         since: flaggedAt(card),
         // AI-1053: its questions Apply recommended answers; a stale card's are never listed.
         ...(entry.group === "stale" ? {} : recommendedOn(card.ticket, card.questions)),

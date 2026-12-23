@@ -83,7 +83,7 @@ export function criticalNotices(input: {
       link: at(m.projectId, `/t/${encodeURIComponent(m.ticketKey)}`),
     });
   }
-  for (const card of inboxCards(input.inbox).active) {
+  for (const card of inboxCards(input.inbox, undefined, { fold: false }).active) {
     const t = card.ticket;
     const cause = t ? haltingCauseOf(t) : null;
     if (!t || !cause || !emails(card.projectId)) continue;

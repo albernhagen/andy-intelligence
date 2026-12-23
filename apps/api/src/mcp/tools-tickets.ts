@@ -46,7 +46,7 @@ import {
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { countsView, decisionsOf, readWaiting } from "../waiting-counts";
+import { countsView, decisionsOf, readWaiting, rolloutView } from "../waiting-counts";
 import { childrenWithWaits } from "./epic-waits";
 import { CHAT_ACTION_META, run, summary, type ToolDeps } from "./tools";
 
@@ -386,6 +386,8 @@ export async function listNeedsMe(deps: ToolDeps) {
         stale: stale.includes(card),
         // AI-683: the inbox group it is listed under (stale ones under Stale, last).
         group: card.group,
+        // AI-1058: a platform rollout's row names each project whose ticket for it needs Andy.
+        ...rolloutView(card.rollout),
         // AI-444, AI-473: the inbox row's reason and next step for a flagged ticket.
         needsYou: ticket ? await adviceWithLinks(deps, ticket, repos, !!detailed) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,

@@ -3,7 +3,7 @@ import { TicketKey } from "@/components/TicketKey";
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Question } from "@andy/contracts";
-import { needsYouAdvice } from "@andy/domain";
+import { needsYouAdvice, type InboxRollout } from "@andy/domain";
 import { AttentionBadge } from "@/components/AttentionBadge";
 import { NeedsYouWhy } from "@/components/NeedsYouWhy";
 import { StageBadge, TypeMarker } from "@/components/TicketMarkers";
@@ -13,11 +13,15 @@ import { Kbd } from "@/components/ui/kbd";
 import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
 import type { InboxCard } from "@/lib/needs-you";
+import type { ProjectSettingsSectionId } from "@/lib/project-settings-sections";
 import { answerKey, useAnswerQuestion } from "@/lib/queries";
 import { answerChoices, InboxQuestion } from "./InboxQuestion";
 import { askedQuestions, questionAnchor } from "@/components/BreakdownDraft";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { InlineMarkdown } from "@/components/Markdown";
+
+/** The project's Platform files settings section, where the rollout view is (AI-1058). */
+const PLATFORM_FILES: ProjectSettingsSectionId = "baseline";
 
 /** AI-1055: the sibling tickets' questions merged into this one, as the inbox shows them. */
 const alsoAskedOn = (card: InboxCard, questionId: string) =>
@@ -46,11 +50,14 @@ function firstKeys(questions: Question[]): number[] {
 export function InboxTicketCard({
   card,
   projectName,
+  projectNames,
   only,
 }: {
   card: InboxCard;
   /** "Ops", shown first in the location line. */
   projectName?: string;
+  /** AI-1058: a rollout row's project names, by project id. */
+  projectNames?: Record<string, string>;
   only?: boolean;
 }) {
   const { ticket } = card;
@@ -93,6 +100,7 @@ export function InboxTicketCard({
           <InlineMarkdown noLinks>{ticket.title}</InlineMarkdown>
         </h3>
       )}
+      <RolloutProjects rollout={card.rollout} names={projectNames} />
       {questions.length > 0 ? (
         <ul className="mt-1 flex-1 divide-y divide-border">
           {questions.map((q, i) => (
@@ -132,6 +140,54 @@ export function InboxTicketCard({
         />
       </footer>
     </article>
+  );
+}
+
+/**
+ * AI-1058: a platform rollout's row lists every project whose ticket for it needs you, with why,
+ * and links to that ticket and to the project's Platform files settings. The questions and reason
+ * below are the first project's.
+ */
+function RolloutProjects({
+  rollout,
+  names,
+}: {
+  rollout: InboxRollout | undefined;
+  names: Record<string, string> | undefined;
+}) {
+  if (!rollout) return null;
+  return (
+    <section className="mt-3 space-y-1 text-sm">
+      <p className="text-muted-foreground">
+        {rollout.projects.length} projects need you for this platform change. Below: the first
+        one&apos;s ticket.
+      </p>
+      <ul aria-label={`${rollout.title} projects`} className="divide-y divide-border">
+        {rollout.projects.map((p) => (
+          <li key={p.ticketId} className="space-y-0.5 py-1">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-medium">{names?.[p.projectId] ?? p.projectId}</span>
+              {p.ticketKey && (
+                <TicketKey
+                  ticketKey={p.ticketKey}
+                  projectId={p.projectId}
+                  className="font-mono text-xs"
+                />
+              )}
+              <Link
+                to="/p/$projectId/settings"
+                params={{ projectId: p.projectId }}
+                hash={PLATFORM_FILES}
+                className="text-xs underline underline-offset-2"
+              >
+                Platform files
+              </Link>
+            </div>
+            <p className="text-xs text-muted-foreground wrap-anywhere">{p.cause}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

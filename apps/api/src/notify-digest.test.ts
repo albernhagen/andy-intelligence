@@ -62,6 +62,38 @@ describe("readDigestItems", () => {
     ]);
   });
 
+  // AI-1058: one platform change failing in two projects is one item, a line per project.
+  it("GivenOneRolloutFailingInTwoProjects_WhenRead_ThenOneItemNamesEachProject", async () => {
+    const title = "Platform GitHub settings not applied";
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({
+          questions: [],
+          tickets: [
+            ticket({ title, rank: "a", stage: "ready" }),
+            ticket({
+              id: "t2",
+              projectId: "medi",
+              key: "MEDI-4",
+              title,
+              rank: "b",
+              stage: "ready",
+            }),
+          ],
+        }),
+      }),
+      APP,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: "ticket",
+      label: title,
+      line: "2 projects need you for this platform change",
+      link: `${APP}/all/inbox?item=t1`,
+    });
+    expect(items[0]?.details?.map((d) => d.split(":")[0])).toEqual(["AI AI-1", "MEDI MEDI-4"]);
+  });
+
   // AI-721: each project's Autopilot choices, linked to the item and to Undo; a failing log
   // leaves only that project out.
   it("GivenAutopilotChoices_WhenRead_ThenEachIsNewsWithItsUndoAndAFailingLogIsLeftOut", async () => {

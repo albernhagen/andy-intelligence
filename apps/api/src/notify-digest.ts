@@ -169,6 +169,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     for (const card of inboxCards(withoutCovered(inbox, blockers)).active) {
       const t = card.ticket;
       if (!t) continue;
+      const { rollout } = card;
       items.push({
         kind: "ticket",
         project: key(card.projectId),
@@ -176,6 +177,17 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         line: needsYouLine(card.questions, t),
         group: card.group,
         link: at(card.projectId, `/t/${encodeURIComponent(t.key)}${CHAT}`),
+        // AI-1058: one item per platform rollout, a line per project, linked to its inbox row.
+        ...(rollout
+          ? {
+              label: rollout.title,
+              line: `${rollout.projects.length} projects need you for this platform change`,
+              details: rollout.projects.map(
+                (p) => `${key(p.projectId)}${p.ticketKey ? ` ${p.ticketKey}` : ""}: ${p.cause}`,
+              ),
+              link: `${appUrl}/all/inbox?item=${encodeURIComponent(card.ticketId)}`,
+            }
+          : {}),
       });
     }
   }
