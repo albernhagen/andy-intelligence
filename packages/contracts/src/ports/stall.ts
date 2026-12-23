@@ -1,10 +1,12 @@
-import type { FoundStall, Stall } from "../entities/stall";
+import type { FoundStall, Stall, StallAction } from "../entities/stall";
 
 // ── StallStore ───────────────────────────────────────────────────────────────
 // One record per stalled ticket (AI-987), kept current by the hourly stall check.
 
 /** Open stalls one read returns per project (ADR-0028). */
 export const STALL_OPEN_READ_MAX = 200;
+/** Stalls one read of recent actions returns per project (ADR-0028). */
+export const STALL_ACTED_READ_MAX = 50;
 
 export interface StallStore {
   /** The project's open stalls, at most `max` (capped at `STALL_OPEN_READ_MAX`). */
@@ -20,4 +22,14 @@ export interface StallStore {
     unjudged: readonly string[],
     now: string,
   ): Promise<void>;
+  /**
+   * AI-988: stores what the stall repair did on the ticket's stall record. Does nothing when the
+   * ticket has no record.
+   */
+  setAction(projectId: string, ticketId: string, action: StallAction): Promise<void>;
+  /**
+   * AI-988: the project's stall records, open or closed, whose action is at or after `since`, at
+   * most `max` (capped at `STALL_ACTED_READ_MAX`): the daily cap on automatic starts reads it.
+   */
+  listActedSince(projectId: string, since: string, max?: number): Promise<Stall[]>;
 }

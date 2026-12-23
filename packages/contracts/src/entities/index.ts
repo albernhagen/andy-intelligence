@@ -359,6 +359,8 @@ export const NeedsYouCause = z.enum([
   "bot_pr_fix",
   /** Tickets block each other in a `blockedBy` cycle, so none of them can start (AI-848). */
   "blocker_cycle",
+  /** Its PR stalled and no automatic step can move it (AI-988): an agent PR, or the caps are spent. */
+  "stalled",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 

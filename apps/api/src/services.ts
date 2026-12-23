@@ -190,6 +190,8 @@ export interface Services extends Required<ToolServices> {
   now: () => Date;
   connection: GitHubConnection | null;
   syncer: SyncRuns;
+  /** AI-654: platform fix tickets; AI-988: the stall repair files its fixes through it. */
+  platformFixes: PlatformFixes;
   /** Fix runs for agent PRs whose required checks failed (AI-443, ADR-0178). */
   fixer: CiFixRuns;
   /** AI-726 (ADR-0251): a failed deploy on main files its fix ticket; null without GitHub. */
@@ -1486,6 +1488,7 @@ export function createServices(raw: AppDeps): Services {
     now,
     connection,
     syncer,
+    platformFixes,
     fixer,
     deployFixes,
     unownedPrs,

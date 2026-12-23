@@ -8,6 +8,7 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import { rotated } from "./open-pr-pass";
+import type { StallRepair } from "./stall-repair";
 import { movingWithoutReads, stallOf, withChains } from "./stalls";
 
 /**
@@ -22,7 +23,8 @@ import { movingWithoutReads, stallOf, withChains } from "./stalls";
  * changed first, and the window of them it reads moves by the cap each hour (wrapping), so idle
  * tickets that aren't stalls (a PR waiting for Andy's merge) can't hold the cap and every idle
  * ticket is judged within a few hours. When any read fails it logs the failure and records
- * nothing, so the stalls recorded before stay unchanged.
+ * nothing, so the stalls recorded before stay unchanged. AI-988: once a project's stalls are
+ * recorded, the stall repair (`stall-repair.ts`) acts on them.
  *
  * One check over all projects stops starting projects after `STALL_CHECK_BUDGET_MS`, well under
  * the 60 s request limit; the projects start at an offset that moves each hour, so a check that is
@@ -60,6 +62,8 @@ export interface StallCheckDeps {
    */
   resumesAt(): Promise<string | null>;
   queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
+  /** AI-988: acts on each project's open stalls after they are recorded; absent: report only. */
+  repair?: Pick<StallRepair, "project"> | null;
   now: () => Date;
 }
 
@@ -166,6 +170,8 @@ export class StallCheck {
     }
     result.stalls = found.length;
     result.capped = unjudged.length > 0;
+    // Never throws; a paused project or one with builds off gets nothing started.
+    if (this.deps.repair) await this.deps.repair.project(project);
     log("INFO", "stall check", {
       projectId: project.id,
       stalls: found.map((s) => s.ticketKey),

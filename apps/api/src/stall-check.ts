@@ -1,4 +1,5 @@
-import { StallCheck, nextQuotaReset } from "@andy/domain";
+import { StallCheck, StallRepair, nextQuotaReset } from "@andy/domain";
+import { ConnectedCodeHost } from "./github/connection";
 import { gitHubLimit } from "./github/call-meter";
 import type { Services } from "./services";
 
@@ -6,13 +7,25 @@ import type { Services } from "./services";
  * The hourly stall check (AI-987), built from the shared services. A dated wait is GitHub's API
  * limit for the App or the quota at its pause level: both resume agent work on their own when they
  * reset, so nothing stalls before then. Null without the stall store or the watchdog queue that
- * delivers the check.
+ * delivers the check. AI-988: each project's check is followed by the stall repair, which starts
+ * the matching step or files a platform fix, through the existing start paths.
  */
 export function stallCheck(s: Services): StallCheck | null {
   const queue = s.deps.watchdog?.queue ?? null;
   const stalls = s.deps.stalls;
   if (!queue || !stalls) return null;
+  const repair = new StallRepair({
+    tracker: s.tracker,
+    stalls,
+    runs: s.runs,
+    runStore: s.deps.runs,
+    host: s.connection ? new ConnectedCodeHost(s.connection) : null,
+    syncs: s.syncer,
+    fixer: s.platformFixes,
+    now: s.now,
+  });
   return new StallCheck({
+    repair,
     tracker: s.tracker,
     runs: s.deps.runs,
     stalls,

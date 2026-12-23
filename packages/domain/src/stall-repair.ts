@@ -1,0 +1,310 @@
+import {
+  STALL_ACTED_READ_MAX,
+  STALL_STEP_WORDS as STEP_WORDS,
+  type CodeHost,
+  type Project,
+  type Run,
+  type RunStore,
+  type Stall,
+  type StallAction,
+  type StallStep,
+  type StallStore,
+  type Ticket,
+  type WorkTracker,
+} from "@andy/contracts";
+import { linkedPullRequest } from "./linked-pull-request";
+import { flagForAndy, flagStartFailed } from "./needs-you-reason";
+import type { PlatformFixes } from "./platform-fixes";
+import type { RunService } from "./runs";
+import type { SyncRuns } from "./sync-runs";
+
+/**
+ * The stall repair (AI-988): after each project's stall check, something moves each open stall.
+ * It starts the matching automatic step through the existing paths, or files a platform fix:
+ *
+ * - In progress with no PR: its refine again when its newest task was a refine, else its build
+ *   (`RunService.start`, the dispatchers' own start, so the per-ticket caps hold).
+ * - An open PR: an update from main on it (`SyncRuns.updateOwnedPr`, with that path's own caps
+ *   and branch rules).
+ * - Anything else (Ready for review or Verifying with no PR): no step fits.
+ *
+ * When no step fits, the start is refused, or the project's daily cap is reached, it files or
+ * reuses a platform fix with the evidence (`PlatformFixes.stalled`: same dedupe and daily cap)
+ * and the ticket waits on it. Past that fix cap it flags the ticket Needs-you with the plan in the
+ * note, under the cause whose action settles it (`flag`). An agent PR's stall never files a fix:
+ * its own fix and update tasks move it, so it is flagged (`stalled`, Open PR) instead. A start is
+ * recorded on the stall before it is made, so it always holds its cooldown and counts toward the
+ * daily cap. The sync step reads the PR the ticket links, in its own repo. Every outcome is recorded on the stall
+ * (`Stall.action`), which the dashboard and the daily digest show.
+ *
+ * Caps (ADR-0191): at most `STALL_STARTS_DAILY_CAP` automatic starts per project per rolling 24
+ * hours; nothing more for the same ticket within `STALL_COOLDOWN_MS` of its last action; at most
+ * `STALL_REPAIR_MAX` stalls handled per project per check (the rest wait for the next hour). A
+ * ticket already in Needs-you waits for Andy: it is recorded, never started.
+ */
+
+/** Automatic starts the stall repair makes per project per rolling 24 hours (ADR-0191). */
+export const STALL_STARTS_DAILY_CAP = 3;
+/** How long after its last action a stall gets nothing more: one day. */
+export const STALL_COOLDOWN_MS = 24 * 3_600_000;
+/** Stalls one project's repair handles per check (ADR-0191: reads and writes per stall). */
+export const STALL_REPAIR_MAX = 5;
+
+const DAY_MS = 24 * 3_600_000;
+
+export interface StallRepairDeps {
+  tracker: Pick<WorkTracker, "getTicket" | "updateTicket" | "addComment" | "listEvents">;
+  stalls: Pick<StallStore, "listOpen" | "setAction" | "listActedSince">;
+  runs: Pick<RunService, "start">;
+  runStore: Pick<RunStore, "listForTicket">;
+  /** Reads a stalled PR for its update from main; null: no PR step fits. */
+  host: Pick<CodeHost, "getPullRequest"> | null;
+  syncs: Pick<SyncRuns, "updateOwnedPr"> | null;
+  /** Files the platform fix; null: past every cap the ticket is flagged instead. */
+  fixer: Pick<PlatformFixes, "stalled"> | null;
+  now: () => Date;
+}
+
+function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
+  console.log(JSON.stringify({ severity, message, component: "stall-repair", ...fields }));
+}
+
+const errorText = (err: unknown) =>
+  (err instanceof Error ? err.message : String(err)).slice(0, 200);
+
+/** The automatic step that fits the stall, from its ticket's agent tasks (newest first). */
+export function stallStep(
+  stall: Pick<Stall, "stage" | "prNumber">,
+  runs: readonly Pick<Run, "step">[],
+): StallStep | null {
+  if (stall.prNumber !== null) return "sync";
+  if (stall.stage !== "in_progress") return null;
+  return runs[0]?.step === "refine" ? "refine" : "build";
+}
+
+/** The stall is in its cooldown: something was done about it within `STALL_COOLDOWN_MS`. */
+export const inCooldown = (stall: Pick<Stall, "action">, now: Date): boolean =>
+  stall.action !== null && now.getTime() - Date.parse(stall.action.at) < STALL_COOLDOWN_MS;
+
+type ActionOf = (kind: StallAction["kind"], step: StallStep | null, note: string) => StallAction;
+
+/** A start that didn't happen: why, and whether no automatic step can ever take it (agent PRs). */
+interface Refusal {
+  why: string;
+  never: boolean;
+}
+
+export class StallRepair {
+  constructor(private readonly deps: StallRepairDeps) {}
+
+  /** Acts on the project's open stalls; the actions it recorded. Never throws. */
+  async project(project: Project): Promise<StallAction[]> {
+    if (project.paused || !project.buildEnabled) return [];
+    const now = this.deps.now();
+    let open: Stall[];
+    let startsToday: number;
+    try {
+      const since = new Date(now.getTime() - DAY_MS).toISOString();
+      const [stalls, acted] = await Promise.all([
+        this.deps.stalls.listOpen(project.id),
+        this.deps.stalls.listActedSince(project.id, since),
+      ]);
+      open = stalls;
+      // A read cut at its cap can't rule out more starts: count the day as used (fail closed).
+      startsToday =
+        acted.length >= STALL_ACTED_READ_MAX
+          ? STALL_STARTS_DAILY_CAP
+          : acted.filter((s) => s.action?.kind === "started").length;
+    } catch (err) {
+      log("ERROR", "stall repair read failed", { projectId: project.id, error: errorText(err) });
+      return [];
+    }
+    const due = open
+      .filter((s) => !inCooldown(s, now))
+      .sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt))
+      .slice(0, STALL_REPAIR_MAX);
+    const done: StallAction[] = [];
+    for (const stall of due) {
+      // A tried start counts toward the cap even if what follows fails (fail closed).
+      const made = { tried: false };
+      try {
+        const action = await this.repair(
+          project,
+          stall,
+          startsToday < STALL_STARTS_DAILY_CAP,
+          () => {
+            made.tried = true;
+          },
+        );
+        if (!action) continue;
+        // A start is recorded before it is made (`repair`); anything else is recorded here.
+        if (action.kind !== "started") {
+          await this.deps.stalls.setAction(project.id, stall.ticketId, action);
+        }
+        done.push(action);
+        log("INFO", "stall repaired", { projectId: project.id, ticket: stall.ticketKey, action });
+      } catch (err) {
+        log("ERROR", "stall repair failed", {
+          projectId: project.id,
+          ticket: stall.ticketKey,
+          error: errorText(err),
+        });
+      } finally {
+        if (made.tried) startsToday++;
+      }
+    }
+    return done;
+  }
+
+  /**
+   * One stall's action; null when its ticket is gone or closed. A start is recorded on the stall
+   * before it is made, so a failed write starts nothing and a made start always holds its
+   * cooldown and counts toward the daily cap. `tried`: called once that record is written.
+   */
+  private async repair(
+    project: Project,
+    stall: Stall,
+    mayStart: boolean,
+    tried: () => void,
+  ): Promise<StallAction | null> {
+    const at = this.deps.now();
+    const action: ActionOf = (kind, step, note) => ({
+      kind,
+      step,
+      fixKey: null,
+      note: note.slice(0, 300),
+      at: at.toISOString(),
+    });
+    const ticket = await this.deps.tracker.getTicket(project.id, stall.ticketId);
+    if (!ticket || ticket.archived || ticket.stage === "done" || ticket.stage === "cancelled") {
+      return null;
+    }
+    if (ticket.needsAttention) {
+      return action("flagged", null, "Already waits in Needs-you, so nothing starts on its own.");
+    }
+    const runs = await this.deps.runStore.listForTicket(project.id, ticket.id);
+    const step = stallStep(stall, runs);
+    let why: string;
+    if (!step) {
+      why = "no automatic step fits a ticket in this stage with no PR";
+    } else if (!mayStart) {
+      why = `the daily cap of ${STALL_STARTS_DAILY_CAP} automatic stall starts is reached`;
+    } else {
+      const started = action("started", step, `Started its ${STEP_WORDS[step]}: nothing moved it.`);
+      await this.deps.stalls.setAction(project.id, stall.ticketId, started);
+      tried();
+      const refused = await this.start(project, ticket, stall, step);
+      if (refused === null) return started;
+      why = `its ${STEP_WORDS[step]} was refused: ${refused.why}`;
+      if (refused.never) return this.flag(ticket, stall, step, why, action);
+    }
+    return this.fileOrFlag(ticket, stall, step, why, action);
+  }
+
+  /** Starts the step; null when it started, else the refusal. */
+  private async start(
+    project: Project,
+    ticket: Ticket,
+    stall: Stall,
+    step: StallStep,
+  ): Promise<Refusal | null> {
+    const refused = (why: string, never = false): Refusal => ({ why, never });
+    try {
+      if (step !== "sync") {
+        await this.deps.runs.start(project.id, ticket.id, step);
+        return null;
+      }
+      if (!this.deps.host || !this.deps.syncs || stall.prNumber === null) {
+        return refused("updates from main aren't available here");
+      }
+      // The PR the ticket links, in its own repo: a number alone is ambiguous across repos.
+      const linked = linkedPullRequest(
+        await this.deps.tracker.listEvents(project.id, ticket.id),
+        project.repos,
+      );
+      const repo = linked
+        ? project.repos.find((r) =>
+            linked.url.toLowerCase().startsWith(`https://github.com/${r.toLowerCase()}/pull/`),
+          )
+        : undefined;
+      if (!linked || !repo || linked.number !== stall.prNumber) {
+        return refused(`PR #${stall.prNumber} isn't the PR the ticket links`);
+      }
+      const pr = await this.deps.host.getPullRequest(repo, stall.prNumber);
+      if (!pr) return refused(`PR #${stall.prNumber} couldn't be read`);
+      // An agent PR's own fix and update tasks move it; an update from main never takes it.
+      if (pr.headRef.startsWith("agent/")) {
+        return refused("an agent PR gets no update from main here", true);
+      }
+      const run = await this.deps.syncs.updateOwnedPr(project, ticket, pr);
+      return run
+        ? null
+        : refused("only an open session PR gets an update from main, within its daily cap");
+    } catch (err) {
+      return refused(errorText(err));
+    }
+  }
+
+  /** Files or reuses a platform fix the ticket waits on; past its cap, flags the ticket. */
+  private async fileOrFlag(
+    ticket: Ticket,
+    stall: Stall,
+    step: StallStep | null,
+    why: string,
+    action: ActionOf,
+  ): Promise<StallAction> {
+    const evidence = {
+      stage: stall.stage,
+      prNumber: stall.prNumber,
+      idleSince: stall.idleSince,
+      why,
+    };
+    const fixKey = this.deps.fixer ? await this.deps.fixer.stalled(ticket, evidence) : null;
+    if (fixKey) {
+      return { ...action("filed", step, `Nothing could start: ${why}.`), fixKey };
+    }
+    return this.flag(ticket, stall, step, why, action);
+  }
+
+  /**
+   * Flags the ticket Needs-you with a plan, under the cause whose action settles it: its PR
+   * (`stalled`), a capped refine or build to start again (`start_failed`), or a move out of
+   * Verifying or Ready for review when no step fits.
+   */
+  private async flag(
+    ticket: Ticket,
+    stall: Stall,
+    step: StallStep | null,
+    why: string,
+    action: ActionOf,
+  ): Promise<StallAction> {
+    const head = `Needs you: nothing moved this ticket since ${stall.idleSince}, and nothing could start on its own: ${why}.`;
+    const at = this.deps.now();
+    if (stall.prNumber !== null) {
+      await flagForAndy(
+        this.deps.tracker,
+        ticket,
+        "stalled",
+        `${head} Plan: open PR #${stall.prNumber} and settle what holds it: merge it, push a fix, or close it.`,
+        at,
+      );
+    } else if (step === "refine" || step === "build") {
+      await flagStartFailed(
+        this.deps.tracker,
+        ticket,
+        `${head} No platform fix was filed (its daily cap is reached). Plan: start its ${step} again here, or open its task log and settle what holds it.`,
+        at,
+        { start: { refusedBy: "cap", step } },
+      );
+    } else {
+      await flagForAndy(
+        this.deps.tracker,
+        ticket,
+        stall.stage === "verifying" ? "verifying_stuck" : "review_no_pr",
+        `${head} No platform fix was filed (its daily cap is reached). Plan: if its work is done, move it to Done; if not, move it back to In progress.`,
+        at,
+      );
+    }
+    return action("flagged", step, `Flagged in Needs-you: ${why}.`);
+  }
+}

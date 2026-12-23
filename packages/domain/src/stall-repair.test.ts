@@ -1,0 +1,313 @@
+import {
+  InMemoryRunStore,
+  InMemoryStallStore,
+  InMemoryWorkTracker,
+  STALL_ACTED_READ_MAX,
+  stallActionText,
+  type FoundStall,
+  type Stage,
+  type Ticket,
+} from "@andy/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DomainError } from "./errors";
+import {
+  STALL_COOLDOWN_MS,
+  STALL_REPAIR_MAX,
+  STALL_STARTS_DAILY_CAP,
+  StallRepair,
+  stallStep,
+} from "./stall-repair";
+
+/** AI-988: the stall repair starts the matching step, or files a platform fix, and records it. */
+
+const HOUR = 3_600_000;
+
+describe("stall repair", () => {
+  let clock: number;
+  let tracker: InMemoryWorkTracker;
+  let runStore: InMemoryRunStore;
+  let stalls: InMemoryStallStore;
+  let start: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
+  let fileFix: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<string | null>>>;
+  let updatePr: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
+  let getPr: ReturnType<typeof vi.fn<(repo: string, n: number) => Promise<unknown>>>;
+  let repair: StallRepair;
+
+  beforeEach(async () => {
+    clock = Date.parse("2026-12-22T08:00:00.000Z");
+    const now = () => new Date(clock);
+    tracker = new InMemoryWorkTracker(now);
+    runStore = new InMemoryRunStore(now);
+    stalls = new InMemoryStallStore();
+    start = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ id: "run-1" }));
+    fileFix = vi.fn<(...args: unknown[]) => Promise<string | null>>(async () => "AI-900");
+    updatePr = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ id: "sync-1" }));
+    getPr = vi.fn(async (_repo: string, n: number) => ({ number: n, headRef: "MEDI-1/work" }));
+    repair = new StallRepair({
+      tracker,
+      stalls,
+      runs: { start } as never,
+      runStore,
+      host: { getPullRequest: getPr as never },
+      syncs: { updateOwnedPr: updatePr } as never,
+      fixer: { stalled: fileFix },
+      now,
+    });
+    await tracker.createProject({ name: "Medi", key: "MEDI", repos: ["albernhagen/medi"] });
+    await tracker.updateProject("medi", { buildEnabled: true });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  const project = async () => (await tracker.getProject("medi"))!;
+
+  async function ticket(stage: Stage): Promise<Ticket> {
+    const t = await tracker.createTicket("medi", { title: "Work", type: "chore" }, "andy");
+    return tracker.updateTicket(
+      "medi",
+      t.id,
+      { stage: { to: stage, forced: true, reason: null } },
+      "andy",
+    );
+  }
+
+  const found = (t: Ticket, prNumber: number | null = null): FoundStall => ({
+    ticketId: t.id,
+    ticketKey: t.key,
+    stage: t.stage,
+    prNumber,
+    idleSince: "2026-12-22T05:00:00.000Z",
+    blocked: [],
+  });
+
+  async function stalled(list: FoundStall[]) {
+    await stalls.record("medi", list, [], new Date(clock).toISOString());
+  }
+
+  const linkPr = (t: Ticket, n: number, repo = "albernhagen/medi") =>
+    tracker.linkPullRequest(
+      "medi",
+      t.id,
+      { number: n, url: `https://github.com/${repo}/pull/${n}`, state: "open" },
+      "system",
+    );
+
+  const actionOf = async (t: Ticket) =>
+    (await stalls.listOpen("medi")).find((s) => s.ticketId === t.id)?.action ?? null;
+
+  it("GivenAStallInProgressWithNoPr_WhenRepaired_ThenItsBuildStartsAndIsRecorded", async () => {
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledWith("medi", t.id, "build");
+    expect(await actionOf(t)).toMatchObject({ kind: "started", step: "build", fixKey: null });
+    expect(fileFix).not.toHaveBeenCalled();
+  });
+
+  it("GivenAStallWithAPr_WhenRepaired_ThenAnUpdateFromMainStarts", async () => {
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12);
+    await stalled([found(t, 12)]);
+    await repair.project(await project());
+    expect(getPr).toHaveBeenCalledWith("albernhagen/medi", 12);
+    expect(updatePr).toHaveBeenCalledTimes(1);
+    expect(updatePr.mock.calls[0]![2]).toMatchObject({ number: 12 });
+    expect(await actionOf(t)).toMatchObject({ kind: "started", step: "sync" });
+  });
+
+  it("GivenNoStepFits_WhenRepaired_ThenAPlatformFixIsFiledAndRecorded", async () => {
+    const t = await ticket("verifying");
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect(start).not.toHaveBeenCalled();
+    expect(fileFix).toHaveBeenCalledWith(
+      expect.objectContaining({ id: t.id }),
+      expect.objectContaining({ stage: "verifying", why: expect.stringContaining("no automatic") }),
+    );
+    const action = await actionOf(t);
+    expect(action).toMatchObject({ kind: "filed", fixKey: "AI-900" });
+    expect(stallActionText(action)).toBe("Waits on platform fix AI-900");
+  });
+
+  it("GivenTheStartIsRefused_WhenRepaired_ThenItFilesAFixAndRecordsTheRefusal", async () => {
+    start.mockRejectedValueOnce(new DomainError("run_limit", "MEDI-1 has 3 build tasks"));
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect((fileFix.mock.calls[0]![1] as { why: string }).why).toContain("its build was refused");
+    const action = await actionOf(t);
+    expect(action).toMatchObject({ kind: "filed", step: "build", fixKey: "AI-900" });
+    expect(action?.note).toContain("MEDI-1 has 3 build tasks");
+  });
+
+  it("GivenTheFixCapIsReached_WhenRepaired_ThenTheTicketIsFlaggedWithAPlan", async () => {
+    fileFix.mockResolvedValueOnce(null);
+    const t = await ticket("verifying");
+    await stalled([found(t)]);
+    await repair.project(await project());
+    const after = await tracker.getTicket("medi", t.id);
+    expect(after?.needsAttention).toBe(true);
+    // No step fits: the flag offers a move out of Verifying, never a build start.
+    expect(after?.needsYouReason).toMatchObject({ kind: "system", cause: "verifying_stuck" });
+    expect(after?.needsYouReason).not.toHaveProperty("start");
+    expect(JSON.stringify(after?.needsYouReason)).toContain("Plan:");
+    expect(await actionOf(t)).toMatchObject({ kind: "flagged" });
+  });
+
+  it("GivenACappedBuildAndTheFixCap_WhenRepaired_ThenItIsFlaggedToStartItsBuildAgain", async () => {
+    start.mockRejectedValueOnce(new DomainError("run_limit", "MEDI-1 has 3 build tasks"));
+    fileFix.mockResolvedValueOnce(null);
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect((await tracker.getTicket("medi", t.id))?.needsYouReason).toMatchObject({
+      cause: "start_failed",
+      start: { refusedBy: "cap", step: "build" },
+    });
+  });
+
+  it("GivenAStalledAgentPr_WhenRepaired_ThenItIsFlaggedOnItsPrAndNoFixIsFiled", async () => {
+    getPr.mockResolvedValueOnce({ number: 12, headRef: "agent/MEDI-1/x" });
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12);
+    await stalled([found(t, 12)]);
+    await repair.project(await project());
+    expect(updatePr).not.toHaveBeenCalled();
+    expect(fileFix).not.toHaveBeenCalled();
+    expect((await tracker.getTicket("medi", t.id))?.needsYouReason).toMatchObject({
+      cause: "stalled",
+    });
+    expect(await actionOf(t)).toMatchObject({ kind: "flagged", step: "sync" });
+  });
+
+  it("GivenAMultiRepoProject_WhenAPrStalls_ThenItsUpdateReadsThePrInTheTicketsRepo", async () => {
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12, "albernhagen/medi-api");
+    await stalled([found(t, 12)]);
+    const both = { ...(await project()), repos: ["albernhagen/medi", "albernhagen/medi-api"] };
+    await repair.project(both);
+    expect(getPr).toHaveBeenCalledWith("albernhagen/medi-api", 12);
+    expect(updatePr).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenNoLinkedPrMatches_WhenAPrStalls_ThenNoPrIsReadByNumberAlone", async () => {
+    const t = await ticket("ready_for_review");
+    await stalled([found(t, 12)]);
+    await repair.project(await project());
+    expect(getPr).not.toHaveBeenCalled();
+    expect(updatePr).not.toHaveBeenCalled();
+    expect(await actionOf(t)).toMatchObject({ kind: "filed" });
+  });
+
+  it("GivenTheStartRecordFails_WhenRepaired_ThenNothingStarts", async () => {
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    vi.spyOn(stalls, "setAction").mockRejectedValueOnce(new Error("write failed"));
+    await repair.project(await project());
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenAStartMade_WhenTheLaterRecordFails_ThenTheNextCheckStartsNothingMore", async () => {
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    // The start is recorded before it is made; a failing write after it loses nothing.
+    const write = vi.spyOn(stalls, "setAction");
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(write.mock.invocationCallOrder[0]!).toBeLessThan(start.mock.invocationCallOrder[0]!);
+    write.mockRejectedValue(new Error("write failed"));
+    clock += HOUR;
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(await actionOf(t)).toMatchObject({ kind: "started", step: "build" });
+  });
+
+  it("GivenTheDailyCap_WhenMoreStallsWait_ThenTheRestAreFiledNotStarted", async () => {
+    const tickets = await Promise.all(
+      Array.from({ length: STALL_STARTS_DAILY_CAP + 1 }, () => ticket("in_progress")),
+    );
+    await stalled(tickets.map((t) => found(t)));
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(STALL_STARTS_DAILY_CAP);
+    expect(fileFix).toHaveBeenCalledTimes(1);
+    expect((fileFix.mock.calls[0]![1] as { why: string }).why).toContain("daily cap");
+  });
+
+  it("GivenStartsEarlierToday_WhenANewStallWaits_ThenTheCapCountsThem", async () => {
+    const first = await Promise.all(
+      Array.from({ length: STALL_STARTS_DAILY_CAP }, () => ticket("in_progress")),
+    );
+    await stalled(first.map((t) => found(t)));
+    await repair.project(await project());
+    // They moved: their stalls close, but their starts still count for the day.
+    clock += HOUR;
+    const late = await ticket("in_progress");
+    await stalled([found(late)]);
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(STALL_STARTS_DAILY_CAP);
+    expect(await actionOf(late)).toMatchObject({ kind: "filed" });
+  });
+
+  it("GivenTheActionReadIsCut_WhenRepaired_ThenTheDayCountsAsUsed", async () => {
+    vi.spyOn(stalls, "listActedSince").mockResolvedValue(
+      Array.from({ length: STALL_ACTED_READ_MAX }, () => ({}) as never),
+    );
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect(start).not.toHaveBeenCalled();
+    expect(await actionOf(t)).toMatchObject({ kind: "filed" });
+  });
+
+  it("GivenAStallInItsCooldown_WhenRepairedAgain_ThenNothingMoreStarts", async () => {
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    await repair.project(await project());
+    clock += STALL_COOLDOWN_MS - HOUR;
+    // It closed and stalled again: its action carries over.
+    await stalls.record("medi", [], [], new Date(clock).toISOString());
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(1);
+    clock += 2 * HOUR;
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenATicketAlreadyInNeedsYou_WhenRepaired_ThenNothingStartsAndItIsRecorded", async () => {
+    const t = await ticket("in_progress");
+    await tracker.updateTicket("medi", t.id, { fields: { needsAttention: true } }, "andy");
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect(start).not.toHaveBeenCalled();
+    expect(fileFix).not.toHaveBeenCalled();
+    expect(await actionOf(t)).toMatchObject({ kind: "flagged", step: null });
+  });
+
+  it("GivenManyStalls_WhenRepaired_ThenAtMostTheCheckCapAreHandled", async () => {
+    const tickets = await Promise.all(
+      Array.from({ length: STALL_REPAIR_MAX + 2 }, () => ticket("verifying")),
+    );
+    await stalled(tickets.map((t) => found(t)));
+    await repair.project(await project());
+    expect(fileFix).toHaveBeenCalledTimes(STALL_REPAIR_MAX);
+  });
+
+  it("GivenAPausedProject_WhenRepaired_ThenNothingHappens", async () => {
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    await tracker.updateProject("medi", { paused: true });
+    expect(await repair.project(await project())).toEqual([]);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenATicketWhoseNewestTaskWasARefine_WhenItsStepIsPicked_ThenItIsARefine", () => {
+    expect(stallStep({ stage: "in_progress", prNumber: null }, [{ step: "refine" }])).toBe(
+      "refine",
+    );
+    expect(stallStep({ stage: "ready_for_review", prNumber: null }, [])).toBeNull();
+  });
+});

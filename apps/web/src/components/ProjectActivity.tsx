@@ -1,13 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import type { ProjectIdle } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
-import { idleReasonText, lastMergeText, openStallsText } from "@/lib/dashboard-text";
+import { idleReasonText, lastMergeText, openStallsText, stallLineText } from "@/lib/dashboard-text";
 
 /**
  * All projects: each project's last merge, why it is idle, whether it stalled (AI-1064), and its
- * open stalls: open tickets and PRs nothing moves (AI-987).
+ * open stalls: open tickets and PRs nothing moves (AI-987), each with what was done about it
+ * (AI-988).
  */
 export function ProjectActivity({ idle }: { idle: ProjectIdle[] }) {
+  const stalls = idle.flatMap((p) => p.stalls.map((s) => ({ projectId: p.projectId, ...s })));
   return (
     <section
       aria-label="Activity"
@@ -52,6 +54,22 @@ export function ProjectActivity({ idle }: { idle: ProjectIdle[] }) {
           </tbody>
         </table>
       </div>
+      {stalls.length > 0 && (
+        <ul aria-label="Stalls" className="space-y-1 text-sm">
+          {stalls.map((s) => (
+            <li key={`${s.projectId}/${s.ticketKey}`} className="flex flex-wrap gap-x-2">
+              <Link
+                to="/p/$projectId/t/$ticketRef"
+                params={{ projectId: s.projectId, ticketRef: s.ticketKey }}
+                className="tabular-nums underline-offset-2 hover:underline"
+              >
+                {s.ticketKey}
+              </Link>
+              <span className="text-muted-foreground">{stallLineText(s)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

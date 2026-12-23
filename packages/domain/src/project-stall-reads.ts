@@ -1,11 +1,12 @@
-import type {
-  PrOutcomeStore,
-  Project,
-  ProjectIdle,
-  RunStore,
-  StallStore,
-  StoredPrOutcome,
-  Ticket,
+import {
+  stallLinesOf,
+  type PrOutcomeStore,
+  type Project,
+  type ProjectIdle,
+  type RunStore,
+  type StallStore,
+  type StoredPrOutcome,
+  type Ticket,
 } from "@andy/contracts";
 import { STALL_AFTER_MS, projectStall } from "./project-stall";
 
@@ -43,10 +44,10 @@ export async function projectIdle(
   now: Date,
 ): Promise<ProjectIdle> {
   const since = new Date(now.getTime() - STALL_AFTER_MS).toISOString();
-  const [active, ended, openStalls] = await Promise.all([
+  const [active, ended, open] = await Promise.all([
     reads.runs.listActive(project.id),
     reads.runs.listEndedBetween(project.id, since, now.toISOString(), MAX_STALL_RUNS_READ),
-    openStallCount(reads, project.id),
+    openStallsOf(reads, project.id),
   ]);
   const newestStart =
     [...active, ...ended.runs]
@@ -72,16 +73,17 @@ export async function projectIdle(
     mergesReadBack:
       lastMergeAt === null && !merges.complete ? (merges.outcomes.at(-1)?.mergedAt ?? null) : null,
     readyTickets,
-    openStalls,
+    openStalls: open ? open.length : null,
+    stalls: open ? stallLinesOf(open) : [],
     ...projectStall({ project, readyTickets, lastTaskStartAt, lastMergeAt, now }),
   };
 }
 
 /** The project's open stalls (AI-987), or null when there is no store or the read failed. */
-async function openStallCount(reads: ProjectActivityReads, projectId: string) {
+async function openStallsOf(reads: ProjectActivityReads, projectId: string) {
   if (!reads.stalls) return null;
   try {
-    return (await reads.stalls.listOpen(projectId)).length;
+    return await reads.stalls.listOpen(projectId);
   } catch (err) {
     console.log(
       JSON.stringify({

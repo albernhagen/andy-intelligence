@@ -553,6 +553,8 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "none",
     group: "decide",
   },
+  // AI-988: a stalled PR no automatic step can move; the PR is where it is settled.
+  stalled: { action: { kind: "pr" }, restart: "none", group: "act" },
 };
 
 /** Whether a failed task's restart can help, by its kind (AI-656; AI-653 classifies further). */

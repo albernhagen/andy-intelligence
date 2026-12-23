@@ -1,7 +1,9 @@
-import { recordedStalls, type FoundStall, type Stall } from "../entities/stall";
-import { STALL_OPEN_READ_MAX, type StallStore } from "../ports/stall";
+import { recordedStalls, type FoundStall, type Stall, type StallAction } from "../entities/stall";
+import { STALL_ACTED_READ_MAX, STALL_OPEN_READ_MAX, type StallStore } from "../ports/stall";
 
 /** In-memory StallStore (AI-987): synchronous updates, so atomic within one process. */
+const rowKey = (projectId: string, ticketId: string) => `${projectId}\u0000${ticketId}`;
+
 export class InMemoryStallStore implements StallStore {
   private readonly rows = new Map<string, Stall>();
 
@@ -23,8 +25,35 @@ export class InMemoryStallStore implements StallStore {
     unjudged: readonly string[],
     now: string,
   ): Promise<void> {
-    for (const s of recordedStalls(projectId, this.open(projectId), found, unjudged, now)) {
-      this.rows.set(`${projectId}\u0000${s.ticketId}`, s);
+    const known = found.flatMap((f) => {
+      const row = this.rows.get(rowKey(projectId, f.ticketId));
+      return row ? [row] : [];
+    });
+    for (const s of recordedStalls(
+      projectId,
+      { open: this.open(projectId), known },
+      found,
+      unjudged,
+      now,
+    )) {
+      this.rows.set(rowKey(projectId, s.ticketId), s);
     }
+  }
+
+  async setAction(projectId: string, ticketId: string, action: StallAction): Promise<void> {
+    const row = this.rows.get(rowKey(projectId, ticketId));
+    if (row) this.rows.set(rowKey(projectId, ticketId), { ...row, action: { ...action } });
+  }
+
+  async listActedSince(
+    projectId: string,
+    since: string,
+    max = STALL_ACTED_READ_MAX,
+  ): Promise<Stall[]> {
+    return [...this.rows.values()]
+      .filter((s) => s.projectId === projectId && s.action !== null && s.action.at >= since)
+      .sort((a, b) => (a.action?.at ?? "").localeCompare(b.action?.at ?? ""))
+      .slice(0, Math.min(max, STALL_ACTED_READ_MAX))
+      .map((s) => structuredClone(s));
   }
 }
