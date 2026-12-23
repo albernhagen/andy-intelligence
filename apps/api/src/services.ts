@@ -207,6 +207,8 @@ export interface Services extends Required<ToolServices> {
   mergeQueue: MergeQueue | null;
   /** File leases (AI-847, ADR-0307): released when a ticket's PR merges or closes. */
   fileLeases: FileLeases;
+  /** AI-866: close a PR and build fresh; AI-1065: the repair ladder's third step. */
+  freshBuilds: FreshBuilds;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
   baselineConfigs: BaselineConfigStore;
   /** AI-966: where a settings apply GitHub's API limit stopped queues its retry. */
@@ -1523,6 +1525,7 @@ export function createServices(raw: AppDeps): Services {
     unownedPrs,
     mergeQueue,
     fileLeases,
+    freshBuilds,
     dispatchNext,
     verifyActionsToken:
       github && connection

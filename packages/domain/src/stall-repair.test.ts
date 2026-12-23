@@ -177,6 +177,36 @@ describe("stall repair", () => {
     expect(await actionOf(t)).toMatchObject({ kind: "flagged", step: "sync" });
   });
 
+  it("GivenTheLadderOn_WhenAPrStallsBeforeItsLadderEnds_ThenNothingStartsOrIsFlagged", async () => {
+    const laddered = new StallRepair({
+      tracker,
+      stalls,
+      runs: { start } as never,
+      runStore,
+      host: { getPullRequest: getPr as never },
+      syncs: { updateOwnedPr: updatePr } as never,
+      fixer: { stalled: fileFix },
+      ladder: true,
+      now: () => new Date(clock),
+    });
+    getPr.mockResolvedValue({ number: 12, headRef: "agent/MEDI-1/x" });
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12);
+    await stalled([found(t, 12)]);
+    await laddered.project(await project());
+    expect((await tracker.getTicket("medi", t.id))?.needsAttention).toBe(false);
+    expect(await actionOf(t)).toBeNull();
+    // Every ladder step ran: the repair acts as before.
+    const at = new Date(clock).toISOString();
+    const [stall] = await stalls.listOpen("medi");
+    const rungs = (["update_from_main", "fix", "fresh_build", "release_lease"] as const).map(
+      (step) => ({ step, outcome: "skipped" as const, note: "", at }),
+    );
+    await stalls.writeLadder("medi", t.id, null, { stallSince: stall!.firstSeenAt, rungs });
+    await laddered.project(await project());
+    expect(await actionOf(t)).toMatchObject({ kind: "flagged", step: "sync" });
+  });
+
   it("GivenAMultiRepoProject_WhenAPrStalls_ThenItsUpdateReadsThePrInTheTicketsRepo", async () => {
     const t = await ticket("ready_for_review");
     await linkPr(t, 12, "albernhagen/medi-api");

@@ -5,8 +5,11 @@ import {
   Stall,
   type FoundStall,
   type StallAction,
+  type StallLadder,
   type StallStore,
+  ladderOf,
   recordedStalls,
+  sameLadder,
 } from "@andy/contracts";
 import { collections, typedCollection } from "./firestore";
 
@@ -63,6 +66,24 @@ export class FirestoreStallStore implements StallStore {
       const snap = await tx.get(ref);
       const row = snap.exists ? snap.data() : undefined;
       if (row) tx.set(ref, { ...row, action });
+    });
+  }
+
+  /** AI-1065: the ladder's compare-and-set, in one transaction on the stall's record. */
+  async writeLadder(
+    projectId: string,
+    ticketId: string,
+    expected: StallLadder | null,
+    next: StallLadder,
+  ): Promise<boolean> {
+    const ref = this.stalls(projectId).doc(ticketId);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const row = snap.exists ? snap.data() : undefined;
+      if (!row?.open || row.firstSeenAt !== next.stallSince) return false;
+      if (!sameLadder(ladderOf(row), expected)) return false;
+      tx.set(ref, { ...row, ladder: next });
+      return true;
     });
   }
 

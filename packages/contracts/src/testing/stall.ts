@@ -67,6 +67,28 @@ export function stallStoreContract(name: string, make: () => Promise<StallStore>
       expect(await store.listActedSince("q", T1)).toEqual([]);
     });
 
+    it("writes the ladder by compare-and-set, once per step, and resets it on a new stall", async () => {
+      const store = await make();
+      await store.record("p", [found("a")], [], T1);
+      const rung = { step: "fix" as const, outcome: "started" as const, note: "Started", at: T1 };
+      const one = { stallSince: T1, rungs: [rung] };
+      expect(await store.writeLadder("p", "a", null, one)).toBe(true);
+      // A second instance with the same expected state loses.
+      expect(await store.writeLadder("p", "a", null, one)).toBe(false);
+      // No record, or the wrong stall: nothing written.
+      expect(await store.writeLadder("p", "zz", null, one)).toBe(false);
+      expect(await store.writeLadder("p", "a", one, { stallSince: T2, rungs: [] })).toBe(false);
+      await store.record("p", [found("a")], [], T2);
+      expect((await store.listOpen("p"))[0]?.ladder).toEqual(one);
+      // Work restarts: the stall closes, and when it opens again its ladder starts empty.
+      await store.record("p", [], [], T2);
+      expect(await store.writeLadder("p", "a", one, { stallSince: T1, rungs: [] })).toBe(false);
+      await store.record("p", [found("a")], [], T2);
+      const [a] = await store.listOpen("p");
+      expect(a?.ladder).toBeNull();
+      expect(await store.writeLadder("p", "a", null, { stallSince: T2, rungs: [rung] })).toBe(true);
+    });
+
     it("keeps projects apart and caps the read", async () => {
       const store = await make();
       await store.record("p", [found("a"), found("b")], [], T1);

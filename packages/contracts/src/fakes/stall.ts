@@ -1,4 +1,12 @@
-import { recordedStalls, type FoundStall, type Stall, type StallAction } from "../entities/stall";
+import {
+  ladderOf,
+  recordedStalls,
+  sameLadder,
+  type FoundStall,
+  type Stall,
+  type StallAction,
+  type StallLadder,
+} from "../entities/stall";
 import { STALL_ACTED_READ_MAX, STALL_OPEN_READ_MAX, type StallStore } from "../ports/stall";
 
 /** In-memory StallStore (AI-987): synchronous updates, so atomic within one process. */
@@ -43,6 +51,19 @@ export class InMemoryStallStore implements StallStore {
   async setAction(projectId: string, ticketId: string, action: StallAction): Promise<void> {
     const row = this.rows.get(rowKey(projectId, ticketId));
     if (row) this.rows.set(rowKey(projectId, ticketId), { ...row, action: { ...action } });
+  }
+
+  async writeLadder(
+    projectId: string,
+    ticketId: string,
+    expected: StallLadder | null,
+    next: StallLadder,
+  ): Promise<boolean> {
+    const row = this.rows.get(rowKey(projectId, ticketId));
+    if (!row?.open || row.firstSeenAt !== next.stallSince) return false;
+    if (!sameLadder(ladderOf(row), expected)) return false;
+    this.rows.set(rowKey(projectId, ticketId), { ...row, ladder: structuredClone(next) });
+    return true;
   }
 
   async listActedSince(
