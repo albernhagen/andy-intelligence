@@ -87,6 +87,7 @@ import {
   DailyDigest,
   EmailNotifications,
   wakeAfterRunEnd,
+  startNextAgentTask,
   notifyOnNeedsYou,
   syncEpicStages,
   ProjectReadCache,
@@ -741,7 +742,9 @@ export function createServices(raw: AppDeps): Services {
     // A fix that waited for a slot or for another run of its ticket (ADR-0178).
     await fixer.next(projectId);
     if (wakeWaiters) await builder.wakeGlobalCapWaiters(projectId);
-    return queued ?? (await builder.next(projectId)) ?? (await refiner.next(projectId));
+    if (queued) return queued;
+    // AI-1151: an urgent ticket's refine takes a free slot before any other ticket's build.
+    return startNextAgentTask(projectId, { refiner, builder });
   };
   // AI-315: one line per dispatch event with the documents it read (also counted in its request).
   const dispatchNext = async (projectId: string, wakeWaiters = true) => {

@@ -384,6 +384,12 @@ export function Markers({
   const queued = mergeQueueMarker(epicWait?.queue);
   const label = startScore(ticket);
   const markers = [
+    // AI-1151: it takes the next free agent task slot before any ticket that isn't urgent.
+    ticket.urgent && !archived && (
+      <Badge key="urgent" variant="danger" title="Takes the next free agent task slot first">
+        Urgent
+      </Badge>
+    ),
     score.size && (
       <Badge key="size" title={label}>
         {score.size}

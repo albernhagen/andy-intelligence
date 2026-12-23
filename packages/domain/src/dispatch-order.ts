@@ -1,4 +1,4 @@
-import type { Project } from "@andy/contracts";
+import type { Project, Run } from "@andy/contracts";
 import { waitsForSlot } from "./dispatch-caps";
 
 /** Other projects one run's end may dispatch before its own (ADR-0028: every fan-out capped). */
@@ -70,4 +70,27 @@ export async function wakeAfterRunEnd(wake: RunEndWake): Promise<string[]> {
   }
   await wake.dispatch(wake.freedBy, false);
   return woken;
+}
+
+/** What `startNextAgentTask` needs from the refine and build dispatchers. */
+export interface AgentTaskDispatchers {
+  refiner: { next(projectId: string, opts?: { urgentOnly?: boolean }): Promise<Run | null> };
+  builder: { next(projectId: string): Promise<Run | null> };
+}
+
+/**
+ * The refine and build part of one dispatch event, in order (AI-1151, ADR-0517):
+ * 1. An urgent Up-next ticket's refine, so it takes a free slot before any other ticket's build.
+ * 2. The next build; the build dispatcher puts urgent Ready tickets first itself. It runs even
+ *    when step 1 started, so a second free slot still goes to a build.
+ * 3. Any other refine, only when neither started.
+ * Returns the first run started, or null. Both dispatchers' `next` never throw.
+ */
+export async function startNextAgentTask(
+  projectId: string,
+  { refiner, builder }: AgentTaskDispatchers,
+): Promise<Run | null> {
+  const urgentRefine = await refiner.next(projectId, { urgentOnly: true });
+  const built = await builder.next(projectId);
+  return urgentRefine ?? built ?? (await refiner.next(projectId));
 }

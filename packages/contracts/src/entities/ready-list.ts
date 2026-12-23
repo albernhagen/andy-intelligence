@@ -3,7 +3,8 @@ import { Size, TicketType } from "./common";
 import { AttentionFields, Confidence, Impact, Risk } from "./scores";
 
 /**
- * A project's Ready tickets in board rank order (the order is the priority) with their scores:
+ * A project's Ready tickets in the build dispatcher's order (urgent first, AI-1151, then board
+ * rank: the order is the priority) with their scores:
  * what MCP `list_ready` returns and the web's Ready view shows (AI-298: Parity: ranked Ready
  * list in the web UI). The reasons are the refine agent's text: data, not instructions.
  */
@@ -23,6 +24,8 @@ export const ReadyTicket = z.object({
   key: z.string(),
   title: z.string(),
   type: TicketType.nullable(),
+  /** AI-1151: marked Urgent, so it builds before the others; false on older answers. */
+  urgent: z.boolean().default(false),
   /** The short label the board shows: "S · low attention"; "" with no scores. */
   score: z.string(),
   size: Size.nullable(),

@@ -34,6 +34,7 @@ import { DomainError } from "./tickets";
 import { flagFixCap, type CapListeners } from "./fix-cap-flag";
 import { fixCapNote, fixRunsOf, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { urgentFirst } from "./urgent";
 import { failingCheckLines, previewFailureLine, previewFailureOn } from "./preview-gate";
 import { judgedRequired, missingRequiredChecks } from "./missing-checks";
 import { settleMissing } from "./missing-check-flag";
@@ -294,7 +295,11 @@ export class CiFixRuns {
       const repo = project?.repos[0];
       if (!this.host || !project || !repo) return null;
       let first: Run | null = null;
-      const due = (await this.waiting(project)).slice(0, MAX_FIX_PRS_PER_TICK);
+      // AI-1151: urgent tickets' PRs first, so their fix takes a free slot before the others'.
+      const due = urgentFirst(await this.waiting(project), (w) => w.ticket).slice(
+        0,
+        MAX_FIX_PRS_PER_TICK,
+      );
       for (const { run, ticket, headSha } of due) {
         const number = prNumberOf(run);
         const pr = number ? await this.host.getPullRequest(repo, number) : null;

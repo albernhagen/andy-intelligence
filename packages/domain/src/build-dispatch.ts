@@ -32,6 +32,7 @@ import { keptPathsNote, keptTouches } from "./protected-route";
 import { DomainError } from "./tickets";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { firstDispatchFailure } from "./start-refusal";
+import { urgentFirst } from "./urgent";
 
 /** Whether the ticket is in Needs-you for a `blockedBy` cycle (AI-848). */
 function cycleFlagged(t: Ticket): boolean {
@@ -56,8 +57,8 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  * `autoBuild` on (default off). Event-driven, no polling: called when a ticket reaches Ready,
  * when a run ends (report or watchdog), when a cancel frees the run slot, when a blocker
  * reaches Done (AI-679: its merged PR too), and when `autoBuild`
- * or the dial is changed. Each call takes waiting Ready tickets by rank (order is priority,
- * ADR-0058) while `mayDispatch` says start, and stores its last decision on the project (ADR-0079).
+ * or the dial is changed. Each call takes waiting Ready tickets urgent first (AI-1151), then by
+ * rank (order is priority, ADR-0058) while `mayDispatch` says start, and stores its last decision on the project (ADR-0079).
  *
  * A Ready ticket above the project's `autoBuildMaxSize`, or with no size while one is set, waits
  * for Andy's start (AI-725, ADR-0249); with nothing else started, the decision is `size_held`.
@@ -159,8 +160,12 @@ export class BuildDispatcher {
     const cycle = blockerCycleMembers(tickets.filter((t) => t.type !== "epic"));
     await this.settleCycleFlags(tickets, cycle);
     let verdict = await check();
-    // listTickets is sorted by rank: the first waiting ticket is the top of the order.
-    for (const ticket of tickets.filter((t) => t.stage === "ready")) {
+    // listTickets is sorted by rank: the first waiting ticket is the top of the order, after
+    // the urgent ones (AI-1151), which take the free slot first.
+    for (const ticket of urgentFirst(
+      tickets.filter((t) => t.stage === "ready"),
+      (t) => t,
+    )) {
       if (verdict !== "start") break;
       // Epics, Andy's own work, other workers, archived and Needs-you tickets: the filter the
       // digest's next-up dry run shares (AI-385).
