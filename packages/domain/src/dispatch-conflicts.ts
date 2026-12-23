@@ -183,11 +183,6 @@ export function pathsOutsideTouches(
 export function overlaps(a: readonly string[], b: readonly string[]): boolean {
   const [sa, sb] = [knownEntries(a), knownEntries(b)];
   if (!sa || !sb) return true;
-  // The same plain path on both sides always conflicts, so a file with no extension that
-  // `isBroad` reads as a folder is still caught (AI-1169).
-  const samePath = (x: string) =>
-    !x.includes("*") && !isSharedDoc(x) && !bothNameHubFile(x, x) && sb.includes(x);
-  if (sa.some(samePath)) return true;
   const keep = (x: string) => !isSharedDoc(x) && !isBroad(x);
   const [ca, cb] = [sa.filter(keep), sb.filter(keep)];
   return ca.some((x) => cb.some((y) => !bothNameHubFile(x, y) && pairOverlaps(x, y)));

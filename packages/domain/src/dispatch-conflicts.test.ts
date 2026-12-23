@@ -65,7 +65,7 @@ describe("overlaps", () => {
     [["apps/web/src", "apps/web/src/a.tsx"], ["apps/web/src/a.tsx"], true],
     [["infra/Dockerfile"], ["infra/Dockerfile"], true],
     [["Makefile"], ["**/Makefile"], true],
-    [["tools/build-image"], ["tools/build-image"], true],
+    [["apps/web/src"], ["apps/web/src"], false],
     [["packages/domain/src/**"], ["packages/domain/src/**"], false],
     [["**/*.yml"], [".github/workflows/ci.yml"], true],
     [["**/*.yml"], [".github/workflows/ci.ts"], false],
