@@ -16,6 +16,7 @@ import {
   type Milestone,
   type MilestoneStore,
   type Project,
+  type ProposedEslintLayer,
   type Run,
   type RunStore,
   type SectionId,
@@ -333,6 +334,13 @@ export class WeeklyReviewService {
        * Reviews page's own "ticket" decision, with the task's actor); null: findings stay open.
        */
       fileFinding?: ((run: SystemReviewRun, findingId: string) => Promise<unknown>) | null;
+      /**
+       * AI-828: opens an architecture result's proposed ESLint layers as a PR by the App
+       * (`EslintLayersService`); null: none opened. A failure is logged, never fails the run.
+       */
+      layers?: {
+        propose(projectId: string, layers: readonly ProposedEslintLayer[]): Promise<unknown>;
+      } | null;
       /** Test seam: the types that run (default LIVE_WEEKLY_REVIEW_TYPES). */
       live?: readonly WeeklyReviewType[];
     },
@@ -641,6 +649,21 @@ export class WeeklyReviewService {
     return filed;
   }
 
+  /** AI-828: an architecture result's proposed layers go to the layers PR. Never throws. */
+  private async proposeLayers(
+    projectId: string,
+    type: WeeklyReviewType,
+    output: WeeklyReviewOutput,
+  ): Promise<void> {
+    const layers = output.proposedLayers;
+    if (type !== "architecture" || output.notApplicable || !layers || !this.deps.layers) return;
+    try {
+      await this.deps.layers.propose(projectId, layers);
+    } catch (err) {
+      log("WARNING", "layers PR not opened", { projectId, error: errorText(err) });
+    }
+  }
+
   /**
    * A weekly review task's result: checked against the contract and stored as the run of the week
    * it lands in, so a task that crosses Monday 00:00 UTC counts for the new week and the pass
@@ -673,6 +696,7 @@ export class WeeklyReviewService {
     );
     const proposed = await this.proposeEdits(run.projectId, type, checked.data);
     const filed = type === "audit" ? await this.fileFindings(stored) : 0;
+    await this.proposeLayers(run.projectId, type, checked.data);
     // AI-943: Autopilot files the run's high and critical findings; it never throws.
     await this.recorded?.(stored).catch(() => undefined);
     log("INFO", "weekly review recorded", {

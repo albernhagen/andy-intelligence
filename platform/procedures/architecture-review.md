@@ -35,6 +35,10 @@ No architecture docs at all: set `notApplicable` to what is missing ("no archite
 - **Untested rules:** domain logic the rules say needs tests, with none.
 - **Stale docs:** a doc that names files, components or steps that no longer exist.
 
+## ESLint layers
+
+Root `eslint.config.js` has `strictPreset` with `layers: []` (AI-828)? Doc layers (`overview.md` Layers) map to folders you saw: `medium` finding "ESLint config names no layer", plus `proposedLayers` (per layer: folders as `files`, what it may not import as `forbid`, short `message`), opened as an App PR. They don't map: `low` finding naming what is missing. Otherwise: nothing about layers.
+
 ## Severity
 
 - `critical`: the design's safety or data guarantees are false in the code now.
@@ -47,6 +51,6 @@ No architecture docs at all: set `notApplicable` to what is missing ("no archite
 End with the structured output the run asks for: `architecture-review.schema.json`, next to this file. A result that doesn't match it fails the run; nothing is recorded.
 
 - `findings`: a stale-docs finding about one architecture section also sets `section` (its id: `architecture.overview`, `.components`, `.data`, `.services`, `.decisions`, `.constraints`, `.questions`) and `proposedEdit`: that section's whole corrected markdown, from what you read, at most 20,000 characters. It becomes a pending change Andy reads and sends as a docs PR; nothing is applied. Never propose for a folder section (decisions are edited in the repo).
-- `summary`: markdown, at most 150 words: how the code holds up against its design, the one or two findings that matter most, last week's findings still open, what you didn't get to (which areas you read and which you skipped), plus the net code lines line.
+- `summary`: markdown, at most 150 words: how the code holds up against its design, the one or two findings that matter most, last week's findings still open, which areas you read and which you skipped, plus the net code lines line.
 - `notApplicable`: null, or what is missing for the review to apply (then `findings` is empty).
 - `findings`: each `title` (the problem, plain words), `severity`, `evidence` (the rule's doc or ADR, and the file that breaks it).

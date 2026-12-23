@@ -25,6 +25,8 @@ Once a week every project with the switch on gets a read-only review of its repo
 
 **Net code lines (AI-1034, ADR-0432):** the architecture review's summary has one line with the last 7 days' net non-test source lines per package (`packages/<name>`, `apps/<name>`, else the top folder), so the weekly runs show whether the code is shrinking. Each merge's release note stores its lines per package when it merges, from the changed-file list it already reads; the review sums them. A package whose lines couldn't be read says so instead of 0, and merges recorded without counts (a failed read, or before AI-1034) are counted, not guessed. It never raises a finding or blocks anything.
 
+**ESLint layers (AI-828):** the starter `eslint.config.js` starts with `layers: []`. When the architecture review finds that in a repo that uses the strict preset, it reports a finding and proposes layers from the architecture doc; the API opens them as one PR by the App (branch `eslint-layers/...`), writing only the layer entries: file globs, forbidden imports and a one-line message. No PR when the config already names a layer, when the doc's layers can't be mapped to folders (that is its own finding), or while a layers PR is open. A PR that can't open (App missing, GitHub error, 5 an hour) is logged; the review is stored either way.
+
 **Design without a UI:** the agent's first check; that week is `not_applicable`, and the next 4 weeks are carried forward without a task before it looks again.
 
 **How it works:** the API checks every 6 hours which weekly reviews are due and starts a read-only agent task for each, within the caps. It stores each result as that week's run in the system review record.

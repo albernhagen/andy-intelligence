@@ -279,6 +279,37 @@ export const projectSystemReviewPatch = {
 /** Findings one weekly result may carry (each schema file says the same). */
 export const WEEKLY_REVIEW_FINDINGS_MAX = 20;
 
+/** Layers one architecture review may propose, and globs per list (AI-828). */
+export const ESLINT_LAYERS_MAX = 10;
+export const ESLINT_LAYER_GLOBS_MAX = 20;
+
+/**
+ * A file glob or import pattern for the strict preset's `layers` option: path characters, `*`,
+ * `{a,b}` and `@` only, so nothing written into `eslint.config.js` can be code.
+ */
+const LayerGlob = z
+  .string()
+  .regex(/^[A-Za-z0-9@._\-/*{},]+$/)
+  .max(200);
+
+/**
+ * One layer the architecture review proposes for an ESLint config with no layers (AI-828): the
+ * preset's own entry shape. The control plane writes only these fields into the config.
+ */
+export const ProposedEslintLayer = z.strictObject({
+  files: z.array(LayerGlob).min(1).max(ESLINT_LAYER_GLOBS_MAX),
+  ignores: z.array(LayerGlob).max(ESLINT_LAYER_GLOBS_MAX).optional(),
+  forbid: z.array(LayerGlob).min(1).max(ESLINT_LAYER_GLOBS_MAX),
+  /** One plain line: no double quote, backtick, backslash, angle bracket or control character. */
+  message: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .regex(/^[^"`\\<>\p{Cc}]+$/u),
+});
+export type ProposedEslintLayer = z.infer<typeof ProposedEslintLayer>;
+
 /**
  * A weekly review task's structured output (`platform/procedures/<type>-review.schema.json`),
  * the same shape for every type. Agent text: untrusted, capped. `notApplicable` set means the
@@ -312,6 +343,12 @@ export const WeeklyReviewOutput = z.object({
       }),
     )
     .max(WEEKLY_REVIEW_FINDINGS_MAX),
+  /**
+   * AI-828: the architecture review's proposed layers for an ESLint config that names none, taken
+   * from the architecture doc; null or left out when the config names a layer or none can be
+   * derived. The control plane opens them as a PR by the App; other types leave it out.
+   */
+  proposedLayers: z.array(ProposedEslintLayer).min(1).max(ESLINT_LAYERS_MAX).nullable().optional(),
 });
 export type WeeklyReviewOutput = z.infer<typeof WeeklyReviewOutput>;
 

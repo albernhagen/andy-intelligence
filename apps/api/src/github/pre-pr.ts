@@ -3,7 +3,7 @@
  * spec drafts (`proposeFile`) and baseline PRs (`proposeFiles`). A managed repo's own checks run
  * `prettier --check .` and the `release-note` check, so before the App opens a PR:
  *
- * - every proposed Markdown file is formatted with Prettier, using the target repo's own Prettier
+ * - every proposed Markdown and JavaScript file is formatted with Prettier, using the target repo's own Prettier
  *   options (read from its default branch, JSON or flat YAML; only plain formatting options and
  *   the overrides that set them, never plugins: the config is the repo's text, so nothing in it
  *   is loaded or run);
@@ -202,31 +202,50 @@ export async function repoPrettierOptions(
 
 const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path);
 
-/** Markdown formatted with `options`; content Prettier can't parse is left as it is. */
-export async function formatMarkdown(content: string, options: Options): Promise<string> {
+/** A JavaScript file (AI-828: the layers PR writes `eslint.config.js`). */
+const isScript = (path: string) => /\.(c|m)?js$/i.test(path);
+
+/** `content` formatted with `options` and `parser`; content Prettier can't parse is left as it is. */
+async function formatWith(content: string, options: Options, parser: "markdown" | "babel") {
   if (content.length > MAX_FORMAT_CHARS) return content;
   try {
-    return await format(content, { ...options, parser: "markdown" });
+    return await format(content, { ...options, parser });
   } catch {
     return content;
   }
 }
 
-/** The proposal with its Markdown files formatted and the PR format (note and sections) in its description. */
+/** Markdown formatted with `options`; content Prettier can't parse is left as it is. */
+export async function formatMarkdown(content: string, options: Options): Promise<string> {
+  return formatWith(content, options, "markdown");
+}
+
+/**
+ * One proposed file formatted with the repo's options: Markdown, and JavaScript (parsed, never
+ * run: Prettier's built-in parser, no plugins). Any other file is left as it is.
+ */
+export async function formatProposed(
+  path: string,
+  content: string,
+  config: RepoPrettierConfig,
+): Promise<string> {
+  if (isMarkdown(path)) return formatWith(content, optionsFor(config, path), "markdown");
+  if (isScript(path)) return formatWith(content, optionsFor(config, path), "babel");
+  return content;
+}
+
+/** The proposal with its Markdown and JavaScript files formatted and the PR format (note and sections) in its description. */
 export async function prepareFileProposal(
   proposal: FileProposal,
   config: RepoPrettierConfig,
 ): Promise<FileProposal> {
-  const content = isMarkdown(proposal.path)
-    ? await formatMarkdown(proposal.content, optionsFor(config, proposal.path))
-    : proposal.content;
+  const content = await formatProposed(proposal.path, proposal.content, config);
   const extraFiles = proposal.extraFiles
     ? await Promise.all(
-        proposal.extraFiles.map(async (f) =>
-          isMarkdown(f.path)
-            ? { ...f, content: await formatMarkdown(f.content, optionsFor(config, f.path)) }
-            : f,
-        ),
+        proposal.extraFiles.map(async (f) => ({
+          ...f,
+          content: await formatProposed(f.path, f.content, config),
+        })),
       )
     : undefined;
   return {

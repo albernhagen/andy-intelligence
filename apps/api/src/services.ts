@@ -68,6 +68,7 @@ import {
   reportingOnly,
   WEEKLY_REVIEW_KINDS,
   architectureReviewKind,
+  EslintLayersService,
   mergedPrAuditKind,
   productReviewKind,
   ProjectTaskResults,
@@ -586,6 +587,12 @@ export function createServices(raw: AppDeps): Services {
               : ("system" as const);
           return systemReviewsPage.fileFinding(run, findingId, actor);
         },
+        // AI-828: an architecture review's proposed ESLint layers open as a PR by the App.
+        layers: new EslintLayersService(
+          deps.tracker,
+          connection ? new ConnectedCodeHost(connection) : null,
+          now,
+        ),
         // AI-590: product reads the merged brief (the brief service is built below), the
         // milestones and the week's release notes.
         kinds: {

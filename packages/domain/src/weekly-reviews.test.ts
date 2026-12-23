@@ -501,6 +501,65 @@ describe("weekly system reviews (AI-588)", () => {
       expect(run.status).toBe("succeeded");
     });
 
+    it("GivenProposedLayers_WhenItLands_ThenTheFindingIsStoredAndTheLayersGoToTheLayersPr", async () => {
+      const layers = [{ files: ["src/domain/**"], forbid: ["src/adapters/**"], message: "m" }];
+      const propose = vi.fn(() => Promise.reject(new Error("PR cap reached")));
+      weekly = make({ layers: { propose } });
+      service = new RunService(
+        tracker,
+        runs,
+        new WorkflowExecutor(new InMemoryCodeHost([REPO])),
+        () => now,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        undefined,
+        weekly,
+      );
+      await weekly.pass();
+      const finding = { title: "ESLint config names no layer", severity: "medium", evidence: "e" };
+      const run = await land((await activeRun()).id, {
+        ...output,
+        findings: [finding],
+        proposedLayers: layers,
+      });
+      expect(propose.mock.calls).toEqual([[project.id, layers]]);
+      expect(run.status).toBe("succeeded");
+      const stored = await store.get(project.id, "weekly-architecture-2026-12-07");
+      expect(stored!.findings.map((f) => f.title)).toEqual([finding.title]);
+    });
+
+    it("GivenNoProposedLayers_WhenItLands_ThenNoLayersPr", async () => {
+      const propose = vi.fn(() => Promise.resolve(null));
+      weekly = make({ layers: { propose } });
+      service = new RunService(
+        tracker,
+        runs,
+        new WorkflowExecutor(new InMemoryCodeHost([REPO])),
+        () => now,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        undefined,
+        weekly,
+      );
+      await weekly.pass();
+      await land((await activeRun()).id, { ...output, proposedLayers: null });
+      expect(propose).not.toHaveBeenCalled();
+    });
+
     it("GivenAProposedEditOverTheCap_WhenItLands_ThenTheResultIsRejected", async () => {
       await weekly.pass();
       const run = await land((await activeRun()).id, {
