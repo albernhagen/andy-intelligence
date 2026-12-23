@@ -132,7 +132,8 @@ export class InMemoryWorkTracker implements WorkTracker {
     const project = this.projects.get(projectId);
     if (!project) throw notFound("project", projectId);
     if (ifCurrent && !ifCurrent(structuredClone(project))) throw projectChanged(projectId);
-    const updated = { ...project, ...ProjectPatch.parse(patch) };
+    // Type-only cast: a key left out of the patch is absent after parsing, so it keeps its value.
+    const updated = { ...project, ...ProjectPatch.parse(patch) } as Project;
     this.projects.set(projectId, updated);
     return structuredClone(updated);
   }

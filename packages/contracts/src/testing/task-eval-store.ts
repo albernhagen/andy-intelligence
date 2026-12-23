@@ -166,7 +166,7 @@ export function taskEvalStoreContract(name: string, make: () => Promise<TaskEval
         store.putCandidate(
           taskEvalCandidate({
             id,
-            ticketKey: id.split("_")[1],
+            ticketKey: id.split("_")[1]!,
             state: "candidate",
             acceptedBy: null,
             createdAt: at(created),

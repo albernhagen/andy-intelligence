@@ -62,7 +62,7 @@ describe("readWaiting (AI-539)", () => {
   it("GivenAPlanChangeWaiting_WhenReadByTheOwner_ThenItIsListedAndCountedUnderDecisions", async () => {
     const planChanges = {
       waiting: () => Promise.resolve([{ projectId: "ops", status: "proposed" }]),
-    } as unknown as WaitingSources["planChanges"];
+    } as unknown as NonNullable<WaitingSources["planChanges"]>;
     const src = { ...sources(), planChanges };
     const all = () => Promise.resolve(true);
     const owner = await readWaiting(src, "user:u", all);
@@ -85,7 +85,7 @@ describe("readWaiting (AI-539)", () => {
     const tracker = {
       listProjects: () =>
         Promise.resolve([{ id: "medi", autoPlan: true, pendingSectionChanges: [] }]),
-    } as unknown as WaitingSources["tracker"];
+    } as unknown as NonNullable<WaitingSources["tracker"]>;
     const { counts } = await readWaiting({ ...sources(), tracker }, "user:u", () =>
       Promise.resolve(true),
     );
@@ -130,7 +130,7 @@ describe("readWaiting (AI-539)", () => {
     });
     const tracker = {
       listProjects: () => Promise.resolve([project("ai"), project("secret"), project("ops")]),
-    } as unknown as WaitingSources["tracker"];
+    } as unknown as NonNullable<WaitingSources["tracker"]>;
     const src = { ...sources(), tracker };
     const canRead = (id: string) => Promise.resolve(id !== "secret");
     const all = await readWaiting(src, "user:u", canRead);

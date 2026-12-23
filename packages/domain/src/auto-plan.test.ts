@@ -74,7 +74,7 @@ function setup(opts: {
       updateProject: vi.fn(
         async (_id: string, patch: ProjectPatch, ifCurrent?: (p: Project) => boolean) => {
           if (ifCurrent && !ifCurrent(project)) throw new WorkTrackerError("conflict", "changed");
-          project = { ...project, ...patch };
+          project = { ...project, ...patch } as Project;
           return project;
         },
       ),

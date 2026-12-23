@@ -125,7 +125,8 @@ export class FirestoreWorkTracker implements WorkTracker {
       if (!project) throw notFound("project", projectId);
       // Checked on the transaction's own read, so the check and the write are one step.
       if (ifCurrent && !ifCurrent(project)) throw projectChanged(projectId);
-      const updated = { ...project, ...changes };
+      // Type-only cast: a key left out of the patch is absent after parsing, so it keeps its value.
+      const updated = { ...project, ...changes } as Project;
       tx.set(ref, updated);
       return updated;
     });

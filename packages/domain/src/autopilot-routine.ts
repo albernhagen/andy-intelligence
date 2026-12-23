@@ -124,7 +124,7 @@ export interface RoutineContext extends AutopilotContext {
    * Tickets whose start refusal waiting on Andy's change (routing, model pin, builds off) has
    * cleared (AI-868). Absent: none known to have, so the rule asks.
    */
-  cleared?: ReadonlySet<string>;
+  cleared?: ReadonlySet<string> | undefined;
 }
 
 /** Refusals that clear when Andy changes something; the others clear with time (AI-868). */

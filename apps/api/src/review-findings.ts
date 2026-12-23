@@ -50,7 +50,7 @@ export interface ReviewFindingsDeps {
   verify: ActionsTokenVerifier;
   now?: () => Date;
   /** AI-515: sweeps the project for repeated problems after a verdict lands; capped, never throws. */
-  afterVerdict?: (projectId: string) => Promise<unknown>;
+  afterVerdict?: ((projectId: string) => Promise<unknown>) | undefined;
 }
 
 function log(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown> = {}) {

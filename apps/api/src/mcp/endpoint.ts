@@ -63,6 +63,7 @@ export function requireMcpToken(deps: McpEndpointDeps): MiddlewareHandler<AuthEn
     }
     c.set("identity", { uid: grant.uid, email: grant.email, emailVerified: true });
     await next();
+    return undefined;
   };
 }
 
@@ -151,10 +152,8 @@ export function registerMcpEndpoint(app: Hono<AuthEnv>, deps: McpEndpointDeps) {
       actor: actorOf(identity),
       projectAccess: deps.projectAccess,
     });
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
+    // Stateless: no sessionIdGenerator means no sessions (the SDK reads the option as undefined).
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);
     // AI-421, AI-432, AI-433, AI-434: only a chat tool call that sends a message runs a whole chat turn before it
     // answers, so only it gets the longer deadline. The body is already under the body limit.

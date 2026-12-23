@@ -181,7 +181,7 @@ export function buildMilestoneMap(
   project: Pick<Project, "key">,
   tickets: readonly Ticket[],
   prs: ReadonlyMap<string, number>,
-  options: { epicKey?: string; prsTruncated?: boolean; costs?: ProjectCosts } = {},
+  options: { epicKey?: string | undefined; prsTruncated?: boolean; costs?: ProjectCosts } = {},
 ): MilestoneMap {
   const all = mapEpics(tickets, options.epicKey);
   const epics = all.slice(0, MAX_MAP_EPICS);

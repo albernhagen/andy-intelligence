@@ -115,7 +115,7 @@ export function configChangeLogContract(name: string, make: () => Promise<Config
       const store = await make();
       const same = new Date(start);
       const ids = [configChangeId(same), configChangeId(same), configChangeId(same)];
-      for (const id of [ids[1], ids[2], ids[0]]) await store.append(change({ id }));
+      for (const id of [ids[1]!, ids[2]!, ids[0]!]) await store.append(change({ id }));
       expect((await store.listForProject("ai")).map((c) => c.id)).toEqual([ids[2], ids[1], ids[0]]);
     });
 

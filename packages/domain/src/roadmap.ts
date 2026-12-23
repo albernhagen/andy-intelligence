@@ -142,7 +142,7 @@ export interface RoadmapMilestone {
   /** Approved, and marked done by Andy (AI-783) or with at least one epic, every epic Done. */
   done: boolean;
   /** AI-783: Andy marked it done by hand (finished work with no epics). */
-  markedDone?: boolean;
+  markedDone?: boolean | undefined;
   /** Summed over its epics (child epics' tickets included). */
   progress: { done: number; total: number };
   counts: RoadmapCounts;

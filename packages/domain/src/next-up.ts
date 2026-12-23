@@ -106,7 +106,7 @@ export interface DispatchFacts {
   /** The worst level of the subscriptions the project's routing dispatches on. */
   quotaLevel: QuotaLevel;
   /** The project's live file leases (AI-847), oldest first; absent: none read. */
-  leases?: readonly FileLease[];
+  leases?: readonly FileLease[] | undefined;
 }
 
 export interface NextUpInput {

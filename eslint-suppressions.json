@@ -395,11 +395,6 @@
       "count": 1
     }
   },
-  "apps/api/src/spend.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
   "apps/api/src/tickets.ts": {
     "max-lines-per-function": {
       "count": 1
@@ -1070,9 +1065,6 @@
     }
   },
   "packages/contracts/src/ports/run-support.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "import-x/no-cycle": {
       "count": 1
     }

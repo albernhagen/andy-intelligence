@@ -52,7 +52,7 @@ export type RoutingFields = Pick<RoutingConfig, "providers" | "tiers" | "groups"
  * stored ones stay as they are rather than resetting to defaults.
  */
 export type RoutingSaveFields = Omit<RoutingFields, "sizeTiers"> & {
-  sizeTiers?: RoutingFields["sizeTiers"];
+  sizeTiers?: RoutingFields["sizeTiers"] | undefined;
 };
 
 /** A project's routing: its own config (null when it follows global) and what applies. */

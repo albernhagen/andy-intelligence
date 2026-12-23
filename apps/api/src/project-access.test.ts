@@ -88,7 +88,7 @@ function call(
       "content-type": "application/json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
-    body: method === "GET" ? undefined : "{}",
+    body: method === "GET" ? null : "{}",
   });
 }
 
@@ -367,7 +367,10 @@ describe("API routes behind the project-access check (AI-252)", () => {
 function recordingServer() {
   const tools = new Map<
     string,
-    { inputSchema?: Record<string, { isOptional(): boolean }>; cb: (...a: unknown[]) => unknown }
+    {
+      inputSchema?: Record<string, { isOptional(): boolean }> | undefined;
+      cb: (...a: unknown[]) => unknown;
+    }
   >();
   const server = {
     registerTool(
