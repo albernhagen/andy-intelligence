@@ -1,13 +1,20 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { ChatAnchorRef, ItemChatTurnRequest, ItemChatView } from "@andy/contracts";
+import {
+  ChatAnchorRef,
+  ChatProposalDecision,
+  ChatProposalSettled,
+  ItemChatTurnRequest,
+  ItemChatView,
+} from "@andy/contracts";
 import { actorOf, type AuthEnv } from "./auth";
 import type { ItemChatService } from "./chat-item-service";
 import { streamChatTurn } from "./chat-sse";
 import type { RouteModule } from "./services";
 
 /**
- * Chat with Andy Intelligence (AI-645, ADR-0234): the drawer's conversation per anchor. MCP
- * `chat`, `chat_history` and `chat_reset` reach the same service. Who may read the project is
+ * Chat with Andy Intelligence (AI-645, ADR-0234): the drawer's conversation per anchor, and
+ * Confirm or Dismiss on a proposed action (AI-646). MCP `chat`, `chat_history`, `chat_reset` and
+ * `chat_confirm` reach the same service. Who may read the project is
  * checked by the `/api` project-access middleware (AI-252); the service allows the owner only and
  * finds the anchor inside that project.
  */
@@ -67,6 +74,25 @@ const clearRoute = createRoute({
   },
 });
 
+const settleRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "post",
+  path: "/api/projects/{projectId}/chat/proposals/{proposalId}",
+  request: {
+    params: ProjectParams.extend({ proposalId: z.string().min(1).max(64) }),
+    body: { content: { "application/json": { schema: ChatProposalDecision } }, required: true },
+  },
+  responses: {
+    200: json(ChatProposalSettled, "The proposal as settled: dismissed, done or failed"),
+    400: json(ErrorBody, "Invalid decision or anchor"),
+    409: json(
+      ErrorBody,
+      "Already settled, or stale: the item changed after it was proposed (marked stale)",
+    ),
+    ...owner,
+  },
+});
+
 export function registerItemChatRoutes(app: OpenAPIHono<AuthEnv>, chat: ItemChatService): void {
   app.openapi(viewRoute, async (c) => {
     const { projectId } = c.req.valid("param");
@@ -78,6 +104,12 @@ export function registerItemChatRoutes(app: OpenAPIHono<AuthEnv>, chat: ItemChat
     const { anchor } = c.req.valid("query");
     await chat.clear(projectId, actorOf(c.get("identity")), anchor);
     return c.body(null, 204);
+  });
+  app.openapi(settleRoute, async (c) => {
+    const { projectId, proposalId } = c.req.valid("param");
+    const { anchor, decision } = c.req.valid("json");
+    const actor = actorOf(c.get("identity"));
+    return c.json(await chat.settle(projectId, actor, anchor, proposalId, decision), 200);
   });
   app.openapi(turnRoute, async (c) => {
     const { projectId } = c.req.valid("param");

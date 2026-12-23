@@ -29,6 +29,10 @@ Repo → Settings → Secrets and variables → Actions → Variables, with the 
 
 The next agent-built PR on the project: its `Preview` run reports the URL; an `agent-run.yml` run with job `preview` shows `Preview check of pr-<n>---…`, the runner calls, `collected N screenshot(s)`, a `preview-shots` artifact, and the PR description gets its "Preview check" table. The `context` job stops on a URL for another service or tag.
 
+## 6. Open agent PRs as draft (AI-881)
+
+In `claude-executor.yml` (a kept path), give the publish step `PREVIEWS: "true"` when the repo's `<prefix>PREVIEW_CHECK_SA` is set. The build's PR then opens as draft, and the control plane marks it ready when its preview check passes. Until this is done, a PR opens non-draft and is turned to draft only when its first preview report arrives, so the merge queue can take it before then.
+
 ## What the job does (reference)
 
 - **context:** accepts `previewCheck` (`url`, `service`, `pr`, `gitSha`) only on step `preview-check` (no branch, at most 40 turns). Reads the repo's own `PREVIEW_SERVICE`, `PREVIEW_SERVICE_URL`, `PREVIEW_CHECK_SA` and `WIF_PROVIDER` (with the prefix) and stops unless the context's service is that service and its URL is exactly `https://pr-<n>---<host of PREVIEW_SERVICE_URL>`. The URL comes from a PR run's report, which the PR's branch can shape (R-AI-879); the repo variable comes from Terraform, so a same-named service in another GCP project can't pass.

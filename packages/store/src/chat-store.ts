@@ -1,5 +1,5 @@
 import type { Firestore } from "@google-cloud/firestore";
-import type { ChatAnchorRef, ItemChatStore, StoredChat } from "@andy/contracts";
+import type { ChatAnchorRef, ItemChatStore, ItemStoredChat } from "@andy/contracts";
 import { collections, typedCollection } from "./firestore";
 
 /**
@@ -19,14 +19,14 @@ export class FirestoreItemChatStore implements ItemChatStore {
     ).doc(anchor);
   }
 
-  async get(projectId: string, anchor: ChatAnchorRef): Promise<StoredChat | null> {
+  async get(projectId: string, anchor: ChatAnchorRef): Promise<ItemStoredChat | null> {
     return (await this.ref(projectId, anchor).get()).data()?.chat ?? null;
   }
 
   async put(
     projectId: string,
     anchor: ChatAnchorRef,
-    chat: StoredChat | null,
+    chat: ItemStoredChat | null,
     expectedRev: string | null,
   ): Promise<boolean> {
     const ref = this.ref(projectId, anchor);

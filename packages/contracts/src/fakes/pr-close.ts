@@ -92,3 +92,17 @@ export async function closeFakeProposal(
   host.closedWithComment.push({ fullName: repo.fullName, number: n, comment });
   return true;
 }
+
+/** AI-881: `setPullRequestDraft`: flips the stored PR's `draft`; only an open PR of a known repo. */
+export async function setFakeDraft(
+  host: Pick<FakeHost, "getRepo" | "pullRequests">,
+  fullName: string,
+  number: number,
+  draft: boolean,
+): Promise<"written" | "unchanged" | "missing"> {
+  const pr = (await host.getRepo(fullName)) ? host.pullRequests.get(number) : undefined;
+  if (pr?.pullRequest.state !== "open") return "missing";
+  if (pr.pullRequest.draft === draft) return "unchanged";
+  pr.pullRequest.draft = draft;
+  return "written";
+}

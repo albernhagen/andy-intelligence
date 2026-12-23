@@ -265,6 +265,52 @@ describe("an accepted preview verdict", () => {
     expect(await resultComments()).toHaveLength(2);
   });
 
+  // AI-881: the agent PR is draft while its preview check runs; only a passing check readies it.
+  const isDraft = () => host.pullRequests.get(7)!.pullRequest.draft;
+
+  it("GivenANonDraftAgentPr_WhenItsPreviewCheckStarts_ThenThePrIsTurnedToDraft", async () => {
+    await reports.reported((await tracker.getProject(projectId))!, REPO.fullName, {
+      pr: 7,
+      headSha: HEAD,
+      url: "https://pr-7---medi-api-preview-abc123-uc.a.run.app",
+    });
+    expect(isDraft()).toBe(true);
+  });
+
+  it("GivenADraftAgentPr_WhenItsPreviewCheckPassesOrSkipsEveryCriterion_ThenItIsMarkedReady", async () => {
+    await check(HEAD, verdict());
+    expect(isDraft()).toBe(false);
+  });
+
+  it("GivenADraftAgentPr_WhenItsPreviewCheckFails_ThenItStaysDraft", async () => {
+    await check(HEAD, verdict("fail"));
+    expect(isDraft()).toBe(true);
+  });
+
+  it("GivenThePrMovedOnBeforeAPassingVerdict_ThenItStaysDraftForTheNewHeadsCheck", async () => {
+    await reports.reported((await tracker.getProject(projectId))!, REPO.fullName, {
+      pr: 7,
+      headSha: HEAD,
+      url: "https://pr-7---medi-api-preview-abc123-uc.a.run.app",
+    });
+    const run = (await store.listForTicket(projectId, ticket.id, "preview-check"))[0]!;
+    setHead(NEWER);
+    await runs.context(run.id, run.executor!);
+    await runs.report(run.id, run.executor!, {
+      status: "succeeded",
+      summary: "ignored",
+      tokensIn: 1,
+      tokensOut: 1,
+      costUsd: 0,
+      output: {
+        ...verdict(),
+        tickets: verdict().tickets.map((t) => ({ ...t, key: ticket.key })),
+        blockers: [],
+      },
+    });
+    expect(isDraft()).toBe(true);
+  });
+
   it("GivenTheSameResultsAgain_ThenTheTicketGetsNoSecondComment", async () => {
     await check(HEAD, verdict());
     setHead(NEWER, prBody());

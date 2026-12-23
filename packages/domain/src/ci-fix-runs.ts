@@ -25,15 +25,16 @@ import {
 } from "@andy/contracts";
 import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
-import { isInFlight, wasDispatched } from "./dispatch-caps";
+import { isInFlight } from "./dispatch-caps";
 import { mayFix } from "./fix-may-start";
 import { REVIEW_CHECKS } from "./gate";
 import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { flagFixCap, type CapListeners } from "./fix-cap-flag";
-import { fixCapNote, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
+import { fixCapNote, fixRunsOf, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { failingCheckLines, previewFailureLine, previewFailureOn } from "./preview-gate";
 import { judgedRequired, missingRequiredChecks } from "./missing-checks";
 import { settleMissing } from "./missing-check-flag";
 import { deferLeftovers, type DeferralLook as Look } from "./review-deferral-filer";
@@ -122,13 +123,6 @@ export function failedRequiredChecks(
   return { settled: true, failed, reviewFailed, missing: [] };
 }
 
-/** Fix runs of the PR that reached the executor. */
-export function fixRunsOf(runs: readonly Run[], buildRunId: string): Run[] {
-  return runs.filter(
-    (r) => r.step === "fix" && r.fixRun?.buildRunId === buildRunId && wasDispatched(r),
-  );
-}
-
 /** The PR a fix run works on, as `RunService.startFix` takes it. */
 export interface FixTarget {
   buildRunId: string;
@@ -162,7 +156,7 @@ export function fixPrompt(
   };
   const data = (value: unknown) => JSON.stringify(value, null, 2).replace(/</g, "\\u003c");
   const what = [
-    failures.length > 0 ? "Required CI checks failed on this pull request's head." : null,
+    ...failingCheckLines(failures),
     reviews.length > 0
       ? "The review agents left open findings on this pull request's head: fix each one with a test, or, for an adversarial should-fix or question only, answer it in `replies` with evidence that it is not a real problem. Blockers and security findings are only fixed."
       : null,
@@ -432,10 +426,10 @@ export class CiFixRuns {
       });
     }
     if (!settled) return null;
-    if (failed.length === 0 && reviewFailed.length === 0) return clear();
-
     const now = this.now();
     const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
+    const preview = previewFailureOn(ticketRuns, ticket.id, pr.headSha); // AI-881: as CI
+    if (failed.length === 0 && reviewFailed.length === 0 && !preview) return clear();
     const fixes = fixRunsOf(ticketRuns, run.id);
     // One fix run per head: a head already tried is Andy's (its run's report flagged the ticket),
     // except one whose run only answered review findings (AI-831): its reviews run again first.
@@ -459,13 +453,14 @@ export class CiFixRuns {
         reviews.push({ name: check.name, comment });
       }
     }
-    if (failed.length === 0 && reviews.length === 0) return clear();
+    if (failed.length === 0 && reviews.length === 0 && !preview) return clear();
     const names = [
       ...failed.slice(0, FIX_LIMITS.checks).map((c) => c.name),
+      ...(preview ? [preview.name] : []),
       ...reviews.map((r) => r.name),
     ];
-    // CI fixes and review-only fixes have their own caps.
-    const reviewOnly = failed.length === 0;
+    // CI fixes (a failed preview check among them) and review-only fixes have their own caps.
+    const reviewOnly = failed.length === 0 && !preview;
     const used = fixes.filter((f) => isReviewFix(f) === reviewOnly).length;
     const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
     if (used >= cap) {
@@ -473,7 +468,7 @@ export class CiFixRuns {
       // AI-982: review findings alone may become follow-up tickets instead of a stop for Andy.
       const deferred = reviewOnly ? await this.defer({ repo, pr, run, ticket, reviewFailed }) : "";
       if (deferred === true) return null;
-      const findings = findingsLine(reviews) + deferred;
+      const findings = previewFailureLine(preview) + findingsLine(reviews) + deferred;
       await this.flagCap(run, ticket, state, pr, {
         number: pr.number,
         cap,
@@ -506,6 +501,7 @@ export class CiFixRuns {
             });
       failures.push({ name: check.name, log: text });
     }
+    if (preview) failures.push(preview);
     try {
       const started = await this.runs.startFix(
         project.id,
