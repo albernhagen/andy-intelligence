@@ -21,9 +21,10 @@ async function setup() {
     if (jwt !== "oidc") throw new Error("bad token");
     return claims;
   });
+  const changes = new InMemoryConfigChangeStore();
   const t = githubApp(
     { verifyActionsToken: verify },
-    { reviewFindings: log, configChanges: new InMemoryConfigChangeStore() },
+    { reviewFindings: log, configChanges: changes },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
   // Autopilot off (AI-717): these tests decide proposals by hand.
@@ -48,7 +49,7 @@ async function setup() {
         recordedAt: "2026-11-03T00:00:00.000Z",
       })),
     );
-  return { t, post, seed, as: (c: ActionsClaims) => (claims = c) };
+  return { t, changes, post, seed, as: (c: ActionsClaims) => (claims = c) };
 }
 
 describe("POST /review/repeated-problems", () => {
@@ -117,6 +118,24 @@ describe("POST /review/repeated-problems", () => {
     const s = await setup();
     s.as(claims);
     expect((await s.post()).status).toBe(403);
+  });
+
+  it("GivenRepeatedProblems_WhenTheCheckRuns_ThenTheyWaitForImproveAndNoInboxProposalIsMade", async () => {
+    const s = await setup();
+    s.seed([1, 2, 3]);
+    await s.post();
+    expect(await s.changes.listPending("ai")).toEqual([]);
+    expect(await s.changes.listForImprove("ai")).toHaveLength(1);
+  });
+
+  it("GivenTheWaitingListCannotBeRead_WhenTheCheckRuns_ThenItStillAnswers200WithNoProblems", async () => {
+    const s = await setup();
+    s.seed([1, 2, 3]);
+    vi.spyOn(s.changes, "listForImprove").mockRejectedValueOnce(new Error("store down"));
+    vi.spyOn(s.changes, "recordForImprove").mockRejectedValueOnce(new Error("store down"));
+    const res = await s.post();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ problems: [] });
   });
 
   it("GivenTheRateLimitReached_WhenPostedAgain_Then429", async () => {

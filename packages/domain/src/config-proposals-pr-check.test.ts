@@ -4,7 +4,7 @@ import { repeatedProblemsForPr } from "./config-proposals-pr-check";
 
 const REPO = "octo/app";
 
-function change(diff: Record<string, unknown>, status: ConfigChange["status"] = "pending") {
+function change(diff: Record<string, unknown>, status: ConfigChange["status"] = "for_improve") {
   return {
     id: `cc-${String(diff.kind)}`,
     entity: "agent_config",
@@ -44,7 +44,7 @@ const tasks = (kind: string, n: number) =>
   });
 
 describe("repeatedProblemsForPr", () => {
-  it("GivenPendingProposals_WhenSummarizedForPr7_ThenThoseNamingPr7ComeFirstWithCountsOnly", () => {
+  it("GivenProblemsWaitingForImprove_WhenSummarizedForPr7_ThenThoseNamingPr7ComeFirstWithCountsOnly", () => {
     const out = repeatedProblemsForPr(
       [
         findings("missing-test", [1, 2, 3, 4]),
@@ -66,9 +66,13 @@ describe("repeatedProblemsForPr", () => {
     expect(out[0]?.thisPr).toBe(false);
   });
 
-  it("GivenDecidedOrMalformedChanges_WhenSummarized_ThenTheyAreLeftOut", () => {
-    const decided = { ...findings("a", [1, 2, 3]), status: "rejected" as const };
-    const out = repeatedProblemsForPr([decided, change({ kind: "x" })], REPO, 1);
+  it("GivenPendingTakenDecidedOrMalformedChanges_WhenSummarized_ThenTheyAreLeftOut", () => {
+    const as = (status: ConfigChange["status"]) => ({ ...findings("a", [1, 2, 3]), status });
+    const out = repeatedProblemsForPr(
+      [as("rejected"), as("pending"), as("given_to_improve"), change({ kind: "x" })],
+      REPO,
+      1,
+    );
     expect(out).toEqual([]);
   });
 

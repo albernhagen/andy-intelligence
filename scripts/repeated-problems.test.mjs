@@ -12,17 +12,15 @@ const p = (over = {}) => ({
 });
 
 describe("report", () => {
-  it("GivenAProblemNamingThisPr_WhenReported_ThenANoticeAndATableRowLinkToTheInbox", () => {
-    const r = report(
-      {
-        projectId: "ai",
-        swept: true,
-        problems: [p(), p({ kind: "x", thisPr: false, source: "agent_tasks" })],
-      },
-      BASE,
-    );
+  it("GivenAProblemNamingThisPr_WhenReported_ThenANoticeAndATableRowSayItWaitsForImprove", () => {
+    const r = report({
+      projectId: "ai",
+      swept: true,
+      problems: [p(), p({ kind: "x", thisPr: false, source: "agent_tasks" })],
+    });
     expect(r.notices).toHaveLength(2);
-    expect(r.notices[0]).toContain("https://cp.example/p/ai/inbox");
+    expect(r.notices[0]).toContain("waits for the project's next Improve run");
+    expect(r.summary).not.toContain("Inbox");
     expect(r.notices[1]).toContain("2 repeated problem(s) in this project: missing-test, x.");
     expect(r.summary).toContain("| `missing-test` | 3 PR reviews | yes |");
     expect(r.summary).toContain("| `x` | 3 agent tasks |  |");
@@ -30,7 +28,7 @@ describe("report", () => {
   });
 
   it("GivenNoProblems_WhenReported_ThenTheSummarySaysSoAndNoNotice", () => {
-    const r = report({ projectId: "ai", swept: false, problems: [] }, BASE);
+    const r = report({ projectId: "ai", swept: false, problems: [] });
     expect(r.notices).toEqual([]);
     expect(r.summary).toContain("No repeated problems");
     expect(r.summary).toContain("Not swept by this check");
@@ -38,10 +36,10 @@ describe("report", () => {
   });
 
   it("GivenMarkupInTheAnswer_WhenReported_ThenItIsDropped", () => {
-    const r = report(
-      { projectId: "../evil", problems: [p({ kind: "[x](https://evil)" }), p({ count: "3" })] },
-      BASE,
-    );
+    const r = report({
+      projectId: "../evil",
+      problems: [p({ kind: "[x](https://evil)" }), p({ count: "3" })],
+    });
     expect(r.summary).not.toContain("evil");
     expect(r.notices).toEqual([]);
     expect(cleanProblems("nope")).toEqual([]);

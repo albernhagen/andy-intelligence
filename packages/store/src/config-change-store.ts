@@ -5,6 +5,7 @@ import {
   PLATFORM_FEEDBACK_LIMITS,
   appendedReason,
   reopened,
+  rerecorded,
   ConfigChange,
   ProposalLookupCursor,
   WorkTrackerError,
@@ -391,6 +392,70 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       tx.set(ref, { day, taken: taken + 1 });
       return true;
     });
+  }
+
+  /** AI-1118: the waiting check and cap run in one transaction, like `createPending`. */
+  async recordForImprove(change: ConfigChange, maxWaiting: number): Promise<CreatePendingOutcome> {
+    const parsed = ConfigChange.parse(change);
+    if (parsed.status !== "for_improve") {
+      throw new WorkTrackerError("conflict", "only a for_improve change can be recorded here");
+    }
+    return this.db.runTransaction(async (tx): Promise<CreatePendingOutcome> => {
+      // A pending proposal from before AI-1118 already covers the problem: Andy decides that one.
+      if (parsed.dedupeKey !== null) {
+        const pending = (
+          await tx.get(
+            this.changes()
+              .where("projectId", "==", parsed.projectId)
+              .where("status", "==", "pending")
+              .limit(CONFIG_CHANGE_PENDING_READ_MAX),
+          )
+        ).docs.map((d) => d.data());
+        const older = pending.find((c) => c.dedupeKey === parsed.dedupeKey);
+        if (older) return { outcome: "duplicate", change: older };
+      }
+      const waiting = (await tx.get(this.waitingQuery(parsed.projectId))).docs.map((d) => d.data());
+      const same =
+        parsed.dedupeKey === null
+          ? undefined
+          : waiting.find((c) => c.dedupeKey === parsed.dedupeKey);
+      if (same) {
+        const updated = ConfigChange.parse(rerecorded(same, parsed));
+        tx.set(this.changes().doc(same.id), updated);
+        return { outcome: "duplicate", change: updated };
+      }
+      if (waiting.length >= maxWaiting) return { outcome: "capped", change: null };
+      tx.create(this.changes().doc(parsed.id), parsed);
+      return { outcome: "created", change: parsed };
+    });
+  }
+
+  async listForImprove(projectId: string): Promise<ConfigChange[]> {
+    // bounded-by: `waitingQuery` has `.limit`, and `recordForImprove` caps waiting problems.
+    const snap = await this.waitingQuery(projectId).get();
+    return snap.docs.map((d) => d.data()).sort(newestFirst);
+  }
+
+  /** One transaction: a second run's take waits for this one and finds nothing left. */
+  async takeForImprove(projectId: string, by: string, at: string): Promise<ConfigChange[]> {
+    return this.db.runTransaction(async (tx) => {
+      const waiting = (await tx.get(this.waitingQuery(projectId))).docs.map((d) => d.data());
+      const taken = waiting
+        .sort(newestFirst)
+        .map((c) =>
+          ConfigChange.parse({ ...c, status: "given_to_improve", decidedBy: by, decidedAt: at }),
+        );
+      for (const c of taken) tx.set(this.changes().doc(c.id), c);
+      return taken;
+    });
+  }
+
+  /** Equality filters only (no composite index); the waiting cap keeps it small. */
+  private waitingQuery(projectId: string | null) {
+    return this.changes()
+      .where("projectId", "==", projectId)
+      .where("status", "==", "for_improve")
+      .limit(CONFIG_CHANGE_PENDING_READ_MAX);
   }
 
   /** One status move in a transaction: `conflict` unless the change is in `from`. */
