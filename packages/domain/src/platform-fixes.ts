@@ -212,8 +212,8 @@ const RESTARTABLE = new Set<Run["step"]>(["refine", "build"]);
 export const findsCause = (run: Pick<Run, "step" | "failure">, final: boolean): boolean =>
   final && RESTARTABLE.has(run.step) && failureKind(run.failure) === "unknown";
 
-const signatureLine = (signature: string) => `Platform signature: ${signature}`;
-const projectLine = (projectId: string) => `Failed in project: ${projectId}`;
+export const signatureLine = (signature: string) => `Platform signature: ${signature}`;
+export const projectLine = (projectId: string) => `Failed in project: ${projectId}`;
 
 /**
  * The failure's signature: its cause and its evidence with numbers, quotes and case folded, so

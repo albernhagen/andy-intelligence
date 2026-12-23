@@ -121,6 +121,14 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     return latest ? structuredClone(latest) : null;
   }
 
+  async listAcceptedForPullRequest(url: string, limit: number): Promise<ConfigChange[]> {
+    return [...this.changes.values()]
+      .filter((c) => c.status === "accepted" && c.pullRequest?.url === url)
+      .sort(newestFirst)
+      .slice(0, Math.max(0, limit))
+      .map((c) => structuredClone(c));
+  }
+
   async getLookupCursor(projectId: string): Promise<ProposalLookupCursor | null> {
     const cursor = this.cursors.get(projectId);
     return cursor ? structuredClone(cursor) : null;

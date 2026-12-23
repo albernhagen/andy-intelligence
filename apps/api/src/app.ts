@@ -25,6 +25,7 @@ import {
   type SystemReviewStore,
   type SystemReviewSummaryStore,
   type TaskEvalStore,
+  type ChangeRecordStore,
   type DigestSummaryStore,
   type StallStore,
   type RoutingConfigStore,
@@ -156,6 +157,8 @@ export interface AppDeps {
    * Task eval runs (AI-700, ADR-0245). Absent: no task eval routes or tools, and none can start.
    */
   taskEvals?: TaskEvalStore;
+  /** Change records (AI-941, ADR-0507). Absent: merges record none and no verdict pass runs. */
+  changeRecords?: ChangeRecordStore;
   /**
    * Digest summaries (AI-323, ADR-0137): one per project per day. Needs `releaseNotes` too;
    * absent, the digest has no summary and the retry route answers 503.

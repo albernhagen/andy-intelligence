@@ -1,4 +1,5 @@
 import {
+  changeRecordId,
   NewQuestion,
   TicketFields,
   TicketKey,
@@ -41,6 +42,7 @@ import {
   type WhyYouItem,
   isRefining,
   shownStageFields,
+  isPlatformFix,
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -195,6 +197,8 @@ export async function statusLineOf<S extends TicketStatus>(
     prWait,
     // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
     needsYou: await adviceWithLinks(deps, ticket, reposReader(deps)),
+    // AI-941: a platform fix's change record: did it help? Null for any other ticket.
+    changeRecord: await changeRecordOf(deps, ticket),
     ...(epic && {
       epic: {
         ...epic,
@@ -204,6 +208,16 @@ export async function statusLineOf<S extends TicketStatus>(
       },
     }),
   };
+}
+
+/** A platform fix ticket's change record (AI-941), when its measured project is readable. */
+async function changeRecordOf(deps: ToolDeps, ticket: Ticket) {
+  if (!deps.changeRecords || !isPlatformFix(ticket)) return null;
+  const record = await deps.changeRecords.get(
+    ticket.projectId,
+    changeRecordId({ ticketId: ticket.id }),
+  );
+  return record && (await deps.projectAccess.canRead(deps.actor, record.projectId)) ? record : null;
 }
 
 /** The ticket page's workflow strip (AI-536), from the same facts it reads. Null: no project. */

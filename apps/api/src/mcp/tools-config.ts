@@ -1,5 +1,6 @@
 import {
   CONFIG_DECISION_MAX_IDS,
+  changeRecordId,
   ConfigChangeScope,
   ConfigProposalDiff,
   Project,
@@ -31,7 +32,7 @@ const UNTRUSTED =
  */
 export function registerConfigTools(
   server: McpServer,
-  deps: Pick<ToolDeps, "configProposals" | "actor" | "tracker" | "projectAccess">,
+  deps: Pick<ToolDeps, "configProposals" | "changeRecords" | "actor" | "tracker" | "projectAccess">,
   run: <T extends object>(fn: () => Promise<T>) => Promise<CallToolResult>,
 ): void {
   const proposals = deps.configProposals;
@@ -49,29 +50,39 @@ export function registerConfigTools(
   server.registerTool(
     "list_config_changes",
     {
-      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it, and its \`scope\` (AI-567): \`project\` (Accept opens a PR in its repo) or \`platform\` (Accept files a "Platform feedback from <KEY>" ticket in project AI), with \`scopeReason\`. \`diff.impact\` (AI-631; null on proposals not swept since) states the problem, the measured impact (share of recent PRs or tasks, blocking findings, failed review rounds, cost) and a recommendation (accept or reject, and why; reject when most findings sit on one file or every PR or task came from one ticket: one source repeating, not a pattern): lead with it when walking Andy through proposals. \`status: "routed"\` lists the latest 50 already filed as platform feedback instead (\`platformTicket\`). \`id\` returns that one change, decided or not (AI-897: its PR once a background accept opened it). ${UNTRUSTED}`,
+      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it, and its \`scope\` (AI-567): \`project\` (Accept opens a PR in its repo) or \`platform\` (Accept files a "Platform feedback from <KEY>" ticket in project AI), with \`scopeReason\`. \`diff.impact\` (AI-631; null on proposals not swept since) states the problem, the measured impact (share of recent PRs or tasks, blocking findings, failed review rounds, cost) and a recommendation (accept or reject, and why; reject when most findings sit on one file or every PR or task came from one ticket: one source repeating, not a pattern): lead with it when walking Andy through proposals. \`status: "routed"\` lists the latest 50 already filed as platform feedback instead (\`platformTicket\`). \`id\` returns that one change, decided or not (AI-897: its PR once a background accept opened it), with \`changeRecord\` (AI-941): once its PR merged, the targeted signal's numbers over the 14 days before (\`before\`: count of total PRs or tasks) and, 14 days after, \`after\` and \`verdict\` (helped, no_effect, worse, not_enough_data; null while measuring); null when none was recorded. \`status: "measured"\` with \`project\` lists the project's latest 20 change records instead (\`records\`). ${UNTRUSTED}`,
       inputSchema: {
         project: ProjectKey.optional(),
         id: ChangeId.optional(),
         status: z
-          .enum(["pending", "routed"])
+          .enum(["pending", "routed", "measured"])
           .optional()
-          .describe("pending (default) or routed: those filed as platform-feedback tickets."),
+          .describe(
+            "pending (default), routed (filed as platform-feedback tickets) or measured (the project's change records, AI-941; needs project).",
+          ),
       },
       annotations: { readOnlyHint: true },
     },
     ({ project, id, status }) =>
-      run(async () => ({
-        // AI-680: each change leads with what it changes and what Accept does.
-        changes: await withChangeLines(
-          id
-            ? [await readableChange(id)]
-            : status === "routed"
+      run(async () => {
+        if (id) {
+          const change = await readableChange(id);
+          return {
+            changes: await withChangeLines([change], deps.tracker),
+            changeRecord: await recordOf(deps, change),
+          };
+        }
+        if (status === "measured") return { records: await measured(deps, project) };
+        return {
+          // AI-680: each change leads with what it changes and what Accept does.
+          changes: await withChangeLines(
+            status === "routed"
               ? await proposals.listRouted(project?.toLowerCase())
               : await proposals.listPending(project?.toLowerCase()),
-          deps.tracker,
-        ),
-      })),
+            deps.tracker,
+          ),
+        };
+      }),
   );
 
   server.registerTool(
@@ -143,4 +154,33 @@ async function withChangeLines(
     const repo = c.projectId ? (repos.get(c.projectId) ?? null) : null;
     return { change: diff.success ? proposalChange(diff.data, c.scope, repo) : null, ...c };
   });
+}
+
+type RecordDeps = Pick<ToolDeps, "changeRecords" | "actor" | "projectAccess">;
+
+/** AI-941: an accepted change's record once its PR merged; null when none or unreadable. */
+async function recordOf(deps: RecordDeps, change: ConfigChange) {
+  if (!deps.changeRecords || !change.projectId) return null;
+  const id = changeRecordId({ configChangeId: change.id });
+  const record = await deps.changeRecords.get(change.projectId, id);
+  return record && (await deps.projectAccess.canRead(deps.actor, record.projectId)) ? record : null;
+}
+
+/**
+ * AI-941: the project's latest 20 change records, when the caller can read that (source)
+ * project, keeping those whose measured project is readable too: both projects are checked, as
+ * the REST route does. An unreadable source project looks the same as an unknown one.
+ */
+async function measured(deps: RecordDeps, project: string | undefined) {
+  if (!project) throw new DomainError("invalid_field", "measured needs project");
+  const source = project.toLowerCase();
+  if (!(await deps.projectAccess.canRead(deps.actor, source))) {
+    throw new DomainError("invalid_reference", `project ${project} not found`);
+  }
+  const all = deps.changeRecords ? await deps.changeRecords.listForSource(source) : [];
+  const records = [];
+  for (const r of all) {
+    if (await deps.projectAccess.canRead(deps.actor, r.projectId)) records.push(r);
+  }
+  return records;
 }

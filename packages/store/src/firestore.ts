@@ -30,6 +30,7 @@ import {
   SystemReviewRun,
   TaskEvalRun,
   SystemReviewSummary,
+  ChangeRecord,
   Release,
   ReleaseNote,
   Run,
@@ -120,6 +121,11 @@ export const collections = {
   systemReviews: {
     path: (projectId: string) => `projects/${projectId}/systemReviews`,
     schema: SystemReviewRun,
+  },
+  /** AI-941: one change record per merged improvement, under its source's project (ADR-0507). */
+  changeRecords: {
+    path: (projectId: string) => `projects/${projectId}/changeRecords`,
+    schema: ChangeRecord,
   },
   /** AI-593: one weekly "state of the system" summary per project, keyed by week (ADR-0230). */
   systemReviewSummaries: {

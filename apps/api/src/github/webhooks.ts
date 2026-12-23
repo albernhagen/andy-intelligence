@@ -608,6 +608,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         let queueAdvanced = false;
         if (result === "recorded") {
           await moveTicket(record, project);
+          await deps.changeRecords?.pullRequestClosed(project, record); // AI-941: never throws
           // After the move, so the card shows the ticket's new stage.
           // AI-917: low on GitHub calls: skip what the next event or sweep redoes anyway.
           const low = deps.gitHubQuotaLow?.() ?? false;
@@ -751,7 +752,7 @@ export const publicRoutes: RouteModule = (app, s) => {
       return synced;
     },
     onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
-    ...evalRunsOnPrs(s.taskEvals),
+    ...evalRunsOnPrs(s.taskEvals, s.changeRecords),
     onCheckCompleted: (project, check, checksRunning) =>
       s.fixer.checkCompleted(project, check, checksRunning),
     onFixSweep: (project) => s.fixer.maybeSweep(project),

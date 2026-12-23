@@ -73,6 +73,11 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    * `dedupeKey`, or null. Proposals use it so a decided kind comes back only on new evidence.
    */
   latestDecision(dedupeKey: string): Promise<ConfigChange | null>;
+  /**
+   * The accepted changes whose rules PR is `url` (AI-941: the PR merged), at most `limit`. One
+   * equality read; an Accept all covers at most CONFIG_DECISION_MAX_IDS changes.
+   */
+  listAcceptedForPullRequest(url: string, limit: number): Promise<ConfigChange[]>;
   /** The project's lookup cursor (AI-137), or null before its first capped sweep. */
   getLookupCursor(projectId: string): Promise<ProposalLookupCursor | null>;
   /** Replaces the project's lookup cursor; last write wins (a lost race repeats one page). */
