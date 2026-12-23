@@ -12,6 +12,7 @@ import { unwrap, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
 import { ActionButton } from "@/components/ui/action-button";
+import { ComparisonForm, ComparisonTable } from "./TaskEvalComparison";
 
 /**
  * Task evals (AI-700, ADR-0245) on Settings → Default models: start a run of the eval cases and read the
@@ -20,6 +21,7 @@ import { ActionButton } from "@/components/ui/action-button";
  * shows its grades (the check that failed, criteria met), and a finished run its verdict against
  * main's last run on the same models and effort levels (AI-882), and the platform commit it ran.
  * AI-883: an optional branch of the platform repo runs the cases with that branch's procedures.
+ * AI-1194: comparisons of model and effort configurations (`TaskEvalComparison.tsx`).
  */
 
 export function useTaskEvals() {
@@ -266,6 +268,7 @@ export function TaskEvalsSection() {
           <span className="text-xs text-muted-foreground">A run is in flight; one at a time.</span>
         )}
       </div>
+      <ComparisonForm inFlight={inFlight} />
       {runs.length === 0 ? (
         <p className="text-xs text-muted-foreground">No eval run yet.</p>
       ) : (
@@ -289,6 +292,7 @@ export function TaskEvalsSection() {
               )}
               {run.verdict && <Verdict v={run.verdict} />}
             </p>
+            {run.configurations.length > 0 && <ComparisonTable run={run} />}
             <ul className="divide-y divide-border text-sm">
               {run.cases.map((c) => (
                 <CaseRow key={`${c.caseId}:${c.configuration ?? ""}`} c={c} />
