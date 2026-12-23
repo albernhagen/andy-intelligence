@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  Project,
   CriticalBlocker,
   DependencyAlertGroup,
   DependencyAlertProblem,
@@ -18,7 +19,7 @@ import {
   type DecisionRow,
   type NeedsYou,
 } from "@andy/domain";
-import { decisionRow, inboxEntries } from "./inbox-entry";
+import { decisionRow, entryKey, entryTitle, inboxEntries } from "./inbox-entry";
 
 /*
  * AI-1052: the server builds the inbox's rows again for the daily email and MCP `list_needs_me`
@@ -205,5 +206,35 @@ describe("inbox rows: page and server (AI-1052)", () => {
     const ids = (rows: DecisionRow[]) =>
       needsYouDecisions(rows).shown.map((d) => [d.id, d.rows.map((r) => r.id)]);
     expect(ids(server)).toEqual(ids(page));
+  });
+
+  it("GivenOneRolloutInTwoProjects_WhenListed_ThenOneRowNamesBothAndNeedsJudgement", () => {
+    const settings = "Platform GitHub settings not applied";
+    const inbox: NeedsYou = {
+      questions: [],
+      tickets: [
+        flagged("ops1", { projectId: "ops", title: settings }),
+        flagged("medi1", { projectId: "medi", title: settings }),
+      ],
+    };
+    const entries = inboxEntries({
+      blockers: [],
+      merges: [],
+      breakdowns: [],
+      security: { alerts: [], groups: [], problems: [] },
+      reviews: [],
+      cards: inboxCards(inbox),
+      projects: [
+        { id: "ops", name: "Ops" },
+        { id: "medi", name: "Medi" },
+      ] as Project[],
+    });
+    expect(entries).toHaveLength(1);
+    const [row] = entries;
+    expect(entryKey(row!)).toBe("2 projects");
+    expect(entryTitle(row!)).toBe(settings);
+    expect(row!.kind === "ticket" && row!.projectNames).toEqual({ ops: "Ops", medi: "Medi" });
+    // Settling it in one click would settle only the first project's ticket.
+    expect(decisionRow(row!)?.cluster).toBeNull();
   });
 });

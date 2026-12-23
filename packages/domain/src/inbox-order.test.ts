@@ -11,7 +11,7 @@ import {
 
 const ticket = (id: string, projectId: string) => ({ id, projectId }) as Ticket;
 const question = (id: string, ticketId: string, projectId: string) =>
-  ({ id, ticketId, projectId }) as Question;
+  ({ id, ticketId, projectId, urgency: "normal", createdAt: "2026-01-01T00:00:00Z" }) as Question;
 
 // AI-1 has two questions; AI-2 is flagged without one; OPS-1 has one question.
 const data = {

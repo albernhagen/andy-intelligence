@@ -3,6 +3,7 @@ import { isHaltingMerge } from "./critical-blockers";
 import { checkDor } from "./dor";
 import { mergeSiblingQuestions, siblingsOf } from "./merged-questions";
 import { groupRank, needsYouGroupOf, type NeedsYouGroup } from "./needs-you-group";
+import { rolloutOf, rolloutProject, type InboxRollout } from "./needs-you-rollouts";
 import {
   blockerRoutine,
   emptyRoutine,
@@ -92,12 +93,10 @@ export function waitingCounts(
     merges?: readonly { projectId: string | null; ticketTitle?: string }[];
   } = {},
 ) {
-  const { questions, flagged } = inboxItems(data);
-  const tickets = new Map(data.tickets.map((t) => [t.id, t]));
-  // One entry per inbox card: the ticket a question is on, or the flagged ticket itself.
-  const cards = new Map<string, string>();
-  for (const q of questions) cards.set(q.ticketId, q.projectId);
-  for (const t of flagged) cards.set(t.id, t.projectId);
+  // One entry per inbox row: a ticket's card, or a rollout's (AI-1058), as the inbox lists them.
+  const listed = inboxCards(data);
+  const cards = new Map<string, InboxCard>();
+  for (const c of [...listed.active, ...listed.stale]) cards.set(c.ticketId, c);
   // AI-535: an epic whose breakdown waits is one row, the breakdown's, questions and all.
   for (const d of parts.decisions ?? []) if (d.epicId) cards.delete(d.epicId);
   const byProject = new Map<string, number>();
@@ -105,8 +104,9 @@ export function waitingCounts(
   // AI-683: the same rows per kind of ask, as the inbox's group headings count them.
   const byGroup = emptyGroups();
   const byProjectGroup = new Map<string, Record<NeedsYouGroup, number>>();
-  const addTo = (projectId: string | null, group: NeedsYouGroup) => {
-    byGroup[group]++;
+  /** `inTotal`: false for a rollout row's other projects (AI-1058), counted in theirs only. */
+  const addTo = (projectId: string | null, group: NeedsYouGroup, inTotal = true) => {
+    if (inTotal) byGroup[group]++;
     if (projectId === null) return;
     const counts = byProjectGroup.get(projectId) ?? emptyGroups();
     counts[group]++;
@@ -123,21 +123,23 @@ export function waitingCounts(
     counts[cluster]++;
     byProjectRoutine.set(projectId, counts);
   };
-  const openOn = new Map<string, number>();
-  for (const q of questions) openOn.set(q.ticketId, (openOn.get(q.ticketId) ?? 0) + 1);
   let stale = 0;
-  for (const [ticketId, projectId] of cards) {
-    add(projectId);
-    const ticket = tickets.get(ticketId);
+  for (const card of cards.values()) {
     // Stale cards are listed last under their own heading, not in a group (AI-683).
-    const open = openOn.get(ticketId) ?? 0;
-    if (isStale(ticket)) {
+    if (isStale(card.ticket)) {
+      add(card.projectId);
       stale++;
-      addRoutine(projectId, "stale");
-    } else {
-      addTo(projectId, needsYouGroupOf(ticket, open));
-      addRoutine(projectId, routineClusterOf(ticket, open));
+      addRoutine(card.projectId, "stale");
+      continue;
     }
+    // AI-1058: a rollout row counts once in the total and once in each of its projects.
+    // Each project's part goes under its own card's group, as that project's inbox lists it.
+    for (const [i, p] of rowParts(card).entries()) {
+      add(p.projectId);
+      addTo(p.projectId, p.group, i === 0);
+    }
+    // A rollout row has no cluster (`cardCluster`), so a routine one always has one project.
+    addRoutine(card.projectId, cardCluster(card));
   }
   const decisions = parts.decisions ?? [];
   const alerts = parts.alerts ?? [];
@@ -243,7 +245,32 @@ export type InboxCard = {
   questions: Question[];
   group: NeedsYouGroup;
   alsoAsked?: Record<string, { question: Question; ticket: Ticket | undefined }[]>;
+  /**
+   * AI-1058: two or more projects' tickets of one platform rollout, folded into this card (the
+   * first of them in inbox order): each project, its ticket and why it waits, this one's first.
+   */
+  rollout?: InboxRollout;
 };
+
+/**
+ * A card's routine cluster (AI-923), or null when it needs judgement. A rollout row is never
+ * routine: settling it in one click would settle only its first project's ticket.
+ */
+export const cardCluster = (card: InboxCard): RoutineCluster | null =>
+  card.rollout ? null : routineClusterOf(card.ticket, card.questions.length);
+
+/**
+ * The projects a card's row stands for, each once with its own card's group: the card's own, or
+ * each of a rollout row's (AI-1058), the row's first card first.
+ */
+function rowParts(card: InboxCard): { projectId: string; group: NeedsYouGroup }[] {
+  if (!card.rollout)
+    return [
+      { projectId: card.projectId, group: needsYouGroupOf(card.ticket, card.questions.length) },
+    ];
+  const seen = new Set<string>();
+  return card.rollout.projects.filter((p) => !seen.has(p.projectId) && seen.add(p.projectId));
+}
 
 /** Done, Cancelled or archived: nothing will build it, so its questions are listed last. */
 export const isStale = (t: Ticket | undefined) =>
@@ -281,8 +308,12 @@ function compareCards(a: InboxCard, b: InboxCard): number {
   );
 }
 
-/** The inbox as ticket cards in priority order, split into active and stale (listed last). */
-export function inboxCards(data: NeedsYou, projectId?: string) {
+/**
+ * The inbox as ticket cards in priority order, split into active and stale (listed last).
+ * AI-1058: active cards of one platform rollout fold into one row (`foldRollouts`); `fold: false`
+ * keeps one card per ticket, for readers that need every ticket (the API's question order).
+ */
+export function inboxCards(data: NeedsYou, projectId?: string, opts: { fold?: boolean } = {}) {
   const { questions, flagged, alsoAsked } = inboxItems(data, projectId);
   const tickets = new Map(data.tickets.map((t) => [t.id, t]));
   const cards = new Map<string, InboxCard>();
@@ -315,10 +346,38 @@ export function inboxCards(data: NeedsYou, projectId?: string) {
 
   for (const card of cards.values()) card.questions = sortQuestions(card.questions);
   const sorted = [...cards.values()].sort(compareCards);
+  const active = sorted.filter((c) => !isStale(c.ticket));
   return {
-    active: sorted.filter((c) => !isStale(c.ticket)),
+    active: opts.fold === false ? active : foldRollouts(active),
     stale: sorted.filter((c) => isStale(c.ticket)),
   };
+}
+
+/**
+ * One row per platform rollout (AI-1058): the first card of each rollout, in inbox order, keeps
+ * its place and lists every project's ticket; the other cards of that rollout leave the list.
+ * A rollout with one card stays a plain card. Only cards with no open question fold, and only
+ * one per project: a question stays on its own card, where it can be answered, and a project's
+ * second ticket of one rollout stays its own row, so "N projects" counts projects.
+ */
+function foldRollouts(cards: InboxCard[]): InboxCard[] {
+  const byKey = new Map<string, InboxCard[]>();
+  for (const c of cards) {
+    const ref = rolloutOf(c.ticket);
+    if (!ref || c.questions.length > 0) continue;
+    const group = byKey.get(ref.key) ?? [];
+    if (!group.some((g) => g.projectId === c.projectId)) byKey.set(ref.key, [...group, c]);
+  }
+  const folded = new Set<InboxCard>();
+  const leads = new Map<InboxCard, InboxCard>();
+  for (const group of byKey.values()) {
+    const [first, ...rest] = group;
+    const ref = rolloutOf(first?.ticket);
+    if (!first || !ref || rest.length === 0) continue;
+    leads.set(first, { ...first, rollout: { ...ref, projects: group.map(rolloutProject) } });
+    for (const c of rest) folded.add(c);
+  }
+  return cards.filter((c) => !folded.has(c)).map((c) => leads.get(c) ?? c);
 }
 
 /**

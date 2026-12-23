@@ -8,6 +8,7 @@ import {
   waitingCounts,
   waitingEpicsToBreakDown,
   withoutCovered,
+  type InboxRollout,
   type RoadmapLike,
 } from "@andy/domain";
 import type { ToolDeps } from "./mcp/tools";
@@ -139,6 +140,20 @@ export function countsView(counts: Awaited<ReturnType<typeof readWaiting>>["coun
     byProjectGroup: Object.fromEntries(counts.byProjectGroup),
     byProjectRoutine: Object.fromEntries(counts.byProjectRoutine),
   };
+}
+
+/**
+ * A card's `rollout` as MCP `list_needs_me` returns it (AI-1058): each project with its ticket key
+ * and why it waits; nothing when the card isn't a rollout row.
+ */
+export function rolloutView(rollout: InboxRollout | undefined) {
+  if (!rollout) return {};
+  const projects = rollout.projects.map((p) => ({
+    projectId: p.projectId,
+    ticket: p.ticketKey,
+    cause: p.cause,
+  }));
+  return { rollout: { kind: rollout.kind, title: rollout.title, projects } };
 }
 
 /**

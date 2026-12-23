@@ -525,7 +525,14 @@ function DetailBody({ entry, only }: { entry: Entry; only?: boolean | undefined 
     return (
       <InboxBreakdown waiting={entry.waiting} card={entry.card} projectName={entry.projectName} />
     );
-  return <InboxTicketCard card={entry.card} projectName={entry.projectName} only={only} />;
+  return (
+    <InboxTicketCard
+      card={entry.card}
+      projectName={entry.projectName}
+      projectNames={entry.projectNames}
+      only={only}
+    />
+  );
 }
 
 /** The phone's one decision (AI-371): its place in the queue, then the first question. */

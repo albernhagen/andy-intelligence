@@ -237,6 +237,45 @@ describe("why a failed task needs you", () => {
 });
 
 // AI-533: status returns the web box's primary action, reading the PR for a cause on the PR.
+// AI-1058: one platform change failing in two projects is one card, as the inbox shows it.
+describe("list_needs_me rollout rows", () => {
+  it("GivenOneRolloutFailingInTwoProjects_WhenListed_ThenOneCardNamesEachProject", async () => {
+    const ctx = await setup();
+    const title = "Platform GitHub settings not applied";
+    for (const projectId of ["ai", "ops"]) {
+      const t = await ctx.service.create(projectId, { ...story(title), title }, "andy");
+      await ctx.tracker.updateTicket(
+        projectId,
+        t.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "system",
+              cause: "todo",
+              note: "The App couldn't apply the settings.",
+              at: "2026-12-05T00:00:00.000Z",
+            },
+          },
+        },
+        "system",
+      );
+    }
+    const listed = await ctx.call("list_needs_me");
+    expect(listed.data.cards).toHaveLength(1);
+    expect(listed.data.cards[0].rollout).toMatchObject({
+      kind: "version",
+      title,
+      projects: [
+        { projectId: "ai", ticket: "AI-1" },
+        { projectId: "ops", ticket: "OPS-1" },
+      ],
+    });
+    expect(listed.data.counts.total).toBe(1);
+    expect(listed.data.counts.byProject).toEqual({ ai: 1, ops: 1 });
+  });
+});
+
 describe("the Needs-you action over MCP", () => {
   it("GivenAHeldMergeWithALinkedPr_WhenStatusIsRead_ThenTheActionOpensThePr", async () => {
     const ctx = await setup();
