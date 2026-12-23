@@ -1,6 +1,6 @@
 ---
 title: Autopilot takes recommended answers on tickets within the project's Tolerance
-status: proposed
+status: proposed, amended by 0528
 date: 2026-12-22
 amends: 0247 (Autopilot may answer questions and accept held assumptions), 0249 (largest auto-build size becomes the Tolerance's size)
 ---
