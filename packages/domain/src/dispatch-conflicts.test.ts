@@ -44,7 +44,17 @@ describe("overlaps", () => {
     [["packages/contracts/src/entities/run*"], ["packages/contracts/src/entities/index.ts"], false],
     [["packages/**"], ["packages/domain/*.ts"], true],
     [["apps/**"], ["packages/**"], false],
-    [["**/*.md"], ["packages/x.ts"], true],
+    [["**/*.md"], ["packages/x.ts"], false],
+    [["**/*.md"], ["packages/docs"], true],
+    [["apps/web/src/**/chat*"], ["apps/web/src/pages/DashboardsPage.tsx"], false],
+    [["apps/web/src/**/chat*"], ["apps/web/src/components/chat-drawer.tsx"], true],
+    [["apps/web/src/**/chat*"], ["apps/web/src/components"], true],
+    [["apps/web/src/**/chat*"], ["apps/web/src/**/inbox*"], false],
+    [["apps/web/src/**/chat*"], ["apps/web/src/components/**"], true],
+    [["apps/web/src/**/chat*"], ["apps/web/src/components/Dashboard*.tsx"], false],
+    [["apps/web/src/**/*.tsx"], ["apps/web/src/components/Dashboard*"], true],
+    [["packages/*/src/*.ts"], ["packages/domain/src/*.test.ts"], true],
+    [["docs/*.md"], ["docs/*.json"], false],
     [["a.ts", "b.ts"], ["c.ts", "b.ts"], true],
   ])("GivenTouches_%j_And_%j_WhenCompared_ThenOverlapIs_%s", (a, b, expected) => {
     expect(overlaps(a, b)).toBe(expected);
