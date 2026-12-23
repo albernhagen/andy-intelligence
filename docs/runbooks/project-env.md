@@ -69,9 +69,10 @@ Plus `DEPLOY_SMOKE_CHECKS` (one check per line, `<path> <status>`, e.g. `/health
 | `PREVIEW_SERVICE`           | output `preview_service_name`     |
 | `PREVIEW_DEPLOYER_SA`       | output `preview_deployer_email`   |
 | `PREVIEW_IMAGE_REPO`        | output `preview_image_repository` |
+| `PREVIEW_SERVICE_URL`       | output `preview_service_url`      |
 | `PREVIEW_CHECK_SA`          | output `preview_check_email`      |
 
-`PREVIEW_CHECK_SA` is the preview check's identity (`<service>-pr-check`, ADR-0386): it can only invoke the preview, and only the job in `agent-run.yml` on `main` that declares the GitHub environment `preview-check` can use it. Create that environment in the repo, deployable from `main` only. Until the `project-env` module adds it (AI-876), the output doesn't exist and the plan counts above don't include its 3 adds per environment with previews, nor the 1 in-place change to the provider. Without `PREVIEW_SERVICE` the `Preview` jobs skip; with only some set, the run fails at its first step naming the missing ones. Check: open a PR that changes code; its `Preview` run comments a `pr-<n>` URL; close it and the comment says the preview was removed.
+`PREVIEW_CHECK_SA` is the preview check's identity (`<service>-pr-check`, ADR-0386): it can only invoke the preview, and only the job in `agent-run.yml` on `main` that declares the GitHub environment `preview-check` can use it. `PREVIEW_SERVICE_URL` pins the URL a preview check may open. Create that environment in the repo, deployable from `main` only, and set `PREVIEW_CHECK_SA` last (runbook `preview-check.md`). The module adds it since AI-1144: the plan counts above don't yet include its 3 adds per environment with previews, nor the 1 in-place change to the provider; a root applied before then plans exactly those. Without `PREVIEW_SERVICE` the `Preview` jobs skip; with only some set, the run fails at its first step naming the missing ones. Check: open a PR that changes code; its `Preview` run comments a `pr-<n>` URL; close it and the comment says the preview was removed.
 
 - Check: the alert email channel shows in Monitoring → Alerting → Notification channels (Google sends no confirmation for email).
 - A deleted pool keeps its ID for 30 days: re-creating within that window fails; undelete it (`gcloud iam workload-identity-pools undelete`) or set another `wif_pool_id`.

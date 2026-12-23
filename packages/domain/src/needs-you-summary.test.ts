@@ -2,12 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NeedsYouCause, type Question, type Ticket } from "@andy/contracts";
 import { summaryIn, waitingCounts } from "./inbox-order";
 import { CAUSE_RULES } from "./needs-you-reason";
-import {
-  ROUTINE_CAUSES,
-  ROUTINE_CLUSTERS,
-  routineClusterOf,
-  summaryText,
-} from "./needs-you-summary";
+import { ROUTINE_CAUSES, ROUTINE_CLUSTERS, routineClusterOf } from "./needs-you-summary";
 
 const AT = "2026-12-14T00:00:00.000Z";
 const flagged = (id: string, reason: Ticket["needsYouReason"], projectId = "ai", title = id) =>
@@ -105,7 +100,6 @@ describe("needs-you summary", () => {
     ]);
     // AI-872: the PR to merge is listed under To merge, in no part of the summary.
     expect(all.headline).toBe("3 need your judgement; 7 are routine.");
-    expect(summaryText(all)[2]).toMatch(/^Routine: 2 tickets not ready to build, /);
 
     const medi = summaryIn(counts, "medi");
     expect(medi).toMatchObject({
@@ -144,6 +138,5 @@ describe("needs-you summary", () => {
       lines: [],
       headline: "Nothing needs you.",
     });
-    expect(summaryText(s)).toEqual(["Nothing needs you."]);
   });
 });

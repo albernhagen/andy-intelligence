@@ -10,13 +10,8 @@ import {
   type NotifyFlushQueue,
   type NotifyLedger,
 } from "@andy/contracts";
+import type { NeedsYouDecision, NeedsYouDecisions } from "./needs-you-decisions";
 import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
-import {
-  emptyRoutine,
-  needsYouSummary,
-  summaryText,
-  type RoutineCluster,
-} from "./needs-you-summary";
 import { EMAIL_DAILY_CAP, plainLine } from "./notify-email";
 import { requireCan } from "./permissions";
 
@@ -39,6 +34,11 @@ import { requireCan } from "./permissions";
 export const DIGEST_CLAIM_STALE_MS = 2 * 60_000;
 /** A run's reads and send must end within this, well before a claim goes stale. */
 export const DIGEST_RUN_TIMEOUT_MS = 45_000;
+/**
+ * The decisions read's own time box (AI-1052), well inside the run's: a slow read leaves the
+ * decisions out instead of timing out the whole digest.
+ */
+export const DIGEST_DECISIONS_TIMEOUT_MS = 20_000;
 /** After a failed send, the next try is queued this much later (up to `DIGEST_MAX_FAILURES`). */
 export const DIGEST_RETRY_MS = 15 * 60_000;
 
@@ -79,8 +79,6 @@ export interface DigestItem {
    * item's group overrides its kind's: a merge that fixes a red main is `critical` (AI-901).
    */
   group?: NeedsYouGroup;
-  /** A ticket's routine cluster (AI-923, `routineClusterOf`); missing: it needs judgement. */
-  routine?: RoutineCluster;
   /** An Autopilot choice's Undo (AI-721): Settings → Automation. */
   undo?: string;
   /** A weekly summary's week of product and tech changes (AI-784), one plain line each. */
@@ -131,26 +129,45 @@ const SECTIONS: readonly { id: NeedsYouGroup | NewsKind; title: string }[] = [
   { id: "needs-you-week", title: "Needs-you this week" },
 ];
 
+/** A decision's line in the email: its key and title, or a routine cluster's count. */
+const decisionLine = (d: NeedsYouDecision) =>
+  d.label ? `${plainLine(d.label, 40)}: ${plainLine(d.text)}` : plainLine(d.text);
+
+/** What a decision reaches, in a few words: "3 rows · 2 projects · unblocks 4 tickets". */
+function decisionReach(d: NeedsYouDecision): string | null {
+  const parts = [
+    ...(d.count > 1 ? [count(d.count, "row")] : []),
+    ...(d.projects > 1 ? [count(d.projects, "project")] : []),
+    ...(d.unblocks > 0 ? [`unblocks ${count(d.unblocks, "ticket")}`] : []),
+  ];
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 /**
- * The summary the digest opens with (AI-923): the asks split into judgement and routine clusters,
- * as the inbox's summary splits its rows.
+ * The decisions the digest opens with (AI-1052): the inbox's ranked decisions, in its order, each
+ * linked to its first row in the inbox (`?item=`), then one line counting the rest.
  */
-export function digestSummary(asks: readonly DigestItem[]) {
-  const byGroup = Object.fromEntries(NEEDS_YOU_GROUPS.map((g) => [g.id, 0])) as Record<
-    NeedsYouGroup,
-    number
-  >;
-  const byRoutine = emptyRoutine();
-  // AI-872: To merge items are listed, but outside the Needs-you number the summary splits.
-  const counted = asks.filter((item) => sectionOf(item) !== "merge");
-  for (const item of counted) {
-    const section = sectionOf(item);
-    if (section !== "summary" && section !== "autopilot" && section !== "needs-you-week") {
-      byGroup[section]++;
-    }
-    if (item.routine) byRoutine[item.routine]++;
+function decisionLines(
+  decisions: NeedsYouDecisions,
+  inbox: string,
+  safeLink: (link: string) => string,
+): string[] {
+  if (decisions.shown.length === 0) return [];
+  const lines = ["Decide first", ""];
+  for (const [i, d] of decisions.shown.entries()) {
+    const first = d.rows[0];
+    const link = first ? `${inbox}?item=${encodeURIComponent(first.id)}` : inbox;
+    const reach = decisionReach(d);
+    lines.push(
+      `${i + 1}. ${d.halting ? "Blocking all work: " : ""}${decisionLine(d)}`,
+      ...(reach ? [`  ${reach}`] : []),
+      `  ${safeLink(link)}`,
+      "",
+    );
   }
-  return needsYouSummary({ total: counted.length, byGroup, byRoutine });
+  if (decisions.more > 0)
+    lines.push(`…and ${count(decisions.more, "more decision")}: ${inbox}`, "");
+  return lines;
 }
 
 /** The digest's settings, with the defaults for a record stored before AI-558. */
@@ -346,7 +363,12 @@ const definedOnly = (patch: DigestSettingsPatch): Partial<DigestSettings> => ({
  * plain line without links (`plainLine`), and only links on the app's origin are kept. The
  * subject holds counts and fixed words only.
  */
-export function composeDigest(items: readonly DigestItem[], appUrl: string): Notice | null {
+export function composeDigest(
+  items: readonly DigestItem[],
+  appUrl: string,
+  /** The inbox's ranked decisions (AI-1052); null: they couldn't be read, so none lead. */
+  decisions: NeedsYouDecisions | null = null,
+): Notice | null {
   if (items.length === 0) return null;
   const inbox = `${appUrl}/all/inbox`;
   const safeLink = (link: string) => (link.startsWith(`${appUrl}/`) ? link : inbox);
@@ -371,7 +393,7 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
               : "Nothing waits on you. This week's Needs-you report is below.",
           "",
         ];
-  if (asks.length > 0) lines.push(...summaryText(digestSummary(asks)), "");
+  if (asks.length > 0 && decisions) lines.push(...decisionLines(decisions, inbox, safeLink));
   for (const section of SECTIONS) {
     const inSection = items.filter((i) => sectionOf(i) === section.id);
     if (inSection.length === 0) continue;
@@ -434,6 +456,8 @@ export interface DailyDigestDeps {
   queue: NotifyFlushQueue | null;
   /** Everything waiting on Andy now, across projects. */
   read: () => Promise<DigestItem[]>;
+  /** The inbox's ranked decisions the email leads with (AI-1052); absent: none. */
+  decisions?: () => Promise<NeedsYouDecisions>;
   /** After a digest is sent, with its items (AI-593: weekly summaries named once). Never fails it. */
   sent?: (items: readonly DigestItem[]) => Promise<void>;
   /** The app's public origin, for links. */
@@ -506,8 +530,11 @@ export class DailyDigest {
   /** Read and send inside one time box; `onTimedOutSend` marks a send cut off mid-flight. */
   private async send(onTimedOutSend: () => void): Promise<"sent" | "nothing"> {
     const deadline = Date.now() + DIGEST_RUN_TIMEOUT_MS;
-    const items = await withTimeout(this.deps.read(), DIGEST_RUN_TIMEOUT_MS);
-    const notice = composeDigest(items, this.deps.appUrl);
+    const [items, decisions] = await withTimeout(
+      Promise.all([this.deps.read(), this.readDecisions()]),
+      DIGEST_RUN_TIMEOUT_MS,
+    );
+    const notice = composeDigest(items, this.deps.appUrl, decisions);
     if (!notice) return "nothing";
     const sending = this.deps.notifier.notify(notice);
     const state = { settled: false };
@@ -546,8 +573,8 @@ export class DailyDigest {
     const state = await this.deps.ledger.get();
     if (state?.day === day && state.sent >= EMAIL_DAILY_CAP)
       return { sent: false, reason: capReached };
-    const items = await this.deps.read();
-    const notice = composeDigest(items, this.deps.appUrl);
+    const [items, decisions] = await Promise.all([this.deps.read(), this.readDecisions()]);
+    const notice = composeDigest(items, this.deps.appUrl, decisions);
     if (!notice) return { sent: false, reason: "nothing is waiting on you, so no digest was sent" };
     const allowed = await this.deps.ledger.update((state) => {
       const s = base(state, now);
@@ -561,6 +588,20 @@ export class DailyDigest {
     await this.deps.notifier.notify(notice);
     await this.afterSent(items);
     return { sent: true, items: items.length };
+  }
+
+  /**
+   * The decisions the email leads with; a failed read, or one past its own time box, is logged
+   * and leaves them out.
+   */
+  private async readDecisions(): Promise<NeedsYouDecisions | null> {
+    if (!this.deps.decisions) return null;
+    try {
+      return await withTimeout(this.deps.decisions(), DIGEST_DECISIONS_TIMEOUT_MS);
+    } catch (err) {
+      log("WARNING", "digest decisions left out", { error: String(err) });
+      return null;
+    }
   }
 
   /** The `sent` hook; a failure is logged, never the send's (the email went). */

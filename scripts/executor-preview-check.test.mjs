@@ -66,6 +66,28 @@ describe("previewTarget (AI-878): only the project's pr-<n> preview", () => {
     ).toThrow(/--service/);
   });
 
+  it("with the repo's own service URL, refuses a same-named service in another project (AI-1144)", () => {
+    const own = "https://shop-preview-abc123-uc.a.run.app";
+    const url = "https://pr-12---shop-preview-abc123-uc.a.run.app/orders";
+    expect(previewTarget(url, { service: "shop", serviceUrl: own }).host).toBe(
+      "pr-12---shop-preview-abc123-uc.a.run.app",
+    );
+    for (const other of [
+      "https://pr-12---shop-preview-zzz999-uc.a.run.app/",
+      "https://pr-12---shop-preview-abc123-ew.a.run.app/",
+    ]) {
+      expect(() => previewTarget(other, { service: "shop", serviceUrl: own })).toThrow(
+        /own preview/,
+      );
+    }
+    const cli = run("--target", "--url", url, "--service", "shop", "--service-url", own);
+    expect(cli.status).toBe(0);
+    const forged = "https://pr-12---shop-preview-zzz999-uc.a.run.app/";
+    expect(run("--target", "--url", forged, "--service", "shop", "--service-url", own).status).toBe(
+      1,
+    );
+  });
+
   it("the CLI prints the host or fails", () => {
     const url = "https://pr-3---shop-preview-abc123-uc.a.run.app/";
     const ok = run("--target", "--url", url, "--service", "shop");

@@ -4,11 +4,12 @@ import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
 import { needsYouAdvice } from "./needs-you-reason";
 
 /**
- * The Needs-you summary (AI-923): the daily digest email and MCP `list_needs_me` open with a few
- * lines that split what waits on Andy into rows that need his judgement and routine clusters,
- * rows of one cause he settles the same way each time (refine, retry, close). Counted from the
- * same rows as the Needs-you number, so the two parts always add up to it. No model call. The
- * inbox page lists ranked decisions instead (AI-1051, `needs-you-decisions.ts`).
+ * The Needs-you summary (AI-923): what waits on Andy split into rows that need his judgement and
+ * routine clusters, rows of one cause he settles the same way each time (refine, retry, close).
+ * Counted from the same rows as the Needs-you number, so the two parts always add up to it. No
+ * model call. The inbox page, the daily digest email and MCP `list_needs_me` lead with ranked
+ * decisions instead (AI-1051, AI-1052, `needs-you-decisions.ts`); their routine clusters the list
+ * doesn't show row by row are counted from here.
  */
 
 /** A cluster of routine rows: one cause (or a few settled alike), one main action. */
@@ -239,19 +240,6 @@ function headlineOf(judgement: number, routine: number): string {
   const need = `${judgement} ${judgement === 1 ? "needs" : "need"} your judgement`;
   const rest = `${routine} ${routine === 1 ? "is" : "are"} routine`;
   return `${need}; ${rest}.`;
-}
-
-/** The summary's lines as plain text, judgement then routine: for the email and MCP. */
-export function summaryText(summary: NeedsYouSummary): string[] {
-  const of = (kind: NeedsYouSummaryLine["kind"]) =>
-    summary.lines
-      .filter((l) => l.kind === kind)
-      .map((l) => l.text)
-      .join(", ");
-  const out = [summary.headline];
-  if (summary.judgement > 0) out.push(`Needs your judgement: ${of("judgement")}.`);
-  if (summary.routine > 0) out.push(`Routine: ${of("routine")}.`);
-  return out;
 }
 
 /** A blocker row's routine cluster (AI-917): GitHub's limit needs nothing from Andy. */

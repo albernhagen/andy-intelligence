@@ -76,6 +76,8 @@ function runContext(context, { credential }) {
       MAX_BUDGET_USD_CAP: "50",
       SUMMARIZE_MAX_TURNS: "3",
       VERIFY_MAX_TURNS: "30",
+      PREVIEW_CHECK_MAX_TURNS: "40",
+      REPO_VARS: "{}",
       MAX_PROMPT_CHARS: "200000",
       MAX_PACKAGES: "5",
       MAX_CHECKS: "8",

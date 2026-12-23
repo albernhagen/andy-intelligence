@@ -15,6 +15,8 @@ output "repo_variables" {
     GCP_PREVIEW_SERVICE     = module.prod.preview_service_name
     GCP_PREVIEW_DEPLOYER_SA = module.prod.preview_deployer_email
     GCP_PREVIEW_IMAGE_REPO  = module.prod.preview_image_repository
+    GCP_PREVIEW_SERVICE_URL = module.prod.preview_service_url
+    GCP_PREVIEW_CHECK_SA    = module.prod.preview_check_email
     DEPLOY_SMOKE_CHECKS     = var.smoke_checks
   }
 }

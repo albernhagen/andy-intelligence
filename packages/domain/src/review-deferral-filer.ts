@@ -1,0 +1,149 @@
+import type {
+  CodeHost,
+  HeadCheck,
+  NewTicket,
+  PrFixState,
+  PullRequest,
+  Run,
+  Ticket,
+  WorkTracker,
+} from "@andy/contracts";
+import {
+  deferralComment,
+  deferrableFindings,
+  deferredTicket,
+  type ReviewRow,
+} from "./review-deferrals";
+
+/** A random claim id; `crypto` is global in Node and browsers (the web app bundles this package). */
+const randomUUID = () => globalThis.crypto.randomUUID();
+
+/**
+ * AI-982 (ADR-0481): the fix loop's deferral step. Given a head whose review fix tasks are spent
+ * and whose only failed check is the adversarial review, it either moves the leftover findings to
+ * follow-up tickets in Up next and labels the PR `review-deferred`, or says why not, for Andy's
+ * note. Once per head: the claim on the build run's `prFix.deferral` is written first and read
+ * back, so a second instance (Cloud Run runs two) backs off instead of filing twice.
+ */
+
+/** How long a deferred head may wait for its labelled review run before Andy hears of it. */
+export const DEFERRAL_WAIT_MS = 30 * 60_000;
+
+/** A head the fix loop looks at to defer or flag. */
+export interface DeferralLook {
+  repo: string;
+  pr: PullRequest;
+  run: Run;
+  ticket: Ticket;
+  reviewFailed: readonly HeadCheck[];
+}
+
+export interface DeferralInput {
+  create: (projectId: string, input: NewTicket) => Promise<Ticket>;
+  origin: string | null;
+  host: Pick<CodeHost, "markReviewDeferred">;
+  tracker: Pick<WorkTracker, "addComment">;
+  now: () => Date;
+  repo: string;
+  pr: Pick<PullRequest, "number" | "headSha" | "url">;
+  ticket: Ticket;
+  /** The failed review checks on the head. */
+  reviewFailed: readonly HeadCheck[];
+  /** The build run's PR fix state as the caller read it. */
+  state: PrFixState;
+  /** A review check's comment on the PR, null when unread. */
+  readReview: (check: string) => Promise<string | null>;
+  /** The build run's PR fix state as stored now (the claim's read-back). */
+  stored: () => Promise<PrFixState | null>;
+  setState: (patch: Partial<PrFixState>) => Promise<void>;
+}
+
+function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
+  console.log(JSON.stringify({ severity, message, component: "review-deferrals", ...fields }));
+}
+
+const not = (why: string) => ` Not moved to follow-up tickets: ${why}.`;
+
+/**
+ * True when the findings moved (or a move on this head is under way); otherwise a sentence for
+ * Andy's `fix_cap` note saying why they didn't. Never throws.
+ */
+export async function deferLeftovers(input: DeferralInput): Promise<true | string> {
+  const { pr, ticket, state } = input;
+  try {
+    const done = state.deferral;
+    if (done?.headSha === pr.headSha) return afterDeferral(input, done);
+    // The cap is per PR (ADR-0481): a later head's findings are Andy's.
+    if (done)
+      return not(`this PR already moved findings to ${done.tickets.join(", ") || "tickets"}`);
+    if (input.reviewFailed.some((c) => c.name !== "adversarial-review")) {
+      return not("the security review failed too");
+    }
+    const [adversarial, security] = await Promise.all([
+      input.readReview("adversarial-review"),
+      input.readReview("security-review"),
+    ]);
+    const verdict = deferrableFindings(ticket, adversarial, security, pr.headSha);
+    if ("reason" in verdict) return not(verdict.reason);
+    return await file(input, verdict.rows);
+  } catch (err) {
+    log("ERROR", "review deferral failed", { ticket: ticket.key, error: String(err) });
+    return not("the platform hit an error");
+  }
+}
+
+/** This head was deferred already: wait for its labelled review run, or tell Andy it failed. */
+function afterDeferral(
+  input: DeferralInput,
+  done: NonNullable<PrFixState["deferral"]>,
+): true | string {
+  const at = Date.parse(done.at);
+  // A verdict newer than the deferral still failed: the labelled run didn't pass.
+  if (input.reviewFailed.some((c) => Date.parse(c.completedAt ?? "") > at)) {
+    return ` The review still failed after its findings moved to ${done.tickets.join(", ") || "follow-up tickets"}.`;
+  }
+  if (input.now().getTime() - at < DEFERRAL_WAIT_MS) return true;
+  return " The review didn't run again after its findings moved to follow-up tickets.";
+}
+
+/** Claims the head, files a ticket per row, comments and labels the PR. */
+async function file(input: DeferralInput, rows: readonly ReviewRow[]): Promise<true | string> {
+  const { pr, ticket, repo } = input;
+  const at = input.now().toISOString();
+  const token = randomUUID();
+  await input.setState({ deferral: { headSha: pr.headSha, at, token, tickets: [] } });
+  if ((await input.stored())?.deferral?.token !== token) return true; // another instance has it
+
+  const filed: Ticket[] = [];
+  for (const row of rows) {
+    try {
+      filed.push(await input.create(ticket.projectId, deferredTicket(ticket, pr, row)));
+    } catch (err) {
+      log("ERROR", "deferred finding ticket not filed", {
+        ticket: ticket.key,
+        pr: pr.number,
+        error: String(err),
+      });
+    }
+  }
+  const keys = filed.map((t) => t.key);
+  if (filed.length < rows.length) {
+    const some = keys.length > 0 ? `filed ${keys.join(", ")} but ` : "";
+    return not(`${some}couldn't file a ticket for every finding`);
+  }
+  const comment = deferralComment(pr.headSha, ticket.projectId, filed, input.origin);
+  const labelled = await input.host.markReviewDeferred(repo, pr.number, comment).catch((err) => {
+    log("ERROR", "review-deferred label not added", { pr: pr.number, error: String(err) });
+    return false;
+  });
+  if (!labelled) return not(`filed ${keys.join(", ")} but couldn't label the PR`);
+  await input.setState({ deferral: { headSha: pr.headSha, at, token, tickets: keys } });
+  await input.tracker.addComment(
+    ticket.projectId,
+    ticket.id,
+    `The review fix tasks on PR #${pr.number} are spent and only should-fix or question findings were left, so they moved to follow-up tickets in Up next: ${keys.join(", ")}. The adversarial review check passes on this commit with the \`review-deferred\` label (ADR-0481).`,
+    "system",
+  );
+  log("INFO", "review findings deferred", { ticket: ticket.key, pr: pr.number, tickets: keys });
+  return true;
+}

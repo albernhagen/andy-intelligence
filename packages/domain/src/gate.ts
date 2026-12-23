@@ -43,7 +43,8 @@ export const TOOLING_GLOBS = [
  * executor's sandbox and actions, the baseline engine that writes managed repos' workflows and
  * settings, scripts (workflows run them with deploy, merge or push credentials, or as checks),
  * the review procedures, infrastructure, agent rules and config, data rules, the code host, the
- * API's token and MCP sign-in files and settings tools, the gate, merge, queue and project
+ * API's token and MCP sign-in files and settings tools, the public route index, project access and
+ * the watchdog route, the gate, merge, queue and project
  * settings rules, auth, payment and migration code by their usual names, and package registry
  * config.
  */
@@ -106,6 +107,13 @@ export const PROTECTED_GLOBS = [
   "packages/domain/src/merge-*",
   "packages/domain/src/dispatch-caps*",
   "packages/domain/src/projects*",
+  // Who can reach the API and which projects a caller may read (AI-1070): the public route index
+  // (a new public route is added here), project access, and the watchdog routes, which check their
+  // caller's OIDC token themselves (watchdog.ts mounts watchdog-follow-ups.ts).
+  "apps/api/src/public-routes.ts",
+  "apps/api/src/project-access.ts",
+  "apps/api/src/watchdog.ts",
+  "apps/api/src/watchdog-follow-ups.ts",
   // Auth, payment and migration code by its usual names, as files or directories.
   "**/auth/**",
   "**/auth.*",
@@ -142,8 +150,8 @@ const EXEMPTABLE_CORE_GLOBS = ["scripts/**", "platform/baseline/*.mjs"];
 /**
  * Paths that go to Andy only when the project's Autopilot is off (ADR-0296, ADR-0329): the rest of
  * the platform (evals, other procedures, the baseline's lists), decision and security docs,
- * contracts, the API's route wiring, webhook, GitHub and MCP code (the Autopilot tools included), the
- * dispatchers, the permission table, the context budget, and the tooling globs. On Autopilot these
+ * contracts, the API's route wiring, public route modules and security headers, webhook, GitHub and
+ * MCP code (the Autopilot tools included), the watchdog's retry rules, the dispatchers, the permission table, the context budget, and the tooling globs. On Autopilot these
  * merge on green checks and both review agents.
  */
 export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
@@ -158,6 +166,19 @@ export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
   "**/permission*",
   "**/permission*/**",
   "context-budget.json",
+  // AI-1070: security headers, the watchdog's retry rules, and each public route module that
+  // checks its own caller (listed in apps/api/src/public-routes.ts; the github/ ones are above).
+  // Exact names, so neighbours like notify-digest.ts and test files stay out.
+  "apps/api/src/security-headers.ts",
+  "packages/domain/src/watchdog.ts",
+  "packages/domain/src/runs/watchdog.ts",
+  "apps/api/src/deployments.ts",
+  "apps/api/src/model-refresh.ts",
+  "apps/api/src/notify.ts",
+  "apps/api/src/preview-reports.ts",
+  "apps/api/src/repeated-problems.ts",
+  "apps/api/src/review-findings.ts",
+  "apps/api/src/runs.ts",
   ...TOOLING_GLOBS,
 ];
 

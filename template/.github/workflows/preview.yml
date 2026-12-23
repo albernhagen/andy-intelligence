@@ -105,9 +105,10 @@ jobs:
           smoke-checks-other-hosts: ${{ vars.DEPLOY_SMOKE_CHECKS_OTHER_HOSTS }}
 
       # AI-879 (ADR-0458): a deployed, smoke-tested preview may get a preview check. Only once the
-      # repo has the check's identity (`GCP_PREVIEW_CHECK_SA`, runbook preview-check.md); the
-      # control plane starts one only for an agent PR at this head. Never fails the job.
-      - if: vars.GCP_PREVIEW_CHECK_SA != '' && steps.preview.outputs.url != ''
+      # repo has the check's identity (`GCP_PREVIEW_CHECK_SA`, `GCP_DEV_PREVIEW_CHECK_SA` for dev
+      # first; runbook preview-check.md); the control plane starts one only for an agent PR at
+      # this head. Never fails the job.
+      - if: (vars.GCP_PREVIEW_CHECK_SA != '' || vars.GCP_DEV_PREVIEW_CHECK_SA != '') && steps.preview.outputs.url != ''
         uses: ./platform/actions/report-deployment
         with:
           control-plane-url: ${{ env.CONTROL_PLANE_URL }}

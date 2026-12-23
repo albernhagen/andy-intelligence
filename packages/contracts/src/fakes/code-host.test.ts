@@ -133,6 +133,39 @@ describe("InMemoryCodeHost.listHeadChecks", () => {
   });
 });
 
+describe("InMemoryCodeHost.markReviewDeferred", () => {
+  it("GivenAKnownPr_WhenMarked_ThenTheCommentAndLabelAreRecordedUnlessRefused", async () => {
+    const h = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    expect(await h.markReviewDeferred(REPO, 3, "x")).toBe(false); // no such PR
+    h.pullRequests.set(3, {
+      pullRequest: {
+        number: 3,
+        state: "open",
+        draft: false,
+        title: "t",
+        bodyFirstLine: "",
+        fromFork: false,
+        intoDefaultBranch: true,
+        headRef: "agent/AI-1/r",
+        headSha: A,
+        baseRef: "main",
+        url: `https://github.com/${REPO}/pull/3`,
+      },
+      files: { items: [], complete: true },
+      checks: { items: [], complete: true },
+      commits: { items: [], complete: true },
+    });
+    expect(await h.markReviewDeferred(REPO, 3, "x")).toBe(true);
+    expect(h.deferredPrs).toEqual([3]);
+    expect(h.prComments.get(3)).toEqual([{ author: "control-app[bot]", body: "x" }]);
+    h.acceptDeferral = false;
+    expect(await h.markReviewDeferred(REPO, 3, "x")).toBe(false);
+    expect(h.deferredPrs).toEqual([3]);
+  });
+});
+
 describe("InMemoryCodeHost.rerunCheck", () => {
   const host = () =>
     new InMemoryCodeHost([

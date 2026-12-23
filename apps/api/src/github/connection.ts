@@ -120,6 +120,17 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listChangedFiles(fullName, number) ?? EMPTY_LISTING;
   }
 
+  async listChangedPatches(fullName: string, number: number) {
+    return (
+      (await this.connection.codeHost())?.listChangedPatches(fullName, number) ?? EMPTY_LISTING
+    );
+  }
+
+  async mergeChangesNothing(fullName: string, number: number, expectedHeadSha: string) {
+    const host = await this.connection.codeHost();
+    return host ? host.mergeChangesNothing(fullName, number, expectedHeadSha) : null;
+  }
+
   async listHeadChecks(fullName: string, sha: string, names?: readonly string[]) {
     return (
       (await this.connection.codeHost())?.listHeadChecks(fullName, sha, names) ?? EMPTY_LISTING
@@ -146,6 +157,12 @@ export class ConnectedCodeHost implements CodeHost {
 
   async postCheck(fullName: string, sha: string, check: CommitCheck) {
     return (await this.connection.codeHost())?.postCheck(fullName, sha, check) ?? false;
+  }
+
+  async markReviewDeferred(fullName: string, number: number, comment: string) {
+    return (
+      (await this.connection.codeHost())?.markReviewDeferred(fullName, number, comment) ?? false
+    );
   }
 
   async listRequiredChecks(fullName: string, branch: string) {
@@ -217,6 +234,16 @@ export class ConnectedCodeHost implements CodeHost {
   async closeProposal(fullName: string, number: number, expectedHeadSha: string, comment: string) {
     const host = await this.connection.codeHost();
     return host ? host.closeProposal(fullName, number, expectedHeadSha, comment) : false;
+  }
+
+  async closePullRequest(
+    fullName: string,
+    number: number,
+    expectedHeadSha: string,
+    comment: string,
+  ) {
+    const host = await this.connection.codeHost();
+    return host ? host.closePullRequest(fullName, number, expectedHeadSha, comment) : false;
   }
 
   /** Adds a release note to the description when it has none (AI-529, pre-pr.ts). */

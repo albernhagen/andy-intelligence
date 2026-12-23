@@ -2,6 +2,7 @@ import type { EventActor, WorkTracker } from "@andy/contracts";
 import {
   autoPlannedProjectIds,
   can,
+  inboxDecisions,
   sectionProposalRow,
   NO_DEPENDENCY_ALERTS,
   waitingCounts,
@@ -135,4 +136,22 @@ export function countsView(counts: Awaited<ReturnType<typeof readWaiting>>["coun
     byProjectGroup: Object.fromEntries(counts.byProjectGroup),
     byProjectRoutine: Object.fromEntries(counts.byProjectRoutine),
   };
+}
+
+/**
+ * The inbox's ranked decisions (AI-1052), as the inbox page shows them: MCP `list_needs_me` and
+ * the daily digest email lead with these, from the same reads as the counts.
+ */
+export function decisionsOf(waiting: Awaited<ReturnType<typeof readWaiting>>) {
+  return inboxDecisions({
+    inbox: waiting.inbox,
+    blockers: waiting.criticalBlockers,
+    merges: waiting.waitingMerges.merges,
+    breakdowns: waiting.epicBreakdowns,
+    alertGroups: waiting.dependencyAlerts.groups,
+    alertProblems: waiting.dependencyAlerts.problems,
+    reviews: waiting.systemReviewAlerts,
+    waitingBehind: waiting.inbox.waitingBehind,
+    counts: waiting.counts,
+  });
 }

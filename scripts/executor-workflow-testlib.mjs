@@ -52,7 +52,7 @@ done
 if [ -n "$out" ]; then printf '%s' "$CONTEXT_JSON" > "$out"; printf 200; else printf '{"value":"h.e30.s"}'; fi
 `;
 
-export function runContext(context) {
+export function runContext(context, repoVars = {}) {
   const dir = mkdtempSync(join(tmpdir(), "context-step-"));
   const bin = join(dir, "bin");
   spawnSync("mkdir", [bin]);
@@ -77,6 +77,8 @@ export function runContext(context) {
       MAX_BUDGET_USD_CAP: "50",
       SUMMARIZE_MAX_TURNS: "3",
       VERIFY_MAX_TURNS: "30",
+      PREVIEW_CHECK_MAX_TURNS: "40",
+      REPO_VARS: JSON.stringify(repoVars),
       MAX_PROMPT_CHARS: "200000",
       MAX_PACKAGES: "5",
       MAX_CHECKS: "8",

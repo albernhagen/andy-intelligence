@@ -141,6 +141,7 @@ export const STEP_GROUP_OF = {
   "architecture-review": "weekly-reviews",
   "design-review": "weekly-reviews",
   "product-review": "weekly-reviews",
+  "merged-pr-audit": "weekly-reviews",
   "summary-chat": "weekly-reviews",
 } as const satisfies Record<RoutedStep, StepGroup>;
 
@@ -165,6 +166,8 @@ const STEPS_GROUP_AT_UPGRADE: Record<RoutedStep, StepGroup> = {
   "architecture-review": "reviewing",
   "design-review": "reviewing",
   "product-review": "reviewing",
+  // AI-1068: added after the upgrade, so no stored per-step config names it (no legacy tier).
+  "merged-pr-audit": "weekly-reviews",
   "summary-chat": "reviewing",
 };
 

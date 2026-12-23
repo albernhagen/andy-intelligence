@@ -23,6 +23,6 @@ describe("weekly review switch", () => {
 
     await expect
       .poll(async () => (await harness.tracker.getProject("ai"))?.systemReviews)
-      .toEqual({ architecture: false, design: true, product: true });
+      .toEqual({ architecture: false, design: true, product: true, audit: true });
   });
 });

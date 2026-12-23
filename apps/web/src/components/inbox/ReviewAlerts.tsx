@@ -11,6 +11,7 @@ const TYPE_TITLE: Record<SystemReviewType, string> = {
   security: "Security",
   design: "Design",
   product: "Product",
+  audit: "Merged PR",
 };
 
 const KIND: Record<SystemReviewAlert["kind"], { label: string; variant: "attention" | "danger" }> =

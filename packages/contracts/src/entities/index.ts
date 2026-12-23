@@ -1689,6 +1689,21 @@ export const ChangedFile = z.object({
 });
 export type ChangedFile = z.infer<typeof ChangedFile>;
 
+/** A changed file's longest patch the host returns (AI-991); a longer one reads as null. */
+export const CHANGED_PATCH_MAX = 64_000;
+
+/**
+ * One path a pull request changes, with its patch (AI-991: an unowned PR a newer one replaces).
+ * `patch` is null when the host leaves it out (binary, huge) or it is over `CHANGED_PATCH_MAX`.
+ * Untrusted text: whoever opened the PR wrote it.
+ */
+export const ChangedPatch = z.object({
+  path: z.string().min(1),
+  previousPath: z.string().min(1).nullable(),
+  patch: z.string().max(CHANGED_PATCH_MAX).nullable(),
+});
+export type ChangedPatch = z.infer<typeof ChangedPatch>;
+
 /** The latest result of one named check on a commit. `sourceId`: the app that reported it. */
 export const HeadCheck = z.object({
   name: z.string().min(1).max(256),

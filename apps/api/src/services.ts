@@ -67,6 +67,7 @@ import {
   reportingOnly,
   WEEKLY_REVIEW_KINDS,
   architectureReviewKind,
+  mergedPrAuditKind,
   productReviewKind,
   ProjectTaskResults,
   TicketService,
@@ -174,6 +175,7 @@ import { ProjectLogoService } from "./project-logos";
 import { chatSummaryWriter } from "./system-review-summary";
 import { CriticalBlockersReader } from "./critical-blockers";
 import { readDigestItems, type DigestSources } from "./notify-digest";
+import { decisionsOf, readWaiting } from "./waiting-counts";
 
 /**
  * The domain services every route module and MCP tool share, built once per app (one
@@ -573,12 +575,28 @@ export function createServices(raw: AppDeps): Services {
         now,
         // AI-778: findings that name a drifted section propose its fix as a pending change.
         sections: { propose: (p, id, md) => sectionEdits.propose(p, id, md) },
+        // AI-1068: each merged-PR audit finding becomes a ticket in Ideas (the page is built below,
+        // before any task can report).
+        fileFinding: (run, findingId) => {
+          if (!systemReviewsPage) throw new Error("the Reviews page isn't wired");
+          const actor =
+            run.source.kind === "weekly_review" && run.source.runId
+              ? (`agent:${run.source.runId}` as const)
+              : ("system" as const);
+          return systemReviewsPage.fileFinding(run, findingId, actor);
+        },
         // AI-590: product reads the merged brief (the brief service is built below), the
         // milestones and the week's release notes.
         kinds: {
           ...WEEKLY_REVIEW_KINDS,
           // AI-1034: architecture sums the week's release notes into net code lines per package.
           architecture: architectureReviewKind({ notes: deps.releaseNotes ?? null, now }),
+          // AI-1068: the merged-PR audit samples the week's merged PRs from the release notes.
+          audit: mergedPrAuditKind({
+            notes: deps.releaseNotes ?? null,
+            tickets: deps.tracker,
+            now,
+          }),
           product: productReviewKind({
             brief: { merged: (projectId) => brief.merged(projectId) },
             milestones: deps.milestones ?? null,
@@ -835,6 +853,11 @@ export function createServices(raw: AppDeps): Services {
   runs.setFileLeases(fileLeases);
   // AI-1063: a `fix_cap` flag with the fresh build spent releases the ticket's lease.
   fixer.leases = fileLeases;
+  // AI-982 (ADR-0481): leftover should-fix findings become follow-up tickets in Up next.
+  fixer.deferrals = {
+    create: (projectId, input) => service.create(projectId, input, "system", { upNext: true }),
+    origin: deps.email?.appUrl ?? (deps.publicHost ? `https://${deps.publicHost}` : null),
+  };
   // AI-917: starts wait (Andy's queue) while GitHub's API limit for the App is used up.
   runs.setGitHubLimit(() => gitHubLimit.limitedUntil());
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
@@ -1778,6 +1801,8 @@ function digestEmail(
     appUrl: email.appUrl,
     now: email.now ?? now,
     read: () => readDigestItems(digestSources(services(), email.now ?? now), email.appUrl),
+    // AI-1052: the email leads with the inbox's ranked decisions, read as the owner's inbox.
+    decisions: () => digestDecisions(services()),
     // AI-593: a sent digest's weekly summaries aren't named again.
     sent: async (items) => {
       const summaries = services().systemReviewSummaries;
@@ -1788,6 +1813,30 @@ function digestEmail(
       }
     },
   });
+}
+
+/**
+ * The owner's inbox decisions (AI-1052), from the readers `list_needs_me` uses; alerts read only
+ * (no bump starts; AI-518). Every project: the digest goes to the owner.
+ */
+async function digestDecisions(s: Services) {
+  const waiting = await readWaiting(
+    {
+      service: s.service,
+      breakdowns: s.breakdowns,
+      planChanges: s.planChanges,
+      alertCounts: s.dependencyAlertsReadOnly,
+      waitingMerges: s.waitingMerges,
+      configProposals: s.configProposals,
+      systemReviewAlerts: s.systemReviewAlerts,
+      criticalBlockers: s.criticalBlockers,
+      roadmap: s.roadmap,
+      tracker: s.tracker,
+    },
+    "andy",
+    () => Promise.resolve(true),
+  );
+  return decisionsOf(waiting);
 }
 
 /** The digest's sources: the inbox's readers, alerts read only (no bump starts; AI-518). */
