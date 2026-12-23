@@ -171,22 +171,32 @@ const CASE_STATE_TONE: Record<TaskEvalCandidate["state"], string> = {
   retired: "text-muted-foreground",
 };
 
-/** AI-944: what failed before the fix, and what the case replays with. */
+/**
+ * AI-944: what failed before the fix, and what the case replays with. AI-1195: a case added from
+ * a past agent task says so, with its step and starting commit.
+ */
 export function recordedCaseFacts(c: TaskEvalCandidate): string {
+  const pr = c.pullRequest !== null ? ` · PR #${c.pullRequest}` : "";
+  if (c.source === "agent_task") {
+    return `added from a past ${c.step} task${pr} · started at ${c.baseSha.slice(0, 7)}`;
+  }
   const failed = c.failure === "build_failed" ? "build failed" : "needed a fix task";
   const tests = `${c.hiddenTests.length} test file${c.hiddenTests.length === 1 ? "" : "s"}`;
-  return `${failed} · PR #${c.pullRequest} · base ${c.baseSha.slice(0, 7)} · known good ${c.knownGoodSha.slice(0, 7)} · ${tests}`;
+  const good = c.knownGoodSha ? ` · known good ${c.knownGoodSha.slice(0, 7)}` : "";
+  return `${failed}${pr} · base ${c.baseSha.slice(0, 7)}${good} · ${tests}`;
 }
 
-/** AI-944: cases recorded from fixed failures, newest first. Autopilot accepts candidates. */
+/** AI-944: recorded cases, newest first. Autopilot accepts candidates; AI-1195: Andy adds tasks. */
 function RecordedCases({ cases }: { cases: TaskEvalCandidate[] }) {
   return (
-    <div role="group" aria-label="Cases from fixed failures" className="space-y-1">
-      <h4 className="heading-group">Cases from fixed failures</h4>
+    <div role="group" aria-label="Recorded cases" className="space-y-1">
+      <h4 className="heading-group">Recorded cases</h4>
       <p className="text-xs text-muted-foreground">
         When a ticket whose build failed, or that needed a fix task, has its pull request merged,
-        its base commit, merged commit and changed tests become a candidate. Autopilot accepts it;
-        each project keeps at most 20 active cases, retiring the oldest.
+        its base commit, merged commit and changed tests become a candidate, which Autopilot
+        accepts. A past build, refine or fix task becomes an active case from its page (Add as eval
+        case), pinned to the commit it started from. Each project keeps at most 20 active cases,
+        retiring the oldest.
       </p>
       {cases.length === 0 ? (
         <p className="text-xs text-muted-foreground">No case recorded yet.</p>

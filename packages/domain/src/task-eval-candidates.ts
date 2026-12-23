@@ -130,6 +130,9 @@ export class TaskEvalCandidates {
       project: project.key,
       ticketKey,
       ticketTitle: ticket.title.slice(0, TASK_EVAL_LIMITS.title),
+      source: "fixed_failure",
+      step: "build",
+      runId: null,
       failure,
       repo: pr.repo,
       pullRequest: pr.number,
@@ -197,14 +200,17 @@ export class TaskEvalCandidates {
    * at the base commit.
    */
   private async replayCheck(c: TaskEvalCandidate): Promise<TaskEvalCandidate> {
+    // Only fixed failures are checked, and they always have both (AI-1195 cases have neither).
+    const { pullRequest, knownGoodSha } = c;
+    if (pullRequest === null || knownGoodSha === null) return { ...c, stateReason: CHECK_UNREAD };
     try {
-      const listing = await this.codeHost.listChangedFiles(c.repo, c.pullRequest);
+      const listing = await this.codeHost.listChangedFiles(c.repo, pullRequest);
       // A cut-short listing may miss test files: wait rather than drop or keep part of them.
       if (!listing.complete) return { ...c, stateReason: CHECK_UNREAD };
       const tests: string[] = [];
       let changed = false;
       for (const path of hiddenTestsOf(listing.items.map((f) => f.path))) {
-        const after = await this.codeHost.readFile(c.repo, path, c.knownGoodSha);
+        const after = await this.codeHost.readFile(c.repo, path, knownGoodSha);
         if (after === null) continue; // the PR deleted it
         tests.push(path);
         const before = await this.codeHost.readFile(c.repo, path, c.baseSha);
@@ -222,22 +228,36 @@ export class TaskEvalCandidates {
 
   /** Autopilot accepts the case; the project's oldest active cases beyond the cap retire. */
   private async accept(c: TaskEvalCandidate): Promise<TaskEvalCandidate> {
-    const accepted = await this.store.putCandidate({
-      ...c,
-      state: "active",
-      acceptedBy: "autopilot",
-    });
-    const active = await this.store.listActiveCandidates(c.projectId);
-    const over = active.length - TASK_EVAL_LIMITS.activeCasesPerProject;
-    const at = this.now().toISOString();
-    for (const old of active.filter((a) => a.id !== accepted.id).slice(0, Math.max(0, over))) {
-      await this.store.putCandidate({
+    return (await activateCase(this.store, c, "autopilot", this.now)).accepted;
+  }
+}
+
+/**
+ * Stores the case as active, accepted by `acceptedBy`, then retires the project's oldest active
+ * cases beyond `activeCasesPerProject`, each saying which case replaced it. Returns the case and
+ * the ones it retired, oldest first. Shared by Autopilot's acceptance (AI-944) and Andy's add
+ * from a past task (AI-1195).
+ */
+export async function activateCase(
+  store: Pick<TaskEvalStore, "putCandidate" | "listActiveCandidates">,
+  c: TaskEvalCandidate,
+  acceptedBy: string,
+  now: () => Date,
+): Promise<{ accepted: TaskEvalCandidate; retired: TaskEvalCandidate[] }> {
+  const accepted = await store.putCandidate({ ...c, state: "active", acceptedBy });
+  const active = await store.listActiveCandidates(c.projectId);
+  const over = active.length - TASK_EVAL_LIMITS.activeCasesPerProject;
+  const at = now().toISOString();
+  const retired: TaskEvalCandidate[] = [];
+  for (const old of active.filter((a) => a.id !== accepted.id).slice(0, Math.max(0, over))) {
+    retired.push(
+      await store.putCandidate({
         ...old,
         state: "retired",
         stateReason: `Retired for a newer case, ${accepted.ticketKey}: a project keeps at most ${TASK_EVAL_LIMITS.activeCasesPerProject}.`,
         updatedAt: at,
-      });
-    }
-    return accepted;
+      }),
+    );
   }
+  return { accepted, retired };
 }

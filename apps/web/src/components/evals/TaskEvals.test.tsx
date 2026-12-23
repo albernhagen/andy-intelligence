@@ -4,7 +4,7 @@ import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
 import type { TaskEvalCaseResult } from "@andy/contracts";
 import { taskEvalCandidate, taskEvalRun } from "@andy/contracts/testing";
-import { caseFacts, commitLine, verdictLine } from "./TaskEvals";
+import { caseFacts, commitLine, recordedCaseFacts, verdictLine } from "./TaskEvals";
 
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
 stubResizeObserver();
@@ -157,7 +157,7 @@ describe("Task evals", () => {
       }),
     );
     await h.queryClient.invalidateQueries();
-    const cases = await within(panel).findByRole("group", { name: "Cases from fixed failures" });
+    const cases = await within(panel).findByRole("group", { name: "Recorded cases" });
     await waitFor(() => expect(within(cases).getByText("AI-5: Fix the board")).toBeTruthy());
     expect(within(cases).getByText("Active")).toBeTruthy();
     expect(within(cases).getByText("Dropped")).toBeTruthy();
@@ -167,6 +167,21 @@ describe("Task evals", () => {
         "build failed · PR #7 · base aaaaaaa · known good bbbbbbb · 1 test file",
       ),
     ).toBeTruthy();
+  });
+});
+
+describe("recordedCaseFacts (AI-1195)", () => {
+  it("GivenACaseAddedFromAPastTask_ThenItSaysSoWithItsStepAndStartingCommit", () => {
+    const c = taskEvalCandidate({
+      source: "agent_task",
+      step: "refine",
+      runId: "r1",
+      failure: null,
+      pullRequest: null,
+      knownGoodSha: null,
+      hiddenTests: [],
+    });
+    expect(recordedCaseFacts(c)).toBe("added from a past refine task · started at aaaaaaa");
   });
 });
 

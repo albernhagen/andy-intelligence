@@ -1,5 +1,6 @@
 import { Children, isValidElement, useEffect, useState, type ReactNode } from "react";
 import { ChatAboutThis } from "@/components/chat-opener";
+import { AddEvalCase, offersEvalCase } from "@/components/evals/AddEvalCase";
 import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, ExternalLink } from "lucide-react";
@@ -139,6 +140,8 @@ function RunDetail({
           <>
             {/* AI-647: the chat drawer on this task; it reads a failed task's log. */}
             <ChatAboutThis projectId={run.projectId} anchor={`run:${run.id}`} />
+            {/* AI-1195: a past build, refine or fix task becomes an eval case. */}
+            {offersEvalCase(run) && <AddEvalCase run={run} />}
             {log && (
               <Button asChild size="sm" variant="outline" className="h-11 sm:h-8">
                 <a href={log} target="_blank" rel="noopener noreferrer">

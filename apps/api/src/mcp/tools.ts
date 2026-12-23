@@ -139,7 +139,7 @@ export interface ToolDeps {
   autoPlan?: AutoPlan | null;
   /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */
   systemReviewsPage?: SystemReviewsPage | null;
-  /** Task evals (AI-700): `task_evals`, `start_task_evals`; absent or null: no such tools. */
+  /** Task evals (AI-700): `task_evals`, `start_task_evals`, `add_task_eval_case`; absent or null: no such tools. */
   taskEvals?: TaskEvalService | null;
   /** Weekly reviews (AI-588): `run_system_review` (AI-591); absent or null: no such tool. */
   weeklyReviews?: WeeklyReviewService | null;

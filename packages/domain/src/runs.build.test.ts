@@ -282,6 +282,18 @@ describe("RunService build runs", () => {
     ).toBe(true);
   });
 
+  it("AI-1195: GivenAReportWithTheCheckoutsStartingCommit_WhenReported_ThenTheRunStoresIt", async () => {
+    const { run } = await started();
+    await report(run, { startSha: "e".repeat(40) });
+    expect((await runs.get(run.id))!.startSha).toBe("e".repeat(40));
+  });
+
+  it("AI-1195: GivenAReportWithoutAStartingCommit_WhenReported_ThenTheRunHasNone", async () => {
+    const { run } = await started();
+    await report(run, {});
+    expect((await runs.get(run.id))!.startSha).toBeNull();
+  });
+
   it("AI-965: GivenABuildWithNoPRWhoseEditTheRunnerRefused_WhenReported_ThenASandboxBlockNotRestarted", async () => {
     // MEDI-28: its only change was AGENTS.md, which the permission profile denies.
     const { ticket, run } = await started();
