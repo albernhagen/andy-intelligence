@@ -11,12 +11,12 @@ AI-1182. On Dec 23 auto-build stalled again with free slots: four agent PRs (107
 
 ## Decision
 
-| Topic   | Decision                                                                                                                                                                                                        |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Release | When the merge gate records that an agent PR waits only for Andy's merge (`your_merge`: a protected path or a spike's other files, checks green, no finding, no conflict), it releases the ticket's file lease. |
-| Keep    | A PR that waits on anything the platform settles (failed or running checks, a review finding, a draft, an update from main, a red main) keeps its lease, as before.                                             |
-| Retake  | A released lease is not taken again: a later fix or update from main runs without one, as fix and sync tasks always have.                                                                                       |
-| Errors  | A failed release is logged; the gate's assessment goes on. The lease then expires or goes when the PR merges or closes.                                                                                         |
+| Topic   | Decision                                                                                                                                                                                                                                                                                                                  |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Release | When the merge gate records that an agent PR waits only for Andy's merge (`your_merge`: checks green, no finding, no conflict, and held only by what Andy settles: a protected path, a spike's other files, manual or epic merge mode, a kept or high-risk path, an accepted label), it releases the ticket's file lease. |
+| Keep    | A PR that waits on anything the platform settles (failed or running checks, a review finding, a draft, an update from main, a red main) keeps its lease, as before.                                                                                                                                                       |
+| Retake  | A released lease is not taken again: a later fix or update from main runs without one, as fix and sync tasks always have.                                                                                                                                                                                                 |
+| Errors  | A failed release is logged; the gate's assessment goes on. The lease then expires or goes when the PR merges or closes.                                                                                                                                                                                                   |
 
 ## Considered options
 

@@ -261,6 +261,17 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
       expect(await held()).toEqual([]);
     });
 
+    it("GivenAGreenPrInManualMode_WhenAssessed_ThenItsLeaseIsReleased", async () => {
+      await tracker.updateProject(projectId, { mergeMode: "manual" });
+      const { ticket, pr } = await heldPr(green());
+      host.pullRequests.get(744)!.files.items = [{ path: "apps/web/src/a.ts", previousPath: null }];
+      const { g, held } = await leased(ticket);
+
+      await g.apply(pushed(pr, "head1", green()), await project());
+
+      expect(await held()).toEqual([]);
+    });
+
     it("GivenAProtectedPathPrWithAFailedCheck_WhenAssessed_ThenItKeepsItsLease", async () => {
       const { ticket, pr } = await heldPr(green());
       const { g, held } = await leased(ticket);
