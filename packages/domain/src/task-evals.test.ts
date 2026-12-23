@@ -752,6 +752,27 @@ describe("TaskEvalService", () => {
     expect(await runStore.listActive(ai)).toEqual([]);
   });
 
+  it("GivenTheStoreFailsAfterTheTaskIsCreated_WhenACaseStarts_ThenTheTaskIsFailedNotLeftRunning", async () => {
+    const project = (await tracker.getProject(ai))!;
+    const c = parseCase("a", JSON.stringify(buildCase("a")));
+    if (!("case" in c)) throw new Error("bad case");
+    const create = runStore.create.bind(runStore);
+    let created = false;
+    vi.spyOn(runStore, "create").mockImplementation(async (r) => {
+      const made = await create(r);
+      created = true;
+      return made;
+    });
+    const listActive = runStore.listActive.bind(runStore);
+    vi.spyOn(runStore, "listActive").mockImplementation(async (id) => {
+      if (created) throw new Error("store down");
+      return listActive(id);
+    });
+    await expect(runs.startEvalCase("e1", c.case, project)).rejects.toThrow("store down");
+    vi.restoreAllMocks();
+    expect(await runStore.listActive(ai)).toEqual([]);
+  });
+
   it("GivenARunInFlightOrBadRequests_WhenStarted_ThenRefused", async () => {
     await expect(evals.start(ANDY, { cases: [] })).rejects.toThrow(/no usable eval case/);
     putCase(buildCase("a-build"));
