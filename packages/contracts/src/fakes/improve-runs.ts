@@ -10,6 +10,14 @@ export class InMemoryImproveRunStore implements ImproveRunStore {
     return r ? structuredClone(r) : null;
   }
 
+  async list(projectId: string, limit: number): Promise<ImproveRun[]> {
+    return [...this.rows.values()]
+      .filter((r) => r.projectId === projectId)
+      .sort((a, b) => b.week.localeCompare(a.week))
+      .slice(0, Math.max(0, limit))
+      .map((r) => structuredClone(r));
+  }
+
   async create(run: ImproveRun): Promise<boolean> {
     const r = ImproveRun.parse(run);
     const key = `${r.projectId}/${r.week}`;

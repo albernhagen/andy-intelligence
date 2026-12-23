@@ -11,6 +11,7 @@ import {
   InMemoryDeploymentStore,
   InMemoryReleaseRequestStore,
   InMemoryEpicBreakdownStore,
+  InMemoryImproveRunStore,
   InMemoryMilestoneStore,
   InMemoryRoutingConfigStore,
   InMemoryChatModel,
@@ -79,6 +80,7 @@ export function renderApp(
   const spendCapsStore = new InMemorySpendCapsStore();
   const modelCatalogStore = new InMemoryModelCatalogStore();
   const taskEvals = new InMemoryTaskEvalStore();
+  const improveRuns = new InMemoryImproveRunStore();
   const projectLogos = new InMemoryProjectLogoStore();
   const releaseNotes = new InMemoryReleaseNoteStore();
   const digestSummaries = new InMemoryDigestSummaryStore();
@@ -120,6 +122,7 @@ export function renderApp(
     spendCapsStore,
     modelCatalogStore,
     taskEvals,
+    improveRuns,
     projectLogos,
     catchUps: new InMemoryCatchUpLedger(),
     autopilotLog,
@@ -195,6 +198,7 @@ export function renderApp(
     spendCapsStore,
     modelCatalogStore,
     taskEvals,
+    improveRuns,
     projectLogos,
     releaseNotes,
     digestSummaries,

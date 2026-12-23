@@ -4,7 +4,7 @@ Once a week per project, an Improve run picks the project's most frequent repeat
 
 **How it works:** the run reads four inputs: failure causes, blockers, repeated review finding kinds and weekly review findings. A domain rule ranks their candidates; the agent follows `platform/procedures/improve.md` and the run stores one record a week.
 
-**How to use:** nothing to press: the weekly review pass starts each project's task once a week. Views and MCP tools come in later tickets.
+**How to use:** nothing to press: the weekly review pass starts each project's task once a week. To see what each run chose, open Insights, then Improve (`/p/:id/insights/improve`, or `/all/insights/improve` for every project), or ask Claude through the MCP tool `improve_runs` (AI-1119).
 
 ## Product
 
@@ -16,6 +16,7 @@ Once a week per project, an Improve run picks the project's most frequent repeat
 - **Weekly start (AI-1117).** On the weekly review pass (every 6 hours), each enabled project with no Improve record this week gets one task, at most 3 projects a pass. It counts toward the agent-tasks-at-once dial, the global cap and the spend caps, and runs on the subscription only.
 - **Skips.** The dial, a cap, the spend gate, or a paused, disabled or repo-less project: nothing starts that week and the week is stored as skipped with the reason. If the week's starts can't be counted, nothing starts (fail closed) and the next pass tries again.
 - **Result.** At most 3 fixes, each with its evidence, the change, the expected signal, its scope and the paths it changes. More than 3, or a result that fails its schema: the week is stored as failed and nothing is kept or opened. A task that fails stores the week as failed too.
+- **Insights: Improve (AI-1119).** A view tab under Insights, in both scopes; no new sidebar link. Each run, newest week first: its week, its outcome (Running, Recorded, Skipped, Failed) with the reason, and each chosen problem with its evidence, the change, the expected signal and a link to its PR (or "No PR"). A project shows its newest 12 runs and All projects the newest 4 per readable project; older ones are counted as "not listed". No run yet: "No Improve run has happened yet." Agent-written text shows as plain text.
 - **Where fixes go.** A platform-wide fix goes to the andy-intelligence repo; a project-only fix to the project's repo. A fix that changes a kept path is marked so Andy merges it.
 
 ## Architecture
@@ -23,4 +24,5 @@ Once a week per project, an Improve run picks the project's most frequent repeat
 - Contracts: `ImproveRun` (with `outcome`, `reason`, `runId`), `ImproveProblem` (with `scope`, `repo`, `paths`, `keptPaths`), `ImproveOutput`, `ImproveInput`, `ImproveInputKind`, `IMPROVE_RUN_LIMITS` (`entities/improve-run.ts`); run step `improve`, routed in the Weekly reviews group. Port `ImproveRunStore` (`ports/improve-runs.ts`) with an in-memory fake and a shared contract suite; Firestore: `projects/{id}/improveRuns/{week}`, server-only.
 - Domain: `rankImproveProblems` (`improve-run.ts`): merges repeats, drops zero counts, sorts, caps at 3. `ImproveService` (`improve-weekly.ts`): the pass (inputs from runs that ended in the last 7 days and open weekly review findings), the result check and the failed-task record. `RunService.requestImprove` applies the dial, caps, spend gate and the subscription-only rule. `ConfigProposals.takeForImprove` and `listForImprove` (`config-proposals.ts`): the waiting repeated problems, over `ConfigChangeStore.takeForImprove`, `listForImprove` and `recordForImprove`.
 - API: the watchdog's weekly review pass route runs `ImproveService.pass` after the reviews; a task's report goes through `applyRun`.
+- Reads (AI-1119): `ImproveRunStore.list` (newest week first, capped; Firestore orders by `week`). `ImproveRunsPage` (`packages/domain/src/improve-runs-page.ts`) reads one past the cap (`IMPROVE_RUN_READ_LIMITS`: 12 per project, 4 per project across projects) to set `more`, adds each PR's link (`ImproveRunView`), and under All projects checks `canRead` for every project before reading its runs. `GET /api/projects/:id/improve-runs` and `GET /api/improve-runs` (`apps/api/src/improve-runs.ts`); MCP `improve_runs` (`tools-improve-runs.ts`) returns the same, the cross-project list under `projects`; a project the caller can't read is "not found", as everywhere. Web: `ImprovePage.tsx`, section `improve`.
 - Procedure: `platform/procedures/improve.md` and `improve.schema.json`. The task is read-only on the executor (no edit there yet).

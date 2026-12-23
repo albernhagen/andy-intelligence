@@ -65,6 +65,7 @@ import {
   NewWorkSortService,
   SystemReviewSummaryService,
   SystemReviewsPage,
+  ImproveRunsPage,
   TaskEvalService,
   reportingOnly,
   weeklyRegressionFiler,
@@ -321,7 +322,7 @@ export const METERED_READS = {
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
   changeRecords: ["get", "listDue", "listForSource"],
-  improveRuns: ["get"],
+  improveRuns: ["get", "list"],
   taskEvals: [
     "get",
     "listRecent",
@@ -605,6 +606,10 @@ export function createServices(raw: AppDeps): Services {
         now,
         platformRepo: PLATFORM_REPO,
       })
+    : null;
+  // AI-1119: Improve runs under Insights and in MCP, read from the same store.
+  const improveRunsPage: ImproveRunsPage | null = deps.improveRuns
+    ? new ImproveRunsPage(deps.improveRuns, deps.tracker)
     : null;
   // AI-588: weekly system reviews; their tasks start through `runs`, their results land in the
   // system review record. Null without the record's store.
@@ -1674,6 +1679,7 @@ export function createServices(raw: AppDeps): Services {
     changeRecords,
     weeklyReviews,
     improve,
+    improveRunsPage,
     systemReviewsPage,
     systemReviewAlerts,
     systemReviewSummaries,

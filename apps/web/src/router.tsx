@@ -13,6 +13,7 @@ import { loadScope, scopeFromPath, scopePath, type Section } from "@/lib/scope";
 import { parseIdeaSort, type IdeaSort } from "@/lib/ideas-review";
 import { BoardPage } from "@/pages/BoardPage";
 import { DashboardsPage } from "@/pages/DashboardsPage";
+import { ImprovePage } from "@/pages/ImprovePage";
 import { InFlightPage } from "@/pages/InFlightPage";
 import { IdeasPage } from "@/pages/IdeasPage";
 import { PickProjectPage } from "@/pages/PickProjectPage";
@@ -202,6 +203,12 @@ const routeTree = rootRoute.addChildren([
     path: "/all/insights/metrics",
     component: DashboardsPage,
   }),
+  // Insights, Improve (AI-1119): the weekly Improve runs, both scopes.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/all/insights/improve",
+    component: ImprovePage,
+  }),
   moved("/all/work", "/all/board/list"),
   moved("/all/roadmap", "/all/board/plan"),
   moved("/all/reviews", "/all/insights"),
@@ -262,6 +269,11 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/insights/metrics",
     component: DashboardsPage,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/insights/improve",
+    component: ImprovePage,
   }),
   // Releases (AI-189: M6.10): project-scoped only, as releases are per project.
   createRoute({

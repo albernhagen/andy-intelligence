@@ -7,6 +7,7 @@ import {
   InMemoryMilestoneStore,
   InMemoryEpicBreakdownStore,
   InMemoryTaskEvalStore,
+  InMemoryImproveRunStore,
   InMemoryProjectLogoStore,
   InMemoryReleaseNoteStore,
   InMemoryRoutingConfigStore,
@@ -260,6 +261,8 @@ export async function createFakeApp() {
     // AI-383: none stored, so OPS's epic panel offers Draft tickets (its milestone is parked).
     epicBreakdowns: new InMemoryEpicBreakdownStore(),
     taskEvals: new InMemoryTaskEvalStore(),
+    // AI-1119: none stored, so Insights' Improve view shows its empty state.
+    improveRuns: new InMemoryImproveRunStore(),
     // AI-584: OPS has a security run (open and dismissed risks) and a stale architecture run.
     systemReviews: await seedSystemReviews(),
     systemReviewSummaries: await seedSystemReviewSummaries(),

@@ -51,8 +51,9 @@ export interface ViewItem extends NavItem {
 }
 
 /**
- * The views under Board (Stages, Plan, List, In flight; AI-902) and Insights (State first, Metrics, Releases),
- * AI-775. Releases are per project, so All projects has no Releases view.
+ * The views under Board (Stages, Plan, List, In flight; AI-902) and Insights (State first,
+ * Metrics, Improve (AI-1119), Releases), AI-775. Releases are per project, so All projects has no
+ * Releases view.
  */
 export function viewLinks(
   scope: Scope,
@@ -71,6 +72,7 @@ export function viewLinks(
       : [
           ["insights", "State"],
           ["metrics", "Metrics"],
+          ["improve", "Improve"],
           ...(scope.kind === "project" ? [["releases", "Releases"] as [Section, string]] : []),
         ];
   return views.map(([view, label]) => ({
