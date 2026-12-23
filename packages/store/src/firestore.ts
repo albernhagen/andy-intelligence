@@ -25,6 +25,7 @@ import {
   DigestSummary,
   Stall,
   EpicBreakdown,
+  ItemChatRecord,
   Milestone,
   SystemReviewRun,
   TaskEvalRun,
@@ -107,6 +108,11 @@ export const collections = {
   epicBreakdowns: {
     path: (projectId: string) => `projects/${projectId}/epicBreakdowns`,
     schema: EpicBreakdown,
+  },
+  /** AI-645: Chat with Andy Intelligence, one conversation per anchor (ADR-0234). Server-only. */
+  chats: {
+    path: (projectId: string) => `projects/${projectId}/chats`,
+    schema: ItemChatRecord,
   },
   /** AI-700: task eval runs, platform-wide, keyed by their id (ADR-0245). Server-only. */
   taskEvals: { path: () => "taskEvals", schema: TaskEvalRun },

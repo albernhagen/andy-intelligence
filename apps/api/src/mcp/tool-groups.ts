@@ -7,6 +7,7 @@ export { registerAutopilotTools as autopilot } from "./tools-autopilot";
 export { registerBaselineTools as baseline } from "./tools-baseline";
 export { registerBoardTools as board } from "./tools-board";
 export { registerBriefTools as brief } from "./tools-brief";
+export { registerItemChatTools as itemChat } from "./tools-chat";
 export { registerConfigTools as config } from "./tools-config";
 export { registerConfigLogTools as configLog } from "./tools-config-log";
 export { registerCoreTools as core } from "./tools-core";

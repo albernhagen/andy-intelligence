@@ -44,6 +44,7 @@ import {
   type SpendNoticeLedger,
   type DependencyBumpLedger,
   type CatchUpLedger,
+  type ItemChatStore,
   type AutopilotLog,
 } from "@andy/contracts";
 import type { CreatedApp } from "@andy/github";
@@ -237,6 +238,8 @@ export interface AppDeps {
   catchUps?: CatchUpLedger;
   /** What Autopilot did per project (AI-717, ADR-0247). Unset (tests, local dev): in memory. */
   autopilotLog?: AutopilotLog;
+  /** Chat with Andy Intelligence's conversations (AI-645, ADR-0234). Unset (tests, local dev): in memory. */
+  itemChats?: ItemChatStore;
   /** Per-project baseline config (AI-582, ADR-0217). Unset (tests, local dev): in memory. */
   baselineConfigs?: BaselineConfigStore;
   /**

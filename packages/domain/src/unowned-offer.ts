@@ -1,46 +1,10 @@
-import type { HeadCheck, Project } from "@andy/contracts";
+import type { Project } from "@andy/contracts";
+import type { ChecksState } from "./unowned-pr-checks";
 
 /**
- * An unowned PR's required checks, and the sweep's offer of a clean one to the merge queue
- * (AI-992, ADR-0485). Out of `unowned-prs.ts` for its size (max-lines).
+ * The sweep's offer of a clean unowned PR to the merge queue (AI-992, ADR-0485); its required
+ * checks' state is `unowned-pr-checks.ts`'s. Out of `unowned-prs.ts` for its size (max-lines).
  */
-
-const FAILED = new Set(["failure", "timed_out"]);
-const PASSED = new Set(["success", "neutral", "skipped"]);
-
-/** What the PR's required checks say on its head. */
-export interface ChecksState {
-  /** Required checks that failed, with when the last of them finished (null: unknown). */
-  failed: string[];
-  failedAt: string | null;
-  /** Required checks not passed and not failed: cancelled, still running, or never run. */
-  waiting: string[];
-}
-
-/** The required checks' state on a head: `required` names, `checks` the head's latest runs. */
-export function checksState(
-  required: readonly string[],
-  checks: readonly HeadCheck[],
-): ChecksState {
-  const failed: string[] = [];
-  const waiting: string[] = [];
-  const failedTimes: string[] = [];
-  for (const name of new Set(required)) {
-    const runs = checks.filter((c) => c.name === name);
-    const bad = runs.find((c) => c.status === "completed" && FAILED.has(c.conclusion ?? ""));
-    if (bad) {
-      failed.push(name);
-      if (bad.completedAt) failedTimes.push(bad.completedAt);
-      continue;
-    }
-    if (!runs.some((c) => c.status === "completed" && PASSED.has(c.conclusion ?? ""))) {
-      waiting.push(name);
-    }
-  }
-  // The newest failure counts: the PR has been red at least since then.
-  const failedAt = failedTimes.sort().at(-1) ?? null;
-  return { failed, failedAt, waiting };
-}
 
 /**
  * The Needs-you note for a clean unowned PR that only Andy's merge settles because it changes

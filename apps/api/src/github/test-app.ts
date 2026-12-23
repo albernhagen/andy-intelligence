@@ -55,6 +55,7 @@ export function githubApp(
     | "configChanges"
     | "releaseNotes"
     | "milestones"
+    | "itemChats"
     | "epicBreakdowns"
     | "systemReviews"
     | "systemReviewSummaries"

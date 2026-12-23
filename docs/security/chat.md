@@ -25,9 +25,16 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Output tool:** `propose_edits` is never run; its input is checked and stored only for editable sections, each through the section edit service (source `chat`); with a docs PR open, that commits it to the PR branch at once. Proposal-list writes run one at a time per project. Risk: [R-AI-742](risks/R-AI-742.md).
 - **Stored:** the conversation and up to 40 proposals on the project, capped (20 asks, 200,000 characters, $5).
 
+## Chat with Andy Intelligence (AI-645)
+
+- **Entry points:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/chat` (the anchor in the query or body); MCP `chat`, `chat_history`, `chat_reset`. Owner only (`chat`). Message ≤ 8,000 characters.
+- **Anchor:** `project`, `ticket:<KEY>`, `run:<id>` or `milestone:<id>`, checked by its schema and looked up inside the named project only (a run or milestone of another project is 404, as a project the caller can't read is).
+- **Input to the model:** the anchor's context pack, read again each turn: fields, the Needs-you reason and advice, the newest 20 events, the latest agent task's report, outcome and error, the PR's state; each field cut at 6,000 characters, all escaped into `<context>` as untrusted data. No hosts, no output tool, no reads: a reply only. Risk: [R-AI-645](risks/R-AI-645.md).
+- **Stored:** one conversation per anchor, `projects/{id}/chats/{anchor}` (server-only), capped (20 messages, 200,000 characters, $5).
+
 ## All stored chats
 
 The brief chat (AI-421) was removed by AI-960 (ADR-0343): the brief is written on the Product page.
 
-- **Request time:** Cloud Run's request timeout is 240 s (was 60 s) so a 180 s turn can finish. The app ends every request at 60 s (504), except an MCP chat call that sends a message (`refine_chat`, `ask_for_changes`): 200 s after auth and the body limit. A streamed turn answers at once; its stream ends at the turn's 180 s deadline. A timed-out handler isn't cancelled, only its response.
+- **Request time:** Cloud Run's request timeout is 240 s (was 60 s) so a 180 s turn can finish. The app ends every request at 60 s (504), except an MCP chat call that sends a message (`refine_chat`, `ask_for_changes`, `chat`): 200 s after auth and the body limit. A streamed turn answers at once; its stream ends at the turn's 180 s deadline. A timed-out handler isn't cancelled, only its response.
 - **Late writes:** each stored conversation has a random `rev`; a turn writes only while it is unchanged, so a reply after a start-over is dropped (check then write, not a transaction).

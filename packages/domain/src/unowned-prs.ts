@@ -17,7 +17,7 @@ import type { RunService } from "./runs";
 import { checksState, type ChecksState } from "./unowned-pr-checks";
 import type { SyncRuns } from "./sync-runs";
 import type { TicketService } from "./tickets";
-import { checksState, offerClean, type ChecksState, type OfferUnowned } from "./unowned-offer";
+import { offerClean, type OfferUnowned } from "./unowned-offer";
 import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-supersede";
 
 /**

@@ -59,6 +59,7 @@ import { cn } from "@/lib/utils";
 import { LogoMark } from "@/components/Logo";
 import { WriteProgress } from "@/components/WriteProgress";
 import { NewButton, NewDialog } from "@/components/NewDialog";
+import { ChatButton } from "@/components/ChatDrawer";
 
 /** Extra header controls from outside the router (the signed-in App adds Sign out). */
 export const HeaderEndContext = createContext<ReactNode>(null);
@@ -128,6 +129,7 @@ function ShellLayout() {
             <QuotaGauge />
             <PhonePauseButton scope={scope} />
             <NeedsYouCount />
+            <ChatButton className="px-2" />
             <PhoneNewTicket onClick={openNewTicket} />
             <PhoneMenu settings={settings} headerEnd={headerEnd} />
           </div>
@@ -212,7 +214,10 @@ function Sidebar(props: {
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted px-2 py-3">
       {/* AI-862: no brand row; the picker names the project once, with its mark. */}
       <ProjectPicker scope={scope} section={section ?? "inbox"} wide />
-      <NewButton className="mx-2 mt-2" onClick={openNewTicket} />
+      <div className="mx-2 mt-2 flex items-center gap-1">
+        <NewButton className="flex-1" onClick={openNewTicket} />
+        <ChatButton />
+      </div>
       <nav aria-label="Main" aria-busy={!counts} className="mt-2 flex flex-col gap-0.5">
         {links.map((l) => (
           <SideLink key={l.label} item={l} count={l.label === "Inbox" ? inboxCount : null} />
