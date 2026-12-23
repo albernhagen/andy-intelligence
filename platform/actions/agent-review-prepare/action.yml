@@ -53,6 +53,13 @@ inputs:
       Space-separated branch prefixes of the PRs that App opens (ADR-0206): builds (agent/), baseline
       PRs (baseline/), architecture, brief and spec drafts. Each must end with "/"; others are ignored.
     default: agent/ baseline/ architecture/ brief/ ideate/
+  deferral-label:
+    description: >-
+      AI-982 (ADR-0481): the label agent-bot adds after filing this head's leftover should-fix
+      findings as follow-up tickets (review-deferred). Added by agent-bot it gives mode deferred;
+      added by anyone else the check fails. Removed on every push. Set it for the adversarial
+      review only; "" turns it off.
+    default: ""
   github-token:
     description: Token for reading comments and removing the label.
     required: true
@@ -61,7 +68,8 @@ outputs:
   mode:
     description: >-
       review | carried (re-sync merge, verdict carried forward) | skipped (by design; passes) |
-      unavailable (should have run; fails) | fork | skip (override label added)
+      unavailable (should have run; fails) | fork | skip (override label added) |
+      deferred (agent-bot added deferral-label; the gate checks the deferral, ADR-0481)
     value: ${{ steps.carry.outputs.mode || steps.scope.outputs.mode || steps.ctx.outputs.mode }}
   reason:
     description: Why the agent won't run (skipped and unavailable modes).
@@ -110,6 +118,8 @@ runs:
         HEAD_REF: ${{ github.event.pull_request.head.ref }}
         HAS_TOKEN: ${{ inputs.has-token }}
         LABEL: ${{ inputs.label }}
+        EVENT_LABEL: ${{ github.event.label.name }}
+        DEFERRAL_LABEL: ${{ inputs.deferral-label }}
         AGENT_BOT: ${{ inputs.agent-bot }}
         AGENT_PREFIX: ${{ inputs.agent-branch-prefix }}
       run: |
@@ -117,7 +127,16 @@ runs:
         accepted=false
         if [ "$labelled" = true ] && [ "$ACTION" != synchronize ]; then accepted=true; fi
         reason=""
+        deferral_labelled=false
+        if [ -n "$DEFERRAL_LABEL" ]; then
+          deferral_labelled=$(jq -r --arg l "$DEFERRAL_LABEL" 'index($l) != null' <<<"$LABELS")
+        fi
         if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then mode=fork
+        elif [ "$ACTION" = labeled ] && [ -n "$DEFERRAL_LABEL" ] && [ "$EVENT_LABEL" = "$DEFERRAL_LABEL" ]; then
+          # AI-982 (ADR-0481): only agent-bot may defer findings; the gate then checks what it deferred.
+          if [ -n "$AGENT_BOT" ] && [ "$ACTOR" = "$AGENT_BOT" ]; then mode=deferred
+          else mode=unavailable; reason="$DEFERRAL_LABEL was added by $ACTOR, not the control App"
+          fi
         elif [ "$ACTION" = labeled ]; then mode=skip
         elif [ "$DRAFT" = true ]; then mode=skipped; reason="draft PR; the review runs when it is marked ready"
         elif [ "$ACTOR" = "dependabot[bot]" ]; then mode=skipped; reason="Dependabot PR (no secrets); dependency review and CodeQL still run"
@@ -144,6 +163,7 @@ runs:
           echo "mode=$mode"
           echo "accepted=$accepted"
           echo "labelled=$labelled"
+          echo "deferral-labelled=$deferral_labelled"
           echo "reason=$reason"
           echo "agent-pr=$agent_pr"
           echo "allowed-bots=$allowed_bots"
@@ -166,13 +186,22 @@ runs:
         LABEL: ${{ inputs.label }}
       run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label "$LABEL"
 
+    - name: Remove deferral label after a new push
+      if: github.event.action == 'synchronize' && steps.ctx.outputs.deferral-labelled == 'true' && steps.ctx.outputs.mode != 'fork'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        LABEL: ${{ inputs.deferral-label }}
+      run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label "$LABEL"
+
     # Docs-only PRs (ADR-0030) and Dependabot minor/patch bumps (AI-394) skip the agent. A bump
     # counts only when the PR was opened by Dependabot and the merged change is manifests and
     # lockfiles alone, outside .github/, infra/, platform/ and template/, with no major version
     # (scripts/review-scope.mjs); a later push of anything else brings the agent back.
     - name: Skip docs-only changes and minor dependency bumps (saves quota)
       id: scope
-      if: steps.ctx.outputs.mode != 'skip'
+      if: steps.ctx.outputs.mode != 'skip' && steps.ctx.outputs.mode != 'deferred'
       shell: bash
       env:
         MODE: ${{ steps.ctx.outputs.mode }}

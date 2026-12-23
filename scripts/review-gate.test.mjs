@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { MAX_DEFERRED_FINDINGS } from "../packages/contracts/src/entities/ci-fix.ts";
 import {
+  MAX_DEFERRED,
   MARKER,
   ROLES,
   evaluate,
@@ -268,5 +270,105 @@ describe("evaluate (adversarial)", () => {
 
   it("GivenAnUnknownRole_WhenEvaluated_ThenThrows", () => {
     expect(() => evaluate({ ...base, role: "nope", findings: out([]) })).toThrow();
+  });
+});
+
+// AI-982 (ADR-0481): the control App's review-deferred label passes leftover should-fix findings.
+describe("evaluate (deferred)", () => {
+  const SHA = "c".repeat(40);
+  const reviewed = (findings) =>
+    evaluate({
+      role: "adversarial",
+      mode: "review",
+      accepted: false,
+      findings: JSON.stringify({
+        summary: "",
+        findings: findings.map((severity, i) => ({
+          severity,
+          kind: "edge-case",
+          title: `t${i} a|b`,
+          file: "a.ts",
+          line: 1,
+          scenario: "s",
+          recommendation: "r",
+        })),
+      }),
+      sha: SHA,
+    }).body;
+  const comment = (keys, sha = SHA) =>
+    [
+      "<!-- review-deferred -->",
+      `<!-- deferred-sha: ${sha} -->`,
+      "### Review findings moved to follow-up tickets",
+      "",
+      ...keys.map((k) => `- [${k}](https://x/p/ai/t/${k}): title`),
+    ].join("\n");
+  const deferred = (previous, deferral, extra = {}) =>
+    evaluate({ role: "adversarial", mode: "deferred", previous, deferral, sha: SHA, ...extra });
+
+  it("GivenShouldFixFindingsWithATicketEach_WhenDeferred_ThenTheCheckPassesNamingTheTickets", () => {
+    const result = deferred(reviewed(["should-fix", "question"]), comment(["AI-1", "AI-2"]));
+    expect(result.pass).toBe(true);
+    expect(result.body).toContain(
+      "### ⚠️ Adversarial review: 2 findings moved to follow-up tickets AI-1, AI-2",
+    );
+    expect(result.body).toContain(reviewedShaMarker(SHA));
+    expect(result.body).not.toMatch(/^### ❌/m);
+    // A second deferred run on the same head passes again without stacking notes.
+    const again = deferred(result.body, comment(["AI-1", "AI-2"]));
+    expect(again.pass).toBe(true);
+    expect(again.body.match(/Passed with `review-deferred`/g)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a blocker", ["blocker", "should-fix"], ["AI-1", "AI-2"], "a blocker is open"],
+    [
+      "questions only (a passing verdict)",
+      ["question"],
+      ["AI-1"],
+      "no failed verdict on this commit",
+    ],
+    [
+      "four findings",
+      ["should-fix", "should-fix", "should-fix", "question"],
+      ["AI-1", "AI-2", "AI-3", "AI-4"],
+      "more than 3 findings",
+    ],
+    [
+      "too few tickets",
+      ["should-fix", "should-fix"],
+      ["AI-1"],
+      "fewer follow-up tickets than findings",
+    ],
+  ])("GivenTheVerdictHas%s_WhenDeferred_ThenTheCheckStaysFailed", (_, severities, keys, why) => {
+    const result = deferred(reviewed(severities), comment(keys));
+    expect(result.pass).toBe(false);
+    expect(result.body).toContain(`Deferral refused: ${why}`);
+  });
+
+  it("GivenADeferralForAnotherCommitOrAnOlderVerdict_WhenDeferred_ThenTheCheckStaysFailed", () => {
+    expect(deferred(reviewed(["should-fix"]), comment(["AI-1"], "d".repeat(40))).pass).toBe(false);
+    expect(
+      deferred(reviewed(["should-fix"]), comment(["AI-1"]), { sha: "e".repeat(40) }).pass,
+    ).toBe(false);
+    expect(deferred("", comment(["AI-1"])).pass).toBe(false);
+  });
+
+  it("GivenAnOlderDeferralCommentBeforeTheNewest_WhenDeferred_ThenOnlyTheNewestKeysCount", () => {
+    const stale = comment(["AI-1", "AI-2"]);
+    const newest = comment(["AI-3"], "d".repeat(40));
+    const result = deferred(reviewed(["should-fix", "question"]), `${stale}\n${newest}`);
+    expect(result.pass).toBe(false);
+    expect(result.body).toContain("no deferral comment for this commit");
+  });
+
+  it("GivenTheSecurityRole_WhenDeferred_ThenNothingPasses", () => {
+    const result = evaluate({ role: "security", mode: "deferred", previous: "x", sha: SHA });
+    expect(result.pass).toBe(false);
+  });
+
+  it("GivenTheContractsCap_WhenCompared_ThenTheGateDefersTheSameNumber", () => {
+    expect(MAX_DEFERRED).toBe(MAX_DEFERRED_FINDINGS);
+    expect(ROLES.adversarial.deferrable).toEqual(["should-fix", "question"]);
   });
 });

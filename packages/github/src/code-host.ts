@@ -45,6 +45,7 @@ import {
   type Listing,
   RELEASE_TAG_PATTERN,
   REVIEW_BOT_LOGIN,
+  REVIEW_DEFERRED_LABEL,
   REVIEW_COMMENT_PAGES,
   type ReleaseTagResult,
   descriptionFirstLine,
@@ -858,6 +859,28 @@ export class GitHubCodeHost implements CodeHost {
       if (res.data.length < PER_PAGE) break;
     }
     return found === null ? null : found.slice(-maxChars);
+  }
+
+  async markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    // The comment first: the label's run reads it to name the follow-up tickets (ADR-0481).
+    const posted = await this.notFoundAsNull(() =>
+      client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+        ...client.repo,
+        issue_number: number,
+        body: comment,
+      }),
+    );
+    if (!posted) return false;
+    const labelled = await this.notFoundAsNull(() =>
+      client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/labels", {
+        ...client.repo,
+        issue_number: number,
+        labels: [REVIEW_DEFERRED_LABEL],
+      }),
+    );
+    return labelled !== null;
   }
 
   async listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]> {

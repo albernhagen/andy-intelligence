@@ -10,6 +10,7 @@ import {
   type FixWaitReason,
   type HeadCheck,
   type Listing,
+  type NewTicket,
   type PrFixState,
   type Project,
   type PullRequest,
@@ -34,6 +35,9 @@ import { fixCapNote, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 import { missingRequiredChecks } from "./missing-checks";
 import { settleMissing } from "./missing-check-flag";
+import { deferLeftovers, type DeferralLook as Look } from "./review-deferral-filer";
+import { REVIEW_MARKERS, findingsLine, mayAnswer, reviewHasFindings } from "./review-comments";
+import type { FailedCheck, ReviewFindings } from "./review-comments";
 
 /**
  * Fix runs (AI-443, ADR-0178). When every required CI check of an open agent PR has finished on
@@ -96,12 +100,6 @@ export function mayFix(
   return "start";
 }
 
-/** The comment marker of each review check (`review-gate.mjs` ROLES). */
-export const REVIEW_MARKERS: Record<string, string> = {
-  "adversarial-review": "<!-- adversarial-review -->",
-  "security-review": "<!-- security-review -->",
-};
-
 /**
  * The required CI checks that failed on a head, once all of them have finished, and the review
  * checks that failed (AI-831). `settled` is false while a required CI check is missing or still
@@ -143,46 +141,6 @@ export function failedRequiredChecks(
   return { settled: true, failed, reviewFailed, missing: [] };
 }
 
-/**
- * The open findings' titles in a review comment (`review-gate.mjs`'s table: severity, then
- * title), at most `max`, for Andy's Needs-you note. Untrusted text, cut to one plain line each.
- */
-export function openFindingTitles(comment: string, max = 5): string[] {
-  const severities =
-    /^\|\s*(blocker|should-fix|question|critical|high|medium|low|info)\s*\|([^|]*)\|/;
-  const titles: string[] = [];
-  for (const line of comment.split("\n")) {
-    const m = severities.exec(line.trim());
-    const title = m?.[2]?.replace(/[`*_<>[\]]/g, "").trim();
-    if (title) titles.push(title.slice(0, 120));
-    if (titles.length >= max) break;
-  }
-  return titles;
-}
-
-/**
- * Whether a fix run may only answer (AI-831, ADR-0293): no failed CI check, and every finding is
- * an adversarial `should-fix` or `question`. Blockers and security findings clear only by a fix.
- */
-export function mayAnswer(failures: readonly FailedCheck[], reviews: readonly ReviewFindings[]) {
-  return (
-    failures.length === 0 &&
-    reviews.length > 0 &&
-    reviews.every((r) => r.name === "adversarial-review" && !/^\|\s*blocker\s*\|/m.test(r.comment))
-  );
-}
-
-/**
- * Whether a review comment holds findings a fix run can act on: a verdict for this head that
- * failed, not "not reviewed" (the agent didn't run: nothing to fix) or an older head's verdict.
- */
-export function reviewHasFindings(comment: string, headSha: string): boolean {
-  const reviewed = /<!-- reviewed-sha: ([0-9a-f]{40}) -->/.exec(comment)?.[1];
-  return (
-    reviewed === headSha && /^### ❌ /m.test(comment) && !/^### ❌ .*: not reviewed/m.test(comment)
-  );
-}
-
 /** Fix runs of the PR that reached the executor. */
 export function fixRunsOf(runs: readonly Run[], buildRunId: string): Run[] {
   return runs.filter(
@@ -197,18 +155,6 @@ export interface FixTarget {
   number: number;
   branch: string;
   headSha: string;
-}
-
-/** One failing check and the end of its log (null: the host had none). */
-export interface FailedCheck {
-  name: string;
-  log: string | null;
-}
-
-/** One failed review check and its comment with the findings (AI-831). */
-export interface ReviewFindings {
-  name: string;
-  comment: string;
 }
 
 /**
@@ -289,12 +235,6 @@ export function fixPrompt(
   return prompt;
 }
 
-/** " Open findings: a; b." for Andy's note, or "" when none could be read. */
-function findingsLine(reviews: readonly ReviewFindings[]): string {
-  const titles = reviews.flatMap((r) => openFindingTitles(r.comment)).slice(0, 5);
-  return titles.length > 0 ? ` Open findings: ${titles.join("; ")}.` : "";
-}
-
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "ci-fix-runs", ...fields }));
 }
@@ -307,6 +247,7 @@ type Host = Pick<
   | "checkLog"
   | "reviewComment"
   | "rerunCheck"
+  | "markReviewDeferred"
 >;
 
 export class CiFixRuns {
@@ -317,6 +258,11 @@ export class CiFixRuns {
   onCapFlagged: ((projectId: string, ticketId: string) => Promise<unknown>) | null = null;
   /** AI-1063: file leases a spent `fix_cap` flag releases (set after construction). */
   leases: CapListeners["leases"] = null;
+  /** AI-982 (ADR-0481): files leftover should-fix findings as Up next tickets; null: off. */
+  deferrals: {
+    create: (projectId: string, input: NewTicket) => Promise<Ticket>;
+    origin: string | null; // the web app's, for ticket links in the PR comment
+  } | null = null;
   private readonly lastSweep = new Map<string, number>();
   private readonly sweepCursor = new Map<string, number>();
 
@@ -527,7 +473,11 @@ export class CiFixRuns {
     const used = fixes.filter((f) => isReviewFix(f) === reviewOnly).length;
     const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
     if (used >= cap) {
-      const findings = findingsLine(reviews);
+      if (state.capFlaggedHeadSha === pr.headSha) return null;
+      // AI-982: review findings alone may become follow-up tickets instead of a stop for Andy.
+      const deferred = reviewOnly ? await this.defer({ repo, pr, run, ticket, reviewFailed }) : "";
+      if (deferred === true) return null;
+      const findings = findingsLine(reviews) + deferred;
       await this.flagCap(run, ticket, state, pr, {
         number: pr.number,
         cap,
@@ -654,6 +604,14 @@ export class CiFixRuns {
     }
     // Every failed review must have run after the answers; an older verdict waits for its re-run.
     if (!refused && fresh.length < reviewFailed.length) return;
+    await this.flagAnswered({ repo, pr, run, ticket, reviewFailed }, refused);
+  }
+
+  /** The answered head's reviews still fail: deferred (AI-982) or Andy's, once per head. */
+  private async flagAnswered(look: Look, refused: boolean): Promise<void> {
+    const { repo, pr, run, ticket, reviewFailed } = look;
+    const deferred = refused ? "" : await this.defer(look, true);
+    if (deferred === true) return;
     const reviews: ReviewFindings[] = [];
     for (const check of reviewFailed) {
       const comment = await this.readReview(repo, pr.number, check.name);
@@ -667,9 +625,36 @@ export class CiFixRuns {
       this.tracker,
       ticket,
       () =>
-        `the fix task answered the review findings on PR #${pr.number}, but ${what}.${findingsLine(reviews)} No more fix tasks start for this head.`,
+        `the fix task answered the review findings on PR #${pr.number}, but ${what}.${findingsLine(reviews)}${deferred} No more fix tasks start for this head.`,
       this,
     );
+  }
+
+  /**
+   * AI-982: `deferLeftovers` once the review fix tasks are spent (`answered`: count them first).
+   * True when moved or under way; else why not, for Andy's note ("" when off).
+   */
+  private async defer(look: Look, answered = false): Promise<true | string> {
+    const { repo, pr, run, ticket } = look;
+    if (!this.deferrals || !this.host) return "";
+    if (answered) {
+      const fixes = fixRunsOf(
+        await this.runStore.listForTicket(ticket.projectId, ticket.id),
+        run.id,
+      );
+      if (fixes.filter(isReviewFix).length < MAX_REVIEW_FIX_RUNS_PER_PR) return "";
+    }
+    return deferLeftovers({
+      ...this.deferrals,
+      ...look,
+      host: this.host,
+      tracker: this.tracker,
+      now: this.now,
+      state: run.prFix ?? PR_FIX_EMPTY,
+      readReview: (check) => this.readReview(repo, pr.number, check),
+      stored: async () => (await this.runStore.get(run.id))?.prFix ?? null,
+      setState: (patch) => this.setState(run, patch),
+    });
   }
 
   /** The review's comment on the PR, or null when it can't be read (logged). */
