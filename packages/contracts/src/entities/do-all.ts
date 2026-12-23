@@ -8,6 +8,8 @@ import { Id } from "./common";
  * for it, so Do all never takes an action Autopilot couldn't. Blockers that stop all work and
  * failed tasks have no Do all. `merge` (AI-979) is the To merge group's Merge all: green PRs only
  * Andy merges, merged in queue order from the web app; over MCP it previews and merges nothing.
+ * `questions` (AI-1053, ADR-0488): open questions whose recommendation is one of their options,
+ * each answered with it as Andy's own answer, logged with Undo.
  */
 export const DoAllCluster = z.enum([
   "not_ready",
@@ -15,6 +17,7 @@ export const DoAllCluster = z.enum([
   "to_done",
   "config_proposals",
   "merge",
+  "questions",
 ]);
 export type DoAllCluster = z.infer<typeof DoAllCluster>;
 
@@ -31,7 +34,11 @@ export const DoAllRow = z.object({
   why: AutopilotAskReason.nullable(),
   /** One line: what will happen, or why it is left. */
   text: z.string().max(600),
-  /** Merge all only: the PR's head commit the row was shown at; the run merges only that head. */
+  /**
+   * Merge all: the PR's head commit the row was shown at; the run merges only that head.
+   * Questions (AI-1053): a fingerprint of the question, its options and recommendation; the run
+   * skips a question that changed since.
+   */
   pin: z.string().max(64).nullable().optional(),
 });
 export type DoAllRow = z.infer<typeof DoAllRow>;
@@ -74,7 +81,7 @@ export const DoAllRequest = z.object({
   cluster: DoAllCluster,
   projectId: Id.nullable().default(null),
   ids: z.array(Id).min(1).max(DO_ALL_MAX).optional(),
-  /** Merge all: each id's `pin` from the preview. A PR whose head moved since is skipped. */
+  /** Each id's `pin` from the preview (Merge all, questions). A row that changed since is skipped. */
   pins: z.record(Id, z.string().max(64)).optional(),
 });
 export type DoAllRequest = z.infer<typeof DoAllRequest>;

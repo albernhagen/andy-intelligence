@@ -34,6 +34,7 @@ import {
   AUTOPILOT_ACTOR,
   AutopilotEpicSync,
   AutopilotReviewFiling,
+  ApplyRecommended,
   MergeAll,
   NeedsYouBatch,
   pullRequestRef,
@@ -1375,7 +1376,11 @@ export function createServices(raw: AppDeps): Services {
     const tasks = autopilotTasks;
     const routine = autopilotRoutine;
     autopilot.onTicketUndo((projectId, action, actor) => {
-      if (autopilotAnswers && action.kind === "accept_recommendation") {
+      // AI-1053: an Apply recommended answer reopens the same way (one question, Andy's).
+      if (
+        autopilotAnswers &&
+        (action.kind === "accept_recommendation" || action.kind === "answer_recommended")
+      ) {
         return autopilotAnswers.putBack(projectId, action, actor);
       }
       if (autopilotReviewFiling && action.kind === "file_review_ticket") {
@@ -1567,6 +1572,8 @@ export function createServices(raw: AppDeps): Services {
             routine: autopilotRoutine,
             tasks: autopilotTasks,
             autopilot,
+            // AI-1053 (ADR-0488): questions' Apply recommended, Andy's own answers with Undo.
+            questions: new ApplyRecommended(deps.tracker, autopilotLog, service, now),
             // AI-979: Merge all, through the same reads and Merge call as the inbox's button.
             merges: new MergeAll({
               waiting: async (projectId) =>

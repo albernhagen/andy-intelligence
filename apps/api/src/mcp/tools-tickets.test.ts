@@ -137,7 +137,13 @@ describe("the inbox from any harness (real path)", () => {
     expect(listed.data.decisions.shown).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: `row:${vague.id}`, label: "AI-1", rowIds: [vague.id] }),
-        expect.objectContaining({ id: `row:${near.id}`, label: "AI-2", count: 1 }),
+        // AI-1053: AI-2's one question has a recommended option, so Apply recommended settles it.
+        expect.objectContaining({
+          id: "questions",
+          doAll: "questions",
+          count: 1,
+          rowIds: [near.id],
+        }),
       ]),
     );
     expect(listed.data.cards[0]).toMatchObject({

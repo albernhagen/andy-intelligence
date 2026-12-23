@@ -47,7 +47,7 @@ const flagged = (id: string, over: Partial<Ticket> = {}) =>
     needsYouReason: reason("todo"),
     ...over,
   }) as Ticket;
-const question = (id: string, ticketId: string, createdAt: string) =>
+const question = (id: string, ticketId: string, createdAt: string, over: Partial<Question> = {}) =>
   ({
     id,
     projectId: "ai",
@@ -56,7 +56,15 @@ const question = (id: string, ticketId: string, createdAt: string) =>
     status: "open",
     urgency: "normal",
     createdAt,
+    options: [],
+    ...over,
   }) as unknown as Question;
+/** A question whose recommendation is one of its options: Apply recommended answers it. */
+const recommended = (id: string, ticketId: string, createdAt: string) =>
+  question(id, ticketId, createdAt, {
+    options: ["A", "B"],
+    recommendation: { answer: "A", reason: "Simplest." },
+  });
 const blocker = (id: string, cause: CriticalBlocker["cause"], since = AT): CriticalBlocker => ({
   id,
   cause,
@@ -78,7 +86,11 @@ const merge = (n: number, title: string) =>
   }) as WaitingMerge;
 
 const inbox: NeedsYou = {
-  questions: [question("q1", "a", "2026-12-02T00:00:00.000Z")],
+  questions: [
+    question("q1", "a", "2026-12-02T00:00:00.000Z"),
+    recommended("q2", "r", "2026-12-02T01:00:00.000Z"),
+    recommended("q3", "s", "2026-12-02T02:00:00.000Z"),
+  ],
   tickets: [
     flagged("a", { needsYouReason: null }),
     flagged("t", { needsYouReason: reason("not_ready", "2026-12-03") }),
@@ -86,6 +98,20 @@ const inbox: NeedsYou = {
     flagged("h", { needsYouReason: reason("merge_hold", "2026-12-05") }),
     flagged("e", { type: "epic", needsYouReason: reason("todo", "2026-12-01") }),
     flagged("d", { stage: "done" }),
+    // AI-1053: a backlog ticket whose question Apply recommended answers, and a stale one.
+    flagged("r", {
+      stage: "backlog",
+      body: "Why.",
+      acceptanceCriteria: [],
+      needsYouReason: reason("questions"),
+    }),
+    flagged("s", {
+      stage: "backlog",
+      body: "Why.",
+      acceptanceCriteria: [],
+      archived: true,
+      needsYouReason: reason("questions"),
+    }),
   ],
 };
 const blockers = [
@@ -160,6 +186,19 @@ describe("inbox rows: page and server (AI-1052)", () => {
         "d",
       ]),
     );
+  });
+
+  it("GivenARecommendedQuestionAndAStaleCard_WhenBothBuildTheRows_ThenOnlyTheLiveCardCountsItOnBothSides", () => {
+    for (const rows of [page, server]) {
+      expect(rows.find((r) => r.id === "r")).toMatchObject({
+        recommended: 1,
+        allRecommended: true,
+      });
+      const stale = rows.find((r) => r.id === "s");
+      expect(stale).toMatchObject({ group: "stale" });
+      expect(stale).not.toHaveProperty("recommended");
+      expect(stale).not.toHaveProperty("allRecommended");
+    }
   });
 
   it("GivenOneFixture_WhenBothAreRanked_ThenTheSameDecisionsInTheSameOrder", () => {

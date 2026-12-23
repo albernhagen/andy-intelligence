@@ -21,7 +21,9 @@ import { cn } from "@/lib/utils";
 const KEYED = /^([A-Z][A-Z0-9]{0,9}-\d+): (.*)$/s;
 
 function Subject({ projectId, subject }: { projectId: string; subject: AutopilotSubject }) {
-  const keyed = subject.type === "ticket" ? KEYED.exec(subject.title) : null;
+  // AI-1053: a question's title is `KEY: question`, so its key links to its ticket too.
+  const keyed =
+    subject.type === "ticket" || subject.type === "question" ? KEYED.exec(subject.title) : null;
   const [, key, title] = keyed ?? [];
   if (!key) return <span className="font-medium">{subject.title}</span>;
   return <TicketKey ticketKey={key} projectId={projectId} title={title ?? null} />;
@@ -116,22 +118,39 @@ const RESULTS_TEXT = "What happened to each row. Undo puts a row back in Needs-y
 const MERGE_PREVIEW_TEXT =
   "Merges each PR in the order listed, through the merge queue. A PR that is no longer green or conflict-free when its turn comes is skipped, and the rest still merge.";
 const MERGE_RESULTS_TEXT = "What happened to each PR. A skipped PR says why; it stays in To merge.";
+// AI-1053: Apply recommended on questions answers each as Andy's own answer.
+const QUESTIONS_PREVIEW_TEXT =
+  "Answers each question with its recommended option, as your answer, logged in Settings → Automation with Undo. A question answered or changed since this list is skipped.";
+const QUESTIONS_RESULTS_TEXT =
+  "What happened to each question. Undo opens it again, until its ticket starts building.";
 
 /** The dialog's title, and the word on each row it will act on. */
 const titleOf = (cluster: DoAllCluster | null) =>
-  cluster === "merge" ? doAllLabel(cluster) : `Do all: ${cluster ? doAllLabel(cluster) : ""}`;
+  cluster === "merge" || cluster === "questions"
+    ? doAllLabel(cluster)
+    : `Do all: ${cluster ? doAllLabel(cluster) : ""}`;
 const rowVerbOf = (cluster: DoAllCluster | null) =>
-  cluster === "merge" ? "Merge" : cluster ? doAllLabel(cluster) : "";
+  cluster === "merge"
+    ? "Merge"
+    : cluster === "questions"
+      ? "Answer"
+      : cluster
+        ? doAllLabel(cluster)
+        : "";
 
 /** The dialog's line under its title: the preview's, then the results'. */
-const descriptionOf = (merging: boolean, hasResults: boolean) =>
-  merging
+const descriptionOf = (cluster: DoAllCluster | null, hasResults: boolean) =>
+  cluster === "merge"
     ? hasResults
       ? MERGE_RESULTS_TEXT
       : MERGE_PREVIEW_TEXT
-    : hasResults
-      ? RESULTS_TEXT
-      : PREVIEW_TEXT;
+    : cluster === "questions"
+      ? hasResults
+        ? QUESTIONS_RESULTS_TEXT
+        : QUESTIONS_PREVIEW_TEXT
+      : hasResults
+        ? RESULTS_TEXT
+        : PREVIEW_TEXT;
 
 function Footer({
   done,
@@ -186,7 +205,6 @@ export function DoAllDialog({
   const undo = useUndoDoAll();
   const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
   const label = cluster ? doAllLabel(cluster) : "";
-  const merging = cluster === "merge";
   const acting = (preview.data?.rows ?? []).filter((r) => r.act);
   const results = run.data?.results ?? null;
 
@@ -216,7 +234,7 @@ export function DoAllDialog({
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{titleOf(cluster)}</DialogTitle>
-          <DialogDescription>{descriptionOf(merging, results !== null)}</DialogDescription>
+          <DialogDescription>{descriptionOf(cluster, results !== null)}</DialogDescription>
         </DialogHeader>
         {preview.error && (
           <QueryError

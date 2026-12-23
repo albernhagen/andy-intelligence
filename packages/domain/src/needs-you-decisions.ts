@@ -11,7 +11,10 @@ import type { WaitingBehind } from "./needs-you-decisions-behind";
  * decision of its own. Ranked by the tickets waiting behind it (their `blockedBy` names one of its
  * rows), then the oldest flag first. A read model over the rows the inbox lists: no store, no
  * model call. It replaces the summary's count lines on the inbox page; the daily digest and MCP
- * `list_needs_me` lead with the same decisions (AI-1052, `needs-you-decision-rows.ts`).
+ * `list_needs_me` lead with the same decisions (AI-1052, `needs-you-decision-rows.ts`). AI-1053:
+ * open questions with a recommended option are one more decision, "N questions with a recommended
+ * answer", with Apply recommended; a row whose every open question is one of them is listed there
+ * instead of as its own decision.
  */
 
 /** Decisions shown before the "N more" line; one that stops all work shows past it. */
@@ -35,10 +38,14 @@ export interface DecisionRow {
   since: string | null;
   /** The inbox group it is listed under. */
   group: NeedsYouGroup | "stale";
+  /** AI-1053: its open questions Apply recommended answers (`recommendedOn`); absent: none. */
+  recommended?: number;
+  /** AI-1053: that is every open question it has, so the questions decision settles it. */
+  allRecommended?: boolean;
 }
 
 export interface NeedsYouDecision {
-  /** The cluster's id, or `row:<row id>` for a judgement row. */
+  /** The cluster's id, `questions` (AI-1053), or `row:<row id>` for a judgement row. */
   id: string;
   kind: "routine" | "judgement";
   cluster: RoutineCluster | null;
@@ -125,6 +132,31 @@ const judgementDecision = (r: DecisionRow, behind: WaitingBehind): NeedsYouDecis
   ...reachOf([r], behind),
 });
 
+const QUESTION_WORDS = {
+  one: "question with a recommended answer",
+  many: "questions with a recommended answer",
+};
+
+/** AI-1053: the open questions with a recommended option, across rows: one decision. */
+const questionsDecision = (rows: DecisionRow[], behind: WaitingBehind): NeedsYouDecision => {
+  const count = rows.reduce((n, r) => n + (r.recommended ?? 0), 0);
+  return {
+    id: "questions",
+    kind: "routine",
+    cluster: null,
+    doAll: "questions",
+    text: words(count, QUESTION_WORDS),
+    label: null,
+    group: "decide",
+    count,
+    ...reachOf(rows, behind),
+  };
+};
+
+/** AI-1053: a judgement row with open questions Apply recommended answers. */
+const answerable = (r: DecisionRow): boolean =>
+  r.cluster === null && !r.halting && (r.recommended ?? 0) > 0;
+
 /** Most tickets waiting behind first, then the oldest flag; an unknown time last. */
 export function compareDecisions(a: NeedsYouDecision, b: NeedsYouDecision): number {
   if (a.unblocks !== b.unblocks) return b.unblocks - a.unblocks;
@@ -148,10 +180,12 @@ export function needsYouDecisions(
 ): NeedsYouDecisions {
   const byCluster = new Map<RoutineCluster, DecisionRow[]>();
   const all: NeedsYouDecision[] = [];
+  const recommended = rows.filter(answerable);
   for (const r of rows) {
-    if (r.cluster === null) all.push(judgementDecision(r, behind));
-    else byCluster.set(r.cluster, [...(byCluster.get(r.cluster) ?? []), r]);
+    if (r.cluster !== null) byCluster.set(r.cluster, [...(byCluster.get(r.cluster) ?? []), r]);
+    else if (!(answerable(r) && r.allRecommended)) all.push(judgementDecision(r, behind));
   }
+  if (recommended.length > 0) all.push(questionsDecision(recommended, behind));
   for (const c of ROUTINE_CLUSTERS) {
     const listed = byCluster.get(c.id);
     const n = counted[c.id] ?? 0;

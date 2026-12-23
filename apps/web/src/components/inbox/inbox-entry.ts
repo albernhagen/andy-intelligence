@@ -8,7 +8,13 @@ import type {
   WaitingEpicBreakdown,
   WaitingMerge,
 } from "@andy/contracts";
-import { blockerRoutine, isHaltingMerge, routineClusterOf, type DecisionRow } from "@andy/domain";
+import {
+  blockerRoutine,
+  isHaltingMerge,
+  recommendedOn,
+  routineClusterOf,
+  type DecisionRow,
+} from "@andy/domain";
 import { blockerLabel } from "@/components/inbox/CriticalBlockers";
 import { groupLabel } from "@/components/inbox/DependencyAlerts";
 import { reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
@@ -215,6 +221,8 @@ export function decisionRow(entry: Entry): DecisionRow | null {
         cluster:
           entry.group === "stale" ? "stale" : routineClusterOf(card.ticket, card.questions.length),
         since: flaggedAt(card),
+        // AI-1053: its questions Apply recommended answers; a stale card's are never listed.
+        ...(entry.group === "stale" ? {} : recommendedOn(card.ticket, card.questions)),
       };
     }
   }
