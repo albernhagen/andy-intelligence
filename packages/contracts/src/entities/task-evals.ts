@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CheckCommands } from "./check-commands";
-import { Id, Size, TicketType, Timestamp } from "./common";
+import { Effort, Id, ProviderKey, Size, TicketType, Timestamp } from "./common";
 
 /**
  * Task evals (AI-700, ADR-0245): a small fixed set of past tickets replayed through the real
@@ -40,6 +40,12 @@ export const TASK_EVAL_LIMITS = {
   casesListed: 50,
   /** AI-944: a project's active cases one read returns at most (the cap plus room). */
   activeCaseReads: 100,
+  /** AI-1193: configurations one comparison takes at most. */
+  configurations: 4,
+  /** AI-1193: agent tasks one comparison runs at most, cases times configurations (ADR-0191). */
+  comparisonTasks: 10,
+  /** AI-1193: a configuration's name, at most. */
+  configurationName: 40,
 } as const;
 
 /** The steps a case can replay: the editing build and fix, and refine (ADR-0245). */
@@ -246,6 +252,10 @@ export const TaskEvalCaseResult = z.object({
   /** AI-701: the judge's count of criteria met, of the total; null where no judge ran. */
   criteriaMet: z.number().int().nonnegative().nullable().default(null),
   criteriaTotal: z.number().int().nonnegative().nullable().default(null),
+  /** AI-1193: a comparison's configuration this case ran under, by name; null: not a comparison. */
+  configuration: z.string().max(TASK_EVAL_LIMITS.configurationName).nullable().default(null),
+  /** AI-1193: the task's wall time in seconds, once it ended; null when it reported none. */
+  seconds: z.number().nonnegative().nullable().default(null),
 });
 export type TaskEvalCaseResult = z.infer<typeof TaskEvalCaseResult>;
 
@@ -269,6 +279,50 @@ export const TaskEvalVerdict = z.object({
   reasons: z.array(z.string().max(TASK_EVAL_LIMITS.reason)).max(4),
 });
 export type TaskEvalVerdict = z.infer<typeof TaskEvalVerdict>;
+/**
+ * AI-1193: one step's route in a comparison configuration, always on Claude Code. `provider`
+ * defaults to the subscription; a per-use one (`claude-api`) is refused when the comparison
+ * starts. `model`: an alias or id as the executor's context check accepts it. `effort` null: the
+ * model's own default.
+ */
+export const TaskEvalStepRoute = z.strictObject({
+  provider: ProviderKey.default("claude-sub"),
+  model: z.string().regex(JUDGE_MODEL_ID),
+  effort: Effort.nullable().default(null),
+});
+export type TaskEvalStepRoute = z.infer<typeof TaskEvalStepRoute>;
+
+/**
+ * AI-1193: a named model and effort choice per step, stored on the comparison run it ran in. A
+ * step left null runs on its project's own route, as a normal eval run does.
+ */
+export const TaskEvalConfiguration = z.strictObject({
+  name: z
+    .string()
+    .max(TASK_EVAL_LIMITS.configurationName)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/, "letters, digits, space, . _ -"),
+  build: TaskEvalStepRoute.nullable().default(null),
+  refine: TaskEvalStepRoute.nullable().default(null),
+  fix: TaskEvalStepRoute.nullable().default(null),
+});
+export type TaskEvalConfiguration = z.infer<typeof TaskEvalConfiguration>;
+
+/**
+ * AI-1193: one configuration's figures in a comparison, set when it ends. `passRate` is over the
+ * cases that ran (not skipped); `costPerPassedUsd` is all its cases' cost over those passed (null
+ * when none passed); `seconds` adds up its tasks' wall times.
+ */
+export const TaskEvalConfigurationScore = z.object({
+  name: z.string().max(TASK_EVAL_LIMITS.configurationName),
+  cases: z.number().int().nonnegative(),
+  passed: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  passRate: z.number().min(0).max(100).nullable(),
+  costPerPassedUsd: z.number().nonnegative().nullable(),
+  seconds: z.number().nonnegative(),
+});
+export type TaskEvalConfigurationScore = z.infer<typeof TaskEvalConfigurationScore>;
+
 /** An `EventActor` (defined in ./index, which imports this file); set only by the domain. */
 const Actor = z.string().min(1).max(200);
 
@@ -282,7 +336,8 @@ export const TaskEvalRun = z.object({
   startedBy: Actor,
   /** Why it started: Andy's start, or a model alias moving (AI-703). */
   trigger: z.string().max(TASK_EVAL_LIMITS.reason),
-  cases: z.array(TaskEvalCaseResult).min(1).max(TASK_EVAL_LIMITS.casesPerRun),
+  /** At most `casesPerRun` cases; a comparison runs each once per configuration (AI-1193). */
+  cases: z.array(TaskEvalCaseResult).min(1).max(TASK_EVAL_LIMITS.comparisonTasks),
   stopReason: z.string().max(TASK_EVAL_LIMITS.reason).nullable(),
   /** AI-701: the cases with their models and effort levels, set when the run ends; the baseline key. */
   routeKey: z.string().max(2000).nullable().default(null),
@@ -329,6 +384,17 @@ export const TaskEvalRun = z.object({
    * `stopReason` says why. False for every other run.
    */
   weekly: z.boolean().default(false),
+  /**
+   * AI-1193: a comparison's configurations, each case running once under each. Empty: not a
+   * comparison. A comparison gets no verdict and is never main's baseline or a PR's check.
+   */
+  configurations: z.array(TaskEvalConfiguration).max(TASK_EVAL_LIMITS.configurations).default([]),
+  /** AI-1193: a comparison's figures per configuration, set when it ends; null otherwise. */
+  comparison: z
+    .array(TaskEvalConfigurationScore)
+    .max(TASK_EVAL_LIMITS.configurations)
+    .nullable()
+    .default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   endedAt: Timestamp.nullable(),
@@ -352,10 +418,13 @@ export const TaskEvalBranch = z
  * `POST /api/task-evals`: start a run; `cases` picks some by id (empty: all, up to the cap).
  * AI-883: `branch` names a branch of the platform repo whose procedures the cases run with; the
  * cases still come from the default branch. Absent: main's procedures.
+ * AI-1193: `configurations` (two or more) makes it a comparison: every chosen case runs once
+ * under each, at most `comparisonTasks` tasks. Absent or empty: a normal run.
  */
 export const StartTaskEvalsRequest = z.strictObject({
   cases: z.array(TaskEvalCaseId).max(TASK_EVAL_LIMITS.casesPerRun).default([]),
   branch: TaskEvalBranch.optional(),
+  configurations: z.array(TaskEvalConfiguration).max(TASK_EVAL_LIMITS.configurations).optional(),
 });
 export type StartTaskEvalsRequest = z.infer<typeof StartTaskEvalsRequest>;
 

@@ -169,6 +169,8 @@ const finished: TaskEvalCaseResult = {
   failedCheck: null,
   criteriaMet: null,
   criteriaTotal: null,
+  configuration: null,
+  seconds: null,
 };
 
 describe("caseFacts", () => {

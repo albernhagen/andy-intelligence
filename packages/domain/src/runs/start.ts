@@ -6,7 +6,9 @@ import {
   type EventActor,
   type Run,
   type Project,
+  type Route,
   type TaskEvalCase,
+  type Ticket,
 } from "@andy/contracts";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
@@ -331,6 +333,8 @@ export abstract class RunStarts extends RunTicketChecks {
     project: Project,
     /** AI-883: a branch run's branch tip, whose procedure the task reads; null: main's. */
     procedureSha: string | null = null,
+    /** AI-1193: a comparison configuration's route for this step; null: the project's. */
+    route: Route | null = null,
   ): Promise<Run> {
     if (!this.executor) {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
@@ -341,19 +345,7 @@ export abstract class RunStarts extends RunTicketChecks {
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const ticket = evalTicket(c, project, this.now());
-    const chosen = await this.routeFor(ticket, c.step, { quiet: true });
-    if (chosen.route.harness !== "claude-code") {
-      throw new DomainError(
-        "not_buildable",
-        `its ${c.step} route uses ${chosen.route.harness}; task evals run on Claude Code only`,
-      );
-    }
-    if (PROVIDER_BILLING[chosen.route.provider] !== "subscription") {
-      throw new DomainError(
-        "not_buildable",
-        `its ${c.step} route (${chosen.route.provider}) bills per use; task evals run on the subscription only`,
-      );
-    }
+    const chosen = await this.evalRoute(ticket, c.step, route);
     // AI-1154: a case may name its own checks, scoped to what it changes.
     const checks = c.checks ?? (await this.checksAtStart(project, c.step));
     const limits = c.step === "fix" ? FIX_RUN_LIMITS : STEP_LIMITS[c.step];
@@ -425,6 +417,28 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     return this.dispatchRun(run, null, repo, `Started an eval task (${run.route.model})`);
+  }
+
+  /**
+   * An eval task's route: the step's from the project's routing, or a comparison's override
+   * (AI-1193), on Claude Code and the subscription only, whichever it is.
+   */
+  private async evalRoute(ticket: Ticket, step: TaskEvalCase["step"], route: Route | null) {
+    const routed = await this.routeFor(ticket, step, { quiet: true });
+    const chosen = route ? { ...routed, route } : routed;
+    if (chosen.route.harness !== "claude-code") {
+      throw new DomainError(
+        "not_buildable",
+        `its ${step} route uses ${chosen.route.harness}; task evals run on Claude Code only`,
+      );
+    }
+    if (PROVIDER_BILLING[chosen.route.provider] !== "subscription") {
+      throw new DomainError(
+        "not_buildable",
+        `its ${step} route (${chosen.route.provider}) bills per use; task evals run on the subscription only`,
+      );
+    }
+    return chosen;
   }
 
   /** AI-1157: end a just-created task if the read fails, so the freed case can't start twice. */
