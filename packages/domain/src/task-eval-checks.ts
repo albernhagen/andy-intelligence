@@ -33,14 +33,18 @@ export function runningCheck(run: TaskEvalRun, link: string | null): CommitCheck
   };
 }
 
-/** The PR changes no agent tool or procedure file: nothing to measure, so the check passes. */
+/**
+ * The PR changes nothing an eval run reads from it (AI-1154: the build, refine and fix procedures
+ * and their result schemas), so a run would measure main's: the check passes.
+ */
 export function notHarnessCheck(): CommitCheck {
   return {
     name: TASK_EVALS_CHECK,
     status: "completed",
     conclusion: "success",
-    title: "Not an agent tool change",
-    summary: "This PR changes no agent tool or procedure file, so no eval run is needed.",
+    title: "No eval run needed",
+    summary:
+      "An eval run reads only the build, refine and fix procedures and their result schemas from a PR. This PR changes none of them, so a run would measure main's agent tool.",
     detailsUrl: null,
   };
 }

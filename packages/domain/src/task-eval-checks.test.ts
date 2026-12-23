@@ -11,8 +11,9 @@ import { taskEvalRun } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
 import { endedCheck, evalRunsLink } from "./task-eval-checks";
+import { TASK_EVAL_CASES_DIR } from "./task-eval-case-files";
 import { reportingOnly } from "./task-eval-report-only";
-import { TASK_EVAL_CASES_DIR, TaskEvalService } from "./task-evals";
+import { TaskEvalService } from "./task-evals";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
 /** AI-885: the `task-evals` check a platform PR's eval run posts on its head. */
@@ -115,6 +116,9 @@ const atReserve = () =>
     },
   ]);
 let tracker: InMemoryWorkTracker;
+let aiId = "";
+/** AI-1154: cases run at once; one slot makes the second wait, as a reserve mid-run needs. */
+const oneAtATime = () => tracker.updateProject(aiId, { runsAtOnce: 1 });
 const checks = () => host.postedChecks.map((p) => ({ sha: p.sha, ...p.check }));
 const later = () => (now = new Date(now.getTime() + 60_000));
 
@@ -166,6 +170,7 @@ beforeEach(async () => {
   );
   runs.setTaskEvals(evals);
   const ai = await tracker.createProject({ name: "AI", key: "AI", repos: [PLATFORM.fullName] });
+  aiId = ai.id;
   await tracker.updateProject(ai.id, { buildEnabled: true, runsAtOnce: 2 });
   for (const id of ["a-build", "b-build"]) {
     host.files.set(`${TASK_EVAL_CASES_DIR}/${id}.json`, JSON.stringify(buildCase(id)));
@@ -239,6 +244,7 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
   ])(
     "GivenTheQuotaReserveMidRunOn %s PR_WhenTheRunStops_ThenTheCheckIs %s naming the skipped cases (AI-945)",
     async (_who, headRef, conclusion, note) => {
+      await oneAtATime();
       const p = pr(7, sha("b"), headRef);
       hostPr(p, ["platform/procedures/build.md"]);
       await evals.pullRequestUpdated(PLATFORM.fullName, p);
@@ -260,6 +266,7 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
   );
 
   it("GivenAPrRunWhosePrCantBeRead_WhenItStopsAtTheReserve_ThenTheCheckFails (AI-945)", async () => {
+    await oneAtATime();
     const p = pr(7, sha("b"));
     hostPr(p, ["platform/procedures/build.md"]);
     await evals.pullRequestUpdated(PLATFORM.fullName, p);
@@ -318,6 +325,7 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
   });
 
   it("GivenWaitingPrs_WhenTheRunEndsAtTheReserve_ThenEachWaitingHeadGetsASkippedCheck (AI-945)", async () => {
+    await oneAtATime();
     const first = pr(7, sha("b"));
     hostPr(first, ["platform/procedures/build.md"]);
     await evals.pullRequestUpdated(PLATFORM.fullName, first);
@@ -340,19 +348,19 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
     });
   });
 
-  it("GivenAPrChangingNoHarnessPath_WhenUpdated_ThenTheCheckSucceedsAsNotAnAgentToolChange", async () => {
+  it("GivenAPrChangingNoHarnessPath_WhenUpdated_ThenTheCheckSucceedsAsNoEvalRunNeeded", async () => {
     const p = pr(9, sha("c"));
     hostPr(p, ["apps/api/src/main.ts"]);
 
     expect(await evals.pullRequestUpdated(PLATFORM.fullName, p)).toBe(
-      "no run: no agent tool or procedure file changed",
+      "no run: no file an eval run reads from the PR changed",
     );
     expect(checks()).toEqual([
       expect.objectContaining({
         sha: sha("c"),
         status: "completed",
         conclusion: "success",
-        title: "Not an agent tool change",
+        title: "No eval run needed",
       }),
     ]);
   });

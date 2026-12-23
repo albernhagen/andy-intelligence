@@ -1,9 +1,8 @@
 import {
   type CatalogModelEval,
   TASK_EVAL_LIMITS,
-  TaskEvalCase,
+  type TaskEvalCase,
   WorkTrackerError,
-  type CodeHost,
   type CommitCheck,
   type EventActor,
   type Project,
@@ -19,6 +18,8 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import { TASK_EVAL_CASES_DIR, loadTaskEvalCases, parseCase } from "./task-eval-case-files";
+import { isConflict, writeCase } from "./task-eval-case-writes";
 import { anyCasePassed, evalRunsLink } from "./task-eval-checks";
 import { harnessOf } from "./task-eval-harness";
 import {
@@ -42,64 +43,9 @@ import type { RunService } from "./runs";
  * run stops and the cases not started are skipped, with the reason. One run at a time.
  *
  * Cases are files in `platform/evals/tasks/` on the platform repo's default branch, read when a
- * run starts and again when each case starts. A case's result is provisional until AI-701's
- * graders: it passes when its task finished without a failure, a cap or a blocker.
+ * run starts and again when each case starts (`task-eval-case-files.ts`). A case passes when its
+ * task finished without a failure or cap and its graders passed (AI-701; AI-1154: not a blocker).
  */
-
-export const TASK_EVAL_CASES_DIR = "platform/evals/tasks";
-
-/** What starting a run needs to read the case files. */
-export type CaseReader = Pick<CodeHost, "getRepo" | "listFiles" | "readFile" | "branchSha">;
-
-/** A case file, checked; or why it can't be used. */
-export type LoadedCase = { id: string; case: TaskEvalCase } | { id: string; problem: string };
-
-/** The case files on the platform repo's default branch, by id, checked; at most the cap. */
-export async function loadTaskEvalCases(codeHost: CaseReader, repo: string): Promise<LoadedCase[]> {
-  const info = await codeHost.getRepo(repo);
-  if (!info)
-    throw new DomainError("code_host_unavailable", `can't read ${repo} to find the eval cases`);
-  const files = (await codeHost.listFiles(repo, TASK_EVAL_CASES_DIR, info.defaultBranch)) ?? [];
-  const ids = files
-    .filter((f) => f.endsWith(".json"))
-    .map((f) => f.slice(0, -".json".length))
-    .sort()
-    .slice(0, TASK_EVAL_LIMITS.caseFiles);
-  return Promise.all(
-    ids.map(async (id): Promise<LoadedCase> => {
-      const text = await codeHost.readFile(
-        repo,
-        `${TASK_EVAL_CASES_DIR}/${id}.json`,
-        info.defaultBranch,
-      );
-      return parseCase(id, text);
-    }),
-  );
-}
-
-/** One case file's text, checked: its `id` must be its file name. */
-export function parseCase(id: string, text: string | null): LoadedCase {
-  if (text === null) return { id, problem: "the case file is gone" };
-  if (text.length > TASK_EVAL_LIMITS.caseBytes) {
-    return { id, problem: `the case file is over ${TASK_EVAL_LIMITS.caseBytes} bytes` };
-  }
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    return { id, problem: "the case file isn't JSON" };
-  }
-  const parsed = TaskEvalCase.safeParse(json);
-  if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    return {
-      id,
-      problem: `the case file doesn't match the case format (${first?.path.join(".") ?? "root"}: ${first?.message ?? "invalid"})`,
-    };
-  }
-  if (parsed.data.id !== id) return { id, problem: "the case's id isn't its file name" };
-  return { id, case: parsed.data };
-}
 
 const QUOTA_STOP =
   "The subscription reached its 80% quota reserve, so the cases not started were skipped.";
@@ -288,6 +234,7 @@ export class TaskEvalService {
       (r) => r.status === "running",
     );
     for (const run of running) {
+      if (run.cases.some((c) => c.state === "running" && !c.runId)) await this.dropStaleClaims(run);
       for (const c of run.cases) {
         if (c.state !== "running" || !c.runId) continue;
         const task = await this.tasks.get(c.runId);
@@ -310,8 +257,9 @@ export class TaskEvalService {
   }
 
   /**
-   * Writes a running case's result, then starts the next case. One retry on a conflict; a write
-   * still lost is settled by the next start (`settleEndedCases`).
+   * Writes a running case's result, then starts what waits or ends the run. Cases run at once
+   * (AI-1154), so their ends can race: the result write retries on a conflict (a write still lost
+   * is settled by the next start, `settleEndedCases`), then `advanceLatest` reads the run afresh.
    */
   private async record(
     evalRunId: string,
@@ -319,7 +267,7 @@ export class TaskEvalService {
     taskId: string,
     result: (found: TaskEvalCaseResult) => TaskEvalCaseResult,
   ): Promise<void> {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt <= TASK_EVAL_LIMITS.casesPerRun; attempt++) {
       const run = await this.store.get(evalRunId);
       if (!run) return;
       const i = run.cases.findIndex((c) => c.caseId === caseId && c.runId === taskId);
@@ -328,72 +276,80 @@ export class TaskEvalService {
       const cases = [...run.cases];
       cases[i] = result(found);
       try {
-        const saved = await this.store.put(
-          { ...run, cases, updatedAt: this.stamp(run) },
-          run.updatedAt,
-        );
-        await this.advance(saved);
+        await this.store.put({ ...run, cases, updatedAt: this.stamp(run) }, run.updatedAt);
+        break;
+      } catch (err) {
+        if (!isConflict(err)) throw err;
+      }
+    }
+    await this.advanceLatest(evalRunId);
+  }
+
+  /** Advances the run as stored now; a write another case's end won is read again and retried. */
+  private async advanceLatest(evalRunId: string): Promise<void> {
+    for (let attempt = 0; attempt <= TASK_EVAL_LIMITS.casesPerRun; attempt++) {
+      const run = await this.store.get(evalRunId);
+      if (!run) return;
+      try {
+        await this.advance(run);
         return;
       } catch (err) {
-        if (!(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
+        if (!isConflict(err)) throw err;
       }
     }
   }
 
+  /** A claim whose start never wrote back (the process ended): the case fails after an hour. */
+  private async dropStaleClaims(run: TaskEvalRun): Promise<void> {
+    if (this.now().getTime() - Date.parse(run.updatedAt) < 60 * 60_000) return;
+    const reason = "Couldn't start: the start was cut off before its task was recorded.";
+    for (const [i, c] of run.cases.entries()) {
+      if (c.state === "running" && !c.runId) {
+        await writeCase(this.store, (r) => this.stamp(r), run.id, i, { state: "failed", reason });
+      }
+    }
+    await this.advanceLatest(run.id);
+  }
+
   /**
-   * Starts the next waiting case, or ends the run. A case that can't start fails with the
-   * reason and the next one is tried; at the quota reserve the rest are skipped.
+   * AI-1154 (ADR-0482): starts every waiting case at once, or ends the run when none is waiting
+   * or running. A case that can't start fails with the reason, except at an agent-task cap while
+   * another case runs: it stays waiting and starts when a case ends. At the quota reserve the rest
+   * are skipped. A case is claimed (running, no task yet) in the run record before its task
+   * starts, so two case ends racing can't start one waiting case twice: the losing write conflicts
+   * and its caller reads the run again.
    */
   private async advance(run: TaskEvalRun): Promise<TaskEvalRun> {
     let current = run;
     for (;;) {
       if (current.status !== "running") return current;
-      if (current.cases.some((c) => c.state === "running")) return current;
       const i = current.cases.findIndex((c) => c.state === "waiting");
       const next = current.cases[i];
-      if (!next) {
-        const routeKey = routeKeyOf(current.cases);
-        const baseline = mainBaselineOf(
-          current.id,
-          routeKey,
-          await this.store.listRecent(TASK_EVAL_LIMITS.listed),
-        );
-        const at = this.stamp(current);
-        const ended = await this.store.put(
-          {
-            ...current,
-            status: "finished",
-            routeKey,
-            verdict: verdictOf(current.cases, baseline),
-            updatedAt: at,
-            endedAt: at,
-          },
-          current.updatedAt,
-        );
-        await this.postRunCheck(ended, true);
-        await startWaitingPr(this.prRuns(), ended);
-        return ended;
-      }
+      const running = current.cases.some((c) => c.state === "running");
+      if (!next && running) return current;
+      if (!next) return this.endRun(current);
       if (await this.atQuotaReserve()) {
-        const at = this.stamp(current);
-        // At the reserve no PR run waiting on this one starts either: the reserve applies to all.
-        const stopped = await this.store.put(
+        // AI-1154: the cases not started are skipped; the run ends once the running ones end.
+        current = await this.store.put(
           {
             ...current,
-            status: "stopped",
             stopReason: QUOTA_STOP,
             cases: current.cases.map((c) =>
               c.state === "waiting" ? { ...c, state: "skipped", reason: QUOTA_STOP } : c,
             ),
-            updatedAt: at,
-            endedAt: at,
+            updatedAt: this.stamp(current),
           },
           current.updatedAt,
         );
-        await this.postRunCheck(stopped, true);
-        await startWaitingPr(this.prRuns(), stopped); // at the reserve: each waiting PR's skip check
-        return stopped;
+        continue;
       }
+      // Claim first: a conflict here starts nothing, and the caller reads the run again.
+      const cases = [...current.cases];
+      cases[i] = { ...next, state: "running", runId: null };
+      current = await this.store.put(
+        { ...current, cases, updatedAt: this.stamp(current) },
+        current.updatedAt,
+      );
       let patch: Partial<TaskEvalCaseResult>;
       try {
         const { evalCase, project } = await this.caseToStart(next.caseId, next.project);
@@ -411,18 +367,51 @@ export class TaskEvalService {
         };
       } catch (err) {
         if (!(err instanceof DomainError)) throw err;
+        // A full cap while a started case runs (a claim holds no slot): wait for a case to end.
+        if (
+          err.code === "run_limit" &&
+          current.cases.some((c, j) => j !== i && c.state === "running" && c.runId)
+        ) {
+          return writeCase(this.store, (r) => this.stamp(r), current.id, i, { state: "waiting" });
+        }
         patch = {
           state: "failed",
           reason: `Couldn't start: ${err.message}`.slice(0, TASK_EVAL_LIMITS.reason),
         };
       }
-      const cases = [...current.cases];
-      cases[i] = { ...next, ...patch };
-      current = await this.store.put(
-        { ...current, cases, updatedAt: this.stamp(current) },
-        current.updatedAt,
-      );
+      current = await writeCase(this.store, (r) => this.stamp(r), current.id, i, patch);
     }
+  }
+
+  /** Every case ended: finished with a verdict, or stopped at the reserve (no verdict). */
+  private async endRun(current: TaskEvalRun): Promise<TaskEvalRun> {
+    const at = this.stamp(current);
+    const stopped = current.stopReason !== null;
+    const routeKey = routeKeyOf(current.cases);
+    const verdict = stopped
+      ? null
+      : verdictOf(
+          current.cases,
+          mainBaselineOf(
+            current.id,
+            routeKey,
+            await this.store.listRecent(TASK_EVAL_LIMITS.listed),
+          ),
+        );
+    const ended = await this.store.put(
+      {
+        ...current,
+        status: stopped ? "stopped" : "finished",
+        ...(stopped ? {} : { routeKey, verdict }),
+        updatedAt: at,
+        endedAt: at,
+      },
+      current.updatedAt,
+    );
+    await this.postRunCheck(ended, true);
+    // At the reserve no PR run waiting on this one starts: each waiting PR gets its skip check.
+    await startWaitingPr(this.prRuns(), ended);
+    return ended;
   }
 
   /** AI-884: a platform PR was opened, reopened, marked ready or pushed (`prUpdated`). */
@@ -547,14 +536,17 @@ export function resultOf(c: TaskEvalCaseResult, task: Run): TaskEvalCaseResult {
   const cause = task.failure?.cause ?? null;
   const capped = cause === "turn_limit" || cause === "timeout";
   const blocked = task.blockers.length > 0;
-  const ran = task.status === "succeeded" && !capped && !blocked;
+  // AI-1154 (ADR-0482): the graders decide, not a reported blocker. Agents report problems the
+  // sandbox has at a case's old commit even when the work is right; the blocker is recorded.
+  const ran = task.status === "succeeded" && !capped;
   const graded = ran ? gradeOf(task) : { failedCheck: null, met: null, total: null, problem: null };
   const passed = ran && graded.problem === null;
+  const blockerNote = blocked ? ` It reported a blocker: ${task.blockers[0]?.detail ?? ""}` : "";
   const reason = passed
     ? null
     : !ran
-      ? (task.error ?? (blocked ? "It reported a blocker." : `It ended ${task.status}.`))
-      : graded.problem;
+      ? (task.error ?? `It ended ${task.status}.`)
+      : `${graded.problem ?? ""}${blockerNote}`.trim();
   return {
     ...c,
     state: passed ? "passed" : "failed",

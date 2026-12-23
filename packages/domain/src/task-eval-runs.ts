@@ -116,42 +116,9 @@ export function refineReadyProblem(output: unknown): string | null {
 }
 
 /**
- * AI-884: the platform repo's harness paths. A PR changing one gets a task eval run on its head.
- * `dir/**`: anything under the folder; `name-*`: any file in that folder whose name starts so.
- */
-export const HARNESS_PATHS = [
-  "platform/procedures/**",
-  "platform/evals/**",
-  ".github/workflows/claude-executor.yml",
-  "scripts/executor-*",
-] as const;
-
-/** Whether `path` matches one of `HARNESS_PATHS`. */
-export function isHarnessPath(path: string): boolean {
-  return HARNESS_PATHS.some((pattern) => {
-    if (pattern.endsWith("/**")) return path.startsWith(pattern.slice(0, -"**".length));
-    if (pattern.endsWith("*")) {
-      const prefix = pattern.slice(0, -1);
-      return path.startsWith(prefix) && !path.slice(prefix.length).includes("/");
-    }
-    return path === pattern;
-  });
-}
-
-/**
- * Whether a PR's changed files touch the harness: a changed, added, removed or renamed-from path
- * matches. A listing cut short counts as yes: the files not listed may match.
- */
-export function changesHarness(files: Listing<ChangedFile>): boolean {
-  if (!files.complete) return true;
-  return files.items.some(
-    (f) => isHarnessPath(f.path) || (f.previousPath !== null && isHarnessPath(f.previousPath)),
-  );
-}
-
-/**
  * AI-884: the files a PR run reads from the PR head (`procedureSha`): the procedure and result
- * schema of each step a case replays (`TaskEvalStep`). Everything else stays main's.
+ * schema of each step a case replays (`TaskEvalStep`). Everything else stays main's, so since
+ * AI-1154 (ADR-0482) only a PR changing one of these starts a run.
  */
 const READ_FROM_HEAD: ReadonlySet<string> = new Set(
   TaskEvalStep.options.flatMap((step) => [

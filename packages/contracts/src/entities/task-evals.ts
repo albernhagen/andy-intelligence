@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CheckCommands } from "./check-commands";
 import { Id, Size, TicketType, Timestamp } from "./common";
 
 /**
@@ -119,6 +120,13 @@ export const TaskEvalCase = z
     hiddenTests: z.array(RepoPath).max(TASK_EVAL_LIMITS.hiddenTests).default([]),
     fix: TaskEvalFix.nullable().default(null),
     /**
+     * AI-1154 (ADR-0482): the check commands a build or fix case runs, in place of its project's:
+     * the agent is told them and the graders run them. Scoped to what the case changes, so an
+     * old commit's checks that today's sandbox can't run (temp git repos, unreadable kept files)
+     * don't fail good work, and the task spends less time on checks. Null: the project's.
+     */
+    checks: CheckCommands.min(1).nullable().default(null),
+    /**
      * A refine case: the acceptance criteria of the ticket as Andy approved it. The judge checks
      * the refined ticket covers each and adds none out of scope (AI-701).
      */
@@ -139,6 +147,10 @@ export const TaskEvalCase = z
   .refine((c) => (c.step === "refine") === (c.expect !== null), {
     message: "a refine case has `expect` (the approved criteria); other cases don't",
     path: ["expect"],
+  })
+  .refine((c) => c.step !== "refine" || c.checks === null, {
+    message: "a refine case runs no checks",
+    path: ["checks"],
   });
 export type TaskEvalCase = z.infer<typeof TaskEvalCase>;
 
@@ -157,6 +169,8 @@ export const RunEvalCase = z.object({
   hiddenTests: z.array(RepoPath).max(TASK_EVAL_LIMITS.hiddenTests).default([]),
   /** The criteria the judge marks met or not: the ticket's (build), the approved ones (refine). */
   criteria: z.array(Text(TASK_EVAL_LIMITS.criterion)).max(TASK_EVAL_LIMITS.criteria).default([]),
+  /** AI-1154: the case's own check commands, in place of the project's; null: the project's. */
+  checks: CheckCommands.nullable().default(null),
   /** The judge's model: the project's cheap tier on the subscription; null: no judge. */
   judgeModel: z.string().regex(JUDGE_MODEL_ID).nullable().default(null),
   /**

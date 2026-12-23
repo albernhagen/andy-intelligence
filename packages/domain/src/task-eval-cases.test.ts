@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TASK_EVAL_LIMITS } from "@andy/contracts";
-import { TASK_EVAL_CASES_DIR, parseCase } from "./task-evals";
+import { TASK_EVAL_CASES_DIR, parseCase } from "./task-eval-case-files";
 
 /**
  * AI-702: the task eval set in `platform/evals/tasks/`, as Andy chose it (Dec 9, "tiny"): 5 cases,
@@ -30,10 +30,19 @@ describe("the task eval cases (AI-702)", () => {
     for (const c of loaded) {
       if (!("case" in c)) continue;
       if (c.case.step === "build") {
+        // AI-1154: hidden tests are optional (a fix's own tests may name functions only it
+        // added); the judge marks the criteria.
         expect(c.case.ticket.acceptanceCriteria.length, c.id).toBeGreaterThan(0);
-        expect(c.case.hiddenTests.length, c.id).toBeGreaterThan(0);
       }
       if (c.case.step === "fix") expect(c.case.fix?.failedChecks[0]?.log, c.id).not.toBe("");
+    }
+  });
+
+  it("GivenABuildOrFixCase_WhenRead_ThenItNamesChecksScopedToItsChange (AI-1154)", () => {
+    for (const c of loaded) {
+      if (!("case" in c) || c.case.step === "refine") continue;
+      expect(c.case.checks?.length, c.id).toBeGreaterThan(0);
+      expect(c.case.checks, c.id).not.toContain("pnpm run --if-present test");
     }
   });
 });
