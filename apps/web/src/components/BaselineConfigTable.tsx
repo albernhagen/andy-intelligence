@@ -325,9 +325,7 @@ function RequiredChecks({
   const set = useSetRequiredChecks(projectId);
   const [name, setName] = useState("");
   const inputId = `required-check-${projectId}`;
-  // Cast: React Query reads an undefined callback as none; only its types refuse undefined.
-  const save = (next: string[], onSuccess?: () => void) =>
-    set.mutate(next, { onSuccess: onSuccess as () => void });
+  const save = (next: string[], done?: () => void) => set.mutate(next, done && { onSuccess: done });
   return (
     <div className="rounded-md border border-border text-sm">
       <h5 className="border-b border-border px-3 py-1.5 text-xs font-medium text-muted-foreground">
