@@ -1,9 +1,13 @@
 import {
+  CHANGE_RECORD_LIMITS,
+  FACTORY_TREND_WEEKS,
   DASHBOARD_DEFAULT_WEEKS,
   DASHBOARD_MAX_WEEKS,
   Stage,
   notFound,
   type CodeHostCallDay,
+  type ChangeRecord,
+  type ChangeRecordStore,
   type CodeHostCallDayStore,
   type Dashboard,
   type DashboardUsageDay,
@@ -19,6 +23,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { round, sumRunDays, type DashboardRunDays } from "./dashboard-days";
+import { factoryTrend } from "./dashboard-factory";
 import type { DashboardStageMoves } from "./dashboard-stage-moves";
 import { sumUsage, usageDays, usageFigures } from "./dashboard-usage";
 import type { ProjectReadCache } from "./project-versions";
@@ -217,8 +222,17 @@ function percentile(samples: readonly number[], p: number): number | null {
  * per day and week, so an answer a few minutes old (the cache's age cap) shows the same.
  */
 function viewKey(window: DashboardWindow): string {
-  return `dashboard:${window.weeks}:${window.from.toISOString()}`;
+  return `dashboard:${window.weeks}:${window.from.toISOString()}:factory`;
 }
+
+/** One project's data over the window and the factory trend's 12 weeks, and its usage. */
+type ReadData = DashboardData & { usage: DashboardUsageDay[] };
+
+/** The data narrowed to `window`: only its days' records (expensive runs aren't filtered by week). */
+const within = (window: DashboardWindow, data: DashboardData): DashboardData => {
+  const from = window.from.toISOString();
+  return { ...data, runDays: data.runDays.filter((d) => d.day >= from) };
+};
 
 /** Gathers one project's dashboard data, or every project's, under the read caps. */
 export class DashboardReader {
@@ -240,6 +254,8 @@ export class DashboardReader {
       calls?: Pick<CodeHostCallDayStore, "list"> | null | undefined;
       /** AI-1064: runs and merges for each project's last merge and idle reason. Absent: none listed. */
       activity?: ProjectActivityReads | undefined;
+      /** AI-942: change records for the factory trend's improvements. Absent: none listed. */
+      changeRecords?: Pick<ChangeRecordStore, "listForSource"> | null | undefined;
     } = {},
   ) {}
 
@@ -266,16 +282,59 @@ export class DashboardReader {
     }
   }
 
+  /** A project's change records (AI-941); none when not configured or unreadable. */
+  private async changeRecords(projectId: string): Promise<ChangeRecord[]> {
+    const { changeRecords } = this.options;
+    if (!changeRecords) return [];
+    try {
+      return await changeRecords.listForSource(projectId, CHANGE_RECORD_LIMITS.listed);
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "change records not read; the factory trend lists no improvements",
+          component: "dashboard",
+          projectId,
+          error: String(err),
+        }),
+      );
+      return [];
+    }
+  }
+
+  /** AI-942: the factory trend over its 12 weeks from data read for both windows. */
+  private factory(window: DashboardWindow, data: DashboardData, improvements: ChangeRecord[]) {
+    const trend = dashboardWindow(window.to, FACTORY_TREND_WEEKS);
+    return factoryTrend({
+      weeks: dashboardFigures(trend, within(trend, data)).weeks,
+      to: window.to,
+      runDays: data.runDays,
+      tickets: data.tickets,
+      ticketEvents: data.ticketEvents,
+      improvements,
+    });
+  }
+
   async project(projectId: string, window: DashboardWindow): Promise<ProjectDashboard> {
     const load = async () => {
       const project = await this.tracker.getProject(projectId);
       if (!project) throw notFound("project", projectId);
-      const data = await this.read(project, window);
+      const [data, records] = await Promise.all([
+        this.read(project, window),
+        this.changeRecords(project.id),
+      ]);
       return {
         projectId: project.id,
         key: project.key,
-        ...dashboardFigures(window, data),
+        ...dashboardFigures(window, within(window, data)),
         usage: data.usage,
+        // Only the project's own records measured on itself: the caller may read this project,
+        // not necessarily another one a record measures.
+        factory: this.factory(
+          window,
+          data,
+          records.filter((r) => r.projectId === project.id),
+        ),
       };
     };
     const { cache } = this.options;
@@ -314,16 +373,23 @@ export class DashboardReader {
     const { activity } = this.options;
     const merges = activity ? await activity.prs.listLatestMerged(MAX_LATEST_MERGES_READ) : null;
     const idle: ProjectIdle[] = [];
+    const records: ChangeRecord[] = [];
+    // AI-942: a record shows only when its measured project is one the caller reads.
+    const readable = new Set(projects.map((p) => p.id));
     for (const project of covered) {
       const data = await this.read(project, window);
+      records.push(
+        ...(await this.changeRecords(project.id)).filter((r) => readable.has(r.projectId)),
+      );
       if (activity && merges) {
         idle.push(await projectIdle(activity, project, data.tickets, merges, window.to));
       }
       perProject.push({
         projectId: project.id,
         key: project.key,
-        ...dashboardFigures(window, data),
+        ...dashboardFigures(window, within(window, data)),
         usage: data.usage,
+        factory: null,
       });
       merged.tickets.push(...data.tickets);
       for (const [id, events] of data.ticketEvents) merged.ticketEvents.set(id, events);
@@ -334,22 +400,26 @@ export class DashboardReader {
     const platform = await this.callDays(null, days);
     if (platform === null) merged.partial.push("usage");
     return {
-      ...dashboardFigures(window, merged),
+      ...dashboardFigures(window, within(window, merged)),
       usage: sumUsage(perProject.map((p) => p.usage)),
+      factory: this.factory(window, merged, records),
       projects: perProject,
       platformUsage: usageFigures(days, [], platform ?? []),
       idle,
     };
   }
 
-  private async read(
-    project: Project,
-    window: DashboardWindow,
-  ): Promise<DashboardData & { usage: DashboardUsageDay[] }> {
-    const from = window.from.toISOString();
+  /**
+   * The project's data from the earliest of the window, the factory trend's 12 weeks (AI-942)
+   * and the usage days; `within` narrows it to one window.
+   */
+  private async read(project: Project, window: DashboardWindow): Promise<ReadData> {
+    const trend = dashboardWindow(window.to, FACTORY_TREND_WEEKS);
+    const start = Math.min(window.from.getTime(), trend.from.getTime());
+    const from = new Date(start).toISOString();
     // AI-1060: usage covers the last 14 days, which a 1-week window doesn't.
     const days = usageDays(window.to);
-    const first = new Date(Math.min(window.from.getTime(), ...days.map((d) => Date.parse(d))));
+    const first = new Date(Math.min(start, ...days.map((d) => Date.parse(d))));
     const [tickets, runDays, calls] = await Promise.all([
       this.tickets.list(project.id),
       this.runDays.forDays(project.id, first, window.to),
@@ -363,7 +433,6 @@ export class DashboardReader {
     return {
       tickets,
       ticketEvents: moves.moves,
-      // The weekly figures sum only the window's days (expensive runs aren't filtered by week).
       runDays: runDays.days.filter((d) => d.day >= from),
       partial: [
         ...partialFigures({ ticketsCapped: !moves.complete, runsCapped: !runDays.complete }),

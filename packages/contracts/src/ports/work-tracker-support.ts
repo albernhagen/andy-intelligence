@@ -163,6 +163,7 @@ export function buildTicket(
     needsYouReason: t.needsAttention ? t.needsYouReason : null,
     refineAssumptions: [],
     milestoneId: null,
+    urgent: false,
     verification: null,
     postDeployCriteria: null,
     risk: null,

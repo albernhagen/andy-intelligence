@@ -22,6 +22,7 @@ import { RefineRunsSeen } from "./refine-runs-seen";
 import { DomainError } from "./tickets";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { firstDispatchFailure } from "./start-refusal";
+import { isUrgent, urgentFirst } from "./urgent";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "refine-dispatch", ...fields }));
@@ -30,9 +31,9 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 /**
  * Starts refine without Andy (ARCHITECTURE §4.3, ADR-0054, ADR-0075). Event-driven, no polling:
  * called when a ticket enters Up next, when a ticket's last open question is answered, and when a
- * run ends. Each call starts refines for the first waiting tickets in Up next while the
- * project's dial (ADR-0248) has a free slot and refines hold at most `refineSlots` of it, so
- * builds keep the rest (AI-1094); the others wait for the next event.
+ * run ends. Each call starts refines for the first waiting tickets in Up next, urgent ones first
+ * (AI-1151), while the project's dial (ADR-0248) has a free slot and refines hold at most
+ * `refineSlots` of it, so builds keep the rest (AI-1094); the others wait for the next event.
  *
  * Ideas are never refined. An Up-next ticket waits when it has no open questions, isn't flagged
  * Needs-you, and any of: it entered Up next since its last refine; Andy answered a
@@ -64,23 +65,28 @@ export class RefineDispatcher {
     this.seen = new RefineRunsSeen(runStore, now);
   }
 
-  /** Starts the next waiting refine in the project; null when nothing started. Never throws. */
-  async next(projectId: string): Promise<Run | null> {
+  /**
+   * Starts the next waiting refine in the project; null when nothing started. Never throws.
+   * `urgentOnly` (AI-1151): only urgent tickets, so the API can give them a free slot before the
+   * build dispatcher takes it; with none in Up next it stops after the Up next read.
+   */
+  async next(projectId: string, opts: { urgentOnly?: boolean } = {}): Promise<Run | null> {
     try {
-      return await this.dispatch(projectId);
+      return await this.dispatch(projectId, opts.urgentOnly === true);
     } catch (err) {
       log("ERROR", "refine dispatch failed", { projectId, error: String(err) });
       return null;
     }
   }
 
-  private async dispatch(projectId: string): Promise<Run | null> {
+  private async dispatch(projectId: string, urgentOnly: boolean): Promise<Run | null> {
     if (!this.runs.canDispatch) return null;
     const project = await this.tracker.getProject(projectId);
     if (!project?.autoRefine || project.paused) return null;
     const active = await this.runStore.listActive(projectId);
     let free = this.freeRefineSlots(active, project.runsAtOnce);
-    if (free <= 0) return null;
+    const candidates = await this.candidates(projectId, urgentOnly, free);
+    if (candidates.length === 0) return null;
     // AI-1040: Up next tickets' refine tasks are read again only where one changed.
     await this.seen.refresh(projectId, active);
     // AI-306: a ticket whose milestone isn't approved stays in Up next. Epics read once each.
@@ -97,7 +103,7 @@ export class RefineDispatcher {
     );
 
     let first: Run | null = null;
-    for (const ticket of await this.upNext(projectId)) {
+    for (const ticket of candidates) {
       // Backlog only, so Done and cancelled tickets never qualify; nor do hidden ones. Epics do
       // (AI-115): their refine splits them into stories.
       if (ticket.archived || ticket.needsAttention) continue;
@@ -205,11 +211,29 @@ export class RefineDispatcher {
     return asked;
   }
 
+  /**
+   * Up next in the dispatcher's order; with `urgentOnly`, only its urgent tickets (AI-1151).
+   * None, unread, with no free refine slot.
+   */
+  private async candidates(
+    projectId: string,
+    urgentOnly: boolean,
+    free: number,
+  ): Promise<Ticket[]> {
+    if (free <= 0) return [];
+    const upNext = await this.upNext(projectId);
+    return urgentOnly ? upNext.filter(isUrgent) : upNext;
+  }
+
+  /** Up next in the dispatcher's order: urgent first (AI-1151), then Up next rank. */
   private async upNext(projectId: string): Promise<Ticket[]> {
     // Up next only, not all of the Backlog (AI-315).
-    return (await this.tracker.listTickets(projectId, { upNext: true }))
-      .filter((t) => t.upNextRank !== null)
-      .sort((a, b) => compareRanks(a.upNextRank ?? "", b.upNextRank ?? ""));
+    return urgentFirst(
+      (await this.tracker.listTickets(projectId, { upNext: true }))
+        .filter((t) => t.upNextRank !== null)
+        .sort((a, b) => compareRanks(a.upNextRank ?? "", b.upNextRank ?? "")),
+      (t) => t,
+    );
   }
 
   /**

@@ -116,6 +116,7 @@ function Lists({ projectId, view }: { projectId: string; view: InFlightView }) {
             <Badge variant={q.status === "skipped" ? "default" : "running"}>
               {QUEUE_WORDS[q.status]}
             </Badge>
+            {q.urgent && <Badge variant="danger">Urgent</Badge>}
             {q.reason && <span className="min-w-0">{q.reason}</span>}
           </Row>
         ))}

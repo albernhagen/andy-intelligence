@@ -32,6 +32,7 @@ const runDay = (projectId: string, day: string, runs: number, readAt = 0): Store
   byStep: [{ ...cost(runs), step: "build" }],
   bySize: [{ ...cost(runs), size: "M" }],
   agentMinutes: runs,
+  failedByCause: {},
   expensiveRuns: runs
     ? [
         {

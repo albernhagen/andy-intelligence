@@ -1,0 +1,7 @@
+# Urgent tickets
+
+Andy marks a ticket Urgent so the next free agent task slot in its project goes to that ticket's refine, build or fix before any ticket that isn't urgent (AI-1151). Blockers, file overlaps, caps and quota still apply, running tasks are never stopped, and other projects are not affected.
+
+**How it works:** the ticket carries an `urgent` flag (off by default; only the owner changes it). Each dispatcher puts urgent tickets first and keeps its own order inside each group: refine takes Up next urgent first, then Up next rank; the build dispatcher takes Ready urgent first, then board rank; Andy's queued starts go urgent first, then oldest first; fix tasks waiting for a slot are tried urgent first. When a slot frees, an urgent refine is tried before the build dispatcher runs, so a non-urgent build can't take the slot; Andy's queued starts still go first, as before. An urgent ticket that can't start is passed over for the next one, and Board → In flight → Waiting to start lists it first with an Urgent marker and what it waits on: its blocker, the files or file lease it overlaps, or, in the line above the list, the cap or quota that holds every start.
+
+**How to use:** the ticket page's side panel → **Urgent** switch (hidden on Done and Cancelled tickets); board cards and the Waiting to start list show an Urgent marker. MCP: `edit_ticket` with `urgent: true` (or `false` to clear); `list_ready` returns urgent tickets first, each with `urgent`.

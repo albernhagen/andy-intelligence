@@ -12,7 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
 import { endedCheck, evalRunsLink } from "./task-eval-checks";
 import { TASK_EVAL_CASES_DIR } from "./task-eval-case-files";
-import { reportingOnly } from "./task-eval-report-only";
+import { reportOnly, reportingOnly } from "./task-eval-report-only";
+import { forPr } from "./task-eval-prs";
 import { TaskEvalService } from "./task-evals";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -133,9 +134,9 @@ async function mainRun(passed = true) {
   return run;
 }
 
-/** Starts PR #7's run on head `b` and ends each case with `passed`. */
-async function prRun(passed: (i: number) => boolean) {
-  const p = pr(7, sha("b"));
+/** Starts PR #7's run on head `b` (`headRef`: its branch) and ends each case with `passed`. */
+async function prRun(passed: (i: number) => boolean, headRef?: string) {
+  const p = pr(7, sha("b"), headRef);
   hostPr(p, ["platform/procedures/build.md"]);
   expect(await evals.pullRequestUpdated(PLATFORM.fullName, p)).toMatch(/^started/);
   const [run] = await evals.list(ANDY);
@@ -283,6 +284,7 @@ describe("the task-evals check on a platform PR (AI-885)", () => {
     ["an agent's", "agent/AI-1/x", "failure"],
     ["a session's", "claude/project-thread-x", "failure"],
     ["a ticket-key branch's", "AI-1/pr-7", "failure"],
+    ["an Improve run's (AI-1120)", "improve/run-1", "failure"],
     ["a person's", "andy/tweak", "neutral"],
   ])(
     "GivenTheReserve_WhenA %s harness PR is updated_ThenTheCheckIsSkippedAs %s (AI-945)",
@@ -411,6 +413,20 @@ describe("the task-evals check text (AI-885)", () => {
   });
 });
 
+describe("which PRs the task-evals check holds (AI-1120)", () => {
+  const failed = endedCheck(taskEvalRun({ status: "stopped", pullRequest: 7 }), null, true);
+
+  it("GivenAPrThatCantBeRead_WhenItsCheckIsPosted_ThenReportOnlyStillLetsItMerge", () => {
+    expect(failed.conclusion).toBe("failure");
+    expect(reportOnly(forPr(null, failed))).toMatchObject({ conclusion: "neutral" });
+    expect(reportOnly(forPr("andy/tweak", failed))).toMatchObject({ conclusion: "neutral" });
+  });
+
+  it("GivenAnImprovePr_WhenItsCheckIsPosted_ThenItHolds", () => {
+    expect(reportOnly(forPr("improve/run-1", failed))).toMatchObject({ conclusion: "failure" });
+  });
+});
+
 describe("the task-evals check when evals don't hold PRs (AI-1146)", () => {
   beforeEach(() => {
     evals = new TaskEvalService(
@@ -439,5 +455,57 @@ describe("the task-evals check when evals don't hold PRs (AI-1146)", () => {
       title: "Eval run in progress (not holding this PR)",
     });
     expect(posted.at(-1)!.summary).toContain("Pass rate: 0%");
+  });
+
+  it("GivenAnImprovePr_WhenItsRunGoesAndFails_ThenTheCheckStaysPendingThenFails (AI-1120)", async () => {
+    await prRun(() => false, "improve/run-1");
+
+    const posted = checks();
+    expect(posted[0]).toMatchObject({
+      status: "in_progress",
+      conclusion: null,
+      title: "Eval run in progress",
+    });
+    expect(posted.at(-1)).toMatchObject({ status: "completed", conclusion: "failure" });
+    expect(posted.every((c) => !c.title.includes("not holding"))).toBe(true);
+  });
+
+  it("GivenAnImprovePr_WhenItsRunPasses_ThenTheCheckPasses (AI-1120)", async () => {
+    await mainRun();
+    await prRun(() => true, "improve/run-1");
+    expect(checks().at(-1)).toMatchObject({ status: "completed", conclusion: "success" });
+  });
+
+  it("GivenAnImprovePrAtTheReserve_WhenUpdated_ThenItsSkipFailsAndHoldsIt (AI-1120)", async () => {
+    await atReserve();
+    const p = pr(7, sha("b"), "improve/run-1");
+    hostPr(p, ["platform/procedures/build.md"]);
+    await evals.pullRequestUpdated(PLATFORM.fullName, p);
+    expect(checks()).toEqual([
+      expect.objectContaining({ conclusion: "failure", title: "Eval run skipped" }),
+    ]);
+  });
+
+  it("GivenARunInFlight_WhenAnImprovePrIsUpdated_ThenItsWaitingCheckStaysPending (AI-1120)", async () => {
+    const first = pr(7, sha("b"));
+    hostPr(first, ["platform/procedures/build.md"]);
+    await evals.pullRequestUpdated(PLATFORM.fullName, first);
+    const second = pr(8, sha("c"), "improve/run-1");
+    hostPr(second, ["platform/procedures/fix.md"]);
+    await evals.pullRequestUpdated(PLATFORM.fullName, second);
+    expect(checks().at(-1)).toMatchObject({
+      sha: sha("c"),
+      status: "in_progress",
+      title: "Waiting for another eval run",
+    });
+  });
+
+  it("GivenAnImprovePrChangingNoHarnessFile_WhenUpdated_ThenTheCheckPassesWithNoRun (AI-1120)", async () => {
+    const p = pr(7, sha("b"), "improve/run-1");
+    hostPr(p, ["docs/features/task-evals.md"]);
+    await evals.pullRequestUpdated(PLATFORM.fullName, p);
+    expect(checks()).toEqual([
+      expect.objectContaining({ conclusion: "success", title: "No eval run needed" }),
+    ]);
   });
 });

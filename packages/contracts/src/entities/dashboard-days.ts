@@ -48,6 +48,14 @@ export const StoredRunDay = z.object({
    * Null in records written before it: the day is rebuilt on its next read.
    */
   agentMinutes: z.number().nonnegative().nullable().default(null),
+  /**
+   * AI-942: the day's failed tasks by their failure cause (`unknown` when none was recorded).
+   * Null in records written before it: the day is rebuilt on its next read.
+   */
+  failedByCause: z
+    .record(z.string().regex(/^[a-z_]{1,40}$/), z.number().int().nonnegative())
+    .nullable()
+    .default(null),
   /** The day's costliest tasks with a known cost, costliest first. */
   expensiveRuns: z.array(StoredDashboardRun).max(DASHBOARD_EXPENSIVE_RUNS),
 });

@@ -12,6 +12,7 @@ One small set, reused everywhere (board, inbox, panel, picker). Build them from 
 | PR state        | Number and state              | "PR #12 · open" neutral, `success` merged, `destructive` closed         |
 | Needs attention | The ticket waits on a human   | `Badge variant="attention"`: "2 questions", else "Needs you"            |
 | Blocked         | An unfinished blocker         | `Badge variant="danger"`: "Blocked by AI-3"                             |
+| Urgent          | Andy marked it Urgent         | `Badge variant="danger"`: "Urgent"                                      |
 | Queue           | Place in Ready; what is next  | Number before the key; `Badge variant="success"`: "Next"                |
 | Waiting         | Why a Ready epic ticket waits | `Badge`: "Files held by AI-2", "Epic at its limit", "Waiting · unknown" |
 | Merge queue     | Its PR's place to merge       | `Badge`: "Merge queue 2 of 3"                                           |

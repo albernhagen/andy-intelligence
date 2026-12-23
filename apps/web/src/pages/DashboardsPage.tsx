@@ -14,6 +14,7 @@ import type {
 import { CappedChatTurns, ChartCard } from "@/components/DashboardCards";
 import { DoraPanel } from "@/components/DoraPanel";
 import { UsagePanel } from "@/components/UsagePanel";
+import { FactoryTrendPanel } from "@/components/FactoryTrend";
 import { SpendPanel } from "@/components/spend/SpendPanel";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
@@ -178,6 +179,7 @@ function DashboardBody({
         </p>
       )}
       <StatTiles weeks={data.weeks} span={weeks} />
+      {data.factory && <FactoryTrendPanel factory={data.factory} partial={partial} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <TicketsByStage weeks={data.weeks} partial={partial} />
         <LeadTime weeks={data.weeks} partial={partial} />

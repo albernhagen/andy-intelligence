@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ChangeRecord } from "./change-records";
 import { Id, RunStep, Size, Stage, Timestamp } from "./common";
 import { QuotaDelta } from "./cost";
 import { DispatchDecision } from "./dispatch-caps";
@@ -122,6 +123,68 @@ export const DashboardUsageDay = z.object({
 });
 export type DashboardUsageDay = z.infer<typeof DashboardUsageDay>;
 
+/** Weeks the factory trend covers, whatever the dashboard's weeks (AI-942). */
+export const FACTORY_TREND_WEEKS = 12;
+/** Days of merged improvements the factory trend lists (AI-942). */
+export const FACTORY_IMPROVEMENT_DAYS = 60;
+/** Improvements one factory trend lists at most, newest merge first (ADR-0028). */
+export const FACTORY_IMPROVEMENTS_MAX = 20;
+/** Share a figure must move, late weeks against early weeks, to count as better or worse. */
+export const FACTORY_DIRECTION_CHANGE = 0.1;
+
+/** The figures the factory trend follows (AI-942). */
+export const FactoryFigureName = z.enum([
+  /** Share of PRs green on CI at the first try; higher is better. */
+  "ciGreenFirstTry",
+  /** Review checks that failed; lower is better. */
+  "reviewBlockers",
+  /** Moves from Ready for review back to In progress; lower is better. */
+  "reworks",
+  /** Agent tasks that failed; lower is better. */
+  "failedTasks",
+  /** Estimated agent-task cost in USD per ticket moved to Done; lower is better. */
+  "costPerDone",
+]);
+export type FactoryFigureName = z.infer<typeof FactoryFigureName>;
+
+export const FactoryDirection = z.enum(["better", "flat", "worse"]);
+export type FactoryDirection = z.infer<typeof FactoryDirection>;
+
+export const FactoryFigure = z.object({
+  figure: FactoryFigureName,
+  /** Which way is better. */
+  better: z.enum(["higher", "lower"]),
+  /** One value per week, oldest first; null for a week with nothing to measure. */
+  weeks: z.array(z.number().nonnegative().nullable()).max(FACTORY_TREND_WEEKS),
+  /** The last six weeks' mean against the first six's; null when either half has no value. */
+  direction: FactoryDirection.nullable(),
+});
+export type FactoryFigure = z.infer<typeof FactoryFigure>;
+
+/**
+ * Is the factory getting better (AI-942)? The last 12 weeks of a few figures, each with its
+ * direction, and the improvements merged in the last 60 days with their verdicts (AI-941).
+ * Computed on read like the rest of the dashboard.
+ */
+export const FactoryTrend = z.object({
+  /** Monday 00:00 UTC of the first of the 12 weeks. */
+  from: Timestamp,
+  to: Timestamp,
+  /** Week starts, oldest first; each figure's `weeks` lines up with them. */
+  weekStarts: z.array(Timestamp).max(FACTORY_TREND_WEEKS),
+  figures: z.array(FactoryFigure),
+  /** Failed agent tasks over the 12 weeks by failure cause, most first. */
+  failedByCause: z.array(
+    z.object({ cause: z.string().max(40), count: z.number().int().positive() }),
+  ),
+  /**
+   * Change records merged in the last 60 days, newest first: each improvement's source, its PR
+   * and its verdict (null while its after window is open).
+   */
+  improvements: z.array(ChangeRecord).max(FACTORY_IMPROVEMENTS_MAX),
+});
+export type FactoryTrend = z.infer<typeof FactoryTrend>;
+
 const figures = {
   from: Timestamp,
   to: Timestamp,
@@ -133,6 +196,8 @@ const figures = {
   partial: z.array(DashboardFigure),
   /** AI-1060: the last `DASHBOARD_USAGE_DAYS` UTC days, oldest first, whatever the weeks. */
   usage: z.array(DashboardUsageDay).default([]),
+  /** AI-942: the factory trend; null in answers cached before it. */
+  factory: FactoryTrend.nullable().default(null),
 };
 
 export const ProjectDashboard = z.object({ projectId: Id, key: z.string(), ...figures });
