@@ -49,12 +49,14 @@ describe("PrTouchesCheck", () => {
   let listError: Error | null;
   let comments: string[];
   let check: PrTouchesCheck;
+  let narrowed: string[][];
 
   beforeEach(() => {
     run = { ...baseRun };
     files = { items: [], complete: true };
     listError = null;
     comments = [];
+    narrowed = [];
     check = new PrTouchesCheck(
       {
         listChangedFiles: async () => {
@@ -75,6 +77,12 @@ describe("PrTouchesCheck", () => {
           run = { ...run, ...patch };
           return run;
         }),
+      },
+      {
+        narrow: async (_p: string, _t: string, changed: readonly string[]) => {
+          narrowed.push([...changed]);
+          return true;
+        },
       },
     );
   });
@@ -122,6 +130,17 @@ describe("PrTouchesCheck", () => {
     files.items.push({ path: "b.ts", previousPath: null });
     await check.check(event(), project);
     expect(comments).toHaveLength(2);
+  });
+
+  it("narrows the ticket's lease to every changed path on a complete listing (AI-1168)", async () => {
+    files.items = [{ path: "apps/web/b.ts", previousPath: "old/b.ts" }];
+    await check.check(event(), project);
+    expect(narrowed).toEqual([["apps/web/b.ts", "old/b.ts"]]);
+    files.complete = false;
+    await check.check(event(), project);
+    listError = new Error("rate limited");
+    await check.check(event(), project);
+    expect(narrowed).toHaveLength(1);
   });
 
   it("checks a rename's old path too", async () => {

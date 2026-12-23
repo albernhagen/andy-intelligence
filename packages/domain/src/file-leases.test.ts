@@ -12,6 +12,7 @@ import {
   FILE_LEASE_MAX_AGE_MS,
   FileLeases,
   blockingLease,
+  changedFileLease,
   leaseBlocks,
   leasedPaths,
 } from "./file-leases";
@@ -25,6 +26,22 @@ const holder = (ticketId: string, ...paths: string[]) => ({
   paths,
 });
 
+describe("changedFileLease (AI-1168)", () => {
+  it("GivenChangedFiles_WhenNarrowed_ThenTheyAreSortedDedupedAndSharedDocsLeftOut", () => {
+    expect(
+      changedFileLease(["b.ts", "a.ts", "b.ts", "docs/features/x.md", "docs/security/y.md"]),
+    ).toEqual(["a.ts", "b.ts"]);
+  });
+  it("GivenOnlySharedDocs_WhenNarrowed_ThenTheDocsAreTheLease", () => {
+    expect(changedFileLease(["docs/features/x.md"])).toEqual(["docs/features/x.md"]);
+  });
+  it("GivenNoFilesTooManyOrANonPathName_WhenNarrowed_ThenTheLeaseStays", () => {
+    expect(changedFileLease([])).toBeNull();
+    expect(changedFileLease(Array.from({ length: 101 }, (_, i) => `f${i}.ts`))).toBeNull();
+    expect(changedFileLease(["a.ts", "my file.ts"])).toBeNull();
+  });
+});
+
 describe("FileLeases", () => {
   let store: InMemoryFileLeaseStore;
   let clock: Date;
@@ -34,6 +51,28 @@ describe("FileLeases", () => {
     store = new InMemoryFileLeaseStore();
     clock = NOW;
     leases = new FileLeases(store, () => clock);
+  });
+
+  it("GivenAnOpenPrsChangedFiles_WhenNarrowed_ThenOnlyTicketsEditingThoseFilesWait", async () => {
+    await leases.acquire("ai", holder("1", "apps/web/src/**", "apps/api/src/**"));
+    clock = new Date(NOW.getTime() + 60_000);
+    expect(await leases.narrow("ai", "1", ["apps/web/src/pages/Chat.tsx"])).toBe(true);
+    const [held] = await leases.held("ai");
+    expect(held?.paths).toEqual(["apps/web/src/pages/Chat.tsx"]);
+    // The lease keeps its start time, so it still expires 7 days after the build began.
+    expect(held?.takenAt).toBe(NOW.toISOString());
+    expect((await leases.acquire("ai", holder("2", "apps/api/src/merge.ts"))).taken).toBe(true);
+    expect((await leases.acquire("ai", holder("3", "apps/web/src/pages/*.tsx"))).taken).toBe(false);
+    // The same files again change nothing.
+    expect(await leases.narrow("ai", "1", ["apps/web/src/pages/Chat.tsx"])).toBe(false);
+  });
+
+  it("GivenNoLeaseOrAnUnknownOne_WhenNarrowed_ThenNothingIsTaken", async () => {
+    expect(await leases.narrow("ai", "1", ["a.ts"])).toBe(false);
+    expect(await leases.held("ai")).toEqual([]);
+    await leases.acquire("ai", holder("2"));
+    expect(await leases.narrow("ai", "2", ["a.ts"])).toBe(false);
+    expect((await leases.held("ai"))[0]?.paths).toEqual([]);
   });
 
   it("GivenATicketTouchingAppsWebBoard_WhenItStarts_ThenItHoldsALeaseOnThatPath", async () => {
