@@ -18,6 +18,8 @@ import {
   waitingCheck,
 } from "./task-eval-checks";
 import { changeReadFromHead, prEvalRefusal } from "./task-eval-runs";
+import { holding } from "./task-eval-report-only";
+import { isImproveBranch } from "./improve-prs";
 import type { CaseReader } from "./task-eval-case-files";
 
 /**
@@ -83,25 +85,33 @@ export async function runCheck(
   run: TaskEvalRun,
   ended: boolean,
 ): Promise<CommitCheck> {
-  if (!ended || run.pullRequest === null) return runningCheck(run, deps.link);
-  const agent = await agentWrotePr(deps.codeHost, deps.repo, run.pullRequest);
-  return endedCheck(run, deps.link, agent);
+  if (run.pullRequest === null) return runningCheck(run, deps.link);
+  const headRef = await headRefOf(deps.codeHost, deps.repo, run.pullRequest);
+  // AI-945: a PR that can't be read counts as an agent's, so a skip fails rather than passes.
+  const check = ended
+    ? endedCheck(run, deps.link, headRef === null || isAgentPr(headRef))
+    : runningCheck(run, deps.link);
+  return forPr(headRef, check);
 }
 
 /**
- * AI-945: whether an agent wrote the PR (`isAgentPr`). When the PR can't be read, yes: a skip
- * then fails, so an agent's change never merges unmeasured by mistake.
+ * AI-1120: the check as an Improve PR gets it: holding (`holding`), so it stays pending while
+ * its run goes and fails when the score drops, even while evals only report on other PRs. A PR
+ * that can't be read (`null`) is held too, so an Improve PR never merges unmeasured by mistake.
  */
-async function agentWrotePr(
+export const forPr = (headRef: string | null, check: CommitCheck): CommitCheck =>
+  headRef === null || isImproveBranch(headRef) ? holding(check) : check;
+
+/** The PR's head branch; null when the PR can't be read. */
+async function headRefOf(
   codeHost: EvalCodeHost | null,
   repo: string,
   pr: number,
-): Promise<boolean> {
+): Promise<string | null> {
   try {
-    const found = await codeHost?.getPullRequest(repo, pr);
-    return found ? isAgentPr(found.headRef) : true;
+    return (await codeHost?.getPullRequest(repo, pr))?.headRef ?? null;
   } catch {
-    return true;
+    return null;
   }
 }
 
@@ -171,7 +181,8 @@ export async function prUpdated(deps: PrRunDeps, pr: EvalPullRequest): Promise<s
   const checked = await prRefusal(deps, pr);
   if ("refusal" in checked) return `no run: ${checked.refusal}`;
   const skip = async (why: string) => {
-    await deps.postCheck(pr.headSha, skippedCheck(why, isAgentPr(pr.headRef), deps.link));
+    const check = skippedCheck(why, isAgentPr(pr.headRef), deps.link);
+    await deps.postCheck(pr.headSha, forPr(pr.headRef, check));
     return `no run: ${why}`;
   };
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -184,7 +195,7 @@ export async function prUpdated(deps: PrRunDeps, pr: EvalPullRequest): Promise<s
       const waited = await waitOn(deps, running, [pr.number]);
       if (!waited) continue;
       if (waited.dropped.length > 0) return skip(waited.outcome.slice("no run: ".length));
-      await deps.postCheck(pr.headSha, waitingCheck(running.id, deps.link));
+      await deps.postCheck(pr.headSha, forPr(pr.headRef, waitingCheck(running.id, deps.link)));
       return waited.outcome;
     }
     const outcome = await startNow(deps, pr, checked.testsChange);
@@ -316,7 +327,8 @@ const NOT_STARTED = "its eval run couldn't start after the run it waited on ende
 /** AI-945: a waiting PR that gets no run shows why on its head, if it still changes the harness. */
 async function skipOne(deps: PrRunDeps, pr: EvalPullRequest, why: string): Promise<void> {
   if (prEvalRefusal(pr) || !SHA.test(pr.headSha)) return;
-  await deps.postCheck(pr.headSha, skippedCheck(why, isAgentPr(pr.headRef), deps.link));
+  const check = skippedCheck(why, isAgentPr(pr.headRef), deps.link);
+  await deps.postCheck(pr.headSha, forPr(pr.headRef, check));
 }
 
 /** AI-945: the run ended at the reserve, so none of the PRs waiting on it starts (at most 5). */

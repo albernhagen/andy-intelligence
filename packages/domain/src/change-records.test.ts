@@ -2,6 +2,7 @@ import {
   CHANGE_RECORD_LIMITS,
   InMemoryChangeRecordStore,
   type ConfigChange,
+  type NewTicket,
   type ReviewFinding,
   type Run,
   type Ticket,
@@ -70,9 +71,17 @@ const fixTicket = {
   body: `Intro\n\nPlatform signature: ${signature}\n\nFailed in project: web\n\nFix it.`,
 } as unknown as Ticket;
 
-function setup(input: { runs?: Run[]; findings?: ReviewFinding[]; changes?: ConfigChange[] }) {
+function setup(input: {
+  runs?: Run[];
+  findings?: ReviewFinding[];
+  changes?: ConfigChange[];
+  /** AI-1120: the Improve runs `runs.get` finds. */
+  improveRuns?: Run[];
+  failTicket?: boolean;
+}) {
   const clock = { now: new Date(MERGED) };
   const reads = { runs: 0, findings: 0, failNext: 0 };
+  const filed: NewTicket[] = [];
   const store = new InMemoryChangeRecordStore();
   const deps: ChangeRecordDeps = {
     store,
@@ -84,8 +93,14 @@ function setup(input: { runs?: Run[]; findings?: ReviewFinding[]; changes?: Conf
       getTicketByKey: async (_p, key) => (key === fixTicket.key ? fixTicket : null),
       getProject: async (id) => (["ai", "web"].includes(id) ? ({ id } as never) : null),
       listProjects: async () => [{ id: "ai" }, { id: "web" }] as never,
+      createTicket: async (_p, ticket) => {
+        if (input.failTicket) throw new Error("tracker down");
+        filed.push(ticket);
+        return { key: `AI-${filed.length + 900}` } as Ticket;
+      },
     },
     runs: {
+      get: async (id) => (input.improveRuns ?? []).find((r) => r.id === id) ?? null,
       listEndedBetween: async (projectId, from, to, limit) => {
         reads.runs++;
         const runs = (input.runs ?? []).filter(
@@ -107,7 +122,7 @@ function setup(input: { runs?: Run[]; findings?: ReviewFinding[]; changes?: Conf
     },
     now: () => clock.now,
   };
-  return { records: new ChangeRecords(deps), store, clock, reads };
+  return { records: new ChangeRecords(deps), store, clock, reads, filed };
 }
 
 const rulesPr = {
@@ -201,6 +216,106 @@ describe("ChangeRecords.merged", () => {
         diff: { ...diff, kind: "build-cost", tasks: [{ runId: "r", ticketKey: null }] },
       }),
     ).toBeNull();
+  });
+});
+
+describe("ChangeRecords.merged for Improve PRs (AI-1120)", () => {
+  const improvePr = {
+    ...rulesPr,
+    number: 11,
+    url: "https://github.com/o/p/pull/11",
+    headRef: "improve/run-42",
+  };
+  const expectedSignal = {
+    kind: "task_cause" as const,
+    step: "build" as const,
+    cause: "timed-out" as const,
+  };
+  const improveRun = run("run-42", -1, { projectId: "ai", step: "chat", expectedSignal });
+  const tasks = [
+    run("a", -1, { projectId: "ai", status: "failed", error: "deadline passed" }),
+    run("b", -2, { projectId: "ai" }),
+  ];
+
+  it("GivenAnImprovePr_WhenItMerges_ThenOneRecordLinksItsRunAndExpectedSignal", async () => {
+    const { records, store, filed } = setup({ runs: tasks, improveRuns: [improveRun] });
+    const created = await records.merged({ id: "ai" }, "o/p", improvePr, null, MERGED);
+    expect(created).toHaveLength(1);
+    expect(await store.get("ai", "improve-run-42")).toMatchObject({
+      projectId: "ai",
+      sourceProjectId: "ai",
+      source: "improve_pr",
+      pullRequest: { repo: "o/p", number: 11 },
+      signal: expectedSignal,
+      before: { count: 1, total: 2 },
+      verdict: null,
+    });
+    expect(filed).toEqual([]);
+  });
+
+  it("GivenAnImprovePrsMergeDeliveredTwice_WhenRecorded_ThenExactlyOneRecordIsKept", async () => {
+    const { records, store, filed } = setup({ runs: tasks, improveRuns: [improveRun] });
+    await records.merged({ id: "ai" }, "o/p", improvePr, null, MERGED);
+    expect(await records.merged({ id: "ai" }, "o/p", improvePr, null, MERGED)).toEqual([]);
+    expect(await store.listForSource("ai", 20)).toHaveLength(1);
+    expect(filed).toEqual([]);
+  });
+
+  it.each([
+    ["names no run", "improve/", [improveRun]],
+    ["names a missing run", "improve/run-9", [improveRun]],
+    ["names another project's run", "improve/run-42", [{ ...improveRun, projectId: "web" }]],
+    [
+      "names a run with no expected signal",
+      "improve/run-42",
+      [{ ...improveRun, expectedSignal: null }],
+    ],
+  ])(
+    "GivenAnImprovePrWhoseBranch %s_WhenItMerges_ThenNoRecordAndAToDoTicketForAndy",
+    async (_case, headRef, improveRuns) => {
+      const { records, store, filed } = setup({ improveRuns });
+      const pr = { ...improvePr, headRef };
+      expect(await records.merged({ id: "ai" }, "o/p", pr, null, MERGED)).toEqual([]);
+      expect(await store.listForSource("ai", 20)).toEqual([]);
+      expect(filed).toHaveLength(1);
+      expect(filed[0]).toMatchObject({
+        title: "Change record not written for Improve PR #11",
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "todo" },
+      });
+      expect(filed[0]?.body).toContain(improvePr.url);
+    },
+  );
+
+  it("GivenTheWindowReadFails_WhenAnImprovePrMerges_ThenAndyGetsAToDoTicket", async () => {
+    const findingRun = {
+      ...improveRun,
+      expectedSignal: { kind: "finding_kind" as const, findingKind: "missing-test" },
+    };
+    const { records, reads, filed } = setup({ improveRuns: [findingRun] });
+    reads.failNext = 1;
+    expect(await records.merged({ id: "ai" }, "o/p", improvePr, null, MERGED)).toEqual([]);
+    expect(filed).toHaveLength(1);
+    expect(filed[0]?.body).toContain("read failed");
+  });
+
+  it("GivenTheToDoTicketCantBeFiled_WhenTheRecordFails_ThenItDoesNotThrow", async () => {
+    const { records } = setup({ improveRuns: [], failTicket: true });
+    await expect(records.merged({ id: "ai" }, "o/p", improvePr, null, MERGED)).resolves.toEqual([]);
+  });
+
+  it("GivenAnOrdinaryPr_WhenItMerges_ThenNoRecordAndNoTicket", async () => {
+    const { records, filed } = setup({ runs: tasks, improveRuns: [improveRun] });
+    const ordinary = { ...improvePr, headRef: "agent/AI-5-x" };
+    expect(await records.merged({ id: "ai" }, "o/p", ordinary, null, MERGED)).toEqual([]);
+    expect(filed).toEqual([]);
+  });
+
+  it("GivenAnImprovePrFromAFork_WhenItMerges_ThenNothingIsRecordedOrFiled", async () => {
+    const { records, filed } = setup({ runs: tasks, improveRuns: [improveRun] });
+    const fork = { ...improvePr, fromFork: true };
+    expect(await records.merged({ id: "ai" }, "o/p", fork, null, MERGED)).toEqual([]);
+    expect(filed).toEqual([]);
   });
 });
 

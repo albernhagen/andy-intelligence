@@ -8,6 +8,17 @@ import type { CodeHost, CommitCheck } from "@andy/contracts";
  */
 export const TASK_EVALS_HOLD_PRS = false;
 
+/** AI-1120: marks a check that holds its PR whatever `TASK_EVALS_HOLD_PRS` says. */
+const HOLDS = Symbol("task-evals check holds its PR");
+
+/**
+ * AI-1120: the check for an Improve PR (`isImproveBranch`), or for a PR that can't be read: it
+ * keeps its real state, so a run in progress or a failed score keeps the PR unmerged.
+ */
+export function holding(check: CommitCheck): CommitCheck {
+  return Object.assign({ ...check }, { [HOLDS]: true });
+}
+
 /**
  * AI-1146: the check as posted when evals don't hold PRs. It is always completed, so the
  * required check never waits: in progress (a run going, or waiting on another) becomes neutral
@@ -15,6 +26,7 @@ export const TASK_EVALS_HOLD_PRS = false;
  * and text kept, so the score still shows on the PR. Success and neutral pass through.
  */
 export function reportOnly(check: CommitCheck): CommitCheck {
+  if (HOLDS in check) return check;
   const note = "Evals report only for now: this check doesn't hold the PR.";
   if (check.status !== "completed") {
     return {
