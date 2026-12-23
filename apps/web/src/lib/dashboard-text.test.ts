@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idleReasonText, lastMergeText, openStallsText } from "./dashboard-text";
+import { idleReasonText, lastMergeText, openStallsText, stallLineText } from "./dashboard-text";
 
 describe("lastMergeText (AI-1064)", () => {
   it("GivenAMerge_WhenShown_ThenItsTime", () => {
@@ -34,5 +34,23 @@ describe("openStallsText (AI-987)", () => {
     expect(openStallsText({ openStalls: 3 })).toBe("3");
     expect(openStallsText({ openStalls: 0 })).toBe("0");
     expect(openStallsText({ openStalls: null })).toBe("Not read");
+  });
+});
+
+describe("stallLineText (AI-988)", () => {
+  it("GivenAStallAndItsAction_WhenShown_ThenStageAndWhatWasDone", () => {
+    const action = {
+      kind: "filed" as const,
+      step: null,
+      fixKey: "AI-900",
+      note: "Nothing could start.",
+      at: "2026-12-22T07:30:00.000Z",
+    };
+    expect(stallLineText({ ticketKey: "MEDI-16", stage: "ready_for_review", action })).toBe(
+      "Ready for review · Waits on platform fix AI-900",
+    );
+    expect(stallLineText({ ticketKey: "MEDI-17", stage: "in_progress", action: null })).toBe(
+      "In progress · Nothing done yet",
+    );
   });
 });

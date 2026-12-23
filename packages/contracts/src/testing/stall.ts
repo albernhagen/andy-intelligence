@@ -45,6 +45,28 @@ export function stallStoreContract(name: string, make: () => Promise<StallStore>
       expect(a?.lastSeenAt).toBe(T1);
     });
 
+    it("records an action, keeps it across a close and reopen, and lists it by time", async () => {
+      const store = await make();
+      const action = {
+        kind: "started" as const,
+        step: "build" as const,
+        fixKey: null,
+        note: "Started a build",
+        at: T1,
+      };
+      await store.record("p", [found("a"), found("b")], [], T1);
+      await store.setAction("p", "a", action);
+      await store.setAction("p", "zz", action);
+      await store.record("p", [found("b")], [], T2);
+      await store.record("p", [found("a"), found("b")], [], T2);
+      const [a, b] = await store.listOpen("p");
+      expect(a?.action).toEqual(action);
+      expect(b?.action).toBeNull();
+      expect((await store.listActedSince("p", T1)).map((s) => s.ticketId)).toEqual(["a"]);
+      expect(await store.listActedSince("p", T2)).toEqual([]);
+      expect(await store.listActedSince("q", T1)).toEqual([]);
+    });
+
     it("keeps projects apart and caps the read", async () => {
       const store = await make();
       await store.record("p", [found("a"), found("b")], [], T1);

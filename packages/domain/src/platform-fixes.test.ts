@@ -175,6 +175,47 @@ describe("PlatformFixes", () => {
     expect(await fixTickets()).toEqual([]);
   });
 
+  describe("stalls (AI-988)", () => {
+    const stall = {
+      stage: "in_progress" as const,
+      prNumber: null,
+      idleSince: "2026-12-08T08:00:00.000Z",
+      why: "its build was refused: MEDI-1 has 3 build tasks",
+    };
+
+    it("GivenAStall_WhenFiled_ThenAFixWithTheEvidenceStartsAndTheTicketWaitsOnIt", async () => {
+      const key = await fixes.stalled(failed, stall);
+      const [fix] = await fixTickets();
+      expect(key).toBe(fix!.key);
+      expect(fix!.title).toBe(`Fix platform: nothing moved ${failed.key} in In progress`);
+      expect(fix!.body).toContain("> Stalled in In progress with no PR: its build was refused");
+      expect(start).toHaveBeenCalledWith(ai, fix!.id, "build");
+      const held = await reload(failed);
+      expect(held).toMatchObject({ stage: "ready", blockedBy: [fix!.key] });
+      expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
+        "nothing moved this ticket since 2026-12-08T08:00:00.000Z",
+      );
+    });
+
+    it("GivenAnOpenFixForTheSameStall_WhenAnotherTicketStalls_ThenItIsReused", async () => {
+      await fixes.stalled(failed, stall);
+      const other = await tracker.createTicket(medi, { title: "Other" }, "system");
+      const key = await fixes.stalled(other, { ...stall, why: stall.why.replace("1", "2") });
+      expect(await fixTickets()).toHaveLength(1);
+      expect((await reload(other)).blockedBy).toEqual([key]);
+    });
+
+    it("GivenTheDailyCapIsReached_WhenAStallIsFiled_ThenNothingIsFiledOrCommented", async () => {
+      for (let i = 0; i < PLATFORM_FIX_DAILY_CAP; i++) {
+        const t = await tracker.createTicket(medi, { title: `T${i}` }, "system");
+        await fixes.stalled(t, { ...stall, stage: "verifying", why: `reason ${"x".repeat(i)}` });
+      }
+      expect(await fixes.stalled(failed, stall)).toBeNull();
+      expect(await fixTickets()).toHaveLength(PLATFORM_FIX_DAILY_CAP);
+      expect((await reload(failed)).blockedBy).toEqual([]);
+    });
+  });
+
   describe("reported blockers (AI-669)", () => {
     const blocked = {
       cause: "sandbox_blocked" as const,

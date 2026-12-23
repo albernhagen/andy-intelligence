@@ -635,6 +635,7 @@ describe("DashboardReader project activity (AI-1064)", () => {
         mergesReadBack: null,
         readyTickets: 1,
         openStalls: null,
+        stalls: [],
         reason: "auto_build_off",
         stalled: false,
       },

@@ -1,4 +1,10 @@
-import type { DashboardWeek, ProjectIdle } from "@andy/contracts";
+import {
+  stallActionText,
+  stallStageText,
+  type DashboardWeek,
+  type ProjectIdle,
+  type StallLine,
+} from "@andy/contracts";
 import { dateOnly, dateTime } from "@/lib/format";
 
 /**
@@ -51,4 +57,9 @@ export function idleReasonText(p: Pick<ProjectIdle, "reason" | "stalled">): stri
 /** AI-987: the open stall count, or "Not read" when the stall records weren't read. */
 export function openStallsText(p: Pick<ProjectIdle, "openStalls">): string {
   return p.openStalls === null ? "Not read" : String(p.openStalls);
+}
+
+/** AI-988: one open stall and what was done about it: "In progress · Started its build". */
+export function stallLineText(s: StallLine): string {
+  return `${stallStageText(s.stage)} · ${stallActionText(s.action)}`;
 }

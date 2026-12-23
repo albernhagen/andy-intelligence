@@ -718,3 +718,32 @@ describe("buildDigest: open stalls (AI-987)", () => {
     expect(d.text).not.toContain("open stall");
   });
 });
+
+describe("buildDigest: what was done about each stall (AI-988)", () => {
+  it("GivenStallsWithActions_WhenShown_ThenEachIsListedWithWhatWasDone", () => {
+    const d = buildDigest(
+      WINDOW,
+      data({
+        openStalls: 2,
+        stalls: [
+          {
+            ticketKey: "MEDI-16",
+            stage: "in_progress",
+            action: {
+              kind: "started",
+              step: "build",
+              fixKey: null,
+              note: "Started its build: nothing moved it.",
+              at: "2026-12-22T07:30:00.000Z",
+            },
+          },
+          { ticketKey: "MEDI-20", stage: "verifying", action: null },
+        ],
+      }),
+    );
+    expect(d.stalls).toHaveLength(2);
+    expect(d.text).toContain("Stalls (2)");
+    expect(d.text).toContain("- MEDI-16 (In progress): Started its build");
+    expect(d.text).toContain("- MEDI-20 (Verifying): Nothing done yet");
+  });
+});

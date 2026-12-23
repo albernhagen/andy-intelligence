@@ -17,6 +17,11 @@ import {
   type QuotaStore,
   type AutopilotAction,
   type AutopilotLog,
+  stallActionText,
+  stallLinesOf,
+  stallStageText,
+  type Stall,
+  type StallLine,
   type StallStore,
   type Run,
   type RunStore,
@@ -89,6 +94,8 @@ export interface DigestData {
   autopilot?: readonly AutopilotAction[];
   /** AI-987: the project's open stalls now; absent or null: not read. */
   openStalls?: number | null;
+  /** AI-988: the open stalls by name with what was done about each; absent: none listed. */
+  stalls?: readonly StallLine[];
   /** A read cap was reached (`MAX_DIGEST_TICKET_READS` tickets or `MAX_DIGEST_RUNS` runs). */
   truncated: boolean;
   now: Date;
@@ -150,7 +157,7 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
   const totals = totalsOf(data.endedRuns, merged.length);
   const handover = live && data.handover ? handoverOf(data, data.handover) : null;
   const autopilot = autopilotDigest(data.project.id, data.autopilot ?? [], window);
-  const openStalls = live ? (data.openStalls ?? null) : null;
+  const { openStalls, stalls } = liveStalls(data, live);
 
   const quiet =
     exceptions.length === 0 &&
@@ -174,6 +181,7 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
     handover,
     autopilot,
     openStalls,
+    stalls,
   };
   return { ...digest, text: renderDigestText(digest, live) };
 }
@@ -575,6 +583,13 @@ export function renderDigestText(d: Omit<Digest, "text">, live: boolean): string
     ),
   ]);
   if (d.handover) lines.push(...handoverText(d.handover));
+  // AI-988: each open stall and what was done about it.
+  section(
+    "Stalls",
+    d.stalls.map(
+      (s) => `${s.ticketKey} (${stallStageText(s.stage)}): ${stallActionText(s.action)}`,
+    ),
+  );
   const t = d.totals;
   const totals = [
     `${plural(t.runs, "agent task")}${t.failedRuns ? ` (${t.failedRuns} failed)` : ""}`,
@@ -595,6 +610,22 @@ const NEXT_UP_STATUS: Record<DigestHandover["nextUp"][number]["status"], string>
   next: "Next",
   skipped: "Skipped",
 };
+
+/** The open stall count and lines (AI-987, AI-988), only for a window that reaches now. */
+function liveStalls(
+  data: Pick<DigestData, "openStalls" | "stalls">,
+  live: boolean,
+): Pick<Digest, "openStalls" | "stalls"> {
+  if (!live) return { openStalls: null, stalls: [] };
+  return { openStalls: data.openStalls ?? null, stalls: [...(data.stalls ?? [])] };
+}
+
+/** The digest's stall fields from the open stalls read; null: not read. */
+function stallFields(open: readonly Stall[] | null): Pick<DigestData, "openStalls" | "stalls"> {
+  return open
+    ? { openStalls: open.length, stalls: stallLinesOf(open) }
+    : { openStalls: null, stalls: [] };
+}
 
 /** The handover's two sections as text lines, each starting with a blank line. */
 export function handoverText(h: DigestHandover): string[] {
@@ -669,7 +700,7 @@ export class DigestReader {
         this.autopilotActions(projectId),
       ]);
     const live = window.to.getTime() >= now.getTime() - LIVE_SLACK_MS;
-    const openStalls = live ? await this.openStalls(projectId) : null;
+    const open = live ? await this.openStalls(projectId) : null;
 
     const openQuestions = new Map<string, number>();
     for (const q of questions)
@@ -715,7 +746,7 @@ export class DigestReader {
       quotaClears,
       mergeHolds,
       autopilot,
-      openStalls,
+      ...stallFields(open),
       ...(handoverData ? { handover: handoverData } : {}),
       truncated: toRead.length > read.length || !ended.complete,
       now,
@@ -742,10 +773,10 @@ export class DigestReader {
   }
 
   /** The project's open stalls (one capped read); an unreadable count is left out and logged. */
-  private async openStalls(projectId: string): Promise<number | null> {
+  private async openStalls(projectId: string): Promise<Stall[] | null> {
     if (!this.stalls) return null;
     try {
-      return (await this.stalls.listOpen(projectId)).length;
+      return await this.stalls.listOpen(projectId);
     } catch (err) {
       console.error(
         JSON.stringify({
