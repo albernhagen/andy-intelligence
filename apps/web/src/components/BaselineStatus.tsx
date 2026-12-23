@@ -2,6 +2,7 @@ import type { BaselineDrift, BaselineRepoStatus, CatchUpView } from "@andy/contr
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/ui/action-button";
+import { BaselineRollouts } from "@/components/BaselineRollouts";
 import { Markdown } from "@/components/Markdown";
 import { TicketKey } from "@/components/TicketKey";
 import { Loading, QueryError } from "@/components/Status";
@@ -80,13 +81,23 @@ function RepoBaseline({
   cli: string;
 }) {
   const update = useOpenBaselineUpdate(projectId);
+  // AI-1057: the source repo's row is where its changes reach the managed projects.
+  if (status.state === "source")
+    return (
+      <div className="space-y-2 rounded-md border border-border px-3 py-2 text-sm">
+        <h4 className="font-medium">{status.repo}</h4>
+        <p className="text-muted-foreground">
+          The platform source repo: it keeps its own files. Each platform change and where every
+          managed project stands:
+        </p>
+        <BaselineRollouts />
+      </div>
+    );
   if (status.state !== "read") {
     const text =
-      status.state === "source"
-        ? "The platform source repo: it keeps its own files."
-        : status.state === "skipped"
-          ? `Not checked: ${status.error ?? "over the repo cap"}.`
-          : `Couldn't read it: ${status.error ?? "unknown error"}.`;
+      status.state === "skipped"
+        ? `Not checked: ${status.error ?? "over the repo cap"}.`
+        : `Couldn't read it: ${status.error ?? "unknown error"}.`;
     return (
       <div className="rounded-md border border-border px-3 py-2 text-sm">
         <h4 className="font-medium">{status.repo}</h4>

@@ -55,6 +55,19 @@ export function useBaselineStatus(projectId: string) {
   });
 }
 
+/**
+ * Platform files rollouts (AI-1057): each platform change and every readable managed project's
+ * state in it. Not polled, like the per-repo read it is built from (cached 5 minutes in the API).
+ */
+export function useBaselineRollouts() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["baseline-rollouts"],
+    staleTime: 5 * 60_000,
+    queryFn: async () => unwrap(await api.GET("/api/baseline/rollouts", { params: { query: {} } })),
+  });
+}
+
 /** "Check again" for the platform files: reads GitHub afresh (the API allows it every 10 s at most). */
 export function useBaselineRecheck(projectId: string) {
   const api = useApi();
@@ -66,7 +79,11 @@ export function useBaselineRecheck(projectId: string) {
           params: { path: { projectId }, query: { refresh: "true" } },
         }),
       ),
-    onSuccess: (data) => queryClient.setQueryData(["baseline", projectId], data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["baseline", projectId], data);
+      // AI-1057: the rollouts are built from the same cached reads.
+      void queryClient.invalidateQueries({ queryKey: ["baseline-rollouts"] });
+    },
   });
 }
 

@@ -7,6 +7,7 @@ export { apiRoutes as architecture } from "./architecture-seed";
 export { apiRoutes as autoPlan } from "./auto-plan";
 export { apiRoutes as autopilot } from "./autopilot";
 export { apiRoutes as baselineConfig } from "./baseline-config";
+export { apiRoutes as baselineRollouts } from "./baseline-rollouts";
 export { apiRoutes as board } from "./board";
 export { apiRoutes as brief } from "./brief";
 export { apiRoutes as catchUps } from "./catch-ups";
