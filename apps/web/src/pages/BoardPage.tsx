@@ -21,6 +21,7 @@ import {
   parseWorkView,
   sortByStartScore,
   needsYouParts,
+  urgentFirst,
   workViewCounts,
   workViews,
   type ShownStage,
@@ -388,9 +389,11 @@ function Lanes({
     byId,
   );
   // A view only: `lanes.ready` stays the queue, for drops, card numbers and the Next marker.
-  const readyShown = sortedByScore ? sortByStartScore(lanes.ready) : lanes.ready;
+  // AI-1150: urgent tickets show first in Ready and Up next; no rank is written.
+  const readyShown = urgentFirst(sortedByScore ? sortByStartScore(lanes.ready) : lanes.ready);
   // Up next and Ideas leave out tickets refine runs on now: those show in Working (AI-910).
-  const backlog = splitBacklog(lanes.backlog.filter((t) => columnOf(t) !== "working"));
+  const split = splitBacklog(lanes.backlog.filter((t) => columnOf(t) !== "working"));
+  const backlog = { ...split, upNext: urgentFirst(split.upNext) };
   const working = workingCards(lanes, readyShown);
   const now = Date.now();
   // Ungrouped is one group with no header.

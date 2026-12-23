@@ -274,6 +274,7 @@ export const summary = (t: Ticket) => ({
   stage: t.stage,
   dorStatus: t.dorStatus,
   needsAttention: t.needsAttention,
+  urgent: t.urgent,
   archived: t.archived,
 });
 

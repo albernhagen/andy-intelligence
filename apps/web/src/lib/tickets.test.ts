@@ -105,6 +105,16 @@ describe("describeEvent", () => {
     );
   });
 
+  it("GivenAnUrgentMarkChange_WhenDescribed_ThenItSaysMarkedOrCleared", () => {
+    const diff = (to: boolean) => ({ diff: { urgent: { from: !to, to } } });
+    expect(describeEvent(event({ kind: "fields_changed", data: diff(true) }))).toBe(
+      "marked the ticket urgent",
+    );
+    expect(describeEvent(event({ kind: "fields_changed", data: diff(false) }))).toBe(
+      "cleared the urgent mark",
+    );
+  });
+
   it("GivenAForcedStageChange_WhenDescribed_ThenItSaysForceMovedWithLabels", () => {
     const e = event({ kind: "stage_changed", data: { from: "backlog", to: "done", forced: true } });
     expect(describeEvent(e)).toBe("force-moved Backlog → Done");

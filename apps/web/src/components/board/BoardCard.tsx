@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useSortable } from "@dnd-kit/sortable";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
@@ -7,6 +7,7 @@ import {
   Check,
   CircleDashed,
   FlaskConical,
+  Flag,
   Lightbulb,
   Mountain,
   Wrench,
@@ -41,6 +42,7 @@ import { WorkerBadges } from "@/components/WorkerControls";
 import { epicWaitMarker, mergeQueueMarker, plural, runLabel } from "@/lib/board";
 import { workerStatus } from "@/lib/needs-you";
 import { STAGE_TONES, typeLabel } from "@/lib/tickets";
+import { useUpdateTicket } from "@/lib/ticket-queries";
 import { InlineMarkdown } from "@/components/Markdown";
 
 export const TYPE_ICONS: Record<TicketType, LucideIcon> = {
@@ -123,43 +125,45 @@ export function BoardCard({
 
   return (
     <li className="group/card relative space-y-1">
-      <Link
-        ref={setNodeRef}
-        {...listeners}
-        {...attributes}
-        // dnd-kit's attributes make it a "button"; it is still the ticket's link.
-        role="link"
-        to="/p/$projectId/t/$ticketRef"
-        params={{ projectId, ticketRef: t.key }}
-        // Opening a ticket keeps the board's view (the Ready sort).
-        search={true}
-        style={style}
-        data-ticket={t.key}
-        data-ticket-id={t.id}
-        data-nav-item
-        data-dragging={isDragging || undefined}
-        data-selected={select?.selected ? true : undefined}
-        onClick={select ? (e) => pickOnClick(e, select) : undefined}
-        // While dragged, the card stays as a placeholder of its size: a dashed outline with its
-        // text hidden but still read out; the copy under the pointer is BoardCardPreview.
-        className={`${CARD_CLASS} focus-visible:outline-2 focus-visible:outline-ring ${
-          isDragging
-            ? "border-dashed border-foreground/30 bg-transparent [&>*]:opacity-0"
-            : `${cardLook(select)} ${STAGE_TONES[t.stage].edge}`
-        }`}
-      >
-        <CardBody
-          ticket={t}
-          blockers={blockers}
-          position={position}
-          next={next}
-          now={now}
-          prWait={prWait}
-          epicWait={epicWait}
-        />
-        <span className="sr-only">{typeLabel(t.type)}</span>
-        {select?.selected && <span className="sr-only">Selected</span>}
-      </Link>
+      <UrgentCorner ticket={t} hidden={isDragging}>
+        <Link
+          ref={setNodeRef}
+          {...listeners}
+          {...attributes}
+          // dnd-kit's attributes make it a "button"; it is still the ticket's link.
+          role="link"
+          to="/p/$projectId/t/$ticketRef"
+          params={{ projectId, ticketRef: t.key }}
+          // Opening a ticket keeps the board's view (the Ready sort).
+          search={true}
+          style={style}
+          data-ticket={t.key}
+          data-ticket-id={t.id}
+          data-nav-item
+          data-dragging={isDragging || undefined}
+          data-selected={select?.selected ? true : undefined}
+          onClick={select ? (e) => pickOnClick(e, select) : undefined}
+          // While dragged, the card stays as a placeholder of its size: a dashed outline with its
+          // text hidden but still read out; the copy under the pointer is BoardCardPreview.
+          className={`${CARD_CLASS} focus-visible:outline-2 focus-visible:outline-ring ${
+            isDragging
+              ? "border-dashed border-foreground/30 bg-transparent [&>*]:opacity-0"
+              : `${cardLook(select, t)} ${STAGE_TONES[t.stage].edge}`
+          }`}
+        >
+          <CardBody
+            ticket={t}
+            blockers={blockers}
+            position={position}
+            next={next}
+            now={now}
+            prWait={prWait}
+            epicWait={epicWait}
+          />
+          <span className="sr-only">{typeLabel(t.type)}</span>
+          {select?.selected && <span className="sr-only">Selected</span>}
+        </Link>
+      </UrgentCorner>
       {select && !isDragging && <SelectBox ticketKey={t.key} select={select} />}
       {prWait?.kind === "your_merge" && <MergeLink projectId={projectId} wait={prWait} />}
       {error && <QueryError error={error} />}
@@ -167,10 +171,67 @@ export function BoardCard({
   );
 }
 
-/** A card's border and fill: picked (AI-999), or the plain card with room for its checkbox. */
-function cardLook(select: CardSelect | undefined): string {
+/**
+ * A card's border and fill: picked (AI-999), or the plain card with room for its checkbox and its
+ * urgent toggle (AI-1150) in the right edge.
+ */
+function cardLook(select: CardSelect | undefined, t: Ticket): string {
   if (select?.selected) return "border-primary bg-selected ring-1 ring-primary pr-11 sm:pr-8";
-  return `border-border bg-raised hover:border-foreground/30 ${select ? "pr-11 sm:pr-8" : ""}`;
+  const edge = select || canMarkUrgent(t) ? "pr-11 sm:pr-8" : "";
+  return `border-border bg-raised hover:border-foreground/30 ${edge}`;
+}
+
+/** Whether a card offers the urgent toggle (AI-1150): open tickets only; epics get no card. */
+function canMarkUrgent(t: Ticket): boolean {
+  return t.type !== "epic" && isOpenTicket(t);
+}
+
+/**
+ * The card's link with the button that sets or clears the urgent mark (AI-1150) in its lower right
+ * corner, outside the link. The box is always there, so a drag never remounts the link. Off a phone
+ * the button shows on hover or focus unless the ticket is urgent; on a phone it always shows
+ * (design.md: no hover-only actions). The card's Urgent marker shows the saved state once the
+ * board refetches; a refusal shows below the card.
+ */
+function UrgentCorner({
+  ticket: t,
+  hidden,
+  children,
+}: {
+  ticket: Ticket;
+  hidden: boolean;
+  children: ReactNode;
+}) {
+  const update = useUpdateTicket({ projectId: t.projectId, ticketId: t.id });
+  const shown = !hidden && canMarkUrgent(t);
+  const toggle = () => update.mutate({ urgent: !t.urgent, ifUpdatedAt: t.updatedAt });
+  const label = t.urgent ? `Clear the urgent mark on ${t.key}` : `Mark ${t.key} urgent`;
+  return (
+    <>
+      <div className="relative">
+        {children}
+        {shown && (
+          <button
+            type="button"
+            aria-label={label}
+            aria-pressed={t.urgent}
+            title={label}
+            data-urgent-toggle={t.key}
+            disabled={update.isPending}
+            onClick={toggle}
+            className={`absolute right-0 bottom-0 flex size-11 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 sm:right-1 sm:bottom-1 sm:size-7 ${
+              t.urgent
+                ? "text-destructive"
+                : "text-muted-foreground hover:text-foreground sm:opacity-0 sm:group-hover/card:opacity-100 sm:focus-visible:opacity-100"
+            }`}
+          >
+            <Flag className="size-3.5" aria-hidden fill={t.urgent ? "currentColor" : "none"} />
+          </button>
+        )}
+      </div>
+      {update.error && <QueryError error={update.error} />}
+    </>
+  );
 }
 
 /**
@@ -384,6 +445,12 @@ export function Markers({
   const queued = mergeQueueMarker(epicWait?.queue);
   const label = startScore(ticket);
   const markers = [
+    // AI-1150: Andy's urgent mark; the board lists these first in Up next and Ready.
+    ticket.urgent && (
+      <Badge key="urgent" variant="danger" data-urgent>
+        Urgent
+      </Badge>
+    ),
     score.size && (
       <Badge key="size" title={label}>
         {score.size}

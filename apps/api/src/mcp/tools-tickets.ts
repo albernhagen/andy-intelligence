@@ -90,6 +90,9 @@ const EditInput = {
   needsCheck: TicketFields.shape.needsCheck.describe(
     "Epics only (ADR-0164): true makes the epic wait for Andy's check when its last ticket is Done, instead of closing itself; he closes it with move_ticket to done.",
   ),
+  urgent: TicketFields.shape.urgent.describe(
+    "Andy's urgent mark: true sets it, false clears it. The web board shows it and lists the ticket first in Up next and Ready; it changes no rank and not which Ready ticket starts next.",
+  ),
   postDeployCriteria: TicketFields.shape.postDeployCriteria.describe(
     "ADR-0270: the acceptance criteria, copied word for word, a post-deploy check can see on the live app without signing in; the ticket page's Checked after deploy. Replaces the list; [] means none can (the ticket gets only the deploy's health check, then Done as deployed, not verified). Marks that match no criterion are ignored.",
   ),
@@ -559,7 +562,7 @@ export function registerTicketTools(server: McpServer, deps: ToolDeps): void {
     "edit_ticket",
     {
       description:
-        "Edits a ticket's fields, as the ticket page does. Only the fields given change; lists replace the whole list. An epic's `acceptanceCriteria` are its Done-when list. Also sets Needs-you (`needsAttention`) and the risk and confidence scores with their reasons. Re-checks the Ready checklist.",
+        "Edits a ticket's fields, as the ticket page does. Only the fields given change; lists replace the whole list. An epic's `acceptanceCriteria` are its Done-when list. Also sets Needs-you (`needsAttention`), the urgent mark (`urgent`) and the risk and confidence scores with their reasons. Re-checks the Ready checklist.",
       inputSchema: EditInput,
       _meta: CHAT_ACTION_META,
       annotations: { destructiveHint: false, idempotentHint: true },

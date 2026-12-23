@@ -443,6 +443,8 @@ export type NewTicketInput = {
   parentId?: string | null;
   /** Skip Ideas: lands in Up next, where refine starts (ADR-0075). */
   upNext?: boolean;
+  /** Andy's urgent mark (AI-1150): listed first in Up next and Ready on the board. */
+  urgent?: boolean;
 };
 
 /**

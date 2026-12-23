@@ -478,7 +478,7 @@ describe("board v2", () => {
 
     await drag(harness.user, "AI-2", 0, -1);
 
-    expect((await within(card("AI-2").parentElement!).findByRole("alert")).textContent).toMatch(
+    expect((await within(card("AI-2").closest("li")!).findByRole("alert")).textContent).toMatch(
       /changed since it was read/,
     );
     expect(titlesIn("Ideas")).toEqual(["AI-1", "AI-2"]);
@@ -669,7 +669,7 @@ describe("board grouped by epic", () => {
     await drag(harness.user, "AI-4", 0, -1);
 
     const alert = await within(
-      document.querySelector('[data-ticket="AI-4"]')!.parentElement!,
+      document.querySelector('[data-ticket="AI-4"]')!.closest("li")!,
     ).findByRole("alert");
     expect(alert.textContent).toMatch(/changed since it was read/);
     expect(rowsIn("Working")).toEqual(["epic:AI-1", "AI-2", "AI-4", "epic:none", "AI-3"]);

@@ -177,6 +177,10 @@ export function describeEvent(event: TicketEvent): string {
         const to = (d.diff as { archived?: { to?: unknown } }).archived?.to;
         return to ? "archived the ticket" : "unarchived the ticket";
       }
+      if (fields.length === 1 && fields[0] === "urgent") {
+        const to = (d.diff as { urgent?: { to?: unknown } }).urgent?.to;
+        return to ? "marked the ticket urgent" : "cleared the urgent mark";
+      }
       return fields.length
         ? `changed ${fields.map((f) => FIELD_WORDS[f] ?? f).join(", ")}`
         : "changed fields";

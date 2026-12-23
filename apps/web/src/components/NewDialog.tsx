@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
+import { Switch } from "@/components/ui/switch";
 import { ApiError } from "@/lib/api";
 import { useCreateTicket, useSortNewWork, useTickets } from "@/lib/queries";
 import type { Scope } from "@/lib/scope";
@@ -264,6 +265,7 @@ function DescribeStep(props: {
   const [title, setTitle] = useState(props.initial?.title ?? "");
   const [body, setBody] = useState(props.initial?.body ?? "");
   const [epicId, setEpicId] = useState("");
+  const [urgent, setUrgent] = useState(false);
   // Which button submitted: Save to Ideas ends here, Next goes on to Refine.
   const [then, setThen] = useState<"save" | "next">("next");
 
@@ -283,7 +285,14 @@ function DescribeStep(props: {
         const next = by === "save" ? "save" : "next";
         setThen(next);
         create.mutate(
-          { projectId, title: title.trim(), body, parentId: epicId || null, upNext: false },
+          {
+            projectId,
+            title: title.trim(),
+            body,
+            parentId: epicId || null,
+            upNext: false,
+            urgent,
+          },
           {
             onSuccess: (ticket) => {
               saveLastProject(projectId);
@@ -308,6 +317,12 @@ function DescribeStep(props: {
         <MarkdownTextarea value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
       {projectId && <EpicField projectId={projectId} value={epicId} onChange={setEpicId} />}
+      <Switch
+        label="Urgent"
+        description="Listed first in Up next and Ready on the board"
+        checked={urgent}
+        onCheckedChange={setUrgent}
+      />
       <p className="text-xs text-muted-foreground">
         Next, Claude refines it with you in seconds; or save it to Ideas now.
       </p>

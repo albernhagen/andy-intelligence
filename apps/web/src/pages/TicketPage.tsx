@@ -519,6 +519,7 @@ function Rail({ ticket: t }: { ticket: Ticket }) {
       />
       {t.type !== "epic" && <TicketMilestone ticket={t} />}
       {t.type === "epic" && <NeedsCheckField ticket={t} />}
+      {t.type !== "epic" && <UrgentField ticket={t} />}
       <BlockedBy ticket={t} tickets={tickets} />
       <HowItRuns ticket={t} tickets={tickets} />
       <CancelArchiveControls ticket={t} />
@@ -537,6 +538,23 @@ function NeedsCheckField({ ticket: t }: { ticket: Ticket }) {
         checked={t.needsCheck}
         disabled={s.pending}
         onCheckedChange={(on) => s.save({ needsCheck: on })}
+      />
+      {s.error}
+    </div>
+  );
+}
+
+/** AI-1150: Andy's urgent mark; the board lists it first in Up next and Ready. */
+function UrgentField({ ticket: t }: { ticket: Ticket }) {
+  const s = useTicketSave(t, "Urgent");
+  return (
+    <div className="space-y-1">
+      <Switch
+        label="Urgent"
+        description="Listed first in Up next and Ready on the board"
+        checked={t.urgent}
+        disabled={s.pending}
+        onCheckedChange={(on) => s.save({ urgent: on })}
       />
       {s.error}
     </div>

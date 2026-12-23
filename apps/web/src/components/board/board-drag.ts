@@ -1,6 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { Stage, BoardTicket } from "@andy/contracts";
-import { furthestAlongFirst, isRefining, shownStage, type ShownStage } from "@andy/domain";
+import {
+  crossesUrgentLine,
+  furthestAlongFirst,
+  isRefining,
+  shownStage,
+  type ShownStage,
+} from "@andy/domain";
 import { IDEAS_ZONE, UP_NEXT_ZONE } from "@/lib/board";
 import { sameGroup } from "@/lib/board-groups";
 import { ideaGroupKey } from "@/lib/idea-groups";
@@ -31,8 +37,8 @@ export function pendingUpNextRank(
 /**
  * Drops that change nothing (AI-86, AI-400): grouped, a card dropped on a card under another
  * epic's header in the same column; in Ideas, on a card in another milestone or epic group; and
- * sorted by score, on a Ready card, whose place isn't its queue place. Moving between epics isn't
- * a drag.
+ * sorted by score, on a Ready card, whose place isn't its queue place; in Up next or Ready, across
+ * the urgent line (AI-1150). Moving between epics isn't a drag.
  */
 export function dropIsRefused(
   ticket: BoardTicket,
@@ -54,6 +60,12 @@ export function dropIsRefused(
       ideaGroupKey(overCard, ctx.all, ctx.milestoneList)
   )
     return true;
+  // AI-1150: Up next and Ready show urgent cards first, so a drop across that line can't land
+  // where it was dropped.
+  const urgentSorted =
+    (columnOf(ticket) === "up_next" && columnOf(overCard) === "up_next") ||
+    (ticket.stage === "ready" && overCard.stage === "ready");
+  if (urgentSorted && crossesUrgentLine(ticket, overCard)) return true;
   return ctx.sortedByScore && overCard.stage === "ready";
 }
 

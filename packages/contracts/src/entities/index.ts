@@ -519,6 +519,12 @@ export const Ticket = z.object({
    * tickets (AI-15: Cancel and archive tickets). The default keeps older documents readable.
    */
   archived: z.boolean().default(false),
+  /**
+   * Andy's urgent mark (AI-1150, ADR-0519): the board shows it and sorts it first in Up next and
+   * Ready. It never changes `rank`, `upNextRank` or which Ready ticket the dispatcher starts.
+   * Older documents read as not urgent.
+   */
+  urgent: z.boolean().default(false),
   /** What the ticket must not change (ADR-0058). Defaults keep older documents readable. */
   outOfScope: ScopeList.default([]),
   /** Areas or path globs it expects to edit; empty means unknown, not "nothing". */

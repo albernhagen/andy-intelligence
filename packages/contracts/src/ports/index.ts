@@ -121,6 +121,7 @@ export const NewTicket = Ticket.pick({ title: true }).extend({
   sizeReason: Ticket.shape.sizeReason.default(null),
   outcome: Ticket.shape.outcome,
   needsCheck: Ticket.shape.needsCheck,
+  urgent: Ticket.shape.urgent,
   outOfScope: Ticket.shape.outOfScope,
   touches: TouchesInput.default([]),
   overrides: TicketOverridesInput.default({}),
@@ -167,6 +168,7 @@ export const TicketFields = Ticket.pick({
   architectureImpactReason: true,
   outcome: true,
   needsCheck: true,
+  urgent: true,
   verification: true,
   postDeployCriteria: true,
   e2e: true,
@@ -192,6 +194,8 @@ export const TicketFields = Ticket.pick({
     refineAssumptions: z.array(Assumption).optional(),
     outcome: EpicOutcome.nullable().optional(),
     needsCheck: z.boolean().optional(),
+    /** AI-1150: Andy's urgent mark; never moves `rank` or `upNextRank`. */
+    urgent: z.boolean().optional(),
     /** Set only by the system on a verify verdict's move (ADR-0239); the edit paths leave it out. */
     verification: TicketVerification.nullable().optional(),
     postDeployCriteria: Ticket.shape.postDeployCriteria.unwrap().optional(),

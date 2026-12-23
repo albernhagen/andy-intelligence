@@ -15,5 +15,6 @@ One small set, reused everywhere (board, inbox, panel, picker). Build them from 
 | Queue           | Place in Ready; what is next  | Number before the key; `Badge variant="success"`: "Next"                |
 | Waiting         | Why a Ready epic ticket waits | `Badge`: "Files held by AI-2", "Epic at its limit", "Waiting · unknown" |
 | Merge queue     | Its PR's place to merge       | `Badge`: "Merge queue 2 of 3"                                           |
+| Urgent          | Andy's urgent mark (AI-1150)  | `Badge variant="danger"`: "Urgent", first in the marker line            |
 
 No spinners or pulsing in markers: static text keeps screenshots stable.
