@@ -32,7 +32,10 @@ export const AUTOPILOT_LOG_MAX = 100;
  * AI-943 (ADR-0463): `file_review_ticket` filed a weekly review's high or critical finding, or a
  * weekly summary's recommended next ticket, as an Ideas ticket. AI-1053 (ADR-0488):
  * `answer_recommended` answered one question with its recommended option on Andy's Apply
- * recommended click (always `askedBy`); Undo opens the question again.
+ * recommended click (always `askedBy`); Undo opens the question again. AI-947 (ADR-0512):
+ * `revert_change` opened a PR undoing a change whose record's verdict was `worse`;
+ * `retire_rule` opened a PR removing a rule whose record read `no_effect` on two windows. Undo
+ * closes the PR (refused once merged).
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -52,6 +55,8 @@ export const AutopilotActionKind = z.enum([
   "accept_recommendation",
   "file_review_ticket",
   "answer_recommended",
+  "revert_change",
+  "retire_rule",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -61,9 +66,17 @@ export const AutopilotSubject = z.strictObject({
    * `epic_breakdown` (AI-720): the epic whose draft was decided; `id` is the epic's id.
    * `milestone_interview` (AI-758): the milestone whose interview was accepted; `id` is its id.
    * `question` (AI-1053): a Do all row only, one open question (`id`); logged actions name its
-   * ticket instead.
+   * ticket instead. `change_record` (AI-947): a change record (`id`, kept under the action's
+   * project) whose verdict opened a revert or retire PR.
    */
-  type: z.enum(["config_change", "ticket", "epic_breakdown", "milestone_interview", "question"]),
+  type: z.enum([
+    "config_change",
+    "ticket",
+    "epic_breakdown",
+    "milestone_interview",
+    "question",
+    "change_record",
+  ]),
   id: Id,
   /** One line naming the item, as the inbox row shows it. */
   title: z.string().min(1).max(200),

@@ -1517,6 +1517,34 @@ export class GitHubCodeHost implements CodeHost {
     }
   }
 
+  async revertPullRequest(
+    fullName: string,
+    number: number,
+    text: { title: string; body: string },
+  ): Promise<ProposedPullRequest | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    if (!res) return null;
+    // GitHub's own revert: a new branch and one revert commit by the App, then a draft PR (no
+    // REST twin). A draft is never offered to the merge queue (AI-947): Andy marks it ready.
+    const mutation =
+      "mutation($id: ID!, $title: String!, $body: String!) { revertPullRequest(input: { pullRequestId: $id, title: $title, body: $body, draft: true }) { revertPullRequest { number url headRefName } } }";
+    const out = await client.octokit.graphql<{
+      revertPullRequest: {
+        revertPullRequest: { number: number; url: string; headRefName: string } | null;
+      } | null;
+    }>(mutation, { id: res.data.node_id, title: text.title, body: text.body });
+    const pr = out.revertPullRequest?.revertPullRequest;
+    if (!pr) throw new Error(`GitHub opened no revert of #${number} in ${fullName}`);
+    return ProposedPullRequest.parse({ number: pr.number, url: pr.url, branch: pr.headRefName });
+  }
+
   async proposeFiles(
     fullName: string,
     proposal: BaselineProposal,

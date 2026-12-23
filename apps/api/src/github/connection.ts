@@ -240,6 +240,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listOpenPullRequestSummaries(fullName) ?? null;
   }
 
+  async revertPullRequest(fullName: string, number: number, text: { title: string; body: string }) {
+    return (await this.connection.codeHost())?.revertPullRequest(fullName, number, text) ?? null;
+  }
+
   async closeProposal(fullName: string, number: number, expectedHeadSha: string, comment: string) {
     const host = await this.connection.codeHost();
     return host ? host.closeProposal(fullName, number, expectedHeadSha, comment) : false;

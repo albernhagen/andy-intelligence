@@ -41,6 +41,19 @@ export function appendRules(
 }
 
 /**
+ * The file with `rule` taken out, as `appendRules` added it (AI-947: a rule retired or reverted),
+ * the blank line before it too; null when the rule isn't in the file.
+ */
+export function removeRule(current: string, rule: string): string | null {
+  const at = current.indexOf(rule);
+  if (at === -1 || rule.length === 0) return null;
+  const head = current.slice(0, at).replace(/\n+$/, "");
+  const tail = current.slice(at + rule.length).replace(/^\n+/, "");
+  if (head.length === 0) return tail;
+  return tail.length === 0 ? `${head}\n` : `${head}\n\n${tail}`;
+}
+
+/**
  * A branch name from the batch's change ids, within `FileProposal.branch`'s pattern: the first
  * id (sorted) plus a hash of all, so the same batch retried is refused (branch exists) while a
  * different batch sharing a first id still gets its own branch.
@@ -53,6 +66,21 @@ export function rulesBranch(changeIds: readonly string[]): string {
     .replace(/^-+/, "")
     .slice(0, 40);
   return `${RULES_BRANCH_PREFIX}${head || "change"}-${fnv1a(ids.join(","))}`;
+}
+
+/**
+ * The branch prefix of a retire or revert PR for a rule (AI-947). The unowned-PR rule skips these
+ * branches, so they are never offered to the merge queue: Andy merges them.
+ */
+export const RETIRE_BRANCH_PREFIX = "rules-retire/";
+
+/** The branch of a retire or revert PR for a rule's change record (AI-947), one per record. */
+export function retireBranch(recordId: string): string {
+  const head = recordId
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .slice(0, 40);
+  return `${RETIRE_BRANCH_PREFIX}${head}-${fnv1a(recordId)}`;
 }
 
 /** 32-bit FNV-1a as 8 hex digits: a short, stable name part (not a security check). */
