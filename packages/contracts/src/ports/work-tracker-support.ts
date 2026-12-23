@@ -252,7 +252,7 @@ export function applyTicketChange(
   const events: TicketEvent[] = [];
   let next: Ticket = { ...current };
   if (Object.keys(diff).length > 0) {
-    next = { ...next, ...fields };
+    next = { ...next, ...fields } as Ticket;
     events.push(event(current, "fields_changed", actor, at, null, { diff }));
   }
   if (change.stage && change.stage.to !== current.stage) {

@@ -46,7 +46,7 @@ describe("an epic's state follows its tickets (AI-404)", () => {
     const res = await app.request(path, {
       method,
       headers: { authorization: "Bearer andy", "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? null : JSON.stringify(body),
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
     return { status: res.status, json: (await res.json()) as any };

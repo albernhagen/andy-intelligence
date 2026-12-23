@@ -342,7 +342,7 @@ export class WeeklyReviewService {
         propose(projectId: string, layers: readonly ProposedEslintLayer[]): Promise<unknown>;
       } | null;
       /** Test seam: the types that run (default LIVE_WEEKLY_REVIEW_TYPES). */
-      live?: readonly WeeklyReviewType[];
+      live?: readonly WeeklyReviewType[] | undefined;
     },
   ) {}
 

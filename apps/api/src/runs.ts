@@ -203,8 +203,8 @@ function log(
 export interface RunCallbackDeps {
   runs: RunService;
   verify: ActionsTokenVerifier;
-  now?: () => Date;
-  quota?: QuotaStore;
+  now?: (() => Date) | undefined;
+  quota?: QuotaStore | undefined;
 }
 
 const NO_READINGS: ParsedRateLimits = { ok: true, readings: [] };

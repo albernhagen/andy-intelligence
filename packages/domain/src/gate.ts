@@ -306,7 +306,7 @@ export interface GateFacts {
   /** The project's Autopilot is on: the shorter protected list applies (ADR-0296). */
   autopilot?: boolean;
   /** When the facts were read: a required check silent long enough is missing (AI-994). */
-  now?: Date;
+  now?: Date | undefined;
 }
 
 export interface GateDecision {

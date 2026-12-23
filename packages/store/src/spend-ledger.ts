@@ -48,7 +48,7 @@ const scopeOf = (projectId?: string) =>
  * `{scope}|{window}` or, split by provider (AI-280), `{scope}|provider:<key>|{window}`.
  */
 export function spendTotalDocId(
-  scope: { projectId?: string; provider?: string },
+  scope: { projectId?: string | undefined; provider?: string | undefined },
   window: "day" | "month",
   at: string,
 ): string {
