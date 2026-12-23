@@ -1458,12 +1458,18 @@ export class TicketService {
     answer: string,
     via: AnsweredVia,
     actor: EventActor,
-    opts: { siblings?: boolean } = {},
+    opts: { siblings?: readonly string[] } = {},
   ): Promise<Question> {
     const asked = await this.tracker.getQuestion(questionId);
     requireCan(actor, "answer_question", asked?.projectId ?? null);
-    // AI-1055: read before this answer lands, while the merged question is still open.
-    const siblings = opts.siblings && asked ? await this.siblingQuestions(asked) : [];
+    // AI-1055: read before this answer lands, while the merged question is still open. Only the
+    // siblings the caller was shown are answered, and only those the server's own rule merges:
+    // one asked after the inbox was read stays open, and a request can't name other questions.
+    const shown = new Set(opts.siblings ?? []);
+    const siblings =
+      shown.size > 0 && asked
+        ? (await this.siblingQuestions(asked)).filter((q) => shown.has(q.id))
+        : [];
     const question = await this.answerOne(questionId, answer, via, actor);
     for (const sibling of siblings) await this.answerSibling(sibling, answer, via, actor);
     return question;

@@ -46,8 +46,8 @@ export function InboxQuestion({
   ticketLabel: string;
   /** AI-526: which drafted tickets it changes, with a link to it on the breakdown. */
   about?: ReactNode;
-  /** AI-1055: keys of sibling tickets that ask the same question; one answer settles them all. */
-  alsoAskedOn?: string[];
+  /** AI-1055: sibling tickets that ask the same question; one answer settles them all. */
+  alsoAskedOn?: { questionId: string; ticket: string }[];
 }) {
   const [text, setText] = useState("");
   const submit = useAnswerQuestion(question.ticketId);
@@ -59,7 +59,7 @@ export function InboxQuestion({
       await submit.mutateAsync({
         questionId: question.id,
         answer: value,
-        ...(merged ? { siblings: true } : {}),
+        ...(merged ? { siblings: alsoAskedOn.map((s) => s.questionId) } : {}),
       });
     } catch {
       return; // Shown below from `submit.error`.
@@ -114,7 +114,8 @@ export function InboxQuestion({
       {about}
       {merged && (
         <p className="text-sm text-muted-foreground">
-          Also asked on {alsoAskedOn.join(", ")}. One answer settles all of them.
+          Also asked on {alsoAskedOn.map((s) => s.ticket).join(", ")}. One answer settles all of
+          them.
         </p>
       )}
       {!formatted && assumptions}

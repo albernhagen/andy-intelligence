@@ -53,10 +53,11 @@ const AnswerInput = {
   questionId: QuestionId.describe("Question id from `list_needs_me`."),
   answer: z.string().trim().min(1),
   siblings: z
-    .boolean()
-    .default(false)
+    .array(QuestionId)
+    .max(20)
+    .default([])
     .describe(
-      "true: also record the answer on the question's `alsoAskedOn` questions (AI-1055: the same question on sibling tickets of its epic). Default false.",
+      "The `alsoAskedOn` question ids `list_needs_me` showed with this question (AI-1055: the same question on sibling tickets of its epic); the answer is also recorded on each that still merges with it. Default none.",
     ),
 };
 
@@ -180,7 +181,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     "answer_question",
     {
       description:
-        "Answers an open question. Re-checks the ticket's Ready checklist and clears Needs-you when nothing is open. With `siblings`, the same answer is recorded on each open question merged with it (`alsoAskedOn` in `list_needs_me`); one answered meanwhile, or in a project you can't answer in, is skipped.",
+        "Answers an open question. Re-checks the ticket's Ready checklist and clears Needs-you when nothing is open. With `siblings` (the `alsoAskedOn` question ids from `list_needs_me`), the same answer is recorded on each of them still merged with it; one answered meanwhile, or in a project you can't answer in, is skipped.",
       inputSchema: AnswerInput,
       annotations: { destructiveHint: false, idempotentHint: false },
     },

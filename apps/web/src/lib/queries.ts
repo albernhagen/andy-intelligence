@@ -525,19 +525,19 @@ export function useAnswerQuestion(ticketId?: string, opts?: { refetch?: boolean 
     }: {
       questionId: string;
       answer: string;
-      /** AI-1055: also answer the question's merged siblings. */
-      siblings?: boolean;
+      /** AI-1055: the merged sibling question ids shown with it, answered with it. */
+      siblings?: string[];
     }) =>
       unwrap(
         await api.POST("/api/questions/{questionId}/answer", {
           params: { path: { questionId } },
-          body: siblings ? { answer, siblings } : { answer },
+          body: siblings?.length ? { answer, siblings } : { answer },
         }),
       ),
     (queryClient, { questionId, siblings }) =>
       queryClient.setQueryData<NeedsYou>(
         ["needs-you"],
-        (data) => data && withoutQuestion(data, questionId, siblings === true),
+        (data) => data && withoutQuestion(data, questionId, (siblings?.length ?? 0) > 0),
       ),
     ticketId ? answerKey(ticketId) : undefined,
     opts,

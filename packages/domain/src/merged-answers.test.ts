@@ -48,7 +48,9 @@ describe("TicketService merged answers (AI-1055)", () => {
 
   it("GivenTheSameQuestionOnSiblingTickets_WhenTheMergedQuestionIsAnswered_ThenEachRecordsTheAnswer", async () => {
     const { questions, tickets } = await siblings(3);
-    await service.answer(questions[0]!.id, "Kanban", "ui", "andy", { siblings: true });
+    await service.answer(questions[0]!.id, "Kanban", "ui", "andy", {
+      siblings: questions.slice(1).map((q) => q.id),
+    });
     const all = await tracker.listQuestions({ projectId });
     expect(all.map((q) => [q.status, q.answer, q.answeredVia])).toEqual([
       ["answered", "Kanban", "ui"],
@@ -73,9 +75,36 @@ describe("TicketService merged answers (AI-1055)", () => {
       if (id === questions[0]!.id) await original(questions[1]!.id, "Scrum", "mcp", "andy");
       return original(id, answer, via, actor);
     };
-    await service.answer(questions[0]!.id, "Kanban", "ui", "andy", { siblings: true });
+    await service.answer(questions[0]!.id, "Kanban", "ui", "andy", {
+      siblings: questions.slice(1).map((q) => q.id),
+    });
     const answers = await Promise.all(questions.map((q) => tracker.getQuestion(q.id)));
     expect(answers.map((q) => q?.answer)).toEqual(["Kanban", "Scrum", "Kanban"]);
+  });
+
+  it("GivenASiblingAskedAfterTheInboxWasShown_WhenTheMergedQuestionIsAnswered_ThenItStaysOpen", async () => {
+    const { questions } = await siblings(3);
+    // The caller was shown only the second question as a sibling; the third came later.
+    await service.answer(questions[0]!.id, "Kanban", "ui", "andy", {
+      siblings: [questions[1]!.id],
+    });
+    const after = await Promise.all(questions.map((q) => tracker.getQuestion(q.id)));
+    expect(after.map((q) => q?.status)).toEqual(["answered", "answered", "open"]);
+  });
+
+  it("GivenARequestNamingAQuestionTheRuleDoesntMerge_WhenAnswered_ThenThatQuestionStaysOpen", async () => {
+    const { questions, tickets } = await siblings(2);
+    const other = await service.ask(
+      projectId,
+      tickets[1]!.id,
+      { text: "Which colour?", options: ["Red", "Blue"] },
+      "agent:r1",
+    );
+    await service.answer(questions[0]!.id, "Kanban", "ui", "andy", {
+      siblings: [questions[1]!.id, other.id],
+    });
+    expect((await tracker.getQuestion(questions[1]!.id))?.status).toBe("answered");
+    expect((await tracker.getQuestion(other.id))?.status).toBe("open");
   });
 
   it("GivenTheCallerCantAnswerInTheSiblingsProject_WhenTheMergedQuestionIsAnswered_ThenNoSiblingIsWritten", async () => {
@@ -83,7 +112,9 @@ describe("TicketService merged answers (AI-1055)", () => {
     const write = vi.spyOn(tracker, "answerQuestion");
     // `requireCan` on the answer's own question keeps the real rule; only the sibling check refuses.
     refused.add(projectId);
-    await service.answer(questions[0]!.id, "Kanban", "ui", "andy", { siblings: true });
+    await service.answer(questions[0]!.id, "Kanban", "ui", "andy", {
+      siblings: questions.slice(1).map((q) => q.id),
+    });
     expect(write.mock.calls.map((c) => c[0])).toEqual([questions[0]!.id]);
     expect((await tracker.getQuestion(questions[1]!.id))?.status).toBe("open");
   });

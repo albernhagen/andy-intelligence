@@ -131,8 +131,11 @@ const ArchiveTicket = z.object({ archived: z.boolean().default(true) });
 const Comment = z.object({ body: z.string().min(1) });
 const Answer = z.object({
   answer: z.string().min(1),
-  /** AI-1055: also record the answer on the question's merged siblings, as the inbox shows them. */
-  siblings: z.boolean().optional(),
+  /**
+   * AI-1055: the merged sibling question ids the inbox showed with it; the answer is also recorded
+   * on each of them that the server's own rule still merges with it.
+   */
+  siblings: z.array(z.string().min(1)).max(20).optional(),
 });
 const Readiness = z.object({ met: z.boolean(), missing: z.array(z.string()) });
 const NeedsYou = z.object({
@@ -586,7 +589,7 @@ export function registerTicketRoutes(
         answer,
         "ui",
         actorOf(c.get("identity")),
-        { siblings: siblings === true },
+        { siblings: siblings ?? [] },
       ),
       200,
     );
