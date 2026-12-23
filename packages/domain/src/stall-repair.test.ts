@@ -3,7 +3,6 @@ import {
   InMemoryStallStore,
   InMemoryWorkTracker,
   STALL_ACTED_READ_MAX,
-  stallActionText,
   type FoundStall,
   type Stage,
   type Ticket,
@@ -116,18 +115,18 @@ describe("stall repair", () => {
     expect(await actionOf(t)).toMatchObject({ kind: "started", step: "sync" });
   });
 
-  it("GivenNoStepFits_WhenRepaired_ThenAPlatformFixIsFiledAndRecorded", async () => {
-    const t = await ticket("verifying");
+  it("GivenNoStepFits_WhenRepaired_ThenTheTicketIsFlaggedAtOnceAndNoFixIsFiled", async () => {
+    const t = await ticket("ready_for_review");
     await stalled([found(t)]);
     await repair.project(await project());
     expect(start).not.toHaveBeenCalled();
-    expect(fileFix).toHaveBeenCalledWith(
-      expect.objectContaining({ id: t.id }),
-      expect.objectContaining({ stage: "verifying", why: expect.stringContaining("no automatic") }),
-    );
-    const action = await actionOf(t);
-    expect(action).toMatchObject({ kind: "filed", fixKey: "AI-900" });
-    expect(stallActionText(action)).toBe("Waits on platform fix AI-900");
+    expect(fileFix).not.toHaveBeenCalled();
+    const after = await tracker.getTicket("medi", t.id);
+    expect(after?.needsAttention).toBe(true);
+    expect(after?.needsYouReason).toMatchObject({ kind: "system", cause: "review_no_pr" });
+    expect(JSON.stringify(after?.needsYouReason)).toContain("move it to Done");
+    expect(JSON.stringify(after?.needsYouReason)).not.toContain("daily cap");
+    expect(await actionOf(t)).toMatchObject({ kind: "flagged", step: null, fixKey: null });
   });
 
   it("GivenTheStartIsRefused_WhenRepaired_ThenItFilesAFixAndRecordsTheRefusal", async () => {
@@ -141,18 +140,15 @@ describe("stall repair", () => {
     expect(action?.note).toContain("MEDI-1 has 3 build tasks");
   });
 
-  it("GivenTheFixCapIsReached_WhenRepaired_ThenTheTicketIsFlaggedWithAPlan", async () => {
-    fileFix.mockResolvedValueOnce(null);
+  it("GivenNoStepFitsInVerifying_WhenRepaired_ThenItIsFlaggedToMoveOutOfVerifying", async () => {
     const t = await ticket("verifying");
     await stalled([found(t)]);
     await repair.project(await project());
     const after = await tracker.getTicket("medi", t.id);
-    expect(after?.needsAttention).toBe(true);
-    // No step fits: the flag offers a move out of Verifying, never a build start.
     expect(after?.needsYouReason).toMatchObject({ kind: "system", cause: "verifying_stuck" });
     expect(after?.needsYouReason).not.toHaveProperty("start");
     expect(JSON.stringify(after?.needsYouReason)).toContain("Plan:");
-    expect(await actionOf(t)).toMatchObject({ kind: "flagged" });
+    expect(fileFix).not.toHaveBeenCalled();
   });
 
   it("GivenACappedBuildAndTheFixCap_WhenRepaired_ThenItIsFlaggedToStartItsBuildAgain", async () => {
@@ -292,8 +288,8 @@ describe("stall repair", () => {
       Array.from({ length: STALL_REPAIR_MAX + 2 }, () => ticket("verifying")),
     );
     await stalled(tickets.map((t) => found(t)));
-    await repair.project(await project());
-    expect(fileFix).toHaveBeenCalledTimes(STALL_REPAIR_MAX);
+    const done = await repair.project(await project());
+    expect(done).toHaveLength(STALL_REPAIR_MAX);
   });
 
   it("GivenAPausedProject_WhenRepaired_ThenNothingHappens", async () => {
