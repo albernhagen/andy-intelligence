@@ -40,6 +40,10 @@ const card = (n: number, { summary, ...over }: Over = {}, projectId = "ai"): Boa
     acceptanceCriteria: [],
     outcome: null,
     milestoneId: null,
+    risk: null,
+    confidence: null,
+    productImpact: null,
+    architectureImpact: null,
     ...over,
     summary: { openQuestions: 0, run: null, pullRequest: null, worker: "agent", ...summary },
   }) as BoardTicket;
@@ -347,6 +351,34 @@ describe("roadmap child epics and milestones (AI-305)", () => {
     });
     expect(roadmap.noMilestone).toEqual([]);
     expect(roadmap.truncated).toBe(false);
+  });
+  it("GivenScoredTickets_WhenBuilt_ThenEachEpicAndMilestoneCarriesTheHighestAttention", () => {
+    const tickets = [
+      epic(1, { milestoneId: "m1" }),
+      epic(2, { parentId: "ai-t1", stage: "ready" }),
+      under(2, 20, { risk: "high" }),
+      under(1, 10, { risk: "low" }),
+      under(1, 11, { risk: "high", stage: "cancelled" }),
+      epic(3, { milestoneId: "m1" }),
+      under(3, 30, { productImpact: "medium" }),
+      epic(4),
+      under(4, 40),
+    ];
+
+    const roadmap = buildRoadmap(PROJECT, tickets, [m1]);
+
+    const byKey = new Map(roadmap.epics.map((e) => [e.key, e]));
+    expect(byKey.get("AI-1")!.attention).toBe("high");
+    expect(byKey.get("AI-1")!.children[0]!.attention).toBe("high");
+    expect(byKey.get("AI-3")!.attention).toBe("medium");
+    expect(byKey.get("AI-4")!.attention).toBeNull();
+    expect(roadmap.milestones[0]!.attention).toBe("high");
+  });
+
+  it("GivenNoScoredTicket_WhenBuilt_ThenTheMilestonesAttentionIsNull", () => {
+    const roadmap = buildRoadmap(PROJECT, [epic(1, { milestoneId: "m1" }), under(1, 10)], [m1]);
+    expect(roadmap.milestones[0]!.attention).toBeNull();
+    expect(buildRoadmap(PROJECT, [], [m1]).milestones[0]!.attention).toBeNull();
   });
 });
 

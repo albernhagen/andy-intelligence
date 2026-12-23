@@ -10,6 +10,7 @@ import { sumCostTotals } from "./cost";
 import { epicChildren, type EpicChild } from "./epic-rollup";
 import { epicStateOf, type EpicState } from "./epic-state";
 import { DomainError } from "./errors";
+import { attentionLabel, highestAttention, type AttentionLevel } from "./scores";
 import { NO_STORED_COSTS, type CostsOfTickets, type ProjectCosts } from "./ticket-costs";
 import { ProjectTickets } from "./ticket-snapshots";
 
@@ -63,6 +64,8 @@ export interface MilestoneMapEpic {
    * some children's totals were not read, so the sums may be low.
    */
   cost: CostTotals & { partial: boolean };
+  /** The highest Attention among its children that aren't Cancelled; null: none scored (AI-1050). */
+  attention: AttentionLevel | null;
 }
 
 export interface MilestoneMap {
@@ -166,6 +169,7 @@ function epicEntry(
       ...sumCostTotals(counted.flatMap((c) => costs.byTicket.get(c.id) ?? [])),
       partial: !costs.complete && counted.some((c) => !costs.byTicket.has(c.id)),
     },
+    attention: highestAttention(children.flatMap((c) => byId.get(c.id) ?? [])),
   };
 }
 
@@ -237,9 +241,10 @@ export function renderMilestoneMapText(map: Omit<MilestoneMap, "text">): string 
   if (map.epics.length === 0) lines.push("No open epics.");
   for (const e of map.epics) {
     const waiting = e.state === "waiting_for_check" ? " · waiting for your check" : "";
+    const level = e.attention ? ` · up to ${attentionLabel(e.attention)}` : "";
     lines.push(
       "",
-      `${e.key}: ${e.title}: ${e.progress.done} of ${e.progress.total} done${waiting}${costText(e.cost)}`,
+      `${e.key}: ${e.title}: ${e.progress.done} of ${e.progress.total} done${waiting}${level}${costText(e.cost)}`,
     );
     const groups: [string, string[]][] = [
       ["Done", e.done],

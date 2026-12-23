@@ -23,6 +23,10 @@ const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
     archived: false,
     blockedBy: [],
     upNextRank: null,
+    risk: null,
+    confidence: null,
+    productImpact: null,
+    architectureImpact: null,
     ...over,
   }) as Ticket;
 
@@ -191,6 +195,25 @@ describe("epic roll-up (AI-85)", () => {
       cost: { ...NO_COST, estimatedCostUsd: 0 },
       costedChildren: 0,
       partial: false,
+      attention: null,
     });
+  });
+
+  it("GivenScoredChildren_WhenRolledUp_ThenTheHighestAttentionOfThoseNotCancelled", async () => {
+    const tickets = [
+      epic,
+      ticket(1, { risk: "low" }),
+      ticket(2, { productImpact: "medium" }),
+      ticket(3, { risk: "high", stage: "cancelled" }),
+      ticket(4, { risk: "high", archived: true }),
+      ticket(5, { risk: "high", parentId: null }),
+    ];
+
+    expect((await readEpicRollup(epic, tickets, noRuns, noTickets)).attention).toBe("medium");
+  });
+
+  it("GivenNoScoredChild_WhenRolledUp_ThenAttentionIsNull", async () => {
+    const rollup = await readEpicRollup(epic, [epic, ticket(1), ticket(2)], noRuns, noTickets);
+    expect(rollup.attention).toBeNull();
   });
 });

@@ -24,6 +24,10 @@ const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
     blockedBy: [],
     needsAttention: false,
     upNextRank: null,
+    risk: null,
+    confidence: null,
+    productImpact: null,
+    architectureImpact: null,
     ...over,
   }) as Ticket;
 
@@ -55,6 +59,26 @@ describe("milestone map (AI-148)", () => {
     expect(e.inProgress.map((i) => [i.key, i.needsAttention])).toEqual([["AI-3", true]]);
     expect(e.blocked.map((i) => [i.key, i.openBlockers])).toEqual([["AI-4", ["AI-3"]]]);
     expect(e.notStarted.map((i) => i.key)).toEqual(["AI-5"]);
+  });
+
+  it("GivenScoredChildren_WhenMapped_ThenTheEpicCarriesTheirHighestAttention", () => {
+    const tickets = [
+      epic,
+      ticket(1, { risk: "low", stage: "done" }),
+      ticket(2, { architectureImpact: "medium" }),
+      ticket(3, { risk: "high", stage: "cancelled" }),
+    ];
+
+    const map = buildMilestoneMap(project, tickets, noPrs);
+
+    expect(map.epics[0]!.attention).toBe("medium");
+    expect(map.text).toContain("AI-0: M4: Epics: 1 of 2 done · up to medium attention");
+  });
+
+  it("GivenNoScoredChild_WhenMapped_ThenAttentionIsNull", () => {
+    const map = buildMilestoneMap(project, [epic, ticket(1)], noPrs);
+    expect(map.epics[0]!.attention).toBeNull();
+    expect(map.text).not.toContain("attention");
   });
 
   it("GivenAMap_WhenRendered_ThenTheTextListsEachGroupWithPrBlockerAndNeedsAndy", () => {

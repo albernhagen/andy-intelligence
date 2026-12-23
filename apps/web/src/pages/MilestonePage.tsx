@@ -6,6 +6,7 @@ import type { Ticket } from "@andy/contracts";
 import { inboxCards, milestoneOf, reorderRank } from "@andy/domain";
 import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
 import { draftingRun, EpicBreakdownPanel, useWaitingBreakdowns } from "@/components/EpicBreakdown";
+import { GroupAttentionBadge } from "@/components/AttentionBadge";
 import { EpicTicketsBrief } from "@/components/EpicChildren";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
@@ -105,6 +106,8 @@ export function MilestonePage() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <StatusPick projectId={projectId} milestone={m} epicCount={epics.length} />
           <Progress done={m.progress.done} total={m.progress.total} />
+          {/* AI-1050: the highest Attention among its epics' tickets, read with the roadmap. */}
+          <GroupAttentionBadge level={m.attention} />
           <CountChips counts={m.counts} />
         </div>
         {/* AI-536: steps, who acts next, what runs now and the one next move. */}

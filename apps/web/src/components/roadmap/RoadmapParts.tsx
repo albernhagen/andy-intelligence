@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { MilestoneStatus } from "@andy/contracts";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
+import { GroupAttentionBadge } from "@/components/AttentionBadge";
 import { QueryError } from "@/components/Status";
 import {
   formatCostShort,
@@ -112,7 +113,7 @@ export function EpicRow({
   );
 }
 
-/** One epic: key and title linking to its panel, state, outcome, progress and open counts. */
+/** One epic: key and title linking to its panel, state, outcome, progress, Attention and open counts. */
 export function EpicSummary({
   epic: e,
   parentKey,
@@ -145,6 +146,7 @@ export function EpicSummary({
         {epicStateLabel(e.state, { drafting, waiting })}
       </span>
       <Progress done={e.progress.done} total={e.progress.total} />
+      <GroupAttentionBadge level={e.attention} />
       <CostChip cost={e.cost} />
       <RemainingChip estimate={e.estimate} />
       {e.state !== "done" && <CountChips counts={e.counts} />}
