@@ -2,8 +2,8 @@ import type { Project } from "@andy/contracts";
 import type { ChecksState } from "./unowned-pr-checks";
 
 /**
- * The sweep's offer of a clean unowned PR to the merge queue (AI-992, ADR-0485); its required
- * checks' state is `unowned-pr-checks.ts`'s. Out of `unowned-prs.ts` for its size (max-lines).
+ * An unowned PR's required checks, and the sweep's offer of a clean one to the merge queue
+ * (AI-992, ADR-0485). Out of `unowned-prs.ts` for its size (max-lines).
  */
 
 /**

@@ -59,7 +59,7 @@ import { cn } from "@/lib/utils";
 import { LogoMark } from "@/components/Logo";
 import { WriteProgress } from "@/components/WriteProgress";
 import { NewButton, NewDialog } from "@/components/NewDialog";
-import { ChatButton } from "@/components/ChatDrawer";
+import { ChatButton, PageChat, useChatPage } from "@/components/ChatDrawer";
 
 /** Extra header controls from outside the router (the signed-in App adds Sign out). */
 export const HeaderEndContext = createContext<ReactNode>(null);
@@ -102,6 +102,7 @@ function ShellLayout() {
     setNewOpen(true);
   };
   const openNewTicket = openNew;
+  const [phoneChatOpen, setPhoneChatOpen] = useState(false);
   const links = destinations(scope, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
@@ -129,11 +130,15 @@ function ShellLayout() {
             <QuotaGauge />
             <PhonePauseButton scope={scope} />
             <NeedsYouCount />
-            <ChatButton className="px-2" />
             <PhoneNewTicket onClick={openNewTicket} />
-            <PhoneMenu settings={settings} headerEnd={headerEnd} />
+            <PhoneMenu
+              settings={settings}
+              headerEnd={headerEnd}
+              onChat={() => setPhoneChatOpen(true)}
+            />
           </div>
         </header>
+        <PageChat open={phoneChatOpen} onClose={() => setPhoneChatOpen(false)} />
         <WriteProgress />
         <NewVersionBanner />
         <LiveUpdatesBanner scope={scope} />
@@ -443,9 +448,21 @@ function PhoneNewTicket({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** The phone's menu (AI-775): the settings pages, the theme and Sign out. */
-function PhoneMenu({ settings, headerEnd }: { settings: NavItem[]; headerEnd: ReactNode }) {
+/**
+ * The phone's menu (AI-775): Chat in a project (AI-645; the header has no room for its button),
+ * the settings pages, the theme and Sign out.
+ */
+function PhoneMenu({
+  settings,
+  headerEnd,
+  onChat,
+}: {
+  settings: NavItem[];
+  headerEnd: ReactNode;
+  onChat: () => void;
+}) {
   const navigate = useNavigate();
+  const chat = useChatPage() !== null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -458,6 +475,11 @@ function PhoneMenu({ settings, headerEnd }: { settings: NavItem[]; headerEnd: Re
         <Ellipsis aria-hidden className="size-5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {chat && (
+          <DropdownMenuItem className="min-h-11" onSelect={onChat}>
+            Chat
+          </DropdownMenuItem>
+        )}
         {settings.map((l) => (
           <DropdownMenuItem
             key={l.label}

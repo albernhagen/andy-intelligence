@@ -183,6 +183,36 @@ describe("chat with Andy Intelligence", () => {
     expect((await s.view("bad anchor")).status).toBe(400);
   });
 
+  it("GivenARunAndMilestoneInAnotherProject_WhenReadOrSentUnderThisOne_Then404AndNoModelCall", async () => {
+    const s = await setup();
+    const other = await s.tracker.createProject({ name: "Other", key: "OTH", repos: [REPO] });
+    const otherTicket = await s.tracker.createTicket(other.id, { title: "Secret" }, "andy");
+    const run = await s.runs.create({
+      projectId: other.id,
+      ticketId: otherTicket.id,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: "fast",
+      deadline: null,
+      prompt: "x",
+      maxTurns: 1,
+    });
+    const m = await s.milestones.create({
+      id: "m-other",
+      projectId: other.id,
+      name: "Other launch",
+      outcome: "Not Medi's.",
+      order: 0,
+      createdAt: "2026-12-23T10:00:00.000Z",
+      updatedAt: "2026-12-23T10:00:00.000Z",
+    });
+    for (const a of [`run:${run.id}`, `milestone:${m.id}`]) {
+      expect((await s.view(a)).status).toBe(404);
+      expect((await s.send("hi", a)).status).toBe(404);
+    }
+    expect(s.model.calls).toHaveLength(0);
+  });
+
   it.each([
     ["message", { rounds: ITEM_CHAT_LIMITS.rounds }, /message cap/],
     ["spend", { spentMicroUsd: ITEM_CHAT_LIMITS.maxMicroUsd }, /spend cap/],

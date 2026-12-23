@@ -17,30 +17,38 @@ import { cn } from "@/lib/utils";
  * no button. The copy names no model provider.
  */
 export function ChatButton({ className }: { className?: string }) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const page = anchorFromPath(pathname);
   const [open, setOpen] = useState(false);
-  if (!page) return null;
+  if (!useChatPage()) return null;
   return (
     <>
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        className={cn("h-11 sm:h-8", className)}
+        className={cn("h-8", className)}
         onClick={() => setOpen(true)}
       >
         Chat
       </Button>
-      {open && (
-        <ChatDrawer
-          projectId={page.projectId}
-          pageAnchor={page.anchor}
-          onClose={() => setOpen(false)}
-        />
-      )}
+      <PageChat open={open} onClose={() => setOpen(false)} />
     </>
   );
+}
+
+/** The current page's chat anchor, or null outside a project (no Chat there). */
+export function useChatPage() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  return anchorFromPath(pathname);
+}
+
+/**
+ * The drawer on the current page's item, while `open`. The phone opens it from the header menu,
+ * as its header has no room for a Chat button.
+ */
+export function PageChat({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const page = useChatPage();
+  if (!page || !open) return null;
+  return <ChatDrawer projectId={page.projectId} pageAnchor={page.anchor} onClose={onClose} />;
 }
 
 function ChatDrawer({

@@ -61,9 +61,20 @@ describe("phone shell", () => {
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((i) => i.textContent);
-    expect(items).toEqual(["Project settings", "GitHub", "Default models", "Email"]);
+    expect(items).toEqual(["Chat", "Project settings", "GitHub", "Default models", "Email"]);
     await harness.user.click(within(menu).getByRole("menuitem", { name: "GitHub" }));
     await waitFor(() => expect(harness.router.state.location.pathname).toBe("/settings/github"));
+  });
+
+  it("GivenAPhoneScreen_WhenAndyPicksChatInTheMenu_ThenTheChatDrawerOpensAndTheHeaderHasNoChatButton", async () => {
+    // AI-645: the phone header has no room for a Chat button (it fits 390 px), so Chat is a menu item.
+    const harness = await project("/p/ai/inbox");
+    const [header] = (await screen.findAllByRole("banner")) as [HTMLElement];
+    expect(within(header).queryByRole("button", { name: "Chat" })).toBeNull();
+    await harness.user.click(within(header).getByRole("button", { name: "Menu" }));
+    const menu = await screen.findByRole("menu");
+    await harness.user.click(within(menu).getByRole("menuitem", { name: "Chat" }));
+    expect(await screen.findByRole("dialog", { name: "Chat with Andy Intelligence" })).toBeTruthy();
   });
 
   it("GivenADesktopScreen_WhenTheShellRenders_ThenNavigationIsInTheSidebar", async () => {

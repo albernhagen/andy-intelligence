@@ -12,6 +12,6 @@ A Chat button opens a right-side drawer about the item the page shows: a ticket 
 | Off or failed           | The drawer says why; nothing is stored but the turn's spend                             |
 | Access                  | Owner only; an unreadable project or an item outside it reads as not found, history too |
 
-**How to use:** click **Chat** beside New in the sidebar (on a phone, in the header), type, press Enter.
+**How to use:** click **Chat** beside New in the sidebar (on a phone, in the header's menu), type, press Enter.
 
 **API and MCP:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/chat` with anchor `project`, `ticket:<KEY>`, `run:<id>` or `milestone:<id>`. MCP `chat` (returns the whole reply; the web's conversation), `chat_history`, `chat_reset`. Code: `apps/web/src/components/ChatDrawer.tsx`, `apps/api/src/chat-item-service.ts`.
