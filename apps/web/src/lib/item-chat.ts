@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ItemChatStreamEvent,
   type ChatAnchorRef,
+  type ChatProposalDecision,
   type ItemChatTurnResult,
   type ItemChatView,
 } from "@andy/contracts";
@@ -11,7 +12,8 @@ import { readSse } from "@/lib/sse";
 
 /**
  * Chat with Andy Intelligence (AI-645): the drawer's conversation for one anchor. Send streams
- * the reply; Start over clears the conversation. MCP `chat` continues the same conversation.
+ * the reply; Start over clears the conversation; Confirm or Dismiss settles a proposed action
+ * (AI-646). MCP `chat` and `chat_confirm` reach the same conversation.
  */
 
 const key = (projectId: string, anchor: ChatAnchorRef) => ["item-chat", projectId, anchor];
@@ -127,5 +129,28 @@ export function useClearChat(projectId: string, anchor: ChatAnchorRef) {
       if (!res.response.ok) unwrap({ ...res, data: undefined });
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: key(projectId, anchor) }),
+  });
+}
+
+/**
+ * Confirm or Dismiss one proposed action (AI-646). The conversation refreshes either way: a stale
+ * refusal marks the proposal stale on the server.
+ */
+export function useSettleProposal(
+  projectId: string,
+  anchor: ChatAnchorRef,
+  decision: ChatProposalDecision["decision"],
+) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (proposalId: string) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/chat/proposals/{proposalId}", {
+          params: { path: { projectId, proposalId } },
+          body: { anchor, decision },
+        }),
+      ),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: key(projectId, anchor) }),
   });
 }

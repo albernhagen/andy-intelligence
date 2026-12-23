@@ -1,5 +1,4 @@
-import type { ChatAnchorRef } from "../entities/chat";
-import type { StoredChat } from "../entities/stored-chat";
+import type { ChatAnchorRef, ItemStoredChat } from "../entities/chat";
 
 // ── ItemChatStore ────────────────────────────────────────────────────────────
 // Chat with Andy Intelligence (AI-645, ADR-0234): one stored conversation per project and
@@ -7,7 +6,7 @@ import type { StoredChat } from "../entities/stored-chat";
 
 export interface ItemChatStore {
   /** The anchor's conversation, or null. */
-  get(projectId: string, anchor: ChatAnchorRef): Promise<StoredChat | null>;
+  get(projectId: string, anchor: ChatAnchorRef): Promise<ItemStoredChat | null>;
   /**
    * Writes the anchor's conversation (null: removes it) only while the stored one's `rev` is
    * `expectedRev` (null: only when there is none). Atomic. Returns whether it wrote.
@@ -15,7 +14,7 @@ export interface ItemChatStore {
   put(
     projectId: string,
     anchor: ChatAnchorRef,
-    chat: StoredChat | null,
+    chat: ItemStoredChat | null,
     expectedRev: string | null,
   ): Promise<boolean>;
 }

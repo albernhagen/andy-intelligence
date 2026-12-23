@@ -1,8 +1,22 @@
 import { describe, expect, it } from "vitest";
-import type { StoredChat } from "../entities/stored-chat";
+import type { ChatProposal, ItemStoredChat } from "../entities/chat";
 import type { ItemChatStore } from "../ports/chat-store";
 
-const chat = (rev: string): StoredChat => ({
+const proposal: ChatProposal = {
+  id: "p1",
+  tool: "move_ticket",
+  args: { ticket: "AI-7", to: "ready" },
+  why: "The questions are answered.",
+  summary: "Move AI-7 to ready",
+  runId: "run-1",
+  anchorVersion: "2026-12-23T09:00:00.000Z",
+  proposedAt: "2026-12-23T10:00:00.000Z",
+  status: "proposed",
+  result: null,
+  settledAt: null,
+};
+
+const chat = (rev: string, proposals: ChatProposal[] = []): ItemStoredChat => ({
   messages: [
     {
       role: "user",
@@ -16,6 +30,7 @@ const chat = (rev: string): StoredChat => ({
   startedAt: "2026-12-23T10:00:00.000Z",
   updatedAt: "2026-12-23T10:00:00.000Z",
   rev,
+  proposals,
 });
 
 /** `make` must return a store with nothing stored for projects `p1` and `p2`. */
@@ -42,6 +57,12 @@ export function itemChatStoreContract(name: string, make: () => Promise<ItemChat
       expect((await store.get("p1", "run:r1"))?.rev).toBe("a");
       expect(await store.put("p1", "run:r1", chat("c"), "a")).toBe(true);
       expect((await store.get("p1", "run:r1"))?.rev).toBe("c");
+    });
+
+    it("GivenProposals_WhenStoredAndRead_ThenTheyComeBackWhole", async () => {
+      const store = await make();
+      await store.put("p1", "ticket:AI-7", chat("a", [proposal]), null);
+      expect((await store.get("p1", "ticket:AI-7"))?.proposals).toEqual([proposal]);
     });
 
     it("GivenAStoredConversation_WhenPutNullWithItsRev_ThenItIsGone", async () => {
