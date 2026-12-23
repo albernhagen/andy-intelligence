@@ -344,11 +344,19 @@ export class ImproveService {
     return { projectId: run.projectId, outcome: "skipped", reason: run.reason ?? undefined };
   }
 
-  /** The week record the task started, or null when it can't be found. */
+  /**
+   * The week record the task started, or null when it can't be found. The pass claims the week
+   * from its own clock, so a task created just after Monday 00:00 UTC may belong to the week
+   * before: that week is tried too.
+   */
   private async recordOf(run: Run): Promise<ImproveRun | null> {
-    const week = weekOf(run.createdAt ?? this.deps.now());
-    const stored = await this.deps.store.get(run.projectId, week);
-    return stored && stored.runId === run.id ? stored : null;
+    const created = Date.parse(run.createdAt ?? this.deps.now().toISOString());
+    const weeks = new Set([weekOf(new Date(created)), weekOf(new Date(created - DAY_MS))]);
+    for (const week of weeks) {
+      const stored = await this.deps.store.get(run.projectId, week);
+      if (stored && stored.runId === run.id) return stored;
+    }
+    return null;
   }
 
   /**

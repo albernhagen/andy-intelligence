@@ -72,10 +72,8 @@ export abstract class RunImproveTasks extends RunAgentTasks {
       await this.fail(run.id, "another agent task started at the same time");
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
-    const budget = await this.reserveSpend(run).catch(async (err: unknown) => {
-      await this.fail(run.id, err instanceof Error ? err.message : String(err));
-      throw err;
-    });
+    // A refusal fails the run inside reserveSpend.
+    const budget = await this.reserveSpend(run);
     try {
       return await this.dispatchRun(
         run,

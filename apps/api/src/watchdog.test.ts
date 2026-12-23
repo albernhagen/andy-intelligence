@@ -1,6 +1,7 @@
 import {
   InMemoryConfigChangeStore,
   InMemoryEpicBreakdownStore,
+  InMemoryImproveRunStore,
   InMemoryMilestoneStore,
   InMemoryStallStore,
   InMemorySystemReviewStore,
@@ -542,12 +543,13 @@ describe("weekly system reviews pass (AI-588)", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  async function setup() {
+  async function setup(extra: { improveRuns?: InMemoryImproveRunStore } = {}) {
     const queue = new InMemoryWatchdogQueue();
     const t = githubApp(
       {},
       {
         systemReviews: new InMemorySystemReviewStore(),
+        ...extra,
         watchdog: {
           queue,
           publicUrl: PUBLIC_URL,
@@ -564,6 +566,22 @@ describe("weekly system reviews pass (AI-588)", () => {
       t.call("/system-reviews/weekly-pass", { method: "POST" }, token);
     return { ...t, queue, project, pass };
   }
+
+  it("GivenTheImproveStore_WhenThePassArrives_ThenTheProjectsWeeklyImproveTaskStartsToo", async () => {
+    const improveRuns = new InMemoryImproveRunStore();
+    const { pass, runs, project, tracker } = await setup({ improveRuns });
+    await tracker.updateProject(project.id, { runsAtOnce: 5 });
+
+    const res = await pass();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { improve: unknown[] };
+    expect(body.improve).toEqual([
+      { projectId: project.id, outcome: "started", runId: expect.any(String) },
+    ]);
+    expect(await runs.listActive(project.id)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ step: "improve", ticketId: null })]),
+    );
+  });
 
   it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
     const { queue } = await setup();

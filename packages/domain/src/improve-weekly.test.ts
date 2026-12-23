@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   InMemoryImproveRunStore,
@@ -51,6 +52,8 @@ function setup(
     start?: (projectId: string, prompt: string) => Promise<Run>;
     ended?: { runs: Run[]; complete: boolean };
     active?: Run[];
+    reviews?: ConstructorParameters<typeof ImproveService>[0]["reviews"];
+    now?: Date;
   } = {},
 ) {
   const store = new InMemoryImproveRunStore();
@@ -67,12 +70,12 @@ function setup(
     },
     store,
     runs,
-    reviews: null,
+    reviews: opts.reviews ?? null,
     start,
-    now: () => NOW,
+    now: () => opts.now ?? NOW,
     platformRepo: "o/platform",
   });
-  return { service, store, start };
+  return { service, store, start, runs, projects };
 }
 
 describe("ImproveService.pass", () => {
@@ -167,6 +170,88 @@ describe("ImproveService.pass", () => {
       complete: true,
     });
   });
+
+  it("GivenBlockersAndOpenWeeklyReviewFindings_WhenThePassRuns_ThenBothAreInputs", async () => {
+    const blocked = run({
+      id: "old",
+      step: "build",
+      status: "succeeded",
+      createdAt: "2026-12-16T00:00:00.000Z",
+      blockers: [{ kind: "missing_tool", detail: "no terraform" }] as Run["blockers"],
+    });
+    const reviewRuns = [
+      {
+        type: "architecture",
+        source: { kind: "weekly_review" },
+        findings: [
+          { id: "f1", status: "open" },
+          { id: "f2", status: "accepted" },
+        ],
+      },
+      { type: "design", source: { kind: "on_demand" }, findings: [{ id: "f3", status: "open" }] },
+    ];
+    const { service, store, start } = setup({
+      ended: { runs: [blocked], complete: true },
+      reviews: { list: () => Promise.resolve(reviewRuns as never) },
+    });
+    await service.pass();
+    const prompt = start.mock.calls[0]?.[1] ?? "";
+    expect(prompt).toContain('{"source":"blockers","key":"missing_tool","count":1}');
+    expect(prompt).toContain('"key":"architecture:f1"');
+    expect(prompt).not.toContain("design:f3");
+    expect((await store.get("p", WEEK))?.inputs).toEqual([
+      { kind: "failure_causes", items: 0, complete: true },
+      { kind: "blockers", items: 1, complete: true },
+      { kind: "weekly_review_findings", items: 1, complete: true },
+    ]);
+  });
+
+  it("GivenTheReviewFindingsCantBeRead_WhenThePassRuns_ThenTheTaskStillStartsWithoutThem", async () => {
+    const { service, store } = setup({
+      reviews: { list: () => Promise.reject(new Error("down")) },
+    });
+    expect((await service.pass())[0]).toMatchObject({ outcome: "started" });
+    expect((await store.get("p", WEEK))?.inputs.map((i) => i.kind)).toEqual([
+      "failure_causes",
+      "blockers",
+    ]);
+  });
+
+  it("GivenAnImproveTaskInFlight_WhenThePassRuns_ThenNoneStarts", async () => {
+    const { service, start } = setup({ active: [run({ status: "running" })] });
+    expect((await service.pass())[0]).toMatchObject({ outcome: "recorded" });
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheActiveRunsCantBeRead_WhenThePassRuns_ThenNoneStarts", async () => {
+    const { service, runs, start } = setup();
+    vi.spyOn(runs, "listActive").mockRejectedValue(new Error("down"));
+    expect((await service.pass())[0]).toMatchObject({ outcome: "unreadable", reason: "down" });
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheProjectsCantBeListed_WhenThePassRuns_ThenItReturnsNothing", async () => {
+    const service = new ImproveService({
+      tracker: {
+        listProjects: () => Promise.reject(new Error("down")),
+        getProject: () => Promise.resolve(null),
+      },
+      store: new InMemoryImproveRunStore(),
+      runs: { listActive: vi.fn(), listEndedBetween: vi.fn() },
+      reviews: null,
+      start: vi.fn(),
+      now: () => NOW,
+    });
+    expect(await service.pass()).toEqual([]);
+  });
+
+  it("GivenTheWeekCantBeClaimed_WhenThePassRuns_ThenThatProjectErrorsAndTheNextPassRetries", async () => {
+    const { service, store, start } = setup();
+    vi.spyOn(store, "create").mockRejectedValueOnce(new Error("write failed"));
+    expect((await service.pass())[0]).toMatchObject({ outcome: "error", reason: "write failed" });
+    expect(start).not.toHaveBeenCalled();
+    expect((await service.pass())[0]).toMatchObject({ outcome: "started" });
+  });
 });
 
 describe("ImproveService.applyRun", () => {
@@ -219,11 +304,51 @@ describe("ImproveService.applyRun", () => {
     expect(await store.get("p", WEEK)).toMatchObject({ outcome: "failed", reason: "timed out" });
   });
 
+  it("GivenTheWeekReadFails_WhenATaskEnds_ThenItDoesNotThrow", async () => {
+    const { service, store } = await started();
+    vi.spyOn(store, "get").mockRejectedValue(new Error("down"));
+    await expect(service.ended(run({ projectId: "p" }), "timed out")).resolves.toBeUndefined();
+  });
+
+  it("GivenTheProjectLostItsRepo_WhenApplied_ThenTheWeekFails", async () => {
+    const { service, store, projects } = await started();
+    (projects[0] as { repos: string[] }).repos = [];
+    const applied = await service.applyRun(run({ projectId: "p" }), { fixes: [fix(1)] });
+    expect(applied).toEqual({ error: "the project has no repo; nothing was recorded" });
+    expect((await store.get("p", WEEK))?.outcome).toBe("failed");
+  });
+
+  it("GivenATaskCreatedJustAfterTheWeekTurned_WhenApplied_ThenTheClaimedWeekIsFound", async () => {
+    const { service, store } = setup({ now: new Date("2026-12-27T23:59:59.900Z") });
+    await service.pass();
+    const applied = await service.applyRun(
+      run({ projectId: "p", createdAt: "2026-12-28T00:00:00.100Z" }),
+      { fixes: [fix(1)] },
+    );
+    expect(applied).toHaveProperty("summary");
+    expect((await store.get("p", WEEK))?.outcome).toBe("recorded");
+  });
+
   it("GivenATaskThatIsntTheWeeksOwn_WhenApplied_ThenNothingIsRecorded", async () => {
     const { service, store } = await started();
     const applied = await service.applyRun(run({ id: "other", projectId: "p" }), { fixes: [] });
     expect(applied).toHaveProperty("error");
     expect((await store.get("p", WEEK))?.outcome).toBe("started");
+  });
+});
+
+describe("the improve step's files on the executor", () => {
+  const read = (name: string) =>
+    readFileSync(new URL(`../../../platform/procedures/${name}`, import.meta.url), "utf8");
+
+  // The executor loads `<step>.md` and `<step>.schema.json` and passes the schema as
+  // `--json-schema '<compact JSON>'` (scripts/executor-procedure.mjs): it must be a JSON object
+  // with no single quote, or the week's task fails at start.
+  it("GivenTheImproveStep_WhenItsFilesAreLoaded_ThenTheyMakeValidExecutorArgs", () => {
+    expect(read("improve.md")).toMatch(/^# \/improve /);
+    const schema: unknown = JSON.parse(read("improve.schema.json"));
+    expect(schema).toMatchObject({ type: "object" });
+    expect(JSON.stringify(schema)).not.toContain("'");
   });
 });
 
