@@ -4,6 +4,7 @@ import {
   GLOBAL_ENTITY_ID,
   PLATFORM_FEEDBACK_LIMITS,
   appendedReason,
+  rerecorded,
   reopened,
   ConfigChange,
   ProposalLookupCursor,
@@ -12,6 +13,7 @@ import {
   type ConfigChangeScope,
   type ConfigChangeStore,
   type CreatePendingOutcome,
+  type RecordForImproveOutcome,
 } from "@andy/contracts";
 import { collections, typedCollection } from "./firestore";
 
@@ -20,6 +22,9 @@ import { collections, typedCollection } from "./firestore";
  * this is never reached in practice; if it is, the read logs an error rather than hiding it.
  */
 export const CONFIG_CHANGE_PENDING_READ_MAX = 1_000;
+
+/** A guard on one read of a project's repeated problems waiting for Improve (AI-1118). */
+const CONFIG_CHANGE_IMPROVE_READ_MAX = 400;
 
 /** A guard on one project's log read (ADR-0028, M4.11). */
 export const CONFIG_CHANGE_LOG_READ_MAX = 1_000;
@@ -70,6 +75,61 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       tx.create(this.changes().doc(parsed.id), parsed);
       return { outcome: "created", change: parsed };
     });
+  }
+
+  /** AI-1118: the waiting check, the update and the cap in one transaction, like `createPending`. */
+  async recordForImprove(
+    change: ConfigChange,
+    maxWaiting: number,
+  ): Promise<RecordForImproveOutcome> {
+    const parsed = ConfigChange.parse(change);
+    if (parsed.status !== "for_improve" || parsed.decidedAt === null) {
+      throw new WorkTrackerError("conflict", "only a for_improve change can be recorded here");
+    }
+    return this.db.runTransaction(async (tx): Promise<RecordForImproveOutcome> => {
+      const waiting = (await tx.get(this.waiting(parsed.projectId))).docs.map((d) => d.data());
+      const same =
+        parsed.dedupeKey === null
+          ? undefined
+          : waiting.find((c) => c.dedupeKey === parsed.dedupeKey);
+      if (same) {
+        const updated = ConfigChange.parse({ ...same, ...rerecorded(parsed) });
+        tx.set(this.changes().doc(same.id), updated);
+        return { outcome: "updated", change: updated };
+      }
+      if (waiting.length >= maxWaiting) return { outcome: "capped", change: null };
+      tx.create(this.changes().doc(parsed.id), parsed);
+      return { outcome: "created", change: parsed };
+    });
+  }
+
+  async listForImprove(projectId: string): Promise<ConfigChange[]> {
+    // bounded-by: waiting() caps the query at CONFIG_CHANGE_IMPROVE_READ_MAX
+    const snap = await this.waiting(projectId).get();
+    return snap.docs.map((d) => d.data()).sort(newestFirst);
+  }
+
+  /** AI-1118: read and moved in one transaction, so two runs can't both take one. */
+  async takeForImprove(projectId: string, by: string): Promise<ConfigChange[]> {
+    return this.db.runTransaction(async (tx) => {
+      const waiting = (await tx.get(this.waiting(projectId))).docs.map((d) => d.data());
+      const taken = waiting.map((c) =>
+        ConfigChange.parse({ ...c, status: "given_to_improve", decidedBy: by }),
+      );
+      for (const c of taken) tx.set(this.changes().doc(c.id), c);
+      return taken.sort(newestFirst);
+    });
+  }
+
+  /**
+   * A project's `for_improve` changes (equality filters only). Capped per project on write; the
+   * read guard also keeps a take under a transaction's 500 writes.
+   */
+  private waiting(projectId: string | null) {
+    return this.changes()
+      .where("projectId", "==", projectId)
+      .where("status", "==", "for_improve")
+      .limit(CONFIG_CHANGE_IMPROVE_READ_MAX);
   }
 
   /** M4.11: `create` refuses an existing id, so an append never overwrites a change. */
@@ -198,7 +258,9 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
   }
 
   async latestDecision(dedupeKey: string): Promise<ConfigChange | null> {
-    // One key's history: a change per proposal, each decided once, so small; sorted in memory.
+    // One key's history: a change per proposal or Improve handoff, each after 3 new PRs or tasks,
+    // so small; sorted in memory.
+    // bounded-by: a key gains a change only once 3 new PRs or tasks show its problem again
     const snap = await this.changes().where("dedupeKey", "==", dedupeKey).get();
     const decided = snap.docs.map((d) => d.data()).filter((c) => c.decidedAt !== null);
     decided.sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""));

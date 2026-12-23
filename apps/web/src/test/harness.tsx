@@ -61,6 +61,8 @@ export function renderApp(
     chatModel?: InMemoryChatModel;
     /** AI-894: a task queue, so decided work is queued; `deliverQueued` runs what it holds. */
     watchdogQueue?: InMemoryWatchdogQueue;
+    /** AI-1118: the config change store; tests of Inbox proposals pass one that makes them. */
+    configChanges?: InMemoryConfigChangeStore;
   } = {},
 ) {
   const tracker = opts.tracker ?? new InMemoryWorkTracker();
@@ -69,7 +71,7 @@ export function renderApp(
   const runs = new InMemoryRunStore();
   const ticketCosts = new InMemoryTicketCostStore();
   const quota = new InMemoryQuotaStore();
-  const configChanges = new InMemoryConfigChangeStore();
+  const configChanges = opts.configChanges ?? new InMemoryConfigChangeStore();
   const autopilotLog = new InMemoryAutopilotLog();
   const baselineConfigs = new InMemoryBaselineConfigStore();
   const deployments = new InMemoryDeploymentStore();

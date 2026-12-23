@@ -1,7 +1,15 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { type CodeHost, InMemoryWatchdogQueue, ReviewFinding } from "@andy/contracts";
-import { PAGE_LOAD, renderApp } from "@/test/harness";
+import { ProposingConfigChangeStore } from "@andy/contracts/testing";
+import { PAGE_LOAD, renderApp as renderWith } from "@/test/harness";
+
+/**
+ * AI-1118: the sweep hands repeated problems to Improve; these tests are about the Inbox's
+ * proposals, so their store makes each problem a pending proposal, as the sweep did before.
+ */
+const renderApp = (path: string, opts: Parameters<typeof renderWith>[1] = {}) =>
+  renderWith(path, { configChanges: new ProposingConfigChangeStore(), ...opts });
 
 /** ADR-0097 (AI-100): pending config changes in the inbox, against the in-process API. */
 
@@ -44,6 +52,26 @@ async function open(watchdogQueue?: InMemoryWatchdogQueue) {
 describe("config proposals in the inbox", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  it("GivenRepeatedFindings_WhenAndyFindsRepeatedProblems_ThenTheyGoToTheNextImproveRunAndNoCardShows", async () => {
+    const h = renderWith("/p/ai/inbox", { githubConnected: true });
+    await h.tracker.updateProject(
+      (await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] })).id,
+      { autopilot: false },
+    );
+    h.reviewFindings.add(finding(1), finding(2), finding(3));
+    await h.queryClient.invalidateQueries();
+    const section = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
+
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+
+    expect(
+      await within(section).findByText(
+        "3 findings and 0 agent tasks read: 1 new for the next Improve run, 0 updated with new evidence.",
+      ),
+    ).toBeTruthy();
+    expect(within(section).queryByRole("article")).toBeNull();
   });
 
   it("GivenRepeatedFindings_WhenAndyChecksAndAccepts_ThenTheProposalShowsAsPlainTextThenLeavesWithItsPrLink", async () => {

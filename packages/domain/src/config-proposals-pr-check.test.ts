@@ -4,7 +4,7 @@ import { repeatedProblemsForPr } from "./config-proposals-pr-check";
 
 const REPO = "octo/app";
 
-function change(diff: Record<string, unknown>, status: ConfigChange["status"] = "pending") {
+function change(diff: Record<string, unknown>, status: ConfigChange["status"] = "for_improve") {
   return {
     id: `cc-${String(diff.kind)}`,
     entity: "agent_config",
@@ -44,7 +44,7 @@ const tasks = (kind: string, n: number) =>
   });
 
 describe("repeatedProblemsForPr", () => {
-  it("GivenPendingProposals_WhenSummarizedForPr7_ThenThoseNamingPr7ComeFirstWithCountsOnly", () => {
+  it("GivenProblemsWaitingForImprove_WhenSummarizedForPr7_ThenThoseNamingPr7ComeFirstWithCountsOnly", () => {
     const out = repeatedProblemsForPr(
       [
         findings("missing-test", [1, 2, 3, 4]),
@@ -66,9 +66,12 @@ describe("repeatedProblemsForPr", () => {
     expect(out[0]?.thisPr).toBe(false);
   });
 
-  it("GivenDecidedOrMalformedChanges_WhenSummarized_ThenTheyAreLeftOut", () => {
+  it("GivenDecidedPendingGivenOrMalformedChanges_WhenSummarized_ThenTheyAreLeftOut", () => {
     const decided = { ...findings("a", [1, 2, 3]), status: "rejected" as const };
-    const out = repeatedProblemsForPr([decided, change({ kind: "x" })], REPO, 1);
+    // AI-1118: only problems waiting for Improve; an Inbox proposal or a taken one is not listed.
+    const pending = { ...findings("b", [1, 2, 3]), status: "pending" as const };
+    const given = { ...findings("c", [1, 2, 3]), status: "given_to_improve" as const };
+    const out = repeatedProblemsForPr([decided, pending, given, change({ kind: "x" })], REPO, 1);
     expect(out).toEqual([]);
   });
 

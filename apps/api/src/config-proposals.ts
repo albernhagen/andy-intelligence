@@ -88,7 +88,7 @@ const routes = {
     responses: {
       200: json(
         ConfigProposalSweep,
-        "Pending proposals written or already pending (none applied); throttled within a minute",
+        "Repeated problems recorded for the next Improve run (none applied); throttled within a minute",
       ),
       422: json(ErrorBody, "Unknown project"),
     },

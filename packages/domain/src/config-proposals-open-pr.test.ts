@@ -2,12 +2,12 @@ import {
   ConfigProposalDiff,
   type CodeHost,
   InMemoryCodeHost,
-  InMemoryConfigChangeStore,
   InMemoryReviewFindingSource,
   InMemoryWatchdogQueue,
   InMemoryWorkTracker,
   ReviewFinding,
 } from "@andy/contracts";
+import { ProposingConfigChangeStore } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigProposals } from "./config-proposals";
 import { OPEN_RULES_PRS_MAX } from "./config-proposals-open-pr";
@@ -24,7 +24,7 @@ async function setup() {
   const tracker = new InMemoryWorkTracker();
   const project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
   const findings = new InMemoryReviewFindingSource();
-  const changes = new InMemoryConfigChangeStore();
+  const changes = new ProposingConfigChangeStore();
   const host = new InMemoryCodeHost([
     { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
   ]);

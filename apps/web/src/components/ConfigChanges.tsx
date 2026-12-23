@@ -28,8 +28,10 @@ const button =
 
 /**
  * Pending config changes from repeated review findings (ADR-0097) and repeated agent-task
- * causes (AI-459), in the Needs-you inbox. The sweep runs on its own as reviews and agent tasks
- * land (AI-515); in a project's inbox Andy can also run it ("Find repeated problems").
+ * causes (AI-459), in the Needs-you inbox. Since AI-1118 the sweep records each repeated problem
+ * for the project's next Improve run instead of proposing a rule, so only proposals made before
+ * that show here. The sweep runs on its own as reviews and agent tasks land (AI-515); in a
+ * project's inbox Andy can also run it ("Find repeated problems").
  * Each card leads with one line saying exactly what it changes and what Accept does (AI-680:
  * `proposalChange`), then why it came up: the problem, its measured impact, linked PRs or
  * tickets and a recommendation (AI-631: `ProposalImpact`); the full proposed text folds below.
@@ -47,7 +49,7 @@ const button =
 /** The sweep button (AI-515: was "Check for lessons") and its visible one-line explanation. */
 export const FIND_REPEATED = "Find repeated problems";
 export const FIND_REPEATED_EXPLAINED =
-  "Looks at recent PR reviews and agent tasks for problems seen 3 or more times and proposes a rule for each. Runs on its own on every PR and after each review and agent task; applies nothing.";
+  "Looks at recent PR reviews and agent tasks for problems seen 3 or more times and hands each to the project's next Improve run. Runs on its own on every PR and after each review and agent task; applies nothing.";
 
 export function ConfigChanges({ projectId }: { projectId?: string }) {
   const changes = useConfigChanges(projectId);
@@ -59,7 +61,7 @@ export function ConfigChanges({ projectId }: { projectId?: string }) {
   if (!projectId && pending.length === 0 && sent.length === 0 && !opened) return null;
   const check = projectId ? () => sweep.mutate(projectId) : null;
   const title =
-    "Look for finding kinds the PR reviews flagged on 3 or more recent PRs, and causes (timed out, reworked, costly) repeated on 3 or more recent agent tasks, and propose a rule for each. Applies nothing.";
+    "Look for finding kinds the PR reviews flagged on 3 or more recent PRs, and causes (timed out, reworked, costly) repeated on 3 or more recent agent tasks, and hand each to the project's next Improve run. Applies nothing.";
   // AI-515: what the check does, visible (not only a tooltip), and that it also runs on its own.
   const explain = check && (
     <p className="text-xs text-muted-foreground">{FIND_REPEATED_EXPLAINED}</p>
@@ -205,19 +207,20 @@ function SentRow({ change, showProject }: { change: ConfigChange; showProject: b
   );
 }
 
-function sweepText(s: {
+/** AI-1118: what a sweep handed to the project's next Improve run. */
+export function sweepText(s: {
   throttled: boolean;
   findingsRead: number;
   tasksRead: number;
   created: string[];
   alreadyPending: string[];
   heldByCap: number;
-  routed: string[];
+  failed: number;
 }): string {
   if (s.throttled) return "Checked under a minute ago; try again shortly.";
-  const held = s.heldByCap > 0 ? `, ${s.heldByCap} held (10 pending at most)` : "";
-  const sent = s.routed.length > 0 ? `, ${s.routed.length} sent to the platform` : "";
-  return `${s.findingsRead} findings and ${s.tasksRead} agent tasks read: ${s.created.length} new${sent}, ${s.alreadyPending.length} already pending${held}.`;
+  const held = s.heldByCap > 0 ? `, ${s.heldByCap} held (10 waiting at most)` : "";
+  const failed = s.failed > 0 ? `, ${s.failed} not saved (tried again on the next event)` : "";
+  return `${s.findingsRead} findings and ${s.tasksRead} agent tasks read: ${s.created.length} new for the next Improve run, ${s.alreadyPending.length} updated with new evidence${held}${failed}.`;
 }
 
 /**

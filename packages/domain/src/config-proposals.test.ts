@@ -6,6 +6,7 @@ import {
   InMemoryWorkTracker,
   ReviewFinding,
 } from "@andy/contracts";
+import { ProposingConfigChangeStore } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CONFIG_PROPOSAL_LIMITS,
@@ -189,11 +190,14 @@ describe("flattenUntrusted", () => {
 
 const REPO = "albernhagen/andy-intelligence";
 
-async function setup() {
+/**
+ * `changes` defaults to a store that makes the sweep's records pending proposals, as before
+ * AI-1118, for the Inbox's decision tests; the sweep's own tests pass the real one.
+ */
+async function setup(changes: InMemoryConfigChangeStore = new ProposingConfigChangeStore()) {
   const tracker = new InMemoryWorkTracker();
   const project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
   const findings = new InMemoryReviewFindingSource();
-  const changes = new InMemoryConfigChangeStore();
   const host = new InMemoryCodeHost([
     { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
   ]);
@@ -222,8 +226,13 @@ describe("ConfigProposals", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  it("GivenAKindOnThreeRecentPulls_WhenSwept_ThenOnePendingChangeNamingTheFileAndText", async () => {
-    const { service, findings, changes, projectId, repeated } = await setup();
+  /** The sweep's own store (AI-1118): repeated problems wait for the next Improve run. */
+  const forImprove = () => setup(new InMemoryConfigChangeStore());
+  const later = (projectId: string, n: number) =>
+    finding(n, { projectId, recordedAt: new Date(NOW.getTime() + n * 1000).toISOString() });
+
+  it("GivenAKindOnThreeRecentPulls_WhenSwept_ThenItIsRecordedForImproveAndNoProposalIsPending", async () => {
+    const { service, findings, changes, projectId, repeated } = await forImprove();
     findings.add(...repeated("missing-test"));
 
     const result = await service.sweep(projectId);
@@ -237,101 +246,130 @@ describe("ConfigProposals", () => {
       alreadyPending: [],
       heldByCap: 0,
       routed: [],
+      failed: 0,
     });
     const change = await changes.get("cc-1");
     expect(change).toMatchObject({
       entity: "agent_config",
       entityId: "AGENTS.md",
-      status: "pending",
+      status: "for_improve",
       appliedAt: null,
       projectId,
       actor: "agent",
       createdAt: NOW.toISOString(),
+      decidedAt: NOW.toISOString(),
+      dedupeKey: proposalKey(projectId, "AGENTS.md", "missing-test"),
     });
-    expect(FindingProposalDiff.parse(change?.diff).proposedText).toContain("missing-test");
+    expect(FindingProposalDiff.parse(change?.diff).impact).toMatchObject({ pulls: 3 });
+    expect(await changes.listPending(projectId)).toEqual([]);
+    expect(await service.listForImprove(projectId)).toEqual([change]);
   });
 
-  it("GivenAnEqualPendingChange_WhenSweptAgainAfterAMinute_ThenNoDuplicate", async () => {
-    const { service, findings, changes, projectId, repeated, advance } = await setup();
+  it("GivenAProblemWaiting_WhenSweptAgainWithoutThreeNewPulls_ThenItIsNotRecordedAgain", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await forImprove();
     findings.add(...repeated("missing-test"));
     await service.sweep(projectId);
     advance(60_000);
+    findings.add(later(projectId, 4), later(projectId, 5));
+    const record = vi.spyOn(changes, "recordForImprove");
 
     const again = await service.sweep(projectId);
 
-    expect(again.created).toEqual([]);
-    expect(again.alreadyPending).toEqual(["cc-1"]);
-    expect(await changes.listPending()).toHaveLength(1);
+    expect(again).toMatchObject({ created: [], alreadyPending: [] });
+    expect(record).not.toHaveBeenCalled();
+    expect(await changes.listForImprove(projectId)).toHaveLength(1);
   });
 
-  it("GivenAPendingChange_WhenNewEvidenceLands_ThenTheSweepRefreshesItsImpact", async () => {
-    const { service, findings, changes, projectId, repeated, advance } = await setup();
+  it("GivenAProblemWaiting_WhenThreeNewPullsShowIt_ThenItsOneRecordGetsTheNewEvidence", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await forImprove();
     findings.add(...repeated("missing-test"));
     await service.sweep(projectId);
     advance(60_000);
-    findings.add(finding(4, { projectId }));
+    findings.add(later(projectId, 4), later(projectId, 5), later(projectId, 6));
 
     const again = await service.sweep(projectId);
 
-    expect(again.alreadyPending).toEqual(["cc-1"]);
-    const impact = FindingProposalDiff.parse((await changes.get("cc-1"))?.diff).impact;
-    expect(impact).toMatchObject({ pulls: 4, findings: 4, blockingPulls: 4 });
+    expect(again).toMatchObject({ created: [], alreadyPending: ["cc-1"] });
+    const [waiting] = await changes.listForImprove(projectId);
+    expect(waiting?.id).toBe("cc-1");
+    expect(waiting?.decidedAt).toBe(new Date(NOW.getTime() + 60_000).toISOString());
+    expect(FindingProposalDiff.parse(waiting?.diff).pulls.map((p) => p.number)).toEqual([6, 5, 4]);
   });
 
-  it("GivenAPendingChangeWithoutImpact_WhenSwept_ThenItGetsOne", async () => {
-    const { service, findings, changes, projectId, repeated, advance } = await setup();
-    findings.add(...repeated("missing-test"));
-    await service.sweep(projectId);
-    const stored = (await changes.get("cc-1"))!;
-    await changes.refreshDiff("cc-1", { ...stored.diff, impact: null });
-    advance(60_000);
-    const spy = vi.spyOn(changes, "refreshDiff");
-
+  it("GivenProblemsWaiting_WhenImproveRunsTwice_ThenTheFirstRunGetsEachOnceAndTheSecondNone", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await forImprove();
+    findings.add(...repeated("a-kind"), ...repeated("b-kind"));
     await service.sweep(projectId);
 
-    expect(spy).toHaveBeenCalledOnce();
-    expect(FindingProposalDiff.parse((await changes.get("cc-1"))?.diff).impact?.pulls).toBe(3);
+    const first = await service.takeForImprove(projectId, "run-1");
     advance(60_000);
     await service.sweep(projectId);
-    expect(spy).toHaveBeenCalledOnce();
+    const second = await service.takeForImprove(projectId, "run-2");
+
+    expect(first.map((c) => c.diff.kind).sort()).toEqual(["a-kind", "b-kind"]);
+    expect(first.every((c) => c.status === "given_to_improve")).toBe(true);
+    expect(first.every((c) => c.decidedBy === "agent:run-1")).toBe(true);
+    expect(second).toEqual([]);
+    expect(await changes.listForImprove(projectId)).toEqual([]);
+    await expect(service.takeForImprove("nope", "run-3")).rejects.toMatchObject({
+      code: "invalid_reference",
+    });
   });
 
-  it("GivenARefresh_WhenTheRuleTextWouldChange_ThenTheStoredTextIsKept", async () => {
-    const { service, findings, changes, projectId, repeated, advance } = await setup();
+  it("GivenAProblemGivenToImprove_WhenThreeNewPullsShowIt_ThenItIsRecordedForTheNextRun", async () => {
+    const { service, findings, projectId, repeated, advance } = await forImprove();
     findings.add(...repeated("missing-test"));
     await service.sweep(projectId);
-    const stored = (await changes.get("cc-1"))!;
-    await changes.refreshDiff("cc-1", { ...stored.diff, proposedText: "Text Andy read" });
+    await service.takeForImprove(projectId, "run-1");
     advance(60_000);
-    findings.add(finding(4, { projectId }));
+    findings.add(later(projectId, 4), later(projectId, 5));
+    expect((await service.sweep(projectId)).created).toEqual([]);
+    advance(60_000);
+    findings.add(later(projectId, 6));
 
-    await service.sweep(projectId);
-
-    const diff = FindingProposalDiff.parse((await changes.get("cc-1"))?.diff);
-    expect(diff.proposedText).toBe("Text Andy read");
-    expect(diff.impact?.pulls).toBe(4);
+    expect((await service.sweep(projectId)).created).toEqual(["cc-2"]);
+    expect((await service.takeForImprove(projectId, "run-2")).map((c) => c.id)).toEqual(["cc-2"]);
   });
 
-  it("GivenAStoredDiffWithKeysReordered_WhenSweptWithNoNewEvidence_ThenNoWrite", async () => {
-    const { service, findings, changes, projectId, repeated, advance } = await setup();
+  it("GivenRecordingFails_WhenAutoSwept_ThenLoggedNullAndAnEventAMinuteLaterTriesAgain", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await forImprove();
     findings.add(...repeated("missing-test"));
-    await service.sweep(projectId);
-    const stored = (await changes.get("cc-1"))!;
-    const reversed = (v: unknown): unknown =>
-      v !== null && typeof v === "object" && !Array.isArray(v)
-        ? Object.fromEntries(
-            Object.entries(v)
-              .reverse()
-              .map(([k, x]) => [k, reversed(x)]),
-          )
-        : v;
-    await changes.refreshDiff("cc-1", reversed(stored.diff) as Record<string, unknown>);
+    vi.spyOn(changes, "recordForImprove").mockRejectedValueOnce(new Error("store down"));
+
+    expect(await service.autoSweep(projectId)).toBeNull();
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining("repeated problem not recorded for Improve"),
+    );
     advance(60_000);
-    const spy = vi.spyOn(changes, "refreshDiff");
+    expect(await service.autoSweep(projectId)).toMatchObject({ created: ["cc-2"], failed: 0 });
+  });
 
-    await service.sweep(projectId);
+  it("GivenRecordingFails_WhenAndySweeps_ThenTheResultCountsItAndNothingThrows", async () => {
+    const { service, findings, changes, projectId, repeated } = await forImprove();
+    findings.add(...repeated("missing-test"));
+    vi.spyOn(changes, "recordForImprove").mockRejectedValueOnce(new Error("store down"));
 
-    expect(spy).not.toHaveBeenCalled();
+    expect(await service.sweep(projectId)).toMatchObject({ created: [], failed: 1 });
+  });
+
+  it("GivenTheWaitingCapIsReached_WhenSwept_ThenNothingMoreIsRecordedAndTheHeldCountIsReported", async () => {
+    const { tracker, findings, changes, projectId, repeated } = await forImprove();
+    let n = 0;
+    const service = new ConfigProposals(
+      tracker,
+      findings,
+      changes,
+      () => NOW,
+      () => `cc-${++n}`,
+      { ...CONFIG_PROPOSAL_LIMITS, maxPendingPerProject: 1 },
+    );
+    findings.add(...repeated("a-kind"), ...repeated("b-kind"));
+
+    const result = await service.sweep(projectId);
+
+    expect(result.created).toHaveLength(1);
+    expect(result.heldByCap).toBe(1);
+    expect(await changes.listForImprove(projectId)).toHaveLength(1);
   });
 
   it("GivenASweepUnderAMinuteAgo_WhenSweptAgain_ThenThrottledAndNothingRead", async () => {
@@ -528,26 +566,6 @@ describe("ConfigProposals", () => {
     expect(listed.map((c) => c.id)).toEqual([...result.created].reverse());
   });
 
-  it("GivenThePendingCapIsReached_WhenSwept_ThenNothingMoreIsWrittenAndTheHeldCountIsReported", async () => {
-    const { tracker, findings, changes, projectId, repeated } = await setup();
-    let n = 0;
-    const service = new ConfigProposals(
-      tracker,
-      findings,
-      changes,
-      () => NOW,
-      () => `cc-${++n}`,
-      { ...CONFIG_PROPOSAL_LIMITS, maxPendingPerProject: 1 },
-    );
-    findings.add(...repeated("a-kind"), ...repeated("b-kind"));
-
-    const result = await service.sweep(projectId);
-
-    expect(result.created).toHaveLength(1);
-    expect(result.heldByCap).toBe(1);
-    expect(await changes.listPending(projectId)).toHaveLength(1);
-  });
-
   /** A fresh service per sweep, as after a cold start: only the store carries the cursor. */
   const restarted = (
     s: Awaited<ReturnType<typeof setup>>,
@@ -562,30 +580,6 @@ describe("ConfigProposals", () => {
       () => `cc-${++ids.n}`,
       { ...CONFIG_PROPOSAL_LIMITS, minSweepIntervalMs: 0, ...limits },
     );
-
-  it("GivenMorePendingWithoutARecommendationThanASweepProposes_WhenSwept_ThenEachBackedOneGetsARecommendation", async () => {
-    const s = await setup();
-    const ids = { n: 0 };
-    const kinds = Array.from(
-      { length: CONFIG_PROPOSAL_LIMITS.maxNewPerSweep + 2 },
-      (_, i) => `k-${i}`,
-    );
-    for (const kind of kinds) s.findings.add(...s.repeated(kind));
-    await restarted(s, { maxNewPerSweep: 25 }, ids).sweep(s.projectId);
-    // Stored before AI-631: no impact, so no recommendation.
-    for (const c of await s.changes.listPending(s.projectId)) {
-      await s.changes.refreshDiff(c.id, { ...c.diff, impact: null });
-    }
-
-    const swept = await restarted(s, {}, ids).sweep(s.projectId);
-
-    expect(swept.created).toEqual([]);
-    const pending = await s.changes.listPending(s.projectId);
-    expect(pending).toHaveLength(kinds.length);
-    for (const c of pending) {
-      expect(FindingProposalDiff.parse(c.diff).impact?.recommendation).toBeTruthy();
-    }
-  });
 
   it("GivenMoreRepeatedKindsThanTheLookupCap_WhenSweptAcrossRestarts_ThenEveryKindIsProposedWithinBoundedSweepsAndLookupsStayCapped", async () => {
     const s = await setup();
@@ -873,7 +867,7 @@ describe("ConfigProposals", () => {
     const tracker = new InMemoryWorkTracker();
     const project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
     const findings = new InMemoryReviewFindingSource();
-    const changes = new InMemoryConfigChangeStore();
+    const changes = new ProposingConfigChangeStore();
     const service = new ConfigProposals(
       tracker,
       findings,

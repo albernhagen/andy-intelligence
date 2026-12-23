@@ -50,6 +50,15 @@ export type CreatePendingOutcome =
   | { outcome: "duplicate"; change: ConfigChange }
   | { outcome: "capped"; change: null };
 
+/**
+ * What `recordForImprove` did (AI-1118): stored a new repeated problem, recorded again the one
+ * already waiting with the same `dedupeKey`, or hit the project's waiting cap.
+ */
+export type RecordForImproveOutcome =
+  | { outcome: "created"; change: ConfigChange }
+  | { outcome: "updated"; change: ConfigChange }
+  | { outcome: "capped"; change: null };
+
 /** The decisions Andy makes on a pending change; neither applies it. */
 export type ConfigChangeDecision = "accepted" | "rejected";
 
@@ -63,6 +72,26 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    */
   createPending(change: ConfigChange, maxPending: number): Promise<CreatePendingOutcome>;
   get(id: string): Promise<ConfigChange | null>;
+  /**
+   * Records a repeated problem for the project's next Improve run (AI-1118), atomically. The
+   * change is `for_improve` with `decidedAt` set (when it was recorded). When a `for_improve`
+   * change of the project has the same `dedupeKey`, its `diff`, `reason`, `decidedBy` and
+   * `decidedAt` are replaced (`updated`, one record per problem); else, when the project already
+   * has `maxWaiting` waiting, nothing is written (`capped`). Concurrent calls can't pass either
+   * check together.
+   */
+  recordForImprove(change: ConfigChange, maxWaiting: number): Promise<RecordForImproveOutcome>;
+  /**
+   * The project's `for_improve` changes, newest first. Complete: `recordForImprove` caps them
+   * per project.
+   */
+  listForImprove(projectId: string): Promise<ConfigChange[]>;
+  /**
+   * An Improve run's inputs (AI-1118): every `for_improve` change of the project moves to
+   * `given_to_improve` with `decidedBy` = `by`, atomically, and comes back newest first. Each is
+   * given once: a second call gets only what was recorded after the first.
+   */
+  takeForImprove(projectId: string, by: string): Promise<ConfigChange[]>;
   /**
    * Every pending change (of one project when given), newest first. Complete: `createPending`
    * caps pending changes per project, so this list is bounded without a read cap of its own.
@@ -165,6 +194,21 @@ export const CONFIG_CHANGE_REASON_APPEND_MAX = 4000;
 /** The reason after appending `text` (shared by every adapter). */
 export function appendedReason(reason: string, text: string): string {
   return `${reason}\n\n${text}`.slice(0, CONFIG_CHANGE_REASON_APPEND_MAX);
+}
+
+/**
+ * The fields `recordForImprove` replaces on the waiting change with the same key (shared by
+ * every adapter): the fresh evidence and when it was recorded.
+ */
+export function rerecorded(
+  change: ConfigChange,
+): Pick<ConfigChange, "diff" | "reason" | "decidedBy" | "decidedAt"> {
+  return {
+    diff: change.diff,
+    reason: change.reason,
+    decidedBy: change.decidedBy,
+    decidedAt: change.decidedAt,
+  };
 }
 
 /** A decided change back to pending, as `reopen` writes it (shared by every adapter). */

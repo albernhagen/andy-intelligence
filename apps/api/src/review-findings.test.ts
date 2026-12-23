@@ -17,9 +17,10 @@ async function setup() {
     if (jwt !== "oidc") throw new Error("bad token");
     return claims;
   });
+  const changes = new InMemoryConfigChangeStore();
   const t = githubApp(
     { verifyActionsToken: verify },
-    { reviewFindings: log, configChanges: new InMemoryConfigChangeStore() },
+    { reviewFindings: log, configChanges: changes },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
   // Autopilot off (AI-717): these tests decide proposals by hand.
@@ -30,7 +31,9 @@ async function setup() {
   const post = (body: unknown, token: string | null = "oidc") =>
     t.call(REVIEW_FINDINGS_PATH, { method: "POST", body: JSON.stringify(body) }, token);
   const read = () => log.recent("ai", { maxPulls: 20, maxFindings: 500 });
-  return { t, log, post, read, as: (c: ActionsClaims) => (claims = c) };
+  /** AI-1118: what the sweep recorded for the project's next Improve run. */
+  const forImprove = async () => JSON.stringify(await changes.listForImprove("ai"));
+  return { t, log, post, read, forImprove, changes, as: (c: ActionsClaims) => (claims = c) };
 }
 
 const finding = {
@@ -130,7 +133,7 @@ describe("POST /review/findings", () => {
     expect((await s.post({ headSha: HEAD, findings: [] })).status).toBe(429);
   });
 
-  it("GivenStoredFindingsOnThreePrs_WhenAndySweeps_ThenOnePendingProposalNamesTheKind", async () => {
+  it("GivenStoredFindingsOnThreePrs_WhenAndySweeps_ThenTheKindWaitsForImproveAndNothingIsPending", async () => {
     const s = await setup();
     for (const pr of [1, 2, 3]) {
       s.as({ repository: REPO, workflow_ref: reviewRef("adversarial", pr) });
@@ -138,11 +141,11 @@ describe("POST /review/findings", () => {
     }
     const res = await s.t.call("/api/projects/ai/config-proposals/sweep", { method: "POST" });
     expect(res.status).toBe(200);
-    const pending = await (await s.t.call("/api/config-changes?projectId=ai")).json();
-    expect(JSON.stringify(pending)).toContain("missing-test");
+    expect(await s.forImprove()).toContain("missing-test");
+    expect(await (await s.t.call("/api/config-changes?projectId=ai")).json()).toEqual([]);
   });
 
-  it("GivenFindingsOnTwoEarlierPrs_WhenAThirdPrsVerdictLands_ThenAProposalIsWrittenWithoutAndy", async () => {
+  it("GivenFindingsOnTwoEarlierPrs_WhenAThirdPrsVerdictLands_ThenTheKindIsRecordedForImproveWithoutAndy", async () => {
     const s = await setup();
     s.log.add(
       ...[1, 2].map((pr) => ({
@@ -160,8 +163,28 @@ describe("POST /review/findings", () => {
 
     expect((await s.post({ headSha: HEAD, findings: [finding] })).status).toBe(201);
 
-    const pending = await (await s.t.call("/api/config-changes?projectId=ai")).json();
-    expect(JSON.stringify(pending)).toContain("missing-test");
+    expect(await s.forImprove()).toContain("missing-test");
+  });
+
+  it("GivenRecordingForImproveFails_WhenAThirdPrsVerdictLands_ThenTheCallbackStillSucceeds", async () => {
+    const s = await setup();
+    s.log.add(
+      ...[1, 2].map((pr) => ({
+        ...finding,
+        severity: "should-fix" as const,
+        projectId: "ai",
+        repo: REPO,
+        pullNumber: pr,
+        reviewer: "adversarial" as const,
+        headSha: HEAD,
+        recordedAt: "2026-11-03T00:00:00.000Z",
+      })),
+    );
+    vi.spyOn(s.changes, "recordForImprove").mockRejectedValue(new Error("store down"));
+    s.as({ repository: REPO, workflow_ref: reviewRef("adversarial", 3) });
+
+    expect((await s.post({ headSha: HEAD, findings: [finding] })).status).toBe(201);
+    expect(await s.forImprove()).toBe("[]");
   });
 });
 

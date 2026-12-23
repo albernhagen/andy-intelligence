@@ -365,8 +365,12 @@ export const ConfigDecisionRequest = z.strictObject({
 export type ConfigDecisionRequest = z.infer<typeof ConfigDecisionRequest>;
 
 /**
- * What one sweep for proposals did (ADR-0097). `throttled`: the project was swept under a
- * minute ago, so nothing was read. `heldByCap`: proposals not written, the pending cap reached.
+ * What one sweep for repeated problems did (ADR-0097). `throttled`: the project was swept under
+ * a minute ago, so nothing was read. Since AI-1118 the sweep records each repeated problem for
+ * the project's next Improve run instead of proposing a rule: `created` are the ids recorded
+ * anew, `alreadyPending` the ones already waiting that it recorded again (3+ new PRs or tasks),
+ * `heldByCap` the ones not recorded because the project's waiting cap was reached, `failed`
+ * the ones whose recording failed (logged; the next event retries).
  */
 export const ConfigProposalSweep = z.object({
   projectId: Id,
@@ -377,7 +381,9 @@ export const ConfigProposalSweep = z.object({
   created: z.array(z.string()),
   alreadyPending: z.array(z.string()),
   heldByCap: z.number().int().nonnegative(),
-  /** New proposals filed as platform-feedback tickets (AI-567); ids of the changes. */
+  /** New proposals filed as platform-feedback tickets (AI-567); none since AI-1118. */
   routed: z.array(z.string()).default([]),
+  /** Repeated problems whose recording for Improve failed (AI-1118). */
+  failed: z.number().int().nonnegative().default(0),
 });
 export type ConfigProposalSweep = z.infer<typeof ConfigProposalSweep>;

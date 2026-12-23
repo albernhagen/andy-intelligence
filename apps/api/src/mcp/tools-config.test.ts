@@ -3,13 +3,13 @@ import {
   InMemoryCodeEventLog,
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
-  InMemoryConfigChangeStore,
   InMemoryOAuthGrantStore,
   InMemoryReviewFindingSource,
   ReviewFinding,
   InMemoryRunStore,
   InMemoryWorkTracker,
 } from "@andy/contracts";
+import { ProposingConfigChangeStore } from "@andy/contracts/testing";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,7 +59,7 @@ async function setup(projectAccess: ProjectAccess = ownerOnlyAccess()) {
     tracker,
     runs,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
-    configChanges: new InMemoryConfigChangeStore(),
+    configChanges: new ProposingConfigChangeStore(),
     reviewFindings: findings,
     changeRecords,
     github: {

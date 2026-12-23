@@ -8,11 +8,12 @@ import {
 } from "../entities/config-proposals";
 import { WorkTrackerError } from "../ports";
 import { CONFIG_CHANGE_LIST_MAX, GLOBAL_ENTITY_ID } from "../ports/config-changes";
-import { appendedReason, reopened } from "../ports/config-proposals";
+import { appendedReason, rerecorded, reopened } from "../ports/config-proposals";
 import type {
   ConfigChangeDecision,
   ConfigChangeStore,
   CreatePendingOutcome,
+  RecordForImproveOutcome,
   RecentFindingsQuery,
   ReviewFindingLog,
 } from "../ports/config-proposals";
@@ -62,6 +63,47 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
   async get(id: string): Promise<ConfigChange | null> {
     const found = this.changes.get(id);
     return found ? structuredClone(found) : null;
+  }
+
+  async recordForImprove(
+    change: ConfigChange,
+    maxWaiting: number,
+  ): Promise<RecordForImproveOutcome> {
+    const parsed = ConfigChange.parse(change);
+    if (parsed.status !== "for_improve" || parsed.decidedAt === null) {
+      throw new WorkTrackerError("conflict", "only a for_improve change can be recorded here");
+    }
+    const waiting = [...this.changes.values()].filter(
+      (c) => c.status === "for_improve" && c.projectId === parsed.projectId,
+    );
+    const same =
+      parsed.dedupeKey === null ? undefined : waiting.find((c) => c.dedupeKey === parsed.dedupeKey);
+    if (same) {
+      const updated = ConfigChange.parse({ ...same, ...rerecorded(parsed) });
+      this.changes.set(same.id, updated);
+      return { outcome: "updated", change: structuredClone(updated) };
+    }
+    if (waiting.length >= maxWaiting) return { outcome: "capped", change: null };
+    if (this.changes.has(parsed.id)) {
+      throw new WorkTrackerError("conflict", `config change ${parsed.id} exists`);
+    }
+    this.changes.set(parsed.id, parsed);
+    return { outcome: "created", change: structuredClone(parsed) };
+  }
+
+  async listForImprove(projectId: string): Promise<ConfigChange[]> {
+    return [...this.changes.values()]
+      .filter((c) => c.status === "for_improve" && c.projectId === projectId)
+      .sort(newestFirst)
+      .map((c) => structuredClone(c));
+  }
+
+  async takeForImprove(projectId: string, by: string): Promise<ConfigChange[]> {
+    const taken = [...this.changes.values()]
+      .filter((c) => c.status === "for_improve" && c.projectId === projectId)
+      .map((c) => ConfigChange.parse({ ...c, status: "given_to_improve", decidedBy: by }));
+    for (const c of taken) this.changes.set(c.id, c);
+    return taken.sort(newestFirst).map((c) => structuredClone(c));
   }
 
   async append(change: ConfigChange): Promise<ConfigChange> {

@@ -10,8 +10,9 @@ import { FixedWindowLimiter } from "./mcp/rate-limit";
  * The "Repeated problems" PR check (AI-519): the `repeated-problems.yml` baseline workflow calls
  * this on every PR push with its Actions OIDC token (ADR-0019 pattern). It runs the project's
  * capped automatic sweep (AI-515: once per project per 10 minutes, 5 s box, 0 model calls) and
- * answers with the project's pending proposals as kind slugs and counts, flagging the ones this
- * PR is evidence for. No body is read; the repo and PR come only from the token. Never a gate.
+ * answers with the project's repeated problems waiting for its next Improve run (AI-1118) as kind
+ * slugs and counts, flagging the ones this PR is evidence for. No body is read; the repo and PR
+ * come only from the token. Never a gate: a failed read answers an empty list.
  */
 
 export const REPEATED_PROBLEMS_PATH = "/review/repeated-problems";
@@ -33,7 +34,7 @@ export function repeatedProblemsCaller(claims: {
 
 export interface RepeatedProblemsDeps {
   tracker: Pick<WorkTracker, "listProjects">;
-  proposals: Pick<ConfigProposals, "autoSweep" | "listPending">;
+  proposals: Pick<ConfigProposals, "autoSweep" | "listForImprove">;
   verify: ActionsTokenVerifier;
   now?: () => Date;
 }
@@ -83,11 +84,14 @@ export function registerRepeatedProblems(app: Hono<AuthEnv>, deps: RepeatedProbl
     }
     // Capped and never throws (AI-515); null when the project was swept recently.
     const sweep = await deps.proposals.autoSweep(project.id);
-    const problems = repeatedProblemsForPr(
-      await deps.proposals.listPending(project.id),
-      caller.repo,
-      caller.pullNumber,
-    );
+    let waiting: Awaited<ReturnType<ConfigProposals["listForImprove"]>> = [];
+    try {
+      waiting = await deps.proposals.listForImprove(project.id);
+    } catch (err) {
+      // AI-1118: the check never fails on it; the next PR push reads again.
+      log("WARNING", "repeated problems not read", { projectId: project.id, error: String(err) });
+    }
+    const problems = repeatedProblemsForPr(waiting, caller.repo, caller.pullNumber);
     log("INFO", "repeated-problems check answered", {
       projectId: project.id,
       repo: caller.repo,

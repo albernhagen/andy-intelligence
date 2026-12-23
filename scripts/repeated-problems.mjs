@@ -2,8 +2,9 @@
 /* global fetch, AbortSignal, console */
 // The "Repeated problems" PR check (AI-519): asks the control plane to sweep this PR's project
 // for repeated problems (`POST /review/repeated-problems`, Actions OIDC token, ADR-0019 pattern)
-// and shows its pending proposals as check annotations and in the log, with a notice when this PR
-// is one of the evidence PRs. Informational: every outcome, an outage included, exits 0.
+// and shows the ones waiting for the project's next Improve run (AI-1118) as check annotations
+// and in the log, with a notice when this PR is one of the evidence PRs. Informational: every
+// outcome, an outage included, exits 0.
 //
 // Env: CONTROL_PLANE_URL (empty: skip), ACTIONS_ID_TOKEN_REQUEST_URL and
 // ACTIONS_ID_TOKEN_REQUEST_TOKEN (from `id-token: write`).
@@ -29,28 +30,25 @@ export function cleanProblems(problems) {
 }
 
 /** The job summary's Markdown and the annotations, from the control plane's answer. */
-export function report(answer, base) {
-  const projectId =
-    typeof answer?.projectId === "string" && SLUG.test(answer.projectId) ? answer.projectId : null;
+export function report(answer) {
   const problems = cleanProblems(answer?.problems);
-  const inbox = projectId ? `${base}/p/${projectId}/inbox` : base;
   const notices = problems
     .filter((p) => p.thisPr)
     .map(
       (p) =>
-        `::notice title=Repeated problem::This PR is one of ${p.count} with \`${p.kind}\` review findings; a rule for it waits in the Inbox: ${inbox}`,
+        `::notice title=Repeated problem::This PR is one of ${p.count} with \`${p.kind}\` review findings; the problem waits for the project's next Improve run.`,
     );
   if (problems.length > 0) {
     notices.push(
-      `::notice title=Repeated problems::${problems.length} repeated problem(s) in this project: ${problems.map((p) => p.kind).join(", ")}. Check this PR for them; proposed rules wait in the Inbox: ${inbox}`,
+      `::notice title=Repeated problems::${problems.length} repeated problem(s) in this project: ${problems.map((p) => p.kind).join(", ")}. Check this PR for them; they wait for the project's next Improve run.`,
     );
   }
   const lines = ["## Repeated problems", ""];
   if (problems.length === 0) {
-    lines.push("No repeated problems waiting for a decision in this project.");
+    lines.push("No repeated problems waiting for an Improve run in this project.");
   } else {
     lines.push(
-      `Problems seen again and again in this project, each with a proposed \`AGENTS.md\` rule waiting in the [Inbox](${inbox}). Check this PR for them.`,
+      "Problems seen again and again in this project, each waiting for the project's next Improve run. Check this PR for them.",
       "",
       "| Problem | Seen on | This PR |",
       "| --- | --- | --- |",
@@ -92,7 +90,7 @@ async function main(env = process.env, fetchImpl = fetch) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) return warn(`control plane answered HTTP ${res.status}`);
-    const { summary, notices } = report(await res.json(), base);
+    const { summary, notices } = report(await res.json());
     // Annotations and the log only: the answer is network data, so it never reaches a file.
     for (const n of notices) console.log(n);
     console.log(summary);

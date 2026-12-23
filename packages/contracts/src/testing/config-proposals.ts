@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ConfigChange } from "../entities";
 import { ReviewFinding, type ReviewVerdict } from "../entities/config-proposals";
+import { InMemoryConfigChangeStore } from "../fakes/config-proposals";
 import {
   CONFIG_CHANGE_REASON_APPEND_MAX,
   type ConfigChangeStore,
+  type RecordForImproveOutcome,
   type ReviewFindingLog,
   type ReviewFindingSource,
 } from "../ports/config-proposals";
@@ -29,6 +31,25 @@ export function pendingConfigChange(overrides: Partial<ConfigChange> = {}): Conf
     dedupeKey: `key-${crypto.randomUUID()}`,
     ...overrides,
   });
+}
+
+/**
+ * AI-1118: the sweep records repeated problems for the next Improve run, but the Inbox still
+ * decides the proposals made before that. This store makes each record a pending proposal, as
+ * the sweep did before, so tests of deciding, accepting and routing can make proposals with a
+ * sweep. Tests only.
+ */
+export class ProposingConfigChangeStore extends InMemoryConfigChangeStore {
+  override async recordForImprove(
+    change: ConfigChange,
+    maxWaiting: number,
+  ): Promise<RecordForImproveOutcome> {
+    const made = await this.createPending(
+      { ...change, status: "pending", decidedBy: null, decidedAt: null },
+      maxWaiting,
+    );
+    return made.outcome === "duplicate" ? { outcome: "updated", change: made.change } : made;
+  }
 }
 
 /** `make` must return a store with nothing in it. */
@@ -113,6 +134,95 @@ export function configChangeStoreContract(
         expect(await store.listPending("ai")).toHaveLength(2);
       },
     );
+
+    // AI-1118: repeated problems recorded for the project's next Improve run.
+    const forImprove = (overrides: Partial<ConfigChange> = {}) =>
+      pendingConfigChange({ status: "for_improve", decidedAt: at, ...overrides });
+
+    it("GivenAProblemForImprove_WhenRecordedAndListed_ThenItWaitsAndIsNoPendingProposal", async () => {
+      const store = await make();
+      const change = forImprove();
+
+      expect(await store.recordForImprove(change, 10)).toEqual({ outcome: "created", change });
+      expect(await store.listForImprove("ai")).toEqual([change]);
+      expect(await store.listForImprove("other")).toEqual([]);
+      expect(await store.listPending("ai")).toEqual([]);
+      expect(await store.latestDecision(change.dedupeKey!)).toEqual(change);
+    });
+
+    it("GivenAProblemWaiting_WhenTheSameKeyIsRecordedAgain_ThenTheOneRecordGetsTheFreshEvidence", async () => {
+      const store = await make();
+      const first = forImprove({ dedupeKey: "same" });
+      await store.recordForImprove(first, 10);
+      const later = "2026-11-13T11:00:00.000Z";
+
+      const again = await store.recordForImprove(
+        forImprove({ dedupeKey: "same", diff: { file: "AGENTS.md", n: 2 }, decidedAt: later }),
+        10,
+      );
+
+      const updated = { ...first, diff: { file: "AGENTS.md", n: 2 }, decidedAt: later };
+      expect(again).toEqual({ outcome: "updated", change: updated });
+      expect(await store.listForImprove("ai")).toEqual([updated]);
+    });
+
+    it("GivenTheProjectAtItsWaitingCap_WhenAnotherIsRecorded_ThenCappedButTheSameKeyStillUpdates", async () => {
+      const store = await make();
+      const first = forImprove();
+      await store.recordForImprove(first, 1);
+
+      expect(await store.recordForImprove(forImprove(), 1)).toEqual({
+        outcome: "capped",
+        change: null,
+      });
+      expect(
+        (await store.recordForImprove(forImprove({ dedupeKey: first.dedupeKey }), 1)).outcome,
+      ).toBe("updated");
+      expect((await store.recordForImprove(forImprove({ projectId: "other" }), 1)).outcome).toBe(
+        "created",
+      );
+    });
+
+    it("GivenAPendingOrUndatedChange_WhenRecordedForImprove_ThenConflict", async () => {
+      const store = await make();
+      await expect(store.recordForImprove(pendingConfigChange(), 10)).rejects.toMatchObject({
+        code: "conflict",
+      });
+      await expect(
+        store.recordForImprove(forImprove({ decidedAt: null }), 10),
+      ).rejects.toMatchObject({ code: "conflict" });
+    });
+
+    it("GivenProblemsWaiting_WhenAnImproveRunTakesThem_ThenEachIsGivenOnce", async () => {
+      const store = await make();
+      const older = forImprove({ createdAt: "2026-11-12T09:00:00.000Z" });
+      const newer = forImprove({ createdAt: "2026-11-12T10:00:00.000Z" });
+      const other = forImprove({ projectId: "other" });
+      for (const c of [older, newer, other]) await store.recordForImprove(c, 10);
+
+      const taken = await store.takeForImprove("ai", "agent:run-1");
+
+      expect(taken.map((c) => c.id)).toEqual([newer.id, older.id]);
+      expect(taken.every((c) => c.status === "given_to_improve")).toBe(true);
+      expect(taken.every((c) => c.decidedBy === "agent:run-1" && c.decidedAt === at)).toBe(true);
+      expect(await store.takeForImprove("ai", "agent:run-2")).toEqual([]);
+      expect(await store.listForImprove("ai")).toEqual([]);
+      expect(await store.listForImprove("other")).toHaveLength(1);
+      // Taken, it no longer absorbs a new record of its problem: that one waits for the next run.
+      const back = forImprove({ dedupeKey: older.dedupeKey });
+      expect((await store.recordForImprove(back, 10)).outcome).toBe("created");
+      expect((await store.takeForImprove("ai", "agent:run-3")).map((c) => c.id)).toEqual([back.id]);
+    });
+
+    itRaces("GivenTwoImproveRuns_WhenTakingAtOnce_ThenEachProblemGoesToOneOfThem", async () => {
+      const store = await make();
+      for (let i = 0; i < 3; i++) await store.recordForImprove(forImprove(), 10);
+      const [a, b] = await Promise.all([
+        store.takeForImprove("ai", "agent:a"),
+        store.takeForImprove("ai", "agent:b"),
+      ]);
+      expect(a.length + b.length).toBe(3);
+    });
 
     it("GivenChanges_WhenPendingAreListed_ThenAllPendingOfTheProjectNewestFirst", async () => {
       const store = await make();

@@ -2,7 +2,6 @@ import {
   InMemoryCodeEventLog,
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
-  InMemoryConfigChangeStore,
   InMemoryReviewFindingSource,
   InMemoryRunStore,
   InMemoryWorkTracker,
@@ -10,6 +9,7 @@ import {
   type ConfigChange,
   type ConfigProposalSweep,
 } from "@andy/contracts";
+import { ProposingConfigChangeStore } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import type { TokenVerifier } from "./auth";
@@ -46,7 +46,7 @@ async function setup(options: { store?: boolean; findings?: boolean } = {}) {
     (await tracker.createProject({ name: "AI", key: "AI", repos: [repo] })).id,
     { autopilot: false },
   );
-  const changes = new InMemoryConfigChangeStore();
+  const changes = new ProposingConfigChangeStore();
   const findings = new InMemoryReviewFindingSource();
   const host = new InMemoryCodeHost([
     { fullName: repo, defaultBranch: "main", private: false, url: `https://github.com/${repo}` },

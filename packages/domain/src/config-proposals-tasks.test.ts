@@ -1,7 +1,6 @@
 import {
   buildRun,
   ConfigProposalDiff,
-  InMemoryConfigChangeStore,
   InMemoryReviewFindingSource,
   InMemoryWorkTracker,
   ReviewFinding,
@@ -11,6 +10,7 @@ import {
   type Run,
   type RunMetrics,
 } from "@andy/contracts";
+import { ProposingConfigChangeStore } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CONFIG_PROPOSAL_LIMITS,
@@ -246,7 +246,7 @@ describe("ConfigProposals sweep over agent tasks", () => {
       const t = await tracker.createTicket(project.id, { title: `t${i}` }, "andy");
       ticketIds.push(t.id);
     }
-    const changes = new InMemoryConfigChangeStore();
+    const changes = new ProposingConfigChangeStore();
     const stored = runs(project.id, ticketIds);
     const listEndedBetween = vi.fn(async (_p: string, _f: string, _t: string, limit: number) => ({
       runs: stored.slice(0, limit),
@@ -378,7 +378,7 @@ describe("ConfigProposals sweep over agent tasks", () => {
     const service = new ConfigProposals(
       tracker,
       new InMemoryReviewFindingSource(),
-      new InMemoryConfigChangeStore(),
+      new ProposingConfigChangeStore(),
       () => NOW,
     );
 

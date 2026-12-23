@@ -1961,11 +1961,6 @@
       "count": 1
     }
   },
-  "packages/store/src/config-change-store.ts": {
-    "reads/bounded": {
-      "count": 1
-    }
-  },
   "packages/store/src/converter.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

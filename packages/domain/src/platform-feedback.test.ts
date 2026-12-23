@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ConfigProposalDiff,
-  InMemoryConfigChangeStore,
   InMemoryReviewFindingSource,
   InMemoryWorkTracker,
   ReviewFinding,
 } from "@andy/contracts";
+import { ProposingConfigChangeStore } from "@andy/contracts/testing";
 import { ConfigProposals } from "./config-proposals";
 import { classifyScope, lessonTitle, platformFeedbackTicket } from "./platform-feedback";
 import { TicketService } from "./tickets";
@@ -106,7 +106,7 @@ describe("platformFeedbackTicket", () => {
   });
 });
 
-async function setup(dailyCap = 3) {
+async function setup() {
   const tracker = new InMemoryWorkTracker();
   const ai = await tracker.createProject({
     name: "Andy Intelligence",
@@ -115,7 +115,8 @@ async function setup(dailyCap = 3) {
   });
   const medi = await tracker.createProject({ name: "Medi", key: "MEDI", repos: [MEDI_REPO] });
   const findings = new InMemoryReviewFindingSource();
-  const changes = new InMemoryConfigChangeStore();
+  // Records become pending proposals, as before AI-1118: these tests decide proposals.
+  const changes = new ProposingConfigChangeStore();
   const tickets = new TicketService(tracker);
   let n = 0;
   let now = NOW;
@@ -129,7 +130,7 @@ async function setup(dailyCap = 3) {
     null,
     undefined,
     null,
-    { projectId: ai.id, tickets, comments: tracker, appUrl: APP, dailyCap },
+    { projectId: ai.id, tickets, comments: tracker, appUrl: APP },
   );
   const repeated = (projectId: string, kind = "missing-test") =>
     [1, 2, 3].map((p) => finding(projectId, p, kind));
@@ -155,48 +156,23 @@ describe("ConfigProposals platform feedback", () => {
     expect(await aiTickets()).toEqual([]);
   });
 
-  it("GivenTheSameLessonPendingInAi_WhenMediIsSwept_ThenOneAiTicketAndMediIsUnchanged", async () => {
+  it("GivenTheSameLessonPendingInAi_WhenMediIsSwept_ThenItIsMarkedPlatformFeedbackAndNothingIsFiled", async () => {
+    // AI-1118: the sweep hands problems to Improve with their scope; it files no ticket itself.
     const { service, findings, changes, ai, medi, repeated, aiTickets } = await setup();
     findings.add(...repeated(ai.id), ...repeated(medi.id));
     await service.sweep(ai.id);
 
     const result = await service.sweep(medi.id);
 
-    expect(result.routed).toEqual(["cc-2"]);
-    const [ticket] = await aiTickets();
-    expect(ticket?.title).toBe("Platform feedback from MEDI: Review lesson: missing-test");
-    expect(await changes.get("cc-2")).toMatchObject({
-      status: "routed",
-      scope: "platform",
-      decidedBy: "system",
-      platformTicket: { id: ticket?.id, key: ticket?.key },
-    });
+    expect(result.routed).toEqual([]);
+    expect(await aiTickets()).toEqual([]);
+    expect(await changes.get("cc-2")).toMatchObject({ scope: "platform", platformTicket: null });
     // AI's own stays its own project rule.
-    expect(await changes.get("cc-1")).toMatchObject({ status: "pending", scopeLocked: true });
-  });
-
-  it("GivenTheDailyCapReached_WhenAnotherIsPlatform_ThenItStaysPendingAndAcceptFilesIt", async () => {
-    const { service, findings, changes, ai, medi, repeated, aiTickets } = await setup(1);
-    findings.add(
-      ...repeated(ai.id, "missing-test"),
-      ...repeated(ai.id, "unbounded-query"),
-      ...repeated(medi.id, "missing-test"),
-      ...repeated(medi.id, "unbounded-query"),
-    );
-    await service.sweep(ai.id);
-
-    const result = await service.sweep(medi.id);
-
-    expect(result.routed).toHaveLength(1);
-    const held = (await changes.listPending(medi.id)).find((c) => c.scope === "platform");
-    expect(held).toBeDefined();
-    await service.decide(held!.id, "accepted", "user:uid-1");
-    expect(await aiTickets()).toHaveLength(2);
-    expect((await changes.get(held!.id))?.status).toBe("routed");
+    expect(await changes.get("cc-1")).toMatchObject({ scope: "project", scopeLocked: true });
   });
 
   it("GivenAPendingProjectRule_WhenAndySendsItToThePlatform_ThenTicketFiledWithNoCap", async () => {
-    const { service, findings, medi, repeated, aiTickets } = await setup(0);
+    const { service, findings, medi, repeated, aiTickets } = await setup();
     findings.add(...repeated(medi.id));
     await service.sweep(medi.id);
 
@@ -225,7 +201,7 @@ describe("ConfigProposals platform feedback", () => {
   });
 
   it("GivenAHeldPlatformChange_WhenAndyKeepsItInTheProject_ThenAcceptWouldOpenAProjectPr", async () => {
-    const { service, findings, changes, ai, medi, repeated } = await setup(0);
+    const { service, findings, changes, ai, medi, repeated } = await setup();
     findings.add(...repeated(ai.id), ...repeated(medi.id));
     await service.sweep(ai.id);
     await service.sweep(medi.id);
@@ -257,7 +233,7 @@ describe("ConfigProposals platform feedback", () => {
   });
 
   it("GivenMixedScopes_WhenAcceptedTogether_ThenRefused", async () => {
-    const { service, findings, changes, ai, medi, repeated } = await setup(0);
+    const { service, findings, changes, ai, medi, repeated } = await setup();
     findings.add(
       ...repeated(ai.id, "missing-test"),
       ...repeated(medi.id, "missing-test"),
@@ -299,7 +275,7 @@ describe("ConfigProposals platform feedback", () => {
   });
 
   it("GivenOneOfTwoFails_WhenAcceptedTogether_ThenTheOtherIsFiledAndTheFailureReported", async () => {
-    const { service, findings, changes, ai, medi, repeated, tickets } = await setup(0);
+    const { service, findings, changes, ai, medi, repeated, tickets } = await setup();
     findings.add(
       ...repeated(ai.id, "missing-test"),
       ...repeated(ai.id, "unbounded-query"),
