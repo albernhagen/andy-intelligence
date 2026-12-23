@@ -148,7 +148,7 @@ export function InboxTicketCard({
  * and links to that ticket and to the project's Platform files settings. The questions and reason
  * below are the first project's.
  */
-function RolloutProjects({
+export function RolloutProjects({
   rollout,
   names,
 }: {

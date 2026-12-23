@@ -356,13 +356,17 @@ export function inboxCards(data: NeedsYou, projectId?: string, opts: { fold?: bo
 /**
  * One row per platform rollout (AI-1058): the first card of each rollout, in inbox order, keeps
  * its place and lists every project's ticket; the other cards of that rollout leave the list.
- * A rollout with one card stays a plain card.
+ * A rollout with one card stays a plain card. Only cards with no open question fold, and only
+ * one per project: a question stays on its own card, where it can be answered, and a project's
+ * second ticket of one rollout stays its own row, so "N projects" counts projects.
  */
 function foldRollouts(cards: InboxCard[]): InboxCard[] {
   const byKey = new Map<string, InboxCard[]>();
   for (const c of cards) {
     const ref = rolloutOf(c.ticket);
-    if (ref) byKey.set(ref.key, [...(byKey.get(ref.key) ?? []), c]);
+    if (!ref || c.questions.length > 0) continue;
+    const group = byKey.get(ref.key) ?? [];
+    if (!group.some((g) => g.projectId === c.projectId)) byKey.set(ref.key, [...group, c]);
   }
   const folded = new Set<InboxCard>();
   const leads = new Map<InboxCard, InboxCard>();

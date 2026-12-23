@@ -65,17 +65,33 @@ describe("platform rollout rows (AI-1058)", () => {
     expect(rows[0]?.rollout?.projects.every((p) => p.cause.length > 0)).toBe(true);
   });
 
-  it("GivenAManualUpdateWithAQuestionInOneProject_WhenListed_ThenItsCauseIsTheQuestion", () => {
-    const row = inboxCards(data).active.find((c) => c.rollout?.kind === "manual_update");
-    expect(row?.rollout?.projects).toHaveLength(2);
-    const mediLine = row?.rollout?.projects.find((p) => p.projectId === "medi");
-    expect(mediLine?.cause).toBe("Question: Which version?");
+  it("GivenAManualUpdateWithAQuestionInOneProject_WhenListed_ThenThatTicketKeepsItsOwnCard", () => {
+    const { active } = inboxCards(data);
+    // Medi's question stays answerable on its own card; Ops's ticket alone doesn't fold.
+    const mediCard = active.find((c) => c.ticketId === "medi2");
+    expect(mediCard?.rollout).toBeUndefined();
+    expect(mediCard?.questions.map((q) => q.id)).toEqual(["q1"]);
+    expect(active.some((c) => c.rollout?.kind === "manual_update")).toBe(false);
+  });
+
+  it("GivenAManualUpdateWithNoQuestions_WhenListed_ThenItFoldsIntoOneRow", () => {
+    const { active } = inboxCards({ questions: [], tickets: [opsManual, mediManual] });
+    expect(active).toHaveLength(1);
+    expect(active[0]?.rollout?.projects.map((p) => p.projectId)).toEqual(["ops", "medi"]);
+  });
+
+  it("GivenTwoTicketsOfOneRolloutInOneProject_WhenListed_ThenTheRowCountsProjectsOnce", () => {
+    const opsAgain = ticket("ops9", "ops", SETTINGS, "g");
+    const { active } = inboxCards({ questions: [], tickets: [ops, medi, opsAgain] });
+    const row = active.find((c) => c.rollout);
+    expect(row?.rollout?.projects.map((p) => p.projectId)).toEqual(["ops", "medi"]);
+    // The project's second ticket stays its own row, so nothing is hidden.
+    expect(active.map((c) => c.ticketId)).toEqual(["ops1", "ops9"]);
   });
 
   it("GivenOtherTickets_WhenListed_ThenTheyKeepARowEach", () => {
     const { active } = inboxCards(data);
-    // The manual update's row leads with Medi's ticket: an answer to give comes first.
-    expect(active.map((c) => c.ticketId).sort()).toEqual(["medi2", "ops1", "ops3"]);
+    expect(active.map((c) => c.ticketId).sort()).toEqual(["medi2", "ops1", "ops2", "ops3"]);
   });
 
   it("GivenFoldOff_WhenListed_ThenEveryTicketKeepsItsCard", () => {
@@ -90,7 +106,7 @@ describe("platform rollout rows (AI-1058)", () => {
 
   it("GivenARolloutRow_WhenCounted_ThenOnceInTheTotalAndOnceInEachProject", () => {
     const counts = waitingCounts(data);
-    expect(counts.total).toBe(3);
+    expect(counts.total).toBe(4);
     expect(countIn(counts, "ops")).toBe(3);
     expect(countIn(counts, "medi")).toBe(2);
     expect(countIn(counts, "web")).toBe(1);
@@ -103,7 +119,7 @@ describe("platform rollout rows (AI-1058)", () => {
       "failed",
       "platform",
     ] as const;
-    expect(groups.reduce((n, g) => n + groupCountIn(counts, g), 0)).toBe(3);
+    expect(groups.reduce((n, g) => n + groupCountIn(counts, g), 0)).toBe(4);
     // Each project's part sits under its own card's group: Medi's manual update asks a question.
     expect(groupCountIn(counts, "decide", "medi")).toBe(1);
     expect(groupCountIn(counts, "act", "medi")).toBe(1);
