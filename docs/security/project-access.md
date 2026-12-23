@@ -31,6 +31,8 @@ One check decides whether a caller may read a project, for API routes and MCP to
 - **Cross-project routes and tools** (lists, dashboard, inbox, question answers, config changes by id, owner settings): allowed by the lists above, each with how M8.7 (Cross-project lists per member) filters it.
 - **Writes:** roles decide them in the permission function (M8.4, M8.6), not here.
 
+**Platform files rollouts (AI-1057):** `GET /api/baseline/rollouts` and MCP `baseline_status` without `project` list every managed project's state in each platform change. Both filter with `canRead` per project before any read, so a project the caller can't read is never read (no GitHub calls, no due manual update ticket opened), listed or counted. At most 10 projects are read per call (`ROLLOUT_PROJECTS_MAX`); the rest show as not checked. Each read goes through the same per-repo cache as the project's Platform files settings (5 minutes; refresh at most every 10 s per repo). Risk: [R-AI-1057](risks/R-AI-1057.md).
+
 **Create a project (AI-297):** `POST /api/projects` and MCP `create_project` both call `ProjectService.register`, which requires the owner action `register_project`; it validates the key and repos and stores the project, starting nothing.
 
 **Milestones (AI-304, ADR-0131):** `…/milestones` routes and MCP `list_milestones`, `create_milestone`, `edit_milestone`, `set_milestone_status`, `set_epic_milestone` name their project, so this check covers them. Reads are open to project readers; writes need the owner action `change_milestones`, and attaching refuses another project's milestone. Ticket edits (PATCH, `edit_ticket`) can't set a milestone. Agent tasks have no MCP tools.

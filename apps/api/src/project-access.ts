@@ -27,6 +27,8 @@ export function ownerOnlyAccess(): ProjectAccess {
  * member) will filter it. Any other route without a project in its path is refused.
  */
 export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
+  "GET /api/baseline/rollouts":
+    "Platform files rollouts (AI-1057), every managed project's state: readable projects only (canRead, enforced before any read).",
   "GET /api/config-changes": "Pending changes of every project: keep readable projects.",
   "GET /api/dashboard": "Every project's counts: readable projects only (canRead, enforced).",
   "GET /api/github": "GitHub App connection: owner only.",
@@ -104,6 +106,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   act_on_group:
     "Do all (AI-925): with `project` checked; without, every project's group, owner only per project and per row (`requireCan`, enforced).",
   answer_question: "Check the question's ticket's project.",
+  baseline_status:
+    "Without `project`, the platform files rollouts (AI-1057) over every managed project: readable projects only (canRead, enforced before any read).",
   clear_quota_idle: "Subscription quota: owner only.",
   create_project: "Creates a project: owner only (`register_project`, enforced); no project yet.",
   dashboard:

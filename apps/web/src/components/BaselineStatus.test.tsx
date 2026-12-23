@@ -66,6 +66,20 @@ describe("baseline settings", () => {
     expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
   });
 
+  it("GivenThePlatformSourceProject_WhenOpened_ThenEachRolloutListsTheManagedProjectsWithTheirState", async () => {
+    await open();
+    const rollouts = within(
+      await screen.findByRole("list", { name: "Platform rollouts" }, { timeout: 5000 }),
+    );
+    const version = within(
+      await rollouts.findByRole("list", { name: /^Platform files at .+ projects$/ }),
+    );
+    // The target repo differs and no update PR holds this version: failed, with the cause.
+    expect(version.getByText("Failed")).toBeTruthy();
+    expect(version.getByRole("link", { name: "Web" })).toBeTruthy();
+    expect(version.getByText(/no update PR is open for this version/)).toBeTruthy();
+  });
+
   it("GivenAnOlderUpdatePrOpen_WhenOpened_ThenItIsLinkedAndOpenUpdatePrStaysOffered", async () => {
     const h = await open();
     await h.codeHost.proposeFiles(TARGET, {

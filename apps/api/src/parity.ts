@@ -309,9 +309,15 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Platform files version and out-of-date files per repo; open the App's update PR (AI-496)",
-    routes: [`GET ${P}/baseline`, `POST ${P}/baseline/update`, `POST ${P}/baseline/settings`],
+      "Platform files version and out-of-date files per repo; open the App's update PR (AI-496); each platform change's rollout across projects (AI-1057)",
+    routes: [
+      `GET ${P}/baseline`,
+      "GET /api/baseline/rollouts",
+      `POST ${P}/baseline/update`,
+      `POST ${P}/baseline/settings`,
+    ],
     tools: ["baseline_status", "open_baseline_update", "apply_baseline_settings"],
+    note: "`baseline_status` without `project` returns the rollouts (GET /api/baseline/rollouts).",
   },
   {
     action:
