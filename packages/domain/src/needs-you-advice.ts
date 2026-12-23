@@ -20,17 +20,17 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
       "Autopilot refines it again on its own to fill what the Ready checklist misses. To refine every not-ready ticket now, use Do all on the inbox summary. If it still misses them, refine with Claude on the ticket and apply it.",
   },
   verifying_stuck: {
-    headline: "Stuck in Verifying for over 2 hours",
+    headline: "Stuck in Post-deploy check for over 2 hours",
     nextStep:
       "Check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
   },
   verifying_moved_by_hand: {
-    headline: "Moved to Verifying by hand, so no post-deploy check checks it",
+    headline: "Moved to Post-deploy check by hand, so no check looks at it",
     nextStep:
       "If the change is live, move the ticket to Done; if not, move it back to In progress.",
   },
   review_no_pr: {
-    headline: "In Ready for review with no PR, so nothing moves it on",
+    headline: "In review with no PR, so nothing moves it on",
     nextStep:
       "If its work is done (findings on the timeline, follow-ups filed), move the ticket to Done; if not, move it back to In progress.",
   },

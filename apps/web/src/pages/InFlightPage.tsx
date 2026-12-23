@@ -93,7 +93,7 @@ function Lists({ projectId, view }: { projectId: string; view: InFlightView }) {
       <List
         title="Pull requests"
         count={view.prs.length}
-        empty="No ticket in Ready for review has an open PR."
+        empty="No ticket in In review has an open PR."
         note={view.prsTruncated ? "More open PRs than one read judges: some say not judged." : null}
       >
         {view.prs.map((p) => (

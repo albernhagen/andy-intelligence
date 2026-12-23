@@ -47,7 +47,7 @@ describe("stallLineText (AI-988)", () => {
       at: "2026-12-22T07:30:00.000Z",
     };
     expect(stallLineText({ ticketKey: "MEDI-16", stage: "ready_for_review", action })).toBe(
-      "Ready for review · Waits on platform fix AI-900",
+      "In review · Waits on platform fix AI-900",
     );
     expect(stallLineText({ ticketKey: "MEDI-17", stage: "in_progress", action: null })).toBe(
       "In progress · Nothing done yet",

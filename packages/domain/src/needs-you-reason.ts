@@ -194,7 +194,7 @@ export function needsYouAdvice(ticket: AdviceTicket): NeedsYouAdvice | null {
     if (ticket.stage !== "verifying") return null;
     return {
       ...systemAdvice({ kind: "system", cause: "verifying_stuck", note: "", at: "" }, epic),
-      headline: "Flagged for you while in Verifying",
+      headline: "Flagged for you while in Post-deploy check",
     };
   }
   if (r.kind === "system") return withHeld(systemAdvice(r, epic), ticket);

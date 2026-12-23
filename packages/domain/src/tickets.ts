@@ -983,7 +983,7 @@ export class TicketService {
       if (to === "verifying" && (await this.requireProject(projectId)).deployKind === "none") {
         throw new DomainError(
           "invalid_transition",
-          `${ticket.key}'s project doesn't deploy, so it has no Verifying stage`,
+          `${ticket.key}'s project doesn't deploy, so it has no Post-deploy check step`,
         );
       }
       if (ticket.stage === "ready" && to === "in_progress" && actor !== "system") {
@@ -1057,7 +1057,7 @@ export class TicketService {
                 needsAttention: true,
                 needsYouReason: systemReasonOf(
                   "verify_failed",
-                  reason?.trim() || "Sent back from Verifying.",
+                  reason?.trim() || "Sent back from Post-deploy check.",
                   this.now(),
                 ),
               }
@@ -1326,7 +1326,7 @@ export class TicketService {
       throw new DomainError(
         "invalid_transition",
         ticket.stage === "verifying"
-          ? `can't move ${key} from verifying to ${to}: back out of Verifying is to in_progress only`
+          ? `can't move ${key} from Post-deploy check to ${to}: it can only go back to in_progress`
           : `can't move ${key} from ${ticket.stage} to ${to}: forward is one step at a time`,
       );
     }
@@ -1353,7 +1353,7 @@ export class TicketService {
       if (open) return this.move(ticket.projectId, ticket.id, to, actor);
       throw new DomainError(
         "invalid_transition",
-        `${ticket.key} has no open PR, so Ready for review would wait on nothing. Open its PR (that moves it), or, if the work is finished without one, comment what it found and the follow-up tickets, then move it to done`,
+        `${ticket.key} has no open PR, so In review would wait on nothing. Open its PR (that moves it), or, if the work is finished without one, comment what it found and the follow-up tickets, then move it to done`,
       );
     }
     if (open) {

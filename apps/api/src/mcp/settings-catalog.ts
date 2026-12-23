@@ -300,7 +300,7 @@ export const SETTINGS = {
   deployKind: field(
     "deployKind",
     DeployKind.describe("none or cloud-run."),
-    "How the project ships; cloud-run turns on Verifying, promote and rollback.",
+    "How the project ships; cloud-run turns on Post-deploy check, promote and rollback.",
   ),
   checkCommands: field(
     "checkCommands",

@@ -42,7 +42,7 @@ describe("stall text (AI-988)", () => {
       "Waits on platform fix AI-9",
     );
     expect(stallActionText(action({ kind: "flagged", step: null }))).toBe("Flagged in Needs-you");
-    expect(stallStageText("ready_for_review")).toBe("Ready for review");
+    expect(stallStageText("ready_for_review")).toBe("In review");
   });
 
   it("GivenARecordStoredBeforeActions_WhenRead_ThenItsActionIsNull", () => {

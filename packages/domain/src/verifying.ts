@@ -32,7 +32,7 @@ export const REVIEW_NO_PR_MS = 60 * 60 * 1000;
 
 /** The flag's note: what is wrong and what settles it. */
 export const REVIEW_NO_PR_NOTE =
-  "In Ready for review for over an hour with no PR, so no merge will move it on. If its work is done (findings on the timeline, follow-ups filed), move it to Done; if not, move it back to In progress.";
+  "In review for over an hour with no PR, so no merge will move it on. If its work is done (findings on the timeline, follow-ups filed), move it to Done; if not, move it back to In progress.";
 
 /**
  * Paths that never deploy: the same `paths-ignore` as `.github/workflows/deploy.yml`
@@ -150,8 +150,8 @@ export class VerifyingChecks {
       ticket,
       byHand ? "verifying_moved_by_hand" : "verifying_stuck",
       byHand
-        ? "In Verifying for over 2 hours after a hand move, so no deploy watch or post-deploy check looks at it. If the change is live, move the ticket to Done; if not, move it back to In progress."
-        : "In Verifying for over 2 hours: check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
+        ? "In Post-deploy check for over 2 hours after a hand move, so no deploy watch or post-deploy check looks at it. If the change is live, move the ticket to Done; if not, move it back to In progress."
+        : "In Post-deploy check for over 2 hours: check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
       this.now(),
     );
     await this.settle(ticket);

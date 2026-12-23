@@ -87,7 +87,7 @@ const UNKNOWN_TEXT: readonly (readonly [string, string])[] = [
   ["up_to_date_unknown", "whether it has the latest main couldn't be read"],
   ["review_findings_unknown", "its review findings couldn't be read"],
   ["main_checks_unknown", "main's checks couldn't be read"],
-  ["not_ready_for_review", "its ticket isn't in Ready for review"],
+  ["not_ready_for_review", "its ticket isn't in In review"],
 ];
 
 /** Gate reasons only Andy's merge settles: the clean PR waits for him (AI-891). */

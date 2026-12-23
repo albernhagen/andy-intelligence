@@ -744,6 +744,6 @@ describe("buildDigest: what was done about each stall (AI-988)", () => {
     expect(d.stalls).toHaveLength(2);
     expect(d.text).toContain("Stalls (2)");
     expect(d.text).toContain("- MEDI-16 (In progress): Started its build");
-    expect(d.text).toContain("- MEDI-20 (Verifying): Nothing done yet");
+    expect(d.text).toContain("- MEDI-20 (Post-deploy check): Nothing done yet");
   });
 });
