@@ -85,6 +85,9 @@ interface Resolved {
 }
 
 /** The conversation as the browser and MCP see it: the stored task log stays on the server. */
+/** How long a failed task log read waits before a later turn reads it again (AI-647). */
+const LOG_RETRY_MS = 5 * 60_000;
+
 const shown = <T extends StoredChat>({ taskLog: _log, ...chat }: T): Omit<T, "taskLog"> => chat;
 
 /** The chat actions for one caller (AI-646). */
@@ -222,7 +225,11 @@ export class ItemChatService {
     return Promise.all(checked.map((p) => withTarget(catalog, projectId, p)));
   }
 
-  /** The conversation's task log, read now on its first turn and kept from then on (AI-647). */
+  /**
+   * The conversation's task log, read on its first turn and kept from then on (AI-647). A failed
+   * read (no text) is kept too, but read again on a turn at least `LOG_RETRY_MS` later, so a
+   * passing GitHub error doesn't hide the log for the whole conversation.
+   */
   private async taskLogFor(
     stored: StoredChat | null,
     run: Run | null | undefined,
@@ -230,7 +237,10 @@ export class ItemChatService {
     taskLog: StoredChatTaskLog | null;
     keep: { keep?: { taskLog: StoredChatTaskLog } };
   }> {
-    if (stored?.taskLog) return { taskLog: stored.taskLog, keep: {} };
+    const kept = stored?.taskLog;
+    const retry =
+      kept?.text === null && this.now().getTime() - Date.parse(kept.readAt) >= LOG_RETRY_MS;
+    if (kept && !retry) return { taskLog: kept, keep: {} };
     const taskLog = await this.readTaskLog(run);
     return { taskLog, keep: taskLog ? { keep: { taskLog } } : {} };
   }
