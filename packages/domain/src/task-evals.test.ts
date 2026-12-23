@@ -576,6 +576,29 @@ describe("TaskEvalService", () => {
     ]);
   });
 
+  it("GivenAnUnexpectedStartError_WhenACaseStarts_ThenTheClaimIsFreed (AI-1157)", async () => {
+    putCase(buildCase("a-build"));
+    vi.spyOn(runs, "startEvalCase").mockRejectedValue(new Error("store down"));
+
+    await expect(evals.start(ANDY, { cases: [] })).rejects.toThrow("store down");
+
+    const [saved] = await store.listRecent(5);
+    expect(saved!.cases[0]).toMatchObject({ state: "waiting", runId: null });
+  });
+
+  it("GivenTheResetWriteFails_WhenAnUnexpectedStartErrorHits_ThenTheStartErrorIsRethrown (AI-1157)", async () => {
+    putCase(buildCase("a-build"));
+    vi.spyOn(runs, "startEvalCase").mockRejectedValue(new Error("store down"));
+    const put = store.put.bind(store);
+    let calls = 0;
+    vi.spyOn(store, "put").mockImplementation(async (...args) => {
+      if (++calls > 2) throw new Error("write failed");
+      return put(...args);
+    });
+
+    await expect(evals.start(ANDY, { cases: [] })).rejects.toThrow("store down");
+  });
+
   it("GivenACaseWithItsOwnChecks_WhenItStarts_ThenThePromptAndTheGradersUseThem (AI-1154)", async () => {
     const checks = ["pnpm exec vitest run packages/domain", "pnpm -r --if-present typecheck"];
     putCase(buildCase("a-build", { checks }));
@@ -726,6 +749,27 @@ describe("TaskEvalService", () => {
     await expect(routed.startEvalCase("e1", c.case, project)).rejects.toThrow(
       /bills per use|no usable route/,
     );
+    expect(await runStore.listActive(ai)).toEqual([]);
+  });
+
+  it("GivenTheStoreFailsAfterTheTaskIsCreated_WhenACaseStarts_ThenTheTaskIsFailedNotLeftRunning", async () => {
+    const project = (await tracker.getProject(ai))!;
+    const c = parseCase("a", JSON.stringify(buildCase("a")));
+    if (!("case" in c)) throw new Error("bad case");
+    const create = runStore.create.bind(runStore);
+    let created = false;
+    vi.spyOn(runStore, "create").mockImplementation(async (r) => {
+      const made = await create(r);
+      created = true;
+      return made;
+    });
+    const listActive = runStore.listActive.bind(runStore);
+    vi.spyOn(runStore, "listActive").mockImplementation(async (id) => {
+      if (created) throw new Error("store down");
+      return listActive(id);
+    });
+    await expect(runs.startEvalCase("e1", c.case, project)).rejects.toThrow("store down");
+    vi.restoreAllMocks();
     expect(await runStore.listActive(ai)).toEqual([]);
   });
 

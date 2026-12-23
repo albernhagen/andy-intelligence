@@ -411,7 +411,7 @@ export abstract class RunStarts extends RunTicketChecks {
         procedureSha,
       },
     });
-    const after = await this.inFlightEverywhere();
+    const after = await this.inFlightAfterCreate(run.id);
     const won =
       after.slice(0, cap).some((r) => r.id === run.id) &&
       (!counts ||
@@ -425,6 +425,16 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     return this.dispatchRun(run, null, repo, `Started an eval task (${run.route.model})`);
+  }
+
+  /** AI-1157: end a just-created task if the read fails, so the freed case can't start twice. */
+  private async inFlightAfterCreate(runId: string): Promise<Run[]> {
+    try {
+      return await this.inFlightEverywhere();
+    } catch (err) {
+      await this.fail(runId, "the start failed after its task was recorded");
+      throw err;
+    }
   }
 
   /**
