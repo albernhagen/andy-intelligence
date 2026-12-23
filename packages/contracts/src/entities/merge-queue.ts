@@ -54,14 +54,16 @@ export const MergeQueueEntry = z.object({
   lastNote: z.string().max(500).nullable().default(null),
   /**
    * AI-851: the PR's ticket, its blockers and its board place, as last offered; the queue's order
-   * (blockers first, then board order, `orderQueue` in the domain). Null or absent: no ticket, or
-   * a record stored before.
+   * (blockers first, then urgent, then board order, `orderQueue` in the domain). Null or absent: no
+   * ticket, or a record stored before.
    */
   ticketKey: z.string().min(1).max(40).nullable().optional(),
   /** The ticket's `blockedBy` keys, capped: a queued entry named here merges first. */
   blockedBy: z.array(z.string().min(1).max(100)).max(MERGE_QUEUE_MAX_BLOCKERS).optional(),
   /** The ticket's board rank (`Ticket.rank`): lower merges first. */
   rank: z.string().min(1).max(200).nullable().optional(),
+  /** AI-1152: the ticket is marked Urgent, so it merges before tickets that aren't. Absent: not urgent. */
+  urgent: z.boolean().optional(),
 });
 export type MergeQueueEntry = z.infer<typeof MergeQueueEntry>;
 
