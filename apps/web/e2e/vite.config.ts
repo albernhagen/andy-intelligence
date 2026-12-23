@@ -70,9 +70,10 @@ async function toRequest(req: IncomingMessage): Promise<Request> {
     if (typeof value === "string") headers.set(key, value);
   const chunks: Buffer[] = [];
   if (req.method !== "GET" && req.method !== "HEAD") for await (const c of req) chunks.push(c);
+  // `!`: fetch reads an undefined method or body as unset; only its types refuse undefined.
   return new Request(new URL(req.url!, "http://127.0.0.1"), {
-    method: req.method,
+    method: req.method!,
     headers,
-    body: chunks.length ? Buffer.concat(chunks) : undefined,
+    body: (chunks.length ? Buffer.concat(chunks) : undefined)!,
   });
 }

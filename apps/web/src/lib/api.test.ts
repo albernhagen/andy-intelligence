@@ -40,6 +40,7 @@ describe("unwrap", () => {
       } catch (e) {
         return e;
       }
+      return undefined;
     })();
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 422, details: ["size"] });

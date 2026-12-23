@@ -97,7 +97,7 @@ export interface AppDeps {
    * AI-729: the platform commit this image was built from (`PLATFORM_SHA`, set by the deploy).
    * Agent tasks read their procedure and result schema there. Unset: the executor's own commit.
    */
-  platformSha?: string | null;
+  platformSha?: string | null | undefined;
   /** Public Firebase web config (not secret) served to the SPA. */
   webConfig: WebConfig;
   tracker: WorkTracker;
@@ -106,152 +106,152 @@ export interface AppDeps {
    * `main.ts`), so the stores aren't wrapped by the read meter as well (that would count twice).
    * Unset (tests, in-memory stores): the listed store reads are counted (`METERED_READS`).
    */
-  readsCountedAtSource?: boolean;
+  readsCountedAtSource?: boolean | undefined;
   /** Agent run records (M1.6a: Claude Code executor). */
   runs: RunStore;
   /**
    * Config changes: pending ones from review findings (ADR-0097; routes absent when unset) and
    * the log every project-settings write appends to (M4.11; off when unset).
    */
-  configChanges?: ConfigChangeStore;
+  configChanges?: ConfigChangeStore | undefined;
   /**
    * The merge queue per repo (AI-110, ADR-0150). Unset (local dev, tests): an in-memory store,
    * which serialises merges within one process only.
    */
-  mergeQueues?: MergeQueueStore;
+  mergeQueues?: MergeQueueStore | undefined;
   /**
    * File leases per project (AI-847, ADR-0307). Unset (local dev, tests): an in-memory store,
    * which keeps leases atomic within one process only.
    */
-  fileLeases?: FileLeaseStore;
+  fileLeases?: FileLeaseStore | undefined;
   /** Stored review findings (ADR-0097 PR B); until then none, so sweeps propose nothing. */
-  reviewFindings?: ReviewFindingLog;
+  reviewFindings?: ReviewFindingLog | undefined;
   /**
    * Release notes (AI-159): merged PRs store one (webhook) and What's new reads them. Off (no
    * route, no MCP tool) when unset.
    */
-  releaseNotes?: ReleaseNoteStore;
+  releaseNotes?: ReleaseNoteStore | undefined;
   /**
    * Milestones (ADR-0131). Dispatch (AI-306) and the roadmap (AI-305) read them;
    * unset, a ticket with a milestone is held and one without runs as before, and the roadmap lists
    * every epic under No milestone. Absent: no milestone routes or tools (AI-304).
    */
-  milestones?: MilestoneStore;
+  milestones?: MilestoneStore | undefined;
   /**
    * Epic breakdowns (AI-383, ADR-0155). Needs `milestones` too; absent, no breakdown routes or
    * tools and plan-epic tasks can't start.
    */
-  epicBreakdowns?: EpicBreakdownStore;
+  epicBreakdowns?: EpicBreakdownStore | undefined;
   /**
    * System review record (AI-583, ADR-0218): every review run per project. Absent: merged
    * security reviews aren't recorded there.
    */
-  systemReviews?: SystemReviewStore;
+  systemReviews?: SystemReviewStore | undefined;
   /**
    * Weekly "state of the system" summaries (AI-593, ADR-0230). Needs `systemReviews` and chat;
    * absent, none are written or shown.
    */
-  systemReviewSummaries?: SystemReviewSummaryStore;
+  systemReviewSummaries?: SystemReviewSummaryStore | undefined;
   /**
    * Task eval runs (AI-700, ADR-0245). Absent: no task eval routes or tools, and none can start.
    */
-  taskEvals?: TaskEvalStore;
+  taskEvals?: TaskEvalStore | undefined;
   /**
    * Digest summaries (AI-323, ADR-0137): one per project per day. Needs `releaseNotes` too;
    * absent, the digest has no summary and the retry route answers 503.
    */
-  digestSummaries?: DigestSummaryStore;
+  digestSummaries?: DigestSummaryStore | undefined;
   /** Stalled tickets and PRs (AI-987), kept by the hourly stall check; absent: no check runs. */
-  stalls?: StallStore;
+  stalls?: StallStore | undefined;
   /** Subscription quota readings (M1.9). Without it every window reads unknown. */
-  quota?: QuotaStore;
+  quota?: QuotaStore | undefined;
   /**
    * Deployment records (AI-161): written by deploy workflows' reports (AI-180, routes absent when
    * unset) and read by the DORA panel (AI-200, empty when unset).
    */
-  deployments?: DeploymentStore;
+  deployments?: DeploymentStore | undefined;
   /** The deploy's health check (ADR-0270); unset (tests, local dev): none is made. */
-  healthProbe?: HealthProbe;
+  healthProbe?: HealthProbe | undefined;
   /** Promote and rollback requests (AI-199: M6.12); routes and tools absent when unset. */
-  releaseRequests?: ReleaseRequestStore;
+  releaseRequests?: ReleaseRequestStore | undefined;
   /** Model routing (AI-230, AI-238); without it every run takes `DEFAULT_ROUTING`. */
-  routing?: RoutingConfigStore;
+  routing?: RoutingConfigStore | undefined;
   /**
    * Paid spend: the gate reserves pay_per_use agent tasks (AI-248) and the caps settings read its
    * totals (AI-249). Without it every pay_per_use task is refused and spend reads unknown.
    */
-  spendLedger?: SpendLedger;
+  spendLedger?: SpendLedger | undefined;
   /**
    * Chat turns with Claude (AI-423, ADR-0171), behind the spend gate. Absent: chat is off. The
    * Claude API adapter reads its key per turn, so a missing key also reads as off.
    */
-  chatModel?: ChatModel;
+  chatModel?: ChatModel | undefined;
   /** The global spend caps (AI-276); without it the code defaults, read-only. */
-  spendCapsStore?: SpendCapsStore;
+  spendCapsStore?: SpendCapsStore | undefined;
   /** The model catalog (AI-477); without it the code's catalog, read-only. */
-  modelCatalogStore?: ModelCatalogStore;
+  modelCatalogStore?: ModelCatalogStore | undefined;
   /** Providers whose model lists the weekly refresh reads (AI-477); absent: no refresh. */
-  modelProviders?: ProviderModelLister[];
+  modelProviders?: ProviderModelLister[] | undefined;
   /**
    * Stored cost totals per ticket (AI-455, ADR-0183), read by roll-ups. Absent: kept in memory,
    * rebuilt from the agent tasks on each instance's first read.
    */
-  ticketCosts?: TicketCostStore;
+  ticketCosts?: TicketCostStore | undefined;
   /**
    * Stored agent-task figures per project and day (AI-624, ADR-0227), read by the dashboards.
    * Absent: kept in memory, rebuilt from the agent tasks on each instance's first read.
    */
-  dashboardDays?: DashboardDayStore;
+  dashboardDays?: DashboardDayStore | undefined;
   /**
    * GitHub calls per project and day (AI-1060), added by the call meter, read by Insights.
    * Absent: none are read (the meter keeps none either).
    */
-  codeHostCallDays?: CodeHostCallDayStore;
+  codeHostCallDays?: CodeHostCallDayStore | undefined;
   /**
    * Each changed ticket's stage moves (AI-625, ADR-0228), read by the dashboards. Absent: kept
    * in memory per instance.
    */
-  stageMoves?: StageMoveStore;
+  stageMoves?: StageMoveStore | undefined;
   /**
    * Each project's ticket snapshot, stored (AI-903, ADR-0302): a new instance loads it instead of
    * reading every ticket. Absent: each instance reads every ticket on its first call.
    */
-  ticketSnapshots?: TicketSnapshotStore;
+  ticketSnapshots?: TicketSnapshotStore | undefined;
   /** Each PR's failed checks and merge (AI-626, ADR-0229). Absent: not recorded. */
-  prOutcomes?: PrOutcomeStore;
+  prOutcomes?: PrOutcomeStore | undefined;
   /** Project logos (AI-393); absent: no logo routes or tools, every project shows its default mark. */
-  projectLogos?: ProjectLogoStore;
+  projectLogos?: ProjectLogoStore | undefined;
   /**
    * What the spend notices have sent (AI-257: M10.9): their dedupe and daily cap. Absent: the
    * gate sends no spend notices.
    */
-  spendNotices?: SpendNoticeLedger;
+  spendNotices?: SpendNoticeLedger | undefined;
   /**
    * Security bumps started per project (AI-518): their dedupe and daily cap. Absent: no bump
    * starts, on its own or by hand, and alert groups carry none.
    */
-  dependencyBumps?: DependencyBumpLedger;
+  dependencyBumps?: DependencyBumpLedger | undefined;
   /**
    * Platform catch-up tickets opened per project (AI-522): their dedupe and daily cap. Absent: no
    * catch-up opens, on its own or by hand, and the Baseline page lists none.
    */
-  catchUps?: CatchUpLedger;
+  catchUps?: CatchUpLedger | undefined;
   /** What Autopilot did per project (AI-717, ADR-0247). Unset (tests, local dev): in memory. */
-  autopilotLog?: AutopilotLog;
+  autopilotLog?: AutopilotLog | undefined;
   /** Chat with Andy Intelligence's conversations (AI-645, ADR-0234). Unset (tests, local dev): in memory. */
-  itemChats?: ItemChatStore;
+  itemChats?: ItemChatStore | undefined;
   /** Per-project baseline config (AI-582, ADR-0217). Unset (tests, local dev): in memory. */
-  baselineConfigs?: BaselineConfigStore;
+  baselineConfigs?: BaselineConfigStore | undefined;
   /**
    * Per-project change counters (AI-222): with them, every tracker and run write bumps its
    * project, and the board and ticket list serve unchanged polls from a cache. Without, no cache.
    */
-  projectVersions?: ProjectVersions;
+  projectVersions?: ProjectVersions | undefined;
   /**
    * Live signals (AI-841, ADR-0363): with them, each allow-listed user's first request to this
    * instance records them as a signal reader. `main.ts` also publishes on every project bump.
    */
-  liveSignals?: LiveSignals;
+  liveSignals?: LiveSignals | undefined;
   /**
    * Who may read which project (AI-252: M8.3), for `/api` and MCP alike. Required, with no
    * default, so a wiring omission can't turn the check off: `main.ts` passes `ownerOnlyAccess()`.
@@ -261,7 +261,7 @@ export interface AppDeps {
    * The only host served (ADR-0044), e.g. `ai.andybernhagen.com`. Requests for any other host
    * (the default run.app URLs) get 404, except /health for monitoring. Unset: every host (local dev).
    */
-  publicHost?: string;
+  publicHost?: string | undefined;
   /**
    * Run watchdog (M1.6b, §7.1): each dispatched run queues a check at its deadline, delivered
    * to `/runs/{id}/watchdog` with the invoker's OIDC token. Off (no checks, route absent) when
@@ -314,9 +314,9 @@ export interface AppDeps {
    * Needs-you email (AI-77): when set, a ticket that starts to need Andy is emailed, batched and
    * capped. Absent: email is off and the settings page says so.
    */
-  email?: Omit<EmailNotificationsDeps, "tracker">;
+  email?: Omit<EmailNotificationsDeps, "tracker"> | undefined;
   /** AI-479: `RESEND_API_KEY` is set but malformed, so email is off; the settings page says so. */
-  emailKeyInvalid?: boolean;
+  emailKeyInvalid?: boolean | undefined;
   /**
    * GitHub App (ADR-0041, ADR-0043): setup from the UI, webhook receiver, repo checks at
    * registration, repo tokens for CI. Off (routes absent) when not configured, e.g. local dev.
@@ -406,6 +406,7 @@ export function createApp(input: AppDeps) {
         const details = result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
         return c.json({ error: "invalid request", details }, 400);
       }
+      return undefined;
     },
   });
 

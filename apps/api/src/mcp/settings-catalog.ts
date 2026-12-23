@@ -328,7 +328,13 @@ export const SETTINGS = {
       if (!found) throw new WorkTrackerError("not_found", `project ${id} not found`);
       const p = await call.deps.projects.update(
         id,
-        { systemReviews: { ...found.systemReviews, ...switches } },
+        // Parsed JSON input carries no undefined values.
+        {
+          systemReviews: {
+            ...found.systemReviews,
+            ...(switches as Partial<Project["systemReviews"]>),
+          },
+        },
         by(call.deps),
         call.reason,
       );
@@ -371,7 +377,8 @@ export const SETTINGS = {
     apply: async ({ deps, reason }, given) => {
       const global = need(deps.globalSpendCaps, "global spend caps");
       const current = await global.read();
-      const caps = { ...current.caps, ...given };
+      // Parsed JSON input carries no undefined values.
+      const caps = { ...current.caps, ...(given as Partial<typeof current.caps>) };
       const saved = await global.put(caps, current.updatedAt, deps.actor, reason);
       return {
         ...saved,

@@ -48,7 +48,7 @@ export function SaveError({ state }: { state: SaveState }) {
 /** A setting's name, its save status and one line on what it does. */
 export function SettingHeading(props: {
   label: ReactNode;
-  htmlFor?: string;
+  htmlFor?: string | undefined;
   description: ReactNode;
   state: SaveState;
   aside?: ReactNode;
@@ -169,7 +169,7 @@ export function PickerRow<T extends string>(props: {
 /** A setting with its own controls (a number box, a dial and a switch). */
 export function SettingRow(props: {
   label: string;
-  htmlFor?: string;
+  htmlFor?: string | undefined;
   description: ReactNode;
   state: SaveState;
   children: ReactNode;

@@ -375,10 +375,11 @@ function SideLink({
   return (
     <Link
       to={item.to}
-      hash={hash}
+      // Cast: the router reads an undefined hash or option as none; only its types refuse undefined.
+      hash={hash as string}
       // The router marks a link current on its path alone; a section link is current only on its
       // own hash, so every section isn't marked at once (AI-528).
-      activeOptions={hash ? { includeHash: true } : undefined}
+      activeOptions={(hash ? { includeHash: true } : undefined) as { includeHash: true }}
       aria-current={item.current ? "page" : undefined}
       aria-label={count ? `${item.label} ${countLabel ?? waitingLabel(count)}` : undefined}
       className={cn(

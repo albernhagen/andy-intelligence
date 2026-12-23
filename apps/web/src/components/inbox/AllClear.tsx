@@ -15,7 +15,7 @@ export const ALL_CLEAR_PROJECTS = 10;
  * each project's in-flight view (ADR-0080). Mounted only when the queue is empty, so the reads
  * cost nothing while items wait.
  */
-export function InboxAllClear({ projectId }: { projectId?: string }) {
+export function InboxAllClear({ projectId }: { projectId?: string | undefined }) {
   const api = useApi();
   const projects = useProjects();
   const all = projectId ? [projectId] : (projects.data ?? []).map((p) => p.id);

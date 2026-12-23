@@ -41,7 +41,7 @@ export function InboxQuestion({
   question: Question;
   locked: boolean;
   /** The key of this question's first choice. */
-  firstKey?: number;
+  firstKey?: number | undefined;
   /** "OPS-2: Rotate the deploy key", for the toast. */
   ticketLabel: string;
   /** AI-526: which drafted tickets it changes, with a link to it on the breakdown. */

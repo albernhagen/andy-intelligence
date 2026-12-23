@@ -14,7 +14,7 @@ import type {
   WeeklyReviewType,
 } from "@andy/contracts";
 import { prOpeningState, type DoAllCluster } from "@andy/contracts";
-import { ApiError, unwrap, useApi } from "./api";
+import { ApiError, unwrap, useApi, type Wire } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
 import { withoutQuestion, type NeedsYou } from "./needs-you";
@@ -370,7 +370,8 @@ export function useWrite<V, R>(
 ) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationKey,
+    // Cast: React Query reads an undefined key as none; only its types refuse undefined.
+    mutationKey: mutationKey as readonly unknown[],
     mutationFn: fn,
     onSuccess: (_data, vars) => {
       applied?.(queryClient, vars);
@@ -596,6 +597,8 @@ export function useFixPlatform(path: TicketPath) {
   );
 }
 
+type ConfigChangesQuery = { projectId?: string | undefined; status?: "pending" | "routed" };
+
 /** Pending config changes from review findings and agent tasks (ADR-0097, AI-459), of one project when given. */
 export function useConfigChanges(projectId?: string) {
   const api = useApi();
@@ -606,7 +609,11 @@ export function useConfigChanges(projectId?: string) {
     ),
     queryKey: ["config-changes", projectId ?? null],
     queryFn: async () =>
-      unwrap(await api.GET("/api/config-changes", { params: { query: { projectId } } })),
+      unwrap(
+        await api.GET("/api/config-changes", {
+          params: { query: { projectId } as Wire<ConfigChangesQuery> },
+        }),
+      ),
   });
 }
 
@@ -638,7 +645,7 @@ export function useRoutedConfigChanges(projectId?: string) {
     queryFn: async () =>
       unwrap(
         await api.GET("/api/config-changes", {
-          params: { query: { projectId, status: "routed" } },
+          params: { query: { projectId, status: "routed" } as Wire<ConfigChangesQuery> },
         }),
       ),
   });

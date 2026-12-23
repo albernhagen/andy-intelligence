@@ -63,6 +63,7 @@ export function requireMcpToken(deps: McpEndpointDeps): MiddlewareHandler<AuthEn
     }
     c.set("identity", { uid: grant.uid, email: grant.email, emailVerified: true });
     await next();
+    return undefined;
   };
 }
 
@@ -152,7 +153,7 @@ export function registerMcpEndpoint(app: Hono<AuthEnv>, deps: McpEndpointDeps) {
       projectAccess: deps.projectAccess,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
+      // No sessionIdGenerator: stateless, one transport per request.
       enableJsonResponse: true,
     });
     await server.connect(transport);

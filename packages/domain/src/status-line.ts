@@ -43,7 +43,7 @@ export interface StatusInput {
   /** 1-based place among the unblocked Ready tickets (1 = the board's "Next"); null otherwise. */
   queuePosition: number | null;
   /** Who does the work (ADR-0082); undefined until it loads. */
-  worker?: Worker;
+  worker?: Worker | undefined;
   /** The in-flight ticket whose touches a Ready ticket overlaps (ADR-0080); null or absent: none. */
   overlaps?: string | null;
   /** Why the last sync run stopped (AI-72), shown while the ticket waits for Andy; null: none. */
@@ -56,7 +56,7 @@ export interface StatusInput {
    */
   questionLine?: string | null;
   /** Held gaps (AI-75): how many; null or absent: none. The cap behind them is the Needs-you box's. */
-  held?: { count: number } | null;
+  held?: { count: number } | null | undefined;
   /** Why its milestone holds it in Backlog or Ready (AI-306); null or absent: it doesn't. */
   milestoneHold?: string | null;
   /** Andy's start waiting for a free agent task slot (AI-899); null or absent: none. */
@@ -328,9 +328,9 @@ export interface TicketFacts {
   /** The ticket's history, oldest first. */
   events: readonly TicketEvent[];
   /** Who does the work (ADR-0082); undefined until it loads. */
-  worker?: Worker;
+  worker?: Worker | undefined;
   /** The project's in-flight view (ADR-0080); undefined until it loads. */
-  inFlight?: readonly InFlightRun[];
+  inFlight?: readonly InFlightRun[] | undefined;
   /** The oldest open question's line (AI-73); only the digest passes it. */
   questionLine?: string | null;
   /** Why its milestone holds it (`ticketMilestoneHold`, AI-306); only MCP `status` passes it. */

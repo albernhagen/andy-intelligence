@@ -47,9 +47,9 @@ export interface NewMilestone {
   name: string;
   outcome: string;
   /** Position on the roadmap; default: after the last one. */
-  order?: number;
+  order?: number | undefined;
   /** Why it is worth building (ADR-0149); optional. */
-  case?: MilestoneCase;
+  case?: MilestoneCase | undefined;
   /**
    * Default `not_reviewed`. Plan approval passes `approved` (Andy, 2026-11-23, ADR-0149): his
    * approval of the plan approves its milestones. The API and MCP don't expose it.
@@ -57,7 +57,10 @@ export interface NewMilestone {
   status?: MilestoneStatus;
 }
 
-export type MilestonePatch = Partial<{
+/** Every field optional; an undefined one is left unchanged. */
+export type MilestonePatch = { [K in keyof MilestoneFields]?: MilestoneFields[K] | undefined };
+
+type MilestoneFields = {
   name: string;
   outcome: string;
   order: number;
@@ -70,7 +73,7 @@ export type MilestonePatch = Partial<{
   spec: string | null;
   /** Decisions its accepted interviews settled (AI-576), or `null` to remove them. Not on the API or MCP. */
   settled: SettledAnswer[] | null;
-}>;
+};
 
 type Diff = Record<string, { from: unknown; to: unknown }>;
 

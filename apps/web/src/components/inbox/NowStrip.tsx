@@ -15,7 +15,7 @@ const minutesSince = (iso: string, now: number) => Math.floor((now - Date.parse(
  * and no flag (linking to the ticket), and tickets merged or done today. Nothing at all: one
  * line. Shows nothing while loading or when the read fails; the inbox below has its own error.
  */
-export function NowStrip({ projectId }: { projectId?: string }) {
+export function NowStrip({ projectId }: { projectId?: string | undefined }) {
   const now = useNow(projectId);
   if (!now.data) return null;
   const { counts, running, stuck, shipped } = now.data;

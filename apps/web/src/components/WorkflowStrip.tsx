@@ -125,7 +125,7 @@ function Action({
 }: {
   action: WorkflowAction;
   size: "sm" | "default";
-  onDo?: (step: WorkflowDo) => void;
+  onDo?: ((step: WorkflowDo) => void) | undefined;
   doing: boolean;
 }) {
   const step = action.do;
@@ -151,7 +151,7 @@ function Target({
   ...rest
 }: {
   href: string;
-  className?: string;
+  className?: string | undefined;
   children: ReactNode;
 }) {
   if (href.startsWith("https://")) {
@@ -163,7 +163,8 @@ function Target({
   }
   const [to, hash] = href.split("#");
   return (
-    <Link to={to} hash={hash} className={className} {...rest}>
+    // Cast: the router reads an undefined path or hash as none; only its types refuse undefined.
+    <Link to={to as string} hash={hash as string} className={className} {...rest}>
       {children}
     </Link>
   );

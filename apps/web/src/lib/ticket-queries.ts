@@ -7,7 +7,7 @@ import type {
   TicketType,
   WorkerChoice,
 } from "@andy/contracts";
-import { unwrap, useApi } from "./api";
+import { unwrap, useApi, type Wire } from "./api";
 import { useLivePoll } from "./live";
 import { type TicketPath, useWrite } from "./queries";
 
@@ -147,7 +147,10 @@ export function useUpdateTicket(path: TicketPath) {
   const api = useApi();
   return useWrite(async (body: TicketPatch) =>
     unwrap(
-      await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", { params: { path }, body }),
+      await api.PATCH("/api/projects/{projectId}/tickets/{ticketId}", {
+        params: { path },
+        body: body as Wire<TicketPatch>,
+      }),
     ),
   );
 }

@@ -242,7 +242,8 @@ function ProposalRow({
             : "/p/$projectId/architecture"
         }
         params={{ projectId }}
-        hash={p.sectionId.split(".")[1]}
+        // Cast: the router reads an undefined hash as none; only its types refuse undefined.
+        hash={p.sectionId.split(".")[1] as string}
         className="font-medium underline-offset-2 hover:underline"
       >
         {title}

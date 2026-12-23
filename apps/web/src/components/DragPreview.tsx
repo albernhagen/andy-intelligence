@@ -56,7 +56,8 @@ export function DragPreview({
 }) {
   const dropAnimation = useDropAnimation();
   return createPortal(
-    <DragOverlay dropAnimation={dropAnimation} modifiers={modifiers}>
+    // Cast: dnd-kit reads undefined modifiers as none; only its types refuse undefined.
+    <DragOverlay dropAnimation={dropAnimation} modifiers={modifiers as Modifier[]}>
       {children}
     </DragOverlay>,
     document.body,

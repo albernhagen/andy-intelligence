@@ -204,7 +204,7 @@ export interface RunCallbackDeps {
   runs: RunService;
   verify: ActionsTokenVerifier;
   now?: () => Date;
-  quota?: QuotaStore;
+  quota?: QuotaStore | undefined;
 }
 
 const NO_READINGS: ParsedRateLimits = { ok: true, readings: [] };

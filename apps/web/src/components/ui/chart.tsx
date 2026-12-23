@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 /** One entry per series (a `dataKey`): its label and its token colour, `var(--<token>)`. */
 export type ChartConfig = Record<
   string,
-  { label?: React.ReactNode; icon?: React.ComponentType; color?: string }
+  { label?: React.ReactNode; icon?: React.ComponentType; color?: string | undefined }
 >;
 
 /** A key or id made safe for a CSS custom property name and an attribute selector. */
@@ -74,7 +74,12 @@ function ChartContainer({
         {...props}
       >
         <ChartStyle id={chartId} config={config} />
-        <RechartsPrimitive.ResponsiveContainer initialDimension={initialDimension}>
+        {/* Cast: Recharts reads an undefined size as its default; only its types refuse undefined. */}
+        <RechartsPrimitive.ResponsiveContainer
+          initialDimension={
+            initialDimension as NonNullable<ResponsiveContainerProps["initialDimension"]>
+          }
+        >
           {children}
         </RechartsPrimitive.ResponsiveContainer>
       </div>

@@ -99,7 +99,7 @@ export function EpicGroupHeader({
    * The epic's milestone (its top-level epic's, ADR-0131), shown with its status (AI-311); the
    * chip opens the milestone's page (AI-405).
    */
-  milestone?: Pick<Milestone, "id" | "name" | "status"> | null;
+  milestone?: Pick<Milestone, "id" | "name" | "status"> | null | undefined;
 }) {
   if (!epic) {
     return (
@@ -179,13 +179,13 @@ export function IdeaGroupHeader({
   level: "milestone" | "epic";
   groupKey: string;
   projectId: string;
-  milestone?: Pick<Milestone, "id" | "name" | "status"> | null;
+  milestone?: Pick<Milestone, "id" | "name" | "status"> | null | undefined;
   epic?: EpicRef | null;
   parent?: { key: string } | null;
   progress?: Done | null;
   count: number;
   open: boolean;
-  onToggle?: () => void;
+  onToggle?: (() => void) | undefined;
 }) {
   const Chevron = open ? ChevronDown : ChevronRight;
   const chevron = onToggle && <Chevron className="size-3.5 shrink-0" aria-hidden />;
@@ -394,7 +394,7 @@ export function Lane({
   id: string;
   ids: string[];
   collapsed: boolean;
-  onToggle?: () => void;
+  onToggle?: (() => void) | undefined;
   highlight: boolean;
   /** Above the cards, e.g. Backlog's quick add. */
   top?: ReactNode;

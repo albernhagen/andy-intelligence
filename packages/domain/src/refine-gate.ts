@@ -552,7 +552,9 @@ export class RefineGate {
             ...(repair ? readyRepairFills(ticket, output) : {}),
           };
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
-    const dor = checkDor({ ...ticket, ...fills, refineAssumptions }, open);
+    // Type-only cast (AI-1103): fills hold only the fields refine sets.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- needed under apps/web's exactOptionalPropertyTypes (AI-1103)
+    const dor = checkDor({ ...ticket, ...fills, refineAssumptions } as Ticket, open);
     const readyNow = open === 0 && dor.met;
     const epic = ticket.parentId
       ? await this.tracker.getTicket(ticket.projectId, ticket.parentId)

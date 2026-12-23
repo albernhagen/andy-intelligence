@@ -81,9 +81,9 @@ export interface CardProps {
   /** What its open PR waits on in Ready for review (AI-549); null: unknown or none. */
   prWait?: PrWait | null;
   /** A ticket of an epic: what it waits on and its merge queue place (AI-861); null: neither. */
-  epicWait?: EpicCardWait | null;
+  epicWait?: EpicCardWait | null | undefined;
   /** Ideas cards only (AI-999): picking it to move to Up next with others. */
-  select?: CardSelect;
+  select?: CardSelect | undefined;
 }
 
 /** An Ideas card's part in a multi-select (AI-999). */
@@ -363,7 +363,7 @@ export function Markers({
   /** What the open PR waits on (AI-549): its words replace "open" on the PR marker. */
   prWait?: PrWait | null;
   /** What a ticket of an epic waits on and its merge queue place (AI-861). */
-  epicWait?: EpicCardWait | null;
+  epicWait?: EpicCardWait | null | undefined;
   blockers: Pick<Ticket, "key">[];
   archived: boolean;
   sentBack: string | null;

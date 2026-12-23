@@ -286,7 +286,7 @@ export function MergeAllButton({
   projectId,
 }: {
   merges: readonly unknown[];
-  projectId?: string;
+  projectId?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
   if (merges.length < 2) return null;

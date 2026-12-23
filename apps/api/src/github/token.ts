@@ -32,13 +32,13 @@ export interface ActionsClaims {
   repository: string;
   workflow_ref: string;
   /** The workflow the job runs in; a reusable workflow's own ref (agent run callbacks). */
-  job_workflow_ref?: string;
+  job_workflow_ref?: string | undefined;
   /** The workflow run's ID (agent run callbacks). */
-  run_id?: string;
+  run_id?: string | undefined;
   /** The commit the workflow run is for (deployment callbacks, AI-180). */
-  sha?: string;
+  sha?: string | undefined;
   /** What started the run (`schedule`, `workflow_dispatch`, `push`, …). */
-  event_name?: string;
+  event_name?: string | undefined;
 }
 
 export type ActionsTokenVerifier = (jwt: string) => Promise<ActionsClaims>;

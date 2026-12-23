@@ -252,7 +252,9 @@ export function applyTicketChange(
   const events: TicketEvent[] = [];
   let next: Ticket = { ...current };
   if (Object.keys(diff).length > 0) {
-    next = { ...next, ...fields };
+    // Type-only cast (AI-1103): the spread is unchanged; callers send only the fields they change.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- needed under apps/web's exactOptionalPropertyTypes (AI-1103)
+    next = { ...next, ...fields } as Ticket;
     events.push(event(current, "fields_changed", actor, at, null, { diff }));
   }
   if (change.stage && change.stage.to !== current.stage) {

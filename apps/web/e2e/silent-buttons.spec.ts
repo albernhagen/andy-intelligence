@@ -122,7 +122,10 @@ async function press(page: Page, index: number): Promise<Press> {
           const done = changed || location.href !== url;
           const idle = window.__appIdle?.() ?? true;
           quiet = idle ? quiet + 1 : 0;
-          if (!done && quiet < quietFrames) return requestAnimationFrame(frame);
+          if (!done && quiet < quietFrames) {
+            requestAnimationFrame(frame);
+            return;
+          }
           observer.disconnect();
           // The picked option of a toggle, or the picked row of a list, is right to do nothing
           // when picked again.
