@@ -19,6 +19,7 @@ import {
   EpicRow,
   EpicSummary,
   Progress,
+  MarkDoneButton,
   StatusPick,
 } from "@/components/roadmap/RoadmapParts";
 import {
@@ -104,6 +105,7 @@ export function MilestonePage() {
         </Markdown>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <StatusPick projectId={projectId} milestone={m} />
+          <MarkDoneButton projectId={projectId} milestone={m} epicCount={epics.length} />
           <Progress done={m.progress.done} total={m.progress.total} />
           <CountChips counts={m.counts} />
         </div>

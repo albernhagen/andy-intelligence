@@ -10,8 +10,9 @@ import {
   formatRemainingShort,
 } from "@/components/TicketCostLine";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Segmented } from "@/components/ui/segmented";
-import { useSetMilestoneStatus } from "@/lib/queries";
+import { useSetMilestoneDone, useSetMilestoneStatus } from "@/lib/queries";
 import type { ChildEpic, Counts, Epic, Milestone } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
 import { InlineMarkdown } from "@/components/Markdown";
@@ -271,6 +272,39 @@ export function CountChips({ counts }: { counts: Counts }) {
             {n} {label}
           </Badge>
         ))}
+    </span>
+  );
+}
+
+/**
+ * AI-783: marks an approved milestone done by hand, or unmarks it. For finished work with no
+ * epics, which the roadmap can't count as done. Shown only for an approved milestone that has no
+ * epics or is already marked.
+ */
+export function MarkDoneButton({
+  projectId,
+  milestone: m,
+  epicCount,
+}: {
+  projectId: string;
+  milestone: Pick<Milestone, "id" | "name" | "status" | "markedDone">;
+  epicCount: number;
+}) {
+  const set = useSetMilestoneDone(projectId);
+  if (m.status !== "approved" || (epicCount > 0 && !m.markedDone)) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <ActionButton
+        mutation={set}
+        variables={{ milestoneId: m.id, markedDone: !m.markedDone }}
+        variant="outline"
+        size="sm"
+        pending="Saving…"
+        done={false}
+        aria-label={`${m.markedDone ? "Unmark" : "Mark"} ${m.name} done`}
+      >
+        {m.markedDone ? "Unmark done" : "Mark done"}
+      </ActionButton>
     </span>
   );
 }

@@ -181,6 +181,18 @@ describe("MilestoneService", () => {
       expect(reverted.status).toBe("reverted");
     });
 
+    it("GivenAMarkDone_WhenReverted_ThenItIsNotMarkedAndOnlyTheOwnerMarks (AI-783)", async () => {
+      const m = await service.create("ai", { name: "M0", outcome: "x" }, OWNER);
+      await expect(service.update("ai", m.id, { markedDone: true }, AGENT)).rejects.toMatchObject({
+        code: "forbidden",
+      });
+      const marked = await service.update("ai", m.id, { markedDone: true }, OWNER);
+      expect(marked.markedDone).toBe(true);
+      const change = (await logged()).find((c) => "markedDone" in c.diff)!;
+      const { milestone } = await service.revert(change, OWNER);
+      expect(milestone?.markedDone).toBe(false);
+    });
+
     it("GivenAnAttach_WhenReverted_ThenTheEpicHasItsPreviousMilestone", async () => {
       const m = await service.create("ai", { name: "M4", outcome: "x" }, OWNER);
       const e = await epic();

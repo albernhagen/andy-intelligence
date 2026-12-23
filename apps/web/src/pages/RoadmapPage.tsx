@@ -10,7 +10,11 @@ import { ViewTabs } from "@/components/ViewTabs";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { WorkflowStrip } from "@/components/WorkflowStrip";
-import { DraftsWaitingStep, MilestoneSummary } from "@/components/roadmap/RoadmapParts";
+import {
+  DraftsWaitingStep,
+  MarkDoneButton,
+  MilestoneSummary,
+} from "@/components/roadmap/RoadmapParts";
 import { EpicTree, StatusMenu, TreeSelection } from "@/components/roadmap/PlanTree";
 import {
   DecisionPane,
@@ -381,6 +385,8 @@ function MilestoneRow({
           )}
           {/* A done milestone keeps its status pick, out of the way in the open row. */}
           {m.done && <StatusMenu projectId={projectId} milestone={m} />}
+          {/* AI-783: finished work with no epics is marked done by hand. */}
+          <MarkDoneButton projectId={projectId} milestone={m} epicCount={epics.length} />
           {/* ADR-0149: the case where Andy decides; once reviewed, only one that was written. */}
           {/* AI-622: once selected, the pane beside the tree shows the case instead. */}
           {(m.status === "not_reviewed" || m.case) && !selected && (

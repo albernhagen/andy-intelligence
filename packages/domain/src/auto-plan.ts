@@ -53,11 +53,9 @@ export interface AutoPlanCandidate {
 }
 
 /** The milestones auto-plan drafts for now, in roadmap order. */
-export function currentMilestones<M extends Pick<Milestone, "id" | "name" | "status" | "order">>(
-  milestones: readonly M[],
-  tickets: readonly Ticket[],
-  inOrder: boolean,
-): M[] {
+export function currentMilestones<
+  M extends Pick<Milestone, "id" | "name" | "status" | "order" | "markedDone">,
+>(milestones: readonly M[], tickets: readonly Ticket[], inOrder: boolean): M[] {
   const open = [...milestones]
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
     .filter((m) => m.status === "approved" && !milestoneDone(m, milestoneEpics(tickets, m.id)));

@@ -111,7 +111,10 @@ const RoadmapMilestone = z.object({
   outcome: z.string(),
   order: z.number().int(),
   status: MilestoneStatus,
-  done: z.boolean().describe("Computed: approved, with every epic Done"),
+  done: z
+    .boolean()
+    .describe("Approved, and marked done by hand or with every epic Done (at least one)"),
+  markedDone: z.boolean().optional().describe("Andy marked it done by hand (AI-783)"),
   progress: z.object({ done: Count, total: Count }),
   counts: epicFields.counts,
   cost: Cost,

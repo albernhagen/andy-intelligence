@@ -136,8 +136,10 @@ export interface RoadmapMilestone {
   order: number;
   /** As stored: `not_reviewed`, `approved` or `parked` (screens dim parked ones). */
   status: MilestoneStatus;
-  /** Computed, never stored: approved, with at least one epic and every epic Done. */
+  /** Approved, and marked done by Andy (AI-783) or with at least one epic, every epic Done. */
   done: boolean;
+  /** AI-783: Andy marked it done by hand (finished work with no epics). */
+  markedDone?: boolean;
   /** Summed over its epics (child epics' tickets included). */
   progress: { done: number; total: number };
   counts: RoadmapCounts;
@@ -346,6 +348,7 @@ function milestoneEntry(
     order: m.order,
     status: m.status,
     done: milestoneDone(m, epics),
+    markedDone: m.markedDone === true,
     progress: {
       done: epics.reduce((n, e) => n + e.progress.done, 0),
       total: epics.reduce((n, e) => n + e.progress.total, 0),
