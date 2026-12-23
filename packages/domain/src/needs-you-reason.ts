@@ -557,6 +557,13 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   },
   // AI-988: a stalled PR no automatic step can move; the PR is where it is settled.
   stalled: { action: { kind: "pr" }, restart: "none", group: "act" },
+  // AI-1163: a weekly eval run on main scored worse; the fix ticket's own build carries the
+  // cases that got worse and the changes merged since the run before.
+  eval_regressed: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "failed",
+  },
 };
 
 /** Whether a failed task's restart can help, by its kind (AI-656; AI-653 classifies further). */

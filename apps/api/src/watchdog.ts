@@ -23,6 +23,7 @@ import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
 import { openPrPass } from "./open-pr-pass";
 import { stallCheck } from "./stall-check";
+import { weeklyEvalOf } from "./weekly-eval";
 import { registerFollowUps, type FollowUpDeps } from "./watchdog-follow-ups";
 
 /**
@@ -126,6 +127,11 @@ export interface RunWatchdogDeps extends FollowUpDeps {
   openPrs?: Pick<OpenPrPass, "pass" | "scheduleNext" | "projectPass">;
   /** AI-987: the hourly stall check; its route is absent when unset. */
   stalls?: Pick<StallCheck, "pass" | "scheduleNext"> | null;
+  /**
+   * AI-1163: asks for the weekly eval run after each stall check, so a run held by the quota
+   * reserve or another run starts within the hour once it may. Never throws.
+   */
+  weeklyEval?: (() => Promise<unknown>) | null;
   /** AI-966: a project's settings apply after GitHub's limit resets; its route is absent when unset. */
   settingsRetry?: Pick<BaselineSettingsService, "retry">;
   /** AI-1059: a project's one automatic update retry; its route is absent when unset. */
@@ -311,6 +317,8 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       // Queued first, so a check that dies midway still has a next one.
       const next = await stalls.scheduleNext();
       const projects = await stalls.pass();
+      // The stall check answers even if the weekly ask fails; the next check asks again.
+      await deps.weeklyEval?.().catch(() => undefined);
       log("INFO", "stall check delivered", {
         next,
         stalls: projects.reduce((n, p) => n + (p.stalls ?? 0), 0),
@@ -488,6 +496,7 @@ export const publicRoutes: RouteModule = (app, s) => {
   registerRunWatchdog(app, {
     ...(openPrs ? { openPrs } : {}),
     stalls,
+    weeklyEval: weeklyEvalOf(s.taskEvals),
     runs: s.runs,
     projects: s.projects,
     tickets: s.service,

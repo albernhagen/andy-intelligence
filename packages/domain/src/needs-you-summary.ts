@@ -130,6 +130,7 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   bot_pr_fix: null,
   blocker_cycle: null,
   stalled: null,
+  eval_regressed: null,
 };
 
 /**

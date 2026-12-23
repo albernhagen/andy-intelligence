@@ -98,17 +98,19 @@ export function verdictLine(v: TaskEvalVerdict): string {
 
 /**
  * AI-882: the platform commit the run's agent tool and procedures ran with, and whether it ran on
- * main, on a pull request (merged or not), or with a branch's procedures (AI-883). Null on runs
- * from before AI-882.
+ * main, on a pull request (merged or not), or with a branch's procedures (AI-883); AI-1163 marks
+ * a weekly run on main. Null on runs from before AI-882.
  */
 export function commitLine(
-  run: Pick<TaskEvalRun, "harnessSha" | "pullRequest" | "mergedAt" | "branch">,
+  run: Pick<TaskEvalRun, "harnessSha" | "pullRequest" | "mergedAt" | "branch"> &
+    Partial<Pick<TaskEvalRun, "weekly">>,
 ): string | null {
   if (!run.harnessSha) return null;
   const at = `Platform commit ${run.harnessSha.slice(0, 7)}`;
   if (run.pullRequest === null && run.branch)
     return `${at} on branch ${run.branch} (procedures only)`;
-  if (run.pullRequest === null) return `${at} on main`;
+  // AI-1163: the weekly run on main.
+  if (run.pullRequest === null) return `${at} on main${run.weekly ? " (weekly run)" : ""}`;
   return `${at} on PR #${run.pullRequest}${run.mergedAt ? ", merged" : ""}`;
 }
 
@@ -274,7 +276,8 @@ export function TaskEvalsSection() {
             className="rounded-md border border-border"
           >
             <p className="border-b border-border px-3 py-2 text-xs">
-              <span className="font-medium">{RUN_LABEL[run.status]}</span> · {run.trigger} ·{" "}
+              <span className="font-medium">{RUN_LABEL[run.status]}</span>
+              {run.weekly && <span className="font-medium"> · Weekly</span>} · {run.trigger} ·{" "}
               {dateTime(run.createdAt)} · {run.cases.filter((c) => c.state === "passed").length} of{" "}
               {run.cases.length} passed
               {commitLine(run) && (

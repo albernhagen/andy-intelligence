@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
 import type { TaskEvalCaseResult } from "@andy/contracts";
-import { taskEvalCandidate } from "@andy/contracts/testing";
+import { taskEvalCandidate, taskEvalRun } from "@andy/contracts/testing";
 import { caseFacts, commitLine, verdictLine } from "./TaskEvals";
 
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
@@ -56,6 +56,29 @@ describe("Task evals", () => {
       within(panel).getByRole<HTMLButtonElement>("button", { name: "Start eval run" }).disabled,
     ).toBe(true);
     expect((await h.taskEvals.listRecent(5))[0]?.cases[0]?.state).toBe("running");
+  });
+
+  it("GivenASkippedWeeklyRun_WhenShown_ThenItIsMarkedWeeklyWithWhyItWasSkipped (AI-1163)", async () => {
+    const { h, panel } = await modelsPage(false);
+    await h.taskEvals.put(
+      taskEvalRun({
+        id: "w1",
+        status: "stopped",
+        weekly: true,
+        trigger: "Weekly run on main",
+        harnessSha: sha("c"),
+        stopReason:
+          "Weekly run skipped: Main has no new commit since main's last finished eval run.",
+      }),
+      null,
+    );
+    await h.queryClient.invalidateQueries();
+
+    await waitFor(() =>
+      expect(within(panel).getByText("Platform commit ccccccc on main (weekly run)")).toBeTruthy(),
+    );
+    expect(within(panel).getByText("· Weekly", { selector: "span" })).toBeTruthy();
+    expect(within(panel).getByText(/^Weekly run skipped: Main has no new commit/)).toBeTruthy();
   });
 
   it("GivenABranch_WhenAndyStartsARunOnIt_ThenTheRunRecordsTheBranchAndItsCommit", async () => {
@@ -224,5 +247,15 @@ describe("commitLine (AI-882)", () => {
     expect(
       commitLine({ harnessSha: sha, pullRequest: null, mergedAt: null, branch: "AI-883/try" }),
     ).toBe("Platform commit abcdef1 on branch AI-883/try (procedures only)");
+    // AI-1163: the weekly run on main is marked.
+    expect(
+      commitLine({
+        harnessSha: sha,
+        pullRequest: null,
+        mergedAt: null,
+        branch: null,
+        weekly: true,
+      }),
+    ).toBe("Platform commit abcdef1 on main (weekly run)");
   });
 });
