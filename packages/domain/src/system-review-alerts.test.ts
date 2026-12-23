@@ -24,7 +24,7 @@ const project = (over: Partial<Project> = {}) =>
     repos: ["o/r"],
     enabled: true,
     paused: false,
-    systemReviews: { architecture: true, design: true, product: true },
+    systemReviews: { architecture: true, design: true, product: true, audit: true },
     ...over,
   }) as Project;
 
@@ -114,7 +114,9 @@ describe("review alerts in Needs-you (AI-591)", () => {
 
   it("GivenTheTypesSwitchOffOrAPausedProject_WhenRead_ThenNoRows", () => {
     const runs = [weekly("2026-11-16", daysAgo(22)), security(daysAgo(30))];
-    const off = project({ systemReviews: { architecture: false, design: true, product: true } });
+    const off = project({
+      systemReviews: { architecture: false, design: true, product: true, audit: true },
+    });
 
     expect(alertsOf(off, runs).map((a) => a.type)).toEqual(["security"]);
     expect(alertsOf(project({ paused: true }), runs)).toEqual([]);
@@ -161,7 +163,13 @@ describe("review alerts in Needs-you (AI-591)", () => {
     const page = projectSystemReviews(project(), [weekly("2026-12-07", daysAgo(1))], NOW.getTime());
     const byType = Object.fromEntries(page.types.map((t) => [t.type, t.runNow]));
 
-    expect(byType).toEqual({ architecture: false, security: false, design: true, product: true });
+    expect(byType).toEqual({
+      architecture: false,
+      security: false,
+      design: true,
+      product: true,
+      audit: true,
+    });
   });
 
   it("GivenAFailureOlderThanTheLastRunOrFollowedByASuccess_WhenRead_ThenNoFailedRow", () => {

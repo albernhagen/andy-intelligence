@@ -408,6 +408,11 @@ const WEEKLY_REVIEW_TEXT: Record<WeeklyReviewType, { label: string; checks: stri
   },
   design: { label: "Weekly design review", checks: "reviews the web UI's design" },
   product: { label: "Weekly product review", checks: "reviews what shipped against the brief" },
+  audit: {
+    label: "Weekly merged PR audit",
+    checks:
+      "reads up to 3 of the week's merged PRs against their tickets and files each problem it finds as a ticket in Ideas",
+  },
 };
 
 /**
@@ -420,7 +425,7 @@ function WeeklyReviewSwitch({ project, type }: { project: Project; type: WeeklyR
   return (
     <SwitchRow
       label={text.label}
-      description={`Once a week a read-only agent task ${text.checks}; its findings are stored as that week's review. At most 2 tries a week. Off: no weekly ${type} review on this project.`}
+      description={`Once a week a read-only agent task ${text.checks}; its findings are stored as that week's review. At most 2 tries a week. Off: no ${text.label.toLowerCase()} on this project.`}
       checked={project.systemReviews[type]}
       disabled={update.isPending}
       onCheckedChange={(on) =>

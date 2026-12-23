@@ -67,6 +67,7 @@ import {
   reportingOnly,
   WEEKLY_REVIEW_KINDS,
   architectureReviewKind,
+  mergedPrAuditKind,
   productReviewKind,
   ProjectTaskResults,
   TicketService,
@@ -572,12 +573,28 @@ export function createServices(raw: AppDeps): Services {
         now,
         // AI-778: findings that name a drifted section propose its fix as a pending change.
         sections: { propose: (p, id, md) => sectionEdits.propose(p, id, md) },
+        // AI-1068: each merged-PR audit finding becomes a ticket in Ideas (the page is built below,
+        // before any task can report).
+        fileFinding: (run, findingId) => {
+          if (!systemReviewsPage) throw new Error("the Reviews page isn't wired");
+          const actor =
+            run.source.kind === "weekly_review" && run.source.runId
+              ? (`agent:${run.source.runId}` as const)
+              : ("system" as const);
+          return systemReviewsPage.fileFinding(run, findingId, actor);
+        },
         // AI-590: product reads the merged brief (the brief service is built below), the
         // milestones and the week's release notes.
         kinds: {
           ...WEEKLY_REVIEW_KINDS,
           // AI-1034: architecture sums the week's release notes into net code lines per package.
           architecture: architectureReviewKind({ notes: deps.releaseNotes ?? null, now }),
+          // AI-1068: the merged-PR audit samples the week's merged PRs from the release notes.
+          audit: mergedPrAuditKind({
+            notes: deps.releaseNotes ?? null,
+            tickets: deps.tracker,
+            now,
+          }),
           product: productReviewKind({
             brief: { merged: (projectId) => brief.merged(projectId) },
             milestones: deps.milestones ?? null,

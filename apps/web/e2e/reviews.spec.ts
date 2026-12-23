@@ -147,6 +147,7 @@ test.describe("desktop", () => {
       "Security",
       "Design",
       "Product",
+      "Merged PR audit",
     ]);
     const cell = grid.getByRole("link", {
       name: /^OPS Security: Concerns, 3 days ago, 1 open, open findings 2 to 1 over 12 weeks$/,

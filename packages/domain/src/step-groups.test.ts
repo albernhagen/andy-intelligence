@@ -24,6 +24,7 @@ describe("step groups (AI-777)", () => {
       "design-review",
       "product-review",
       "summary-chat",
+      "merged-pr-audit",
     ]);
     expect(stepGroup("review")).toBe("reviewing");
     expect(stepGroup("verify")).toBe("reviewing");

@@ -560,6 +560,8 @@ describe("weekly system reviews pass (AI-588)", () => {
       { projectId: project.id, type: "design", outcome: "started", runId: expect.any(String) },
       // AI-590: no brief on the default branch: a not-applicable week, no task.
       expect.objectContaining({ type: "product", outcome: "not_applicable" }),
+      // AI-1068: no PR merged this week: a not-applicable week, no task.
+      expect.objectContaining({ type: "audit", outcome: "not_applicable" }),
     ]);
     expect(await runs.listActive(project.id)).toEqual(
       expect.arrayContaining([
@@ -572,6 +574,7 @@ describe("weekly system reviews pass (AI-588)", () => {
       { projectId: project.id, type: "architecture", outcome: "in_flight" },
       { projectId: project.id, type: "design", outcome: "in_flight" },
       { projectId: project.id, type: "product", outcome: "recorded" },
+      { projectId: project.id, type: "audit", outcome: "recorded" },
     ]);
   });
 
@@ -580,7 +583,7 @@ describe("weekly system reviews pass (AI-588)", () => {
     const patched = await call(`/api/projects/${project.id}`, {
       method: "PATCH",
       body: JSON.stringify({
-        systemReviews: { architecture: false, design: false, product: false },
+        systemReviews: { architecture: false, design: false, product: false, audit: false },
       }),
     });
     expect(patched.status).toBe(200);
