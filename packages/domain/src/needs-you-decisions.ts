@@ -11,7 +11,7 @@ import type { WaitingBehind } from "./needs-you-decisions-behind";
  * decision of its own. Ranked by the tickets waiting behind it (their `blockedBy` names one of its
  * rows), then the oldest flag first. A read model over the rows the inbox lists: no store, no
  * model call. It replaces the summary's count lines on the inbox page; the daily digest and MCP
- * `list_needs_me` keep `needsYouSummary`.
+ * `list_needs_me` lead with the same decisions (AI-1052, `needs-you-decision-rows.ts`).
  */
 
 /** Decisions shown before the "N more" line; one that stops all work shows past it. */

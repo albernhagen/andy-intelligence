@@ -1,0 +1,94 @@
+import type { ChangedPatch, Listing, PullRequest, PullRequestCommit, Repo } from "../entities";
+
+/** What the in-memory host knows for its close calls (`InMemoryCodeHost`'s own seams). */
+interface FakeHost {
+  getRepo(fullName: string): Promise<Repo | null>;
+  listPullRequestCommits(fullName: string, n: number): Promise<Listing<PullRequestCommit>>;
+  readonly pullRequests: Map<number, { pullRequest: PullRequest }>;
+  readonly closedProposals: Set<number>;
+  readonly closedWithComment: { fullName: string; number: number; comment: string }[];
+  failClose: Error | null;
+}
+
+interface Seams {
+  patches: Map<number, Listing<ChangedPatch>>;
+  changesNothing: Map<number, boolean | null>;
+}
+
+const seams = new WeakMap<object, Seams>();
+
+/**
+ * Test seams (AI-991) per fake host: `patches` is `listChangedPatches`'s answer by PR number
+ * (unset: none), `changesNothing` is `mergeChangesNothing`'s (unset: false, the PR changes
+ * something).
+ */
+export function fakeSupersession(host: object): Seams {
+  let s = seams.get(host);
+  if (!s) seams.set(host, (s = { patches: new Map(), changesNothing: new Map() }));
+  return s;
+}
+
+/** The in-memory `CodeHost.listChangedPatches`. */
+export async function listFakePatches(
+  host: FakeHost,
+  fullName: string,
+  number: number,
+): Promise<Listing<ChangedPatch>> {
+  if (!(await host.getRepo(fullName))) return { items: [], complete: true };
+  const listing = fakeSupersession(host).patches.get(number);
+  return structuredClone(listing ?? { items: [], complete: true });
+}
+
+/** The in-memory `CodeHost.mergeChangesNothing`: null for an unknown PR or a moved head. */
+export async function fakeMergeChangesNothing(
+  host: FakeHost,
+  fullName: string,
+  number: number,
+  expectedHeadSha: string,
+): Promise<boolean | null> {
+  if (!(await host.getRepo(fullName))) return null;
+  const pr = host.pullRequests.get(number)?.pullRequest;
+  if (!pr || pr.state !== "open" || pr.headSha !== expectedHeadSha) return null;
+  const answer = fakeSupersession(host).changesNothing.get(number);
+  return answer === undefined ? false : answer;
+}
+
+/** The in-memory `CodeHost.closePullRequest` (AI-991): refuses as the host does. */
+export async function closeFakePullRequest(
+  host: FakeHost,
+  fullName: string,
+  number: number,
+  expectedHeadSha: string,
+  comment: string,
+): Promise<boolean> {
+  const repo = await host.getRepo(fullName);
+  if (!repo) return false;
+  if (host.failClose) throw host.failClose;
+  const stored = host.pullRequests.get(number);
+  const pr = stored?.pullRequest;
+  if (!stored || !pr || pr.state !== "open" || pr.fromFork) return false;
+  if (pr.headSha !== expectedHeadSha) return false;
+  stored.pullRequest = { ...pr, state: "closed" };
+  host.closedWithComment.push({ fullName: repo.fullName, number, comment });
+  return true;
+}
+
+/** The in-memory `CodeHost.closeProposal` (AI-633): only a PR of `appLogin`'s commits at `head`. */
+export async function closeFakeProposal(
+  host: FakeHost,
+  appLogin: string,
+  fullName: string,
+  n: number,
+  head: string,
+  comment: string,
+): Promise<boolean> {
+  const repo = await host.getRepo(fullName);
+  if (!repo) return false;
+  if (host.failClose) throw host.failClose;
+  const { items } = await host.listPullRequestCommits(fullName, n);
+  const notApp = items.some((c) => c.author !== appLogin);
+  if (items.at(-1)?.sha !== head || notApp || host.closedProposals.has(n)) return false;
+  host.closedProposals.add(n);
+  host.closedWithComment.push({ fullName: repo.fullName, number: n, comment });
+  return true;
+}

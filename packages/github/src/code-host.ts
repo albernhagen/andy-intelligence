@@ -17,6 +17,8 @@ import {
   type RepoSettingMethod,
   BaselineProposal,
   ChangedFile,
+  ChangedPatch,
+  CHANGED_PATCH_MAX,
   DocsCommit,
   FileProposal,
   CheckAnnotation,
@@ -43,6 +45,7 @@ import {
   type Listing,
   RELEASE_TAG_PATTERN,
   REVIEW_BOT_LOGIN,
+  REVIEW_DEFERRED_LABEL,
   REVIEW_COMMENT_PAGES,
   type ReleaseTagResult,
   descriptionFirstLine,
@@ -133,6 +136,26 @@ export const LOW_QUOTA_SHARE = 0.2;
 /** AI-574: at most one low-quota log line per resource per this long. */
 const QUOTA_LOG_EVERY_MS = 60_000;
 const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * The PR's trial merge commit (refs/pull/N/merge, AI-991) when the PR is open into the default
+ * branch at `head` and GitHub found it mergeable; null otherwise (no trial merge exists).
+ */
+function trialMergeSha(
+  pr: {
+    state: string;
+    mergeable?: boolean | null;
+    merge_commit_sha: string | null;
+    head: { sha: string };
+    base: { ref: string; repo: { default_branch?: string } };
+  },
+  head: string,
+): string | null {
+  if (pr.state !== "open" || pr.head.sha !== head || pr.mergeable !== true) return null;
+  if (pr.base.ref !== pr.base.repo.default_branch) return null;
+  const sha = pr.merge_commit_sha;
+  return sha && FULL_SHA.test(sha) ? sha : null;
+}
 
 function hostLog(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown>) {
   console.log(JSON.stringify({ severity, message, component: "github-code-host", ...fields }));
@@ -595,6 +618,67 @@ export class GitHubCodeHost implements CodeHost {
     return { items, complete: false };
   }
 
+  async listChangedPatches(fullName: string, number: number): Promise<Listing<ChangedPatch>> {
+    const client = await this.repoClient(fullName);
+    if (!client) return { items: [], complete: true };
+    const items: ChangedPatch[] = [];
+    for (let page = 1; page <= MAX_FILE_PAGES; page++) {
+      const res = await client.octokit.request(
+        "GET /repos/{owner}/{repo}/pulls/{pull_number}/files",
+        { ...client.repo, pull_number: number, per_page: PER_PAGE, page },
+      );
+      for (const f of res.data) {
+        // GitHub leaves `patch` out of binary and very large files; a long one is dropped too.
+        const patch = f.patch !== undefined && f.patch.length <= CHANGED_PATCH_MAX ? f.patch : null;
+        items.push(
+          ChangedPatch.parse({
+            path: f.filename,
+            previousPath: f.previous_filename ?? null,
+            patch,
+          }),
+        );
+      }
+      if (res.data.length < PER_PAGE) return { items, complete: true };
+    }
+    return { items, complete: false };
+  }
+
+  async mergeChangesNothing(
+    fullName: string,
+    number: number,
+    expectedHeadSha: string,
+  ): Promise<boolean | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const pr = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    const trial = pr ? trialMergeSha(pr.data, expectedHeadSha) : null;
+    if (!pr || !trial) return null;
+    const base = pr.data.base;
+    const merge = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/git/commits/{commit_sha}", {
+        ...client.repo,
+        commit_sha: trial,
+      }),
+    );
+    // Its parents: the default branch's tip it was made on, then the PR's head.
+    const [onto, head, ...more] = merge?.data.parents.map((p) => p.sha) ?? [];
+    if (!merge || !onto || head !== expectedHeadSha || more.length) return null;
+    const branch = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/branches/{branch}", {
+        ...client.repo,
+        branch: base.ref,
+      }),
+    );
+    // A trial merge on an older tip is stale: the branch may have moved away from the change.
+    if (!branch || branch.data.commit.sha !== onto) return null;
+    return merge.data.tree.sha === branch.data.commit.commit.tree.sha;
+  }
+
   async listHeadChecks(
     fullName: string,
     sha: string,
@@ -775,6 +859,28 @@ export class GitHubCodeHost implements CodeHost {
       if (res.data.length < PER_PAGE) break;
     }
     return found === null ? null : found.slice(-maxChars);
+  }
+
+  async markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    // The comment first: the label's run reads it to name the follow-up tickets (ADR-0481).
+    const posted = await this.notFoundAsNull(() =>
+      client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+        ...client.repo,
+        issue_number: number,
+        body: comment,
+      }),
+    );
+    if (!posted) return false;
+    const labelled = await this.notFoundAsNull(() =>
+      client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/labels", {
+        ...client.repo,
+        issue_number: number,
+        labels: [REVIEW_DEFERRED_LABEL],
+      }),
+    );
+    return labelled !== null;
   }
 
   async listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]> {
@@ -1180,6 +1286,48 @@ export class GitHubCodeHost implements CodeHost {
       });
     } catch {
       // The branch stays.
+    }
+    return true;
+  }
+
+  async closePullRequest(
+    fullName: string,
+    number: number,
+    expectedHeadSha: string,
+    comment: string,
+  ): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    const pr = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    // Only an open PR from a branch in this repo, still at the head the caller judged.
+    if (!pr || pr.data.state !== "open") return false;
+    if (pr.data.head.label !== `${client.repo.owner}:${pr.data.head.ref}`) return false;
+    if (pr.data.head.sha !== expectedHeadSha) return false;
+    // Close first: a failed close writes nothing, so the next sweep can't repeat the comment.
+    // The branch stays: it is the bot's or the session's, never this App's to delete.
+    await client.octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+      ...client.repo,
+      pull_number: number,
+      state: "closed",
+    });
+    // Best effort: the PR is closed either way.
+    try {
+      await client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+        ...client.repo,
+        issue_number: number,
+        body: comment,
+      });
+    } catch (err) {
+      hostLog("WARNING", "closed PR comment failed", {
+        repo: fullName,
+        pr: number,
+        error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+      });
     }
     return true;
   }

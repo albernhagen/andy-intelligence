@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { type HeadCheck, Project } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
@@ -135,6 +137,11 @@ describe("protected paths", () => {
     "scripts/lib/review-gate.test.mjs",
     "scripts/x/.github/y.test.js",
     "scripts/x/AGENTS.md",
+    // AI-1070: who can reach the API and which projects a caller may read.
+    "apps/api/src/public-routes.ts",
+    "apps/api/src/project-access.ts",
+    "apps/api/src/watchdog.ts",
+    "apps/api/src/watchdog-follow-ups.ts",
   ])("GivenACorePath_%s_WhenOnAutopilot_ThenItIsStillProtected", (path) => {
     expect(protectedFiles([file(path)], [], true)).toEqual([path]);
   });
@@ -164,6 +171,17 @@ describe("protected paths", () => {
     "scripts/glossary.test.mjs",
     "scripts/evals/config.test.mjs",
     "platform/baseline/plan.test.mjs",
+    // AI-1070: security headers, watchdog retry rules, public route modules.
+    "apps/api/src/security-headers.ts",
+    "packages/domain/src/watchdog.ts",
+    "packages/domain/src/runs/watchdog.ts",
+    "apps/api/src/deployments.ts",
+    "apps/api/src/model-refresh.ts",
+    "apps/api/src/notify.ts",
+    "apps/api/src/preview-reports.ts",
+    "apps/api/src/repeated-problems.ts",
+    "apps/api/src/review-findings.ts",
+    "apps/api/src/runs.ts",
   ])("GivenAPath_%s_WhenOnAutopilot_ThenItIsNotProtectedButIsOffAutopilot", (path) => {
     expect(protectedFiles([file(path)], [], true)).toEqual([]);
     expect(protectedFiles([file(path)], [])).toEqual([path]);
@@ -189,6 +207,28 @@ describe("protected paths", () => {
     const path = new URL("../../../scripts/executor-publish.mjs", import.meta.url).href;
     const script = (await import(/* @vite-ignore */ path)) as { TOOLING_GLOBS: string[] };
     expect(TOOLING_GLOBS).toEqual(script.TOOLING_GLOBS);
+  });
+});
+
+describe("public route modules (AI-1070)", () => {
+  it("GivenEveryPublicRouteModule_WhenOffAutopilot_ThenEachIsProtected", () => {
+    const index = readFileSync(
+      fileURLToPath(new URL("../../../apps/api/src/public-routes.ts", import.meta.url)),
+      "utf8",
+    );
+    const modules = [...index.matchAll(/from "\.\/([\w/-]+)"/g)].map(
+      (m) => `apps/api/src/${m[1]}.ts`,
+    );
+    expect(modules.length).toBeGreaterThan(5);
+    for (const path of modules) expect(protectedFiles([file(path)], [])).toEqual([path]);
+  });
+
+  it.each([
+    "apps/api/src/notify-digest.ts",
+    "apps/api/src/runs.test.ts",
+    "apps/api/src/security-headers.test.ts",
+  ])("GivenANeighbour_%s_WhenOffAutopilot_ThenItIsNotProtected", (path) => {
+    expect(protectedFiles([file(path)], [])).toEqual([]);
   });
 });
 

@@ -16,7 +16,7 @@ const DEFAULT_PREFIXES = /agent-branch-prefix:[\s\S]*?default: (.+)/.exec(
   readFileSync(join(ACTION_DIR, "action.yml"), "utf8"),
 )[1];
 
-function decide({ actor, headRef, agentBot = APP, prefix = DEFAULT_PREFIXES }) {
+function decide({ actor, headRef, agentBot = APP, prefix = DEFAULT_PREFIXES, env = {} }) {
   const dir = mkdtempSync(join(tmpdir(), "review-prepare-"));
   const output = join(dir, "output");
   writeFileSync(output, "");
@@ -39,6 +39,7 @@ function decide({ actor, headRef, agentBot = APP, prefix = DEFAULT_PREFIXES }) {
         LABEL: "review-accepted",
         AGENT_BOT: agentBot,
         AGENT_PREFIX: prefix,
+        ...env,
       },
     },
   );
@@ -193,5 +194,43 @@ describe("agent-review-prepare: discussion filter", () => {
 
   it("GivenNoAgentBotConfigured_WhenFiltered_ThenTheAppsCommentsAreLeftOut", () => {
     expect(kept([c(APP, "CONTRIBUTOR", "answers")], "")).toEqual([]);
+  });
+});
+
+// AI-982 (ADR-0481): only the control App's review-deferred label gives deferred mode.
+describe("agent-review-prepare: Decide mode, review-deferred", () => {
+  const labelled = (actor, extra = {}) =>
+    decide({
+      actor,
+      headRef: "agent/AI-982/run1",
+      env: {
+        ACTION: "labeled",
+        EVENT_LABEL: "review-deferred",
+        DEFERRAL_LABEL: "review-deferred",
+        LABELS: '["review-deferred"]',
+        ...extra,
+      },
+    });
+
+  it("GivenTheAppAddingTheDeferralLabel_WhenDecided_ThenModeIsDeferred", () => {
+    expect(labelled(APP)).toMatchObject({ mode: "deferred", "deferral-labelled": "true" });
+  });
+
+  it("GivenSomeoneElseAddingTheDeferralLabel_WhenDecided_ThenTheCheckFails", () => {
+    const out = labelled("albernhagen");
+    expect(out.mode).toBe("unavailable");
+    expect(out.reason).toContain("not the control App");
+  });
+
+  it("GivenNoDeferralLabelConfigured_WhenTheLabelIsAdded_ThenItIsAnIgnoredLabel", () => {
+    expect(labelled(APP, { DEFERRAL_LABEL: "" })).toMatchObject({
+      mode: "skip",
+      "deferral-labelled": "false",
+    });
+  });
+
+  it("GivenAPushWithTheDeferralLabelOn_WhenDecided_ThenItIsReviewedAndTheLabelIsMarkedForRemoval", () => {
+    const out = labelled(APP, { ACTION: "synchronize", EVENT_LABEL: "" });
+    expect(out).toMatchObject({ mode: "review", "deferral-labelled": "true", accepted: "false" });
   });
 });

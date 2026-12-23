@@ -211,6 +211,108 @@
           ]
         }
       }
+    },
+    "preview-check": {
+      "$comment": "AI-878, ADR-0424 (added AI-1144): a headless browser on one PR preview. Bash only for the browser runner, in the sandbox, network to the preview host only; writes to the screenshots folder and the browser's own temp folder only. executor-profile.mjs refuses this entry if it is loosened (previewCheckProblems).",
+      "allow": ["Read", "Glob", "Grep", "Bash(node /tmp/preview-check/preview-browser.mjs *)"],
+      "deny": [
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "WebFetch",
+        "WebSearch",
+        "Task",
+        "Read(//tmp/preview-check/token)"
+      ],
+      "sandbox": {
+        "enabled": true,
+        "failIfUnavailable": true,
+        "allowUnsandboxedCommands": false,
+        "autoAllowBashIfSandboxed": false,
+        "excludedCommands": [],
+        "network": {
+          "allowedDomains": ["${PREVIEW_HOST}"],
+          "strictAllowlist": true,
+          "allowManagedDomainsOnly": true
+        },
+        "filesystem": {
+          "allowWrite": ["/tmp/preview-check/shots", "/tmp/preview-check/tmp"],
+          "allowRead": [
+            "/etc/ssl/certs",
+            "/etc/ssl/openssl.cnf",
+            "/etc/ca-certificates",
+            "/etc/alternatives"
+          ],
+          "denyRead": [
+            "~/.claude",
+            "~/.ssh",
+            "~/.config",
+            "/home/runner/work/_temp",
+            "/etc/claude-code"
+          ]
+        },
+        "credentials": {
+          "envVars": [
+            {
+              "name": "CLAUDE_CODE_OAUTH_TOKEN",
+              "mode": "deny"
+            },
+            {
+              "name": "ANTHROPIC_API_KEY",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_TOKEN",
+              "mode": "deny"
+            },
+            {
+              "name": "GH_TOKEN",
+              "mode": "deny"
+            },
+            {
+              "name": "ACTIONS_RUNTIME_TOKEN",
+              "mode": "deny"
+            },
+            {
+              "name": "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+              "mode": "deny"
+            },
+            {
+              "name": "ACTIONS_ID_TOKEN_REQUEST_URL",
+              "mode": "deny"
+            },
+            {
+              "name": "ACTIONS_RESULTS_URL",
+              "mode": "deny"
+            },
+            {
+              "name": "ACTIONS_CACHE_URL",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_STEP_SUMMARY",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_OUTPUT",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_ENV",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_PATH",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_STATE",
+              "mode": "deny"
+            }
+          ]
+        }
+      }
     }
   }
 }

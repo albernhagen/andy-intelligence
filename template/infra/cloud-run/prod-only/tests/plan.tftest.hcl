@@ -56,7 +56,7 @@ run "given_example_values_when_planned_then_outputs_name_every_deploy_caller_var
     condition = toset(keys(output.repo_variables)) == toset([
       "GCP_PROJECT_ID", "GCP_REGION", "GCP_SERVICE", "GCP_SERVICE_URL", "GCP_WIF_PROVIDER",
       "GCP_DEPLOYER_SA", "GCP_IMAGE_REPO", "GCP_PREVIEW_SERVICE", "GCP_PREVIEW_DEPLOYER_SA",
-      "GCP_PREVIEW_IMAGE_REPO", "DEPLOY_SMOKE_CHECKS",
+      "GCP_PREVIEW_IMAGE_REPO", "GCP_PREVIEW_SERVICE_URL", "GCP_PREVIEW_CHECK_SA", "DEPLOY_SMOKE_CHECKS",
     ])
     error_message = "repo_variables must name every variable deploy.yml, release.yml and preview.yml read."
   }

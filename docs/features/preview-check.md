@@ -34,4 +34,4 @@ AI-877. How an agent checks a PR's preview ([`pr-previews.md`](pr-previews.md)) 
 - **Screenshots:** the table names them by caption and links the task's log, whose artifact holds the PNGs. Publishing them on the PR is AI-1139.
 - **Untrusted:** every model-written piece is escaped (`cell`): no table breaks, mentions, issue references, links or HTML.
 
-**How to use:** nothing to press. To turn it on for a project: Andy's kept steps in runbook [`preview-check.md`](../runbooks/preview-check.md), then set `GCP_PREVIEW_CHECK_SA` on the repo last. By hand: "follow platform/procedures/preview-check.md for this URL and these tickets".
+**How to use:** nothing to press. To turn it on for a project: Andy's steps in runbook [`preview-check.md`](../runbooks/preview-check.md): apply the identity, create the `preview-check` environment, set `GCP_PREVIEW_SERVICE_URL` and then `GCP_PREVIEW_CHECK_SA` (or the `GCP_DEV_` ones). By hand: "follow platform/procedures/preview-check.md for this URL and these tickets".

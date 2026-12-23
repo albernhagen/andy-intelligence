@@ -52,14 +52,16 @@ export async function openFindingsFor(
   findings: ReviewFindingSource | null,
   projectId: string,
   repo: string,
-  pr: Pick<PullRequest, "number" | "headSha">,
+  /** AI-982: `deferred` when the platform deferred this head's should-fix (`openFindingsOn`). */
+  pr: Pick<PullRequest, "number" | "headSha"> & { deferred?: boolean },
   component: string,
 ): Promise<number | null> {
   if (!findings) return 0;
   try {
     // AI-957: this PR's verdicts only, not the project's last 100 (about 100 reads each time).
     const own = await findings.forPull(projectId, repo, pr.number);
-    return openFindingsOn(own, { repo, number: pr.number, headSha: pr.headSha });
+    const head = { repo, number: pr.number, headSha: pr.headSha };
+    return openFindingsOn(own, head, pr.deferred === true);
   } catch (err) {
     console.log(
       JSON.stringify({

@@ -6,7 +6,13 @@ import {
   type NewTicket,
   type Ticket,
 } from "@andy/contracts";
-import { TicketService, inboxCards, needsYouAdvice, ticketStatusLine } from "@andy/domain";
+import {
+  TicketService,
+  inboxCards,
+  inboxDecisions,
+  needsYouAdvice,
+  ticketStatusLine,
+} from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -110,6 +116,30 @@ describe("the inbox from any harness (real path)", () => {
     expect(keys).toEqual(["AI-2", "AI-1"]);
     expect(listed.data.cards.map((c: { ticket: Ticket }) => c.ticket.key)).toEqual(keys);
     expect(listed.data.questions.map((q: { ticket: string }) => q.ticket)).toEqual(keys);
+    // AI-1052: the inbox's ranked decisions, in the order the inbox page ranks the same rows,
+    // each with its id and rows; no summary lines.
+    const inbox = await ctx.service.needsYou();
+    const ranked = inboxDecisions({
+      inbox,
+      blockers: [],
+      merges: [],
+      breakdowns: [],
+      alertGroups: [],
+      alertProblems: [],
+      reviews: [],
+      waitingBehind: inbox.waitingBehind,
+    });
+    expect(listed.data.summary).toBeUndefined();
+    expect(listed.data.decisions.more).toBe(0);
+    expect(listed.data.decisions.shown.map((d: { id: string }) => d.id)).toEqual(
+      ranked.shown.map((d) => d.id),
+    );
+    expect(listed.data.decisions.shown).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: `row:${vague.id}`, label: "AI-1", rowIds: [vague.id] }),
+        expect.objectContaining({ id: `row:${near.id}`, label: "AI-2", count: 1 }),
+      ]),
+    );
     expect(listed.data.cards[0]).toMatchObject({
       stale: false,
       statusLine: { text: "Waiting for you: 1 question", tone: "attention" },

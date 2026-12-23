@@ -51,7 +51,7 @@ After the M1.4 deploy, in a Claude desktop chat (reconnect the connector if Clau
 
 1. "Create a ticket in project AI titled 'MCP smoke test' with body 'check MCP tools'." Expect a new key (e.g. `AI-7`), stage `backlog`, and DoR gaps (acceptance criteria, size, tier).
 2. In the UI, open that ticket → **Ask a question…** → "Kanban or list?".
-3. "What needs me?" (`list_needs_me`). Expect the question with the ticket key and the ticket flagged.
+3. "What needs me?" (`list_needs_me`). Expect the question with the ticket key and the ticket flagged. It leads with `decisions` (AI-1052): `shown`, the inbox page's ranked decisions in the same order (each with its `id`, `count` of rows and `rowIds`), and `more`, how many are left out; the old `summary` lines are gone.
 4. "Answer it: Kanban." (`answer_question`). Expect `answeredVia: mcp`; the UI's inbox no longer shows it and the ticket's history shows the answer.
 5. "Status of AI-7." Expect stage, DoR gaps (no open question any more), and recent history. "Status" with no ticket shows ticket counts per stage.
 6. Error path: "Status of AI-9999." Expect `ticket not found`.

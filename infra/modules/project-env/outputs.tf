@@ -52,3 +52,13 @@ output "alert_policy_names" {
   description = "Prod uptime and 5xx alert policies (AI-209: M6.19); empty when prod_alerts_enabled is off."
   value       = var.prod_alerts_enabled ? module.prod_alerts[0].alert_policy_names : []
 }
+
+output "preview_check_email" {
+  description = "Preview check (agent-run.yml preview-check job on main): invokes the preview only; null without previews."
+  value       = var.preview_enabled ? google_service_account.preview_check[0].email : null
+}
+
+output "preview_service_url" {
+  description = "The preview service's own URL; a PR's preview is its pr-<n> tag on this host (the preview check pins to it). Null without previews."
+  value       = var.preview_enabled ? google_cloud_run_v2_service.preview[0].uri : null
+}

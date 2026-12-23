@@ -1,7 +1,9 @@
 import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
 import { DocsCommit } from "../entities/sections";
 import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
+import * as prClose from "./pr-close";
 import { postFakeCheck, withPostedChecks, type PostedCheck } from "./posted-checks";
+import { fakeMarkDeferred, fakeReviewComment, type FakeComment } from "./pr-comments";
 import {
   AgentTokenTarget,
   type AgentTokenWrite,
@@ -48,8 +50,6 @@ import {
   type AdrHoldResult,
 } from "../entities";
 import {
-  REVIEW_BOT_LOGIN,
-  REVIEW_COMMENT_PAGES,
   type DependencyAlertListing,
   type ImageScanListing,
   ProjectPatch,
@@ -798,6 +798,13 @@ export class InMemoryCodeHost implements CodeHost {
     return { ...out, conflicts: this.conflictsWithDefault.has(out.headSha) };
   }
 
+  /** Seams: `fakeSupersession(host)` (AI-991); closes land in `closedWithComment`. */
+  listChangedPatches = (f: string, n: number) => prClose.listFakePatches(this, f, n);
+  mergeChangesNothing = (f: string, n: number, head: string) =>
+    prClose.fakeMergeChangesNothing(this, f, n, head);
+  closePullRequest = (f: string, n: number, head: string, comment: string) =>
+    prClose.closeFakePullRequest(this, f, n, head, comment);
+
   async listChangedFiles(_fullName: string, number: number): Promise<Listing<ChangedFile>> {
     return structuredClone(this.pullRequests.get(number)?.files ?? { items: [], complete: true });
   }
@@ -841,7 +848,7 @@ export class InMemoryCodeHost implements CodeHost {
   }
 
   /** Test seam (AI-831): comments per PR number, oldest first. */
-  readonly prComments = new Map<number, { author: string; body: string }[]>();
+  readonly prComments = new Map<number, FakeComment[]>();
 
   async reviewComment(
     fullName: string,
@@ -850,11 +857,15 @@ export class InMemoryCodeHost implements CodeHost {
     maxChars: number,
   ): Promise<string | null> {
     if (!(await this.getRepo(fullName))) return null;
-    const found = (this.prComments.get(number) ?? [])
-      .slice(0, REVIEW_COMMENT_PAGES * 100)
-      .filter((c) => c.author === REVIEW_BOT_LOGIN && c.body.startsWith(marker))
-      .at(-1);
-    return found ? found.body.slice(-maxChars) : null;
+    return fakeReviewComment(this.prComments.get(number), marker, maxChars);
+  }
+
+  /** Test seam (AI-982): PRs `markReviewDeferred` labelled, in order; refused when false. */
+  readonly deferredPrs: number[] = [];
+  acceptDeferral = true;
+
+  async markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean> {
+    return fakeMarkDeferred(this, await this.getRepo(fullName), number, comment);
   }
 
   /** Test seam: check logs by check id. */
@@ -967,21 +978,15 @@ export class InMemoryCodeHost implements CodeHost {
 
   /** Test seam: proposals (by number) closed or merged since; others stay open. */
   readonly closedProposals = new Set<number>();
-  /** `closeProposal` calls that closed (AI-633), in order; `failClose` makes it throw. */
+  /**
+   * `closeProposal` (AI-633) and `closePullRequest` (AI-991) calls that closed, in order;
+   * `failClose` makes either throw.
+   */
   readonly closedWithComment: { fullName: string; number: number; comment: string }[] = [];
   failClose: Error | null = null;
 
-  async closeProposal(fullName: string, n: number, head: string, msg: string): Promise<boolean> {
-    const repo = await this.getRepo(fullName);
-    if (!repo) return false;
-    if (this.failClose) throw this.failClose;
-    const { items } = await this.listPullRequestCommits(fullName, n);
-    const notApp = items.some((c) => c.author !== InMemoryCodeHost.APP_LOGIN);
-    if (items.at(-1)?.sha !== head || notApp || this.closedProposals.has(n)) return false;
-    this.closedProposals.add(n);
-    this.closedWithComment.push({ fullName: repo.fullName, number: n, comment: msg });
-    return true;
-  }
+  closeProposal = (f: string, n: number, head: string, msg: string) =>
+    prClose.closeFakeProposal(this, InMemoryCodeHost.APP_LOGIN, f, n, head, msg);
 
   async listOpenPullRequests(
     fullName: string,

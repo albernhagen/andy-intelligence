@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ResultBlockers } from "./blockers";
+import { Timestamp } from "./common";
 
 /**
  * Fix runs (AI-443, ADR-0178): when a required CI check fails on an open agent PR, one short run
@@ -119,6 +120,26 @@ export const FixRunRecord = z.object({
 });
 export type FixRunRecord = z.infer<typeof FixRunRecord>;
 
+/**
+ * AI-982 (ADR-0481): follow-up tickets one PR head may get for review findings left after its
+ * review fix tasks ran out (ADR-0191: automatic writes are capped). More findings go to Andy.
+ */
+export const MAX_DEFERRED_FINDINGS = 3;
+
+/**
+ * AI-982 (ADR-0481): the head whose leftover should-fix and question findings were filed as
+ * follow-up tickets, and the `review-deferred` label put on the PR so its review check passes.
+ * `token` is the claim of the instance that files them (a second instance backs off); `tickets`
+ * are the keys filed, empty until the label is on.
+ */
+export const ReviewDeferral = z.object({
+  headSha: Sha,
+  at: Timestamp,
+  token: z.string().min(1).max(64),
+  tickets: z.array(z.string().min(1).max(32)).max(MAX_DEFERRED_FINDINGS),
+});
+export type ReviewDeferral = z.infer<typeof ReviewDeferral>;
+
 /** On a PR's build run: why a wanted fix waits, and the head the cap last flagged. */
 export const PrFixState = z.object({
   /** The head whose failed checks want a fix that has not started; null when none is wanted. */
@@ -130,6 +151,8 @@ export const PrFixState = z.object({
   reviewRerunHeadSha: Sha.nullable().default(null),
   /** AI-994: the head for which Andy was told a required check never reported, once per head. */
   missingFlaggedHeadSha: Sha.nullable().default(null),
+  /** AI-982: the head whose leftover review findings became follow-up tickets. */
+  deferral: ReviewDeferral.nullable().default(null),
 });
 export type PrFixState = z.infer<typeof PrFixState>;
 
@@ -139,6 +162,7 @@ export const PR_FIX_EMPTY: PrFixState = {
   capFlaggedHeadSha: null,
   reviewRerunHeadSha: null,
   missingFlaggedHeadSha: null,
+  deferral: null,
 };
 
 /** Spread into `Run`. Defaults keep older documents readable (no schema version bump). */

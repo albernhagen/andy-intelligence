@@ -38,7 +38,7 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - What's new: `release-note` as a required check.
 - AI-627: after deploy, add the deviations fetch to `system-security-review-run.yml` (kept path; runbook `security-review.md`).
 - AI-857: The integrator starts, but runs read-only with no shell, so each task reports "didn't run": give the `integrate` step Bash in the build sandbox in `platform/executor/profile.json` and `claude-executor.yml`, with the context job re-checking `e2eCommand` (kept paths; R-AI-857).
-- AI-876, AI-878, AI-879: apply ADR-0386's Terraform in `infra/modules/project-env`; set `PREVIEW_CHECK_SA`; then runbook `preview-check.md`; `GCP_PREVIEW_CHECK_SA` last.
+- AI-876, AI-878, AI-879, AI-1144: per project with previews, runbook `preview-check.md`: apply the identity, create the `preview-check` environment, set `PREVIEW_SERVICE_URL`, then `PREVIEW_CHECK_SA` last.
 - AI-1060: apply `infra/control-plane` (1 to add: `codeHostCallDays` TTL).
 - AI-851: Merge queue ordered by dependencies and board order: the order logic (`queue-order.ts`) is wired into `merge-queue.ts`, `gate-service.ts` and `merge.ts` (kept paths: Andy merges).
 - AI-888: Prove the gate catches a worse prompt: needs Andy's go-ahead to spend subscription quota (runbook `agent-evals.md`).

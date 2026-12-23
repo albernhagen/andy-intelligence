@@ -9,6 +9,7 @@
 # | <svc>-pr-deploy    | pull_request runs of the repo (forks get no OIDC token)  | push to <svc>-preview, deploy that service  |
 # | <svc>-run          | (Cloud Run service <svc>)                                | logs, traces, runtime_project_roles         |
 # | <svc>-pr-run       | (Cloud Run service <svc>-preview)                        | logs, traces; nothing else                  |
+# | <svc>-pr-check     | agent-run.yml on main, environment preview-check         | invoke <svc>-preview; nothing else          |
 
 # ── Workload Identity Federation ────────────────────────────────────────────
 
@@ -33,6 +34,9 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.event_name"    = "assertion.event_name"
     "attribute.ref"           = "assertion.ref"
     "attribute.workflow_ref"  = "assertion.workflow_ref"
+    # ADR-0386: "yes" only for the one job that declares environment preview-check in
+    # agent-run.yml on main; the preview check's binding accepts nothing else.
+    "attribute.preview_check" = "assertion.workflow_ref == '${var.github_repository}/.github/workflows/agent-run.yml@refs/heads/main' && assertion.sub == 'repo:${var.github_repository}:environment:preview-check' ? 'yes' : 'no'"
   }
 
   # Only tokens minted for this one repo can federate at all; the ID pins it against a deleted
@@ -156,6 +160,32 @@ resource "google_service_account_iam_member" "preview_deployer_acts_as_runtime" 
   service_account_id = google_service_account.preview_runtime[0].name
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${google_service_account.preview_deployer[0].email}"
+}
+
+# ── Preview check (ADR-0386, AI-876; AI-1144): opens a PR preview, nothing else ──
+
+resource "google_service_account" "preview_check" {
+  count        = local.preview
+  project      = var.project_id
+  account_id   = "${var.service_name}-pr-check"
+  display_name = "Preview check: invokes ${local.preview_name}"
+  description  = "agent-run.yml preview-check job on main of ${var.github_repository}; invoke ${local.preview_name} only (AI-876)"
+}
+
+resource "google_service_account_iam_member" "preview_check_wif" {
+  count              = local.preview
+  service_account_id = google_service_account.preview_check[0].name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "${local.wif_principal_set}/attribute.preview_check/yes"
+}
+
+resource "google_cloud_run_v2_service_iam_member" "preview_check_invoker" {
+  count    = local.preview
+  project  = var.project_id
+  name     = google_cloud_run_v2_service.preview[0].name
+  location = google_cloud_run_v2_service.preview[0].location
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.preview_check[0].email}"
 }
 
 # ── Runtime identities: project roles in this project only ───────────────────

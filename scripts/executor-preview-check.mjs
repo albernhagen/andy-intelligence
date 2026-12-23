@@ -2,10 +2,12 @@
 // Preview check task (AI-878, ADR-0424): the executor's checks around one `preview-check` run, an
 // agent that opens a PR's preview in a headless browser (procedure platform/procedures/preview-check.md).
 //
-// Usage: executor-preview-check.mjs --target --url <url> --service <name> [--pr <n>]
+// Usage: executor-preview-check.mjs --target --url <url> --service <name> [--pr <n>] [--service-url <url>]
 //   Prints the preview host, or fails: the URL must be the project's `<service>-preview` Cloud
-//   Run service on a `pr-<n>` tag (and that PR, when --pr is given). The workflow's context job
-//   runs it before anything else, so a task naming any other URL never starts.
+//   Run service on a `pr-<n>` tag (and that PR, when --pr is given). With --service-url (the repo's
+//   own preview service URL, AI-1144) the host must be exactly `pr-<n>---` plus that URL's host, so
+//   a service of the same name in another GCP project is refused. The executor's preview job runs
+//   it before it mints a token, so a task naming any other URL never opens it.
 //
 // Usage: executor-preview-check.mjs --collect --dir <artifactsDir> --out <uploadDir> --verdict <file>
 //   Copies the run's screenshots (PNG files only, no symlinks, capped) into the upload folder the
@@ -56,7 +58,7 @@ function plainHttpsHost(url) {
  * `-<project number>.<region>.run.app`). No user info, port, query or fragment; any path. Returns
  * `{ host, pr, origin }`; throws for anything else, so the browser's allowlist is only that host.
  */
-export function previewTarget(url, { service, pr } = {}) {
+export function previewTarget(url, { service, pr, serviceUrl } = {}) {
   if (!SERVICE_NAME.test(service ?? "")) {
     throw new Error("--service must be a Cloud Run service name");
   }
@@ -71,6 +73,12 @@ export function previewTarget(url, { service, pr } = {}) {
   const tagged = Number(match[1]);
   if (pr !== undefined && pr !== "" && String(tagged) !== String(pr).trim()) {
     throw new Error(`the URL is the preview of PR ${tagged}, not PR ${pr}`);
+  }
+  if (serviceUrl !== undefined && serviceUrl !== "") {
+    const own = plainHttpsHost(serviceUrl);
+    if (host !== `pr-${tagged}---${own}`) {
+      throw new Error("the URL is not a pr-<n> tag of the repo's own preview service");
+    }
   }
   return { host, pr: tagged, origin: `https://${host}` };
 }
@@ -210,6 +218,7 @@ export function main(args, env = process.env) {
       url: { type: "string" },
       service: { type: "string" },
       pr: { type: "string" },
+      "service-url": { type: "string" },
       dir: { type: "string" },
       out: { type: "string" },
       verdict: { type: "string" },
@@ -217,7 +226,11 @@ export function main(args, env = process.env) {
   });
   if (values.collect) return collectMain(values, env);
   if (!values.target) throw new Error("--target or --collect is required");
-  const { host } = previewTarget(values.url, { service: values.service, pr: values.pr });
+  const { host } = previewTarget(values.url, {
+    service: values.service,
+    pr: values.pr,
+    serviceUrl: values["service-url"],
+  });
   return [host];
 }
 

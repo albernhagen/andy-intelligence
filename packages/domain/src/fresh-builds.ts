@@ -7,7 +7,8 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
-import { failedRequiredChecks, type FailedCheck } from "./ci-fix-runs";
+import { failedRequiredChecks } from "./ci-fix-runs";
+import type { FailedCheck } from "./review-comments";
 import { DomainError } from "./errors";
 import {
   FRESH_BUILD_LOG_CHARS,

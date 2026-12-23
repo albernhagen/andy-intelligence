@@ -108,7 +108,9 @@ describe("executor credential: the agent environment (AI-106)", () => {
 
   it("GivenAMissingCredential_WhenTheReportIsBuilt_ThenItsReasonReachesTheControlPlane", () => {
     const report = jobBlock("report").join("\n");
-    expect(report).toContain("CREDENTIAL_ERROR: ${{ needs.agent.outputs.credential_error }}");
+    expect(report).toContain(
+      "CREDENTIAL_ERROR: ${{ needs.agent.outputs.credential_error || needs.preview.outputs.credential_error }}",
+    );
     expect(report).toContain("${CREDENTIAL_ERROR:+: $CREDENTIAL_ERROR}");
     expect(jobBlock("agent").join("\n")).toContain(
       "credential_error: ${{ steps.credential.outputs.error }}",
