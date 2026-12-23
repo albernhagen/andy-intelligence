@@ -5,6 +5,7 @@ import {
   type ChatEvent,
   type ChatProposal,
   type ChatProposalSettled,
+  type ChatReadTools,
   type EventActor,
   type ItemChatStore,
   type ItemStoredChat,
@@ -37,7 +38,8 @@ import { storedChatTurn } from "./stored-chat";
  * anchor (`project`, `ticket:<KEY>`, `run:<id>`, `milestone:<id>`). Each turn reads the anchor
  * again, builds its context pack (fields, why it needs Andy, the newest ticket events, the latest
  * agent task's report, the PR) and runs one inline turn through the chat gateway on step `chat`.
- * No reads inside a turn (AI-648). Owner only.
+ * Inside the turn the model may call read tools (AI-648: `chat-read-tools.ts`), run as the
+ * caller. Owner only.
  *
  * Actions (AI-646): the model can only propose, through the `propose_actions` output tool. Each
  * proposal is checked against the tool's own input schema and stored on the conversation
@@ -102,6 +104,8 @@ export class ItemChatService {
     private readonly now: () => Date = () => new Date(),
     /** Null: no actions; the chat only replies. */
     private readonly actions: ChatActionsFor | null = null,
+    /** AI-648: the read tools a turn may call, as `actor`; null: none. */
+    private readonly readTools: ((actor: EventActor) => ChatReadTools) | null = null,
   ) {
     this.tracker = stores.tracker;
     this.runs = stores.runs;
@@ -155,6 +159,7 @@ export class ItemChatService {
       message,
       system: ITEM_CHAT_SYSTEM,
       hosts: [],
+      ...(this.readTools ? { readTools: this.readTools(actor) } : {}),
       messages: itemChatMessages(stored, itemChatContext({ ...context, proposals }), message),
       ...(catalog ? { outputTool: proposeActionsTool(catalog.specs()) } : {}),
       limits: L,

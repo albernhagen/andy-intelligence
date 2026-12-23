@@ -5,7 +5,9 @@ import {
   chatErrorBilled,
   chatInputTokenBound,
   chatRequestRefusal,
+  cutToUtf8Bytes,
   type ChatEvent,
+  type ChatReadTools,
   type ChatTurnRequest,
 } from "../ports/chat-model";
 import { chatModelContract } from "../testing";
@@ -144,6 +146,130 @@ describe("chatInputTokenBound", () => {
     expect(chatInputTokenBound(request)).toBe(
       Math.ceil((3 * base + CHAT_LIMITS.maxFetchTokens * 3) * CACHE_WRITE_FACTOR),
     );
+  });
+});
+
+/** AI-648: two read tools whose runner echoes its input, `size` characters long. */
+function readTools(size = 10): ChatReadTools & { ran: string[] } {
+  const ran: string[] = [];
+  return {
+    ran,
+    tools: [
+      { name: "status", description: "A ticket's status.", inputSchema: { type: "object" } },
+      { name: "board", description: "A board.", inputSchema: { type: "object" } },
+    ],
+    call: async (name) => {
+      ran.push(name);
+      return { text: "x".repeat(size), isError: false };
+    },
+  };
+}
+
+const reading: ChatTurnRequest = {
+  ...request,
+  fetchHosts: [],
+  maxFetches: 0,
+  readTools: readTools(),
+  maxToolCalls: CHAT_LIMITS.maxToolCalls,
+};
+
+describe("read tools (AI-648)", () => {
+  it("GivenReads_WhenATurnRuns_ThenEachRunsThroughTheCallerBeforeTheText", async () => {
+    const tools = readTools();
+    const model = new InMemoryChatModel({
+      chunks: ["ok"],
+      usage,
+      reads: [
+        { name: "status", input: { ticket: "AI-1" } },
+        { name: "nope", input: {} },
+      ],
+    });
+    const result = await model.turn({ ...reading, readTools: tools }, () => {});
+    expect(result).toMatchObject({ outcome: "ok", text: "ok" });
+    expect(tools.ran).toEqual(["status"]);
+    expect(model.reads).toEqual([
+      {
+        name: "status",
+        input: { ticket: "AI-1" },
+        result: { text: "x".repeat(10), isError: false },
+      },
+      { name: "nope", input: {}, result: null },
+    ]);
+    // The recorded request keeps the runner (a function can't be cloned).
+    expect(model.calls[0]!.readTools!.tools.map((t) => t.name)).toEqual(["status", "board"]);
+  });
+
+  it("GivenMoreThan8Calls_WhenATurnRuns_ThenThoseAfterThe8thDontRun", async () => {
+    const tools = readTools();
+    const model = new InMemoryChatModel({
+      chunks: ["ok"],
+      usage,
+      reads: Array.from({ length: 10 }, () => ({ name: "board", input: {} })),
+    });
+    await model.turn({ ...reading, readTools: tools }, () => {});
+    expect(tools.ran).toHaveLength(8);
+    expect(model.reads.filter((r) => r.result === null)).toHaveLength(2);
+  });
+
+  it("GivenOutputPast40000Characters_WhenATurnRuns_ThenItIsCutAndLaterCallsDontRun", async () => {
+    const tools = readTools(25_000);
+    const model = new InMemoryChatModel({
+      chunks: ["ok"],
+      usage,
+      reads: [
+        { name: "board", input: {} },
+        { name: "board", input: {} },
+        { name: "board", input: {} },
+      ],
+    });
+    await model.turn({ ...reading, readTools: tools }, () => {});
+    expect(tools.ran).toHaveLength(2);
+    const lengths = model.reads.map((r) => r.result?.text.length ?? null);
+    expect(lengths).toEqual([25_000, 15_000, null]);
+  });
+
+  it("GivenReadToolsAndBadLimits_ThenRefused", () => {
+    expect(chatRequestRefusal(reading)).toBeNull();
+    expect(chatRequestRefusal({ ...reading, maxToolCalls: 9 })).toBe("maxToolCalls must be 0 to 8");
+    expect(chatRequestRefusal({ ...reading, fetchHosts: ["example.com"], maxFetches: 1 })).toBe(
+      "read tools and page fetches can't share a turn",
+    );
+    const twice = {
+      ...reading.readTools!,
+      tools: [...reading.readTools!.tools, reading.readTools!.tools[0]!],
+    };
+    expect(chatRequestRefusal({ ...reading, readTools: twice })).toBe("a bad read tool");
+    const clash = { name: "status", description: "Hands back.", inputSchema: {} };
+    expect(chatRequestRefusal({ ...reading, outputTool: clash })).toBe("a bad read tool");
+  });
+
+  it("GivenReadCalls_ThenTheBoundCountsARequestPerCallWithEveryCapsWorth", () => {
+    const none = chatInputTokenBound({ ...reading, maxToolCalls: 0 });
+    // No calls: no tool definitions either, one read of the context.
+    expect(none).toBe(Math.ceil(41 * CACHE_WRITE_FACTOR));
+    const defs = reading.readTools!.tools.reduce(
+      (n, t) => n + 500 + new TextEncoder().encode(JSON.stringify(t)).length,
+      0,
+    );
+    const base = 41 + defs;
+    const k = 2;
+    expect(chatInputTokenBound({ ...reading, maxToolCalls: k })).toBe(
+      Math.ceil(
+        (base +
+          k * (base + CHAT_LIMITS.maxToolOutputChars + 2 * request.maxOutputTokens + 100 * k)) *
+          CACHE_WRITE_FACTOR,
+      ),
+    );
+  });
+});
+
+describe("cutToUtf8Bytes", () => {
+  it("GivenMultibyteText_WhenCut_ThenNoCharacterIsSplit", () => {
+    expect(cutToUtf8Bytes("abc", 10)).toBe("abc");
+    expect(cutToUtf8Bytes("abc", 0)).toBe("");
+    // "é" is 2 bytes: 3 bytes keep "aé", 2 keep only "a".
+    expect(cutToUtf8Bytes("aéb", 3)).toBe("aé");
+    expect(cutToUtf8Bytes("aéb", 2)).toBe("a");
   });
 });
 
