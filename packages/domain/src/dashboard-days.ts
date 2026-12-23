@@ -29,11 +29,11 @@ import {
  */
 export const MAX_DAY_RUNS = 2_000;
 /**
- * Days one dashboard read rebuilds (ADR-0028): the default 8-week window and a few dirty days.
- * Past it the rest keep their stale record or none, and the figures say partial until a later
- * read rebuilds them.
+ * Days one dashboard read rebuilds (ADR-0028): the factory trend's 12 weeks (AI-942), which
+ * every read covers, and a few dirty days. Past it the rest keep their stale record or none, and
+ * the figures say partial until a later read rebuilds them.
  */
-export const MAX_DAY_FILLS = 60;
+export const MAX_DAY_FILLS = 90;
 /** Days rebuilt at once on a dashboard read. */
 const FILLS_AT_ONCE = 10;
 /** How long an instance waits after a failed rebuild before it rebuilds that project again. */
@@ -58,6 +58,7 @@ export type DashboardRunInput = Pick<
   | "metrics"
   | "verifyTicketIds"
   | "stoppedAtCap"
+  | "failure"
 >;
 
 /** 00:00 UTC of the day holding `iso`. */
@@ -122,6 +123,7 @@ export function runDayTotals(input: {
       ...costOf(runs.filter((r) => sizeOf(r) === size)),
     })),
     agentMinutes: agentMinutes(runs),
+    failedByCause: failedByCause(runs),
     expensiveRuns: costliest(runs.flatMap(storedRun)),
   };
 }
@@ -136,6 +138,19 @@ export function agentMinutes(
     ms += Math.max(0, Date.parse(r.endedAt) - Date.parse(r.startedAt));
   }
   return round(ms / 60_000, 1);
+}
+
+/** AI-942: the failed tasks by failure cause; `unknown` when a task recorded none. */
+export function failedByCause(
+  runs: readonly Pick<DashboardRunInput, "status" | "failure">[],
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const r of runs) {
+    if (r.status !== "failed") continue;
+    const cause = r.failure?.cause ?? "unknown";
+    counts[cause] = (counts[cause] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /** Several records summed: a week, across projects, or a window. Pure. */
@@ -321,8 +336,14 @@ export class DashboardRunDays {
     const stale = asked
       .filter((d) => {
         const record = byDay.get(d);
-        // AI-1060: a record from before agent minutes were stored is rebuilt once.
-        return !record || isDirtyRunDay(record) || record.agentMinutes === null;
+        // AI-1060, AI-942: a record from before agent minutes or failure causes were stored is
+        // rebuilt once.
+        return (
+          !record ||
+          isDirtyRunDay(record) ||
+          record.agentMinutes === null ||
+          record.failedByCause === null
+        );
       })
       .reverse();
     const failed = this.failedAt.get(projectId);
@@ -348,7 +369,10 @@ export class DashboardRunDays {
       days,
       complete:
         days.length === asked.length &&
-        days.every((d) => d.complete && !isDirtyRunDay(d) && d.agentMinutes !== null),
+        days.every(
+          (d) =>
+            d.complete && !isDirtyRunDay(d) && d.agentMinutes !== null && d.failedByCause !== null,
+        ),
     };
   }
 
@@ -389,6 +413,7 @@ export class DashboardRunDays {
 /** Run fields whose change can move a day's figures. */
 const WEEK_FIELDS = [
   "status",
+  "failure",
   "costUsd",
   "usage",
   "metrics",
