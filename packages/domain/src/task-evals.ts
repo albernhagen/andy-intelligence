@@ -366,7 +366,11 @@ export class TaskEvalService {
           effort: task.route.effort ?? null,
         };
       } catch (err) {
-        if (!(err instanceof DomainError)) throw err;
+        if (!(err instanceof DomainError)) {
+          // An unexpected error frees the claim, so the run doesn't wait an hour on it.
+          await writeCase(this.store, (r) => this.stamp(r), current.id, i, { state: "waiting" });
+          throw err;
+        }
         // A full cap while a started case runs (a claim holds no slot): wait for a case to end.
         if (
           err.code === "run_limit" &&
