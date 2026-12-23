@@ -188,8 +188,8 @@ export interface WebhookDeps extends EvalRunDeps {
    * naming no ticket cancels its owner ticket. Never throws. Off when unset.
    */
   unownedPrs?: Pick<UnownedPullRequests, "maybeSweep" | "closed"> | null;
-  /** AI-847 (ADR-0307): file leases a merged or closed PR releases. Off when unset. */
-  fileLeases?: Pick<FileLeases, "release"> | null;
+  /** File leases a merged or closed PR releases (ADR-0307); an open PR's narrow (AI-1168). */
+  fileLeases?: Pick<FileLeases, "release" | "narrow"> | null;
   now?: () => Date;
 }
 
@@ -241,7 +241,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     deps.onDefaultBranchMoved ?? null,
   );
   const queue = deps.mergeQueue ?? null;
-  const touchesCheck = new PrTouchesCheck(deps.codeHost, deps.tracker, deps.runs);
+  const { codeHost, tracker, runs, fileLeases } = deps;
+  const touchesCheck = new PrTouchesCheck(codeHost, tracker, runs, fileLeases ?? null);
   const notes = deps.releaseNotes
     ? new ReleaseNoteRecorder(deps.codeHost, deps.tracker, deps.releaseNotes, now, deps.runs)
     : null;
@@ -305,7 +306,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     }
   }
 
-  /** AI-854: a warning on the ticket, never a hold. Logged, never retried: the next push checks again. */
+  /** AI-854: a warning, never a hold; AI-1168: narrows the lease. Logged, never retried. */
   async function checkTouches(record: CodeHostEvent, project: Project) {
     if (record.kind !== "pull_request") return;
     const fields = { deliveryId: record.deliveryId, pr: record.pullRequest.number };

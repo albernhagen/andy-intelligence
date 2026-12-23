@@ -1,10 +1,12 @@
 import {
   FILE_LEASES_MAX,
+  RUN_TOUCHES_MAX,
   WorkTrackerError,
+  isTouchPath,
   type FileLease,
   type FileLeaseStore,
 } from "@andy/contracts";
-import { knownTouches, overlaps } from "./dispatch-conflicts";
+import { isSharedDoc, knownTouches, overlaps } from "./dispatch-conflicts";
 
 /**
  * File leases (AI-847, ADR-0307). A ticket whose build starts takes a lease on its `touches`;
@@ -82,6 +84,20 @@ export function atLeaseCap(ticketId: string, leases: readonly FileLease[]): bool
   return leases.length >= FILE_LEASES_MAX;
 }
 
+/**
+ * AI-1168: the lease paths for an open PR's changed files, or null to keep the lease as it is.
+ * Shared doc folders never conflict (`isSharedDoc`), so they are left out unless nothing else
+ * changed. Null when no path is left, one isn't a plain touch path (it would make the lease
+ * unknown, which blocks nothing), or there are more than a lease holds.
+ */
+export function changedFileLease(changed: readonly string[]): string[] | null {
+  const all = [...new Set(changed)].sort();
+  const code = all.filter((p) => !isSharedDoc(p.toLowerCase()));
+  const paths = code.length > 0 ? code : all;
+  if (paths.length === 0 || paths.length > RUN_TOUCHES_MAX) return null;
+  return paths.every(isTouchPath) ? paths : null;
+}
+
 export class FileLeases {
   constructor(
     private readonly store: FileLeaseStore,
@@ -126,6 +142,32 @@ export class FileLeases {
       try {
         await this.store.put({ ...state, leases: [...others, lease] }, state.version);
         return { taken: true, lease, renewed };
+      } catch (err) {
+        if (!(err instanceof WorkTrackerError && err.code === "conflict") || tries >= MAX_TRIES) {
+          throw err;
+        }
+      }
+    }
+  }
+
+  /**
+   * AI-1168: an open PR's lease covers only the files the PR changed (`changedFileLease`), so a
+   * finished PR waiting for its merge holds back only builds that edit those files. Applies only
+   * to a live lease that blocks (known paths) and keeps its `takenAt`; never takes a new lease.
+   * True when the paths changed.
+   */
+  async narrow(projectId: string, ticketId: string, changed: readonly string[]): Promise<boolean> {
+    const paths = changedFileLease(changed);
+    if (!paths) return false;
+    for (let tries = 1; ; tries++) {
+      const state = await this.store.get(projectId);
+      const live = this.live(state.leases);
+      const held = live.find((l) => l.ticketId === ticketId);
+      if (!held || !leaseBlocks(held) || held.paths.join("\n") === paths.join("\n")) return false;
+      const leases = live.map((l) => (l === held ? { ...l, paths } : l));
+      try {
+        await this.store.put({ ...state, leases }, state.version);
+        return true;
       } catch (err) {
         if (!(err instanceof WorkTrackerError && err.code === "conflict") || tries >= MAX_TRIES) {
           throw err;
