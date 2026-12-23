@@ -6,6 +6,7 @@ import type {
   RolloutProject,
   RolloutState,
 } from "@andy/contracts";
+import { updateFailureNote } from "./update-retry";
 
 /**
  * Platform files rollouts (AI-1057): each managed project's platform files read, grouped by the
@@ -51,6 +52,13 @@ function repoState(r: BaselineRepoStatus): RepoState | null {
   }
   if (r.upToDate) return { state: "applied", note: null, prUrl: null };
   if (r.openPr?.current) return { state: "in_progress", note: null, prUrl: r.openPr.url };
+  // AI-1059: an automatic update that couldn't open, with its cause; a queued retry is on its way.
+  if (r.updateFailure)
+    return {
+      state: r.updateFailure.retryAt ? "in_progress" : "failed",
+      note: `${r.repo}: ${updateFailureNote(r.updateFailure)}`,
+      prUrl: null,
+    };
   const paths = r.drift.slice(0, DRIFT_PATHS_SHOWN).map((d) => d.path);
   const more = r.drift.length > paths.length ? ` and ${r.drift.length - paths.length} more` : "";
   const why =

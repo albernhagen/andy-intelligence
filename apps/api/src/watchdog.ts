@@ -17,6 +17,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
 import { SETTINGS_RETRY_ATTEMPTS_MAX } from "@andy/contracts";
 import type { AuthEnv } from "./auth";
+import type { BaselineDriftService } from "./github/baseline-drift";
 import type { BaselineSettingsService } from "./github/baseline-settings";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
@@ -60,6 +61,8 @@ export const CONFIG_ACCEPT_PATH = "/projects/:projectId/config-changes/:changeId
 export const STALL_CHECK_PATH = "/stalls/check";
 /** A project's platform settings applied again after GitHub's API limit resets (AI-966). */
 export const SETTINGS_RETRY_PATH = "/projects/:projectId/settings-retry/:attempt";
+/** A project's automatic platform files update tried once more after a passing cause (AI-1059). */
+export const UPDATE_RETRY_PATH = "/projects/:projectId/update-retry";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -125,9 +128,38 @@ export interface RunWatchdogDeps extends FollowUpDeps {
   stalls?: Pick<StallCheck, "pass" | "scheduleNext"> | null;
   /** AI-966: a project's settings apply after GitHub's limit resets; its route is absent when unset. */
   settingsRetry?: Pick<BaselineSettingsService, "retry">;
+  /** AI-1059: a project's one automatic update retry; its route is absent when unset. */
+  updateRetry?: Pick<BaselineDriftService, "retryUpdate">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
+}
+
+/**
+ * AI-1059: a project's one automatic update retry; absent when unset. Its own function, so the watchdog's register
+ * stays under the complexity cap.
+ */
+function registerUpdateRetry(
+  app: Hono<AuthEnv>,
+  updateRetry: Pick<BaselineDriftService, "retryUpdate"> | undefined,
+  verified: (authorization: string | undefined, subject: string) => Promise<boolean>,
+  limiter: FixedWindowLimiter,
+): void {
+  if (!updateRetry) return;
+  app.post(UPDATE_RETRY_PATH, async (c) => {
+    // The token first, so an unauthenticated caller learns nothing from the path.
+    if (!(await verified(c.req.header("authorization"), "update-retry"))) {
+      return c.json({ error: "unauthenticated" }, 401);
+    }
+    const projectId = RunId.safeParse(c.req.param("projectId"));
+    if (!projectId.success) return c.json({ error: "not found" }, 404);
+    if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+    // Never throws; a repo that fails again shows it in its rollout row and queues no retry.
+    const outcomes = await updateRetry.retryUpdate(projectId.data);
+    const results = outcomes.map((o) => ({ repo: o.repo, result: o.result }));
+    log("INFO", "update retry done", { projectId: projectId.data, results });
+    return c.json({ results }, 200);
+  });
 }
 
 export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): void {
@@ -343,6 +375,8 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  registerUpdateRetry(app, deps.updateRetry, verified, limiter);
+
   const drafts = deps.autopilotDrafts;
   if (drafts) {
     app.post(AUTOPILOT_DRAFT_CHECK_PATH, async (c) => {
@@ -466,6 +500,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.configProposals ? { configProposals: s.configProposals } : {}),
     ...(s.autopilotTasks ? { autopilotTasks: s.autopilotTasks } : {}),
     settingsRetry: s.baselineSettings,
+    updateRetry: s.baselineDrift,
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     dispatch: (projectId) => s.dispatchNext(projectId),
     // AI-917: one project's failure doesn't stop the others; dispatch never throws by design.

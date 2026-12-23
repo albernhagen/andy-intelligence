@@ -1,9 +1,7 @@
-import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
-  BaselineUpdateResult,
-  OpenBaselineUpdate,
-  ProjectBaselineStatus,
   notFound,
+  type BaselineUpdateResult,
+  type ProjectBaselineStatus,
   type BaselineConfig,
   type BaselineConfigStore,
   type BaselineRepoStatus,
@@ -11,6 +9,7 @@ import {
   type EventActor,
   type Project,
   type ProposedPullRequest,
+  type UpdateFailureCause,
   type WorkTracker,
 } from "@andy/contracts";
 import {
@@ -37,8 +36,6 @@ import {
   planBaselinePr,
   type BaselinePlan,
 } from "../../../../platform/baseline/plan.mjs";
-import { actorOf, type AuthEnv } from "../auth";
-import type { RouteModule } from "../services";
 import {
   addOpenPr,
   autoUpdateStart,
@@ -52,7 +49,8 @@ import {
   type RenderedAt,
 } from "./baseline-update";
 import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } from "./registration";
-import { ErrorBody, json, ProjectParams } from "./route-schemas";
+import { limitedError } from "./settings-retry";
+import { UpdateFailures, type UpdateRetryDeps } from "./update-failures";
 
 export { diffUrl, parseRecord } from "./baseline-update";
 
@@ -99,7 +97,7 @@ export type AutoUpdateOutcome =
   | { repo: string; result: "opened"; number: number; files: number }
   | { repo: string; result: "waiting"; number: number }
   | { repo: string; result: "current" | "over_cap" | "timed_out" | "paused" }
-  | { repo: string; result: "failed"; error: string };
+  | { repo: string; result: "failed"; error: string; cause?: UpdateFailureCause };
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "baseline-drift", ...fields }));
@@ -107,6 +105,29 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, ERROR_MAX);
+
+/** Each enabled project's repos once, the source repo left out. */
+function autoTargets(projects: Project[]): { project: Project; repo: string }[] {
+  const targets: { project: Project; repo: string }[] = [];
+  const seen = new Set<string>([BASELINE_SOURCE.toLowerCase()]);
+  for (const project of projects) {
+    if (!project.enabled) continue;
+    for (const repo of project.repos) {
+      if (seen.has(repo.toLowerCase())) continue;
+      seen.add(repo.toLowerCase());
+      targets.push({ project, repo });
+    }
+  }
+  return targets;
+}
+
+/** AI-1059: a repo's failed automatic update, with the cause that decides its one retry. */
+const failedOutcome = (repo: string, err: unknown): AutoUpdateOutcome => ({
+  repo,
+  result: "failed",
+  error: errorText(err),
+  cause: limitedError(err) ? "rate_limit" : "other",
+});
 
 interface RepoRead {
   at: number;
@@ -142,7 +163,14 @@ export class BaselineDriftService {
     private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
     /** AI-694: after an update PR at `sha` opens (`SettingsRollout.beforeUpdateMerge`, never throws). */
     private readonly onUpdateOpened: UpdateOpened | null = null,
-  ) {}
+    /** AI-1059: one retry of a failed automatic update; null: shown, never retried. */
+    updateRetry: UpdateRetryDeps | null = null,
+  ) {
+    this.failures = new UpdateFailures(updateRetry, now);
+  }
+
+  /** AI-1059: the last failed automatic update per repo, this instance only. */
+  private readonly failures: UpdateFailures;
 
   /** The project's baseline config; null when it has none. A failed read throws. */
   private async configOf(projectId: string): Promise<BaselineConfig | null> {
@@ -196,7 +224,9 @@ export class BaselineDriftService {
           .status;
       }),
     );
-    return { connected: true, repos, cli, ...(await catchUps) };
+    // AI-1059: a failed automatic update's cause, for the rollout row.
+    const withFailures = repos.map((r) => this.failures.withFailure(r, sourceSha));
+    return { connected: true, repos: withFailures, cli, ...(await catchUps) };
   }
 
   /**
@@ -231,25 +261,42 @@ export class BaselineDriftService {
    */
   async autoUpdate(): Promise<AutoUpdateOutcome[]> {
     if (!this.codeHost) return [];
-    const started = this.now().getTime();
-    const targets: { project: Project; repo: string }[] = [];
-    const seen = new Set<string>([BASELINE_SOURCE.toLowerCase()]);
-    for (const project of await this.tracker.listProjects()) {
-      if (!project.enabled) continue;
-      for (const repo of project.repos) {
-        if (seen.has(repo.toLowerCase())) continue;
-        seen.add(repo.toLowerCase());
-        targets.push({ project, repo });
-      }
+    return this.runAuto(await this.tracker.listProjects(), 1);
+  }
+
+  /**
+   * AI-1059: the one retry of a project's automatic update, queued after a repo's update failed
+   * for a cause that clears on its own. The same run over this project's repos only; a repo that
+   * fails again shows the failure in its rollout row and queues no other retry. Never throws.
+   */
+  async retryUpdate(projectId: string): Promise<AutoUpdateOutcome[]> {
+    if (!this.codeHost) return [];
+    // A throw would fail the watchdog call, and Cloud Tasks would redeliver it: more than one retry.
+    try {
+      const project = await this.tracker.getProject(projectId);
+      if (!project) return [];
+      // A repo this instance saw fail for a cause that doesn't clear on its own isn't retried.
+      const repos = project.repos.filter((r) => this.failures.retriable(r));
+      return await this.runAuto([{ ...project, repos }], 2);
+    } catch (err) {
+      log("ERROR", "baseline auto update retry failed", { projectId, error: errorText(err) });
+      return [];
     }
+  }
+
+  private async runAuto(projects: Project[], attempt: 1 | 2): Promise<AutoUpdateOutcome[]> {
+    const started = this.now().getTime();
+    const targets = autoTargets(projects);
     if (targets.length === 0) return [];
     let sha: string;
     try {
       sha = await this.sourceSha();
     } catch (err) {
-      const error = errorText(err);
-      log("WARNING", "baseline auto update: source unreadable", { error });
-      return targets.map(({ repo }) => ({ repo, result: "failed", error }));
+      log("WARNING", "baseline auto update: source unreadable", { error: errorText(err) });
+      const failed = targets.map(({ repo }) => failedOutcome(repo, err));
+      // No source commit read: the failures are kept against the last one the rollout row shows.
+      await this.failures.record(targets, failed, this.lastSourceSha ?? "", attempt);
+      return failed;
     }
     const outcomes: AutoUpdateOutcome[] = [];
     // No stored cursor (instances scale to zero): each source commit picks its own start.
@@ -271,7 +318,7 @@ export class BaselineDriftService {
       try {
         config = await this.configOf(project.id);
       } catch (err) {
-        outcomes.push({ repo, result: "failed", error: errorText(err) });
+        outcomes.push(failedOutcome(repo, err));
         continue;
       }
       if (autoUpdatePaused(config, this.now())) {
@@ -284,10 +331,12 @@ export class BaselineDriftService {
         continue;
       }
       proposed++;
-      outcomes.push(await this.autoUpdateRepo(project, repo, sha, config, after));
+      const red = await this.failures.redMain(repo);
+      outcomes.push(red ?? (await this.autoUpdateRepo(project, repo, sha, config, after)));
     }
     await Promise.allSettled(after);
-    log("INFO", "baseline auto update", { sha, outcomes });
+    await this.failures.record(order, outcomes, sha, attempt);
+    log("INFO", "baseline auto update", { sha, attempt, outcomes });
     return outcomes;
   }
 
@@ -308,7 +357,7 @@ export class BaselineDriftService {
       }
       return null;
     } catch (err) {
-      return { repo, result: "failed", error: errorText(err) };
+      return failedOutcome(repo, err);
     }
   }
 
@@ -390,9 +439,12 @@ export class BaselineDriftService {
       // Nothing to write, or this version's branch is already there (its PR closed): no PR.
       if (err instanceof DomainError && err.code === "not_acceptable")
         return { repo, result: "current" };
-      const error = errorText(err);
-      log("WARNING", "baseline auto update failed", { projectId: project.id, repo, error });
-      return { repo, result: "failed", error };
+      log("WARNING", "baseline auto update failed", {
+        projectId: project.id,
+        repo,
+        error: errorText(err),
+      });
+      return failedOutcome(repo, err);
     }
   }
 
@@ -484,8 +536,12 @@ export class BaselineDriftService {
         "code_host_unavailable",
         `can't read ${BASELINE_SOURCE}@${BASELINE_REF}: is the App installed there?`,
       );
+    this.lastSourceSha = sha;
     return sha;
   }
+
+  /** AI-1059: the source commit this instance last read; a failed source read is shown against it. */
+  private lastSourceSha: string | null = null;
 
   private async repoRead(
     project: Project,
@@ -646,66 +702,3 @@ export class BaselineDriftService {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
-
-const routes = {
-  read: createRoute({
-    security: [{ bearer: [] }],
-    method: "get",
-    path: "/api/projects/{projectId}/baseline",
-    request: {
-      params: ProjectParams,
-      query: z.object({ refresh: z.enum(["true", "false"]).optional() }),
-    },
-    responses: {
-      200: json(ProjectBaselineStatus, "Each repo's platform files version and out-of-date files"),
-      400: json(ErrorBody, "Invalid request"),
-      404: json(ErrorBody, "Not found"),
-      503: json(ErrorBody, "GitHub couldn't be read"),
-    },
-  }),
-  update: createRoute({
-    security: [{ bearer: [] }],
-    method: "post",
-    path: "/api/projects/{projectId}/baseline/update",
-    request: {
-      params: ProjectParams,
-      body: { content: { "application/json": { schema: OpenBaselineUpdate } }, required: true },
-    },
-    responses: {
-      200: json(BaselineUpdateResult, "The update PR"),
-      400: json(ErrorBody, "Invalid request"),
-      403: json(ErrorBody, "Owner only"),
-      404: json(ErrorBody, "Not found"),
-      409: json(ErrorBody, "Nothing to write, or an update for this version is open"),
-      422: json(ErrorBody, "Not one of the project's repos"),
-      503: json(ErrorBody, "GitHub couldn't be read"),
-    },
-  }),
-};
-
-export function registerBaselineDriftRoutes(
-  app: OpenAPIHono<AuthEnv>,
-  service: BaselineDriftService,
-): void {
-  app.openapi(routes.read, async (c) =>
-    c.json(
-      await service.read(c.req.valid("param").projectId, {
-        refresh: c.req.valid("query").refresh === "true",
-      }),
-      200,
-    ),
-  );
-  app.openapi(routes.update, async (c) =>
-    c.json(
-      await service.openUpdate(
-        c.req.valid("param").projectId,
-        c.req.valid("json").repo,
-        actorOf(c.get("identity")),
-      ),
-      200,
-    ),
-  );
-}
-
-/** Listed in `api-routes.ts` (AI-145). */
-export const apiRoutes: RouteModule = (app, s) => registerBaselineDriftRoutes(app, s.baselineDrift);

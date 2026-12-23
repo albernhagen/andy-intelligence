@@ -8,6 +8,10 @@ const ALREADY_EXISTS = 6;
 export const settingsRetryUrl = (publicUrl: string, projectId: string, attempt: number) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/settings-retry/${attempt}`;
 
+/** A project's automatic platform files update tried once more (apps/api `UPDATE_RETRY_PATH`, AI-1059). */
+export const updateRetryUrl = (publicUrl: string, projectId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/update-retry`;
+
 /** The control plane's watchdog endpoint for a run (apps/api `RUN_WATCHDOG_PATH`). */
 export const watchdogUrl = (publicUrl: string, runId: string) =>
   `${publicUrl}/runs/${encodeURIComponent(runId)}/watchdog`;
@@ -133,6 +137,7 @@ const CHECK_URLS: {
   plan_approve: (base, c) => planApproveUrl(base, c.projectId),
   config_accept: (base, c) => configAcceptUrl(base, c.projectId, c.changeId),
   settings_retry: (base, c) => settingsRetryUrl(base, c.projectId, c.attempt),
+  update_retry: (base, c) => updateRetryUrl(base, c.projectId),
 };
 
 export class CloudTasksWatchdogQueue implements WatchdogQueue {
