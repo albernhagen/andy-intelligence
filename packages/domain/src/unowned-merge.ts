@@ -20,7 +20,9 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  * ADR-0116 (what a bot merge needs), all from the code host's facts, never PR text:
  *
  * - every check run on its head passed, not only the required ones;
- * - every commit on it is its author's own, signed by GitHub (a person's push makes it Andy's);
+ * - on a bot's or the App's PR, every commit is its author's own, signed by GitHub (a person's
+ *   push makes it Andy's); a session PR is exempt, like a ticket's session PR (ADR-0223), since
+ *   its update-from-main commits (ADR-0246) aren't its author's;
  * - a bot's PR merges on its own only when Dependabot opened it and it is in the `npm` class:
  *   every change a patch, or a minor of a 1.0+ package, in package.json files and lockfiles only.
  *

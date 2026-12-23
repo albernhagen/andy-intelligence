@@ -11,6 +11,12 @@ import {
 import { DEPENDABOT_LOGIN, MergeQueue, ownerTicket } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
 import { PullRequestMerger } from "./merge";
+import {
+  UNOWNED_MERGE_CAPPED,
+  UNOWNED_MERGE_DAILY_CAP,
+  UnownedMergeCap,
+  offerDecision,
+} from "./merge-unowned";
 
 /**
  * AI-992 (ADR-0485): a PR no ticket names, once its owner ticket waits in Ready for review, joins
@@ -189,6 +195,48 @@ describe("PullRequestMerger: clean unowned PRs merge by the merge mode (AI-992)"
     );
     expect((await t.offer()).result).toBe("skipped");
     expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenTenAutomaticUnownedMergesToday_WhenAnotherIsOffered_ThenItIsCappedAndAndysMergeStillWorks", async () => {
+    const t = await setup();
+    for (let i = 0; i < UNOWNED_MERGE_DAILY_CAP; i++) {
+      expect((await t.offer()).result).toBe("merged");
+      t.pr.pullRequest.state = "open";
+    }
+    expect((await t.offer()).result).toBe("capped");
+    expect(t.host.merges).toHaveLength(UNOWNED_MERGE_DAILY_CAP);
+    const res = await t.merger.merge({ projectId: "ai", repo: REPO, number: 7 }, "user:andy", {
+      ownerApproval: true,
+    });
+    expect(res).toMatchObject({ merged: true });
+  });
+
+  it("GivenTheDailyCap_WhenItFillsAndADayPasses_ThenAMergeIsRefusedThenAllowedAgain", () => {
+    let now = new Date("2026-12-23T00:00:00.000Z");
+    const cap = new UnownedMergeCap(() => now, 2);
+    cap.claim("ai");
+    cap.claim("ai");
+    expect(cap.full("ai")).toBe(true);
+    expect(() => cap.claim("ai")).toThrow(UNOWNED_MERGE_CAPPED);
+    // Another project has its own count.
+    expect(cap.full("other")).toBe(false);
+    now = new Date("2026-12-24T00:00:00.000Z");
+    expect(cap.full("ai")).toBe(false);
+    expect(() => cap.claim("ai")).not.toThrow();
+  });
+
+  it("GivenAFullCap_WhenAnOwnedPrIsJudgedClean_ThenOfferDecisionSaysCapped", async () => {
+    const t = await setup();
+    const judged = {
+      ticket: t.owner,
+      baseline: false,
+      owned: true,
+      state: "merge",
+      result: { mode: "all-clean" as const, gateReasons: [] },
+      verdict: { reasons: [], keptFiles: [] },
+    };
+    expect(offerDecision(judged, false)).toBe("offer");
+    expect(offerDecision(judged, true)).toEqual({ result: "capped", ownerMergeFiles: [] });
   });
 
   it("GivenAnUnownedPrThatConflicts_WhenOffered_ThenTheQueueNeverUpdatesTheBotsBranch", async () => {

@@ -25,7 +25,6 @@ import {
   openFindingsFor,
   isOwner,
   requireCan,
-  ticketMergeMode,
   mainFactsFor,
   prFacts,
   upToDateFor,
@@ -36,9 +35,10 @@ import {
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import { baselineHold } from "./merge-baseline";
-import { mergeRecord, namedTicketOf, recordedTicketOf } from "./merge-record";
+import { mergeRecord, modeOf, namedTicketOf, recordedTicketOf } from "./merge-record";
 import {
   UNOWNED_CONFLICT,
+  UnownedMergeCap,
   autoMerges,
   none,
   offerDecision,
@@ -162,6 +162,8 @@ export function askedBy(actor: string): string {
 export class PullRequestMerger {
   private readonly limiters = new Map<string, FixedWindowLimiter>();
   private readonly autoLimiters = new Map<string, FixedWindowLimiter>();
+  /** AI-992 (ADR-0116): automatic merges of PRs no ticket names, per project per day. */
+  private readonly unownedCap = new UnownedMergeCap(() => this.now());
   private readonly queue: MergeQueue | null;
   /**
    * AI-853: starts the update-from-main task for a queued PR's conflict (the sync tasks). Null
@@ -254,7 +256,7 @@ export class PullRequestMerger {
       const pr = await this.host.getPullRequest(own, number);
       if (!pr || !offerable(project, pr)) return none("skipped");
       const judged = await this.evaluate(project, own, pr);
-      const decided = offerDecision(judged);
+      const decided = offerDecision(judged, this.unownedCap.full(project.id));
       if (decided !== "offer") return decided;
       const offered = await this.queue.offer(own, {
         projectId: project.id,
@@ -486,9 +488,7 @@ export class PullRequestMerger {
         : await unownedSubject({ host, tracker: this.tracker }, project, repo, pr, checks);
     if (hold?.checks && !gateReasons.includes(hold.checks)) gateReasons.push(hold.checks);
     const subject = ticket ?? owner;
-    const mode = subject
-      ? await ticketMergeMode(this.tracker, project, subject)
-      : project.mergeMode;
+    const mode = await modeOf(this.tracker, project, subject);
     const judgedVerdict = mergeVerdict(
       {
         gateClean: gateReasons.length === 0 && fork.length === 0,
@@ -607,7 +607,7 @@ export class PullRequestMerger {
     if (pr.headSha !== headSha) return { merged: false, error: "head moved" };
     const actor = entry.enqueuedBy as EventActor;
     const { ticket, owned } = await recordedTicketOf(this.tracker, project, repo, pr);
-    const mode = ticket ? await ticketMergeMode(this.tracker, project, ticket) : project.mergeMode;
+    const mode = await modeOf(this.tracker, project, ticket);
     // The caller is checked again at merge time: a queued merge runs later, from a webhook. An
     // automatic entry (ADR-0223) has no caller: its authority is the all-clean mode, checked again.
     try {
@@ -616,6 +616,7 @@ export class PullRequestMerger {
         // alone at this head, and the merge is pinned to it.
         const baseline = !owned && baselineBranch(pr.headRef)?.kind === "update";
         if (!(ticket || baseline) || !autoMerges(mode, owned)) throw new Error(NOT_ALL_CLEAN);
+        if (owned) this.unownedCap.claim(project.id); // ADR-0116's daily cap
       } else {
         requireCan(actor, "merge_pr", project.id);
       }

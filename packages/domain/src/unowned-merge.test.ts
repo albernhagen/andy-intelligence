@@ -134,6 +134,14 @@ describe("unownedMergeMiss", () => {
     const session = open(7, { author: "albernhagen", authorKind: "user", headRef: "claude/x" });
     expect(miss(session, commits(), null)).toBeNull();
   });
+
+  it("GivenASessionPrWithAnotherAuthorsOrUnsignedCommit_WhenJudged_ThenTheCommitRuleDoesNotApply", () => {
+    // ADR-0485: like a ticket's session PR (ADR-0223), its update-from-main commits (ADR-0246)
+    // aren't the author's own; the gate's checks and both reviews judge its code instead.
+    const session = open(7, { author: "albernhagen", authorKind: "user", headRef: "claude/x" });
+    const foreign = { sha: sha(4), author: "someone", verified: false };
+    expect(miss(session, commits(foreign), null)).toBeNull();
+  });
 });
 
 describe("UnownedPullRequests: clean PRs go to the merge queue (AI-992)", () => {

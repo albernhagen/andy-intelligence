@@ -6,7 +6,7 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
-import { baselineBranch, ownerTicketOf, ticketKeyFor } from "@andy/domain";
+import { baselineBranch, ownerTicketOf, ticketKeyFor, ticketMergeMode } from "@andy/domain";
 
 /**
  * What a merge records and on which ticket (`PullRequestMerger`, ADR-0124 "Record"); out of
@@ -46,6 +46,15 @@ export async function recordedTicketOf(
   if (baselineBranch(pr.headRef)?.kind === "update") return { ticket: null, owned: false };
   const owner = await ownerTicketOf(tracker, project, repo, pr);
   return { ticket: owner, owned: owner !== null };
+}
+
+/** The merge mode a PR is judged under: its ticket's (overrides included), else the project's. */
+export async function modeOf(
+  tracker: WorkTracker,
+  project: Project,
+  ticket: Ticket | null,
+): Promise<MergeMode | null> {
+  return ticket ? ticketMergeMode(tracker, project, ticket) : project.mergeMode;
 }
 
 /** The comment a merge leaves on its ticket: who asked, under which mode, and the verdict. */

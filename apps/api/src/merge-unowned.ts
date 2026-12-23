@@ -24,6 +24,49 @@ import {
 export const UNOWNED_CONFLICT =
   "unowned_conflict: no ticket names this PR and it conflicts with main; the queue never updates a bot's or the App's branch, so it rejoins once its author rebases it";
 
+/**
+ * ADR-0116's cap: automatic merges of PRs no ticket names, per project per day, per instance
+ * (ADR-0191). Andy's Merge button isn't counted.
+ */
+export const UNOWNED_MERGE_DAILY_CAP = 10;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Why the queue won't merge an unowned PR on its own: today's automatic merges are used up. */
+export const UNOWNED_MERGE_CAPPED = `the merge queue already merged ${UNOWNED_MERGE_DAILY_CAP} PRs no ticket names in this project today (ADR-0116's daily cap); Andy's Merge button still merges it`;
+
+/** Counts automatic merges of unowned PRs per project in a fixed 24-hour window. */
+export class UnownedMergeCap {
+  private readonly byProject = new Map<string, { start: number; count: number }>();
+
+  constructor(
+    private readonly now: () => Date,
+    private readonly cap = UNOWNED_MERGE_DAILY_CAP,
+  ) {}
+
+  private window(projectId: string) {
+    const t = this.now().getTime();
+    let own = this.byProject.get(projectId);
+    if (!own || t - own.start >= DAY_MS) {
+      own = { start: t, count: 0 };
+      this.byProject.set(projectId, own);
+    }
+    return own;
+  }
+
+  /** True when today's automatic merges for the project are used up. */
+  full(projectId: string): boolean {
+    return this.window(projectId).count >= this.cap;
+  }
+
+  /** Counts one merge; throws `UNOWNED_MERGE_CAPPED` (nothing counted) when the cap is full. */
+  claim(projectId: string): void {
+    const own = this.window(projectId);
+    if (own.count >= this.cap) throw new Error(UNOWNED_MERGE_CAPPED);
+    own.count++;
+  }
+}
+
 /** What an automatic offer did; `ownerMergeFiles` only with `andys_merge`. */
 export interface AutoOffer extends UnownedOffer {
   result: "skipped" | "capped" | "not_clean" | "merged" | "queued" | "dropped" | "andys_merge";
@@ -67,9 +110,15 @@ export interface Judged {
  * with a ticket, a baseline update PR or an owned unowned PR, under a mode that merges it on its
  * own (an epic or ticket override stricter than all-clean keeps a ticket's PR out). An owned PR
  * that is clean but kept for Andy's merge by owner-merge files answers `andys_merge` with them;
- * one in conflict is never offered (the queue would update its branch).
+ * one in conflict is never offered (the queue would update its branch). An owned PR past the
+ * daily cap (`capFull`) is `capped`.
  */
-export function offerDecision(judged: Judged): AutoOffer | "offer" {
+export function offerDecision(judged: Judged, capFull = false): AutoOffer | "offer" {
+  const decided = decide(judged);
+  return decided === "offer" && judged.owned && capFull ? none("capped") : decided;
+}
+
+function decide(judged: Judged): AutoOffer | "offer" {
   if (!(judged.ticket || judged.baseline) || !autoMerges(judged.result.mode, judged.owned)) {
     return none("skipped");
   }
