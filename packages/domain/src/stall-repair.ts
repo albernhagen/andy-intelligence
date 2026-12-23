@@ -26,7 +26,8 @@ import type { SyncRuns } from "./sync-runs";
  *   (`RunService.start`, the dispatchers' own start, so the per-ticket caps hold).
  * - An open PR: an update from main on it (`SyncRuns.updateOwnedPr`, with that path's own caps
  *   and branch rules).
- * - Anything else (Ready for review or Verifying with no PR): no step fits.
+ * - Anything else (Ready for review or Verifying with no PR): no step fits, and no platform fix
+ *   can move it either, so it is flagged Needs-you at once (AI-1162).
  *
  * When no step fits, the start is refused, or the project's daily cap is reached, it files or
  * reuses a platform fix with the evidence (`PlatformFixes.stalled`: same dedupe and daily cap)
@@ -186,7 +187,10 @@ export class StallRepair {
     const step = stallStep(stall, runs);
     let why: string;
     if (!step) {
+      // Ready for review or Verifying with no PR: a platform fix can't move it (AI-1162), so
+      // Andy gets the flag at once, with the move out of the stage as its action.
       why = "no automatic step fits a ticket in this stage with no PR";
+      return this.flag(ticket, stall, step, why, action);
     } else if (!mayStart) {
       why = `the daily cap of ${STALL_STARTS_DAILY_CAP} automatic stall starts is reached`;
     } else {
@@ -278,6 +282,8 @@ export class StallRepair {
     why: string,
     action: ActionOf,
   ): Promise<StallAction> {
+    // No step fits (`step` null): no fix was tried, so the cap isn't the reason.
+    const capNote = step !== null ? " No platform fix was filed (its daily cap is reached)." : "";
     const head = `Needs you: nothing moved this ticket since ${stall.idleSince}, and nothing could start on its own: ${why}.`;
     const at = this.deps.now();
     if (stall.prNumber !== null) {
@@ -292,7 +298,7 @@ export class StallRepair {
       await flagStartFailed(
         this.deps.tracker,
         ticket,
-        `${head} No platform fix was filed (its daily cap is reached). Plan: start its ${step} again here, or open its task log and settle what holds it.`,
+        `${head}${capNote} Plan: start its ${step} again here, or open its task log and settle what holds it.`,
         at,
         { start: { refusedBy: "cap", step } },
       );
@@ -301,7 +307,7 @@ export class StallRepair {
         this.deps.tracker,
         ticket,
         stall.stage === "verifying" ? "verifying_stuck" : "review_no_pr",
-        `${head} No platform fix was filed (its daily cap is reached). Plan: if its work is done, move it to Done; if not, move it back to In progress.`,
+        `${head}${capNote} Plan: if its work is done, move it to Done; if not, move it back to In progress.`,
         at,
       );
     }
