@@ -285,6 +285,25 @@ describe("prepareFileProposal", () => {
     expect(out.body).toContain("Rendered from the onboarding answers.\n\n## Summary");
   });
 
+  it("GivenAJavaScriptFile_WhenPrepared_ThenItIsFormattedWithTheRepoOptions", async () => {
+    // AI-828: the layers PR writes eslint.config.js; the repo's `prettier --check` must pass.
+    const js = 'export default [{ layers: ["src/a/**", "src/b/**"], message: "m" }];\n';
+    const out = await prepareFileProposal(proposal({ path: "eslint.config.js", content: js }), {
+      printWidth: 40,
+    });
+    expect(out.content).toBe(
+      'export default [\n  {\n    layers: ["src/a/**", "src/b/**"],\n    message: "m",\n  },\n];\n',
+    );
+  });
+
+  it("GivenAnyOtherJavaScriptFile_WhenPrepared_ThenItIsCopiedAsItIs", async () => {
+    const js = 'export default [{ layers: ["src/a/**", "src/b/**"], message: "m" }];\n';
+    for (const path of ["scripts/tool.mjs", "app.js", "pkg/eslint.config.js"]) {
+      const out = await prepareFileProposal(proposal({ path, content: js }), { printWidth: 40 });
+      expect(out.content).toBe(js);
+    }
+  });
+
   it("GivenANonMarkdownFileAndAValidDescription_WhenPrepared_ThenBothAreUnchanged", async () => {
     const body =
       "What changed: A.\nHow it works: B.\n\n## Summary\n\nx\n\n## Risks\n\nNone.\n\n## How verified\n\nTests.";

@@ -60,6 +60,46 @@
         },
         "required": ["title", "severity", "evidence"]
       }
+    },
+    "proposedLayers": {
+      "type": ["array", "null"],
+      "minItems": 1,
+      "maxItems": 10,
+      "description": "Only when eslint.config.js calls strictPreset with layers: [] and the architecture doc names layers: the entries to write, taken from the doc and mapped to real folders. Else null or leave out (procedure architecture-review.md, ESLint layers).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Globs of the files in this layer, relative to the repo root.",
+            "items": { "type": "string", "maxLength": 200, "pattern": "^[A-Za-z0-9@._/*{},-]+$" }
+          },
+          "ignores": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "Globs inside files that the layer leaves out; optional.",
+            "items": { "type": "string", "maxLength": 200, "pattern": "^[A-Za-z0-9@._/*{},-]+$" }
+          },
+          "forbid": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Import globs or package names this layer may not import.",
+            "items": { "type": "string", "maxLength": 200, "pattern": "^[A-Za-z0-9@._/*{},-]+$" }
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\"`\\\\<>]+$",
+            "description": "One plain line lint shows on a crossing import: no double quote, backtick, backslash, angle bracket or line break."
+          }
+        },
+        "required": ["files", "forbid", "message"]
+      }
     }
   },
   "required": ["summary", "notApplicable", "findings"]

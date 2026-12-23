@@ -108,6 +108,34 @@ describe("weekly reviews (AI-588)", () => {
     ).toBe("weekly-audit-2026-12-21");
   });
 
+  it("GivenProposedLayers_WhenParsed_ThenOnlyPlainGlobsAndAOneLineMessagePass", () => {
+    const layer = {
+      files: ["src/domain/**"],
+      forbid: ["src/adapters/**"],
+      message: "domain sees ports only",
+    };
+    const out = (l: object) => ({
+      summary: "s",
+      notApplicable: null,
+      findings: [],
+      proposedLayers: [l],
+    });
+    expect(WeeklyReviewOutput.parse(out(layer)).proposedLayers).toEqual([layer]);
+    for (const bad of [
+      { ...layer, files: ['src/**"] }); process.exit(1); //'] },
+      { ...layer, forbid: ["src/$(rm)/**"] },
+      { ...layer, message: "line\nbreak" },
+      { ...layer, message: 'a " quote' },
+      { ...layer, files: [] },
+      { ...layer, extra: "x" },
+    ]) {
+      expect(WeeklyReviewOutput.safeParse(out(bad)).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(
+      WeeklyReviewOutput.safeParse({ summary: "s", findings: [], proposedLayers: [] }).success,
+    ).toBe(false);
+  });
+
   it("GivenAWeeklySource_WhenItsIdIsTaken_ThenItIsOnePerTypeAndWeek", () => {
     const source = { kind: "weekly_review" as const, week: "2026-12-07", runId: "r1" };
     expect(systemReviewRunId(source, "architecture")).toBe("weekly-architecture-2026-12-07");
