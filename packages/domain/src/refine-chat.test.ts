@@ -324,7 +324,7 @@ describe("RefineChats", () => {
       asked: 0,
       assumed: 1,
       stage: "ready",
-      notice: "Recorded 1 assumption(s).",
+      notice: "Recorded 1 assumption.",
     });
     expect(await s.stored()).toBeNull();
     const ticket = (await s.tracker.getTicket("web", s.id))!;

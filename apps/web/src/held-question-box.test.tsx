@@ -71,6 +71,18 @@ describe("not_ready points at its held question (AI-1000)", () => {
     );
   });
 
+  // AI-1008: the reason once, in the box; no grey checklist line, no cause in the status line.
+  it("GivenANotReadyTicket_WhenThePanelOpens_ThenItsReasonShowsOnceInTheBoxWithOnePrimary", async () => {
+    const { panel, why } = await openNotReady({ sizeReason: null });
+    expect(within(panel).getByRole("status", { name: "Status" }).textContent).toBe(
+      "Waiting for you: 1 held question",
+    );
+    expect(within(panel).queryByLabelText("Ready checklist missing")).toBeNull();
+    expect(within(panel).queryByText(/Ready checklist still misses/)).toBeNull();
+    expect(why.querySelectorAll("button.bg-primary, a.bg-primary")).toHaveLength(1);
+    expect(panel.textContent).not.toMatch(/\(s\)|criterion\/criteria|EARS/);
+  });
+
   it("GivenFieldsMissingToo_WhenThePanelOpens_ThenRefineWithClaudeLeadsAndTheQuestionIsListed", async () => {
     const { why } = await openNotReady({ sizeReason: null });
     expect(within(why).getByRole("link", { name: "Refine with Claude" })).toBeTruthy();

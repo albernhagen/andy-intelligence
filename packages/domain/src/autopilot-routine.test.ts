@@ -625,7 +625,7 @@ describe("AutopilotRoutine", () => {
       const sent = (await current()).sentBackReason ?? "";
       expect(sent.startsWith(READY_REPAIR_PREFIX)).toBe(true);
       expect(sent).toContain("size justification");
-      expect(sent).toContain("EARS");
+      expect(sent).toContain("the system shall");
       expect(isReadyRepair(sent, "run2")).toBe(true);
     });
 

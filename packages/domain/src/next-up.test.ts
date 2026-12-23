@@ -198,7 +198,7 @@ describe("nextUp", () => {
 
   it("GivenAnOpenQuestion_WhenDryRun_ThenSkippedForTheDefinitionOfReady", () => {
     const r = nextUp(input({ tickets: [ticket(1)], openQuestions: new Map([["t1", 1]]) }));
-    expect(r.items[0]!.reason).toBe("Ready checklist not met: 1 open question(s) answered");
+    expect(r.items[0]!.reason).toBe("Ready checklist not met: 1 open question answered");
   });
 
   it("GivenNeedsYouAndAndysOwnWork_WhenDryRun_ThenEachSkippedWithWhy", () => {

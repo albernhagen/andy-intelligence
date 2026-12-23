@@ -15,7 +15,7 @@ import {
   type TicketFields,
   type WorkTracker,
 } from "@andy/contracts";
-import { checkDor, heldGaps, isEars } from "./dor";
+import { checkDor, countOf, heldGaps, isEars } from "./dor";
 import { scoreFills } from "./scores";
 import { sessionRoute } from "./protected-route";
 import { closeSplitParent } from "./split-parent";
@@ -586,7 +586,8 @@ export class RefineGate {
     if (open === 0 && !dor.met) {
       notices.push(`The Ready checklist still misses: ${dor.missing.join(", ")}.`);
     }
-    if (assumptions.length > 0) notices.push(`Recorded ${assumptions.length} assumption(s).`);
+    if (assumptions.length > 0)
+      notices.push(`Recorded ${countOf(assumptions.length, "assumption")}.`);
     const notice = notices.filter(Boolean).join("\n\n");
     return {
       summary: output.summary,
@@ -753,8 +754,8 @@ export function assumptionQuestion(a: Assumption): NewQuestion {
   };
 }
 
-/** Plain words for the cap that holds a gap (status line, notices). */
-export const CAP_WORDS: Record<DemotedBy, string> = {
+/** Plain words for the cap that holds a gap (refine notices). */
+const CAP_WORDS: Record<DemotedBy, string> = {
   daily_cap: "the project's daily question cap",
   ticket_cap: "the limit of questions per ticket",
 };
@@ -769,5 +770,5 @@ function capNotice(assumptions: Assumption[]): string {
     held > 0
       ? ` ${held} of them would be costly to get wrong, so the ticket waits: each is asked when the cap allows, or promote or accept it.`
       : "";
-  return `Reached ${which}: ${demoted.length} gap(s) became assumptions. Promote one to ask about it.${holds}`;
+  return `Reached ${which}: ${countOf(demoted.length, "gap")} became ${demoted.length === 1 ? "an assumption" : "assumptions"}. Promote one to ask about it.${holds}`;
 }

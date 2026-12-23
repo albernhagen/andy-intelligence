@@ -394,7 +394,7 @@ describe("status", () => {
     await ctx.service.ask("ai", t.id, { text: "Which board?" }, "agent:r1");
     const res = await ctx.call("status", { ticket: "AI-1" });
     expect(res.data.ticket).toMatchObject({ key: "AI-1", stage: "backlog", needsAttention: true });
-    expect(res.data.readiness).toEqual({ met: false, missing: ["1 open question(s) answered"] });
+    expect(res.data.readiness).toEqual({ met: false, missing: ["1 open question answered"] });
     expect(res.data.questions).toHaveLength(1);
     expect(res.data.recentEvents.map((e: { kind: string }) => e.kind)).toEqual([
       "created",
