@@ -48,6 +48,8 @@ const REVIEWS_READ_MAX = 100;
 /** Candidates per input the prompt carries, so one noisy input can't fill it. */
 const PROMPT_CANDIDATES_PER_INPUT = 20;
 const DAY_MS = 86_400_000;
+/** Recent weeks of other projects' records read for a repeat (AI-948); a project's read is this many. */
+const IMPROVE_SHARED_WEEKS = 4;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "improve", ...fields }));
@@ -182,6 +184,34 @@ export function improveProblems(
     paths: f.paths,
     keptPaths: keptFiles(f.paths.map((path) => ({ path, previousPath: null }))),
   }));
+}
+
+/**
+ * AI-948: one platform fix per problem, not one per project. A fix whose source and key another
+ * project's recent record already holds is the same problem seen twice: when that one is a platform
+ * fix it is dropped (it reaches every project through the baseline update PR or a catch-up ticket,
+ * ADR-0204); when it is a project fix, this one becomes the platform fix. `others` are the
+ * problems of other projects' recorded runs. Pure.
+ */
+export function shareImproveFixes(
+  fixes: ImproveOutput["fixes"],
+  others: readonly Pick<ImproveProblem, "source" | "key" | "scope">[],
+): { fixes: ImproveOutput["fixes"]; promoted: string[]; covered: string[] } {
+  const id = (x: { source: string; key: string }) => `${x.source}\u0000${x.key}`;
+  const seen = new Map<string, boolean>(); // key: is any of them a platform fix
+  for (const o of others) seen.set(id(o), (seen.get(id(o)) ?? false) || o.scope === "platform");
+  const kept: ImproveOutput["fixes"] = [];
+  const promoted: string[] = [];
+  const covered: string[] = [];
+  for (const f of fixes) {
+    const platform = seen.get(id(f));
+    if (platform) covered.push(f.key);
+    else if (platform === false) {
+      if (f.scope === "project") promoted.push(f.key);
+      kept.push({ ...f, scope: "platform" });
+    } else kept.push(f);
+  }
+  return { fixes: kept, promoted, covered };
 }
 
 export class ImproveService {
@@ -385,10 +415,11 @@ export class ImproveService {
       await this.deps.store.put({ ...stored, outcome: "failed", reason: error });
       return { error };
     }
-    const problems = improveProblems(checked.data, {
-      project: projectRepo,
-      platform: this.platformRepo,
-    });
+    const shared = shareImproveFixes(checked.data.fixes, await this.otherProblems(run.projectId));
+    const problems = improveProblems(
+      { fixes: shared.fixes },
+      { project: projectRepo, platform: this.platformRepo },
+    );
     await this.deps.store.put({ ...stored, outcome: "recorded", reason: null, problems });
     const kept = problems.filter((p) => p.keptPaths.length > 0).length;
     log("INFO", "improve run recorded", {
@@ -396,14 +427,44 @@ export class ImproveService {
       runId: run.id,
       fixes: problems.length,
       kept,
+      promoted: shared.promoted.length,
+      covered: shared.covered.length,
     });
     const lines = problems.map(
       (p) =>
         `- ${p.title} (${p.repo}${p.keptPaths.length > 0 ? ", owner-merge files: Andy merges" : ""})`,
     );
     return {
-      summary: [`Improve: ${problems.length} fix(es) proposed.`, ...lines].join("\n"),
+      summary: [
+        `Improve: ${problems.length} fix(es) proposed.`,
+        ...lines,
+        ...(shared.covered.length > 0
+          ? [`Already a platform fix from another project: ${shared.covered.join(", ")}.`]
+          : []),
+      ].join("\n"),
     };
+  }
+
+  /** Problems of other projects' recent recorded runs (AI-948); a read that fails counts as none. */
+  private async otherProblems(projectId: string): Promise<ImproveProblem[]> {
+    try {
+      const projects = await this.deps.tracker.listProjects();
+      const lists = await Promise.all(
+        projects
+          .filter((p) => p.id !== projectId)
+          .map((p) => this.deps.store.list(p.id, IMPROVE_SHARED_WEEKS)),
+      );
+      return lists
+        .flat()
+        .filter((r) => r.outcome === "recorded")
+        .flatMap((r) => r.problems);
+    } catch (err) {
+      log("WARNING", "other projects' improve problems not read", {
+        projectId,
+        error: errorText(err),
+      });
+      return [];
+    }
   }
 
   /** A failed Improve task: its week is recorded as failed with the reason. Never throws. */

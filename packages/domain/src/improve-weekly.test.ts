@@ -7,7 +7,12 @@ import {
   type Run,
   type RunStore,
 } from "@andy/contracts";
-import { IMPROVE_STARTS_PER_PASS, ImproveService, improveProblems } from "./improve-weekly";
+import {
+  IMPROVE_STARTS_PER_PASS,
+  ImproveService,
+  improveProblems,
+  shareImproveFixes,
+} from "./improve-weekly";
 
 const NOW = new Date("2026-12-23T12:00:00.000Z");
 const WEEK = "2026-12-21";
@@ -359,5 +364,56 @@ describe("improveProblems", () => {
       { project: "o/p", platform: "o/platform" },
     );
     expect(p).toMatchObject({ repo: "o/p", keptPaths: [".github/workflows/ci.yml"] });
+  });
+});
+
+describe("shareImproveFixes (AI-948)", () => {
+  const other = (scope: "platform" | "project", key = "timeout-1") => ({
+    source: "failure_causes" as const,
+    key,
+    scope,
+  });
+  const mine = (over: Record<string, unknown> = {}) => fix(1, over) as never;
+
+  it("GivenAnotherProjectHasThePlatformFix_WhenSharing_ThenThisFixIsDropped", () => {
+    const r = shareImproveFixes([mine(), mine({ scope: "platform" })], [other("platform")]);
+    expect(r).toEqual({ fixes: [], promoted: [], covered: ["timeout-1", "timeout-1"] });
+  });
+
+  it("GivenAnotherProjectHasAProjectFix_WhenSharing_ThenThisBecomesThePlatformFix", () => {
+    const r = shareImproveFixes([mine()], [other("project")]);
+    expect(r.fixes.map((f) => f.scope)).toEqual(["platform"]);
+    expect(r.promoted).toEqual(["timeout-1"]);
+  });
+
+  it("GivenNoOtherProjectSawIt_WhenSharing_ThenTheFixIsUnchanged", () => {
+    const r = shareImproveFixes([mine()], [other("platform", "other-key")]);
+    expect(r.fixes).toEqual([mine()]);
+    expect(r.promoted).toEqual([]);
+  });
+});
+
+describe("ImproveService.applyRun across projects (AI-948)", () => {
+  it("GivenTheSameProblemInTwoProjects_WhenBothApply_ThenOnlyOnePlatformFixIsStored", async () => {
+    const ctx = setup({ projects: [project("p"), project("q")] });
+    await ctx.service.pass();
+    const a = await ctx.service.applyRun(run({ id: "r1", projectId: "p" }), {
+      fixes: [fix(1, { scope: "platform" })],
+    });
+    expect(a).toHaveProperty("summary");
+    const b = await ctx.service.applyRun(run({ id: "r1", projectId: "q" }), { fixes: [fix(1)] });
+    expect((b as { summary: string }).summary).toContain("Already a platform fix");
+    const p = (await ctx.store.get("p", WEEK)) as ImproveRun;
+    const q = (await ctx.store.get("q", WEEK)) as ImproveRun;
+    expect(p.problems.map((x) => [x.scope, x.repo])).toEqual([["platform", "o/platform"]]);
+    expect(q.problems).toEqual([]);
+  });
+
+  it("GivenOtherProjectsCantBeRead_WhenApplied_ThenTheFixIsStoredAsGiven", async () => {
+    const ctx = setup({ projects: [project("p"), project("q")] });
+    await ctx.service.pass();
+    vi.spyOn(ctx.store, "list").mockRejectedValue(new Error("down"));
+    await ctx.service.applyRun(run({ id: "r1", projectId: "p" }), { fixes: [fix(1)] });
+    expect(((await ctx.store.get("p", WEEK)) as ImproveRun).problems).toHaveLength(1);
   });
 });
