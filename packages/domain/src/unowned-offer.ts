@@ -1,5 +1,6 @@
 import type { Project } from "@andy/contracts";
 import type { ChecksState } from "./unowned-pr-checks";
+import { unownedNote } from "./unowned-recommend";
 
 /**
  * An unowned PR's required checks, and the sweep's offer of a clean one to the merge queue
@@ -14,7 +15,10 @@ import type { ChecksState } from "./unowned-pr-checks";
 export function ownerMergeNote(repo: string, number: number, files: readonly string[]): string {
   const shown = files.slice(0, 10).map((f) => `\`${f.replace(/`/g, "")}\``);
   const more = files.length > 10 ? ` and ${files.length - 10} more` : "";
-  return `Needs you: PR #${number} in ${repo} is clean and waits only for your merge: it changes owner-merge files, which only you merge: ${shown.join(", ")}${more}. Review those files and merge it, or close it. Merging or closing the PR closes this ticket.`;
+  return unownedNote(
+    `Needs you: PR #${number} in ${repo} is clean and waits only for your merge: it changes owner-merge files, which only you merge: ${shown.join(", ")}${more}.`,
+    "review_merge",
+  );
 }
 
 /** What an offer of an unowned PR to the merge queue did (`PullRequestMerger.offer`). */

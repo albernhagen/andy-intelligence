@@ -18,6 +18,7 @@ import type { HeldAsk } from "./needs-you-held";
 import type { NeedsYouGroup } from "./needs-you-group";
 import { FIX_CAP_SPENT_STEP, FRESH_BUILD_ACTION, spentFixCap } from "./fresh-build-marks";
 import { CAUSE_ADVICE } from "./needs-you-advice";
+import { unownedAction } from "./unowned-recommend";
 import {
   START_CODE_RULES,
   START_REFUSAL_RULES,
@@ -538,7 +539,8 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "helps",
     group: "critical",
   },
-  // AI-730: the ticket links the PR it owns; merging or closing that PR settles it.
+  // AI-730: the ticket links the PR it owns; merging or closing that PR settles it. AI-993: the
+  // button is the note's one recommended action, on the PR (`unowned-recommend.ts`).
   pr_unowned: { action: { kind: "pr" }, restart: "none", group: "act" },
   // AI-730: the fix's own build carries what settles it, like a red main's.
   bot_pr_fix: {
@@ -616,7 +618,10 @@ export function needsYouAction(
     case "move":
       return { kind: "move", to: "done", label: "Move to Done" };
     case "pr":
-      return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
+      if (!pr) return null;
+      // AI-993: an unowned PR's note names one recommended action; its button does it.
+      if (advice.cause === "pr_unowned") return unownedAction(advice.reason, pr);
+      return { kind: "link", label: `Open PR #${pr.number}`, url: pr.url };
     case "branch_rules": {
       const url = pr ? branchRulesUrl(pr.url) : null;
       if (url) return { kind: "link", label: rule.label, url };
