@@ -51,7 +51,7 @@ export function parseRateLimits(raw: unknown, now: Date): ParsedRateLimits {
     };
   }
   const { unifiedWindows, rateLimitType, utilization, resetsAt } = parsed.data;
-  const found = new Map<QuotaWindow, { utilization: number; resetsAt?: number }>();
+  const found = new Map<QuotaWindow, { utilization: number; resetsAt?: number | undefined }>();
   // The top-level fields describe only the limiting window; per-window data wins over them.
   const limiting = rateLimitType ? WINDOW_BY_TYPE[rateLimitType] : undefined;
   if (limiting && utilization !== undefined) found.set(limiting, { utilization, resetsAt });

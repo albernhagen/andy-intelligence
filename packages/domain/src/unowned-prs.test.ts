@@ -98,6 +98,10 @@ describe("unownedKind", () => {
     expect(unownedKind("AI", open(1, { draft: true }))).toBeNull();
     expect(unownedKind("AI", open(1, { fromFork: true }))).toBeNull();
     expect(unownedKind("AI", open(1, { headRef: "agent/AI-1/run" }))).toBeNull();
+    // AI-947: the App's retire and revert PRs on a measured rule wait for Andy's merge.
+    expect(
+      unownedKind("AI", open(1, { authorKind: "app", headRef: "rules-retire/config-c1-0a1b2c3d" })),
+    ).toBeNull();
     // A person's own PR on another branch is theirs.
     expect(unownedKind("AI", open(1, { authorKind: "user", headRef: "fix-thing" }))).toBeNull();
   });

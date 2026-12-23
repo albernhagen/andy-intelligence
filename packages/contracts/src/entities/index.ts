@@ -362,6 +362,8 @@ export const NeedsYouCause = z.enum([
   "blocker_cycle",
   /** Its PR stalled and no automatic step can move it (AI-988): an agent PR, or the caps are spent. */
   "stalled",
+  /** A weekly eval run on main scored worse than the run before it (AI-1163). */
+  "eval_regressed",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
@@ -557,6 +559,13 @@ export const Ticket = z.object({
    * review ("Waiting for your check") until the owner moves it to Done. Off on older documents.
    */
   needsCheck: z.boolean().default(false),
+  /**
+   * AI-1151: Andy marked it Urgent. Inside its project, the next free agent task slot goes to an
+   * urgent ticket's refine, build or fix before any other ticket's; blockers, file overlaps, caps
+   * and quota still apply, and running tasks are never stopped. Only the owner sets it. Off on
+   * older documents.
+   */
+  urgent: z.boolean().default(false),
   /**
    * Epics only (AI-858, ADR-0367): the integrator's last pass or fail verdict and its run. A fail
    * keeps the epic from closing until a later run passes. Absent or null on older documents and
@@ -1227,6 +1236,8 @@ export type QuotaStatus = z.infer<typeof QuotaStatus>;
 /**
  * `accepted` (ADR-0097): Andy agreed to a proposal; applying it is separate (`applied`).
  * `routed` (AI-567, ADR-0214): filed as a platform-feedback ticket instead (`platformTicket`).
+ * `for_improve` (AI-1118, ADR-0514): a repeated problem waiting for the project's next Improve
+ * run; `given_to_improve`: a run took it (`decidedBy` names the run).
  */
 export const ConfigChangeStatus = z.enum([
   "pending",
@@ -1235,6 +1246,8 @@ export const ConfigChangeStatus = z.enum([
   "reverted",
   "rejected",
   "routed",
+  "for_improve",
+  "given_to_improve",
 ]);
 export type ConfigChangeStatus = z.infer<typeof ConfigChangeStatus>;
 
@@ -1800,6 +1813,11 @@ export type RangeCommit = z.infer<typeof RangeCommit>;
 export interface CommitRange {
   status: CommitRangeStatus;
   commits: Listing<RangeCommit>;
+  /**
+   * AI-1163: the paths the range changed (and old paths of renames), when the host lists them;
+   * `complete` false past its cap. Absent: unknown, so a caller must treat any path as changed.
+   */
+  files?: Listing<string>;
 }
 
 /** A capped listing. `complete` false means more exist, so a caller must not assume none match. */

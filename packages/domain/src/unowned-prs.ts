@@ -9,7 +9,7 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
-import { RULES_BRANCH_PREFIX } from "./config-proposals-pr";
+import { RETIRE_BRANCH_PREFIX, RULES_BRANCH_PREFIX } from "./config-proposals-pr";
 import { SAFE_REPO, fixesToday, repoLine, safeChecks, startFixBuild } from "./main-fixes";
 import { flagForAndy, systemReasonOf } from "./needs-you-reason";
 import { ticketKeyFor } from "./pull-requests";
@@ -129,6 +129,8 @@ export const getsFix = (pr: Pick<OpenPullRequest, "headRef">, kind: UnownedKind)
 /** The PR's kind when no ticket owns it and it is one this rule acts on; null otherwise. */
 export function unownedKind(projectKey: string, pr: OpenPullRequest): UnownedKind | null {
   if (pr.draft || pr.fromFork || pr.headRef.startsWith("agent/")) return null;
+  // AI-947: a retire or revert PR on a measured rule waits for Andy's merge, never the queue.
+  if (pr.headRef.startsWith(RETIRE_BRANCH_PREFIX)) return null;
   if (ticketKeyFor(projectKey, { headRef: pr.headRef, bodyFirstLine: pr.bodyFirstLine })) {
     return null;
   }

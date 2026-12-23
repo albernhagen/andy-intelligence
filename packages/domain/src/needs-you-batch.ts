@@ -160,7 +160,7 @@ export class NeedsYouBatch {
     cluster: DoAllCluster,
     projectId: string | null,
     ids: readonly string[],
-    how: { via?: "web" | "mcp"; pins?: Readonly<Record<string, string>> } = {},
+    how: { via?: "web" | "mcp"; pins?: Readonly<Record<string, string>> | undefined } = {},
   ): Promise<DoAllRun> {
     if (cluster === "merge") {
       return this.mergeAll().run(actor, projectId, ids, how.via ?? "mcp", how.pins);

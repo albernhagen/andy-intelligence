@@ -38,6 +38,7 @@ export const OWNER_ACTIONS = {
   release: "promote or roll back a release",
   reserve_adr_number: "reserve an ADR number",
   epic_check: "turn an epic's check on or off, or close an epic waiting for it",
+  mark_urgent: "mark a ticket urgent or not urgent",
   recompute_epic_stage: "recompute an epic's stage from its tickets",
   update_baseline: "open a platform files update PR",
   start_bump: "start a security bump ticket by hand",

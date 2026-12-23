@@ -43,8 +43,10 @@ export interface WorkflowSettings {
 }
 
 export const workflowSettings = (
-  p: Pick<Project, "autoRefine" | "autoBuild" | "mergeMode"> &
-    Partial<Pick<Project, "autoPlan" | "autoPlanState">>,
+  p: Pick<Project, "autoRefine" | "autoBuild" | "mergeMode"> & {
+    autoPlan?: Project["autoPlan"] | undefined;
+    autoPlanState?: Project["autoPlanState"] | undefined;
+  },
   now: Date = new Date(),
 ): WorkflowSettings => {
   const plan = { autoPlan: p.autoPlan ?? false, autoPlanState: p.autoPlanState ?? null };

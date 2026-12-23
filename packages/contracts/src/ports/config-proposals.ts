@@ -157,6 +157,37 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    * atomically: false, and nothing written, when `cap` are already taken that day (AI-567).
    */
   takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean>;
+  /**
+   * Records a repeated problem for the project's next Improve run (AI-1118, ADR-0514),
+   * atomically; `change.status` must be `for_improve`. When one with the same `dedupeKey` is
+   * already waiting, that one is updated in place (`diff`, `reason`, `scope*`, `decidedAt`) and
+   * comes back (`duplicate`), so a problem waits once. A pending proposal with the same
+   * `dedupeKey` (from before AI-1118) comes back unchanged (`duplicate`), and nothing is written,
+   * so Andy's Inbox card and Improve never get the same problem. When the project already has `maxWaiting`
+   * waiting, nothing is written (`capped`).
+   */
+  recordForImprove(change: ConfigChange, maxWaiting: number): Promise<CreatePendingOutcome>;
+  /** The project's problems waiting for Improve, newest first; bounded by `recordForImprove`'s cap. */
+  listForImprove(projectId: string): Promise<ConfigChange[]>;
+  /**
+   * Hands every waiting problem of the project to one Improve run, atomically: each moves to
+   * `given_to_improve` with `decidedBy: by` and `decidedAt: at` and comes back, newest first.
+   * Two runs can't take the same problem; none waiting: empty.
+   */
+  takeForImprove(projectId: string, by: string, at: string): Promise<ConfigChange[]>;
+}
+
+/** A waiting problem updated with a newer recording of it (shared by every adapter). */
+export function rerecorded(waiting: ConfigChange, fresh: ConfigChange): ConfigChange {
+  return {
+    ...waiting,
+    diff: fresh.diff,
+    reason: fresh.reason,
+    scope: fresh.scope,
+    scopeReason: fresh.scopeReason,
+    scopeLocked: fresh.scopeLocked,
+    decidedAt: fresh.decidedAt,
+  };
 }
 
 /** Longest reason `appendReason` leaves on a change. */

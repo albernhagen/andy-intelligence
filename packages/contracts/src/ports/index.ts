@@ -167,6 +167,7 @@ export const TicketFields = Ticket.pick({
   architectureImpactReason: true,
   outcome: true,
   needsCheck: true,
+  urgent: true,
   verification: true,
   postDeployCriteria: true,
   e2e: true,
@@ -192,6 +193,8 @@ export const TicketFields = Ticket.pick({
     refineAssumptions: z.array(Assumption).optional(),
     outcome: EpicOutcome.nullable().optional(),
     needsCheck: z.boolean().optional(),
+    /** AI-1151: only the owner changes it (`TicketService.update`). */
+    urgent: z.boolean().optional(),
     /** Set only by the system on a verify verdict's move (ADR-0239); the edit paths leave it out. */
     verification: TicketVerification.nullable().optional(),
     postDeployCriteria: Ticket.shape.postDeployCriteria.unwrap().optional(),
@@ -1103,6 +1106,17 @@ export interface CodeHost {
    * Throws when the branch already exists or the host refuses.
    */
   proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null>;
+  /**
+   * Opens a pull request that reverts merged pull request `number` into the default branch, with
+   * the App's identity and the given title and body (AI-947: a change whose record read `worse`).
+   * The App's own branch and commit, opened as a draft so nothing merges it on its own. Null when the App isn't installed or the
+   * PR isn't known. Throws when the host refuses (not merged, a revert that doesn't apply).
+   */
+  revertPullRequest(
+    fullName: string,
+    number: number,
+    text: { title: string; body: string },
+  ): Promise<ProposedPullRequest | null>;
   /**
    * Open pull requests into the default branch whose head branch is in the same repo and starts
    * with `headPrefix` (AI-484: an open brief PR), newest first, read from at most the 500 newest

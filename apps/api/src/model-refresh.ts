@@ -5,6 +5,7 @@ import type { AliasMove, ModelCatalogService, TaskEvalService } from "@andy/doma
 import type { AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 import { invokerTokenVerifier, type InvokerTokenVerifier } from "./watchdog";
+import { thenWeeklyEval } from "./weekly-eval";
 
 /**
  * The weekly model refresh (AI-477): Cloud Scheduler calls `MODEL_REFRESH_PATH` (Mondays 06:00
@@ -214,10 +215,14 @@ export const publicRoutes: RouteModule = (app, s) => {
   const providers = s.deps.modelProviders ?? [];
   if (!job || providers.length === 0) return;
   registerModelRefresh(app, {
-    refresh: () =>
-      refreshModelCatalog(s.modelCatalog, providers, async (moves) => {
-        if (s.taskEvals) await evalOnAliasMoves(s.taskEvals, s.modelCatalog, moves);
-      }),
+    // AI-1163: the refresh then asks for the weekly eval run.
+    refresh: thenWeeklyEval(
+      () =>
+        refreshModelCatalog(s.modelCatalog, providers, async (moves) => {
+          if (s.taskEvals) await evalOnAliasMoves(s.taskEvals, s.modelCatalog, moves);
+        }),
+      s.taskEvals,
+    ),
     verify: job.verifyInvokerToken ?? invokerTokenVerifier(job.publicUrl, job.invokerEmail),
     now: s.now,
   });

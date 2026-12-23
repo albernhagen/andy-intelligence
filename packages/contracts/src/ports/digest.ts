@@ -146,6 +146,11 @@ export const DigestNextUpItem = z.object({
    * what `idle` names; `skipped`: passed over, `reason` says why.
    */
   status: z.enum(["starts_now", "next", "skipped"]),
+  /**
+   * AI-1151: marked Urgent, so it is taken before every other Ready ticket; `reason` (or `idle`
+   * for a cap or quota) says what it waits on. Absent when not urgent.
+   */
+  urgent: z.literal(true).optional(),
   /** Why it is skipped, or a note on how it starts (a plan run first); null otherwise. */
   reason: z.string().nullable(),
 });
@@ -155,7 +160,7 @@ export const DigestHandover = z.object({
   openPrs: z.array(DigestOpenPr),
   /** More open PRs than `DIGEST_OPEN_PRS_MAX`, or tickets in review the read cap left out. */
   openPrsTruncated: z.boolean(),
-  /** Ready tickets in the order the dispatcher takes them (rank), epics left out. */
+  /** Ready tickets in the order the dispatcher takes them (urgent first, then rank), epics left out. */
   nextUp: z.array(DigestNextUpItem),
   /** More Ready tickets than `DIGEST_NEXT_UP_MAX`. */
   nextUpTruncated: z.boolean(),

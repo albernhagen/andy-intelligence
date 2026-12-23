@@ -114,6 +114,8 @@ const MAX_INSTALLATIONS = 10;
 const MAX_REPOS = 100;
 /** Caps on the gate's reads (ADR-0028); a longer listing comes back `complete: false`. */
 const PER_PAGE = 100;
+/** GitHub's compare lists at most this many changed files (AI-1163). */
+const COMPARE_FILES_MAX = 300;
 const MAX_FILE_PAGES = 3;
 /** Pages of check runs read per commit (AI-530): a busy main's head carries more than 100. */
 const MAX_CHECK_PAGES = 5;
@@ -1167,9 +1169,18 @@ export class GitHubCodeHost implements CodeHost {
         title: (c.commit.message.split("\n", 1)[0] ?? "").slice(0, 256),
       }),
     );
+    // AI-1163: GitHub lists at most 300 changed files on a compare; past that the list is cut.
+    const listed = res.data.files ?? [];
+    const paths = listed.flatMap((f) =>
+      f.previous_filename ? [f.filename, f.previous_filename] : [f.filename],
+    );
     return {
       status: res.data.status,
       commits: { items, complete: res.data.total_commits <= items.length },
+      files: {
+        items: paths.slice(0, COMPARE_FILES_MAX * 2),
+        complete: listed.length < COMPARE_FILES_MAX && res.data.files !== undefined,
+      },
     };
   }
 
@@ -1515,6 +1526,34 @@ export class GitHubCodeHost implements CodeHost {
         .catch(() => undefined);
       throw err;
     }
+  }
+
+  async revertPullRequest(
+    fullName: string,
+    number: number,
+    text: { title: string; body: string },
+  ): Promise<ProposedPullRequest | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    if (!res) return null;
+    // GitHub's own revert: a new branch and one revert commit by the App, then a draft PR (no
+    // REST twin). A draft is never offered to the merge queue (AI-947): Andy marks it ready.
+    const mutation =
+      "mutation($id: ID!, $title: String!, $body: String!) { revertPullRequest(input: { pullRequestId: $id, title: $title, body: $body, draft: true }) { revertPullRequest { number url headRefName } } }";
+    const out = await client.octokit.graphql<{
+      revertPullRequest: {
+        revertPullRequest: { number: number; url: string; headRefName: string } | null;
+      } | null;
+    }>(mutation, { id: res.data.node_id, title: text.title, body: text.body });
+    const pr = out.revertPullRequest?.revertPullRequest;
+    if (!pr) throw new Error(`GitHub opened no revert of #${number} in ${fullName}`);
+    return ProposedPullRequest.parse({ number: pr.number, url: pr.url, branch: pr.headRefName });
   }
 
   async proposeFiles(

@@ -33,6 +33,7 @@ import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import { isDispatchable } from "./worker";
 import { keptPathsNote, keptTouches, touchesOnlyProtected } from "./protected-route";
+import { isUrgent, urgentFirst } from "./urgent";
 
 /**
  * What the build dispatcher would take next (AI-385), as a dry run: the same checks, in the same
@@ -106,7 +107,7 @@ export interface DispatchFacts {
   /** The worst level of the subscriptions the project's routing dispatches on. */
   quotaLevel: QuotaLevel;
   /** The project's live file leases (AI-847), oldest first; absent: none read. */
-  leases?: readonly FileLease[];
+  leases?: readonly FileLease[] | undefined;
 }
 
 export interface NextUpInput {
@@ -198,7 +199,7 @@ const STAGE_TEXT: Record<Stage, string> = {
 const named = (t: Pick<Ticket, "key" | "title">) => `${t.key}: ${t.title}`;
 
 /**
- * The Ready tickets in the dispatcher's order (rank), up to `DIGEST_NEXT_UP_MAX`, each marked
+ * The Ready tickets in the dispatcher's order (urgent first, AI-1151, then rank), up to `DIGEST_NEXT_UP_MAX`, each marked
  * starts now, next, or skipped with why; and one line on why nothing (more) starts now.
  */
 export function nextUp(input: NextUpInput): NextUp {
@@ -208,9 +209,12 @@ export function nextUp(input: NextUpInput): NextUp {
     byRef.set(t.key, t);
     byRef.set(t.id, t);
   }
-  const ready = tickets
-    .filter((t) => t.stage === "ready" && t.type !== "epic" && !t.archived)
-    .sort((a, b) => a.rank.localeCompare(b.rank) || a.key.localeCompare(b.key));
+  const ready = urgentFirst(
+    tickets
+      .filter((t) => t.stage === "ready" && t.type !== "epic" && !t.archived)
+      .sort((a, b) => a.rank.localeCompare(b.rank) || a.key.localeCompare(b.key)),
+    (t) => t,
+  );
 
   const off = gateOff(project, facts);
   const counts = {
@@ -430,7 +434,11 @@ function dryRun(ticket: Ticket, now: Date): Run {
   } as unknown as Run;
 }
 
-const label = (t: Pick<Ticket, "key" | "title">) => ({ ticketKey: t.key, title: t.title });
+const label = (t: Pick<Ticket, "key" | "title" | "urgent">) => ({
+  ticketKey: t.key,
+  title: t.title,
+  ...(isUrgent(t) ? { urgent: true as const } : {}),
+});
 
 /**
  * Reads `DispatchFacts` from the sources the dispatcher asks: the executor, agent tasks in flight everywhere (`isInFlight`, as `RunService.activeCounts` counts them), and

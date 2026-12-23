@@ -34,7 +34,7 @@ describe("board API (AI-28: Board v2)", () => {
     const res = await app.request(path, {
       method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? null : JSON.stringify(body),
     });
     return { status: res.status, json: (await res.json()) as unknown };
   };

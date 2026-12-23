@@ -137,6 +137,7 @@ export type TicketPatch = Partial<
     blockedBy: string[];
     outcome: string | null;
     needsCheck: boolean;
+    urgent: boolean;
     postDeployCriteria: string[];
   }
 > & {

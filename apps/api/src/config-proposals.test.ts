@@ -46,7 +46,8 @@ async function setup(options: { store?: boolean; findings?: boolean } = {}) {
     (await tracker.createProject({ name: "AI", key: "AI", repos: [repo] })).id,
     { autopilot: false },
   );
-  const changes = new InMemoryConfigChangeStore();
+  // AI-1118: these tests decide Inbox proposals, which the sweep made before AI-1118.
+  const changes = new InMemoryConfigChangeStore({ pendingInsteadOfImprove: true });
   const findings = new InMemoryReviewFindingSource();
   const host = new InMemoryCodeHost([
     { fullName: repo, defaultBranch: "main", private: false, url: `https://github.com/${repo}` },

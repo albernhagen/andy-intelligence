@@ -69,6 +69,7 @@ import {
   pullRequestPath,
   type PullRequestTarget,
 } from "./stages";
+import { isUrgent } from "./urgent";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "tickets", ...fields }));
@@ -83,6 +84,18 @@ export type EditableFields = Omit<
   TicketFields,
   "dorStatus" | "milestoneId" | "verification" | "e2e"
 >;
+
+/** The edits only the owner may make, each checked only when it changes the ticket. */
+function requireOwnerEdits(current: Ticket, fields: EditableFields, actor: EventActor): void {
+  // ADR-0164: turning the check off closes a waiting epic, so only the owner changes it.
+  if (fields.needsCheck !== undefined && fields.needsCheck !== current.needsCheck) {
+    requireCan(actor, "epic_check", current.projectId);
+  }
+  // AI-1151 (ADR-0517): Urgent moves a ticket ahead of every other for a free slot.
+  if (fields.urgent !== undefined && fields.urgent !== isUrgent(current)) {
+    requireCan(actor, "mark_urgent", current.projectId);
+  }
+}
 
 /** Most tickets one Up next batch moves (AI-999): a cap on the reads and writes it fans out to. */
 export const MAX_UP_NEXT_BATCH = 50;
@@ -271,19 +284,25 @@ export class TicketService {
     projectId: string,
     input: NewTicket,
     actor: EventActor,
-    { upNext = false }: { upNext?: boolean } = {},
+    { upNext = false, urgent = false }: { upNext?: boolean; urgent?: boolean } = {},
   ): Promise<Ticket> {
     const parsed = NewTicket.parse(input);
     const badOutcome = outcomeProblem(parsed) ?? needsCheckProblem(parsed);
     if (badOutcome) throw new DomainError("invalid_field", badOutcome);
+    // AI-1150: checked before the ticket exists, so a refused mark leaves nothing half made.
+    if (urgent) requireCan(actor, "mark_urgent", projectId);
     await this.checkMergeModeOverride(projectId, parsed.overrides?.mergeMode);
     const parentId = parsed.parentId && (await this.parentIdOf(projectId, parsed.parentId));
     const dorStatus = checkDor(parsed, 0).met ? "met" : "not_met";
-    const ticket = await this.tracker.createTicket(
+    const created = await this.tracker.createTicket(
       projectId,
       { ...parsed, parentId, dorStatus },
       actor,
     );
+    // AI-1150: an ordinary edit, so the history records who marked it, as on the ticket page.
+    const ticket = urgent
+      ? await this.update(projectId, created.id, { urgent: true }, actor)
+      : created;
     return upNext ? this.setUpNext(projectId, ticket.id, { upNext: true }, actor) : ticket;
   }
 
@@ -700,10 +719,7 @@ export class TicketService {
     ifUpdatedAt?: string,
   ): Promise<Ticket> {
     const current = await this.require(projectId, ticketId);
-    // ADR-0164: turning the check off closes a waiting epic, so only the owner changes it.
-    if (fields.needsCheck !== undefined && fields.needsCheck !== current.needsCheck) {
-      requireCan(actor, "epic_check", projectId);
-    }
+    requireOwnerEdits(current, fields, actor);
     await this.checkMergeModeOverride(projectId, fields.overrides?.mergeMode);
     if (fields.parentId && fields.parentId !== current.parentId) {
       const chain = await parentChain(this.tracker, projectId, fields.parentId);
@@ -1732,8 +1748,10 @@ export class TicketService {
   }
 }
 
-function stripUndefined<T extends object>(value: T): Partial<T> {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
+function stripUndefined<T extends object>(value: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>;
+  };
 }
 
 /**

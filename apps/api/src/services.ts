@@ -67,6 +67,7 @@ import {
   SystemReviewsPage,
   TaskEvalService,
   reportingOnly,
+  weeklyRegressionFiler,
   WEEKLY_REVIEW_KINDS,
   architectureReviewKind,
   EslintLayersService,
@@ -88,6 +89,7 @@ import {
   DailyDigest,
   EmailNotifications,
   wakeAfterRunEnd,
+  startNextAgentTask,
   notifyOnNeedsYou,
   syncEpicStages,
   ProjectReadCache,
@@ -120,6 +122,7 @@ import {
   PrOutcomes,
   TaskEvalCandidates,
   ChangeRecords,
+  ChangeFollowUps,
   TicketCosts,
   AdrNumbers,
   FileLeases,
@@ -309,6 +312,7 @@ export const METERED_READS = {
     "getLookupCursor",
     "listRouted",
     "listAcceptedForPullRequest",
+    "listForImprove",
   ],
   reviewFindings: ["recent", "forPull"],
   releaseNotes: ["get", "listForProject"],
@@ -374,10 +378,18 @@ export const ALL_PROJECTS_WRITES = {
 
 /**
  * Writes of those stores that no cached view shows: a sweep's cursor, a day's feedback count,
- * and the settings change log (applied changes, never in the pending or routed lists).
+ * the settings change log (applied changes, never in the pending or routed lists), and the
+ * repeated problems waiting for Improve (AI-1118: no screen lists them).
  */
 export const NOT_SHOWN_WRITES: Partial<Record<keyof typeof ALL_PROJECTS_WRITES, string[]>> = {
-  configChanges: ["setLookupCursor", "takeFeedbackSlot", "append", "markReverted"],
+  configChanges: [
+    "setLookupCursor",
+    "takeFeedbackSlot",
+    "append",
+    "markReverted",
+    "recordForImprove",
+    "takeForImprove",
+  ],
 };
 
 /** `deps` with each store's reads counted per request and per dispatch (AI-315). */
@@ -758,7 +770,9 @@ export function createServices(raw: AppDeps): Services {
     // A fix that waited for a slot or for another run of its ticket (ADR-0178).
     await fixer.next(projectId);
     if (wakeWaiters) await builder.wakeGlobalCapWaiters(projectId);
-    return queued ?? (await builder.next(projectId)) ?? (await refiner.next(projectId));
+    if (queued) return queued;
+    // AI-1151: an urgent ticket's refine takes a free slot before any other ticket's build.
+    return startNextAgentTask(projectId, { refiner, builder });
   };
   // AI-315: one line per dispatch event with the documents it read (also counted in its request).
   const dispatchNext = async (projectId: string, wakeWaiters = true) => {
@@ -919,6 +933,18 @@ export function createServices(raw: AppDeps): Services {
       )
     : null;
   runs.setTaskEvals(taskEvals);
+  // AI-1163: a weekly run on main that scored worse files a flagged ticket in the platform's
+  // project, with the cases that got worse and the changes merged since main's run before.
+  taskEvals?.setRegressionFiler(
+    weeklyRegressionFiler({
+      tracker: deps.tracker,
+      tickets: () => ticketService,
+      host: connection ? new ConnectedCodeHost(connection) : null,
+      repo: PLATFORM_REPO,
+      projectId: PLATFORM_PROJECT_ID,
+      now,
+    }),
+  );
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-1088: a closed ticket's follow-ups and a held accept's repair refine run on the queue, so
   // the move, cancel or accept answers once it is saved.
@@ -1461,6 +1487,31 @@ export function createServices(raw: AppDeps): Services {
         : tasks.putBack(projectId, action, actor);
     });
   }
+  const changeRecords = deps.changeRecords
+    ? new ChangeRecords({
+        store: deps.changeRecords,
+        configChanges: deps.configChanges ?? null,
+        tracker: deps.tracker,
+        runs: deps.runs,
+        findings: deps.reviewFindings ?? noReviewFindings,
+        now,
+      })
+    : null;
+  // AI-947 (ADR-0512): after each verdict pass, Autopilot opens a revert PR on `worse` and a
+  // retire PR on a rule's `no_effect` twice, logged with Undo (which closes the PR).
+  if (changeRecords && deps.changeRecords && autopilot) {
+    const followUps = new ChangeFollowUps({
+      store: deps.changeRecords,
+      measure: (projectId, signal, from, to) => changeRecords.measure(projectId, signal, from, to),
+      tracker: deps.tracker,
+      configChanges: deps.configChanges ?? null,
+      host: connection ? new ConnectedCodeHost(connection) : null,
+      log: autopilotLog,
+      now,
+    });
+    changeRecords.onPass(() => followUps.run());
+    autopilot.onChangeUndo((projectId, action) => followUps.putBack(projectId, action));
+  }
   // AI-720 (ADR-0268): Autopilot approves epic breakdowns with no open required question once
   // their grace period ends; every Autopilot pass ends with it, and its Undo is Autopilot's.
   autopilotDrafts =
@@ -1618,16 +1669,7 @@ export function createServices(raw: AppDeps): Services {
             now,
           )
         : null,
-    changeRecords: deps.changeRecords
-      ? new ChangeRecords({
-          store: deps.changeRecords,
-          configChanges: deps.configChanges ?? null,
-          tracker: deps.tracker,
-          runs: deps.runs,
-          findings: deps.reviewFindings ?? noReviewFindings,
-          now,
-        })
-      : null,
+    changeRecords,
     weeklyReviews,
     improve,
     systemReviewsPage,
@@ -1816,6 +1858,8 @@ export function createServices(raw: AppDeps): Services {
       {
         cache: readCache ?? undefined,
         calls: notified.codeHostCallDays ?? null,
+        // AI-942: the factory trend's improvements, from the stored change records.
+        changeRecords: deps.changeRecords ?? null,
         // AI-1064: each project's last merge and idle reason, from runs and stored PR outcomes.
         activity: deps.prOutcomes
           ? {

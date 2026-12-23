@@ -64,8 +64,8 @@ export type ImprovePassOutcome =
 export interface ImprovePassResult {
   projectId: string;
   outcome: ImprovePassOutcome;
-  reason?: string;
-  runId?: string;
+  reason?: string | undefined;
+  runId?: string | undefined;
 }
 
 /** A key a candidate can carry (`ImproveProblemKey`), or null. Pure. */

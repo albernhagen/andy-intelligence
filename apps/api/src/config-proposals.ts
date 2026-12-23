@@ -14,8 +14,8 @@ import type { RouteModule } from "./services";
 
 /**
  * Pending config changes from repeated review findings (ADR-0097), under /api (Firebase sign-in
- * + allow-list), the same rules as the MCP tools and the UI. Andy sweeps a project on demand,
- * lists what is pending, and accepts or rejects, one change or a file's group at once (AI-540).
+ * + allow-list), the same rules as the MCP tools and the UI. Andy sweeps a project on demand (since
+ * AI-1118 its repeated problems wait for the next Improve run), lists what is pending, and accepts or rejects, one change or a file's group at once (AI-540).
  * Accepting has the App open a PR adding the text to the file (a kept path: Andy merges it); with
  * the watchdog queue it opens in the background (AI-897) and the inbox reads the change by id.
  */
@@ -88,7 +88,7 @@ const routes = {
     responses: {
       200: json(
         ConfigProposalSweep,
-        "Pending proposals written or already pending (none applied); throttled within a minute",
+        "Repeated problems saved for the next Improve run or already waiting (none applied); throttled within a minute",
       ),
       422: json(ErrorBody, "Unknown project"),
     },

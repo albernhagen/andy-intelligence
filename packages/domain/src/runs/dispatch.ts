@@ -45,7 +45,7 @@ export abstract class RunDispatch extends RunServiceBase {
   protected async routeFor(
     ticket: Ticket,
     step: RoutedStep,
-    opts: { quiet?: boolean; fallback?: RouteFallback } = {},
+    opts: { quiet?: boolean; fallback?: RouteFallback | undefined } = {},
   ): Promise<ResolvedRoute & { route: Route }> {
     const routing = await this.routingOf(ticket.projectId);
     const resolved: ResolvedRoute & { idle?: "quota_reserve" | "spend_cap" | null } = opts.fallback

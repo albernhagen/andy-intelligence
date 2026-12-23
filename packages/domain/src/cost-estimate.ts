@@ -55,7 +55,7 @@ export const NOTHING_REMAINING: RemainingEstimate = {
 };
 
 type Costed = Pick<BoardTicket, "type" | "stage" | "size" | "archived"> & {
-  summary: { cost?: CostTotals | null };
+  summary: { cost?: CostTotals | null | undefined };
 };
 
 /** The costs of a list's samples, by size: Done tickets (not epics) with a size and a known cost. */

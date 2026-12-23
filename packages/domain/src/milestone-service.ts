@@ -47,30 +47,30 @@ export interface NewMilestone {
   name: string;
   outcome: string;
   /** Position on the roadmap; default: after the last one. */
-  order?: number;
+  order?: number | undefined;
   /** Why it is worth building (ADR-0149); optional. */
-  case?: MilestoneCase;
+  case?: MilestoneCase | undefined;
   /**
    * Default `not_reviewed`. Plan approval passes `approved` (Andy, 2026-11-23, ADR-0149): his
    * approval of the plan approves its milestones. The API and MCP don't expose it.
    */
-  status?: MilestoneStatus;
+  status?: MilestoneStatus | undefined;
 }
 
-export type MilestonePatch = Partial<{
-  name: string;
-  outcome: string;
-  order: number;
-  status: MilestoneStatus;
+export interface MilestonePatch {
+  name?: string | undefined;
+  outcome?: string | undefined;
+  order?: number | undefined;
+  status?: MilestoneStatus | undefined;
   /** AI-783: mark it done by hand (finished work with no epics), or false to unmark. */
-  markedDone: boolean;
+  markedDone?: boolean | undefined;
   /** A new case, or `null` to remove it. */
-  case: MilestoneCase | null;
+  case?: MilestoneCase | null | undefined;
   /** The spec an accepted interview left (AI-452), or `null` to remove it. Not on the API or MCP. */
-  spec: string | null;
+  spec?: string | null | undefined;
   /** Decisions its accepted interviews settled (AI-576), or `null` to remove them. Not on the API or MCP. */
-  settled: SettledAnswer[] | null;
-}>;
+  settled?: SettledAnswer[] | null | undefined;
+}
 
 type Diff = Record<string, { from: unknown; to: unknown }>;
 

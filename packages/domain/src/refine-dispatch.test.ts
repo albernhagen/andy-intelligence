@@ -269,6 +269,34 @@ describe("RefineDispatcher", () => {
     });
   });
 
+  describe("urgent tickets (AI-1151)", () => {
+    async function waitingInUpNext(tickets: TicketService, projects: ProjectService) {
+      await projects.update(projectId, { autoRefine: false }, OWNER);
+      const make = (title: string) =>
+        tickets.create(projectId, { type: "feature", title }, "andy", { upNext: true });
+      const [a, b] = [await make("A"), await make("B")];
+      await tracker.updateTicket(projectId, b.id, { fields: { urgent: true } }, "andy");
+      await tracker.updateProject(projectId, { autoRefine: true, runsAtOnce: 1 });
+      return { a, b };
+    }
+
+    it("GivenAnUrgentTicketBelowAnotherInUpNext_WhenASlotFrees_ThenItsRefineStartsFirst", async () => {
+      const { tickets, projects, dispatcher } = wire();
+      const { a, b } = await waitingInUpNext(tickets, projects);
+      expect((await dispatcher.next(projectId))?.ticketId).toBe(b.id);
+      expect(await refines(a.id)).toEqual([]);
+    });
+
+    it("GivenUrgentOnly_WhenNoUrgentTicketWaits_ThenNothingStarts", async () => {
+      const { tickets, projects, dispatcher } = wire();
+      const { a, b } = await waitingInUpNext(tickets, projects);
+      await tracker.updateTicket(projectId, b.id, { fields: { urgent: false } }, "andy");
+      expect(await dispatcher.next(projectId, { urgentOnly: true })).toBeNull();
+      expect(await refines(a.id)).toEqual([]);
+      expect(await refines(b.id)).toEqual([]);
+    });
+  });
+
   it("GivenManyTicketsInUpNext_WhenDispatched_ThenOpenQuestionsAreReadOnceAndOnlyRefineRunsPerTicket", async () => {
     const { tickets, projects } = wire();
     await projects.update(projectId, { autoRefine: false }, OWNER);

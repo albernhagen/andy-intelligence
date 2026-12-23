@@ -1,5 +1,5 @@
 import { Stage, compareRanks, type EpicCardWait, type Ticket } from "@andy/contracts";
-import { openBlockers, rankBetween, type ShownStage } from "@andy/domain";
+import { openBlockers, rankBetween, urgentFirst, type ShownStage } from "@andy/domain";
 
 export { openBlockers, runLabel } from "@andy/domain";
 
@@ -60,12 +60,18 @@ export function isBacklogZone(id: string): boolean {
   return id === UP_NEXT_ZONE || id === IDEAS_ZONE;
 }
 
-/** Backlog's two parts: Up next in its own order, then Ideas. */
+/**
+ * Backlog's two parts: Up next in its own order, urgent ones first (AI-1150, as refine takes them),
+ * then Ideas.
+ */
 export function splitBacklog<T extends Ticket>(backlog: readonly T[]): { upNext: T[]; ideas: T[] } {
   return {
-    upNext: backlog
-      .filter((t) => t.upNextRank !== null)
-      .sort((a, b) => compareRanks(a.upNextRank!, b.upNextRank!)),
+    upNext: urgentFirst(
+      backlog
+        .filter((t) => t.upNextRank !== null)
+        .sort((a, b) => compareRanks(a.upNextRank!, b.upNextRank!)),
+      (t) => t,
+    ),
     ideas: backlog.filter((t) => t.upNextRank === null),
   };
 }
@@ -111,9 +117,12 @@ export function planUpNextDrop(
   }
 }
 
-/** The Ready card to build next: the highest-ranked one with no open blocker. */
+/**
+ * The Ready card to build next: the highest-ranked one with no open blocker, an urgent one first
+ * (AI-1151), as the build dispatcher takes them.
+ */
 export function nextUp(ready: readonly Ticket[], byId: ReadonlyMap<string, Ticket>): Ticket | null {
-  return ready.find((t) => openBlockers(t, byId).length === 0) ?? null;
+  return urgentFirst(ready, (t) => t).find((t) => openBlockers(t, byId).length === 0) ?? null;
 }
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

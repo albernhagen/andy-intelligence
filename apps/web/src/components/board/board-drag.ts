@@ -1,6 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { Stage, BoardTicket } from "@andy/contracts";
-import { furthestAlongFirst, isRefining, shownStage, type ShownStage } from "@andy/domain";
+import {
+  furthestAlongFirst,
+  isRefining,
+  isUrgent,
+  shownStage,
+  type ShownStage,
+} from "@andy/domain";
 import { IDEAS_ZONE, UP_NEXT_ZONE } from "@/lib/board";
 import { sameGroup } from "@/lib/board-groups";
 import { ideaGroupKey } from "@/lib/idea-groups";
@@ -31,8 +37,9 @@ export function pendingUpNextRank(
 /**
  * Drops that change nothing (AI-86, AI-400): grouped, a card dropped on a card under another
  * epic's header in the same column; in Ideas, on a card in another milestone or epic group; and
- * sorted by score, on a Ready card, whose place isn't its queue place. Moving between epics isn't
- * a drag.
+ * sorted by score, on a Ready card, whose place isn't its queue place; in Up next or Ready, across
+ * the line between urgent cards and the rest (AI-1150: the urgent mark sets that order, not rank).
+ * Moving between epics isn't a drag.
  */
 export function dropIsRefused(
   ticket: BoardTicket,
@@ -47,6 +54,8 @@ export function dropIsRefused(
 ): boolean {
   const sameColumn = columnOf(overCard) === columnOf(ticket);
   if (ctx.grouped && sameColumn && !sameGroup(ticket, overCard, ctx.allById)) return true;
+  if (urgencySplits(ticket) && urgencySplits(overCard) && isUrgent(ticket) !== isUrgent(overCard))
+    return true;
   const bothIdeas = columnOf(ticket) === "ideas" && columnOf(overCard) === "ideas";
   if (
     bothIdeas &&
@@ -55,6 +64,19 @@ export function dropIsRefused(
   )
     return true;
   return ctx.sortedByScore && overCard.stage === "ready";
+}
+
+/** Whether a card sits in a part of the board that lists urgent cards first: Up next or Ready. */
+function urgencySplits(t: BoardTicket): boolean {
+  return t.stage === "ready" || columnOf(t) === "up_next";
+}
+
+/**
+ * The cards a drop plans its new rank against (AI-1150): in Up next and Ready only those on the
+ * dragged card's side of the urgent line, so its neighbours' ranks are in order.
+ */
+export function sameUrgency<T extends BoardTicket>(cards: readonly T[], ticket: BoardTicket): T[] {
+  return cards.filter((t) => isUrgent(t) === isUrgent(ticket));
 }
 
 /** Each column's drop target: Ideas and Up next keep their Backlog zones (ADR-0075). */

@@ -1,6 +1,7 @@
 import {
   InMemoryRunStore,
   InMemoryWorkTracker,
+  Ticket,
   WAITING_MERGES_MAX,
   type NewTicket,
   type Run,
@@ -72,6 +73,33 @@ describe("TicketService", () => {
     expect((await service.create(projectId, { type: "chore", title: "x" }, "andy")).dorStatus).toBe(
       "not_met",
     );
+  });
+
+  describe("a new ticket marked urgent (AI-1150)", () => {
+    it("GivenUrgent_WhenAndyCreatesIt_ThenItIsUrgentAndTheHistoryRecordsTheMarkAndWho", async () => {
+      const t = await service.create(projectId, readyStory, "andy", { urgent: true, upNext: true });
+
+      expect(t).toMatchObject({ urgent: true, upNextRank: expect.any(String) });
+      const events = await tracker.listEvents(projectId, t.id);
+      expect(events.filter((e) => e.kind === "fields_changed")[0]).toMatchObject({
+        actor: "andy",
+        data: { diff: { urgent: { from: false, to: true } } },
+      });
+    });
+
+    it("GivenUrgent_WhenAnAgentCreatesIt_ThenItIsRefusedAndNoTicketIsMade", async () => {
+      await rejects(
+        service.create(projectId, readyStory, "agent:r1", { urgent: true }),
+        "forbidden",
+      );
+      expect(await tracker.listTickets(projectId)).toEqual([]);
+    });
+
+    it("GivenAnOlderDocumentWithoutTheField_WhenRead_ThenItIsNotUrgent", async () => {
+      const t = await service.create(projectId, readyStory, "andy");
+      const { urgent: _, ...older } = t;
+      expect(Ticket.parse(older).urgent).toBe(false);
+    });
   });
 
   describe("a new ticket's parent (AI-130)", () => {
