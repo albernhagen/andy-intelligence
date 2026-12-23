@@ -7,6 +7,7 @@ import {
   NO_DEPENDENCY_ALERTS,
   waitingCounts,
   waitingEpicsToBreakDown,
+  withoutCovered,
   type RoadmapLike,
 } from "@andy/domain";
 import type { ToolDeps } from "./mcp/tools";
@@ -56,7 +57,7 @@ export async function readWaiting(
 ) {
   const alerts = startBumps ? src.dependencyAlerts : src.alertCounts;
   // The inbox first: it fills each project's ticket snapshot, which the merges read reuses.
-  const inbox = await src.service.needsYou();
+  const read = await src.service.needsYou();
   const [
     epicBreakdowns,
     allPlanChanges,
@@ -95,6 +96,8 @@ export async function readWaiting(
   const criticalBlockers = src.criticalBlockers
     ? await src.criticalBlockers.read(canRead, waitingMerges.merges, projectId)
     : [];
+  // AI-1066: a ticket a project stalled row covers is that row's, not a row or count of its own.
+  const inbox = withoutCovered(read, criticalBlockers);
   // An epic with a drafted breakdown waiting is counted there, not under "to break down"; one
   // auto-plan drafts on its own (AI-546) is no task at all.
   const epicsToBreakDown = waitingEpicsToBreakDown(
