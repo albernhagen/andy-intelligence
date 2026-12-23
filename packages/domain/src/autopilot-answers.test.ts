@@ -130,6 +130,20 @@ describe("answersChoice", () => {
     expect(answersChoice(ticket, answerItems(ticket, []), ctx())).toEqual({ act: false, why });
   });
 
+  it("GivenAQuestionWhoseRecommendationIsATaskForAndy_WhenChosen_ThenItWaits (AI-1199)", () => {
+    const ticket = flaggedTicket({ refineAssumptions: [] });
+    const open = {
+      id: "run2-q1",
+      text: "What does the Dashboards card show for each chat step?",
+      suggestedAnswer: "Paste the card's rows (step, chat turns, cut off) into the ticket.",
+      cost: "direction" as const,
+    };
+    expect(answersChoice(ticket, answerItems(ticket, [open]), ctx())).toEqual({
+      act: false,
+      why: "facts_needed",
+    });
+  });
+
   it("GivenOnlyScopeTrustOrSpendQuestions_WhenChosen_ThenTheyWaitAsCostly", () => {
     const ticket = flaggedTicket({ refineAssumptions: [held({ cost: "trust" })] });
     expect(answersChoice(ticket, answerItems(ticket, [question("spend")]), ctx())).toEqual({

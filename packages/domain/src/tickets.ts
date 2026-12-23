@@ -983,7 +983,7 @@ export class TicketService {
       if (to === "verifying" && (await this.requireProject(projectId)).deployKind === "none") {
         throw new DomainError(
           "invalid_transition",
-          `${ticket.key}'s project doesn't deploy, so it has no Verifying stage`,
+          `${ticket.key}'s project doesn't deploy, so it has no Post-deploy check step`,
         );
       }
       if (ticket.stage === "ready" && to === "in_progress" && actor !== "system") {
@@ -1057,7 +1057,7 @@ export class TicketService {
                 needsAttention: true,
                 needsYouReason: systemReasonOf(
                   "verify_failed",
-                  reason?.trim() || "Sent back from Verifying.",
+                  reason?.trim() || "Sent back from Post-deploy check.",
                   this.now(),
                 ),
               }
@@ -1326,7 +1326,7 @@ export class TicketService {
       throw new DomainError(
         "invalid_transition",
         ticket.stage === "verifying"
-          ? `can't move ${key} from verifying to ${to}: back out of Verifying is to in_progress only`
+          ? `can't move ${key} from Post-deploy check to ${to}: it can only go back to in_progress`
           : `can't move ${key} from ${ticket.stage} to ${to}: forward is one step at a time`,
       );
     }
@@ -1353,7 +1353,7 @@ export class TicketService {
       if (open) return this.move(ticket.projectId, ticket.id, to, actor);
       throw new DomainError(
         "invalid_transition",
-        `${ticket.key} has no open PR, so Ready for review would wait on nothing. Open its PR (that moves it), or, if the work is finished without one, comment what it found and the follow-up tickets, then move it to done`,
+        `${ticket.key} has no open PR, so In review would wait on nothing. Open its PR (that moves it), or, if the work is finished without one, comment what it found and the follow-up tickets, then move it to done`,
       );
     }
     if (open) {
@@ -1544,7 +1544,8 @@ export class TicketService {
     const question = await this.tracker.answerQuestion(questionId, answer, via, actor);
     const ticket = await this.require(question.projectId, question.ticketId);
     const open = await this.openQuestionCount(ticket.id);
-    const met = checkDor(ticket, open).met;
+    const dor = checkDor(ticket, open);
+    const met = dor.met;
     // A promoted assumption's answer needs its own small re-refine before Ready (ADR-0075).
     const promotedGap = ticket.refineAssumptions.some((a) => a.questionId === question.id);
     // Only Up next goes to Ready on an answer: an Idea hasn't passed the gate. Any answered gap,
@@ -1561,7 +1562,18 @@ export class TicketService {
       ticket.id,
       {
         fields: {
-          ...questionsFlag(open > 0 || held, this.now()),
+          // AI-1199: with no question open, held questions are the ask, as refine flags them
+          // (`not_ready`), so the box lists them with Accept; `questions` would offer nothing.
+          ...(open === 0 && held
+            ? {
+                needsAttention: true,
+                needsYouReason: systemReasonOf(
+                  "not_ready",
+                  `The questions are answered, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
+                  this.now(),
+                ),
+              }
+            : questionsFlag(open > 0, this.now())),
           dorStatus: met ? "met" : "not_met",
           ...(promotedGap
             ? {

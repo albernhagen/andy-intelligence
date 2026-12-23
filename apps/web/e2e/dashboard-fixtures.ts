@@ -63,6 +63,16 @@ function week(i: number): DashboardWeek {
       { ...cost(0, 0, null), size: "L" },
       { ...cost(0, 0, null), size: "unsized" },
     ],
+    // AI-1067: the weekly outcome numbers, one unavailable for want of a stored source.
+    outcomes: {
+      cleanMergeShare: { value: 0.75, gap: null },
+      fixTasksPerPr: { value: 0.5, gap: null },
+      postDeployFailures: { value: i % 2, gap: null },
+      bugsFromMerged: { value: null, gap: "no_source" },
+      reverts: { value: 0, gap: null },
+      readyToMergedHours: { value: 6 + (i % 4) * 2, gap: null },
+      costPerMerged: { value: 1.4, gap: null },
+    },
   };
 }
 

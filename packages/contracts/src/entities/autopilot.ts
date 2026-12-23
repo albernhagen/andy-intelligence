@@ -249,6 +249,11 @@ export const AutopilotAskReason = z.enum([
   "no_cost_rating",
   /** AI-1015: the question or answer names security, spend, merge rules or the goal (Andy, Dec 22). */
   "sensitive_answer",
+  /**
+   * AI-1199: only Andy has the answer (refine rated it `facts`, or the recommended answer asks him
+   * to supply something), so taking the recommendation would settle it with nothing.
+   */
+  "facts_needed",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

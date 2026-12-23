@@ -78,14 +78,41 @@ const ANSWERABLE: ReadonlySet<GapCost> = new Set(["reversible", "direction"]);
 const SENSITIVE =
   /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?)\b/i;
 
+/**
+ * A recommended answer that is a task for Andy, not an answer (AI-1199): "Paste the card's rows
+ * into the ticket", "Ask Andy to share the counts", "Andy pastes the numbers". Taking it settles
+ * the question with nothing. A best-effort backstop: the real control is refine's `facts` cost;
+ * this catches a mis-rating. Only verbs that hand over data, so "Provide a retry button" or "Share
+ * the helper" still count as answers; a false match only leaves the question with Andy.
+ */
+const DATA_VERB = String.raw`(?:paste|upload|look\s+up|read\s+off)`;
+const HAND_OVER = String.raw`(?:share|provide|supply|send|give|get|pull|copy|export|report|fill\s+in)`;
+const DATA_NOUN = String.raw`(?:numbers|counts?|data|rows|values?|figures|metrics|logs?|screenshots?|readings?|results)`;
+const ASKS_ANDY = [
+  // Opens with a data verb: "Paste the card's rows ...".
+  new RegExp(String.raw`^\W*(?:please\s+)?${DATA_VERB}\b`, "i"),
+  // Names Andy (or "you") as the one to act: "Ask Andy to ...", "Andy pastes ...".
+  /\b(?:ask|have|get|wait\s+for)\s+(?:andy|the\s+owner)\s+to\b/i,
+  /^\W*(?:andy|you)\s+(?:(?:needs?|has|have)\s+to\s+|should\s+|must\s+|will\s+)?(?:paste|upload|look|read|share|provide|supply|send|give|check|add)\w*\b/i,
+  // Hands over data: "Share the counts from ...", "Get the numbers from the Dashboards card".
+  new RegExp(
+    String.raw`\b${HAND_OVER}\s+(?:(?:the|its|their|your|his|these|those|each|all)\s+)?(?:[\w'-]+\s+){0,3}?${DATA_NOUN}\b`,
+    "i",
+  ),
+];
+
 export type AnswerHold = Extract<
   AutopilotAskReason,
-  "costly_answer" | "no_cost_rating" | "sensitive_answer"
+  "costly_answer" | "no_cost_rating" | "sensitive_answer" | "facts_needed"
 >;
 
-/** Why one question waits for Andy whatever the Tolerance; null: Autopilot may answer it. */
-export function answerHold(cost: GapCost | null, text = ""): AnswerHold | null {
+/**
+ * Why one question waits for Andy whatever the Tolerance; null: Autopilot may answer it. `text`
+ * is the question and answer the keyword guard reads; `answer` alone is read for a task for Andy.
+ */
+export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
+  if (cost === "facts" || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   if (!ANSWERABLE.has(cost)) return "costly_answer";
   return SENSITIVE.test(text) ? "sensitive_answer" : null;
 }

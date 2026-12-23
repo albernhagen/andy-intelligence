@@ -244,8 +244,8 @@
           },
           "cost": {
             "type": "string",
-            "enum": ["reversible", "direction", "scope", "trust", "spend"],
-            "description": "What a wrong guess would cost: a reversible detail, or the direction, scope, trust or spend of the ticket."
+            "enum": ["reversible", "direction", "scope", "trust", "spend", "facts"],
+            "description": "What a wrong guess would cost: a reversible detail, or the direction, scope, trust or spend of the ticket; facts when no guess will do because only Andy has the answer (production data, an account, something he saw)."
           },
           "confidence": {
             "type": "string",

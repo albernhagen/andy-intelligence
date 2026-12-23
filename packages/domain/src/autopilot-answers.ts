@@ -98,7 +98,7 @@ const heldAnswer = (a: Pick<Assumption, "text" | "recommendation">): string =>
 /** Why one item waits for Andy; null: Autopilot may take its recommended answer. */
 export function itemHold(item: AnswerItem): AutopilotAskReason | null {
   if (!item.answer) return "no_recommendation";
-  return answerHold(item.cost, `${item.question}\n${item.answer}`);
+  return answerHold(item.cost, `${item.question}\n${item.answer}`, item.answer);
 }
 
 export interface AnswersContext extends AutopilotContext {

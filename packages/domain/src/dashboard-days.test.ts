@@ -81,6 +81,45 @@ describe("DashboardRunDays (AI-624)", () => {
     expect(record!.expensiveRuns.map((r) => r.costUsd)).toEqual([2]);
   });
 
+  it("GivenAMergedAgentPr_WhenTheGateMarksItReverted_ThenTheDayCountsTheRevert", async () => {
+    const { wrapped, days } = await setup();
+    const run = await endRun(wrapped, "2026-12-01T10:00:00.000Z");
+    await wrapped.update(run.id, { outcome: "merged_clean" }, ["succeeded"]);
+    await days.forDays("ai", new Date(D1), new Date(D1));
+
+    // AI-1067: a revert writes only the outcome; it must still mark the day dirty.
+    await wrapped.update(run.id, { outcome: "reverted" }, ["succeeded"]);
+
+    const [record] = (await days.forDays("ai", new Date(D1), new Date(D1))).days;
+    expect(record!.outcomes).toMatchObject({ reverts: 1 });
+  });
+
+  it("GivenADayStoredBeforeOutcomes_WhenRead_ThenItIsRebuiltWithOutcomesAndIncompleteUntilThen", async () => {
+    const { store, runs, days } = await setup();
+    const run = await endRun(runs, "2026-12-01T10:00:00.000Z");
+    await runs.update(run.id, { outcome: "reverted" }, ["succeeded"]);
+    const to = new Date(Date.parse(D1) + MAX_DAY_FILLS * DAY_MS);
+    await days.forDays("ai", new Date(D1), to);
+    expect((await days.forDays("ai", new Date(D1), to)).complete).toBe(true);
+    // AI-1067: records written before outcomes were summed have none.
+    const all = Array.from({ length: MAX_DAY_FILLS + 1 }, (_, i) =>
+      new Date(Date.parse(D1) + i * DAY_MS).toISOString(),
+    );
+    for (const record of await store.list("ai", all)) {
+      await store.put({ ...record, outcomes: null });
+    }
+    expect((await store.list("ai", [D1]))[0]!.outcomes).toBeNull();
+
+    // One more day than a read rebuilds: the oldest (D1) stays without outcomes.
+    const capped = await days.forDays("ai", new Date(D1), to);
+    expect(capped.complete).toBe(false);
+    expect((await store.list("ai", [D1]))[0]!.outcomes).toBeNull();
+
+    const next = await days.forDays("ai", new Date(D1), to);
+    expect(next.complete).toBe(true);
+    expect(next.days.find((d) => d.day === D1)!.outcomes).toMatchObject({ reverts: 1 });
+  });
+
   it("GivenAnEndedTaskGetsItsMetricsLater_WhenTheGateWritesThem_ThenTheDayCountsThem", async () => {
     const { wrapped, days } = await setup();
     const run = await endRun(wrapped, "2026-12-01T10:00:00.000Z");

@@ -149,7 +149,7 @@ describe("needsYouAdvice", () => {
     })!;
     // Flagged by hand or before ADR-0189: no claim about how long it has waited.
     expect(advice).toMatchObject({
-      headline: "Flagged for you while in Verifying",
+      headline: "Flagged for you while in Post-deploy check",
       move: "done",
       reason: "",
     });

@@ -86,6 +86,8 @@ describe("resultOf", () => {
     failedCheck: null,
     criteriaMet: null,
     criteriaTotal: null,
+    configuration: null,
+    seconds: null,
   };
   const task = (over: Partial<Run>) =>
     ({
@@ -297,6 +299,7 @@ describe("mainBaselineOf (AI-882)", () => {
       pullRequest: null,
       mergedAt: null,
       testsChange: true,
+      configurations: [],
       createdAt: "2026-12-10T01:00:00.000Z",
       endedAt: "2026-12-10T02:00:00.000Z",
       ...over,

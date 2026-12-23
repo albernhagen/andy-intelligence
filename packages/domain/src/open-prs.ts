@@ -38,7 +38,7 @@ export const MERGE_WAIT_TEXT: Record<Exclude<MergeWaitReason, "main_red">, strin
     "It conflicts with main: it needs an update from main before it can merge",
   review_findings_unknown: "Its review findings couldn't be read, so it waits",
   open_review_findings: "A review agent left open findings on this head: a fix, or Andy's label",
-  not_ready_for_review: "Its ticket isn't in Ready for review",
+  not_ready_for_review: "Its ticket isn't in In review",
   main_checks_unknown: "Main's checks couldn't be read, so it waits",
 };
 

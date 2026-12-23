@@ -35,7 +35,7 @@ export const MERGE_BUTTON_TEXT: Record<MergeWaitReason, string> = {
   accepted_label: "a review finding you accepted",
   bot_merge_class: "a bot's PR outside what merges on its own",
   gate_not_clean: "checks or reviews haven't all passed",
-  not_ready_for_review: "its ticket isn't in Ready for review",
+  not_ready_for_review: "its ticket isn't in In review",
   files_incomplete: "its changed files couldn't all be read",
   labels_unknown: "its labels couldn't be read",
   behind_default_branch: "it lacks the latest main",

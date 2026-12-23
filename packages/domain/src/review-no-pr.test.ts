@@ -58,7 +58,7 @@ describe("a session's move of a ticket with no PR (AI-1012)", () => {
   it("GivenNoOpenPr_WhenASessionMovesItToReadyForReview_ThenRefusedNamingTheMoveToDone", async () => {
     const t = await at("in_progress");
     await expect(service.moveBySession(t.key, "ready_for_review", "andy")).rejects.toThrow(
-      "has no open PR, so Ready for review would wait on nothing",
+      "has no open PR, so In review would wait on nothing",
     );
     expect((await reload(t)).stage).toBe("in_progress");
   });

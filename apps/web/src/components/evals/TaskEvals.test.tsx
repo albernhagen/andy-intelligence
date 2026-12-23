@@ -81,6 +81,26 @@ describe("Task evals", () => {
     expect(within(panel).getByText(/^Weekly run skipped: Main has no new commit/)).toBeTruthy();
   });
 
+  it("GivenAComparisonRun_WhenShown_ThenEachCaseRowNamesItsConfiguration (AI-1193)", async () => {
+    const { h, panel } = await modelsPage(false);
+    const base = finished;
+    await h.taskEvals.put(
+      taskEvalRun({
+        id: "cmp1",
+        cases: [
+          { ...base, caseId: "a-build", configuration: "opus-high" },
+          { ...base, caseId: "a-build", configuration: "sonnet-medium" },
+        ],
+      }),
+      null,
+    );
+    await h.queryClient.invalidateQueries();
+
+    await waitFor(() => expect(within(panel).getByText("opus-high")).toBeTruthy());
+    expect(within(panel).getByText("sonnet-medium")).toBeTruthy();
+    expect(within(panel).getAllByText("a-build")).toHaveLength(2);
+  });
+
   it("GivenABranch_WhenAndyStartsARunOnIt_ThenTheRunRecordsTheBranchAndItsCommit", async () => {
     const { h, panel } = await modelsPage(true);
     h.codeHost.branches.set("albernhagen/andy-intelligence#AI-883/try", sha("d"));
@@ -169,6 +189,8 @@ const finished: TaskEvalCaseResult = {
   failedCheck: null,
   criteriaMet: null,
   criteriaTotal: null,
+  configuration: null,
+  seconds: null,
 };
 
 describe("caseFacts", () => {

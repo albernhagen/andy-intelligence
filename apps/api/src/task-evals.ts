@@ -5,7 +5,8 @@ import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 
 /**
- * Task evals (AI-700, ADR-0245): the latest eval runs, and start one. Owner only (the service
+ * Task evals (AI-700, ADR-0245): the latest eval runs, and start one (AI-1193: or a comparison,
+ * with `configurations`). Owner only (the service
  * checks `can`). MCP has the same read and start (`tools-task-evals.ts`).
  */
 
@@ -38,9 +39,13 @@ const routes = {
     },
     responses: {
       200: json(TaskEvalRun, "Started: the run, with its first case running"),
-      400: json(ErrorBody, "Invalid request, or no usable case"),
+      400: json(ErrorBody, "Invalid request"),
       403: json(ErrorBody, "Only the owner"),
-      409: json(ErrorBody, "A run is already in flight"),
+      409: json(ErrorBody, "A run is already in flight, or no usable case"),
+      422: json(
+        ErrorBody,
+        "AI-1193: a comparison refused (one configuration, a repeated name, a route billed per use, over the task cap) or an unknown case",
+      ),
       503: json(ErrorBody, "GitHub isn't connected"),
     },
   }),

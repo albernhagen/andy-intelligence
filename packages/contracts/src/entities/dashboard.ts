@@ -54,6 +54,44 @@ export type DashboardCost = z.infer<typeof DashboardCost>;
 export const DashboardSize = z.enum([...Size.options, "unsized"]);
 export type DashboardSize = z.infer<typeof DashboardSize>;
 
+/**
+ * Why a weekly outcome number has no value (AI-1067): `no_source` nothing stored records it,
+ * `nothing_merged` nothing merged that week to divide by, `not_read` some of the week's daily
+ * records weren't rebuilt yet (a read cap or a failed read), `no_start` tickets were done that
+ * week but none has a Ready or In progress move to measure from.
+ */
+export const OutcomeGap = z.enum(["no_source", "nothing_merged", "not_read", "no_start"]);
+export type OutcomeGap = z.infer<typeof OutcomeGap>;
+
+/** One weekly outcome number: a value, or null with the reason. */
+export const OutcomeNumber = z.object({
+  value: z.number().nonnegative().nullable(),
+  gap: OutcomeGap.nullable(),
+});
+export type OutcomeNumber = z.infer<typeof OutcomeNumber>;
+
+/**
+ * The seven numbers that say whether agent work holds up, for one week (AI-1067). Computed on
+ * read from the stored daily agent-task records and ticket stage moves.
+ */
+export const WeekOutcomes = z.object({
+  /** Agent PRs merged with no hand commit ÷ agent PRs merged (by their task's end day). */
+  cleanMergeShare: OutcomeNumber,
+  /** Fix tasks ended this week ÷ PRs linked to a ticket merged this week. */
+  fixTasksPerPr: OutcomeNumber,
+  /** Tickets sent back from Verifying (a post-deploy check failed) this week. */
+  postDeployFailures: OutcomeNumber,
+  /** Bugs filed against tickets merged this week: no stored link from a bug to its ticket. */
+  bugsFromMerged: OutcomeNumber,
+  /** Agent PRs reverted, by their task's end day. */
+  reverts: OutcomeNumber,
+  /** Median hours from Ready to Done (moved on merge), for tickets done this week. */
+  readyToMergedHours: OutcomeNumber,
+  /** Estimated agent-task cost this week ÷ tickets moved to Done this week, in USD. */
+  costPerMerged: OutcomeNumber,
+});
+export type WeekOutcomes = z.infer<typeof WeekOutcomes>;
+
 export const DashboardWeek = z.object({
   /** Monday 00:00 UTC. */
   start: Timestamp,
@@ -86,6 +124,8 @@ export const DashboardWeek = z.object({
   byStep: z.array(DashboardCost.extend({ step: RunStep })),
   /** One entry per size: S, M, L, unsized. */
   bySize: z.array(DashboardCost.extend({ size: DashboardSize })),
+  /** AI-1067: the weekly outcome numbers; null in answers cached before it. */
+  outcomes: WeekOutcomes.nullable().default(null),
 });
 export type DashboardWeek = z.infer<typeof DashboardWeek>;
 

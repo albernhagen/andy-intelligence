@@ -37,6 +37,7 @@ import { unwrap, useApi } from "@/lib/api";
 import { RunTickets } from "@/components/RunTickets";
 import { unknownCostText } from "@/lib/dashboard-text";
 import { ProjectActivity } from "@/components/ProjectActivity";
+import { OutcomeLines } from "@/components/OutcomeLines";
 import { durationText } from "@andy/domain";
 
 /**
@@ -63,11 +64,11 @@ const STAGES: { stage: Stage; label: string; color: string }[] = [
   { stage: "backlog", label: "Backlog", color: "var(--muted-foreground)" },
   { stage: "ready", label: "Ready", color: "var(--primary)" },
   { stage: "in_progress", label: "In progress", color: "var(--running)" },
-  { stage: "ready_for_review", label: "Ready for review", color: "var(--attention)" },
+  { stage: "ready_for_review", label: "In review", color: "var(--attention)" },
   // AI-181: between review and Done, so a mix of their two tokens.
   {
     stage: "verifying",
-    label: "Verifying",
+    label: "Post-deploy check",
     color: "color-mix(in oklch, var(--attention), var(--success))",
   },
   { stage: "done", label: "Done", color: "var(--success)" },
@@ -189,7 +190,8 @@ function DashboardBody({
       <CostCharts weeks={data.weeks} partial={partial} />
       <CappedChatTurns weeks={data.weeks} partial={partial} />
       <ExpensiveRuns runs={data.expensiveRuns} partial={partial} />
-      {projects && <ProjectBreakdown projects={projects} />}
+      {/* AI-1067: replaced the "By project" totals; a project's page shows its own line. */}
+      <OutcomeLines lines={projects ?? ("projectId" in data ? [data] : [])} />
       {idle && idle.length > 0 && <ProjectActivity idle={idle} />}
     </>
   );
@@ -289,7 +291,7 @@ function ReworkAndBlockers({
       figures={["reworks", "reviewBlockers"]}
       partial={partial}
       empty={any ? null : "No rework or review blockers in these weeks."}
-      note="Reworks: moves from Ready for review back to In progress. Blockers: failed review checks."
+      note="Reworks: moves from In review back to In progress. Blockers: failed review checks."
     >
       <WeekChart config={config} rows={rows}>
         <Bar dataKey="reworks" fill={chartColor("reworks")} isAnimationActive={false} />
@@ -570,63 +572,5 @@ function ExpensiveRuns({ runs, partial }: { runs: DashboardRun[]; partial: Set<D
         </table>
       </div>
     </ChartCard>
-  );
-}
-
-/** All projects: each project's window totals, linking to its own dashboard. */
-function ProjectBreakdown({ projects }: { projects: ProjectDashboard[] }) {
-  return (
-    <section
-      aria-label="By project"
-      className="min-w-0 space-y-2 rounded-lg border border-border bg-raised p-3"
-    >
-      <h3 className="heading-section">By project</h3>
-      {/* A phone scrolls the table in its own box, not the page (design.md "Phone"). */}
-      <div className="relative overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-xs text-muted-foreground">
-            <tr className="h-8 text-left">
-              <th className="font-normal">Project</th>
-              <th className="text-right font-normal">Done</th>
-              <th className="text-right font-normal">Reworks</th>
-              <th className="text-right font-normal">Agent tasks</th>
-              <th className="text-right font-normal">Tokens</th>
-              <th className="text-right font-normal">Cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            {projects.map((p) => {
-              const sum = (f: (w: DashboardWeek) => number) =>
-                p.weeks.reduce((n, w) => n + f(w), 0);
-              return (
-                <tr key={p.projectId} className="h-8 border-t border-border tabular-nums">
-                  <td>
-                    <Link
-                      to="/p/$projectId/insights/metrics"
-                      params={{ projectId: p.projectId }}
-                      className="underline-offset-2 hover:underline"
-                    >
-                      {p.key}
-                    </Link>
-                    {p.partial.length > 0 && (
-                      <Badge variant="attention" className="ml-2">
-                        Partial
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="text-right">{p.weeks.at(-1)?.ticketsByStage.done ?? 0}</td>
-                  <td className="text-right">{sum((w) => w.reworks)}</td>
-                  <td className="text-right">{sum((w) => w.cost.runs)}</td>
-                  <td className="text-right">
-                    {compact.format(sum((w) => w.cost.tokensIn + w.cost.tokensOut))}
-                  </td>
-                  <td className="text-right">{usd(sum((w) => w.cost.estimatedCostUsd))}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
   );
 }
