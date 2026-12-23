@@ -980,7 +980,7 @@ describe("list_in_flight", () => {
       );
       return t;
     };
-    const building = await add("Building", ["packages/domain/**"]);
+    const building = await add("Building", ["packages/domain/**/*.ts"]);
     await add("Waiting", ["packages/domain/src/runs.ts"]);
     await ctx.runs.create({
       projectId: "ai",
@@ -991,7 +991,7 @@ describe("list_in_flight", () => {
       deadline: null,
       prompt: "x",
       maxTurns: 1,
-      touches: ["packages/domain/**"],
+      touches: ["packages/domain/**/*.ts"],
       reservedAdr: 83,
     });
 
@@ -1001,7 +1001,7 @@ describe("list_in_flight", () => {
         ticketKey: "AI-1",
         step: "build",
         status: "queued",
-        touches: ["packages/domain/**"],
+        touches: ["packages/domain/**/*.ts"],
         reservedAdr: 83,
         pullRequest: null,
       }),

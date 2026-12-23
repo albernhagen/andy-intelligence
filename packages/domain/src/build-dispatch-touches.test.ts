@@ -88,11 +88,11 @@ describe("stored prose touches at dispatch (AI-1131)", () => {
   });
 
   it("GivenABuildWithPathsAndProse_WhenNext_ThenAReadyTicketOnItsPathWaitsAndOneElsewhereStarts", async () => {
-    const first = await readyWithStoredTouches("First", ["apps/api/**", "the weekly review"]);
+    const first = await readyWithStoredTouches("First", ["apps/api/**/*.ts", "the weekly review"]);
     await dispatcher.next(projectId);
     expect(await builds(first.id)).toHaveLength(1);
     const same = await readyWithStoredTouches("Same", ["apps/api/src/x.ts"]);
-    const elsewhere = await readyWithStoredTouches("Elsewhere", ["apps/web/**"]);
+    const elsewhere = await readyWithStoredTouches("Elsewhere", ["apps/web/**/*.ts"]);
     await dispatcher.next(projectId);
     await dispatcher.next(projectId);
     expect(await builds(same.id)).toEqual([]);

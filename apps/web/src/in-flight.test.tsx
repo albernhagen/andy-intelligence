@@ -12,7 +12,7 @@ describe("in-flight view", () => {
     await harness.tracker.createProject({ name: "AI", key: "AI" });
     const building = await harness.service.create(
       "ai",
-      { ...readyStory, touches: ["packages/domain/**"] },
+      { ...readyStory, touches: ["packages/domain/**/*.ts"] },
       "andy",
     );
     const run = await harness.runs.create({
@@ -25,7 +25,7 @@ describe("in-flight view", () => {
       prompt: "x",
       maxTurns: 1,
       // The run holds the ticket's touches plus its approved plan's files (`runTouches`).
-      touches: ["packages/domain/**", "apps/web/src/plan-file.ts"],
+      touches: ["packages/domain/**/*.ts", "apps/web/src/plan-file.ts"],
       reservedAdr: 83,
     });
     return { harness, building, run };
@@ -41,7 +41,7 @@ describe("in-flight view", () => {
     ).toBeTruthy();
     expect(
       within(activity).getByText(
-        "Touches: packages/domain/**, apps/web/src/plan-file.ts · ADR-0083 reserved",
+        "Touches: packages/domain/**/*.ts, apps/web/src/plan-file.ts · ADR-0083 reserved",
       ),
     ).toBeTruthy();
   });

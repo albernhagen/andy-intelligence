@@ -384,14 +384,14 @@ describe("BuildDispatcher", () => {
   describe("conflict-aware dispatch (ADR-0080)", () => {
     it("GivenTwoReadyTicketsWithOverlappingTouches_WhenNext_ThenOnlyTheFirstStartsAndTheNextDisjointOneDoes", async () => {
       const { dispatcher } = wire();
-      const a = await inReady("A", { touches: ["packages/domain/**"] });
+      const a = await inReady("A", { touches: ["packages/domain/**/*.ts"] });
       const b = await inReady("B", { touches: ["packages/domain/src/runs.ts"] });
-      const c = await inReady("C", { touches: ["apps/web/**"] });
+      const c = await inReady("C", { touches: ["apps/web/**/*.ts"] });
       await dispatcher.next(projectId);
       expect(await builds(a.id)).toHaveLength(1);
       expect(await builds(b.id)).toEqual([]);
       expect(await builds(c.id)).toHaveLength(1);
-      expect((await builds(a.id))[0]!.touches).toEqual(["packages/domain/**"]);
+      expect((await builds(a.id))[0]!.touches).toEqual(["packages/domain/**/*.ts"]);
     });
 
     it("GivenAFileLeaseOnAppsWebBoard_WhenNext_ThenATicketTouchingAppsWebWaitsAndTheNextDisjointOneStarts", async () => {
@@ -402,10 +402,10 @@ describe("BuildDispatcher", () => {
       await leases.acquire(projectId, {
         ticketId: "other",
         ticketKey: "AI-9",
-        paths: ["apps/web/board"],
+        paths: ["apps/web/board.tsx"],
       });
-      const web = await inReady("Web", { touches: ["apps/web"] });
-      const api = await inReady("Api", { touches: ["apps/api"] });
+      const web = await inReady("Web", { touches: ["apps/web/*.tsx"] });
+      const api = await inReady("Api", { touches: ["apps/api/*.ts"] });
       await dispatcher.next(projectId);
       expect(await builds(web.id)).toEqual([]);
       expect(await builds(api.id)).toHaveLength(1);
@@ -422,9 +422,9 @@ describe("BuildDispatcher", () => {
       const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
       runs.setFileLeases(leases);
       const red = await tracker.createTicket(projectId, { title: "Red" }, "andy");
-      const paths = ["apps/web/board"];
+      const paths = ["apps/web/board.tsx"];
       await leases.acquire(projectId, { ticketId: red.id, ticketKey: red.key, paths });
-      const web = await inReady("Web", { touches: ["apps/web"] });
+      const web = await inReady("Web", { touches: ["apps/web/*.tsx"] });
       await dispatcher.next(projectId);
       expect(await builds(web.id)).toEqual([]);
 
@@ -445,7 +445,7 @@ describe("BuildDispatcher", () => {
           paths: [`libs/lib-${i}`],
         });
       }
-      const web = await inReady("Web", { touches: ["apps/web"] });
+      const web = await inReady("Web", { touches: ["apps/web/*.tsx"] });
       expect(await dispatcher.next(projectId)).toBeNull();
       // A refused lease would fail a build run that counts toward the ticket's build cap.
       expect(await builds(web.id)).toEqual([]);
@@ -456,8 +456,12 @@ describe("BuildDispatcher", () => {
       const { dispatcher, runs } = wire();
       const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
       runs.setFileLeases(leases);
-      await leases.acquire(projectId, { ticketId: "other", ticketKey: "AI-9", paths: ["apps"] });
-      await inReady("Web", { touches: ["apps/web"] });
+      await leases.acquire(projectId, {
+        ticketId: "other",
+        ticketKey: "AI-9",
+        paths: ["apps/**/*.tsx"],
+      });
+      await inReady("Web", { touches: ["apps/web/*.tsx"] });
       expect(await dispatcher.next(projectId)).toBeNull();
       expect(await decision()).toBe("touches_overlap");
     });
@@ -480,7 +484,7 @@ describe("BuildDispatcher", () => {
 
     it("GivenOnlyOverlappingTicketsWait_WhenNext_ThenTheDecisionIsTouchesOverlap", async () => {
       const { dispatcher } = wire();
-      await inReady("A", { touches: ["packages/domain/**"] });
+      await inReady("A", { touches: ["packages/domain/**/*.ts"] });
       await dispatcher.next(projectId);
       const b = await inReady("B", { touches: ["packages/domain/src/x.ts"] });
       await dispatcher.next(projectId);
@@ -501,7 +505,7 @@ describe("BuildDispatcher", () => {
 
     it("GivenTheBlockingRunEnds_WhenItReports_ThenTheSkippedTicketStarts", async () => {
       const { dispatcher, runs } = wire();
-      const a = await inReady("A", { touches: ["packages/domain/**"] });
+      const a = await inReady("A", { touches: ["packages/domain/**/*.ts"] });
       await dispatcher.next(projectId);
       const b = await inReady("B", { touches: ["packages/domain/src/x.ts"] });
       await succeed(runs, (await builds(a.id))[0]!);
@@ -510,7 +514,7 @@ describe("BuildDispatcher", () => {
 
     it("GivenTwoConcurrentStartsOfOverlappingTickets_WhenBothAvoidOverlap_ThenOnlyTheOlderBuilds", async () => {
       const { runs } = wire();
-      const a = await inReady("A", { touches: ["packages/domain/**"] });
+      const a = await inReady("A", { touches: ["packages/domain/**/*.ts"] });
       const b = await inReady("B", { touches: ["packages/domain/src/runs.ts"] });
       const results = await Promise.allSettled([
         runs.start(projectId, a.id, "build", undefined, { avoidOverlap: true }),
@@ -523,7 +527,7 @@ describe("BuildDispatcher", () => {
 
     it("GivenABuildPastItsDeadline_WhenTheViewIsRead_ThenItIsLeftOutAsTheDispatcherIgnoresIt", async () => {
       const { dispatcher, runs } = wire();
-      const late = await inReady("Late", { touches: ["packages/domain/**"] });
+      const late = await inReady("Late", { touches: ["packages/domain/**/*.ts"] });
       await dispatcher.next(projectId);
       expect((await runs.inFlight(projectId)).map((r) => r.ticketKey)).toEqual([late.key]);
       ms += 24 * 60 * 60_000; // past every step's deadline

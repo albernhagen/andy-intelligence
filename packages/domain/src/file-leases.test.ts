@@ -62,7 +62,7 @@ describe("FileLeases", () => {
     // The lease keeps its start time, so it still expires 7 days after the build began.
     expect(held?.takenAt).toBe(NOW.toISOString());
     expect((await leases.acquire("ai", holder("2", "apps/api/src/merge.ts"))).taken).toBe(true);
-    expect((await leases.acquire("ai", holder("3", "apps/web/src/pages/*"))).taken).toBe(false);
+    expect((await leases.acquire("ai", holder("3", "apps/web/src/pages/*.tsx"))).taken).toBe(false);
     // The same files again change nothing.
     expect(await leases.narrow("ai", "1", ["apps/web/src/pages/Chat.tsx"])).toBe(false);
   });
@@ -76,40 +76,40 @@ describe("FileLeases", () => {
   });
 
   it("GivenATicketTouchingAppsWebBoard_WhenItStarts_ThenItHoldsALeaseOnThatPath", async () => {
-    const out = await leases.acquire("ai", holder("1", "apps/web/board"));
+    const out = await leases.acquire("ai", holder("1", "apps/web/board.tsx"));
     expect(out.taken).toBe(true);
     expect(await leases.held("ai")).toEqual([
       {
         ticketId: "1",
         ticketKey: "AI-1",
-        paths: ["apps/web/board"],
+        paths: ["apps/web/board.tsx"],
         takenAt: NOW.toISOString(),
       },
     ]);
   });
 
   it("GivenALeaseOnAppsWebBoard_WhenAnotherTicketTouchingAppsWebAsks_ThenRefusedNamingTheOverlap", async () => {
-    await leases.acquire("ai", holder("1", "apps/web/board"));
-    const out = await leases.acquire("ai", holder("2", "apps/web"));
+    await leases.acquire("ai", holder("1", "apps/web/board.tsx"));
+    const out = await leases.acquire("ai", holder("2", "apps/web/*.tsx"));
     expect(out).toMatchObject({
       taken: false,
       heldBy: { ticketKey: "AI-1" },
-      reason: "AI-1 holds a file lease on `apps/web/board`, which overlaps `apps/web`",
+      reason: "AI-1 holds a file lease on `apps/web/board.tsx`, which overlaps `apps/web/*.tsx`",
     });
     expect((await leases.held("ai")).map((l) => l.ticketId)).toEqual(["1"]);
   });
 
   it("GivenALeaseOnAppsWeb_WhenAnotherTicketTouchingAppsWebBoardAsks_ThenRefused", async () => {
-    await leases.acquire("ai", holder("1", "apps/web"));
-    expect((await leases.acquire("ai", holder("2", "apps/web/board"))).taken).toBe(false);
+    await leases.acquire("ai", holder("1", "apps/web/*.tsx"));
+    expect((await leases.acquire("ai", holder("2", "apps/web/board.tsx"))).taken).toBe(false);
   });
 
   it("GivenSiblingPaths_WhenBothAsk_ThenBothHeld", async () => {
-    await leases.acquire("ai", holder("1", "apps/web/board"));
+    await leases.acquire("ai", holder("1", "apps/web/board.tsx"));
     // A shared string prefix that isn't a path prefix doesn't overlap.
-    expect((await leases.acquire("ai", holder("2", "apps/web/boards"))).taken).toBe(true);
-    expect((await leases.acquire("ai", holder("3", "apps/api"))).taken).toBe(true);
-    expect((await leases.acquire("other", holder("4", "apps/web/board"))).taken).toBe(true);
+    expect((await leases.acquire("ai", holder("2", "apps/web/boards.tsx"))).taken).toBe(true);
+    expect((await leases.acquire("ai", holder("3", "apps/api/*.ts"))).taken).toBe(true);
+    expect((await leases.acquire("other", holder("4", "apps/web/board.tsx"))).taken).toBe(true);
   });
 
   it("GivenEmptyOrProseTouches_WhenAsked_ThenTheLeaseIsTakenButBlocksNothing", async () => {
@@ -120,28 +120,28 @@ describe("FileLeases", () => {
     expect((await leases.acquire("ai", holder("4"))).taken).toBe(true);
     expect((await leases.held("ai")).map((l) => l.ticketId)).toEqual(["1", "2", "3", "4"]);
     // Known paths still block each other.
-    expect((await leases.acquire("ai", holder("5", "docs/**"))).taken).toBe(false);
+    expect((await leases.acquire("ai", holder("5", "docs/**/*.md"))).taken).toBe(false);
   });
 
   it("GivenTheTicketsOwnLease_WhenItAsksAgain_ThenRenewedWithTheNewPaths", async () => {
-    await leases.acquire("ai", holder("1", "apps/web"));
-    await leases.acquire("ai", holder("1", "apps/web", "packages/domain"));
+    await leases.acquire("ai", holder("1", "apps/web/*.tsx"));
+    await leases.acquire("ai", holder("1", "apps/web/*.tsx", "packages/domain/*.ts"));
     expect(await leases.held("ai")).toMatchObject([
-      { ticketId: "1", paths: ["apps/web", "packages/domain"] },
+      { ticketId: "1", paths: ["apps/web/*.tsx", "packages/domain/*.ts"] },
     ]);
   });
 
   it("GivenAHeldLease_WhenReleased_ThenAnOverlappingTicketCanTakeIt", async () => {
-    await leases.acquire("ai", holder("1", "apps/web/board"));
+    await leases.acquire("ai", holder("1", "apps/web/board.tsx"));
     expect(await leases.release("ai", "1")).toBe(true);
     expect(await leases.release("ai", "1")).toBe(false);
-    expect((await leases.acquire("ai", holder("2", "apps/web"))).taken).toBe(true);
+    expect((await leases.acquire("ai", holder("2", "apps/web/*.tsx"))).taken).toBe(true);
   });
 
   it("GivenTwoSchedulersAskingAtOnce_WhenTheirPathsOverlap_ThenExactlyOneHoldsALease", async () => {
     const outs = await Promise.all([
-      leases.acquire("ai", holder("1", "apps/web/board")),
-      new FileLeases(store, () => clock).acquire("ai", holder("2", "apps/web")),
+      leases.acquire("ai", holder("1", "apps/web/board.tsx")),
+      new FileLeases(store, () => clock).acquire("ai", holder("2", "apps/web/*.tsx")),
     ]);
     expect(outs.filter((o) => o.taken)).toHaveLength(1);
     expect(await leases.held("ai")).toHaveLength(1);
@@ -157,7 +157,7 @@ describe("FileLeases", () => {
         await real(
           {
             projectId: "ai",
-            leases: [{ ...holder("9", "apps"), takenAt: NOW.toISOString() }],
+            leases: [{ ...holder("9", "apps/**/*.tsx"), takenAt: NOW.toISOString() }],
             version: 0,
           },
           0,
@@ -165,23 +165,23 @@ describe("FileLeases", () => {
       }
       return real(next, ifVersion);
     });
-    const out = await leases.acquire("ai", holder("1", "apps/web"));
+    const out = await leases.acquire("ai", holder("1", "apps/web/*.tsx"));
     expect(out).toMatchObject({ taken: false, heldBy: { ticketId: "9" } });
   });
 
   it("GivenAStoreThatKeepsChanging_WhenAcquiring_ThenItGivesUpWithTheConflict", async () => {
     vi.spyOn(store, "put").mockRejectedValue(new WorkTrackerError("conflict", "changed"));
-    await expect(leases.acquire("ai", holder("1", "apps/web"))).rejects.toMatchObject({
+    await expect(leases.acquire("ai", holder("1", "apps/web/*.tsx"))).rejects.toMatchObject({
       code: "conflict",
     });
     expect(store.put).toHaveBeenCalledTimes(5);
   });
 
   it("GivenALeaseOlderThanTheMaxAge_WhenAnOverlappingTicketAsks_ThenTheExpiredLeaseIsDropped", async () => {
-    await leases.acquire("ai", holder("1", "apps/web"));
+    await leases.acquire("ai", holder("1", "apps/web/*.tsx"));
     clock = new Date(NOW.getTime() + FILE_LEASE_MAX_AGE_MS + 1);
     expect(await leases.held("ai")).toEqual([]);
-    expect((await leases.acquire("ai", holder("2", "apps/web"))).taken).toBe(true);
+    expect((await leases.acquire("ai", holder("2", "apps/web/*.tsx"))).taken).toBe(true);
     expect((await store.get("ai")).leases.map((l) => l.ticketId)).toEqual(["2"]);
   });
 
@@ -193,13 +193,13 @@ describe("FileLeases", () => {
 });
 
 describe("blockingLease and leasedPaths", () => {
-  const lease = { ...holder("1", "apps/web"), takenAt: NOW.toISOString() };
+  const lease = { ...holder("1", "apps/web/*.tsx"), takenAt: NOW.toISOString() };
 
   it("GivenAnotherTicketsOverlappingLease_WhenChecked_ThenThatLease", () => {
-    expect(blockingLease({ id: "2", touches: ["apps/web/board/x.ts"] }, [lease])).toBe(lease);
-    expect(blockingLease({ id: "2", touches: ["apps/api"] }, [lease])).toBeNull();
+    expect(blockingLease({ id: "2", touches: ["apps/web/board.tsx"] }, [lease])).toBe(lease);
+    expect(blockingLease({ id: "2", touches: ["apps/api/*.ts"] }, [lease])).toBeNull();
     // The ticket's own lease never blocks it.
-    expect(blockingLease({ id: "1", touches: ["apps/web"] }, [lease])).toBeNull();
+    expect(blockingLease({ id: "1", touches: ["apps/web/*.tsx"] }, [lease])).toBeNull();
   });
 
   it("GivenALeaseOverlappingOnlyOnSharedDocs_WhenChecked_ThenItDoesntBlock", () => {
@@ -225,7 +225,7 @@ describe("blockingLease and leasedPaths", () => {
       ...holder("4", "scheduler", "agent task start path"),
       takenAt: NOW.toISOString(),
     };
-    expect(blockingLease({ id: "2", touches: ["apps/api"] }, [wholeRepo, prose])).toBeNull();
+    expect(blockingLease({ id: "2", touches: ["apps/api/*.ts"] }, [wholeRepo, prose])).toBeNull();
     expect(leaseBlocks(wholeRepo)).toBe(false);
     expect(leaseBlocks(prose)).toBe(false);
     expect(leaseBlocks(lease)).toBe(true);
@@ -287,7 +287,11 @@ describe("PullRequestTickets and file leases", () => {
       "andy",
     );
     await service.move(project.id, t.id, "in_progress", "andy", { force: true, reason: "setup" });
-    await leases.acquire(project.id, { ticketId: t.id, ticketKey: t.key, paths: ["apps/web"] });
+    await leases.acquire(project.id, {
+      ticketId: t.id,
+      ticketKey: t.key,
+      paths: ["apps/web/*.tsx"],
+    });
   });
 
   it.each(["merged", "closed"] as const)(
