@@ -172,7 +172,13 @@ export function BoardCard({
 }
 
 /** A card's top-right corner: an Idea's checkbox (AI-999), or an open card's urgent flag (AI-1150). */
-function CornerControl({ ticket, select }: { ticket: BoardTicket; select?: CardSelect }) {
+function CornerControl({
+  ticket,
+  select,
+}: {
+  ticket: BoardTicket;
+  select?: CardSelect | undefined;
+}) {
   if (select) return <SelectBox ticketKey={ticket.key} select={select} />;
   return isOpenTicket(ticket) ? <UrgentToggle ticket={ticket} /> : null;
 }
