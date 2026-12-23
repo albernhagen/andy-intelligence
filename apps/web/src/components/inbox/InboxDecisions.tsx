@@ -42,7 +42,7 @@ export function InboxDecisions({
 }: {
   decisions: NeedsYouDecisions;
   linked?: boolean;
-  onApply?: (cluster: DoAllCluster) => void;
+  onApply?: ((cluster: DoAllCluster) => void) | undefined;
   onPick: (rowId: string) => void;
 }) {
   if (decisions.shown.length === 0) return null;
@@ -72,7 +72,7 @@ function Decision({
 }: {
   decision: NeedsYouDecision;
   linked: boolean;
-  onApply?: (cluster: DoAllCluster) => void;
+  onApply?: ((cluster: DoAllCluster) => void) | undefined;
   onPick: (rowId: string) => void;
 }) {
   const [open, setOpen] = useState(false);

@@ -346,7 +346,7 @@ export interface TimelineEntry {
   key: string;
   at: string | null;
   title: string;
-  detail?: string;
+  detail?: string | undefined;
   tone: "done" | "now" | "failed";
   questions?: readonly Pick<Question, "id" | "text">[];
 }

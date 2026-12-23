@@ -284,19 +284,25 @@ export class TicketService {
     projectId: string,
     input: NewTicket,
     actor: EventActor,
-    { upNext = false }: { upNext?: boolean } = {},
+    { upNext = false, urgent = false }: { upNext?: boolean; urgent?: boolean } = {},
   ): Promise<Ticket> {
     const parsed = NewTicket.parse(input);
     const badOutcome = outcomeProblem(parsed) ?? needsCheckProblem(parsed);
     if (badOutcome) throw new DomainError("invalid_field", badOutcome);
+    // AI-1150: checked before the ticket exists, so a refused mark leaves nothing half made.
+    if (urgent) requireCan(actor, "mark_urgent", projectId);
     await this.checkMergeModeOverride(projectId, parsed.overrides?.mergeMode);
     const parentId = parsed.parentId && (await this.parentIdOf(projectId, parsed.parentId));
     const dorStatus = checkDor(parsed, 0).met ? "met" : "not_met";
-    const ticket = await this.tracker.createTicket(
+    const created = await this.tracker.createTicket(
       projectId,
       { ...parsed, parentId, dorStatus },
       actor,
     );
+    // AI-1150: an ordinary edit, so the history records who marked it, as on the ticket page.
+    const ticket = urgent
+      ? await this.update(projectId, created.id, { urgent: true }, actor)
+      : created;
     return upNext ? this.setUpNext(projectId, ticket.id, { upNext: true }, actor) : ticket;
   }
 
@@ -1744,8 +1750,10 @@ export class TicketService {
   }
 }
 
-function stripUndefined<T extends object>(value: T): Partial<T> {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
+function stripUndefined<T extends object>(value: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>;
+  };
 }
 
 /**

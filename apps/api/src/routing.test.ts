@@ -61,7 +61,7 @@ async function setup() {
       app.request(path, {
         method,
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? null : JSON.stringify(body),
       }),
     );
   const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);

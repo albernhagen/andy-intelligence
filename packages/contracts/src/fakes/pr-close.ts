@@ -122,3 +122,33 @@ export async function getFakePr(
   if (host.conflictsUnknown.has(out.headSha)) return { ...out, conflicts: null };
   return { ...out, conflicts: host.conflictsWithDefault.has(out.headSha) };
 }
+
+/** A revert `revertPullRequest` opened (AI-947). */
+export interface FakeRevert {
+  fullName: string;
+  number: number;
+  title: string;
+  body: string;
+}
+
+const reverts = new WeakMap<object, FakeRevert[]>();
+
+/** Test seam (AI-947): the reverts a fake host opened, in order. */
+export function fakeReverts(host: object): FakeRevert[] {
+  let list = reverts.get(host);
+  if (!list) reverts.set(host, (list = []));
+  return list;
+}
+
+/** The fake `revertPullRequest`: a new PR numbered from 4000; null when the repo isn't known. */
+export async function revertFakePr(
+  host: Pick<FakeHost, "getRepo">,
+  fullName: string,
+  number: number,
+  text: { title: string; body: string },
+): Promise<{ number: number; url: string; branch: string } | null> {
+  const repo = await host.getRepo(fullName);
+  if (!repo) return null;
+  const n = 4000 + fakeReverts(host).push({ fullName: repo.fullName, number, ...text });
+  return { number: n, url: `${repo.url}/pull/${n}`, branch: `revert-${number}` };
+}

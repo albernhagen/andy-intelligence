@@ -35,7 +35,7 @@ async function call(method: string, path: string, uid: string | null, body?: obj
         "content-type": "application/json",
         ...(uid ? { authorization: `Bearer ${idToken(uid)}` } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? JSON.stringify(body) : null,
     },
   );
   return res.status;

@@ -222,7 +222,7 @@ const KEY_ACTIONS: Record<string, (a: IdeaKeyActions, targets: string[], row?: s
 };
 
 /** Where focus is: on a row (its id), elsewhere in the list or selection bar, or outside both. */
-function focusAt(): { row?: string; inIdeas: boolean } {
+function focusAt(): { row?: string | undefined; inIdeas: boolean } {
   const el = document.activeElement as HTMLElement | null;
   return {
     row: el?.closest<HTMLElement>("[data-idea-row]")?.dataset.ideaRow,

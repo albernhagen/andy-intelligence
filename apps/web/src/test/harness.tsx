@@ -48,17 +48,17 @@ export function renderApp(
   opts: {
     githubConnected?: boolean;
     /** Runs before each API request reaches the app; a test can hold one here. */
-    beforeFetch?: (request: Request) => Promise<void>;
+    beforeFetch?: ((request: Request) => Promise<void>) | undefined;
     /** Needs-you email (AI-77); absent: not configured. */
-    email?: Parameters<typeof createApp>[0]["email"];
+    email?: Parameters<typeof createApp>[0]["email"] | undefined;
     /** AI-479: the Resend key is set but malformed. */
-    emailKeyInvalid?: boolean;
+    emailKeyInvalid?: boolean | undefined;
     /** A tracker to use instead of a fresh one (e.g. one that reports epics' milestones). */
     tracker?: InMemoryWorkTracker;
     /** A component to render alone, against the same API, instead of the router. */
     ui?: React.ReactElement;
     /** AI-421: a chat model (with a spend ledger) for the chats; absent: chat is off. */
-    chatModel?: InMemoryChatModel;
+    chatModel?: InMemoryChatModel | undefined;
     /** AI-894: a task queue, so decided work is queued; `deliverQueued` runs what it holds. */
     watchdogQueue?: InMemoryWatchdogQueue;
   } = {},
@@ -69,7 +69,8 @@ export function renderApp(
   const runs = new InMemoryRunStore();
   const ticketCosts = new InMemoryTicketCostStore();
   const quota = new InMemoryQuotaStore();
-  const configChanges = new InMemoryConfigChangeStore();
+  // AI-1118: these tests decide Inbox proposals, which the sweep made before AI-1118.
+  const configChanges = new InMemoryConfigChangeStore({ pendingInsteadOfImprove: true });
   const autopilotLog = new InMemoryAutopilotLog();
   const baselineConfigs = new InMemoryBaselineConfigStore();
   const deployments = new InMemoryDeploymentStore();

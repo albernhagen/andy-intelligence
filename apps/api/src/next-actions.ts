@@ -178,7 +178,7 @@ export class NextActionsReader {
 /** The roadmap's milestone counts for the setup path (AI-747); null when it couldn't be read. */
 function milestoneCounts(
   roadmap: Pick<RoadmapLike, "milestones"> | null,
-): SetupFacts["milestones"] {
+): NonNullable<SetupFacts["milestones"]> | null {
   if (!roadmap) return null;
   const { milestones } = roadmap;
   return {

@@ -1,7 +1,6 @@
 import {
   AGENT_CONFIG_ENTITY,
   ConfigProposalDiff,
-  PLATFORM_FEEDBACK_LIMITS,
   type ConfigChange,
   type ConfigChangeScope,
   type ConfigChangeStore,
@@ -10,12 +9,11 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
-import { requireCan } from "./permissions";
+import { isOwner, requireCan } from "./permissions";
 import {
   classifyScope,
   lessonsElsewhere,
   platformFeedbackTicket,
-  utcDay,
   type ScopeVerdict,
 } from "./platform-feedback";
 import type { TicketService } from "./tickets";
@@ -32,12 +30,17 @@ export interface PlatformFeedbackOptions {
   comments: Pick<WorkTracker, "addComment">;
   /** The web UI's origin, for links in the ticket. */
   appUrl: string;
-  /** Automatic tickets per managed project per UTC day (ADR-0191); Andy's own aren't capped. */
-  dailyCap?: number;
 }
 
 /** Tries to link a filed ticket to its change before giving up (AI-567). */
 export const ATTACH_TRIES = 3;
+
+/**
+ * A routed change with no ticket can't be kept this soon: its filing may still be in flight.
+ * Filing runs inside one API request, which Cloud Run ends at 240s (infra/control-plane), so
+ * after 5 minutes it has finished or stopped and a Keep can't race it.
+ */
+export const KEEP_GUARD_MS = 5 * 60 * 1000;
 
 function log(message: string, fields: Record<string, unknown>) {
   console.log(
@@ -78,6 +81,11 @@ export class PlatformFeedback {
     const change = await this.changes.get(id);
     if (!change) throw new DomainError("invalid_reference", `config change ${id} not found`);
     requireCan(actor, "change_project_settings", change.projectId);
+    // Filing into the platform project is owner-only on its own: project members (AI-18) with
+    // settings rights on a managed project must not file into project AI.
+    if (!isOwner(actor)) {
+      throw new DomainError("forbidden", "only the owner can switch a proposal's scope");
+    }
     const platform = this.platform;
     if (change.scopeLocked) {
       throw new DomainError(
@@ -87,6 +95,7 @@ export class PlatformFeedback {
     }
     if (change.status === "routed") {
       if (scope === "platform") return change;
+      this.refuseKeepWhileFiling(change);
       const reopened = await this.changes.unroute(id, "Andy kept it in this project.");
       await this.commentKept(reopened, actor);
       log("platform feedback kept in project", { id, projectId: change.projectId, actor });
@@ -108,6 +117,16 @@ export class PlatformFeedback {
         ? change
         : await this.changes.setScope(id, "platform", "Andy sent it to the platform.");
     return this.fileAndRoute(sent, actor);
+  }
+
+  /** Refuses Keep on a routed change with no ticket in its first `KEEP_GUARD_MS` (AI-601). */
+  private refuseKeepWhileFiling(change: ConfigChange): void {
+    if (change.platformTicket || !change.decidedAt) return;
+    if (this.now().getTime() - Date.parse(change.decidedAt) >= KEEP_GUARD_MS) return;
+    throw new DomainError(
+      "not_acceptable",
+      `config change ${change.id} is still being filed; try again in a few minutes`,
+    );
   }
 
   /** Accept on platform-scoped changes (AI-567): each is filed as its own ticket. */
@@ -132,29 +151,6 @@ export class PlatformFeedback {
       throw new DomainError("not_acceptable", `no platform feedback filed: ${failed.join(", ")}`);
     }
     return { changes: routed, pullRequest: null, failed };
-  }
-
-  /**
-   * The automatic route of a new platform-scoped proposal: takes one of the project's daily
-   * slots, then files it. At the cap, or on any failure, it stays pending (Accept files it).
-   * Never throws: the sweep goes on.
-   */
-  async autoRoute(change: ConfigChange): Promise<boolean> {
-    const platform = this.platform;
-    if (change.projectId === null) return false;
-    try {
-      const cap = platform.dailyCap ?? PLATFORM_FEEDBACK_LIMITS.dailyPerProject;
-      const day = utcDay(this.now());
-      if (!(await this.changes.takeFeedbackSlot(change.projectId, day, cap))) {
-        log("platform feedback held by the daily cap", { id: change.id, day, cap });
-        return false;
-      }
-      await this.fileAndRoute(change, "system");
-      return true;
-    } catch (err) {
-      log("platform feedback not filed", { id: change.id, error: String(err) });
-      return false;
-    }
   }
 
   /** Files the change's platform-feedback ticket, then marks it routed with the ticket. */

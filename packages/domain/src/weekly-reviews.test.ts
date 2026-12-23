@@ -749,7 +749,7 @@ describe("weekly system reviews (AI-588)", () => {
           listProjects: () => tracker.listProjects(),
           listTickets: async (_p: string, f?: { milestoneId?: string }) => {
             const i = ids.indexOf(f?.milestoneId ?? "");
-            return [epic({ milestoneId: ids[i], updatedAt: `2026-12-0${i + 4}T10:00:00.000Z` })];
+            return [epic({ milestoneId: ids[i]!, updatedAt: `2026-12-0${i + 4}T10:00:00.000Z` })];
           },
         },
         milestones: {

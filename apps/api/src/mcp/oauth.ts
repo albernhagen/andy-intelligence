@@ -221,7 +221,10 @@ export function registerOAuthRoutes(app: Hono<AuthEnv>, deps: McpAuthDeps & Look
   app.get("/oauth/authorize", async (c) => {
     try {
       const { params, client } = await validate(c.req.query());
-      const consent = new URLSearchParams({ ...params, client_name: client.clientName });
+      const consent = new URLSearchParams({
+        ...params,
+        client_name: client.clientName,
+      } as Record<string, string>);
       log("INFO", "oauth authorize: consent requested", { clientId: client.clientId });
       return c.redirect(`/oauth/consent?${consent}`, 302);
     } catch (err) {

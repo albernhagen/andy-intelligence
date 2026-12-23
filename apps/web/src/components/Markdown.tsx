@@ -144,7 +144,7 @@ function remarkTicketKeys(projectKeys: ReadonlySet<string>) {
   return (tree: MdNode) => walk(tree);
 }
 
-function SafeLink({ href, children }: { href?: string; children: React.ReactNode }) {
+function SafeLink({ href, children }: { href?: string | undefined; children: React.ReactNode }) {
   if (!href) return <span>{children}</span>;
   if (href.startsWith(TICKET_HREF)) return <TicketKey ticketKey={href.slice(TICKET_HREF.length)} />;
   const url = new URL(href);

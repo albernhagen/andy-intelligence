@@ -87,6 +87,7 @@ import {
   dropIsRefused,
   COLUMN_DROP_IDS,
   columnOf,
+  sameUrgency,
   workingCards,
   useDropClickSuppression,
 } from "@/components/board/board-drag";
@@ -419,10 +420,15 @@ function Lanes({
     )
       return;
     const overId = String(over.id);
-    const upNextPlan = planUpNextDrop(lanes.backlog, ticket, overId);
+    // AI-1150: Up next and Ready list urgent cards first, so only the dragged card's side of
+    // that line counts as neighbours. An Idea dropped on an Up next card across it joins the end
+    // of its own side.
+    const { upNext, ideas } = splitBacklog(lanes.backlog);
+    const mine = sameUrgency(upNext, ticket);
+    const across = upNext.some((t) => t.id === overId) && !mine.some((t) => t.id === overId);
+    const upNextPlan = planUpNextDrop([...mine, ...ideas], ticket, across ? UP_NEXT_ZONE : overId);
     // Ideas keep their own order: Up-next cards never count as neighbours.
-    const ideas = splitBacklog(lanes.backlog).ideas;
-    const ideaLanes = { ...lanes, backlog: ideas };
+    const ideaLanes = { ...lanes, backlog: ideas, ready: sameUrgency(lanes.ready, ticket) };
     const zoneTarget = overId === IDEAS_ZONE ? ideas[0]?.id : undefined;
     const lanePlan = zoneTarget
       ? planDrop(ideaLanes, ticket, zoneTarget)

@@ -65,7 +65,7 @@ export function ideaRows(
     hidden: ReadonlySet<string>;
     sort: IdeaSort;
     q: string;
-    milestones?: readonly MilestoneRef[];
+    milestones?: readonly MilestoneRef[] | undefined;
   },
 ): { toReview: IdeaRow[]; kept: IdeaRow[]; total: number } {
   const byId = new Map(tickets.map((t) => [t.id, t]));

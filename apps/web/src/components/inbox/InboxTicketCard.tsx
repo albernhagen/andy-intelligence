@@ -55,10 +55,10 @@ export function InboxTicketCard({
 }: {
   card: InboxCard;
   /** "Ops", shown first in the location line. */
-  projectName?: string;
+  projectName?: string | undefined;
   /** AI-1058: a rollout row's project names, by project id. */
-  projectNames?: Record<string, string>;
-  only?: boolean;
+  projectNames?: Record<string, string> | undefined;
+  only?: boolean | undefined;
 }) {
   const { ticket } = card;
   // One lock per card: a single answer or "Accept all suggested", never both at once.

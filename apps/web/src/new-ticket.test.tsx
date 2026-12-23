@@ -96,6 +96,24 @@ describe("New ticket wizard", () => {
     });
   });
 
+  it("GivenUrgentSwitchedOn_WhenAndySavesToIdeas_ThenTheTicketIsUrgentAndItsHistorySaysWho", async () => {
+    // AI-1150: the New ticket dialog sets the urgent mark as the ticket is made.
+    const { harness } = await board();
+    const form = await describeTicket(harness, "Hotfix the login");
+    await harness.user.click(within(form).getByRole("switch", { name: /Urgent/ }));
+
+    await harness.user.click(within(form).getByRole("button", { name: "Save to Ideas" }));
+
+    await screen.findByText(/^Created AI-2: Hotfix the login$/);
+    const ticket = await created(harness);
+    expect(ticket?.urgent).toBe(true);
+    const events = await harness.tracker.listEvents("ai", ticket!.id);
+    expect(events.find((e) => e.kind === "fields_changed")).toMatchObject({
+      actor: expect.stringMatching(/^(andy|user:)/),
+      data: { diff: { urgent: { from: false, to: true } } },
+    });
+  });
+
   it("GivenChatOn_WhenAndyRefinesWithClaudeAndApplies_ThenStartOffersKeepReadyAndFinishCloses", async () => {
     const model = new InMemoryChatModel({ chunks: ["Clear."], usage, toolInput: proposal });
     const { harness } = await board({ chatModel: model });

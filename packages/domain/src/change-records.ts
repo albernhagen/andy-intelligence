@@ -34,7 +34,8 @@ class NoImproveRun extends Error {}
  * branch, one record per source stores the signal it targets and that signal's numbers over the
  * 14 days before the merge. Once the 14 days after the merge pass, the verdict pass reads the same
  * signal again and stores `helped`, `no_effect`, `worse` or, after one extension for too little
- * data, `not_enough_data` (`changeVerdict`). No model call; nothing reverts or files on a verdict.
+ * data, `not_enough_data` (`changeVerdict`). No model call. AI-947: after each pass,
+ * `ChangeFollowUps` opens a revert or retire PR on a verdict (Autopilot only).
  *
  * Caps (ADR-0191): a merge reads at most one window per source (at most 10 sources a rules PR);
  * a pass decides at most `perPass` records, one capped window read each, plus one due-list query
@@ -238,6 +239,17 @@ export class ChangeRecords {
     } catch (err) {
       log("ERROR", "change verdict pass failed", { error: String(err) });
     }
+    // AI-947: the revert and retire PRs on verdicts, right after the pass that stores them.
+    await this.afterPass?.().catch((err: unknown) =>
+      log("ERROR", "change follow-ups failed", { error: String(err) }),
+    );
+  }
+
+  private afterPass: (() => Promise<unknown>) | null = null;
+
+  /** AI-947: runs after each hourly pass (`ChangeFollowUps.run`, set where both are built). */
+  onPass(run: () => Promise<unknown>): void {
+    this.afterPass = run;
   }
 
   /**
@@ -367,8 +379,8 @@ export class ChangeRecords {
     ];
   }
 
-  /** The signal's numbers in [from, to): one capped read. */
-  private async measure(
+  /** The signal's numbers in [from, to): one capped read. Public for AI-947's second window. */
+  async measure(
     projectId: string,
     signal: ChangeSignal,
     from: string,

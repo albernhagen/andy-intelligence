@@ -139,7 +139,7 @@ function ProjectSection({
   heading: boolean;
   show: Show;
   /** One project's roadmap (AI-622): its pane's selection, null when none; absent: no pane. */
-  selection?: RoadmapSelection | null;
+  selection?: RoadmapSelection | null | undefined;
 }) {
   if (selection === undefined) return <ProjectTree roadmap={r} heading={heading} show={show} />;
   return <SelectableTree roadmap={r} heading={heading} show={show} selection={selection} />;

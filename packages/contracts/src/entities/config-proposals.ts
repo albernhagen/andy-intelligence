@@ -296,7 +296,7 @@ export type PrOpening = z.infer<typeof PrOpening>;
 
 /** `opening` while the claim is fresh and unfailed, `failed` once it failed or went stale. */
 export function prOpeningState(
-  change: { status: string; prOpening?: PrOpening | null },
+  change: { status: string; prOpening?: PrOpening | null | undefined },
   now: Date,
 ): "opening" | "failed" | null {
   const claim = change.prOpening;
@@ -365,8 +365,12 @@ export const ConfigDecisionRequest = z.strictObject({
 export type ConfigDecisionRequest = z.infer<typeof ConfigDecisionRequest>;
 
 /**
- * What one sweep for proposals did (ADR-0097). `throttled`: the project was swept under a
- * minute ago, so nothing was read. `heldByCap`: proposals not written, the pending cap reached.
+ * What one sweep did (ADR-0097). `throttled`: the project was swept under a minute ago, so
+ * nothing was read. Since AI-1118 (ADR-0514) the sweep records repeated problems for the
+ * project's next Improve run instead of pending proposals: `created` are problems newly waiting,
+ * `alreadyPending` ones already waiting (updated with the new evidence), `heldByCap` ones not
+ * recorded because the project's waiting cap is reached, `failed` ones whose recording failed
+ * (logged; the next event tries again).
  */
 export const ConfigProposalSweep = z.object({
   projectId: Id,
@@ -379,5 +383,7 @@ export const ConfigProposalSweep = z.object({
   heldByCap: z.number().int().nonnegative(),
   /** New proposals filed as platform-feedback tickets (AI-567); ids of the changes. */
   routed: z.array(z.string()).default([]),
+  /** Problems not recorded for Improve because the write failed (AI-1118). */
+  failed: z.number().int().nonnegative().default(0),
 });
 export type ConfigProposalSweep = z.infer<typeof ConfigProposalSweep>;

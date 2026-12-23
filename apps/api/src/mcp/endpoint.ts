@@ -63,6 +63,7 @@ export function requireMcpToken(deps: McpEndpointDeps): MiddlewareHandler<AuthEn
     }
     c.set("identity", { uid: grant.uid, email: grant.email, emailVerified: true });
     await next();
+    return undefined;
   };
 }
 
@@ -151,8 +152,8 @@ export function registerMcpEndpoint(app: Hono<AuthEnv>, deps: McpEndpointDeps) {
       actor: actorOf(identity),
       projectAccess: deps.projectAccess,
     });
+    // No sessionIdGenerator: stateless mode, a fresh transport per request.
     const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
     await server.connect(transport);

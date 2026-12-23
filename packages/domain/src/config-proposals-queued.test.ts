@@ -19,7 +19,7 @@ async function setup() {
   const tracker = new InMemoryWorkTracker();
   const project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
   const findings = new InMemoryReviewFindingSource();
-  const changes = new InMemoryConfigChangeStore();
+  const changes = new InMemoryConfigChangeStore({ pendingInsteadOfImprove: true });
   const host = new InMemoryCodeHost([
     { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
   ]);

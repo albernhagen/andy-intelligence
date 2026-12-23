@@ -57,6 +57,7 @@ export function requireAllowedUser(
 
     c.set("identity", identity);
     await next();
+    return undefined;
   };
 }
 

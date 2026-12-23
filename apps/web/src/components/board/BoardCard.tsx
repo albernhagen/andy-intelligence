@@ -6,6 +6,7 @@ import {
   Bug,
   Check,
   CircleDashed,
+  Flag,
   FlaskConical,
   Lightbulb,
   Mountain,
@@ -32,6 +33,7 @@ import {
 } from "@andy/domain";
 import { AttentionBadge } from "@/components/AttentionBadge";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { repoOfPullRequest } from "@/components/inbox/MergeButton";
 import { DRAG_PREVIEW_CLASS, MOVE_TRANSITION } from "@/components/DragPreview";
@@ -42,6 +44,7 @@ import { epicWaitMarker, mergeQueueMarker, plural, runLabel } from "@/lib/board"
 import { workerStatus } from "@/lib/needs-you";
 import { STAGE_TONES, typeLabel } from "@/lib/tickets";
 import { InlineMarkdown } from "@/components/Markdown";
+import { useUpdateTicket } from "@/lib/ticket-queries";
 
 export const TYPE_ICONS: Record<TicketType, LucideIcon> = {
   feature: Lightbulb,
@@ -81,9 +84,9 @@ export interface CardProps {
   /** What its open PR waits on in Ready for review (AI-549); null: unknown or none. */
   prWait?: PrWait | null;
   /** A ticket of an epic: what it waits on and its merge queue place (AI-861); null: neither. */
-  epicWait?: EpicCardWait | null;
+  epicWait?: EpicCardWait | null | undefined;
   /** Ideas cards only (AI-999): picking it to move to Up next with others. */
-  select?: CardSelect;
+  select?: CardSelect | undefined;
 }
 
 /** An Ideas card's part in a multi-select (AI-999). */
@@ -98,7 +101,8 @@ export interface CardSelect {
 /**
  * A compact card (apps/web/design.md "Status markers"): type and key, the title, then one line
  * of markers. The whole card is the ticket's link and the drag handle; a drop never follows the
- * link (AI-25, `useDropClickSuppression` in `board-drag.ts`).
+ * link (AI-25, `useDropClickSuppression` in `board-drag.ts`). An open card that isn't an Idea
+ * (Ideas keep the corner for their checkbox) has the urgent mark's toggle there (AI-1150).
  */
 export function BoardCard({
   ticket: t,
@@ -145,7 +149,7 @@ export function BoardCard({
         className={`${CARD_CLASS} focus-visible:outline-2 focus-visible:outline-ring ${
           isDragging
             ? "border-dashed border-foreground/30 bg-transparent [&>*]:opacity-0"
-            : `${cardLook(select)} ${STAGE_TONES[t.stage].edge}`
+            : `${cardLook(select, isOpenTicket(t))} ${STAGE_TONES[t.stage].edge}`
         }`}
       >
         <CardBody
@@ -160,17 +164,67 @@ export function BoardCard({
         <span className="sr-only">{typeLabel(t.type)}</span>
         {select?.selected && <span className="sr-only">Selected</span>}
       </Link>
-      {select && !isDragging && <SelectBox ticketKey={t.key} select={select} />}
+      {!isDragging && <CornerControl ticket={t} select={select} />}
       {prWait?.kind === "your_merge" && <MergeLink projectId={projectId} wait={prWait} />}
       {error && <QueryError error={error} />}
     </li>
   );
 }
 
-/** A card's border and fill: picked (AI-999), or the plain card with room for its checkbox. */
-function cardLook(select: CardSelect | undefined): string {
+/** A card's top-right corner: an Idea's checkbox (AI-999), or an open card's urgent flag (AI-1150). */
+function CornerControl({
+  ticket,
+  select,
+}: {
+  ticket: BoardTicket;
+  select?: CardSelect | undefined;
+}) {
+  if (select) return <SelectBox ticketKey={ticket.key} select={select} />;
+  return isOpenTicket(ticket) ? <UrgentToggle ticket={ticket} /> : null;
+}
+
+/**
+ * A card's border and fill: picked (AI-999), or the plain card with room for its checkbox or its
+ * urgent toggle.
+ */
+function cardLook(select: CardSelect | undefined, open: boolean): string {
   if (select?.selected) return "border-primary bg-selected ring-1 ring-primary pr-11 sm:pr-8";
-  return `border-border bg-raised hover:border-foreground/30 ${select ? "pr-11 sm:pr-8" : ""}`;
+  const room = select || open ? "pr-11 sm:pr-8" : "";
+  return `border-border bg-raised hover:border-foreground/30 ${room}`;
+}
+
+/**
+ * Sets or clears the urgent mark from the card (AI-1150), outside the card's link. Off a phone it
+ * shows on hover or focus; a phone always shows it (design.md "Phone": no hover-only actions). The
+ * card's Urgent marker shows the state; a refused write shows the API's message under the card.
+ */
+function UrgentToggle({ ticket: t }: { ticket: BoardTicket }) {
+  const update = useUpdateTicket({ projectId: t.projectId, ticketId: t.id });
+  const label = t.urgent ? `Clear the urgent mark on ${t.key}` : `Mark ${t.key} urgent`;
+  return (
+    <>
+      <div className="absolute top-0 right-0 sm:top-1 sm:right-1">
+        <ActionButton
+          mutation={update}
+          variables={{ urgent: !t.urgent, ifUpdatedAt: t.updatedAt }}
+          pending="…"
+          done={false}
+          showError={false}
+          variant="ghost"
+          aria-label={label}
+          aria-pressed={t.urgent}
+          title={label}
+          data-urgent-toggle={t.key}
+          className={`size-11 p-0 focus-visible:outline-2 focus-visible:outline-ring sm:size-7 ${
+            t.urgent ? "text-destructive" : "text-muted-foreground"
+          } sm:opacity-0 sm:group-hover/card:opacity-100 sm:focus-visible:opacity-100`}
+        >
+          <Flag className="size-3.5" aria-hidden fill={t.urgent ? "currentColor" : "none"} />
+        </ActionButton>
+      </div>
+      {update.error && <QueryError error={update.error} />}
+    </>
+  );
 }
 
 /**
@@ -363,7 +417,7 @@ export function Markers({
   /** What the open PR waits on (AI-549): its words replace "open" on the PR marker. */
   prWait?: PrWait | null;
   /** What a ticket of an epic waits on and its merge queue place (AI-861). */
-  epicWait?: EpicCardWait | null;
+  epicWait?: EpicCardWait | null | undefined;
   blockers: Pick<Ticket, "key">[];
   archived: boolean;
   sentBack: string | null;

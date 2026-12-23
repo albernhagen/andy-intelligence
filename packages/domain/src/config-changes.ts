@@ -50,7 +50,7 @@ export function projectSettingsChange(input: {
   before: Project;
   after: Project;
   actor: EventActor;
-  reason?: string;
+  reason?: string | undefined;
   at: Date;
 }): ConfigChange | null {
   const diff = settingsDiff(input.before, input.after);

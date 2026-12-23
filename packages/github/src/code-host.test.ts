@@ -459,6 +459,51 @@ describe("GitHubCodeHost", () => {
       });
     });
 
+    describe("revertPullRequest (AI-947)", () => {
+      const REPO = "albernhagen/andy-intelligence";
+
+      it("GivenAMergedPr_WhenReverted_ThenItSendsTheRevertMutationAndReturnsTheNewPr", async () => {
+        const sent: { query: string; variables: Record<string, unknown> }[] = [];
+        const fetch = fakeGitHub({
+          ...installed,
+          [`GET ${R}/pulls/6`]: () => json(200, { state: "closed", node_id: "PR_node6" }),
+          "POST /graphql": (init) => {
+            sent.push(JSON.parse(init?.body as string) as (typeof sent)[number]);
+            return json(200, {
+              data: {
+                revertPullRequest: {
+                  revertPullRequest: {
+                    number: 9,
+                    url: "https://github.com/albernhagen/andy-intelligence/pull/9",
+                    headRefName: "revert-6-main",
+                  },
+                },
+              },
+            });
+          },
+        });
+        const opened = await host(fetch).revertPullRequest(REPO, 6, { title: "T", body: "B" });
+        expect(opened).toEqual({
+          number: 9,
+          url: "https://github.com/albernhagen/andy-intelligence/pull/9",
+          branch: "revert-6-main",
+        });
+        expect(sent[0]?.query).toContain("revertPullRequest");
+        expect(sent[0]?.variables).toEqual({ id: "PR_node6", title: "T", body: "B" });
+      });
+
+      it("GivenAnUnknownPr_ThenNullAndNoMutation", async () => {
+        const graphql = vi.fn(() => json(200, { data: {} }));
+        const fetch = fakeGitHub({
+          ...installed,
+          [`GET ${R}/pulls/6`]: () => json(404, { message: "Not Found" }),
+          "POST /graphql": graphql,
+        });
+        expect(await host(fetch).revertPullRequest(REPO, 6, { title: "T", body: "B" })).toBeNull();
+        expect(graphql).not.toHaveBeenCalled();
+      });
+    });
+
     it("GivenAThreePageFileList_WhenListed_ThenRenamesKeptAndMarkedIncomplete", async () => {
       const full = Array.from({ length: 100 }, (_, i) => ({
         filename: `f${i}`,
@@ -1253,6 +1298,37 @@ describe("GitHubCodeHost", () => {
       });
       const range = await host(fetch).listCommitsBetween("albernhagen/andy-intelligence", A, B);
       expect(range?.commits.complete).toBe(false);
+    });
+
+    it("GivenChangedFiles_WhenTheRangeIsListed_ThenTheirPathsAndOldPathsAreListed", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/compare/${A}...${B}`]: () =>
+          json(200, {
+            status: "ahead",
+            total_commits: 1,
+            commits: [{ sha: "1".repeat(40), commit: { message: "One" } }],
+            files: [
+              { filename: "AGENTS.md" },
+              { filename: "docs/new.md", previous_filename: "docs/old.md" },
+            ],
+          }),
+      });
+      const range = await host(fetch).listCommitsBetween("albernhagen/andy-intelligence", A, B);
+      expect(range?.files).toEqual({
+        items: ["AGENTS.md", "docs/new.md", "docs/old.md"],
+        complete: true,
+      });
+    });
+
+    it("GivenNoFileList_WhenTheRangeIsListed_ThenTheFilesAreIncomplete", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/compare/${A}...${B}`]: () =>
+          json(200, { status: "ahead", total_commits: 0, commits: [] }),
+      });
+      const range = await host(fetch).listCommitsBetween("albernhagen/andy-intelligence", A, B);
+      expect(range?.files?.complete).toBe(false);
     });
 
     it("GivenAnUnknownCommit_WhenTheRangeIsListed_ThenNull", async () => {

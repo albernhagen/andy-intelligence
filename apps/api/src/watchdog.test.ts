@@ -4,6 +4,7 @@ import {
   InMemoryMilestoneStore,
   InMemoryStallStore,
   InMemorySystemReviewStore,
+  InMemoryTaskEvalStore,
   InMemoryWatchdogQueue,
 } from "@andy/contracts";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload } from "jose";
@@ -718,5 +719,46 @@ describe("hourly stall check (AI-987)", () => {
     const body = (await res.json()) as { next: string; projects: unknown[] };
     expect(body.next).toEqual(expect.any(String));
     expect(body.projects).toEqual([{ projectId: project.id, stalls: 0, capped: false }]);
+  });
+
+  it("GivenTaskEvals_WhenTheCheckArrives_ThenTheWeeklyEvalIsAskedOnce", async () => {
+    const log = vi.mocked(console.log);
+    const t = githubApp(
+      {},
+      {
+        stalls: new InMemoryStallStore(),
+        taskEvals: new InMemoryTaskEvalStore(),
+        watchdog: {
+          queue: new InMemoryWatchdogQueue(),
+          publicUrl: PUBLIC_URL,
+          invokerEmail: INVOKER,
+          verifyInvokerToken: async () => {},
+        },
+      },
+    );
+    log.mockClear();
+    expect((await t.call(STALL_CHECK_PATH, { method: "POST" }, "invoker")).status).toBe(200);
+    // The test app has no platform repo, so the ask is made and logged as not started.
+    const asked = log.mock.calls.filter(([line]) => String(line).includes('"weekly-eval"'));
+    expect(asked).toHaveLength(1);
+  });
+
+  it("GivenTheWeeklyAskRejects_WhenTheCheckArrives_ThenItIsAskedOnceAndStill200", async () => {
+    const weeklyEval = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    const app = new Hono<AuthEnv>();
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async () => {},
+      stalls: { scheduleNext: async () => "next", pass: async () => [] },
+      weeklyEval,
+    });
+    const res = await app.request(STALL_CHECK_PATH, {
+      method: "POST",
+      headers: { authorization: "Bearer invoker" },
+    });
+    expect(res.status).toBe(200);
+    expect(weeklyEval).toHaveBeenCalledOnce();
   });
 });

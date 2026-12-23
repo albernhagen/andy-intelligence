@@ -68,7 +68,7 @@ export function RunItem({
 }: {
   run: Run;
   /** The run's ticket: a running build's branch falls back to its name (AI-342). */
-  ticket?: Pick<Ticket, "key">;
+  ticket?: Pick<Ticket, "key"> | undefined;
 }) {
   const created = run.createdAt ?? run.startedAt;
   const log = httpsHref(run.links.executorRun);

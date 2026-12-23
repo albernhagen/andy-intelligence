@@ -14,6 +14,7 @@ import {
 } from "@andy/contracts";
 import {
   type ChecksRunning,
+  type CiFixRuns,
   effectiveMergeMode,
   type MergeQueue,
   PrSummaryCards,
@@ -104,13 +105,13 @@ export interface WebhookDeps extends EvalRunDeps {
    */
   onCheckCompleted?: (
     project: Project,
-    check: { headSha: string; pullRequestNumbers: readonly number[]; headBranch?: string | null },
+    check: Parameters<CiFixRuns["checkCompleted"]>[1],
     checksRunning: ChecksRunning | null,
   ) => Promise<void>;
   /** AI-974: the hourly fix sweep (`CiFixRuns.maybeSweep`) for missed check deliveries. */
   onFixSweep?: ((project: Project) => Promise<unknown>) | null;
   /** Release notes (AI-159): a PR merged into the default branch stores one. Off when unset. */
-  releaseNotes?: ReleaseNoteStore;
+  releaseNotes?: ReleaseNoteStore | undefined;
   /**
    * Baseline settings rollout (AI-429): applies a release's GitHub settings to every registered
    * repo. Called once the merge's release tag exists at that merge commit. Off when unset.
@@ -152,7 +153,7 @@ export interface WebhookDeps extends EvalRunDeps {
    * Review findings per PR head (ADR-0097), for the merge verdict (AI-215). Unset: the verdict
    * can't see open should-fix findings, so nothing merges into the default branch.
    */
-  reviewFindings?: ReviewFindingSource;
+  reviewFindings?: ReviewFindingSource | undefined;
   /**
    * ADR-0223 (AI-614): offers a session PR to the merge queue when it is clean under merge mode
    * `all-clean` (`PullRequestMerger.autoOffer`). Capped by the callee; must not throw. Off when
@@ -568,9 +569,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         return c.json({ error: "body is not JSON" }, 400);
       }
       // Only branch moves are worth a record: tag pushes and deletions are dropped.
-      if (event === "push" && !isBranchPush(payload)) {
+      if (event === "push" && !isBranchPush(payload))
         return c.json({ result: "ignored", reason: "ref" }, 202);
-      }
       const repo = webhookRepo(payload);
       const project = repo ? await repos.projectFor(repo) : null;
       if (!project) {
@@ -753,8 +753,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     },
     onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
     ...evalRunsOnPrs(s.taskEvals, s.changeRecords),
-    onCheckCompleted: (project, check, checksRunning) =>
-      s.fixer.checkCompleted(project, check, checksRunning),
+    onCheckCompleted: (...args) => s.fixer.checkCompleted(...args),
     onFixSweep: (project) => s.fixer.maybeSweep(project),
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>

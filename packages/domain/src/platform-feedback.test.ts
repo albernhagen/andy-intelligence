@@ -106,7 +106,7 @@ describe("platformFeedbackTicket", () => {
   });
 });
 
-async function setup(dailyCap = 3) {
+async function setup() {
   const tracker = new InMemoryWorkTracker();
   const ai = await tracker.createProject({
     name: "Andy Intelligence",
@@ -115,7 +115,7 @@ async function setup(dailyCap = 3) {
   });
   const medi = await tracker.createProject({ name: "Medi", key: "MEDI", repos: [MEDI_REPO] });
   const findings = new InMemoryReviewFindingSource();
-  const changes = new InMemoryConfigChangeStore();
+  const changes = new InMemoryConfigChangeStore({ pendingInsteadOfImprove: true });
   const tickets = new TicketService(tracker);
   let n = 0;
   let now = NOW;
@@ -129,7 +129,7 @@ async function setup(dailyCap = 3) {
     null,
     undefined,
     null,
-    { projectId: ai.id, tickets, comments: tracker, appUrl: APP, dailyCap },
+    { projectId: ai.id, tickets, comments: tracker, appUrl: APP },
   );
   const repeated = (projectId: string, kind = "missing-test") =>
     [1, 2, 3].map((p) => finding(projectId, p, kind));
@@ -155,48 +155,22 @@ describe("ConfigProposals platform feedback", () => {
     expect(await aiTickets()).toEqual([]);
   });
 
-  it("GivenTheSameLessonPendingInAi_WhenMediIsSwept_ThenOneAiTicketAndMediIsUnchanged", async () => {
+  it("GivenTheSameLessonPendingInAi_WhenMediIsSwept_ThenLabelledPlatformAndNoTicketFiled", async () => {
+    // AI-1118: the sweep labels a problem's scope for Improve; it no longer files tickets itself.
     const { service, findings, changes, ai, medi, repeated, aiTickets } = await setup();
     findings.add(...repeated(ai.id), ...repeated(medi.id));
     await service.sweep(ai.id);
 
     const result = await service.sweep(medi.id);
 
-    expect(result.routed).toEqual(["cc-2"]);
-    const [ticket] = await aiTickets();
-    expect(ticket?.title).toBe("Platform feedback from MEDI: Review lesson: missing-test");
-    expect(await changes.get("cc-2")).toMatchObject({
-      status: "routed",
-      scope: "platform",
-      decidedBy: "system",
-      platformTicket: { id: ticket?.id, key: ticket?.key },
-    });
-    // AI's own stays its own project rule.
+    expect(result.routed).toEqual([]);
+    expect(await aiTickets()).toEqual([]);
+    expect(await changes.get("cc-2")).toMatchObject({ scope: "platform", platformTicket: null });
     expect(await changes.get("cc-1")).toMatchObject({ status: "pending", scopeLocked: true });
   });
 
-  it("GivenTheDailyCapReached_WhenAnotherIsPlatform_ThenItStaysPendingAndAcceptFilesIt", async () => {
-    const { service, findings, changes, ai, medi, repeated, aiTickets } = await setup(1);
-    findings.add(
-      ...repeated(ai.id, "missing-test"),
-      ...repeated(ai.id, "unbounded-query"),
-      ...repeated(medi.id, "missing-test"),
-      ...repeated(medi.id, "unbounded-query"),
-    );
-    await service.sweep(ai.id);
-
-    const result = await service.sweep(medi.id);
-
-    expect(result.routed).toHaveLength(1);
-    const held = (await changes.listPending(medi.id)).find((c) => c.scope === "platform");
-    expect(held).toBeDefined();
-    await service.decide(held!.id, "accepted", "user:uid-1");
-    expect(await aiTickets()).toHaveLength(2);
-    expect((await changes.get(held!.id))?.status).toBe("routed");
-  });
-
   it("GivenAPendingProjectRule_WhenAndySendsItToThePlatform_ThenTicketFiledWithNoCap", async () => {
-    const { service, findings, medi, repeated, aiTickets } = await setup(0);
+    const { service, findings, medi, repeated, aiTickets } = await setup();
     findings.add(...repeated(medi.id));
     await service.sweep(medi.id);
 
@@ -225,7 +199,7 @@ describe("ConfigProposals platform feedback", () => {
   });
 
   it("GivenAHeldPlatformChange_WhenAndyKeepsItInTheProject_ThenAcceptWouldOpenAProjectPr", async () => {
-    const { service, findings, changes, ai, medi, repeated } = await setup(0);
+    const { service, findings, changes, ai, medi, repeated } = await setup();
     findings.add(...repeated(ai.id), ...repeated(medi.id));
     await service.sweep(ai.id);
     await service.sweep(medi.id);
@@ -256,8 +230,41 @@ describe("ConfigProposals platform feedback", () => {
     });
   });
 
+  it("GivenAutopilot_WhenSwitchingToPlatform_ThenForbiddenAndNothingFiled", async () => {
+    const { service, findings, medi, repeated, aiTickets } = await setup();
+    findings.add(...repeated(medi.id));
+    await service.sweep(medi.id);
+
+    await expect(service.setScope("cc-1", "platform", "autopilot")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await aiTickets()).toEqual([]);
+  });
+
+  it("GivenARoutedChangeWithNoTicketYet_WhenKeptWithin5Minutes_ThenRefusedUntilItsOlder", async () => {
+    const { service, findings, changes, medi, repeated, advance } = await setup();
+    findings.add(...repeated(medi.id));
+    await service.sweep(medi.id);
+    await changes.route("cc-1", "user:uid-1", NOW.toISOString());
+    advance(60_000);
+
+    await expect(service.setScope("cc-1", "project", "user:uid-1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+
+    advance(239_000);
+    await expect(service.setScope("cc-1", "project", "user:uid-1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+
+    advance(1_000);
+    expect(await service.setScope("cc-1", "project", "user:uid-1")).toMatchObject({
+      status: "pending",
+    });
+  });
+
   it("GivenMixedScopes_WhenAcceptedTogether_ThenRefused", async () => {
-    const { service, findings, changes, ai, medi, repeated } = await setup(0);
+    const { service, findings, changes, ai, medi, repeated } = await setup();
     findings.add(
       ...repeated(ai.id, "missing-test"),
       ...repeated(medi.id, "missing-test"),
@@ -299,7 +306,7 @@ describe("ConfigProposals platform feedback", () => {
   });
 
   it("GivenOneOfTwoFails_WhenAcceptedTogether_ThenTheOtherIsFiledAndTheFailureReported", async () => {
-    const { service, findings, changes, ai, medi, repeated, tickets } = await setup(0);
+    const { service, findings, changes, ai, medi, repeated, tickets } = await setup();
     findings.add(
       ...repeated(ai.id, "missing-test"),
       ...repeated(ai.id, "unbounded-query"),
@@ -318,7 +325,8 @@ describe("ConfigProposals platform feedback", () => {
   });
 
   it("GivenAttachKeepsFailing_WhenSent_ThenOneTicketWithACommentAndTheChangeStaysRouted", async () => {
-    const { service, tracker, findings, changes, ai, medi, repeated, aiTickets } = await setup();
+    const { service, tracker, findings, changes, ai, medi, repeated, aiTickets, advance } =
+      await setup();
     findings.add(...repeated(medi.id));
     await service.sweep(medi.id);
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -332,7 +340,8 @@ describe("ConfigProposals platform feedback", () => {
     expect(await changes.get("cc-1")).toMatchObject({ status: "routed", platformTicket: null });
     const events = await tracker.listEvents(ai.id, ticket!.id);
     expect(events.some((e) => e.kind === "comment" && e.body?.includes("cc-1"))).toBe(true);
-    // Reopening it still works, and files nothing new.
+    // After the 5-minute guard, reopening works and files nothing new.
+    advance(301_000);
     expect(await service.setScope("cc-1", "project", "user:uid-1")).toMatchObject({
       status: "pending",
     });

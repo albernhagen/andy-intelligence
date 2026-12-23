@@ -134,6 +134,3 @@ export function platformFeedbackTicket(
     ],
   };
 }
-
-/** The UTC day of `at`, `YYYY-MM-DD`: the platform-feedback cap's window. */
-export const utcDay = (at: Date): string => at.toISOString().slice(0, 10);

@@ -14,9 +14,9 @@ import { TOAST_VIEWPORT_ATTR } from "@/lib/toast-viewport";
 export interface ToastInput {
   /** What happened, where: "Answered AI-3: Pick a worker". */
   title: string;
-  description?: string;
+  description?: string | undefined;
   /** Reverses the write. Given: the toast shows Undo. */
-  undo?: () => void | Promise<void>;
+  undo?: (() => void | Promise<void>) | undefined;
   /** A follow-up step, e.g. "Open" for a ticket just created. Ignored when `undo` is given. */
   action?: { label: string; run: () => void };
   tone?: "default" | "destructive";

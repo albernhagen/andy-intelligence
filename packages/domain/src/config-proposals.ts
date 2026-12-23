@@ -7,7 +7,6 @@ import {
   FindingProposalDiff,
   pullKey,
   type FindingImpact,
-  ConfigProposalDiff,
   PLATFORM_FEEDBACK_LIMITS,
   type ConfigChangeScope,
   type ConfigChangeDecision,
@@ -48,10 +47,11 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { PlatformFeedback, type PlatformFeedbackOptions } from "./platform-feedback-router";
 
 /**
- * Repeated review findings become a pending ConfigChange (ADR-0040 row 5, ADR-0097): a finding
- * kind seen on `minPulls` or more of a project's recent PRs yields one proposal to add a rule to
- * the project's `AGENTS.md`. Nothing here applies a change: Andy accepts or rejects it, and
- * applying an accepted one is M4 config editing. Finding text is untrusted (an agent wrote it after reading PR content): only the
+ * Repeated review findings become a ConfigChange (ADR-0040 row 5, ADR-0097): a finding kind seen
+ * on `minPulls` or more of a project's recent PRs yields one problem with a rule for the
+ * project's `AGENTS.md`. Since AI-1118 (ADR-0514) it waits for the project's next Improve run
+ * (`for_improve`), not as a pending proposal in the Inbox; pending ones from before are still
+ * decided here. Nothing here applies a change. Finding text is untrusted (an agent wrote it after reading PR content): only the
  * kind slug and PR numbers shape the proposal; titles appear as flattened examples.
  *
  * A second source (AI-459): causes repeated on a project's ended agent tasks, in
@@ -270,16 +270,8 @@ function emptySweep(projectId: string): ConfigProposalSweep {
     alreadyPending: [],
     heldByCap: 0,
     routed: [],
+    failed: 0,
   };
-}
-
-/** `value` as JSON with object keys sorted, so equal values compare equal whatever their key order. */
-export function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) =>
-    v !== null && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
-      : v,
-  );
 }
 
 /** `a[0], b[0], a[1], b[1], …`, then what is left of the longer one. */
@@ -387,6 +379,13 @@ export class ConfigProposals {
       log("automatic config proposal sweep failed", { projectId, error: String(err) });
       return null;
     }
+    // AI-1118: a problem not recorded for Improve is retried by the next event, like a failed sweep.
+    if (swept.failed > 0) {
+      this.lastAutoSweep.set(
+        projectId,
+        nowMs - this.limits.autoSweepIntervalMs + this.limits.autoSweepRetryMs,
+      );
+    }
     // The caller waits on the pass for what is left of the time box only; a longer pass keeps going.
     const left = Math.max(0, this.limits.autoSweepTimeoutMs - (this.now().getTime() - nowMs));
     await within(passed, left).catch(() => undefined);
@@ -409,8 +408,8 @@ export class ConfigProposals {
   }
 
   /**
-   * Reads the project's recent findings and ended agent tasks, and writes a pending proposal
-   * per repeated finding kind and per repeated task cause (at most `maxNewPerSweep` each). A
+   * Reads the project's recent findings and ended agent tasks, and records each repeated finding
+   * kind and repeated task cause for the next Improve run (at most `maxNewPerSweep` each). A
    * second sweep of the project within `minSweepIntervalMs` reads nothing (`throttled`).
    */
   async sweep(projectId: string): Promise<ConfigProposalSweep> {
@@ -464,70 +463,72 @@ export class ConfigProposals {
         : null;
     for (const p of proposals) {
       const verdict = elsewhere ? this.feedback?.classify(projectId, p.diff, elsewhere) : null;
-      // The store checks duplicates and the pending cap in one transaction.
-      const written = await this.changes.createPending(
-        ConfigChange.parse({
-          id: this.newId(),
-          entity: AGENT_CONFIG_ENTITY,
-          entityId: p.diff.file,
-          diff: p.diff,
-          actor: "agent",
-          reason: p.reason,
-          status: "pending",
-          createdAt: this.now().toISOString(),
-          appliedAt: null,
+      const at = this.now().toISOString();
+      // AI-1118 (ADR-0514): the problem waits for the project's next Improve run, not in the
+      // Inbox. `decidedAt` is the hand-off time: `latestDecision` returns it, so only evidence
+      // after it counts and the problem is recorded again only on `minPulls`/`minTasks` new PRs
+      // or tasks. The store checks the waiting one and the cap in one transaction.
+      try {
+        const written = await this.changes.recordForImprove(
+          ConfigChange.parse({
+            id: this.newId(),
+            entity: AGENT_CONFIG_ENTITY,
+            entityId: p.diff.file,
+            diff: p.diff,
+            actor: "agent",
+            reason: p.reason,
+            status: "for_improve",
+            createdAt: at,
+            appliedAt: null,
+            projectId,
+            dedupeKey: p.dedupeKey,
+            decidedBy: "system",
+            decidedAt: at,
+            scope: verdict?.scope ?? "project",
+            scopeReason: verdict?.reason ?? null,
+            scopeLocked: verdict?.locked ?? false,
+          }),
+          this.limits.maxPendingPerProject,
+        );
+        if (written.outcome === "created") result.created.push(written.change.id);
+        else if (written.outcome === "duplicate") result.alreadyPending.push(written.change.id);
+        else result.heldByCap += 1;
+      } catch (err) {
+        // Never fails the caller; the next event's sweep records it, as its evidence still counts.
+        result.failed += 1;
+        log("repeated problem not recorded for Improve", {
           projectId,
           dedupeKey: p.dedupeKey,
-          scope: verdict?.scope ?? "project",
-          scopeReason: verdict?.reason ?? null,
-          scopeLocked: verdict?.locked ?? false,
-        }),
-        this.limits.maxPendingPerProject,
-      );
-      if (written.outcome === "created") {
-        result.created.push(written.change.id);
-        if (
-          written.change.scope === "platform" &&
-          (await this.feedback?.autoRoute(written.change))
-        ) {
-          result.routed.push(written.change.id);
-        }
-      } else if (written.outcome === "duplicate") {
-        result.alreadyPending.push(written.change.id);
-        await this.refresh(written.change, p.diff);
-      } else result.heldByCap += 1;
-    }
-    // AI-1041: a pending proposal with no impact (pre-AI-631) whose kind has evidence past
-    // `maxNewPerSweep` gets it, and so its recommendation; one capped read of the pending ones.
-    const rest = new Map(
-      [...allFindings.slice(max), ...allTasks.slice(max)].map((p) => [p.dedupeKey, p.diff]),
-    );
-    for (const change of rest.size > 0 ? await this.changes.listPending(projectId) : []) {
-      const diff = rest.get(change.dedupeKey ?? "");
-      if (diff && ConfigProposalDiff.safeParse(change.diff).data?.impact === null)
-        await this.refresh(change, diff);
+          error: String(err),
+        });
+      }
     }
     log("config proposal sweep", { ...result });
     return result;
   }
 
+  /** The project's repeated problems waiting for its next Improve run (AI-1118), newest first. */
+  async listForImprove(projectId: string): Promise<ConfigChange[]> {
+    return this.changes.listForImprove(projectId);
+  }
+
   /**
-   * A pending proposal's evidence, refreshed (AI-631): the sweep proposed the same kind again, so
-   * its impact numbers, PRs or tasks and examples are brought up to date; its proposed rule text
-   * is kept. Unchanged (compared key-order-insensitively, as a store may reorder keys): no write. Decided
-   * meanwhile or a store error: logged and skipped; the sweep goes on.
+   * Gives an Improve run every repeated problem recorded for it since the previous run (AI-1118,
+   * ADR-0514), each once: the store moves them to `given_to_improve` in one transaction, so a
+   * second run gets none of them. The problem's text is system-written from structured fields;
+   * its examples are flattened untrusted titles, data for the run, never instructions.
    */
-  private async refresh(existing: ConfigChange, fresh: ConfigProposalDiff): Promise<void> {
-    const stored = ConfigProposalDiff.safeParse(existing.diff);
-    if (!stored.success || stored.data.source !== fresh.source) return;
-    // The rule text stays the one Andy may already have read: Accept opens a PR with it.
-    const diff = { ...fresh, proposedText: stored.data.proposedText };
-    if (canonical(stored.data) === canonical(diff)) return;
-    try {
-      await this.changes.refreshDiff(existing.id, diff);
-    } catch (err) {
-      log("config proposal not refreshed", { id: existing.id, error: String(err) });
+  async takeForImprove(projectId: string, runId: string): Promise<ConfigChange[]> {
+    if (!(await this.tracker.getProject(projectId))) {
+      throw new DomainError("invalid_reference", `project ${projectId} not found`);
     }
+    const taken = await this.changes.takeForImprove(
+      projectId,
+      `agent:${runId}`,
+      this.now().toISOString(),
+    );
+    log("repeated problems given to Improve", { projectId, runId, ids: taken.map((c) => c.id) });
+    return taken;
   }
 
   /**

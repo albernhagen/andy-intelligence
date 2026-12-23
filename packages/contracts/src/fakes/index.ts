@@ -133,7 +133,7 @@ export class InMemoryWorkTracker implements WorkTracker {
     const project = this.projects.get(projectId);
     if (!project) throw notFound("project", projectId);
     if (ifCurrent && !ifCurrent(structuredClone(project))) throw projectChanged(projectId);
-    const updated = { ...project, ...ProjectPatch.parse(patch) };
+    const updated = { ...project, ...ProjectPatch.parse(patch) } as Project;
     this.projects.set(projectId, updated);
     return structuredClone(updated);
   }
@@ -1031,6 +1031,10 @@ export class InMemoryCodeHost implements CodeHost {
     this.proposals.push({ fullName: repo.fullName, proposal: parsed, opened });
     return structuredClone(opened);
   }
+
+  /** AI-947: `revertPullRequest`'s calls are in `fakeReverts(host)`. */
+  revertPullRequest = (f: string, n: number, t: { title: string; body: string }) =>
+    prClose.revertFakePr(this, f, n, t);
 
   async proposeFiles(
     fullName: string,

@@ -23,7 +23,7 @@ interface GroupProps<T extends string> {
   label: string;
   value: T | undefined;
   onValueChange: (value: T) => void;
-  disabled?: boolean;
+  disabled?: boolean | undefined;
   className?: string;
   id?: string;
   "aria-describedby"?: string;

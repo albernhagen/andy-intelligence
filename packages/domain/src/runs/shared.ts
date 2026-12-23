@@ -111,24 +111,24 @@ export interface RunResult {
   tokensOut: number | null;
   costUsd: number | null;
   /** Null or absent: the run's cost is stored as unknown. */
-  usage?: RunUsage | null;
-  quotaDelta?: QuotaDelta | null;
+  usage?: RunUsage | null | undefined;
+  quotaDelta?: QuotaDelta | null | undefined;
   /** Build: the branch the publish job pushed (also after a failure), if any. */
-  branch?: string | null;
+  branch?: string | null | undefined;
   /** Build: the pull request the publish job opened, if any. */
-  pullRequest?: string | null;
+  pullRequest?: string | null | undefined;
   /** Build: tooling or dependency files the change touches (flagged on the PR). */
-  toolingFiles?: string[];
+  toolingFiles?: string[] | undefined;
   /** Sync: the PR head already contained the default branch, so the agent didn't run. */
-  alreadyCurrent?: boolean;
+  alreadyCurrent?: boolean | undefined;
   /** Sync: the merge commit the publish job pushed, if any. */
-  headSha?: string | null;
+  headSha?: string | null | undefined;
   /** A failed run: the executor failed before the agent ran, so the fault is the platform's. */
-  platformFailure?: boolean;
+  platformFailure?: boolean | undefined;
   /** A failed run: the executor's own reason, when it failed the run after the agent (AI-652). */
-  executorError?: string | null;
+  executorError?: string | null | undefined;
   /** AI-965: checkout paths the task runner refused an edit on (its record, not the agent's). */
-  deniedEdits?: string[];
+  deniedEdits?: string[] | undefined;
   /** AI-701: an eval task's grades from the executor (`TaskEvalGrade`); unchecked JSON. */
   evalGrade?: unknown;
 }

@@ -75,6 +75,8 @@ const CreateTicket = NewTicket.omit({
 }).extend({
   /** Skip Ideas: this also starts refine (ADR-0075). */
   upNext: z.boolean().default(false),
+  /** AI-1150: mark it Urgent as it is made (owner only); recorded as an edit in its history. */
+  urgent: z.boolean().default(false),
 });
 const PatchTicket = TicketFields.omit({
   dorStatus: true,
@@ -439,9 +441,9 @@ export function registerTicketRoutes(
 
   app.openapi(routes.createTicket, async (c) => {
     const { projectId } = c.req.valid("param");
-    const { upNext, ...input } = c.req.valid("json");
+    const { upNext, urgent, ...input } = c.req.valid("json");
     return c.json(
-      await service.create(projectId, input, actorOf(c.get("identity")), { upNext }),
+      await service.create(projectId, input, actorOf(c.get("identity")), { upNext, urgent }),
       201,
     );
   });
