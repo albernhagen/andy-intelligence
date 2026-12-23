@@ -42,7 +42,7 @@ Contracts live in `packages/contracts` (Zod schemas, TypeScript interfaces; Open
 | `RunStore` | Run (status changes conditional on the current one: a late callback can't undo an ended run) | **Firestore** (M1.6a) | Local store (ADR-0032) |
 | `FileLeaseStore` | FileLeaseState (one per project: each ticket's leased paths; compare-and-set on `version`, ADR-0307) | **Firestore** (AI-847) | Local store (ADR-0032) |
 | `ModelGateway` | Completion, Usage, Cost | None (OpenRouter removed: ADR-0273) | LiteLLM, direct providers |
-| `ChatModel` | Chat turn, streamed text, page fetch, Usage | **Claude API** (AI-423: streamed, web fetch on given hosts, an output tool nothing runs (AI-421, AI-432, AI-433, AI-434); behind the spend gate, ADR-0171). Shared contract suite `chatModelContract` | Other chat providers |
+| `ChatModel` | Chat turn, streamed text, page fetch, read tool call, Usage | **Claude API** (AI-423: streamed, web fetch on given hosts, an output tool nothing runs (AI-421, AI-432, AI-433, AI-434), read tools the caller runs between requests, at most 8 calls and 40,000 characters a turn (AI-648); behind the spend gate, ADR-0171). Shared contract suite `chatModelContract` | Other chat providers |
 | `QuotaSource` (`QuotaStore` adds `save`) | QuotaReading | Claude `rate_limit_event` capture from run reports (§10.5) | Official APIs when available |
 | `Notifier` | Notice, Urgency | UI (banner + Needs-you inbox); **Email** on Resend (AI-77: batched, 20 a day; `NotifyLedger`, `NotifyFlushQueue`) | Web Push (`PushSender`: AI-178), `PushSubscriptionStore` (ADR-0052), Slack |
 | `Deployer` | Release, Promotion, Rollback | `release.yml` by `workflow_dispatch` (ADR-0114) | other deploy kinds |

@@ -297,3 +297,99 @@ describe("chat with Andy Intelligence", () => {
     expect((await json(await s.view())).chat).toBeNull();
   });
 });
+
+describe("chat read tools (AI-648)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("GivenATurn_ThenItOffersTheMcpReadToolsWithTheCaps", async () => {
+    const s = await setup();
+    await events(await s.send("why?"));
+    const sent = s.model.calls[0]!;
+    expect(sent.readTools!.tools.map((t) => t.name)).toEqual([
+      "status",
+      "get_run",
+      "ticket_history",
+      "list_needs_me",
+      "board",
+      "milestone_map",
+    ]);
+    // At most 8; the turn's spend reservation may afford fewer.
+    expect(sent.maxToolCalls).toBeGreaterThan(0);
+    expect(sent.maxToolCalls).toBeLessThanOrEqual(8);
+    expect(sent.readTools!.tools[0]!.inputSchema).toMatchObject({
+      type: "object",
+      properties: { ticket: { type: "string" } },
+    });
+  });
+
+  it("GivenTheModelCallsEachReadTool_ThenTheMcpHandlersRunAsAndyAndNothingStoredChanges", async () => {
+    const s = await setup();
+    const before = {
+      tickets: await s.tracker.listTickets("medi"),
+      events: await s.tracker.listEvents("medi", s.ticket.id),
+    };
+    // Two turns: the test's spend cap affords fewer than 8 calls a turn.
+    const turns = [
+      [
+        { name: "status", input: { ticket: s.ticket.key } },
+        { name: "ticket_history", input: { ticket: s.ticket.key } },
+        { name: "list_needs_me", input: {} },
+        { name: "board", input: { project: "MEDI" } },
+      ],
+      [
+        { name: "milestone_map", input: { project: "medi" } },
+        { name: "get_run", input: { project: "MEDI", runId: "nope" } },
+        { name: "status", input: { ticket: 42 } },
+      ],
+    ];
+    for (const reads of turns) {
+      s.model.answer = { chunks: ["Looked."], usage, reads };
+      const result = (await events(await s.send("what is going on?"))).at(-1);
+      expect(result).toMatchObject({ type: "result", result: { kind: "done", reply: "Looked." } });
+    }
+
+    const [status, history, needsMe, board, map, run, bad] = s.model.reads;
+    expect(status!.result).toMatchObject({ isError: false });
+    expect(JSON.parse(status!.result!.text)).toMatchObject({
+      ticket: { key: s.ticket.key, title: "Add login" },
+    });
+    expect(history!.result!.text).toContain("proxy.golang.org was blocked");
+    // The flagged ticket is in the inbox the model reads.
+    expect(needsMe!.result).toMatchObject({ isError: false });
+    expect(needsMe!.result!.text).toContain(s.ticket.key);
+    expect(board!.result).toMatchObject({ isError: false });
+    expect(map!.result).toMatchObject({ isError: false });
+    expect(run!.result).toMatchObject({ isError: true });
+    expect(bad!.result).toMatchObject({
+      isError: true,
+      text: expect.stringContaining("invalid input"),
+    });
+
+    // Read only: no ticket, event or bump changed or was added.
+    expect(await s.tracker.listTickets("medi")).toEqual(before.tickets);
+    expect(await s.tracker.listEvents("medi", s.ticket.id)).toEqual(before.events);
+  });
+
+  it("GivenAProjectAndyCantRead_WhenTheModelReadsIt_ThenNotFoundAsOverMcp", async () => {
+    const s = await setup({ access: { canRead: async (_, id) => id === "medi" } });
+    const other = await s.tracker.createProject({ name: "Other", key: "OTH", repos: [] });
+    const hidden = await s.tracker.createTicket(other.id, { title: "Secret plan" }, "andy");
+    s.model.answer = {
+      chunks: ["Can't see it."],
+      usage,
+      reads: [
+        { name: "status", input: { ticket: hidden.key } },
+        { name: "board", input: { project: "OTH" } },
+      ],
+    };
+    await events(await s.send("what about OTH?"));
+    for (const read of s.model.reads) {
+      expect(read.result).toMatchObject({ isError: true });
+      expect(read.result!.text).not.toContain("Secret plan");
+    }
+  });
+});

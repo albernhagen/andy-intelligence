@@ -6,6 +6,7 @@ import {
   InMemoryRoutingConfigStore,
   InMemoryRunStore,
   InMemorySpendLedger,
+  chatInputTokenBound,
   type ChatEvent,
   type ChatTurnRequest,
 } from "@andy/contracts";
@@ -14,6 +15,7 @@ import {
   DomainError,
   NO_PRICES,
   SpendGate,
+  reserveFor,
   withClaudeApiPrices,
   type SpendPrices,
 } from "@andy/domain";
@@ -328,7 +330,51 @@ describe("affordableTurn", () => {
   it("GivenAmpleBudget_ThenEverythingAsked", () => {
     expect(affordableTurn(opus, request, 2_000_000)).toEqual({
       maxFetches: CHAT_LIMITS.maxFetches,
+      maxToolCalls: 0,
       maxOutputTokens: CHAT_LIMITS.maxOutputTokens,
+    });
+  });
+
+  // AI-648: read tool calls grow the worst case; the reservation lowers them first.
+  const reading: ChatTurnRequest = {
+    ...request,
+    fetchHosts: [],
+    maxFetches: 0,
+    maxOutputTokens: 8_000,
+    readTools: {
+      tools: [{ name: "status", description: "A ticket's status.", inputSchema: {} }],
+      call: async () => ({ text: "", isError: false }),
+    },
+    maxToolCalls: CHAT_LIMITS.maxToolCalls,
+  };
+
+  it("GivenReadToolsAndAmpleBudget_ThenEvery8CallsFitTheReservation", () => {
+    const sized = affordableTurn(opus, reading, 10_000_000);
+    expect(sized).toEqual({ maxFetches: 0, maxToolCalls: 8, maxOutputTokens: 8_000 });
+    // The reservation covers the worst case of all 8 calls.
+    const bound = chatInputTokenBound({ ...reading, ...sized! });
+    const cost = reserveFor(opus, { kind: "call", inputTokens: bound, maxOutputTokens: 8_000 });
+    expect(cost).toBeLessThanOrEqual(10_000_000);
+  });
+
+  it("GivenReadToolsAndATightBudget_ThenFewerCallsThenLessOutputThenNoCalls", () => {
+    const one = chatInputTokenBound({ ...reading, maxToolCalls: 1 });
+    const budget = reserveFor(opus, { kind: "call", inputTokens: one, maxOutputTokens: 8_000 })!;
+    expect(affordableTurn(opus, reading, budget)).toEqual({
+      maxFetches: 0,
+      maxToolCalls: 1,
+      maxOutputTokens: 8_000,
+    });
+    // Under it: the one call stays while the output can shrink, as with fetches.
+    const less = affordableTurn(opus, reading, budget - 1);
+    expect(less?.maxToolCalls).toBe(1);
+    expect(less?.maxOutputTokens).toBeLessThan(8_000);
+    const none = chatInputTokenBound({ ...reading, maxToolCalls: 0 });
+    const zero = reserveFor(opus, { kind: "call", inputTokens: none, maxOutputTokens: 8_000 })!;
+    expect(affordableTurn(opus, reading, zero)).toEqual({
+      maxFetches: 0,
+      maxToolCalls: 0,
+      maxOutputTokens: 8_000,
     });
   });
 

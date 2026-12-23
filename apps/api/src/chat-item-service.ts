@@ -3,6 +3,7 @@ import {
   WorkTrackerError,
   type ChatAnchorRef,
   type ChatEvent,
+  type ChatReadTools,
   type EventActor,
   type ItemChatStore,
   type ItemChatTurnResult,
@@ -30,7 +31,8 @@ import { storedChatTurn } from "./stored-chat";
  * anchor (`project`, `ticket:<KEY>`, `run:<id>`, `milestone:<id>`). Each turn reads the anchor
  * again, builds its context pack (fields, why it needs Andy, the newest ticket events, the latest
  * agent task's report, the PR) and runs one inline turn through the chat gateway on step `chat`.
- * Inline only: no actions, no reads inside a turn (AI-646, AI-648). Owner only.
+ * Inside the turn the model may call read tools (AI-648: `chat-read-tools.ts`), run as the
+ * caller; no actions (AI-646). Owner only.
  *
  * The anchor must be in the project the caller named: a ticket by key in that project, a run or
  * milestone whose project is it. Anything else reads as not found, as a project the caller can't
@@ -72,6 +74,8 @@ export class ItemChatService {
     /** Null: no spend ledger or chat model in this deployment; chat is off. */
     private readonly chat: ChatService | null,
     private readonly now: () => Date = () => new Date(),
+    /** AI-648: the read tools a turn may call, as `actor`; null: none. */
+    private readonly readTools: ((actor: EventActor) => ChatReadTools) | null = null,
   ) {
     this.tracker = stores.tracker;
     this.runs = stores.runs;
@@ -122,6 +126,7 @@ export class ItemChatService {
       message,
       system: ITEM_CHAT_SYSTEM,
       hosts: [],
+      ...(this.readTools ? { readTools: this.readTools(actor) } : {}),
       messages: itemChatMessages(stored, itemChatContext(context), message),
       limits: L,
       now: this.now,
