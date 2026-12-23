@@ -129,7 +129,14 @@ const AssumptionParams = TicketParams.extend({
 const CancelTicket = z.object({ reason: z.string().nullable().default(null) });
 const ArchiveTicket = z.object({ archived: z.boolean().default(true) });
 const Comment = z.object({ body: z.string().min(1) });
-const Answer = z.object({ answer: z.string().min(1) });
+const Answer = z.object({
+  answer: z.string().min(1),
+  /**
+   * AI-1055: the merged sibling question ids the inbox showed with it; the answer is also recorded
+   * on each of them that the server's own rule still merges with it.
+   */
+  siblings: z.array(z.string().min(1)).max(20).optional(),
+});
 const Readiness = z.object({ met: z.boolean(), missing: z.array(z.string()) });
 const NeedsYou = z.object({
   questions: z.array(Question),
@@ -573,7 +580,7 @@ export function registerTicketRoutes(
   app.openapi(routes.answerQuestion, async (c) => {
     // The channel is set by the route, not the caller, so history can't claim a channel the
     // request didn't use. MCP tools (M1.4) answer with "mcp".
-    const { answer } = c.req.valid("json");
+    const { answer, siblings } = c.req.valid("json");
     // AI-527: the last required answer on an epic breakdown redrafts it directly before answering.
     c.get("extendDeadline")?.();
     return c.json(
@@ -582,6 +589,7 @@ export function registerTicketRoutes(
         answer,
         "ui",
         actorOf(c.get("identity")),
+        { siblings: siblings ?? [] },
       ),
       200,
     );

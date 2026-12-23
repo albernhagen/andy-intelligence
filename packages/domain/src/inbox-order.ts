@@ -1,6 +1,7 @@
 import { Stage, type Question, type Ticket } from "@andy/contracts";
 import { isHaltingMerge } from "./critical-blockers";
 import { checkDor } from "./dor";
+import { mergeSiblingQuestions, siblingsOf } from "./merged-questions";
 import { groupRank, needsYouGroupOf, type NeedsYouGroup } from "./needs-you-group";
 import {
   blockerRoutine,
@@ -27,13 +28,23 @@ export function sortQuestions(questions: readonly Question[]): Question[] {
  */
 export type NeedsYou = { questions: Question[]; tickets: Ticket[] };
 
+/**
+ * `questions`: the ones the inbox lists, a merged question once (AI-1055: its siblings are under
+ * `alsoAsked`, keyed by the shown question's id); a sibling ticket whose only open questions are
+ * merged into another ticket's has no card of its own, so the counts follow the rows.
+ */
 export function inboxItems(data: NeedsYou, projectId?: string) {
   const inScope = <T extends { projectId: string }>(items: T[]) =>
     projectId ? items.filter((i) => i.projectId === projectId) : items;
   const withQuestions = new Set(data.questions.map((q) => q.ticketId));
+  const { alsoAsked, folded } = mergeSiblingQuestions(
+    data.questions,
+    new Map(data.tickets.map((t) => [t.id, t])),
+  );
   return {
-    questions: inScope(data.questions),
+    questions: inScope(data.questions.filter((q) => !folded.has(q.id))),
     flagged: inScope(data.tickets.filter((t) => !withQuestions.has(t.id))),
+    alsoAsked,
   };
 }
 
@@ -221,7 +232,9 @@ const emptyGroups = (): Record<NeedsYouGroup, number> => ({
 /**
  * One inbox card: a ticket with its open questions (most urgent first), or a flagged ticket with
  * none. `ticket` is missing only if the API listed a question without its ticket. `group`: the
- * kind of ask it is (AI-683, `needsYouGroupOf`).
+ * kind of ask it is (AI-683, `needsYouGroupOf`). `alsoAsked` (AI-1055): per question on the card that
+ * sibling tickets of its epic ask too, those sibling questions and their tickets; answering it
+ * with `siblings` records the answer on each.
  */
 export type InboxCard = {
   ticketId: string;
@@ -229,6 +242,7 @@ export type InboxCard = {
   ticket: Ticket | undefined;
   questions: Question[];
   group: NeedsYouGroup;
+  alsoAsked?: Record<string, { question: Question; ticket: Ticket | undefined }[]>;
 };
 
 /** Done, Cancelled or archived: nothing will build it, so its questions are listed last. */
@@ -269,7 +283,7 @@ function compareCards(a: InboxCard, b: InboxCard): number {
 
 /** The inbox as ticket cards in priority order, split into active and stale (listed last). */
 export function inboxCards(data: NeedsYou, projectId?: string) {
-  const { questions, flagged } = inboxItems(data, projectId);
+  const { questions, flagged, alsoAsked } = inboxItems(data, projectId);
   const tickets = new Map(data.tickets.map((t) => [t.id, t]));
   const cards = new Map<string, InboxCard>();
   for (const q of questions) {
@@ -279,8 +293,15 @@ export function inboxCards(data: NeedsYou, projectId?: string) {
       ticket: tickets.get(q.ticketId),
       questions: [],
       group: "decide",
+      alsoAsked: {},
     };
     card.questions.push(q);
+    const siblings = alsoAsked.get(q.id);
+    if (siblings && card.alsoAsked)
+      card.alsoAsked[q.id] = siblings.map((s) => ({
+        question: s,
+        ticket: tickets.get(s.ticketId),
+      }));
     cards.set(q.ticketId, card);
   }
   for (const t of flagged)
@@ -303,16 +324,30 @@ export function inboxCards(data: NeedsYou, projectId?: string) {
 /**
  * The inbox right after a question is answered, before the refetch lands: the question leaves,
  * and its ticket too once nothing on it is open (the API clears the flag the same way).
+ * `siblings` (AI-1055): the answer settled its merged question, so its sibling questions leave too.
  */
-export function withoutQuestion<T extends NeedsYou>(data: T, questionId: string): T {
+export function withoutQuestion<T extends NeedsYou>(
+  data: T,
+  questionId: string,
+  siblings = false,
+): T {
   const answered = data.questions.find((q) => q.id === questionId);
   if (!answered) return data;
-  const questions = data.questions.filter((q) => q.id !== questionId);
-  const stillOpen = questions.some((q) => q.ticketId === answered.ticketId);
+  const gone = new Set([questionId]);
+  if (siblings) {
+    const merged = mergeSiblingQuestions(
+      data.questions,
+      new Map(data.tickets.map((t) => [t.id, t])),
+    );
+    for (const q of siblingsOf(questionId, merged, data.questions)) gone.add(q.id);
+  }
+  const left = data.questions.filter((q) => !gone.has(q.id));
+  const settled = new Set(data.questions.filter((q) => gone.has(q.id)).map((q) => q.ticketId));
+  const stillOpen = new Set(left.map((q) => q.ticketId));
   // The rest of the read (AI-218's waiting merges) stays as it was.
   return {
     ...data,
-    questions,
-    tickets: stillOpen ? data.tickets : data.tickets.filter((t) => t.id !== answered.ticketId),
+    questions: left,
+    tickets: data.tickets.filter((t) => !settled.has(t.id) || stillOpen.has(t.id)),
   };
 }

@@ -37,7 +37,8 @@ import {
   systemReasonOf,
   type FlagWhy,
 } from "./needs-you-reason";
-import { requireCan } from "./permissions";
+import { can, requireCan } from "./permissions";
+import { mergeSiblingQuestions, questionMatchKey, siblingsOf } from "./merged-questions";
 import { mergeHoldFor } from "./merge-hold-flags";
 import { pullRequestRef, toMergeCandidates, waitingRun } from "./waiting-merges";
 import { inboxCards, waitingCounts, type NeedsYou } from "./inbox-order";
@@ -1457,9 +1458,73 @@ export class TicketService {
     answer: string,
     via: AnsweredVia,
     actor: EventActor,
+    opts: { siblings?: readonly string[] } = {},
   ): Promise<Question> {
     const asked = await this.tracker.getQuestion(questionId);
     requireCan(actor, "answer_question", asked?.projectId ?? null);
+    // AI-1055: read before this answer lands, while the merged question is still open. Only the
+    // siblings the caller was shown are answered, and only those the server's own rule merges:
+    // one asked after the inbox was read stays open, and a request can't name other questions.
+    const shown = new Set(opts.siblings ?? []);
+    const siblings =
+      shown.size > 0 && asked
+        ? (await this.siblingQuestions(asked)).filter((q) => shown.has(q.id))
+        : [];
+    const question = await this.answerOne(questionId, answer, via, actor);
+    for (const sibling of siblings) await this.answerSibling(sibling, answer, via, actor);
+    return question;
+  }
+
+  /**
+   * The open questions merged with `asked` (AI-1055, `mergeSiblingQuestions`): the same question
+   * on sibling tickets of its epic, by the rule the inbox merges them with.
+   */
+  private async siblingQuestions(asked: Question): Promise<Question[]> {
+    const open = await this.tracker.listQuestions({ projectId: asked.projectId, status: "open" });
+    const key = questionMatchKey(asked);
+    const matching = [
+      asked,
+      ...open.filter((q) => q.id !== asked.id && questionMatchKey(q) === key),
+    ];
+    if (matching.length < 2) return [];
+    const tickets = new Map(
+      (await this.projectTickets.list(asked.projectId)).map((t) => [t.id, t] as const),
+    );
+    // The answer's own question counts as open for the grouping, as the inbox showed it.
+    const asShown = matching.map((q) =>
+      q.id === asked.id ? { ...q, status: "open" as const } : q,
+    );
+    return siblingsOf(asked.id, mergeSiblingQuestions(asShown, tickets), asShown);
+  }
+
+  /**
+   * Records a merged answer on one sibling question. The caller's access is checked on the
+   * sibling's own project before the write; one answered or withdrawn meanwhile, or that fails,
+   * is skipped and logged, so the rest are still answered.
+   */
+  private async answerSibling(
+    sibling: Question,
+    answer: string,
+    via: AnsweredVia,
+    actor: EventActor,
+  ): Promise<void> {
+    if (!can(actor, "answer_question", sibling.projectId)) {
+      log("WARNING", "merged answer skipped: no access", { questionId: sibling.id });
+      return;
+    }
+    try {
+      await this.answerOne(sibling.id, answer, via, actor);
+    } catch (err) {
+      log("WARNING", "merged answer skipped", { questionId: sibling.id, error: String(err) });
+    }
+  }
+
+  private async answerOne(
+    questionId: string,
+    answer: string,
+    via: AnsweredVia,
+    actor: EventActor,
+  ): Promise<Question> {
     const question = await this.tracker.answerQuestion(questionId, answer, via, actor);
     const ticket = await this.require(question.projectId, question.ticketId);
     const open = await this.openQuestionCount(ticket.id);
@@ -1572,7 +1637,10 @@ export class TicketService {
     // Every reader gets the inbox's order (AI-40).
     const { active, stale } = inboxCards({ questions: visible, tickets: flagged });
     return {
-      questions: [...active, ...stale].flatMap((c) => c.questions),
+      // AI-1055: a merged question's siblings follow it, so every reader can merge them again.
+      questions: [...active, ...stale].flatMap((c) =>
+        c.questions.flatMap((q) => [q, ...(c.alsoAsked?.[q.id] ?? []).map((s) => s.question)]),
+      ),
       tickets: flagged,
       waitingBehind: waitingBehind(
         tickets.filter((t) => !hidden.has(t.id)),
