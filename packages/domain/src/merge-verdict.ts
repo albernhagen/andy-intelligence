@@ -37,6 +37,7 @@ export const ANDYS_MERGE_REASONS: readonly MergeWaitReason[] = [
   "kept_path",
   "high_risk_path",
   "accepted_label",
+  "bot_merge_class",
 ];
 
 /** Findings that keep a PR from being clean (ADR-0124 "Clean"). */
@@ -89,6 +90,11 @@ export interface MergeFacts {
    * tip and the tree that would land passes what is red. Null: couldn't be told (no waiver).
    */
   headPassesMainRed: boolean | null;
+  /**
+   * AI-992 (ADR-0485): a PR no ticket names, judged through its owner ticket, is outside what
+   * merges on its own (`unownedMergeMiss`). Absent for every other PR.
+   */
+  outsideBotClass?: boolean;
 }
 
 export interface MergeVerdict {
@@ -183,6 +189,7 @@ export function mergeVerdict(
   if (kept.length > 0) reasons.push("kept_path");
   const risky = mode === "low-risk" ? highRiskFiles(facts.files.items) : [];
   if (risky.length > 0) reasons.push("high_risk_path");
+  if (facts.outsideBotClass === true) reasons.push("bot_merge_class");
 
   if (facts.labels === null) reasons.push("labels_unknown");
   else if (facts.labels.some((l) => ACCEPTED_LABELS.includes(l))) reasons.push("accepted_label");

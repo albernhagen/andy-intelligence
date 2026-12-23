@@ -102,6 +102,7 @@ const ANDYS_WORDS: Record<string, string> = {
   kept_path: "owner-merge file",
   high_risk_path: "high-risk path",
   accepted_label: "accepted finding",
+  bot_merge_class: "bot PR outside its merge class",
 };
 
 const andysWhy = (reasons: readonly MergeWaitReason[]) =>

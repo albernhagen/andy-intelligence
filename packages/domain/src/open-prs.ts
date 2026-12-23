@@ -25,6 +25,8 @@ export const MERGE_WAIT_TEXT: Record<Exclude<MergeWaitReason, "main_red">, strin
   mode_epic: "Waits for its epic: in epic mode a ticket merges into its epic's branch, not main",
   gate_not_clean: "The merge check isn't all clear",
   kept_path: "Waits for Andy: it changes a path on his kept list, which only he merges",
+  bot_merge_class:
+    "Waits for Andy: no ticket names it and it is outside what merges on its own (Dependabot's npm patch and minor updates)",
   high_risk_path: "Waits for Andy: it changes a high-risk path, which low-risk mode leaves to him",
   files_incomplete: "Its changed files couldn't all be listed, so it can't be judged",
   labels_unknown: "Its labels couldn't be read, so it waits",

@@ -1,0 +1,273 @@
+import {
+  InMemoryCodeHost,
+  InMemoryMergeQueueStore,
+  InMemoryWorkTracker,
+  fakeOpenPrs,
+  fakeSupersession,
+  type HeadCheck,
+  type MergeMode,
+  type PullRequest,
+} from "@andy/contracts";
+import { DEPENDABOT_LOGIN, MergeQueue, ownerTicket } from "@andy/domain";
+import { describe, expect, it, vi } from "vitest";
+import { PullRequestMerger } from "./merge";
+import {
+  UNOWNED_MERGE_CAPPED,
+  UNOWNED_MERGE_DAILY_CAP,
+  UnownedMergeCap,
+  offerDecision,
+} from "./merge-unowned";
+
+/**
+ * AI-992 (ADR-0485): a PR no ticket names, once its owner ticket waits in Ready for review, joins
+ * the merge queue under the project's merge mode, with ADR-0116's rules for a bot merge.
+ */
+
+const REPO = "albernhagen/andy-intelligence";
+const HEAD = "a".repeat(40);
+const BRANCH = "dependabot/npm_and_yarn/zod-3.24.0";
+const URL = `https://github.com/${REPO}/pull/7`;
+
+const REVIEWER = "15368";
+const REVIEWS = ["adversarial-review", "security-review"];
+
+const passed = (name: string, sourceId: string | null = null): HeadCheck => ({
+  name,
+  status: "completed",
+  conclusion: "success",
+  sourceId,
+});
+
+const patch = (from: string, to: string) => ({
+  path: "package.json",
+  previousPath: null,
+  patch: `@@ -1,3 +1,3 @@\n-    "zod": "${from}",\n+    "zod": "${to}",`,
+});
+
+async function setup(mode: MergeMode | null = "all-clean", to = "^3.24.0") {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const tracker = new InMemoryWorkTracker();
+  const host = new InMemoryCodeHost([
+    { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+  ]);
+  await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+  await tracker.updateProject("ai", { mergeMode: mode });
+  const listed = {
+    number: 7,
+    url: URL,
+    draft: false,
+    fromFork: false,
+    headRef: BRANCH,
+    headSha: HEAD,
+    bodyFirstLine: "Bumps zod.",
+    author: DEPENDABOT_LOGIN,
+    authorKind: "bot" as const,
+    createdAt: "2026-12-20T00:00:00.000Z",
+  };
+  fakeOpenPrs(host).set(REPO, { items: [listed], complete: true });
+  const pullRequest: PullRequest = {
+    number: 7,
+    state: "open",
+    draft: false,
+    title: "Bump zod",
+    bodyFirstLine: "Bumps zod.",
+    fromFork: false,
+    intoDefaultBranch: true,
+    headRef: BRANCH,
+    headSha: HEAD,
+    baseRef: "main",
+    url: URL,
+    labels: [],
+  };
+  host.requiredChecks = [
+    { name: "ci", sourceId: null },
+    ...REVIEWS.map((name) => ({ name, sourceId: REVIEWER })),
+  ];
+  const pr = {
+    pullRequest,
+    files: {
+      items: [
+        { path: "package.json", previousPath: null },
+        { path: "pnpm-lock.yaml", previousPath: null },
+      ],
+      complete: true,
+    },
+    checks: {
+      items: [
+        passed("ci"),
+        passed("ui-screenshots"),
+        ...REVIEWS.map((name) => passed(name, REVIEWER)),
+      ],
+      complete: true,
+    },
+    commits: { items: [{ sha: HEAD, author: DEPENDABOT_LOGIN, verified: true }], complete: true },
+  };
+  host.pullRequests.set(7, pr);
+  fakeSupersession(host).patches.set(7, {
+    items: [patch("^3.22.0", to), { path: "pnpm-lock.yaml", previousPath: null, patch: null }],
+    complete: true,
+  });
+  // The owner ticket the unowned PR sweep files (AI-990): linked, in Ready for review.
+  const owner = await tracker.createTicket("ai", ownerTicket(REPO, listed, "bot"), "system");
+  await tracker.linkPullRequest("ai", owner.id, { number: 7, url: URL, state: "open" }, "system");
+  await tracker.updateTicket(
+    "ai",
+    owner.id,
+    { stage: { to: "ready_for_review", forced: true, reason: "owns PR #7" } },
+    "system",
+  );
+  const queue = new MergeQueue(new InMemoryMergeQueueStore(), host, () => new Date());
+  const merger = new PullRequestMerger(tracker, host, null, () => new Date(), queue);
+  const project = (await tracker.getProject("ai"))!;
+  const offer = () => merger.offer(project, REPO, 7);
+  return { tracker, host, pr, owner, merger, offer };
+}
+
+describe("PullRequestMerger: clean unowned PRs merge by the merge mode (AI-992)", () => {
+  it("GivenACleanDependabotNpmMinorUnderAllClean_WhenOffered_ThenTheQueueMergesItAndRecordsItOnItsOwner", async () => {
+    const t = await setup();
+    expect((await t.offer()).result).toBe("merged");
+    expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+    const events = await t.tracker.listEvents("ai", t.owner.id);
+    expect(events.some((e) => e.kind === "comment" && e.body?.includes("merged PR #7"))).toBe(true);
+  });
+
+  it("GivenLowRisk_WhenACleanUnownedPrIsOffered_ThenTheModesHighRiskListStillApplies", async () => {
+    const t = await setup("low-risk");
+    // package.json and the lockfile are on the high-risk list: low-risk leaves them to Andy.
+    expect((await t.offer()).result).toBe("not_clean");
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual(["high_risk_path"]);
+    // A change off the list joins under low-risk too.
+    t.pr.files.items = [{ path: "docs/notes.md", previousPath: null }];
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual([]);
+  });
+
+  it.each([null, "manual"] as const)(
+    "GivenMergeMode %s_WhenACleanUnownedPrIsOffered_ThenNothingMergesWithoutAndy",
+    async (mode) => {
+      const t = await setup(mode);
+      expect((await t.offer()).result).toBe("skipped");
+      expect(t.host.merges).toEqual([]);
+    },
+  );
+
+  it("GivenACleanUnownedPrOnOwnerMergeFiles_WhenOffered_ThenItWaitsForAndyNamingThem", async () => {
+    const t = await setup();
+    t.pr.files.items.push({ path: ".github/workflows/ci.yml", previousPath: null });
+    expect(await t.offer()).toEqual({
+      result: "andys_merge",
+      ownerMergeFiles: [".github/workflows/ci.yml"],
+    });
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenADependabotMajor_WhenOffered_ThenItWaitsForAndyAndHisMergeButtonMergesIt", async () => {
+    const t = await setup("all-clean", "^4.0.0");
+    expect((await t.offer()).result).toBe("not_clean");
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual(["bot_merge_class"]);
+    const res = await t.merger.merge({ projectId: "ai", repo: REPO, number: 7 }, "user:andy", {
+      ownerApproval: true,
+    });
+    expect(res).toMatchObject({ merged: true, ticket: t.owner.key });
+  });
+
+  it("GivenACheckOutsideTheRequiredOnesFailed_WhenOffered_ThenItIsNotMerged", async () => {
+    const t = await setup();
+    t.pr.checks.items[1] = { ...passed("ui-screenshots"), conclusion: "failure" };
+    expect((await t.offer()).result).toBe("not_clean");
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenSomeoneElsesCommitOnTheBotsBranch_WhenOffered_ThenItIsNotMerged", async () => {
+    const t = await setup();
+    t.pr.commits.items.push({ sha: "b".repeat(40), author: "someone", verified: true });
+    expect((await t.offer()).result).toBe("not_clean");
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenNoOwnerTicketInReview_WhenOffered_ThenItIsSkippedAsBefore", async () => {
+    const t = await setup();
+    await t.tracker.updateTicket(
+      "ai",
+      t.owner.id,
+      { stage: { to: "backlog", forced: true, reason: "test" } },
+      "system",
+    );
+    expect((await t.offer()).result).toBe("skipped");
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenTenAutomaticUnownedMergesToday_WhenAnotherIsOffered_ThenItIsCappedAndAndysMergeStillWorks", async () => {
+    const t = await setup();
+    for (let i = 0; i < UNOWNED_MERGE_DAILY_CAP; i++) {
+      expect((await t.offer()).result).toBe("merged");
+      t.pr.pullRequest.state = "open";
+    }
+    expect((await t.offer()).result).toBe("capped");
+    expect(t.host.merges).toHaveLength(UNOWNED_MERGE_DAILY_CAP);
+    const res = await t.merger.merge({ projectId: "ai", repo: REPO, number: 7 }, "user:andy", {
+      ownerApproval: true,
+    });
+    expect(res).toMatchObject({ merged: true });
+  });
+
+  it("GivenTheHostRefusesAnAutomaticUnownedMerge_WhenItIsRetried_ThenTheRefusalSpentNoDailySlot", async () => {
+    const t = await setup();
+    for (let i = 0; i < UNOWNED_MERGE_DAILY_CAP - 1; i++) {
+      expect((await t.offer()).result).toBe("merged");
+      t.pr.pullRequest.state = "open";
+    }
+    t.host.failMerge = new Error("Base branch was modified");
+    expect((await t.offer()).result).not.toBe("merged");
+    t.host.failMerge = null;
+    // Without the release the refusal would have used the last slot.
+    expect((await t.offer()).result).toBe("merged");
+    expect(t.host.merges).toHaveLength(UNOWNED_MERGE_DAILY_CAP);
+  });
+
+  it("GivenACleanUnownedPrOnlyBehindMain_WhenOffered_ThenTheQueueMergesItWithoutUpdatingItsBranch", async () => {
+    const t = await setup();
+    // Main moved on, with no conflict (AI-607): being behind is not a reason, so it merges as is.
+    t.host.behindDefault.add(HEAD);
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual([]);
+    expect((await t.offer()).result).toBe("merged");
+    expect(t.host.branchUpdates).toEqual([]);
+  });
+
+  it("GivenTheDailyCap_WhenItFillsAndADayPasses_ThenAMergeIsRefusedThenAllowedAgain", () => {
+    let now = new Date("2026-12-23T00:00:00.000Z");
+    const cap = new UnownedMergeCap(() => now, 2);
+    cap.claim("ai");
+    cap.claim("ai");
+    expect(cap.full("ai")).toBe(true);
+    expect(() => cap.claim("ai")).toThrow(UNOWNED_MERGE_CAPPED);
+    // Another project has its own count.
+    expect(cap.full("other")).toBe(false);
+    now = new Date("2026-12-24T00:00:00.000Z");
+    expect(cap.full("ai")).toBe(false);
+    expect(() => cap.claim("ai")).not.toThrow();
+  });
+
+  it("GivenAFullCap_WhenAnOwnedPrIsJudgedClean_ThenOfferDecisionSaysCapped", async () => {
+    const t = await setup();
+    const judged = {
+      ticket: t.owner,
+      baseline: false,
+      owned: true,
+      state: "merge",
+      result: { mode: "all-clean" as const, gateReasons: [] },
+      verdict: { reasons: [], keptFiles: [] },
+    };
+    expect(offerDecision(judged, false)).toBe("offer");
+    expect(offerDecision(judged, true)).toEqual({ result: "capped", ownerMergeFiles: [] });
+  });
+
+  it("GivenAnUnownedPrThatConflicts_WhenOffered_ThenTheQueueNeverUpdatesTheBotsBranch", async () => {
+    const t = await setup();
+    t.host.conflicting.add(7);
+    t.host.conflictsWithDefault.add(HEAD);
+    expect((await t.offer()).result).toBe("not_clean");
+    expect(t.host.branchUpdates).toEqual([]);
+    expect(t.host.merges).toEqual([]);
+  });
+});

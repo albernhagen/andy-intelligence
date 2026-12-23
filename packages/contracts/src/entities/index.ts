@@ -937,6 +937,9 @@ export const MergeWaitReason = z.enum([
   "main_red",
   // The default branch's checks couldn't be read: never counted as green.
   "main_checks_unknown",
+  // AI-992 (ADR-0485): a PR no ticket names, outside what merges on its own (ADR-0116: only
+  // Dependabot's npm patch and minor class, every commit its author's own). Andy's merge.
+  "bot_merge_class",
 ]);
 export type MergeWaitReason = z.infer<typeof MergeWaitReason>;
 export type GateReason = z.infer<typeof GateReason>;

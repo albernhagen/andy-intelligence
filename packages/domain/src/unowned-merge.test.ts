@@ -1,0 +1,252 @@
+import {
+  InMemoryCodeHost,
+  InMemoryWorkTracker,
+  fakeOpenPrs,
+  type ChangedPatch,
+  type HeadCheck,
+  type Listing,
+  type OpenPullRequest,
+  type Project,
+  type PullRequestCommit,
+} from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TicketService } from "./tickets";
+import {
+  DEPENDABOT_LOGIN,
+  headChecksState,
+  npmClassMiss,
+  ownerTicketOf,
+  unownedMergeMiss,
+} from "./unowned-merge";
+import { ownerMergeNote, type UnownedOffer } from "./unowned-offer";
+import { UnownedPullRequests } from "./unowned-prs";
+
+const REPO = "albernhagen/andy-intelligence";
+const NOW = new Date("2026-12-10T12:00:00.000Z");
+const H = 60 * 60_000;
+const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+const sha = (n: number) => n.toString(16).padStart(40, "0");
+const url = (n: number) => `https://github.com/${REPO}/pull/${n}`;
+
+const open = (n: number, over: Partial<OpenPullRequest> = {}): OpenPullRequest => ({
+  number: n,
+  url: url(n),
+  draft: false,
+  fromFork: false,
+  headRef: `dependabot/npm_and_yarn/zod-${n}`,
+  headSha: sha(n),
+  bodyFirstLine: "Bumps zod.",
+  author: DEPENDABOT_LOGIN,
+  authorKind: "bot",
+  createdAt: ago(30 * H),
+  ...over,
+});
+
+const bump = (from: string, to: string, path = "package.json"): ChangedPatch => ({
+  path,
+  previousPath: null,
+  patch: `@@ -1,3 +1,3 @@\n-    "zod": "${from}",\n+    "zod": "${to}",`,
+});
+const lockfile: ChangedPatch = { path: "pnpm-lock.yaml", previousPath: null, patch: null };
+const patches = (...items: ChangedPatch[]) => ({ items, complete: true });
+const commits = (...items: PullRequestCommit[]) => ({ items, complete: true });
+const byBot: PullRequestCommit = { sha: sha(1), author: DEPENDABOT_LOGIN, verified: true };
+
+const check = (conclusion: HeadCheck["conclusion"], name = "ci"): HeadCheck => ({
+  name,
+  status: conclusion ? "completed" : "in_progress",
+  conclusion,
+  sourceId: null,
+});
+
+describe("npmClassMiss (ADR-0116's npm class)", () => {
+  it("GivenPatchAndMinorUpdatesOfA1xPackage_WhenClassed_ThenItIsInTheClass", () => {
+    expect(npmClassMiss(patches(bump("^3.22.0", "^3.22.4"), lockfile))).toBeNull();
+    expect(npmClassMiss(patches(bump("3.22.0", "3.24.0", "apps/web/package.json")))).toBeNull();
+  });
+
+  it.each([
+    [[bump("^3.22.0", "^4.0.0")], "it is a major update"],
+    [[bump("^0.4.0", "^0.5.0")], "it updates a 0.x package"],
+    [[bump("^3.22.0", "^3.21.0")], "a version doesn't go up"],
+    [[bump("latest", "next")], "a version isn't plain numbers"],
+    [[lockfile], "its package.json changes aren't plain version updates"],
+    [[bump("1.0.0", "1.0.1", "go.mod")], "it changes files other than npm manifests and lockfiles"],
+    [
+      [{ path: "package.json", previousPath: null, patch: '+  "onlyBuiltDependencies": [' }],
+      "its package.json changes aren't plain version updates",
+    ],
+  ])("GivenAnyOtherChange_WhenClassed_ThenItMisses %#", (items, why) => {
+    expect(npmClassMiss(patches(...items))).toBe(why);
+  });
+
+  it("GivenAFileListTheHostCut_WhenClassed_ThenItMisses", () => {
+    expect(npmClassMiss({ items: [bump("1.0.0", "1.0.1")], complete: false })).toMatch(/read/);
+  });
+});
+
+describe("headChecksState (every check on the head, ADR-0116)", () => {
+  it("GivenEachMix_WhenJudged_ThenOnlyAllFinishedAndPassedCounts", () => {
+    const of = (...items: HeadCheck[]) => headChecksState({ items, complete: true });
+    expect(of(check("success"), check("skipped", "evals"), check("neutral", "x"))).toBe("passed");
+    expect(of(check("success"), check("failure", "ui-screenshots"))).toBe("failed");
+    expect(of(check("success"), check("cancelled", "review"))).toBe("failed");
+    expect(of(check("success"), check(null, "review"))).toBe("pending");
+    expect(of()).toBe("pending");
+    expect(headChecksState({ items: [check("success")], complete: false })).toBe("pending");
+  });
+});
+
+describe("unownedMergeMiss", () => {
+  const miss = (
+    listed: OpenPullRequest | undefined,
+    c = commits(byBot),
+    p: Listing<ChangedPatch> | null = patches(bump("1.2.0", "1.3.0")),
+  ) => unownedMergeMiss("AI", { listed, commits: c, patches: p });
+
+  it("GivenADependabotNpmMinorWithOnlyItsOwnCommits_WhenJudged_ThenItMayMergeOnItsOwn", () => {
+    expect(miss(open(5))).toBeNull();
+  });
+
+  it("GivenADependabotMajor_WhenJudged_ThenAndyMergesIt", () => {
+    expect(miss(open(5), commits(byBot), patches(bump("1.2.0", "2.0.0")))).toMatch(
+      /outside Dependabot's npm patch and minor class: it is a major update/,
+    );
+  });
+
+  it("GivenACommitPushedOnTheBotsBranch_WhenJudged_ThenAndyMergesIt", () => {
+    const pushed = { sha: sha(2), author: "someone", verified: true };
+    expect(miss(open(5), commits(byBot, pushed))).toMatch(/isn't its author's own/);
+    expect(miss(open(5), commits({ ...byBot, verified: false }))).toMatch(/isn't its author's own/);
+  });
+
+  it("GivenAnotherBotOrAnUnlistedPr_WhenJudged_ThenAndyMergesIt", () => {
+    expect(miss(open(5, { author: "renovate[bot]" }))).toMatch(/only Dependabot's/);
+    expect(miss(undefined)).toMatch(/couldn't be read/);
+    // A PR naming a ticket isn't an unowned PR at all.
+    expect(miss(open(5, { headRef: "AI-5/x" }))).toMatch(/couldn't be read/);
+  });
+
+  it("GivenTheAppsOwnPrOrATicketlessSessionPr_WhenJudged_ThenNoClassApplies", () => {
+    const app = "andy-intelligence[bot]";
+    const appPr = open(6, { author: app, authorKind: "app", headRef: "review/weekly" });
+    expect(miss(appPr, commits({ sha: sha(3), author: app, verified: true }), null)).toBeNull();
+    const session = open(7, { author: "albernhagen", authorKind: "user", headRef: "claude/x" });
+    expect(miss(session, commits(), null)).toBeNull();
+  });
+
+  it("GivenASessionPrWithAnotherAuthorsOrUnsignedCommit_WhenJudged_ThenTheCommitRuleDoesNotApply", () => {
+    // ADR-0485: like a ticket's session PR (ADR-0223), its update-from-main commits (ADR-0246)
+    // aren't the author's own; the gate's checks and both reviews judge its code instead.
+    const session = open(7, { author: "albernhagen", authorKind: "user", headRef: "claude/x" });
+    const foreign = { sha: sha(4), author: "someone", verified: false };
+    expect(miss(session, commits(foreign), null)).toBeNull();
+  });
+});
+
+describe("UnownedPullRequests: clean PRs go to the merge queue (AI-992)", () => {
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  let project: Project;
+  let sweeper: UnownedPullRequests;
+  let offer: ReturnType<typeof vi.fn<(...a: unknown[]) => Promise<UnownedOffer>>>;
+
+  const list = (pr: OpenPullRequest, checks: HeadCheck[]) => {
+    fakeOpenPrs(host).set(REPO, { items: [pr], complete: true });
+    host.pullRequests.set(pr.number, {
+      pullRequest: {
+        number: pr.number,
+        state: "open",
+        draft: false,
+        title: "ignored",
+        bodyFirstLine: pr.bodyFirstLine,
+        fromFork: false,
+        intoDefaultBranch: true,
+        headRef: pr.headRef,
+        headSha: pr.headSha,
+        baseRef: "main",
+        url: pr.url,
+      },
+      files: { items: [], complete: true },
+      checks: { items: checks, complete: true },
+      commits: { items: [], complete: true },
+    });
+  };
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    host = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    host.requiredChecks = [{ name: "ci", sourceId: null }];
+    tracker = new InMemoryWorkTracker(() => NOW);
+    project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+    const service = new TicketService(
+      tracker,
+      null,
+      async () => {},
+      () => NOW,
+    );
+    offer = vi.fn(async () => ({ result: "queued", ownerMergeFiles: [] }));
+    sweeper = new UnownedPullRequests(
+      host,
+      tracker,
+      () => service,
+      { start: vi.fn(), activeForTicket: async () => [] },
+      null,
+      () => NOW,
+    ).offerWith(offer);
+  });
+
+  it("GivenACleanUnownedPr_WhenSwept_ThenItsOwnerIsFiledAndThePrIsOfferedNotFlagged", async () => {
+    list(open(40), [check("success")]);
+    const result = await sweeper.sweep(project);
+    expect(result.owned).toEqual([40]);
+    expect(result.offered).toEqual([40]);
+    expect(result.flagged).toEqual([]);
+    expect(offer).toHaveBeenCalledWith(project, REPO, 40);
+    const [owner] = await tracker.listTickets(project.id);
+    expect(owner).toMatchObject({ stage: "ready_for_review", needsAttention: false });
+    // The owner ticket is what the merger judges the PR through.
+    const pr = (await host.getPullRequest(REPO, 40))!;
+    expect((await ownerTicketOf(tracker, project, REPO, pr))?.id).toBe(owner!.id);
+  });
+
+  it("GivenARedOrRunningUnownedPr_WhenSwept_ThenItIsNotOffered", async () => {
+    list(open(41), [check(null)]);
+    await sweeper.sweep(project);
+    expect(offer).not.toHaveBeenCalled();
+  });
+
+  it("GivenACleanPrOnOwnerMergeFiles_WhenSwept_ThenItsOwnerIsFlaggedOnceWithTheFiles", async () => {
+    offer.mockResolvedValue({
+      result: "andys_merge",
+      ownerMergeFiles: [".github/workflows/ci.yml", "AGENTS.md"],
+    });
+    list(open(42, { createdAt: ago(3 * H) }), [check("success")]);
+    expect((await sweeper.sweep(project)).flagged).toEqual([42]);
+    const [owner] = await tracker.listTickets(project.id);
+    expect(owner!.needsAttention).toBe(true);
+    expect(owner!.needsYouReason).toMatchObject({ cause: "pr_unowned" });
+    const note = owner!.needsYouReason?.kind === "system" ? owner!.needsYouReason.note : "";
+    expect(ownerMergeNote(REPO, 42, [".github/workflows/ci.yml", "AGENTS.md"])).toContain(note);
+    expect(note).toContain("waits only for your merge");
+    expect(note).toContain("`.github/workflows/ci.yml`, `AGENTS.md`");
+    // The next sweep writes nothing new for the same files.
+    expect((await sweeper.sweep(project)).flagged).toEqual([]);
+  });
+
+  it("GivenAnOwnerTicketMovedOutOfReview_WhenLookedUp_ThenThePrHasNoOwnerToJudgeThrough", async () => {
+    list(open(43), [check("success")]);
+    await sweeper.sweep(project);
+    const [owner] = await tracker.listTickets(project.id);
+    await tracker.updateTicket(
+      project.id,
+      owner!.id,
+      { stage: { to: "backlog", forced: true, reason: "test" } },
+      "system",
+    );
+    const pr = (await host.getPullRequest(REPO, 43))!;
+    expect(await ownerTicketOf(tracker, project, REPO, pr)).toBeNull();
+  });
+});

@@ -17,6 +17,7 @@ import type { RunService } from "./runs";
 import { checksState, type ChecksState } from "./unowned-pr-checks";
 import type { SyncRuns } from "./sync-runs";
 import type { TicketService } from "./tickets";
+import { checksState, offerClean, type ChecksState, type OfferUnowned } from "./unowned-offer";
 import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-supersede";
 
 /**
@@ -58,6 +59,10 @@ import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-s
  *   is never deleted. At most `MAX_PATCH_READS` patch lists read per run.
  * - At most `MAX_CLOSES` PRs closed per project per run, config proposals and superseded PRs
  *   together; past it the rest wait for the next sweep (logged).
+ * - A clean one (no required check failed or waiting) is offered to the merge queue under the
+ *   project's merge mode (AI-992, ADR-0485, `PullRequestMerger.offer`; `unowned-merge.ts` holds
+ *   the extra rules). One that is clean but changes owner-merge files gets its owner ticket
+ *   flagged Needs-you `pr_unowned` at once, naming those files: only Andy's merge settles it.
  * - When the PR merges (Done) or closes (Cancelled), its owner ticket follows from whatever
  *   open stage it is in (webhook, or the next sweep).
  *
@@ -297,10 +302,14 @@ export interface UnownedSweepResult {
   settled: string[];
   /** PRs closed: config proposals (AI-1042) and superseded PRs (AI-991). */
   closed: number[];
+  /** PRs offered to the merge queue and queued or merged (AI-992). */
+  offered: number[];
 }
 
 export class UnownedPullRequests {
   private readonly lastRun = new Map<string, number>();
+  /** AI-992: the merge queue's offer, wired once at startup (`offerWith`); null: none. */
+  private offer: OfferUnowned | null = null;
 
   constructor(
     private readonly host: Pick<
@@ -329,6 +338,12 @@ export class UnownedPullRequests {
     private readonly syncs: Pick<SyncRuns, "updateOwnedPr"> | null,
     private readonly now: () => Date = () => new Date(),
   ) {}
+
+  /** AI-992: wires the merge queue's offer in, once at startup; returns this sweep. */
+  offerWith(offer: OfferUnowned): this {
+    this.offer = offer;
+    return this;
+  }
 
   /** The automatic trigger: sweeps unless this project swept within the interval. Never throws. */
   async maybeSweep(project: Project): Promise<UnownedSweepResult | null> {
@@ -377,6 +392,7 @@ export class UnownedPullRequests {
       owned: [],
       settled: [],
       closed: [],
+      offered: [],
     };
     const now = this.now();
     let tickets: Ticket[] | null = null;
@@ -512,6 +528,17 @@ export class UnownedPullRequests {
           if (outcome === "failed") continue;
           // Refused (a commit not the App's, or the head moved): it keeps its Needs-you row.
         }
+
+        // AI-992: a clean PR goes to the merge queue; one only Andy's merge settles is flagged.
+        const offered = await offerClean(this.offer, (note) => this.flag(owner, note, now), {
+          project,
+          repo,
+          number: pr.number,
+          checks,
+        });
+        if (offered === "offered") result.offered.push(pr.number);
+        if (offered === "flagged") result.flagged.push(pr.number);
+        if (offered) continue;
 
         // A red PR: one fix ticket, ever, per PR, built from main (never on the PR's branch).
         const fixDue = checks.failed.length > 0 && fixes.length === 0 && getsFix(pr, kind);
