@@ -102,11 +102,19 @@ export const ChatProposal = z.object({
    * status); null for the project anchor. A confirm is refused when it changed.
    */
   anchorVersion: z.string().max(200).nullable(),
+  /**
+   * The version of what the action changes when it was proposed: the `ticket` its args name (its
+   * `updatedAt`) or the question `answer_question` answers (its status). A confirm is refused when
+   * it changed. Null or absent: the action names neither.
+   */
+  targetVersion: z.string().max(200).nullable().optional(),
   proposedAt: Timestamp,
   status: ChatProposalStatus,
   /** What the action returned, or why it was dropped, refused or failed; null while proposed. */
   result: z.string().max(ITEM_CHAT_LIMITS.result).nullable(),
   settledAt: Timestamp.nullable(),
+  /** When Andy's confirm claimed it (`confirming`); one claimed too long ago can be closed. */
+  claimedAt: Timestamp.nullable().optional(),
 });
 export type ChatProposal = z.infer<typeof ChatProposal>;
 

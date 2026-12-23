@@ -29,8 +29,20 @@ interface Entry {
   handler: (args: unknown, extra: unknown) => Promise<CallToolResult> | CallToolResult;
 }
 
+/**
+ * What a proposal acts on, read now: `version`, what a confirm compares (the named ticket's
+ * `updatedAt`, or the answered question's status), and `ticketVersion`, the ticket's `updatedAt`
+ * for the tool's `ifUpdatedAt`. Not ok: it acts on something outside the chat's project.
+ */
+export type ChatActionTarget =
+  | { ok: true; version: string | null; ticketVersion: string | null }
+  | { ok: false; reason: string };
+
 export class ChatActionCatalog {
-  private constructor(private readonly entries: ReadonlyMap<string, Entry>) {}
+  private constructor(
+    private readonly entries: ReadonlyMap<string, Entry>,
+    private readonly tracker: Pick<ToolDeps["tracker"], "getQuestion" | "getTicketByKey">,
+  ) {}
 
   /** The opted-in tools for one caller (`deps.actor`). */
   static of(deps: ToolDeps): ChatActionCatalog {
@@ -52,7 +64,7 @@ export class ChatActionCatalog {
       },
     };
     registerTools(recorder as unknown as McpServer, deps);
-    return new ChatActionCatalog(entries);
+    return new ChatActionCatalog(entries, deps.tracker);
   }
 
   names(): string[] {
@@ -104,6 +116,33 @@ export class ChatActionCatalog {
       }
       return { ok: true, args: checked };
     };
+  }
+
+  /**
+   * Reads what checked args act on in `projectId`. A question names no project in its args, so
+   * `answer_question` is confined here: its question must be in this project (its `siblings` are
+   * always in the question's project). A named ticket must exist in this project.
+   */
+  async target(
+    projectId: string,
+    tool: string,
+    args: Record<string, unknown>,
+  ): Promise<ChatActionTarget> {
+    if (tool === "answer_question") {
+      const id = String(args.questionId);
+      const question = await this.tracker.getQuestion(id);
+      if (!question || question.projectId !== projectId) {
+        return { ok: false, reason: `question ${id} isn't in this chat's project` };
+      }
+      return { ok: true, version: `question:${question.status}`, ticketVersion: null };
+    }
+    if (typeof args.ticket === "string") {
+      const ticket = await this.tracker.getTicketByKey(projectId, args.ticket);
+      if (!ticket)
+        return { ok: false, reason: `ticket ${args.ticket} isn't in this chat's project` };
+      return { ok: true, version: ticket.updatedAt, ticketVersion: ticket.updatedAt };
+    }
+    return { ok: true, version: null, ticketVersion: null };
   }
 
   /** Runs the tool's MCP handler (project-access check included) with args it already checked. */

@@ -60,6 +60,10 @@ const FAILED = {
   kind: "failed",
   reason: "the chat changed just now: send your message again",
 } as const;
+const UNRECORDED =
+  "its outcome was never recorded: check the item before asking for this action again";
+/** How long a confirm may hold a proposal (`confirming`) before Andy can close it. */
+export const CLAIM_TIMEOUT_MS = 10 * 60_000;
 const L = ITEM_CHAT_LIMITS;
 
 /** What the turn sends: the context pack's parts and the drawer's label. */
@@ -159,7 +163,7 @@ export class ItemChatService {
       // Checked in `record`, once the turn's run id is known.
       parse: (input) => ({ output: input == null ? null : { input }, problem: null }),
       record: async (expectedRev, chat, output) => {
-        const added =
+        const checked =
           output && catalog
             ? checkChatProposals(output.output.input, catalog.checker(projectId), {
                 runId: output.runId,
@@ -168,6 +172,9 @@ export class ItemChatService {
                 newId: randomUUID,
               })
             : [];
+        const added = catalog
+          ? await Promise.all(checked.map((p) => withTarget(catalog, projectId, p)))
+          : checked;
         const next: ItemStoredChat | null = chat && {
           ...chat,
           proposals: [...proposals, ...added].slice(-L.proposals),
@@ -184,9 +191,11 @@ export class ItemChatService {
 
   /**
    * Andy's Confirm or Dismiss on one proposal (AI-646). Dismiss records it. Confirm is refused,
-   * and the proposal marked stale, when the anchor changed since it was proposed; else the
-   * proposal is claimed (`confirming`, so a second confirm is refused), its tool's MCP handler
-   * runs as Andy, and the outcome is stored on it.
+   * and the proposal marked stale, when the anchor or what the action changes (the ticket its
+   * args name, the question it answers) changed since it was proposed; else the proposal is
+   * claimed (`confirming`, so a second confirm is refused), its tool's MCP handler runs as Andy,
+   * and the outcome is stored on it. A proposal left `confirming` (a crash, or its outcome's write
+   * lost) for over `CLAIM_TIMEOUT_MS` is closed as failed by the next Confirm or Dismiss.
    */
   async settle(
     projectId: string,
@@ -200,17 +209,50 @@ export class ItemChatService {
     const proposal = stored?.proposals.find((p) => p.id === proposalId);
     if (!proposal)
       throw new WorkTrackerError("not_found", `no proposal ${proposalId} in this chat`);
+    const at = () => this.now().toISOString();
+    if (proposal.status === "confirming" && this.claimExpired(proposal)) {
+      return this.patch(projectId, anchor, proposalId, "confirming", {
+        status: "failed",
+        result: UNRECORDED,
+        settledAt: at(),
+      });
+    }
     if (proposal.status !== "proposed") {
       throw new DomainError("not_acceptable", `this proposal is already ${proposal.status}`);
     }
-    const at = () => this.now().toISOString();
     if (decision === "dismiss") {
       return this.patch(projectId, anchor, proposalId, "proposed", {
         status: "dismissed",
         settledAt: at(),
       });
     }
-    if (proposal.anchorVersion !== version) {
+    return this.confirm(projectId, actor, anchor, proposal, version);
+  }
+
+  /** Confirm: the checks again, stale or not, the claim, the run and its outcome. */
+  private async confirm(
+    projectId: string,
+    actor: EventActor,
+    anchor: ChatAnchorRef,
+    proposal: ChatProposal,
+    version: string | null,
+  ): Promise<ChatProposalSettled> {
+    const proposalId = proposal.id;
+    const at = () => this.now().toISOString();
+    const catalog = this.actions?.(actor);
+    if (!catalog) throw new DomainError("not_acceptable", "chat actions are off here");
+    const refuse = (reason: string) =>
+      this.patch(projectId, anchor, proposalId, "proposed", {
+        status: "failed",
+        result: `Refused: ${reason}`.slice(0, L.result),
+        settledAt: at(),
+      });
+    const checked = catalog.checker(projectId)(proposal.tool, proposal.args);
+    if (!checked.ok) return refuse(checked.reason);
+    const args = { ...checked.args };
+    const target = await catalog.target(projectId, proposal.tool, args);
+    if (!target.ok) return refuse(target.reason);
+    if (proposal.anchorVersion !== version || (proposal.targetVersion ?? null) !== target.version) {
       await this.patch(projectId, anchor, proposalId, "proposed", {
         status: "stale",
         result: STALE,
@@ -218,38 +260,51 @@ export class ItemChatService {
       });
       throw new WorkTrackerError("conflict", STALE);
     }
-    const catalog = this.actions?.(actor);
-    if (!catalog) throw new DomainError("not_acceptable", "chat actions are off here");
-    const checked = catalog.checker(projectId)(proposal.tool, proposal.args);
-    if (!checked.ok) {
-      return this.patch(projectId, anchor, proposalId, "proposed", {
-        status: "failed",
-        result: `Refused: ${checked.reason}`.slice(0, L.result),
-        settledAt: at(),
-      });
+    // The ticket the action changes must still be as it was proposed when the tool writes.
+    if (target.ticketVersion && catalog.takesIfUpdatedAt(proposal.tool)) {
+      args.ifUpdatedAt = target.ticketVersion;
     }
-    const args = { ...checked.args };
-    const ref = chatAnchorOf(anchor);
-    // The ticket the chat is about must still be as it was proposed when the tool writes.
-    if (
-      ref.kind === "ticket" &&
-      args.ticket === ref.key &&
-      catalog.takesIfUpdatedAt(proposal.tool)
-    ) {
-      args.ifUpdatedAt = proposal.anchorVersion;
-    }
-    await this.patch(projectId, anchor, proposalId, "proposed", { status: "confirming" });
+    await this.patch(projectId, anchor, proposalId, "proposed", {
+      status: "confirming",
+      claimedAt: at(),
+    });
     let outcome: { ok: boolean; text: string };
     try {
       outcome = await catalog.run(proposal.tool, args);
     } catch {
       outcome = { ok: false, text: "internal error" };
     }
-    return this.patch(projectId, anchor, proposalId, "confirming", {
+    return this.recordOutcome(projectId, anchor, proposal, {
       status: outcome.ok ? "done" : "failed",
       result: outcome.text.slice(0, L.result),
       settledAt: at(),
     });
+  }
+
+  /**
+   * The action already ran: retry the write past a few `rev` races, and when it still can't land,
+   * return the real outcome anyway (the claim stays until `CLAIM_TIMEOUT_MS`), never "try again".
+   */
+  private async recordOutcome(
+    projectId: string,
+    anchor: ChatAnchorRef,
+    proposal: ChatProposal,
+    change: Partial<ChatProposal>,
+  ): Promise<ChatProposalSettled> {
+    for (let i = 0; i < 3; i++) {
+      try {
+        return await this.patch(projectId, anchor, proposal.id, "confirming", change);
+      } catch (err) {
+        if (!(err instanceof DomainError && err.code === "run_limit")) break;
+      }
+    }
+    return { proposal: { ...proposal, ...change }, chat: await this.store.get(projectId, anchor) };
+  }
+
+  private claimExpired(proposal: ChatProposal): boolean {
+    const claimed = proposal.claimedAt ? Date.parse(proposal.claimedAt) : Number.NaN;
+    // A claim with no time (stored before `claimedAt`) counts as expired.
+    return !(this.now().getTime() - claimed <= CLAIM_TIMEOUT_MS);
   }
 
   /**
@@ -354,3 +409,20 @@ export class ItemChatService {
 /** A run anchor's version: its status and end, so a run that moved on makes proposals stale. */
 const runVersion = (run: { status: string; endedAt: string | null }) =>
   `${run.status}:${run.endedAt ?? ""}`;
+
+/** A checked proposal with what it acts on read now: dropped when that is outside the project. */
+async function withTarget(
+  catalog: ChatActionCatalog,
+  projectId: string,
+  p: ChatProposal,
+): Promise<ChatProposal> {
+  if (p.status !== "proposed") return p;
+  const target = await catalog.target(projectId, p.tool, p.args);
+  if (target.ok) return { ...p, targetVersion: target.version };
+  return {
+    ...p,
+    status: "dropped",
+    result: `Dropped: ${target.reason}`.slice(0, L.result),
+    settledAt: p.proposedAt,
+  };
+}

@@ -14,7 +14,7 @@ A Chat button opens a right-side drawer about the item the page shows: a ticket 
 
 ## Proposed actions (AI-646)
 
-The model can propose up to 5 actions a turn, each a card: what it changes, its reason, and the exact tool and args. Nothing runs until **Confirm**, which runs that MCP tool's own handler as Andy and stores the result for the next turn; **Dismiss** records his no. Offered tools opt in with `chatAction: true`: `build`, `refine`, `edit_ticket`, `move_ticket`, `comment_ticket`, `answer_question`, `create_ticket` (in this project, or AI). Args the tool's schema rejects are kept as "Not offered" with the reason. If the item changed since the proposal, Confirm is refused as stale: ask again.
+The model can propose up to 5 actions a turn, each a card: what it changes, its reason, and the exact tool and args. Nothing runs until **Confirm**, which runs that MCP tool's own handler as Andy and stores the result for the next turn; **Dismiss** records his no. Offered tools opt in with `chatAction: true`: `build`, `refine`, `edit_ticket`, `move_ticket`, `comment_ticket`, `answer_question`, `create_ticket` (in this project, or AI). Args the tool's schema rejects are kept as "Not offered" with the reason. If the item, or the ticket or question the action changes, changed since the proposal, Confirm is refused as stale: ask again. A confirm whose result was never saved shows as running; after 10 minutes, Confirm or Dismiss closes it as failed, and you check the item before asking again.
 
 **How to use:** click **Chat** beside New in the sidebar (on a phone, in the header's menu), type, press Enter.
 

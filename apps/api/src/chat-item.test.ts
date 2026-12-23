@@ -14,6 +14,7 @@ import { PUBLIC_URL, REPO, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
 import type { ProjectAccess } from "./project-access";
+import { CLAIM_TIMEOUT_MS } from "./chat-item-service";
 
 /** AI-645: Chat with Andy Intelligence end to end in-process: fake model, ledger and stores. */
 
@@ -321,12 +322,16 @@ describe("chat actions", () => {
   afterEach(() => vi.restoreAllMocks());
 
   /** One turn whose model proposes `actions`; returns the stored proposals. */
-  async function propose(s: Awaited<ReturnType<typeof setup>>, actions: unknown[]) {
+  async function propose(
+    s: Awaited<ReturnType<typeof setup>>,
+    actions: unknown[],
+    anchor = s.anchor,
+  ) {
     s.model.answer = { chunks: ["Try this."], usage, toolInput: { actions } };
-    expect((await events(await s.send("what now?"))).at(-1)).toMatchObject({
+    expect((await events(await s.send("what now?", anchor))).at(-1)).toMatchObject({
       result: { kind: "done" },
     });
-    return (await json(await s.view())).chat.proposals as Array<Record<string, unknown>>;
+    return (await json(await s.view(anchor))).chat.proposals as Array<Record<string, unknown>>;
   }
 
   const settle = (
@@ -509,5 +514,116 @@ describe("chat actions", () => {
     const res = await call("chat_confirm", { project: "MEDI", anchor: s.anchor, proposal: "p1" });
     expect(res.isError).toBe(true);
     expect(await comments(s)).toHaveLength(0);
+  });
+
+  it("GivenAQuestionInAnotherProject_WhenAnswerIsProposed_ThenItIsDroppedAndNothingIsAnswered", async () => {
+    const s = await setup();
+    const other = await s.tracker.createProject({ name: "Other", key: "OTH", repos: [REPO] });
+    const otherTicket = await s.tracker.createTicket(other.id, { title: "Elsewhere" }, "andy");
+    const theirs = await s.tracker.askQuestion(
+      other.id,
+      otherTicket.id,
+      { text: "Which way?" },
+      "andy",
+    );
+    const ours = await s.tracker.askQuestion("medi", s.ticket.id, { text: "Which db?" }, "andy");
+    const [p, q] = await propose(s, [
+      { tool: "answer_question", args: { questionId: theirs.id, answer: "Left" }, why: "x" },
+      { tool: "answer_question", args: { questionId: ours.id, answer: "Postgres" }, why: "x" },
+    ]);
+    expect(p).toMatchObject({ status: "dropped" });
+    expect(p!.result).toMatch(/isn't in this chat's project/);
+    expect(q).toMatchObject({ status: "proposed", targetVersion: "question:open" });
+
+    // A proposal stored before this check (or changed since) is still refused at confirm.
+    const stored = (await s.chats.get("medi", s.anchor))!;
+    await s.chats.put(
+      "medi",
+      s.anchor,
+      {
+        ...stored,
+        proposals: stored.proposals.map((x) =>
+          x.id === q!.id ? { ...x, args: { ...x.args, questionId: theirs.id } } : x,
+        ),
+        rev: "changed",
+      },
+      stored.rev,
+    );
+    const res = await json(await settle(s, q!.id, "confirm"));
+    expect(res.proposal).toMatchObject({ status: "failed" });
+    expect(res.proposal.result).toMatch(/isn't in this chat's project/);
+    expect((await s.tracker.getQuestion(theirs.id))!.status).toBe("open");
+  });
+
+  it("GivenAProjectAnchorProposalOnATicketThatChanged_WhenConfirmed_Then409Stale", async () => {
+    const s = await setup();
+    const [p] = await propose(
+      s,
+      [{ tool: "comment_ticket", args: { ticket: s.ticket.key, body: "Retry it" }, why: "x" }],
+      "project",
+    );
+    expect(p).toMatchObject({ anchorVersion: null, status: "proposed" });
+    await s.tracker.updateTicket("medi", s.ticket.id, { fields: { title: "Renamed" } }, "andy");
+    const res = await settle(s, p!.id, "confirm", "project");
+    expect(res.status).toBe(409);
+    expect((await json(res)).error).toMatch(/stale/);
+    expect(await comments(s)).toHaveLength(0);
+  });
+
+  it("GivenAProposalOnAnotherTicketThatChanged_WhenConfirmedFromATicketChat_Then409Stale", async () => {
+    const s = await setup();
+    const sibling = await s.tracker.createTicket("medi", { title: "Sibling" }, "andy");
+    const [p] = await propose(s, [
+      { tool: "edit_ticket", args: { ticket: sibling.key, title: "New title" }, why: "x" },
+    ]);
+    expect(p).toMatchObject({ status: "proposed", targetVersion: sibling.updatedAt });
+    await s.tracker.updateTicket("medi", sibling.id, { fields: { body: "Changed" } }, "andy");
+    expect((await settle(s, p!.id, "confirm")).status).toBe(409);
+    expect((await s.tracker.getTicket("medi", sibling.id))!.title).toBe("Sibling");
+  });
+
+  it("GivenTwoConfirmsAtOnce_WhenBothLand_ThenTheToolRunsOnce", async () => {
+    const s = await setup();
+    const [p] = await propose(s, [
+      { tool: "comment_ticket", args: { ticket: s.ticket.key, body: "Once" }, why: "x" },
+    ]);
+    const statuses = (
+      await Promise.all([settle(s, p!.id, "confirm"), settle(s, p!.id, "confirm")])
+    ).map((r) => r.status);
+    expect(statuses.sort()).toEqual([200, 409]);
+    expect(await comments(s)).toHaveLength(1);
+  });
+
+  it("GivenTheOutcomeWriteIsLost_WhenConfirmed_ThenTheOutcomeReturnsAndTheClaimClosesLater", async () => {
+    const s = await setup();
+    const [p] = await propose(s, [
+      { tool: "comment_ticket", args: { ticket: s.ticket.key, body: "Retry it" }, why: "x" },
+    ]);
+    const put = s.chats.put.bind(s.chats);
+    // Every write of the outcome loses its `rev` race, as a turn landing each time would.
+    const spy = vi
+      .spyOn(s.chats, "put")
+      .mockImplementation(async (project, anchor, chat, rev) =>
+        chat?.proposals.some((x) => x.status === "done") ? false : put(project, anchor, chat, rev),
+      );
+    const res = await settle(s, p!.id, "confirm");
+    expect(res.status).toBe(200);
+    expect((await json(res)).proposal).toMatchObject({ status: "done" });
+    expect(await comments(s)).toHaveLength(1);
+    spy.mockRestore();
+
+    // Still claimed: a confirm now is refused and runs nothing.
+    expect((await settle(s, p!.id, "confirm")).status).toBe(409);
+    // Past the claim timeout, the next confirm closes it as failed and runs nothing.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + CLAIM_TIMEOUT_MS + 1_000);
+      const closed = await json(await settle(s, p!.id, "confirm"));
+      expect(closed.proposal).toMatchObject({ status: "failed" });
+      expect(closed.proposal.result).toMatch(/never recorded/);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await comments(s)).toHaveLength(1);
   });
 });
