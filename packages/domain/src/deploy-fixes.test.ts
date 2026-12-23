@@ -16,6 +16,7 @@ import {
   deployFixTitle,
   deployOutcome,
 } from "./deploy-fixes";
+import { failedDeployRun } from "./deploy-failure-context";
 import { MAIN_FIX_DAILY_CAP, isDeployFixTicketFor, mainFixTicket } from "./main-fixes";
 import { DomainError, TicketService } from "./tickets";
 
@@ -112,6 +113,7 @@ describe("DeployFixes", () => {
   let store: InMemoryMergeQueueStore;
   let project: Project;
   let start: ReturnType<typeof vi.fn>;
+  let active: { id: string }[];
   let clock: Date;
   let fixes: DeployFixes;
   let service: TicketService;
@@ -139,6 +141,7 @@ describe("DeployFixes", () => {
     });
     store = new InMemoryMergeQueueStore();
     start = vi.fn(async () => ({}));
+    active = [];
     service = new TicketService(
       tracker,
       null,
@@ -149,7 +152,7 @@ describe("DeployFixes", () => {
       host,
       tracker,
       () => service,
-      { start, activeForTicket: async () => [] } as never,
+      { start, activeForTicket: async () => active } as never,
       store,
       () => clock,
     );
@@ -341,20 +344,78 @@ describe("DeployFixes", () => {
   });
 
   describe("a later good deploy", () => {
-    it("GivenAnOpenFix_WhenADeploySucceeds_ThenTheTicketIsToldOnce", async () => {
+    it("GivenAnIdleFix_WhenADeploySucceeds_ThenItIsCancelledAndNoLongerFlagged", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [filed] = await fixTickets();
+      await tracker.updateTicket(
+        project.id,
+        filed!.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "system",
+              cause: "deploy_fix",
+              note: "Needs you: the fix task couldn't start.",
+              at: clock.toISOString(),
+            },
+          },
+        },
+        "system",
+      );
+      const good = deployRun({ id: "4250", headSha: NEXT, conclusion: "success" });
+      await fixes.workflowRunCompleted(project, REPO, good);
+      const ticket = await tracker.getTicket(project.id, filed!.id);
+      expect(ticket).toMatchObject({ stage: "cancelled", needsAttention: false });
+      expect(await comments(filed!.id)).toContain("A later deploy succeeded at");
+      expect(await fixes.openFix(REPO, "4299")).toBeNull();
+    });
+
+    it("GivenAnIdleFixCancelled_WhenTheDeployFailsAgain_ThenANewFixIsFiled", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const good = deployRun({ id: "4250", headSha: NEXT, conclusion: "success" });
+      await fixes.workflowRunCompleted(project, REPO, good);
+      await fixes.workflowRunCompleted(project, REPO, deployRun({ id: "4252" }));
+      const open = (await fixTickets()).filter((t) => t.stage !== "cancelled");
+      expect(open).toHaveLength(1);
+      expect(start).toHaveBeenCalledTimes(2);
+    });
+
+    it("GivenAFixTaskRunning_WhenADeploySucceeds_ThenTheTicketIsToldOnceAndKept", async () => {
       await fixes.workflowRunCompleted(project, REPO, deployRun());
       const [ticket] = await fixTickets();
+      active = [{ id: "run-1" }];
       const good = deployRun({ id: "4250", headSha: NEXT, conclusion: "success" });
       await fixes.workflowRunCompleted(project, REPO, good);
       await fixes.workflowRunCompleted(project, REPO, { ...good, id: "4251" });
       const text = await comments(ticket!.id);
       expect(text.match(/The deploy succeeded at/g)).toHaveLength(1);
       expect(text).toContain("before this fix merged");
+      expect((await tracker.getTicket(project.id, ticket!.id))!.stage).toBe("ready");
     });
 
-    it("GivenRedAgainAfterGreen_WhenADeploySucceeds_ThenItIsToldAgain", async () => {
+    it("GivenAnOpenPr_WhenADeploySucceeds_ThenTheTicketIsKept", async () => {
       await fixes.workflowRunCompleted(project, REPO, deployRun());
       const [ticket] = await fixTickets();
+      await tracker.updateTicket(
+        project.id,
+        ticket!.id,
+        { fields: {}, stage: { to: "ready_for_review", forced: true, reason: null } },
+        "system",
+      );
+      await fixes.workflowRunCompleted(
+        project,
+        REPO,
+        deployRun({ id: "4250", headSha: NEXT, conclusion: "success" }),
+      );
+      expect((await tracker.getTicket(project.id, ticket!.id))!.stage).toBe("ready_for_review");
+      expect(await comments(ticket!.id)).toContain("before this fix merged");
+    });
+
+    it("GivenRedAgainAfterGreen_WhenADeploySucceeds_ThenARunningFixIsToldAgain", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [ticket] = await fixTickets();
+      active = [{ id: "run-1" }];
       const good = deployRun({ id: "4250", headSha: NEXT, conclusion: "success" });
       await fixes.workflowRunCompleted(project, REPO, good);
       await fixes.workflowRunCompleted(project, REPO, deployRun({ id: "4252" }));
@@ -383,6 +444,29 @@ describe("DeployFixes", () => {
       const put = vi.spyOn(store, "put");
       await fixes.workflowRunCompleted(project, REPO, deployRun({ conclusion: "success" }));
       expect(put).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the failed run's mark (AI-1180)", () => {
+    it("GivenAFailedDeploy_WhenFiled_ThenTheBuildPromptCanFindTheRun", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [ticket] = await fixTickets();
+      expect(failedDeployRun(await tracker.listEvents(project.id, ticket!.id))).toEqual({
+        repo: REPO,
+        sha: TIP,
+        runId: RUN_ID,
+      });
+    });
+
+    it("GivenAnOpenFix_WhenTheDeployFailsAgain_ThenTheBuildReadsTheNewestRun", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      await fixes.workflowRunCompleted(project, REPO, deployRun({ id: LATER_RUN, headSha: NEXT }));
+      const [ticket] = await fixTickets();
+      expect(failedDeployRun(await tracker.listEvents(project.id, ticket!.id))).toEqual({
+        repo: REPO,
+        sha: NEXT,
+        runId: LATER_RUN,
+      });
     });
   });
 
