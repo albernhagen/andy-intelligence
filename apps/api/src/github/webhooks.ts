@@ -242,6 +242,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   );
   const queue = deps.mergeQueue ?? null;
   const { codeHost, tracker, runs, fileLeases } = deps;
+  gate.leases = fileLeases ?? null; // AI-1182: a PR only Andy merges holds no lease.
   const touchesCheck = new PrTouchesCheck(codeHost, tracker, runs, fileLeases ?? null);
   const notes = deps.releaseNotes
     ? new ReleaseNoteRecorder(deps.codeHost, deps.tracker, deps.releaseNotes, now, deps.runs)

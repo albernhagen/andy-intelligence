@@ -27,6 +27,7 @@ export function openPrPass(s: Services): OpenPrPass | null {
     (projectId) => s.syncer.next(projectId),
     false,
   );
+  gate.leases = s.fileLeases; // AI-1182: a PR only Andy merges holds no lease.
   return new OpenPrPass({
     tracker: s.tracker,
     host,
