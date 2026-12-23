@@ -17,6 +17,7 @@ import {
   InMemoryRunStore,
   InMemorySystemReviewStore,
   InMemoryTaskEvalStore,
+  InMemoryChangeRecordStore,
   InMemoryWorkTracker,
 } from "@andy/contracts";
 import { createApp, ownerOnlyAccess } from "@andy/api/app";
@@ -48,6 +49,7 @@ export async function apiDocument(): Promise<OpenAPI3> {
     epicBreakdowns: new InMemoryEpicBreakdownStore(),
     systemReviews: new InMemorySystemReviewStore(),
     taskEvals: new InMemoryTaskEvalStore(),
+    changeRecords: new InMemoryChangeRecordStore(),
     digestSummaries: new InMemoryDigestSummaryStore(),
     projectLogos: new InMemoryProjectLogoStore(),
     deployments: new InMemoryDeploymentStore(),

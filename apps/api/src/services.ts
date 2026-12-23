@@ -118,6 +118,7 @@ import {
   DashboardStageMoves,
   PrOutcomes,
   TaskEvalCandidates,
+  ChangeRecords,
   TicketCosts,
   AdrNumbers,
   FileLeases,
@@ -253,6 +254,8 @@ export interface Services extends Required<ToolServices> {
   prOutcomes: PrOutcomes | null;
   /** AI-944: eval cases from fixed failures; null without GitHub or the task eval store. */
   evalCandidates: TaskEvalCandidates | null;
+  /** AI-941 (ADR-0507): change records and their verdict pass; null without the store. */
+  changeRecords: ChangeRecords | null;
   /** AI-718 (ADR-0258): Autopilot on failed tasks after a deploy or a commit on main; null without Autopilot. */
   autopilotTasks: AutopilotTasks | null;
   /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
@@ -299,11 +302,13 @@ export const METERED_READS = {
     "latestDecision",
     "getLookupCursor",
     "listRouted",
+    "listAcceptedForPullRequest",
   ],
   reviewFindings: ["recent", "forPull"],
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
+  changeRecords: ["get", "listDue", "listForSource"],
   taskEvals: [
     "get",
     "listRecent",
@@ -1584,6 +1589,16 @@ export function createServices(raw: AppDeps): Services {
             now,
           )
         : null,
+    changeRecords: deps.changeRecords
+      ? new ChangeRecords({
+          store: deps.changeRecords,
+          configChanges: deps.configChanges ?? null,
+          tracker: deps.tracker,
+          runs: deps.runs,
+          findings: deps.reviewFindings ?? noReviewFindings,
+          now,
+        })
+      : null,
     weeklyReviews,
     systemReviewsPage,
     systemReviewAlerts,
