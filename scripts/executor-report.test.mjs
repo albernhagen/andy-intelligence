@@ -9,6 +9,7 @@ import {
   MAX_SUMMARY,
   MAX_SUMMARY_WITH_OUTPUT,
   buildReport,
+  finishedOverTurnCap,
   readMessages,
   truncate,
 } from "./executor-report.mjs";
@@ -101,7 +102,7 @@ describe("buildReport", () => {
       messages: messages({ subtype: "error_max_turns", is_error: true, result: undefined }),
     });
     expect(report.status).toBe("failed");
-    expect(report.summary).toBe("Agent stopped: error_max_turns");
+    expect(report.summary).toBe("Agent stopped: max turns reached after 7 turns.");
     expect(report.tokensIn).toBe(1150);
   });
 
@@ -176,6 +177,51 @@ describe("buildReport", () => {
     expect(report).not.toHaveProperty("output");
   });
 
+  it("GivenASuccessOneTurnOverTheCap_WhenBuilt_ThenSucceededWithItsOutput", () => {
+    const output = { outcome: "fixed", summary: "Fixed all three findings.", verification: [] };
+    const report = buildReport({
+      outcome: "failure",
+      maxTurns: 80,
+      messages: [resultMessage({ num_turns: 81, structured_output: output })],
+    });
+    expect(report.status).toBe("succeeded");
+    expect(report.output).toEqual(output);
+    expect(report.summary).toBe("Refined the ticket.");
+  });
+
+  it.each([
+    ["the step was cancelled", { outcome: "cancelled" }],
+    ["no cap is known", { maxTurns: Number.NaN }],
+    ["the turns are within the cap", { result: { num_turns: 80 } }],
+    ["the result is an error", { result: { is_error: true } }],
+    ["the result has no is_error flag", { result: { is_error: undefined } }],
+    ["the result is not a success", { result: { subtype: "error_during_execution" } }],
+    ["there is no structured output", { result: { structured_output: undefined } }],
+  ])("GivenAnOverCapResultWhere %s_WhenBuilt_ThenFailed", (_, change) => {
+    const result = resultMessage({
+      num_turns: 81,
+      structured_output: { outcome: "fixed" },
+      ...change.result,
+    });
+    const args = { outcome: "failure", maxTurns: 80, ...change, result };
+    expect(finishedOverTurnCap(args)).toBe(false);
+    const report = buildReport({ ...args, messages: [result] });
+    expect(report.status).toBe("failed");
+    expect(report).not.toHaveProperty("output");
+  });
+
+  it("GivenAFailedOverCapRun_WhenBuilt_ThenTheSummaryNamesTheTurnCapFirst", () => {
+    const report = buildReport({
+      outcome: "failure",
+      maxTurns: 80,
+      messages: [resultMessage({ num_turns: 81, result: "Fixed it." })],
+    });
+    expect(report.status).toBe("failed");
+    expect(report.summary).toBe(
+      "Agent stopped: max turns reached after 81 turns (cap 80).\n\nFixed it.",
+    );
+  });
+
   it("GivenRefusedEdits_WhenBuilt_ThenTheirCheckoutPathsAreSentOnceEach", () => {
     const denial = (tool_name, tool_input) => ({ tool_name, tool_use_id: "t", tool_input });
     const report = buildReport({
@@ -238,5 +284,19 @@ describe("CLI", () => {
     expect(result.status).toBe(0);
     expect(result.stdout.trim().split("\n")).toHaveLength(1);
     expect(JSON.parse(result.stdout)).toMatchObject({ status: "succeeded", tokensOut: 200 });
+  });
+
+  it("GivenMaxTurnsEnv_WhenAnOverCapSuccessIsRun_ThenSucceeded", () => {
+    const dir = mkdtempSync(join(tmpdir(), "executor-report-"));
+    const path = join(dir, "execution.json");
+    writeFileSync(
+      path,
+      JSON.stringify(messages({ num_turns: 81, structured_output: { outcome: "fixed" } })),
+    );
+    const result = spawnSync(process.execPath, [join(import.meta.dirname, "executor-report.mjs")], {
+      encoding: "utf8",
+      env: { ...process.env, OUTCOME: "failure", EXECUTION_FILE: path, MAX_TURNS: "80" },
+    });
+    expect(JSON.parse(result.stdout)).toMatchObject({ status: "succeeded" });
   });
 });
