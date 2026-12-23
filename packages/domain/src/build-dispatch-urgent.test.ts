@@ -6,6 +6,8 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BuildDispatcher } from "./build-dispatch";
+import { startNextAgentTask } from "./dispatch-order";
+import { RefineDispatcher } from "./refine-dispatch";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService } from "./tickets";
@@ -86,6 +88,38 @@ describe("BuildDispatcher urgent tickets (AI-1151)", () => {
     await markUrgent(urgent.id);
     expect((await dispatcher.next(projectId))?.ticketId).toBe(other.id);
     expect(await builds(urgent.id)).toEqual([]);
+  });
+
+  describe("with the refine dispatcher, as one dispatch event runs them", () => {
+    const urgentInUpNextAndReadyBuild = async (runsAtOnce: number) => {
+      const tickets = new TicketService(tracker, runs, async () => null);
+      const ready = await inReady("Ready");
+      const urgent = await tickets.create(projectId, { type: "feature", title: "Urgent" }, "andy", {
+        upNext: true,
+      });
+      await markUrgent(urgent.id);
+      await tracker.updateProject(projectId, { autoRefine: true, runsAtOnce });
+      const refiner = new RefineDispatcher(tracker, runStore, runs, now);
+      const started = await startNextAgentTask(projectId, { refiner, builder: dispatcher });
+      const refines = (await runStore.listForTicket(projectId, urgent.id)).filter(
+        (r) => r.step === "refine",
+      );
+      return { ready, urgent, started, refines };
+    };
+
+    it("GivenAnUrgentUpNextTicketAndAReadyTicketWithOneSlot_WhenDispatched_ThenTheRefineStartsAndTheBuildWaits", async () => {
+      const { ready, urgent, started, refines } = await urgentInUpNextAndReadyBuild(1);
+      expect(started?.ticketId).toBe(urgent.id);
+      expect(refines).toHaveLength(1);
+      expect(await builds(ready.id)).toEqual([]);
+    });
+
+    it("GivenAnUrgentUpNextTicketAndAReadyTicketWithTwoSlots_WhenDispatched_ThenBothStart", async () => {
+      const { ready, urgent, started, refines } = await urgentInUpNextAndReadyBuild(2);
+      expect(started?.ticketId).toBe(urgent.id);
+      expect(refines).toHaveLength(1);
+      expect(await builds(ready.id)).toHaveLength(1);
+    });
   });
 
   it("GivenAnAgent_WhenItMarksATicketUrgent_ThenItIsRefusedAndOnlyTheOwnerCan", async () => {
