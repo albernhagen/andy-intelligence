@@ -328,9 +328,9 @@ describe("refine gate flow", () => {
       const call = await t.mcp();
       const { data } = await call("status", { ticket: second.key });
       const status = data as { statusLine: { text: string }; readiness: { missing: string[] } };
-      expect(status.statusLine.text).toContain("1 held question");
-      expect(status.statusLine.text).toContain("daily question cap");
-      expect(status.readiness.missing).toContain("1 held question(s) asked or accepted");
+      // AI-1008: the status line counts them; the cap is the comment's and the Needs-you box's.
+      expect(status.statusLine.text).toBe("Waiting for you: 1 held question");
+      expect(status.readiness.missing).toContain("1 held question asked or accepted");
     });
 
     it("GivenAProjectAtItsDailyCap_WhenAReversibleGapIsDemoted_ThenTheTicketStillReachesReady", async () => {
@@ -442,7 +442,9 @@ describe("refine gate flow", () => {
       const after = await t.ticket(second.id);
       expect(after).toMatchObject({ stage: "backlog", needsAttention: false });
       expect(after.refineAssumptions[0]).toMatchObject({ status: "accepted" });
-      expect(after.sentBackReason).toContain("acceptance criterion/criteria in EARS form");
+      expect(after.sentBackReason).toContain(
+        'acceptance criterion written as "When ... the system shall ..."',
+      );
       const runs = await t.runs(second.id);
       expect(runs).toHaveLength(before + 1);
       expect((await t.inbox()).tickets.map((x) => x.id)).not.toContain(second.id);
@@ -483,7 +485,7 @@ describe("refine gate flow", () => {
       expect(await t.runs(second.id)).toHaveLength(before);
       expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
       expect(after.needsYouReason?.kind === "system" && after.needsYouReason.note).toContain(
-        "1 held question(s) asked or accepted, 1 acceptance criterion/criteria in EARS form",
+        '1 held question asked or accepted, 1 acceptance criterion written as "When ... the system shall ..."',
       );
     });
 
@@ -498,7 +500,7 @@ describe("refine gate flow", () => {
       expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
       expect(after.needsYouReason).toMatchObject({ kind: "system", cause: "not_ready" });
       expect(after.needsYouReason?.kind === "system" && after.needsYouReason.note).toContain(
-        "still misses: 1 acceptance criterion/criteria in EARS form",
+        'still misses: 1 acceptance criterion written as "When ... the system shall ..."',
       );
     });
 

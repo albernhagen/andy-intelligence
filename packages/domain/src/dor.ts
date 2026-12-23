@@ -27,6 +27,16 @@ export function heldGaps<A extends Pick<Assumption, "status" | "demotedBy" | "co
   return (ticket.refineAssumptions ?? []).filter(isHeld);
 }
 
+/**
+ * Plain words for the cap that held gaps (ADR-0087): the daily cap when any gap waits on it.
+ * The Needs-you box and refine's notice name it; the status line doesn't (AI-1008).
+ */
+export function capWords(gaps: readonly Pick<Assumption, "demotedBy">[]): string {
+  return gaps.some((a) => a.demotedBy === "daily_cap")
+    ? "the project's daily question cap"
+    : "the limit of questions per ticket";
+}
+
 export interface DorResult {
   met: boolean;
   /** Human-readable gaps, empty when met. */
@@ -38,6 +48,17 @@ const EARS = /\S\s+shall\s+\S/i;
 
 /** Whether one acceptance criterion is in EARS form (the feature check below). */
 export const isEars = (criterion: string): boolean => EARS.test(criterion);
+
+/** The EARS form in plain words, for copy Andy reads (AI-1008: never the word EARS). */
+const EARS_PLAIN = 'written as "When ... the system shall ..."';
+
+/**
+ * "1 question", "2 questions" (AI-1008: never "question(s)"). `many` for an irregular plural
+ * ("criteria"); otherwise an "s" is added.
+ */
+export function countOf(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
 
 /**
  * Definition of Ready (ARCHITECTURE §4.2, per type from ADR-0058: Ticket model). Every type
@@ -60,9 +81,9 @@ export function checkDor(ticket: DorInput, openQuestions: number): DorResult {
         : "problem/intent in the body",
     );
   }
-  if (openQuestions > 0) missing.push(`${openQuestions} open question(s) answered`);
+  if (openQuestions > 0) missing.push(`${countOf(openQuestions, "open question")} answered`);
   const held = heldGaps(ticket).length;
-  if (held > 0) missing.push(`${held} held question(s) asked or accepted`);
+  if (held > 0) missing.push(`${countOf(held, "held question")} asked or accepted`);
   if (ticket.type === "epic") return result(missing);
 
   const criteria = ticket.acceptanceCriteria.filter((c) => c.trim() !== "");
@@ -70,7 +91,10 @@ export function checkDor(ticket: DorInput, openQuestions: number): DorResult {
     if (criteria.length === 0) missing.push("acceptance criteria");
     const notEars = criteria.filter((c) => !isEars(c)).length;
     if (notEars > 0) {
-      missing.push(`${notEars} acceptance criterion/criteria in EARS form ("… shall …")`);
+      // AI-1008: plain words, not the name of the form.
+      missing.push(
+        `${countOf(notEars, "acceptance criterion", "acceptance criteria")} ${EARS_PLAIN}`,
+      );
     }
   }
   if (ticket.type === "bug" && criteria.length === 0) {

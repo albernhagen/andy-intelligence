@@ -28,17 +28,22 @@ const base: StatusInput = {
 const line = (s: Partial<StatusInput>) => statusLine({ ...base, ...s }, NOW);
 
 describe("statusLine", () => {
-  it("GivenAHeldGap_WhenComputed_ThenItWaitsOnAHeldQuestionAndSaysWhichCap", () => {
-    expect(
-      line({ needsAttention: true, held: { count: 1, cap: "the project's daily question cap" } }),
-    ).toEqual({
-      text: "Waiting for you: 1 held question (reached the project's daily question cap); asked when the cap allows, or promote or accept it",
+  // AI-1008: the count only, pluralised; the cap and next step are the Needs-you box's.
+  it("GivenOneHeldGap_WhenComputed_ThenItWaitsOnOneHeldQuestionWithNoCause", () => {
+    expect(line({ needsAttention: true, held: { count: 1 } })).toEqual({
+      text: "Waiting for you: 1 held question",
       tone: "attention",
     });
   });
 
+  it("GivenTwoHeldGaps_WhenComputed_ThenItWaitsOnTwoHeldQuestions", () => {
+    expect(line({ needsAttention: true, held: { count: 2 } }).text).toBe(
+      "Waiting for you: 2 held questions",
+    );
+  });
+
   it("GivenAHeldGapAndAnOpenQuestion_WhenComputed_ThenTheOpenQuestionComesFirst", () => {
-    const held = { count: 2, cap: "the limit of questions per ticket" };
+    const held = { count: 2 };
     expect(line({ openQuestions: 1, needsAttention: true, held }).text).toBe(
       "Waiting for you: 1 question",
     );

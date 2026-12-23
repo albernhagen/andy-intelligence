@@ -35,6 +35,12 @@ import {
 } from "@/lib/ticket-queries";
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
 
+/** Whether the ticket shows the Needs-you box: flagged, and not only for open questions. */
+export function showsNeedsYouBox(ticket: Ticket): boolean {
+  const advice = needsYouAdvice(ticket);
+  return advice !== null && advice.cause !== "questions";
+}
+
 /**
  * Why the ticket needs Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
  * flag (AI-473, ADR-0189). One filled primary button performs or opens the recommended next step

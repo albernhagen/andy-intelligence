@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkDor, checkDorToBuild, isHeld, type DorInput } from "./dor";
+import { checkDor, checkDorToBuild, countOf, isHeld, type DorInput } from "./dor";
 
 const feature: DorInput = {
   type: "feature",
@@ -39,12 +39,32 @@ describe("checkDor", () => {
   });
 
   it("GivenOpenQuestions_WhenChecked_ThenNotMet", () => {
-    expect(checkDor(feature, 2)).toEqual({ met: false, missing: ["2 open question(s) answered"] });
+    expect(checkDor(feature, 2)).toEqual({ met: false, missing: ["2 open questions answered"] });
   });
 
   it("GivenAFeatureWithACriterionWithoutShall_WhenChecked_ThenNotMet", () => {
     const result = checkDor({ ...feature, acceptanceCriteria: ["it works"] }, 0);
-    expect(result.missing).toEqual(['1 acceptance criterion/criteria in EARS form ("… shall …")']);
+    expect(result.missing).toEqual([
+      '1 acceptance criterion written as "When ... the system shall ..."',
+    ]);
+  });
+
+  // AI-1008: proper plurals and plain words, never "(s)", "criterion/criteria" or "EARS".
+  it("GivenTwoCriteriaWithoutShallAndOneOpenQuestion_WhenChecked_ThenTheGapsUsePluralsInPlainWords", () => {
+    const result = checkDor({ ...feature, acceptanceCriteria: ["it works", "it is fast"] }, 1);
+    expect(result.missing).toEqual([
+      "1 open question answered",
+      '2 acceptance criteria written as "When ... the system shall ..."',
+    ]);
+    expect(result.missing.join(" ")).not.toMatch(/\(s\)|criterion\/criteria|EARS/);
+  });
+
+  it("GivenACount_WhenWorded_ThenItIsSingularOnlyForOne", () => {
+    expect(countOf(1, "question")).toBe("1 question");
+    expect(countOf(2, "question")).toBe("2 questions");
+    expect(countOf(0, "question")).toBe("0 questions");
+    expect(countOf(1, "criterion", "criteria")).toBe("1 criterion");
+    expect(countOf(2, "criterion", "criteria")).toBe("2 criteria");
   });
 
   it("GivenAFeatureWithShallAndAnySubject_WhenChecked_ThenAccepted", () => {
@@ -106,7 +126,7 @@ describe("checkDor", () => {
     expect(checkDor({ type: null, ...bare }, 1).missing).toEqual([
       "type",
       "problem/intent in the body",
-      "1 open question(s) answered",
+      "1 open question answered",
       "size",
       "size justification",
     ]);
@@ -130,7 +150,7 @@ describe("held gaps (AI-75)", () => {
 
   it("GivenACostlyGapACapDemoted_WhenChecked_ThenTheTicketIsNotReady", () => {
     const result = checkDor({ ...feature, refineAssumptions: [assumption()] as never }, 0);
-    expect(result).toEqual({ met: false, missing: ["1 held question(s) asked or accepted"] });
+    expect(result).toEqual({ met: false, missing: ["1 held question asked or accepted"] });
   });
 
   it.each([

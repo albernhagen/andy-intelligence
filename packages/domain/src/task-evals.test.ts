@@ -238,7 +238,7 @@ describe("refineReadyProblem", () => {
       refineReadyProblem({ ...refined, outcome: "send_back", reason: "Needs a design first." }),
     ).toMatch(/outcome: send_back/);
     expect(refineReadyProblem({ ...refined, acceptanceCriteria: ["Shows the cost."] })).toMatch(
-      /EARS/,
+      /the system shall/,
     );
   });
 });

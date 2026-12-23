@@ -18,6 +18,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { countOf } from "./dor";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import type { RefineGate } from "./refine-gate";
@@ -158,7 +159,8 @@ export function refineChatProblem(
     return `${ticket.key} is past the backlog: only a backlog ticket is refined`;
   }
   if (openQuestions > 0) {
-    return `${ticket.key} has ${openQuestions} open question(s): answer them first`;
+    const them = openQuestions === 1 ? "it" : "them";
+    return `${ticket.key} has ${countOf(openQuestions, "open question")}: answer ${them} first`;
   }
   if (taskRunning) return `an agent task is running on ${ticket.key}: wait for it to end`;
   return null;

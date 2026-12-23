@@ -27,7 +27,7 @@ import {
 import { WorkerControl } from "@/components/WorkerControls";
 import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
-import { NeedsYouWhy, TICKET_FIELDS_ID } from "@/components/NeedsYouWhy";
+import { NeedsYouWhy, showsNeedsYouBox, TICKET_FIELDS_ID } from "@/components/NeedsYouWhy";
 import { MoveControls } from "@/components/MoveControls";
 import { ScoreReasons } from "@/components/ScoreReasons";
 import { TicketCostLine, TicketEstimateLine } from "@/components/TicketCostLine";
@@ -351,8 +351,11 @@ function Next({ ticket: t }: { ticket: Ticket }) {
         }
       />
       <NeedsYouWhy ticket={t} />
-      {/* An epic never moves (ADR-0164), so its Ready checklist decides nothing; past Backlog it is met. */}
-      {t.type !== "epic" && t.stage === "backlog" && <ReadinessMissing {...pathOf(t)} />}
+      {/* An epic never moves (ADR-0164), so its Ready checklist decides nothing; past Backlog it is met.
+          AI-1008: the Needs-you box already says why, so the line shows only without it. */}
+      {t.type !== "epic" && t.stage === "backlog" && !showsNeedsYouBox(t) && (
+        <ReadinessMissing {...pathOf(t)} />
+      )}
       <OpenQuestions ticket={t} />
     </section>
   );

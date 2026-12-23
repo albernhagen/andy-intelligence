@@ -564,7 +564,7 @@ describe("TicketService", () => {
 
     const status = await service.status(t.key);
     expect(status.ticket).toMatchObject({ key: t.key, needsAttention: true });
-    expect(status.readiness).toEqual({ met: false, missing: ["1 open question(s) answered"] });
+    expect(status.readiness).toEqual({ met: false, missing: ["1 open question answered"] });
     expect(status.questions.map((x) => x.id)).toEqual([q.id]);
     expect(status.recentEvents).toHaveLength(RECENT_EVENTS);
     expect(status.recentEvents.at(-1)?.kind).toBe("fields_changed");
