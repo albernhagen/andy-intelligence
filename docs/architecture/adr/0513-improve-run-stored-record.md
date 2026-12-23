@@ -1,6 +1,6 @@
 ---
 title: "An Improve run is a stored weekly record per project"
-status: accepted
+status: accepted; the config proposals bullet amended by 0514 (the sweep now feeds Improve)
 date: 2026-12-23
 ---
 

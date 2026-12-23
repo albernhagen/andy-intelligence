@@ -1,7 +1,6 @@
 import {
   AGENT_CONFIG_ENTITY,
   ConfigProposalDiff,
-  PLATFORM_FEEDBACK_LIMITS,
   type ConfigChange,
   type ConfigChangeScope,
   type ConfigChangeStore,
@@ -15,7 +14,6 @@ import {
   classifyScope,
   lessonsElsewhere,
   platformFeedbackTicket,
-  utcDay,
   type ScopeVerdict,
 } from "./platform-feedback";
 import type { TicketService } from "./tickets";
@@ -32,8 +30,6 @@ export interface PlatformFeedbackOptions {
   comments: Pick<WorkTracker, "addComment">;
   /** The web UI's origin, for links in the ticket. */
   appUrl: string;
-  /** Automatic tickets per managed project per UTC day (ADR-0191); Andy's own aren't capped. */
-  dailyCap?: number;
 }
 
 /** Tries to link a filed ticket to its change before giving up (AI-567). */
@@ -132,29 +128,6 @@ export class PlatformFeedback {
       throw new DomainError("not_acceptable", `no platform feedback filed: ${failed.join(", ")}`);
     }
     return { changes: routed, pullRequest: null, failed };
-  }
-
-  /**
-   * The automatic route of a new platform-scoped proposal: takes one of the project's daily
-   * slots, then files it. At the cap, or on any failure, it stays pending (Accept files it).
-   * Never throws: the sweep goes on.
-   */
-  async autoRoute(change: ConfigChange): Promise<boolean> {
-    const platform = this.platform;
-    if (change.projectId === null) return false;
-    try {
-      const cap = platform.dailyCap ?? PLATFORM_FEEDBACK_LIMITS.dailyPerProject;
-      const day = utcDay(this.now());
-      if (!(await this.changes.takeFeedbackSlot(change.projectId, day, cap))) {
-        log("platform feedback held by the daily cap", { id: change.id, day, cap });
-        return false;
-      }
-      await this.fileAndRoute(change, "system");
-      return true;
-    } catch (err) {
-      log("platform feedback not filed", { id: change.id, error: String(err) });
-      return false;
-    }
   }
 
   /** Files the change's platform-feedback ticket, then marks it routed with the ticket. */

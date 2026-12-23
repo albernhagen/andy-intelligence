@@ -306,6 +306,7 @@ export const METERED_READS = {
     "getLookupCursor",
     "listRouted",
     "listAcceptedForPullRequest",
+    "listForImprove",
   ],
   reviewFindings: ["recent", "forPull"],
   releaseNotes: ["get", "listForProject"],
@@ -370,10 +371,18 @@ export const ALL_PROJECTS_WRITES = {
 
 /**
  * Writes of those stores that no cached view shows: a sweep's cursor, a day's feedback count,
- * and the settings change log (applied changes, never in the pending or routed lists).
+ * the settings change log (applied changes, never in the pending or routed lists), and the
+ * repeated problems waiting for Improve (AI-1118: no screen lists them).
  */
 export const NOT_SHOWN_WRITES: Partial<Record<keyof typeof ALL_PROJECTS_WRITES, string[]>> = {
-  configChanges: ["setLookupCursor", "takeFeedbackSlot", "append", "markReverted"],
+  configChanges: [
+    "setLookupCursor",
+    "takeFeedbackSlot",
+    "append",
+    "markReverted",
+    "recordForImprove",
+    "takeForImprove",
+  ],
 };
 
 /** `deps` with each store's reads counted per request and per dispatch (AI-315). */

@@ -379,6 +379,87 @@ export function configChangeStoreContract(
       expect(await store.takeFeedbackSlot("other", "2026-12-06", 2)).toBe(true);
       expect(await store.takeFeedbackSlot("medi", "2026-12-07", 2)).toBe(true);
     });
+
+    // AI-1118: repeated problems wait for the project's next Improve run.
+    const waitingProblem = (overrides: Partial<ConfigChange> = {}) =>
+      pendingConfigChange({
+        status: "for_improve",
+        decidedBy: "system",
+        decidedAt: at,
+        ...overrides,
+      });
+
+    it("GivenAProblemForImprove_WhenRecordedAgain_ThenTheOneWaitingIsUpdated", async () => {
+      const store = await make();
+      const first = waitingProblem({ dedupeKey: "same" });
+      expect(await store.recordForImprove(first, 10)).toEqual({
+        outcome: "created",
+        change: first,
+      });
+
+      const later = "2026-11-20T09:00:00.000Z";
+      const again = await store.recordForImprove(
+        waitingProblem({ dedupeKey: "same", reason: "newer", decidedAt: later }),
+        10,
+      );
+
+      expect(again).toEqual({
+        outcome: "duplicate",
+        change: { ...first, reason: "newer", decidedAt: later },
+      });
+      expect(await store.listForImprove("ai")).toEqual([again.change]);
+      expect(await store.listPending("ai")).toEqual([]);
+      expect((await store.latestDecision("same"))?.decidedAt).toBe(later);
+    });
+
+    it("GivenTheProjectAtItsWaitingCap_WhenAnotherIsRecorded_ThenCapped", async () => {
+      const store = await make();
+      await store.recordForImprove(waitingProblem(), 1);
+      await store.recordForImprove(waitingProblem({ projectId: "other" }), 1);
+
+      expect(await store.recordForImprove(waitingProblem(), 1)).toEqual({
+        outcome: "capped",
+        change: null,
+      });
+      await expect(store.recordForImprove(pendingConfigChange(), 1)).rejects.toMatchObject({
+        name: "WorkTrackerError",
+        code: "conflict",
+      });
+    });
+
+    it("GivenWaitingProblems_WhenTaken_ThenEachIsGivenOnceToOneRun", async () => {
+      const store = await make();
+      const a = waitingProblem({ createdAt: "2026-11-12T10:00:00.000Z" });
+      const b = waitingProblem({ createdAt: "2026-11-13T10:00:00.000Z" });
+      const other = waitingProblem({ projectId: "other" });
+      for (const c of [a, b, other]) await store.recordForImprove(c, 10);
+
+      const taken = await store.takeForImprove("ai", "agent:run-1", "2026-11-21T00:00:00.000Z");
+
+      expect(taken.map((c) => c.id)).toEqual([b.id, a.id]);
+      expect(taken[0]).toMatchObject({
+        status: "given_to_improve",
+        decidedBy: "agent:run-1",
+        decidedAt: "2026-11-21T00:00:00.000Z",
+      });
+      expect(await store.takeForImprove("ai", "agent:run-2", at)).toEqual([]);
+      expect(await store.listForImprove("ai")).toEqual([]);
+      expect(await store.listForImprove("other")).toHaveLength(1);
+      // Taken, a problem can wait again as a new record.
+      const back = waitingProblem({ dedupeKey: a.dedupeKey });
+      expect((await store.recordForImprove(back, 10)).outcome).toBe("created");
+    });
+
+    itRaces("GivenConcurrentTakes_WhenRacing_ThenOneRunGetsTheProblem", async () => {
+      const store = await make();
+      await store.recordForImprove(waitingProblem(), 10);
+
+      const results = await Promise.all(
+        ["agent:a", "agent:b"].map((by) => store.takeForImprove("ai", by, at)),
+      );
+
+      expect(results.map((r) => r.length).sort()).toEqual([0, 1]);
+    });
   });
 }
 

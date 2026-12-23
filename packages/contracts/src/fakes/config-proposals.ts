@@ -8,7 +8,7 @@ import {
 } from "../entities/config-proposals";
 import { WorkTrackerError } from "../ports";
 import { CONFIG_CHANGE_LIST_MAX, GLOBAL_ENTITY_ID } from "../ports/config-changes";
-import { appendedReason, reopened } from "../ports/config-proposals";
+import { appendedReason, rerecorded, reopened } from "../ports/config-proposals";
 import type {
   ConfigChangeDecision,
   ConfigChangeStore,
@@ -33,6 +33,10 @@ const LOGGED_ENTITIES = ["project", "routing", "baseline"];
 const inProjectLog = (c: ConfigChange, projectId: string) =>
   (LOGGED_ENTITIES.includes(c.entity) && c.entityId === projectId) ||
   (c.entity === "milestone" && c.projectId === projectId);
+
+/** The project's problems waiting for Improve (AI-1118). */
+const waitingIn = (changes: Map<string, ConfigChange>, projectId: string | null) =>
+  [...changes.values()].filter((c) => c.status === "for_improve" && c.projectId === projectId);
 
 export class InMemoryConfigChangeStore implements ConfigChangeStore {
   private readonly changes = new Map<string, ConfigChange>();
@@ -265,6 +269,54 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     if (taken >= cap) return false;
     this.slots.set(key, taken + 1);
     return true;
+  }
+
+  /**
+   * Test seam (AI-1118): with `pendingInsteadOfImprove`, `recordForImprove` stores a pending
+   * proposal as the sweep did before, so tests of deciding Inbox proposals (pending ones from
+   * before AI-1118) can still make them with a sweep. The contract suite runs without it.
+   */
+  constructor(private readonly options: { pendingInsteadOfImprove?: boolean } = {}) {}
+
+  async recordForImprove(change: ConfigChange, maxWaiting: number): Promise<CreatePendingOutcome> {
+    const parsed = ConfigChange.parse(change);
+    if (parsed.status !== "for_improve") {
+      throw new WorkTrackerError("conflict", "only a for_improve change can be recorded here");
+    }
+    if (this.options.pendingInsteadOfImprove) {
+      const pending = { ...parsed, status: "pending" as const, decidedBy: null, decidedAt: null };
+      return this.createPending(pending, maxWaiting);
+    }
+    const waiting = waitingIn(this.changes, parsed.projectId);
+    const same =
+      parsed.dedupeKey === null ? undefined : waiting.find((c) => c.dedupeKey === parsed.dedupeKey);
+    if (same) {
+      const updated = ConfigChange.parse(rerecorded(same, parsed));
+      this.changes.set(same.id, updated);
+      return { outcome: "duplicate", change: structuredClone(updated) };
+    }
+    if (waiting.length >= maxWaiting) return { outcome: "capped", change: null };
+    if (this.changes.has(parsed.id)) {
+      throw new WorkTrackerError("conflict", `config change ${parsed.id} exists`);
+    }
+    this.changes.set(parsed.id, parsed);
+    return { outcome: "created", change: structuredClone(parsed) };
+  }
+
+  async listForImprove(projectId: string): Promise<ConfigChange[]> {
+    return waitingIn(this.changes, projectId)
+      .sort(newestFirst)
+      .map((c) => structuredClone(c));
+  }
+
+  async takeForImprove(projectId: string, by: string, at: string): Promise<ConfigChange[]> {
+    const taken = waitingIn(this.changes, projectId)
+      .sort(newestFirst)
+      .map((c) =>
+        ConfigChange.parse({ ...c, status: "given_to_improve", decidedBy: by, decidedAt: at }),
+      );
+    for (const c of taken) this.changes.set(c.id, c);
+    return taken.map((c) => structuredClone(c));
   }
 
   private transition(

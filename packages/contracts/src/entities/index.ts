@@ -1225,6 +1225,8 @@ export type QuotaStatus = z.infer<typeof QuotaStatus>;
 /**
  * `accepted` (ADR-0097): Andy agreed to a proposal; applying it is separate (`applied`).
  * `routed` (AI-567, ADR-0214): filed as a platform-feedback ticket instead (`platformTicket`).
+ * `for_improve` (AI-1118, ADR-0514): a repeated problem waiting for the project's next Improve
+ * run; `given_to_improve`: a run took it (`decidedBy` names the run).
  */
 export const ConfigChangeStatus = z.enum([
   "pending",
@@ -1233,6 +1235,8 @@ export const ConfigChangeStatus = z.enum([
   "reverted",
   "rejected",
   "routed",
+  "for_improve",
+  "given_to_improve",
 ]);
 export type ConfigChangeStatus = z.infer<typeof ConfigChangeStatus>;
 
