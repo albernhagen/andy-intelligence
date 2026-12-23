@@ -150,6 +150,13 @@ describe("Apply recommended on questions", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  /** Previews, then applies the given ids with the pins the preview showed. */
+  async function apply(ids: string[]) {
+    const { rows } = await batch.preview(OWNER, "questions", "ai");
+    const pins = Object.fromEntries(rows.map((r) => [r.subject.id, r.pin!]));
+    return batch.run(OWNER, "questions", "ai", ids, { via: "web", pins });
+  }
+
   it("GivenQuestionsWithAndWithoutARecommendation_WhenPreviewed_ThenOnlyRecommendedOnesAreListedAndNoneAnswered", async () => {
     const a = await ask(ticket, "Which approach?");
     await ask(ticket, "Which colour?", null);
@@ -230,12 +237,32 @@ describe("Apply recommended on questions", () => {
     expect((await tracker.getQuestion(b.id))?.status).toBe("open");
   });
 
+  it("GivenNoPinsAndARecommendationChangedAfterThePreview_WhenApplied_ThenNothingIsAnsweredAndItSaysSo", async () => {
+    const a = await ask(ticket, "Which approach?");
+    const b = await ask(ticket, "Which order?");
+    await batch.preview(OWNER, "questions", "ai");
+    // After the preview, a's recommendation changes from "A" to "B".
+    const list = tracker.listQuestions.bind(tracker);
+    vi.spyOn(tracker, "listQuestions").mockImplementation(async (filter) =>
+      (await list(filter)).map((q) =>
+        q.id === a.id ? { ...q, recommendation: { answer: "B", reason: "Changed." } } : q,
+      ),
+    );
+
+    const run = await batch.run(OWNER, "questions", "ai", [a.id, b.id], { via: "mcp" });
+
+    expect(run.results.map((r) => r.outcome)).toEqual(["skipped", "skipped"]);
+    expect(run.results[0]!.text).toContain("No pin from the preview");
+    expect((await tracker.getQuestion(a.id))?.status).toBe("open");
+    expect((await tracker.getQuestion(b.id))?.status).toBe("open");
+  });
+
   it("GivenOneAnswerFails_WhenApplied_ThenTheOthersStillAnswer", async () => {
     const a = await ask(ticket, "Which approach?");
     const b = await ask(ticket, "Which order?");
     vi.spyOn(tickets, "answer").mockRejectedValueOnce(new Error("boom"));
 
-    const run = await batch.run(OWNER, "questions", "ai", [a.id, b.id], { via: "web" });
+    const run = await apply([a.id, b.id]);
 
     expect(run.results.map((r) => r.outcome)).toEqual(["failed", "done"]);
     expect(run.results[0]!.text).toContain("boom");
@@ -254,7 +281,7 @@ describe("Apply recommended on questions", () => {
 
   it("GivenAnAnswerBeforeTheTicketStartedBuilding_WhenUndone_ThenTheQuestionReopensAndTheTicketIsFlagged", async () => {
     const a = await ask(ticket, "Which approach?");
-    const run = await batch.run(OWNER, "questions", "ai", [a.id], { via: "web" });
+    const run = await apply([a.id]);
 
     await autopilot.undo("ai", run.results[0]!.actionId!, OWNER);
 
@@ -267,7 +294,7 @@ describe("Apply recommended on questions", () => {
 
   it("GivenTheTicketStartedBuilding_WhenUndone_ThenUndoIsRefusedAndSaysWhy", async () => {
     const a = await ask(ticket, "Which approach?");
-    const run = await batch.run(OWNER, "questions", "ai", [a.id], { via: "web" });
+    const run = await apply([a.id]);
     runs.activeForTicket.mockResolvedValueOnce([{ id: "r1", step: "build" }]);
 
     await expect(autopilot.undo("ai", run.results[0]!.actionId!, OWNER)).rejects.toMatchObject({

@@ -161,14 +161,18 @@ export class ApplyRecommended {
         );
         continue;
       }
+      // Every id needs the pin its preview row showed: without one, nothing proves the answer is
+      // the one the caller saw.
       const pin = pins[id];
-      if (pin !== undefined && pin !== row.pin) {
+      if (pin !== row.pin) {
         results.push(
           left(
             row.projectId,
             row.subject,
             "skipped",
-            "It changed since the list was shown: open it to read the new version.",
+            pin === undefined
+              ? "No pin from the preview was sent for it: preview again and pass each row's pin."
+              : "It changed since the list was shown: open it to read the new version.",
           ),
         );
         continue;
