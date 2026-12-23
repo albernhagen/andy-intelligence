@@ -116,6 +116,11 @@ export class ConnectedCodeHost implements CodeHost {
     );
   }
 
+  async setPullRequestDraft(fullName: string, number: number, draft: boolean) {
+    const host = await this.connection.codeHost();
+    return (await host?.setPullRequestDraft?.(fullName, number, draft)) ?? "missing";
+  }
+
   async listChangedFiles(fullName: string, number: number) {
     return (await this.connection.codeHost())?.listChangedFiles(fullName, number) ?? EMPTY_LISTING;
   }

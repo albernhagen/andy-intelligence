@@ -790,14 +790,11 @@ export class InMemoryCodeHost implements CodeHost {
   editPullRequestBody = (f: string, n: number, e: BodyEditor) => editFakeBody(this, f, n, e);
   listOpenPullRequestSummaries = (fullName: string) => listFakeOpenPrs(this, fullName);
 
-  async getPullRequest(fullName: string, number: number): Promise<PullRequest | null> {
-    if (!(await this.getRepo(fullName))) return null;
-    const pr = this.pullRequests.get(number);
-    if (!pr) return null;
-    const out = structuredClone(pr.pullRequest);
-    if (this.conflictsUnknown.has(out.headSha)) return { ...out, conflicts: null };
-    return { ...out, conflicts: this.conflictsWithDefault.has(out.headSha) };
-  }
+  /** AI-881: flips an open PR's `draft`. */
+  setPullRequestDraft = (f: string, n: number, draft: boolean) =>
+    prClose.setFakeDraft(this, f, n, draft);
+
+  getPullRequest = (f: string, n: number) => prClose.getFakePr(this, f, n);
 
   /** Seams: `fakeSupersession(host)` (AI-991); closes land in `closedWithComment`. */
   listChangedPatches = (f: string, n: number) => prClose.listFakePatches(this, f, n);
@@ -869,10 +866,8 @@ export class InMemoryCodeHost implements CodeHost {
     return fakeMarkDeferred(this, await this.getRepo(fullName), number, comment);
   }
 
-  /** Test seam (AI-647): workflow run logs by run id, and the reads. */
-  readonly runLogs = new FakeWorkflowRunLogs();
+  readonly runLogs = new FakeWorkflowRunLogs(); // Test seam (AI-647): run logs and reads.
   workflowRunLog = (_repo: string, runId: string, max: number) => this.runLogs.read(runId, max);
-
   /** Test seam: check logs by check id. */
   readonly checkLogs = new Map<number, string>();
 

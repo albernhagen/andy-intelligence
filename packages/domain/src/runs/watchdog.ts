@@ -165,9 +165,10 @@ export abstract class RunWatchdog extends RunCallbacks {
     platformFailure = false,
   ): Promise<"retried" | "flagged" | "waiting"> {
     if (!run.ticketId) return "flagged";
-    // AI-879: a preview check is neither retried nor flagged: its ticket's comment says why it
-    // failed, and the PR's next preview deploy asks for another, up to the head's cap.
-    if (run.step === "preview-check") return "waiting";
+    // AI-879: a preview check isn't retried: the PR's next preview deploy asks for another, up to
+    // the head's cap. AI-881: its PR is held as draft until a check passes, so one that ended
+    // without a verdict flags Needs-you.
+    if (run.step === "preview-check") return this.flagFailedPreviewCheck(run, reason);
     let why = `The ${run.step} task ${reason}`;
     // AI-654 (ADR-0237): a cloud build the platform failed waits on a platform fix ticket
     // instead of a retry that repeats the failure; null when none was filed: flagged below.
@@ -253,6 +254,23 @@ export abstract class RunWatchdog extends RunCallbacks {
         ? `The platform is at fault (${FAILURE_CAUSE_LABEL[run.failure.cause].toLowerCase()}): starting it again won't help until that is fixed`
         : "Check the task log, then start it again";
     await this.flagNeedsYou(run, `${why} (${run.id}). ${next}`, stored);
+    return "flagged";
+  }
+
+  /**
+   * AI-881: a preview check that ended without a verdict leaves its PR draft, which the merge
+   * queue skips, so the ticket is flagged Needs-you. Only for the head the ticket still asks to
+   * check (a newer head has its own check) and when nothing else flagged it first.
+   */
+  private async flagFailedPreviewCheck(run: Run, reason: string): Promise<"flagged" | "waiting"> {
+    const ticket = run.ticketId ? await this.tracker.getTicket(run.projectId, run.ticketId) : null;
+    if (!ticket || ticket.needsAttention) return "waiting";
+    if (!run.previewCheck || ticket.previewCheck?.gitSha !== run.previewCheck.gitSha) {
+      return "waiting";
+    }
+    const stored = needsYouReasonOf(run, "task_failed", run.error ?? run.summary, this.now());
+    const why = `The preview-check task ${reason} (${run.id}). PR #${run.previewCheck.pr} stays draft until a preview check passes: re-run the PR's preview deploy or push again`;
+    await this.flagNeedsYou(run, why, stored);
     return "flagged";
   }
 

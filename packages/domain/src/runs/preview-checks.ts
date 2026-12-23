@@ -25,6 +25,7 @@ import {
   renderPreviewTable,
   withPreviewTable,
 } from "../preview-check-table";
+import { previewGateAction } from "../preview-gate";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { resolveRoute, skippedText } from "../route-resolver";
 import { subscriptionQuotaLevels } from "../route-fallback";
@@ -270,6 +271,7 @@ export abstract class RunPreviewChecks extends RunAgentTasks {
       const written = await this.writePreviewTable(run.projectId, target, input);
       log("INFO", "preview table", { runId: run.id, pr: target.pr, written });
       if (written === MOVED_ON) return;
+      await this.readyIfPassed(run.projectId, target, verdict);
       const last = await this.lastPostedVerdict(run.projectId, run.ticketId);
       if (last && previewResultsKey(last) === previewResultsKey(verdict)) return;
       const body = renderPreviewResults(input);
@@ -277,6 +279,27 @@ export abstract class RunPreviewChecks extends RunAgentTasks {
     } catch (err) {
       log("WARNING", "preview results not shown", { runId: run.id, error: String(err) });
     }
+  }
+
+  /**
+   * AI-881: a passing verdict (no criterion failed) marks the draft PR ready for review, only
+   * while the PR is open at the checked head. A failed one leaves it draft: the fix dispatcher
+   * reads the verdict from the run (`previewFailureOn`) and queues a fix under the shared cap.
+   */
+  private async readyIfPassed(
+    projectId: string,
+    target: PreviewCheckTarget,
+    verdict: StoredPreviewVerdict,
+  ): Promise<void> {
+    const host = this.codeHost;
+    if (previewGateAction(verdict) !== "ready" || !host?.getPullRequest) return;
+    if (!host.setPullRequestDraft) return;
+    const repo = (await this.tracker.getProject(projectId))?.repos[0];
+    if (!repo) return;
+    const pr = await host.getPullRequest(repo, target.pr);
+    if (pr?.state !== "open" || !pr.draft || pr.headSha !== target.gitSha) return;
+    const done = await host.setPullRequestDraft(repo, target.pr, false);
+    log("INFO", "preview check passed: PR ready for review", { pr: target.pr, done });
   }
 
   /** The verdict of the ticket's newest preview-results comment, or null. */

@@ -159,6 +159,7 @@ import { ChatService } from "./chat-service";
 import { SectionChatService } from "./section-chat-service";
 import { ItemChatService } from "./chat-item-service";
 import { ChatActionCatalog } from "./chat-actions";
+import { chatReadTools } from "./chat-read-tools";
 import { chatSortTurn } from "./new-work";
 import { EpicDraftService } from "./epic-draft-service";
 import { PlanChangeDraftService } from "./plan-change-draft-service";
@@ -1052,6 +1053,8 @@ export function createServices(raw: AppDeps): Services {
     // AI-646: the opted-in MCP tools, for the caller; `services` is set below.
     (actor) =>
       ChatActionCatalog.of({ ...services, email: "", actor, projectAccess: deps.projectAccess }),
+    // AI-648: MCP read tools inside a turn, as the caller; `services` is set below.
+    (actor) => chatReadTools(services, actor, input.projectAccess),
   );
   // AI-741 (ADR-0297): the first fill drafts every empty section; needs GitHub.
   const firstFill: FirstFillService | null = connection

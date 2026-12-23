@@ -963,6 +963,16 @@ export interface CodeHost {
     number: number,
     edit: (body: string) => string | null,
   ): Promise<"written" | "unchanged" | "missing" | "skipped">;
+  /**
+   * AI-881: turns an open PR into a draft (`draft: true`) or marks it ready for review. `missing`
+   * when the repo or PR isn't known, the App isn't installed, or the PR isn't open; `unchanged`
+   * when it already is so. Optional: hosts without it leave PRs as they are.
+   */
+  setPullRequestDraft?(
+    fullName: string,
+    number: number,
+    draft: boolean,
+  ): Promise<"written" | "unchanged" | "missing">;
   /** Empty and complete when the repo isn't known. */
   listChangedFiles(fullName: string, number: number): Promise<Listing<ChangedFile>>;
   /**

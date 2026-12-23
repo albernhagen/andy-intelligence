@@ -7,6 +7,7 @@ import {
   type ChatMessage,
   type ChatModel,
   type ChatOutputTool,
+  type ChatReadTools,
   type ChatTurnRequest,
   type ChatUsage,
   type Route,
@@ -34,8 +35,9 @@ import {
 /**
  * Chat turns behind the spend caps (AI-423, ADR-0171). Each turn is a run on the chat step's
  * route (`direct`, `claude-api`): resolve the route (off unless the Claude API provider is on),
- * create the run, reserve its worst case in the spend ledger (ADR-0129), size the output cap and
- * page fetches to the reservation, stream the turn, and settle from the reported usage.
+ * create the run, reserve its worst case in the spend ledger (ADR-0129), size the output cap,
+ * page fetches and read tool calls (AI-648) to the reservation, stream the turn, and settle from
+ * the reported usage.
  *
  * Fails closed: a refused reservation, no price, or a budget too small for a useful reply fails
  * the run before any call. Unknown usage keeps the full reservation. Reply text is untrusted:
@@ -73,6 +75,11 @@ export interface ChatTurnCall {
   maxMicroUsd?: number;
   /** A tool the model may call to hand back structured output (fixed text from our code). */
   outputTool?: ChatOutputTool;
+  /**
+   * AI-648: read tools the server runs inside the turn, as the caller; the reservation may lower
+   * how many calls it gets (`CHAT_LIMITS.maxToolCalls` at most). Never with `fetchHosts`.
+   */
+  readTools?: ChatReadTools;
   onEvent: (event: ChatEvent) => void;
 }
 
@@ -114,35 +121,40 @@ export function chatRunUsage(usage: ChatUsage, wallMs: number): RunUsage {
 }
 
 /**
- * The most fetches (at most `request.maxFetches`) and output tokens (at most
- * `request.maxOutputTokens`) whose worst case fits `budgetMicroUsd`. Fetches go first: each one
- * grows the input bound, so the cap lowers them before it drops the output under the minimum.
- * Null when not even the minimum output fits with no fetches.
+ * The most read tool calls (at most `request.maxToolCalls`), fetches (at most
+ * `request.maxFetches`) and output tokens (at most `request.maxOutputTokens`) whose worst case
+ * fits `budgetMicroUsd`. Calls and fetches go first: each one grows the input bound, so the cap
+ * lowers them before it drops the output under the minimum. Null when not even the minimum output
+ * fits with no calls and no fetches.
  */
 export function affordableTurn(
   model: PricedModel,
   request: ChatTurnRequest,
   budgetMicroUsd: number,
-): { maxFetches: number; maxOutputTokens: number } | null {
+): { maxFetches: number; maxToolCalls: number; maxOutputTokens: number } | null {
   const minOut = Math.min(CHAT_MIN_OUTPUT_TOKENS, request.maxOutputTokens);
-  for (let fetches = request.maxFetches; fetches >= 0; fetches--) {
-    const inputTokens = chatInputTokenBound({ ...request, maxFetches: fetches });
-    const fits = (out: number) => {
-      const cost = reserveFor(model, { kind: "call", inputTokens, maxOutputTokens: out });
-      return cost !== null && cost <= budgetMicroUsd;
-    };
-    if (!fits(minOut)) continue;
-    if (fits(request.maxOutputTokens)) {
-      return { maxFetches: fetches, maxOutputTokens: request.maxOutputTokens };
+  for (let calls = request.maxToolCalls ?? 0; calls >= 0; calls--) {
+    for (let fetches = request.maxFetches; fetches >= 0; fetches--) {
+      const sized = { ...request, maxFetches: fetches, maxToolCalls: calls };
+      const fits = (out: number) => {
+        const inputTokens = chatInputTokenBound({ ...sized, maxOutputTokens: out });
+        const cost = reserveFor(model, { kind: "call", inputTokens, maxOutputTokens: out });
+        return cost !== null && cost <= budgetMicroUsd;
+      };
+      if (!fits(minOut)) continue;
+      const limits = { maxFetches: fetches, maxToolCalls: calls };
+      if (fits(request.maxOutputTokens)) {
+        return { ...limits, maxOutputTokens: request.maxOutputTokens };
+      }
+      let lo = minOut;
+      let hi = request.maxOutputTokens;
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+      }
+      return { ...limits, maxOutputTokens: lo };
     }
-    let lo = minOut;
-    let hi = request.maxOutputTokens;
-    while (hi - lo > 1) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (fits(mid)) lo = mid;
-      else hi = mid;
-    }
-    return { maxFetches: fetches, maxOutputTokens: lo };
   }
   return null;
 }
@@ -193,6 +205,10 @@ export class ChatService {
       fetchHosts: call.fetchHosts,
       maxFetches:
         call.fetchHosts.length > 0 ? Math.min(call.maxFetches, CHAT_LIMITS.maxFetches) : 0,
+      // AI-648: the most calls; the reservation may lower them (`affordableTurn`).
+      ...(call.readTools && call.readTools.tools.length > 0
+        ? { readTools: call.readTools, maxToolCalls: CHAT_LIMITS.maxToolCalls }
+        : {}),
     };
     const refused = chatRequestRefusal(request);
     if (refused) throw new DomainError("invalid_field", `chat turn: ${refused}`);

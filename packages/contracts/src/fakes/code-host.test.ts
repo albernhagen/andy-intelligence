@@ -269,3 +269,47 @@ describe("InMemoryCodeHost.workflowRunLog", () => {
     expect(host.runLogs.reads).toEqual(["55", "56"]);
   });
 });
+
+describe("InMemoryCodeHost.setPullRequestDraft", () => {
+  const host = () => {
+    const h = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    h.pullRequests.set(7, {
+      pullRequest: {
+        number: 7,
+        state: "open",
+        draft: false,
+        title: "AI-1: t",
+        bodyFirstLine: "",
+        fromFork: false,
+        intoDefaultBranch: true,
+        headRef: "agent/AI-1/r",
+        headSha: A,
+        baseRef: "main",
+        url: `https://github.com/${REPO}/pull/7`,
+      },
+      files: { items: [], complete: true },
+      checks: { items: [], complete: true },
+      commits: { items: [], complete: true },
+    });
+    return h;
+  };
+
+  it("GivenAnOpenPr_WhenSetToDraftAndBack_ThenEachChangeIsWrittenOnce", async () => {
+    const h = host();
+    expect(await h.setPullRequestDraft(REPO, 7, true)).toBe("written");
+    expect((await h.getPullRequest(REPO, 7))?.draft).toBe(true);
+    expect(await h.setPullRequestDraft(REPO, 7, true)).toBe("unchanged");
+    expect(await h.setPullRequestDraft(REPO, 7, false)).toBe("written");
+    expect((await h.getPullRequest(REPO, 7))?.draft).toBe(false);
+  });
+
+  it("GivenAClosedPrOrUnknownRepoOrPr_WhenSet_ThenMissing", async () => {
+    const h = host();
+    expect(await h.setPullRequestDraft("someone/else", 7, true)).toBe("missing");
+    expect(await h.setPullRequestDraft(REPO, 8, true)).toBe("missing");
+    h.pullRequests.get(7)!.pullRequest.state = "closed";
+    expect(await h.setPullRequestDraft(REPO, 7, true)).toBe("missing");
+  });
+});

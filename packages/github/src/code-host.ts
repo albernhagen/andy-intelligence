@@ -594,6 +594,32 @@ export class GitHubCodeHost implements CodeHost {
     return "written";
   }
 
+  /**
+   * AI-881: GitHub's REST API can't change a PR's draft state, so this uses the GraphQL
+   * mutations `convertPullRequestToDraft` and `markPullRequestReadyForReview` on its node ID.
+   */
+  async setPullRequestDraft(
+    fullName: string,
+    number: number,
+    draft: boolean,
+  ): Promise<"written" | "unchanged" | "missing"> {
+    const client = await this.repoClient(fullName);
+    if (!client) return "missing";
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    if (!res || res.data.state !== "open") return "missing";
+    if (Boolean(res.data.draft) === draft) return "unchanged";
+    const mutation = draft
+      ? "mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { clientMutationId } }"
+      : "mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }";
+    await client.octokit.graphql(mutation, { id: res.data.node_id });
+    return "written";
+  }
+
   async listChangedFiles(fullName: string, number: number): Promise<Listing<ChangedFile>> {
     const client = await this.repoClient(fullName);
     if (!client) return { items: [], complete: true };

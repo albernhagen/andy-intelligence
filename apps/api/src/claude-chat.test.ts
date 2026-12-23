@@ -1,5 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { ChatEvent, ChatTurnRequest } from "@andy/contracts";
+import {
+  CHAT_LIMITS,
+  type ChatEvent,
+  type ChatReadTools,
+  type ChatTurnRequest,
+} from "@andy/contracts";
 import { chatModelContract } from "@andy/contracts/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClaudeChatModel, chatUsageOf } from "./claude-chat";
@@ -277,6 +282,199 @@ describe("ClaudeChatModel", () => {
       status: null,
       reason: "the Claude API call failed",
     });
+  });
+});
+
+/** AI-648: a fake client that answers each request with the next round, recording every body. */
+function roundsClient(
+  rounds: { text?: string; uses?: { name: string; input: unknown }[]; stop?: string }[],
+) {
+  const params: Record<string, unknown>[] = [];
+  const client = {
+    messages: {
+      stream: (body: Record<string, unknown>) => {
+        // The adapter keeps one `messages` array across rounds: record a copy.
+        params.push(structuredClone(body));
+        const round = rounds[Math.min(params.length - 1, rounds.length - 1)]!;
+        return {
+          async *[Symbol.asyncIterator]() {
+            if (round.text) yield text(round.text);
+          },
+          finalMessage: async () => ({
+            stop_reason: round.stop ?? (round.uses?.length ? "tool_use" : "end_turn"),
+            usage: { input_tokens: 100, output_tokens: 10 },
+            content: [
+              ...(round.text ? [{ type: "text", text: round.text }] : []),
+              ...(round.uses ?? []).map((u, i) => ({
+                type: "tool_use",
+                id: `use${params.length}-${i}`,
+                name: u.name,
+                input: u.input,
+              })),
+            ],
+          }),
+        };
+      },
+    },
+  } as unknown as Pick<Anthropic, "messages">;
+  return { client, params };
+}
+
+describe("ClaudeChatModel read tools (AI-648)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const tools = (
+    out: (name: string, input: unknown) => string,
+  ): ChatReadTools & { ran: unknown[] } => {
+    const ran: unknown[] = [];
+    return {
+      ran,
+      tools: [
+        { name: "status", description: "A ticket's status.", inputSchema: { type: "object" } },
+      ],
+      call: async (name, input) => {
+        ran.push(input);
+        return { text: out(name, input), isError: false };
+      },
+    };
+  };
+  const reading = (read: ChatReadTools): ChatTurnRequest => ({
+    ...request,
+    fetchHosts: [],
+    maxFetches: 0,
+    readTools: read,
+    maxToolCalls: CHAT_LIMITS.maxToolCalls,
+  });
+  type Body = {
+    messages: { role: string; content: unknown }[];
+    tools?: { name: string }[];
+    tool_choice?: unknown;
+    max_tokens: number;
+  };
+
+  it("GivenTheModelCallsAReadTool_WhenATurnRuns_ThenTheServerRunsItAndSendsTheOutputBackAsAToolResult", async () => {
+    const read = tools(() => '{"stage":"ready"}');
+    const fake = roundsClient([
+      { text: "Let me look.", uses: [{ name: "status", input: { ticket: "AI-1" } }] },
+      { text: "It is ready." },
+    ]);
+    const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+    const events: ChatEvent[] = [];
+    const result = await model.turn(reading(read), (e) => events.push(e));
+    expect(read.ran).toEqual([{ ticket: "AI-1" }]);
+    expect(result).toMatchObject({
+      outcome: "ok",
+      text: "Let me look.\n\nIt is ready.",
+      stop: "end",
+      // Both requests' usage.
+      usage: { inputTokens: 200, outputTokens: 20 },
+    });
+    const [first, second] = fake.params as unknown as Body[];
+    expect(first!.tools!.map((t) => t.name)).toEqual(["status"]);
+    expect(first!.tool_choice).toBeUndefined();
+    // The whole turn stays under the one output cap.
+    expect(second!.max_tokens).toBe(request.maxOutputTokens - 10);
+    expect(second!.messages.at(-1)).toEqual({
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "use1-0", content: '{"stage":"ready"}' }],
+    });
+  });
+
+  it("GivenTheModelKeepsCalling_WhenATurnReaches8Calls_ThenToolsStopAndTheModelMustAnswer", async () => {
+    const read = tools(() => "ok");
+    const fake = roundsClient([
+      {
+        uses: [
+          { name: "status", input: {} },
+          { name: "status", input: {} },
+          { name: "status", input: {} },
+        ],
+      },
+      {
+        uses: [
+          { name: "status", input: {} },
+          { name: "status", input: {} },
+          { name: "status", input: {} },
+        ],
+      },
+      // Two run, the third is answered "not run": the cap is 8.
+      {
+        uses: [
+          { name: "status", input: {} },
+          { name: "status", input: {} },
+          { name: "status", input: {} },
+        ],
+      },
+      { text: "Done." },
+    ]);
+    const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+    const result = await model.turn(reading(read), () => {});
+    expect(read.ran).toHaveLength(8);
+    expect(fake.params).toHaveLength(4);
+    const bodies = fake.params as unknown as Body[];
+    expect(bodies[3]!.tool_choice).toEqual({ type: "none" });
+    const last = bodies[3]!.messages.at(-1)!.content as { content: string; is_error?: boolean }[];
+    expect(last[2]).toMatchObject({ is_error: true, content: expect.stringContaining("Not run") });
+    expect(result).toMatchObject({ outcome: "ok", text: "Done.", stop: "end" });
+  });
+
+  it("GivenLargeOutput_WhenATurnReaches40000Characters_ThenItIsCutAndToolsStop", async () => {
+    const read = tools(() => "é".repeat(15_000));
+    const fake = roundsClient([
+      { uses: [{ name: "status", input: {} }] },
+      { uses: [{ name: "status", input: {} }] },
+      { text: "Done." },
+    ]);
+    const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+    await model.turn(reading(read), () => {});
+    const bodies = fake.params as unknown as Body[];
+    const results = bodies[2]!.messages
+      .filter((m) => m.role === "user" && Array.isArray(m.content))
+      .map((m) => (m.content as { content: string }[])[0]!.content);
+    // 30,000 bytes, then the 10,000 left: 40,000 bytes, so at most 40,000 characters.
+    expect(results.map((r) => new TextEncoder().encode(r).length)).toEqual([30_000, 10_000]);
+    expect(bodies[2]!.tool_choice).toEqual({ type: "none" });
+  });
+
+  it("GivenAReadToolCallWhenTheOutputCapIsSpent_ThenTheTurnEndsAtTheCap", async () => {
+    const read = tools(() => "ok");
+    const fake = roundsClient([{ uses: [{ name: "status", input: {} }] }]);
+    const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+    const result = await model.turn({ ...reading(read), maxOutputTokens: 10 }, () => {});
+    expect(read.ran).toHaveLength(0);
+    expect(result).toMatchObject({ outcome: "ok", stop: "max_tokens" });
+  });
+
+  it("GivenAReadThatNeverAnswers_WhenTheDeadlinePasses_ThenTheTurnFailsAsTimedOut", async () => {
+    vi.useFakeTimers();
+    try {
+      const read: ChatReadTools = {
+        tools: [{ name: "status", description: "A ticket's status.", inputSchema: {} }],
+        call: () => new Promise(() => {}),
+      };
+      const fake = roundsClient([{ uses: [{ name: "status", input: {} }] }]);
+      const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+      const pending = model.turn(reading(read), () => {});
+      await vi.advanceTimersByTimeAsync(CHAT_LIMITS.timeoutMs + 1);
+      expect(await pending).toMatchObject({
+        outcome: "error",
+        reason: "the turn timed out",
+        billed: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("GivenNoCallsAllowed_ThenNoReadToolIsOffered", async () => {
+    const read = tools(() => "ok");
+    const fake = roundsClient([{ text: "Hi." }]);
+    const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+    await model.turn({ ...reading(read), maxToolCalls: 0 }, () => {});
+    expect((fake.params[0] as unknown as Body).tools).toBeUndefined();
   });
 });
 

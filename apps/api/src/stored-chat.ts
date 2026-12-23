@@ -4,6 +4,7 @@ import type {
   ChatEvent,
   ChatMessage,
   ChatOutputTool,
+  ChatReadTools,
 } from "@andy/contracts";
 import { DomainError, type ChatStep } from "@andy/domain";
 import { randomUUID } from "node:crypto";
@@ -49,6 +50,8 @@ export interface StoredChatTurn<TOutput, TValue> {
   keep?: Pick<StoredChat, "taskLog">;
   /** Hosts the turn may fetch; none: no fetching. */
   hosts: string[];
+  /** AI-648: read tools the server runs inside the turn; absent: none. */
+  readTools?: ChatReadTools;
   /** The conversation as the model sees it. */
   messages: ChatMessage[];
   limits: StoredChatLimits;
@@ -120,6 +123,7 @@ export async function storedChatTurn<TOutput, TValue>(
       maxFetches: t.limits.maxFetches,
       maxMicroUsd: t.limits.maxMicroUsd - prior.spentMicroUsd,
       ...(t.outputTool ? { outputTool: t.outputTool } : {}),
+      ...(t.readTools ? { readTools: t.readTools } : {}),
       onEvent: (event) => {
         if (event.type === "fetch" && fetched.length < t.limits.fetchedPerTurn) {
           fetched.push({ url: event.url.slice(0, t.limits.url), ok: event.ok });

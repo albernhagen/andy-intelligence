@@ -1,4 +1,5 @@
 import { NEEDS_YOU_NOTE_MAX, type BlockerKind, type Run } from "@andy/contracts";
+import { wasDispatched } from "./dispatch-caps";
 import { FRESH_BUILD_SPENT } from "./fresh-build-marks";
 import { REVIEW_CHECKS } from "./gate";
 
@@ -160,4 +161,11 @@ function fitAll(items: readonly string[], budget: number): string[] {
     left -= cut.length;
   });
   return out;
+}
+
+/** Fix runs of the PR that reached the executor. */
+export function fixRunsOf(runs: readonly Run[], buildRunId: string): Run[] {
+  return runs.filter(
+    (r) => r.step === "fix" && r.fixRun?.buildRunId === buildRunId && wasDispatched(r),
+  );
 }
