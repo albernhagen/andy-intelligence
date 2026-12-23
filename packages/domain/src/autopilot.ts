@@ -108,6 +108,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "A wrong answer would change scope, trust or spend, so only you decide it, whatever the Tolerance.",
   sensitive_answer:
     "It is about security, spending, merge rules or the project's goal, so only you decide it, whatever the Tolerance.",
+  facts_needed:
+    "Only you have the answer (data, an account or something you saw), so taking the recommendation would settle it with nothing.",
   no_cost_rating:
     "It was asked before refine's cost of a wrong guess was kept, so Autopilot can't tell whether it may answer it.",
   in_grace:

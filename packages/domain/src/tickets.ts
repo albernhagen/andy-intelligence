@@ -1544,7 +1544,8 @@ export class TicketService {
     const question = await this.tracker.answerQuestion(questionId, answer, via, actor);
     const ticket = await this.require(question.projectId, question.ticketId);
     const open = await this.openQuestionCount(ticket.id);
-    const met = checkDor(ticket, open).met;
+    const dor = checkDor(ticket, open);
+    const met = dor.met;
     // A promoted assumption's answer needs its own small re-refine before Ready (ADR-0075).
     const promotedGap = ticket.refineAssumptions.some((a) => a.questionId === question.id);
     // Only Up next goes to Ready on an answer: an Idea hasn't passed the gate. Any answered gap,
@@ -1561,7 +1562,18 @@ export class TicketService {
       ticket.id,
       {
         fields: {
-          ...questionsFlag(open > 0 || held, this.now()),
+          // AI-1199: with no question open, held questions are the ask, as refine flags them
+          // (`not_ready`), so the box lists them with Accept; `questions` would offer nothing.
+          ...(open === 0 && held
+            ? {
+                needsAttention: true,
+                needsYouReason: systemReasonOf(
+                  "not_ready",
+                  `The questions are answered, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
+                  this.now(),
+                ),
+              }
+            : questionsFlag(open > 0, this.now())),
           dorStatus: met ? "met" : "not_met",
           ...(promotedGap
             ? {

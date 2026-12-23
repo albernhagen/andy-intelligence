@@ -71,7 +71,7 @@ export const REFINE_CHAT_SYSTEM = [
   "Gaps (what you would have to guess):",
   `- At most ${L.gaps}, the most important first. Skip what the ticket, the brief, the architecture overview, the file list or Andy's answers settle. A clear ticket has none.`,
   '- Each gap stands alone: question (one plain sentence ending in "?", every ID with its title, no jargon), context (two to four sentences: the feature in plain words, what happens today, why it is needed now), options (2 to 5, each a label and its consequence; empty for an open question), recommendation (an option\'s exact label when there are options, and why in one line), and assumption (the default you would go with).',
-  "- Rate each honestly: cost of a wrong guess (reversible, direction, scope, trust or spend) and confidence in your default (sure or unsure). urgency is high only when the ticket can't be built without the answer.",
+  "- Rate each honestly: cost of a wrong guess (reversible, direction, scope, trust or spend; facts when only Andy has the answer, such as production data or something he saw) and confidence in your default (sure or unsure). urgency is high only when the ticket can't be built without the answer.",
   "- When Andy answers a gap, drop it and fold his answer into the fields. When he says to go with the defaults, keep each remaining gap with its assumption; applying records it.",
   "",
   "Rules:",

@@ -75,6 +75,33 @@ describe("answerHold", () => {
   });
 });
 
+describe("answerHold: answers only Andy has (AI-1199)", () => {
+  it("GivenAFactsGap_WhenChecked_ThenItWaitsForAndy", () => {
+    expect(answerHold("facts", "How many turns were cut off?\n12 of 40", "12 of 40")).toBe(
+      "facts_needed",
+    );
+  });
+
+  it("GivenARecommendedAnswerThatIsATaskForAndy_WhenChecked_ThenItWaitsWhateverTheCost", () => {
+    for (const answer of [
+      "Paste the card's rows (step, chat turns, cut off) for the two weeks into the ticket.",
+      "Please share the dashboard numbers.",
+      "Provide the counts from production.",
+      "Look up the value in the console.",
+    ]) {
+      expect(answerHold("direction", `What does the card show?\n${answer}`, answer)).toBe(
+        "facts_needed",
+      );
+    }
+  });
+
+  it("GivenAnOrdinaryRecommendation_WhenChecked_ThenAutopilotMayTakeIt", () => {
+    for (const answer of ["Use a table", "Send it to Up next", "Copy the existing pattern"]) {
+      expect(answerHold("direction", answer, answer)).toBeNull();
+    }
+  });
+});
+
 describe("toleranceText", () => {
   it("GivenTheDefault_WhenShown_ThenOneLine", () => {
     expect(toleranceText(TOLERANCE_DEFAULT)).toBe(

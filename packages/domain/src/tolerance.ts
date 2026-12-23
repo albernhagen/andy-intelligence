@@ -78,14 +78,26 @@ const ANSWERABLE: ReadonlySet<GapCost> = new Set(["reversible", "direction"]);
 const SENSITIVE =
   /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?)\b/i;
 
+/**
+ * A recommended answer that is a task for Andy, not an answer (AI-1199): "Paste the card's rows
+ * into the ticket". Taking it settles the question with nothing, so it waits for him whatever the
+ * cost rating says. A false match only leaves the question with Andy.
+ */
+const ASKS_ANDY =
+  /^\W*(?:please\s+)?(?:paste|share|provide|supply|upload|attach|look\s+up|read\s+off|fill\s+in|tell\s+(?:me|us|the\s+agent))\b/i;
+
 export type AnswerHold = Extract<
   AutopilotAskReason,
-  "costly_answer" | "no_cost_rating" | "sensitive_answer"
+  "costly_answer" | "no_cost_rating" | "sensitive_answer" | "facts_needed"
 >;
 
-/** Why one question waits for Andy whatever the Tolerance; null: Autopilot may answer it. */
-export function answerHold(cost: GapCost | null, text = ""): AnswerHold | null {
+/**
+ * Why one question waits for Andy whatever the Tolerance; null: Autopilot may answer it. `text`
+ * is the question and answer the keyword guard reads; `answer` alone is read for a task for Andy.
+ */
+export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
+  if (cost === "facts" || ASKS_ANDY.test(answer)) return "facts_needed";
   if (!ANSWERABLE.has(cost)) return "costly_answer";
   return SENSITIVE.test(text) ? "sensitive_answer" : null;
 }
