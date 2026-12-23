@@ -198,7 +198,6 @@ export function criticalBlockers(f: CriticalFacts): CriticalBlocker[] {
       since: hold.since,
     });
   }
-  out.push(...projectStalls(f.stalls ?? []));
   if (f.quota?.level === "pause") {
     const paused = f.quota.windows.filter((w) => w.level === "pause");
     const resets = paused
@@ -223,6 +222,8 @@ export function criticalBlockers(f: CriticalFacts): CriticalBlocker[] {
       since: null,
     });
   }
+  // After quota and GitHub-limit rows, which stop every project: the cap below cuts stalls first.
+  out.push(...projectStalls(f.stalls ?? []));
   if (f.gitHubLimitedUntil) {
     out.unshift({
       id: "github_limited",
@@ -256,8 +257,8 @@ export const COVERED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYouCause>
 /**
  * AI-1066: one `project_stalled` row per project with an open PR stall the repair ladder finished
  * (every step ran, the stall is still open: nothing restarted work). It names the oldest such
- * stall, the steps tried on it and their outcomes, and covers every open stall's ticket in the
- * project, so their `fix_cap` and `stalled` rows give way to it. Its id is the project's alone,
+ * stall, the steps tried on it and their outcomes, and covers the ticket of every such stall in
+ * the project, so their `fix_cap` and `stalled` rows give way to it. Its id is the project's alone,
  * so it is emailed once while the project stays stalled; the stall check closes the stalls when
  * work restarts, and the row goes with them.
  */
@@ -277,7 +278,7 @@ export function projectStalls(stalls: readonly Stall[]): CriticalBlocker[] {
     if (!first) continue;
     const rungs = ladderOf(first)?.rungs ?? [];
     const tried = rungs.map((r) => `${LADDER_STEP_WORDS[r.step]} ${r.outcome}`).join(", ");
-    const keys = [...new Set(open.map((s) => s.ticketKey))].sort();
+    const keys = [...new Set(done.map((s) => s.ticketKey))].sort();
     const shown = keys.slice(0, 5).join(", ");
     const more = keys.length > 5 ? ` and ${keys.length - 5} more` : "";
     const rule = HALTING_CAUSES.project_stalled;
@@ -291,7 +292,8 @@ export function projectStalls(stalls: readonly Stall[]): CriticalBlocker[] {
       href: `/p/${encodeURIComponent(projectId)}/t/${encodeURIComponent(first.ticketKey)}`,
       linkLabel: rule.action,
       since: rungs.at(-1)?.at ?? first.firstSeenAt,
-      covers: open.map((s) => s.ticketId).slice(0, CRITICAL_COVERS_MAX),
+      // Only stalls the ladder finished: a part-way or PR-less stall keeps its own row and plan.
+      covers: done.map((s) => s.ticketId).slice(0, CRITICAL_COVERS_MAX),
     });
   }
   return out;

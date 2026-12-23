@@ -186,11 +186,11 @@ describe("project stalled row", () => {
         projectId: "ai",
         why: HALTING_CAUSES.project_stalled.why,
         detail:
-          "Stalled: AI-1, AI-2. Tried on AI-1 (PR #7): update from main skipped, fix task skipped, fresh build failed, file lease release skipped.",
+          "Stalled: AI-1. Tried on AI-1 (PR #7): update from main skipped, fix task skipped, fresh build failed, file lease release skipped.",
         href: "/p/ai/t/AI-1",
         linkLabel: "Open the oldest stalled ticket",
         since: at,
-        covers: ["t1", "t2"],
+        covers: ["t1"],
       }),
     ]);
   });
@@ -223,5 +223,36 @@ describe("project stalled row", () => {
     expect(
       withoutCovered({ questions: [], tickets: [flagged("t1", "stalled")] }, [row!]).tickets,
     ).toEqual([]);
+  });
+  it("GivenAPartwayAndANoPrStallBesideAFinishedOne_WhenTheInboxIsRead_ThenTheirRowsStay", () => {
+    const partway = stall({
+      ticketId: "t2",
+      ticketKey: "AI-2",
+      ladder: { stallSince: "2026-12-23T08:00:00.000Z", rungs: fullLadder.slice(0, 2) },
+    });
+    const noPr = stall({ ticketId: "t3", ticketKey: "AI-3", prNumber: null });
+    const [row] = projectStalls([stall(), partway, noPr]);
+    expect(row).toMatchObject({ covers: ["t1"] });
+    expect(row!.detail).toMatch(/^Stalled: AI-1\. /);
+    const inbox = {
+      questions: [],
+      tickets: [flagged("t1", "stalled"), flagged("t2", "fix_cap"), flagged("t3", "stalled")],
+    };
+    expect(withoutCovered(inbox, [row!]).tickets.map((t) => t.id)).toEqual(["t2", "t3"]);
+  });
+
+  it("GivenMoreStalledProjectsThanTheCap_WhenRead_ThenTheQuotaRowIsKept", () => {
+    const stalls = Array.from({ length: 30 }, (_, i) =>
+      stall({ projectId: `p${i}`, ticketId: `t${i}`, ticketKey: `P${i}-1` }),
+    );
+    const rows = criticalBlockers({
+      holds: [],
+      merges: [],
+      quota: quota("pause"),
+      stalls,
+      gitHubLimitedUntil: "2026-12-23T18:00:00.000Z",
+    });
+    expect(rows).toHaveLength(25);
+    expect(rows.slice(0, 2).map((r) => r.id)).toEqual(["github_limited", "quota_paused"]);
   });
 });
