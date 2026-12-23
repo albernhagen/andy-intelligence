@@ -367,10 +367,10 @@ export class TaskEvalService {
         };
       } catch (err) {
         if (!(err instanceof DomainError)) throw err;
-        // A full cap while a case runs: the rest wait for a case to end, then start.
+        // A full cap while a started case runs (a claim holds no slot): wait for a case to end.
         if (
           err.code === "run_limit" &&
-          current.cases.some((c, j) => j !== i && c.state === "running")
+          current.cases.some((c, j) => j !== i && c.state === "running" && c.runId)
         ) {
           return writeCase(this.store, (r) => this.stamp(r), current.id, i, { state: "waiting" });
         }

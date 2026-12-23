@@ -8,6 +8,7 @@ import {
   RoutingConfig,
   type Run,
   type TaskEvalCase,
+  type TaskEvalCaseResult,
   type TaskEvalRun,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +16,6 @@ import { DomainError } from "./errors";
 import { RunService, STEP_LIMITS } from "./runs";
 import { TASK_EVAL_CASES_DIR, parseCase } from "./task-eval-case-files";
 import { TaskEvalService, mainBaselineOf, resultOf, routeKeyOf, verdictOf } from "./task-evals";
-import { aliasEvalView } from "./task-eval-alias-view";
 import { refineReadyProblem } from "./task-eval-runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -537,6 +537,45 @@ describe("TaskEvalService", () => {
     expect((await store.get(run.id))!.status).toBe("finished");
   });
 
+  it.each([
+    { minutes: 61, state: "failed", status: "finished" },
+    { minutes: 59, state: "running", status: "running" },
+  ])(
+    "GivenAClaimNeverWrittenBack_WhenTheNextRunStartsAfter$minutes Minutes_ThenTheCaseIs$state (AI-1154)",
+    async ({ minutes, state, status }) => {
+      putCase(buildCase("a-build"));
+      const run = await evals.start(ANDY, { cases: [] });
+      const cases = [{ ...run.cases[0]!, runId: null }];
+      await store.put({ ...run, cases }, run.updatedAt);
+      now = new Date(now.getTime() + minutes * 60_000);
+
+      await evals.start(ANDY, { cases: [] }).catch(() => null);
+
+      const after = (await store.get(run.id))!;
+      expect(after.cases[0]!.state).toBe(state);
+      expect(after.status).toBe(status);
+    },
+  );
+
+  it("GivenAnotherCaseOnlyClaimed_WhenACaseHitsTheCap_ThenItFailsInsteadOfWaitingForever (AI-1154)", async () => {
+    await tracker.updateProject(ai, { runsAtOnce: 3 });
+    for (const id of ["a-build", "b-build", "c-build"]) putCase(buildCase(id));
+    const run = await evals.start(ANDY, { cases: [] });
+    const [a, b, c] = run.cases as [TaskEvalCaseResult, TaskEvalCaseResult, TaskEvalCaseResult];
+    const waiting = { ...b, state: "waiting" as const, runId: null, projectId: null };
+    const claimed = { ...c, runId: null };
+    await store.put({ ...run, cases: [a, waiting, claimed] }, run.updatedAt);
+    vi.spyOn(runs, "startEvalCase").mockRejectedValue(new DomainError("run_limit", "cap full"));
+
+    await report(await task(a.runId!));
+
+    expect((await store.get(run.id))!.cases.map((x) => x.state)).toEqual([
+      "passed",
+      "failed",
+      "running",
+    ]);
+  });
+
   it("GivenACaseWithItsOwnChecks_WhenItStarts_ThenThePromptAndTheGradersUseThem (AI-1154)", async () => {
     const checks = ["pnpm exec vitest run packages/domain", "pnpm -r --if-present typecheck"];
     putCase(buildCase("a-build", { checks }));
@@ -1021,83 +1060,5 @@ describe("TaskEvalService", () => {
       expect(note?.runId).toEqual(expect.any(String));
       expect(note?.note).toMatch(/80% quota reserve/);
     });
-  });
-});
-
-describe("aliasEvalView (AI-703)", () => {
-  const run = (over: Record<string, unknown>) =>
-    ({
-      id: "r1",
-      status: "finished",
-      cases: [{ state: "passed" }, { state: "failed" }],
-      stopReason: null,
-      verdict: null,
-      ...over,
-    }) as never;
-  const verdict = (over: Record<string, unknown> = {}) => ({
-    state: "passed",
-    passRate: 80,
-    costPerCompletedUsd: 1.5,
-    baselineRunId: "r0",
-    baselinePassRate: 100,
-    baselineCostPerCompletedUsd: 1.25,
-    reasons: [],
-    ...over,
-  });
-
-  it("GivenNoNote_ThenNull", () => {
-    expect(aliasEvalView(null, null)).toBeNull();
-  });
-
-  it("GivenNoRunStarted_ThenTheNoteSaysWhy", () => {
-    expect(aliasEvalView({ runId: null, note: "No eval run started: x" }, null)).toMatchObject({
-      state: "not_started",
-      line: "No eval run started: x",
-    });
-  });
-
-  it("GivenTheRunGoneOrRunningOrStopped_ThenItsLine", () => {
-    const note = { runId: "r1", note: null };
-    expect(aliasEvalView(note, null)?.state).toBe("gone");
-    expect(
-      aliasEvalView(
-        note,
-        run({ status: "running", cases: [{ state: "passed" }, { state: "running" }] }),
-      )?.line,
-    ).toBe("Eval run in progress: 1 of 2 cases done.");
-    expect(
-      aliasEvalView(note, run({ status: "stopped", stopReason: "the 80% quota reserve" }))?.line,
-    ).toBe("The eval run stopped: the 80% quota reserve");
-  });
-
-  it("GivenAFinishedRunWithAnEarlierRun_ThenBothSideBySide", () => {
-    expect(aliasEvalView({ runId: "r1", note: null }, run({ verdict: verdict() }))).toEqual({
-      state: "finished",
-      runId: "r1",
-      line: "New version: 80% passed, ~$1.50 per passed case. Before the move: 100% passed, ~$1.25 per passed case.",
-      passRate: 80,
-      costPerPassedUsd: 1.5,
-      before: { runId: "r0", passRate: 100, costPerPassedUsd: 1.25 },
-    });
-  });
-
-  it("GivenAFinishedRunWithNoEarlierRun_ThenItSaysThereWasNone", () => {
-    const view = aliasEvalView(
-      { runId: "r1", note: null },
-      run({
-        verdict: verdict({
-          state: "no_baseline",
-          passRate: 0,
-          costPerCompletedUsd: null,
-          baselineRunId: null,
-          baselinePassRate: null,
-          baselineCostPerCompletedUsd: null,
-        }),
-      }),
-    );
-    expect(view?.line).toBe(
-      "New version: 0% passed, no case passed. No earlier eval run on these models to compare with.",
-    );
-    expect(view?.before).toBeNull();
   });
 });

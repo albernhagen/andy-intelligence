@@ -5,3 +5,4 @@
 **Done (ADR-0482):** cases start at once within the agent-task caps; only PRs changing build, refine or fix procedures or schemas start runs; graders decide, blockers are recorded; cases name scoped `checks` (checked to pass at each known-good commit in about 1.5 minutes, and the fix case's red commit fails on its glossary lint error); 787's hidden tests and 773's second criterion dropped. Not verified live yet: the next run after merge shows it.
 
 - Review fix: a waiting case is claimed in the run record before its task starts, so two case ends at once start it once (test reproduces the double start on the earlier code). R-AI-1154 records what no longer starts a PR run.
+- Second review fix: a claim (no task yet) no longer counts as a running case when another case hits the cap, so two claims can't wait on each other; tests cover stale and fresh claims. aliasEvalView tests moved to their own file (test file line cap).
