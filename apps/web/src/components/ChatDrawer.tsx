@@ -1,12 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
-import { ITEM_CHAT_LIMITS, type ChatAnchorRef, type StoredChatMessage } from "@andy/contracts";
+import {
+  ITEM_CHAT_LIMITS,
+  type ChatAnchorRef,
+  type ChatProposal,
+  type StoredChatMessage,
+} from "@andy/contracts";
 import { Markdown } from "@/components/Markdown";
 import { QueryError } from "@/components/Status";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { anchorFromPath, useClearChat, useItemChat, useSendChat } from "@/lib/item-chat";
+import {
+  anchorFromPath,
+  useClearChat,
+  useItemChat,
+  useSendChat,
+  useSettleProposal,
+} from "@/lib/item-chat";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,7 +25,8 @@ import { cn } from "@/lib/utils";
  * It opens on the current page's item (a ticket or epic, an agent task, a milestone) or the
  * project, shown as a chip Andy can clear to talk about the project instead. Each item keeps its
  * own conversation, resumed on open; nothing sends until Andy does. Outside a project there is
- * no button. The copy names no model provider.
+ * no button. The copy names no model provider. The chat can propose actions (AI-646): each is a
+ * card with what it changes and its exact args, and runs only on Confirm.
  */
 export function ChatButton({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
@@ -103,7 +115,11 @@ function Conversation({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <AnchorChip label={view.data?.label ?? anchor} onClear={onClearAnchor} />
-      <Log messages={messages} streaming={chat.streaming} />
+      <Log messages={messages} streaming={chat.streaming}>
+        {(view.data?.chat?.proposals ?? []).map((p) => (
+          <ProposalCard key={p.id} projectId={projectId} anchor={anchor} proposal={p} />
+        ))}
+      </Log>
       <Notices off={off} chat={chat} errors={[chat.error, clear.error, view.error]} />
       <Composer
         id={`chat-${projectId}`}
@@ -143,9 +159,11 @@ function AnchorChip({ label, onClear }: { label: string; onClear: (() => void) |
 function Log({
   messages,
   streaming,
+  children,
 }: {
   messages: StoredChatMessage[];
   streaming: SendChat["streaming"];
+  children: ReactNode;
 }) {
   return (
     <div className="min-h-0 flex-1 space-y-2 overflow-y-auto text-sm" aria-live="polite">
@@ -160,11 +178,88 @@ function Log({
           </div>
         ),
       )}
+      {children}
       {streaming && (
         <div>
           <p className="font-medium">{streaming.message}</p>
           <p className="text-muted-foreground">{streaming.text || "Writing a reply…"}</p>
         </div>
+      )}
+    </div>
+  );
+}
+
+const SETTLED: Record<ChatProposal["status"], string> = {
+  proposed: "Waiting for you",
+  dropped: "Not offered",
+  confirming: "Running…",
+  done: "Done",
+  failed: "Failed",
+  dismissed: "Dismissed",
+  stale: "Stale",
+};
+
+/**
+ * One proposed action: what it changes in plain words, the model's reason, the exact tool and
+ * args that will run, and Confirm or Dismiss while it waits; after, how it ended.
+ */
+function ProposalCard({
+  projectId,
+  anchor,
+  proposal: p,
+}: {
+  projectId: string;
+  anchor: ChatAnchorRef;
+  proposal: ChatProposal;
+}) {
+  const confirm = useSettleProposal(projectId, anchor, "confirm");
+  const dismiss = useSettleProposal(projectId, anchor, "dismiss");
+  const busy = confirm.isPending || dismiss.isPending;
+  return (
+    <div className="space-y-1 rounded-lg border border-border p-2" aria-label="Proposed action">
+      <p className="font-medium">{p.summary}</p>
+      {p.why && <p className="text-muted-foreground">{p.why}</p>}
+      <pre className="overflow-x-auto rounded-md bg-muted p-2 text-xs">
+        {p.tool} {JSON.stringify(p.args, null, 2)}
+      </pre>
+      {p.status === "proposed" ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          <ActionButton
+            mutation={dismiss}
+            variables={p.id}
+            pending="Dismissing…"
+            done={false}
+            variant="ghost"
+            className="h-11 sm:h-9"
+            disabled={busy}
+          >
+            Dismiss
+          </ActionButton>
+          <ActionButton
+            mutation={confirm}
+            variables={p.id}
+            pending="Running…"
+            done={false}
+            variant="outline"
+            className="h-11 sm:h-9"
+            disabled={busy}
+          >
+            Confirm
+          </ActionButton>
+        </div>
+      ) : (
+        <p
+          role="status"
+          className={cn(
+            "text-xs",
+            p.status === "failed" || p.status === "stale"
+              ? "text-destructive"
+              : "text-muted-foreground",
+          )}
+        >
+          {SETTLED[p.status]}
+          {p.result ? `: ${p.result.replace(/^Dropped: /, "")}` : ""}
+        </p>
       )}
     </div>
   );
