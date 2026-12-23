@@ -30,7 +30,7 @@ import { PROVIDER_BILLING } from "../provider-billing";
 import { resolveRoute, skippedText } from "../route-resolver";
 import { subscriptionQuotaLevels } from "../route-fallback";
 import { countsForDial, log, routeSkips } from "./shared";
-import { RunAgentTasks } from "./tasks";
+import { RunImproveTasks } from "./improve-task";
 
 /** What a preview check's start did: started, waiting on a cap, or skipped and why. */
 export type PreviewCheckStart =
@@ -44,7 +44,7 @@ const MOVED_ON = "the PR moved on";
 /** Ticket stages a preview check runs in: its PR is open. */
 const OPEN_PR_STAGES = new Set(["in_progress", "ready_for_review"]);
 
-export abstract class RunPreviewChecks extends RunAgentTasks {
+export abstract class RunPreviewChecks extends RunImproveTasks {
   /**
    * Starts the preview check the ticket's `previewCheck` asks for (AI-879): one read-only task on
    * the ticket, the `preview-check` step's route (fast tier), `PREVIEW_CHECK_RUN`'s turns and

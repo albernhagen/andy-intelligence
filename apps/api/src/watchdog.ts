@@ -9,6 +9,7 @@ import type {
   RunService,
   VerifyingChecks,
   WeeklyReviewService,
+  ImproveService,
   SystemReviewSummaryService,
   OpenPrPass,
   StallCheck,
@@ -102,6 +103,8 @@ export interface RunWatchdogDeps extends FollowUpDeps {
   release?: Pick<ReleaseService, "check">;
   /** The weekly system reviews' pass (AI-588); its route is absent when unset. */
   weeklyReviews?: Pick<WeeklyReviewService, "pass" | "scheduleNext">;
+  /** AI-1117: the weekly Improve pass, run on the weekly review pass's chain; absent: none. */
+  improve?: Pick<ImproveService, "pass"> | null;
   /** Autopilot's check of a waiting epic breakdown (AI-720); its route is absent when unset. */
   autopilotDrafts?: Pick<AutopilotDrafts, "check">;
   /** Autopilot's pass after a failed dispatch (AI-924); its route is absent when unset. */
@@ -252,12 +255,15 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       const results = await weekly.pass();
       // AI-593: then each project whose week of reviews landed gets its summary (capped per pass).
       const summaries = deps.summaries ? await deps.summaries.pass() : [];
+      // AI-1117: and each project's weekly Improve task (one a week; never throws).
+      const improve = deps.improve ? await deps.improve.pass() : [];
       log("INFO", "weekly review pass delivered", {
         next,
         started: results.filter((r) => r.outcome === "started").length,
         summaries: summaries.filter((r) => r.outcome === "written").length,
+        improveStarted: improve.filter((r) => r.outcome === "started").length,
       });
-      return c.json({ next, results, summaries }, 200);
+      return c.json({ next, results, summaries, improve }, 200);
     });
   }
 
@@ -494,6 +500,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     verifying: s.verifying,
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
+    improve: s.improve,
     ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
     ...(s.breakdowns ? { breakdowns: s.breakdowns } : {}),
     ...(s.planChanges ? { planChanges: s.planChanges } : {}),

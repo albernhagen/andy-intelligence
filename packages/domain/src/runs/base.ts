@@ -37,6 +37,7 @@ import { RefineGate } from "../refine-gate";
 import { DomainError, GitHubLimited } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
 import type { WeeklyReviewService } from "../weekly-reviews";
+import type { ImproveService } from "../improve-weekly";
 import {
   effectiveRouting,
   resolveRoute,
@@ -114,6 +115,14 @@ export abstract class RunServiceBase {
     /** Weekly system reviews (AI-588): stores their results; null: they can't start. */
     protected readonly weeklyReviews: Pick<WeeklyReviewService, "applyRun"> | null = null,
   ) {}
+
+  /** AI-1117: the weekly Improve task's results; null: Improve tasks can't start. */
+  protected improve: Pick<ImproveService, "applyRun" | "ended"> | null = null;
+
+  /** Wired after construction: the Improve service starts its tasks through this service. */
+  setImprove(improve: RunServiceBase["improve"]): void {
+    this.improve = improve;
+  }
 
   /** AI-654 (ADR-0237): files platform fixes for builds the platform failed; null: flag as before. */
   protected platformFixer: PlatformFixer | null = null;

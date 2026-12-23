@@ -143,6 +143,7 @@ export const STEP_GROUP_OF = {
   "product-review": "weekly-reviews",
   "merged-pr-audit": "weekly-reviews",
   "summary-chat": "weekly-reviews",
+  improve: "weekly-reviews",
 } as const satisfies Record<RoutedStep, StepGroup>;
 
 /** Each group's tier until Andy changes it (the AI-765 design). */
@@ -169,6 +170,8 @@ const STEPS_GROUP_AT_UPGRADE: Record<RoutedStep, StepGroup> = {
   // AI-1068: added after the upgrade, so no stored per-step config names it (no legacy tier).
   "merged-pr-audit": "weekly-reviews",
   "summary-chat": "reviewing",
+  // AI-1117: added after the upgrade too.
+  improve: "weekly-reviews",
 };
 
 export type GroupTiers = Record<StepGroup, StepTier>;
