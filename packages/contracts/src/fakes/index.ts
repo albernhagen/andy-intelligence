@@ -789,6 +789,10 @@ export class InMemoryCodeHost implements CodeHost {
   editPullRequestBody = (f: string, n: number, e: BodyEditor) => editFakeBody(this, f, n, e);
   listOpenPullRequestSummaries = (fullName: string) => listFakeOpenPrs(this, fullName);
 
+  /** AI-881: flips an open PR's `draft`. */
+  setPullRequestDraft = (f: string, n: number, draft: boolean) =>
+    prClose.setFakeDraft(this, f, n, draft);
+
   async getPullRequest(fullName: string, number: number): Promise<PullRequest | null> {
     if (!(await this.getRepo(fullName))) return null;
     const pr = this.pullRequests.get(number);
