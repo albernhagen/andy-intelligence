@@ -110,6 +110,24 @@ describe("FreshBuilds (AI-866)", () => {
     expect(context?.startsWith(FRESH_BUILD_PREFIX)).toBe(true);
   });
 
+  it("GivenAStalledPrWithNoFixCapFlag_WhenTheLadderBuildsFresh_ThenThePrClosesAndOneBuildStarts", async () => {
+    const t = await tracker.createTicket(projectId, { title: "y" }, "andy");
+    await tracker.linkPullRequest(
+      projectId,
+      t.id,
+      { number: 7, url: PR_URL, state: "open", mergeSha: null },
+      "system",
+    );
+    const h = host();
+    const runs = { requestOrQueue: vi.fn(async () => started) };
+    const fresh = new FreshBuilds(tracker, runs, h);
+    await expect(fresh.request(projectId, t.id, "autopilot")).rejects.toThrow(/isn't waiting/);
+    expect(await fresh.request(projectId, t.id, "autopilot", true)).toBe(started);
+    expect(h.closeProposal).toHaveBeenCalledOnce();
+    // Still once per ticket.
+    await expect(fresh.request(projectId, t.id, "autopilot", true)).rejects.toThrow(/already/);
+  });
+
   it("GivenTheFreshBuildContext_WhenTheBuildPromptIsMade_ThenItCarriesTheLogEndsAsUntrustedData", async () => {
     await new FreshBuilds(tracker, { requestOrQueue: async () => started }, host()).request(
       projectId,

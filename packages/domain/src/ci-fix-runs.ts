@@ -25,7 +25,8 @@ import {
 } from "@andy/contracts";
 import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
-import { atGlobalCap, atWarnCap, isInFlight } from "./dispatch-caps";
+import { isInFlight } from "./dispatch-caps";
+import { mayFix } from "./fix-may-start";
 import { REVIEW_CHECKS } from "./gate";
 import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
@@ -78,28 +79,6 @@ export const FIX_SWEEP_INTERVAL_MS = 60 * 60_000;
 const PR_STAGES = new Set<Stage>(["ready_for_review", "in_progress"]);
 /** Conclusions a fix can do something about; a cancelled or stale check is rerun, not fixed. */
 const FAILED = new Set(["failure", "timed_out"]);
-
-export interface FixCounts {
-  /** Runs in flight across all projects, of any step. */
-  globalActive: number;
-  quotaLevel: QuotaLevel;
-  /** Another run of the PR's ticket is in flight. */
-  ticketBusy: boolean;
-}
-
-/** Whether a fix run may start for a PR, or why it waits. Counts like a sync run (ADR-0083). */
-export function mayFix(
-  project: Pick<Project, "paused" | "buildEnabled">,
-  counts: FixCounts,
-): "start" | FixWaitReason {
-  if (!project.buildEnabled) return "builds_off";
-  if (project.paused) return "paused";
-  if (atGlobalCap(counts)) return "global_cap";
-  if (counts.quotaLevel === "pause") return "quota_reserve";
-  if (atWarnCap(counts)) return "quota_warn";
-  if (counts.ticketBusy) return "ticket_busy";
-  return "start";
-}
 
 /**
  * The required CI checks that failed on a head, once all of them have finished, and the review
@@ -389,6 +368,17 @@ export class CiFixRuns {
     return first;
   }
 
+  /** AI-1065: the ladder's fix on a stalled agent PR: the sweep's look and caps, quiet to Andy. */
+  async fixStalled(project: Project, ticket: Ticket): Promise<Run | null> {
+    const repo = project.repos[0];
+    const run = (await this.runStore.listForTicket(project.id, ticket.id)).find(
+      (r) => r.step === "build" && r.status === "succeeded" && !!r.links.pullRequest,
+    );
+    const n = run?.branch && run.outcome === null ? prNumberOf(run) : null;
+    const pr = this.host && repo && n ? await this.host.getPullRequest(repo, n) : null;
+    return pr && run && repo ? this.consider(project, repo, pr, run, ticket, null, true) : null;
+  }
+
   /** Starts a fix run for the PR if its required checks failed and the caps allow. */
   private async consider(
     project: Project,
@@ -398,6 +388,8 @@ export class CiFixRuns {
     ticket: Ticket,
     /** AI-831: the answered head a tick looks at; settled without a re-run, it isn't listed again. */
     answeredHead: string | null = null,
+    /** AI-1065: the repair ladder's look: nothing is raised to Andy. */
+    quiet = false,
   ): Promise<Run | null> {
     const host = this.host!;
     const state = run.prFix ?? PR_FIX_EMPTY;
@@ -427,10 +419,12 @@ export class CiFixRuns {
     const looked = failedRequiredChecks(required, checks, this.now());
     const { settled, failed, reviewFailed } = looked;
     // AI-994: a fix task can't make an unrun check report; Andy is told once per head.
-    await settleMissing(this.tracker, ticket, pr, looked.missing, {
-      state,
-      set: (patch) => this.setState(run, patch),
-    });
+    if (!quiet) {
+      await settleMissing(this.tracker, ticket, pr, looked.missing, {
+        state,
+        set: (patch) => this.setState(run, patch),
+      });
+    }
     if (!settled) return null;
     const now = this.now();
     const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
@@ -470,7 +464,7 @@ export class CiFixRuns {
     const used = fixes.filter((f) => isReviewFix(f) === reviewOnly).length;
     const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
     if (used >= cap) {
-      if (state.capFlaggedHeadSha === pr.headSha) return null;
+      if (quiet || state.capFlaggedHeadSha === pr.headSha) return null;
       // AI-982: review findings alone may become follow-up tickets instead of a stop for Andy.
       const deferred = reviewOnly ? await this.defer({ repo, pr, run, ticket, reviewFailed }) : "";
       if (deferred === true) return null;

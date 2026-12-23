@@ -1,4 +1,4 @@
-import type { FoundStall, Stall, StallAction } from "../entities/stall";
+import type { FoundStall, Stall, StallAction, StallLadder } from "../entities/stall";
 
 // ── StallStore ───────────────────────────────────────────────────────────────
 // One record per stalled ticket (AI-987), kept current by the hourly stall check.
@@ -7,6 +7,8 @@ import type { FoundStall, Stall, StallAction } from "../entities/stall";
 export const STALL_OPEN_READ_MAX = 200;
 /** Stalls one read of recent actions returns per project (ADR-0028). */
 export const STALL_ACTED_READ_MAX = 50;
+/** Stalls one read of recently closed records returns per project (ADR-0028). */
+export const STALL_CLOSED_READ_MAX = 50;
 
 export interface StallStore {
   /** The project's open stalls, at most `max` (capped at `STALL_OPEN_READ_MAX`). */
@@ -32,4 +34,22 @@ export interface StallStore {
    * most `max` (capped at `STALL_ACTED_READ_MAX`): the daily cap on automatic starts reads it.
    */
   listActedSince(projectId: string, since: string, max?: number): Promise<Stall[]>;
+  /**
+   * AI-1065: the project's stall records closed at or after `since`, at most `max` (capped at
+   * `STALL_CLOSED_READ_MAX`): the ladder's hourly cap counts their steps, since a step that starts
+   * work closes its stall.
+   */
+  listClosedSince(projectId: string, since: string, max?: number): Promise<Stall[]>;
+  /**
+   * AI-1065: compare-and-set of the stall's repair ladder. Writes `next` only when the ticket's
+   * stall record is open, was first seen at `next.stallSince`, and its current ladder (`ladderOf`)
+   * is the same as `expected` (`sameLadder`). True when it wrote: two instances racing on one step
+   * see one true.
+   */
+  writeLadder(
+    projectId: string,
+    ticketId: string,
+    expected: StallLadder | null,
+    next: StallLadder,
+  ): Promise<boolean>;
 }
