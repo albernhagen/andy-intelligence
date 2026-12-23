@@ -372,7 +372,18 @@ export async function listNeedsMe(deps: ToolDeps) {
         // AI-444, AI-473: the inbox row's reason and next step for a flagged ticket.
         needsYou: ticket ? await adviceWithLinks(deps, ticket, repos, !!detailed) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
-        questions: card.questions.map(questionView(ticket?.key ?? null)),
+        // AI-1055: the same question on sibling tickets of its epic, settled with `siblings`.
+        questions: card.questions.map((q) => ({
+          ...questionView(ticket?.key ?? null)(q),
+          ...(card.alsoAsked?.[q.id]
+            ? {
+                alsoAskedOn: card.alsoAsked[q.id]?.map((s) => ({
+                  questionId: s.question.id,
+                  ticket: s.ticket?.key ?? null,
+                })),
+              }
+            : {}),
+        })),
         ...(ticket
           ? why(card.projectId, {
               type: "ticket",

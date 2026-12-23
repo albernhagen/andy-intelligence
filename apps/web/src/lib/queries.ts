@@ -518,17 +518,26 @@ export const answerKey = (ticketId: string) => ["answer", ticketId] as const;
 export function useAnswerQuestion(ticketId?: string, opts?: { refetch?: boolean }) {
   const api = useApi();
   return useWrite(
-    async ({ questionId, answer }: { questionId: string; answer: string }) =>
+    async ({
+      questionId,
+      answer,
+      siblings,
+    }: {
+      questionId: string;
+      answer: string;
+      /** AI-1055: also answer the question's merged siblings. */
+      siblings?: boolean;
+    }) =>
       unwrap(
         await api.POST("/api/questions/{questionId}/answer", {
           params: { path: { questionId } },
-          body: { answer },
+          body: siblings ? { answer, siblings } : { answer },
         }),
       ),
-    (queryClient, { questionId }) =>
+    (queryClient, { questionId, siblings }) =>
       queryClient.setQueryData<NeedsYou>(
         ["needs-you"],
-        (data) => data && withoutQuestion(data, questionId),
+        (data) => data && withoutQuestion(data, questionId, siblings === true),
       ),
     ticketId ? answerKey(ticketId) : undefined,
     opts,

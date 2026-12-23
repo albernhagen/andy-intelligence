@@ -36,6 +36,7 @@ export function InboxQuestion({
   firstKey = 1,
   ticketLabel,
   about,
+  alsoAskedOn = [],
 }: {
   question: Question;
   locked: boolean;
@@ -45,14 +46,21 @@ export function InboxQuestion({
   ticketLabel: string;
   /** AI-526: which drafted tickets it changes, with a link to it on the breakdown. */
   about?: ReactNode;
+  /** AI-1055: keys of sibling tickets that ask the same question; one answer settles them all. */
+  alsoAskedOn?: string[];
 }) {
   const [text, setText] = useState("");
   const submit = useAnswerQuestion(question.ticketId);
+  const merged = alsoAskedOn.length > 0;
   // The toast fires after the awaited write, not from a per-call callback: the answer removes
   // this question, and a per-call callback is skipped once its component has unmounted.
   const answer = async (value: string) => {
     try {
-      await submit.mutateAsync({ questionId: question.id, answer: value });
+      await submit.mutateAsync({
+        questionId: question.id,
+        answer: value,
+        ...(merged ? { siblings: true } : {}),
+      });
     } catch {
       return; // Shown below from `submit.error`.
     }
@@ -104,6 +112,11 @@ export function InboxQuestion({
         </Markdown>
       </div>
       {about}
+      {merged && (
+        <p className="text-sm text-muted-foreground">
+          Also asked on {alsoAskedOn.join(", ")}. One answer settles all of them.
+        </p>
+      )}
       {!formatted && assumptions}
       <QuestionContext question={question} />
       {question.choices.length > 0 ? (

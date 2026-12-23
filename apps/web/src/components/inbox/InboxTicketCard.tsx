@@ -19,6 +19,10 @@ import { askedQuestions, questionAnchor } from "@/components/BreakdownDraft";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { InlineMarkdown } from "@/components/Markdown";
 
+/** AI-1055: the keys of sibling tickets whose same question is merged into this one. */
+const alsoAskedOn = (card: InboxCard, questionId: string): string[] =>
+  (card.alsoAsked?.[questionId] ?? []).map((s) => s.ticket?.key ?? "another ticket");
+
 /** Each question's first key: choices are numbered on from the question before. */
 function firstKeys(questions: Question[]): number[] {
   const keys: number[] = [];
@@ -96,6 +100,7 @@ export function InboxTicketCard({
               firstKey={keys[i]}
               ticketLabel={label}
               about={about(q)}
+              alsoAskedOn={alsoAskedOn(card, q.id)}
             />
           ))}
         </ul>
@@ -180,7 +185,11 @@ function AcceptAllSuggested(props: {
     let done = 0;
     try {
       for (const q of suggested) {
-        await answer.mutateAsync({ questionId: q.id, answer: q.suggestedAnswer ?? "" });
+        await answer.mutateAsync({
+          questionId: q.id,
+          answer: q.suggestedAnswer ?? "",
+          ...(alsoAskedOn(card, q.id).length > 0 ? { siblings: true } : {}),
+        });
         done++;
       }
     } catch (e) {
