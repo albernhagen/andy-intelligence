@@ -183,6 +183,11 @@ export function pathsOutsideTouches(
 export function overlaps(a: readonly string[], b: readonly string[]): boolean {
   const [sa, sb] = [knownEntries(a), knownEntries(b)];
   if (!sa || !sb) return true;
+  // The same plain path on both sides always conflicts, so a file with no extension that
+  // `isBroad` reads as a folder is still caught (AI-1169).
+  const samePath = (x: string) =>
+    !x.includes("*") && !isSharedDoc(x) && !bothNameHubFile(x, x) && sb.includes(x);
+  if (sa.some(samePath)) return true;
   const keep = (x: string) => !isSharedDoc(x) && !isBroad(x);
   const [ca, cb] = [sa.filter(keep), sb.filter(keep)];
   return ca.some((x) => cb.some((y) => !bothNameHubFile(x, y) && pairOverlaps(x, y)));
@@ -223,8 +228,27 @@ export function isSharedDoc(entry: string): boolean {
  */
 export function isBroad(entry: string): boolean {
   const last = lastSegment(entry);
-  return last === "**" || last === "*" || (!entry.includes("*") && !namesFile(last));
+  if (last === "**" || last === "*") return true;
+  return !entry.includes("*") && !namesFile(last) && !EXTENSIONLESS_FILES.has(last);
 }
+
+/** Files with no extension, which a plain path names as a file, not a folder (lower case). */
+const EXTENSIONLESS_FILES = new Set([
+  "dockerfile",
+  "makefile",
+  "justfile",
+  "procfile",
+  "codeowners",
+  "license",
+  "notice",
+  ".gitignore",
+  ".gitattributes",
+  ".dockerignore",
+  ".prettierignore",
+  ".editorconfig",
+  ".npmrc",
+  ".nvmrc",
+]);
 
 /**
  * AI-1137: the two big files most tickets add one line to, a schema or export in the contracts
