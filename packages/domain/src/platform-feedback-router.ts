@@ -35,8 +35,12 @@ export interface PlatformFeedbackOptions {
 /** Tries to link a filed ticket to its change before giving up (AI-567). */
 export const ATTACH_TRIES = 3;
 
-/** A routed change with no ticket can't be kept this soon: its filing may still be in flight. */
-export const KEEP_GUARD_MS = 2 * 60 * 1000;
+/**
+ * A routed change with no ticket can't be kept this soon: its filing may still be in flight.
+ * Filing runs inside one API request, which Cloud Run ends at 240s (infra/control-plane), so
+ * after 5 minutes it has finished or stopped and a Keep can't race it.
+ */
+export const KEEP_GUARD_MS = 5 * 60 * 1000;
 
 function log(message: string, fields: Record<string, unknown>) {
   console.log(
@@ -121,7 +125,7 @@ export class PlatformFeedback {
     if (this.now().getTime() - Date.parse(change.decidedAt) >= KEEP_GUARD_MS) return;
     throw new DomainError(
       "not_acceptable",
-      `config change ${change.id} is still being filed; try again in a couple of minutes`,
+      `config change ${change.id} is still being filed; try again in a few minutes`,
     );
   }
 

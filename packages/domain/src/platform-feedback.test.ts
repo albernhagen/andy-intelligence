@@ -241,7 +241,7 @@ describe("ConfigProposals platform feedback", () => {
     expect(await aiTickets()).toEqual([]);
   });
 
-  it("GivenARoutedChangeWithNoTicketYet_WhenKeptWithin2Minutes_ThenRefusedUntilItsOlder", async () => {
+  it("GivenARoutedChangeWithNoTicketYet_WhenKeptWithin5Minutes_ThenRefusedUntilItsOlder", async () => {
     const { service, findings, changes, medi, repeated, advance } = await setup();
     findings.add(...repeated(medi.id));
     await service.sweep(medi.id);
@@ -252,7 +252,12 @@ describe("ConfigProposals platform feedback", () => {
       code: "not_acceptable",
     });
 
-    advance(61_000);
+    advance(239_000);
+    await expect(service.setScope("cc-1", "project", "user:uid-1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+
+    advance(1_000);
     expect(await service.setScope("cc-1", "project", "user:uid-1")).toMatchObject({
       status: "pending",
     });
@@ -335,8 +340,8 @@ describe("ConfigProposals platform feedback", () => {
     expect(await changes.get("cc-1")).toMatchObject({ status: "routed", platformTicket: null });
     const events = await tracker.listEvents(ai.id, ticket!.id);
     expect(events.some((e) => e.kind === "comment" && e.body?.includes("cc-1"))).toBe(true);
-    // After the 2-minute guard, reopening works and files nothing new.
-    advance(121_000);
+    // After the 5-minute guard, reopening works and files nothing new.
+    advance(301_000);
     expect(await service.setScope("cc-1", "project", "user:uid-1")).toMatchObject({
       status: "pending",
     });
