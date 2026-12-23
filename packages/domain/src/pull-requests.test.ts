@@ -518,6 +518,16 @@ describe("PullRequestTickets", () => {
     expect(await reload(t)).toMatchObject({ stage: "in_progress", needsAttention: true });
   });
 
+  it("GivenAReplacedPullRequestClosed_WhenTheReplacementCloses_ThenInProgressAndNeedsYou", async () => {
+    const t = await ticketAt("in_progress");
+    await prs.apply(prEvent("opened", { number: 912 }), project);
+    await prs.apply(prEvent("opened", { number: 952 }), project);
+    await prs.apply(prEvent("closed", { number: 912, state: "closed" }), project);
+    const result = await prs.apply(prEvent("closed", { number: 952, state: "closed" }), project);
+    expect(result).toMatchObject({ flagged: true });
+    expect(await reload(t)).toMatchObject({ stage: "in_progress", needsAttention: true });
+  });
+
   it("GivenAnInProgressTicket_WhenADraftPullRequestCloses_ThenFlaggedWithoutAMove", async () => {
     const t = await ticketAt("in_progress");
     const result = await prs.apply(prEvent("closed", { state: "closed", draft: true }), project);

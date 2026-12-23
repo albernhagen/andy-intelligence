@@ -134,19 +134,20 @@ export class PullRequestTickets {
 
     const flaggedByThisClose = outcome === "opened" && (await this.closedLast(ticket, pr.number));
     // AI-1096: an older PR closing while a replacement is open leaves the ticket as it is.
-    const replaced =
-      outcome === "closed" &&
-      pr.intoDefaultBranch &&
-      (await this.otherOpenPullRequest(ticket, pr.number));
-    // A replaced PR's close isn't linked, so the open replacement stays the latest link.
-    if (!replaced) {
-      await this.tracker.linkPullRequest(
-        ticket.projectId,
-        ticket.id,
-        { number: pr.number, url: pr.url, state: pr.state, mergeSha: pr.mergeSha ?? null },
-        "system",
-      );
-    }
+    const openOther =
+      outcome === "closed" && pr.intoDefaultBranch
+        ? await this.otherOpenPullRequest(ticket, pr.number)
+        : null;
+    const replaced = openOther !== null;
+    await this.tracker.linkPullRequest(
+      ticket.projectId,
+      ticket.id,
+      { number: pr.number, url: pr.url, state: pr.state, mergeSha: pr.mergeSha ?? null },
+      "system",
+    );
+    // Record the close, then link the open PR again so it stays the ticket's latest link.
+    if (openOther)
+      await this.tracker.linkPullRequest(ticket.projectId, ticket.id, openOther, "system");
     const reason = `PR #${pr.number} ${outcome}: ${pr.url}`;
     // AI-866: a PR closed for a fresh build isn't rework: the fresh build holds the lease now.
     const fresh =
@@ -289,14 +290,22 @@ export class PullRequestTickets {
     return last?.data.state === "closed";
   }
 
-  /** AI-1096: whether the ticket has an open PR other than `prNumber` (by each PR's last link). */
-  private async otherOpenPullRequest(ticket: Ticket, prNumber: number): Promise<boolean> {
+  /** AI-1096: the last link of an open PR other than `prNumber` on the ticket, if any. */
+  private async otherOpenPullRequest(
+    ticket: Ticket,
+    prNumber: number,
+  ): Promise<{ number: number; url: string; state: "open"; mergeSha: string | null } | null> {
     const events = await this.tracker.listEvents(ticket.projectId, ticket.id);
-    const latest = new Map<number, unknown>();
+    const latest = new Map<number, Record<string, unknown>>();
     for (const e of events) {
-      if (e.kind === "pr_linked") latest.set(Number(e.data.number), e.data.state);
+      if (e.kind === "pr_linked") latest.set(Number(e.data.number), e.data);
     }
-    return [...latest].some(([number, state]) => number !== prNumber && state === "open");
+    for (const [number, data] of [...latest].reverse()) {
+      if (number === prNumber || data.state !== "open") continue;
+      const mergeSha = typeof data.mergeSha === "string" ? data.mergeSha : null;
+      return { number, url: typeof data.url === "string" ? data.url : "", state: "open", mergeSha };
+    }
+    return null;
   }
 
   /** Closed unmerged: back to In progress (rework) and Needs-you, from review. */
