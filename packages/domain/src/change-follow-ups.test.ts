@@ -114,6 +114,16 @@ describe("removeRule", () => {
   it("GivenARuleNotInTheFile_ThenNull", () => {
     expect(removeRule("A\n", RULE)).toBeNull();
   });
+  it("GivenTheRuleIsAPrefixOfAnotherRule_WhenRemoved_ThenOnlyItsOwnBlockGoes", () => {
+    const short = "Keep tests fast.";
+    const file = `# Rules\n\nKeep tests fast. Never mock the database.\n\n${short}\n`;
+    expect(removeRule(file, short)).toBe("# Rules\n\nKeep tests fast. Never mock the database.\n");
+    expect(removeRule("# Rules\n\nKeep tests fast. Never mock the database.\n", short)).toBeNull();
+    expect(removeRule(`Say: ${short} Always.\n`, short)).toBeNull();
+  });
+  it("GivenTheRuleTwice_WhenRemoved_ThenTheLastGoes", () => {
+    expect(removeRule(`${RULE}\n\nA\n\n${RULE}\n`, RULE)).toBe(`${RULE}\n\nA\n`);
+  });
 });
 
 describe("followUpFor", () => {
@@ -259,6 +269,30 @@ describe("ChangeFollowUps (AI-947)", () => {
     expect(await followUps.run()).toEqual([]);
     expect((await log.get("web"))?.actions ?? []).toHaveLength(0);
     expect((await store.get("web", "config-c1"))?.followUp).toBeUndefined();
+  });
+
+  it("GivenAPrThatKeepsFailing_WhenRunHourly_ThenRetriedOnlyDaily_AndAtMostThreeTimes", async () => {
+    const { followUps, store, host, clock } = setup();
+    host.proposeFile.mockRejectedValue(new Error("refused"));
+    await store.create(record("config-c1"));
+    const start = Date.parse(at(20));
+    for (let hour = 0; hour < 24 * 5; hour++) {
+      clock.now = new Date(start + hour * 3_600_000);
+      await followUps.run();
+    }
+    expect(host.proposeFile).toHaveBeenCalledTimes(3);
+    expect((await store.get("web", "config-c1"))?.followUpFailures?.count).toBe(3);
+  });
+
+  it("GivenASecondReadThatThrows_WhenRun_ThenOtherRecordsStillOpen_AndTheFailureCounts", async () => {
+    const { followUps, store, host, measure } = setup({ now: at(29) });
+    measure.mockRejectedValueOnce(new Error("read failed"));
+    await store.create(record("config-a", { verdict: "no_effect", after: win(4, 20, 0) }));
+    await store.create(record("config-b"));
+    const opened = await followUps.run();
+    expect(opened.map((a) => a.subject.id)).toEqual(["config-b"]);
+    expect(host.proposeFile).toHaveBeenCalledTimes(1);
+    expect((await store.get("web", "config-a"))?.followUpFailures?.count).toBe(1);
   });
 
   it("GivenAnOpenPr_WhenUndone_ThenItIsClosed_AndAMergedOneIsRefused", async () => {

@@ -41,6 +41,10 @@ export const CHANGE_FOLLOW_UP_LIMITS = {
   perWeek: 2,
   /** Second-window reads one pass makes at most, across projects. */
   secondReadsPerPass: 5,
+  /** Failed tries (a PR that won't open, a read that throws) before a record gets no more. */
+  triesPerRecord: 3,
+  /** Hours a record waits after a failed try before the next. */
+  retryAfterHours: 24,
 } as const;
 
 /** What filed the change. `improve_pr` is reserved for the Improve agent's PRs (epic AI-938). */
@@ -125,6 +129,11 @@ export const ChangeRecord = z.object({
       pullRequest: z.object({ number: z.number().int().positive(), url: z.url() }).nullable(),
     })
     .nullish(),
+  /**
+   * AI-947: failed follow-up tries (the PR wouldn't open, or the second window's read threw). The
+   * record waits `retryAfterHours` after each and gets no more after `triesPerRecord`.
+   */
+  followUpFailures: z.object({ count: z.number().int().positive(), lastAt: Timestamp }).nullish(),
 });
 export type ChangeRecord = z.infer<typeof ChangeRecord>;
 

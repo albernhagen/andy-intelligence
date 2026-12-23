@@ -15,5 +15,5 @@ AI-947, step 7 of epic AI-938. Change records (ADR-0507) store whether a merged 
   - a **retire PR** for a rule whose verdict is `no_effect` on two windows: the after window, then the 14 days after it, read once that closes and compared with the same before window and the same rule (`changeVerdict`, already extended, so a thin window is `not_enough_data`).
 - Each PR's description names the record, its signal and its numbers. Each is logged in Autopilot's log (`revert_change`, `retire_rule`, subject `change_record`) with Undo, which closes the PR while it is open and only the App's, and is refused once it merged.
 - At most 2 such PRs per project per week (Monday to Sunday, UTC), undone ones included, under their own cap rather than Autopilot's 10 a day. One per record ever: the record stores its follow-up, so an undone PR never opens again.
-- Nothing merges these PRs on their own; kept paths stay Andy's (ADR-0124). Manual and Automatic autonomy open none, as Autopilot is off there.
+- Nothing merges these PRs on their own; kept paths stay Andy's (ADR-0124). A code revert opens as a draft; once Andy marks it ready, it is an ordinary App PR and the merge mode applies. Manual and Automatic autonomy open none, as Autopilot is off there.
 - Reads are capped: the newest 20 records per project, at most 5 second-window reads a pass across projects.

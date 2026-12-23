@@ -108,6 +108,12 @@ export function followUpFor(
   at: Date,
 ): { kind: FollowUpKind } | { kind: "second"; from: string; to: string } | null {
   if (record.followUp) return null;
+  const failed = record.followUpFailures;
+  if (failed) {
+    if (failed.count >= CHANGE_FOLLOW_UP_LIMITS.triesPerRecord) return null;
+    const wait = CHANGE_FOLLOW_UP_LIMITS.retryAfterHours * 3_600_000;
+    if (at.getTime() - Date.parse(failed.lastAt) < wait) return null;
+  }
   if (record.verdict === "worse") return { kind: "revert" };
   if (record.verdict !== "no_effect" || record.source !== "config_proposal") return null;
   if (record.secondVerdict) return record.secondVerdict === "no_effect" ? { kind: "retire" } : null;
@@ -204,7 +210,13 @@ export class ChangeFollowUps {
       if (next?.kind === "second") {
         if (reads.left <= 0) continue;
         reads.left--;
-        record = await this.readSecond(record, next.from, next.to);
+        try {
+          record = await this.readSecond(record, next.from, next.to);
+        } catch (err) {
+          log("ERROR", "change follow-up read failed", { record: record.id, error: String(err) });
+          await this.failed(record, at);
+          continue;
+        }
         next = followUpFor(record, at);
       }
       if (!next || next.kind === "second") continue;
@@ -285,6 +297,7 @@ export class ChangeFollowUps {
         record: record.id,
         error: String(err),
       });
+      await this.failed(record, at);
       return null;
     }
     await this.deps.store.put({
@@ -303,6 +316,15 @@ export class ChangeFollowUps {
     }));
     log("INFO", "change follow-up PR opened", { record: record.id, kind, pr: pr.number });
     return done;
+  }
+
+  /** Counts a failed try on the record, so it waits and, after the last, gets no more. */
+  private async failed(record: ChangeRecord, at: Date): Promise<void> {
+    const count = (record.followUpFailures?.count ?? 0) + 1;
+    await this.deps.store.put({
+      ...record,
+      followUpFailures: { count, lastAt: at.toISOString() },
+    });
   }
 
   private async release(projectId: string, actionId: string): Promise<void> {

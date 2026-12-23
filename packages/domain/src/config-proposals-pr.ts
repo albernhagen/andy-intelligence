@@ -42,15 +42,26 @@ export function appendRules(
 
 /**
  * The file with `rule` taken out, as `appendRules` added it (AI-947: a rule retired or reverted),
- * the blank line before it too; null when the rule isn't in the file.
+ * the blank line before it too; null when the rule isn't in the file as a block of its own. The
+ * rule must start the file or follow a blank line, and end the file or come before one, so text
+ * inside a longer rule or a paragraph is never cut. The last such block wins (`appendRules`
+ * appends).
  */
 export function removeRule(current: string, rule: string): string | null {
-  const at = current.indexOf(rule);
-  if (at === -1 || rule.length === 0) return null;
-  const head = current.slice(0, at).replace(/\n+$/, "");
-  const tail = current.slice(at + rule.length).replace(/^\n+/, "");
-  if (head.length === 0) return tail;
-  return tail.length === 0 ? `${head}\n` : `${head}\n\n${tail}`;
+  if (rule.length === 0) return null;
+  let at = current.lastIndexOf(rule);
+  while (at !== -1) {
+    const before = current.slice(0, at);
+    const after = current.slice(at + rule.length);
+    if ((at === 0 || /\n[ \t]*\n$/.test(before)) && /^(\s*$|[ \t]*\n[ \t]*\n)/.test(after)) {
+      const head = before.replace(/\s+$/, "");
+      const tail = after.replace(/^\s+/, "");
+      if (head.length === 0) return tail;
+      return tail.length === 0 ? `${head}\n` : `${head}\n\n${tail}`;
+    }
+    at = at === 0 ? -1 : current.lastIndexOf(rule, at - 1);
+  }
+  return null;
 }
 
 /**
