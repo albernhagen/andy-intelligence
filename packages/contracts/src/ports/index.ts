@@ -1107,6 +1107,17 @@ export interface CodeHost {
    */
   proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null>;
   /**
+   * Opens a pull request that reverts merged pull request `number` into the default branch, with
+   * the App's identity and the given title and body (AI-947: a change whose record read `worse`).
+   * The App's own branch and commit, opened as a draft so nothing merges it on its own. Null when the App isn't installed or the
+   * PR isn't known. Throws when the host refuses (not merged, a revert that doesn't apply).
+   */
+  revertPullRequest(
+    fullName: string,
+    number: number,
+    text: { title: string; body: string },
+  ): Promise<ProposedPullRequest | null>;
+  /**
    * Open pull requests into the default branch whose head branch is in the same repo and starts
    * with `headPrefix` (AI-484: an open brief PR), newest first, read from at most the 500 newest
    * open PRs. Null when the App isn't installed.

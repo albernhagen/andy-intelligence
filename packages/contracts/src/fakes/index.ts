@@ -1032,6 +1032,10 @@ export class InMemoryCodeHost implements CodeHost {
     return structuredClone(opened);
   }
 
+  /** AI-947: `revertPullRequest`'s calls are in `fakeReverts(host)`. */
+  revertPullRequest = (f: string, n: number, t: { title: string; body: string }) =>
+    prClose.revertFakePr(this, f, n, t);
+
   async proposeFiles(
     fullName: string,
     proposal: BaselineProposal,

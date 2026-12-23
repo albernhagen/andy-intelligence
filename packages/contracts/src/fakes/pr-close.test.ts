@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryCodeHost } from "./index";
-import { fakeSupersession } from "./pr-close";
+import { fakeReverts, fakeSupersession } from "./pr-close";
 
 const REPO = "albernhagen/andy-intelligence";
 const HEAD = "a".repeat(40);
@@ -57,5 +57,19 @@ describe("InMemoryCodeHost supersession calls (AI-991)", () => {
     expect(await h.closePullRequest(REPO, 7, HEAD, "again")).toBe(false);
     expect(h.closedWithComment).toEqual([{ fullName: REPO, number: 7, comment: "Superseded" }]);
     expect((await h.getPullRequest(REPO, 7))?.state).toBe("closed");
+  });
+});
+
+describe("revertPullRequest (AI-947)", () => {
+  it("GivenAKnownRepo_WhenReverted_ThenANewPrIsRecorded_AndAnUnknownRepoReadsNull", async () => {
+    const h = host();
+    const pr = await h.revertPullRequest(REPO, 7, { title: "T", body: "B" });
+    expect(pr).toEqual({
+      number: 4001,
+      url: `https://github.com/${REPO}/pull/4001`,
+      branch: "revert-7",
+    });
+    expect(fakeReverts(h)).toEqual([{ fullName: REPO, number: 7, title: "T", body: "B" }]);
+    expect(await h.revertPullRequest("o/none", 7, { title: "T", body: "B" })).toBeNull();
   });
 });

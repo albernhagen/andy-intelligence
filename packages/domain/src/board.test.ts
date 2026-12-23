@@ -154,6 +154,19 @@ describe("boardLanes (AI-296)", () => {
     expect(lanes[5]!.tickets).toEqual([]);
   });
 
+  it("GivenAnUrgentReadyTicket_WhenGrouped_ThenReadyListsItFirstAndOtherLanesKeepRank", () => {
+    const urgent = (key: string, stage: Stage, rank: string) =>
+      ({ ...t(key, stage, rank), urgent: true }) as BoardTicket;
+    const lanes = boardLanes([
+      ...tickets,
+      urgent("AI-9", "ready", "0000000009"),
+      urgent("AI-8", "backlog", "0000000008"),
+    ]);
+
+    expect(lanes[1]!.tickets.map((x) => x.key)).toEqual(["AI-9", "AI-1", "AI-3"]);
+    expect(lanes[0]!.tickets.map((x) => x.key)).toEqual(["AI-2", "AI-8"]);
+  });
+
   it("GivenShowVerifyingOff_WhenGrouped_ThenNoVerifyingLane", () => {
     const lanes = boardLanes(tickets, { showVerifying: false });
 

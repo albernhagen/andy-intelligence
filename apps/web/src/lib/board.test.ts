@@ -15,6 +15,13 @@ describe("Backlog parts", () => {
     expect(splitBacklog(backlog).ideas.map((t) => t.id)).toEqual(["i"]);
   });
 
+  it("GivenAnUrgentUpNextTicket_WhenSplit_ThenItComesFirstAndRanksAreKept", () => {
+    const c = { ...ticket("c", "0000000003"), urgent: true };
+    const { upNext } = splitBacklog([...backlog, c]);
+    expect(upNext.map((t) => t.id)).toEqual(["c", "a", "b"]);
+    expect(c.upNextRank).toBe("0000000003");
+  });
+
   it("GivenAnIdea_WhenDroppedOnTheUpNextHeader_ThenItJoinsTheEnd", () => {
     expect(planUpNextDrop(backlog, idea, UP_NEXT_ZONE)!.rank! > b.upNextRank!).toBe(true);
   });

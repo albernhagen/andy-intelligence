@@ -59,7 +59,8 @@ async function setup(projectAccess: ProjectAccess = ownerOnlyAccess()) {
     tracker,
     runs,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
-    configChanges: new InMemoryConfigChangeStore(),
+    // AI-1118: these tests decide Inbox proposals, which the sweep made before AI-1118.
+    configChanges: new InMemoryConfigChangeStore({ pendingInsteadOfImprove: true }),
     reviewFindings: findings,
     changeRecords,
     github: {

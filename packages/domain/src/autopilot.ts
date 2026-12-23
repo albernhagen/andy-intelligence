@@ -62,6 +62,9 @@ export const OWN_CAP_KINDS: ReadonlySet<AutopilotActionKind> = new Set([
   "refine_again",
   "accept_recommendation",
   "file_review_ticket",
+  // AI-947: at most 2 a project a week, under `CHANGE_FOLLOW_UP_LIMITS`.
+  "revert_change",
+  "retire_rule",
 ]);
 
 /** Why Autopilot left an item for Andy, as one sentence for the item (AI-721: "Why you"). */
@@ -558,6 +561,17 @@ export class Autopilot {
     this.breakdownUndo = undo;
   }
 
+  /** Undo of a revert or retire PR (AI-947): `ChangeFollowUps.putBack`, set where both are built. */
+  private changeUndo:
+    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
+    null;
+
+  onChangeUndo(
+    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
+  ): void {
+    this.changeUndo = undo;
+  }
+
   /** Puts the item back for Andy; see `undo`. */
   private async putBack(
     projectId: string,
@@ -580,6 +594,10 @@ export class Autopilot {
     if (action.subject.type === "ticket") {
       if (!this.ticketUndo) throw new DomainError("not_acceptable", "Undo of this action is off");
       return this.ticketUndo(projectId, action, actor);
+    }
+    if (action.subject.type === "change_record") {
+      if (!this.changeUndo) throw new DomainError("not_acceptable", "Undo of this action is off");
+      return this.changeUndo(projectId, action, actor);
     }
     await this.putBackProposal(projectId, action);
   }

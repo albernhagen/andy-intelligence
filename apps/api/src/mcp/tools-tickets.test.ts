@@ -452,6 +452,35 @@ describe("edit_ticket", () => {
     expect((await ctx.tracker.getTicket("ai", b.id))?.blockedBy).toEqual([]);
   });
 
+  it("GivenATicket_WhenTheUrgentMarkIsSetReadAndCleared_ThenStatusShowsEachStateAndHistoryRecordsWho", async () => {
+    // AI-1150: no new tool; edit_ticket sets and clears the mark, status reads it.
+    const ctx = await setup();
+    const t = await ctx.service.create("ai", { title: "A" }, "andy");
+
+    expect((await ctx.call("edit_ticket", { ticket: t.key, urgent: true })).isError).toBe(false);
+    expect((await ctx.call("status", { ticket: t.key })).data.ticket.urgent).toBe(true);
+    expect((await ctx.call("edit_ticket", { ticket: t.key, urgent: false })).isError).toBe(false);
+    expect((await ctx.call("status", { ticket: t.key })).data.ticket.urgent).toBe(false);
+
+    const marks = (await ctx.tracker.listEvents("ai", t.id))
+      .filter((e) => e.kind === "fields_changed")
+      .map((e) => [e.actor, e.data.diff]);
+    expect(marks).toEqual([
+      ["user:andy", { urgent: { from: false, to: true } }],
+      ["user:andy", { urgent: { from: true, to: false } }],
+    ]);
+  });
+
+  it("GivenUrgentOnCreate_WhenPostedOverRest_ThenTheTicketIsUrgent", async () => {
+    const ctx = await setup();
+    const res = await ctx.rest("/api/projects/ai/tickets", {
+      method: "POST",
+      body: JSON.stringify({ title: "Hotfix", urgent: true }),
+    });
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as Ticket).urgent).toBe(true);
+  });
+
   it("GivenNoFieldsOrAStaleTimestamp_WhenEdited_ThenRefused", async () => {
     const ctx = await setup();
     const a = await ctx.service.create("ai", { title: "A" }, "andy");

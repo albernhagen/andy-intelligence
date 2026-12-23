@@ -131,6 +131,21 @@ describe("MCP board matches GET …/board (AI-296)", () => {
     });
   });
 
+  it("GivenAnUrgentReadyTicket_WhenBoardIsCalled_ThenItCarriesTheMarkAndListsFirst", async () => {
+    // AI-1150: a has the lower place by rank; the mark puts it first without changing its rank.
+    const { a, c } = await seed();
+    await tracker.updateTicket("ai", a.id, { fields: { urgent: true } }, "andy");
+
+    const result = await tool({ project: "AI", stage: "ready" });
+
+    const cards = result.data.lanes[0].tickets;
+    expect(cards.map((t: { key: string; urgent: boolean }) => [t.key, t.urgent])).toEqual([
+      [a.key, true],
+      [c.key, false],
+    ]);
+    expect((await tracker.getTicket("ai", a.id))?.rank).toBe(a.rank);
+  });
+
   it("GivenAStage_WhenBoardIsCalled_ThenOnlyThatLane", async () => {
     await seed();
 
@@ -211,5 +226,19 @@ describe("MCP board matches GET …/board (AI-296)", () => {
     expect(route.status).toBe(404);
     expect(result.isError).toBe(true);
     expect(result.text).toContain("not found");
+  });
+
+  it("GivenAProjectTheCallerMayNotRead_WhenTheUrgentMarkIsSetOrRead_ThenRefusedAndNothingChanges", async () => {
+    // AI-1150: the mark goes through edit_ticket and status, each behind the project access check.
+    const t = await tracker.createTicket("ai", { title: "A" }, "andy");
+    app = appWith({ canRead: async () => false });
+    const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
+
+    const edit = await call("edit_ticket", { ticket: t.key, urgent: true });
+    const status = await call("status", { ticket: t.key });
+
+    expect(edit.isError).toBe(true);
+    expect(status.isError).toBe(true);
+    expect((await tracker.getTicket("ai", t.id))?.urgent).toBe(false);
   });
 });

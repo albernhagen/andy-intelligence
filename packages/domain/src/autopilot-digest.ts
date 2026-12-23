@@ -24,6 +24,8 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   accept_recommendation: "Took the recommended answers, within the Tolerance",
   file_review_ticket: "Filed a review finding or recommended ticket in Ideas",
   answer_recommended: "Answered a question with its recommended option, on your Apply recommended",
+  revert_change: "Opened a PR reverting a change that made things worse",
+  retire_rule: "Opened a PR removing a rule that had no effect twice",
 };
 
 /** Choices one digest lists at most; Autopilot takes at most 10 a project a day anyway. */

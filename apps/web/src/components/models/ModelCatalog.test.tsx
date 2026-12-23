@@ -79,6 +79,7 @@ function finishedEvalRun(id: string) {
     branch: null,
     waitingPullRequests: [],
     testsChange: true,
+    weekly: false,
     createdAt: AT,
     updatedAt: AT,
     endedAt: AT,

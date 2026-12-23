@@ -31,6 +31,22 @@ export const CHANGE_RECORD_LIMITS = {
   perPullRequest: 10,
 } as const;
 
+/**
+ * Caps on the PRs Autopilot opens on verdicts (AI-947, ADR-0512; ADR-0028, ADR-0191). Used by
+ * @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ * @public
+ */
+export const CHANGE_FOLLOW_UP_LIMITS = {
+  /** Revert and retire PRs per project per week (Monday to Sunday, UTC), undone ones included. */
+  perWeek: 2,
+  /** Second-window reads one pass makes at most, across projects. */
+  secondReadsPerPass: 5,
+  /** Failed tries (a PR that won't open, a read that throws) before a record gets no more. */
+  triesPerRecord: 3,
+  /** Hours a record waits after a failed try before the next. */
+  retryAfterHours: 24,
+} as const;
+
 /** What filed the change. `improve_pr` is reserved for the Improve agent's PRs (epic AI-938). */
 export const ChangeRecordSource = z.enum(["config_proposal", "platform_fix", "improve_pr"]);
 export type ChangeRecordSource = z.infer<typeof ChangeRecordSource>;
@@ -98,6 +114,29 @@ export const ChangeRecord = z.object({
   extended: z.boolean(),
   verdict: ChangeVerdict.nullable(),
   decidedAt: Timestamp.nullable(),
+  /**
+   * AI-947: a rule decided `no_effect` gets a second window, the 14 days after `after`, read once
+   * it closes; `secondVerdict` compares it with `before` the same way. Absent until read.
+   */
+  second: SignalWindow.nullish(),
+  secondVerdict: ChangeVerdict.nullish(),
+  /**
+   * AI-947 (ADR-0512): the PR Autopilot opened on the verdict, so it opens at most one per
+   * record, Undo included: `revert` on `worse`, `retire` (removes the rule) on `no_effect` twice.
+   * `pullRequest` is null when there was nothing to take out (the rule had already left the file).
+   */
+  followUp: z
+    .object({
+      kind: z.enum(["revert", "retire"]),
+      at: Timestamp,
+      pullRequest: z.object({ number: z.number().int().positive(), url: z.url() }).nullable(),
+    })
+    .nullish(),
+  /**
+   * AI-947: failed follow-up tries (the PR wouldn't open, or the second window's read threw). The
+   * record waits `retryAfterHours` after each and gets no more after `triesPerRecord`.
+   */
+  followUpFailures: z.object({ count: z.number().int().positive(), lastAt: Timestamp }).nullish(),
 });
 export type ChangeRecord = z.infer<typeof ChangeRecord>;
 

@@ -69,7 +69,8 @@ export function renderApp(
   const runs = new InMemoryRunStore();
   const ticketCosts = new InMemoryTicketCostStore();
   const quota = new InMemoryQuotaStore();
-  const configChanges = new InMemoryConfigChangeStore();
+  // AI-1118: these tests decide Inbox proposals, which the sweep made before AI-1118.
+  const configChanges = new InMemoryConfigChangeStore({ pendingInsteadOfImprove: true });
   const autopilotLog = new InMemoryAutopilotLog();
   const baselineConfigs = new InMemoryBaselineConfigStore();
   const deployments = new InMemoryDeploymentStore();
