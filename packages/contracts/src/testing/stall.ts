@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FoundStall } from "../entities/stall";
+import { ladderOf, type FoundStall } from "../entities/stall";
 import type { StallStore } from "../ports/stall";
 
 const found = (ticketId: string, over: Partial<FoundStall> = {}): FoundStall => ({
@@ -85,8 +85,26 @@ export function stallStoreContract(name: string, make: () => Promise<StallStore>
       expect(await store.writeLadder("p", "a", one, { stallSince: T1, rungs: [] })).toBe(false);
       await store.record("p", [found("a")], [], T2);
       const [a] = await store.listOpen("p");
-      expect(a?.ladder).toBeNull();
+      expect(a && ladderOf(a)).toBeNull();
+      // The earlier stall's steps stay stored, so the hourly cap still counts them.
+      expect(a?.ladder).toEqual(one);
       expect(await store.writeLadder("p", "a", null, { stallSince: T2, rungs: [rung] })).toBe(true);
+    });
+
+    it("lists the records closed since a time, with their ladders", async () => {
+      const store = await make();
+      await store.record("p", [found("a"), found("b")], [], T1);
+      const one = {
+        stallSince: T1,
+        rungs: [{ step: "fix" as const, outcome: "started" as const, note: "Started", at: T1 }],
+      };
+      expect(await store.writeLadder("p", "a", null, one)).toBe(true);
+      await store.record("p", [found("b")], [], T2);
+      const closed = await store.listClosedSince("p", T2);
+      expect(closed.map((s) => [s.ticketId, s.closedAt])).toEqual([["a", T2]]);
+      expect(closed[0]?.ladder).toEqual(one);
+      expect(await store.listClosedSince("p", "2026-12-22T13:00:00.000Z")).toEqual([]);
+      expect(await store.listClosedSince("q", T1)).toEqual([]);
     });
 
     it("keeps projects apart and caps the read", async () => {

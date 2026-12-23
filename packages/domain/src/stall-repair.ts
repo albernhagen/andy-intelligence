@@ -13,7 +13,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { linkedPullRequest } from "./linked-pull-request";
-import { ladderDone } from "./stall-ladder";
+import { ladderHolds } from "./stall-ladder";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import type { PlatformFixes } from "./platform-fixes";
 import type { RunService } from "./runs";
@@ -40,7 +40,8 @@ import type { SyncRuns } from "./sync-runs";
  * (`Stall.action`), which the dashboard and the daily digest show.
  *
  * AI-1065: with the repair ladder on (`stall-ladder.ts`), a stall with an open PR is the ladder's
- * until all its steps have run; only then does this repair start, file or flag anything for it.
+ * until all its steps have run, or none was recorded for `LADDER_HOLD_MS` (the ladder can't reach
+ * it); only then does this repair start, file or flag anything for it.
  *
  * Caps (ADR-0191): at most `STALL_STARTS_DAILY_CAP` automatic starts per project per rolling 24
  * hours; nothing more for the same ticket within `STALL_COOLDOWN_MS` of its last action; at most
@@ -69,7 +70,7 @@ export interface StallRepairDeps {
   fixer: Pick<PlatformFixes, "stalled"> | null;
   /**
    * AI-1065: the repair ladder runs on stalls with an open PR. Such a stall gets nothing here,
-   * no start and no flag, until every ladder step has run on it.
+   * no start and no flag, until every ladder step has run on it or the hold runs out.
    */
   ladder?: boolean;
   now: () => Date;
@@ -132,7 +133,7 @@ export class StallRepair {
     const due = open
       .filter((s) => !inCooldown(s, now))
       // AI-1065: while the ladder works a PR stall, nothing is raised to Andy.
-      .filter((s) => !this.deps.ladder || s.prNumber === null || ladderDone(s))
+      .filter((s) => !this.deps.ladder || s.prNumber === null || !ladderHolds(s, now))
       .sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt))
       .slice(0, STALL_REPAIR_MAX);
     const done: StallAction[] = [];

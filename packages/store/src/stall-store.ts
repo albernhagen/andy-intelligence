@@ -1,6 +1,7 @@
 import type { Firestore } from "@google-cloud/firestore";
 import {
   STALL_ACTED_READ_MAX,
+  STALL_CLOSED_READ_MAX,
   STALL_OPEN_READ_MAX,
   Stall,
   type FoundStall,
@@ -96,6 +97,20 @@ export class FirestoreStallStore implements StallStore {
       .where("action.at", ">=", since)
       .orderBy("action.at")
       .limit(Math.min(max, STALL_ACTED_READ_MAX))
+      .get();
+    return snap.docs.map((d) => d.data());
+  }
+
+  /** AI-1065: a range on `closedAt`, served by Firestore's default single-field index. */
+  async listClosedSince(
+    projectId: string,
+    since: string,
+    max = STALL_CLOSED_READ_MAX,
+  ): Promise<Stall[]> {
+    const snap = await this.stalls(projectId)
+      .where("closedAt", ">=", since)
+      .orderBy("closedAt")
+      .limit(Math.min(max, STALL_CLOSED_READ_MAX))
       .get();
     return snap.docs.map((d) => d.data());
   }

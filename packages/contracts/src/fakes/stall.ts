@@ -7,7 +7,12 @@ import {
   type StallAction,
   type StallLadder,
 } from "../entities/stall";
-import { STALL_ACTED_READ_MAX, STALL_OPEN_READ_MAX, type StallStore } from "../ports/stall";
+import {
+  STALL_ACTED_READ_MAX,
+  STALL_CLOSED_READ_MAX,
+  STALL_OPEN_READ_MAX,
+  type StallStore,
+} from "../ports/stall";
 
 /** In-memory StallStore (AI-987): synchronous updates, so atomic within one process. */
 const rowKey = (projectId: string, ticketId: string) => `${projectId}\u0000${ticketId}`;
@@ -75,6 +80,18 @@ export class InMemoryStallStore implements StallStore {
       .filter((s) => s.projectId === projectId && s.action !== null && s.action.at >= since)
       .sort((a, b) => (a.action?.at ?? "").localeCompare(b.action?.at ?? ""))
       .slice(0, Math.min(max, STALL_ACTED_READ_MAX))
+      .map((s) => structuredClone(s));
+  }
+
+  async listClosedSince(
+    projectId: string,
+    since: string,
+    max = STALL_CLOSED_READ_MAX,
+  ): Promise<Stall[]> {
+    return [...this.rows.values()]
+      .filter((s) => s.projectId === projectId && s.closedAt !== null && s.closedAt >= since)
+      .sort((a, b) => (a.closedAt ?? "").localeCompare(b.closedAt ?? ""))
+      .slice(0, Math.min(max, STALL_CLOSED_READ_MAX))
       .map((s) => structuredClone(s));
   }
 }

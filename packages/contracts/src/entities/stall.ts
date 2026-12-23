@@ -182,6 +182,7 @@ export function recordedStalls(
   const { open, known = stored.open } = stored;
   const before = new Map(open.map((s) => [s.ticketId, s]));
   const acted = new Map(known.map((s) => [s.ticketId, s.action ?? null]));
+  const laddered = new Map(known.map((s) => [s.ticketId, s.ladder ?? null]));
   const stalled = new Set(found.map((f) => f.ticketId));
   const kept = new Set(unjudged);
   const closed = open
@@ -200,8 +201,10 @@ export function recordedStalls(
     open: true,
     closedAt: null,
     action: acted.get(f.ticketId) ?? null,
-    // A stall that stays open keeps its ladder; one that opens again starts a new one.
-    ladder: before.get(f.ticketId)?.ladder ?? null,
+    // A stall that stays open keeps its ladder. One that opens again starts a new one
+    // (`ladderOf` ignores a ladder from an earlier stall), but the old steps stay stored, so the
+    // ladder's hourly cap on starts still counts them.
+    ladder: before.get(f.ticketId)?.ladder ?? laddered.get(f.ticketId) ?? null,
   }));
   return [...closed, ...current];
 }

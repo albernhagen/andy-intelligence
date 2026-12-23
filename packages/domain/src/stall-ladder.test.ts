@@ -5,7 +5,9 @@ import {
   type HeadCheck,
   type PullRequest,
   type Stage,
+  type Stall,
   type Ticket,
+  ladderOf,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -19,6 +21,7 @@ import {
 /** AI-1065: the repair ladder runs each step once per stall, in order, before Andy hears of it. */
 
 const HOUR = 3_600_000;
+const ladderOfStall = (s: Stall | undefined) => (s ? ladderOf(s) : null);
 const REPO = "albernhagen/medi";
 
 const check = (name: string, conclusion: string): HeadCheck => ({
@@ -108,7 +111,7 @@ describe("stall ladder", () => {
     ladder.project(await project(), REPO, new Map(prs.map(([k, n]) => [k, pr(n)])), may);
 
   const steps = async (t: Ticket) =>
-    (await stalls.listOpen("medi")).find((s) => s.ticketId === t.id)?.ladder?.rungs ?? [];
+    ladderOfStall((await stalls.listOpen("medi")).find((s) => s.ticketId === t.id))?.rungs ?? [];
 
   it("GivenAStalledPr_WhenPassesRunHourly_ThenEachStepRunsOnceInOrderThenNothingMore", async () => {
     const t = await ticket();
@@ -187,6 +190,46 @@ describe("stall ladder", () => {
     await record([found(a, 1, ["MEDI-9", "MEDI-8"]), found(b, 2), found(c, 3, ["MEDI-7"])]);
     const next = await run([[b.key, 2]]);
     expect(next.map((r) => [r.ticket, r.step])).toEqual([[b.key, "update_from_main"]]);
+  });
+
+  it("GivenAStalledPrWithGreenChecks_WhenTheLadderRuns_ThenThePrIsNotClosedAndRebuilt", async () => {
+    const t = await ticket();
+    await record([found(t, 7)]);
+    headChecks.head = [check("ci", "success")];
+    fixStalled.mockResolvedValueOnce(null);
+    const done = await run([[t.key, 7]]);
+    expect(done.map((r) => [r.step, r.outcome])).toEqual([
+      ["update_from_main", "skipped"],
+      ["fix", "skipped"],
+      ["fresh_build", "skipped"],
+      ["release_lease", "started"],
+    ]);
+    expect(done[2]!.note).toBe("No required check fails on it: the PR stays.");
+    expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it("GivenAStartedStallClosedOrReopenedWithinTheHour_WhenTheLadderRuns_ThenTheHourlyCapStillCountsIt", async () => {
+    const a = await ticket();
+    const b = await ticket();
+    const c = await ticket();
+    const d = await ticket();
+    await record([found(a, 1)]);
+    expect((await run([[a.key, 1]])).map((r) => r.outcome)).toEqual(["started"]);
+    // The update restarted work on A: the stall check closes its stall.
+    clock += 60_000;
+    await record([found(b, 2)]);
+    expect((await run([[b.key, 2]])).map((r) => r.outcome)).toEqual(["started"]);
+    // B's stall closes too, and A stalls again: both started steps still count, so nothing starts.
+    clock += 60_000;
+    await record([found(a, 1), found(c, 3), found(d, 4)]);
+    expect(
+      await run([
+        [a.key, 1],
+        [c.key, 3],
+        [d.key, 4],
+      ]),
+    ).toEqual([]);
+    expect(updateBranch).toHaveBeenCalledTimes(2);
   });
 
   it("GivenTwoInstancesRacing_WhenBothRunTheLadder_ThenTheStepRunsOnce", async () => {

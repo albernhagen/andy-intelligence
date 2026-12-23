@@ -28,7 +28,7 @@ import { AUTOPILOT_ACTOR } from "./permissions";
  *    when main's tip passes every check that failed on the PR and the PR lacks that tip.
  * 2. `fix`: a fix task on the agent PR (`CiFixRuns.fixStalled`, under the fix caps, ADR-0178).
  * 3. `fresh_build`: the PR closes and one build starts from main (AI-866's fresh build, once per
- *    ticket; only a PR with no commits besides the App's).
+ *    ticket; only a PR whose required checks failed, with no commits besides the App's).
  * 4. `release_lease`: its file lease is dropped, so the tickets held behind it can build.
  *
  * The stall is AI-987's stall record: one detector. The ladder takes only stalls with an open PR
@@ -43,10 +43,11 @@ import { AUTOPILOT_ACTOR } from "./permissions";
  * with why, and the next step runs in the same pass; a step that started something ends the
  * stall's turn until the next hour. When work restarts (a task starts, the PR merges), the stall
  * check closes the stall; if it stalls again, its ladder starts empty. Until every step has run,
- * the stall repair (AI-988) raises nothing for it; then it flags or files as before.
+ * the stall repair (AI-988) raises nothing for it; then it flags or files as before. The hold is
+ * bounded: a stall with no step recorded for `LADDER_HOLD_MS` goes to the stall repair anyway.
  *
  * Caps (ADR-0191): at most `LADDER_STARTS_HOURLY_CAP` steps that start something (steps 1 to 3)
- * per project per hour, counted from the open stalls' records; at the cap nothing more starts,
+ * per project per hour, counted from the open and recently closed stall records; at the cap nothing more starts,
  * and the next hour resumes at the same step. At most `LADDER_MAX_STALLS` stalls per project per
  * pass.
  */
@@ -54,6 +55,22 @@ import { AUTOPILOT_ACTOR } from "./permissions";
 /** Every ladder step has run on this stall: the stall repair (AI-988) may act on it again. */
 export const ladderDone = (stall: Pick<Stall, "ladder" | "firstSeenAt">): boolean =>
   (ladderOf(stall)?.rungs.length ?? 0) >= LADDER_STEPS.length;
+
+/**
+ * How long the ladder holds a stall back from the stall repair without recording a step. A stall
+ * the ladder can't reach (its checks never settle, its PR isn't in the pass) is raised after it.
+ */
+export const LADDER_HOLD_MS = 6 * 3_600_000;
+
+/**
+ * Whether the ladder still holds this stall back from the stall repair (AI-988): not every step
+ * has run, and a step was recorded (or the stall was first seen) within `LADDER_HOLD_MS`.
+ */
+export function ladderHolds(stall: Pick<Stall, "ladder" | "firstSeenAt">, now: Date): boolean {
+  if (ladderDone(stall)) return false;
+  const last = ladderOf(stall)?.rungs.at(-1)?.at ?? stall.firstSeenAt;
+  return now.getTime() - Date.parse(last) < LADDER_HOLD_MS;
+}
 
 /** Steps that start something (steps 1 to 3) per project per hour (ADR-0191). */
 export const LADDER_STARTS_HOURLY_CAP = 2;
@@ -67,7 +84,7 @@ const PASSED = new Set(["success"]);
 const spends = (step: LadderStep) => step !== "release_lease";
 
 export interface StallLadderDeps {
-  stalls: Pick<StallStore, "listOpen" | "writeLadder">;
+  stalls: Pick<StallStore, "listOpen" | "listClosedSince" | "writeLadder">;
   tracker: Pick<WorkTracker, "getTicket">;
   runStore: Pick<RunStore, "listActive">;
   host: Pick<
@@ -106,11 +123,16 @@ export function ladderOrder(stalls: readonly Stall[]): Stall[] {
   );
 }
 
-/** Steps that started something within the hour before `now`, over the open stalls. */
+/**
+ * Steps that started something within the hour before `now`, over the given records (open and
+ * recently closed). Every stored ladder counts, also one from an earlier stall of a reopened
+ * record, since a step that starts work closes its stall.
+ */
 export function startsInHour(stalls: readonly Stall[], now: Date): number {
   const since = now.getTime() - HOUR_MS;
-  return stalls
-    .flatMap((s) => ladderOf(s)?.rungs ?? [])
+  const byTicket = new Map(stalls.map((s) => [s.ticketId, s]));
+  return [...byTicket.values()]
+    .flatMap((s) => s.ladder?.rungs ?? [])
     .filter((r) => r.outcome === "started" && spends(r.step) && Date.parse(r.at) > since).length;
 }
 
@@ -156,19 +178,23 @@ export class StallLadder {
   ): Promise<LadderResult[]> {
     const done: LadderResult[] = [];
     let open: Stall[];
+    let closed: Stall[];
     let busy: Set<string>;
     try {
-      const [stalls, active] = await Promise.all([
+      const hourAgo = new Date(this.deps.now().getTime() - HOUR_MS).toISOString();
+      const [stalls, recent, active] = await Promise.all([
         this.deps.stalls.listOpen(project.id),
+        this.deps.stalls.listClosedSince(project.id, hourAgo),
         this.deps.runStore.listActive(project.id),
       ]);
       open = stalls;
+      closed = recent;
       busy = new Set(active.flatMap((r) => (r.ticketId ? [r.ticketId] : [])));
     } catch (err) {
       log("ERROR", "stall ladder read failed", { projectId: project.id, error: errorText(err) });
       return done;
     }
-    let starts = startsInHour(open, this.deps.now());
+    let starts = startsInHour([...closed, ...open], this.deps.now());
     const due = ladderOrder(
       open.filter((s) => s.prNumber !== null && !ladderDone(s) && !busy.has(s.ticketId)),
     ).flatMap((stall) => {
@@ -293,6 +319,8 @@ export class StallLadder {
             );
       }
       case "fresh_build": {
+        // Only a red PR is rebuilt: a green one stalled on review, the queue or a lease stays.
+        if (failed.length === 0) return skipped("No required check fails on it: the PR stays.");
         const started = await this.deps.freshBuilds.request(
           project.id,
           ticket.id,
