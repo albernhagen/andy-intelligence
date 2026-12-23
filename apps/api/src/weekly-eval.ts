@@ -23,6 +23,18 @@ export async function weeklyEval(
   }
 }
 
+/**
+ * The Monday model refresh, then the weekly ask: after the alias moves' run, if any (the weekly
+ * run then waits for the next check). Without task evals, the refresh alone.
+ */
+export const thenWeeklyEval =
+  <T>(refresh: () => Promise<T>, taskEvals: Pick<TaskEvalService, "startWeekly"> | null) =>
+  async (): Promise<T> => {
+    const result = await refresh();
+    if (taskEvals) await weeklyEval(taskEvals);
+    return result;
+  };
+
 /** The weekly ask for the hourly stall check; null without task evals. */
 export const weeklyEvalOf = (taskEvals: Pick<TaskEvalService, "startWeekly"> | null) =>
   taskEvals ? () => weeklyEval(taskEvals) : null;

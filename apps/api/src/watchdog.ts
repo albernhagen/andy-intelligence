@@ -317,7 +317,8 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       // Queued first, so a check that dies midway still has a next one.
       const next = await stalls.scheduleNext();
       const projects = await stalls.pass();
-      await deps.weeklyEval?.();
+      // The stall check answers even if the weekly ask fails; the next check asks again.
+      await deps.weeklyEval?.().catch(() => undefined);
       log("INFO", "stall check delivered", {
         next,
         stalls: projects.reduce((n, p) => n + (p.stalls ?? 0), 0),

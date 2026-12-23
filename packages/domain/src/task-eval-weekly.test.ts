@@ -255,6 +255,43 @@ describe("TaskEvalService.startWeekly (AI-1163)", () => {
     expect((await evals.startWeekly()).outcome).toBe("started");
   });
 
+  it("GivenAWeeklyRunThatLostItsStartToARivalRun_WhenAskedAgain_ThenTheWeeksRunStarts", async () => {
+    // A PR run started at the same moment, so `begin` stopped the weekly run before any case
+    // (or the quota reserve did): every case skipped, nothing measured.
+    for (const [id, reason] of [
+      ["w-rival", "Another eval run started at the same time, so this one stopped."],
+      [
+        "w-quota",
+        "The subscription reached its quota reserve, so the cases not started were skipped.",
+      ],
+    ] as const) {
+      const lost = taskEvalRun({ id, weekly: true, createdAt: "2026-12-14T05:30:00.000Z" });
+      await store.put(
+        {
+          ...lost,
+          status: "stopped",
+          stopReason: reason,
+          cases: lost.cases.map((c) => ({ ...c, state: "skipped", reason })),
+        },
+        null,
+      );
+    }
+    // The next hourly check starts the week's run instead of calling it not due.
+    expect((await evals.startWeekly()).outcome).toBe("started");
+    // A weekly run that measured a case counts, even when it stopped part way.
+    const started = (await store.listRecent(5)).find((r) => r.status === "running")!;
+    await store.put(
+      {
+        ...started,
+        status: "stopped",
+        stopReason: "quota",
+        cases: started.cases.map((c, i) => ({ ...c, state: i === 0 ? "passed" : "skipped" })),
+      },
+      started.updatedAt,
+    );
+    expect((await evals.startWeekly()).outcome).toBe("not_due");
+  });
+
   it("GivenTheListFullOfThisWeeksRuns_WhenAsked_ThenNotDue", async () => {
     for (let i = 0; i < 20; i++) {
       await store.put(

@@ -48,7 +48,22 @@ const AGENT_PATHS: readonly RegExp[] = [
 /** Whether a changed path can move agent results. */
 export const affectsAgents = (path: string): boolean => AGENT_PATHS.some((p) => p.test(path));
 
-/** What a weekly ask did: started a run, recorded a skipped week, will try again, or wasn't due. */
+const SKIPPED_WEEK_PREFIX = "Weekly run skipped: ";
+
+/**
+ * Whether a weekly run counts as its week's run: a skipped week does, and so does any run that
+ * measured at least one case. A run stopped before its first case (it lost the start to a rival
+ * run, or hit the quota reserve) measured nothing, so the next check starts the week's run again.
+ */
+export const countsAsWeeksRun = (
+  r: Pick<TaskEvalRun, "weekly" | "status" | "stopReason" | "cases">,
+): boolean =>
+  !!r.weekly &&
+  (r.status !== "stopped" ||
+    !!r.stopReason?.startsWith(SKIPPED_WEEK_PREFIX) ||
+    r.cases.some((c) => c.state !== "skipped" && c.state !== "waiting"));
+
+/** What a weekly ask did:started a run, recorded a skipped week, will try again, or wasn't due. */
 export type WeeklyEvalOutcome =
   | { outcome: "started"; runId: string; reason: string }
   | { outcome: "skipped"; runId: string; reason: string }
@@ -108,7 +123,7 @@ export async function startWeeklyRun(deps: WeeklyRunDeps): Promise<WeeklyEvalOut
   }
   const recent = await deps.store.listRecent(TASK_EVAL_LIMITS.listed);
   const ageOf = (r: TaskEvalRun) => deps.now().getTime() - Date.parse(r.createdAt);
-  const lastWeekly = recent.find((r) => r.weekly);
+  const lastWeekly = recent.find(countsAsWeeksRun);
   if (lastWeekly && ageOf(lastWeekly) < WEEKLY_EVAL_INTERVAL_MS) {
     return {
       outcome: "not_due",
@@ -162,7 +177,7 @@ async function recordSkippedWeek(
   if (usable.length === 0) {
     throw new DomainError("not_acceptable", `no usable eval case in ${TASK_EVAL_CASES_DIR}`);
   }
-  const why = `Weekly run skipped: ${reason}`.slice(0, TASK_EVAL_LIMITS.reason);
+  const why = `${SKIPPED_WEEK_PREFIX}${reason}`.slice(0, TASK_EVAL_LIMITS.reason);
   const at = deps.now().toISOString();
   const run = newEvalRun(deps.newId(), "system", WEEKLY_EVAL_TRIGGER, usable, at);
   return deps.store.put(
